@@ -1,0 +1,4495 @@
+{
+  "runs": [
+    {
+      "label": "forward-1",
+      "elapsed_seconds": 160.3171888450015,
+      "binary_sha256": "d8248d6581292edb23df248d98f3e814273f01b6db4cc168da4a747c86f88ed4",
+      "cpu_before": {
+        "usage_usec": "3920162910",
+        "user_usec": "2861498752",
+        "system_usec": "1058664158",
+        "nice_usec": "0",
+        "nr_periods": "51287",
+        "nr_throttled": "3428",
+        "throttled_usec": "157881415",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      },
+      "cpu_after": {
+        "usage_usec": "4114818637",
+        "user_usec": "3029113668",
+        "system_usec": "1085704968",
+        "nice_usec": "0",
+        "nr_periods": "52890",
+        "nr_throttled": "3457",
+        "throttled_usec": "160273616",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      },
+      "rows": [
+        {
+          "groups": 0,
+          "index": 47243,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.80353419232531,
+          "pike_fresh_ns": 41765539.0,
+          "pike_fresh_over_reused": 0.948437718534977,
+          "pike_reused_ns": 44036143.0,
+          "pike_spans_ns": 54803073.0,
+          "safe_over_pike_reused": 0.4644753061138892,
+          "safex_ns": 20453701.0
+        },
+        {
+          "groups": 3,
+          "index": 53530,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8162920486172005,
+          "pike_fresh_ns": 85911620.0,
+          "pike_fresh_over_reused": 1.5172592178338016,
+          "pike_reused_ns": 56622902.0,
+          "pike_spans_ns": 69365985.0,
+          "safe_over_pike_reused": 1.4110693761333533,
+          "safex_ns": 79898843.0
+        },
+        {
+          "groups": 2,
+          "index": 5580,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8935404510960508,
+          "pike_fresh_ns": 78966759.0,
+          "pike_fresh_over_reused": 1.0885218223603936,
+          "pike_reused_ns": 72544948.0,
+          "pike_spans_ns": 81188208.0,
+          "safe_over_pike_reused": 4.623937148593725,
+          "safex_ns": 335443280.0
+        },
+        {
+          "groups": 0,
+          "index": 33357,
+          "matches": 121321,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8674104079891297,
+          "pike_fresh_ns": 45751852.0,
+          "pike_fresh_over_reused": 1.0338771909823796,
+          "pike_reused_ns": 44252695.0,
+          "pike_spans_ns": 51017021.0,
+          "safe_over_pike_reused": 0.42553851240020524,
+          "safex_ns": 18831226.0
+        },
+        {
+          "groups": 1,
+          "index": 45979,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0319596586764386,
+          "pike_fresh_ns": 67949782.0,
+          "pike_fresh_over_reused": 0.9747366807471501,
+          "pike_reused_ns": 69710911.0,
+          "pike_spans_ns": 67551973.0,
+          "safe_over_pike_reused": 1.5980252933432473,
+          "safex_ns": 111399799.0
+        },
+        {
+          "groups": 0,
+          "index": 40648,
+          "matches": 121321,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.7779758431945226,
+          "pike_fresh_ns": 44933641.0,
+          "pike_fresh_over_reused": 0.9825752765955976,
+          "pike_reused_ns": 45730482.0,
+          "pike_spans_ns": 58781365.0,
+          "safe_over_pike_reused": 0.5623010708699725,
+          "safex_ns": 25714299.0
+        },
+        {
+          "groups": 0,
+          "index": 11755,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.902563828487387,
+          "pike_fresh_ns": 76403940.0,
+          "pike_fresh_over_reused": 1.01553962667206,
+          "pike_reused_ns": 75234819.0,
+          "pike_spans_ns": 83356785.0,
+          "safe_over_pike_reused": 1.5623212571296277,
+          "safex_ns": 117540957.0
+        },
+        {
+          "groups": 0,
+          "index": 10053,
+          "matches": 597981,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.7449800269361682,
+          "pike_fresh_ns": 125389943.0,
+          "pike_fresh_over_reused": 1.2139231442534795,
+          "pike_reused_ns": 103293148.0,
+          "pike_spans_ns": 138652238.0,
+          "safe_over_pike_reused": 1.2954178141613033,
+          "safex_ns": 133807784.0
+        },
+        {
+          "groups": 1,
+          "index": 37329,
+          "matches": 122312,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.3294091521973124,
+          "pike_fresh_ns": 134147744.0,
+          "pike_fresh_over_reused": 1.9060828823674734,
+          "pike_reused_ns": 70378757.0,
+          "pike_spans_ns": 52939877.0,
+          "safe_over_pike_reused": 0.8550090192698345,
+          "safex_ns": 60174472.0
+        },
+        {
+          "groups": 1,
+          "index": 21256,
+          "matches": 11027,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9935560382646825,
+          "pike_fresh_ns": 69952055.0,
+          "pike_fresh_over_reused": 0.99363758242564,
+          "pike_reused_ns": 70399969.0,
+          "pike_spans_ns": 70856566.0,
+          "safe_over_pike_reused": 0.6131688069351281,
+          "safex_ns": 43167065.0
+        },
+        {
+          "groups": 0,
+          "index": 45542,
+          "matches": 1037549,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.159013210028046,
+          "pike_fresh_ns": 167867954.0,
+          "pike_fresh_over_reused": 0.960745834473328,
+          "pike_reused_ns": 174726705.0,
+          "pike_spans_ns": 150754714.0,
+          "safe_over_pike_reused": 1.4698119786554666,
+          "safex_ns": 256815404.0
+        },
+        {
+          "groups": 0,
+          "index": 29999,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1084022006319811,
+          "pike_fresh_ns": 56797316.0,
+          "pike_fresh_over_reused": 1.2614935376717762,
+          "pike_reused_ns": 45023866.0,
+          "pike_spans_ns": 40620513.0,
+          "safe_over_pike_reused": 1.761353523040425,
+          "safex_ns": 79302945.0
+        },
+        {
+          "groups": 1,
+          "index": 39871,
+          "matches": 130954,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9843852571094861,
+          "pike_fresh_ns": 92468364.0,
+          "pike_fresh_over_reused": 1.4148030523198438,
+          "pike_reused_ns": 65357764.0,
+          "pike_spans_ns": 66394497.0,
+          "safe_over_pike_reused": 0.8455068016096756,
+          "safex_ns": 55260434.0
+        },
+        {
+          "groups": 0,
+          "index": 52341,
+          "matches": 1,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8641212616427106,
+          "pike_fresh_ns": 45584467.0,
+          "pike_fresh_over_reused": 0.8958771266324793,
+          "pike_reused_ns": 50882499.0,
+          "pike_spans_ns": 58883517.0,
+          "safe_over_pike_reused": 1.433363325964002,
+          "safex_ns": 72933108.0
+        },
+        {
+          "groups": 0,
+          "index": 56711,
+          "matches": 516096,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.2914323827732435,
+          "pike_fresh_ns": 75824343.0,
+          "pike_fresh_over_reused": 0.8189926699277889,
+          "pike_reused_ns": 92582444.0,
+          "pike_spans_ns": 71689734.0,
+          "safe_over_pike_reused": 0.6502495332700442,
+          "safex_ns": 60201691.0
+        },
+        {
+          "groups": 1,
+          "index": 52680,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9787027747031242,
+          "pike_fresh_ns": 38952814.0,
+          "pike_fresh_over_reused": 0.8944276224853102,
+          "pike_reused_ns": 43550549.0,
+          "pike_spans_ns": 44498238.0,
+          "safe_over_pike_reused": 0.3920937024238202,
+          "safex_ns": 17075896.0
+        },
+        {
+          "groups": 1,
+          "index": 11207,
+          "matches": 11027,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.061330776830806,
+          "pike_fresh_ns": 120640490.0,
+          "pike_fresh_over_reused": 0.9167429222855318,
+          "pike_reused_ns": 131596860.0,
+          "pike_spans_ns": 123992315.0,
+          "safe_over_pike_reused": 1.7150315972584755,
+          "safex_ns": 225692773.0
+        },
+        {
+          "groups": 0,
+          "index": 28399,
+          "matches": 110294,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.950240489240399,
+          "pike_fresh_ns": 44249306.0,
+          "pike_fresh_over_reused": 1.0436981941662418,
+          "pike_reused_ns": 42396649.0,
+          "pike_spans_ns": 44616757.0,
+          "safe_over_pike_reused": 0.5851284378630962,
+          "safex_ns": 24807485.0
+        },
+        {
+          "groups": 0,
+          "index": 45474,
+          "matches": 11005,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.5715809943939935,
+          "pike_fresh_ns": 238620590.0,
+          "pike_fresh_over_reused": 3.778922016304404,
+          "pike_reused_ns": 63145148.0,
+          "pike_spans_ns": 110474541.0,
+          "safe_over_pike_reused": 1.3992610960386063,
+          "safex_ns": 88356549.0
+        },
+        {
+          "groups": 0,
+          "index": 22397,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0149352516168653,
+          "pike_fresh_ns": 46888782.0,
+          "pike_fresh_over_reused": 0.7616084223312704,
+          "pike_reused_ns": 61565472.0,
+          "pike_spans_ns": 60659507.0,
+          "safe_over_pike_reused": 0.3982982214446435,
+          "safex_ns": 24521418.0
+        },
+        {
+          "groups": 1,
+          "index": 16144,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8295120865630049,
+          "pike_fresh_ns": 66429903.0,
+          "pike_fresh_over_reused": 1.0284884279013542,
+          "pike_reused_ns": 64589840.0,
+          "pike_spans_ns": 77864857.0,
+          "safe_over_pike_reused": 0.4950983777015085,
+          "safex_ns": 31978325.0
+        },
+        {
+          "groups": 3,
+          "index": 59659,
+          "matches": 28929,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.3779699759377537,
+          "pike_fresh_ns": 185025193.0,
+          "pike_fresh_over_reused": 1.5899140734080242,
+          "pike_reused_ns": 116374335.0,
+          "pike_spans_ns": 84453462.0,
+          "safe_over_pike_reused": 2.062608942083321,
+          "safex_ns": 240034744.0
+        },
+        {
+          "groups": 1,
+          "index": 40884,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9837125525452106,
+          "pike_fresh_ns": 90529899.0,
+          "pike_fresh_over_reused": 0.9899581628757358,
+          "pike_reused_ns": 91448207.0,
+          "pike_spans_ns": 92962326.0,
+          "safe_over_pike_reused": 2.4517003488105567,
+          "safex_ns": 224203601.0
+        },
+        {
+          "groups": 0,
+          "index": 2203,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8317890725058683,
+          "pike_fresh_ns": 89231385.0,
+          "pike_fresh_over_reused": 1.5716591748200541,
+          "pike_reused_ns": 56775277.0,
+          "pike_spans_ns": 68256820.0,
+          "safe_over_pike_reused": 2.103109087429023,
+          "safex_ns": 119404601.0
+        },
+        {
+          "groups": 0,
+          "index": 42753,
+          "matches": 74919,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9043069826201675,
+          "pike_fresh_ns": 79641408.0,
+          "pike_fresh_over_reused": 1.0344447113494373,
+          "pike_reused_ns": 76989526.0,
+          "pike_spans_ns": 85136494.0,
+          "safe_over_pike_reused": 0.8831505729753422,
+          "safex_ns": 67993344.0
+        },
+        {
+          "groups": 0,
+          "index": 35989,
+          "matches": 121321,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.6517891345725793,
+          "pike_fresh_ns": 72802994.0,
+          "pike_fresh_over_reused": 1.4168234482110635,
+          "pike_reused_ns": 51384662.0,
+          "pike_spans_ns": 78836328.0,
+          "safe_over_pike_reused": 0.6762882277984041,
+          "safex_ns": 34750842.0
+        },
+        {
+          "groups": 0,
+          "index": 30910,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.75586396705571,
+          "pike_fresh_ns": 48110396.0,
+          "pike_fresh_over_reused": 1.498223042997682,
+          "pike_reused_ns": 32111638.0,
+          "pike_spans_ns": 42483356.0,
+          "safe_over_pike_reused": 0.0023355256918241155,
+          "safex_ns": 74997.55555555556
+        },
+        {
+          "groups": 0,
+          "index": 4132,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.7351106188646694,
+          "pike_fresh_ns": 56945873.0,
+          "pike_fresh_over_reused": 0.9934866343421945,
+          "pike_reused_ns": 57319214.0,
+          "pike_spans_ns": 77973590.0,
+          "safe_over_pike_reused": 1.3474643424105572,
+          "safex_ns": 77235597.0
+        },
+        {
+          "groups": 0,
+          "index": 32328,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0704601140616328,
+          "pike_fresh_ns": 62659444.0,
+          "pike_fresh_over_reused": 1.0992285350611315,
+          "pike_reused_ns": 57003109.0,
+          "pike_spans_ns": 53251035.0,
+          "safe_over_pike_reused": 1.235185400150718,
+          "safex_ns": 70409408.0
+        },
+        {
+          "groups": 2,
+          "index": 35244,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.7340116076187854,
+          "pike_fresh_ns": 68602465.0,
+          "pike_fresh_over_reused": 1.0808397148506972,
+          "pike_reused_ns": 63471451.0,
+          "pike_spans_ns": 86471999.0,
+          "safe_over_pike_reused": 2.168585243151287,
+          "safex_ns": 137643252.0
+        },
+        {
+          "groups": 4,
+          "index": 46817,
+          "matches": 821,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.74822348790779,
+          "pike_fresh_ns": 59851358.0,
+          "pike_fresh_over_reused": 1.1385631058490207,
+          "pike_reused_ns": 52567449.0,
+          "pike_spans_ns": 70256347.0,
+          "safe_over_pike_reused": 0.9439152164298481,
+          "safex_ns": 49619215.0
+        },
+        {
+          "groups": 0,
+          "index": 11108,
+          "matches": 110295,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9038407363832469,
+          "pike_fresh_ns": 80770549.0,
+          "pike_fresh_over_reused": 0.933875227024253,
+          "pike_reused_ns": 86489658.0,
+          "pike_spans_ns": 95691259.0,
+          "safe_over_pike_reused": 1.6134103802329753,
+          "safex_ns": 139543312.0
+        },
+        {
+          "groups": 0,
+          "index": 55175,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9384971301422016,
+          "pike_fresh_ns": 54836213.0,
+          "pike_fresh_over_reused": 0.9661153397628368,
+          "pike_reused_ns": 56759489.0,
+          "pike_spans_ns": 60479129.0,
+          "safe_over_pike_reused": 2.5349783363976375,
+          "safex_ns": 143884075.0
+        },
+        {
+          "groups": 0,
+          "index": 13296,
+          "matches": 1,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0498078532242046,
+          "pike_fresh_ns": 55557583.0,
+          "pike_fresh_over_reused": 0.8129356833815475,
+          "pike_reused_ns": 68341917.0,
+          "pike_spans_ns": 65099453.0,
+          "safe_over_pike_reused": 1.4413541545812945,
+          "safex_ns": 98504906.0
+        },
+        {
+          "groups": 2,
+          "index": 59672,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1214263285179538,
+          "pike_fresh_ns": 61571728.0,
+          "pike_fresh_over_reused": 0.8419460548016975,
+          "pike_reused_ns": 73130253.0,
+          "pike_spans_ns": 65211821.0,
+          "safe_over_pike_reused": 1.796595247660363,
+          "safex_ns": 131385465.0
+        },
+        {
+          "groups": 1,
+          "index": 51281,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.2278428244451198,
+          "pike_fresh_ns": 74737926.0,
+          "pike_fresh_over_reused": 0.9164112735938156,
+          "pike_reused_ns": 81555005.0,
+          "pike_spans_ns": 66421372.0,
+          "safe_over_pike_reused": 1.0270686513966862,
+          "safex_ns": 83762589.0
+        },
+        {
+          "groups": 1,
+          "index": 21464,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.3078415669895678,
+          "pike_fresh_ns": 88533054.0,
+          "pike_fresh_over_reused": 1.0461753930475826,
+          "pike_reused_ns": 84625441.0,
+          "pike_spans_ns": 64706187.0,
+          "safe_over_pike_reused": 1.8689723578515827,
+          "safex_ns": 158162610.0
+        },
+        {
+          "groups": 0,
+          "index": 21668,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0815191879122044,
+          "pike_fresh_ns": 53869842.0,
+          "pike_fresh_over_reused": 1.0911262414483718,
+          "pike_reused_ns": 49370861.0,
+          "pike_spans_ns": 45649547.0,
+          "safe_over_pike_reused": 2.364286071494682,
+          "safex_ns": 116726839.0
+        },
+        {
+          "groups": 0,
+          "index": 28612,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8839168332775155,
+          "pike_fresh_ns": 59244627.0,
+          "pike_fresh_over_reused": 1.219161311336475,
+          "pike_reused_ns": 48594576.0,
+          "pike_spans_ns": 54976412.0,
+          "safe_over_pike_reused": 0.7283402987197584,
+          "safex_ns": 35393388.0
+        },
+        {
+          "groups": 0,
+          "index": 20272,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.795799798367068,
+          "pike_fresh_ns": 94812611.0,
+          "pike_fresh_over_reused": 1.3570060510555424,
+          "pike_reused_ns": 69868967.0,
+          "pike_spans_ns": 87797166.0,
+          "safe_over_pike_reused": 3.2096372199119534,
+          "safex_ns": 224254037.0
+        },
+        {
+          "groups": 2,
+          "index": 15447,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.3005228040099972,
+          "pike_fresh_ns": 75392628.0,
+          "pike_fresh_over_reused": 0.7466551579416234,
+          "pike_reused_ns": 100973826.0,
+          "pike_spans_ns": 77640950.0,
+          "safe_over_pike_reused": 1.6919491591811129,
+          "safex_ns": 170842580.0
+        },
+        {
+          "groups": 1,
+          "index": 50005,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.058738743228699,
+          "pike_fresh_ns": 50624580.0,
+          "pike_fresh_over_reused": 0.7975492278643279,
+          "pike_reused_ns": 63475179.0,
+          "pike_spans_ns": 59953581.0,
+          "safe_over_pike_reused": 1.1328633039380638,
+          "safex_ns": 71908701.0
+        },
+        {
+          "groups": 0,
+          "index": 14144,
+          "matches": 121321,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.6863801739564493,
+          "pike_fresh_ns": 78753107.0,
+          "pike_fresh_over_reused": 1.0901648117430938,
+          "pike_reused_ns": 72239634.0,
+          "pike_spans_ns": 105247262.0,
+          "safe_over_pike_reused": 1.2878113557441335,
+          "safex_ns": 93031021.0
+        },
+        {
+          "groups": 1,
+          "index": 33134,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1815701917149701,
+          "pike_fresh_ns": 62159626.0,
+          "pike_fresh_over_reused": 0.7637178514900175,
+          "pike_reused_ns": 81390825.0,
+          "pike_spans_ns": 68883614.0,
+          "safe_over_pike_reused": 1.8609032037702038,
+          "safex_ns": 151460447.0
+        },
+        {
+          "groups": 0,
+          "index": 37297,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.045780756202675,
+          "pike_fresh_ns": 59117032.0,
+          "pike_fresh_over_reused": 1.0128013241637317,
+          "pike_reused_ns": 58369821.0,
+          "pike_spans_ns": 55814587.0,
+          "safe_over_pike_reused": 1.82954114250239,
+          "safex_ns": 106789989.0
+        },
+        {
+          "groups": 2,
+          "index": 53640,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0764574607859416,
+          "pike_fresh_ns": 92087016.0,
+          "pike_fresh_over_reused": 0.9883359909474977,
+          "pike_reused_ns": 93173796.0,
+          "pike_spans_ns": 86555948.0,
+          "safe_over_pike_reused": 1.7820191848789761,
+          "safex_ns": 166037492.0
+        },
+        {
+          "groups": 0,
+          "index": 42537,
+          "matches": 107821,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.978364632347624,
+          "pike_fresh_ns": 52446610.0,
+          "pike_fresh_over_reused": 1.0443083784512341,
+          "pike_reused_ns": 50221382.0,
+          "pike_spans_ns": 51331968.0,
+          "safe_over_pike_reused": 0.8215940572881886,
+          "safex_ns": 41261589.0
+        },
+        {
+          "groups": 0,
+          "index": 50273,
+          "matches": 21920,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1046412274578206,
+          "pike_fresh_ns": 61939915.0,
+          "pike_fresh_over_reused": 0.8825399797642453,
+          "pike_reused_ns": 70183693.0,
+          "pike_spans_ns": 63535283.0,
+          "safe_over_pike_reused": 2.738995410230123,
+          "safex_ns": 192232813.0
+        },
+        {
+          "groups": 2,
+          "index": 11898,
+          "matches": 184553,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1145190152994617,
+          "pike_fresh_ns": 92858744.0,
+          "pike_fresh_over_reused": 0.8595263540305685,
+          "pike_reused_ns": 108034784.0,
+          "pike_spans_ns": 96933998.0,
+          "safe_over_pike_reused": 1.4679568110211614,
+          "safex_ns": 158590397.0
+        }
+      ]
+    },
+    {
+      "label": "reverse-1",
+      "elapsed_seconds": 157.2630520169987,
+      "binary_sha256": "d8248d6581292edb23df248d98f3e814273f01b6db4cc168da4a747c86f88ed4",
+      "cpu_before": {
+        "usage_usec": "4114843464",
+        "user_usec": "3029130420",
+        "system_usec": "1085713043",
+        "nice_usec": "0",
+        "nr_periods": "52890",
+        "nr_throttled": "3457",
+        "throttled_usec": "160273616",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      },
+      "cpu_after": {
+        "usage_usec": "4314807175",
+        "user_usec": "3196949981",
+        "system_usec": "1117857194",
+        "nice_usec": "0",
+        "nr_periods": "54463",
+        "nr_throttled": "3490",
+        "throttled_usec": "162911455",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      },
+      "rows": [
+        {
+          "groups": 0,
+          "index": 47243,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8827077603970829,
+          "pike_fresh_ns": 46508041.0,
+          "pike_fresh_over_reused": 0.7845700405442929,
+          "pike_reused_ns": 59278380.0,
+          "pike_spans_ns": 67155159.0,
+          "safe_over_pike_reused": 0.4457102403945587,
+          "safex_ns": 26420981.0
+        },
+        {
+          "groups": 3,
+          "index": 53530,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.3715698057308399,
+          "pike_fresh_ns": 77389829.0,
+          "pike_fresh_over_reused": 1.0293451125398307,
+          "pike_reused_ns": 75183559.0,
+          "pike_spans_ns": 54815700.0,
+          "safe_over_pike_reused": 1.3537758168644292,
+          "safex_ns": 101781684.0
+        },
+        {
+          "groups": 2,
+          "index": 5580,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0976367549510986,
+          "pike_fresh_ns": 91500929.0,
+          "pike_fresh_over_reused": 0.9650103660571987,
+          "pike_reused_ns": 94818597.0,
+          "pike_spans_ns": 86384313.0,
+          "safe_over_pike_reused": 2.5383001817670854,
+          "safex_ns": 240678062.0
+        },
+        {
+          "groups": 0,
+          "index": 33357,
+          "matches": 121321,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9865004515370365,
+          "pike_fresh_ns": 39808294.0,
+          "pike_fresh_over_reused": 0.9003084678103765,
+          "pike_reused_ns": 44216283.0,
+          "pike_spans_ns": 44821351.0,
+          "safe_over_pike_reused": 0.4914951127845821,
+          "safex_ns": 21732087.0
+        },
+        {
+          "groups": 1,
+          "index": 45979,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.2326242733817603,
+          "pike_fresh_ns": 66303170.0,
+          "pike_fresh_over_reused": 0.8142873405017241,
+          "pike_reused_ns": 81424783.0,
+          "pike_spans_ns": 66058072.0,
+          "safe_over_pike_reused": 1.7756793039288787,
+          "safex_ns": 144584302.0
+        },
+        {
+          "groups": 0,
+          "index": 40648,
+          "matches": 121321,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0111988830763987,
+          "pike_fresh_ns": 49981096.0,
+          "pike_fresh_over_reused": 1.1685662934186916,
+          "pike_reused_ns": 42771297.0,
+          "pike_spans_ns": 42297611.0,
+          "safe_over_pike_reused": 0.7427044824008961,
+          "safex_ns": 31766434.0
+        },
+        {
+          "groups": 0,
+          "index": 11755,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1830383686411214,
+          "pike_fresh_ns": 72789567.0,
+          "pike_fresh_over_reused": 0.8260587602163104,
+          "pike_reused_ns": 88116694.0,
+          "pike_spans_ns": 74483378.0,
+          "safe_over_pike_reused": 1.027462423862611,
+          "safex_ns": 90536592.0
+        },
+        {
+          "groups": 0,
+          "index": 10053,
+          "matches": 597981,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.4946320180033046,
+          "pike_fresh_ns": 105050797.0,
+          "pike_fresh_over_reused": 0.8090100112939405,
+          "pike_reused_ns": 129851047.0,
+          "pike_spans_ns": 86878272.0,
+          "safe_over_pike_reused": 0.9096263890733203,
+          "safex_ns": 118115939.0
+        },
+        {
+          "groups": 1,
+          "index": 37329,
+          "matches": 122312,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0210276366456452,
+          "pike_fresh_ns": 74261759.0,
+          "pike_fresh_over_reused": 1.044086088356216,
+          "pike_reused_ns": 71126088.0,
+          "pike_spans_ns": 69661276.0,
+          "safe_over_pike_reused": 0.9905592867697152,
+          "safex_ns": 70454607.0
+        },
+        {
+          "groups": 1,
+          "index": 21256,
+          "matches": 11027,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8790950553278883,
+          "pike_fresh_ns": 62391342.0,
+          "pike_fresh_over_reused": 1.1900269910397987,
+          "pike_reused_ns": 52428510.0,
+          "pike_spans_ns": 59639182.0,
+          "safe_over_pike_reused": 0.7636916059601923,
+          "safex_ns": 40039213.0
+        },
+        {
+          "groups": 0,
+          "index": 45542,
+          "matches": 1037549,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0000742268248202,
+          "pike_fresh_ns": 193834069.0,
+          "pike_fresh_over_reused": 0.9481098992193002,
+          "pike_reused_ns": 204442617.0,
+          "pike_spans_ns": 204427443.0,
+          "safe_over_pike_reused": 1.4448308299634023,
+          "safex_ns": 295384996.0
+        },
+        {
+          "groups": 0,
+          "index": 29999,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.7261886806393894,
+          "pike_fresh_ns": 44405348.0,
+          "pike_fresh_over_reused": 1.0139403431450464,
+          "pike_reused_ns": 43794833.0,
+          "pike_spans_ns": 60307788.0,
+          "safe_over_pike_reused": 1.5282440967408186,
+          "safex_ns": 66929195.0
+        },
+        {
+          "groups": 1,
+          "index": 39871,
+          "matches": 130954,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8796708255291287,
+          "pike_fresh_ns": 57555405.0,
+          "pike_fresh_over_reused": 0.6769853262184132,
+          "pike_reused_ns": 85017212.0,
+          "pike_spans_ns": 96646620.0,
+          "safe_over_pike_reused": 0.7485332029001375,
+          "safex_ns": 63638206.0
+        },
+        {
+          "groups": 0,
+          "index": 52341,
+          "matches": 1,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1837290919292494,
+          "pike_fresh_ns": 42598398.0,
+          "pike_fresh_over_reused": 0.7144695881040298,
+          "pike_reused_ns": 59622409.0,
+          "pike_spans_ns": 50368289.0,
+          "safe_over_pike_reused": 1.476301905211512,
+          "safex_ns": 88020676.0
+        },
+        {
+          "groups": 0,
+          "index": 56711,
+          "matches": 516096,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.5562352795109387,
+          "pike_fresh_ns": 95690950.0,
+          "pike_fresh_over_reused": 1.1847755146315229,
+          "pike_reused_ns": 80767157.0,
+          "pike_spans_ns": 145203226.0,
+          "safe_over_pike_reused": 1.0141486966044875,
+          "safex_ns": 81909907.0
+        },
+        {
+          "groups": 1,
+          "index": 52680,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9265773305070005,
+          "pike_fresh_ns": 42610055.0,
+          "pike_fresh_over_reused": 1.1226650257493338,
+          "pike_reused_ns": 37954380.0,
+          "pike_spans_ns": 40961913.0,
+          "safe_over_pike_reused": 0.4182546520322556,
+          "safex_ns": 15874596.0
+        },
+        {
+          "groups": 1,
+          "index": 11207,
+          "matches": 11027,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1266589366237656,
+          "pike_fresh_ns": 132465697.0,
+          "pike_fresh_over_reused": 1.0146676827818293,
+          "pike_reused_ns": 130550819.0,
+          "pike_spans_ns": 115874303.0,
+          "safe_over_pike_reused": 1.9243628184362445,
+          "safex_ns": 251227142.0
+        },
+        {
+          "groups": 0,
+          "index": 28399,
+          "matches": 110294,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.5958930382444718,
+          "pike_fresh_ns": 57790308.0,
+          "pike_fresh_over_reused": 0.715551805996577,
+          "pike_reused_ns": 80763276.0,
+          "pike_spans_ns": 50606948.0,
+          "safe_over_pike_reused": 0.4777961334802714,
+          "safex_ns": 38588381.0
+        },
+        {
+          "groups": 0,
+          "index": 45474,
+          "matches": 11005,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.2419018911813706,
+          "pike_fresh_ns": 75875937.0,
+          "pike_fresh_over_reused": 1.0535399985562341,
+          "pike_reused_ns": 72019987.0,
+          "pike_spans_ns": 57991688.0,
+          "safe_over_pike_reused": 1.3526431211380252,
+          "safex_ns": 97417340.0
+        },
+        {
+          "groups": 0,
+          "index": 22397,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9551874793966718,
+          "pike_fresh_ns": 69401901.0,
+          "pike_fresh_over_reused": 1.1831023752891254,
+          "pike_reused_ns": 58660943.0,
+          "pike_spans_ns": 61413015.0,
+          "safe_over_pike_reused": 0.42479429626625675,
+          "safex_ns": 24918834.0
+        },
+        {
+          "groups": 1,
+          "index": 16144,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.5563170240218457,
+          "pike_fresh_ns": 63855584.0,
+          "pike_fresh_over_reused": 1.3404451110327835,
+          "pike_reused_ns": 47637597.0,
+          "pike_spans_ns": 85630306.0,
+          "safe_over_pike_reused": 0.550065906976794,
+          "safex_ns": 26203818.0
+        },
+        {
+          "groups": 3,
+          "index": 59659,
+          "matches": 28929,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.2884157985329987,
+          "pike_fresh_ns": 95767742.0,
+          "pike_fresh_over_reused": 1.0779394120959698,
+          "pike_reused_ns": 88843344.0,
+          "pike_spans_ns": 68955491.0,
+          "safe_over_pike_reused": 2.1343714279822694,
+          "safex_ns": 189624695.0
+        },
+        {
+          "groups": 1,
+          "index": 40884,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.2380736945819388,
+          "pike_fresh_ns": 94021853.0,
+          "pike_fresh_over_reused": 1.093030551624628,
+          "pike_reused_ns": 86019419.0,
+          "pike_spans_ns": 69478432.0,
+          "safe_over_pike_reused": 2.16337037803057,
+          "safex_ns": 186091863.0
+        },
+        {
+          "groups": 0,
+          "index": 2203,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.5938118181005186,
+          "pike_fresh_ns": 87490951.0,
+          "pike_fresh_over_reused": 1.647042575088907,
+          "pike_reused_ns": 53120030.0,
+          "pike_spans_ns": 89456000.0,
+          "safe_over_pike_reused": 1.6442071851239541,
+          "safex_ns": 87340335.0
+        },
+        {
+          "groups": 0,
+          "index": 42753,
+          "matches": 74919,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0235719458091623,
+          "pike_fresh_ns": 84867504.0,
+          "pike_fresh_over_reused": 1.4713182541112262,
+          "pike_reused_ns": 57681269.0,
+          "pike_spans_ns": 56352921.0,
+          "safe_over_pike_reused": 1.1519042689577443,
+          "safex_ns": 66443300.0
+        },
+        {
+          "groups": 0,
+          "index": 35989,
+          "matches": 121321,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0943610580969736,
+          "pike_fresh_ns": 57638274.0,
+          "pike_fresh_over_reused": 1.0868708276246863,
+          "pike_reused_ns": 53031393.0,
+          "pike_spans_ns": 48458772.0,
+          "safe_over_pike_reused": 0.5247204236177616,
+          "safex_ns": 27826655.0
+        },
+        {
+          "groups": 0,
+          "index": 30910,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1455481324500543,
+          "pike_fresh_ns": 36335129.0,
+          "pike_fresh_over_reused": 0.9584001476672173,
+          "pike_reused_ns": 37912274.0,
+          "pike_spans_ns": 33095313.0,
+          "safe_over_pike_reused": 0.0028230936503571375,
+          "safex_ns": 107029.9
+        },
+        {
+          "groups": 0,
+          "index": 4132,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9552547654178689,
+          "pike_fresh_ns": 56905764.0,
+          "pike_fresh_over_reused": 1.0261714291526005,
+          "pike_reused_ns": 55454442.0,
+          "pike_spans_ns": 58051992.0,
+          "safe_over_pike_reused": 1.7127450854162414,
+          "safex_ns": 94979323.0
+        },
+        {
+          "groups": 0,
+          "index": 32328,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9658586037792061,
+          "pike_fresh_ns": 59412474.0,
+          "pike_fresh_over_reused": 1.0952634528920646,
+          "pike_reused_ns": 54244916.0,
+          "pike_spans_ns": 56162378.0,
+          "safe_over_pike_reused": 1.1523800682076824,
+          "safex_ns": 62510760.0
+        },
+        {
+          "groups": 2,
+          "index": 35244,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8467373417132681,
+          "pike_fresh_ns": 49930994.0,
+          "pike_fresh_over_reused": 1.0178552473939357,
+          "pike_reused_ns": 49055103.0,
+          "pike_spans_ns": 57934262.0,
+          "safe_over_pike_reused": 1.5339818163260202,
+          "safex_ns": 75249636.0
+        },
+        {
+          "groups": 4,
+          "index": 46817,
+          "matches": 821,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0879249734694598,
+          "pike_fresh_ns": 58456880.0,
+          "pike_fresh_over_reused": 0.9793563251651282,
+          "pike_reused_ns": 59689082.0,
+          "pike_spans_ns": 54865072.0,
+          "safe_over_pike_reused": 1.0773285640412429,
+          "safex_ns": 64304753.0
+        },
+        {
+          "groups": 0,
+          "index": 11108,
+          "matches": 110295,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.297872464839749,
+          "pike_fresh_ns": 90416279.0,
+          "pike_fresh_over_reused": 0.9216376574831103,
+          "pike_reused_ns": 98103933.0,
+          "pike_spans_ns": 75588269.0,
+          "safe_over_pike_reused": 1.3530192923050293,
+          "safex_ns": 132736514.0
+        },
+        {
+          "groups": 0,
+          "index": 55175,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8734780814071339,
+          "pike_fresh_ns": 52440737.0,
+          "pike_fresh_over_reused": 1.1043209360871027,
+          "pike_reused_ns": 47486863.0,
+          "pike_spans_ns": 54365260.0,
+          "safe_over_pike_reused": 2.0359129218537766,
+          "safex_ns": 96679118.0
+        },
+        {
+          "groups": 0,
+          "index": 13296,
+          "matches": 1,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0570783415919212,
+          "pike_fresh_ns": 62851327.0,
+          "pike_fresh_over_reused": 1.0109474368777185,
+          "pike_reused_ns": 62170717.0,
+          "pike_spans_ns": 58813727.0,
+          "safe_over_pike_reused": 2.416538802343232,
+          "safex_ns": 150237950.0
+        },
+        {
+          "groups": 2,
+          "index": 59672,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.2195155041300891,
+          "pike_fresh_ns": 69128395.0,
+          "pike_fresh_over_reused": 0.9165098114235624,
+          "pike_reused_ns": 75425701.0,
+          "pike_spans_ns": 61848907.0,
+          "safe_over_pike_reused": 2.1414931761787668,
+          "safex_ns": 161523624.0
+        },
+        {
+          "groups": 1,
+          "index": 51281,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.2232519193505627,
+          "pike_fresh_ns": 59592797.0,
+          "pike_fresh_over_reused": 0.9255229417345191,
+          "pike_reused_ns": 64388244.0,
+          "pike_spans_ns": 52636945.0,
+          "safe_over_pike_reused": 1.4062558842263193,
+          "safex_ns": 90546347.0
+        },
+        {
+          "groups": 1,
+          "index": 21464,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8702096874726877,
+          "pike_fresh_ns": 75722837.0,
+          "pike_fresh_over_reused": 1.1128509704859377,
+          "pike_reused_ns": 68044005.0,
+          "pike_spans_ns": 78192654.0,
+          "safe_over_pike_reused": 2.582860591465773,
+          "safex_ns": 175748179.0
+        },
+        {
+          "groups": 0,
+          "index": 21668,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.717339689622188,
+          "pike_fresh_ns": 67923864.0,
+          "pike_fresh_over_reused": 1.5977095906024454,
+          "pike_reused_ns": 42513273.0,
+          "pike_spans_ns": 59265190.0,
+          "safe_over_pike_reused": 2.0124518053455915,
+          "safex_ns": 85555913.0
+        },
+        {
+          "groups": 0,
+          "index": 28612,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0117641709146163,
+          "pike_fresh_ns": 44692926.0,
+          "pike_fresh_over_reused": 0.9774491716512983,
+          "pike_reused_ns": 45724041.0,
+          "pike_spans_ns": 45192390.0,
+          "safe_over_pike_reused": 1.1626134706685265,
+          "safex_ns": 53159386.0
+        },
+        {
+          "groups": 0,
+          "index": 20272,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.2253267087261321,
+          "pike_fresh_ns": 110151576.0,
+          "pike_fresh_over_reused": 1.0046350727396005,
+          "pike_reused_ns": 109643371.0,
+          "pike_spans_ns": 89480928.0,
+          "safe_over_pike_reused": 1.2634893266825953,
+          "safex_ns": 138533229.0
+        },
+        {
+          "groups": 2,
+          "index": 15447,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.289671215539888,
+          "pike_fresh_ns": 88735441.0,
+          "pike_fresh_over_reused": 1.14093465607121,
+          "pike_reused_ns": 77774341.0,
+          "pike_spans_ns": 60305557.0,
+          "safe_over_pike_reused": 2.5676888988361855,
+          "safex_ns": 199700312.0
+        },
+        {
+          "groups": 1,
+          "index": 50005,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0016033686068835,
+          "pike_fresh_ns": 55665971.0,
+          "pike_fresh_over_reused": 1.1653723126353088,
+          "pike_reused_ns": 47766684.0,
+          "pike_spans_ns": 47690219.0,
+          "safe_over_pike_reused": 1.3115763070344175,
+          "safex_ns": 62649651.0
+        },
+        {
+          "groups": 0,
+          "index": 14144,
+          "matches": 121321,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.7967982399359193,
+          "pike_fresh_ns": 51073355.0,
+          "pike_fresh_over_reused": 0.9162220641487685,
+          "pike_reused_ns": 55743424.0,
+          "pike_spans_ns": 69959271.0,
+          "safe_over_pike_reused": 1.820255497760597,
+          "safex_ns": 101467274.0
+        },
+        {
+          "groups": 1,
+          "index": 33134,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9259201584372295,
+          "pike_fresh_ns": 62509880.0,
+          "pike_fresh_over_reused": 0.9994272508216911,
+          "pike_reused_ns": 62545703.0,
+          "pike_spans_ns": 67549780.0,
+          "safe_over_pike_reused": 2.632740413837862,
+          "safex_ns": 164666600.0
+        },
+        {
+          "groups": 0,
+          "index": 37297,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0176792422597916,
+          "pike_fresh_ns": 70532375.0,
+          "pike_fresh_over_reused": 1.236102638104363,
+          "pike_reused_ns": 57060290.0,
+          "pike_spans_ns": 56069032.0,
+          "safe_over_pike_reused": 1.484744890010198,
+          "safex_ns": 84719974.0
+        },
+        {
+          "groups": 2,
+          "index": 53640,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.3173096297353937,
+          "pike_fresh_ns": 88774830.0,
+          "pike_fresh_over_reused": 0.9237895329216483,
+          "pike_reused_ns": 96098545.0,
+          "pike_spans_ns": 72950613.0,
+          "safe_over_pike_reused": 2.3977051993867335,
+          "safex_ns": 230415981.0
+        },
+        {
+          "groups": 0,
+          "index": 42537,
+          "matches": 107821,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9981432851909413,
+          "pike_fresh_ns": 66624671.0,
+          "pike_fresh_over_reused": 1.0731812902172144,
+          "pike_reused_ns": 62081469.0,
+          "pike_spans_ns": 62196951.0,
+          "safe_over_pike_reused": 1.1370737216285909,
+          "safex_ns": 70591207.0
+        },
+        {
+          "groups": 0,
+          "index": 50273,
+          "matches": 21920,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.41270896189844464,
+          "pike_fresh_ns": 72156946.0,
+          "pike_fresh_over_reused": 1.0786432204710752,
+          "pike_reused_ns": 66896027.0,
+          "pike_spans_ns": 162090076.0,
+          "safe_over_pike_reused": 2.9532058308933653,
+          "safex_ns": 197557737.0
+        },
+        {
+          "groups": 2,
+          "index": 11898,
+          "matches": 184553,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.264038827871066,
+          "pike_fresh_ns": 124074202.0,
+          "pike_fresh_over_reused": 0.9617875678946354,
+          "pike_reused_ns": 129003749.0,
+          "pike_spans_ns": 102056793.0,
+          "safe_over_pike_reused": 1.20710705081912,
+          "safex_ns": 155721335.0
+        }
+      ]
+    },
+    {
+      "label": "reverse-2",
+      "elapsed_seconds": 151.9297343699982,
+      "binary_sha256": "d8248d6581292edb23df248d98f3e814273f01b6db4cc168da4a747c86f88ed4",
+      "cpu_before": {
+        "usage_usec": "4314818515",
+        "user_usec": "3196958129",
+        "system_usec": "1117860386",
+        "nice_usec": "0",
+        "nr_periods": "54463",
+        "nr_throttled": "3490",
+        "throttled_usec": "162911455",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      },
+      "cpu_after": {
+        "usage_usec": "4498710076",
+        "user_usec": "3357724422",
+        "system_usec": "1140985653",
+        "nice_usec": "0",
+        "nr_periods": "55982",
+        "nr_throttled": "3520",
+        "throttled_usec": "165189698",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      },
+      "rows": [
+        {
+          "groups": 0,
+          "index": 47243,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0438715212163423,
+          "pike_fresh_ns": 53431620.0,
+          "pike_fresh_over_reused": 0.9874017054126157,
+          "pike_reused_ns": 54113356.0,
+          "pike_spans_ns": 51839096.0,
+          "safe_over_pike_reused": 0.4728222178642921,
+          "safex_ns": 25585997.0
+        },
+        {
+          "groups": 3,
+          "index": 53530,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1178426698771888,
+          "pike_fresh_ns": 50941012.0,
+          "pike_fresh_over_reused": 0.9674455347435664,
+          "pike_reused_ns": 52655173.0,
+          "pike_spans_ns": 47104279.0,
+          "safe_over_pike_reused": 1.8590470873583493,
+          "safex_ns": 97888446.0
+        },
+        {
+          "groups": 2,
+          "index": 5580,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1845386795070358,
+          "pike_fresh_ns": 100107293.0,
+          "pike_fresh_over_reused": 1.0936766062355128,
+          "pike_reused_ns": 91532810.0,
+          "pike_spans_ns": 77272960.0,
+          "safe_over_pike_reused": 3.108451636085465,
+          "safex_ns": 284525313.0
+        },
+        {
+          "groups": 0,
+          "index": 33357,
+          "matches": 121321,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.4203042742547214,
+          "pike_fresh_ns": 59301479.0,
+          "pike_fresh_over_reused": 0.9280972332421238,
+          "pike_reused_ns": 63895761.0,
+          "pike_spans_ns": 44987375.0,
+          "safe_over_pike_reused": 0.3581579065941479,
+          "safex_ns": 22884772.0
+        },
+        {
+          "groups": 1,
+          "index": 45979,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9452586867073948,
+          "pike_fresh_ns": 83920304.0,
+          "pike_fresh_over_reused": 1.253358460550424,
+          "pike_reused_ns": 66956347.0,
+          "pike_spans_ns": 70833887.0,
+          "safe_over_pike_reused": 1.8722164009335813,
+          "safex_ns": 125356771.0
+        },
+        {
+          "groups": 0,
+          "index": 40648,
+          "matches": 121321,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0196425655605164,
+          "pike_fresh_ns": 59932648.0,
+          "pike_fresh_over_reused": 1.0496113956176238,
+          "pike_reused_ns": 57099845.0,
+          "pike_spans_ns": 55999864.0,
+          "safe_over_pike_reused": 0.638302643378454,
+          "safex_ns": 36446982.0
+        },
+        {
+          "groups": 0,
+          "index": 11755,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0954580030826764,
+          "pike_fresh_ns": 68988031.0,
+          "pike_fresh_over_reused": 0.9072705905966183,
+          "pike_reused_ns": 76039091.0,
+          "pike_spans_ns": 69413059.0,
+          "safe_over_pike_reused": 1.2543272117758484,
+          "safex_ns": 95377901.0
+        },
+        {
+          "groups": 0,
+          "index": 10053,
+          "matches": 597981,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.4870186970025183,
+          "pike_fresh_ns": 92917014.0,
+          "pike_fresh_over_reused": 0.5281375276121583,
+          "pike_reused_ns": 175933368.0,
+          "pike_spans_ns": 118312815.0,
+          "safe_over_pike_reused": 0.7835436368159564,
+          "safex_ns": 137851471.0
+        },
+        {
+          "groups": 1,
+          "index": 37329,
+          "matches": 122312,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1704842423910897,
+          "pike_fresh_ns": 63278561.0,
+          "pike_fresh_over_reused": 0.9970607625293272,
+          "pike_reused_ns": 63465100.0,
+          "pike_spans_ns": 54221234.0,
+          "safe_over_pike_reused": 0.9303079172647644,
+          "safex_ns": 59042085.0
+        },
+        {
+          "groups": 1,
+          "index": 21256,
+          "matches": 11027,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.7304015994604813,
+          "pike_fresh_ns": 70296018.0,
+          "pike_fresh_over_reused": 1.0986509911495133,
+          "pike_reused_ns": 63983939.0,
+          "pike_spans_ns": 87601039.0,
+          "safe_over_pike_reused": 0.574250860047863,
+          "safex_ns": 36742832.0
+        },
+        {
+          "groups": 0,
+          "index": 45542,
+          "matches": 1037549,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9910524196515295,
+          "pike_fresh_ns": 191923670.0,
+          "pike_fresh_over_reused": 0.9848704429297761,
+          "pike_reused_ns": 194871997.0,
+          "pike_spans_ns": 196631372.0,
+          "safe_over_pike_reused": 1.4781486177308483,
+          "safex_ns": 288049773.0
+        },
+        {
+          "groups": 0,
+          "index": 29999,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.188543862370219,
+          "pike_fresh_ns": 53825743.0,
+          "pike_fresh_over_reused": 0.842627924612353,
+          "pike_reused_ns": 63878423.0,
+          "pike_spans_ns": 53745112.0,
+          "safe_over_pike_reused": 1.515169198838863,
+          "safex_ns": 96786619.0
+        },
+        {
+          "groups": 1,
+          "index": 39871,
+          "matches": 130954,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9920992588645701,
+          "pike_fresh_ns": 63054169.0,
+          "pike_fresh_over_reused": 1.0158606690265728,
+          "pike_reused_ns": 62069702.0,
+          "pike_spans_ns": 62564004.0,
+          "safe_over_pike_reused": 0.8220517797878263,
+          "safex_ns": 51024509.0
+        },
+        {
+          "groups": 0,
+          "index": 52341,
+          "matches": 1,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.278686471417907,
+          "pike_fresh_ns": 74253722.0,
+          "pike_fresh_over_reused": 0.8671669885689997,
+          "pike_reused_ns": 85627939.0,
+          "pike_spans_ns": 66965547.0,
+          "safe_over_pike_reused": 0.9737762110565338,
+          "safex_ns": 83382450.0
+        },
+        {
+          "groups": 0,
+          "index": 56711,
+          "matches": 516096,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.7923650955362064,
+          "pike_fresh_ns": 71298205.0,
+          "pike_fresh_over_reused": 0.9219697208727821,
+          "pike_reused_ns": 77332480.0,
+          "pike_spans_ns": 97597030.0,
+          "safe_over_pike_reused": 1.3665203029826536,
+          "safex_ns": 105676404.0
+        },
+        {
+          "groups": 1,
+          "index": 52680,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.052708712034617,
+          "pike_fresh_ns": 41519096.0,
+          "pike_fresh_over_reused": 0.8879728748322155,
+          "pike_reused_ns": 46757167.0,
+          "pike_spans_ns": 44416054.0,
+          "safe_over_pike_reused": 0.4015087569355945,
+          "safex_ns": 18773412.0
+        },
+        {
+          "groups": 1,
+          "index": 11207,
+          "matches": 11027,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.80933219352295,
+          "pike_fresh_ns": 105850944.0,
+          "pike_fresh_over_reused": 0.8945485111105949,
+          "pike_reused_ns": 118328903.0,
+          "pike_spans_ns": 146205605.0,
+          "safe_over_pike_reused": 1.933528750790498,
+          "safex_ns": 228792336.0
+        },
+        {
+          "groups": 0,
+          "index": 28399,
+          "matches": 110294,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0210542033980174,
+          "pike_fresh_ns": 46695434.0,
+          "pike_fresh_over_reused": 1.0225989978644863,
+          "pike_reused_ns": 45663485.0,
+          "pike_spans_ns": 44721901.0,
+          "safe_over_pike_reused": 0.6254294213418008,
+          "safex_ns": 28559287.0
+        },
+        {
+          "groups": 0,
+          "index": 45474,
+          "matches": 11005,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8683468210765111,
+          "pike_fresh_ns": 64439507.0,
+          "pike_fresh_over_reused": 1.0384918565515906,
+          "pike_reused_ns": 62051047.0,
+          "pike_spans_ns": 71458829.0,
+          "safe_over_pike_reused": 1.5618803015523655,
+          "safex_ns": 96916308.0
+        },
+        {
+          "groups": 0,
+          "index": 22397,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1433823713036062,
+          "pike_fresh_ns": 50860448.0,
+          "pike_fresh_over_reused": 0.8168058425610488,
+          "pike_reused_ns": 62267488.0,
+          "pike_spans_ns": 54459024.0,
+          "safe_over_pike_reused": 0.3697569267608804,
+          "safex_ns": 23023835.0
+        },
+        {
+          "groups": 1,
+          "index": 16144,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9879769849714775,
+          "pike_fresh_ns": 49731944.0,
+          "pike_fresh_over_reused": 0.9720486444712443,
+          "pike_reused_ns": 51161991.0,
+          "pike_spans_ns": 51784598.0,
+          "safe_over_pike_reused": 0.45617210245003953,
+          "safex_ns": 23338673.0
+        },
+        {
+          "groups": 3,
+          "index": 59659,
+          "matches": 28929,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.041179704920071,
+          "pike_fresh_ns": 90048756.0,
+          "pike_fresh_over_reused": 1.1400515951055066,
+          "pike_reused_ns": 78986562.0,
+          "pike_spans_ns": 75862564.0,
+          "safe_over_pike_reused": 1.6299336841626302,
+          "safex_ns": 128742858.0
+        },
+        {
+          "groups": 1,
+          "index": 40884,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.295817094521026,
+          "pike_fresh_ns": 84912745.0,
+          "pike_fresh_over_reused": 0.9846456370737167,
+          "pike_reused_ns": 86236857.0,
+          "pike_spans_ns": 66550177.0,
+          "safe_over_pike_reused": 1.8793806689870434,
+          "safex_ns": 162071882.0
+        },
+        {
+          "groups": 0,
+          "index": 2203,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.887680693037617,
+          "pike_fresh_ns": 53249235.0,
+          "pike_fresh_over_reused": 1.0681441421953166,
+          "pike_reused_ns": 49852106.0,
+          "pike_spans_ns": 56159953.0,
+          "safe_over_pike_reused": 1.9143638184513208,
+          "safex_ns": 95435068.0
+        },
+        {
+          "groups": 0,
+          "index": 42753,
+          "matches": 74919,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8726615732084458,
+          "pike_fresh_ns": 51324025.0,
+          "pike_fresh_over_reused": 0.9715376004214159,
+          "pike_reused_ns": 52827626.0,
+          "pike_spans_ns": 60536212.0,
+          "safe_over_pike_reused": 1.098159228279537,
+          "safex_ns": 58013145.0
+        },
+        {
+          "groups": 0,
+          "index": 35989,
+          "matches": 121321,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.7013159910054986,
+          "pike_fresh_ns": 55142356.0,
+          "pike_fresh_over_reused": 1.2851175229847105,
+          "pike_reused_ns": 42908415.0,
+          "pike_spans_ns": 61182713.0,
+          "safe_over_pike_reused": 0.7860444623741054,
+          "safex_ns": 33727922.0
+        },
+        {
+          "groups": 0,
+          "index": 30910,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9020048662058325,
+          "pike_fresh_ns": 33275709.0,
+          "pike_fresh_over_reused": 1.0180703249944723,
+          "pike_reused_ns": 32685079.0,
+          "pike_spans_ns": 36236034.0,
+          "safe_over_pike_reused": 0.0025772361347716696,
+          "safex_ns": 84237.16666666667
+        },
+        {
+          "groups": 0,
+          "index": 4132,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9402542288151495,
+          "pike_fresh_ns": 53966074.0,
+          "pike_fresh_over_reused": 0.8162791486325732,
+          "pike_reused_ns": 66112278.0,
+          "pike_spans_ns": 70313194.0,
+          "safe_over_pike_reused": 1.1000014248488004,
+          "safex_ns": 72723600.0
+        },
+        {
+          "groups": 0,
+          "index": 32328,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9348386487623951,
+          "pike_fresh_ns": 55401328.0,
+          "pike_fresh_over_reused": 0.982530198290591,
+          "pike_reused_ns": 56386387.0,
+          "pike_spans_ns": 60316705.0,
+          "safe_over_pike_reused": 1.3101182560251643,
+          "safex_ns": 73872835.0
+        },
+        {
+          "groups": 2,
+          "index": 35244,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1399467068420295,
+          "pike_fresh_ns": 56554071.0,
+          "pike_fresh_over_reused": 1.0406407095764476,
+          "pike_reused_ns": 54345434.0,
+          "pike_spans_ns": 47673662.0,
+          "safe_over_pike_reused": 1.3403908044970254,
+          "safex_ns": 72844120.0
+        },
+        {
+          "groups": 4,
+          "index": 46817,
+          "matches": 821,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0710265219447768,
+          "pike_fresh_ns": 54429821.0,
+          "pike_fresh_over_reused": 0.9823568100598289,
+          "pike_reused_ns": 55407384.0,
+          "pike_spans_ns": 51732971.0,
+          "safe_over_pike_reused": 0.8755699420856975,
+          "safex_ns": 48513040.0
+        },
+        {
+          "groups": 0,
+          "index": 11108,
+          "matches": 110295,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1405553461804239,
+          "pike_fresh_ns": 65054622.0,
+          "pike_fresh_over_reused": 0.8737180927862176,
+          "pike_reused_ns": 74457222.0,
+          "pike_spans_ns": 65281551.0,
+          "safe_over_pike_reused": 1.5345072906426727,
+          "safex_ns": 114255150.0
+        },
+        {
+          "groups": 0,
+          "index": 55175,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.110802805445491,
+          "pike_fresh_ns": 81767737.0,
+          "pike_fresh_over_reused": 1.395420453849641,
+          "pike_reused_ns": 58597204.0,
+          "pike_spans_ns": 52752121.0,
+          "safe_over_pike_reused": 1.621996418122612,
+          "safex_ns": 95044455.0
+        },
+        {
+          "groups": 0,
+          "index": 13296,
+          "matches": 1,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.7909178395024835,
+          "pike_fresh_ns": 64129795.0,
+          "pike_fresh_over_reused": 1.1364968843351364,
+          "pike_reused_ns": 56427603.0,
+          "pike_spans_ns": 71344456.0,
+          "safe_over_pike_reused": 1.7667516374920267,
+          "safex_ns": 99693560.0
+        },
+        {
+          "groups": 2,
+          "index": 59672,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.283453726520637,
+          "pike_fresh_ns": 68613412.0,
+          "pike_fresh_over_reused": 0.8464252395229769,
+          "pike_reused_ns": 81062578.0,
+          "pike_spans_ns": 63159720.0,
+          "safe_over_pike_reused": 1.4800339436527665,
+          "safex_ns": 119975367.0
+        },
+        {
+          "groups": 1,
+          "index": 51281,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8902969470549205,
+          "pike_fresh_ns": 55517647.0,
+          "pike_fresh_over_reused": 1.1118746961841854,
+          "pike_reused_ns": 49931568.0,
+          "pike_spans_ns": 56084173.0,
+          "safe_over_pike_reused": 1.5717299725095755,
+          "safex_ns": 78478942.0
+        },
+        {
+          "groups": 1,
+          "index": 21464,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.036827138407539,
+          "pike_fresh_ns": 119398259.0,
+          "pike_fresh_over_reused": 1.5219915950676453,
+          "pike_reused_ns": 78448698.0,
+          "pike_spans_ns": 75662273.0,
+          "safe_over_pike_reused": 1.8010480428878501,
+          "safex_ns": 141289874.0
+        },
+        {
+          "groups": 0,
+          "index": 21668,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8694137138375753,
+          "pike_fresh_ns": 44054817.0,
+          "pike_fresh_over_reused": 1.0271147291335314,
+          "pike_reused_ns": 42891817.0,
+          "pike_spans_ns": 49334185.0,
+          "safe_over_pike_reused": 1.438174465772807,
+          "safex_ns": 61685916.0
+        },
+        {
+          "groups": 0,
+          "index": 28612,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.6242190053266614,
+          "pike_fresh_ns": 43880006.0,
+          "pike_fresh_over_reused": 1.081840188212554,
+          "pike_reused_ns": 40560525.0,
+          "pike_spans_ns": 64978036.0,
+          "safe_over_pike_reused": 0.9046879693988182,
+          "safex_ns": 36694619.0
+        },
+        {
+          "groups": 0,
+          "index": 20272,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8757837927517774,
+          "pike_fresh_ns": 103021327.0,
+          "pike_fresh_over_reused": 1.347437838491657,
+          "pike_reused_ns": 76457202.0,
+          "pike_spans_ns": 87301458.0,
+          "safe_over_pike_reused": 1.8192954798424352,
+          "safex_ns": 139098242.0
+        },
+        {
+          "groups": 2,
+          "index": 15447,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.5004675502688254,
+          "pike_fresh_ns": 80070548.0,
+          "pike_fresh_over_reused": 0.814249303939572,
+          "pike_reused_ns": 98336649.0,
+          "pike_spans_ns": 65537338.0,
+          "safe_over_pike_reused": 1.8119596286019468,
+          "safex_ns": 178182038.0
+        },
+        {
+          "groups": 1,
+          "index": 50005,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.169933649723386,
+          "pike_fresh_ns": 55553133.0,
+          "pike_fresh_over_reused": 0.8858245481927711,
+          "pike_reused_ns": 62713472.0,
+          "pike_spans_ns": 53604298.0,
+          "safe_over_pike_reused": 1.3610672360796736,
+          "safex_ns": 85357252.0
+        },
+        {
+          "groups": 0,
+          "index": 14144,
+          "matches": 121321,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.5306098266354915,
+          "pike_fresh_ns": 67899179.0,
+          "pike_fresh_over_reused": 0.7462428690081523,
+          "pike_reused_ns": 90988044.0,
+          "pike_spans_ns": 59445616.0,
+          "safe_over_pike_reused": 1.3202336891646995,
+          "safex_ns": 120125481.0
+        },
+        {
+          "groups": 1,
+          "index": 33134,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.15854610839132,
+          "pike_fresh_ns": 71151343.0,
+          "pike_fresh_over_reused": 0.8409947473984322,
+          "pike_reused_ns": 84603790.0,
+          "pike_spans_ns": 73025829.0,
+          "safe_over_pike_reused": 1.9384464336644966,
+          "safex_ns": 163999915.0
+        },
+        {
+          "groups": 0,
+          "index": 37297,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8816540565213055,
+          "pike_fresh_ns": 59678234.0,
+          "pike_fresh_over_reused": 1.0442086184090014,
+          "pike_reused_ns": 57151639.0,
+          "pike_spans_ns": 64823202.0,
+          "safe_over_pike_reused": 1.7241065125008925,
+          "safex_ns": 98535513.0
+        },
+        {
+          "groups": 2,
+          "index": 53640,
+          "matches": 0,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1915330506576378,
+          "pike_fresh_ns": 80019012.0,
+          "pike_fresh_over_reused": 0.8862938218144856,
+          "pike_reused_ns": 90284971.0,
+          "pike_spans_ns": 75772108.0,
+          "safe_over_pike_reused": 2.3307398193659496,
+          "safex_ns": 210430777.0
+        },
+        {
+          "groups": 0,
+          "index": 42537,
+          "matches": 107821,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0112887773333226,
+          "pike_fresh_ns": 61786187.0,
+          "pike_fresh_over_reused": 1.074150607190713,
+          "pike_reused_ns": 57520972.0,
+          "pike_spans_ns": 56878879.0,
+          "safe_over_pike_reused": 0.8214976791421397,
+          "safex_ns": 47253345.0
+        },
+        {
+          "groups": 0,
+          "index": 50273,
+          "matches": 21920,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1522827167872536,
+          "pike_fresh_ns": 56576456.0,
+          "pike_fresh_over_reused": 0.9180520525606527,
+          "pike_reused_ns": 61626632.0,
+          "pike_spans_ns": 53482215.0,
+          "safe_over_pike_reused": 4.294233213978009,
+          "safex_ns": 264639130.0
+        },
+        {
+          "groups": 2,
+          "index": 11898,
+          "matches": 184553,
+          "order": [
+            3,
+            2,
+            1,
+            0
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.2384899231203172,
+          "pike_fresh_ns": 98400560.0,
+          "pike_fresh_over_reused": 1.007569362717848,
+          "pike_reused_ns": 97661326.0,
+          "pike_spans_ns": 78855164.0,
+          "safe_over_pike_reused": 1.912466619591055,
+          "safex_ns": 186774026.0
+        }
+      ]
+    },
+    {
+      "label": "forward-2",
+      "elapsed_seconds": 158.48970618599924,
+      "binary_sha256": "d8248d6581292edb23df248d98f3e814273f01b6db4cc168da4a747c86f88ed4",
+      "cpu_before": {
+        "usage_usec": "4498719911",
+        "user_usec": "3357730163",
+        "system_usec": "1140989747",
+        "nice_usec": "0",
+        "nr_periods": "55983",
+        "nr_throttled": "3520",
+        "throttled_usec": "165189698",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      },
+      "cpu_after": {
+        "usage_usec": "4700438960",
+        "user_usec": "3526683868",
+        "system_usec": "1173755091",
+        "nice_usec": "0",
+        "nr_periods": "57567",
+        "nr_throttled": "3563",
+        "throttled_usec": "168643059",
+        "nr_bursts": "0",
+        "burst_usec": "0"
+      },
+      "rows": [
+        {
+          "groups": 0,
+          "index": 47243,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.881560334930133,
+          "pike_fresh_ns": 46466657.0,
+          "pike_fresh_over_reused": 0.8058282028252667,
+          "pike_reused_ns": 57663230.0,
+          "pike_spans_ns": 65410418.0,
+          "safe_over_pike_reused": 0.39921015524104353,
+          "safex_ns": 23019747.0
+        },
+        {
+          "groups": 3,
+          "index": 53530,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.040011695912725,
+          "pike_fresh_ns": 57879808.0,
+          "pike_fresh_over_reused": 1.0693143776593694,
+          "pike_reused_ns": 54127962.0,
+          "pike_spans_ns": 52045532.0,
+          "safe_over_pike_reused": 1.666927031171061,
+          "safex_ns": 90227363.0
+        },
+        {
+          "groups": 2,
+          "index": 5580,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9406469454239196,
+          "pike_fresh_ns": 93385576.0,
+          "pike_fresh_over_reused": 1.1133719709235317,
+          "pike_reused_ns": 83876349.0,
+          "pike_spans_ns": 89168789.0,
+          "safe_over_pike_reused": 3.0856978169138003,
+          "safex_ns": 258817067.0
+        },
+        {
+          "groups": 0,
+          "index": 33357,
+          "matches": 121321,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.7827637761667394,
+          "pike_fresh_ns": 54019547.0,
+          "pike_fresh_over_reused": 0.971846178883588,
+          "pike_reused_ns": 55584462.0,
+          "pike_spans_ns": 71010519.0,
+          "safe_over_pike_reused": 0.4488698838175316,
+          "safex_ns": 24950191.0
+        },
+        {
+          "groups": 1,
+          "index": 45979,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0683308881083706,
+          "pike_fresh_ns": 68371243.0,
+          "pike_fresh_over_reused": 1.039593246504167,
+          "pike_reused_ns": 65767302.0,
+          "pike_spans_ns": 61560798.0,
+          "safe_over_pike_reused": 2.929483651313536,
+          "safex_ns": 192664236.0
+        },
+        {
+          "groups": 0,
+          "index": 40648,
+          "matches": 121321,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.7387249049808704,
+          "pike_fresh_ns": 54267718.0,
+          "pike_fresh_over_reused": 1.1905868556579913,
+          "pike_reused_ns": 45580646.0,
+          "pike_spans_ns": 61701786.0,
+          "safe_over_pike_reused": 0.5894259155519648,
+          "safex_ns": 26866414.0
+        },
+        {
+          "groups": 0,
+          "index": 11755,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9169657588771836,
+          "pike_fresh_ns": 72861140.0,
+          "pike_fresh_over_reused": 0.9801777949589462,
+          "pike_reused_ns": 74334616.0,
+          "pike_spans_ns": 81065858.0,
+          "safe_over_pike_reused": 1.934516847440229,
+          "safex_ns": 143801567.0
+        },
+        {
+          "groups": 0,
+          "index": 10053,
+          "matches": 597981,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.2997568736622358,
+          "pike_fresh_ns": 132685797.0,
+          "pike_fresh_over_reused": 0.8821224611840692,
+          "pike_reused_ns": 150416527.0,
+          "pike_spans_ns": 115726664.0,
+          "safe_over_pike_reused": 0.6116915530166442,
+          "safex_ns": 92008519.0
+        },
+        {
+          "groups": 1,
+          "index": 37329,
+          "matches": 122312,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.4007974784377335,
+          "pike_fresh_ns": 76261241.0,
+          "pike_fresh_over_reused": 0.8851472777068758,
+          "pike_reused_ns": 86156556.0,
+          "pike_spans_ns": 61505362.0,
+          "safe_over_pike_reused": 0.6313882486203372,
+          "safex_ns": 54398237.0
+        },
+        {
+          "groups": 1,
+          "index": 21256,
+          "matches": 11027,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.987370510436957,
+          "pike_fresh_ns": 54227360.0,
+          "pike_fresh_over_reused": 0.8727223240412072,
+          "pike_reused_ns": 62135869.0,
+          "pike_spans_ns": 62930651.0,
+          "safe_over_pike_reused": 0.5625810109777333,
+          "safex_ns": 34956460.0
+        },
+        {
+          "groups": 0,
+          "index": 45542,
+          "matches": 1037549,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0995324867277478,
+          "pike_fresh_ns": 211208966.0,
+          "pike_fresh_over_reused": 1.1342836619362726,
+          "pike_reused_ns": 186204715.0,
+          "pike_spans_ns": 169348989.0,
+          "safe_over_pike_reused": 1.7519539287713526,
+          "safex_ns": 326222082.0
+        },
+        {
+          "groups": 0,
+          "index": 29999,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8715378780016142,
+          "pike_fresh_ns": 59526557.0,
+          "pike_fresh_over_reused": 1.1859978765963284,
+          "pike_reused_ns": 50191116.0,
+          "pike_spans_ns": 57589139.0,
+          "safe_over_pike_reused": 1.7978167490836425,
+          "safex_ns": 90234429.0
+        },
+        {
+          "groups": 1,
+          "index": 39871,
+          "matches": 130954,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.24222260341321,
+          "pike_fresh_ns": 59922779.0,
+          "pike_fresh_over_reused": 0.7972456254805022,
+          "pike_reused_ns": 75162255.0,
+          "pike_spans_ns": 60506269.0,
+          "safe_over_pike_reused": 0.8387701646258484,
+          "safex_ns": 63043857.0
+        },
+        {
+          "groups": 0,
+          "index": 52341,
+          "matches": 1,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0715232373721284,
+          "pike_fresh_ns": 56456633.0,
+          "pike_fresh_over_reused": 0.9512696137552691,
+          "pike_reused_ns": 59348719.0,
+          "pike_spans_ns": 55387244.0,
+          "safe_over_pike_reused": 1.39036669013867,
+          "safex_ns": 82516482.0
+        },
+        {
+          "groups": 0,
+          "index": 56711,
+          "matches": 516096,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.042244071230971,
+          "pike_fresh_ns": 76014409.0,
+          "pike_fresh_over_reused": 0.8850128134877956,
+          "pike_reused_ns": 85890744.0,
+          "pike_spans_ns": 82409434.0,
+          "safe_over_pike_reused": 1.7787071445090754,
+          "safex_ns": 152774480.0
+        },
+        {
+          "groups": 1,
+          "index": 52680,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.075511016734928,
+          "pike_fresh_ns": 37457927.0,
+          "pike_fresh_over_reused": 1.0068625268707532,
+          "pike_reused_ns": 37202623.0,
+          "pike_spans_ns": 34590648.0,
+          "safe_over_pike_reused": 0.4161195838261189,
+          "safex_ns": 15480740.0
+        },
+        {
+          "groups": 1,
+          "index": 11207,
+          "matches": 11027,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.3524312431822019,
+          "pike_fresh_ns": 110411136.0,
+          "pike_fresh_over_reused": 0.8731637484520601,
+          "pike_reused_ns": 126449519.0,
+          "pike_spans_ns": 93497928.0,
+          "safe_over_pike_reused": 1.9055845756123437,
+          "safex_ns": 240960253.0
+        },
+        {
+          "groups": 0,
+          "index": 28399,
+          "matches": 110294,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.919767194347856,
+          "pike_fresh_ns": 38713583.0,
+          "pike_fresh_over_reused": 0.9942789435267927,
+          "pike_reused_ns": 38936340.0,
+          "pike_spans_ns": 42332821.0,
+          "safe_over_pike_reused": 0.6585340070484282,
+          "safex_ns": 25640904.0
+        },
+        {
+          "groups": 0,
+          "index": 45474,
+          "matches": 11005,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8421032260382249,
+          "pike_fresh_ns": 76206311.0,
+          "pike_fresh_over_reused": 1.331296844949762,
+          "pike_reused_ns": 57242163.0,
+          "pike_spans_ns": 67975233.0,
+          "safe_over_pike_reused": 1.4707137813782474,
+          "safex_ns": 84186838.0
+        },
+        {
+          "groups": 0,
+          "index": 22397,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.022524516222597,
+          "pike_fresh_ns": 78342318.0,
+          "pike_fresh_over_reused": 1.5252373066834977,
+          "pike_reused_ns": 51364019.0,
+          "pike_spans_ns": 50232555.0,
+          "safe_over_pike_reused": 0.5081346924974854,
+          "safex_ns": 26099840.0
+        },
+        {
+          "groups": 1,
+          "index": 16144,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8744750395170899,
+          "pike_fresh_ns": 39964484.0,
+          "pike_fresh_over_reused": 1.0198639343844784,
+          "pike_reused_ns": 39186094.0,
+          "pike_spans_ns": 44810992.0,
+          "safe_over_pike_reused": 0.5593164758906565,
+          "safex_ns": 21917428.0
+        },
+        {
+          "groups": 3,
+          "index": 59659,
+          "matches": 28929,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.3437083284805726,
+          "pike_fresh_ns": 80596597.0,
+          "pike_fresh_over_reused": 0.8571448185407359,
+          "pike_reused_ns": 94029148.0,
+          "pike_spans_ns": 69977350.0,
+          "safe_over_pike_reused": 1.6314267784283232,
+          "safex_ns": 153401670.0
+        },
+        {
+          "groups": 1,
+          "index": 40884,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.3818035698267406,
+          "pike_fresh_ns": 64709493.0,
+          "pike_fresh_over_reused": 0.8888585915449312,
+          "pike_reused_ns": 72800661.0,
+          "pike_spans_ns": 52685246.0,
+          "safe_over_pike_reused": 2.361739394096985,
+          "safex_ns": 171936189.0
+        },
+        {
+          "groups": 0,
+          "index": 2203,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.0380722796849635,
+          "pike_fresh_ns": 61465952.0,
+          "pike_fresh_over_reused": 0.7847118414610701,
+          "pike_reused_ns": 78329329.0,
+          "pike_spans_ns": 75456527.0,
+          "safe_over_pike_reused": 1.1606951720472418,
+          "safex_ns": 90916474.0
+        },
+        {
+          "groups": 0,
+          "index": 42753,
+          "matches": 74919,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8852384701716313,
+          "pike_fresh_ns": 101653858.0,
+          "pike_fresh_over_reused": 1.6600442369893398,
+          "pike_reused_ns": 61235632.0,
+          "pike_spans_ns": 69174165.0,
+          "safe_over_pike_reused": 1.1247914449547936,
+          "safex_ns": 68877315.0
+        },
+        {
+          "groups": 0,
+          "index": 35989,
+          "matches": 121321,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.6009716355446915,
+          "pike_fresh_ns": 67221227.0,
+          "pike_fresh_over_reused": 1.470593394386566,
+          "pike_reused_ns": 45710274.0,
+          "pike_spans_ns": 76060618.0,
+          "safe_over_pike_reused": 0.811553918928598,
+          "safex_ns": 37096352.0
+        },
+        {
+          "groups": 0,
+          "index": 30910,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1081339738464557,
+          "pike_fresh_ns": 40316820.0,
+          "pike_fresh_over_reused": 1.0332456611279444,
+          "pike_reused_ns": 39019588.0,
+          "pike_spans_ns": 35211977.0,
+          "safe_over_pike_reused": 0.0030411799385296973,
+          "safex_ns": 118665.58823529411
+        },
+        {
+          "groups": 0,
+          "index": 4132,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.088839875960338,
+          "pike_fresh_ns": 76153439.0,
+          "pike_fresh_over_reused": 0.8637327227372242,
+          "pike_reused_ns": 88167829.0,
+          "pike_spans_ns": 80974100.0,
+          "safe_over_pike_reused": 1.2862460750848248,
+          "safex_ns": 113405524.0
+        },
+        {
+          "groups": 0,
+          "index": 32328,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8883491212180992,
+          "pike_fresh_ns": 68545590.0,
+          "pike_fresh_over_reused": 1.1425905188689836,
+          "pike_reused_ns": 59991387.0,
+          "pike_spans_ns": 67531318.0,
+          "safe_over_pike_reused": 1.2585853032536154,
+          "safex_ns": 75504278.0
+        },
+        {
+          "groups": 2,
+          "index": 35244,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1670062610931058,
+          "pike_fresh_ns": 58563883.0,
+          "pike_fresh_over_reused": 0.692599375684822,
+          "pike_reused_ns": 84556650.0,
+          "pike_spans_ns": 72456038.0,
+          "safe_over_pike_reused": 0.9755651270479614,
+          "safex_ns": 82490519.0
+        },
+        {
+          "groups": 4,
+          "index": 46817,
+          "matches": 821,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.2464767840493376,
+          "pike_fresh_ns": 68152053.0,
+          "pike_fresh_over_reused": 0.906470383545261,
+          "pike_reused_ns": 75183982.0,
+          "pike_spans_ns": 60317194.0,
+          "safe_over_pike_reused": 1.3987549369226013,
+          "safex_ns": 105163966.0
+        },
+        {
+          "groups": 0,
+          "index": 11108,
+          "matches": 110295,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1186347289340202,
+          "pike_fresh_ns": 109003983.0,
+          "pike_fresh_over_reused": 0.835147904231159,
+          "pike_reused_ns": 130520573.0,
+          "pike_spans_ns": 116678456.0,
+          "safe_over_pike_reused": 1.0502871068456006,
+          "safex_ns": 137084075.0
+        },
+        {
+          "groups": 0,
+          "index": 55175,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.8608925431671345,
+          "pike_fresh_ns": 83993826.0,
+          "pike_fresh_over_reused": 1.2089952751150779,
+          "pike_reused_ns": 69474073.0,
+          "pike_spans_ns": 80700052.0,
+          "safe_over_pike_reused": 1.3801766883596993,
+          "safex_ns": 95886496.0
+        },
+        {
+          "groups": 0,
+          "index": 13296,
+          "matches": 1,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.7094507201835273,
+          "pike_fresh_ns": 85980856.0,
+          "pike_fresh_over_reused": 1.192765956207142,
+          "pike_reused_ns": 72085270.0,
+          "pike_spans_ns": 101607156.0,
+          "safe_over_pike_reused": 1.7215780838443138,
+          "safex_ns": 124100421.0
+        },
+        {
+          "groups": 2,
+          "index": 59672,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 2.0349457097040675,
+          "pike_fresh_ns": 113497098.0,
+          "pike_fresh_over_reused": 0.8070846550482473,
+          "pike_reused_ns": 140626014.0,
+          "pike_spans_ns": 69105536.0,
+          "safe_over_pike_reused": 1.0812182801398325,
+          "safex_ns": 152047417.0
+        },
+        {
+          "groups": 1,
+          "index": 51281,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.9720698165209176,
+          "pike_fresh_ns": 57628403.0,
+          "pike_fresh_over_reused": 0.713628738743334,
+          "pike_reused_ns": 80754039.0,
+          "pike_spans_ns": 83074320.0,
+          "safe_over_pike_reused": 2.156671482401023,
+          "safex_ns": 174159933.0
+        },
+        {
+          "groups": 1,
+          "index": 21464,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.2235983044876044,
+          "pike_fresh_ns": 79977022.0,
+          "pike_fresh_over_reused": 1.0735145665565828,
+          "pike_reused_ns": 74500174.0,
+          "pike_spans_ns": 60886137.0,
+          "safe_over_pike_reused": 2.1254672774321306,
+          "safex_ns": 158347682.0
+        },
+        {
+          "groups": 0,
+          "index": 21668,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.3127723991759541,
+          "pike_fresh_ns": 47008437.0,
+          "pike_fresh_over_reused": 0.7739402954604201,
+          "pike_reused_ns": 60739100.0,
+          "pike_spans_ns": 46267807.0,
+          "safe_over_pike_reused": 1.180584236513218,
+          "safex_ns": 71707624.0
+        },
+        {
+          "groups": 0,
+          "index": 28612,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.84106731759979,
+          "pike_fresh_ns": 39519218.0,
+          "pike_fresh_over_reused": 0.9848124315093882,
+          "pike_reused_ns": 40128675.0,
+          "pike_spans_ns": 47711609.0,
+          "safe_over_pike_reused": 1.0479707839842707,
+          "safex_ns": 42053679.0
+        },
+        {
+          "groups": 0,
+          "index": 20272,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.2642705146396749,
+          "pike_fresh_ns": 83798749.0,
+          "pike_fresh_over_reused": 0.7065979773474292,
+          "pike_reused_ns": 118594663.0,
+          "pike_spans_ns": 93804816.0,
+          "safe_over_pike_reused": 1.3166989226150927,
+          "safex_ns": 156153465.0
+        },
+        {
+          "groups": 2,
+          "index": 15447,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.5706326184169235,
+          "pike_fresh_ns": 91550347.0,
+          "pike_fresh_over_reused": 0.9382293744965812,
+          "pike_reused_ns": 97577788.0,
+          "pike_spans_ns": 62126424.0,
+          "safe_over_pike_reused": 1.5937671491384904,
+          "safex_ns": 155516273.0
+        },
+        {
+          "groups": 1,
+          "index": 50005,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.5065863807191955,
+          "pike_fresh_ns": 52523742.0,
+          "pike_fresh_over_reused": 0.7103888221222365,
+          "pike_reused_ns": 73936611.0,
+          "pike_spans_ns": 49075587.0,
+          "safe_over_pike_reused": 0.943810705632694,
+          "safex_ns": 69782165.0
+        },
+        {
+          "groups": 0,
+          "index": 14144,
+          "matches": 121321,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1900010179131508,
+          "pike_fresh_ns": 69771610.0,
+          "pike_fresh_over_reused": 1.0361428953765155,
+          "pike_reused_ns": 67337826.0,
+          "pike_spans_ns": 56586360.0,
+          "safe_over_pike_reused": 1.4987370100127675,
+          "safex_ns": 100921692.0
+        },
+        {
+          "groups": 1,
+          "index": 33134,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1259034411710753,
+          "pike_fresh_ns": 71867311.0,
+          "pike_fresh_over_reused": 0.9443661954711433,
+          "pike_reused_ns": 76101105.0,
+          "pike_spans_ns": 67591147.0,
+          "safe_over_pike_reused": 2.2532595026051196,
+          "safex_ns": 171475538.0
+        },
+        {
+          "groups": 0,
+          "index": 37297,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.2946705147429638,
+          "pike_fresh_ns": 72689684.0,
+          "pike_fresh_over_reused": 0.9675852088337227,
+          "pike_reused_ns": 75124840.0,
+          "pike_spans_ns": 58026223.0,
+          "safe_over_pike_reused": 1.3284138109312447,
+          "safex_ns": 99796875.0
+        },
+        {
+          "groups": 2,
+          "index": 53640,
+          "matches": 0,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.5567178230335084,
+          "pike_fresh_ns": 102211757.0,
+          "pike_fresh_over_reused": 1.0229543978451572,
+          "pike_reused_ns": 99918195.0,
+          "pike_spans_ns": 64185168.0,
+          "safe_over_pike_reused": 1.9586832508333443,
+          "safex_ns": 195708095.0
+        },
+        {
+          "groups": 0,
+          "index": 42537,
+          "matches": 107821,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 0.7815793341689083,
+          "pike_fresh_ns": 54244479.0,
+          "pike_fresh_over_reused": 0.9340086785727673,
+          "pike_reused_ns": 58077061.0,
+          "pike_spans_ns": 74307314.0,
+          "safe_over_pike_reused": 0.8201398827671393,
+          "safex_ns": 47631314.0
+        },
+        {
+          "groups": 0,
+          "index": 50273,
+          "matches": 21920,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.1472003416534098,
+          "pike_fresh_ns": 49439628.0,
+          "pike_fresh_over_reused": 0.8529439840178074,
+          "pike_reused_ns": 57963511.0,
+          "pike_spans_ns": 50526058.0,
+          "safe_over_pike_reused": 3.183758761611249,
+          "safex_ns": 184541836.0
+        },
+        {
+          "groups": 2,
+          "index": 11898,
+          "matches": 184553,
+          "order": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "output": "full-captures",
+          "pike_captures_over_spans": 1.2927486893086126,
+          "pike_fresh_ns": 149608381.0,
+          "pike_fresh_over_reused": 1.3330743933864466,
+          "pike_reused_ns": 112228081.0,
+          "pike_spans_ns": 86813533.0,
+          "safe_over_pike_reused": 1.8990980608498509,
+          "safex_ns": 213132131.0
+        }
+      ]
+    }
+  ],
+  "provenance": {
+    "source_commit": "2e137b894b7d989bbf4250fe99c10f8c25ce6b36",
+    "source_blobs": {
+      "safex-vm/src/vm.rs": "f75e148d13d3960269ac2e91a7ef20cfd431e525",
+      "safex-vm/src/memo.rs": "6d04b2bd7fe04cda0a9b61b2eb2f320cefaf06d0",
+      "safex-vm/src/look.rs": "d0b7b90a798121cd25808941386cdb92b0e64357",
+      "safex-regex/src/lib.rs": "c2d2dfedfafba3591b3dec94721a5694cb6e13ee",
+      "safex-bench/src/engines.rs": "297bb1fce9959830a39e2ab41939288782e65469",
+      "safex-bench/examples/h1_diagnostic.rs": "ccd5528acfc006d67b65b9bdc30c0b127e65db52"
+    },
+    "binary_sha256": "d8248d6581292edb23df248d98f3e814273f01b6db4cc168da4a747c86f88ed4",
+    "features": [
+      "re2"
+    ],
+    "rustflags": "-C target-cpu=native",
+    "profile": "release",
+    "rustc": "1.100.0 (0ef1bc386 2026-11-09)",
+    "re2": "Ubuntu 20230301-3build1",
+    "cpu": 0,
+    "samples": 5,
+    "min_sample_ns": 2000000,
+    "haystack_bytes": 1048576,
+    "candidate_sha256": "bb4116440d07c34c7e21d75b30f1df8e72dcb050ee7dccd41d0c449dfe8c6eaf",
+    "artifact_sha256": "d90fee8a9fc5b8c74e53b3f22cce3777831dcb0bfe1fc77a346e7c474e67f3d7",
+    "member_sha256": "8be8f414313a270d1444f563e47055aa7dcda57d3c9f15ff6fcb0087f503bd4a",
+    "limitations": [
+      "short diagnostic, not a full H1 acceptance run",
+      "cgroup throttling observed; retain raw counters and do not infer sub-percent gains",
+      "full-capture equality checked before every timed corpus case",
+      "no PCRE2 linked or invoked",
+      "no held capture/look prototypes in production VM",
+      "no whole-graph capability certificate; harness manifest validation remains unresolved"
+    ]
+  },
+  "aggregation": "arithmetic mean of four per-run medians per variant, then per-case ratios; unweighted median across cases",
+  "summary": {
+    "all": {
+      "count": 49,
+      "safe_full_ratio": 1.4417960432777317,
+      "capture_span_ratio": 1.0175342375827017,
+      "fresh_reused_ratio": 1.0094594596451243
+    },
+    "groups": {
+      "count": 21,
+      "safe_full_ratio": 1.5499264938610315,
+      "capture_span_ratio": 1.0713045986432874,
+      "fresh_reused_ratio": 0.991938225431699
+    },
+    "no_groups": {
+      "count": 28,
+      "safe_full_ratio": 1.3106008129683728,
+      "capture_span_ratio": 0.957612167741269,
+      "fresh_reused_ratio": 1.0413132782700563
+    }
+  },
+  "combined": [
+    {
+      "index": 47243,
+      "groups": 0,
+      "matches": 0,
+      "safex_ns": 23870106.5,
+      "pike_reused_ns": 53772777.25,
+      "pike_fresh_ns": 47042964.25,
+      "pike_spans_ns": 59801936.5,
+      "safe_full_ratio": 0.44390689342719414,
+      "capture_span_ratio": 0.8991812037725567,
+      "fresh_reused_ratio": 0.8748472118389607
+    },
+    {
+      "index": 53530,
+      "groups": 3,
+      "matches": 0,
+      "safex_ns": 92449084.0,
+      "pike_reused_ns": 59647399.0,
+      "pike_fresh_ns": 68030567.25,
+      "pike_spans_ns": 55832874.0,
+      "safe_full_ratio": 1.5499264938610315,
+      "capture_span_ratio": 1.0683204128091275,
+      "fresh_reused_ratio": 1.1405454117119171
+    },
+    {
+      "index": 5580,
+      "groups": 2,
+      "matches": 0,
+      "safex_ns": 279865930.5,
+      "pike_reused_ns": 85693176.0,
+      "pike_fresh_ns": 90990139.25,
+      "pike_spans_ns": 83503567.5,
+      "safe_full_ratio": 3.265906850039028,
+      "capture_span_ratio": 1.026221735975532,
+      "fresh_reused_ratio": 1.0618131279204777
+    },
+    {
+      "index": 33357,
+      "groups": 0,
+      "matches": 121321,
+      "safex_ns": 22099569.0,
+      "pike_reused_ns": 51987300.25,
+      "pike_fresh_ns": 49720293.0,
+      "pike_spans_ns": 52959066.5,
+      "safe_full_ratio": 0.4250955309032421,
+      "capture_span_ratio": 0.9816506159526056,
+      "fresh_reused_ratio": 0.9563930567831324
+    },
+    {
+      "index": 45979,
+      "groups": 1,
+      "matches": 0,
+      "safex_ns": 143501277.0,
+      "pike_reused_ns": 70964835.75,
+      "pike_fresh_ns": 71636124.75,
+      "pike_spans_ns": 66501182.5,
+      "safe_full_ratio": 2.0221462571341187,
+      "capture_span_ratio": 1.0671214117132428,
+      "fresh_reused_ratio": 1.0094594596451243
+    },
+    {
+      "index": 40648,
+      "groups": 0,
+      "matches": 121321,
+      "safex_ns": 30198532.25,
+      "pike_reused_ns": 47795567.5,
+      "pike_fresh_ns": 52278775.75,
+      "pike_spans_ns": 54695156.5,
+      "safe_full_ratio": 0.6318270465143028,
+      "capture_span_ratio": 0.8738537479091042,
+      "fresh_reused_ratio": 1.0937996656279894
+    },
+    {
+      "index": 11755,
+      "groups": 0,
+      "matches": 0,
+      "safex_ns": 111814254.25,
+      "pike_reused_ns": 78431305.0,
+      "pike_fresh_ns": 72760669.5,
+      "pike_spans_ns": 77079770.0,
+      "safe_full_ratio": 1.425632969513895,
+      "capture_span_ratio": 1.0175342375827017,
+      "fresh_reused_ratio": 0.9276993351060524
+    },
+    {
+      "index": 10053,
+      "groups": 0,
+      "matches": 597981,
+      "safex_ns": 120445928.25,
+      "pike_reused_ns": 139873522.5,
+      "pike_fresh_ns": 114010887.75,
+      "pike_spans_ns": 114892497.25,
+      "safe_full_ratio": 0.8611059913072541,
+      "capture_span_ratio": 1.2174295610934682,
+      "fresh_reused_ratio": 0.8150998538697701
+    },
+    {
+      "index": 37329,
+      "groups": 1,
+      "matches": 122312,
+      "safex_ns": 61017350.25,
+      "pike_reused_ns": 72781625.25,
+      "pike_fresh_ns": 86987326.25,
+      "pike_spans_ns": 59581937.25,
+      "safe_full_ratio": 0.8383620184409114,
+      "capture_span_ratio": 1.221538415990326,
+      "fresh_reused_ratio": 1.1951825196428958
+    },
+    {
+      "index": 21256,
+      "groups": 1,
+      "matches": 11027,
+      "safex_ns": 38726392.5,
+      "pike_reused_ns": 62237071.75,
+      "pike_fresh_ns": 64216693.75,
+      "pike_spans_ns": 70256859.5,
+      "safe_full_ratio": 0.6222399513839595,
+      "capture_span_ratio": 0.8858504663163886,
+      "fresh_reused_ratio": 1.0318077625494968
+    },
+    {
+      "index": 45542,
+      "groups": 0,
+      "matches": 1037549,
+      "safex_ns": 291618063.75,
+      "pike_reused_ns": 190061508.5,
+      "pike_fresh_ns": 191208664.75,
+      "pike_spans_ns": 180290629.5,
+      "safe_full_ratio": 1.5343352057526156,
+      "capture_span_ratio": 1.0541951571587362,
+      "fresh_reused_ratio": 1.0060357105394646
+    },
+    {
+      "index": 29999,
+      "groups": 0,
+      "matches": 0,
+      "safex_ns": 83313297.0,
+      "pike_reused_ns": 50722059.5,
+      "pike_fresh_ns": 53638741.0,
+      "pike_spans_ns": 53065638.0,
+      "safe_full_ratio": 1.6425456265237022,
+      "capture_span_ratio": 0.9558362324787276,
+      "fresh_reused_ratio": 1.0575032151444876
+    },
+    {
+      "index": 39871,
+      "groups": 1,
+      "matches": 130954,
+      "safex_ns": 58241751.5,
+      "pike_reused_ns": 71901733.25,
+      "pike_fresh_ns": 68250179.25,
+      "pike_spans_ns": 71527847.5,
+      "safe_full_ratio": 0.810018741794378,
+      "capture_span_ratio": 1.0052271354873359,
+      "fresh_reused_ratio": 0.9492146595784602
+    },
+    {
+      "index": 52341,
+      "groups": 0,
+      "matches": 1,
+      "safex_ns": 81713179.0,
+      "pike_reused_ns": 63870391.5,
+      "pike_fresh_ns": 54723305.0,
+      "pike_spans_ns": 57901149.25,
+      "safe_full_ratio": 1.2793592943609873,
+      "capture_span_ratio": 1.103093674777103,
+      "fresh_reused_ratio": 0.8567867475808412
+    },
+    {
+      "index": 56711,
+      "groups": 0,
+      "matches": 516096,
+      "safex_ns": 100140620.5,
+      "pike_reused_ns": 84143206.25,
+      "pike_fresh_ns": 79706976.75,
+      "pike_spans_ns": 99224856.0,
+      "safe_full_ratio": 1.1901212820732037,
+      "capture_span_ratio": 0.8480053248956089,
+      "fresh_reused_ratio": 0.9472776270633257
+    },
+    {
+      "index": 52680,
+      "groups": 1,
+      "matches": 0,
+      "safex_ns": 16801161.0,
+      "pike_reused_ns": 41366179.75,
+      "pike_fresh_ns": 40134973.0,
+      "pike_spans_ns": 41116713.25,
+      "safe_full_ratio": 0.4061569403203108,
+      "capture_span_ratio": 1.0060672772768382,
+      "fresh_reused_ratio": 0.9702363922063652
+    },
+    {
+      "index": 11207,
+      "groups": 1,
+      "matches": 11027,
+      "safex_ns": 236668126.0,
+      "pike_reused_ns": 126731525.25,
+      "pike_fresh_ns": 117342066.75,
+      "pike_spans_ns": 119892537.75,
+      "safe_full_ratio": 1.8674763483918537,
+      "capture_span_ratio": 1.0570426452583785,
+      "fresh_reused_ratio": 0.9259106328794067
+    },
+    {
+      "index": 28399,
+      "groups": 0,
+      "matches": 110294,
+      "safex_ns": 29399014.25,
+      "pike_reused_ns": 51939937.5,
+      "pike_fresh_ns": 46862157.75,
+      "pike_spans_ns": 45569606.75,
+      "safe_full_ratio": 0.566019438317576,
+      "capture_span_ratio": 1.1397934106596168,
+      "fresh_reused_ratio": 0.9022374689996498
+    },
+    {
+      "index": 45474,
+      "groups": 0,
+      "matches": 11005,
+      "safex_ns": 91719258.75,
+      "pike_reused_ns": 63614586.25,
+      "pike_fresh_ns": 113785586.25,
+      "pike_spans_ns": 76975072.75,
+      "safe_full_ratio": 1.4417960432777317,
+      "capture_span_ratio": 0.826430998728741,
+      "fresh_reused_ratio": 1.7886713245737726
+    },
+    {
+      "index": 22397,
+      "groups": 0,
+      "matches": 0,
+      "safex_ns": 24640981.75,
+      "pike_reused_ns": 58464480.5,
+      "pike_fresh_ns": 61373362.25,
+      "pike_spans_ns": 56691025.25,
+      "safe_full_ratio": 0.4214692671390452,
+      "capture_span_ratio": 1.031282821966604,
+      "fresh_reused_ratio": 1.0497546839572105
+    },
+    {
+      "index": 16144,
+      "groups": 1,
+      "matches": 0,
+      "safex_ns": 25859561.0,
+      "pike_reused_ns": 50643880.5,
+      "pike_fresh_ns": 54995478.75,
+      "pike_spans_ns": 65022688.25,
+      "safe_full_ratio": 0.5106157100264068,
+      "capture_span_ratio": 0.7788647603323291,
+      "fresh_reused_ratio": 1.0859254505586318
+    },
+    {
+      "index": 59659,
+      "groups": 3,
+      "matches": 28929,
+      "safex_ns": 177950991.75,
+      "pike_reused_ns": 94558347.25,
+      "pike_fresh_ns": 112859572.0,
+      "pike_spans_ns": 74812216.75,
+      "safe_full_ratio": 1.8819173232747044,
+      "capture_span_ratio": 1.2639425933064603,
+      "fresh_reused_ratio": 1.1935442537041594
+    },
+    {
+      "index": 40884,
+      "groups": 1,
+      "matches": 0,
+      "safex_ns": 186075883.75,
+      "pike_reused_ns": 84126286.0,
+      "pike_fresh_ns": 83543497.5,
+      "pike_spans_ns": 70419045.25,
+      "safe_full_ratio": 2.211863765743801,
+      "capture_span_ratio": 1.194652465129808,
+      "fresh_reused_ratio": 0.99307245656845
+    },
+    {
+      "index": 2203,
+      "groups": 0,
+      "matches": 0,
+      "safex_ns": 98274119.5,
+      "pike_reused_ns": 59519185.5,
+      "pike_fresh_ns": 72859380.75,
+      "pike_spans_ns": 72332325.0,
+      "safe_full_ratio": 1.651133473592309,
+      "capture_span_ratio": 0.8228573531958222,
+      "fresh_reused_ratio": 1.2241326916343638
+    },
+    {
+      "index": 42753,
+      "groups": 0,
+      "matches": 74919,
+      "safex_ns": 65331776.0,
+      "pike_reused_ns": 62183513.25,
+      "pike_fresh_ns": 79371698.75,
+      "pike_spans_ns": 67799948.0,
+      "safe_full_ratio": 1.0506285763775176,
+      "capture_span_ratio": 0.9171616658172068,
+      "fresh_reused_ratio": 1.2764106529474675
+    },
+    {
+      "index": 35989,
+      "groups": 0,
+      "matches": 121321,
+      "safex_ns": 33350442.75,
+      "pike_reused_ns": 48258686.0,
+      "pike_fresh_ns": 63201212.75,
+      "pike_spans_ns": 66134607.75,
+      "safe_full_ratio": 0.6910764779215083,
+      "capture_span_ratio": 0.7297039725770507,
+      "fresh_reused_ratio": 1.309633933049897
+    },
+    {
+      "index": 30910,
+      "groups": 0,
+      "matches": 0,
+      "safex_ns": 96232.55261437909,
+      "pike_reused_ns": 35432144.75,
+      "pike_fresh_ns": 39509513.5,
+      "pike_spans_ns": 36756670.0,
+      "safe_full_ratio": 0.002715967472287409,
+      "capture_span_ratio": 0.9639650368218884,
+      "fresh_reused_ratio": 1.115075414676951
+    },
+    {
+      "index": 4132,
+      "groups": 0,
+      "matches": 0,
+      "safex_ns": 89586011.0,
+      "pike_reused_ns": 66763440.75,
+      "pike_fresh_ns": 60992787.5,
+      "pike_spans_ns": 71828219.0,
+      "safe_full_ratio": 1.3418423315757584,
+      "capture_span_ratio": 0.9294876258869791,
+      "fresh_reused_ratio": 0.9135656702953854
+    },
+    {
+      "index": 32328,
+      "groups": 0,
+      "matches": 0,
+      "safex_ns": 70574320.25,
+      "pike_reused_ns": 56906449.75,
+      "pike_fresh_ns": 61504709.0,
+      "pike_spans_ns": 59315359.0,
+      "safe_full_ratio": 1.2401813952556406,
+      "capture_span_ratio": 0.9593881030038105,
+      "fresh_reused_ratio": 1.0808038327852283
+    },
+    {
+      "index": 35244,
+      "groups": 2,
+      "matches": 0,
+      "safex_ns": 92056881.75,
+      "pike_reused_ns": 62857159.5,
+      "pike_fresh_ns": 58412853.25,
+      "pike_spans_ns": 66133990.25,
+      "safe_full_ratio": 1.46454091279769,
+      "capture_span_ratio": 0.9504516401080154,
+      "fresh_reused_ratio": 0.9292951465616259
+    },
+    {
+      "index": 46817,
+      "groups": 4,
+      "matches": 821,
+      "safex_ns": 66900243.5,
+      "pike_reused_ns": 60711974.25,
+      "pike_fresh_ns": 60222528.0,
+      "pike_spans_ns": 59292896.0,
+      "safe_full_ratio": 1.1019283152367592,
+      "capture_span_ratio": 1.0239333604147114,
+      "fresh_reused_ratio": 0.991938225431699
+    },
+    {
+      "index": 11108,
+      "groups": 0,
+      "matches": 110295,
+      "safex_ns": 130904762.75,
+      "pike_reused_ns": 97392846.5,
+      "pike_fresh_ns": 86311358.25,
+      "pike_spans_ns": 88309883.75,
+      "safe_full_ratio": 1.3440901201095914,
+      "capture_span_ratio": 1.1028532975506267,
+      "fresh_reused_ratio": 0.8862186634004994
+    },
+    {
+      "index": 55175,
+      "groups": 0,
+      "matches": 0,
+      "safex_ns": 107873536.0,
+      "pike_reused_ns": 58079407.25,
+      "pike_fresh_ns": 68259628.25,
+      "pike_spans_ns": 62074140.5,
+      "safe_full_ratio": 1.8573456773700114,
+      "capture_span_ratio": 0.9356457742656944,
+      "fresh_reused_ratio": 1.1752810760650454
+    },
+    {
+      "index": 13296,
+      "groups": 0,
+      "matches": 1,
+      "safex_ns": 118134209.25,
+      "pike_reused_ns": 64756376.75,
+      "pike_fresh_ns": 67129890.25,
+      "pike_spans_ns": 74216198.0,
+      "safe_full_ratio": 1.8242868915608377,
+      "capture_span_ratio": 0.8725369729934158,
+      "fresh_reused_ratio": 1.036652969469914
+    },
+    {
+      "index": 59672,
+      "groups": 2,
+      "matches": 0,
+      "safex_ns": 141232968.25,
+      "pike_reused_ns": 92561136.5,
+      "pike_fresh_ns": 78202658.25,
+      "pike_spans_ns": 64831496.0,
+      "safe_full_ratio": 1.5258344224198241,
+      "capture_span_ratio": 1.4277186585359685,
+      "fresh_reused_ratio": 0.8448757351850363
+    },
+    {
+      "index": 51281,
+      "groups": 1,
+      "matches": 0,
+      "safex_ns": 106736952.75,
+      "pike_reused_ns": 69157214.0,
+      "pike_fresh_ns": 61869193.25,
+      "pike_spans_ns": 64554202.5,
+      "safe_full_ratio": 1.5433957873143935,
+      "capture_span_ratio": 1.0713045986432874,
+      "fresh_reused_ratio": 0.894616623075649
+    },
+    {
+      "index": 21464,
+      "groups": 1,
+      "matches": 0,
+      "safex_ns": 158387086.25,
+      "pike_reused_ns": 76404579.5,
+      "pike_fresh_ns": 90907793.0,
+      "pike_spans_ns": 69861812.75,
+      "safe_full_ratio": 2.0730051429705205,
+      "capture_span_ratio": 1.0936529771051495,
+      "fresh_reused_ratio": 1.189821259339566
+    },
+    {
+      "index": 21668,
+      "groups": 0,
+      "matches": 0,
+      "safex_ns": 83919073.0,
+      "pike_reused_ns": 48878762.75,
+      "pike_fresh_ns": 53214240.0,
+      "pike_spans_ns": 50129182.25,
+      "safe_full_ratio": 1.7168821033629784,
+      "capture_span_ratio": 0.9750560562954326,
+      "fresh_reused_ratio": 1.0886985882227553
+    },
+    {
+      "index": 28612,
+      "groups": 0,
+      "matches": 0,
+      "safex_ns": 41825268.0,
+      "pike_reused_ns": 43751954.25,
+      "pike_fresh_ns": 46834194.25,
+      "pike_spans_ns": 53214611.75,
+      "safe_full_ratio": 0.955963424193789,
+      "capture_span_ratio": 0.8221793378018961,
+      "fresh_reused_ratio": 1.0704480531861043
+    },
+    {
+      "index": 20272,
+      "groups": 0,
+      "matches": 0,
+      "safex_ns": 164509743.25,
+      "pike_reused_ns": 93641050.75,
+      "pike_fresh_ns": 97946065.75,
+      "pike_spans_ns": 89596092.0,
+      "safe_full_ratio": 1.7568122306658334,
+      "capture_span_ratio": 1.0451465980234942,
+      "fresh_reused_ratio": 1.0459735870701985
+    },
+    {
+      "index": 15447,
+      "groups": 2,
+      "matches": 0,
+      "safex_ns": 176060300.75,
+      "pike_reused_ns": 93665651.0,
+      "pike_fresh_ns": 83937241.0,
+      "pike_spans_ns": 66402567.25,
+      "safe_full_ratio": 1.8796677209877077,
+      "capture_span_ratio": 1.4105727365533447,
+      "fresh_reused_ratio": 0.8961368452988172
+    },
+    {
+      "index": 50005,
+      "groups": 1,
+      "matches": 0,
+      "safex_ns": 72424442.25,
+      "pike_reused_ns": 61972986.5,
+      "pike_fresh_ns": 53591856.5,
+      "pike_spans_ns": 52580921.25,
+      "safe_full_ratio": 1.1686453459847381,
+      "capture_span_ratio": 1.178621161948546,
+      "fresh_reused_ratio": 0.8647615602646486
+    },
+    {
+      "index": 14144,
+      "groups": 0,
+      "matches": 121321,
+      "safex_ns": 103886367.0,
+      "pike_reused_ns": 71577232.0,
+      "pike_fresh_ns": 66874312.75,
+      "pike_spans_ns": 72809627.25,
+      "safe_full_ratio": 1.4513884387147018,
+      "capture_span_ratio": 0.9830737321897222,
+      "fresh_reused_ratio": 0.9342958770744306
+    },
+    {
+      "index": 33134,
+      "groups": 1,
+      "matches": 0,
+      "safex_ns": 162900625.0,
+      "pike_reused_ns": 76160355.75,
+      "pike_fresh_ns": 66922040.0,
+      "pike_spans_ns": 69262592.5,
+      "safe_full_ratio": 2.1389162825700168,
+      "capture_span_ratio": 1.099588580228209,
+      "fresh_reused_ratio": 0.8786991518221736
+    },
+    {
+      "index": 37297,
+      "groups": 0,
+      "matches": 0,
+      "safex_ns": 97460587.75,
+      "pike_reused_ns": 61926647.5,
+      "pike_fresh_ns": 65504331.25,
+      "pike_spans_ns": 58683261.0,
+      "safe_full_ratio": 1.5738069423183292,
+      "capture_span_ratio": 1.055269363779903,
+      "fresh_reused_ratio": 1.057772928043618
+    },
+    {
+      "index": 53640,
+      "groups": 2,
+      "matches": 0,
+      "safex_ns": 200648086.25,
+      "pike_reused_ns": 94868876.75,
+      "pike_fresh_ns": 90773153.75,
+      "pike_spans_ns": 74865959.25,
+      "safe_full_ratio": 2.1150043420325413,
+      "capture_span_ratio": 1.267183078937174,
+      "fresh_reused_ratio": 0.9568275377519951
+    },
+    {
+      "index": 42537,
+      "groups": 0,
+      "matches": 107821,
+      "safex_ns": 51684363.75,
+      "pike_reused_ns": 56975221.0,
+      "pike_fresh_ns": 58775486.75,
+      "pike_spans_ns": 61178778.0,
+      "safe_full_ratio": 0.9071375738937458,
+      "capture_span_ratio": 0.9312906021104246,
+      "fresh_reused_ratio": 1.0315973456250394
+    },
+    {
+      "index": 50273,
+      "groups": 0,
+      "matches": 21920,
+      "safex_ns": 209742879.0,
+      "pike_reused_ns": 64167465.75,
+      "pike_fresh_ns": 60028236.25,
+      "pike_spans_ns": 82408408.0,
+      "safe_full_ratio": 3.2686794865355893,
+      "capture_span_ratio": 0.7786519277256272,
+      "fresh_reused_ratio": 0.9354933305901987
+    },
+    {
+      "index": 11898,
+      "groups": 2,
+      "matches": 184553,
+      "safex_ns": 178554472.25,
+      "pike_reused_ns": 111731985.0,
+      "pike_fresh_ns": 116235471.75,
+      "pike_spans_ns": 91164872.0,
+      "safe_full_ratio": 1.5980605038924172,
+      "capture_span_ratio": 1.225603486834271,
+      "fresh_reused_ratio": 1.0403061553949837
+    }
+  ],
+  "selection_logs": {
+    "forward-1": "profile selection: 251 tried, 200 taken, 49 judged; not a full H1 acceptance run\n",
+    "reverse-1": "profile selection: 251 tried, 200 taken, 49 judged; not a full H1 acceptance run\n",
+    "reverse-2": "profile selection: 251 tried, 200 taken, 49 judged; not a full H1 acceptance run\n",
+    "forward-2": "profile selection: 251 tried, 200 taken, 49 judged; not a full H1 acceptance run\n"
+  }
+}
