@@ -24,12 +24,10 @@
 //! - `[sp, start_fp)` — the collector's own frames, below the first walked frame
 //!   pointer — is always emitted as one conservative region (those frames are never
 //!   stack-mapped).
-//! - Each `[fp, caller_fp)` span is emitted either conservatively (unmapped caller)
-//!   or, for a mapped caller, *replaced* by that caller's exact reference slots. The
-//!   only stack words a mapped frame excludes from scanning are its non-reference
-//!   locals and the saved-fp / return-address words — none of which is ever a heap
-//!   pointer (a saved frame pointer is a stack address; a return address is a code
-//!   address), so skipping them cannot drop a root.
+//! - A frame map contributes its exact reference slots. For an unmapped frame,
+//!   both intervals adjacent to its frame pointer are scanned conservatively.
+//!   Native ABIs and compiler frame layouts can place live words above or below
+//!   that pointer.
 //! - If the chain breaks (a `caller_fp` fails the sanity check), the **entire
 //!   remaining span** `[fp, base)` is scanned conservatively before stopping.
 //!
@@ -117,6 +115,7 @@ unsafe fn build_precise_roots_bounded(
 
     let mut fp = start_fp;
     let mut frames = 0;
+    let mut unmapped_frame = false;
     let fallback = loop {
         if fp == base {
             return None;
@@ -146,7 +145,7 @@ unsafe fn build_precise_roots_bounded(
             break Some(WalkFallback::InvalidCaller);
         }
 
-        match stackmap_registry::resolve(link.return_pc) {
+        let unmapped_caller = match stackmap_registry::resolve(link.return_pc) {
             Some(rec) => {
                 let first = slots.len();
                 frame_root_slots(link.caller_fp, &rec, slots);
@@ -156,9 +155,16 @@ unsafe fn build_precise_roots_bounded(
                     slots.truncate(first);
                     break Some(WalkFallback::InvalidRootSlot);
                 }
+                false
             }
-            None => regions.push((fp as *const u8, link.caller_fp - fp)),
+            None => true,
+        };
+        // An unmapped frame may keep locals on either side of its frame
+        // pointer. A map for its caller says nothing about those locals.
+        if unmapped_frame || unmapped_caller {
+            regions.push((fp as *const u8, link.caller_fp - fp));
         }
+        unmapped_frame = unmapped_caller;
         fp = link.caller_fp;
     };
     // The next frame cannot be classified precisely. Keep the rest of the
@@ -262,10 +268,12 @@ mod tests {
             stack[6] = 0x9000;
             stack[7] = addr_of(&stack, 10);
             stack[9] = second;
-            let sp = addr_of(&stack, 0);
-            let fp = addr_of(&stack, 2);
-            let middle = addr_of(&stack, 6);
-            let base = addr_of(&stack, stack.len());
+            let stack_ptr = stack.as_mut_ptr();
+            let sp = stack_ptr.expose_provenance();
+            let address = |index| sp + index * word;
+            let fp = address(2);
+            let middle = address(6);
+            let base = address(12);
             // SAFETY: both maps name one stack word immediately below their frame base.
             unsafe {
                 register(0x8000, 0x100, 0, &[-(word as i32)]);
@@ -273,13 +281,13 @@ mod tests {
             }
             let mut slots = Vec::new();
             let mut regions = Vec::new();
-            core::hint::black_box(&stack);
+            core::hint::black_box(stack_ptr);
             // SAFETY: the synthetic stack uses the adapter's reversed record fields.
             let complete = unsafe {
                 build_precise_roots(&alternate_abi(), fp, sp, base, &mut slots, &mut regions)
             };
             assert_eq!(complete, None);
-            assert_eq!(slots, [addr_of(&stack, 5), addr_of(&stack, 9)]);
+            assert_eq!(slots, [address(5), address(9)]);
 
             let fail_second = FailFrame {
                 decoder: alternate_abi(),
@@ -292,7 +300,7 @@ mod tests {
                 build_precise_roots(&fail_second, fp, sp, base, &mut slots, &mut regions)
             };
             assert_eq!(fallback, Some(WalkFallback::FrameUnavailable));
-            assert_eq!(slots, [addr_of(&stack, 5)]);
+            assert_eq!(slots, [address(5)]);
             assert_eq!(regions.last(), Some(&(middle as *const u8, base - middle)));
             // SAFETY: both the precise slot and fallback region belong to the stopped stack.
             assert_eq!(unsafe { heap.collect_mixed(&slots, &regions) }.freed, 0);
@@ -313,6 +321,47 @@ mod tests {
             // collection deliberately supplies a smaller synthetic root set.
             assert_eq!(unsafe { heap.collect_mixed(&slots, &regions) }.freed, 1);
             assert_eq!(heap.payload_size_at_base(second), None);
+        });
+    }
+
+    #[test]
+    fn unmapped_positive_offset_root_survives_a_mapped_outer_frame() {
+        with_clean_registry(|| {
+            let word = core::mem::size_of::<usize>();
+            let decoder = LinkedFrameDecoder::new(0, word);
+            let mut heap = gc_core::FlatHeap::new();
+            let kind = heap.register_kind(&[]);
+            let live = heap.alloc(16, kind) as usize;
+            let mut stack = [0usize; 14];
+            stack[2] = addr_of(&stack, 5);
+            stack[3] = 0xa000; // no map for the middle frame
+            stack[5] = addr_of(&stack, 9);
+            stack[6] = 0xb000; // the outer frame has a map
+            stack[7] = live; // the middle frame's positive FP-relative local
+            let stack_ptr = stack.as_mut_ptr();
+            let sp = stack_ptr.expose_provenance();
+            let middle = sp + 5 * word;
+            let base = sp + 14 * word;
+            // SAFETY: the stack map's sole slot lies inside this synthetic stack.
+            unsafe { register(0xb000, 0x100, 0, &[2 * word as i32]) };
+            let mut slots = Vec::new();
+            let mut regions = Vec::new();
+            // SAFETY: this initialized stack uses the linked-frame layout.
+            let _fallback = unsafe {
+                build_precise_roots(&decoder, sp + 2 * word, sp, base, &mut slots, &mut regions)
+            };
+            let upper = (middle as *const u8, 4 * word);
+            assert!(regions.contains(&upper));
+            assert_eq!(slots, [sp + 11 * word]);
+            // SAFETY: the collector's regions are readable and its exact slot is writable.
+            assert_eq!(unsafe { heap.collect_mixed(&slots, &regions) }.freed, 0);
+            // SAFETY: same stopped stack and writable root slot.
+            assert_eq!(unsafe { heap.collect_compacting(&slots, &regions) }.freed, 0);
+            assert_eq!(heap.payload_size_at_base(live), Some(16));
+            // Negative control: omit only the range above the unmapped frame pointer.
+            regions.retain(|region| *region != upper);
+            // SAFETY: the reduced set is readable and writable as appropriate.
+            assert_eq!(unsafe { heap.collect_mixed(&slots, &regions) }.freed, 1);
         });
     }
 
@@ -510,8 +559,9 @@ mod tests {
                 got,
                 vec![
                     (sp, fp0 - sp),   // collector frame
-                    (fp0, fp1 - fp0), // unmapped inner caller
-                    (fp2, base - fp2) // terminator remainder (fp1's mapped span excluded)
+                    (fp0, fp1 - fp0), // below the unmapped caller's frame pointer
+                    (fp1, fp2 - fp1), // above the unmapped caller's frame pointer
+                    (fp2, base - fp2) // terminator remainder
                 ]
             );
         });
@@ -738,17 +788,19 @@ mod tests {
             stack[6] = 0;
             stack[7] = 0;
 
-            // Exposed AFTER every write above — see `addr_of`'s own doc for why.
-            let sp = addr_of(&stack, 0);
-            let fp0 = addr_of(&stack, 2);
-            let fp1 = addr_of(&stack, 6);
-            let base = addr_of(&stack, 8);
+            // Expose writable provenance for the slots compaction can rewrite.
+            let stack_ptr = stack.as_mut_ptr();
+            let sp = stack_ptr.expose_provenance();
+            let word = core::mem::size_of::<usize>();
+            let fp0 = sp + 2 * word;
+            let fp1 = sp + 6 * word;
+            let base = sp + 8 * word;
 
             unsafe { register(0x4000, 0x80, 0, &[-16]) }; // names only fp1 - 16 (`live`)
 
             let mut slots = Vec::new();
             let mut regions = Vec::new();
-            core::hint::black_box(&stack);
+            core::hint::black_box(stack_ptr);
             unsafe { build_precise_roots(&FRAME_DECODER, fp0, sp, base, &mut slots, &mut regions) };
             assert_eq!(slots, vec![(fp1 as isize - 16) as usize]);
 
