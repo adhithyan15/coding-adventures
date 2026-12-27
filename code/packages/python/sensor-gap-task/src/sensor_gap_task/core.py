@@ -22,6 +22,7 @@ from sensor_gap_task.models import (
     DropoutEvent,
     Fixture,
     GeneratorConfig,
+    IndoorProfile,
     HeatPulse,
     MaskedExample,
     ModelFeatures,
@@ -671,3 +672,8 @@ def parse_fixture_csv(text: str, manifest: TaskManifest) -> tuple[SensorRow, ...
     frozen = tuple(result)
     _validate_rows(frozen)
     return frozen
+
+
+def load_uci374_indoor_v1(csv_bytes: bytes) -> IndoorProfile:
+    """Load the pinned first 8,640 UCI 374 indoor rows from caller bytes."""
+    raise NotImplementedError("UCI indoor profile v1 is not implemented")

@@ -2,6 +2,7 @@
 
 from sensor_gap_task.core import (
     generate_fixture,
+    load_uci374_indoor_v1,
     mask_gap,
     parse_fixture_csv,
     split_chronologically,
@@ -12,6 +13,7 @@ from sensor_gap_task.models import (
     DropoutEvent,
     Fixture,
     GeneratorConfig,
+    IndoorProfile,
     HeatPulse,
     MaskedExample,
     ModelFeatures,
@@ -24,6 +26,7 @@ __all__ = [
     "DropoutEvent",
     "Fixture",
     "GeneratorConfig",
+    "IndoorProfile",
     "HeatPulse",
     "MaskedExample",
     "ModelFeatures",
@@ -31,6 +34,7 @@ __all__ = [
     "SplitAssignment",
     "TaskManifest",
     "generate_fixture",
+    "load_uci374_indoor_v1",
     "mask_gap",
     "parse_fixture_csv",
     "split_chronologically",
