@@ -121,10 +121,13 @@ implementation line and branch coverage with zero exclusions, and independent
 CODE and SECURITY review before publication.
 
 A test may inject a narrow selector factory to make `selector.close()` fail.
-The Git observer must still attempt to stop and reap its owned child and close
-both captured pipe streams; cleanup errors are secondary to the first query or
-selector-close error. This is a deterministic cleanup control, not a hard
-process-preemption guarantee.
+For this control, a test may also inject a process-spawn recorder that delegates
+unchanged to the real `Popen` call and retains the returned child handle; argv,
+environment, and executable stay fixed by the observer. The Git observer must
+still attempt to stop and reap its owned child and close both captured pipe
+streams; cleanup errors are secondary to the first query or selector-close
+error. This is a deterministic cleanup control, not a hard process-preemption
+guarantee.
 
 Existing public CLI tests deliberately use a zero source revision and synthetic
 qualification contexts. Keep those fixture identities visible; never relabel
