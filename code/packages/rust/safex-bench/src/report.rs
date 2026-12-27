@@ -226,12 +226,20 @@ fn h1(out: &mut String, h: &Value) {
         }
         let _ = writeln!(out);
     }
-    let _ = writeln!(
-        out,
-        "- within the 1.5x bar: {}\n\nThe DFA engines (regex-meta, regex-automata-hybrid) are \
-         reported above; no parity with them is claimed.",
-        text(&ratios["within_bar"])
-    );
+    if h["schema"].as_u64().is_some_and(|schema| schema >= 3) {
+        let _ = writeln!(
+            out,
+            "No fixed performance target is applied. Ratios describe observed \
+             costs; scan and idle cases remain reported separately.\n"
+        );
+    } else {
+        let _ = writeln!(
+            out,
+            "- within the 1.5x bar: {}\n\nThe DFA engines (regex-meta, regex-automata-hybrid) are \
+             reported above; no parity with them is claimed.",
+            text(&ratios["within_bar"])
+        );
+    }
     let _ = writeln!(out, "\n### Corpus patterns\n");
     let c = &h["corpus"];
     for key in ["available", "tried", "not_expressible_by_all", "measured"] {

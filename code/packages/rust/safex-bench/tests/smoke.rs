@@ -839,7 +839,8 @@ fn the_headline_excludes_unjudged_rows() {
     assert_eq!(m["unjudged_scan"]["median"], 100.0);
     assert_eq!(m["unjudged_sparse_vm"]["median"], 900.0);
     assert_eq!(m["unjudged_idle"]["median"], 500.0);
-    assert_eq!(m["within_bar"], false);
+    assert!(m.get("bar").is_none());
+    assert!(m.get("within_bar").is_none());
     assert!(m["all_searches"]["covers"].is_string());
     assert!(m["is_match_dense"].is_null());
     assert!(m.get("scan").is_none());
@@ -1030,4 +1031,33 @@ fn a_report_without_a_schema_keeps_its_old_sections() {
     assert!(text.contains("| literal | scan | prefilter-exact |"));
     assert!(!text.contains("### Not judged"));
     assert!(!text.contains("unjudged_scan"));
+}
+
+/// Removing a target must preserve the evidence and historical report meaning.
+#[test]
+fn new_h1_reports_have_no_target_and_old_reports_keep_their_verdict() {
+    let medians = ratio_medians(&[PatternRows {
+        corpus: false,
+        rows: vec![row("find_all", 2.0, "vm", true)],
+    }]);
+    let current = json!({ "mode": "full", "machine": {}, "h1": {
+        "schema": SCHEMA,
+        "safex_time_over_pikevm": medians,
+    }});
+    assert_eq!(
+        current["h1"]["safex_time_over_pikevm"]["all_searches"]["median"],
+        2.0
+    );
+    let text = report::markdown(&current);
+    assert!(text.contains("No fixed performance target is applied"));
+    assert!(text.contains("all_searches: 2.000"));
+    assert!(!text.contains("within the 1.5x bar"));
+
+    let historical = json!({ "mode": "full", "machine": {}, "h1": {
+        "schema": 2,
+        "safex_time_over_pikevm": { "bar": 1.5, "within_bar": false },
+    }});
+    let old_text = report::markdown(&historical);
+    assert!(old_text.contains("within the 1.5x bar: false"));
+    assert!(!old_text.contains("No fixed performance target is applied"));
 }

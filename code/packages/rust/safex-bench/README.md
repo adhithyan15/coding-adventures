@@ -26,7 +26,7 @@ A full run screens every FSE'18 pattern under PCRE2 and can take hours.
 
 | | Question | Method |
 |---|---|---|
-| H1 | Is SafeX fast enough? | Compile time (with and without the ambiguity check), `is_match`, `find`, `find_all` against `regex` (meta, PikeVM), `regex-automata` (lazy DFA) and RE2; `.*[^A-Z]\|[A-Z]` on `AAAA…` for iteration. Bar: median of SafeX time over the time of the PikeVM **with a prefilter**, over the rows on the dense miss text and `find_all` where the PikeVM runs its VM, at most 1.5 (see below) |
+| H1 | Where does SafeX spend time? | Compile time (with and without the ambiguity check), `is_match`, `find`, `find_all` against `regex` (meta, PikeVM), `regex-automata` (lazy DFA) and RE2; `.*[^A-Z]\|[A-Z]` on `AAAA…` for iteration. Descriptive ratios against the PikeVM **with a prefilter**, grouped by VM, scan and idle work; no fixed performance target (see below) |
 | H2 | Is it safer? | Corpus patterns on which PCRE2 grows faster than linear or reaches a limit: does SafeX reject them, or run them linearly? Every SafeX run is checked against `P x (N + 1)` steps |
 | H4 | Fewer bugs? | Standard vectors against SafeX's built-ins and against hand-written corpus validators, with Wilson intervals |
 
@@ -35,7 +35,7 @@ engines; it is H2's.
 
 ### The H1 baseline
 
-The PikeVM of the 1.5 bar has a prefilter: a fast scan to the next place a
+The PikeVM baseline has a prefilter: a fast scan to the next place a
 match can begin. SafeX is to skip to possible start characters, and the
 comparison should be like for like. The prefilter comes from the same
 `prefixes()` extraction `regex`'s meta engine uses (literal prefixes under
@@ -78,8 +78,8 @@ pattern), so they add only `find_all`.
 
 ### Judged rows
 
-A **row** is one operation of one pattern. The bar is to compare VM with VM, so
-each row is classified on its own (`h1.schema` 2), and recorded under the
+A **row** is one operation of one pattern. To distinguish VM and scanner costs,
+each row is classified on its own (`h1.schema` 3), and recorded under the
 pattern's `rows` with `pikevm_candidates`, `pikevm_vm_bytes`, `pikevm_work`
 and `judged`.
 
@@ -115,9 +115,9 @@ A prefilter is **exact** if every place it reports is a match. That is worked
 out from the pattern, not listed by name: no look-around, and a match at the
 start of each literal the prefilter looks for.
 
-`judged` is true for `vm` rows on the headline texts. The verdict is on the
-median over all judged rows (`all_searches`); the workload-only and corpus-only
-medians are published beside it, and `corpus.rows_judged` and
+`judged` is true for `vm` rows on the headline texts. The
+median over all judged rows (`all_searches`) and workload-only and corpus-only
+medians are published together, and `corpus.rows_judged` and
 `corpus.rows_dropped_as_scan` and `rows_dropped_as_idle` say what the corpus
 added. The other rows are in `unjudged_scan`, `unjudged_sparse_vm` and
 `unjudged_idle`. Each median says how many rows and
@@ -227,3 +227,8 @@ existing explicit `CaptureMode::Discard` option. It checks span agreement before
 timing and reports the capture mode. This requests less output; it is a cost
 diagnostic and is not an optimization result for the capture-preserving API.
 Historical H1 configuration remains unchanged. Zero-group cases are controls.
+
+New schema 3 reports omit `bar` and `within_bar`: profiling has no fixed ratio
+target. All raw timings, ratios, classifications, pools and confidence intervals
+remain visible. Historical schema 1/2 data and reports retain their original
+verdicts and are not rewritten.

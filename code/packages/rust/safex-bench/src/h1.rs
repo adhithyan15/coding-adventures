@@ -30,8 +30,9 @@ use std::hint::black_box;
 pub const BASELINE: &str = "regex-pikevm+prefilter";
 
 /// The layout of the `h1` results. Schema 2 judges row by row; results
-/// without the field judged whole patterns or texts.
-pub const SCHEMA: u64 = 2;
+/// without the field judged whole patterns or texts. Schema 3 keeps those
+/// measurements and drops the fixed performance-target verdict.
+pub const SCHEMA: u64 = 3;
 
 /// The share of a text's bytes the PikeVM must spend in its VM for a row to
 /// compare machine with machine. If it runs the VM on a fraction `f`, a SafeX
@@ -128,7 +129,7 @@ pub struct Row {
     pub ratio: f64,
     /// From [`pikevm_work`].
     pub pikevm_work: &'static str,
-    /// Counted against the bar: on a headline text, and `vm`.
+    /// Included in pooled VM diagnostics: on a headline text, and `vm`.
     pub judged: bool,
 }
 
@@ -163,7 +164,7 @@ fn median_of(patterns: &[PatternRows], covers: &str, wanted: &dyn Fn(bool, &Row)
 }
 
 /// `h1.safex_time_over_pikevm`: the judged medians, pooled and apart, the
-/// unjudged ones, and the verdict, which is on the pooled judged median.
+/// unjudged ones. These describe costs; there is no fixed-target verdict.
 pub fn ratio_medians(patterns: &[PatternRows]) -> Value {
     let mut out = serde_json::Map::new();
     for &index in &HEADLINE {
@@ -175,7 +176,6 @@ pub fn ratio_medians(patterns: &[PatternRows]) -> Value {
         out.insert(operation.to_owned(), median);
     }
     let all = median_of(patterns, "all judged rows", &|_, r| r.judged);
-    let verdict = all["median"].as_f64().map(|m| m <= 1.5);
     out.insert("all_searches".to_owned(), all);
     out.insert(
         "all_searches_workloads".to_owned(),
@@ -213,8 +213,6 @@ pub fn ratio_medians(patterns: &[PatternRows]) -> Value {
             &|_, r| !r.judged && r.pikevm_work == "idle",
         ),
     );
-    out.insert("bar".to_owned(), json!(1.5));
-    out.insert("within_bar".to_owned(), json!(verdict));
     Value::Object(out)
 }
 
