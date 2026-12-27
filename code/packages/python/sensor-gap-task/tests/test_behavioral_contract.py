@@ -49,6 +49,24 @@ class BehavioralContractRegression(unittest.TestCase):
         self.assertTrue(isinstance(value, type), f"missing public record: {name}")
         return value
 
+    def _split_for(self, rows: tuple[object, ...], manifest: object):
+        return self._callable("split_chronologically")(rows, manifest)[0]
+
+    def _mask(
+        self,
+        rows: tuple[object, ...],
+        start: int,
+        steps: int,
+        manifest: object,
+        *,
+        split: object | None = None,
+        truth_rows: tuple[object, ...] | None = None,
+    ):
+        assignment = split if split is not None else self._split_for(rows, manifest)
+        return self._callable("mask_gap")(
+            rows, start, steps, manifest, assignment, truth_rows=truth_rows
+        )
+
     def _config(
         self,
         *,
@@ -171,43 +189,47 @@ class BehavioralContractRegression(unittest.TestCase):
     def test_public_mask_is_invariant_only_to_hidden_targets_and_future(self) -> None:
         manifest = self._callable("task_manifest")()
         masker = self._callable("mask_gap")
-        rows = tuple(_room_row("mask-fixture", step) for step in range(60))
-        baseline = masker(rows, 40, 3, manifest)
+        rows = tuple(_room_row("mask-fixture", step) for step in range(300))
+        split = self._split_for(rows, manifest)
+        baseline = masker(rows, 100, 3, manifest, split)
         changed_hidden = tuple(
             _room_row(
                 "mask-fixture",
                 step,
-                t4=44.0 if 40 <= step < 43 else 20.0,
-                rh4=91.0 if 40 <= step < 43 else 50.0,
+                t4=44.0 if 100 <= step < 103 else 20.0,
+                rh4=91.0 if 100 <= step < 103 else 50.0,
             )
-            for step in range(60)
+            for step in range(300)
         )
-        hidden_changed = masker(changed_hidden, 40, 3, manifest)
+        hidden_changed = masker(changed_hidden, 100, 3, manifest, split)
         self.assertEqual(baseline.features, hidden_changed.features)
         self.assertNotEqual(baseline.targets, hidden_changed.targets)
         self.assertEqual(baseline.masked_channels, ("T4", "RH_4"))
         future_changed = tuple(
             _room_row(
                 "mask-fixture", step,
-                t4=45.0 if step >= 43 else 20.0,
-                rh4=92.0 if step >= 43 else 50.0,
+                t4=45.0 if step >= 103 else 20.0,
+                rh4=92.0 if step >= 103 else 50.0,
             )
-            for step in range(60)
+            for step in range(300)
         )
-        self.assertEqual(baseline.features, masker(future_changed, 40, 3, manifest).features)
+        self.assertEqual(
+            baseline.features,
+            masker(future_changed, 100, 3, manifest, split).features,
+        )
         neighbor_changed = list(rows)
-        neighbor_changed[40] = _room_row(
-            "mask-fixture", 40, neighbor_delta=1.0
+        neighbor_changed[100] = _room_row(
+            "mask-fixture", 100, neighbor_delta=1.0
         )
         self.assertNotEqual(
             baseline.features,
-            masker(tuple(neighbor_changed), 40, 3, manifest).features,
+            masker(tuple(neighbor_changed), 100, 3, manifest, split).features,
         )
         prior_changed = list(rows)
-        prior_changed[39] = _room_row("mask-fixture", 39, t4=24.0)
+        prior_changed[99] = _room_row("mask-fixture", 99, t4=24.0)
         self.assertNotEqual(
             baseline.features,
-            masker(tuple(prior_changed), 40, 3, manifest).features,
+            masker(tuple(prior_changed), 100, 3, manifest, split).features,
         )
 
     def test_public_masks_share_actual_features_for_all_gap_lengths(self) -> None:
@@ -215,43 +237,85 @@ class BehavioralContractRegression(unittest.TestCase):
         masker = self._callable("mask_gap")
         rows = tuple(
             _room_row("prefix-fixture", step, neighbor_delta=step / 100)
-            for step in range(80)
+            for step in range(300)
         )
-        short = masker(rows, 40, 3, manifest)
-        medium = masker(rows, 40, 12, manifest)
-        long = masker(rows, 40, 36, manifest)
+        split = self._split_for(rows, manifest)
+        short = masker(rows, 100, 3, manifest, split)
+        medium = masker(rows, 100, 12, manifest, split)
+        long = masker(rows, 100, 36, manifest, split)
         self.assertEqual(short.features, medium.features[:3])
         self.assertEqual(medium.features, long.features[:12])
 
     def test_public_mask_marks_missing_real_target_unscorable(self) -> None:
         manifest = self._callable("task_manifest")()
         rows = tuple(
-            _room_row("missing-label", step, t4=None if step == 41 else 20.0)
-            for step in range(60)
+            _room_row("missing-label", step, t4=None if step == 101 else 20.0)
+            for step in range(300)
         )
-        example = self._callable("mask_gap")(rows, 40, 3, manifest)
+        example = self._mask(rows, 100, 3, manifest)
         self.assertEqual(example.targets, (20.0, None, 20.0))
         self.assertEqual(example.label_available, (True, False, True))
 
     def test_public_fixture_keeps_latent_truth_separate_from_outage(self) -> None:
         pulse_type = self._record_type("HeatPulse")
-        pulse = pulse_type(3, 40, 3, 10_000)
-        fixture = self._callable("generate_fixture")(
-            self._config(rows=50, pulses=(pulse,), outage=25_000)
+        pulse = pulse_type(3, 100, 3, 10_000)
+        generate = self._callable("generate_fixture")
+        fixtures = tuple(
+            generate(
+                self._config(
+                    series_id=f"truth-{index}",
+                    seed=300 + index,
+                    rows=300,
+                    offsets=(index * 100,) * 9,
+                    pulses=(pulse,) if index == 0 else (),
+                    outage=25_000 if index == 0 else None,
+                )
+            )
+            for index in range(5)
         )
-        for step in range(40, 43):
+        manifest = self._callable("task_manifest")()
+        assignment = self._callable("split_synthetic_fixtures")(fixtures, manifest)[0]
+        fixture = next(item for item in fixtures if item.series_id == assignment.series_id)
+        for step in range(100, 103):
             self.assertIsNone(fixture.rows[step].temperatures_c[3])
             self.assertIsNone(fixture.rows[step].humidities_percent[3])
             self.assertIsNotNone(fixture.truth_rows[step].temperatures_c[3])
         example = self._callable("mask_gap")(
-            fixture.rows, 40, 3, self._callable("task_manifest")(),
+            fixture.rows,
+            100,
+            3,
+            manifest,
+            assignment,
             truth_rows=fixture.truth_rows,
         )
         self.assertEqual(example.label_available, (True, True, True))
         self.assertEqual(
             example.targets,
-            tuple(row.temperatures_c[3] for row in fixture.truth_rows[40:43]),
+            tuple(row.temperatures_c[3] for row in fixture.truth_rows[100:103]),
         )
+
+    def test_public_mask_rejects_purged_and_cross_group_starts(self) -> None:
+        manifest = self._callable("task_manifest")()
+        rows = tuple(_room_row("boundary", step) for step in range(300))
+        split = self._split_for(rows, manifest)
+        masker = self._callable("mask_gap")
+        self.assertEqual(len(masker(rows, 36, 3, manifest, split).features), 3)
+        with self.assertRaises(ValueError):
+            masker(rows, 35, 3, manifest, split)
+        self.assertEqual(len(masker(rows, 177, 3, manifest, split).features), 3)
+        with self.assertRaises(ValueError):
+            masker(rows, 178, 3, manifest, split)
+        self.assertEqual(len(masker(rows, 144, 36, manifest, split).features), 36)
+        with self.assertRaises(ValueError):
+            masker(rows, 145, 36, manifest, split)
+
+    def test_public_mask_rejects_rows_from_another_series(self) -> None:
+        manifest = self._callable("task_manifest")()
+        rows = tuple(_room_row("expected-series", step) for step in range(300))
+        split = self._split_for(rows, manifest)
+        foreign_rows = tuple(_room_row("foreign-series", step) for step in range(300))
+        with self.assertRaises(ValueError):
+            self._callable("mask_gap")(foreign_rows, 100, 3, manifest, split)
 
     def test_public_csv_boundary_validates_task_schema(self) -> None:
         manifest = self._callable("task_manifest")()
