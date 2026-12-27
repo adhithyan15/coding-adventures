@@ -1,0 +1,44 @@
+# Standalone language qualification
+
+The readable front end is based on the landed regex component, whose final
+head is `108ad237aa6e9fe298b3fd34c43681b61ef27a9d` and squash on main is
+`363903aff18054c15b15ad3975d2c691165224ea`. The squash's complete tree equals
+the contained parent head; recording its ancestry changes no compiled input.
+
+## Completed technical checks
+
+- The complete package BUILD passes after host parameter admission was added.
+  Its configured optimization, debug assertions and overflow checks stay on.
+- The boundary tests pass after a test-initializer style adjustment. All-target
+  Clippy with warnings denied, package formatting and the non-test library
+  check pass. No production source changed in the style adjustment.
+- The structural dependency-policy check verifies the single narrowly scoped
+  `regex-syntax` exception and matches 71 names across 1,887 manifests. This
+  mechanical result does not supply the explicit owner approval described below.
+- Independent source review covers parsing/checking/lowering/Unicode,
+  compiler/linking/loader bounds, splitting/diagnostics and repository
+  integration. The parameter-input finding was corrected and passed re-review.
+
+The corrected compiler blob is `9ea7f78d0ddb9092901bef1c3b61350860b886bc`;
+diagnostics are `c6ac91819124bd0f125b1ea2b81be2e7992cd505`, and explanation
+is `1da5db8407a69238a3b83e121fb00fac4a7f03ca`. All public adapters admit
+parameter map shape, and values are checked before linking, cloning, lowering
+or report construction. Known value errors retain their declaration spans.
+Template and root-source admission have separate ordinary boundary coverage.
+
+## Explicit dependency review before release
+
+B06 requires the repository owner's explicit review when adding a test-only
+exception. The prepared entry grants `regex-syntax` only in
+`code/packages/rust/safex-lang/Cargo.toml` under `dev-dependencies`. Independent
+Unicode table, lexical-codepoint and grammar-structure checks use it. The crate
+adds no third-party runtime dependency. The metadata explicitly records that
+owner review is pending; no Ready record or release is authorized by technical
+checks alone. The policy checker/workflow remain unchanged.
+
+## Scope
+
+The injected module interface constructs no host-backed loader. The directory
+loader is not part of this release. The full default BUILD runs its bounded
+campaigns; ignored longer campaigns remain ignored. Windows qualification is
+left to PR CI rather than claimed from this Linux host.

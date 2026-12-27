@@ -257,3 +257,7 @@ bounded prefix. Unknown-name lookup uses borrowed declarations, and its
 retained diagnostic count is bounded by the admitted map. All compile, IR,
 snippet and explain entry points share these checks. Explanation returns a
 typed refusal on parameter input-budget exhaustion before building its report.
+
+See [standalone qualification](QUALIFICATION.md) for source/review evidence,
+completed checks and the explicit test-only dependency review required before
+this component is released.
