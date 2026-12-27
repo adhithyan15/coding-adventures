@@ -55,6 +55,8 @@ def family_split(family_id: str) -> str:
     """Return the preassigned split for a registered family identity."""
     if type(family_id) is not str:
         raise TypeError("family_id must be a built-in string")
+    if len(family_id) != 18:
+        raise ValueError("invalid-family-id-length")
     for family in FAMILY_REGISTRY:
         if family.family_id == family_id:
             return family.split

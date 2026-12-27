@@ -308,6 +308,8 @@ def family_centerlines(family_id: str, label: int) -> Design:
     """Read one immutable digit design from an authored TRAIN family."""
     if type(family_id) is not str or type(label) is not int:
         raise TypeError("family_id must be a built-in string and label an integer")
+    if len(family_id) != 18:
+        raise ValueError("invalid-family-id-length")
     if family_id not in _FAMILIES or not 0 <= label < 10:
         raise ValueError("unknown-geometry-coordinate")
     return _FAMILIES[family_id][label]
@@ -317,6 +319,8 @@ def geometry_fingerprint(family_id: str) -> str:
     """Hash a family's ten designs in label/stroke/point order."""
     if type(family_id) is not str:
         raise TypeError("family_id must be a built-in string")
+    if len(family_id) != 18:
+        raise ValueError("invalid-family-id-length")
     if family_id not in _FAMILIES:
         raise ValueError("unknown-geometry-coordinate")
     payload = bytearray()
