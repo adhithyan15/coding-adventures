@@ -1419,3 +1419,9 @@ interpreter. The window's direction, negation and each-line boundary rules are
 unchanged. Charge the atom before reading/testing input, and `Match` only when
 the atom accepts, exactly as the interpreter does. Other windows retain the
 interpreter. Existing workspace admission remains conservative.
+
+The single-atom specialization may keep explicit call boundaries around both
+its dispatcher and the general interpreter. Treat non-look patterns as
+controls: a smaller window routine must not be assumed faster if compiler
+layout changes slow the VM's ordinary search loop. Preserve the same charge
+sequence and validate the chosen layout independently of timing.
