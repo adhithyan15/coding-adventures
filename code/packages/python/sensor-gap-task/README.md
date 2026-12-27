@@ -121,8 +121,10 @@ passes the already-extracted canonical member bytes to the pure loader; the
 package does not open archives, paths or network connections. It checks the
 16 MiB input cap, exact member byte count and full-member SHA-256 before
 decoding or parsing. The archive SHA-256 is retained as provenance only.
-The profile preserves the first 8,640 rows in order, nominal ten-minute steps,
-and exact first and last timestamp strings. The source timezone is recorded as
+The loader validates timestamps and all finite numeric cells across all 19,735
+source rows, but constructs sensor rows only for the first 8,640 in order. The
+profile preserves nominal ten-minute steps and exact first and last timestamp
+strings. The source timezone is recorded as
 `UNKNOWN`. T6 and RH_6 are validated and omitted from the sensor channel slots;
 weather, appliance, lights and date fields do not become model inputs. One
 chronological split yields train `[0,5184)`, validation `[5184,6912)` and test
