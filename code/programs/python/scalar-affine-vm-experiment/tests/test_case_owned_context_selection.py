@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import os
 import unittest
 from pathlib import Path
 
@@ -36,7 +37,7 @@ class CaseOwnedContextSelectionTests(unittest.TestCase):
         original = cli_tests._context
         observed: list[tuple[str, object]] = []
         plan, capture, captured = producer.actual_controller(
-            source_revision=REVISION,
+            source_revision=os.environ["NN59_LOCAL_SOURCE_REVISION"],
             context_provider_factory=lambda real_context: real_context,
             context_identity_observer=lambda run_id, current: observed.append((run_id, current)),
         )
@@ -66,7 +67,7 @@ class CaseOwnedContextSelectionTests(unittest.TestCase):
             return fail
 
         plan, capture, captured = producer.actual_controller(
-            source_revision=REVISION,
+            source_revision=os.environ["NN59_LOCAL_SOURCE_REVISION"],
             context_provider_factory=failing_factory,
             context_identity_observer=lambda run_id, current: observed.append((run_id, current)),
         )

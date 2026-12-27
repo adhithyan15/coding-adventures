@@ -1995,7 +1995,6 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
 
             def register(self, fileobj, events, data=None):
                 self.streams.append(fileobj)
-                return None
 
             def get_map(self):
                 return {index: stream for index, stream in enumerate(self.streams)}
@@ -2106,3 +2105,13 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
             witness["cleanup_count"] = made_cases[0].cleanup_count if made_cases else None
             witness["owned_root_after_cleanup"] = made_cases[0].root.exists() if made_cases else None
             self.fail("source-binding denial missing: " + json.dumps(witness, sort_keys=True))
+
+    def test_wrong_current_revision_refuses_before_setup_or_capture(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-revision-") as temporary:
+            root, _environment, revision = self._owned_repo(temporary)
+            wrong_revision = "0" * 40
+            self.assertNotEqual(wrong_revision, revision)
+            made_cases = []
+            with self.assertRaisesRegex(SourceBindingError, "revision"):
+                self._controller(root, wrong_revision, Path(temporary), made_cases)
+            self.assertEqual(made_cases, [])
