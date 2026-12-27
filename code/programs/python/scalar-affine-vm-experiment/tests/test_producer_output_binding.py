@@ -24,6 +24,7 @@ import tracemalloc
 import unittest
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import ClassVar
 from unittest.mock import patch
 
 import test_public_cli as cli_tests
@@ -501,7 +502,7 @@ class _GitSourceObserver:
                 returncode = 0 if observed.si_code == os.CLD_EXITED and observed.si_status == 0 else 1
             else:
                 returncode = observed
-        except BaseException as error:
+        except BaseException as error:  # noqa: BLE001 - retain interruption until the owned process group is cleaned
             primary = error
         finally:
             if selector is not None:
@@ -509,7 +510,7 @@ class _GitSourceObserver:
             if process is not None:
                 try:
                     _clean_probe_process_group(process)
-                except BaseException as cleanup_error:
+                except BaseException as cleanup_error:  # noqa: BLE001 - record cleanup interruption without masking the primary error
                     if primary is None:
                         primary = cleanup_error
                 for stream in stream_limits:
@@ -1805,7 +1806,7 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
         "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/release_state.py",
     )
     test_paths = (TEST_PATH, INSTRUMENT_PATH, CONTROLLER_PATH)
-    input_paths = {
+    input_paths: ClassVar[dict[str, str]] = {
         "dataset.jsonl": "code/datasets/scalar-threshold-v1/rows.jsonl",
         "graph.json": "code/programs/python/scalar-affine-vm-experiment/graph.json",
         "run-config.json": "code/programs/python/scalar-affine-vm-experiment/run-config.json",
