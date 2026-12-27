@@ -65,7 +65,9 @@ within each group. Every masked interval hides both `T4` and `RH_4`; no
 endpoint after the interval may enter any input. Record group, gap length,
 fixed mask, and targets separately. With one fixed start and mask, the
 3/12/36 examples share identical feature vectors for their common initial
-three steps.
+three steps. `valid_gap_start_max` is group stop minus 3, the inclusive
+maximum for the shortest horizon; `mask_gap` always checks the actual
+duration against the half-open group stop.
 
 ## Synthetic fixture
 
@@ -152,7 +154,7 @@ gap_steps)` keeps T4 labels separate from features; RH_4 is hidden but is not a
 prediction label. The functions are `task_manifest()`,
 `generate_fixture(config)`, `split_chronologically(rows, manifest)`,
 `split_synthetic_fixtures(fixtures, manifest)`,
-`mask_gap(rows, start, steps, manifest, truth_rows=None)`, and
+`mask_gap(rows, start, steps, manifest, split, truth_rows=None)`, and
 `parse_fixture_csv(text, manifest)`. No API accepts an implicit seed or
 chooses hidden configuration internally. `split_chronologically` partitions
 one caller-provided series by row index. `split_synthetic_fixtures` accepts
@@ -160,6 +162,11 @@ exactly five `Fixture` records, validates distinct seeds and canonical
 building vectors, sorts series ids, and returns three train, one validation
 and one test assignment. No generator API silently creates held-out
 configurations.
+`mask_gap` requires the explicit immutable `SplitAssignment` for the series.
+Every input row must carry the assignment's series id. It rejects a start
+before `first_step + 36` and any interval whose full target crosses the
+half-open group stop; `start + steps <= stop_step` is required. It does not
+infer synthetic group membership from a row label.
 
 `Fixture.rows` contains the observed view, where missing sensor cells
 are `None`; `Fixture.truth_rows` contains the generator's complete latent
