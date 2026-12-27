@@ -646,3 +646,10 @@ module, so every `std/` import is `SFX-MOD-001`.
 - **Package distribution.** This spec does not cover how third-party SafeX
   modules are published and versioned, for example inside npm, PyPI or crates
   packages with a lock generated at install time.
+
+### Root-source admission
+
+`max_total_source_bytes` includes the root file. Reject an oversized root
+before parsing it, computing its line table or copying its source. The
+independent per-source limit remains an additional bound, not a replacement
+for the total-source budget.

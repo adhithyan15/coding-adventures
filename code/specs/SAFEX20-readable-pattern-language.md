@@ -1179,3 +1179,11 @@ Modules (SAFEX23) are not part of this milestone.
 | CWE-1007/176 (bidi, confusables, encoding) | Source that reads differently from what it does | Invisible, format and control characters refused everywhere in source; names are ASCII; mixed-script and look-alike literals warn | Every code point of five Unicode classes, taken from a second source. The confusable test is a heuristic over a few scripts, not UTS #39 | Modelled |
 | CWE-1333 (token patterns) | The lexer's regular expressions | Simple token patterns | A structural check in `tests/grammar.rs`, with a negative control | Modelled |
 
+
+### Replacement-template input admission
+
+A replacement template is a second untrusted input to the language adapter.
+Its UTF-8 byte length must not exceed the compiled VM's `max_input_bytes`;
+check this before scanning it or allocating parsed parts, even when no match
+would use the template. Exceeding it is a typed `InputBytes` runtime error.
+The existing `max_template_parts` limit also covers the final literal part.
