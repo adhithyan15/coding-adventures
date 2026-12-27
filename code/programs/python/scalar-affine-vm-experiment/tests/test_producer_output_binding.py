@@ -2065,12 +2065,12 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         return owner
 
     @staticmethod
-    def _required_bytes(plan, ledger, physical):
+    def _required_bytes(plan, ledger, physical, physical_name="physical/payload.bin"):
         format_bytes = len(_OwnedCaptureEvidence.FORMAT.encode("ascii"))
         rows = (
             ("capture/plan.json", "plan", plan),
             ("capture/invocation-ledger.json", "invocation_ledger", ledger),
-            ("physical/payload.bin", "physical_file", physical),
+            (physical_name, "physical_file", physical),
         )
         return format_bytes + sum(
             len(raw) + len(name.encode("utf-8")) + len(role.encode("ascii")) + len(str(len(raw))) + 64
@@ -2204,14 +2204,25 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
             over_entries.finish()
         self.assertEqual(over_entry_calls, [])
         self.assertTrue(over_entries.root.is_dir())
-        directory_owner, directory_calls = exact_owner(byte_limit, 4)
-        (directory_owner.root / "payload.bin").unlink()
+        nested_byte_limit = self._required_bytes(
+            plan, ledger, payload, "physical/nested/payload.bin"
+        )
+        directory_calls = []
+        directory_owner = self._owner(
+            lambda snapshot: directory_calls.append(snapshot) or True,
+            max_bytes=nested_byte_limit,
+            max_entries=4,
+        )
         (directory_owner.root / "nested").mkdir()
         (directory_owner.root / "nested" / "payload.bin").write_bytes(payload)
         directory_owner.finish()
         self.assertEqual(len(directory_calls), 1)
-        over_directory, over_directory_calls = exact_owner(byte_limit, 3)
-        (over_directory.root / "payload.bin").unlink()
+        over_directory_calls = []
+        over_directory = self._owner(
+            lambda snapshot: over_directory_calls.append(snapshot) or True,
+            max_bytes=nested_byte_limit,
+            max_entries=3,
+        )
         (over_directory.root / "nested").mkdir()
         (over_directory.root / "nested" / "payload.bin").write_bytes(payload)
         with self.assertRaises(CaptureRetentionError):
