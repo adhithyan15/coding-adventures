@@ -805,6 +805,7 @@ members = [
     "fsrs",
     "unicode-normalize",
     "regex-engine",
+    "safex-std",
     "safex-lang",
     "safex-regex",
     "safex-vm",
