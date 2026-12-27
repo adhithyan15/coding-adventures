@@ -1,0 +1,9 @@
+REM # build-tool: deps=python/test-bootstrap,python/pixel_container,python/lzss,python/zip,python/image_codec_png,python/image_point_ops,python/image_geometric_transforms,python/matrix
+set PYTHONPATH=src;..\..\..\packages\python\test-bootstrap\src;..\..\..\packages\python\pixel_container\src;..\..\..\packages\python\lzss\src;..\..\..\packages\python\zip\src;..\..\..\packages\python\image_codec_png\src;..\..\..\packages\python\image_point_ops\src;..\..\..\packages\python\image_geometric_transforms\src;..\..\..\packages\python\matrix\src
+ruff check src tests
+if errorlevel 1 exit /b %errorlevel%
+ruff format --check src tests
+if errorlevel 1 exit /b %errorlevel%
+coverage run -m unittest discover -s tests -v
+if errorlevel 1 exit /b %errorlevel%
+coverage report --fail-under=80
