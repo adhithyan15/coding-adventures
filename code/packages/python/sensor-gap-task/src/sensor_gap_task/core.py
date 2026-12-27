@@ -1,4 +1,4 @@
-"""Pure task contract, synthetic generator, split rules, masking and CSV boundary.
+"""Pure task contract, fixture tools and the pinned UCI indoor CSV boundary.
 
 The functions accept bounded in-memory values only. Dataset-derived channels
 and simulator internals stay outside `ModelFeatures`; labels are a separate
@@ -11,6 +11,7 @@ import hashlib
 import json
 import math
 import re
+from datetime import datetime, timedelta
 
 from coding_adventures_test_bootstrap.prng import SplitMix64
 from csv_parser import parse_csv
@@ -23,6 +24,7 @@ from sensor_gap_task.models import (
     Fixture,
     GeneratorConfig,
     HeatPulse,
+    IndoorProfile,
     MaskedExample,
     ModelFeatures,
     SensorRow,
@@ -71,6 +73,48 @@ _STEP_PATTERN = re.compile(r"(?:0|[1-9][0-9]*)\Z")
 _DECIMAL_PATTERN = re.compile(
     r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\Z"
 )
+_UCI_DATE_PATTERN = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\Z"
+)
+_UCI_HEADER = (
+    "date",
+    "Appliances",
+    "lights",
+    "T1",
+    "RH_1",
+    "T2",
+    "RH_2",
+    "T3",
+    "RH_3",
+    "T4",
+    "RH_4",
+    "T5",
+    "RH_5",
+    "T6",
+    "RH_6",
+    "T7",
+    "RH_7",
+    "T8",
+    "RH_8",
+    "T9",
+    "RH_9",
+    "T_out",
+    "Press_mm_hg",
+    "RH_out",
+    "Windspeed",
+    "Visibility",
+    "Tdewpoint",
+    "rv1",
+    "rv2",
+)
+_UCI_MEMBER_BYTES = 11_979_363
+_UCI_MEMBER_SHA256 = "2820bf712ad0275cb18b85a05250926100d8e65ebb9f4d2d016ca91ea152a25d"
+_UCI_ARCHIVE_SHA256 = "2fccf354445d886e7917620b0195db1f3e3e34d5a067a93b844694a4c561255a"
+_UCI_MAX_BYTES = 16 * 1024 * 1024
+_UCI_SOURCE_DATA_ROWS = 19_735
+_UCI_PROFILE_ROWS = 8_640
+_UCI_FIRST_TIMESTAMP = "2016-01-11 17:00:00"
+_UCI_LAST_TIMESTAMP = "2016-03-11 16:50:00"
 
 
 def _canonical_manifest() -> TaskManifest:
@@ -671,3 +715,201 @@ def parse_fixture_csv(text: str, manifest: TaskManifest) -> tuple[SensorRow, ...
     frozen = tuple(result)
     _validate_rows(frozen)
     return frozen
+
+
+def _parse_uci374_indoor_rows(
+    csv_text: str, *, row_limit: int
+) -> tuple[SensorRow, ...]:
+    """Parse a bounded source prefix after checking raw record widths.
+
+    `csv-parser` intentionally pads short records and discards extra cells.
+    The small state machine below counts fields while respecting quoted text,
+    so this source-specific boundary can reject ragged rows before handing the
+    same bytes of text to the shared educational parser.
+    """
+    if type(csv_text) is not str:
+        raise TypeError("UCI CSV input must be text")
+    if len(csv_text) > _UCI_MAX_BYTES:
+        raise ValueError("UCI CSV characters exceed the 16 MiB limit")
+    try:
+        encoded_size = len(csv_text.encode("utf-8"))
+    except UnicodeEncodeError as error:
+        raise ValueError("UCI CSV input must be valid UTF-8 text") from error
+    if encoded_size > _UCI_MAX_BYTES:
+        raise ValueError("UCI CSV bytes exceed the 16 MiB limit")
+    strict_int(row_limit, "row_limit")
+    if not 1 <= row_limit <= _UCI_PROFILE_ROWS:
+        raise ValueError("row_limit must be in [1, 8640]")
+
+    def check_widths(source: str) -> int:
+        """Count comma-separated fields without interpreting CSV cell values."""
+        records = 0
+        fields = 1
+        at_field_start = True
+        in_quotes = False
+        after_quote = False
+        index = 0
+        while index < len(source):
+            character = source[index]
+            if in_quotes:
+                if character == '"':
+                    if index + 1 < len(source) and source[index + 1] == '"':
+                        index += 2
+                        continue
+                    in_quotes = False
+                    after_quote = True
+                index += 1
+                continue
+            if after_quote:
+                if character == ",":
+                    fields += 1
+                    at_field_start = True
+                    after_quote = False
+                elif character in "\r\n":
+                    if fields != len(_UCI_HEADER):
+                        raise ValueError(
+                            "UCI CSV record must contain exactly 29 fields"
+                        )
+                    records += 1
+                    fields = 1
+                    at_field_start = True
+                    after_quote = False
+                    if (
+                        character == "\r"
+                        and index + 1 < len(source)
+                        and source[index + 1] == "\n"
+                    ):
+                        index += 1
+                else:
+                    raise ValueError("unexpected text after a quoted UCI CSV field")
+                index += 1
+                continue
+            if character == '"':
+                if not at_field_start:
+                    raise ValueError("quote must begin a UCI CSV field")
+                in_quotes = True
+                at_field_start = False
+            elif character == ",":
+                fields += 1
+                at_field_start = True
+            elif character in "\r\n":
+                if fields != len(_UCI_HEADER):
+                    raise ValueError("UCI CSV record must contain exactly 29 fields")
+                records += 1
+                fields = 1
+                at_field_start = True
+                if (
+                    character == "\r"
+                    and index + 1 < len(source)
+                    and source[index + 1] == "\n"
+                ):
+                    index += 1
+            else:
+                at_field_start = False
+            index += 1
+        if in_quotes:
+            raise ValueError("UCI CSV contains an unclosed quoted field")
+        if not at_field_start or after_quote or fields > 1:
+            if fields != len(_UCI_HEADER):
+                raise ValueError("UCI CSV record must contain exactly 29 fields")
+            records += 1
+        return records
+
+    record_count = check_widths(csv_text)
+    if not 2 <= record_count <= _UCI_SOURCE_DATA_ROWS + 1:
+        raise ValueError("UCI CSV source record count is outside its fixed bound")
+    parsed = parse_csv(csv_text)
+    if len(parsed) != record_count - 1:
+        raise ValueError("UCI CSV parser did not preserve the checked record count")
+    if not parsed or tuple(parsed[0].keys()) != _UCI_HEADER:
+        raise ValueError("UCI CSV header does not match the exact 29-column source")
+    if row_limit == _UCI_PROFILE_ROWS and len(parsed) != _UCI_SOURCE_DATA_ROWS:
+        raise ValueError("UCI CSV must contain exactly 19,735 source data rows")
+    if len(parsed) < row_limit:
+        raise ValueError("UCI CSV has fewer rows than the requested profile prefix")
+
+    expected_first = datetime.strptime(_UCI_FIRST_TIMESTAMP, "%Y-%m-%d %H:%M:%S")
+    rows: list[SensorRow] = []
+    numeric_columns = _UCI_HEADER[1:]
+    for step, item in enumerate(parsed):
+        timestamp = item["date"]
+        if _UCI_DATE_PATTERN.fullmatch(timestamp) is None:
+            raise ValueError("UCI timestamps must use YYYY-MM-DD HH:MM:SS")
+        try:
+            observed_timestamp = datetime.strptime(timestamp, "%Y-%m-%d %H:%M:%S")
+        except ValueError as error:
+            raise ValueError("UCI timestamp is not a valid calendar time") from error
+        expected_timestamp = expected_first + timedelta(seconds=600 * step)
+        if observed_timestamp != expected_timestamp:
+            raise ValueError("UCI timestamps must follow the nominal 600-second grid")
+
+        values: dict[str, float] = {}
+        for column in numeric_columns:
+            cell = item[column].strip()
+            if _DECIMAL_PATTERN.fullmatch(cell) is None:
+                raise ValueError(f"{column} must contain a finite decimal value")
+            number = float(cell)
+            if not math.isfinite(number):
+                raise ValueError(f"{column} must contain a finite decimal value")
+            if column in TEMPERATURE_CHANNELS and not -50.0 <= number <= 60.0:
+                raise ValueError(f"{column} must be in degrees Celsius [-50, 60]")
+            if column in HUMIDITY_CHANNELS and not 0.0 <= number <= 100.0:
+                raise ValueError(
+                    f"{column} must be in percent relative humidity [0, 100]"
+                )
+            values[column] = number
+        temperatures = tuple(
+            None if room == 6 else values[f"T{room}"] for room in range(1, 10)
+        )
+        humidities = tuple(
+            None if room == 6 else values[f"RH_{room}"] for room in range(1, 10)
+        )
+        if step < row_limit:
+            rows.append(SensorRow("uci374-indoor-v1", step, temperatures, humidities))
+    return tuple(rows)
+
+
+def load_uci374_indoor_v1(csv_bytes: bytes) -> IndoorProfile:
+    """Load the pinned first 8,640 UCI 374 indoor rows from caller bytes."""
+    if type(csv_bytes) is not bytes:
+        raise TypeError("UCI CSV input must be immutable bytes")
+    if len(csv_bytes) > _UCI_MAX_BYTES:
+        raise ValueError("UCI CSV member exceeds the 16 MiB limit")
+    if len(csv_bytes) != _UCI_MEMBER_BYTES:
+        raise ValueError("UCI CSV member length does not match the pinned source")
+    member_sha256 = hashlib.sha256(csv_bytes).hexdigest()
+    if member_sha256 != _UCI_MEMBER_SHA256:
+        raise ValueError("UCI CSV member digest does not match the pinned source")
+    try:
+        csv_text = csv_bytes.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ValueError("UCI CSV member must be valid UTF-8") from error
+    rows = _parse_uci374_indoor_rows(csv_text, row_limit=_UCI_PROFILE_ROWS)
+    if len(rows) != _UCI_PROFILE_ROWS:
+        raise ValueError("UCI profile must contain exactly 8,640 sensor rows")
+    assignments = split_chronologically(rows, task_manifest())
+    return IndoorProfile(
+        dataset_id=374,
+        member_name="energydata_complete.csv",
+        member_bytes=_UCI_MEMBER_BYTES,
+        member_sha256=member_sha256,
+        archive_sha256=_UCI_ARCHIVE_SHA256,
+        citation="Candanedo (2017), UCI DOI 10.24432/C5VC8G",
+        article_doi="10.1016/j.enbuild.2017.01.083",
+        license_uri="https://creativecommons.org/licenses/by/4.0/",
+        transformation_notes=(
+            "Canonical CSV member bytes verified before parsing.",
+            "Loaded source rows [0, 8640) in original order without rounding.",
+            "Excluded outdoor T6 and RH_6 from indoor sensor rows.",
+            "Excluded weather, appliance and lights columns from task features.",
+            "Source timestamps are naive text; timezone is unknown.",
+        ),
+        nominal_interval_seconds=600,
+        timezone="UNKNOWN",
+        first_timestamp=_UCI_FIRST_TIMESTAMP,
+        last_timestamp=_UCI_LAST_TIMESTAMP,
+        source_row_start=0,
+        source_row_stop=_UCI_PROFILE_ROWS,
+        rows=rows,
+        assignments=assignments,
+    )
