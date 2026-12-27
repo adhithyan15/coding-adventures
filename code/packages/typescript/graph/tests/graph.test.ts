@@ -637,6 +637,15 @@ describe("finite nonnegative weight domain", () => {
       assert.equal(graph.edgeProperties("B", "A").weight, Number.MAX_VALUE);
     });
 
+    it(`accepts signed negative zero at insertion and update for ${repr}`, () => {
+      const graph = new Graph<string>(repr);
+      graph.addEdge("A", "B", -0);
+      assert.equal(Object.is(graph.edgeWeight("A", "B"), -0), true);
+      graph.setEdgeProperty("A", "B", "weight", -0);
+      assert.equal(Object.is(graph.edgeWeight("A", "B"), -0), true);
+      assert.equal(Object.is(graph.edgeProperties("B", "A").weight, -0), true);
+    });
+
     it(`checks missing edge before invalid weight type for ${repr}`, () => {
       const graph = new Graph<string>(repr);
       assert.throws(() => graph.setEdgeProperty("A", "B", "weight", "bad"), /Edge not found/);
