@@ -314,7 +314,7 @@ mod tests {
                                         .checked_add(cost)
                                         .filter(|&n| n <= limit)
                                         .ok_or(limit)?;
-                                    Ok(())
+                                    Ok::<(), u64>(())
                                 });
                                 let want =
                                     b.interpreted(program, &maps, text, pc, window, at, |cost| {
@@ -322,7 +322,7 @@ mod tests {
                                             .checked_add(cost)
                                             .filter(|&n| n <= limit)
                                             .ok_or(limit)?;
-                                        Ok(())
+                                        Ok::<(), u64>(())
                                     });
                                 assert_eq!((got, used_a), (want, used_b));
                             }
