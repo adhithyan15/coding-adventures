@@ -1341,6 +1341,21 @@ No README, product page or paper may describe a `not-live` or modelled claim
 as safe or verified, and `tested`, `fuzzed`, `cross-checked` and
 `bounded-proof` are not to be read as "proved".
 
+### A search that requires the start of the text
+
+If every route from program entry to a consuming instruction or `Match` first
+passes `StartOfText`, the VM may search only at offset zero. A bounded walk of
+the lowered program records that fact at compile time; it follows zero-width
+control flow and conservatively declines an instruction it cannot establish.
+Line-start assertions do not establish text-start anchoring. A consuming or
+matching route without the assertion disables the optimization.
+
+This is an execution optimization, not a change of the declared extent or API.
+A `search` still admits `find_all`, `split`, and `replace`; its results and
+capture semantics are preserved. A short anchored miss need not decode the rest
+of the input. Charged steps describe the work actually performed, and remain
+within the existing upper bound.
+
 ### Ambiguity-check container and comparison accounting
 
 The derivation check includes a vector's minimum initial allocation in its
