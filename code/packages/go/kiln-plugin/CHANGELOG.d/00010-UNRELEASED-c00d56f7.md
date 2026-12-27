@@ -1,5 +1,3 @@
-# Changelog
-
 ## Unreleased
 
 - For the pilot gate (KILN22 slice 2): the `Comparer` interface, and

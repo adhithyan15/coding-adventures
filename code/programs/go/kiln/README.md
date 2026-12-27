@@ -319,9 +319,13 @@ to the plugin or to the test library therefore does not judge itself.
  "removed_actions":[]}
 ```
 
+A marker may also list `retired_tests`: declared test names that need no block
+in the package's Warrant contract, for removing a block in two changes (KILN22
+section 5.1).
+
 | piece | job |
 |---|---|
-| `internal/pilotgate` | the gate's core: markers, validation, comparison, summary. No host access |
+| `internal/pilotgate` | the gate's core: markers, validation (with the package's Warrant contract held to base and head), comparison, summary. No host access |
 | `pilotgatecmd.go` | its only wiring: both checkouts, git, temporary trees, processes |
 | `internal/pilot` | the core: replay, plan, stage, run, judge. No host access; a test enforces the imports |
 | `internal/pilothost` | temporary trees and processes (hand-written bridge; to be generated from Warrant capability contracts) |
