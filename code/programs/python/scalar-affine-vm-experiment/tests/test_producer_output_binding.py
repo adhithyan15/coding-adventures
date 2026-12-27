@@ -512,18 +512,22 @@ class _GitSourceObserver:
             primary = error
         finally:
             if selector is not None:
-                selector.close()
+                try:
+                    selector.close()
+                except BaseException as selector_error:  # noqa: BLE001 - preserve the first selector/query error and continue owned cleanup
+                    if primary is None:
+                        primary = selector_error
             if process is not None:
                 try:
                     _clean_probe_process_group(process)
                 except BaseException as cleanup_error:  # noqa: BLE001 - record cleanup interruption without masking the primary error
                     if primary is None:
                         primary = cleanup_error
-                for stream in stream_limits:
+                for stream in (process.stdout, process.stderr):
                     if stream is not None and not stream.closed:
                         try:
                             stream.close()
-                        except OSError as close_error:
+                        except BaseException as close_error:  # noqa: BLE001 - attempt both owned pipe closes without replacing the first error
                             if primary is None:
                                 primary = close_error
         if primary is not None:

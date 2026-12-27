@@ -174,6 +174,14 @@ it to match that Git value. The ID names the checked-out commit; it does not
 attest a dirty tree. Consumed source files are separately included by exact
 working-byte hash, and the result remains local development evidence:
 
+The local source-binding preflight additionally compares its fixed set of
+source roles and paths with the current Git commit and tree before exposing a
+plan. A selected file whose working bytes differ from its committed bytes is
+refused. The observer uses bounded Git queries and attempts to stop and reap
+its child and close both owned output pipes even when a query or selector
+cleanup fails. These checks provide local consistency evidence; they do not
+attest source provenance or guarantee hard process preemption.
+
 ```sh
 PYTHONPATH=src:../../../../code/packages/python/neural-graph-vm/src:../../../../code/packages/python/neural-network/src:../../../../code/packages/python/multi-directed-graph/src python3 tests/run_tests.py
 uv tool run --from ruff==0.17.7 ruff check src tests
