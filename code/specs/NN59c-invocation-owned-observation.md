@@ -150,13 +150,25 @@ have exited and been reaped; an unreaped child, timed-out join, or uncertain
 ownership fails closed and leaves the root held. There are no collection,
 copy, callback, or cleanup retries.
 
-After the independent output oracle has returned or raised, the owner makes
-one read-only collection attempt and freezes one immutable `CaptureEvidenceV1`
-value. Collection is allowed after either oracle outcome. The retainer callback
-receives only this frozen data value. It receives no live root, path, file
-descriptor, process handle, mutable buffer, filesystem service, or callback
-that can reopen the root. The callback returns exact boolean `True` to
-acknowledge the snapshot; every other return or exception is a failed
+The outer caller owns finalization, not the `capture` callback. It invokes
+`run_local_producer_output_check(plan_raw, capture=owner.capture)` exactly
+once. `owner.capture` runs and returns the existing five-part output tuple
+without cleanup. The outer caller records either the checker result or its
+original exception and traceback. It then calls `owner.finish(...)` exactly
+once, for both success and failure. `finish` reaps any remaining owned
+children, freezes one `CaptureEvidenceV1`, invokes the retainer once, and
+explicitly closes only after exact acknowledgement. A returned output tuple
+is already checked by the independent admission oracle before `finish`; if
+the callback raises, the checker has failed before admission and that
+callback's original failure is the outcome passed to `finish`. The retainer
+cannot acknowledge before the outer checker outcome exists. If capture
+returns but the outer checker rejects its data, the same evidence is still
+collected and retained before the checker exception is re-raised.
+
+The retainer receives only the frozen data value. It receives no live root,
+path, file descriptor, process handle, mutable buffer, filesystem service, or
+callback that can reopen the root. The callback returns exact boolean `True`
+to acknowledge the snapshot; every other return or exception is a failed
 acknowledgment. Only a successful acknowledgment permits explicit cleanup of
 the verified owned root. A later successful `close()` is idempotent and does
 not call the retainer again. Any failed collection, copy, acknowledgment, or
@@ -179,48 +191,56 @@ fixed format tag and an ordered tuple of `EvidenceItemV1` values. Each item
 contains an exact POSIX relative name, a fixed role, exact bytes, byte length,
 and SHA-256 of those same bytes. The roles are `plan`, `invocation_ledger`,
 `returned_record`, and `physical_file`. Names are unique and in canonical
-lexical order. The fixed names are `capture/plan.json` and
-`capture/invocation-ledger.json`; `returned/observation.json`;
-`returned/full-run/<member>` for each of the ten `CAPS` member names;
-`returned/checkpoint-137/resume-checkpoint.json`;
-`returned/resumed-run/<member>` for each of the ten `CAPS` member names; and
-`returned/exact-asset-infer/inference-output.json`. Physical names are
-`physical/runs/full-run/<member>` for each `CAPS` member, the single
-`physical/runs/checkpoint-137/resume-checkpoint.json`,
-`physical/runs/resumed-run/<member>` for each `CAPS` member, and
-`physical/exact-asset-infer/inference-output.json`. The permitted set is
-fixed, but its included subset is determined by completed invocations and
-returned records: a failed first `full-run` may have its ten physical members
-and no returned tuple, while a passing capture has all listed returned
-records and physical members. Plan and ledger are always required. Missing
-files for a completed invocation, or a returned record that differs from its
-physical bytes, fails collection. No discovered name extends the fixed set.
-The plan item preserves the exact bytes supplied to the capture; the ledger
-item preserves the exact canonical invocation ledger; returned-record items
+lexical order. The required control items are `capture/plan.json` and
+`capture/invocation-ledger.json`. Returned records use fixed names for the
+observation, each returned `CAPS` member under `full-run/` and `resumed-run/`,
+the checkpoint bytes, and the exact-asset inference output. Physical records
+are the files found in the one exclusively owned fixture root, including
+`runs/full-run/`, `runs/checkpoint-137/`, `runs/prefix-137/`,
+`runs/resumed-run/`, `exact-asset-infer/`, the damaged-bundle negative-control
+tree, and the step, forward, compile, and origin sidecars written by the
+instrumented CLI. This list names known fixture content, not an exclusion
+list: a bounded recursive scan includes every valid regular file actually
+present in that root, so normal sidecars and negative-control records are not
+silently dropped. The scan never follows directory links and cannot escape
+the pinned root. Plan and ledger are always required. Missing files for a
+completed invocation, or a returned record that differs from its physical
+bytes, fails collection. No content in another root is included. The plan
+item preserves the exact bytes supplied to the capture; the ledger item
+preserves the exact canonical invocation ledger; returned-record items
 preserve each exact byte string returned to the output oracle; physical-file
-items preserve the exact named files read from the owned root. No value is
+items preserve each exact named file read from the owned root. No value is
 reconstructed from parsed JSON when an original byte string is available. A
 snapshot is not a claim of durable storage or independent source
 authentication.
 
 Relative names must be nonempty slash-separated paths with no absolute form,
-empty component, `.` or `..` component, backslash, NUL, or unrecognized name.
-The allowed set is derived once from the fixed plan and the selected output
-records before capture; a later directory walk cannot extend it. Duplicate,
-missing required, extra, malformed, or escaping names fail collection. The
-owner checks the root identity and every component without following links
-before collection and again before cleanup. Root replacement, symlinks,
-hardlinks, nonregular files, or a changed device/inode identity fail closed.
-Only regular files with the expected single-link ownership are copied. The
-owner never deletes a replacement root, a foreign file, or any held root.
+empty component, `.` or `..` component, backslash, or NUL. Components are
+bounded by the filesystem's `NAME_MAX`; the whole UTF-8 relative name is at
+most 1024 bytes and 16 components deep. These checks apply before any name is
+opened.
+The root identity is derived once during preparation; the scan is limited to
+that exclusively owned fixture namespace. Duplicate, missing required,
+malformed, or escaping names fail collection. Descriptor-relative operations
+open each path component from the pinned root descriptor without following
+links (`openat` with directory and no-follow flags on this POSIX profile).
+Before collection and cleanup, a no-follow lookup from the pinned parent
+descriptor must still name the prepared root device/inode. For each file,
+`fstat` before and after the bounded read must show the same device, inode,
+regular-file type, and single-link count. Root replacement, symlink,
+hardlink, nonregular file, or any identity change fails closed. Cleanup is
+descriptor-relative and may remove only the verified owned tree. The owner
+never deletes a replacement root, a foreign file, or any held root.
 
 The limits apply cumulatively to one capture and all its evidence items:
 64 MiB total exact payload bytes, 1024 evidence items, and 10 seconds total
 for child reap, collection, copy, acknowledgment, and explicit cleanup.
 Limits are checked before accepting each item and after every blocking stage;
 overflow is a failure and is never truncated into an apparent pass. The clock
-is an explicit narrow dependency. Tests cover exactly-at and one-over byte,
-entry, and elapsed-time boundaries with a deterministic clock. A synchronous
+is an explicit narrow dependency. Boundary tests use explicitly lower
+injected byte and entry limits while production defaults stay at 64 MiB and
+1024; they cover exact and one-over values. Time tests use a deterministic
+clock for exactly 10 seconds and one tick over, without sleeping. A synchronous
 retainer cannot be forcibly preempted by this Python interface: elapsed time
 is checked when it returns, and an over-budget return leaves the root held.
 This is a measured acceptance bound, not a hard real-time guarantee, process
@@ -238,6 +258,17 @@ retention failure and also leaves the root held. The retainer is never called
 with partial data. A failed collection or copy has no snapshot to
 acknowledge. No failure path reports a successful retained-evidence status.
 
+Because `unittest.TestResult` normally stores a failure as `exc_info`, the
+owned case uses a narrow result subclass that records the first failure/error
+tuple without replacing it. When the one case run reports a failure, the
+controller re-raises the original exception object with its captured
+traceback; it does not raise a tuple-shaped `AssertionError` instead. The
+outer wrapper captures that original exception information before calling
+`finish`. If retention or cleanup also fails, it re-raises that same primary
+exception and keeps the secondary failure only as bounded diagnostic data.
+If the independent output checker itself is the first failure, its original
+exception and traceback receive the same precedence.
+
 The old behavior provides the pre-fix regression: a real public CLI run uses
 the existing `mutate_first_update=True` option only for the named `full-run`
 invocation, writes its physical output and invocation record, and the public
@@ -248,10 +279,16 @@ its root before that oracle failure can be inspected. The regression must
 assert the public CLI actually ran, the `runs/full-run/vm-state.json` asset
 and corresponding ledger record existed, and the intended Fraction mismatch
 occurred; an import, setup, missing-file, or callback exception is not this
-RED. The repaired behavior repeats that same owned case, freezes the bytes
-and ledger, and proves the original Fraction failure is still visible while
-the retainer receives the exact data and the owned root still exists. A
-separate passing capture proves successful retention too.
+RED. Before the old cleanup runs, a separate test-only diagnostic observer
+receives one immutable witness containing the selected invocation ledger row
+and the asset's relative name, byte length, and SHA-256. It receives no root,
+path, handle, or bytes, does not retain product evidence, and does not affect
+the existing cleanup. The baseline asserts this witness was recorded and
+then proves the asset bytes are gone after the old cleanup, which is the
+evidence-loss RED. For the repair, that witness remains diagnostic only; the
+separate data-only retainer receives the exact frozen bytes while the owner
+still has the root. A separate passing capture proves successful retention
+too.
 
 ### Bounded controls and security limits
 
