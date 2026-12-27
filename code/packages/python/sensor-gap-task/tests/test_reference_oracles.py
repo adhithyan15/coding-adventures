@@ -61,7 +61,7 @@ class IndependentExpectedValueOracles(unittest.TestCase):
         self.assertEqual(observed[8], 20_271)
 
     def test_chronological_split_and_purge_expected_ranges(self) -> None:
-        """For 100 rows, 36-step context purge is inside each raw group."""
+        """For 300 rows, 36-step context purge is inside each raw group."""
         raw_groups = ((0, 180), (180, 240), (240, 300))
         valid_starts = tuple((start + 36, stop - 3) for start, stop in raw_groups)
         self.assertEqual(valid_starts, ((36, 177), (216, 237), (276, 297)))
