@@ -311,3 +311,6 @@ sh BUILD
 SAFEX_FUZZ_SECONDS=600 cargo test --release -p safex-std --test fuzz_targets \
     long_ -- --ignored --nocapture
 ```
+
+See [standalone qualification](QUALIFICATION.md) for the preserved source/pins,
+complete checks, capability-analysis coverage and parent-release conditions.
