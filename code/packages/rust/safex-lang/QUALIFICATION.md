@@ -1,83 +1,80 @@
 # Standalone language qualification
 
-The readable front end is based on the landed regex component, whose final
-head is `108ad237aa6e9fe298b3fd34c43681b61ef27a9d` and squash on main is
-`363903aff18054c15b15ad3975d2c691165224ea`. The squash's complete tree equals
-the contained parent head; recording its ancestry changes no compiled input.
+The readable front end is based on landed regex PR #23786: final head
+`108ad237aa6e9fe298b3fd34c43681b61ef27a9d`, squash
+`363903aff18054c15b15ad3975d2c691165224ea`. It incorporates current main
+`2ccd41c7e61b08c8105159eb203890c3d57c5c15`; those subsequent upstream changes
+only add unrelated Python packages/specs and lessons. The language patch was
+preserved exactly through that merge.
 
-## Completed technical checks
+## Completed corrected-source checks
 
-- The complete package BUILD passes after host parameter admission was added.
-  Its configured optimization, debug assertions and overflow checks stay on.
-- The boundary tests pass after a test-initializer style adjustment. All-target
-  Clippy with warnings denied, package formatting and the non-test library
-  check pass. No production source changed in the style adjustment.
-- The structural dependency-policy check verifies the single narrowly scoped
-  `regex-syntax` exception and matches 71 names across 1,887 manifests. This
-  mechanical result does not supply the explicit owner approval described below.
-- Independent source review covers parsing/checking/lowering/Unicode,
-  compiler/linking/loader bounds, splitting/diagnostics and repository
-  integration. The parameter-input finding was corrected and passed re-review.
+The capability-corrected source at `de90bc2436a30d277553a2c5719b3f71c84c5538`
+passes the complete package BUILD, package formatting, all-target Clippy with
+warnings denied, and the non-test library check. BUILD retains its configured
+optimization, debug assertions and overflow checks. Generated source-versus-IR
+comparison covers 264,288 inputs with no differences; public formatter round
+trips, diagnostics/span coverage, module laws, bounded campaigns and all four
+documentation tests pass. Longer ignored campaigns remain ignored.
 
-The corrected compiler blob is `9ea7f78d0ddb9092901bef1c3b61350860b886bc`;
-diagnostics are `c6ac91819124bd0f125b1ea2b81be2e7992cd505`, and explanation
-is `1da5db8407a69238a3b83e121fb00fac4a7f03ca`. All public adapters admit
-parameter map shape, and values are checked before linking, cloning, lowering
-or report construction. Known value errors retain their declaration spans.
-Template and root-source admission have separate ordinary boundary coverage.
+Both platform BUILD files now run package capability analysis before tests.
+The local scan passes over 20 source files (492,813 bytes), reporting no unsafe
+code, assembly, foreign linkage or FFI. The tool explicitly does not analyze
+five direct dependencies automatically (VER08a G-1): SHA-256, grammar-tools,
+lexer, parser and safex-vm. Existing source/interface reviews cover the used
+boundaries; this package result is not a transitive-analysis certificate.
+The dependency-policy check verifies the narrowly scoped test oracle and
+71 names across 1,887 manifests. Cargo manifests, approval scope and enforcement
+are unchanged by the capability correction.
 
-## Explicit dependency review before release
+## Corrected source and compatibility
 
-B06 requires the repository owner's explicit review when adding a test-only
-exception. The prepared entry grants `regex-syntax` only in
-`code/packages/rust/safex-lang/Cargo.toml` under `dev-dependencies`. Independent
-Unicode table, lexical-codepoint and grammar-structure checks use it. The crate
-adds no third-party runtime dependency. The owner explicitly approved this exact test-only exception in the Codex
-conversation on 2026-12-27: “Approve this test-only exception.” The approval is
-recorded in [PR #22667](https://github.com/adhithyan15/coding-adventures/pull/22667)
-and in the registry metadata. It grants no runtime use or other manifests.
-The policy checker/workflow remain unchanged.
+- Compiler: `9ea7f78d0ddb9092901bef1c3b61350860b886bc`.
+- Diagnostics: `67b67d8988b16fcd57cab3d866506f70cc32dd7e`.
+- Formatter implementation: `b192986e7b4ab076d446fcd1e06ec3842833c508`.
+- Public facade: `3368fbdb09faffcc038f9f7a0e2b9924b5bc0700`.
+- Explanation: `1da5db8407a69238a3b83e121fb00fac4a7f03ca`.
+
+The initial dependency scan found diagnostic-macro attribute/path splices the
+analyzer could not inspect, a pure module binding named `print` classified as
+stdout, and a local inclusion boolean classified as a forwarded include macro.
+The PR was held in draft with auto-merge disabled while correcting them.
+
+Literal diagnostic declarations preserve all 59 variants, enum order, ALL
+order and stable string mappings; independent extraction and source review
+confirm equality to the prior macro form. The pure implementation is named
+`formatting` and explicitly re-exported as `print`, preserving caller paths.
+Scanner discovery still reads its source independently of doc visibility.
+The UpTo inclusion binding was renamed locally; AST fields and emitted text
+are unchanged. No stdout grant, scanner exemption or host authority is added.
+Read-only security review passed for this source at tree
+`329ac06e6391e736453e2edf52b6065142e699c6`; final release review binds the
+finishing documentation tree.
+
+Host parameters remain bounded before retained work: 256 entries by default,
+64 KiB per key and 4 KiB per value. All compile, IR, snippet and explain entry
+points admit map shape before module/source work and values before linking,
+cloning, lowering or report construction. Known value errors retain declaration
+spans; names in diagnostics use bounded prefixes. Unknown-name lookup uses
+borrowed declarations and diagnostic counts are bounded by admitted entries.
+Template and root-source admission retain separate boundary coverage.
+
+## Owner-approved test oracle
+
+B06 requires explicit owner review of a new test-only exception. The owner
+answered “Approve this test-only exception” on 2026-12-27, recorded in
+[PR #22667](https://github.com/adhithyan15/coding-adventures/pull/22667) and the
+registry metadata. The grant is only `regex-syntax` in
+`code/packages/rust/safex-lang/Cargo.toml` dev-dependencies, for independent
+Unicode, lexical-codepoint and grammar-structure tests. It grants no normal or
+build use, other manifests or wider dependency names. The crate's direct
+runtime dependencies are in-repository packages. The checker and workflow are
+unchanged.
 
 ## Scope
 
 The injected module interface constructs no host-backed loader. The directory
-loader is not part of this release. The full default BUILD runs its bounded
-campaigns; ignored longer campaigns remain ignored. Windows qualification is
-left to PR CI rather than claimed from this Linux host.
-
-## Approval and current-main checkpoint
-
-The slice incorporates main `2ccd41c7e61b08c8105159eb203890c3d57c5c15`.
-The intervening upstream changes affect Python packages/specs and lessons;
-the Rust and grammar subtrees are unchanged from the qualified parent. The
-child's complete patch is identical before and after the main merge. The final
-approval change updates only registry metadata and qualification documentation;
-all reviewed Rust source and grammar files are preserved. Existing complete
-BUILD and boundary/lint evidence remains applicable. The post-approval policy
-check verifies the scoped exception and 71 names across 1,887 manifests; all
-four documentation tests pass after the prose update. Final technical review
-binds the release tree before its Ready record is added.
-
-## Capability-analysis follow-up (current correction)
-
-A separate dependency scan after opening the PR found unanalysable diagnostic
-macro attribute/path splices, a pure module declaration named `print` classified
-as stdout, and an inclusion boolean classified as a forwarded include macro.
-The PR was returned to draft with auto-merge disabled before landing.
-
-The correction preserves all 59 diagnostic identifiers, their order, ALL slice
-and stable string mappings as literal declarations. The pure implementation is
-named `formatting` with an explicit public `print` re-export, preserving caller
-paths. A descriptive local inclusion binding avoids the macro-forwarding
-ambiguity without changing the AST or printed text. Both BUILD files now run
-capability analysis first. No stdout grant, scanner exemption, dependency
-scope change or native loader is added. The package scan passes on 20 files;
-it still reports its documented five direct dependencies as not automatically
-analyzed. Existing manual source/interface reviews cover those boundaries;
-this result is not a transitive-analysis certificate.
-
-Earlier complete checks above describe the baseline source. The correction
-changes diagnostics, formatter organization and BUILD qualification, so a new
-complete BUILD, formatting, all-target Clippy and non-test library check are
-required before review and the batched release push. No Ready claim is made
-for this in-progress source.
+loader is excluded from this release. Linux checks above are local evidence;
+Windows qualification belongs to CI at the final pull-request head. Prior
+baseline checks remain historical evidence, not a substitute for the corrected
+source qualification recorded here.
