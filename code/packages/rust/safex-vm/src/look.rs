@@ -78,6 +78,8 @@ impl Scratch {
     /// Does the window of the `Look` at `pc` pass at byte `at`? `charge` is
     /// given the weight of every instruction run, before it runs.
     // One simulation's inputs; a struct for them would be built at every call.
+    // Keep the window dispatcher out of the already-large search loop.
+    #[inline(never)]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn test<E>(
         &mut self,
@@ -120,6 +122,8 @@ impl Scratch {
     /// The general interpreter is also the independent test reference for
     /// specialized windows. Each call initializes its lists and generation;
     /// a direct test need not modify this scratch between general calls.
+    // A general window keeps its own interpreter and stack-frame layout.
+    #[inline(never)]
     #[allow(clippy::too_many_arguments)]
     fn interpreted<E>(
         &mut self,
