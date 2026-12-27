@@ -86,3 +86,14 @@ before scanning the registry or hashing geometry. A wrong-length built-in
 string raises `ValueError("invalid-family-id-length")`; non-string values
 raise `TypeError`. Length validation must not change valid family lookup or
 boolean label rejection.
+
+## Bounded TRAIN style-shard API
+
+The first raster shard binds `geometry-family-00` to style slot `upright` and
+produces exactly ten variants for each label. Its stable IDs include family,
+style, label, and variant. Parameters are derived deterministically from those
+coordinates and a versioned seed; payload bytes retain the centerline source
+and selected parameters. Regeneration is one-record bounded, and shard
+iteration is lazy. Only pre-authored TRAIN families may render: reserved or
+non-TRAIN families fail closed. This is a small generator increment, not a
+full corpus qualification or release.
