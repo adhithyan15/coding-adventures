@@ -1,13 +1,16 @@
 # SafeX evaluation harness extraction and qualification
 
 This unit adds only the unpublished safex-bench evaluation program, its tools,
-fixtures, historical results and profiling diagnostics on the separately
+fixtures and profiling diagnostics on the separately
 qualified safex-std/language/regex/VM stack. Do not restore runtime sources
 from the original integration branch. Existing matching APIs and budgets stay
 unchanged. The owner's current direction has no fixed performance target.
 
 Source is selected from the profiling warehouse at
-70a15ee6f5df19dbe957226b3e5f06f66bca3f3e. Historical results remain historical;
+70a15ee6f5df19dbe957226b3e5f06f66bca3f3e. Historical result archives remain
+preserved on that published source revision, separate from this implementation
+slice; link them explicitly rather than copying them into the initial PR.
+New measured evidence is a separately owned child slice. Historical results remain historical;
 new descriptive reports and capture/cache diagnostics are independent of them.
 Fresh measurements record exact source and immutable binary identity. Full
 capture output must agree before comparison; cache reuse is reported rather
