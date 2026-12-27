@@ -134,11 +134,27 @@ class CaseOwnedContextSelectionTests(unittest.TestCase):
     def test_bad_provider_values_are_refused_before_cli_invocation(self) -> None:
         wrong_revision = context_bytes("full-run", OTHER_REVISION)
         wrong_identity = context_bytes("resumed-run", REVISION)
+        wrong_format_doc = json.loads(context_bytes("full-run", REVISION))
+        wrong_format_doc["format"] = "NN59-context-other"
+        wrong_format = compact_bytes(wrong_format_doc).decode("utf-8")
+        wrong_revision_type_doc = json.loads(context_bytes("full-run", REVISION))
+        wrong_revision_type_doc["source_revision"] = 17
+        wrong_revision_type = compact_bytes(wrong_revision_type_doc).decode("utf-8")
+        extra_key_doc = json.loads(context_bytes("full-run", REVISION))
+        extra_key_doc["unowned"] = "extra"
+        extra_key = compact_bytes(extra_key_doc).decode("utf-8")
         long_context = " " * 4097
         cases = (
             (lambda _run_id: 7, TypeError, "text"),
+            (lambda _run_id: "\ud800", ValueError, "invalid UTF-8"),
+            (lambda _run_id: "{", ValueError, "invalid JSON"),
+            (lambda _run_id: " " + context_bytes("full-run", REVISION), ValueError, "noncanonical"),
+            (lambda _run_id: "[]", ValueError, "noncanonical"),
+            (lambda _run_id: wrong_format, ValueError, "wrong context identity"),
             (lambda _run_id: wrong_identity, ValueError, "wrong context identity"),
             (lambda _run_id: wrong_revision, ValueError, "wrong source revision"),
+            (lambda _run_id: wrong_revision_type, ValueError, "wrong source revision"),
+            (lambda _run_id: extra_key, ValueError, "noncanonical"),
             (lambda _run_id: long_context, ValueError, "4096-byte"),
         )
         for provider, error_type, message in cases:
@@ -146,6 +162,14 @@ class CaseOwnedContextSelectionTests(unittest.TestCase):
             with self.subTest(error=error_type.__name__, message=message):
                 with self.assertRaisesRegex(error_type, message):
                     case._context("full-run")
+
+        unbound = cli_tests.PublicLifecycleCliTests(
+            "test_train_resume_and_offline_inference_match_independent_oracles"
+        )
+        with self.assertRaisesRegex(TypeError, "callable"):
+            unbound.bind_context_provider(7, REVISION)
+        with self.assertRaisesRegex(TypeError, "revision must be text"):
+            unbound.bind_context_provider(lambda _run_id: "{}", 7)
 
         class ProviderFailure(RuntimeError):
             pass

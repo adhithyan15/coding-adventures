@@ -94,6 +94,14 @@ admit this installed command shape. Installed artifact identity checks and the
 source-built runtime's optional-module gaps remain separate obligations; no
 resolver/native/platform or public producer qualification is implied.
 
+The local producer-output controller supplies context through the owned public
+CLI test case for its four primary run IDs. The test case validates canonical
+context bytes, exact run ID and source revision, and the existing 4096-byte
+limit before invoking the CLI. Ordinary and installed test cases retain their
+existing context defaults, and non-owned negative-sidecar IDs do not use the
+local provider. This is test-controller behavior; it does not change the
+application CLI or qualify producer output.
+
 Context identities are supplied labels and digests, not independent source
 attestation. The complete run creates ten bounded files in a new directory
 and publishes `run_receipt.json` last. Existing IDs are refused before VM
