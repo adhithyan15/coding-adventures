@@ -38,9 +38,7 @@ def _series_id(value: object, name: str) -> str:
     return value
 
 
-def _finite_number(
-    value: object, name: str, low: float, high: float
-) -> float | None:
+def _finite_number(value: object, name: str, low: float, high: float) -> float | None:
     """Reject booleans, non-real values, non-finite numbers, and bad units."""
     if value is None:
         return None
@@ -137,22 +135,23 @@ def _validate_example(example: MaskedExample) -> tuple[float | None, ...]:
 
 
 def _validate_anchor_values(anchor: SensorRow) -> tuple[float | None, ...]:
-    """Read only T4 and the seven allowed indoor temperature neighbors."""
+    """Validate the complete row, then return only allowed temperature neighbors."""
     _series_id(anchor.series_id, "anchor.series_id")
     _strict_int(anchor.step, "anchor.step")
     if not isinstance(anchor.temperatures_c, tuple) or len(anchor.temperatures_c) != 9:
         raise ValueError("anchor temperatures_c must contain nine values")
-    values: list[float | None] = []
-    for room_index in TEMPERATURE_ANCHOR_INDEXES:
-        values.append(
-            _finite_number(
-                anchor.temperatures_c[room_index],
-                f"anchor.temperature[{room_index}]",
-                -50.0,
-                60.0,
-            )
-        )
-    return tuple(values)
+    if (
+        not isinstance(anchor.humidities_percent, tuple)
+        or len(anchor.humidities_percent) != 9
+    ):
+        raise ValueError("anchor humidities_percent must contain nine values")
+    temperatures = tuple(
+        _finite_number(value, f"anchor.temperature[{room_index}]", -50.0, 60.0)
+        for room_index, value in enumerate(anchor.temperatures_c)
+    )
+    for room_index, value in enumerate(anchor.humidities_percent):
+        _finite_number(value, f"anchor.humidity[{room_index}]", 0.0, 100.0)
+    return tuple(temperatures[room_index] for room_index in TEMPERATURE_ANCHOR_INDEXES)
 
 
 def _validate_call(
@@ -191,9 +190,7 @@ def _validate_call(
     elapsed: list[int | None] = []
     for feature in example.features:
         context.append(
-            _finite_number(
-                feature.preceding_t4_c, "preceding T4 context", -50.0, 60.0
-            )
+            _finite_number(feature.preceding_t4_c, "preceding T4 context", -50.0, 60.0)
         )
         elapsed.append(feature.elapsed_steps)
     has_context = [value is not None for value in context]
