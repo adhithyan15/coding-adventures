@@ -208,6 +208,16 @@ runtime, clock, and RSS are explicitly `NOT_MEASURED` by this pure core, never
 zero; host telemetry is a separate open adapter task. These payload figures
 are not an RSS or compact-trace claim.
 
+## Paired UCI error contrasts
+
+Each paired contrast is candidate absolute error minus simple-rule absolute
+error on the same aligned key and label:
+`abs(candidate_prediction - target) - abs(simple_prediction - target)`. This
+formula applies to the overall mean, each declared horizon, every reported
+block, and the minimum/maximum range across block means. Negative values mean
+the candidate has lower error. Prediction differences are not paired error
+contrasts.
+
 ## Independent verification oracles
 
 The first p00 gap has raw feature
