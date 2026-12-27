@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, relative, resolve, sep } from "node:path";
+import { parseCoverageReport } from "./coverage-report-parser.mjs";
 
 const packageRoot = process.cwd();
 const sourceRoot = resolve(packageRoot, "src");
@@ -53,21 +54,6 @@ function assertSourceMapPairs() {
   return emitted.map((file) => `${file}.js`);
 }
 
-function coverageRows(report) {
-  const start = report.indexOf("# start of coverage report");
-  const end = report.indexOf("# end of coverage report", start);
-  if (start < 0 || end < 0) fail("Node did not emit a complete built-in coverage report");
-  const body = report.slice(start, end);
-  const rows = [];
-  for (const line of body.split("\n")) {
-    const match = line.match(/^\s*#\s+(\S+\.js)\s*\|\s*([\d.]+)\s*\|\s*([\d.]+)/);
-    if (match) rows.push({ file: match[1], lines: Number(match[2]), branches: Number(match[3]) });
-  }
-  const summary = body.match(/^#\s+all files\s*\|\s*([\d.]+)\s*\|\s*([\d.]+)/m);
-  if (!summary) fail("Node did not emit the aggregate all-files coverage row");
-  return { rows, lines: Number(summary[1]), branches: Number(summary[2]), body };
-}
-
 try {
   const expectedFiles = assertSourceMapPairs();
   const include = process.env.GRAPH_COVERAGE_INCLUDE ?? "dist-test/src/**";
@@ -87,7 +73,7 @@ try {
     ...tests,
   ], { cwd: packageRoot, encoding: "utf8" });
   const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
-  const report = coverageRows(result.stdout ?? "");
+  const report = parseCoverageReport(result.stdout ?? "");
   const actualFiles = report.rows.map((row) => row.file).sort();
   if (JSON.stringify(actualFiles) !== JSON.stringify(expectedFiles)) {
     process.stdout.write(output);
@@ -97,7 +83,7 @@ try {
     process.stdout.write(output);
     fail("coverage report contains a linked dependency path");
   }
-  if (!/^# fail 0$/m.test(result.stdout ?? "")) {
+  if (!/^(?:#|ℹ) fail 0$/m.test(result.stdout ?? "")) {
     process.stdout.write(output);
     fail("the full emitted graph test suite did not report zero failures");
   }

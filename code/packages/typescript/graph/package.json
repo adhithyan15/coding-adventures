@@ -6,7 +6,7 @@
   "main": "./dist/index.js",
   "scripts": {
     "build": "node node_modules/typescript/bin/tsc",
-    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --test dist-test/tests/*.test.js",
+    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --test dist-test/tests/*.test.js && node --test scripts/coverage-report-parser.test.mjs",
     "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node scripts/check-coverage-scope.mjs"
   },
   "license": "MIT",
