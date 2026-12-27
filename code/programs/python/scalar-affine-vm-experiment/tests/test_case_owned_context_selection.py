@@ -12,7 +12,6 @@ import test_public_cli as cli_tests
 
 from scalar_affine_vm_experiment.lifecycle import compact_bytes
 
-
 REVISION = "a" * 40
 OTHER_REVISION = "b" * 40
 RUN_IDS = ("full-run", "checkpoint-137", "prefix-137", "resumed-run")
