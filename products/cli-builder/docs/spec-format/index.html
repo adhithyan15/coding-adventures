@@ -565,12 +565,12 @@ exclusive — expressing this with <code>conflicts_with</code> alone would requi
 <tr>
 <td><code>integer</code></td>
 <td>A whole number in base 10.</td>
-<td>Must parse as a signed integer.</td>
+<td>Must be <code>[+-]</code> then decimal digits. Empty, blank, <code>0x10</code>, <code>1e3</code> and <code>1.0</code> are refused.</td>
 </tr>
 <tr>
 <td><code>float</code></td>
 <td>A floating-point number.</td>
-<td>Must parse as an IEEE 754 double.</td>
+<td>Must be a decimal number (optional point and exponent) that fits a finite IEEE 754 double. Empty, blank, <code>0x1</code>, <code>Infinity</code> and <code>NaN</code> are refused.</td>
 </tr>
 <tr>
 <td><code>path</code></td>

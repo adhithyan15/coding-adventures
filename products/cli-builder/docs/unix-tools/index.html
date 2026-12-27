@@ -47,9 +47,7 @@ validates the arguments, and the command's own code selects the output lines.</p
 <p>These examples run from this repository. Package publication is being prepared.
 The commands and output below were checked with Node 22.23.5 on Linux.</p>
 <p>From the repository root, install the locked dependencies in dependency order:</p>
-<figure class="code"><figcaption>bash</figcaption><pre tabindex="0" role="region" aria-label="bash code sample, scrolls horizontally"><code class="language-bash">npm ci --ignore-scripts --prefix code/packages/typescript/test-bootstrap
-npm run build --prefix code/packages/typescript/test-bootstrap
-npm ci --ignore-scripts --prefix code/packages/typescript/directed-graph
+<figure class="code"><figcaption>bash</figcaption><pre tabindex="0" role="region" aria-label="bash code sample, scrolls horizontally"><code class="language-bash">npm ci --ignore-scripts --prefix code/packages/typescript/directed-graph
 npm ci --ignore-scripts --prefix code/packages/typescript/state-machine
 npm ci --ignore-scripts --prefix code/packages/typescript/cli-builder
 npm ci --ignore-scripts --prefix code/programs/typescript/unix-tools
@@ -110,7 +108,7 @@ without editing the command's line-selection code.</p>
 <figure class="code"><figcaption>bash</figcaption><pre tabindex="0" role="region" aria-label="bash code sample, scrolls horizontally"><code class="language-bash">npx --no-install tsx src/head.ts --bogus
 </code></pre></figure>
 <p>Standard error:</p>
-<figure class="code"><figcaption>text</figcaption><pre tabindex="0" role="region" aria-label="text code sample, scrolls horizontally"><code class="language-text">head: Unknown flag '--bogus'
+<figure class="code"><figcaption>text</figcaption><pre tabindex="0" role="region" aria-label="text code sample, scrolls horizontally"><code class="language-text">head: Unknown flag at argument 1 (name not shown; 7 characters)
 </code></pre></figure>
 <p>The command exits with status <code>1</code>. CLI Builder reports the unknown flag; the
 <code>head</code> wrapper formats that error and selects the process exit status.</p>

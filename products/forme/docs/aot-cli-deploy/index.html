@@ -108,6 +108,49 @@ ignored start tags, foreign content, raw-text elements, and detached HTML
 the ordinary test deadline; implementations may optimize parser bookkeeping
 only when they can prove that the resulting element tree is unchanged.
 Neither the renderer nor the AOT layer imports executable code while deciding.</p>
+<h5 id="the-aot-compiler-fm06-parsing-limits-for-element-reference-resolution">Parsing limits for element-reference resolution <a class="anchor" href="#the-aot-compiler-fm06-parsing-limits-for-element-reference-resolution" aria-label="Link to this section">#</a></h5>
+<p>The rendered body is untrusted input to the HTML5 parser, so the check is
+bounded while the tree is built, not after. The body is at most 8 MiB, and one
+parse may create at most:</p>
+<div class="table-scroll" role="region" aria-label="Table 2" tabindex="0"><table>
+<thead>
+<tr>
+<th>Budget</th>
+<th>Limit</th>
+<th>Charged</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>nodes</td>
+<td>250,000</td>
+<td>every element (rebuilt and cloned ones too), comment and new text node</td>
+</tr>
+<tr>
+<td>attributes</td>
+<td>1,000,000</td>
+<td>the length of an element's attribute list, each time an element is created</td>
+</tr>
+<tr>
+<td>attribute text</td>
+<td>16,777,216 UTF-16 code units</td>
+<td>the names and values in that list, each time an element is created</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The two attribute budgets are cumulative over a parse. HTML5's adoption agency
+clones formatting elements with all their attributes, and the parser rebuilds a
+key from every name and value for each clone, so the cost is attributes x clones
+even when bytes and nodes are both within their limits. A body without clones
+cannot reach the attribute text limit, which is twice the byte limit. Exceeding
+a budget fails closed with a typed error: <code>HtmlNodeBudgetExceededError</code> or
+<code>HtmlAttributeBudgetExceededError</code>.</p>
+<p>The node limit was 1,000,000. A parse at that size peaked between 1.2 and 1.5 GB
+of resident memory; at 250,000 it peaks near 400 MB. The largest document
+measured in this repository (every tracked HTML file, and every Markdown file
+rendered to HTML) builds 39,993 nodes, so the limit leaves a factor of six. It
+binds before the byte limit for a body averaging under 34 bytes per node.</p>
 <p><code>RenderedPage</code> carries the exact <code>IslandId</code> to script-asset and digest bindings.
 The static-site emitter verifies that list against <code>usedIslands</code>, recomputes the
 reviewed digest, fingerprints only the referenced script assets, emits one
