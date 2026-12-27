@@ -498,7 +498,14 @@ class _OwnedCaptureEvidence:
         _, name_bytes = self._validate_name(name)
         if any(item.relative_name == name for item in items):
             raise CaptureRetentionError("duplicate evidence relative name")
-        if self._visited + len(items) + 1 > self._max_entries:
+        metadata_count = sum(item.role != "physical_file" for item in items)
+        used_entries = self._visited + metadata_count
+        if role == "physical_file":
+            # The file already occupied its visited slot; the snapshot row
+            # carries that same entry and must not consume a second slot.
+            if sum(item.role == "physical_file" for item in items) >= self._visited:
+                raise CaptureRetentionError("physical evidence has no visited entry")
+        elif used_entries + 1 > self._max_entries:
             raise CaptureRetentionError("retention exceeded visited-entry and metadata limit")
         digest = sha(raw)
         metadata_bytes = len(name_bytes) + len(role.encode("ascii")) + len(str(len(raw))) + len(digest)
@@ -548,7 +555,8 @@ class _OwnedCaptureEvidence:
         return sorted(names)
 
     def _scan_directory(self, directory_fd, prefix, items):
-        remaining = self._max_entries - self._visited - len(items)
+        metadata_count = sum(item.role != "physical_file" for item in items)
+        remaining = self._max_entries - self._visited - metadata_count
         names = self._directory_names(directory_fd, "directory enumeration", remaining)
         self._check_budget("directory enumeration")
         for name in names:
@@ -556,7 +564,8 @@ class _OwnedCaptureEvidence:
             relative = name if not prefix else prefix + "/" + name
             self._validate_name(relative)
             self._visited += 1
-            if self._visited + len(items) > self._max_entries:
+            metadata_count = sum(item.role != "physical_file" for item in items)
+            if self._visited + metadata_count > self._max_entries:
                 raise CaptureRetentionError("retention exceeded visited-entry and metadata limit")
             before = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
             self._manifest[relative] = self._identity(before)
@@ -582,7 +591,8 @@ class _OwnedCaptureEvidence:
         seen = set()
 
         def visit(directory_fd, prefix):
-            remaining = self._max_entries - len(seen)
+            metadata_count = sum(item.role != "physical_file" for item in self._snapshot.items)
+            remaining = self._max_entries - len(seen) - metadata_count
             names = self._directory_names(directory_fd, "manifest verification", remaining)
             for name in names:
                 relative = name if not prefix else prefix + "/" + name
@@ -881,6 +891,7 @@ def actual_controller(
                 ("asset_name", asset_name),
                 ("asset_bytes", len(raw_asset)),
                 ("asset_sha256", sha(raw_asset)),
+                ("completed_child_return_codes", tuple(row["returncode"] for row in invocations)),
                 ("physical_manifest", tuple(physical)),
                 ("failure_test_id", failure_test_id),
                 ("fraction_oracle_failure", fraction_oracle_failure),
@@ -1593,6 +1604,9 @@ class CapturedProducerOutputTests(unittest.TestCase):
         self.assertEqual(ledger_row["command_id"], "full")
         self.assertEqual(ledger_row["returncode"], 0)
         self.assertEqual(ledger_row["step_count"], 400)
+        self.assertTrue(witness["completed_child_return_codes"])
+        self.assertTrue(all(type(code) is int for code in witness["completed_child_return_codes"]))
+        self.assertTrue(all(code == 0 for code in witness["completed_child_return_codes"]))
         self.assertTrue(witness["failure_test_id"].endswith("test_train_resume_and_offline_inference_match_independent_oracles"))
         self.assertIs(witness["fraction_oracle_failure"], True)
         self.assertEqual(witness["asset_name"], "runs/full-run/vm-state.json")
@@ -2177,19 +2191,33 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
             (owner.root / "payload.bin").write_bytes(payload)
             return owner, calls
 
-        exact, exact_calls = exact_owner(byte_limit, 4)
+        exact, exact_calls = exact_owner(byte_limit, 3)
         exact.finish()
         self.assertEqual(len(exact_calls), 1)
-        over_bytes, over_byte_calls = exact_owner(byte_limit - 1, 4)
+        over_bytes, over_byte_calls = exact_owner(byte_limit - 1, 3)
         with self.assertRaises(CaptureRetentionError):
             over_bytes.finish()
         self.assertEqual(over_byte_calls, [])
         self.assertTrue(over_bytes.root.is_dir())
-        over_entries, over_entry_calls = exact_owner(byte_limit, 3)
+        over_entries, over_entry_calls = exact_owner(byte_limit, 2)
         with self.assertRaises(CaptureRetentionError):
             over_entries.finish()
         self.assertEqual(over_entry_calls, [])
         self.assertTrue(over_entries.root.is_dir())
+        directory_owner, directory_calls = exact_owner(byte_limit, 4)
+        (directory_owner.root / "payload.bin").unlink()
+        (directory_owner.root / "nested").mkdir()
+        (directory_owner.root / "nested" / "payload.bin").write_bytes(payload)
+        directory_owner.finish()
+        self.assertEqual(len(directory_calls), 1)
+        over_directory, over_directory_calls = exact_owner(byte_limit, 3)
+        (over_directory.root / "payload.bin").unlink()
+        (over_directory.root / "nested").mkdir()
+        (over_directory.root / "nested" / "payload.bin").write_bytes(payload)
+        with self.assertRaises(CaptureRetentionError):
+            over_directory.finish()
+        self.assertEqual(over_directory_calls, [])
+        self.assertTrue(over_directory.root.is_dir())
 
         class BoundaryClock:
             def __init__(self, final_value):
@@ -2198,15 +2226,15 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
 
             def __call__(self):
                 self.calls += 1
-                return self.final_value if self.calls >= 12 else 0.0
+                return self.final_value if self.calls >= 16 else 0.0
 
         exact_clock = BoundaryClock(10.0)
-        exact_time, exact_time_calls = exact_owner(byte_limit, 4, exact_clock)
+        exact_time, exact_time_calls = exact_owner(byte_limit, 3, exact_clock)
         exact_time.finish()
         self.assertEqual(len(exact_time_calls), 1)
         self.assertFalse(exact_time.root.exists())
         late_clock = BoundaryClock(10.001)
-        late_cleanup, late_calls = exact_owner(byte_limit, 4, late_clock)
+        late_cleanup, late_calls = exact_owner(byte_limit, 3, late_clock)
         with self.assertRaisesRegex(CaptureRetentionError, "after cleanup"):
             late_cleanup.finish()
         self.assertEqual(len(late_calls), 1)
