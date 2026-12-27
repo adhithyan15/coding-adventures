@@ -126,3 +126,14 @@ estimates on the common prefix for gaps 3, 12, and 36. Positive controls show
 that changing an available current neighbor or the observed anchor changes the
 corresponding estimate. These checks establish behavior for supplied records
 only, not the truth or provenance of caller data.
+
+## Build portability
+
+The Python package build has a dedicated Windows front. It creates a Python
+3.12 virtual environment, installs its own pytest, coverage and Ruff tools, and
+runs the same 95% branch-coverage test suite and Ruff checks as the Linux
+BUILD. The Windows recipe sets a semicolon-separated relative PYTHONPATH for
+this package, sensor-gap-task, csv-parser, rank-statistics, and test-bootstrap
+using cmd.exe syntax and the venv's Scripts\\python.exe. Windows execution
+must be verified by a successful exact-head hosted Windows build; the
+repaired recipes are currently unexecuted/pending.
