@@ -17,3 +17,9 @@ workspace, with stop-on-error enabled. A root-relative git path issued from
 the Cargo directory failed staging; the shell originally continued to the
 independent test anyway. Check every command result and do not infer that a
 successful final command validated earlier staging, compilation or tests.
+
+Create a profiler's scratch directory before passing it as a tool working
+directory. A command cannot run its initial mkdir if the execution service
+rejects the nonexistent cwd before launching the shell. Keep tool binaries
+in a task-local prefix and validate a trivial profiling run before rebuilding
+or drawing conclusions from application data.

@@ -49,7 +49,7 @@ workload whether there was one (`pikevm_prefilter`), and counts the corpus
 patterns that had one (`corpus.measured_with_prefilter`). Each workload also
 has `safex_start_skip`, whether SafeX could skip too; it is `null` until
 SafeX has that skip and can be asked. Result files without
-`h1.baseline`, including `results/m8-a489b93/`, were measured against a PikeVM
+`h1.baseline`, including the archived `m8-a489b93` results, were measured against a PikeVM
 with **no** prefilter. Their ratios are not comparable with new ones.
 The `regex_pikevm` compile time includes building the prefilter, and nothing
 else is added to it: it is parsing, the prefilter, the NFA and the PikeVM with
@@ -144,9 +144,11 @@ otherwise.
 
 ## Results
 
-`results/` holds committed aggregate outputs, one directory per measured
-commit. [`results/m8-a489b93/`](results/m8-a489b93/README.md) is the first full
-run. Never commit `candidates.jsonl`: it holds corpus patterns.
+[Historical result archives](https://github.com/adhithyan15/coding-adventures/tree/70a15ee6f5df19dbe957226b3e5f06f66bca3f3e/code/packages/rust/safex-bench/results)
+remain pinned on their published source revision, separate from this initial
+implementation slice. New full-capture comparison evidence is a separately
+owned child slice. Never commit `candidates.jsonl`: it holds corpus patterns.
+See [qualification status](QUALIFICATION.md) for checks and release blockers.
 
 ## Limits of what it shows
 
@@ -246,3 +248,17 @@ This diagnostic changes
 neither the span-only H1 baseline nor the production matching APIs. It does
 not establish what a future SafeX cache API would gain. See SAFEX24 for the
 output contract, corpus provenance and measurement limitations.
+
+### Instruction and allocation profiling
+
+`h1_diagnostic one-case FILE INDEX BYTES` checks complete output against
+PikeVM and runs one non-inlined `profiled_search` boundary. BYTES is at most
+1 MiB. External profilers can collect only that function and its callees;
+preparation and output checks stay outside it. Returned-result destruction
+is also outside the boundary. This mode prints counts and indices, never
+raw corpus patterns. Use a separate profiler build with recorded CPU, debug
+and frame-pointer settings; its instruction counts are not native timings.
+
+For source-level external profiling, configure Cargo's release debug/strip
+profile explicitly and verify the emitted `.debug_info`/`.debug_line` sections.
+A debuginfo request in RUSTFLAGS can still be stripped by the release profile.
