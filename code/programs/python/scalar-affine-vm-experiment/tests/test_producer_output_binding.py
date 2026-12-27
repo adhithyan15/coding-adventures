@@ -2784,6 +2784,27 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         self.assertIs(raised_standalone.exception, standalone_error)
         self.assertTrue(standalone.root.is_dir())
 
+        close_boundary_error = RuntimeError("synthetic close boundary without OS error")
+
+        def close_boundary_checkpoint(phase):
+            if phase == "before-descriptor-close":
+                raise close_boundary_error
+            return None
+
+        close_boundary_retained = []
+        close_boundary = self._owner(
+            lambda snapshot: close_boundary_retained.append(snapshot) or True,
+            checkpoint=close_boundary_checkpoint,
+        )
+        (close_boundary.root / "payload.bin").write_bytes(b"close succeeds after hook error")
+        with self.assertRaises(RuntimeError) as raised_boundary:
+            close_boundary.finish()
+        self.assertIs(raised_boundary.exception, close_boundary_error)
+        self.assertEqual(close_boundary_retained, [])
+        self.assertEqual(close_boundary._root_fd, -1)
+        self.assertTrue(close_boundary.root.is_dir())
+        self.assertFalse(any(item.startswith("OSError:") for item in close_boundary._secondary))
+
         callback_error = RuntimeError("checkpoint callback failed")
         clock_state = {"value": 0.0}
 
@@ -2901,6 +2922,32 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         physical = next(item for item in acknowledged[0].items if item.role == "physical_file")
         self.assertEqual(physical.raw_bytes, b"acknowledged before close")
         self.assertTrue(any(item.startswith("OSError:") for item in closing._secondary))
+
+        close_state = {"retainer_refused": False, "fired": False}
+        close_secondary_error = RuntimeError("synthetic close during hold")
+        holder = {}
+
+        def close_multiple_descriptors(phase):
+            if phase == "before-descriptor-close" and close_state["retainer_refused"] and not close_state["fired"]:
+                close_state["fired"] = True
+                os.close(holder["parent_fd"])
+                raise close_secondary_error
+            return None
+
+        def refuse(snapshot):
+            close_state["retainer_refused"] = True
+            return False
+
+        held_close = self._owner(refuse, checkpoint=close_multiple_descriptors)
+        holder["parent_fd"] = held_close._parent_fd
+        (held_close.root / "payload.bin").write_bytes(b"close aggregation")
+        with self.assertRaisesRegex(CaptureRetentionError, "exact True"):
+            held_close.finish()
+        self.assertTrue(close_state["fired"])
+        self.assertEqual(held_close._root_fd, -1)
+        self.assertEqual(held_close._parent_fd, -1)
+        self.assertTrue(held_close.root.is_dir())
+        self.assertTrue(any(item.startswith("OSError:") for item in held_close._secondary))
 
         oracle_error = AssertionError("original oracle failure")
         secondary_error = RuntimeError("checkpoint after oracle failure")
