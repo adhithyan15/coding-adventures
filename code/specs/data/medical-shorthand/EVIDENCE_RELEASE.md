@@ -69,3 +69,12 @@ does not relicense third-party material.
 The author's eight-page report and superseded seven-page hashes remain in its
 separate Git report PR. Zenodo DOI `10.5281/zenodo.25544473` is author-recorded;
 the remote deposit bytes were not independently verified here (API returned 403).
+
+## Small audit evidence retained in Git
+
+The original `evidence/local-numerical-boundary-v1/` records and
+`evidence/showcase-v2-archive-replay.json` are small audit evidence retained here,
+outside the four bulk epochs. Their bytes are unchanged, and the original
+medical/root historical changelog entries are retained with unique new ranks.
+[The split map](EVIDENCE_SPLIT_MAP.json) records path renames explicitly. Historical
+logs describe their own run, not the current split's CI or new qualification.

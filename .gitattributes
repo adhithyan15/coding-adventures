@@ -128,3 +128,7 @@ code/programs/typescript/engram-electron/CHANGELOG.d/*.md whitespace=-blank-at-e
 code/programs/dotnet/build-tool-csharp/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/programs/swift/build-tool/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/programs/typescript/web-app-scaffold-generator/CHANGELOG.d/*.md whitespace=-blank-at-eof
+
+# Small historical audit receipts stay byte-exact in Git.
+code/specs/data/medical-shorthand/evidence/local-numerical-boundary-v1/** -text
+code/specs/data/medical-shorthand/evidence/showcase-v2-archive-replay.json -text
