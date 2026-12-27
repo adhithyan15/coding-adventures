@@ -48,6 +48,9 @@
 #                       host runs it, but NOTHING IN CI DOES — see above. Treat it
 #                       as unwatched until the windows leg builds Rust.
 #
+# The separate macOS ARM64 byte-buffer test runs independently of the older
+# aggregate macOS smoke suite.
+#
 # Be honest about what that leaves: in CI only `--lib` and `e4d_str_helpers` run
 # on every host; the three Linux suites run on the ubuntu leg only.
 #
@@ -85,4 +88,4 @@
 #
 # Listing targets explicitly rather than running the whole crate is what makes
 # the exclusions visible. A bare `cargo test -p twig-aot` would hide them.
-cargo test -p twig-aot --lib --test e4d_str_helpers --test gc_param_roots --test gc_global_and_buffer_roots --test linux_x86_64_smoke --test windows_x86_64_smoke
+cargo test -p twig-aot --lib --test e4d_str_helpers --test gc_param_roots --test gc_global_and_buffer_roots --test linux_x86_64_smoke --test windows_x86_64_smoke --test native_byte_buffers_macos
