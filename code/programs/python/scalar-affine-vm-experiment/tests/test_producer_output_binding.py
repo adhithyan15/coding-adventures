@@ -1239,7 +1239,8 @@ class _OwnedCaptureEvidence:
                 os.close(runs_fd)
             os.rmdir("runs", dir_fd=self._root_fd)
             self._verify_root()
-            if self._identity(os.stat(self._root_name, dir_fd=self._parent_fd, follow_symlinks=False)) != self._root_identity:
+            current_root = os.stat(self._root_name, dir_fd=self._parent_fd, follow_symlinks=False)
+            if (current_root.st_dev, current_root.st_ino) != self._root_identity:
                 raise CaptureRetentionError("unexposed rollback root identity changed")
             root_descriptor = self._root_fd
             self._root_fd = -1
@@ -2634,6 +2635,23 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
             len(raw) + len(name.encode("utf-8")) + len(role.encode("ascii")) + len(str(len(raw))) + 64
             for name, role, raw in rows
         )
+
+    def test_unexposed_rollback_refuses_nonempty_staging_and_keeps_primary(self):
+        retained = []
+        owner = _OwnedCaptureEvidence(lambda snapshot: retained.append(snapshot) or True)
+        runs = owner.root / "runs"
+        runs.mkdir()
+        sentinel = runs / "foreign-sentinel"
+        sentinel.write_bytes(b"preserve")
+        primary = SourceBindingError("source drift primary control")
+
+        owner.discard_unexposed_empty_root(primary)
+
+        self.assertTrue(sentinel.exists())
+        self.assertIs(owner._failure, primary)
+        self.assertEqual(retained, [])
+        self.assertEqual((owner._root_fd, owner._parent_fd), (-1, -1))
+        self.assertTrue(any("runs directory is not empty" in item for item in owner._secondary))
 
     def test_exact_snapshot_and_repeat_close_are_data_only_and_idempotent(self):
         calls = []
