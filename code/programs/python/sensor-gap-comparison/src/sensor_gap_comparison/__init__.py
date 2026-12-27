@@ -76,7 +76,9 @@ class CheckpointSlot:
     """One data-only checkpoint and its canonical encoded size."""
 
     step: int
-    document: object
+    document_json: bytes
+    sha256: str
+    parity: str
     canonical_json_bytes: int
 
 
@@ -93,7 +95,8 @@ class CandidateAttempt:
     matrix_macs_upper: int
     parameter_payload_bytes: int
     checkpoints: tuple[CheckpointSlot, ...]
-    checkpoint_json_bytes: tuple[int, ...]
+    failed_checkpoint_step: int | None
+    unreached_checkpoint_steps: tuple[int, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +104,10 @@ class PanelReport:
     """Immutable report of all attempts, validation locks, and selected tests."""
 
     attempts: tuple[CandidateAttempt, ...]
+    manifest_version: int
+    source_identity: str
+    generator_version: int
+    preprocessing_identity: str
     simple_validation_scores: tuple[tuple[str, ScoreSummary], ...]
     linear_validation_scores: tuple[ScoreSummary, ...]
     network_validation_scores: tuple[tuple[str, ScoreSummary], ...]
