@@ -404,3 +404,6 @@ candidate extends promptly, that prefix is discarded without constructing hash
 tables. One buffer is reserved lazily and charged by its full retained capacity;
 tight budgets use direct recording. Overflow and search completion flush marks
 in visit order. Only committed dead states can prune subsequent searches.
+
+The [memo bookkeeping profile](performance/memo-staging-20261227.md) records
+focused repeated measurements, broader diagnostics and accounting comparisons.
