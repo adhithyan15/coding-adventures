@@ -682,7 +682,12 @@ pub enum GcInstruction {
     /// `struct.set $type $field_idx` — store a value into field `field_idx`
     /// of a struct reference (field must be mutable).
     ///
-    /// Encoding: `0xFB 0x04 <type_idx: LEB128> <field_idx: LEB128>`
+    /// Encoding: `0xFB 0x05 <type_idx: LEB128> <field_idx: LEB128>`
+    ///
+    /// The GC proposal's binary grammar numbers the struct accessors
+    /// `struct.get` 0x02, `struct.get_s` 0x03, `struct.get_u` 0x04 and
+    /// `struct.set` 0x05. This crate once emitted 0x04 here, which every
+    /// in-repo decoder agreed with but V8 read as `struct.get_u`.
     ///
     /// Stack effect: `[(ref null $T), field_type] → []`
     StructSet(u32, u32),
@@ -808,12 +813,13 @@ pub fn encode_gc_instruction(code: &mut Vec<u8>, instr: &GcInstruction) {
 
         // ── struct.set $type $field ──────────────────────────────────────────
         //
-        // 0xFB 0x04 <type_idx: LEB128> <field_idx: LEB128>
+        // 0xFB 0x05 <type_idx: LEB128> <field_idx: LEB128>
         //
         // Pops a value and a struct reference, stores value at field `field_idx`.
+        // 0x05 is the spec's number; 0x04 is `struct.get_u`.
         GcInstruction::StructSet(type_idx, field_idx) => {
             code.push(0xFB);
-            code.push(0x04);
+            code.push(0x05);
             code.extend(encode_unsigned(*type_idx as u64));
             code.extend(encode_unsigned(*field_idx as u64));
         }
@@ -1229,8 +1235,8 @@ mod tests {
     fn encode_gc_struct_set_0_0() {
         let mut code = Vec::new();
         encode_gc_instruction(&mut code, &GcInstruction::StructSet(0, 0));
-        // 0xFB 0x04 + LEB128(0) + LEB128(0) = [0xFB, 0x04, 0x00, 0x00]
-        assert_eq!(code, vec![0xFB, 0x04, 0x00, 0x00]);
+        // 0xFB 0x05 + LEB128(0) + LEB128(0) = [0xFB, 0x05, 0x00, 0x00]
+        assert_eq!(code, vec![0xFB, 0x05, 0x00, 0x00]);
     }
 
     // GC Test 5: ref.null none

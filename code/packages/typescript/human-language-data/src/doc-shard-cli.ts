@@ -397,6 +397,39 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    // The four wasm crates the GC struct.set/struct.get_u renumbering touches,
+    // sharded before that fix adds its entries. 121 `##` entries (157 `###`
+    // ride inside them).
+    path: "code/packages/rust/wasm-execution/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // 94 `##` entries (105 `###` ride inside them).
+    path: "code/packages/rust/wasm-validator/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // 107 `##` entries (105 `###` ride inside them).
+    path: "code/packages/rust/wasm-wast-parser/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Top-level bullets under the `# Changelog` title, no `##` markers.
+    path: "code/packages/rust/wasm-module-encoder/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
+    // 77 `##` entries (21 `###` ride inside them).
+    path: "code/packages/rust/iir-to-wasm/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // 53 `##` entries.
     path: "code/packages/rust/diagram-to-paint/CHANGELOG.md",
     headingLevel: 2,
