@@ -2651,6 +2651,14 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         self.assertEqual((owner._root_fd, owner._parent_fd), (-1, -1))
         self.assertTrue(any(item.startswith("CaptureRetentionError:") for item in owner._secondary))
 
+        planned = _OwnedCaptureEvidence(lambda snapshot: retained.append(snapshot) or True)
+        planned.set_plan(b"private plan")
+        planned_root = planned.root
+        planned.discard_unexposed_empty_root(primary)
+        self.assertTrue(planned_root.exists())
+        self.assertEqual((planned._root_fd, planned._parent_fd), (-1, -1))
+        self.assertTrue(any("precondition failed" in item for item in planned._secondary))
+
     def test_exact_snapshot_and_repeat_close_are_data_only_and_idempotent(self):
         calls = []
 
