@@ -97,27 +97,37 @@ example = mask_gap(
         assignment for assignment in synthetic_assignments
         if assignment.series_id == fixture.series_id
     ),
-    truth_rows=fixture.truth_rows,
+    fixture=fixture,
 )
 print(example.features)        # observed inputs only
 print(example.targets)         # separate T4 labels
 print(example.label_available) # False for missing real labels without truth
 ```
 
-`mask_gap` uses `truth_rows` only when the caller explicitly supplies newly
-generated synthetic truth. Without it, a missing target stays `None` and is
-marked unscorable. RH_4 is masked from input but is not a prediction label.
+`mask_gap` accepts an optional generated `fixture` for separately retained
+synthetic truth. It replays the bounded simulator from the fixture's explicit
+configuration and checks that the supplied observed rows match. Without a
+fixture, a missing target stays `None` and is marked unscorable. RH_4 is masked
+from input but is not a prediction label. Replay checks simulator consistency;
+the content digest is not external provenance or authentication.
 The immutable manifest rejects altered feature lists, horizons or limits.
 
 ## Bounds and CSV behavior
 
 The package caps CSV text at 2 MiB and 10,000 rows. A generated series is at
-most 2,000 rows; event records and generated channel cells have explicit
-limits. Numeric inputs and simulator parameters have finite bounds. No
+most 2,000 rows; pulse/dropout records and expanded event applications have
+explicit limits. Eighteen channel values across five 2,000-row series total
+180,000 logical channel cells, below the 200,000 cap. Truth and observed views
+do not double-count logical sensor cells. Numeric inputs and simulator
+parameters have finite bounds; event start steps are in `[0, 1999]`, and
+durations clip at the series end. Overlapping pulses are summed, and generation
+rejects a trajectory outside the declared sensor units without clamping. No
 filesystem, network, clock, global RNG or process service is used.
 
 CSV text is caller supplied and parsed by the repository `csv-parser`. The
 task validates exact ordered headers, identifiers, steps and numeric ranges.
+It checks character count before UTF-8 encoding, then enforces the 2 MiB byte
+limit.
 The shared parser fills short rows with empty strings and discards extra row
 fields. Since empty sensor cells mean unavailable, the task cannot distinguish
 those row-width cases after parsing and does not claim an exact row-width

@@ -19,6 +19,7 @@ from sensor_gap_task.models import (
     HUMIDITY_CHANNELS,
     ROOM_COUNT,
     TEMPERATURE_CHANNELS,
+    DropoutEvent,
     Fixture,
     GeneratorConfig,
     HeatPulse,
@@ -58,6 +59,7 @@ LIMITS = (
     ("max_rows_per_series", 2_000),
     ("max_event_records", 100_000),
     ("max_event_step_applications", 100_000),
+    ("max_generated_channel_cells", 200_000),
 )
 MAX_ROWS = dict(LIMITS)["max_rows"]
 MAX_CSV_BYTES = dict(LIMITS)["max_csv_bytes"]
@@ -110,8 +112,6 @@ def task_manifest() -> TaskManifest:
 def _validate_config(config: object) -> GeneratorConfig:
     if not isinstance(config, GeneratorConfig):
         raise TypeError("config must be a GeneratorConfig")
-    if len(config.pulses) + len(config.dropout_events) > MAX_EVENT_RECORDS:
-        raise ValueError("event record limit exceeded")
     expanded_events = sum(
         event.duration_steps for event in config.pulses + config.dropout_events
     )
@@ -129,13 +129,34 @@ def _outdoor_cycle(step: int) -> int:
     return 6_000 - (12_000 * abs(step % 144 - 72) // 72)
 
 
-def _pulse_amount(pulses: tuple[HeatPulse, ...], room: int, step: int) -> int:
-    return sum(
-        pulse.magnitude_millicelsius
-        for pulse in pulses
-        if pulse.room == room
-        and pulse.start_step <= step < pulse.start_step + pulse.duration_steps
-    )
+def _pulse_schedule(
+    pulses: tuple[HeatPulse, ...], rows: int
+) -> tuple[tuple[tuple[int, ...], ...], int]:
+    """Scatter pulse deltas in O(total event duration), never cells × events."""
+    schedule = [[0] * rows for _ in range(ROOM_COUNT)]
+    applications = 0
+    for pulse in pulses:
+        first = min(pulse.start_step, rows)
+        stop = min(pulse.start_step + pulse.duration_steps, rows)
+        for step in range(first, stop):
+            schedule[pulse.room][step] += pulse.magnitude_millicelsius
+            applications += 1
+    return tuple(tuple(room_values) for room_values in schedule), applications
+
+
+def _dropout_schedule(
+    events: tuple[DropoutEvent, ...], rows: int
+) -> tuple[frozenset[tuple[str, int]], int]:
+    """Scatter absent observations with the same finite duration work bound."""
+    scheduled: set[tuple[str, int]] = set()
+    applications = 0
+    for event in events:
+        first = min(event.start_step, rows)
+        stop = min(event.start_step + event.duration_steps, rows)
+        for step in range(first, stop):
+            scheduled.add((event.channel, step))
+            applications += 1
+    return frozenset(scheduled), applications
 
 
 def _noise(rng: SplitMix64, amplitude: int) -> int:
@@ -206,21 +227,12 @@ def generate_fixture(config: GeneratorConfig) -> Fixture:
     temperature_base = tuple(
         20_000 + offset for offset in checked.temperature_offsets_millicelsius
     )
-    pulse_steps = [
-        [
-            _pulse_amount(checked.pulses, room, step)
-            for step in range(checked.rows_per_series)
-        ]
-        for room in range(ROOM_COUNT)
-    ]
-    dropout_steps = {
-        (event.channel, step)
-        for event in checked.dropout_events
-        for step in range(
-            event.start_step,
-            min(event.start_step + event.duration_steps, checked.rows_per_series),
-        )
-    }
+    pulse_steps, _pulse_applications = _pulse_schedule(
+        checked.pulses, checked.rows_per_series
+    )
+    dropout_steps, _dropout_applications = _dropout_schedule(
+        checked.dropout_events, checked.rows_per_series
+    )
     rng = SplitMix64(checked.seed)
     prior_temperatures: tuple[int, ...] | None = None
     truth_rows: list[SensorRow] = []
@@ -373,8 +385,20 @@ def _validate_fixture(fixture: object) -> Fixture:
         raise ValueError("fixture series id must match observed and truth rows")
     if len(rows) != len(truths):
         raise ValueError("fixture observed and truth row counts must match")
-    if fixture.generator_version != GENERATOR_VERSION:
+    if (
+        strict_int(fixture.generator_version, "fixture generator version")
+        != GENERATOR_VERSION
+    ):
         raise ValueError("unsupported synthetic generator version")
+    if len(fixture.missingness) > len(rows) * len(
+        TEMPERATURE_CHANNELS + HUMIDITY_CHANNELS
+    ):
+        raise ValueError("fixture missingness exceeds its row/channel bound")
+    if (
+        not isinstance(fixture.source_id, str)
+        or len(fixture.source_id) != len("synthetic-v1:sha256:") + 64
+    ):
+        raise ValueError("fixture source identity has an invalid bounded shape")
     if not isinstance(fixture.parameters, tuple) or len(fixture.parameters) != 7:
         raise ValueError("fixture parameters are not canonical")
     (
@@ -393,42 +417,55 @@ def _validate_fixture(fixture: object) -> Fixture:
         or len(humidity_offsets) != ROOM_COUNT
         or not isinstance(pulse_parameters, tuple)
         or not isinstance(dropouts, tuple)
+        or isinstance(row_count, bool)
+        or not isinstance(row_count, int)
         or row_count != len(rows)
+        or len(pulse_parameters) + len(dropouts) > MAX_EVENT_RECORDS
     ):
         raise ValueError("fixture parameters do not match its series")
-    expected_building = (temp_offsets, humidity_offsets, noise, GENERATOR_VERSION)
-    if fixture.building_parameters != expected_building:
-        raise ValueError("fixture canonical building vector is inconsistent")
-    if not isinstance(fixture.missingness, tuple):
-        raise TypeError("fixture missingness must be immutable")
-    if any(
-        not isinstance(item, tuple) or len(item) != 2 for item in fixture.missingness
+    if (
+        not isinstance(fixture.building_parameters, tuple)
+        or len(fixture.building_parameters) != 4
     ):
-        raise ValueError("fixture missingness entries must be (step, channel) tuples")
-    if tuple(sorted(set(fixture.missingness))) != fixture.missingness:
-        raise ValueError("fixture missingness must be sorted and duplicate-free")
-    if not isinstance(fixture.source_id, str) or not fixture.source_id.startswith(
-        "synthetic-v1:sha256:"
-    ):
-        raise ValueError("fixture source identity is not canonical")
-    expected_source_id = _source_id(
-        fixture.series_id, seed, fixture.parameters, truths, fixture.missingness
-    )
-    if fixture.source_id != expected_source_id:
-        raise ValueError("fixture source identity does not match its content")
-    for observed, truth in zip(rows, truths, strict=True):
-        for index in range(ROOM_COUNT):
-            if (
-                observed.temperatures_c[index] is not None
-                and observed.temperatures_c[index] != truth.temperatures_c[index]
-            ):
-                raise ValueError("observed temperature differs from latent truth")
-            if (
-                observed.humidities_percent[index] is not None
-                and observed.humidities_percent[index]
-                != truth.humidities_percent[index]
-            ):
-                raise ValueError("observed humidity differs from latent truth")
+        raise ValueError("fixture building parameters must be a four-value tuple")
+    for entry in fixture.missingness:
+        if (
+            not isinstance(entry, tuple)
+            or len(entry) != 2
+            or isinstance(entry[0], bool)
+            or not isinstance(entry[0], int)
+            or not 0 <= entry[0] < len(rows)
+            or entry[1] not in TEMPERATURE_CHANNELS + HUMIDITY_CHANNELS
+        ):
+            raise ValueError("fixture missingness entry is outside its bounded schema")
+    # Constructors validate every scalar and event. Replaying the canonical
+    # generator checks consistency; the digest alone is only content identity.
+    try:
+        if any(
+            not isinstance(event, tuple) or len(event) != 4
+            for event in pulse_parameters
+        ):
+            raise ValueError("pulse parameters must be four-value tuples")
+        if any(not isinstance(event, tuple) or len(event) != 3 for event in dropouts):
+            raise ValueError("dropout parameters must be three-value tuples")
+        pulses = tuple(HeatPulse(*event) for event in pulse_parameters)
+        dropout_events = tuple(DropoutEvent(*event) for event in dropouts)
+        config = GeneratorConfig(
+            fixture.series_id,
+            seed,
+            row_count,
+            temp_offsets,
+            humidity_offsets,
+            pulses,
+            noise,
+            dropout_events,
+            threshold,
+        )
+    except (TypeError, ValueError) as error:
+        raise ValueError("fixture parameters are not valid canonical inputs") from error
+    replayed = generate_fixture(config)
+    if replayed != fixture:
+        raise ValueError("fixture differs from its canonical simulator replay")
     return fixture
 
 
@@ -441,6 +478,36 @@ def split_synthetic_fixtures(
         raise TypeError("fixtures must be an immutable tuple")
     if len(fixtures) != MAX_SERIES:
         raise ValueError(f"exactly {MAX_SERIES} explicit fixtures are required")
+    event_records = 0
+    for fixture in fixtures:
+        if (
+            isinstance(fixture, Fixture)
+            and isinstance(fixture.parameters, tuple)
+            and len(fixture.parameters) == 7
+        ):
+            pulse_params, dropout_params = fixture.parameters[3:5]
+            if isinstance(pulse_params, tuple) and isinstance(dropout_params, tuple):
+                event_records += len(pulse_params) + len(dropout_params)
+    if event_records > MAX_EVENT_RECORDS:
+        raise ValueError("combined synthetic fixture event budget exceeded")
+    event_applications = 0
+    for fixture in fixtures:
+        if (
+            isinstance(fixture, Fixture)
+            and isinstance(fixture.parameters, tuple)
+            and len(fixture.parameters) == 7
+        ):
+            pulse_params, dropout_params = fixture.parameters[3:5]
+            if isinstance(pulse_params, tuple) and isinstance(dropout_params, tuple):
+                for event in (*pulse_params, *dropout_params):
+                    if (
+                        isinstance(event, tuple)
+                        and len(event) >= 3
+                        and isinstance(event[2], int)
+                    ):
+                        event_applications += event[2]
+    if event_applications > MAX_EVENT_APPLICATIONS:
+        raise ValueError("combined synthetic fixture event budget exceeded")
     checked = tuple(_validate_fixture(fixture) for fixture in fixtures)
     ordered = tuple(sorted(checked, key=lambda fixture: fixture.series_id))
     if len({fixture.series_id for fixture in ordered}) != MAX_SERIES:
@@ -463,22 +530,16 @@ def _validate_assignment(
         raise TypeError("split must be a SplitAssignment")
     if assignment.series_id != rows[0].series_id:
         raise ValueError("split series id does not match input rows")
-    if assignment.group not in ("train", "validation", "test"):
-        raise ValueError("split group is not recognized")
     if not 0 <= assignment.first_step < assignment.stop_step <= len(rows):
         raise ValueError("split boundaries are outside the supplied series")
-    if any(row.series_id != assignment.series_id for row in rows):
-        raise ValueError("every row must match the explicit split series id")
     if assignment.valid_gap_start_min != assignment.first_step + PURGE_STEPS:
         raise ValueError("split context purge is not canonical")
     if assignment.valid_gap_start_max != assignment.stop_step - min(GAP_STEPS):
         raise ValueError("split shortest-gap boundary is not canonical")
     if start < assignment.valid_gap_start_min:
         raise ValueError("gap start crosses the purged lookback context")
-    if start < assignment.first_step or start + steps > assignment.stop_step:
+    if start + steps > assignment.stop_step:
         raise ValueError("gap target interval crosses its assigned split")
-    if start < 0 or start + steps > len(rows):
-        raise ValueError("gap target interval is outside supplied rows")
     return assignment
 
 
@@ -488,7 +549,7 @@ def mask_gap(
     steps: int,
     manifest: TaskManifest,
     split: SplitAssignment,
-    truth_rows: tuple[SensorRow, ...] | None = None,
+    fixture: Fixture | None = None,
 ) -> MaskedExample:
     """Hide T4/RH4, expose per-step neighbors and keep T4 labels separate."""
     _validate_manifest(manifest)
@@ -498,19 +559,13 @@ def mask_gap(
     if steps not in GAP_STEPS:
         raise ValueError("steps must be one of the versioned gaps (3, 12, 36)")
     assignment = _validate_assignment(checked, start, steps, split)
-    if truth_rows is None:
+    if fixture is None:
         label_rows = checked
     else:
-        label_rows = _validate_rows(truth_rows, max_rows=MAX_ROWS_PER_SERIES)
-        if len(label_rows) != len(checked):
-            raise ValueError("truth_rows must align one-for-one with observed rows")
-        if label_rows[0].series_id != assignment.series_id:
-            raise ValueError("truth_rows must match the assigned series")
-        if any(
-            left.step != right.step
-            for left, right in zip(checked, label_rows, strict=True)
-        ):
-            raise ValueError("truth_rows steps must align with observed rows")
+        validated_fixture = _validate_fixture(fixture)
+        if validated_fixture.rows != checked:
+            raise ValueError("fixture observed rows must equal input rows")
+        label_rows = validated_fixture.truth_rows
     preceding_index = next(
         (
             index
@@ -567,10 +622,7 @@ def _parse_decimal(value: str, field: str, low: float, high: float) -> float | N
         return None
     if _DECIMAL_PATTERN.fullmatch(value) is None:
         raise ValueError(f"{field} must use the task's bounded decimal syntax")
-    try:
-        parsed = float(value)
-    except ValueError as error:
-        raise ValueError(f"{field} must be a decimal number or empty") from error
+    parsed = float(value)
     if not math.isfinite(parsed) or not low <= parsed <= high:
         raise ValueError(f"{field} must be finite and in [{low}, {high}]")
     return parsed
@@ -581,6 +633,8 @@ def parse_fixture_csv(text: str, manifest: TaskManifest) -> tuple[SensorRow, ...
     _validate_manifest(manifest)
     if not isinstance(text, str):
         raise TypeError("CSV input must be text")
+    if len(text) > MAX_CSV_BYTES:
+        raise ValueError(f"CSV characters exceed {MAX_CSV_BYTES}")
     try:
         encoded_size = len(text.encode("utf-8"))
     except UnicodeEncodeError as error:
@@ -599,10 +653,8 @@ def parse_fixture_csv(text: str, manifest: TaskManifest) -> tuple[SensorRow, ...
         raise ValueError("CSV must include the exact header and at least one row")
     if tuple(parsed[0].keys()) != manifest.header:
         raise ValueError("CSV header must exactly match the frozen v1 order")
-    if len(parsed) > MAX_ROWS:
-        raise ValueError(f"CSV rows exceed {MAX_ROWS}")
     result: list[SensorRow] = []
-    for index, item in enumerate(parsed):
+    for item in parsed:
         series_id = valid_series_id(item["series_id"])
         step_text = item["step"]
         if _STEP_PATTERN.fullmatch(step_text) is None:
@@ -616,8 +668,6 @@ def parse_fixture_csv(text: str, manifest: TaskManifest) -> tuple[SensorRow, ...
             _parse_decimal(item[name], name, 0.0, 100.0) for name in HUMIDITY_CHANNELS
         )
         result.append(SensorRow(series_id, step, temperatures, humidities))
-        if index + 1 > MAX_ROWS:
-            raise ValueError(f"CSV rows exceed {MAX_ROWS}")
     frozen = tuple(result)
     _validate_rows(frozen)
     return frozen

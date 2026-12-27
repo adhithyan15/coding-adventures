@@ -73,11 +73,11 @@ class BehavioralContractRegression(unittest.TestCase):
         manifest: object,
         *,
         split: object | None = None,
-        truth_rows: tuple[object, ...] | None = None,
+        fixture: object | None = None,
     ) -> object:
         assignment = split if split is not None else self._split_for(rows, manifest)
         return self._callable("mask_gap")(
-            rows, start, steps, manifest, assignment, truth_rows=truth_rows
+            rows, start, steps, manifest, assignment, fixture=fixture
         )
 
     def _config(
@@ -214,17 +214,17 @@ class BehavioralContractRegression(unittest.TestCase):
         masker = self._callable("mask_gap")
         rows = tuple(_room_row("mask-fixture", step) for step in range(300))
         split = self._split_for(rows, manifest)
-        baseline = masker(rows, 100, 3, manifest, split)
+        baseline = masker(rows, 40, 3, manifest, split)
         changed_hidden = tuple(
             _room_row(
                 "mask-fixture",
                 step,
-                t4=44.0 if 100 <= step < 103 else 20.0,
-                rh4=91.0 if 100 <= step < 103 else 50.0,
+                t4=44.0 if 40 <= step < 43 else 20.0,
+                rh4=91.0 if 40 <= step < 43 else 50.0,
             )
             for step in range(300)
         )
-        hidden_changed = masker(changed_hidden, 100, 3, manifest, split)
+        hidden_changed = masker(changed_hidden, 40, 3, manifest, split)
         self.assertEqual(baseline.features, hidden_changed.features)
         self.assertNotEqual(baseline.targets, hidden_changed.targets)
         self.assertEqual(baseline.masked_channels, ("T4", "RH_4"))
@@ -232,26 +232,26 @@ class BehavioralContractRegression(unittest.TestCase):
             _room_row(
                 "mask-fixture",
                 step,
-                t4=45.0 if step >= 103 else 20.0,
-                rh4=92.0 if step >= 103 else 50.0,
+                t4=45.0 if step >= 43 else 20.0,
+                rh4=92.0 if step >= 43 else 50.0,
             )
             for step in range(300)
         )
         self.assertEqual(
             baseline.features,
-            masker(future_changed, 100, 3, manifest, split).features,
+            masker(future_changed, 40, 3, manifest, split).features,
         )
         neighbor_changed = list(rows)
-        neighbor_changed[100] = _room_row("mask-fixture", 100, neighbor_delta=1.0)
+        neighbor_changed[40] = _room_row("mask-fixture", 40, neighbor_delta=1.0)
         self.assertNotEqual(
             baseline.features,
-            masker(tuple(neighbor_changed), 100, 3, manifest, split).features,
+            masker(tuple(neighbor_changed), 40, 3, manifest, split).features,
         )
         prior_changed = list(rows)
-        prior_changed[99] = _room_row("mask-fixture", 99, t4=24.0)
+        prior_changed[39] = _room_row("mask-fixture", 39, t4=24.0)
         self.assertNotEqual(
             baseline.features,
-            masker(tuple(prior_changed), 100, 3, manifest, split).features,
+            masker(tuple(prior_changed), 40, 3, manifest, split).features,
         )
 
     def test_public_masks_share_actual_features_for_all_gap_lengths(self) -> None:
@@ -262,25 +262,25 @@ class BehavioralContractRegression(unittest.TestCase):
             for step in range(300)
         )
         split = self._split_for(rows, manifest)
-        short = masker(rows, 100, 3, manifest, split)
-        medium = masker(rows, 100, 12, manifest, split)
-        long = masker(rows, 100, 36, manifest, split)
+        short = masker(rows, 40, 3, manifest, split)
+        medium = masker(rows, 40, 12, manifest, split)
+        long = masker(rows, 40, 36, manifest, split)
         self.assertEqual(short.features, medium.features[:3])
         self.assertEqual(medium.features, long.features[:12])
 
     def test_public_mask_marks_missing_real_target_unscorable(self) -> None:
         manifest = self._callable("task_manifest")()
         rows = tuple(
-            _room_row("missing-label", step, t4=None if step == 101 else 20.0)
+            _room_row("missing-label", step, t4=None if step == 41 else 20.0)
             for step in range(300)
         )
-        example = self._mask(rows, 100, 3, manifest)
+        example = self._mask(rows, 40, 3, manifest)
         self.assertEqual(example.targets, (20.0, None, 20.0))
         self.assertEqual(example.label_available, (True, False, True))
 
     def test_public_fixture_keeps_latent_truth_separate_from_outage(self) -> None:
         pulse_type = self._record_type("HeatPulse")
-        pulse = pulse_type(3, 100, 3, 10_000)
+        pulse = pulse_type(3, 40, 3, 10_000)
         generate = self._callable("generate_fixture")
         fixtures = tuple(
             generate(
@@ -300,22 +300,22 @@ class BehavioralContractRegression(unittest.TestCase):
         fixture = next(
             item for item in fixtures if item.series_id == assignment.series_id
         )
-        for step in range(100, 103):
+        for step in range(40, 43):
             self.assertIsNone(fixture.rows[step].temperatures_c[3])
             self.assertIsNone(fixture.rows[step].humidities_percent[3])
             self.assertIsNotNone(fixture.truth_rows[step].temperatures_c[3])
         example = self._callable("mask_gap")(
             fixture.rows,
-            100,
+            40,
             3,
             manifest,
             assignment,
-            truth_rows=fixture.truth_rows,
+            fixture=fixture,
         )
         self.assertEqual(example.label_available, (True, True, True))
         self.assertEqual(
             example.targets,
-            tuple(row.temperatures_c[3] for row in fixture.truth_rows[100:103]),
+            tuple(row.temperatures_c[3] for row in fixture.truth_rows[40:43]),
         )
 
     def test_public_mask_rejects_purged_and_cross_group_starts(self) -> None:

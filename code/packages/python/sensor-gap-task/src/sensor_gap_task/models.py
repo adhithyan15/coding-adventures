@@ -61,8 +61,8 @@ class HeatPulse:
         strict_int(self.magnitude_millicelsius, "magnitude_millicelsius")
         if not 0 <= self.room < ROOM_COUNT:
             raise ValueError("room must be in [0, 8]")
-        if self.start_step < 0 or not 1 <= self.duration_steps <= 36:
-            raise ValueError("pulse start must be nonnegative and duration in [1, 36]")
+        if not 0 <= self.start_step <= 1_999 or not 1 <= self.duration_steps <= 36:
+            raise ValueError("pulse start must be in [0, 1999], duration in [1, 36]")
         if not -10_000 <= self.magnitude_millicelsius <= 10_000:
             raise ValueError("pulse magnitude must be in [-10000, 10000]")
 
@@ -80,10 +80,8 @@ class DropoutEvent:
             raise ValueError("dropout channel must be a declared room sensor")
         strict_int(self.start_step, "start_step")
         strict_int(self.duration_steps, "duration_steps")
-        if self.start_step < 0 or not 1 <= self.duration_steps <= 36:
-            raise ValueError(
-                "dropout start must be nonnegative and duration in [1, 36]"
-            )
+        if not 0 <= self.start_step <= 1_999 or not 1 <= self.duration_steps <= 36:
+            raise ValueError("dropout start must be in [0, 1999], duration in [1, 36]")
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,13 +121,17 @@ class GeneratorConfig:
                 strict_int(value, name)
                 if not low <= value <= high:
                     raise ValueError(f"{name} must be in [{low}, {high}]")
-        if not isinstance(self.pulses, tuple) or not all(
-            isinstance(item, HeatPulse) for item in self.pulses
-        ):
+        if not isinstance(self.pulses, tuple):
             raise TypeError("pulses must be an immutable tuple of HeatPulse records")
-        if not isinstance(self.dropout_events, tuple) or not all(
-            isinstance(item, DropoutEvent) for item in self.dropout_events
-        ):
+        if not isinstance(self.dropout_events, tuple):
+            raise TypeError(
+                "dropout_events must be an immutable tuple of DropoutEvent records"
+            )
+        if len(self.pulses) + len(self.dropout_events) > 100_000:
+            raise ValueError("combined event record limit exceeded")
+        if not all(isinstance(item, HeatPulse) for item in self.pulses):
+            raise TypeError("pulses must be an immutable tuple of HeatPulse records")
+        if not all(isinstance(item, DropoutEvent) for item in self.dropout_events):
             raise TypeError(
                 "dropout_events must be an immutable tuple of DropoutEvent records"
             )

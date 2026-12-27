@@ -61,6 +61,8 @@ class ValidationBranches(unittest.TestCase):
             split_synthetic_fixtures([], task_manifest())  # type: ignore[arg-type]
         with self.assertRaises(TypeError):
             mask_gap((_row("mask", 0),), 1, 3, task_manifest(), object())  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            parse_fixture_csv("", object())  # type: ignore[arg-type]
 
     def test_row_collection_type_count_member_identity_and_order(self) -> None:
         with self.assertRaises(ValueError):
@@ -85,6 +87,12 @@ class ValidationBranches(unittest.TestCase):
             replace(fixture, missingness=((0,),)),  # type: ignore[arg-type]
             replace(fixture, missingness=((1, "T4"), (0, "T4"))),
             replace(fixture, source_id="wrong-format"),
+            replace(fixture, source_id="synthetic-v1:sha256:" + "a" * 10_000),
+            replace(fixture, missingness=((0, "T4"),) * 36_001),
+            replace(fixture, seed=1 << 64),
+            replace(
+                fixture, parameters=(*fixture.parameters[:3], ((3, 0),), (), None, 50)
+            ),
         )
         for candidate in invalid:
             with (
@@ -124,7 +132,9 @@ class ValidationBranches(unittest.TestCase):
         with self.assertRaises(ValueError):
             split_synthetic_fixtures((candidate, *fillers), task_manifest())
 
-    def test_synthetic_split_rederives_truth_from_claimed_seed_and_building(self) -> None:
+    def test_synthetic_split_rederives_truth_from_claimed_seed_and_building(
+        self,
+    ) -> None:
         original = generate_fixture(_config("forged", 1, 50, 0))
         forged_id = "claimed-building"
         forged_seed = 900
@@ -208,7 +218,7 @@ class ValidationBranches(unittest.TestCase):
         with self.assertRaises(ValueError):
             mask_gap(rows, 100, 3, task_manifest(), replace(assignment, stop_step=301))
 
-    def test_mask_rejects_invalid_horizon_truth_type_length_series_and_steps(
+    def test_mask_rejects_invalid_horizon_fixture_type_mismatch_and_steps(
         self,
     ) -> None:
         rows = tuple(_row("mask-invalid", step) for step in range(300))
@@ -221,17 +231,62 @@ class ValidationBranches(unittest.TestCase):
         with self.assertRaises(ValueError):
             mask_gap(rows, 100, 4, manifest, assignment)
         with self.assertRaises(TypeError):
+            mask_gap(rows, 100, 3, manifest, assignment, fixture=object())  # type: ignore[arg-type]
+        fixture = generate_fixture(_config("mask-invalid", 33, 300))
+        with self.assertRaises(ValueError):
             mask_gap(
-                rows, 100, 3, manifest, assignment, truth_rows=[_row("mask-invalid", 0)]
-            )  # type: ignore[arg-type]
+                rows,
+                100,
+                3,
+                manifest,
+                assignment,
+                fixture=replace(fixture, rows=rows[:-1]),
+            )
         with self.assertRaises(ValueError):
-            mask_gap(rows, 100, 3, manifest, assignment, truth_rows=rows[:-1])
-        other_series = tuple(_row("other", step) for step in range(300))
+            mask_gap(rows, 100, 3, manifest, assignment, fixture=fixture)
+        other_series_fixture = generate_fixture(_config("other", 34, 300))
         with self.assertRaises(ValueError):
-            mask_gap(rows, 100, 3, manifest, assignment, truth_rows=other_series)
+            mask_gap(rows, 100, 3, manifest, assignment, fixture=other_series_fixture)
         skipped_step = (_row("mask-invalid", 1),) + rows[1:]
         with self.assertRaises(ValueError):
-            mask_gap(rows, 100, 3, manifest, assignment, truth_rows=skipped_step)
+            mask_gap(
+                rows,
+                100,
+                3,
+                manifest,
+                assignment,
+                fixture=replace(fixture, rows=skipped_step),
+            )
+
+    def test_public_records_reject_invalid_event_and_result_shapes(self) -> None:
+        with self.assertRaises(TypeError):
+            GeneratorConfig("event-list", 0, 10, (0,) * 9, (0,) * 9, [], 0, (), None)  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            GeneratorConfig("dropout-list", 0, 10, (0,) * 9, (0,) * 9, (), 0, [], None)  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            GeneratorConfig(
+                "bad-pulse", 0, 10, (0,) * 9, (0,) * 9, (object(),), 0, (), None
+            )  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            GeneratorConfig(
+                "bad-dropout", 0, 10, (0,) * 9, (0,) * 9, (), 0, (object(),), None
+            )  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            SensorRow("bad-humidity-width", 0, (20.0,) * 9, (50.0,) * 8)
+        with self.assertRaises(TypeError):
+            SensorRow("bad-cell-type", 0, (True,) + (20.0,) * 8, (50.0,) * 9)  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            replace(generate_fixture(_config()), rows=[])  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            replace(generate_fixture(_config()), building_parameters=[])  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            replace(generate_fixture(_config()), missingness=[])  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            ModelFeatures((20.0,) * 14, None, 0)
+        with self.assertRaises(ValueError):
+            MaskedExample((), (), (), ("T4",), "train", 0)
+        with self.assertRaises(ValueError):
+            MaskedExample((), (), (True,), ("T4", "RH_4"), "train", 0)
 
     def test_absent_pre_gap_target_is_explicitly_missing_from_features(self) -> None:
         rows = tuple(

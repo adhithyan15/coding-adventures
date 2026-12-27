@@ -19,6 +19,7 @@ from sensor_gap_task import (
     split_synthetic_fixtures,
     task_manifest,
 )
+from sensor_gap_task.core import _pulse_schedule
 
 HEADER = ",".join(task_manifest().header)
 
@@ -79,6 +80,12 @@ class PropertyAndNegativeControls(unittest.TestCase):
         self.assertTrue(result.passed)
         self.assertEqual(result.cases_run, 64)
 
+    def test_generated_channel_cell_bound_is_derived_from_public_caps(self) -> None:
+        limits = dict(task_manifest().limits)
+        self.assertEqual(limits["max_generated_channel_cells"], 200_000)
+        self.assertLessEqual(5 * 2_000 * 18, limits["max_generated_channel_cells"])
+        self.assertLessEqual(10_000 * 18, limits["max_generated_channel_cells"])
+
     def test_property_runner_negative_control_exposes_bad_boundary(self) -> None:
         manifest = task_manifest()
         rows = _rows("property-boundary")
@@ -128,9 +135,26 @@ class PropertyAndNegativeControls(unittest.TestCase):
 
     def test_event_records_and_expansion_have_separate_bounds(self) -> None:
         pulse = HeatPulse(0, 0, 36, 100)
-        too_many_records = _config(pulse_events=(pulse,) * 100_001)
         with self.assertRaises(ValueError):
-            generate_fixture(too_many_records)
+            _config(pulse_events=(pulse,) * 100_001)
+
+        class IterationBomb(tuple):
+            def __iter__(self) -> object:
+                raise AssertionError("oversized tuple must fail before iteration")
+
+        oversized_tuple = tuple.__new__(IterationBomb, (pulse,) * 100_001)
+        with self.assertRaises(ValueError):
+            GeneratorConfig(
+                "oversized-events",
+                0,
+                10,
+                (0,) * 9,
+                (0,) * 9,
+                oversized_tuple,
+                0,
+                (),
+                None,
+            )
         expanded_overflow = _config(pulse_events=(pulse,) * 2_778)
         with self.assertRaises(ValueError):
             generate_fixture(expanded_overflow)
@@ -140,6 +164,58 @@ class PropertyAndNegativeControls(unittest.TestCase):
             DropoutEvent("T0", 0, 1)
         with self.assertRaises(ValueError):
             DropoutEvent("T1", 0, 37)
+        with self.assertRaises(ValueError):
+            HeatPulse(0, 1 << 80, 1, 0)
+        with self.assertRaises(ValueError):
+            DropoutEvent("T1", 2_000, 1)
+        self.assertEqual(HeatPulse(0, 1_999, 36, 0).start_step, 1_999)
+
+    def test_event_scatter_applies_each_bounded_step_once(self) -> None:
+        events = (HeatPulse(3, 0, 1, 7),) * 100_000
+        schedule, applications = _pulse_schedule(events, 1)
+        self.assertEqual(applications, 100_000)
+        self.assertEqual(schedule[3][0], 700_000)
+        self.assertEqual(sum(map(sum, schedule)), 700_000)
+
+    def test_overlapping_pulses_sum_and_out_of_domain_aggregate_is_rejected(
+        self,
+    ) -> None:
+        fixture = generate_fixture(
+            _config(
+                rows=2,
+                pulse_events=(
+                    HeatPulse(0, 0, 1, 2_000),
+                    HeatPulse(0, 0, 1, -500),
+                    HeatPulse(1, 0, 1, -1_000),
+                ),
+            )
+        )
+        self.assertEqual(fixture.truth_rows[0].temperatures_c[0], 21.5)
+        self.assertEqual(fixture.truth_rows[0].temperatures_c[1], 19.0)
+        too_hot = _config(
+            rows=1,
+            pulse_events=(HeatPulse(3, 0, 1, 10_000),) * 5,
+        )
+        with self.assertRaises(ValueError):
+            generate_fixture(too_hot)
+
+    def test_synthetic_split_enforces_combined_expanded_event_budget(self) -> None:
+        manifest = task_manifest()
+        pulses = (HeatPulse(0, 200, 36, 0),) * 2_777
+        fixtures = tuple(
+            generate_fixture(
+                _config(
+                    f"budget-{index}",
+                    index,
+                    40,
+                    offsets=(index,) * 9,
+                    pulse_events=pulses,
+                )
+            )
+            for index in range(5)
+        )
+        with self.assertRaises(ValueError):
+            split_synthetic_fixtures(fixtures, manifest)
 
     def test_dropout_and_temperature_outage_are_separate_observed_controls(
         self,
@@ -149,11 +225,12 @@ class PropertyAndNegativeControls(unittest.TestCase):
             _config(
                 rows=3,
                 pulse_events=(pulse,),
-                dropouts=(DropoutEvent("T1", 0, 1),),
+                dropouts=(DropoutEvent("T1", 0, 1), DropoutEvent("RH_2", 0, 1)),
                 outage=21_000,
             )
         )
         self.assertIsNone(fixture.rows[0].temperatures_c[0])
+        self.assertIsNone(fixture.rows[0].humidities_percent[1])
         self.assertIsNotNone(fixture.rows[0].temperatures_c[3])
         self.assertIsNone(fixture.rows[1].temperatures_c[3])
         self.assertIsNone(fixture.rows[1].humidities_percent[3])
