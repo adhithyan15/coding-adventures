@@ -13,6 +13,7 @@ import os
 import random
 import selectors
 import shlex
+import shutil
 import signal
 import stat
 import subprocess
@@ -326,14 +327,27 @@ def _assert_selected_executable_identity(runtime):
         raise ValueError("selected executable identity changed during installed capture")
 
 
-def actual_controller(profile=None, artifact_reference=None, *, source_revision=None, context_provider_factory=None, context_identity_observer=None):
+def actual_controller(
+        profile=None,
+        artifact_reference=None,
+        *,
+        source_revision=None,
+        context_provider_factory=None,
+        context_identity_observer=None,
+        source_root=None,
+        context_source_files=None,
+        case_factory=None,
+):
     if profile is not None:
         return installed_controller(profile, artifact_reference)
+    selected_root = ROOT if source_root is None else Path(source_root).resolve()
+    selected_app = APP if source_root is None else selected_root / APP.relative_to(ROOT)
     revision = source_revision if source_revision is not None else os.environ.get("NN59_LOCAL_SOURCE_REVISION")
     if revision is None:
         raise AssertionError("controller must supply exact local source revision")
     original_context = cli_tests._context
-    case = cli_tests.PublicLifecycleCliTests(TESTS[0].split(".")[-1])
+    make_case = case_factory or (lambda: cli_tests.PublicLifecycleCliTests(TESTS[0].split(".")[-1]))
+    case = make_case()
     case.setUp()
     cleanup = case.doCleanups
     case.doCleanups = lambda: None
@@ -344,6 +358,12 @@ def actual_controller(profile=None, artifact_reference=None, *, source_revision=
     def real_context(run_id):
         doc = json.loads(original_context(run_id))
         doc["source_revision"] = revision
+        if context_source_files is not None:
+            doc["source_files"] = (
+                context_source_files()
+                if callable(context_source_files)
+                else list(context_source_files)
+            )
         raw = compact_bytes(doc).decode()
         contexts[run_id] = raw
         return raw
@@ -355,12 +375,12 @@ def actual_controller(profile=None, artifact_reference=None, *, source_revision=
 
     full_context = json.loads(real_context("full-run"))
     sources = list(full_context["source_files"])
-    sources.extend({"path": p, "sha256": sha((ROOT / p).read_bytes())} for p in (TEST_PATH, INSTRUMENT_PATH, CONTROLLER_PATH))
+    sources.extend({"path": p, "sha256": sha((selected_root / p).read_bytes())} for p in (TEST_PATH, INSTRUMENT_PATH, CONTROLLER_PATH))
     sources.sort(key=lambda row: row["path"])
     origins = [
-        {"test_id": TESTS[0], "path": TEST_PATH, "sha256": sha((ROOT / TEST_PATH).read_bytes())},
-        {"test_id": "nn59-instrumented-cli", "path": INSTRUMENT_PATH, "sha256": sha((ROOT / INSTRUMENT_PATH).read_bytes())},
-        {"test_id": "nn59-local-output-controller", "path": CONTROLLER_PATH, "sha256": sha((ROOT / CONTROLLER_PATH).read_bytes())},
+        {"test_id": TESTS[0], "path": TEST_PATH, "sha256": sha((selected_root / TEST_PATH).read_bytes())},
+        {"test_id": "nn59-instrumented-cli", "path": INSTRUMENT_PATH, "sha256": sha((selected_root / INSTRUMENT_PATH).read_bytes())},
+        {"test_id": "nn59-local-output-controller", "path": CONTROLLER_PATH, "sha256": sha((selected_root / CONTROLLER_PATH).read_bytes())},
     ]
     commands = [
         ["train", "--run-root", str(case.run_root), "--context-json", real_context("full-run")],
@@ -397,9 +417,9 @@ def actual_controller(profile=None, artifact_reference=None, *, source_revision=
             {"name": n, "bytes": len(p.read_bytes()), "sha256": sha(p.read_bytes())}
             for n, p in sorted(
                 [
-                    ("dataset.jsonl", ROOT / "code/datasets/scalar-threshold-v1/rows.jsonl"),
-                    ("graph.json", APP / "graph.json"),
-                    ("run-config.json", APP / "run-config.json"),
+                    ("dataset.jsonl", selected_root / "code/datasets/scalar-threshold-v1/rows.jsonl"),
+                    ("graph.json", selected_app / "graph.json"),
+                    ("run-config.json", selected_app / "run-config.json"),
                 ]
             )
         ],
@@ -1403,3 +1423,207 @@ class SourceCapturePlatformSelectionTests(unittest.TestCase):
                 controller.assert_called_once_with()
             finally:
                 CapturedProducerOutputTests.doClassCleanups()
+
+
+class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
+    """Owned-repository controls for current-commit source binding.
+
+    The dirty case intentionally reaches planning before the binding fix. Its
+    failure witness includes the exact selected path and plan identities.
+    """
+
+    context_paths = (
+        "code/datasets/scalar-threshold-v1/generate.py",
+        "code/packages/python/neural-graph-vm/src/neural_graph_vm/__init__.py",
+        "code/packages/python/neural-network/src/neural_network/__init__.py",
+        "code/packages/python/multi-directed-graph/src/multi_directed_graph/__init__.py",
+        "code/packages/python/multi-directed-graph/src/multi_directed_graph/multi_directed_graph.py",
+        "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/__init__.py",
+        "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/__main__.py",
+        "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/cli.py",
+        "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/lifecycle.py",
+        "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/producer_qualification.py",
+        "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/release_descriptor.py",
+        "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/release_read.py",
+        "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/release_read_http.py",
+        "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/release_state.py",
+    )
+    test_paths = (TEST_PATH, INSTRUMENT_PATH, CONTROLLER_PATH)
+    input_paths = {
+        "dataset.jsonl": "code/datasets/scalar-threshold-v1/rows.jsonl",
+        "graph.json": "code/programs/python/scalar-affine-vm-experiment/graph.json",
+        "run-config.json": "code/programs/python/scalar-affine-vm-experiment/run-config.json",
+    }
+
+    class _OwnedCase:
+        def __init__(self, case_root):
+            self.root = case_root
+            self.run_root = case_root / "runs"
+            self.setup_count = 0
+            self.cleanup_count = 0
+            self.invoke_count = 0
+
+        def setUp(self):
+            self.setup_count += 1
+            self.root.mkdir()
+            self.run_root.mkdir()
+
+        def doCleanups(self):
+            if not self.root.exists():
+                return
+            self.cleanup_count += 1
+            if self.run_root.exists():
+                self.run_root.rmdir()
+            self.root.rmdir()
+
+        def bind_context_provider(self, _provider, _revision):
+            pass
+
+        def _invoke(self, *_args, **_kwargs):
+            self.invoke_count += 1
+            raise AssertionError("planning regression must not capture")
+
+    def _git_environment(self, home):
+        self.git_executable = shutil.which("git")
+        if self.git_executable is None:
+            raise RuntimeError("owned source-binding fixture requires Git")
+        self.git_executable = str(Path(self.git_executable).resolve())
+        return {
+            "PATH": str(Path(self.git_executable).parent),
+            "HOME": str(home),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_NO_LAZY_FETCH": "1",
+            "GIT_ALLOW_PROTOCOL": "",
+            "GIT_TERMINAL_PROMPT": "0",
+        }
+
+    def _git_prefix(self, repo):
+        return [
+            self.git_executable,
+            "-C",
+            str(repo),
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            f"core.hooksPath={self.hooks_path}",
+        ]
+
+    def _run_git(self, repo, environment, *args):
+        return subprocess.run(
+            [*self._git_prefix(repo), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            env=environment,
+        ).stdout.strip()
+
+    def _owned_repo(self, temporary):
+        root = Path(temporary) / "repository"
+        root.mkdir()
+        environment = self._git_environment(temporary)
+        template_root = Path(temporary) / "empty-template"
+        self.hooks_path = str(Path(temporary) / "empty-hooks")
+        template_root.mkdir()
+        Path(self.hooks_path).mkdir()
+        subprocess.run(
+            [self.git_executable, "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={self.hooks_path}", "init", "--quiet", f"--template={template_root}", str(root)],
+            check=True,
+            capture_output=True,
+            timeout=5,
+            env=environment,
+        )
+        for path in (*self.context_paths, *self.test_paths, *self.input_paths.values()):
+            selected = root / path
+            selected.parent.mkdir(parents=True, exist_ok=True)
+            selected.write_bytes(b"owned-source-control:" + path.encode("utf-8"))
+        self._run_git(root, environment, "add", "--", *self.context_paths, *self.test_paths, *self.input_paths.values())
+        subprocess.run(
+            [*self._git_prefix(root), "-c", "user.name=NN59 test fixture", "-c", "user.email=nn59-fixture@example.invalid", "commit", "--no-verify", "--no-gpg-sign", "--quiet", "-m", "owned source-binding fixture"],
+            check=True,
+            capture_output=True,
+            timeout=5,
+            env=environment,
+        )
+        revision = self._run_git(root, environment, "rev-parse", "--verify", "HEAD")
+        return root, environment, revision
+
+    def _context_source_rows(self, root):
+        return [
+            {"path": path, "sha256": sha((root / path).read_bytes())}
+            for path in self.context_paths
+        ]
+
+    def _controller(self, root, revision, case_parent, made_cases):
+        def make_case():
+            case = self._OwnedCase(case_parent / "owned-case")
+            made_cases.append(case)
+            self.addCleanup(case.doCleanups)
+            return case
+
+        return actual_controller(
+            source_revision=revision,
+            source_root=root,
+            context_source_files=lambda: self._context_source_rows(root),
+            case_factory=make_case,
+        )
+
+    def test_clean_current_commit_reaches_plan_without_capture(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-clean-") as temporary:
+            root, _environment, revision = self._owned_repo(temporary)
+            made_cases = []
+            plan, capture, captured = self._controller(root, revision, Path(temporary), made_cases)
+            try:
+                self.assertEqual(plan["source_revision"], revision)
+                self.assertEqual(
+                    {row["path"] for row in plan["source_files"]},
+                    set(self.context_paths) | set(self.test_paths),
+                )
+                self.assertEqual({row["name"] for row in plan["inputs"]}, set(self.input_paths))
+                self.assertEqual(len(plan["source_files"]) + len(plan["inputs"]), 20)
+                self.assertEqual(len(made_cases), 1)
+                self.assertEqual(made_cases[0].setup_count, 1)
+                self.assertEqual(made_cases[0].invoke_count, 0)
+                self.assertEqual(captured, [])
+            finally:
+                capture.close()
+            self.assertEqual(made_cases[0].cleanup_count, 1)
+            self.assertFalse(made_cases[0].root.exists())
+
+    def test_dirty_selected_source_must_refuse_before_setup_or_capture(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-dirty-") as temporary:
+            root, environment, revision = self._owned_repo(temporary)
+            current_tree = self._run_git(root, environment, "rev-parse", f"{revision}^{{tree}}")
+            dirty_path = self.context_paths[7]
+            selected = root / dirty_path
+            committed_bytes = selected.read_bytes()
+            committed_blob = self._run_git(root, environment, "rev-parse", f"{revision}:{dirty_path}")
+            selected.write_bytes(committed_bytes + b"\nowned dirty selection\n")
+            made_cases = []
+            try:
+                result = self._controller(root, revision, Path(temporary), made_cases)
+            except ValueError as error:
+                self.assertRegex(str(error), "source binding")
+                self.assertTrue(all(case.setup_count == 0 and not case.root.exists() for case in made_cases))
+                self.assertTrue(all(case.invoke_count == 0 for case in made_cases))
+                return
+
+            plan, capture, captured = result
+            row = next(item for item in plan["source_files"] if item["path"] == dirty_path)
+            witness = {
+                "false_admission": "dirty selected bytes reached source planning",
+                "revision": revision,
+                "current_tree": current_tree,
+                "committed_blob": committed_blob,
+                "dirty_path": dirty_path,
+                "planned_sha256": row["sha256"],
+                "plan_sha256": sha(compact_bytes(plan)),
+                "setup_count": made_cases[0].setup_count if made_cases else None,
+                "capture_count": len(captured),
+                "invoke_count": made_cases[0].invoke_count if made_cases else None,
+            }
+            capture.close()
+            witness["cleanup_count"] = made_cases[0].cleanup_count if made_cases else None
+            witness["owned_root_after_cleanup"] = made_cases[0].root.exists() if made_cases else None
+            self.fail("source-binding denial missing: " + json.dumps(witness, sort_keys=True))
