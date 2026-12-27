@@ -430,8 +430,11 @@ class _GitSourceObserver:
         }
 
     def _run(self, args, output_limit=65536):
-        remaining = self.deadline - time.monotonic()
-        if remaining <= 0:
+        if type(output_limit) is not int or output_limit < 0:
+            raise SourceBindingError("source binding Git output cap is invalid")
+        start = time.monotonic()
+        command_deadline = min(self.deadline, start + 1.5)
+        if command_deadline <= start:
             raise SourceBindingError("source binding Git deadline exceeded")
         prefix = [
             self.git,
@@ -450,23 +453,83 @@ class _GitSourceObserver:
             str(self.root),
             f"--work-tree={self.root}",
         ]
+        process = None
+        selector = None
+        stream_limits = {}
+        captured = {}
+        primary = None
+        returncode = None
         try:
-            result = subprocess.run(
+            process = subprocess.Popen(
                 [*prefix, *args],
-                check=False,
-                capture_output=True,
-                timeout=min(1.5, remaining),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 env=self.environment,
+                shell=False,
+                bufsize=0,
+                start_new_session=(os.name == "posix"),
             )
-        except (OSError, subprocess.TimeoutExpired) as error:
-            raise UnsupportedControllerBinding("source binding Git operation was unavailable or timed out") from error
-        if len(result.stdout) > output_limit or len(result.stderr) > 8192:
-            raise SourceBindingError("source binding Git output exceeded its cap")
-        if result.returncode != 0:
+            selector = selectors.DefaultSelector()
+            stream_limits = {process.stdout: output_limit, process.stderr: 8192}
+            captured = {stream: bytearray() for stream in stream_limits}
+            for stream in stream_limits:
+                selector.register(stream, selectors.EVENT_READ)
+            while selector.get_map():
+                remaining = command_deadline - time.monotonic()
+                if remaining <= 0:
+                    raise SourceBindingError("source binding Git command deadline exceeded")
+                events = selector.select(remaining)
+                if not events:
+                    raise SourceBindingError("source binding Git command deadline exceeded")
+                for key, _ in events:
+                    stream = key.fileobj
+                    limit = stream_limits[stream]
+                    buffer = captured[stream]
+                    chunk = os.read(key.fd, min(65536, limit - len(buffer) + 1))
+                    if not chunk:
+                        selector.unregister(stream)
+                        stream.close()
+                        continue
+                    buffer.extend(chunk)
+                    if len(buffer) > limit:
+                        raise SourceBindingError("source binding Git output exceeded its cap")
+            observed = _wait_probe_without_reaping(process, command_deadline)
+            if observed is None:
+                raise SourceBindingError("source binding Git command deadline exceeded")
+            if os.name == "posix" and hasattr(os, "WNOWAIT"):
+                returncode = 0 if observed.si_code == os.CLD_EXITED and observed.si_status == 0 else 1
+            else:
+                returncode = observed
+        except BaseException as error:
+            primary = error
+        finally:
+            if selector is not None:
+                selector.close()
+            if process is not None:
+                try:
+                    _clean_probe_process_group(process)
+                except BaseException as cleanup_error:
+                    if primary is None:
+                        primary = cleanup_error
+                for stream in stream_limits:
+                    if stream is not None and not stream.closed:
+                        try:
+                            stream.close()
+                        except OSError as close_error:
+                            if primary is None:
+                                primary = close_error
+        if primary is not None:
+            if isinstance(primary, (OSError, subprocess.TimeoutExpired)):
+                raise UnsupportedControllerBinding("source binding Git operation was unavailable or timed out") from primary
+            raise primary
+        if time.monotonic() > self.deadline:
+            raise SourceBindingError("source binding Git deadline exceeded")
+        if returncode != 0:
             raise SourceBindingError("source binding Git observation failed")
         if _root_identity(self.root) != self.root_id:
             raise SourceBindingError("source binding repository directory changed")
-        return result.stdout
+        return bytes(captured[process.stdout])
 
     def current_commit_tree(self):
         try:
@@ -513,7 +576,7 @@ def _read_bound_file(root, relative_path, limit):
         before = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
         if not stat.S_ISREG(before.st_mode) or before.st_size < 0 or before.st_size > limit:
             raise SourceBindingError("source binding selected file type or size is invalid")
-        raw = app_cli._read_bounded(path, limit)
+        raw = app_cli._read_at(parent, path.name, limit)
         after = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
     except (OSError, ValueError) as error:
         if isinstance(error, SourceBindingError):
@@ -1871,6 +1934,41 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
                 capture.close()
             self.assertEqual(made_cases[0].cleanup_count, 1)
             self.assertFalse(made_cases[0].root.exists())
+
+    def test_selected_reads_keep_one_parent_scope_and_git_output_is_bounded(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-read-scope-") as temporary:
+            root = Path(temporary) / "repository"
+            root.mkdir()
+            selected = root / "selected.py"
+            selected.write_bytes(b"selected committed bytes")
+            observed = []
+            original_read_at = app_cli._read_at
+
+            def read_at_same_scope(directory_fd, name, limit):
+                observed.append((directory_fd, name, limit))
+                return original_read_at(directory_fd, name, limit)
+
+            with (
+                patch.object(app_cli, "_read_at", side_effect=read_at_same_scope),
+                patch.object(
+                    app_cli,
+                    "_read_bounded",
+                    side_effect=AssertionError("source binding must not reopen the parent by pathname"),
+                ),
+            ):
+                raw, mode = _read_bound_file(root, "selected.py", 64)
+            self.assertEqual(raw, b"selected committed bytes")
+            self.assertEqual(mode, "100644")
+            self.assertEqual(len(observed), 1)
+            self.assertEqual(observed[0][1:], ("selected.py", 64))
+
+            observer = _GitSourceObserver(root, time.monotonic() + 5)
+            with self.assertRaisesRegex(SourceBindingError, "output exceeded its cap"):
+                observer._run(["version"], output_limit=1)
+
+            expired = _GitSourceObserver(root, time.monotonic() - 1)
+            with self.assertRaisesRegex(SourceBindingError, "deadline exceeded"):
+                expired._run(["version"])
 
     def test_dirty_selected_source_must_refuse_before_setup_or_capture(self):
         with tempfile.TemporaryDirectory(prefix="nn59-source-binding-dirty-") as temporary:
