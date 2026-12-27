@@ -167,11 +167,11 @@ _RUNTIME_PROBE = (
 )
 
 
-def _wait_probe_without_reaping(process, deadline):
+def _wait_probe_without_reaping(process, deadline, *, monotonic=time.monotonic):
     """Observe child exit while its PID still pins the probe process group."""
     if os.name != "posix" or not hasattr(os, "WNOWAIT"):
         try:
-            return process.wait(timeout=max(0, deadline - time.monotonic()))
+            return process.wait(timeout=max(0, deadline - monotonic()))
         except subprocess.TimeoutExpired:
             return None
     while True:
@@ -181,9 +181,9 @@ def _wait_probe_without_reaping(process, deadline):
             raise ValueError("selected executable probe child was reaped unexpectedly") from error
         if result is not None and result.si_pid:
             return result
-        if time.monotonic() >= deadline:
+        if monotonic() >= deadline:
             return None
-        time.sleep(min(0.01, max(0, deadline - time.monotonic())))
+        time.sleep(min(0.01, max(0, deadline - monotonic())))
 
 
 def _probe_group_has_live_members(group_id):
@@ -402,16 +402,34 @@ def _root_identity(root):
 class _GitSourceObserver:
     """Fixed local Git queries; no shell, remote, or mutable generic command API."""
 
-    def __init__(self, root, deadline, *, selector_factory=None, process_factory=None):
+    def __init__(
+            self,
+            root,
+            deadline,
+            *,
+            selector_factory=None,
+            process_factory=None,
+            git_locator=None,
+            process_cleanup=None,
+            monotonic=time.monotonic,
+    ):
         self.root = root
         self.deadline = deadline
         if selector_factory is not None and not callable(selector_factory):
             raise TypeError("source binding selector factory must be callable")
         if process_factory is not None and not callable(process_factory):
             raise TypeError("source binding process factory must be callable")
+        if git_locator is not None and not callable(git_locator):
+            raise TypeError("source binding Git locator must be callable")
+        if process_cleanup is not None and not callable(process_cleanup):
+            raise TypeError("source binding process cleanup must be callable")
+        if not callable(monotonic):
+            raise TypeError("source binding monotonic clock must be callable")
         self._selector_factory = selectors.DefaultSelector if selector_factory is None else selector_factory
         self._process_factory = subprocess.Popen if process_factory is None else process_factory
-        selected_git = shutil.which("git")
+        self._process_cleanup = _clean_probe_process_group if process_cleanup is None else process_cleanup
+        self._monotonic = monotonic
+        selected_git = (shutil.which if git_locator is None else git_locator)("git")
         if selected_git is None:
             raise UnsupportedControllerBinding("source binding Git is unavailable")
         self.git = str(Path(selected_git).absolute())
@@ -439,7 +457,7 @@ class _GitSourceObserver:
     def _run(self, args, output_limit=65536):
         if type(output_limit) is not int or output_limit < 0:
             raise SourceBindingError("source binding Git output cap is invalid")
-        start = time.monotonic()
+        start = self._monotonic()
         command_deadline = min(self.deadline, start + 1.5)
         if command_deadline <= start:
             raise SourceBindingError("source binding Git deadline exceeded")
@@ -483,7 +501,7 @@ class _GitSourceObserver:
             for stream in stream_limits:
                 selector.register(stream, selectors.EVENT_READ)
             while selector.get_map():
-                remaining = command_deadline - time.monotonic()
+                remaining = command_deadline - self._monotonic()
                 if remaining <= 0:
                     raise SourceBindingError("source binding Git command deadline exceeded")
                 events = selector.select(remaining)
@@ -501,7 +519,7 @@ class _GitSourceObserver:
                     buffer.extend(chunk)
                     if len(buffer) > limit:
                         raise SourceBindingError("source binding Git output exceeded its cap")
-            observed = _wait_probe_without_reaping(process, command_deadline)
+            observed = _wait_probe_without_reaping(process, command_deadline, monotonic=self._monotonic)
             if observed is None:
                 raise SourceBindingError("source binding Git command deadline exceeded")
             if os.name == "posix" and hasattr(os, "WNOWAIT"):
@@ -519,7 +537,7 @@ class _GitSourceObserver:
                         primary = selector_error
             if process is not None:
                 try:
-                    _clean_probe_process_group(process)
+                    self._process_cleanup(process)
                 except BaseException as cleanup_error:  # noqa: BLE001 - record cleanup interruption without masking the primary error
                     if primary is None:
                         primary = cleanup_error
@@ -534,9 +552,9 @@ class _GitSourceObserver:
             if isinstance(primary, (OSError, subprocess.TimeoutExpired)):
                 raise UnsupportedControllerBinding("source binding Git operation was unavailable or timed out") from primary
             raise primary
-        if time.monotonic() > command_deadline:
+        if self._monotonic() > command_deadline:
             raise SourceBindingError("source binding Git command deadline exceeded")
-        if time.monotonic() > self.deadline:
+        if self._monotonic() > self.deadline:
             raise SourceBindingError("source binding Git deadline exceeded")
         if returncode != 0:
             raise SourceBindingError("source binding Git observation failed")
