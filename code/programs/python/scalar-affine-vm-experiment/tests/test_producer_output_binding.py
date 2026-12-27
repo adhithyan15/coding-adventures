@@ -671,6 +671,7 @@ class _OwnedCaptureEvidence:
     def _hold(self, error):
         self._state = "HELD"
         self._failure = error
+        self.note_secondary(error)
         try:
             self._close_descriptors()
         except OSError as close_error:
@@ -761,23 +762,22 @@ class _OwnedCaptureEvidence:
 def _run_local_check_and_retain(plan_raw, capture, outer_check=run_local_producer_output_check):
     """Run the outer oracle once, then acknowledge once, preserving its error."""
     owner = capture.evidence_owner
-    primary = None
     try:
         admitted = outer_check(plan_raw, capture=capture)
-    except Exception:
-        primary = sys.exc_info()
-        try:
-            owner.finish()
-        except Exception as retention_error:
-            owner.note_secondary(retention_error)
-        finally:
-            raise primary[1].with_traceback(primary[2])
     finally:
-        active_exception = sys.exc_info()
-        if primary is None and active_exception[0] is not None:
-            # Process interruption is not acknowledged as a completed oracle
-            # outcome; preserve it and leave the owned root held.
-            owner._hold(active_exception[1])
+        primary = sys.exc_info()
+        if primary[0] is not None:
+            if isinstance(primary[1], Exception):
+                # Finish after an ordinary oracle error, then preserve it even
+                # if retention or cleanup raises a secondary exception.
+                try:
+                    owner.finish()
+                finally:
+                    raise primary[1].with_traceback(primary[2])
+            # Process interruption is not a completed oracle outcome, so it
+            # leaves the prepared root held with no partial acknowledgment.
+            owner._hold(primary[1])
+            raise primary[1].with_traceback(primary[2])
     owner.finish()
     return admitted
 
