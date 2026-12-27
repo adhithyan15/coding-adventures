@@ -7749,3 +7749,9 @@ aborts before reception, waits for the receiver to finish, and requires EOF at
 the pipe reader before `Finish`. EOF proves the received writer was closed;
 a receiver status alone would miss the leak. The real-kernel mid-step test
 remains a separate integration check.
+
+The mid-step abort integration test waits for the probe's confirmed executable
+record, aborts the supervisor, then releases that same probe's inherited FIFO.
+Only after release does the probe attempt the exec expected to fail with ENOSYS.
+A fixed startup timer cannot establish this ordering on a loaded runner. The
+early-handover abort and the mid-step failure are separate regressions.
