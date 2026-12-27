@@ -38,6 +38,7 @@
     "rayon",
     "rcgen",
     "regex",
+    "regex-automata",
     "regex-syntax",
     "rfd",
     "ring",
@@ -82,6 +83,19 @@
       "allowed_in": {
         "code/packages/rust/safex-lang/Cargo.toml": [
           "dev"
+        ],
+        "code/packages/rust/safex-bench/Cargo.toml": [
+          "normal"
+        ]
+      }
+    },
+    "regex-automata": {
+      "reason": "Benchmark baseline (PikeVM and lazy DFA) in safex-bench, an unpublished harness.",
+      "approved_by": "repository owner",
+      "scope": "test-only",
+      "allowed_in": {
+        "code/packages/rust/safex-bench/Cargo.toml": [
+          "normal"
         ]
       }
     }

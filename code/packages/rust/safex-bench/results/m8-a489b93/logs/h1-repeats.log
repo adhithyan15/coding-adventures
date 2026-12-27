@@ -1,0 +1,19 @@
+rep 2 start: 2026-12-25T07:03:02Z
+rep 2 load before:  07:03:02 up 20:04,  0 user,  load average: 0.37, 0.82, 0.94
+    Finished `release` profile [optimized] target(s) in 0.99s
+     Running `/home/user/coding-adventures/code/packages/rust/target/release/safex-bench run --full --only h1 --candidates /root/safex-results/candidates.jsonl --out /root/safex-h1-rep2`
+H1 ...
+wrote /root/safex-h1-rep2/results.json and /root/safex-h1-rep2/report.md
+rep 2 exit: 0
+rep 2 end: 2026-12-25T10:57:02Z
+rep 2 load after:  10:57:02 up 23:58,  0 user,  load average: 1.09, 1.03, 1.01
+rep 3 start: 2026-12-25T10:57:02Z
+rep 3 load before:  10:57:02 up 23:58,  0 user,  load average: 1.09, 1.03, 1.01
+    Finished `release` profile [optimized] target(s) in 1.66s
+     Running `/home/user/coding-adventures/code/packages/rust/target/release/safex-bench run --full --only h1 --candidates /root/safex-results/candidates.jsonl --out /root/safex-h1-rep3`
+H1 ...
+wrote /root/safex-h1-rep3/results.json and /root/safex-h1-rep3/report.md
+rep 3 exit: 0
+rep 3 end: 2026-12-25T14:50:49Z
+rep 3 load after:  14:50:49 up 1 day,  3:52,  0 user,  load average: 1.00, 1.00, 1.00
+DONE

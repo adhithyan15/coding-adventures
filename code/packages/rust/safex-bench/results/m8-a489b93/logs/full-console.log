@@ -1,0 +1,20 @@
+start: 2026-12-24T10:59:20Z
+load before:  10:59:20 up 1 min,  0 user,  load average: 0.12, 0.04, 0.01
+email 714
+fse18-npm 349559
+fse18-pypi 63343
+full_date 51
+hex_colour 183
+ipv4 322
+semver 309
+uuid 172
+    Finished `release` profile [optimized] target(s) in 2.60s
+     Running `/home/user/coding-adventures/code/packages/rust/target/release/safex-bench run --full --candidates /root/safex-results/candidates.jsonl --out /root/safex-results`
+H1 ...
+H2 ...
+H4 ...
+wrote /root/safex-results/results.json and /root/safex-results/report.md
+exit: 0
+end: 2026-12-25T07:02:02Z
+load after:  07:02:02 up 20:03,  0 user,  load average: 1.00, 1.01, 1.00
+DONE
