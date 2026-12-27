@@ -40,12 +40,14 @@ no host access.
 
 ## Regression oracles
 
-Before implementation, a new isolated test runs the current instrumenter with
-`--help` in a child process. It records the identity of the three imported VM
-functions before and after the help invocation and reports each changed name.
-The current implementation must fail this assertion while the help command
-itself exits successfully; it must not train, read artifacts, or change source
-files. Retain that actual semantic failure before changing production code.
+Before implementation, the issue 23759 isolated test runs the current
+instrumenter with `--help` in a child process. It records the identity of the
+three imported VM functions before and after the help invocation and reports
+each changed name. That historical identity regression remains in the test
+history; it must not train, read artifacts, or change source files. The
+separate issue 23760 context-selection regression observes module context
+identity during real capture requests, including a provider exception, as
+specified below.
 
 The repaired behavior is checked with these independent controls:
 
@@ -76,3 +78,54 @@ No provider writes or ambient VM service are added. Existing lifecycle and
 descriptor Warrant results do not prove this behavior. Record applicable model
 checks and gaps, keep local promotion flags false and admitted evidence null,
 and make no producer or release qualification claim.
+
+## Case-owned CLI context selection (issue 23760)
+
+The public CLI test harness may select a context provider for one owned
+`PublicLifecycleCliTests` instance. The provider is an optional, case-local
+callable; an unset provider preserves the existing ordinary context bytes and
+installed-profile selection. The local producer controller supplies the
+provider to its own case instead of assigning `test_public_cli._context`.
+There must be no module-level context replacement on either the normal or
+exception path. The existing 4096-byte context limit and canonical run record
+shape remain unchanged. The controller's four provider run IDs are exactly
+`full-run`, `checkpoint-137`, `prefix-137`, and `resumed-run`; it must reject
+unknown IDs and wrong source revisions before invoking the CLI. Installed
+execution keeps its existing profile behavior and is not opted into this local
+provider.
+
+Before changing the controller, retain a public regression against the actual
+capture path. An owned observer records the identity of
+`test_public_cli._context` synchronously when the case requests each context,
+while capture is in progress. It must observe the original function during
+both a successful capture and a provider exception raised after capture has
+started. An assertion made only after capture restoration does not satisfy
+this oracle. A small optional observation callback on the owned test case is
+permitted as a test seam; it reports identity at the request boundary and does
+not change module/class/global state. The failure case must prove the observer
+ran before the exception and must still check identity after cleanup.
+
+The bound case accepts a provider output only when it is exact text containing
+canonical UTF-8 JSON within 4096 bytes, with the existing ordered
+`NN59-context-v1` keys, the requested run ID, and the exact bound source
+revision. Wrong type, malformed or noncanonical JSON, wrong run ID, wrong
+revision, invalid UTF-8 text, and over-cap output refuse before CLI
+invocation. Provider exceptions remain visible to the caller. A provider is
+used only for the four owned primary IDs; a non-owned negative-sidecar ID
+continues through its existing ordinary or installed default path.
+
+The regression also creates two independent cases with distinct revision
+sentinels and alternates provider requests across all 24 deterministic
+permutations of the four run IDs. Each case must return only its own run ID
+and revision. A provider-free case must preserve the existing ordinary
+context bytes, and an installed-profile case must preserve its profile bytes.
+On both successful capture and provider-exception capture, record module
+identity during each request and verify the module function is restored after
+capture cleanup. The existing four run IDs, ordinary and installed defaults,
+exact serialized context format, and 4096-byte cap are fixed. The
+controller's PY1 allowlist count becomes zero; PY2 allowance and unrelated
+capture behavior remain unchanged.
+
+The regression is about per-case selection and namespace interference
+(CWE-362, CWE-668). It does not authenticate injected providers, qualify
+installed environments, or change producer, promotion, or release status.
