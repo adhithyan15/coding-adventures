@@ -1,2 +1,1 @@
-$env:PYTHONPATH = "src"
-python -S -m unittest discover -s tests -v
+set PYTHONPATH=src&& python -S -m unittest discover -s tests -v
