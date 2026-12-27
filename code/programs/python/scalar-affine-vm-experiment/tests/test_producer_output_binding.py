@@ -2727,7 +2727,10 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
                     self.assertIsNotNone(owner._snapshot)
                 else:
                     self.assertEqual(retained, [])
-                    self.assertIsNone(owner._snapshot)
+                    if phase == "verify-directory-opened":
+                        self.assertIsNotNone(owner._snapshot)
+                    else:
+                        self.assertIsNone(owner._snapshot)
                 self.assertTrue(owner.root.exists())
 
     def test_finish_checkpoint_error_and_budget_precedence(self):
@@ -2818,7 +2821,8 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         self.assertEqual(close_calls, ["before-descriptor-close"])
         self.assertEqual(closing._root_fd, -1)
         self.assertEqual(closing._parent_fd, -1)
-        self.assertFalse(closed_root.exists())
+        self.assertTrue(closed_root.is_dir())
+        self.assertEqual((closed_root / "payload.bin").read_bytes(), b"acknowledged before close")
 
         oracle_error = AssertionError("original oracle failure")
         secondary_error = RuntimeError("checkpoint after oracle failure")
