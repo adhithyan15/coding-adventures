@@ -11,7 +11,7 @@ from coding_adventures_test_bootstrap import (
     fuzz_function,
     gen_int,
 )
-from sensor_gap_task import ModelFeatures, SplitAssignment
+from sensor_gap_task import ModelFeatures, SensorRow, SplitAssignment
 from test_public_contract import _anchor, _assignment, _example
 
 import sensor_gap_baseline
@@ -239,6 +239,59 @@ class PublicValidationNegativeControls(unittest.TestCase):
         wrong_series = _anchor(series_id="office-b")
         with self.assertRaises(ValueError):
             _call(anchor=wrong_series)
+
+    def test_anchor_humidity_tuple_shape_is_validated(self) -> None:
+        bad_humidity_shape = _anchor()
+        object.__setattr__(bad_humidity_shape, "humidities_percent", (None,))
+        with self.assertRaises(ValueError):
+            _call(anchor=bad_humidity_shape)
+
+    def test_anchor_humidity_cell_range_is_validated(self) -> None:
+        bad_humidity_range = _anchor()
+        humidity = [None] * 9
+        humidity[8] = 101.0
+        object.__setattr__(bad_humidity_range, "humidities_percent", tuple(humidity))
+        with self.assertRaises(ValueError):
+            _call(anchor=bad_humidity_range)
+
+    def test_anchor_humidity_cell_type_is_validated(self) -> None:
+        bad_humidity_type = _anchor()
+        humidity = [None] * 9
+        humidity[0] = "not-a-number"
+        object.__setattr__(bad_humidity_type, "humidities_percent", tuple(humidity))
+        with self.assertRaises(TypeError):
+            _call(anchor=bad_humidity_type)
+
+    def test_unused_temperature_cell_is_still_validated(self) -> None:
+        bad_unused_temperature = _anchor()
+        temperature = list(bad_unused_temperature.temperatures_c)
+        temperature[5] = float("nan")
+        object.__setattr__(bad_unused_temperature, "temperatures_c", tuple(temperature))
+        with self.assertRaises(ValueError):
+            _call(anchor=bad_unused_temperature)
+
+    def test_valid_unused_channel_changes_do_not_change_predictions(self) -> None:
+        ordinary = sensor_gap_baseline.compare_baselines(
+            _example(),
+            series_id="office-a",
+            gap_start_step=100,
+            assignment=_assignment(),
+            anchor=_anchor(),
+        )
+        changed_unused_values = SensorRow(
+            "office-a",
+            97,
+            (10.0, 20.0, 30.0, 20.0, 40.0, 59.0, 30.0, 35.0, 40.0),
+            (100.0,) * 9,
+        )
+        changed = sensor_gap_baseline.compare_baselines(
+            _example(),
+            series_id="office-a",
+            gap_start_step=100,
+            assignment=_assignment(),
+            anchor=changed_unused_values,
+        )
+        self.assertEqual(ordinary.estimates, changed.estimates)
 
     def test_start_after_eligible_range_and_index_limit(self) -> None:
         with self.assertRaises(ValueError):
