@@ -11,6 +11,40 @@ masked features, label tuple, split assignment, and the observed row at the
 derived anchor. The returned report contains per-step estimates, separate
 method summaries, and a paired MAE difference over jointly scorable labels.
 
+## Feature projection and scaling
+
+`project_gap` turns the same validated masked gap into eight row-aligned
+features: preceding T4, elapsed steps, median temperature and humidity changes,
+T5/T3/RH_5 changes, and unscaled temperature-change MAD. Only observed
+indoor-neighbor values shared with the optional anchor contribute to changes.
+Without an anchor, the context fields remain and the six change fields are
+zero; without pre-gap T4 context, the rows abstain as `None`.
+
+`fit_scaler` accepts only `ProjectedGap` records marked `train`. It fits
+population means and standard deviations, using scale one for constant
+columns. The fixed scaler returns `ScaledGap` records from `transform`;
+normalized values have a separate domain and may be negative. An all-abstention
+fit, malformed public record, non-training input, or oversized collection is
+rejected. The split marker is caller supplied and does not attest to dataset
+provenance.
+
+```python
+from sensor_gap_baseline import fit_scaler, project_gap, transform
+
+training = project_gap(
+    example,
+    series_id="office-a",
+    gap_start_step=100,
+    assignment=assignment,
+    anchor=anchor,
+)
+scaler = fit_scaler((training,))
+scaled_training = transform(training, scaler)
+```
+
+Projection and scaling use bounded in-memory values. They do not train a model,
+load data, or access external services.
+
 ```python
 from sensor_gap_baseline import compare_baselines
 from sensor_gap_task import MaskedExample, ModelFeatures, SensorRow, SplitAssignment
