@@ -1,6 +1,15 @@
 """Independent public contract checks; the caller supplies canonical bytes."""
 
-from sensor_gap_task import IndoorProfile, load_uci374_indoor_v1
+import hashlib
+import struct
+
+from sensor_gap_task import (
+    IndoorProfile,
+    load_uci374_indoor_v1,
+    parse_fixture_csv,
+    split_chronologically,
+    task_manifest,
+)
 
 
 EXPECTED_MEMBER_SHA256 = "2820bf712ad0275cb18b85a05250926100d8e65ebb9f4d2d016ca91ea152a25e"
@@ -20,7 +29,9 @@ def check_canonical_profile(csv_bytes: bytes) -> None:
     assert profile.article_doi == "10.1016/j.enbuild.2017.01.083"
     assert profile.license_uri == "https://creativecommons.org/licenses/by/4.0/"
     assert profile.nominal_interval_seconds == 600
-    assert profile.timezone == "unknown"
+    assert profile.timezone == "UNKNOWN"
+    assert profile.first_timestamp == "2016-01-11 17:00:00"
+    assert profile.last_timestamp == "2016-03-11 16:50:00"
     assert (profile.source_row_start, profile.source_row_stop) == (0, 8640)
     assert len(profile.rows) == 8640
     assert tuple(row.step for row in profile.rows) == tuple(range(8640))
@@ -50,6 +61,19 @@ def check_canonical_profile(csv_bytes: bytes) -> None:
         48.899999999999999,
         45.530000000000001,
     )
+    channel_digest = hashlib.sha256()
+    for row in profile.rows:
+        channel_digest.update(struct.pack("<I", row.step))
+        for cell in (*row.temperatures_c, *row.humidities_percent):
+            if cell is None:
+                channel_digest.update(b"\x00")
+            else:
+                channel_digest.update(b"\x01")
+                channel_digest.update(struct.pack("<d", cell))
+    assert channel_digest.hexdigest() == (
+        "b7110edc8acdd52053a3a30a2fffed0824b4cd3033494036c4d3f63a4a931c89"
+    )
+
     assert first.temperatures_c[3] == 19.0
     assert first.humidities_percent[3] == 45.566666666666698
 
@@ -78,3 +102,81 @@ def check_rejects_bad_member_identity(
             load_uci374_indoor_v1(malformed)
     with pytest.raises(ValueError):
         load_uci374_indoor_v1(oversized_bytes)
+
+
+def check_existing_task_positive_controls() -> None:
+    """The prior synthetic API keeps its established parsing and split rules."""
+    manifest = task_manifest()
+    header = ",".join(manifest.header)
+    values = ["20.0"] * 18
+    lines = [header]
+    for step in range(100):
+        lines.append(",".join(("existing-task", str(step), *values)))
+    rows = parse_fixture_csv("\n".join(lines), manifest)
+    assert len(rows) == 100
+    assignments = split_chronologically(rows, manifest)
+    assert tuple((a.group, a.first_step, a.stop_step) for a in assignments) == (
+        ("train", 0, 60),
+        ("validation", 60, 80),
+        ("test", 80, 100),
+    )
+
+
+def _small_source_csv(
+    first_timestamp: str = "2016-01-11 17:00:00",
+    second_timestamp: str = "2016-01-11 17:10:00",
+    *,
+    changed_cell: str | None = None,
+    changed_column: int = 3,
+    wrong_width: int = 0,
+) -> str:
+    """Build two bounded parser rows without source files or global changes."""
+    header = [
+        "date", "Appliances", "lights", "T1", "RH_1", "T2", "RH_2",
+        "T3", "RH_3", "T4", "RH_4", "T5", "RH_5", "T6", "RH_6",
+        "T7", "RH_7", "T8", "RH_8", "T9", "RH_9", "T_out",
+        "Press_mm_hg", "RH_out", "Windspeed", "Visibility", "Tdewpoint",
+        "rv1", "rv2",
+    ]
+    def make_row(timestamp: str) -> list[str]:
+        row = [timestamp, "60", "30"] + ["20.0", "45.0"] * 9 + [
+            "6.6", "733.5", "92.0", "7.0", "63.0", "5.3", "13.2", "13.2",
+        ]
+        assert len(row) == len(header) == 29
+        return row
+
+    rows = [make_row(first_timestamp), make_row(second_timestamp)]
+    if changed_cell is not None:
+        rows[0][changed_column] = changed_cell
+    if wrong_width > 0:
+        rows[0].extend([""] * wrong_width)
+    elif wrong_width < 0:
+        rows[0] = rows[0][:wrong_width]
+    return "\n".join((",".join(header), *(",".join(row) for row in rows)))
+
+
+def check_owned_csv_helper_controls() -> None:
+    """Bounded controls cover source timestamp, width, finite and channel rules."""
+    import pytest
+
+    from sensor_gap_task.core import _parse_uci374_indoor_rows
+
+    rows = _parse_uci374_indoor_rows(_small_source_csv(), row_limit=2)
+    assert len(rows) == 2
+    assert rows[0].temperatures_c[0] == 20.0
+    assert rows[0].humidities_percent[0] == 45.0
+    assert rows[0].temperatures_c[5] is None
+    assert rows[0].humidities_percent[5] is None
+    assert rows[0].temperatures_c[8] == 20.0
+    assert rows[0].humidities_percent[8] == 45.0
+    for malformed in (
+        _small_source_csv(first_timestamp="2016-01-11 17:0x:00"),
+        _small_source_csv(second_timestamp="2016-01-11 17:20:00"),
+        _small_source_csv(changed_cell="nan"),
+        _small_source_csv(changed_cell="nan", changed_column=1),
+        _small_source_csv().replace("T1,RH_1", "RH_1,T1", 1),
+        _small_source_csv(wrong_width=1),
+        _small_source_csv(wrong_width=-1),
+    ):
+        with pytest.raises(ValueError):
+            _parse_uci374_indoor_rows(malformed, row_limit=2)

@@ -264,6 +264,8 @@ class IndoorProfile:
     transformation_notes: tuple[str, ...]
     nominal_interval_seconds: int
     timezone: str
+    first_timestamp: str
+    last_timestamp: str
     source_row_start: int
     source_row_stop: int
     rows: tuple[SensorRow, ...]
