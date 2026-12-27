@@ -1977,6 +1977,28 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
             with self.assertRaisesRegex(SourceBindingError, "deadline exceeded"):
                 expired._run(["version"])
 
+            with self.assertRaisesRegex(SourceBindingError, "output cap is invalid"):
+                observer._run(["version"], output_limit=-1)
+
+            class NoEventSelector:
+                def __init__(self):
+                    self.streams = []
+
+                def register(self, stream, _events):
+                    self.streams.append(stream)
+
+                def get_map(self):
+                    return {index: stream for index, stream in enumerate(self.streams)}
+
+                def select(self, _timeout=None):
+                    return []
+
+                def close(self):
+                    pass
+
+            with self.assertRaisesRegex(SourceBindingError, "command deadline exceeded"):
+                _GitSourceObserver(root, time.monotonic() + 5, selector_factory=NoEventSelector)._run(["version"])
+
     def test_selector_close_failure_does_not_skip_owned_pipe_cleanup(self):
         query_error = RuntimeError("selector query control")
         close_error = RuntimeError("selector close control")
@@ -2307,6 +2329,22 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
             with self.subTest(raw=raw), self.assertRaisesRegex(SourceBindingError, message):
                 RawTreeObserver(raw).selected_tree_entries("a" * 40, ("path",))
 
+        class RawCommitObserver(_GitSourceObserver):
+            def __init__(self, rows):
+                self.rows = iter(rows)
+
+            def _run(self, _args, output_limit=65536):
+                return next(self.rows)
+
+        for rows, message in (
+            ((b"\xff",), "malformed commit ID"),
+            ((b"A" * 40,), "noncanonical commit ID"),
+            ((b"a" * 40, b"\xff"), "malformed tree ID"),
+            ((b"a" * 40, b"b" * 39), "noncanonical tree ID"),
+        ):
+            with self.subTest(rows=rows), self.assertRaisesRegex(SourceBindingError, message):
+                RawCommitObserver(rows).current_commit_tree()
+
     def test_bound_file_reports_reader_failures_without_replacing_primary_error(self):
         with tempfile.TemporaryDirectory(prefix="nn59-source-binding-reader-error-") as temporary:
             root = Path(temporary)
@@ -2319,6 +2357,22 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
 
             with self.assertRaisesRegex(SourceBindingError, "selected file read failed"):
                 _read_bound_file(root, "selected.py", 64, read_at=fail_read)
+            with self.assertRaisesRegex(SourceBindingError, "selected parent is not pinned"):
+                _read_bound_file(root, "missing/selected.py", 64)
+
+    def test_observer_refuses_malformed_selected_tree_records(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-row-type-") as temporary:
+            root, _environment, revision = self._owned_repo(temporary)
+
+            class BadRowsObserver:
+                def current_commit_tree(self):
+                    return revision, "a" * 40
+
+                def selected_tree_entries(self, _tree, paths):
+                    return {paths[0]: "not-an-entry"}
+
+            with self.assertRaisesRegex(SourceBindingError, "invalid selected rows"):
+                _bind_current_sources(root, revision, BadRowsObserver())
 
     def test_root_and_factory_validation_refuse_invalid_bindings(self):
         with self.assertRaisesRegex(SourceBindingError, "root must be absolute"):
@@ -2379,6 +2433,48 @@ raise SystemExit(9)
             real = _GitSourceObserver(root, time.monotonic() + 5)
             with self.assertRaisesRegex(SourceBindingError, "Git observation failed"):
                 real._run(["nn59-command-that-does-not-exist"])
+
+    def test_selector_close_as_first_error_still_reaps_real_git_child(self):
+        close_error = RuntimeError("selector close primary control")
+        children = []
+
+        def record_real_process(*arguments, **keywords):
+            child = subprocess.Popen(*arguments, **keywords)
+            children.append(child)
+            return child
+
+        class CloseFailingSelector:
+            def __init__(self):
+                self.inner = selectors.DefaultSelector()
+
+            def register(self, *arguments, **keywords):
+                return self.inner.register(*arguments, **keywords)
+
+            def unregister(self, *arguments, **keywords):
+                return self.inner.unregister(*arguments, **keywords)
+
+            def get_map(self):
+                return self.inner.get_map()
+
+            def select(self, timeout=None):
+                return self.inner.select(timeout)
+
+            def close(self):
+                self.inner.close()
+                raise close_error
+
+        with tempfile.TemporaryDirectory(prefix="nn59-git-selector-close-primary-") as temporary:
+            observer = _GitSourceObserver(
+                Path(temporary),
+                time.monotonic() + 5,
+                selector_factory=CloseFailingSelector,
+                process_factory=record_real_process,
+            )
+            with self.assertRaisesRegex(RuntimeError, "selector close primary control"):
+                observer._run(["version"])
+            self.assertEqual(children[0].returncode, 0)
+            self.assertTrue(children[0].stdout.closed)
+            self.assertTrue(children[0].stderr.closed)
 
     def test_actual_controller_cleans_setup_and_late_tree_drift(self):
         with tempfile.TemporaryDirectory(prefix="nn59-source-binding-controller-refusals-") as temporary:
