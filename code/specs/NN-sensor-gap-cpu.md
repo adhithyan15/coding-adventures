@@ -62,9 +62,14 @@ narrow callable protocols:
 - `candidate_factory.create(candidate_spec, seed)` returns the native
   trainable interface backed by `DenseNetwork`; no alternate runtime is
   accepted by the native assembly.
-- `scorer.score(absolute_errors)` returns finite MAE and nearest-rank p95.
-  For `n` errors, p95 is the sorted element at one-based rank
-  `ceil(0.95*n)`, with no interpolation.
+- `scorer.score(score_input)` receives immutable `ScoreInput(split, family,
+  seeds, paired_keys, absolute_errors)` and returns finite MAE and nearest-rank
+  p95. `split` is explicitly `validation` or `test`; keys are ordered
+  `(series_id, gap_start, offset)` triples, expanded in seed order for model
+  families. Simple-rule errors repeat across the same three seed keys. For
+  `n` errors, p95 is the sorted element at one-based rank `ceil(0.95*n)`, with
+  no interpolation. A reversed-test scorer can change test scores by semantic
+  split without relying on call count.
 
 The fixed public records are `SeriesPlan(config)`, `GapPlan(start_step,
 gap_steps, anchor_step)`, `CandidatePlan(backend, name, widths, activations,
@@ -76,14 +81,18 @@ assignment is produced by the task's whole-series splitter, not supplied by a
 caller label. `CandidateAttempt` records candidate name, seed, status,
 completed and attempted updates, matrix-MAC lower/upper bounds, and the three
 checkpoint slots when available. `PanelReport` contains all attempt rows,
-simple validation scores, eligible pooled network validation scores, the
-locked family names, and test scores only for locked families. It also
-contains the train-fitted scaler and ordered source IDs. These records are
-immutable tuples/finite numeric data; they contain no training trace. The
+simple-rule and linear-candidate validation scores, eligible pooled stronger
+network validation scores, locked family names, test scores only for locked
+families, checkpoint parity, and the train-fitted scaler with ordered source
+IDs. The simple pool is carry-forward, neighbor-change, and the 9-parameter
+linear family. Linear is eligible only if all three seeds succeed on identical
+paired keys. The stronger pool is the 41- and 81-parameter families, with the
+same all-three-seeds eligibility rule. These records are immutable tuples and
+finite numeric data; they contain no training trace. The
 native public `create_native_candidate(candidate_plan, seed)` factory supports
 only the three listed plans and uses `DenseNetwork.seeded`. The public
-`score_errors(absolute_errors)` provides the fixed MAE/nearest-rank rule and
-can be injected as the scorer; `run_panel` still requires a scorer argument.
+`score_errors(score_input)` provides the fixed MAE/nearest-rank rule and can
+be injected as the scorer; `run_panel` still requires a scorer argument.
 
 The task splitter may inspect every fixture, including held-out labels, to
 validate canonical generator consistency and whole-series identity. After
@@ -105,11 +114,12 @@ seed.
 
 Keep both simple rules: carry-forward and observed-neighbor-change. Score their
 validation predictions on the same validation keys used by networks. For
-comparison with a network family, repeat each simple prediction across the
-three model seed keys; this leaves simple-rule MAE unchanged. For each network
-family, all seeds 7, 17, and 27 must succeed and emit the exact same ordered
-paired keys. If one seed fails, retain its failure and cost bounds and mark
-that family ineligible. Do not remove an inconvenient seed or row.
+comparison with a candidate family, repeat each simple prediction across the
+three model seed keys; this leaves simple-rule MAE unchanged. For every
+network family, including linear, all seeds 7, 17, and 27 must succeed and
+emit the exact same ordered paired keys. If one seed fails, retain its failure
+and cost bounds and mark that family ineligible. Do not remove an inconvenient
+seed or row.
 
 The three and only three native candidates are:
 
@@ -148,7 +158,9 @@ predictions and all validation keys. Break exact ties by fewer parameters,
 then candidate name. Freeze this choice before scoring test. Score both simple
 rules and all attempts for validation; test metrics are required only for the
 selected simple family and selected network family, if one is eligible. Keep
-every candidate failure row in the result.
+every candidate failure row in the result. Select the strongest simple family
+from carry-forward, neighbor-change, and an eligible linear family; select
+the stronger network family from eligible tanh4 and tanh8.
 
 ## Checkpoints and payload accounting
 
@@ -160,9 +172,11 @@ for the fixed probe rows within absolute tolerance 1e-12 and relative
 tolerance zero. Drift is a recorded candidate failure, not a silently
 replaced checkpoint. The compact parameter payload sizes count only float64
 weights and biases: 72, 328, and 648 bytes for the three candidates. The
-eight-feature scaler has 16 float64 values, or 128 bytes. JSON, object,
-checkpoint, and runtime overheads are reported separately; these payload
-figures are not an RSS or compact-trace claim.
+eight-feature scaler has 16 float64 values, or 128 bytes. Also report the
+actual canonical JSON byte length for each retained checkpoint. Object size,
+runtime, clock, and RSS are explicitly `NOT_MEASURED` by this pure core, never
+zero; host telemetry is a separate open adapter task. These payload figures
+are not an RSS or compact-trace claim.
 
 ## Independent verification oracles
 
@@ -175,9 +189,10 @@ steps total 774 and their squares total 17,230, so the training elapsed-step
 mean is `774/51` and population variance is
 `17230/51 - (774/51)**2`.
 
-A zero-input, 32-row, eight-input linear candidate with zero weights, target
-0.5 and learning rate 0.01 has old prediction 0, MSE 0.25, bias gradient -1,
-zero weight gradients, and prediction 0.01 after one native update. This
+A zero-input, 32-row, eight-input linear candidate from an arbitrary seeded
+weight stream (zero initial biases), with target 0.5 and learning rate 0.01
+has old prediction 0, MSE 0.25, bias gradient -1, zero weight gradients, and
+prediction 0.01 after one native update. This
 checks wiring to the existing trainer rather than a second implementation of
 training math. For nineteen zero errors and one error of 20, MAE is 1 and
 nearest-rank p95 is zero.
