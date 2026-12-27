@@ -568,8 +568,11 @@ class _GitSourceObserver:
         return entries
 
 
-def _read_bound_file(root, relative_path, limit):
+def _read_bound_file(root, relative_path, limit, *, read_at=None):
     path = root / relative_path
+    selected_reader = app_cli._read_at if read_at is None else read_at
+    if not callable(selected_reader):
+        raise SourceBindingError("source binding selected reader is unavailable")
     try:
         parent = app_cli._open_directory(path.parent)
     except (OSError, ValueError) as error:
@@ -578,7 +581,7 @@ def _read_bound_file(root, relative_path, limit):
         before = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
         if not stat.S_ISREG(before.st_mode) or before.st_size < 0 or before.st_size > limit:
             raise SourceBindingError("source binding selected file type or size is invalid")
-        raw = app_cli._read_at(parent, path.name, limit)
+        raw = selected_reader(parent, path.name, limit)
         after = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
     except (OSError, ValueError) as error:
         if isinstance(error, SourceBindingError):
@@ -1944,25 +1947,16 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
             selected = root / "selected.py"
             selected.write_bytes(b"selected committed bytes")
             observed = []
-            original_read_at = app_cli._read_at
-
             def read_at_same_scope(directory_fd, name, limit):
-                observed.append((directory_fd, name, limit))
-                return original_read_at(directory_fd, name, limit)
+                identity = os.fstat(directory_fd)
+                observed.append((identity.st_dev, identity.st_ino, name, limit))
+                return app_cli._read_at(directory_fd, name, limit)
 
-            with (
-                patch.object(app_cli, "_read_at", side_effect=read_at_same_scope),
-                patch.object(
-                    app_cli,
-                    "_read_bounded",
-                    side_effect=AssertionError("source binding must not reopen the parent by pathname"),
-                ),
-            ):
-                raw, mode = _read_bound_file(root, "selected.py", 64)
+            raw, mode = _read_bound_file(root, "selected.py", 64, read_at=read_at_same_scope)
             self.assertEqual(raw, b"selected committed bytes")
             self.assertEqual(mode, "100644")
-            self.assertEqual(len(observed), 1)
-            self.assertEqual(observed[0][1:], ("selected.py", 64))
+            root_identity = root.stat()
+            self.assertEqual(observed, [(root_identity.st_dev, root_identity.st_ino, "selected.py", 64)])
 
             observer = _GitSourceObserver(root, time.monotonic() + 5)
             with self.assertRaisesRegex(SourceBindingError, "output exceeded its cap"):
