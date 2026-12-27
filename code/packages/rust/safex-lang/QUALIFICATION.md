@@ -32,9 +32,11 @@ B06 requires the repository owner's explicit review when adding a test-only
 exception. The prepared entry grants `regex-syntax` only in
 `code/packages/rust/safex-lang/Cargo.toml` under `dev-dependencies`. Independent
 Unicode table, lexical-codepoint and grammar-structure checks use it. The crate
-adds no third-party runtime dependency. The metadata explicitly records that
-owner review is pending; no Ready record or release is authorized by technical
-checks alone. The policy checker/workflow remain unchanged.
+adds no third-party runtime dependency. The owner explicitly approved this exact test-only exception in the Codex
+conversation on 2026-12-27: “Approve this test-only exception.” The approval is
+recorded in [PR #22667](https://github.com/adhithyan15/coding-adventures/pull/22667)
+and in the registry metadata. It grants no runtime use or other manifests.
+The policy checker/workflow remain unchanged.
 
 ## Scope
 
@@ -42,3 +44,16 @@ The injected module interface constructs no host-backed loader. The directory
 loader is not part of this release. The full default BUILD runs its bounded
 campaigns; ignored longer campaigns remain ignored. Windows qualification is
 left to PR CI rather than claimed from this Linux host.
+
+## Approval and current-main checkpoint
+
+The slice incorporates main `2ccd41c7e61b08c8105159eb203890c3d57c5c15`.
+The intervening upstream changes affect Python packages/specs and lessons;
+the Rust and grammar subtrees are unchanged from the qualified parent. The
+child's complete patch is identical before and after the main merge. The final
+approval change updates only registry metadata and qualification documentation;
+all reviewed Rust source and grammar files are preserved. Existing complete
+BUILD and boundary/lint evidence remains applicable. The post-approval policy
+check verifies the scoped exception and 71 names across 1,887 manifests; all
+four documentation tests pass after the prose update. Final technical review
+binds the release tree before its Ready record is added.

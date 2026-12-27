@@ -77,7 +77,7 @@
   "test_only_exceptions": {
     "regex-syntax": {
       "reason": "Independent test oracle for safex-lang's generated Unicode ranges, lexical code-point checks and grammar token-pattern structure; no runtime use.",
-      "approved_by": "pending explicit repository owner review",
+      "approved_by": "adhithyan15 (repository owner), explicit approval in Codex on 2026-12-27, recorded in PR #22667",
       "scope": "test-only",
       "allowed_in": {
         "code/packages/rust/safex-lang/Cargo.toml": [

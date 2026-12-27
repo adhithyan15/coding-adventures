@@ -259,5 +259,5 @@ snippet and explain entry points share these checks. Explanation returns a
 typed refusal on parameter input-budget exhaustion before building its report.
 
 See [standalone qualification](QUALIFICATION.md) for source/review evidence,
-completed checks and the explicit test-only dependency review required before
-this component is released.
+completed checks and the owner-approved dependency exception scoped to this
+crate's test oracle.
