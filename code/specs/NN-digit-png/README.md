@@ -19,10 +19,12 @@ int]]` extracts all three feature vectors, computes squared Euclidean distance
 to each explicit prototype, and returns the winning label and distances in
 `(distance_to_zero, distance_to_one)` order. A strict tie returns `"abstain"`.
 
-The preprocessing path uses Rec. 709 luminance thresholded at 128, inversion
-so dark marks are white ink, the tight nonzero bounding box, nearest-neighbour
-scaling preserving aspect ratio to fit within 6×6, and centering on a black 8×8
-canvas. Integer half-up rounding determines the scaled dimensions; when
+The preprocessing path uses the repository's linear-light Rec. 709 grayscale
+operation, re-encoded to sRGB, then thresholds that grayscale at 128 and
+inverts so dark marks are white ink. It crops the tight nonzero bounding box,
+uses nearest-neighbour scaling while preserving aspect ratio to fit within
+6×6, and centers with the repository's padding operation on an opaque black
+8×8 canvas. Integer half-up rounding determines the scaled dimensions; when
 centering leaves an odd extra pixel, it goes on the right or bottom.
 
 Nonopaque images, blank images, invalid PNG input, and out-of-bound inputs are

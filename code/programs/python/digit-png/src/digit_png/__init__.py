@@ -9,10 +9,10 @@ reason about the maximum work performed.
 from __future__ import annotations
 
 from image_codec_png import decode_png
-from image_geometric_transforms import Interpolation, crop, scale
-from image_point_ops import invert, threshold_luminance
+from image_geometric_transforms import Interpolation, crop, pad, scale
+from image_point_ops import GreyscaleMethod, greyscale, invert, threshold
 from matrix import Matrix
-from pixel_container import create_pixel_container, pixel_at, set_pixel
+from pixel_container import pixel_at
 
 __all__ = ["classify_png", "extract_png_features"]
 
@@ -38,9 +38,11 @@ def _features_for(data: bytes) -> tuple[int, ...]:
     if any(image.data[offset] != 255 for offset in range(3, len(image.data), 4)):
         raise ValueError("PNG must be fully opaque")
 
-    # Rec. 709 thresholding preserves the perceptual distinction between green
-    # and blue that a raw RGB average loses. Inversion makes dark strokes ink.
-    binary = invert(threshold_luminance(image, 128))
+    # Rec. 709 grayscale is computed in linear light and re-encoded to sRGB.
+    # Thresholding that grayscale at 128 makes encoded mid-green (160) white;
+    # then inversion turns only dark strokes into white foreground ink.
+    grayscale = greyscale(image, GreyscaleMethod.REC709)
+    binary = invert(threshold(grayscale, 128))
     ink_x: list[int] = []
     ink_y: list[int] = []
     for y in range(binary.height):
@@ -62,19 +64,23 @@ def _features_for(data: bytes) -> tuple[int, ...]:
     scaled_height = min(_INK_BOX, scaled_height)
     resized = scale(tight, scaled_width, scaled_height, Interpolation.NEAREST)
 
-    # floor division puts an odd spare pixel at the right/bottom edge.
+    # floor division puts an odd spare pixel at the right/bottom edge. The
+    # repository pad operation applies those margins with an opaque black fill.
     x_offset = (_CANVAS - scaled_width) // 2
     y_offset = (_CANVAS - scaled_height) // 2
-    canvas = create_pixel_container(_CANVAS, _CANVAS)
-    for y in range(_CANVAS):
-        for x in range(_CANVAS):
-            set_pixel(canvas, x, y, 0, 0, 0, 255)
-    for y in range(resized.height):
-        for x in range(resized.width):
-            set_pixel(canvas, x + x_offset, y + y_offset, *pixel_at(resized, x, y))
+    canvas = pad(
+        resized,
+        y_offset,
+        _CANVAS - scaled_width - x_offset,
+        _CANVAS - scaled_height - y_offset,
+        x_offset,
+        fill=(0, 0, 0, 255),
+    )
 
     return tuple(
-        int(pixel_at(canvas, x, y)[0] == 255) for y in range(_CANVAS) for x in range(_CANVAS)
+        int(pixel_at(canvas, x, y)[0] == 255)
+        for y in range(_CANVAS)
+        for x in range(_CANVAS)
     )
 
 
