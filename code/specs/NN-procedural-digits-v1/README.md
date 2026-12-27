@@ -1,0 +1,57 @@
+# NN — Procedural digits v1 smoke corpus
+
+## Purpose and boundary
+
+This specification defines the first bounded training-data slice for the
+human-requested digit corpus in issue #23849. It is an experimental, synthetic
+source family intended to exercise ingestion and training code. It is not a
+claim of handwriting realism, representative performance, or a held-out
+benchmark. The complete requested corpus remains pending.
+
+## First slice
+
+The generator yields exactly 100 records: digits 0 through 9, each with
+variants 0 through 9, in digit-major then variant-major order. Every item is
+one opaque RGBA PNG, 24 by 24 pixels, no more than 4096 bytes. All records are
+TRAIN/smoke data; this slice defines no validation or test partition.
+
+Each record has a stable ID `procedural-digits-v1/digit-{d}/variant-{v}`, an
+integer label in [0, 9], PNG bytes, and a SHA-256 digest of those bytes. The
+record metadata and pixel bytes are functions only of the versioned constants,
+label, and variant. There is no clock, ambient randomness, font, external image,
+network, or filesystem access in the reusable generator. The output PNG uses
+the repository's PixelContainer and PNG encoder.
+
+## Shapes and variation
+
+Digits are drawn from authored integer-coordinate polylines on the 24 by 24
+canvas. No font rendering or traced glyph is permitted. Each shape has a
+versioned stroke description. Variants use independently derived SplitMix64
+streams keyed by the fixed corpus seed and `(digit, variant)`; nuisance
+choices (small translation and stroke width) are selected without consulting
+other samples. Every output is opaque, with a constant light background and a
+constant dark foreground. Shape definitions and variation ranges are part of
+the source and therefore part of the reproducibility contract.
+
+## API and validation
+
+The pure public API yields an immutable record sequence in the order above and
+supports looking up or regenerating a record by ID. It returns source payload
+bytes separately from any destination writing. The data package itself does
+not acquire host filesystem authority. A future export command may be a narrow
+application boundary that writes to an explicit caller-selected destination.
+
+Tests must pin count, ordering, label balance, dimensions, opacity, size bound,
+fixed known pixel/stroke anchors, repeated-seed byte identity, and independent
+source payload identity. Tests must decode output with the repository PNG
+codec and check actual cross-label pixel payload collisions. Any future change
+to shapes, seed derivation, variation, or encoding is a versioned data change.
+
+## Rights and future work
+
+All strokes in this slice are newly authored simple geometry for this
+repository. The dataset example may use CC0-1.0 for those generated outputs;
+that declaration is limited to this synthetic slice and is not a completed
+corpus rights audit. The requested larger corpus, additional source families,
+release packaging, and any split beyond this TRAIN-only smoke group remain
+separate work.
