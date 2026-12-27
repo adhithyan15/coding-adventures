@@ -250,3 +250,13 @@ checks absent from the available gate must be named as gaps.
 - Candanedo et al. (2017), DOI 10.1016/j.enbuild.2017.01.083
 - BRITS, arXiv:1805.10572; GRIN, arXiv:2108.00298 (prior work, not novelty
   exclusions or quality evidence)
+
+## Build portability
+
+The Python package build has a dedicated Windows front. It creates a Python
+3.12 virtual environment, installs its own pytest, coverage and Ruff tools, and
+runs the same 95% branch-coverage test suite and Ruff checks as the Linux
+BUILD. The Windows recipe sets a semicolon-separated relative PYTHONPATH for
+this package, csv-parser, and test-bootstrap using cmd.exe syntax and the
+venv's Scripts\\python.exe. Windows execution must be verified by a successful exact-head hosted Windows build;
+the repaired recipes are currently unexecuted/pending.
