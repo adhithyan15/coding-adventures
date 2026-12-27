@@ -101,7 +101,47 @@ pub(crate) mod did {
 pub(crate) const UNSET: usize = usize::MAX;
 
 /// Capture offsets, shared between threads and copied only on `Save`.
-type Slots = Option<Rc<Vec<usize>>>;
+type Slots = Option<Rc<SlotValues>>;
+
+/// One group needs only two offsets. Keep them in the allocation that already
+/// holds the reference counts, rather than giving a tiny vector its own heap
+/// block. Larger captures keep a separate offsets block. Both variants fit the
+/// old Vec header, so the frozen workspace formula remains conservative.
+#[derive(Clone)]
+enum SlotValues {
+    Pair([usize; 2]),
+    Many(Box<[usize]>),
+}
+
+impl SlotValues {
+    fn unset(count: usize) -> Self {
+        if count == 2 {
+            Self::Pair([UNSET; 2])
+        } else {
+            Self::Many(vec![UNSET; count].into_boxed_slice())
+        }
+    }
+}
+
+impl std::ops::Deref for SlotValues {
+    type Target = [usize];
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Pair(pair) => pair,
+            Self::Many(values) => values,
+        }
+    }
+}
+
+impl std::ops::DerefMut for SlotValues {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        match self {
+            Self::Pair(pair) => pair,
+            Self::Many(values) => values,
+        }
+    }
+}
 
 struct Thread {
     pc: usize,
@@ -408,6 +448,7 @@ pub(crate) mod frozen {
 const _: () = {
     use std::mem::size_of;
     assert!(size_of::<usize>() as u64 <= frozen::WORD);
+    assert!(size_of::<SlotValues>() as u64 <= 3 * frozen::WORD);
     assert!(size_of::<Thread>() as u64 <= frozen::THREAD);
     assert!(size_of::<(usize, Slots)>() as u64 <= frozen::STACK_ENTRY);
     assert!(size_of::<State>() as u64 <= frozen::STATE);
@@ -986,7 +1027,7 @@ impl<'a> Vm<'a> {
                     // that keeps no captures: a yes/no answer reads none.
                     if self.keep_captures {
                         let count = self.program.slot_count;
-                        let shared = slots.get_or_insert_with(|| Rc::new(vec![UNSET; count]));
+                        let shared = slots.get_or_insert_with(|| Rc::new(SlotValues::unset(count)));
                         Rc::make_mut(shared)[slot] = at;
                     }
                     immediate = Some((pc + 1, slots));
@@ -1437,6 +1478,22 @@ mod tests {
         assert!(!slots && k_slots, "only the control keeps a slot vector");
         assert_eq!(usage.steps, k_usage.steps);
         assert_eq!(usage.decode_steps, k_usage.decode_steps);
+    }
+
+    /// Crossing the inline boundary must not alias writes: a split keeps an
+    /// old version while a Save changes its successor. Both representations
+    /// must also fit the header charged by the unchanged workspace formula.
+    #[test]
+    fn capture_storage_clones_independently_at_the_inline_boundary() {
+        for count in [2, 4] {
+            let original = Rc::new(SlotValues::unset(count));
+            assert_eq!(matches!(&*original, SlotValues::Pair(_)), count == 2);
+            let mut changed = original.clone();
+            Rc::make_mut(&mut changed)[count - 1] = 7;
+            assert!(original.iter().all(|&offset| offset == UNSET));
+            assert_eq!(changed[count - 1], 7);
+            assert!(std::mem::size_of::<SlotValues>() as u64 <= 3 * frozen::WORD);
+        }
     }
 
     /// The negative control: a comparison reads its capture, so a yes/no

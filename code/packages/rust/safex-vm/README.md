@@ -410,3 +410,9 @@ in visit order. Only committed dead states can prune subsequent searches.
 
 The [memo bookkeeping profile](performance/memo-staging-20261227.md) records
 focused repeated measurements, broader diagnostics and accounting comparisons.
+
+A held [capture-storage experiment](../../../specs/SAFEX25-capture-storage.md)
+keeps a one-group pair in the reference-counted header, avoiding a second tiny
+allocation. Larger captures use boxed offsets. It preserves all Save charges
+and existing workspace prices; release depends on paired performance evidence
+and complete qualification.
