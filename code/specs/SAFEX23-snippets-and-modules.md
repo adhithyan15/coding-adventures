@@ -2,8 +2,11 @@
 
 ## 0. Status and scope
 
-**Status: proposed.** This is a specification, written before
-implementation. Nothing in it is implemented yet. It extends:
+**Status: partly implemented.** This was written before implementation.
+`rust/safex-lang` now implements §2–§7, §9 and §10. SafeX ships no file-system
+module loader (§7.3). §8 is not implemented.
+§12 gives the evidence for each claim, and §12.2 the choices made where this
+text was silent. It extends:
 - [SAFEX20](SAFEX20-readable-pattern-language.md), the readable SafeX
   language;
 - [SAFEX21](SAFEX21-pattern-vm.md), the pattern IR and VM.
@@ -22,7 +25,7 @@ This spec defines three things:
 2. **Composition:** how a snippet is used inside another snippet or pattern,
    including snippets that take other snippets as arguments.
 3. **Modules and imports:** how snippets are shared between files and
-   packages, and how the standard library (SAFEX22, planned) is delivered.
+   packages, and how the standard library, SAFEX22 (standard built-ins), is delivered.
 
 ## 1. Commitments
 
@@ -153,7 +156,7 @@ without its capture names colliding.
      under any repetition that can match more than once.
    - The SAFEX21 §3.4 placement rules reject a snippet whose body contains a
      capture or an equality node, if it is used inside `before`/`after`,
-     `all of` or `except`.
+     `all of`, `except` (either side) or `wrapped`.
 5. **Qualified names are structured.** In the IR, a capture name is a path
    of segments, and each segment is checked against the name grammar. A dot
    inside a segment is impossible, so `day.year` can never be confused with a
@@ -243,7 +246,11 @@ so on. Thirty levels of either give more than a billion nodes. So:
   `max_inline_expansion` (§9) **before** any linked IR is materialized.
   Overflow, or a total over the budget, is a typed `CompileLimit`
   (`SFX-COMP-004`), and nothing is allocated for it.
-- **All linking work is charged** to `max_compile_steps`.
+- **All linking work is bounded** by its own budgets (§9),
+  `max_inline_expansion` and `max_inline_bytes`, and is not charged to
+  `max_compile_steps`, which counts the work of the VM's checks on one linked
+  pattern. Checks of a written step, such as comparing the stops of one list,
+  are done once, not once per place a snippet puts the step.
 
 Linking then produces one SAFEX21 IR tree, so the VM sees an ordinary
 program. Composition needs no new VM instruction, and the linked program is
@@ -321,7 +328,8 @@ host loader can shadow the standard library.
 The core declares one capability in `required_capabilities.json`:
 
 ```text
-ModuleLoader.load(module_id, max_bytes) -> bytes | NotFound | TooLarge
+ModuleLoader.load(module_id, max_bytes)
+    -> bytes | NotFound | TooLarge | HardLinked | Refused
 ```
 
 - **The core never acquires a loader itself.** The host injects one at the
@@ -333,7 +341,15 @@ ModuleLoader.load(module_id, max_bytes) -> bytes | NotFound | TooLarge
   more. It never reads a whole file first and checks it afterwards. The core
   does not rely on the loader for this. It rejects any returned buffer longer
   than `max_bytes` (`SFX-MOD-006`), whatever the loader reported.
-- **The reference directory loader** is bound to one root and must:
+- **SafeX touches no file system.** It compiles from strings. The host
+  supplies module bytes, for example through `MemoryLoader` or from sources
+  embedded in the application. A file-system loader is the host's
+  responsibility. SafeX ships none for now. A reference directory loader will
+  return on the forthcoming host file-system interface spec, which is still to
+  be written.
+- **Requirements for a future directory loader.** None of this is shipped
+  behaviour. A directory loader that claims to meet this spec must be bound to
+  one root and must:
   - resolve every ID **relative to a root handle opened once**. Acceptable
     mechanisms are `openat2` with `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS`,
     a component-by-component walk with `O_NOFOLLOW`, or an equivalent
@@ -341,13 +357,50 @@ ModuleLoader.load(module_id, max_bytes) -> bytes | NotFound | TooLarge
     prefix, and then open it, because that sequence can be raced;
   - refuse **every** symlink, junction and reparse point, not only those that
     point outside the root;
-  - open without blocking. It then checks, **through the opened handle**,
-    that the target is a regular file, and refuses FIFOs, sockets and
-    devices;
-  - map an ID to `<root>/<id>.safex` and nothing else.
-- **Deployment assumptions.** The root must not be writable by an untrusted
-  party, because `RESOLVE_BENEATH` does not block hard links. An ID that
-  would exceed the platform's path limit fails closed (`SFX-MOD-006`).
+  - open without blocking. It must then check, **through the opened handle**,
+    that the target is a regular file, and refuse FIFOs, sockets and devices;
+  - refuse, by default, a file with more than one name (a **hard link**,
+    `st_nlink > 1`), since another of its names may be outside the root. The
+    handle's count alone can be raced by a writer in the directory, so the
+    name must be asked too, after the handle: it must have the same device and
+    inode as the open handle, and `st_nlink == 1`. A module replaced while it
+    is being opened is then refused. A host may opt out, and then neither
+    refusal is made;
+  - not take those two answers at face value, because a rename over a name is
+    visible half done: the replaced file's link count goes down **before** the
+    name means the new file, and in between an outside file has "one name"
+    while the module's name still means it. After asking the handle and before
+    asking the name, the loader must **wait for a change of that directory in
+    progress** (one read of the directory, whose contents are discarded and
+    nothing listed), then, after waiting once more, ask the **handle again**
+    and refuse if it has more than one name or its change time has moved. The
+    read needs directory-list authority (`getdents64` under a system-call
+    filter), which the manifest must declare;
+  - state what these checks do not cover. They describe the file at the moment
+    of the load, not its history, so at least these remain:
+    - a writer racing the load with hard links is stopped only as far as the
+      system allows an onlooker to see. The wait depends on the kernel holding
+      the directory's lock across the whole rename. That was observed on Linux
+      6.18 with ext4 and is an implementation detail, not an interface; xfs,
+      btrfs, tmpfs and overlayfs are untested. A hard-link race test must be
+      rerun after a change of kernel or file system. The second look at the
+      handle depends on every link, unlink and rename stamping a new change
+      time, which coarse time stamps (Linux before 6.13, some file systems) do
+      not give within one tick, and the count and the time are not updated as
+      one. Network and user-space file systems give neither assurance. The
+      refusals are defense in depth, not a guarantee
+      ([the lesson](../../lessons.d/a-rename-is-visible-half-done-the-replaced-file-s-link-count.md));
+    - a file system mounted under the root, bind mounts included, is followed
+      into;
+    - an outside file whose original name is later removed or replaced becomes
+      loadable through a link made earlier. No race is needed, and a loader
+      cannot detect it (CWE-62, CWE-200);
+  - map an ID to `<root>/<id>.safex` and nothing else;
+  - fail closed (`SFX-MOD-006`) on an ID that would exceed the platform's path
+    limit;
+  - declare the file-system authority it uses in its own capability manifest;
+  - be deployed with a root that no untrusted party can write, because the
+    refusals above cannot be proved against a concurrent writer.
 - **The reference in-memory loader** serves tests and bindings that embed
   their modules.
 - **No fetching.** There is no network loader, and no core feature fetches
@@ -442,9 +495,11 @@ spec adds:
 | `max_use_depth` | Longest chain of snippet uses | `CompileLimit` (`SFX-COMP-009`) |
 | `max_modules` | Distinct modules loaded | `CompileLimit` (`SFX-MOD-005`) |
 | `max_import_depth` | Longest import chain | `CompileLimit` (`SFX-MOD-005`) |
-| `max_total_source_bytes` | Source bytes across all loaded modules, enforced through the loader's `max_bytes` (§7.3) | `InputLimit` |
+| `max_total_source_bytes` | Source bytes across all loaded modules, enforced through the loader's `max_bytes` (§7.3) | the loader's `TooLarge` (`SFX-MOD-006`) |
+| `max_inline_bytes` | Bytes of literals and names in the linked tree | `CompileLimit` (`SFX-COMP-004`) |
 
-Linking work is charged to the existing `max_compile_steps`.
+Linking is bounded by these budgets and is not charged to `max_compile_steps`
+(§6.2).
 
 ## 10. Diagnostics
 
@@ -497,10 +552,11 @@ Linking work is charged to the existing `max_compile_steps`.
    path in the diagnostic.
 6. **Module IDs and loaders.** The tests cover:
    - every forbidden ID form, including Windows device names;
-   - an oversized module, which must read at most `max_bytes + 1` bytes;
-   - a FIFO, a device and a socket under the root;
-   - a symlink inside the root and a junction;
-   - a symlink-swap race against the directory loader;
+   - an oversized module, which the core must refuse;
+   - deferred until a directory loader exists: that it reads at most
+     `max_bytes + 1` bytes of an oversized file, a FIFO, a device and a socket
+     under the root, a symlink inside the root, a junction, hard links, and
+     symlink-swap and hard-link races;
    - loader failure with no fallback;
    - a lock mismatch, an unlisted module, and a core or standard-library
      version mismatch, each detected before any byte is parsed or echoed;
@@ -508,8 +564,8 @@ Linking work is charged to the existing `max_compile_steps`.
    - a `std/` ID never reaching the loader;
    - budgets at the limit and one past it.
 7. **Placement through snippets.** A snippet with a capture or equality node,
-   used inside `before`/`after`, `all of` or `except`, is rejected after
-   linking.
+   used inside `before`/`after`, `all of`, `except` or `wrapped`,
+   is rejected after linking.
 8. **Provenance.** The tests cover:
    - a Ruby fragment inside a SafeX pattern, rejected with `SFX-COMP-007`;
    - the same fragment under `mixed provenance`, accepted, with the
@@ -519,22 +575,64 @@ Linking work is charged to the existing `max_compile_steps`.
 ## 12. Evidence status
 
 Every claim here is held to the VER ladder exactly as SAFEX21 §12 describes.
-On 22 December 2026, nothing is implemented, so every row is `not-live`.
+`modelled` means tests exercise the claim and nothing has proved it.
+
+### 12.1 Claims
 
 | Claim | Required evidence (VER rung) | Status |
 |---|---|---|
-| Linking equals hand-inlining | Property tests against an independent inliner; proof | `not-live` |
-| Expansion is rejected before allocation (CWE-400, CWE-770) | Metering tests; fuzzing of snippet graphs; `heap` bound proof | `not-live` |
-| Every snippet and import cycle is rejected, and the check terminates | Unit and property tests; proof | `not-live` |
-| Hidden equality captures are checked | Oracle with a mutation control; proof | `not-live` |
-| Module IDs never become unsafe paths, and the loader stays beneath its root (CWE-22, CWE-59, CWE-367) | Capability audit (E0); attack tests (§11.6); locked-box observation | `not-live` |
-| The loader never over-reads or blocks (CWE-400) | Attack tests; fuzzing | `not-live` |
-| The lock is checked before parsing | Unit tests; fuzzing | `not-live` |
+| Linking equals hand-inlining | Property tests against an independent inliner; proof | `modelled`: `tests/modules_law.rs`, with broken inliners it must catch; no proof |
+| Expansion is rejected before allocation (CWE-400, CWE-770) | Metering tests; fuzzing of snippet graphs; `heap` bound proof | `modelled`: `tests/modules_memory.rs`, fuzz target `parse_modules`; no bound proof |
+| Every snippet and import cycle is rejected, and the check terminates | Unit and property tests; proof | `modelled`: `tests/modules_hostile.rs`; no proof |
+| Hidden equality captures are checked | Oracle with a mutation control; proof | `not-live`: the VM runs no equality step yet. The §4.3 example is refused by `SFX-PRIM-006` |
+| Module IDs never become unsafe paths (CWE-22) | Unit tests (§11.6); fuzzing | `modelled`: the ID grammar in `safex-lang` |
+| A directory loader stays beneath its root (CWE-22, CWE-59, CWE-367) | Capability audit (E0); attack tests (§11.6); locked-box observation | deferred: SafeX ships no directory loader |
+| The loader never over-reads or blocks (CWE-400) | Attack tests; fuzzing | `modelled` for the core refusing a longer buffer; what a host loader reads, or whether it returns, is the host's (there is no timeout) |
+| The lock is checked before parsing | Unit tests; fuzzing | `modelled` |
 | Mixed provenance is rejected unless declared, and provenance comes from the entry point | Unit and property tests | `not-live` |
 | A hostile module can only consume budgets, be rejected, or describe the wrong text | Cumulative-budget tests across modules; fuzzing of hostile module sets | `not-live` |
 
-No README, product page or paper may describe these claims as safe or
-verified until their evidence has passed.
+| CWE | How it is met | Tests | Left open |
+|---|---|---|---|
+| 22 path traversal | A module ID is a validated name with no `.` | `module_names_are_names`, `bad_names_never_reach_a_loader` | How a loader maps a name to storage is the host's to get right |
+| 59 link following | SafeX opens no file (§7.3) | Deferred with the directory loader | A host's file-system loader is the host's to get right; §7.3 lists what one must do to claim this spec |
+| 367 check/use race | Each ID is loaded once and the hashed buffer is the parsed one | `a_module_is_read_once_and_what_is_hashed_is_what_is_parsed` | Content can change between two compilations; a lock detects it |
+| 400, 770 resource use | Module, depth, byte, token, size and argument budgets; sizes computed before building; each ID loaded once | `tests/modules_memory.rs`, `tests/modules_hostile.rs` | No time limit on a loader |
+| 674 recursion | Import and snippet cycles are found with explicit stacks; substitution is bounded while it runs | `import_cycles_of_every_length`, `the_documented_stack_is_enough_for_the_deepest_linking` | The stack figures are measured, not proved |
+| 1007 confusable names | Module IDs and names are lowercase ASCII; duplicate and colliding names are errors | `similar_module_names_are_different_modules`, `module_names_are_names` | `a-b` and `a_b` are different, legal modules; a lock and `explain` show which was read |
+
+### 12.2 Decisions
+
+Where this document is silent, the implementation refuses:
+
+1. **An argument a snippet never uses is an error** (`SFX-COMP-003`): it would
+   never be checked.
+2. **Only the file being compiled has parameters.** A module that declares a
+   `parameter` or uses `the text of` is refused (`SFX-NAME-001`); it takes an
+   argument.
+3. **A use is captured only when it is the whole body of the capture**, itself
+   or through a formal. In `capture d: date as a whole word` or
+   `capture d: optional date`, the snippet's captures are hidden.
+4. **Exceeding `max_total_source_bytes` is `SFX-MOD-006`**, the loader's
+   `TooLarge`, not a separate input limit.
+5. **`max_inline_expansion` counts linked steps** rather than IR nodes. Added:
+   `max_inline_bytes` (1 MiB of literals and names), at most 8 arguments to a
+   snippet, and a linked tree at most 64 deep.
+6. **A loader has no timeout.** The core has no clock or threads, so "do not
+   block" is part of the loader's contract.
+7. **A lock is consulted only for imports.** The core version is the crate's
+   version; the standard-library version is `"0"` until there is one.
+8. **The core's `required_capabilities.json` stays empty.** The manifest has no
+   category for an injected interface; the `ModuleLoader` trait is the
+   declaration. SafeX ships no file-system loader until the forthcoming host
+   file-system interface spec exists (§7.3).
+9. **One finding per module step.** A diagnostic that repeats across instances
+   of one snippet is reported once, with one of the paths.
+10. **Patterns in an imported module are resolved but not compiled.**
+
+Not implemented: §8 (snippet values, provenance, `mixed provenance`,
+`SFX-COMP-007`); there is no second front end to mix. There is no `std/`
+module, so every `std/` import is `SFX-MOD-001`.
 
 ## 13. Open questions
 
