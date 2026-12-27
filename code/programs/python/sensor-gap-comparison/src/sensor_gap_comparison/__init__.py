@@ -188,6 +188,9 @@ __all__ = [
     "SeriesPlan",
     "create_native_candidate",
     "run_panel",
+    "run_uci374_comparison_v1",
     "score_errors",
     "train_candidate",
 ]
+
+from sensor_gap_comparison.uci import run_uci374_comparison_v1
