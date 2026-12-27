@@ -399,6 +399,9 @@ These execution changes preserve the order and amount of charges, thread
 priority and typed budget errors. H1 throughput evidence is measured separately
 in the benchmark harness; the functional tests contain no timing gate.
 
+See [the closure-dispatch profile](performance/closure-dispatch-20261227.md) for
+the same-corpus diagnostic, accounting checks and remaining slow paths.
+
 Iteration defers a small prefix of provisional dead-state marks. When a greedy
 candidate extends promptly, that prefix is discarded without constructing hash
 tables. One buffer is reserved lazily and charged by its full retained capacity;

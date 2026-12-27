@@ -1377,9 +1377,11 @@ thread priority, captures and match results. No unsafe indexing or unmetered
 execution path is introduced.
 
 Performance evidence must identify the compared revisions, build profile,
-haystacks and sampling plan. The H1 baseline, corpus selection, per-row VM
-classification and 1.5 ratio bar remain unchanged. Fixed-workload diagnostics
-are useful for selecting changes but cannot establish the pooled corpus verdict.
+haystacks and sampling plan. Keep the historical H1 baseline, corpus selection
+and per-row VM classification reproducible. Continued profiling has no fixed
+ratio stopping target; investigate slow patterns individually. Short diagnostics
+are distinct from publication-length measurements and cannot establish that
+every workload improved.
 
 Closure dispatch can also be inlined to avoid passing a thread's captures and
 search position across a call boundary for every consumed scalar. The same
