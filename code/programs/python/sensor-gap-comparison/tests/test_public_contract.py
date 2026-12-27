@@ -358,6 +358,8 @@ def test_public_score_rejects_malformed_and_nonfinite_inputs():
         score_errors(ScoreInput("validation", "x", [7], (("p03", 36, 0),), (0.0,)))
     with pytest.raises(ValueError):
         score_errors(ScoreInput("validation", "x", (7,), (("p03", 36, 0),), (0.0, 1.0)))
+    with pytest.raises(ValueError):
+        score_errors(ScoreInput("validation", "x", (7,), (("p03", 36, 0),), (10**400,)))
 
 
 def test_public_native_factory_wires_existing_dense_network():
@@ -469,6 +471,24 @@ def test_public_train_candidate_rejects_bad_factory_trace_and_checkpoint():
     assert failed.status == "failed"
     assert failed.attempted_updates == 1
     assert failed.completed_updates == 0
+
+
+def test_public_train_candidate_rejects_invalid_profile_before_factory():
+    plan = _manifest().candidates[0]
+    rows = ((0.0,) * 8,) * 153
+    targets = (0.0,) * 153
+    factory = _Factory()
+    with pytest.raises(ValueError):
+        train_candidate(plan, 99, rows, targets, candidate_factory=factory)
+    with pytest.raises(ValueError):
+        train_candidate(
+            replace(plan, parameter_count=100),
+            7,
+            rows,
+            targets,
+            candidate_factory=factory,
+        )
+    assert factory.calls == []
 
 
 def test_public_train_candidate_checks_inner_tuple_shape_before_cells():
@@ -765,6 +785,14 @@ def test_run_panel_reports_manifest_identity_and_exact_seed_major_score_blocks()
 def test_run_panel_rejects_malformed_manifest_and_wrong_fixture_order_before_factory():
     factory = _Factory()
     manifest = _manifest()
+    with pytest.raises(TypeError):
+        run_panel(
+            object(),
+            task_loader=lambda _manifest: _fixtures(),
+            projector=_Projector(),
+            candidate_factory=factory,
+            scorer=_Scorer(),
+        )
     with pytest.raises(ValueError):
         _run(replace(manifest, preprocessing_identity="unknown/v999"), factory=factory)
     assert factory.calls == []
@@ -793,6 +821,15 @@ def test_run_panel_rejects_malformed_manifest_and_wrong_fixture_order_before_fac
     with pytest.raises(ValueError):
         _run(
             replace(manifest, series=(SeriesPlan(None),) + manifest.series[1:]),
+            factory=factory,
+        )
+    reordered_config = replace(manifest.series[0].config, series_id="p09")
+    with pytest.raises(ValueError):
+        _run(
+            replace(
+                manifest,
+                series=(SeriesPlan(reordered_config),) + manifest.series[1:],
+            ),
             factory=factory,
         )
     bad_dropout = replace(
@@ -881,7 +918,7 @@ def test_run_panel_marks_all_failed_candidates_ineligible_without_test_scoring()
 
 @pytest.mark.parametrize(
     "score_factory",
-    ("wrong-count", "nan", "negative", "boolean"),
+    ("wrong-count", "nan", "negative", "boolean", "wrong-type"),
 )
 def test_run_panel_rejects_invalid_scorer_summary_before_report_selection(
     score_factory,
@@ -906,11 +943,16 @@ def test_run_panel_rejects_invalid_scorer_summary_before_report_selection(
         def score(self, request):
             return ScoreSummary(len(request.absolute_errors), True, 0.5)
 
+    class WrongTypeScorer:
+        def score(self, request):
+            return object()
+
     scorer = {
         "wrong-count": WrongCountScorer,
         "nan": NonfiniteScorer,
         "negative": NegativeScorer,
         "boolean": BooleanScorer,
+        "wrong-type": WrongTypeScorer,
     }[score_factory]()
     with pytest.raises((TypeError, ValueError)):
         _run(factory=InvalidScoreFactory(), scorer=scorer)
