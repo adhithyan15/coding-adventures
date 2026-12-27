@@ -2651,7 +2651,7 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         self.assertIs(owner._failure, primary)
         self.assertEqual(retained, [])
         self.assertEqual((owner._root_fd, owner._parent_fd), (-1, -1))
-        self.assertTrue(any("runs directory is not empty" in item for item in owner._secondary))
+        self.assertTrue(any(item.startswith("CaptureRetentionError:") for item in owner._secondary))
 
     def test_exact_snapshot_and_repeat_close_are_data_only_and_idempotent(self):
         calls = []
