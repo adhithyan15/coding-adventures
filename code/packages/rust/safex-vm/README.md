@@ -416,3 +416,7 @@ keeps a one-group pair in the reference-counted header, avoiding a second tiny
 allocation. Larger captures use boxed offsets. It preserves all Save charges
 and existing workspace prices; release depends on paired performance evidence
 and complete qualification.
+
+The [initial storage profile](performance/capture-storage-20261227.md) records
+full qualification and mixed wider timing. That version remains held: fewer
+allocations for one group did not establish a broader improvement.
