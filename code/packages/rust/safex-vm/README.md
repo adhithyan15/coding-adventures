@@ -420,3 +420,9 @@ and complete qualification.
 The [initial storage profile](performance/capture-storage-20261227.md) records
 full qualification and mixed wider timing. That version remains held: fewer
 allocations for one group did not establish a broader improvement.
+
+The [outlined-write comparison](performance/capture-save-outlined-20261227.md)
+also stays held after broader timing. Both reports retain slower cases and
+separate source/accounting checks from performance conclusions. A static
+comparison identifies reusable workspace and contiguous capture tables in
+PikeVM as further mechanisms to investigate; no cache redesign is included.

@@ -19,3 +19,8 @@ to the Rust workspace for the Cargo step. A source-edit command and a formatter
 need their own path checks. Stop on a failed edit/format command (`set -e` for
 shell orchestration), and verify that a filtered test invocation executed the
 intended test rather than accepting a zero-test exit status.
+
+Also await the source-copy command's actual completion before starting a
+native rebuild. An executor response with a running session is not completion;
+starting Cargo then can produce a successful stale build. Check source and
+binary hashes before timing, and exclude any stale artifact from evidence.

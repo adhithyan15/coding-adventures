@@ -12,3 +12,11 @@ The first version passed full qualification but the broader ABBA comparison
 was mixed and is held. A follow-up prototype outlines Save allocation/copy
 machinery into one helper; charges, tracing, lazy initialization and operations
 are unchanged. This placement variant still needs accounting and timing.
+
+The placement variant passed ten VM tests, read-only review and all 14,378
+accounting comparisons. A 49-case ABBA comparison still shows mixed results
+and regressions, so both variants remain held without Ready records or PRs.
+Preserve raw timings, source/binary hashes, unchanged cgroup throttle counters,
+and the static cache/slot-table comparison with PikeVM. The earlier full BUILD
+qualifies only the first source; no full-qualification claim is made for the
+held placement variant.
