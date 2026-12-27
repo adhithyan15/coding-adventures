@@ -325,6 +325,36 @@ describe("minimum spanning tree", () => {
       graph.addNode("C");
       assert.throws(() => minimumSpanningTree(graph), /not connected/);
     });
+
+    it(`preserves deterministic equal-weight edge order for ${repr}`, () => {
+      const graph = new Graph<string>(repr);
+      graph.addEdge("D", "C", 1);
+      graph.addEdge("C", "A", 1);
+      graph.addEdge("D", "A", 1);
+      graph.addEdge("B", "A", 1);
+
+      const expected =
+        repr === GraphRepr.ADJACENCY_LIST
+          ? [["A", "B"], ["A", "C"], ["A", "D"]]
+          : [["A", "B"], ["C", "A"], ["D", "A"]];
+      assert.deepEqual(
+        Array.from(minimumSpanningTree(graph), ([left, right]) => [left, right]),
+        expected
+      );
+    });
+
+    it(`joins NaN and undefined labels for ${repr}`, () => {
+      const graph = new Graph<string | number | undefined>(repr);
+      graph.addEdge(Number.NaN, undefined, 1);
+      graph.addEdge(undefined, "x", 1);
+      graph.addEdge(Number.NaN, "x", 2);
+
+      const expected =
+        repr === GraphRepr.ADJACENCY_LIST
+          ? [[Number.NaN, undefined, 1], ["x", undefined, 1]]
+          : [[Number.NaN, undefined, 1], [undefined, "x", 1]];
+      assert.deepEqual(Array.from(minimumSpanningTree(graph)), expected);
+    });
   }
 });
 
