@@ -51,9 +51,11 @@ change which root a component returns.
 
 Tests use an independent partition model and cover exhaustive short union
 histories, seeded long operation replays, and deterministic byte-driven fuzz
-sequences. They check component counts, sizes, connectivity, returned merge
-status, and unknown-element behavior after every operation. A negative-control
-case proves the model distinguishes a deliberately broken always-merge replay.
+sequences. Model-based replays check component counts, sizes, connectivity, and
+returned merge status after each operation. Dedicated tests check
+unknown-element errors and verify invalid operations leave component membership
+unchanged. A negative-control case proves the model distinguishes a
+deliberately broken always-merge replay.
 Boundary cases include empty and duplicate input, unknown values, `NaN`, signed
 zero, `undefined`, and distinct object references. Coverage must exceed 80%.
 
