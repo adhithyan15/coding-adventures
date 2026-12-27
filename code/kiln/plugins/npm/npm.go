@@ -500,6 +500,16 @@ func (p Pack) Expand(decl kp.Declaration, read kp.Reader) (kp.Fragment, error) {
 		}
 		frag.Actions = append(frag.Actions, a)
 	}
+	// A package may split its tests over several actions.  Judge sees one
+	// action at a time, so each is told the whole list.
+	packageTests := testSources(decl.Actions)
+	warrants := packageWarrants(decl.Actions, decl.Files)
+	for i := range frag.Actions {
+		if frag.Actions[i].Rule == ruleTest {
+			frag.Actions[i].PackageTests = packageTests
+			frag.Actions[i].PackageWarrants = warrants
+		}
+	}
 	// Before anything runs.  Judge looks again, at every file that is on disk,
 	// so one that cannot be read here is not passed over there.
 	for _, f := range sortedKeys(decl.Files) {
@@ -521,6 +531,22 @@ func (p Pack) Expand(decl kp.Declaration, read kp.Reader) (kp.Fragment, error) {
 		return kp.Fragment{}, err
 	}
 	return frag, nil
+}
+
+// testSources are the test files the package's test actions run, sorted.
+func testSources(actions []kp.Declared) []string {
+	seen := map[string]bool{}
+	for _, d := range actions {
+		if d.Rule != ruleTest {
+			continue
+		}
+		for _, in := range d.Inputs {
+			if strings.HasSuffix(in, ".test.ts") {
+				seen[in] = true
+			}
+		}
+	}
+	return sortedKeys(seen)
 }
 
 func usesInstallIn(uses []string, installs map[string]string, dir string) bool {
