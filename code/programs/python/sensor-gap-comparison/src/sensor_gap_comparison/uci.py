@@ -640,11 +640,26 @@ def _paired_record(
     seed: int,
     candidate: dict[_Key, float],
     simple: dict[_Key, float],
+    labels: dict[_Key, float],
     gaps: tuple[_GapWork, ...],
 ) -> UciPairedContrast:
     from sensor_gap_comparison import UciPairedContrast
 
-    differences = tuple(candidate[key] - simple[key] for key in _ordered_keys(gaps))
+    keys_in_order = _ordered_keys(gaps)
+    expected_keys = set(keys_in_order)
+    if (
+        len(expected_keys) != len(keys_in_order)
+        or set(candidate) != expected_keys
+        or set(simple) != expected_keys
+        or set(labels) != expected_keys
+    ):
+        raise ValueError("paired predictions and labels must have identical keys")
+
+    def difference(key: _Key) -> float:
+        target = labels[key]
+        return abs(candidate[key] - target) - abs(simple[key] - target)
+
+    differences = tuple(difference(key) for key in keys_in_order)
     by_horizon = []
     for length in (3, 12, 36):
         keys = tuple(
@@ -656,7 +671,7 @@ def _paired_record(
         by_horizon.append(
             (
                 length,
-                math.fsum(candidate[key] - simple[key] for key in keys) / len(keys),
+                math.fsum(difference(key) for key in keys) / len(keys),
             )
         )
     by_block = []
@@ -668,7 +683,7 @@ def _paired_record(
             for offset in range(gap.length)
         )
         by_block.append(
-            (block, math.fsum(candidate[key] - simple[key] for key in keys) / len(keys))
+            (block, math.fsum(difference(key) for key in keys) / len(keys))
         )
     values = tuple(value for _, value in by_block)
     return UciPairedContrast(
@@ -981,6 +996,7 @@ def _run_profile(
                     seed,
                     predictions,
                     simple_by_seed[seed],
+                    test_labels,
                     test_work,
                 )
             )
