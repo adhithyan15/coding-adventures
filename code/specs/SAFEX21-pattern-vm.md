@@ -1429,3 +1429,24 @@ shorthands once each, including Rust's initial literal `-` and `]` forms.
 Class negation and the closing bracket are not items. Admit each item against
 that limit before appending its range or expanding its shorthand. Refusal is a
 typed front-end parse-limit diagnostic, independently of pattern-byte limits.
+
+## Look-window closure dispatch
+
+Instruction profiles of bounded 8 KiB corpus cases put substantial work in
+Scratch::test, including a zero-capture control. Investigate redundant
+pending-stack pushes and pops independently from capture allocation changes.
+The look interpreter may keep its next instruction in a local pending option,
+while older alternatives remain on its existing stack. The option always
+holds the instruction the original stack would pop next: split first arms and
+single successors run immediately; when several character states accept,
+newer successors precede older ones in the original LIFO order.
+
+This changes dispatch only. Keep each round's generation marks, instruction
+charge order, early errors, look polarity, character movement, line handling,
+ASCII class checks, reserved capacities and frozen workspace charges exactly
+as before. Do not add a capture specialization or native host authority.
+Qualify the isolated VM component with its full BUILD, formatting, trace
+Clippy and exact ordinary result/usage comparisons before release. Compare
+instruction counts separately from native opposite-order corpus timings,
+retain no-look and zero-group controls, and hold the change if broader
+regressions make the focused result unconvincing. No fixed ratio target is used.
