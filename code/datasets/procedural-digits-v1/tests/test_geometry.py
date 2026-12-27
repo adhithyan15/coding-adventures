@@ -30,6 +30,16 @@ def test_authored_families_are_distinct_under_independent_geometry_oracle() -> N
     assert signatures[("geometry-family-00", 0)][0][0] == (7, 5)
     assert signatures[("geometry-family-01", 0)][0][0] == (4, 10)
     assert signatures[("geometry-family-02", 0)][0][0] == (12, 3)
+    assert len(signatures[("geometry-family-00", 0)][0]) == 9
+    assert len(signatures[("geometry-family-01", 0)][0]) == 11
+    assert len(signatures[("geometry-family-02", 0)]) == 2
+    fingerprints = {
+        geometry_fingerprint(family_id) for family_id in AUTHORED_GEOMETRY_FAMILY_IDS
+    }
+    assert len(fingerprints) == 3
+    assert geometry_fingerprint("geometry-family-00") == (
+        "0f444b48dc2b154e0abe3d251da90f8976bbe211e9abb373e2405fb3c166879e"
+    )
 
 
 def test_geometry_lookup_rejects_unknown_family_and_label() -> None:

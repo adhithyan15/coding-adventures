@@ -31,8 +31,8 @@ class FamilySpec:
 
 
 # Split positions are stable and assigned before derivative records exist.
-# The family IDs are opaque identities; a later geometry commit binds each ID
-# to authored integer strokes and records its source payload digest.
+# The first three IDs bind to authored integer centerline tables; the other
+# seventeen remain reserved until their own source tables are authored.
 FAMILY_REGISTRY: tuple[FamilySpec, ...] = tuple(
     FamilySpec(
         family_id=f"geometry-family-{index:02}",
@@ -68,3 +68,10 @@ def split_record_counts() -> dict[str, int]:
     for family in FAMILY_REGISTRY:
         counts[family.split] += records_per_family
     return counts
+
+
+AUTHORED_GEOMETRY_FAMILY_IDS: tuple[str, ...] = (
+    "geometry-family-00",
+    "geometry-family-01",
+    "geometry-family-02",
+)
