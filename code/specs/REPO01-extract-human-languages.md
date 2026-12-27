@@ -89,6 +89,7 @@ These came from the repository owner and are not open:
 | Item | Why |
 |---|---|
 | `doc-shard-cli` and its library | Repository-wide infrastructure: 34 of the 42 documents in `DOC_SHARD_PLANS` are outside the curriculum, and CLAUDE.md rule 12 tells every contributor to use it. Becomes its own package (Phase 1a). |
+| `cli-builder`, `directed-graph`, `state-machine` | Shared source packages used by `doc-shard-cli`. Phase 1b qualifies and inlines their runtime closure into the `doc-shard` npm artifact. |
 | `paint-instructions`, `paint-vm`, `paint-vm-svg`, `pixel-container`, `test-bootstrap` | General packages the curriculum depends on. `paint-vm-svg` (with the other three inlined) and `test-bootstrap` are published from here, only after the Phase 1b validation campaign and the release gate. |
 | `_fonts/NotoSansTamil-Static.ttf`, `_fonts/NotoSansJP-Subset.ttf` and their OFL licence | Test inputs for `rust/font-subset`, `rust/pdf` and `rust/glyph-parser`. Move to a neutral fixtures path (Phase 1c). |
 | Releases of the books already published here (92) | Releases are immutable history. The new repository links to them. |
@@ -106,7 +107,7 @@ These came from the repository owner and are not open:
 | `.gitignore` names the shard registry by its current path | `.gitignore` comment above the aggregate list | Phase 1a |
 | `script-ductus` runs the shard CLI from its sibling | `script-ductus/package.json` `shard:docs`, `check:doc-shards` | Phase 1a: depend on `doc-shard` |
 | CLAUDE.md rule 12 and about 15 lessons name the old path | `CLAUDE.md`, `lessons.d/*doc-shard*` | Phase 1a: update the rule; add one lesson about the move rather than editing old lessons |
-| The curriculum depends on sibling packages through `file:` links | `human-language-data` and `script-ductus` BUILD files install `test-bootstrap`, `pixel-container`, `paint-instructions`, `paint-vm`, `paint-vm-svg`; `tsconfig.json` extends `../tsconfig.base.json` | Phase 1b publishes them; Phase 3 switches the new repository to the published versions |
+| The curriculum depends on sibling packages through `file:` links | `human-language-data` and `script-ductus` BUILD files install `test-bootstrap`, `pixel-container`, `paint-instructions`, `paint-vm`, `paint-vm-svg`; `tsconfig.json` extends `../tsconfig.base.json` | Phase 1b qualifies the source closure and publishes the artifacts the destination needs. Phase 3 switches the new repository to those versions. |
 | Rust font tests read the curriculum's fonts | `rust/font-subset/tests/fonttools_oracle.rs`, `rust/pdf/tests/embedded_font_gate.rs`, `rust/glyph-parser/tests/fixtures/oracle.txt`, `code/scripts/generate_glyph_oracle.py` | Phase 1c |
 | The build-tool conformance corpus uses three curriculum files as a boundary fixture | `repository-human-language-grammar-cell-inputs` in `code/specs/fixtures/build-tool-v1/repository-source-input-boundary.json`; the case `source-collection-repository-direct-build-inputs.json`; generated copies in `code/programs/swift/build-tool/.../RepositorySourceInputBoundary.swift` and `code/programs/dotnet/build-tool-csharp/SourceInputRegistries.Generated.cs`; `ci-gate-selection-unrelated.json`; the `consumer-validation` job's sparse list | Phase 4: remove the entry, then `python3 code/scripts/build_tool_conformance.py sync-boundary` to regenerate the digests (pinned in about 27 files) |
 | A required status check | Branch protection on main requires `Human Languages Books gate` | Phase 4: the owner removes it from branch protection when the deletion PR is ready. A workflow deleted in a PR does not run on that PR, so the check would never report and the PR could not merge. |
@@ -143,8 +144,8 @@ Commit this document. No other change.
 
 ## Phase 1: untangle the shared pieces here
 
-Three independent pull requests. None of them moves curriculum content. The
-curriculum keeps working here throughout.
+This phase prepares the shared packages and release tooling while curriculum
+work continues in `coding-adventures`.
 
 ### 1a. `doc-shard` becomes its own package
 
@@ -158,6 +159,13 @@ curriculum keeps working here throughout.
 - Literate-programming and capability rules apply (CLAUDE.md rules 14, 17):
   the CLI is the application boundary that injects file access. The library
   takes it as a parameter.
+- Use the repository's [CLI Builder](../packages/typescript/cli-builder/README.md)
+  for argument parsing. Feed the injected parser a declarative command spec and
+  preserve the existing `--shard`, `--unshard`, `--check`, `--backlog-id` and
+  `--list` invocations, output and exit codes used by scripts and CI. Keep the
+  repository root, document plans and scoped file access in the `doc-shard`
+  CLI composition. The source builds install their declared dependencies in
+  leaf-to-root order on every supported platform.
 - `DOC_SHARD_PLANS` moves with it, including the eight curriculum plans for
   now. They are removed in Phase 4.
 - `human-language-data` and `script-ductus` depend on `doc-shard` through a
@@ -175,14 +183,47 @@ Evidence: the shard check passes from the new package; deleting one shard of a
 non-curriculum document fails the moved guard (negative control); a PR that
 touches no curriculum path still runs the guard.
 
+#### TypeScript package boundaries
+
+Use the [VER37 package roles](VER37-contract-packages-shattering-test-kits-and-action-rebuilds.md#21-roles-and-names)
+for the packages prepared for release. The TypeScript Warrant front end uses
+a lexer and parser generated ahead of time from `warrant.tokens` and
+`warrant.grammar`, with regeneration and parser agreement checked as specified
+in [VER37 §11](VER37-contract-packages-shattering-test-kits-and-action-rebuilds.md#11-small-slices-in-order)
+and the [VER04za proposal](https://github.com/adhithyan15/coding-adventures/blob/cf8fd18e3f56bb7b062ada4cb3ee9a15d477a411/code/specs/VER04za-warrant-generated-parsers.md).
+Write the interfaces, factory ports, behavior and examples in Warrant. The
+emitter generates a `*-contracts` package and `*-test-kit`, and can scaffold
+the `*-implementation` package on explicit request. The authored
+implementation exports its factory and receives collaborators through
+contract types. A `*-composition` selects the concrete factories at its wiring
+boundary, with justified implementation edges and tests against contract
+doubles. The CLI entry point is part of the `doc-shard` composition. It supplies
+the parser, document plans and scoped file access.
+
+The [VER31d release proposal](https://github.com/adhithyan15/coding-adventures/blob/90ab854aad1aceb5d50e53f10d3086fc1eaab09a/code/specs/VER31d-typescript-contract-package-releases.md#6-order-of-work)
+records `directed-graph` as the first pilot. Its generated contracts and test kit
+come before the adjacency implementation. `state-machine` takes a graph
+factory, and the `cli-builder` implementation takes graph and state-machine
+collaborators through their contracts. The CLI Builder composition wires the
+concrete factories. Reuse that wiring from the `doc-shard` composition under
+VER37's rules for implementation edges. `test-bootstrap` retains its
+`test-support` role.
+
+The staged [graph test kit](https://github.com/adhithyan15/coding-adventures/tree/cf8fd18e3f56bb7b062ada4cb3ee9a15d477a411/code/packages/typescript/directed-graph-test-kit)
+is a hand-written shatter shim that wraps the current graph implementation.
+It provides experiments and regression cases for the pilot. The release
+evidence must come from the contract-based package layout and its generated
+test kit and conformance runs.
+
 ### 1b. Validate exhaustively, then publish through the release gate
 
-The candidate `doc-shard` package uses Node built-ins at runtime.
-Its BUILD installs and builds the local `test-bootstrap` checkout for its tests.
-That build dependency can be satisfied from source during validation and does
-not require `test-bootstrap` to be published first. The paint chain is a
-separate runtime closure. The destination also consumes `test-bootstrap` as
-a development dependency at cutover.
+The `doc-shard` CLI composition's source runtime closure includes the roles
+selected for `cli-builder`, `directed-graph` and `state-machine`.
+Publish the composition with that closure inlined under decision 7. Libraries
+that use the parser depend on its contracts and receive it from a composer.
+The destination also consumes `test-bootstrap` as a development dependency
+at cutover. The tool names in this plan identify families. Record the exact
+contracts, implementation and composition artifacts used by each release.
 
 Nothing in this step is published until the package has met **all** of the
 following. Each item is evidence committed in the package, not a statement in
@@ -202,19 +243,17 @@ today:
   capability qualifier is implemented (VER31 section 5). Until then, nothing
   in this step can be published, however good the evidence is. Phase 3
   waits for it.
-- **F8 requires empty npm `dependencies`.** `paint-instructions` (1),
-  `paint-vm` (1) and `paint-vm-svg` (2) depend on their first-party siblings.
-  Under decision 7 that stays true in the tree, and the **artifact** ships
-  with those siblings inlined and an empty `dependencies`. The gate does not
-  support this yet. "Publishing with first-party dependencies inlined"
-  below says what must change. `doc-shard` imports only Node built-ins, so
-  this does not affect it.
+- **F8 requires empty npm `dependencies`.** `doc-shard` and the paint chain
+  depend on first-party siblings. Under decision 7, the source manifests
+  keep those links and each published artifact ships with its closure inlined
+  and an empty `dependencies`. Both releases require the gate changes in
+  [Publishing with first-party dependencies inlined](#publishing-with-first-party-dependencies-inlined).
 
-**What gets published.** Under decision 7 a package's first-party
-dependencies ship inside it, so only packages that someone consumes directly
-need a release:
+**What the destination consumes.** Inlining supplies the runtime dependency
+closure for each composition. The destination needs these deliverables and
+the contracts it imports directly:
 
-- `doc-shard`.
+- The `doc-shard` CLI composition, with its CLI Builder closure inlined.
 - `paint-vm-svg`, with `pixel-container`, `paint-instructions` and `paint-vm`
   inlined. It re-exports the `paint-instructions` builders
   (`paintScene`, `paintRect`, `paintLine`, `paintPath`, `paintText` and the
@@ -224,9 +263,9 @@ need a release:
   paint package, not four.
 - `test-bootstrap`, which is a development dependency only.
 
-`pixel-container`, `paint-instructions` and `paint-vm` are still validated to
-the full bar below, because their code ships inside `paint-vm-svg`. They are
-just not released on their own unless someone needs them directly.
+Every inlined package meets the release floor. The paint packages also meet
+the paint-specific validation below. REPO01 requires releases for the packages
+the destination consumes directly.
 
 **Beyond the floor, for `doc-shard`.** It parses contributor-written Markdown
 and turns headings into file names, so it is an untrusted-input surface that
@@ -286,14 +325,30 @@ because the new repository's tests would run it.
 Apply this checklist to each Phase 1b candidate. The package's committed
 evidence and the trusted gate's `gate.json` are the records of its results.
 
-1. **Identify what ships.** Record the source commit, package name and version,
+1. **Verify the package boundaries.** Identify the Warrant contract, generated
+   contracts and test kit, implementation factory, and composition entry point
+   where applicable. Verify that the generated TypeScript front end accepts the
+   candidate Warrant contract, then check generated-file drift, implementation
+   conformance and composer integration. Verify that an implementation-only change reaches its
+   implementation and composers, while a contract change reaches its contract
+   consumers. Use the positive cases and negative controls in [VER37 §9.2](VER37-contract-packages-shattering-test-kits-and-action-rebuilds.md#92-acceptance-demonstrations).
+2. **Identify what ships.** Record the source commit, package name and version,
    the build and test dependencies, and the runtime closure. Verify both the
    checkout manifest and the packed manifest and contents against F8 and F8b.
-   For `paint-vm-svg`, use the inlining requirements below once the gate
-   supports them. For `doc-shard`, verify that the development-only sibling
-   and its code are absent from the shipped runtime closure.
-2. **Generate and review the evidence.** Run the package BUILD and the Phase 1b
-   checks above at the candidate revision. Record platform and coverage
+   Apply the inlining requirements to both `paint-vm-svg` and `doc-shard`.
+   Verify that the packed `doc-shard` contains the qualified CLI Builder
+   closure from the candidate commit. `test-bootstrap` is used for validation
+   and is outside the shipped runtime closure.
+3. **Generate and review the evidence.** Run the package BUILD and the Phase 1b
+   checks above at the candidate revision. Run the generated test kit's unit
+   cases and conformance suite, properties for contract claims, and fuzz cases
+   for public input surfaces. Exercise the declared failures of every injected
+   port and run SAT-backed checks for finite or bounded claims that fit the
+   solver. Record the evidence by claim or operation, with seeds and budgets
+   for generated runs, port coverage for faults, and CNF inputs and results
+   for SAT. Record applicability by claim and port as specified in
+   [VER31d §4.2](https://github.com/adhithyan15/coding-adventures/blob/90ab854aad1aceb5d50e53f10d3086fc1eaab09a/code/specs/VER31d-typescript-contract-package-releases.md#42-f2-and-f5-the-release-bar).
+   Record platform and coverage
    results, the negative controls, and the CI runs that establish the
    use-before-release period where required. For `doc-shard`, that period starts
    when the extracted package runs the source repository's shard checks in CI
@@ -301,25 +356,29 @@ evidence and the trusted gate's `gate.json` are the records of its results.
    achieved against the Phase 1b targets. Commit reproducible evidence,
    including the benchmark manifest, and obtain a `security-review.json`
    covering the bytes required by F4 after the evidence and package files are
-   final. For TypeScript, the current workflow expects exactly one parent
-   assurance report to declare the package as a live lane under VER31 §6.2.
-3. **Exercise the packed package in a separate checkout.** Install the
+   final. The current TypeScript workflow expects exactly one parent assurance
+   report to declare the package as a live lane under VER31 §6.2. The VER31d
+   proposal specifies the gate changes for TypeScript packages with their own
+   Warrant evidence and assurance report.
+4. **Exercise the packed package in a separate checkout.** Install the
    candidate tarball into a scratch consumer and run the public entry points
    used by `human-language-data`, `script-ductus`, and their build scripts.
    For `doc-shard`, run the library and the installed `doc-shard-cli` against
    the consumer's document plans and verify the scoped file binding uses the
    consumer checkout. Include a known-bad shard and confirm the check fails.
+   Check argument compatibility for the existing scripts and CI calls, including
+   the output of both `--list` modes and the usage-error exit status.
    The staged 0.1.0 tarball's bin target lacks a Node shebang. Running its
    target directly with Node reaches `defaultRepoRoot()`, which refuses
    `node_modules` installations. Verify both the bin and the consumer's root
    and plan selection before calling the npm candidate ready for the destination.
-4. **Run the existing VER31 gate.** Use the [Publish workflow](../../.github/workflows/publish.yml)
+5. **Run the existing VER31 gate.** Use the [Publish workflow](../../.github/workflows/publish.yml)
    dry run with the package path and version on the candidate ref. Read the
    judge result and record any failed or `not-run` checks with their cause.
    A dry run produces diagnostic evidence. Publication requires a publishable
    decision on the tagged artifact, including independent F13 qualification
    under [VER35d](VER35d-required-capability-floor.md).
-5. **Publish the judged artifact and verify adoption.** Follow [VER31 §9](VER31-tiered-release-standard.md#9-authorization-and-supply-chain)
+6. **Publish the judged artifact and verify adoption.** Follow [VER31 §9](VER31-tiered-release-standard.md#9-authorization-and-supply-chain)
    for the owner-signed `typescript/<dir>/v0.x.y` tag, artifact attestation and
    owner approval. For the first npm version, the owner verifies and uploads
    the exact judged tarball and registers the trusted publisher. Later releases
@@ -347,8 +406,8 @@ directory absent from the checkout.
 
 This applies to every first-party package this repository publishes, not only
 to this migration. It needs a VER31 / VER31a amendment and a change to
-`code/scripts/release_gate.py` (Phase 1b cannot publish the paint chain
-without them). Land those as their own spec and PR. This section states the
+`code/scripts/release_gate.py` before Phase 1b can publish `doc-shard` and
+`paint-vm-svg`. Land those as their own spec and PR. This section states the
 requirements they must meet.
 
 **In the tree.** A package may name a first-party sibling as a `file:`
@@ -487,8 +546,10 @@ Run once, locally, on a full (not shallow) clone of this repository:
 2. `git filter-repo` with one `--path` for each item in "Moves to the new
    repository" and each older name found in step 1, **plus** the packages it
    currently links to (`test-bootstrap`, `pixel-container`,
-   `paint-instructions`, `paint-vm`, `paint-vm-svg`, `doc-shard`,
-   `tsconfig.base.json`). Keep every path identical to this repository.
+   `paint-instructions`, `paint-vm`, `paint-vm-svg`, `doc-shard`, `cli-builder`,
+   `directed-graph`, `state-machine`, and `tsconfig.base.json` as those paths
+   enter the source dependency closure). Keep every path identical to this
+   repository.
    Hard-coded paths in tests, scripts and workflows then keep working
    unchanged during the copy phase.
 3. Push the result to the new repository's `upstream` branch.
@@ -560,10 +621,10 @@ Short and coordinated, ideally on one day.
 3. **Switch to published packages.** Precondition: every package in
    Phase 1b is published through the gate. If any is not, cutover waits. In
    the new repository, delete the copied sibling packages and depend on the
-   exact npm versions from Phase 1b (`doc-shard`, `paint-vm-svg`, and
-   `test-bootstrap` as a development dependency), pinned in the lockfile
-   with integrity hashes. `human-language-data` imports the paint builders
-   from `paint-vm-svg`'s re-exports. Its CI must pass on the published
+   exact npm versions of the Phase 1b deliverables and any contracts it
+   imports, pinned in the lockfile with integrity hashes. `test-bootstrap`
+   remains a development dependency. `human-language-data` imports the paint
+   builders from `paint-vm-svg`'s re-exports. Its CI must pass on the published
    versions, and every book must build, before the next step. Then remove
    `SYNC.md`, the read-only check and the sync workflow. The new repository
    now accepts changes. Add its own branch protection and
