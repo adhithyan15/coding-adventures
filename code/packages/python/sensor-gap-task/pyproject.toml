@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "coding-adventures-sensor-gap-task"
 version = "0.1.0"
-description = "Bounded office sensor-gap task contract and deterministic synthetic fixtures"
+description = "Bounded sensor-gap task with synthetic fixtures and a caller-supplied UCI 374 indoor profile"
 requires-python = ">=3.12"
 license = "MIT"
 authors = [{ name = "Adhithya Rajasekaran" }]
