@@ -217,9 +217,15 @@ class BaselinePublicBehavior(unittest.TestCase):
         self.assertEqual(report.carry_forward.prediction_count, 0)
         self.assertEqual(report.carry_forward.abstention_count, 3)
         self.assertEqual(report.carry_forward.fallback_count, 0)
+        self.assertEqual(report.carry_forward.scorable_count, 0)
+        self.assertIsNone(report.carry_forward.mae)
         self.assertEqual(report.neighbor_change.prediction_count, 0)
         self.assertEqual(report.neighbor_change.abstention_count, 3)
         self.assertEqual(report.neighbor_change.fallback_count, 0)
+        self.assertEqual(report.neighbor_change.scorable_count, 0)
+        self.assertIsNone(report.neighbor_change.mae)
+        self.assertEqual(report.paired_count, 0)
+        self.assertIsNone(report.paired_mae_difference)
 
     def test_context_without_anchor_carries_forward_and_marks_fallback(self) -> None:
         report = sensor_gap_baseline.compare_baselines(
@@ -367,6 +373,24 @@ class BaselinePublicBehavior(unittest.TestCase):
             anchor=_anchor(),
         )
         self.assertEqual(first.estimates, longer_group.estimates)
+        for first_summary, longer_summary in (
+            (first.carry_forward, longer_group.carry_forward),
+            (first.neighbor_change, longer_group.neighbor_change),
+        ):
+            self.assertEqual(
+                (
+                    first_summary.prediction_count,
+                    first_summary.scorable_count,
+                    first_summary.abstention_count,
+                    first_summary.fallback_count,
+                ),
+                (
+                    longer_summary.prediction_count,
+                    longer_summary.scorable_count,
+                    longer_summary.abstention_count,
+                    longer_summary.fallback_count,
+                ),
+            )
 
     def test_boolean_feature_and_target_values_are_rejected(self) -> None:
         bad_features = list(_example().features)
