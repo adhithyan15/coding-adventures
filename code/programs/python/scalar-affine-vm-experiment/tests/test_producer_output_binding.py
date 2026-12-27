@@ -2426,9 +2426,8 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
             (lambda: _OwnedCaptureEvidence(lambda _snapshot: True, clock=None), TypeError),
         )
         for construct, error_type in constructor_cases:
-            with self.subTest(constructor=error_type.__name__):
-                with self.assertRaises(error_type):
-                    construct()
+            with self.subTest(constructor=error_type.__name__), self.assertRaises(error_type):
+                construct()
 
         owner = self._owner(lambda _snapshot: True)
         with self.assertRaises(CaptureRetentionError):
@@ -2481,9 +2480,8 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
 
         invalid_reservations = self._owner(lambda _snapshot: True)
         for role, raw in (("unknown", b"x"), ("plan", bytearray(b"x"))):
-            with self.subTest(reservation_role=role, reservation_type=type(raw).__name__):
-                with self.assertRaises(CaptureRetentionError):
-                    invalid_reservations._reserve_item("capture/extra", role, raw, [])
+            with self.subTest(reservation_role=role, reservation_type=type(raw).__name__), self.assertRaises(CaptureRetentionError):
+                invalid_reservations._reserve_item("capture/extra", role, raw, [])
         existing = EvidenceItemV1("capture/duplicate", "plan", b"x", 1, sha(b"x"))
         with self.assertRaisesRegex(CaptureRetentionError, "duplicate"):
             invalid_reservations._reserve_item("capture/duplicate", "plan", b"x", [existing])
