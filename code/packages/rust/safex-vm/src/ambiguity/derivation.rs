@@ -36,7 +36,7 @@
 //! Every instruction visited and every pair of readers is charged to the
 //! check's budgets, and running out is "not analysed".
 
-use super::search::{Budget, Exhausted};
+use super::search::{Budget, Exhausted, GROWTH};
 use crate::program::{Inst, Program};
 use std::collections::BTreeSet;
 use std::mem::size_of;
@@ -95,8 +95,16 @@ fn filled<T: Clone>(value: T, length: usize, budget: &mut Budget) -> Result<Vec<
 }
 
 fn push<T>(to: &mut Vec<T>, item: T, budget: &mut Budget) -> Result<(), Exhausted> {
-    // Twice, for the room a growing vector holds.
-    budget.keep(2 * size_of::<T>())?;
+    // Vec starts with at least four elements (eight for byte elements).
+    // Charge that floor before the first reserve, as well as growth headroom per
+    // logical element for the old and new buffers during relocation. Popping never refunds these charges.
+    let bytes = size_of::<T>();
+    let initial = if to.capacity() == 0 {
+        bytes.saturating_mul(if bytes == 1 { 8 } else { 4 })
+    } else {
+        0
+    };
+    budget.keep(bytes.saturating_mul(GROWTH).saturating_add(initial))?;
     to.try_reserve(1).map_err(|_| Exhausted)?;
     to.push(item);
     Ok(())
@@ -236,4 +244,28 @@ pub(super) fn unambiguous_up_to(
         add(&next_a, &next_b, apart, &mut work, budget)?;
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod allocation_tests {
+    use super::*;
+
+    // Check actual container capacity, independently of the accounting formula.
+    // Most reverse-edge lists contain a single usize; the first reserve matters.
+    #[test]
+    fn vector_capacity_is_paid_for_before_and_after_growth() {
+        let mut budget = Budget::new(u64::MAX - 1, 8192);
+        let mut values = Vec::<usize>::new();
+        for value in 0..64 {
+            let old = values.capacity();
+            push(&mut values, value, &mut budget).unwrap_or_else(|_| panic!("budget"));
+            let charged = 8192 - budget.bytes_left();
+            let possible_peak = if values.capacity() > old {
+                old + values.capacity()
+            } else {
+                values.capacity()
+            };
+            assert!(possible_peak * size_of::<usize>() <= charged as usize);
+        }
+    }
 }
