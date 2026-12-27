@@ -13,7 +13,6 @@ from pathlib import Path
 from scalar_affine_vm_experiment.lifecycle import ContractError, compact_bytes
 from scalar_affine_vm_experiment.producer_qualification import run_local_producer_output_check
 
-
 FIXTURE = Path(__file__).parent / "fixtures/local-output-capture-a70.json"
 FIXTURE_SHA256 = "37597e367f4ec5d0ca6fd08992a61691e51b44dff8b01ac7e8230899336c7ea8"
 

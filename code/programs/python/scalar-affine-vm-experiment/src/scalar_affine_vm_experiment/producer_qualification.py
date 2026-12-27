@@ -546,11 +546,11 @@ def _installed_observation(observation, plan):
     sources = {r["path"]: r["sha256"] for r in plan["source_files"]}
     for index, (row, expected) in enumerate(zip(commands, plan["commands"], strict=True)):
         _record(row, INSTALLED_OBS_KEYS)
-        _check_trace_cardinalities(row["command_id"], row)
         _record(row["env"], tuple(expected["env"]))
         for key in INSTALLED_ID_KEYS:
             if key != "argv":
                 _need(row[key] == expected[key], "installed observed " + key)
+        _check_trace_cardinalities(row["command_id"], row)
         origins = row["module_origins"]
         _need(type(origins) is list and len(origins) == (0 if index == 1 else 7), "installed origin count")
         if index == 1:
@@ -695,10 +695,11 @@ def run_local_producer_output_check(plan_raw, *, capture):
     for row, expected in zip(commands, plan["commands"], strict=True):
         if not installed:
             _record(row, OUTPUT_COMMAND_KEYS)
-            _check_trace_cardinalities(row["command_id"], row)
         argv = [(_digest(files["inventory.json"]) if token == "<inventory-sha256>" else token) for token in expected["argv"]]
         _need(row["command_id"] == expected["command_id"] and row["argv"] == argv
               and (installed or row["cwd_id"] == expected["cwd_id"]), "captured command/argv/cwd")
+        if not installed:
+            _check_trace_cardinalities(row["command_id"], row)
         _need(type(row["returncode"]) is int and row["returncode"] == 0, "captured command failed")
         for key in ("stdout", "stderr"):
             _need(type(row[key]) is str and len(row[key].encode()) <= 4096, "captured status cap")
