@@ -99,7 +99,12 @@ absent-neighbor controls, and an optional T4 outage threshold that marks T4
 and RH4 unavailable when latent T4 reaches the threshold. Freeze the resulting
 missingness flags before hidden-value perturbation. Missingness flags, latent
 factors, seeds and parameter vectors are separate from model inputs. Whole
-seeds and complete parameter vectors are held out across groups.
+seeds and complete parameter vectors are held out across groups. Event steps
+are scattered into bounded room/channel schedules in O(total event duration),
+not by rescanning every event for every room and row. Valid per-event bounds
+do not guarantee that overlapping pulses remain inside [-50, 60] C: if an
+aggregate trajectory leaves the sensor's declared unit range, generation
+rejects it at the row boundary. It does not clamp or widen the units.
 
 This deliberately small simulator tests task mechanics and known failure
 controls. Its equations and generated observations are assumptions for
@@ -114,9 +119,14 @@ All public operations are pure in-memory transformations: no filesystem,
 network, clock, global RNG, or implicit host service. Version 1 pins limits:
 at most 10,000 parsed rows, 2,097,152 UTF-8 CSV bytes, 5 synthetic series,
 2,000 rows per series, 100,000 pulse/dropout event records and 100,000 expanded
-event-step applications. Across five series, channel cells are implicitly
-bounded by the per-series row cap. Seed is an
-unsigned 64-bit integer. Each temperature
+event-step applications across the five-series synthetic split, and at most
+200,000 generated channel cells. A standalone one-series generation call has
+the same record and application maxima. The last
+bound counts 18 logical sensor channel values per row, regardless of the
+separately retained synthetic truth and observed views. Five series × 2,000
+rows × 18 channels = 180,000, which is below 200,000; the CSV row limit also
+implies 10,000 × 18 = 180,000. It is a derived invariant, not a separate
+runtime branch. Seed is an unsigned 64-bit integer. Each temperature
 offset is in [-5,000, 5,000] milli-degrees; each humidity offset is in
 [-10,000, 10,000] milli-percent; noise amplitude is in [0, 1,000]
 milli-degrees; pulse magnitude is in [-10,000, 10,000] milli-degrees; pulse
@@ -156,7 +166,7 @@ gap_steps)` keeps T4 labels separate from features; RH_4 is hidden but is not a
 prediction label. The functions are `task_manifest()`,
 `generate_fixture(config)`, `split_chronologically(rows, manifest)`,
 `split_synthetic_fixtures(fixtures, manifest)`,
-`mask_gap(rows, start, steps, manifest, split, truth_rows=None)`, and
+`mask_gap(rows, start, steps, manifest, split, fixture=None)`, and
 `parse_fixture_csv(text, manifest)`. No API accepts an implicit seed or
 chooses hidden configuration internally. `split_chronologically` partitions
 one caller-provided series by row index. `split_synthetic_fixtures` accepts
@@ -170,11 +180,22 @@ before `first_step + 36` and any interval whose full target crosses the
 half-open group stop; `start + steps <= stop_step` is required. It does not
 infer synthetic group membership from a row label.
 
+`source_id` is a deterministic content identity, not an authentication token.
+Before synthetic fixtures enter a split, the splitter validates all canonical
+generator parameter values and caps, reconstructs each one-series config,
+reruns the deterministic generator within the task-wide event budget, and
+compares the full observed and truth views, missingness, parameter vectors and
+source identity. This establishes consistency with the claimed simulator
+configuration; it does not attest to real data, physical-building identity or
+external provenance. `mask_gap` may use synthetic labels only when passed the
+validated `Fixture` whose observed rows exactly match the row argument. Caller
+CSV has no synthetic truth escape hatch.
+
 `Fixture.rows` contains the observed view, where missing sensor cells
 are `None`; `Fixture.truth_rows` contains the generator's complete latent
-values and remains separate from every feature view. `mask_gap` accepts
-optional `truth_rows` only for newly generated synthetic fixtures. Without
-that explicit argument, evaluation labels come only from supplied observed
+values and remains separate from every feature view. `mask_gap` accepts an
+optional validated `Fixture` only for newly generated synthetic labels.
+Without that explicit fixture, evaluation labels come only from supplied observed
 rows. A missing real target stays `None` with `label_available=False` and is
 unscorable; no value is imputed or fabricated as ground truth. Feature records
 are built from observed rows only. `MaskedExample.targets` contains the T4
