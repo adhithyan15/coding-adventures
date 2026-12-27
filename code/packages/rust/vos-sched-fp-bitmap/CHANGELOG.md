@@ -2,6 +2,15 @@
 
 All notable changes to this package are documented here.
 
+## Unreleased — fewer spurious Windows build refusals (#22888)
+
+- The Windows build of this package should no longer be refused with "Windows
+  Job had additional active processes when its root exited" because a finished
+  control run left its `conhost.exe` still shutting down. Each D174 supervisor
+  now waits up to five seconds for that console host, and refuses the build with
+  its own message if it cannot identify the host or the host does not exit.
+  What counts as a passing run is unchanged.
+
 ## Unreleased — panic hook removed from the evidence harness (CI-S16)
 
 - `tests/generated/warrant_evidence.rs` no longer installs the silent

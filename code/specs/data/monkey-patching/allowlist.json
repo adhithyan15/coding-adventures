@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "category_caps": {
-    "tracked-follow-up": 721,
+    "tracked-follow-up": 719,
     "negative-control": 8,
     "pattern-data": 56,
     "host-boundary": 2
@@ -1842,13 +1842,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/packages/rust/hash-functions/tests/generated/warrant_evidence.rs::RS1",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/packages/rust/irc-net-reactor/src/lib.rs::RS1",
       "count": 3,
       "category": "tracked-follow-up",
@@ -2515,13 +2508,6 @@
     },
     {
       "key": "code/packages/rust/window-cadence-input/tests/runtime_capability.rs::RS1",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/rust/x25519/tests/generated/warrant_evidence.rs::RS1",
       "count": 1,
       "category": "tracked-follow-up",
       "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
@@ -3711,13 +3697,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/programs/python/scalar-affine-vm-experiment/tests/instrumented_cli.py::PY1",
-      "count": 3,
-      "category": "tracked-follow-up",
-      "reason": "PY1 seed (CI-S16 phase 1): assignment to an attribute of an imported module or class; make it an option or inject it (R2, R4).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/programs/python/scalar-affine-vm-experiment/tests/run_tests.py::PY3",
       "count": 1,
       "category": "tracked-follow-up",
@@ -3726,7 +3705,7 @@
     },
     {
       "key": "code/programs/python/scalar-affine-vm-experiment/tests/test_boundaries.py::PY2",
-      "count": 35,
+      "count": 32,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
       "reference": "unfiled"
@@ -3750,13 +3729,6 @@
       "count": 7,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/programs/python/scalar-affine-vm-experiment/tests/test_producer_output_binding.py::PY1",
-      "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "PY1 seed (CI-S16 phase 1): assignment to an attribute of an imported module or class; make it an option or inject it (R2, R4).",
       "reference": "unfiled"
     },
     {

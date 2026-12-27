@@ -126,6 +126,9 @@ The broker's relay thread answers the host itself, through the shared
 Encrypting and queueing a response happen under one lock, so frames reach
 the host in the order the secure channel numbered them.
 
+`is_active(name)` refreshes the instance, if any, and says whether it has yet to
+be reaped. A corrupt-record repair waits for `false` (D18R R2d).
+
 ## Validation
 
 ```sh
