@@ -42,8 +42,8 @@ from sensor_gap_comparison.uci import (
     _lock_validation,
     _make_gap,
     _nearest_rank,
-    _pooled,
     _paired_record,
+    _pooled,
     _prediction_map,
     _profile_assignments,
     _real_work,
@@ -198,15 +198,30 @@ def test_paired_record_uses_absolute_errors_for_every_aggregate() -> None:
         for gap in gaps
         for offset in range(gap.length)
     )
-    candidate = {key: 9.0 for key in keys}
+    candidate = {
+        key: (9.0 if gap.block == 0 else 8.0 if gap.block == 1 else 12.0)
+        for gap in gaps
+        for key in ((gap.series_id, gap.start, offset) for offset in range(gap.length))
+    }
     simple = {key: 11.0 for key in keys}
+    labels = {key: 10.0 for key in keys}
 
-    record = _paired_record("test", "tanh4", "owned", 7, candidate, simple, gaps)
+    record = _paired_record(
+        "test", "tanh4", "owned", 7, candidate, simple, labels, gaps
+    )
 
-    assert record.mean_difference == pytest.approx(0.0)
-    assert record.horizon_differences == ((3, 0.0), (12, 0.0), (36, 0.0))
-    assert record.block_differences == ((0, 0.0), (1, 0.0), (2, 0.0))
-    assert record.block_difference_range == (0.0, 0.0)
+    assert abs(candidate[keys[0]] - labels[keys[0]]) - abs(
+        simple[keys[0]] - labels[keys[0]]
+    ) == 0.0
+    assert record.mean_difference == pytest.approx(2 / 3)
+    assert record.horizon_differences == ((3, 2 / 3), (12, 2 / 3), (36, 2 / 3))
+    assert record.block_differences == ((0, 0.0), (1, 1.0), (2, 1.0))
+    assert record.block_difference_range == (0.0, 1.0)
+
+    misaligned = dict(candidate)
+    misaligned.pop(keys[-1])
+    with pytest.raises(ValueError, match="identical keys"):
+        _paired_record("test", "tanh4", "owned", 7, misaligned, simple, labels, gaps)
 
 
 def test_fixed_role_schedule_has_disjoint_gaps_and_expected_horizon_shape() -> None:
