@@ -326,7 +326,17 @@ def _assert_selected_executable_identity(runtime):
         raise ValueError("selected executable identity changed during installed capture")
 
 
-def actual_controller(profile=None, artifact_reference=None, *, source_revision=None, context_provider_factory=None, context_identity_observer=None):
+def actual_controller(
+    profile=None,
+    artifact_reference=None,
+    *,
+    source_revision=None,
+    context_provider_factory=None,
+    context_identity_observer=None,
+    mutate_full_run_update=False,
+    evidence_retainer=None,
+    precleanup_witness=None,
+):
     if profile is not None:
         return installed_controller(profile, artifact_reference)
     revision = source_revision if source_revision is not None else os.environ.get("NN59_LOCAL_SOURCE_REVISION")
@@ -410,6 +420,8 @@ def actual_controller(profile=None, artifact_reference=None, *, source_revision=
     invoke = case._invoke
 
     def observe(argv, **options):
+        if mutate_full_run_update and argv == commands[0]:
+            options = {**options, "mutate_first_update": True}
         process, steps = invoke(argv, **options)
         invocations.append(
             {
@@ -434,6 +446,41 @@ def actual_controller(profile=None, artifact_reference=None, *, source_revision=
             result = unittest.TestResult()
             case.run(result)
             if result.testsRun != 1 or result.errors or result.failures:
+                if precleanup_witness is not None and invocations:
+                    invocation = invocations[0]
+                    asset_name = "runs/full-run/vm-state.json"
+                    asset = case.root / asset_name
+                    raw_asset = asset.read_bytes()
+                    failure_test_id = (
+                        result.failures[0][0].id()
+                        if result.failures
+                        else result.errors[0][0].id()
+                        if result.errors
+                        else "test did not run exactly once"
+                    )
+                    failure_text = result.failures[0][1] if result.failures else ""
+                    ledger_row = (
+                        ("command_id", "full"),
+                        ("returncode", invocation["returncode"]),
+                        ("step_count", len(invocation["steps"])),
+                        ("compile_count", len(invocation["compilations"])),
+                        ("forward_count", len(invocation["forwards"])),
+                    )
+                    precleanup_witness(
+                        (
+                            ("ledger_row", ledger_row),
+                            ("ledger_sha256", sha(compact_bytes(invocations))),
+                            ("asset_name", asset_name),
+                            ("asset_bytes", len(raw_asset)),
+                            ("asset_sha256", sha(raw_asset)),
+                            ("failure_test_id", failure_test_id),
+                            (
+                                "fraction_oracle_failure",
+                                failure_test_id.endswith("test_train_resume_and_offline_inference_match_independent_oracles")
+                                and "assertAlmostEqual" in failure_text,
+                            ),
+                        )
+                    )
                 raise AssertionError((result.testsRun, result.errors, result.failures))
             full = case.run_root / "full-run"
             process, _ = case._invoke([*commands[-1][:-1], sha((full / "inventory.json").read_bytes())], instrumented=True)
@@ -467,6 +514,7 @@ def actual_controller(profile=None, artifact_reference=None, *, source_revision=
             cleanup()
 
     capture.close = cleanup
+    capture.evidence_retainer = evidence_retainer
     return plan, capture, captured
 
 
@@ -1070,6 +1118,53 @@ class CapturedProducerOutputTests(unittest.TestCase):
             self.assertIs(self.admission[name], False)
         self.assertIsNone(self.admission["evidence_commit"])
         self.assertEqual(len(self.admission["payloads"]), 10)
+
+    def test_failed_full_run_has_precleanup_witness_and_retained_snapshot(self):
+        if not self.live_capture:
+            self.skipTest("fresh source output capture requires the POSIX pinned-directory adapter")
+
+        witnesses = []
+        retained = []
+
+        def retain(snapshot):
+            retained.append(snapshot)
+            return True
+
+        plan, callback, _ = actual_controller(
+            mutate_full_run_update=True,
+            evidence_retainer=retain,
+            precleanup_witness=witnesses.append,
+        )
+        self.assertIs(callback.evidence_retainer, retain)
+        with self.assertRaises(AssertionError):
+            run_local_producer_output_check(compact_bytes(plan), capture=callback)
+
+        self.assertEqual(len(witnesses), 1)
+        witness = dict(witnesses[0])
+        ledger_row = dict(witness["ledger_row"])
+        self.assertEqual(ledger_row["command_id"], "full")
+        self.assertEqual(ledger_row["returncode"], 0)
+        self.assertEqual(ledger_row["step_count"], 400)
+        self.assertTrue(witness["failure_test_id"].endswith("test_train_resume_and_offline_inference_match_independent_oracles"))
+        self.assertIs(witness["fraction_oracle_failure"], True)
+        self.assertEqual(witness["asset_name"], "runs/full-run/vm-state.json")
+        self.assertGreater(witness["asset_bytes"], 0)
+        self.assertRegex(witness["asset_sha256"], r"^[0-9a-f]{64}$")
+
+        # This is the intended pre-fix failure: the actual Fraction oracle and
+        # physical-output witness succeeded, but old cleanup delivered no data.
+        self.assertEqual(len(retained), 1, "the failed capture must acknowledge exactly one frozen evidence snapshot")
+        snapshot = retained[0]
+        self.assertEqual(snapshot.format, "NN59-capture-evidence-v1")
+        self.assertIs(type(snapshot.items), tuple)
+        items = {item.relative_name: item for item in snapshot.items}
+        asset_item = items["physical/runs/full-run/vm-state.json"]
+        ledger_item = items["capture/invocation-ledger.json"]
+        self.assertEqual(asset_item.role, "physical_file")
+        self.assertEqual(len(asset_item.raw_bytes), witness["asset_bytes"])
+        self.assertEqual(sha(asset_item.raw_bytes), witness["asset_sha256"])
+        self.assertEqual(ledger_item.role, "invocation_ledger")
+        self.assertEqual(sha(ledger_item.raw_bytes), witness["ledger_sha256"])
 
     def test_every_observed_arithmetic_field_matches_independent_fraction_oracle(self):
         actual = json.loads(self.actual[0])["commands"][0]["steps"]
