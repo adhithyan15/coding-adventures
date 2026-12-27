@@ -102,6 +102,17 @@ existing context defaults, and non-owned negative-sidecar IDs do not use the
 local provider. This is test-controller behavior; it does not change the
 application CLI or qualify producer output.
 
+The local producer test controller retains one bounded data-only snapshot
+after its public Fraction and output-admission oracles finish. It verifies and
+acknowledges the owned fixture's plan, invocation ledger, returned records and
+physical files before explicitly removing that root. A failed capture or
+retainer leaves the root held without automatic cleanup or retry, and an
+already acknowledged copy remains available if later cleanup fails. The
+64 MiB, 1024-entry and 10-second budgets are measured acceptance limits, not
+hard real-time or operating-system confinement guarantees. This is test-only
+diagnostic retention; it adds no producer qualification, publication or
+source-attestation status.
+
 Context identities are supplied labels and digests, not independent source
 attestation. The complete run creates ten bounded files in a new directory
 and publishes `run_receipt.json` last. Existing IDs are refused before VM

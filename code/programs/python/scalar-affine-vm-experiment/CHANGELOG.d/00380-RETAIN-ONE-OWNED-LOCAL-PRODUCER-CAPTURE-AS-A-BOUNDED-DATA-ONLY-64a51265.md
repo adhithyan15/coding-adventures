@@ -1,0 +1,1 @@
+- Retain one owned local producer capture as a bounded data-only snapshot after the public oracles finish, preserve the original oracle exception, and leave failed or unacknowledged roots held without retries. This is test-only evidence retention and does not change public output qualification.
