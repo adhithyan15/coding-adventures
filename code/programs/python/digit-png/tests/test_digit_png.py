@@ -45,6 +45,20 @@ class DigitPngTests(unittest.TestCase):
         self.assertEqual(extract_png_features(query), expected_stroke)
         self.assertEqual(classify_png(query, ring, stroke), ("1", (28, 0)))
 
+    def test_mid_green_uses_linear_light_rec709_before_threshold(self) -> None:
+        ring = synthetic_png((".....", ".###.", ".#.#.", ".###.", "....."))
+        stroke = synthetic_png((".....", "..#..", "..#..", "..#..", "....."))
+        # Linear Rec. 709 maps (0, 160, 0) to encoded gray about 136, so
+        # these six side cells stay background. Encoded-byte luma maps them
+        # to about 114 and would incorrectly turn the whole 3×3 area to ink.
+        query = synthetic_png(
+            (".....", ".g#g.", ".g#g.", ".g#g.", "....."),
+            {"#": (0, 0, 0, 255), "g": (0, 160, 0, 255), ".": (255, 255, 255, 255)},
+        )
+        expected_stroke = literal_bits(("00", "18", "18", "18", "18", "18", "18", "00"))
+        self.assertEqual(extract_png_features(query), expected_stroke)
+        self.assertEqual(classify_png(query, ring, stroke), ("1", (28, 0)))
+
     def test_tie_abstains(self) -> None:
         same = synthetic_png(("#",))
         self.assertEqual(classify_png(same, same, same), ("abstain", (0, 0)))
