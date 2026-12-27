@@ -427,6 +427,14 @@ pub enum AotError {
         /// Function name that the backend declined to compile.
         function: String,
     },
+    /// ARM64 bytes still need a system linker and cannot be returned as an
+    /// in-process image. Counts name relocation sites (one global pair is one).
+    UnresolvedInProcessRelocations {
+        /// Branches to symbols outside the user-function image.
+        external_branch_count: usize,
+        /// Global-address ADRP/ADD relocation pairs.
+        global_address_count: usize,
+    },
     /// The IIR module has no `entry_point` set.
     NoEntryPoint,
     /// `code-packager` rejected the artifact (malformed or unsupported
@@ -494,6 +502,11 @@ impl std::fmt::Display for AotError {
             AotError::BackendRefused { function } =>
                 write!(f, "backend refused function '{function}' (untyped or unsupported op)"),
             AotError::NoEntryPoint          => write!(f, "module has no entry point"),
+            AotError::UnresolvedInProcessRelocations { external_branch_count, global_address_count } => write!(
+                f,
+                "in-process ARM64 code needs linking: {external_branch_count} external branch \
+                 relocation(s), {global_address_count} global address relocation(s); use object output"
+            ),
             AotError::BadEntryOffset { function, offset, code_len } => write!(
                 f,
                 "cannot call '{function}': offset {offset} is not a 4-byte-aligned \
@@ -633,22 +646,22 @@ pub fn compile_module_macos_arm64_object_with_mode(
 ///
 /// Uses the standard untyped prep pipeline (pre-lower + type propagation with
 /// dynamic params read as `i64` + default-any-to-i64; the params themselves stay
-/// `any`, so they remain GC roots — see [`specialisation_view`]).  The resulting
-/// bytes are a flat
-/// code section with no Mach-O wrapping — suitable for in-process execution
-/// via [`call_arm64_function_in_process`].
-///
-/// Global-variable relocation metadata (`n_global_slots`, `global_byte_relocs`)
-/// is intentionally discarded here; callers that need a full Mach-O object
-/// should use [`compile_module_macos_arm64_object`] instead.
+/// `any`, so they remain GC roots — see [`specialisation_view`]). The returned
+/// image contains only user functions, with checked internal branches resolved.
+/// External branch and global address relocations cause a typed refusal;
+/// callers needing the runtime/globals must use object output and a linker.
+/// No synthetic GC entry or registration function is exposed in the offsets.
+/// Successful compilation is not a safety certificate for arbitrary byte
+/// execution or a caller's function-pointer signature.
 pub fn compile_module_to_arm64_bytes(
     module: &IIRModule,
 ) -> Result<(Vec<u8>, HashMap<String, usize>), AotError> {
-    // Extern relocs (5th element) are discarded for in-process execution:
-    // the JIT path does not link against the runtime archive, so `io_out`
-    // BL placeholders remain unpatched.  Programs using `io_out` must
-    // use the AOT path (compile_module_macos_arm64_object) to run.
-    let (text, offsets, _, _, _) = compile_module_to_text(module)?;
+    // The byte image has no runtime/global linker. Prepare user functions,
+    // resolve internal branches, and refuse any linker work that remains.
+    let mut module = module.clone();
+    prepare_module_for_aot(&mut module)?;
+    let (text, offsets, _, _, _) =
+        compile_arm64_text(&module, Arm64TextKind::InProcess)?;
     Ok((text, offsets))
 }
 
@@ -682,6 +695,8 @@ pub fn compile_module_to_arm64_bytes(
 /// `sub dest, param_var, const_var` stay `"any"` because `param_var` is not
 /// found in the environment.  `propagate_aot_types` seeds from `func.params`
 /// and picks up these remaining `"any"` instructions.
+/// Like the untyped byte API, this refuses unresolved external/global
+/// relocations and omits object-only synthetic GC functions.
 pub fn compile_typed_module_to_arm64_bytes(
     module: &IIRModule,
 ) -> Result<(Vec<u8>, HashMap<String, usize>), AotError> {
@@ -711,9 +726,10 @@ pub fn compile_typed_module_to_arm64_bytes(
         // A frontend `cmp_* [bool]` over i64 words compares signed (#18483).
         sign_word_comparisons(func);
     }
-    // Discard global and extern reloc metadata — typed callers that need a full
-    // Mach-O object should use `compile_module_macos_arm64_object` instead.
-    let (text, offsets, _, _, _) = compile_module_to_text_raw(&module)?;
+    // Typed arithmetic does not imply self-contained linking: globals and
+    // runtime operations must still be refused by this byte-only interface.
+    let (text, offsets, _, _, _) =
+        compile_arm64_text(&module, Arm64TextKind::InProcess)?;
     Ok((text, offsets))
 }
 
@@ -4473,6 +4489,23 @@ fn collect_global_slots(module: &IIRModule) -> HashMap<String, usize> {
 fn compile_module_to_text_raw(
     module: &IIRModule,
 ) -> Result<(Vec<u8>, HashMap<String, usize>, usize, Vec<GlobalByteReloc>, Vec<ExternBranchReloc>), AotError> {
+    compile_arm64_text(module, Arm64TextKind::Object)
+}
+
+/// Object files retain linker metadata and GC setup. In-process images expose
+/// only self-contained user functions; this is an output contract, not a claim
+/// that arbitrary code or its calling convention is safe to execute.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Arm64TextKind {
+    Object,
+    InProcess,
+}
+
+#[allow(clippy::type_complexity)]
+fn compile_arm64_text(
+    module: &IIRModule,
+    output: Arm64TextKind,
+) -> Result<(Vec<u8>, HashMap<String, usize>, usize, Vec<GlobalByteReloc>, Vec<ExternBranchReloc>), AotError> {
     check_program_function_names(module)?;
     check_no_direct_runtime_calls(module)?;
     check_direct_call_arities(module)?;
@@ -4506,9 +4539,8 @@ fn compile_module_to_text_raw(
     // (→ init, → user entry) exactly like any other intra-module call. The init's
     // `adrp`+`add` pairs that load each `func_start` are patched by a dedicated pass
     // below (`fn_addr_relocs`). The macOS object path points its `_main` entry symbol
-    // at `__gc_aot_entry` (see the caller); in-process execution keeps calling the user
-    // entry directly, so it is unaffected. Injecting for every module keeps the text
-    // layout uniform.
+    // at `__gc_aot_entry` (see the caller). In-process output omits these
+    // synthetic functions entirely and exposes only user-function offsets.
     let user_entry = module.entry_point.as_deref().unwrap_or("main");
     // Guard the reserved GC symbols. `link()` is last-write-wins on duplicate names
     // and the synthetic functions are appended last, so a user function named
@@ -4531,33 +4563,41 @@ fn compile_module_to_text_raw(
             });
         }
     }
-    // Build the wrapper first, then register IT too (with an empty ref-slot map).
-    // The wrapper is `main`'s caller and is live on the stack during every
-    // collection, so if it were unmapped the precise walk would resolve `main`
-    // precisely but then, finding `main`'s *return address* (into the unmapped
-    // wrapper) unmapped, fall back to conservatively re-scanning `main`'s whole
-    // frame — re-pinning exactly the non-reference look-alikes precise roots exist
-    // to reclaim. Mapping the wrapper (it holds no references, so its records name
-    // no slots) keeps the entire generated call chain precise; the conservative
-    // fallback then only ever covers genuine runtime/libc frames, which hold no
-    // twig heap references in named slots.
-    let (wrapper_bytes, wrapper_relocs) = build_gc_wrapper(user_entry)?;
-    let wrapper_records = call_return_offsets(&wrapper_bytes)
-        .into_iter()
-        .map(|pc| (pc, Vec::new()))
-        .collect();
-    fn_maps.push(FnStackMap {
-        name: GC_AOT_ENTRY.to_string(),
-        len: wrapper_bytes.len(),
-        records: wrapper_records,
-    });
+    // Only object output has a runtime entry wrapper. Injecting it into a
+    // byte image would introduce registration relocations even for scalar
+    // code, and would expose synthetic runtime-dependent entry offsets.
+    let fn_addr_relocs = if output == Arm64TextKind::Object {
+        // Build the wrapper first, then register IT too (with an empty ref-slot map).
+        // The wrapper is `main`'s caller and is live on the stack during every
+        // collection, so if it were unmapped the precise walk would resolve `main`
+        // precisely but then, finding `main`'s *return address* (into the unmapped
+        // wrapper) unmapped, fall back to conservatively re-scanning `main`'s whole
+        // frame — re-pinning exactly the non-reference look-alikes precise roots exist
+        // to reclaim. Mapping the wrapper (it holds no references, so its records name
+        // no slots) keeps the entire generated call chain precise; the conservative
+        // fallback then only ever covers genuine runtime/libc frames, which hold no
+        // twig heap references in named slots.
+        let (wrapper_bytes, wrapper_relocs) = build_gc_wrapper(user_entry)?;
+        let wrapper_records = call_return_offsets(&wrapper_bytes)
+            .into_iter()
+            .map(|pc| (pc, Vec::new()))
+            .collect();
+        fn_maps.push(FnStackMap {
+            name: GC_AOT_ENTRY.to_string(),
+            len: wrapper_bytes.len(),
+            records: wrapper_records,
+        });
 
-    // The init also registers the globals block (#18765); its ADRP+ADD reloc rides in
-    // the init's own GlobalWordReloc list, lifted to byte relocs below like any other.
-    let (init_bytes, init_relocs, fn_addr_relocs, init_glob_relocs) =
-        build_gc_init_stackmaps(&fn_maps, n_global_slots)?;
-    fn_results.push((GC_INIT_STACKMAPS.to_string(), init_bytes, init_relocs, init_glob_relocs));
-    fn_results.push((GC_AOT_ENTRY.to_string(), wrapper_bytes, wrapper_relocs, Vec::new()));
+        // The init also registers the globals block (#18765); its ADRP+ADD reloc rides in
+        // the init's own GlobalWordReloc list, lifted to byte relocs below like any other.
+        let (init_bytes, init_relocs, fn_addr_relocs, init_glob_relocs) =
+            build_gc_init_stackmaps(&fn_maps, n_global_slots)?;
+        fn_results.push((GC_INIT_STACKMAPS.to_string(), init_bytes, init_relocs, init_glob_relocs));
+        fn_results.push((GC_AOT_ENTRY.to_string(), wrapper_bytes, wrapper_relocs, Vec::new()));
+        fn_addr_relocs
+    } else {
+        Vec::new()
+    };
 
     // ── LANG41: external symbols are resolved by the system linker ───────────
     //
@@ -4735,6 +4775,17 @@ fn compile_module_to_text_raw(
         }
     }
 
+    // Internal calls have already been resolved in pass 2. Every remaining
+    // branch/global relocation requires a linker or globals allocation that
+    // this interface does not provide. Never return those placeholders.
+    if output == Arm64TextKind::InProcess
+        && (!extern_branch_relocs.is_empty() || !global_byte_relocs.is_empty())
+    {
+        return Err(AotError::UnresolvedInProcessRelocations {
+            external_branch_count: extern_branch_relocs.len(),
+            global_address_count: global_byte_relocs.len(),
+        });
+    }
     Ok((linked, offsets, n_global_slots, global_byte_relocs, extern_branch_relocs))
 }
 
@@ -4782,6 +4833,32 @@ fn compile_one_with_globals(
 #[cfg(test)]
 mod dynval_runtime_golden;
 
+#[cfg(test)]
+mod in_process_relocation_metadata_tests {
+    use super::*;
+
+    #[test]
+    fn object_output_retains_gc_and_linker_metadata() {
+        let mut module = IIRModule::new("object-relocation-control", "twig");
+        module.functions.push(IIRFunction::new("main", vec![], "i64", vec![
+            IIRInstr::new("const", Some("value".into()), vec![Operand::Int(42)], "i64"),
+            IIRInstr::new("global_store", None,
+                vec![Operand::Str("g".into()), Operand::Var("value".into())], "void"),
+            IIRInstr::new("io_out", None, vec![Operand::Var("value".into())], "void"),
+            IIRInstr::new("ret", None, vec![Operand::Var("value".into())], "i64"),
+        ]));
+        let (_, offsets, globals, global_relocations, external_relocations) =
+            compile_module_to_text(&module).expect("object image still accepts linker work");
+        assert!(offsets.contains_key(GC_AOT_ENTRY));
+        assert!(offsets.contains_key(GC_INIT_STACKMAPS));
+        assert_eq!(globals, 1);
+        assert!(!global_relocations.is_empty());
+        assert!(!external_relocations.is_empty());
+        let object = compile_module_macos_arm64_object(&module).expect("Mach-O object emission");
+        assert!(object.starts_with(&0xfeed_facfu32.to_le_bytes()));
+    }
+}
+
 /// #22843: the only test that executes
 /// [`call_arm64_function_in_process`].  It exists on Apple Silicon alone,
 /// where the macOS CI leg runs it with the other `--lib` tests.
@@ -4807,8 +4884,10 @@ mod in_process_tests {
         let (code, offsets) =
             compile_typed_module_to_arm64_bytes(&module).expect("arm64 code");
         // An unpatched `bl` (displacement 0) would branch to itself and hang.
-        // Check what gets executed here: everything before the GC set-up.
-        let executed = &code[..offsets[GC_INIT_STACKMAPS]];
+        // The returned image contains only user functions, with no GC setup.
+        assert!(!offsets.contains_key(GC_INIT_STACKMAPS));
+        assert!(!offsets.contains_key(GC_AOT_ENTRY));
+        let executed = &code[..];
         assert!(
             executed.as_chunks::<4>().0.iter().all(|w| *w != 0x9400_0000_u32.to_le_bytes()),
             "fib must not need the runtime"
