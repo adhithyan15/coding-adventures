@@ -2268,3 +2268,54 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
 
             with self.assertRaisesRegex(SourceBindingError, "changed during reads"):
                 _bind_current_sources(root, revision, DriftingObserver())
+
+    def test_invalid_revision_and_observer_records_refuse_before_file_reads(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-records-") as temporary:
+            root, _environment, revision = self._owned_repo(temporary)
+            for invalid in (None, "A" * 40, "0" * 39, 7):
+                with self.subTest(revision=invalid), self.assertRaisesRegex(
+                    SourceBindingError, "full lowercase commit ID"
+                ):
+                    _bind_current_sources(root, invalid)
+
+            class InvalidObserver:
+                def __init__(self, current):
+                    self.current = current
+
+                def current_commit_tree(self):
+                    return self.current
+
+            for invalid in (None, (revision, "bad"), (revision.upper(), "0" * 40)):
+                with self.subTest(current=invalid), self.assertRaisesRegex(
+                    SourceBindingError, "invalid commit/tree pair"
+                ):
+                    _bind_current_sources(root, revision, InvalidObserver(invalid))
+
+    def test_tree_parser_rejects_malformed_nonblob_and_bad_blob_ids(self):
+        class RawTreeObserver(_GitSourceObserver):
+            def __init__(self, raw):
+                self.raw = raw
+
+            def _run(self, _args, output_limit=65536):
+                return self.raw
+
+        for raw, message in (
+            (b"not a tree row\0", "malformed tree row"),
+            (b"100644 tree " + b"a" * 40 + b"\tpath\0", "duplicate or unsupported"),
+            (b"100644 blob " + b"z" * 40 + b"\tpath\0", "noncanonical blob ID"),
+        ):
+            with self.subTest(raw=raw), self.assertRaisesRegex(SourceBindingError, message):
+                RawTreeObserver(raw).selected_tree_entries("a" * 40, ("path",))
+
+    def test_bound_file_reports_reader_failures_without_replacing_primary_error(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-reader-error-") as temporary:
+            root = Path(temporary)
+            (root / "selected.py").write_bytes(b"selected")
+            with self.assertRaisesRegex(SourceBindingError, "reader is unavailable"):
+                _read_bound_file(root, "selected.py", 64, read_at=7)
+
+            def fail_read(_directory_fd, _name, _limit):
+                raise OSError("owned reader failure")
+
+            with self.assertRaisesRegex(SourceBindingError, "selected file read failed"):
+                _read_bound_file(root, "selected.py", 64, read_at=fail_read)
