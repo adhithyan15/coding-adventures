@@ -38,7 +38,7 @@ The parser starts at `expression`, reads one `term`, then reads as many
 | `PLUS = "+"` | Match literal text. |
 | `RAW_NUMBER = /[0-9]+/ -> NUMBER` | Match with one definition and emit the alias as the token type. |
 | `skip:` | Patterns listed in this section consume text without emitting tokens. |
-| `keywords:` | List words the lexer should classify as keywords. |
+| `keywords:` | Promote listed words matched by `NAME` to `KEYWORD` tokens. |
 
 Use uppercase token names and put section entries on indented lines.
 Lines beginning with `#` are comments. In `GrammarLexer`, the first matching
