@@ -52,10 +52,11 @@ text. And grammar-tools emits grammar *data*, never parser code.
 3. The parser checks the version and profile in the header before entering a
    body rule. It limits digit length before conversion, checks literal and
    `Bits` ranges when parsing them, and enforces field and constructor limits
-   while building those nodes. Rules that
-   need the full AST, such as duplicate-name and table-integrity checks, run
-   in a final **validation pass**. Generate shared rule data and preserve the
-   observable diagnostic precedence of each supported entry point.
+   while building those nodes. Keep declaration-local checks, including
+   duplicate fields and table integrity, at the reference parser's declaration
+   checkpoints. Rules that need the full AST run in a final **validation pass**.
+   Generate shared rule data and preserve the observable diagnostic precedence
+   of each supported entry point.
 4. The hand-written parsers become **differential oracles** until §6 passes, and are then
    removed. No consumer switches to a generated parser before then. VER04 §5 stands as written;
    VER04 §11's P006b, VER04c's "Parser architecture and consumption contract" and VER04g's parser
