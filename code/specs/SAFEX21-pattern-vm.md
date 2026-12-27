@@ -1403,3 +1403,9 @@ converted match headers and group slots. Conversion reserves output and group
 vectors fallibly and exactly; overflow or insufficient room is a typed
 `ResultBytes` error. This conservative peak check can refuse a conversion whose
 final result alone would fit. A failed conversion never becomes a non-match.
+
+The regex front end's `max_class_items` counts written literals, ranges and
+shorthands once each, including Rust's initial literal `-` and `]` forms.
+Class negation and the closing bracket are not items. Admit each item against
+that limit before appending its range or expanding its shorthand. Refusal is a
+typed front-end parse-limit diagnostic, independently of pattern-byte limits.
