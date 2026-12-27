@@ -1277,6 +1277,71 @@ vector dialog_closes_on_back
 | `drive` | how the steps are applied: `input`, `agent`, or `both` (the default). With `both`, the two runs must give the same result (§5.7) |
 | `origin` | why the vector exists. An escape's issue number, when it came from one (§11.2) |
 
+**The file format (brick 1).** A vector is one JSON object, read by the
+repository's bounded JSON parser, with the fields above plus `schema`, the
+format version (`1`; any other number is refused), and `vector`, the name.
+`mosaic-host-vectors` documents each field and its limits. Choices the table
+above leaves open, made narrowly:
+
+- A step is an object with one key: `event` (to an app core), `act` (role,
+  name and semantic action; never a coordinate), `advance`, `back` or
+  `lifecycle`. Environment changes and fault-plan entries are refused until the
+  bricks that own their vocabularies (3 and 4) add them.
+- `expect` has `dispatched` and `portCalls` (required, exact, ordered), and
+  optionally `props` and `tree`. `props` is the app core's whole props object,
+  compared exactly, because an app core has no tree. `tree` asserts that an
+  exact node is `present`, or that one is `absent`. A vector needs at least one
+  positive expectation; `absent` alone is refused.
+- Profile names are exactly those listed in §6.2.
+- **Classes and `core` mode.** A vector whose steps include `act` or `back` is
+  a **UI vector**: it requires input and agent, and `core` is not run. A vector
+  whose steps include `event` is a **core vector**: it requires `core` only,
+  which hands events straight to the app core. Mixing the two kinds is refused
+  when the file is parsed, and a runner given such a vector built in code reports
+  it `not-live` without calling a driver. A vector with only `advance` or `lifecycle` steps,
+  or none, is a UI vector for a component fixture and a core vector for an app.
+- `core` is not input and not an agent (rule F11) and is not a value of
+  `drive`; a core vector may not set `drive` to `input` or `agent`. Every
+  report and summary carries the class, and a core pass is never counted as
+  input or agent coverage.
+- A required mode that did not run makes the whole vector `not-live`. Every
+  dispatched event must carry the actor of the mode that drove it.
+
+**Narrowing `drive`.** A committed vector with `drive` other than `both` needs
+a written reason in the crate's exception table, checked by the crate's tests.
+
+**Names.** A target's or node's name has no control, format or bidirectional
+character and at least one visible one. The zero-width joiner and non-joiner
+are allowed only between two visible characters (a combining mark or variation
+selector counting as part of the one before it), because Persian and Indic
+words and joined emoji need them. The semantic tree (brick 6) has its own rule,
+which also allows the joiners; the two converge fully when the vectors crate
+adopts `mosaic-semantics`' `Name` in brick 7.
+
+**The actor is not yet evidence.** In brick 1 the driver reports the actor, so
+checking it detects a mis-wired or mislabelled driver and nothing more. In
+brick 8 the actor comes from the host under test's own dispatch or audit
+record, stamped from the grant (§5.5), never from the driver's report.
+
+**Growing the format.**
+
+- Additive vocabulary (a new step kind, role, state, action, field or profile)
+  keeps `schema: 1`: an older reader refuses the word it does not know. A
+  change in what something already there means bumps the version.
+- `mosaic-host-vectors` owns the `Profile` list, and brick 3's profile tables
+  depend on it for that list.
+- Planned additive extensions: containment, focus order, reader transcripts, a
+  disambiguator for targets that share a role and name, and the agent outcomes
+  `Stale`, `Blocked` and `NeedsConfirmation`.
+- Rust drivers build numbers with `JsonValue::from`, which gives each number
+  its one canonical form.
+
+**Brick 1's exit.** The three counter vectors are core vectors and pass in
+`core` mode. No input or agent coverage is claimed: there is no committed UI
+vector until the kit (brick 7) and the agent surface (brick 8) exist. §15's
+"can be driven by input or by agent" is met by the format and the runner, not
+yet by a driver.
+
 ### 10.2 Who runs it
 
 | Runner | Runs | Vectors |
