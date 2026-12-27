@@ -2476,6 +2476,54 @@ raise SystemExit(9)
             self.assertTrue(children[0].stdout.closed)
             self.assertTrue(children[0].stderr.closed)
 
+    def test_slow_selector_cleanup_cannot_extend_git_command_deadline(self):
+        class SlowClosingSelector:
+            def __init__(self):
+                self.inner = selectors.DefaultSelector()
+
+            def register(self, *arguments, **keywords):
+                return self.inner.register(*arguments, **keywords)
+
+            def unregister(self, *arguments, **keywords):
+                return self.inner.unregister(*arguments, **keywords)
+
+            def get_map(self):
+                return self.inner.get_map()
+
+            def select(self, timeout=None):
+                return self.inner.select(timeout)
+
+            def close(self):
+                self.inner.close()
+                time.sleep(1.6)
+
+        with tempfile.TemporaryDirectory(prefix="nn59-git-slow-selector-close-") as temporary:
+            observer = _GitSourceObserver(
+                Path(temporary), time.monotonic() + 5, selector_factory=SlowClosingSelector
+            )
+            with self.assertRaisesRegex(SourceBindingError, "command deadline exceeded"):
+                observer._run(["version"])
+
+    def test_git_query_detects_test_owned_repository_replacement(self):
+        with tempfile.TemporaryDirectory(prefix="nn59-git-repository-replacement-") as temporary:
+            root = Path(temporary) / "repository"
+            root.mkdir()
+            moved = Path(temporary) / "moved-repository"
+
+            def replace_root_after_spawn(*arguments, **keywords):
+                child = subprocess.Popen(*arguments, **keywords)
+                root.rename(moved)
+                root.mkdir()
+                return child
+
+            observer = _GitSourceObserver(
+                root,
+                time.monotonic() + 5,
+                process_factory=replace_root_after_spawn,
+            )
+            with self.assertRaisesRegex(SourceBindingError, "repository directory changed"):
+                observer._run(["version"])
+
     def test_actual_controller_cleans_setup_and_late_tree_drift(self):
         with tempfile.TemporaryDirectory(prefix="nn59-source-binding-controller-refusals-") as temporary:
             root, _environment, revision = self._owned_repo(temporary)
