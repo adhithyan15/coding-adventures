@@ -43,3 +43,13 @@ in both orders for focused experiments, and retain unchanged/slower cases.
 Do not mistake synthetic accounting cases for corpus timing or a short timing
 sample for a publication-length measurement. This driver invokes only H1;
 PCRE2 is not an H1 search engine.
+
+## Capture retention isolation
+
+A `focused-discard FILE` diagnostic may use the existing regex front end's
+explicit `CaptureMode::Discard` option while leaving the historical H1
+configuration unchanged. Report the selected capture mode beside timings.
+Compare spans before timing: this mode changes the requested output contract,
+so reduced capture work is not an optimization of the capture-preserving API
+and must not be folded into its benchmark figures. Keep zero-group cases as
+controls. Use this to decide whether capture storage deserves further work.
