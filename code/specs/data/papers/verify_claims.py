@@ -46,9 +46,13 @@ def main() -> int:
         claims = json.loads(claims_path.read_text())
         src = registry["sources"][claims["source"]]
         try:
-            blob = read_verified_blob(
-                ROOT / src["local_path"], src["sha256"], src["bytes"]
-            )
+            relative_path = Path(src["local_path"])
+            if relative_path.is_absolute():
+                raise ValueError("source path must be relative to the papers directory")
+            source_path = (ROOT / relative_path).resolve()
+            if not source_path.is_relative_to(ROOT) or not source_path.is_file():
+                raise ValueError("source path must resolve to a file inside the papers directory")
+            blob = read_verified_blob(source_path, src["sha256"], src["bytes"])
         except (OSError, ValueError) as error:
             print(f"FAIL blob {claims['source']}: {error}")
             return 1
