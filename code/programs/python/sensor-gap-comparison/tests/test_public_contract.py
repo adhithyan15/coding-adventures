@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from dataclasses import replace
@@ -344,17 +345,22 @@ def test_public_train_candidate_has_exact_updates_cost_and_only_checkpoint_slots
     assert attempt.parameter_payload_bytes == 72
     assert tuple(slot.step for slot in attempt.checkpoints) == (0, 128, 256)
     assert all(
-        slot.canonical_json_bytes
-        == len(
-            json.dumps(
-                slot.document,
-                sort_keys=True,
-                separators=(",", ":"),
-                allow_nan=False,
-            ).encode("utf-8")
-        )
+        slot.canonical_json_bytes == len(slot.document_json)
+        and isinstance(slot.document_json, bytes)
+        and hashlib.sha256(slot.document_json).hexdigest() == slot.sha256
+        and json.loads(slot.document_json) is not None
+        and json.dumps(
+            json.loads(slot.document_json),
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+        == slot.document_json
+        and slot.parity == "pass"
         for slot in attempt.checkpoints
     )
+    assert attempt.unreached_checkpoint_steps == ()
+    assert attempt.failed_checkpoint_step is None
     assert factory.calls == [("linear", 7)]
 
 
@@ -446,6 +452,114 @@ def test_public_train_candidate_keeps_checkpoint_drift_as_failure():
     )
     assert attempt.status == "failed"
     assert attempt.completed_updates <= attempt.attempted_updates
+
+
+def test_public_train_candidate_reports_failure_cost_bounds_and_unreached_slots():
+    class FailingNetwork:
+        def __init__(self, seed):
+            self.model = DenseNetwork.seeded([8, 1], ["linear"], seed)
+            self.updates = 0
+
+        def train_step(self, inputs, targets, learning_rate):
+            self.updates += 1
+            if self.updates == 5:
+                raise RuntimeError("bounded injected update failure")
+            return self.model.train_step(inputs, targets, learning_rate)
+
+        def predict(self, inputs):
+            return self.model.predict(inputs)
+
+        def to_checkpoint(self):
+            return self.model.to_checkpoint()
+
+    class FailingFactory:
+        def create(self, plan, seed):
+            return FailingNetwork(seed)
+
+    attempt = train_candidate(
+        _manifest().candidates[0],
+        7,
+        ((0.0,) * 8,) * 153,
+        (0.5,) * 153,
+        candidate_factory=FailingFactory(),
+    )
+    assert attempt.status == "failed"
+    assert (attempt.completed_updates, attempt.attempted_updates) == (4, 5)
+    assert (attempt.matrix_macs_lower, attempt.matrix_macs_upper) == (4096, 5120)
+    assert tuple(slot.step for slot in attempt.checkpoints) == (0,)
+    assert attempt.failed_checkpoint_step is None
+    assert attempt.unreached_checkpoint_steps == (128, 256)
+
+
+def test_public_score_accepts_exact_seed_major_key_expansion():
+    base_keys = tuple(("p03", start, offset) for start, steps in ((36, 3), (84, 12), (144, 36)) for offset in range(steps))
+    keys = base_keys * 3
+    errors = (0.25,) * len(keys)
+    request = ScoreInput("validation", "linear", (7, 17, 27), keys, errors)
+    result = score_errors(request)
+    assert result.count == 153
+    assert request.paired_keys[:51] == base_keys
+    assert request.paired_keys[51:102] == base_keys
+    assert request.paired_keys[102:] == base_keys
+    assert result.mae == pytest.approx(0.25, abs=1e-12, rel=0)
+
+
+def test_run_panel_reports_manifest_identity_and_exact_seed_major_score_blocks():
+    scorer = _Scorer()
+    report = _run(scorer=scorer)
+    manifest = _manifest()
+    assert (
+        report.manifest_version,
+        report.source_identity,
+        report.generator_version,
+        report.preprocessing_identity,
+    ) == (
+        manifest.version,
+        manifest.source_identity,
+        manifest.generator_version,
+        manifest.preprocessing_identity,
+    )
+    network_score = next(call for call in scorer.calls if call.family == "tanh4" and call.split == "validation")
+    assert network_score.seeds == (7, 17, 27)
+    assert len(network_score.paired_keys) == 153
+    assert network_score.paired_keys[:51] == network_score.paired_keys[51:102]
+    assert network_score.paired_keys[51:102] == network_score.paired_keys[102:]
+    simple_score = next(call for call in scorer.calls if call.family == "carry-forward" and call.split == "validation")
+    assert simple_score.absolute_errors[:51] == simple_score.absolute_errors[51:102]
+    assert simple_score.absolute_errors[51:102] == simple_score.absolute_errors[102:]
+
+
+def test_run_panel_rejects_malformed_manifest_and_wrong_fixture_order_before_factory():
+    factory = _Factory()
+    manifest = _manifest()
+    with pytest.raises(ValueError):
+        _run(replace(manifest, preprocessing_identity="unknown/v999"), factory=factory)
+    assert factory.calls == []
+
+    def wrong_order(_manifest):
+        return tuple(reversed(_fixtures()))
+
+    with pytest.raises(ValueError):
+        _run(factory=factory, loader=wrong_order)
+    assert factory.calls == []
+
+
+def test_run_panel_uses_exact_validation_tie_break_before_test_scoring():
+    class EqualScorer:
+        def __init__(self):
+            self.calls = []
+
+        def score(self, request):
+            self.calls.append(request)
+            return ScoreSummary(len(request.absolute_errors), 1.0, 1.0)
+
+    scorer = EqualScorer()
+    report = _run(scorer=scorer)
+    assert report.locked_simple_family == "carry-forward"
+    assert report.locked_network_family == "tanh4"
+    assert max(i for i, call in enumerate(scorer.calls) if call.split == "validation") < min(
+        i for i, call in enumerate(scorer.calls) if call.split == "test"
+    )
 
 
 def test_run_panel_projects_label_scrubbed_inputs_and_fits_only_training_rows():
