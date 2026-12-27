@@ -1,0 +1,118 @@
+"""Lazy deterministic rendering of one authored TRAIN family/style shard."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from hashlib import sha256
+from itertools import pairwise
+
+from coding_adventures_test_bootstrap.prng import SplitMix64, fnv1a64
+from image_codec_png import encode_png
+from pixel_container import PixelContainer
+
+from procedural_digits_v1 import (
+    _BACKGROUND,
+    _HEIGHT,
+    _WIDTH,
+    _line_points,
+    _paint,
+)
+from procedural_digits_v1.geometry import family_centerlines
+from procedural_digits_v1.registry import family_split
+
+__all__ = ["ShardRecord", "iter_style_shard", "regenerate_shard_record"]
+
+_STYLE_ID = "upright"
+_VARIANT_COUNT = 10
+
+
+@dataclass(frozen=True, slots=True)
+class ShardRecord:
+    """One bounded TRAIN rendering tied to a family, style, label, and variant."""
+
+    item_id: str
+    family_id: str
+    style_id: str
+    split: str
+    label: int
+    variant: int
+    source_payload: bytes
+    png_bytes: bytes
+    sha256: str
+
+
+def _record(family_id: str, label: int, variant: int) -> ShardRecord:
+    strokes = family_centerlines(family_id, label)
+    item_id = (
+        f"procedural-digits-v1/{family_id}/{_STYLE_ID}/digit-{label}/variant-{variant}"
+    )
+    seed = 0x23849D161B ^ fnv1a64(item_id.encode("ascii"))
+    rng = SplitMix64(seed)
+    shift_x = variant % 5 - 2
+    shift_y = (variant // 5) * 2 - 1
+    width = 1 + rng.bounded(3)
+    image = PixelContainer(_WIDTH, _HEIGHT)
+    for offset in range(0, len(image.data), 4):
+        image.data[offset : offset + 4] = bytes(_BACKGROUND)
+    for stroke in strokes:
+        for start, end in pairwise(stroke):
+            for x, y in _line_points(start, end):
+                _paint(image, x + shift_x, y + shift_y, width)
+    source = bytearray(item_id.encode("ascii"))
+    source.extend(
+        (0, label, variant, shift_x & 0xFF, shift_y & 0xFF, width, len(strokes))
+    )
+    for stroke in strokes:
+        source.append(len(stroke))
+        for x, y in stroke:
+            source.extend((x, y))
+    png = encode_png(image)
+    if len(png) > 4096:
+        raise ValueError("png-size-limit-exceeded")
+    return ShardRecord(
+        item_id,
+        family_id,
+        _STYLE_ID,
+        "train",
+        label,
+        variant,
+        bytes(source),
+        png,
+        sha256(png).hexdigest(),
+    )
+
+
+def iter_style_shard(family_id: str, style_id: str):
+    """Yield one 100-image label-major TRAIN shard without retaining the shard."""
+    if family_split(family_id) != "train" or style_id != _STYLE_ID:
+        raise ValueError("unsupported-train-style-shard")
+    family_centerlines(family_id, 0)
+    for label in range(10):
+        for variant in range(_VARIANT_COUNT):
+            yield _record(family_id, label, variant)
+
+
+def regenerate_shard_record(item_id: str) -> ShardRecord:
+    """Regenerate one shard row from its canonical ID with strict bounds."""
+    if type(item_id) is not str:
+        raise TypeError("item_id must be a built-in string")
+    parts = item_id.split("/")
+    if len(parts) != 5 or parts[0] != "procedural-digits-v1" or parts[2] != _STYLE_ID:
+        raise ValueError("invalid-shard-item-id")
+    family_id, digit_part, variant_part = parts[1], parts[3], parts[4]
+    if not digit_part.startswith("digit-") or not variant_part.startswith("variant-"):
+        raise ValueError("invalid-shard-item-id")
+    try:
+        label, variant = int(digit_part[6:]), int(variant_part[8:])
+    except ValueError as error:
+        raise ValueError("invalid-shard-item-id") from error
+    if (
+        digit_part != f"digit-{label}"
+        or variant_part != f"variant-{variant}"
+        or not 0 <= label < 10
+        or not 0 <= variant < 10
+    ):
+        raise ValueError("invalid-shard-item-id")
+    if family_split(family_id) != "train":
+        raise ValueError("unsupported-train-style-shard")
+    return _record(family_id, label, variant)
