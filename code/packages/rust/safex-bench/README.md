@@ -248,3 +248,13 @@ This diagnostic changes
 neither the span-only H1 baseline nor the production matching APIs. It does
 not establish what a future SafeX cache API would gain. See SAFEX24 for the
 output contract, corpus provenance and measurement limitations.
+
+### Instruction and allocation profiling
+
+`h1_diagnostic one-case FILE INDEX BYTES` checks complete output against
+PikeVM and runs one non-inlined `profiled_search` boundary. BYTES is at most
+1 MiB. External profilers can collect only that function and its callees;
+preparation and output checks stay outside it. Returned-result destruction
+is also outside the boundary. This mode prints counts and indices, never
+raw corpus patterns. Use a separate profiler build with recorded CPU, debug
+and frame-pointer settings; its instruction counts are not native timings.

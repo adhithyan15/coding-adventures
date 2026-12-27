@@ -18,6 +18,22 @@ impl Clock for Monotonic {
 }
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("one-case") {
+        let (Some(path), Some(index), Some(bytes)) = (
+            args.get(2),
+            args.get(3).and_then(|s| s.parse::<usize>().ok()),
+            args.get(4).and_then(|s| s.parse::<usize>().ok()),
+        ) else {
+            eprintln!("usage: h1_diagnostic one-case FILE INDEX BYTES (0..1048576)");
+            std::process::exit(2);
+        };
+        if args.len() != 5 || bytes > 1 << 20 {
+            eprintln!("usage: h1_diagnostic one-case FILE INDEX BYTES (0..1048576)");
+            std::process::exit(2);
+        }
+        one_case(path, index, bytes);
+        return;
+    }
     if args.get(1).map(String::as_str) == Some("accounting") {
         accounting();
         return;
@@ -33,7 +49,7 @@ fn main() {
             | "corpus"
             | "full-corpus"
     ) {
-        eprintln!("usage: h1_diagnostic [accounting | workloads | corpus FILE | full-corpus FILE | profile FILE | capture-profile FILE | focused FILE | focused-discard FILE]");
+        eprintln!("usage: h1_diagnostic [one-case FILE INDEX BYTES | accounting | workloads | corpus FILE | full-corpus FILE | profile FILE | capture-profile FILE | focused FILE | focused-discard FILE]");
         std::process::exit(2);
     }
     if mode == "profile" || mode == "capture-profile" || mode.starts_with("focused") {
@@ -83,6 +99,56 @@ fn main() {
     };
     let result = h1::run(&mut Monotonic(Instant::now()), &config, &corpus);
     println!("{}", serde_json::to_string_pretty(&result).unwrap());
+}
+
+// A stable collection boundary for external profilers. Preparation and oracle
+// checks are deliberately outside. Returned-result destruction is outside too;
+// instruction counts here describe the call, not a caller's entire workload.
+#[inline(never)]
+fn profiled_search(re: &safex_regex::RegexPattern, text: &str) -> Vec<safex_regex::RegexMatch> {
+    use std::hint::black_box;
+    let found = re.find_all(black_box(text)).expect("profiled SafeX search");
+    black_box(found)
+}
+
+fn one_case(path: &str, index: usize, bytes: usize) {
+    use safex_bench::{
+        engines::{bench_options, Pike},
+        inputs::hit_text,
+    };
+    let corpus: Vec<String> = std::fs::read_to_string(path)
+        .expect("candidate file")
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("candidate JSON"))
+        .filter(|v| v["set"] == "fse18-pypi")
+        .map(|v| v["pattern"].as_str().expect("pattern string").to_owned())
+        .collect();
+    assert_eq!(
+        corpus.len(),
+        63343,
+        "verify the historical PyPI candidate file"
+    );
+    let pattern = corpus.get(index).expect("corpus index");
+    let text = hit_text(bytes);
+    let re = safex_regex::compile(pattern, &bench_options()).expect("SafeX compilation");
+    let expected = re.find_all(&text).expect("SafeX output check");
+    let mut pike = Pike::new(pattern).expect("PikeVM compilation");
+    assert_eq!(
+        pike.find_all_captures(&text, false),
+        expected,
+        "full capture agreement before profiling index {index}"
+    );
+    let found = profiled_search(&re, &text);
+    assert_eq!(
+        found, expected,
+        "profiled output agreement at index {index}"
+    );
+    println!(
+        "{}",
+        serde_json::json!({"index":index,"bytes":bytes,
+        "groups":re.translation().slots.len(),"matches":found.len(),
+        "output":"full-captures","weighted_size":re.checked().weighted_size()})
+    );
 }
 
 // Ordinary small inputs exercise success and typed exhaustion independently
