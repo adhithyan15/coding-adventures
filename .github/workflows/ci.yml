@@ -4790,6 +4790,59 @@ jobs:
             throw 'Tracked root Cargo config identity changed after checkout.'
           }
 
+      # ── D174 lease admission: protect the checkout's .git (Windows) ──
+      #
+      # The D174 package lease (code/scripts/warrant_lease_windows.py, used by
+      # rust/vos-sched-fp-bitmap's BUILD_windows) creates its lock directory
+      # inside the Git common directory, which is this checkout's .git, not the
+      # checkout's parent. Before that it refuses a .git whose DACL lets anyone
+      # but the current user, SYSTEM or Administrators delete, rename or rewrite
+      # things in it. Some windows-2025 runners hand the checkout such a grant
+      # by inheritance and others do not, so the build failed by host (#21681).
+      #
+      # So prepare the throwaway runner before the guard runs, on the .git
+      # directory itself and nothing below it:
+      #   - inherited ACEs are removed from .git. The icacls call has no /T, so
+      #     it is not recursive: existing children keep their ACLs, and the lease
+      #     checks only the top directory.
+      #   - explicit full control is set for the three trusted SIDs (the current
+      #     user, SYSTEM and Administrators), replacing any explicit entries those
+      #     three already had.
+      #   - no other principal gains access. Explicit entries held by anyone else
+      #     are left in place, and the lease policy is unchanged and still checks
+      #     the result, so an explicit grant to anyone else is still refused.
+      #
+      # lessons.d/windows-security-fixtures-must-create-metadata-parents-with-
+      # the-required-acl.md (VOS-D196) forbids repairing inherited permissions
+      # after creation. That rule is for test fixtures, which must create their
+      # own directory correctly. Here actions/checkout creates .git, and this
+      # configures the CI host; no test or product code repairs its own ACL.
+      #
+      # The "before" listing is the evidence for which principal held the grant.
+      - name: Protect the Git directory ACL for the D174 lease (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $git = Join-Path $env:GITHUB_WORKSPACE '.git'
+          if (Test-Path -LiteralPath $git -PathType Leaf) {
+            # A linked worktree: .git is a pointer file, so ask Git where the common directory is.
+            $common = [string](& git -C $env:GITHUB_WORKSPACE rev-parse --git-common-dir)
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the Git common directory.' }
+            $git = [IO.Path]::GetFullPath($common, $env:GITHUB_WORKSPACE)
+          }
+          if (-not (Test-Path -LiteralPath $git -PathType Container)) {
+            throw "The Git common directory is not a directory: $git"
+          }
+          $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          Write-Host 'icacls before:'
+          & icacls $git
+          if ($LASTEXITCODE -ne 0) { throw "icacls could not read $git" }
+          & icacls $git /inheritance:r /grant:r "*${sid}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"
+          if ($LASTEXITCODE -ne 0) { throw "icacls could not protect $git" }
+          Write-Host 'icacls after:'
+          & icacls $git
+          if ($LASTEXITCODE -ne 0) { throw "icacls could not read $git" }
+
       # ── Language toolchains (conditional) ───────────────────────
       #
       # Go is always installed — the build tool is written in Go.
