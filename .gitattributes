@@ -132,3 +132,4 @@ code/programs/typescript/web-app-scaffold-generator/CHANGELOG.d/*.md whitespace=
 # Preserve the exact final blank lines of these migrated historical changelog slices.
 code/specs/data/medical-shorthand/source_curriculum/CHANGELOG.d/_meta.md whitespace=-blank-at-eof
 code/specs/data/medical-shorthand/source_curriculum/CHANGELOG.d/00070-ACCEPT-AN-EXPLICIT-AUDITED-DATASET-ADAPTER-FOR-LAYOUT-REPAIR-baeb49e5.md whitespace=-blank-at-eof
+code/specs/data/medical-shorthand/layout_repair/CHANGELOG.d/_meta.md whitespace=-blank-at-eof
