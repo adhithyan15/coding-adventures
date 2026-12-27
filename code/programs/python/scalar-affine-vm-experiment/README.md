@@ -337,6 +337,17 @@ existing descriptor crosslinks, checkpoint restoration and frozen inference are
 reused; observed400-step arithmetic, online/frozen metrics and137/263 continuity
 are checked. This is a fixed NN59 observer, not a trainer or an export command.
 
+### Invocation-owned VM operations
+
+`TrainingRun`, `infer`, and the public CLI accept one frozen `VmOperations`
+value for their compiler, training-step, and forward calls. The default value
+keeps the existing VM functions. Tests can pass fresh recorder closures through
+the same public call path; each invocation owns its event lists and mutation
+options. The CLI does not replace imported VM functions, and its default
+artifact bytes and process output are checked against the instrumented path.
+This is local test instrumentation, not a new runtime service or producer
+qualification.
+
 Each captured command must now carry its exact expected step, compilation and
 forward counts: full `(400, 4, 10)`, checkpoint `(0, 0, 0)`, prefix `(137, 0,
 0)`, resume `(263, 4, 10)`, and infer `(0, 1, 2)`. Source and installed output
