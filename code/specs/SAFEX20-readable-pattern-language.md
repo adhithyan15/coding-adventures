@@ -1187,3 +1187,21 @@ Its UTF-8 byte length must not exceed the compiled VM's `max_input_bytes`;
 check this before scanning it or allocating parsed parts, even when no match
 would use the template. Exceeding it is a typed `InputBytes` runtime error.
 The existing `max_template_parts` limit also covers the final literal part.
+
+### Host parameter admission
+
+External parameter maps have independent input bounds: `max_parameters`
+(default 256 entries), `max_parameter_name_bytes` (default 64 KiB per key), and
+`max_parameter_bytes` (the existing 4 KiB per value). Check map length before
+iteration and key byte lengths before lookup or diagnostic construction.
+Failures are `SFX-PARAM-004` and `SFX-PARAM-005`, respectively. Check value byte
+lengths before linking, cloning, lowering or rendering them; retain
+`SFX-PARAM-002` and the declared name's span when available.
+
+Apply these checks to compile, IR lowering, snippet checking, already-parsed
+pattern compilation and explanation. Map shape is admitted before module
+loading. Explanation returns a typed refusal for a parameter input-budget
+failure before building a report. Unknown bounded parameters remain ordinary
+file diagnostics. Parameter names in messages use the bounded quoted form;
+values are never copied into diagnostics. The admitted map bounds parameter
+diagnostic count, and declared-name lookup uses a borrowed ordered index.
