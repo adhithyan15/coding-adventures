@@ -3849,7 +3849,10 @@
       "safex-vm/src/look.rs": "d0b7b90a798121cd25808941386cdb92b0e64357",
       "safex-regex/src/lib.rs": "c2d2dfedfafba3591b3dec94721a5694cb6e13ee",
       "safex-bench/src/engines.rs": "297bb1fce9959830a39e2ab41939288782e65469",
-      "safex-bench/examples/h1_diagnostic.rs": "ccd5528acfc006d67b65b9bdc30c0b127e65db52"
+      "safex-bench/examples/h1_diagnostic.rs": "ccd5528acfc006d67b65b9bdc30c0b127e65db52",
+      "Cargo.toml": "c27c750f109df36e1a9c317d5d5cdc543dad5edd",
+      "Cargo.lock": "d88cbbf33409acc1a4a82bae96a1d4d1f9b7deca",
+      "safex-bench/Cargo.toml": "585228e2dc209f5c7662bd497e2e7e0c964236d6"
     },
     "binary_sha256": "d8248d6581292edb23df248d98f3e814273f01b6db4cc168da4a747c86f88ed4",
     "features": [
@@ -3873,7 +3876,14 @@
       "no PCRE2 linked or invoked",
       "no held capture/look prototypes in production VM",
       "no whole-graph capability certificate; harness manifest validation remains unresolved"
-    ]
+    ],
+    "registry_versions": {
+      "regex": "1.13.1",
+      "regex-automata": "0.4.18",
+      "regex-syntax": "0.8.11",
+      "serde_json": "1.0.154"
+    },
+    "pikevm_source_sha256": "230f879f05d7d9f868344407064d1e7a05131a13c0c90ab59d5a20f15af0ec56"
   },
   "aggregation": "arithmetic mean of four per-run medians per variant, then per-case ratios; unweighted median across cases",
   "summary": {
