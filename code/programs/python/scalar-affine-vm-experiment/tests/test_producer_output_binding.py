@@ -402,9 +402,15 @@ def _root_identity(root):
 class _GitSourceObserver:
     """Fixed local Git queries; no shell, remote, or mutable generic command API."""
 
-    def __init__(self, root, deadline):
+    def __init__(self, root, deadline, *, selector_factory=None, process_factory=None):
         self.root = root
         self.deadline = deadline
+        if selector_factory is not None and not callable(selector_factory):
+            raise TypeError("source binding selector factory must be callable")
+        if process_factory is not None and not callable(process_factory):
+            raise TypeError("source binding process factory must be callable")
+        self._selector_factory = selectors.DefaultSelector if selector_factory is None else selector_factory
+        self._process_factory = subprocess.Popen if process_factory is None else process_factory
         selected_git = shutil.which("git")
         if selected_git is None:
             raise UnsupportedControllerBinding("source binding Git is unavailable")
@@ -461,7 +467,7 @@ class _GitSourceObserver:
         primary = None
         returncode = None
         try:
-            process = subprocess.Popen(
+            process = self._process_factory(
                 [*prefix, *args],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
@@ -471,7 +477,7 @@ class _GitSourceObserver:
                 bufsize=0,
                 start_new_session=(os.name == "posix"),
             )
-            selector = selectors.DefaultSelector()
+            selector = self._selector_factory()
             stream_limits = {process.stdout: output_limit, process.stderr: 8192}
             captured = {stream: bytearray() for stream in stream_limits}
             for stream in stream_limits:
@@ -1966,6 +1972,90 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
             expired = _GitSourceObserver(root, time.monotonic() - 1)
             with self.assertRaisesRegex(SourceBindingError, "deadline exceeded"):
                 expired._run(["version"])
+
+    def test_selector_close_failure_does_not_skip_owned_pipe_cleanup(self):
+        query_error = RuntimeError("selector query control")
+        close_error = RuntimeError("selector close control")
+        selectors_created = []
+        children = []
+
+        def record_real_process(*arguments, **keywords):
+            child = subprocess.Popen(*arguments, **keywords)
+            children.append(child)
+            return child
+
+        class CloseFailingSelector:
+            def __init__(self):
+                self.streams = []
+                self.close_called = False
+
+            def register(self, fileobj, events, data=None):
+                self.streams.append(fileobj)
+                return None
+
+            def get_map(self):
+                return {index: stream for index, stream in enumerate(self.streams)}
+
+            def select(self, timeout=None):
+                raise query_error
+
+            def close(self):
+                self.close_called = True
+                raise close_error
+
+        def make_selector():
+            selected = CloseFailingSelector()
+            selectors_created.append(selected)
+            return selected
+
+        with tempfile.TemporaryDirectory(prefix="nn59-git-selector-close-") as temporary:
+            root = Path(temporary)
+            positive = _GitSourceObserver(root, time.monotonic() + 5, process_factory=record_real_process)
+            positive_output = positive._run(["version"])
+            positive_child = children[-1]
+            self.assertTrue(positive_output.startswith(b"git version "))
+            self.assertEqual(positive_child.returncode, 0)
+            self.assertTrue(positive_child.stdout.closed)
+            self.assertTrue(positive_child.stderr.closed)
+
+            observer = _GitSourceObserver(
+                root,
+                time.monotonic() + 5,
+                selector_factory=make_selector,
+                process_factory=record_real_process,
+            )
+            observed_error = None
+            try:
+                try:
+                    observer._run(["version"])
+                except BaseException as error:  # noqa: BLE001 - retain the exact query/cleanup error for the pre-cleanup witness
+                    observed_error = error
+                selected = selectors_created[0]
+                child = children[-1]
+                pipe_closed = tuple(stream.closed for stream in selected.streams)
+                witness = {
+                    "query_error_preserved": observed_error is query_error,
+                    "close_error_observed": observed_error is close_error,
+                    "selector_close_called": selected.close_called,
+                    "registered_stream_count": len(selected.streams),
+                    "pipes_closed_before_test_cleanup": pipe_closed,
+                    "child_reaped_before_test_cleanup": child.returncode is not None,
+                }
+                if (
+                    observed_error is not query_error
+                    or not selected.close_called
+                    or len(selected.streams) != 2
+                    or not all(pipe_closed)
+                    or child.returncode is None
+                ):
+                    self.fail("owned Git cleanup failed after selector.close error: " + json.dumps(witness, sort_keys=True))
+            finally:
+                for child in children:
+                    if child.returncode is None:
+                        _clean_probe_process_group(child)
+                    for stream in (child.stdout, child.stderr):
+                        if stream is not None and not stream.closed:
+                            stream.close()
 
     def test_dirty_selected_source_must_refuse_before_setup_or_capture(self):
         with tempfile.TemporaryDirectory(prefix="nn59-source-binding-dirty-") as temporary:
