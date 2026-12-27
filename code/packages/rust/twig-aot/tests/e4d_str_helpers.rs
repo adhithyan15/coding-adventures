@@ -120,6 +120,16 @@ int64_t __gc_register_ref_array_kind(const int64_t *fixed, int64_t fixed_count, 
     (void)fixed; (void)fixed_count; (void)tail_from; return 2;
 }
 
+/* Byte-buffer access belongs to the GC-linked smoke tests. */
+int64_t __gc_load_byte(int64_t base, int64_t index, uint16_t kind, uint16_t empty_kind) {
+    (void)base; (void)index; (void)kind; (void)empty_kind;
+    abort();
+}
+int64_t __gc_store_byte(int64_t base, int64_t index, int64_t value, uint16_t kind, uint16_t empty_kind) {
+    (void)base; (void)index; (void)value; (void)kind; (void)empty_kind;
+    abort();
+}
+
 /* Build a [i64 len][bytes] heap block, the E5/E4-dyn string layout. */
 static int64_t mk(const char *s, int64_t n) {
     char *p = (char *)malloc(8 + (size_t)n);

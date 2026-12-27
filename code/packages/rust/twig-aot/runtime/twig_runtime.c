@@ -620,6 +620,37 @@ int64_t __twig_alloc_bytes(int64_t n) {
     return __gc_alloc_kind(n, (uint16_t)blob_kind);
 }
 
+/* LANG83 byte buffers use dedicated heap kinds. A zero-length buffer still
+ * has a unique live handle: gc-core allocates one physical byte for its
+ * empty kind, but the checked operations never expose that byte. Other
+ * opaque allocations, including native array headers, have different kinds.
+ * The native runtime registers these kinds on its single mutator thread. */
+static uint16_t byte_buffer_kind;
+static uint16_t empty_byte_buffer_kind;
+
+extern int64_t __gc_load_byte(int64_t base, int64_t index, uint16_t kind,
+                             uint16_t empty_kind);
+extern int64_t __gc_store_byte(int64_t base, int64_t index, int64_t value,
+                              uint16_t kind, uint16_t empty_kind);
+
+int64_t __twig_alloc_byte_buffer(int64_t n) {
+    if (n < 0) __twig_trap(1); /* Trap.Bounds */
+    uint16_t *kind = n == 0 ? &empty_byte_buffer_kind : &byte_buffer_kind;
+    if (*kind == 0) *kind = (uint16_t)__gc_register_kind(NULL, 0);
+    return __gc_alloc_kind(n == 0 ? 1 : n, *kind);
+}
+
+int64_t __twig_load_byte(int64_t base, int64_t index) {
+    int64_t result = __gc_load_byte(base, index, byte_buffer_kind, empty_byte_buffer_kind);
+    if (result < 0) __twig_trap((int32_t)-result);
+    return result;
+}
+
+void __twig_store_byte(int64_t base, int64_t index, int64_t value) {
+    int64_t result = __gc_store_byte(base, index, value, byte_buffer_kind, empty_byte_buffer_kind);
+    if (result < 0) __twig_trap((int32_t)-result);
+}
+
 /* __twig_alloc_ref_array_bytes -- like `__twig_alloc_bytes`, but for a
  * LANG-FULL E5 `alloc_array` block whose ELEMENTS themselves carry GC
  * references (a `str`/`any`/`symbol`/`ref<T>` element, each stored as an

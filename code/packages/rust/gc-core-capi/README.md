@@ -166,3 +166,16 @@ Still to come (own PRs):
 cargo build -p gc-core-capi     # produces libgc_core_capi.a
 cargo test  -p gc-core-capi     # host tests exercising the exported ABI
 ```
+
+## Byte-buffer validation
+
+The native runtime supplies dedicated pointer-free kinds to the checked
+byte access ABI. The collector checks the exact base, kind, and index and
+performs the access while holding the heap lock.
+
+`cargo test -p gc-core-capi` runs the ABI unit cases, exhaustive small-buffer
+cases, and seeded index fuzzing against safe slice indexing. Run
+`z3 tests/byte-bounds.smt2` from this package to check the 64-bit address
+arithmetic and the simulator's index predicate. The expected result is
+`unsat`, meaning that no accepted index wraps or leaves a valid allocation.
+The solver assumes the allocation and kind were already validated.

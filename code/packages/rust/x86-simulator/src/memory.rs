@@ -12,6 +12,8 @@
 //!
 //! x86 is little-endian, matching the host byte order we read/write with.
 
+use std::collections::BTreeMap;
+
 use crate::trap::Trap;
 
 /// A flat byte-addressable memory.
@@ -22,6 +24,7 @@ pub struct Memory {
     heap_next: u64,
     heap_end: u64,
     wrapping: bool,
+    byte_buffers: BTreeMap<u64, u64>,
 }
 
 impl Memory {
@@ -32,6 +35,7 @@ impl Memory {
             heap_next: heap_base,
             heap_end,
             wrapping: false,
+            byte_buffers: BTreeMap::new(),
         }
     }
 
@@ -42,6 +46,7 @@ impl Memory {
             heap_next: 0,
             heap_end: 0,
             wrapping: true,
+            byte_buffers: BTreeMap::new(),
         }
     }
 
@@ -117,6 +122,27 @@ impl Memory {
             self.bytes[i + b] = (val >> (8 * b)) as u8;
         }
         Ok(())
+    }
+
+    /// Allocate a tracked byte buffer, distinct even when its length is zero.
+    pub(crate) fn alloc_byte_buffer(&mut self, len: i64) -> Result<u64, Trap> {
+        let len = u64::try_from(len).map_err(|_| Trap::LanguageTrap("Trap.Bounds"))?;
+        let base = self.alloc(len.max(1))?;
+        self.byte_buffers.insert(base, len);
+        Ok(base)
+    }
+
+    /// Resolve a byte-buffer index independently of the flat address space.
+    pub(crate) fn byte_buffer_address(&self, base: u64, index: u64) -> Result<u64, Trap> {
+        if base == 0 {
+            return Err(Trap::LanguageTrap("Trap.Null"));
+        }
+        let len = self.byte_buffers.get(&base).ok_or(Trap::LanguageTrap("Trap.Type"))?;
+        if index >= *len {
+            return Err(Trap::LanguageTrap("Trap.Bounds"));
+        }
+        // The bump allocator checked base + len on allocation.
+        Ok(base + index)
     }
 
     /// The bump-allocator behind `__twig_alloc_bytes(n)` — reserve `n` zeroed

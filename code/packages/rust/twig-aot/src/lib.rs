@@ -1751,7 +1751,7 @@ fn is_machine_scalar(ty: &str) -> bool {
 ///
 /// | builtin        | runtime entry                         | allocates with                         |
 /// |----------------|---------------------------------------|----------------------------------------|
-/// | `alloc_bytes`  | `__twig_alloc_bytes`                  | `__gc_alloc_kind(n, blob_kind)`        |
+/// | `alloc_bytes`  | `__twig_alloc_byte_buffer`             | `__gc_alloc_kind(n, byte_buffer_kind)`        |
 /// | `str_concat`   | `__twig_str_concat`                   | `__twig_alloc_bytes(total + 8)`        |
 /// | `str_slice`    | `__twig_str_slice`                    | `__twig_alloc_bytes(n + 8)`            |
 /// | `input_str`    | `__twig_input_str`                    | `__twig_alloc_bytes(8 + len)`          |
@@ -1805,7 +1805,7 @@ fn produces_heap_word(instr: &jit_core::cir::CIRInstr) -> bool {
 ///
 /// A string buffer is built by `alloc_bytes`, which the string lowering types
 /// `i64` (a pointer is "an integer" to the byte-store ops around it). But the
-/// buffer is a gc-core block (`__gc_alloc_kind(n, blob_kind)`), and `i64` tells
+/// buffer is a gc-core block, and `i64` tells
 /// the backend "never a reference": the buffer's slot, and every `mov` alias of it
 /// (the string variable itself), were left out of the stack map. The conservative
 /// scan does not cover for that — in a frame that has a stack map the walker

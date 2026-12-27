@@ -22,6 +22,7 @@
 //! |---|---|
 //! | `__gc_alloc(n)` | allocate `n` zeroed bytes; returns a real pointer (as `int64`), or `0` on failure/`n<=0` |
 //! | `__gc_alloc_kind(n, kind)` | as above, tagging the object with a `HeapKind` id (for later precise tracing) |
+//! | `__gc_load_byte`, `__gc_store_byte` | checked access to a registered byte-buffer kind, under the heap lock |
 //! | `__gc_collect_roots(roots, count)` | mark from `count` root words at `roots`, sweep; returns objects freed |
 //! | `__gc_collect_region(base, len)` | mark from every candidate pointer in a raw region, sweep; returns objects freed |
 //! | `__gc_collect()` | conservative collect rooted at this thread's live stack + callee-saved registers; returns objects freed |
@@ -128,6 +129,81 @@ pub extern "C" fn __gc_alloc_kind(n: i64, kind: u16) -> i64 {
         unsafe { stack_scan::__gc_collect() };
     }
     with_heap(|h| h.alloc(n as usize, kind) as i64)
+}
+
+// Negative results encode the stable LANG83 trap IDs. Successful byte loads
+// occupy 0..=255, and a successful store returns zero.
+const BYTE_BOUNDS: i64 = -1;
+const BYTE_NULL: i64 = -2;
+const BYTE_TYPE: i64 = -8;
+
+/// Resolve an address to a live byte of an allocation of the requested kind.
+/// The caller keeps the heap locked through the subsequent access.
+fn checked_byte(
+    heap: &FlatHeap,
+    base: i64,
+    index: i64,
+    kind: u16,
+    empty_kind: u16,
+) -> Result<*mut u8, i64> {
+    if base == 0 {
+        return Err(BYTE_NULL);
+    }
+    let addr = usize::try_from(base as u64).map_err(|_| BYTE_TYPE)?;
+    let len = heap.payload_size_at_base(addr).ok_or(BYTE_TYPE)?;
+    let actual_kind = heap.kind_of(addr);
+    if empty_kind != 0 && actual_kind == empty_kind {
+        return Err(BYTE_BOUNDS);
+    }
+    if kind == 0 || actual_kind != kind {
+        return Err(BYTE_TYPE);
+    }
+    let index = usize::try_from(index).map_err(|_| BYTE_BOUNDS)?;
+    if index >= len {
+        return Err(BYTE_BOUNDS);
+    }
+    Ok((addr as *mut u8).wrapping_add(index))
+}
+
+/// Read one byte, or return the negative LANG83 trap ID.
+///
+/// # Safety
+///
+/// Nonzero kind IDs must be the runtime's dedicated pointer-free byte-buffer
+/// kinds. `empty_kind` designates a zero-length buffer with one backing byte.
+#[no_mangle]
+pub unsafe extern "C" fn __gc_load_byte(base: i64, index: i64, kind: u16, empty_kind: u16) -> i64 {
+    with_heap(|heap| match checked_byte(heap, base, index, kind, empty_kind) {
+        // SAFETY: checked_byte validated the live allocation and the heap
+        // remains locked, so collection cannot move or free it.
+        Ok(byte) => i64::from(unsafe { byte.read() }),
+        Err(trap) => trap,
+    })
+}
+
+/// Write the low byte of `value`, or return the negative LANG83 trap ID.
+///
+/// # Safety
+///
+/// Nonzero kind IDs must be the runtime's dedicated pointer-free byte-buffer
+/// kinds. `empty_kind` designates a zero-length buffer with one backing byte.
+#[no_mangle]
+pub unsafe extern "C" fn __gc_store_byte(
+    base: i64,
+    index: i64,
+    value: i64,
+    kind: u16,
+    empty_kind: u16,
+) -> i64 {
+    with_heap(|heap| match checked_byte(heap, base, index, kind, empty_kind) {
+        Ok(byte) => {
+            // SAFETY: checked_byte validated the live allocation and the heap
+            // remains locked. Byte-buffer kinds hold no GC reference fields.
+            unsafe { byte.write(value as u8) };
+            0
+        }
+        Err(trap) => trap,
+    })
 }
 
 /// Register a **reference-field map** for one class of object and return the
