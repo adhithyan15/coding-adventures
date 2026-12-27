@@ -7,8 +7,10 @@ below are labelled controlled LOCAL fixtures, never fresh producer/public proof.
 
 import base64
 import copy
+import gc
 import hashlib
 import json
+import math
 import os
 import random
 import selectors
@@ -21,6 +23,7 @@ import tempfile
 import time
 import tracemalloc
 import unittest
+from dataclasses import FrozenInstanceError, dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest.mock import patch
 
@@ -326,7 +329,557 @@ def _assert_selected_executable_identity(runtime):
         raise ValueError("selected executable identity changed during installed capture")
 
 
-def actual_controller(profile=None, artifact_reference=None, *, source_revision=None, context_provider_factory=None, context_identity_observer=None):
+@dataclass(frozen=True, slots=True)
+class EvidenceItemV1:
+    relative_name: str
+    role: str
+    raw_bytes: bytes
+    byte_length: int
+    sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class CaptureEvidenceV1:
+    format: str
+    items: tuple[EvidenceItemV1, ...]
+
+
+class CaptureRetentionError(RuntimeError):
+    """A bounded local evidence lifecycle failed closed."""
+
+
+class _OriginalFailureResult(unittest.TestResult):
+    """Keep the first underlying test exception for one owned capture."""
+
+    def __init__(self):
+        super().__init__()
+        self.first_exc_info = None
+
+    def addFailure(self, test, err):
+        if self.first_exc_info is None:
+            self.first_exc_info = err
+        super().addFailure(test, err)
+
+    def addError(self, test, err):
+        if self.first_exc_info is None:
+            self.first_exc_info = err
+        super().addError(test, err)
+
+
+class _OwnedCaptureEvidence:
+    """One test-owned root and data-only retainer for one local capture."""
+
+    FORMAT = "NN59-capture-evidence-v1"
+    MAX_BYTES = 64 * 1024 * 1024
+    MAX_ENTRIES = 1024
+    MAX_SECONDS = 10.0
+    NAME_BYTES = 1024
+    NAME_DEPTH = 16
+    ROLE_NAMES = frozenset({"plan", "invocation_ledger", "returned_record", "physical_file"})
+
+    def __init__(
+        self,
+        retainer,
+        *,
+        clock=time.monotonic,
+        max_bytes=MAX_BYTES,
+        max_entries=MAX_ENTRIES,
+        checkpoint=None,
+    ):
+        if not callable(retainer):
+            raise TypeError("owned capture retainer must be callable")
+        if type(max_bytes) is not int or max_bytes <= 0 or type(max_entries) is not int or max_entries <= 0:
+            raise ValueError("owned capture limits must be positive exact integers")
+        if not callable(clock):
+            raise TypeError("owned capture clock must be callable")
+        if checkpoint is not None and not callable(checkpoint):
+            raise TypeError("owned capture checkpoint must be callable when present")
+        self.root = Path(tempfile.mkdtemp(prefix="nn59-owned-capture-"))
+        self._parent_fd = -1
+        self._root_fd = -1
+        self._root_name = self.root.name
+        self._clock = clock
+        self._retainer = retainer
+        self._checkpoint_callback = checkpoint
+        self._finish_active = False
+        self._checkpoint_failed = False
+        self._max_bytes = max_bytes
+        self._max_entries = max_entries
+        self._plan_raw = None
+        self._ledger_raw = None
+        self._ledger_count = 0
+        self._returned_items = ()
+        self._snapshot = None
+        self._state = "PREPARED"
+        self._failure = None
+        self._secondary = ()
+        self._started = None
+        self._visited = 0
+        self._accounted_bytes = 0
+        self._manifest = {}
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        self._parent_fd = os.open(self.root.parent, flags)
+        self._root_fd = os.open(self._root_name, flags, dir_fd=self._parent_fd)
+        root_stat = os.fstat(self._root_fd)
+        if not stat.S_ISDIR(root_stat.st_mode):
+            self._close_descriptors()
+            raise CaptureRetentionError("owned capture root is not a directory")
+        self._root_identity = (root_stat.st_dev, root_stat.st_ino)
+        self._verify_root()
+
+    def set_plan(self, raw):
+        if type(raw) is not bytes or self._plan_raw is not None:
+            raise CaptureRetentionError("owned capture plan must be set once as bytes")
+        self._plan_raw = raw
+
+    def set_ledger(self, rows):
+        if self._ledger_raw is not None or type(rows) is not list:
+            raise CaptureRetentionError("owned invocation ledger must be recorded once")
+        self._ledger_raw = compact_bytes(rows)
+        self._ledger_count = len(rows)
+
+    def set_returned(self, result):
+        if self._returned_items or type(result) is not tuple or len(result) != 5:
+            raise CaptureRetentionError("owned returned-record shape is invalid")
+        observation, full_files, checkpoint, resumed_files, inference = result
+        records = [("returned/observation.json", observation)]
+        if type(full_files) is not dict or type(resumed_files) is not dict:
+            raise CaptureRetentionError("owned returned file maps are invalid")
+        for name, raw in sorted(full_files.items()):
+            records.append(("returned/full-run/" + name, raw))
+        records.append(("returned/checkpoint-137/resume-checkpoint.json", checkpoint))
+        for name, raw in sorted(resumed_files.items()):
+            records.append(("returned/resumed-run/" + name, raw))
+        records.append(("returned/exact-asset-infer/inference-output.json", inference))
+        if any(type(name) is not str or type(raw) is not bytes for name, raw in records):
+            raise CaptureRetentionError("owned returned records must contain exact names and bytes")
+        self._returned_items = tuple(records)
+
+    def _check_budget(self, stage):
+        if self._started is None:
+            return
+        now = self._clock()
+        if type(now) not in (int, float) or isinstance(now, bool) or not math.isfinite(now):
+            raise CaptureRetentionError("retention clock returned an invalid value")
+        elapsed = now - self._started
+        if elapsed < 0 or elapsed > self.MAX_SECONDS:
+            raise CaptureRetentionError("retention exceeded cumulative 10 second budget at " + stage)
+
+    def _checkpoint(self, phase):
+        """Call one private phase-only hook while a finish is in progress."""
+        if self._checkpoint_callback is None or not self._finish_active or self._checkpoint_failed:
+            return
+        try:
+            self._check_budget("before checkpoint " + phase)
+        except BaseException:
+            self._checkpoint_failed = True
+            raise
+        callback_error = None
+        callback_traceback = None
+        callback_result = None
+        try:
+            callback_result = self._checkpoint_callback(phase)
+        except BaseException as error:  # noqa: BLE001 - preserve callback cancellation and its precedence
+            callback_error = error
+            callback_traceback = error.__traceback__
+        budget_error = None
+        try:
+            self._check_budget("after checkpoint " + phase)
+        except BaseException as error:  # noqa: BLE001 - preserve clock cancellation while checking the callback outcome
+            budget_error = error
+        if callback_error is not None:
+            self._checkpoint_failed = True
+            if budget_error is not None:
+                self.note_secondary(budget_error)
+            raise callback_error.with_traceback(callback_traceback)
+        if budget_error is not None:
+            self._checkpoint_failed = True
+            if callback_result is not None:
+                self.note_secondary(CaptureRetentionError("finish checkpoint must return exact None"))
+            raise budget_error
+        if callback_result is not None:
+            self._checkpoint_failed = True
+            raise CaptureRetentionError("finish checkpoint must return exact None")
+
+    def _close_one(self, descriptor):
+        checkpoint_error = None
+        checkpoint_traceback = None
+        try:
+            self._checkpoint("before-descriptor-close")
+        except BaseException as error:  # noqa: BLE001 - always attempt the real descriptor close after callback cancellation
+            checkpoint_error = error
+            checkpoint_traceback = error.__traceback__
+        close_error = None
+        close_traceback = None
+        try:
+            os.close(descriptor)
+        except BaseException as error:  # noqa: BLE001 - preserve callback failure and continue owned-descriptor cleanup
+            close_error = error
+            close_traceback = error.__traceback__
+        if checkpoint_error is not None:
+            if close_error is not None:
+                self.note_secondary(close_error)
+            raise checkpoint_error.with_traceback(checkpoint_traceback)
+        if close_error is not None:
+            raise close_error.with_traceback(close_traceback)
+
+    @staticmethod
+    def _identity(info):
+        return (
+            info.st_dev,
+            info.st_ino,
+            stat.S_IFMT(info.st_mode),
+            info.st_nlink,
+            info.st_size,
+            info.st_mtime_ns,
+            info.st_ctime_ns,
+        )
+
+    def _verify_root(self):
+        if self._parent_fd < 0 or self._root_fd < 0:
+            raise CaptureRetentionError("owned root descriptors are unavailable")
+        by_name = os.stat(self._root_name, dir_fd=self._parent_fd, follow_symlinks=False)
+        by_handle = os.fstat(self._root_fd)
+        if (
+            not stat.S_ISDIR(by_name.st_mode)
+            or not stat.S_ISDIR(by_handle.st_mode)
+            or (by_name.st_dev, by_name.st_ino) != self._root_identity
+            or (by_handle.st_dev, by_handle.st_ino) != self._root_identity
+        ):
+            raise CaptureRetentionError("owned root identity changed")
+
+    @classmethod
+    def _validate_name(cls, name):
+        if type(name) is not str or not name or name.startswith("/") or "\\" in name or "\x00" in name:
+            raise CaptureRetentionError("malformed evidence relative name")
+        parts = name.split("/")
+        if len(parts) > cls.NAME_DEPTH or any(part in ("", ".", "..") for part in parts):
+            raise CaptureRetentionError("malformed evidence relative name")
+        try:
+            encoded = name.encode("utf-8")
+            if len(encoded) > cls.NAME_BYTES or any(len(part.encode("utf-8")) > 255 for part in parts):
+                raise CaptureRetentionError("evidence relative name exceeds its bound")
+        except UnicodeEncodeError as error:
+            raise CaptureRetentionError("evidence relative name is not UTF-8") from error
+        return parts, encoded
+
+    def _reserve_item(self, name, role, raw, items):
+        if role not in self.ROLE_NAMES or type(raw) is not bytes:
+            raise CaptureRetentionError("evidence item has an invalid role or payload")
+        _, name_bytes = self._validate_name(name)
+        if any(item.relative_name == name for item in items):
+            raise CaptureRetentionError("duplicate evidence relative name")
+        metadata_count = sum(item.role != "physical_file" for item in items)
+        used_entries = self._visited + metadata_count
+        if role == "physical_file":
+            # The file already occupied its visited slot; the snapshot row
+            # carries that same entry and must not consume a second slot.
+            if sum(item.role == "physical_file" for item in items) >= self._visited:
+                raise CaptureRetentionError("physical evidence has no visited entry")
+        elif used_entries + 1 > self._max_entries:
+            raise CaptureRetentionError("retention exceeded visited-entry and metadata limit")
+        digest = sha(raw)
+        metadata_bytes = len(name_bytes) + len(role.encode("ascii")) + len(str(len(raw))) + len(digest)
+        total = self._accounted_bytes + len(raw) + metadata_bytes
+        if total > self._max_bytes:
+            raise CaptureRetentionError("retention exceeded cumulative byte and metadata limit")
+        self._accounted_bytes = total
+        items.append(EvidenceItemV1(name, role, raw, len(raw), digest))
+
+    def _read_regular(self, directory_fd, name, relative_name, expected):
+        descriptor = os.open(
+            name,
+            os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0),
+            dir_fd=directory_fd,
+        )
+        try:
+            self._checkpoint("file-opened")
+            before = os.fstat(descriptor)
+            if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or self._identity(before) != self._identity(expected):
+                raise CaptureRetentionError("evidence file identity or type changed")
+            name_bytes = ("physical/" + relative_name).encode("utf-8")
+            overhead = len(name_bytes) + len(b"physical_file") + len(str(before.st_size)) + 64
+            remaining = self._max_bytes - self._accounted_bytes - overhead
+            if remaining < 0 or before.st_size > remaining:
+                raise CaptureRetentionError("evidence file exceeds remaining byte budget")
+            chunks = []
+            total = 0
+            while True:
+                self._check_budget("file read")
+                block = os.read(descriptor, min(65536, remaining - total + 1))
+                if not block:
+                    break
+                total += len(block)
+                if total > remaining:
+                    raise CaptureRetentionError("evidence file exceeded byte budget while reading")
+                chunks.append(block)
+            self._checkpoint("file-read")
+            after = os.fstat(descriptor)
+            if self._identity(before) != self._identity(after) or total != before.st_size:
+                raise CaptureRetentionError("evidence file changed during bounded read")
+            return b"".join(chunks)
+        finally:
+            self._close_one(descriptor)
+
+    def _directory_names(self, directory_fd, stage, remaining):
+        names = []
+        with os.scandir(directory_fd) as entries:
+            for entry in entries:
+                self._check_budget(stage)
+                if len(names) >= remaining:
+                    raise CaptureRetentionError("retention exceeded visited-entry and metadata limit")
+                names.append(entry.name)
+        return sorted(names)
+
+    def _scan_directory(self, directory_fd, prefix, items):
+        metadata_count = sum(item.role != "physical_file" for item in items)
+        remaining = self._max_entries - self._visited - metadata_count
+        names = self._directory_names(directory_fd, "directory enumeration", remaining)
+        self._check_budget("directory enumeration")
+        for name in names:
+            self._check_budget("directory scan")
+            relative = name if not prefix else prefix + "/" + name
+            self._validate_name(relative)
+            self._visited += 1
+            metadata_count = sum(item.role != "physical_file" for item in items)
+            if self._visited + metadata_count > self._max_entries:
+                raise CaptureRetentionError("retention exceeded visited-entry and metadata limit")
+            before = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            self._manifest[relative] = self._identity(before)
+            if stat.S_ISDIR(before.st_mode):
+                child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory_fd)
+                try:
+                    self._checkpoint("scan-directory-opened")
+                    child_before = os.fstat(child)
+                    if self._identity(child_before) != self._identity(before):
+                        raise CaptureRetentionError("evidence directory changed while opening")
+                    self._scan_directory(child, relative, items)
+                    self._checkpoint("scan-directory-finished")
+                    if self._identity(child_before) != self._identity(os.fstat(child)):
+                        raise CaptureRetentionError("evidence directory changed while scanning")
+                finally:
+                    self._close_one(child)
+            elif stat.S_ISREG(before.st_mode) and before.st_nlink == 1:
+                raw = self._read_regular(directory_fd, name, relative, before)
+                self._reserve_item("physical/" + relative, "physical_file", raw, items)
+            else:
+                raise CaptureRetentionError("evidence tree contains a link or nonregular file")
+            self._check_budget("directory entry")
+
+    def _verify_manifest(self):
+        seen = set()
+
+        def visit(directory_fd, prefix):
+            metadata_count = sum(item.role != "physical_file" for item in self._snapshot.items)
+            remaining = self._max_entries - len(seen) - metadata_count
+            names = self._directory_names(directory_fd, "manifest verification", remaining)
+            for name in names:
+                relative = name if not prefix else prefix + "/" + name
+                self._validate_name(relative)
+                info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                if self._manifest.get(relative) != self._identity(info):
+                    raise CaptureRetentionError("owned evidence tree changed after collection")
+                seen.add(relative)
+                if stat.S_ISDIR(info.st_mode):
+                    child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory_fd)
+                    try:
+                        self._checkpoint("verify-directory-opened")
+                        if self._identity(os.fstat(child)) != self._identity(info):
+                            raise CaptureRetentionError("owned directory changed before cleanup")
+                        visit(child, relative)
+                    finally:
+                        self._close_one(child)
+                elif not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    raise CaptureRetentionError("owned evidence tree contains a link or nonregular file")
+
+        visit(self._root_fd, "")
+        if seen != set(self._manifest):
+            raise CaptureRetentionError("owned evidence tree entries changed after collection")
+
+    def _remove_tree(self, directory_fd, prefix):
+        names = self._directory_names(directory_fd, "owned cleanup enumeration", len(self._manifest))
+        for name in names:
+            self._check_budget("owned cleanup")
+            relative = name if not prefix else prefix + "/" + name
+            self._checkpoint("before-cleanup-entry")
+            info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            if self._manifest.get(relative) != self._identity(info):
+                raise CaptureRetentionError("owned entry changed during cleanup")
+            if stat.S_ISDIR(info.st_mode):
+                child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory_fd)
+                try:
+                    self._checkpoint("cleanup-directory-opened")
+                    if self._identity(os.fstat(child)) != self._identity(info):
+                        raise CaptureRetentionError("owned directory changed during cleanup open")
+                    self._remove_tree(child, relative)
+                finally:
+                    self._close_one(child)
+                os.rmdir(name, dir_fd=directory_fd)
+            elif stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+                descriptor = os.open(
+                    name,
+                    os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0),
+                    dir_fd=directory_fd,
+                )
+                try:
+                    self._checkpoint("cleanup-file-opened")
+                    if self._identity(os.fstat(descriptor)) != self._identity(info):
+                        raise CaptureRetentionError("owned file changed during cleanup")
+                finally:
+                    self._close_one(descriptor)
+                os.unlink(name, dir_fd=directory_fd)
+            else:
+                raise CaptureRetentionError("owned cleanup refused a link or nonregular file")
+            self._check_budget("owned cleanup")
+
+    def _close_descriptors(self):
+        first_error = None
+        first_traceback = None
+        for field in ("_root_fd", "_parent_fd"):
+            descriptor = getattr(self, field)
+            if descriptor >= 0:
+                try:
+                    self._close_one(descriptor)
+                except BaseException as error:  # noqa: BLE001 - close the other owned descriptor and retain the first failure
+                    if first_error is None:
+                        first_error = error
+                        first_traceback = error.__traceback__
+                    else:
+                        self.note_secondary(error)
+                finally:
+                    setattr(self, field, -1)
+        if first_error is not None:
+            raise first_error.with_traceback(first_traceback)
+
+    def _hold(self, error):
+        self._state = "HELD"
+        self._failure = error
+        self.note_secondary(error)
+        try:
+            self._close_descriptors()
+        except BaseException as close_error:  # noqa: BLE001 - preserve the original lifecycle error over close cancellation
+            self.note_secondary(close_error)
+
+    def note_secondary(self, error):
+        summary = type(error).__name__ + ": " + str(error)
+        self._secondary = (*self._secondary, summary[:512])
+
+    def _make_snapshot(self):
+        if type(self._plan_raw) is not bytes or type(self._ledger_raw) is not bytes or self._ledger_count < 1:
+            raise CaptureRetentionError("retention plan or invocation ledger is missing")
+        items = []
+        self._accounted_bytes = len(self.FORMAT.encode("ascii"))
+        self._reserve_item("capture/plan.json", "plan", self._plan_raw, items)
+        self._reserve_item("capture/invocation-ledger.json", "invocation_ledger", self._ledger_raw, items)
+        for name, raw in self._returned_items:
+            self._reserve_item(name, "returned_record", raw, items)
+        self._verify_root()
+        self._scan_directory(self._root_fd, "", items)
+        physical = {
+            item.relative_name: item.raw_bytes
+            for item in items
+            if item.role == "physical_file"
+        }
+        required_physical = {}
+        for name, raw in self._returned_items:
+            if name == "returned/observation.json":
+                continue
+            if name.startswith("returned/full-run/"):
+                target = "physical/runs/full-run/" + name.removeprefix("returned/full-run/")
+            elif name == "returned/checkpoint-137/resume-checkpoint.json":
+                target = "physical/runs/checkpoint-137/resume-checkpoint.json"
+            elif name.startswith("returned/resumed-run/"):
+                target = "physical/runs/resumed-run/" + name.removeprefix("returned/resumed-run/")
+            elif name == "returned/exact-asset-infer/inference-output.json":
+                target = "physical/exact-asset-infer/inference-output.json"
+            else:
+                raise CaptureRetentionError("returned evidence name has no physical binding")
+            required_physical[target] = raw
+        if any(physical.get(name) != raw for name, raw in required_physical.items()):
+            raise CaptureRetentionError("returned evidence differs from its physical file")
+        return CaptureEvidenceV1(self.FORMAT, tuple(sorted(items, key=lambda item: item.relative_name)))
+
+    def finish(self):
+        if self._state == "CLOSED":
+            return self._snapshot
+        if self._state != "PREPARED":
+            raise self._failure or CaptureRetentionError("owned evidence is already held")
+        self._finish_active = True
+        try:
+            self._started = self._clock()
+            self._check_budget("start")
+            self._verify_root()
+            snapshot = self._make_snapshot()
+            self._snapshot = snapshot
+            self._state = "SNAPSHOT_FROZEN"
+            self._verify_root()
+            self._verify_manifest()
+            self._check_budget("before acknowledgment")
+            acknowledgment = self._retainer(snapshot)
+            self._check_budget("after acknowledgment")
+            if acknowledgment is not True:
+                raise CaptureRetentionError("retainer did not return exact True acknowledgment")
+            self._state = "ACKNOWLEDGED"
+            self._verify_root()
+            self._verify_manifest()
+            self._remove_tree(self._root_fd, "")
+            self._verify_root()
+            root_descriptor = self._root_fd
+            self._root_fd = -1
+            self._close_one(root_descriptor)
+            os.rmdir(self._root_name, dir_fd=self._parent_fd)
+            self._check_budget("after cleanup")
+            self._state = "CLOSED"
+            self._close_descriptors()
+            return snapshot
+        except BaseException as error:
+            self._hold(error)
+            raise
+        finally:
+            self._finish_active = False
+
+    def close(self):
+        if self._state == "CLOSED":
+            return
+        if self._state == "HELD":
+            raise self._failure or CaptureRetentionError("owned evidence is held")
+        raise CaptureRetentionError("owned evidence cannot close before acknowledgment")
+
+
+def _run_local_check_and_retain(plan_raw, capture, outer_check=run_local_producer_output_check):
+    """Run the outer oracle once, then acknowledge once, preserving its error."""
+    owner = capture.evidence_owner
+    try:
+        admitted = outer_check(plan_raw, capture=capture)
+    finally:
+        primary = sys.exc_info()
+        if primary[0] is not None:
+            if isinstance(primary[1], Exception):
+                # Finish after an ordinary oracle error, then preserve it even
+                # if retention or cleanup raises a secondary exception.
+                try:
+                    owner.finish()
+                finally:
+                    raise primary[1].with_traceback(primary[2])
+            # Process interruption is not a completed oracle outcome, so it
+            # leaves the prepared root held with no partial acknowledgment.
+            owner._hold(primary[1])
+            raise primary[1].with_traceback(primary[2])
+    owner.finish()
+    return admitted
+
+def actual_controller(
+    profile=None,
+    artifact_reference=None,
+    *,
+    source_revision=None,
+    context_provider_factory=None,
+    context_identity_observer=None,
+    mutate_full_run_update=False,
+    evidence_retainer=None,
+    precleanup_witness=None,
+    corrupt_returned_observation=False,
+):
     if profile is not None:
         return installed_controller(profile, artifact_reference)
     revision = source_revision if source_revision is not None else os.environ.get("NN59_LOCAL_SOURCE_REVISION")
@@ -334,9 +887,17 @@ def actual_controller(profile=None, artifact_reference=None, *, source_revision=
         raise AssertionError("controller must supply exact local source revision")
     original_context = cli_tests._context
     case = cli_tests.PublicLifecycleCliTests(TESTS[0].split(".")[-1])
-    case.setUp()
-    cleanup = case.doCleanups
-    case.doCleanups = lambda: None
+    owner = _OwnedCaptureEvidence(evidence_retainer) if evidence_retainer is not None else None
+    if owner is None:
+        case.setUp()
+        cleanup = case.doCleanups
+        case.doCleanups = lambda: None
+    else:
+        case.root = owner.root
+        case.run_root = case.root / "runs"
+        case.run_root.mkdir()
+        case.physical_invocations = []
+        cleanup = owner.close
     case.setUp = lambda: None
     case.tearDown = lambda: None
     contexts = {}
@@ -406,10 +967,67 @@ def actual_controller(profile=None, artifact_reference=None, *, source_revision=
         "test_origins": origins,
         "commands": [{"command_id": name, "argv": argv, "cwd_id": "nn59-root"} for name, argv in zip(names, commands, strict=True)],
     }
+    if owner is not None:
+        owner.set_plan(compact_bytes(plan))
     invocations = []
+
+    def emit_precleanup_witness(result=None):
+        if precleanup_witness is None or not invocations:
+            return
+        invocation = invocations[0]
+        asset_name = "runs/full-run/vm-state.json"
+        asset = case.root / asset_name
+        raw_asset = asset.read_bytes()
+        physical = []
+        for path in sorted(case.root.rglob("*")):
+            relative = path.relative_to(case.root).as_posix()
+            info = path.lstat()
+            if stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+                raw = path.read_bytes()
+                physical.append((relative, "regular", len(raw), sha(raw)))
+            else:
+                physical.append((relative, "nonregular", stat.S_IFMT(info.st_mode), info.st_nlink))
+        failure_test_id = ""
+        fraction_oracle_failure = False
+        if result is not None:
+            failure_test_id = (
+                result.failures[0][0].id()
+                if result.failures
+                else result.errors[0][0].id()
+                if result.errors
+                else "test did not run exactly once"
+            )
+            failure_text = result.failures[0][1] if result.failures else ""
+            fraction_oracle_failure = (
+                failure_test_id.endswith("test_train_resume_and_offline_inference_match_independent_oracles")
+                and "assertAlmostEqual" in failure_text
+            )
+        ledger_row = (
+            ("command_id", "full"),
+            ("returncode", invocation["returncode"]),
+            ("step_count", len(invocation["steps"])),
+            ("compile_count", len(invocation["compilations"])),
+            ("forward_count", len(invocation["forwards"])),
+        )
+        precleanup_witness(
+            (
+                ("ledger_row", ledger_row),
+                ("ledger_sha256", sha(compact_bytes(invocations))),
+                ("asset_name", asset_name),
+                ("asset_bytes", len(raw_asset)),
+                ("asset_sha256", sha(raw_asset)),
+                ("completed_child_return_codes", tuple(row["returncode"] for row in invocations)),
+                ("physical_manifest", tuple(physical)),
+                ("failure_test_id", failure_test_id),
+                ("fraction_oracle_failure", fraction_oracle_failure),
+            )
+        )
+
     invoke = case._invoke
 
     def observe(argv, **options):
+        if mutate_full_run_update and argv == commands[0]:
+            options = {**options, "mutate_first_update": True}
         process, steps = invoke(argv, **options)
         invocations.append(
             {
@@ -431,9 +1049,13 @@ def actual_controller(profile=None, artifact_reference=None, *, source_revision=
         if raw != compact_bytes(plan):
             raise AssertionError("controller command plan changed")
         try:
-            result = unittest.TestResult()
+            result = _OriginalFailureResult() if owner is not None else unittest.TestResult()
             case.run(result)
             if result.testsRun != 1 or result.errors or result.failures:
+                emit_precleanup_witness(result)
+                if owner is not None and result.first_exc_info is not None:
+                    _, exception, traceback = result.first_exc_info
+                    raise exception.with_traceback(traceback)
                 raise AssertionError((result.testsRun, result.errors, result.failures))
             full = case.run_root / "full-run"
             process, _ = case._invoke([*commands[-1][:-1], sha((full / "inventory.json").read_bytes())], instrumented=True)
@@ -461,12 +1083,22 @@ def actual_controller(profile=None, artifact_reference=None, *, source_revision=
                 read_ten(case.run_root / "resumed-run"),
                 (case.root / "exact-asset-infer/inference-output.json").read_bytes(),
             )
+            if corrupt_returned_observation:
+                output = (output[0] + b" ", *output[1:])
+            if owner is not None:
+                owner.set_returned(output)
+            emit_precleanup_witness()
             captured.append(output)
             return output
         finally:
-            cleanup()
+            if owner is None:
+                cleanup()
+            else:
+                owner.set_ledger(invocations)
 
     capture.close = cleanup
+    capture.evidence_retainer = evidence_retainer
+    capture.evidence_owner = owner
     return plan, capture, captured
 
 
@@ -1071,6 +1703,174 @@ class CapturedProducerOutputTests(unittest.TestCase):
         self.assertIsNone(self.admission["evidence_commit"])
         self.assertEqual(len(self.admission["payloads"]), 10)
 
+    def test_failed_full_run_has_precleanup_witness_and_retained_snapshot(self):
+        if not self.live_capture:
+            self.skipTest("fresh source output capture requires the POSIX pinned-directory adapter")
+
+        witnesses = []
+        retained = []
+
+        def retain(snapshot):
+            retained.append(snapshot)
+            return True
+
+        plan, callback, _ = actual_controller(
+            mutate_full_run_update=True,
+            evidence_retainer=retain,
+            precleanup_witness=witnesses.append,
+        )
+        self.assertIs(callback.evidence_retainer, retain)
+        with self.assertRaises(AssertionError):
+            _run_local_check_and_retain(compact_bytes(plan), callback)
+
+        self.assertEqual(len(witnesses), 1)
+        witness = dict(witnesses[0])
+        ledger_row = dict(witness["ledger_row"])
+        self.assertEqual(ledger_row["command_id"], "full")
+        self.assertEqual(ledger_row["returncode"], 0)
+        self.assertEqual(ledger_row["step_count"], 400)
+        self.assertTrue(witness["completed_child_return_codes"])
+        self.assertTrue(all(type(code) is int for code in witness["completed_child_return_codes"]))
+        self.assertTrue(all(code == 0 for code in witness["completed_child_return_codes"]))
+        self.assertTrue(witness["failure_test_id"].endswith("test_train_resume_and_offline_inference_match_independent_oracles"))
+        self.assertIs(witness["fraction_oracle_failure"], True)
+        self.assertEqual(witness["asset_name"], "runs/full-run/vm-state.json")
+        self.assertGreater(witness["asset_bytes"], 0)
+        self.assertRegex(witness["asset_sha256"], r"^[0-9a-f]{64}$")
+
+        # This is the intended pre-fix failure: the actual Fraction oracle and
+        # physical-output witness succeeded, but old cleanup delivered no data.
+        self.assertEqual(len(retained), 1, "the failed capture must acknowledge exactly one frozen evidence snapshot")
+        snapshot = retained[0]
+        self.assertEqual(snapshot.format, "NN59-capture-evidence-v1")
+        self.assertIs(type(snapshot.items), tuple)
+        items = {item.relative_name: item for item in snapshot.items}
+        asset_item = items["physical/runs/full-run/vm-state.json"]
+        ledger_item = items["capture/invocation-ledger.json"]
+        self.assertEqual(asset_item.role, "physical_file")
+        self.assertEqual(len(asset_item.raw_bytes), witness["asset_bytes"])
+        self.assertEqual(sha(asset_item.raw_bytes), witness["asset_sha256"])
+        self.assertEqual(ledger_item.role, "invocation_ledger")
+        self.assertEqual(sha(ledger_item.raw_bytes), witness["ledger_sha256"])
+
+    def test_success_and_outer_checker_failure_retain_exact_snapshot_once(self):
+        if not self.live_capture:
+            self.skipTest("fresh source output capture requires the POSIX pinned-directory adapter")
+
+        for corrupt in (False, True):
+            with self.subTest(corrupt_returned_observation=corrupt):
+                witnesses = []
+                retained = []
+
+                def retain(snapshot, retained=retained):
+                    retained.append(snapshot)
+                    return True
+
+                plan, callback, returned = actual_controller(
+                    evidence_retainer=retain,
+                    precleanup_witness=witnesses.append,
+                    corrupt_returned_observation=corrupt,
+                )
+                if corrupt:
+                    with self.assertRaises(ValueError):
+                        _run_local_check_and_retain(compact_bytes(plan), callback)
+                else:
+                    admission = json.loads(_run_local_check_and_retain(compact_bytes(plan), callback))
+                    self.assertEqual(admission["status"], "LOCAL_DEVELOPMENT")
+                    self.assertIs(admission["publishable"], False)
+                self.assertEqual(len(witnesses), 1)
+                self.assertEqual(len(returned), 1)
+                self.assertEqual(len(retained), 1)
+                snapshot = retained[0]
+                names = tuple(item.relative_name for item in snapshot.items)
+                self.assertEqual(names, tuple(sorted(names)))
+                self.assertEqual(len(names), len(set(names)))
+                witness = dict(witnesses[0])
+                physical_names = {
+                    "physical/" + row[0]
+                    for row in witness["physical_manifest"]
+                    if row[1] == "regular"
+                }
+                _, full_files, _, resumed_files, _ = returned[0]
+                returned_names = {
+                    "returned/observation.json",
+                    *("returned/full-run/" + name for name in full_files),
+                    "returned/checkpoint-137/resume-checkpoint.json",
+                    *("returned/resumed-run/" + name for name in resumed_files),
+                    "returned/exact-asset-infer/inference-output.json",
+                }
+                expected = {
+                    "capture/plan.json",
+                    "capture/invocation-ledger.json",
+                    *physical_names,
+                    *returned_names,
+                }
+                self.assertEqual(set(names), expected)
+                item_map = {item.relative_name: item for item in snapshot.items}
+                self.assertFalse(hasattr(snapshot, "root"))
+                expected_ledger = json.loads(item_map["capture/invocation-ledger.json"].raw_bytes)
+                self.assertTrue(expected_ledger)
+                for row in expected_ledger:
+                    self.assertEqual(
+                        set(row),
+                        {"argv", "returncode", "stdout", "stderr", "steps", "compilations", "forwards"},
+                    )
+                for relative, kind, byte_count, digest in witness["physical_manifest"]:
+                    if kind != "regular":
+                        continue
+                    item = item_map["physical/" + relative]
+                    self.assertEqual(len(item.raw_bytes), byte_count)
+                    self.assertEqual(sha(item.raw_bytes), digest)
+                output = returned[0]
+                exact_returned = {
+                    "returned/observation.json": output[0],
+                    **{"returned/full-run/" + name: raw for name, raw in output[1].items()},
+                    "returned/checkpoint-137/resume-checkpoint.json": output[2],
+                    **{"returned/resumed-run/" + name: raw for name, raw in output[3].items()},
+                    "returned/exact-asset-infer/inference-output.json": output[4],
+                }
+                for name, raw in exact_returned.items():
+                    self.assertEqual(item_map[name].raw_bytes, raw)
+                asset_name = "physical/runs/full-run/vm-state.json"
+                observed_asset = next(
+                    row for row in witness["physical_manifest"] if row[0] == "runs/full-run/vm-state.json"
+                )
+                self.assertEqual(len(item_map[asset_name].raw_bytes), observed_asset[2])
+                self.assertEqual(item_map[asset_name].sha256, observed_asset[3])
+                if corrupt:
+                    self.assertTrue(item_map["returned/observation.json"].raw_bytes.endswith(b" "))
+                self.assertFalse(callback.evidence_owner.root.exists())
+                callback.close()
+                self.assertEqual(len(retained), 1)
+
+    def test_fraction_oracle_exception_stays_primary_when_retainer_throws(self):
+        if not self.live_capture:
+            self.skipTest("fresh source output capture requires the POSIX pinned-directory adapter")
+
+        witnesses = []
+        attempted = []
+
+        def broken_retainer(snapshot):
+            attempted.append(snapshot)
+            raise RuntimeError("retainer refused the snapshot")
+
+        plan, callback, _ = actual_controller(
+            mutate_full_run_update=True,
+            evidence_retainer=broken_retainer,
+            precleanup_witness=witnesses.append,
+        )
+        with self.assertRaises(AssertionError) as failure:
+            _run_local_check_and_retain(compact_bytes(plan), callback)
+        self.assertEqual(len(witnesses), 1)
+        self.assertIs(dict(witnesses[0])["fraction_oracle_failure"], True)
+        self.assertEqual(dict(dict(witnesses[0])["ledger_row"])["returncode"], 0)
+        self.assertEqual(len(attempted), 1)
+        self.assertEqual(callback.evidence_owner._state, "HELD")
+        self.assertTrue(callback.evidence_owner.root.is_dir())
+        self.assertEqual(len(callback.evidence_owner._secondary), 1)
+        self.assertIn("retainer refused", callback.evidence_owner._secondary[0])
+        self.assertIsInstance(failure.exception, AssertionError)
+
     def test_every_observed_arithmetic_field_matches_independent_fraction_oracle(self):
         actual = json.loads(self.actual[0])["commands"][0]["steps"]
         expected = cli_tests._fraction_steps(400)
@@ -1379,6 +2179,821 @@ class CapturedProducerOutputTests(unittest.TestCase):
             out = json.loads(run_local_producer_output_check(compact_bytes(self.plan), capture=lambda _, edit=edit: self.changed(edit)))
             self.assertEqual(out["status"], "LOCAL_DEVELOPMENT")
             self.assertFalse(out["producer_qualified"])
+
+
+class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
+    @staticmethod
+    def _owner(retainer, *, clock=time.monotonic, max_bytes=_OwnedCaptureEvidence.MAX_BYTES, max_entries=_OwnedCaptureEvidence.MAX_ENTRIES, checkpoint=None):
+        owner = _OwnedCaptureEvidence(
+            retainer,
+            clock=clock,
+            max_bytes=max_bytes,
+            max_entries=max_entries,
+            checkpoint=checkpoint,
+        )
+        owner.set_plan(b"plan")
+        owner.set_ledger([{"command_id": "full", "returncode": 0}])
+        return owner
+
+    @staticmethod
+    def _required_bytes(plan, ledger, physical, physical_name="physical/payload.bin"):
+        format_bytes = len(_OwnedCaptureEvidence.FORMAT.encode("ascii"))
+        rows = (
+            ("capture/plan.json", "plan", plan),
+            ("capture/invocation-ledger.json", "invocation_ledger", ledger),
+            (physical_name, "physical_file", physical),
+        )
+        return format_bytes + sum(
+            len(raw) + len(name.encode("utf-8")) + len(role.encode("ascii")) + len(str(len(raw))) + 64
+            for name, role, raw in rows
+        )
+
+    def test_exact_snapshot_and_repeat_close_are_data_only_and_idempotent(self):
+        calls = []
+
+        def retain(snapshot):
+            calls.append(snapshot)
+            return True
+
+        owner = self._owner(retain)
+        (owner.root / "runs" / "full-run").mkdir(parents=True)
+        asset = owner.root / "runs" / "full-run" / "vm-state.json"
+        asset.write_bytes(b"exact physical asset")
+        (owner.root / "runs" / "checkpoint-137").mkdir(parents=True)
+        (owner.root / "runs" / "checkpoint-137" / "resume-checkpoint.json").write_bytes(b"checkpoint")
+        (owner.root / "runs" / "resumed-run").mkdir(parents=True)
+        (owner.root / "runs" / "resumed-run" / "report.json").write_bytes(b"resumed")
+        (owner.root / "exact-asset-infer").mkdir()
+        (owner.root / "exact-asset-infer" / "inference-output.json").write_bytes(b"inference")
+        (owner.root / "instrument-sidecar.json").write_bytes(b"sidecar")
+        owner.set_returned(
+            (
+                b"observation",
+                {"vm-state.json": b"exact physical asset"},
+                b"checkpoint",
+                {"report.json": b"resumed"},
+                b"inference",
+            )
+        )
+        snapshot = owner.finish()
+        expected = {
+            "capture/plan.json",
+            "capture/invocation-ledger.json",
+            "returned/observation.json",
+            "returned/full-run/vm-state.json",
+            "returned/checkpoint-137/resume-checkpoint.json",
+            "returned/resumed-run/report.json",
+            "returned/exact-asset-infer/inference-output.json",
+            "physical/runs/full-run/vm-state.json",
+            "physical/runs/checkpoint-137/resume-checkpoint.json",
+            "physical/runs/resumed-run/report.json",
+            "physical/exact-asset-infer/inference-output.json",
+            "physical/instrument-sidecar.json",
+        }
+        names = tuple(item.relative_name for item in snapshot.items)
+        self.assertEqual(set(names), expected)
+        self.assertEqual(names, tuple(sorted(names)))
+        self.assertEqual(len(names), len(set(names)))
+        physical = next(item for item in snapshot.items if item.relative_name == "physical/runs/full-run/vm-state.json")
+        self.assertEqual(physical.raw_bytes, b"exact physical asset")
+        self.assertEqual(physical.byte_length, len(physical.raw_bytes))
+        self.assertEqual(physical.sha256, sha(physical.raw_bytes))
+        with self.assertRaises(FrozenInstanceError):
+            snapshot.format = "mutable"
+        with self.assertRaises(FrozenInstanceError):
+            physical.raw_bytes = b"mutable"
+        self.assertFalse(hasattr(snapshot, "root"))
+        self.assertFalse(hasattr(snapshot, "path"))
+        self.assertFalse(hasattr(snapshot, "fd"))
+        self.assertIs(calls[0], snapshot)
+        self.assertIs(owner.finish(), snapshot)
+        owner.close()
+        owner.close()
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(owner.root.exists())
+
+    def test_bad_acknowledgments_hold_root_without_retry_or_finalizer_cleanup(self):
+        for mode in ("false", "integer", "none", "raise"):
+            with self.subTest(mode=mode):
+                calls = []
+
+                def retain(snapshot, calls=calls, mode=mode):
+                    calls.append(snapshot)
+                    if mode == "false":
+                        return False
+                    if mode == "integer":
+                        return 1
+                    if mode == "raise":
+                        raise RuntimeError("retainer unavailable")
+                    return None
+
+                owner = self._owner(retain)
+                held_path = owner.root
+                (held_path / "payload.bin").write_bytes(b"held")
+                error_type = RuntimeError if mode == "raise" else CaptureRetentionError
+                with self.assertRaises(error_type):
+                    owner.finish()
+                self.assertTrue(held_path.is_dir())
+                self.assertEqual(len(calls), 1)
+                with self.assertRaises(error_type):
+                    owner.finish()
+                with self.assertRaises(error_type):
+                    owner.close()
+                del owner
+                gc.collect()
+                self.assertTrue(held_path.is_dir())
+                self.assertEqual(len(calls), 1)
+
+    def test_changed_root_links_nonregular_and_malformed_name_hold_without_ack(self):
+        for mode in (
+            "replacement",
+            "symlink",
+            "hardlink",
+            "fifo",
+            "malformed",
+            "missing-returned",
+            "mismatched-returned",
+        ):
+            with self.subTest(mode=mode):
+                calls = []
+                owner = self._owner(lambda snapshot, calls=calls: calls.append(snapshot) or True)
+                (owner.root / "payload.bin").write_bytes(b"owned")
+                held_path = owner.root
+                replacement_marker = None
+                if mode == "replacement":
+                    original = held_path.with_name(held_path.name + "-original")
+                    held_path.rename(original)
+                    held_path.mkdir()
+                    replacement_marker = held_path / "foreign.txt"
+                    replacement_marker.write_bytes(b"foreign")
+                elif mode == "symlink":
+                    os.symlink("/dev/null", held_path / "link")
+                elif mode == "hardlink":
+                    os.link(held_path / "payload.bin", held_path / "alias.bin")
+                elif mode == "fifo":
+                    os.mkfifo(held_path / "pipe")
+                elif mode == "malformed":
+                    owner.set_returned((b"obs", {"../escape": b"bad"}, b"checkpoint", {}, b"infer"))
+                else:
+                    full_run = held_path / "runs" / "full-run"
+                    full_run.mkdir(parents=True)
+                    if mode == "mismatched-returned":
+                        (full_run / "vm-state.json").write_bytes(b"different")
+                    owner.set_returned((b"obs", {"vm-state.json": b"expected"}, b"checkpoint", {}, b"infer"))
+                with self.assertRaises(CaptureRetentionError):
+                    owner.finish()
+                self.assertEqual(calls, [])
+                self.assertTrue(held_path.exists())
+                if replacement_marker is not None:
+                    self.assertEqual(replacement_marker.read_bytes(), b"foreign")
+
+        invalid_names = (
+            "",
+            "../escape",
+            "nested//empty",
+            "nested/./dot",
+            "nested\\windows",
+            "bad\x00name",
+            "é" * 513,
+            "x" * 256,
+            "\udcff",
+            "/absolute",
+            "/".join(["part"] * 17),
+        )
+        for invalid_name in invalid_names:
+            with self.subTest(invalid_relative_name=invalid_name[:24]):
+                calls = []
+                owner = self._owner(lambda snapshot, calls=calls: calls.append(snapshot) or True)
+                owner.set_returned((b"obs", {invalid_name: b"bad"}, b"checkpoint", {}, b"infer"))
+                with self.assertRaises(CaptureRetentionError):
+                    owner.finish()
+                self.assertEqual(calls, [])
+                self.assertTrue(owner.root.is_dir())
+
+    def test_narrow_byte_entry_and_elapsed_boundaries_are_exact(self):
+        plan = b"plan"
+        ledger = compact_bytes([{"command_id": "full", "returncode": 0}])
+        payload = b"asset"
+        byte_limit = self._required_bytes(plan, ledger, payload)
+
+        def exact_owner(max_bytes, max_entries, clock=time.monotonic):
+            calls = []
+            owner = self._owner(lambda snapshot: calls.append(snapshot) or True, clock=clock, max_bytes=max_bytes, max_entries=max_entries)
+            (owner.root / "payload.bin").write_bytes(payload)
+            return owner, calls
+
+        exact, exact_calls = exact_owner(byte_limit, 3)
+        exact.finish()
+        self.assertEqual(len(exact_calls), 1)
+        over_bytes, over_byte_calls = exact_owner(byte_limit - 1, 3)
+        with self.assertRaises(CaptureRetentionError):
+            over_bytes.finish()
+        self.assertEqual(over_byte_calls, [])
+        self.assertTrue(over_bytes.root.is_dir())
+        over_entries, over_entry_calls = exact_owner(byte_limit, 2)
+        with self.assertRaises(CaptureRetentionError):
+            over_entries.finish()
+        self.assertEqual(over_entry_calls, [])
+        self.assertTrue(over_entries.root.is_dir())
+        nested_byte_limit = self._required_bytes(
+            plan, ledger, payload, "physical/nested/payload.bin"
+        )
+        directory_calls = []
+        directory_owner = self._owner(
+            lambda snapshot: directory_calls.append(snapshot) or True,
+            max_bytes=nested_byte_limit,
+            max_entries=4,
+        )
+        (directory_owner.root / "nested").mkdir()
+        (directory_owner.root / "nested" / "payload.bin").write_bytes(payload)
+        directory_owner.finish()
+        self.assertEqual(len(directory_calls), 1)
+        over_directory_calls = []
+        over_directory = self._owner(
+            lambda snapshot: over_directory_calls.append(snapshot) or True,
+            max_bytes=nested_byte_limit,
+            max_entries=3,
+        )
+        (over_directory.root / "nested").mkdir()
+        (over_directory.root / "nested" / "payload.bin").write_bytes(payload)
+        with self.assertRaises(CaptureRetentionError):
+            over_directory.finish()
+        self.assertEqual(over_directory_calls, [])
+        self.assertTrue(over_directory.root.is_dir())
+
+        class BoundaryClock:
+            def __init__(self, final_value):
+                self.calls = 0
+                self.final_value = final_value
+
+            def __call__(self):
+                self.calls += 1
+                return self.final_value if self.calls >= 16 else 0.0
+
+        exact_clock = BoundaryClock(10.0)
+        exact_time, exact_time_calls = exact_owner(byte_limit, 3, exact_clock)
+        exact_time.finish()
+        self.assertEqual(len(exact_time_calls), 1)
+        self.assertFalse(exact_time.root.exists())
+        late_clock = BoundaryClock(10.001)
+        late_cleanup, late_calls = exact_owner(byte_limit, 3, late_clock)
+        with self.assertRaisesRegex(CaptureRetentionError, "after cleanup"):
+            late_cleanup.finish()
+        self.assertEqual(len(late_calls), 1)
+        self.assertIsNotNone(late_cleanup._snapshot)
+        self.assertFalse(late_cleanup.root.exists())
+        with self.assertRaises(CaptureRetentionError):
+            late_cleanup.finish()
+        self.assertEqual(len(late_calls), 1)
+
+    def test_tree_change_after_ack_holds_snapshot_and_skips_cleanup_retry(self):
+        for mode in ("addition", "deletion", "replacement"):
+            with self.subTest(mode=mode):
+                calls = []
+                holder = {}
+
+                def mutate_owned_root(snapshot, calls=calls, holder=holder, mode=mode):
+                    calls.append(snapshot)
+                    root = holder["owner"].root
+                    if mode == "addition":
+                        (root / "late-file").write_bytes(b"late")
+                    elif mode == "deletion":
+                        (root / "payload.bin").unlink()
+                    else:
+                        original = root.with_name(root.name + "-original")
+                        root.rename(original)
+                        root.mkdir()
+                        (root / "foreign.txt").write_bytes(b"foreign")
+                        holder["original"] = original
+                    return True
+
+                owner = self._owner(mutate_owned_root)
+                holder["owner"] = owner
+                (owner.root / "payload.bin").write_bytes(b"owned")
+                expected_error = "identity changed" if mode == "replacement" else "changed after collection"
+                if mode == "deletion":
+                    expected_error = "entries changed"
+                with self.assertRaisesRegex(CaptureRetentionError, expected_error):
+                    owner.finish()
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(owner._state, "HELD")
+                if mode == "addition":
+                    self.assertTrue(owner.root.is_dir())
+                    self.assertEqual((owner.root / "late-file").read_bytes(), b"late")
+                elif mode == "deletion":
+                    self.assertTrue(owner.root.is_dir())
+                    self.assertFalse((owner.root / "payload.bin").exists())
+                else:
+                    self.assertEqual((owner.root / "foreign.txt").read_bytes(), b"foreign")
+                    self.assertEqual((holder["original"] / "payload.bin").read_bytes(), b"owned")
+                with self.assertRaises(CaptureRetentionError):
+                    owner.finish()
+                self.assertEqual(len(calls), 1)
+
+    def test_outer_process_interruption_holds_root_without_acknowledgment(self):
+        calls = []
+        owner = self._owner(lambda snapshot: calls.append(snapshot) or True)
+
+        def capture(_raw):
+            raise AssertionError("the interrupted oracle does not call capture")
+
+        capture.evidence_owner = owner
+
+        def interrupted_oracle(_raw, *, capture):
+            raise KeyboardInterrupt("outer test interrupted")
+
+        with self.assertRaisesRegex(KeyboardInterrupt, "outer test interrupted"):
+            _run_local_check_and_retain(b"plan", capture, outer_check=interrupted_oracle)
+        self.assertEqual(calls, [])
+        self.assertEqual(owner._state, "HELD")
+        self.assertIsInstance(owner._failure, KeyboardInterrupt)
+        self.assertTrue(owner.root.is_dir())
+        self.assertEqual(owner._root_fd, -1)
+        self.assertEqual(owner._parent_fd, -1)
+
+    def test_owner_argument_state_and_clock_guards_reject_bad_inputs(self):
+        constructor_cases = (
+            (lambda: _OwnedCaptureEvidence(None), TypeError),
+            (lambda: _OwnedCaptureEvidence(lambda _snapshot: True, max_bytes=True), ValueError),
+            (lambda: _OwnedCaptureEvidence(lambda _snapshot: True, max_entries=0), ValueError),
+            (lambda: _OwnedCaptureEvidence(lambda _snapshot: True, clock=None), TypeError),
+            (lambda: _OwnedCaptureEvidence(lambda _snapshot: True, checkpoint=False), TypeError),
+        )
+        for construct, error_type in constructor_cases:
+            with self.subTest(constructor=error_type.__name__), self.assertRaises(error_type):
+                construct()
+
+        owner = self._owner(lambda _snapshot: True)
+        owner._check_budget("before finish start")
+        with self.assertRaises(CaptureRetentionError):
+            owner.set_plan("not bytes")
+        with self.assertRaises(CaptureRetentionError):
+            owner.set_plan(b"second plan")
+        with self.assertRaises(CaptureRetentionError):
+            owner.set_ledger(({"command_id": "full"},))
+        with self.assertRaises(CaptureRetentionError):
+            owner.set_ledger([])
+        owner._hold(CaptureRetentionError("unit control complete"))
+
+        uninitialized = _OwnedCaptureEvidence(lambda _snapshot: True)
+        uninitialized.set_plan(b"plan")
+        with self.assertRaises(CaptureRetentionError):
+            uninitialized.set_ledger(({"command_id": "full"},))
+        uninitialized._hold(CaptureRetentionError("unit control complete"))
+
+        missing_capture_records = _OwnedCaptureEvidence(lambda _snapshot: True)
+        with self.assertRaisesRegex(CaptureRetentionError, "plan or invocation ledger is missing"):
+            missing_capture_records.finish()
+        self.assertEqual(missing_capture_records._state, "HELD")
+        self.assertTrue(missing_capture_records.root.is_dir())
+
+        malformed_returned = (
+            "not a tuple",
+            (b"one field",),
+            (b"observation", [], b"checkpoint", {}, b"inference"),
+            (b"observation", {}, b"checkpoint", [], b"inference"),
+            ("observation is not bytes", {}, b"checkpoint", {}, b"inference"),
+            (b"observation", {"vm-state.json": "not bytes"}, b"checkpoint", {}, b"inference"),
+        )
+        for returned in malformed_returned:
+            with self.subTest(returned_type=type(returned).__name__):
+                invalid = self._owner(lambda _snapshot: True)
+                with self.assertRaises(CaptureRetentionError):
+                    invalid.set_returned(returned)
+                invalid._hold(CaptureRetentionError("unit control complete"))
+
+        for clock_value in (True, float("nan"), "not time", -0.01, 10.001):
+            with self.subTest(clock_value=repr(clock_value)):
+                invalid_clock = self._owner(
+                    lambda _snapshot: True,
+                    clock=lambda clock_value=clock_value: clock_value,
+                )
+                invalid_clock._started = 0.0
+                with self.assertRaises(CaptureRetentionError):
+                    invalid_clock._check_budget("clock negative control")
+                invalid_clock._hold(CaptureRetentionError("unit control complete"))
+
+        unavailable = self._owner(lambda _snapshot: True)
+        unavailable._close_descriptors()
+        with self.assertRaisesRegex(CaptureRetentionError, "descriptors are unavailable"):
+            unavailable._verify_root()
+        unavailable._hold(CaptureRetentionError("unit control complete"))
+
+        invalid_reservations = self._owner(lambda _snapshot: True)
+        for role, raw in (("unknown", b"x"), ("plan", bytearray(b"x"))):
+            with self.subTest(reservation_role=role, reservation_type=type(raw).__name__), self.assertRaises(CaptureRetentionError):
+                invalid_reservations._reserve_item("capture/extra", role, raw, [])
+        existing = EvidenceItemV1("capture/duplicate", "plan", b"x", 1, sha(b"x"))
+        with self.assertRaisesRegex(CaptureRetentionError, "duplicate"):
+            invalid_reservations._reserve_item("capture/duplicate", "plan", b"x", [existing])
+        with self.assertRaisesRegex(CaptureRetentionError, "no visited entry"):
+            invalid_reservations._reserve_item("physical/orphan", "physical_file", b"x", [])
+        invalid_reservations._max_entries = 1
+        with self.assertRaisesRegex(CaptureRetentionError, "entry and metadata"):
+            invalid_reservations._reserve_item("capture/limited", "plan", b"x", [existing])
+        invalid_reservations._max_entries = _OwnedCaptureEvidence.MAX_ENTRIES
+        invalid_reservations._max_bytes = 1
+        invalid_reservations._accounted_bytes = 1
+        with self.assertRaisesRegex(CaptureRetentionError, "byte and metadata"):
+            invalid_reservations._reserve_item("capture/large", "plan", b"x", [])
+        invalid_reservations._hold(CaptureRetentionError("unit control complete"))
+
+        unknown_record = self._owner(lambda _snapshot: True)
+        unknown_record._returned_items = (("returned/unknown.json", b"x"),)
+        with self.assertRaisesRegex(CaptureRetentionError, "no physical binding"):
+            unknown_record.finish()
+        self.assertEqual(unknown_record._state, "HELD")
+
+        already_closed_fd = self._owner(lambda _snapshot: True)
+        os.close(already_closed_fd._root_fd)
+        with self.assertRaises(OSError):
+            already_closed_fd._close_descriptors()
+        self.assertEqual(already_closed_fd._root_fd, -1)
+        self.assertEqual(already_closed_fd._parent_fd, -1)
+
+        two_closed_fds = self._owner(lambda _snapshot: True)
+        os.close(two_closed_fds._root_fd)
+        os.close(two_closed_fds._parent_fd)
+        with self.assertRaises(OSError):
+            two_closed_fds._close_descriptors()
+        self.assertEqual(two_closed_fds._root_fd, -1)
+        self.assertEqual(two_closed_fds._parent_fd, -1)
+        self.assertTrue(any(item.startswith("OSError:") for item in two_closed_fds._secondary))
+
+        callback_and_os_close_error = RuntimeError("checkpoint failure beside a closed test FD")
+
+        def fail_close_boundary(_phase):
+            raise callback_and_os_close_error
+
+        close_with_secondary = _OwnedCaptureEvidence(lambda _snapshot: True, checkpoint=fail_close_boundary)
+        descriptor = close_with_secondary._root_fd
+        os.close(descriptor)
+        close_with_secondary._root_fd = -1
+        close_with_secondary._finish_active = True
+        with self.assertRaises(RuntimeError) as raised_close_with_secondary:
+            close_with_secondary._close_one(descriptor)
+        close_with_secondary._finish_active = False
+        self.assertIs(raised_close_with_secondary.exception, callback_and_os_close_error)
+        self.assertTrue(any(item.startswith("OSError:") for item in close_with_secondary._secondary))
+        close_with_secondary._hold(CaptureRetentionError("close boundary control complete"))
+
+        not_ready = self._owner(lambda _snapshot: True)
+        with self.assertRaisesRegex(CaptureRetentionError, "cannot close before acknowledgment"):
+            not_ready.close()
+        not_ready._hold(CaptureRetentionError("unit control complete"))
+
+    def test_bounded_reader_rejects_fifo_identity_and_capacity_controls(self):
+        owner = self._owner(lambda _snapshot: True)
+        regular = owner.root / "payload.bin"
+        regular.write_bytes(b"old bytes")
+        expected = regular.stat()
+        regular.write_bytes(b"replacement with another size")
+        with self.assertRaisesRegex(CaptureRetentionError, "identity or type changed"):
+            owner._read_regular(owner._root_fd, "payload.bin", "payload.bin", expected)
+        owner._hold(CaptureRetentionError("unit control complete"))
+
+        oversized = self._owner(lambda _snapshot: True, max_bytes=1)
+        (oversized.root / "large.bin").write_bytes(b"too large")
+        expected = (oversized.root / "large.bin").stat()
+        with self.assertRaisesRegex(CaptureRetentionError, "remaining byte budget"):
+            oversized._read_regular(oversized._root_fd, "large.bin", "large.bin", expected)
+        oversized._hold(CaptureRetentionError("unit control complete"))
+
+        if hasattr(os, "mkfifo") and hasattr(os, "O_NOFOLLOW"):
+            fifo_owner = self._owner(lambda _snapshot: True)
+            fifo = fifo_owner.root / "stream"
+            os.mkfifo(fifo)
+            expected = fifo.lstat()
+            with self.assertRaisesRegex(CaptureRetentionError, "identity or type changed"):
+                fifo_owner._read_regular(fifo_owner._root_fd, "stream", "stream", expected)
+            fifo_owner._hold(CaptureRetentionError("unit control complete"))
+
+    def test_finish_checkpoint_absence_none_and_phase_only_contract(self):
+        default_retained = []
+        default_owner = self._owner(lambda snapshot: default_retained.append(snapshot) or True)
+        (default_owner.root / "payload.bin").write_bytes(b"plain")
+        default_owner.finish()
+        self.assertEqual(len(default_retained), 1)
+
+        calls = []
+        retained = []
+
+        def checkpoint(*arguments, **keywords):
+            self.assertEqual(keywords, {})
+            self.assertEqual(len(arguments), 1)
+            self.assertIs(type(arguments[0]), str)
+            calls.append(arguments[0])
+
+        owner = self._owner(
+            lambda snapshot: retained.append(snapshot) or True,
+            checkpoint=checkpoint,
+        )
+        nested = owner.root / "nested"
+        nested.mkdir()
+        (nested / "payload.bin").write_bytes(b"phase evidence")
+        owner.finish()
+        self.assertEqual(len(retained), 1)
+        self.assertTrue(calls)
+        self.assertEqual(
+            set(calls),
+            {
+                "scan-directory-opened",
+                "scan-directory-finished",
+                "verify-directory-opened",
+                "file-opened",
+                "file-read",
+                "cleanup-directory-opened",
+                "cleanup-file-opened",
+                "before-descriptor-close",
+                "before-cleanup-entry",
+            },
+        )
+
+    def test_finish_checkpoint_interleavings_revalidate_owned_entries(self):
+        pre_ack_cases = (
+            ("scan-directory-opened", "scan-open"),
+            ("scan-directory-finished", "scan-finished"),
+            ("verify-directory-opened", "verify-open"),
+            ("file-opened", "file-open"),
+            ("file-read", "file-read"),
+        )
+        post_ack_cases = (
+            ("cleanup-directory-opened", "cleanup-directory"),
+            ("cleanup-file-opened", "cleanup-file"),
+            ("before-cleanup-entry", "cleanup-entry"),
+        )
+
+        def mutate(root, mode):
+            nested = root / "nested"
+            payload = nested / "payload.bin"
+            if mode in ("scan-open", "scan-finished", "verify-open", "cleanup-directory"):
+                (nested / (mode + ".late")).write_bytes(b"directory changed")
+            else:
+                payload.write_bytes((mode + " changed").encode("ascii"))
+
+        for phase, mode in (*pre_ack_cases, *post_ack_cases):
+            with self.subTest(phase=phase):
+                retained = []
+                state = {"fired": False, "phases": []}
+                owner_box = {}
+
+                def checkpoint(actual_phase, *, phase=phase, mode=mode, state=state, owner_box=owner_box):
+                    state["phases"].append(actual_phase)
+                    if actual_phase == phase and not state["fired"]:
+                        state["fired"] = True
+                        mutate(owner_box["owner"].root, mode)
+
+                owner = self._owner(
+                    lambda snapshot, retained=retained: retained.append(snapshot) or True,
+                    checkpoint=checkpoint,
+                )
+                owner_box["owner"] = owner
+                nested = owner.root / "nested"
+                nested.mkdir()
+                (nested / "payload.bin").write_bytes(b"original")
+                with self.assertRaises(CaptureRetentionError):
+                    owner.finish()
+                self.assertTrue(state["fired"])
+                self.assertEqual(owner._state, "HELD")
+                if (phase, mode) in post_ack_cases:
+                    self.assertEqual(len(retained), 1)
+                    self.assertIsNotNone(owner._snapshot)
+                    physical = next(item for item in retained[0].items if item.role == "physical_file")
+                    self.assertEqual(physical.raw_bytes, b"original")
+                else:
+                    self.assertEqual(retained, [])
+                    if phase == "verify-directory-opened":
+                        self.assertIsNotNone(owner._snapshot)
+                    else:
+                        self.assertIsNone(owner._snapshot)
+                self.assertTrue(owner.root.exists())
+                phase_count = len(state["phases"])
+                with self.assertRaises(CaptureRetentionError):
+                    owner.finish()
+                self.assertEqual(len(state["phases"]), phase_count)
+                self.assertEqual(len(retained), 1 if (phase, mode) in post_ack_cases else 0)
+
+    def test_finish_checkpoint_error_and_budget_precedence(self):
+        invalid_calls = []
+        invalid = self._owner(
+            lambda snapshot: invalid_calls.append(snapshot) or True,
+            checkpoint=lambda _phase: False,
+        )
+        (invalid.root / "payload.bin").write_bytes(b"invalid return")
+        with self.assertRaisesRegex(CaptureRetentionError, "checkpoint.*None"):
+            invalid.finish()
+        self.assertEqual(invalid_calls, [])
+        self.assertEqual(invalid._state, "HELD")
+        self.assertTrue(invalid.root.is_dir())
+
+        pre_callback_calls = []
+        pre_deadline = self._owner(
+            lambda _snapshot: True,
+            clock=lambda: 10.1,
+            checkpoint=lambda phase: pre_callback_calls.append(phase),
+        )
+        pre_deadline._started = 0.0
+        pre_deadline._finish_active = True
+        with self.assertRaisesRegex(CaptureRetentionError, "before checkpoint"):
+            pre_deadline._checkpoint("file-opened")
+        pre_deadline._finish_active = False
+        self.assertEqual(pre_callback_calls, [])
+        pre_deadline._hold(CaptureRetentionError("checkpoint pre-deadline control complete"))
+
+        standalone_error = RuntimeError("checkpoint failure without overrun")
+
+        def standalone_checkpoint(phase):
+            if phase == "file-opened":
+                raise standalone_error
+
+        standalone = self._owner(lambda _snapshot: True, checkpoint=standalone_checkpoint)
+        (standalone.root / "nested").mkdir()
+        (standalone.root / "nested" / "payload.bin").write_bytes(b"callback exception")
+        with self.assertRaises(RuntimeError) as raised_standalone:
+            standalone.finish()
+        self.assertIs(raised_standalone.exception, standalone_error)
+        self.assertTrue(standalone.root.is_dir())
+
+        close_boundary_error = RuntimeError("synthetic close boundary without OS error")
+
+        def close_boundary_checkpoint(phase):
+            if phase == "before-descriptor-close":
+                raise close_boundary_error
+
+        close_boundary_retained = []
+        close_boundary = self._owner(
+            lambda snapshot: close_boundary_retained.append(snapshot) or True,
+            checkpoint=close_boundary_checkpoint,
+        )
+        (close_boundary.root / "payload.bin").write_bytes(b"close succeeds after hook error")
+        with self.assertRaises(RuntimeError) as raised_boundary:
+            close_boundary.finish()
+        self.assertIs(raised_boundary.exception, close_boundary_error)
+        self.assertEqual(close_boundary_retained, [])
+        self.assertEqual(close_boundary._root_fd, -1)
+        self.assertTrue(close_boundary.root.is_dir())
+        self.assertFalse(any(item.startswith("OSError:") for item in close_boundary._secondary))
+
+        callback_error = RuntimeError("checkpoint callback failed")
+        clock_state = {"value": 0.0}
+
+        def clock():
+            return clock_state["value"]
+
+        def raising_checkpoint(phase):
+            if phase == "file-opened":
+                clock_state["value"] = 10.1
+                raise callback_error
+
+        raising = self._owner(lambda _snapshot: True, clock=clock, checkpoint=raising_checkpoint)
+        (raising.root / "nested").mkdir()
+        (raising.root / "nested" / "payload.bin").write_bytes(b"callback and overrun")
+        with self.assertRaises(RuntimeError) as raised:
+            raising.finish()
+        self.assertIs(raised.exception, callback_error)
+        self.assertEqual(raising._state, "HELD")
+        self.assertTrue(any("10 second budget" in item for item in raising._secondary))
+
+        late_state = {"value": 0.0}
+
+        def late_clock():
+            return late_state["value"]
+
+        def late_invalid(phase):
+            if phase == "file-opened":
+                late_state["value"] = 10.1
+                return False
+
+        late = self._owner(lambda _snapshot: True, clock=late_clock, checkpoint=late_invalid)
+        (late.root / "nested").mkdir()
+        (late.root / "nested" / "payload.bin").write_bytes(b"overrun and bad return")
+        with self.assertRaisesRegex(CaptureRetentionError, "10 second budget"):
+            late.finish()
+        self.assertEqual(late._state, "HELD")
+        self.assertTrue(any("exact None" in item for item in late._secondary))
+
+        none_state = {"value": 0.0}
+        none_retained = []
+
+        def none_clock():
+            return none_state["value"]
+
+        def late_none(phase):
+            if phase == "file-opened":
+                none_state["value"] = 10.1
+
+        none_late = self._owner(
+            lambda snapshot: none_retained.append(snapshot) or True,
+            clock=none_clock,
+            checkpoint=late_none,
+        )
+        (none_late.root / "nested").mkdir()
+        (none_late.root / "nested" / "payload.bin").write_bytes(b"overrun with exact none")
+        with self.assertRaisesRegex(CaptureRetentionError, "10 second budget"):
+            none_late.finish()
+        self.assertEqual(none_retained, [])
+        self.assertTrue(none_late.root.is_dir())
+        self.assertFalse(any("checkpoint must return exact None" in item for item in none_late._secondary))
+
+        exact_state = {"value": 0.0}
+        exact_retained = []
+
+        def exact_clock():
+            return exact_state["value"]
+
+        def exact_checkpoint(phase):
+            if phase == "file-opened":
+                exact_state["value"] = 10.0
+
+        exact = self._owner(
+            lambda snapshot: exact_retained.append(snapshot) or True,
+            clock=exact_clock,
+            checkpoint=exact_checkpoint,
+        )
+        (exact.root / "payload.bin").write_bytes(b"exact callback deadline")
+        exact_root = exact.root
+        exact.finish()
+        self.assertEqual(len(exact_retained), 1)
+        self.assertFalse(exact_root.exists())
+
+        close_calls = []
+        acknowledged = []
+        close_error = RuntimeError("synthetic close-boundary failure")
+        after_ack_closes = {"count": 0}
+
+        def close_checkpoint(phase):
+            if phase == "before-descriptor-close" and acknowledged:
+                after_ack_closes["count"] += 1
+                if after_ack_closes["count"] == 2:
+                    close_calls.append(phase)
+                    raise close_error
+
+        closing = self._owner(
+            lambda snapshot: acknowledged.append(snapshot) or True,
+            checkpoint=close_checkpoint,
+        )
+        (closing.root / "payload.bin").write_bytes(b"acknowledged before close")
+        closed_root = closing.root
+        with self.assertRaises(RuntimeError) as raised_close:
+            closing.finish()
+        self.assertIs(raised_close.exception, close_error)
+        self.assertEqual(len(acknowledged), 1)
+        self.assertEqual(close_calls, ["before-descriptor-close"])
+        self.assertEqual(closing._root_fd, -1)
+        self.assertEqual(closing._parent_fd, -1)
+        self.assertTrue(closed_root.is_dir())
+        self.assertEqual(tuple(closed_root.iterdir()), ())
+        physical = next(item for item in acknowledged[0].items if item.role == "physical_file")
+        self.assertEqual(physical.raw_bytes, b"acknowledged before close")
+
+        close_state = {"retainer_refused": False, "fired": False}
+        close_secondary_error = RuntimeError("synthetic close during hold")
+
+        def close_multiple_descriptors(phase):
+            if phase == "before-descriptor-close" and close_state["retainer_refused"] and not close_state["fired"]:
+                close_state["fired"] = True
+                raise close_secondary_error
+
+        def refuse(snapshot):
+            close_state["retainer_refused"] = True
+            return False
+
+        held_close = self._owner(refuse, checkpoint=close_multiple_descriptors)
+        (held_close.root / "payload.bin").write_bytes(b"close aggregation")
+        with self.assertRaisesRegex(CaptureRetentionError, "exact True"):
+            held_close.finish()
+        self.assertTrue(close_state["fired"])
+        self.assertEqual(held_close._root_fd, -1)
+        self.assertEqual(held_close._parent_fd, -1)
+        self.assertTrue(held_close.root.is_dir())
+        self.assertFalse(any(item.startswith("OSError:") for item in held_close._secondary))
+
+        oracle_error = AssertionError("original oracle failure")
+        secondary_error = RuntimeError("checkpoint after oracle failure")
+
+        def secondary_checkpoint(phase):
+            if phase == "file-opened":
+                raise secondary_error
+
+        primary_owner = self._owner(lambda _snapshot: True, checkpoint=secondary_checkpoint)
+        (primary_owner.root / "nested").mkdir()
+        (primary_owner.root / "nested" / "payload.bin").write_bytes(b"primary precedence")
+
+        class Capture:
+            pass
+
+        capture = Capture()
+        capture.evidence_owner = primary_owner
+
+        def failed_outer_check(_raw, *, capture):
+            self.assertIsInstance(capture, Capture)
+            raise oracle_error
+
+        with self.assertRaises(AssertionError) as raised_oracle:
+            _run_local_check_and_retain(b"plan", capture, outer_check=failed_outer_check)
+        self.assertIs(raised_oracle.exception, oracle_error)
+        self.assertEqual(primary_owner._state, "HELD")
+        self.assertTrue(primary_owner.root.is_dir())
 
 
 class SourceCapturePlatformSelectionTests(unittest.TestCase):
