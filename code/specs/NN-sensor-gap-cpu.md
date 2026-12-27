@@ -65,8 +65,11 @@ narrow callable protocols:
 - `scorer.score(score_input)` receives immutable `ScoreInput(split, family,
   seeds, paired_keys, absolute_errors)` and returns finite MAE and nearest-rank
   p95. `split` is explicitly `validation` or `test`; keys are ordered
-  `(series_id, gap_start, offset)` triples, expanded in seed order for model
-  families. Simple-rule errors repeat across the same three seed keys. For
+  `(series_id, gap_start, offset)` triples, expanded seed-major first and
+  canonical-row-order within each seed. For seeds `(7,17,27)` and 51 base
+  keys, `paired_keys` and the corresponding errors contain three contiguous
+  51-entry blocks. Simple-rule errors repeat identically across those same
+  seed blocks. For
   `n` errors, p95 is the sorted element at one-based rank `ceil(0.95*n)`, with
   no interpolation. A reversed-test scorer can change test scores by semantic
   split without relying on call count.
@@ -80,16 +83,24 @@ plan wraps the exact one-series `sensor_gap_task.GeneratorConfig`; role
 assignment is produced by the task's whole-series splitter, not supplied by a
 caller label. `CandidateAttempt` records candidate name, seed, status,
 completed and attempted updates, matrix-MAC lower/upper bounds, numeric
-parameter payload bytes, and the three checkpoint slots when available. Each
-immutable `CheckpointSlot(step,
-document, canonical_json_bytes)` contains a data-only checkpoint dictionary
-and a byte count from UTF-8 encoding
-`json.dumps(document, sort_keys=True, separators=(",",":"), allow_nan=False)`.
+parameter payload bytes, captured checkpoint slots, a failed checkpoint step
+if any, and explicit unreached checkpoint steps. Each immutable
+`CheckpointSlot(step, document_json, sha256, parity)` contains only canonical
+UTF-8 JSON `bytes`, its lowercase SHA-256 digest, and `pass` or `drift` parity.
+Bytes come from `json.dumps(document, sort_keys=True, separators=(",",":"),
+allow_nan=False)`; `len(document_json)` is the byte count. The mutable
+dictionary is not retained. For a failure before step 0, no slots are captured
+and unreached steps are `(0,128,256)`. A failure after step 0 and before 128
+keeps slot 0 and lists `(128,256)`. A drifted slot keeps its bytes with
+`parity="drift"`; never encode an unreached size as zero.
 `PanelReport` contains all attempt rows,
 simple-rule and linear-candidate validation scores, eligible pooled stronger
 network validation scores, locked family names, test scores only for locked
 families, checkpoint parity, and the train-fitted scaler with ordered source
-IDs. The simple pool is carry-forward, neighbor-change, and the 9-parameter
+IDs. It copies `manifest_version`, `source_identity`, `generator_version`,
+and `preprocessing_identity` from the manifest. Those identities and fixture
+source IDs are caller/simulator claims, not Git or external provenance
+attestation. The simple pool is carry-forward, neighbor-change, and the 9-parameter
 linear family. Linear is eligible only if all three seeds succeed on identical
 paired keys. The stronger pool is the 41- and 81-parameter families, with the
 same all-three-seeds eligibility rule. These records are immutable tuples and
@@ -175,6 +186,12 @@ every candidate failure row in the result. Select the strongest simple family
 from carry-forward, neighbor-change, and an eligible linear family; select
 the stronger network family from eligible tanh4 and tanh8.
 
+When pooled validation scores tie exactly, sort by parameter count, then by
+candidate name using ASCII byte order. Thus an all-equal scorer locks
+carry-forward from the zero-parameter simple rules and tanh4 from the stronger
+network family. Test scores, including reversed test scores, cannot affect
+these locks.
+
 ## Checkpoints and payload accounting
 
 For each candidate run, retain data-only checkpoints at training steps 0, 128,
@@ -215,7 +232,12 @@ masked/future perturbations with unchanged feature prefixes; shuffled training
 residual association with the same residual multiset; unsupported
 backend/budget refusal before factory work; all-seed/same-key eligibility;
 validation tie-break and a reversed test scorer that cannot change the locked
-family; repeated-run determinism; and checkpoint JSON drift. The shuffled
+family; malformed manifest and wrong fixture order refusal before factory
+creation; repeated-run determinism; and checkpoint JSON drift. A linear
+candidate failing on attempted update 5 after four successful updates records
+`completed_updates=4`, `attempted_updates=5`, lower MAC bound 4096 and upper
+bound 5120. Step 0 remains captured; steps 128 and 256 are explicitly
+unreached. The shuffled
 training control checks changed associations and unchanged multiset, not a
 claim that this one fixed panel must have worse MAE. Fake collaborators are
 fresh test-owned objects, never monkey-patched imported or global state.
