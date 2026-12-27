@@ -62,3 +62,17 @@ def test_geometry_apis_reject_wrong_length_before_lookup() -> None:
             assert str(error) == "invalid-family-id-length"
         else:
             raise AssertionError("accepted an overlength family ID")
+
+
+def test_upright_shard_and_regeneration_are_deterministic_and_bounded() -> None:
+    from procedural_digits_v1.shards import iter_style_shard, regenerate_shard_record
+
+    records = tuple(iter_style_shard("geometry-family-00", "upright"))
+    assert len(records) == 100
+    assert [(row.label, row.variant) for row in records] == [
+        (label, variant) for label in range(10) for variant in range(10)
+    ]
+    assert all(row.split == "train" and row.style_id == "upright" for row in records)
+    assert all(len(row.png_bytes) <= 4096 for row in records)
+    assert all(regenerate_shard_record(row.item_id) == row for row in records)
+    assert tuple(iter_style_shard("geometry-family-00", "upright")) == records
