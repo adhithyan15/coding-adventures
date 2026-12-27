@@ -19,3 +19,12 @@ do not model a verified real building. Manifest and source IDs are reproducible
 caller/simulator identities, not external provenance attestations. Real data,
 HF publication, empirical quality, host latency, RSS, and source or platform
 proof remain outside this package.
+
+## Build platforms
+
+The package has a Linux `BUILD` recipe and a Windows `BUILD_windows` recipe.
+Both select Python 3.12, create a package-local virtual environment, install the
+same development tools, run pytest with a 95% branch coverage threshold, and
+run Ruff. The Windows recipe uses `cmd.exe` syntax and `.venv\Scripts\python.exe`.
+Windows execution itself was not available in the authoring environment, so a
+passing local metadata audit does not claim that the Windows commands were run.
