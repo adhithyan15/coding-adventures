@@ -36,7 +36,9 @@
     "Each timing pair compares one production overlay. Do not concatenate unrelated pairs into an end-to-end performance claim.",
     "Capture profiling uses one immutable outlined-look binary, changing only the explicit requested capture output mode.",
     "Capture discard is not a speedup claim for the capture-preserving API.",
-    "All-engine workload summary reuses existing memo-candidate timings for all operations of ten fixed workloads; it adds no sampling."
+    "All-engine workload summary reuses existing memo-candidate timings for all operations of ten fixed workloads; it adds no sampling.",
+    "The exact integration base is published under lab_base_remote_ref for reproducibility; it is not a release branch. Production overlays remain identified separately by blob hash."
   ],
-  "capture_profile_binary_sha256": "23790c21de2d43ed7b9860c6335b1e4a11a7eda977f32e195e550c44c81e5d40"
+  "capture_profile_binary_sha256": "23790c21de2d43ed7b9860c6335b1e4a11a7eda977f32e195e550c44c81e5d40",
+  "lab_base_remote_ref": "refs/heads/lab/safex-h1-c9c22a2e-0d02-4ed8-82fa-2a1352655179"
 }

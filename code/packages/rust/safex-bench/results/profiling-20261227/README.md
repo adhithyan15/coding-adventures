@@ -78,3 +78,10 @@ Source blobs, driver snapshots, corpus identity and binary hashes are in
 `provenance.json` and the individual result files. Capture, layout and scan
 findings are separate experiments; do not combine their ratios into one claimed
 end-to-end speedup.
+
+The exact integration base is available on the published
+[`lab/safex-h1-c9c22a2e-0d02-4ed8-82fa-2a1352655179` reference](https://github.com/adhithyan15/coding-adventures/tree/76775988b95b8cd11471e44350bf84e7673538c7).
+This frozen reference makes the recorded base fetchable. Apply the separately
+identified production blobs and driver snapshot when reproducing an individual
+experiment; the reference alone does not include those overlays and must not
+be released as a component PR.
