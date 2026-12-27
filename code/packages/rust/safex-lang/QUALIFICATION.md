@@ -57,3 +57,27 @@ BUILD and boundary/lint evidence remains applicable. The post-approval policy
 check verifies the scoped exception and 71 names across 1,887 manifests; all
 four documentation tests pass after the prose update. Final technical review
 binds the release tree before its Ready record is added.
+
+## Capability-analysis follow-up (current correction)
+
+A separate dependency scan after opening the PR found unanalysable diagnostic
+macro attribute/path splices, a pure module declaration named `print` classified
+as stdout, and an inclusion boolean classified as a forwarded include macro.
+The PR was returned to draft with auto-merge disabled before landing.
+
+The correction preserves all 59 diagnostic identifiers, their order, ALL slice
+and stable string mappings as literal declarations. The pure implementation is
+named `formatting` with an explicit public `print` re-export, preserving caller
+paths. A descriptive local inclusion binding avoids the macro-forwarding
+ambiguity without changing the AST or printed text. Both BUILD files now run
+capability analysis first. No stdout grant, scanner exemption, dependency
+scope change or native loader is added. The package scan passes on 20 files;
+it still reports its documented five direct dependencies as not automatically
+analyzed. Existing manual source/interface reviews cover those boundaries;
+this result is not a transitive-analysis certificate.
+
+Earlier complete checks above describe the baseline source. The correction
+changes diagnostics, formatter organization and BUILD qualification, so a new
+complete BUILD, formatting, all-target Clippy and non-test library check are
+required before review and the batched release push. No Ready claim is made
+for this in-progress source.

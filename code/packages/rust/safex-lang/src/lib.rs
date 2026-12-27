@@ -66,7 +66,12 @@ mod lower;
 #[cfg(feature = "observe")]
 #[doc(hidden)]
 pub mod observe;
-pub mod print;
+// The implementation has an explicit module binding. Keep the existing
+// public formatter path through a normal re-export, without stdout authority.
+#[doc(hidden)]
+pub mod formatting;
+#[doc(inline)]
+pub use formatting as print;
 pub mod sets;
 mod shape;
 mod split;

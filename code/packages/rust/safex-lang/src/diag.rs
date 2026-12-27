@@ -47,148 +47,265 @@ pub enum Severity {
     Warning,
 }
 
-macro_rules! codes {
-    ($($(#[$doc:meta])* $name:ident => $id:literal,)*) => {
-        /// Stable diagnostic codes. `-W` codes are warnings.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-        pub enum Code {
-            $($(#[$doc])* $name,)*
-        }
-        impl Code {
-            /// Every code, for coverage tests.
-            pub const ALL: &'static [Code] = &[$(Code::$name,)*];
-            /// The stable string form.
-            pub const fn as_str(self) -> &'static str {
-                match self { $(Code::$name => $id,)* }
-            }
-        }
-    };
-}
-
-codes! {
+/// Stable diagnostic codes. `-W` codes are warnings.
+///
+/// Keep these declarations literal so the capability analyzer can inspect
+/// their attributes and paths without expanding a diagnostic-code macro.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Code {
     /// A character no token starts with, an unterminated string, or bytes that
     /// are not UTF-8.
-    LexCharacter => "SFX-LEX-001",
+    LexCharacter,
     /// A raw bidirectional control, default-ignorable or format character.
-    LexInvisible => "SFX-LEX-002",
+    LexInvisible,
     /// A backslash sequence that is not one of the five escapes.
-    LexEscape => "SFX-LEX-003",
+    LexEscape,
     /// A byte-order mark at the start.
-    LexByteOrderMark => "SFX-LEX-004",
+    LexByteOrderMark,
     /// A tab in indentation, or an indentation that matches no outer level.
-    LexIndentation => "SFX-LEX-005",
+    LexIndentation,
     /// A control character or a line separator other than LF and CR LF.
-    LexControl => "SFX-LEX-006",
+    LexControl,
     /// A literal that mixes scripts or holds a look-alike character.
-    LexConfusable => "SFX-LEX-007-W",
+    LexConfusable,
     /// The source does not match the grammar.
-    Syntax => "SFX-SYN-001",
+    Syntax,
     /// A keyword used as a pattern, parameter or capture name.
-    ReservedName => "SFX-NAME-001",
+    ReservedName,
     /// Two patterns or two parameters with one name.
-    DuplicateName => "SFX-NAME-002",
+    DuplicateName,
     /// A pattern or parameter that was never declared.
-    UnknownName => "SFX-NAME-003",
+    UnknownName,
     /// A set operand or range that is not single characters, or an empty set
     /// or literal.
-    SetOperand => "SFX-SET-001",
+    SetOperand,
     /// Bounds that cannot be met, such as `between 3 and 2`.
-    Bound => "SFX-BOUND-001",
+    Bound,
     /// A pattern with no scope line.
-    ScopeMissing => "SFX-SCOPE-001",
+    ScopeMissing,
     /// Two captures with one name.
-    CaptureDuplicate => "SFX-CAP-001",
+    CaptureDuplicate,
     /// A capture inside a repetition.
-    CaptureInRepetition => "SFX-CAP-002",
+    CaptureInRepetition,
     /// A `rest of line` capture may hold U+0085, U+2028 or U+2029.
-    LineSeparatorInRest => "SFX-CAP-003-W",
+    LineSeparatorInRest,
     /// Neighbouring steps divide the same text two ways.
-    AmbiguousSteps => "SFX-AMBIG-001",
+    AmbiguousSteps,
     /// Two branches of a choice match the same text.
-    AmbiguousChoice => "SFX-AMBIG-002",
+    AmbiguousChoice,
     /// A repeated step splits its own text two ways.
-    AmbiguousRepetition => "SFX-AMBIG-003",
+    AmbiguousRepetition,
     /// A separator can also occur inside an item.
-    AmbiguousSeparator => "SFX-AMBIG-004",
+    AmbiguousSeparator,
     /// `SFX-AMBIG-001` where every reading gives the same result. (There is
     /// no `002-W`: SAFEX20 §7.2 makes overlapping branches always an error.)
-    AmbiguousStepsW => "SFX-AMBIG-001-W",
+    AmbiguousStepsW,
     /// `SFX-AMBIG-003`, harmless.
-    AmbiguousRepetitionW => "SFX-AMBIG-003-W",
+    AmbiguousRepetitionW,
     /// `SFX-AMBIG-004`, harmless.
-    AmbiguousSeparatorW => "SFX-AMBIG-004-W",
+    AmbiguousSeparatorW,
     /// The warning probes ran out of budget: warnings may be missing.
-    WarningsNotAnalysed => "SFX-LIM-007-W",
+    WarningsNotAnalysed,
     /// A cycle in the snippet-name graph.
-    SnippetCycle => "SFX-COMP-001",
+    SnippetCycle,
     /// The wrong number of snippet arguments, or one never used.
-    SnippetArguments => "SFX-COMP-003",
+    SnippetArguments,
     /// Written out, the pattern is over its size budget.
-    ExpansionLimit => "SFX-COMP-004",
+    ExpansionLimit,
     /// A keyword used as a snippet, argument or alias name.
-    ReservedSnippetName => "SFX-COMP-005",
+    ReservedSnippetName,
     /// An argument applied to arguments.
-    FormalApplied => "SFX-COMP-006",
+    FormalApplied,
     /// An invalid or reserved module name.
-    ModuleName => "SFX-MOD-001",
+    ModuleName,
     /// An import cycle.
-    ImportCycle => "SFX-MOD-002",
+    ImportCycle,
     /// Two things named alike.
-    NameCollision => "SFX-MOD-003",
+    NameCollision,
     /// A lock mismatch, an unlisted module or a version mismatch.
-    LockMismatch => "SFX-MOD-004",
+    LockMismatch,
     /// Too many modules, or imports too deep.
-    ModuleLimit => "SFX-MOD-005",
+    ModuleLimit,
     /// The loader gave no module.
-    Loader => "SFX-MOD-006",
+    Loader,
     /// A language version this core does not support.
-    LanguageVersion => "SFX-MOD-007",
+    LanguageVersion,
     /// `the same text as` in a search scope.
-    SameTextInSearch => "SFX-PRIM-003",
+    SameTextInSearch,
     /// One stop of `text up to` is a prefix of, or occurs inside, another.
-    OverlappingStops => "SFX-PRIM-004",
+    OverlappingStops,
     /// The compared capture has no bound, or too large a one.
-    SameTextUnbounded => "SFX-PRIM-005",
+    SameTextUnbounded,
     /// The steps up to a compared capture can match in two ways.
-    SameTextPrefixSplit => "SFX-PRIM-006",
+    SameTextPrefixSplit,
     /// An equality refers to a `trimmed` capture.
-    SameTextTrimmed => "SFX-PRIM-007",
+    SameTextTrimmed,
     /// An equality refers to a capture that is not present on every path.
-    SameTextAbsent => "SFX-PRIM-008",
+    SameTextAbsent,
     /// `text up to X` not followed by `X`.
-    UpToNotFollowed => "SFX-PRIM-009",
+    UpToNotFollowed,
     /// A parameter with no value at instantiation.
-    ParameterMissing => "SFX-PARAM-001",
+    ParameterMissing,
     /// A parameter value longer than `max_parameter_bytes`.
-    ParameterTooLong => "SFX-PARAM-002",
+    ParameterTooLong,
     /// A value for a parameter the source does not declare.
-    ParameterUnknown => "SFX-PARAM-003",
+    ParameterUnknown,
     /// More externally supplied values than `max_parameters`.
-    ParameterCount => "SFX-PARAM-004",
+    ParameterCount,
     /// A supplied key longer than `max_parameter_name_bytes`.
-    ParameterNameTooLong => "SFX-PARAM-005",
+    ParameterNameTooLong,
     /// A construct the VM build in this tree cannot run yet.
-    NotYetSupported => "SFX-NYI-001",
+    NotYetSupported,
     /// An operation the pattern's scope does not allow.
-    OperationNotAllowed => "SFX-OP-001",
+    OperationNotAllowed,
     /// The source is larger than `max_source_bytes`.
-    SourceTooLarge => "SFX-LIM-001",
+    SourceTooLarge,
     /// Too many tokens or too deep a nesting.
-    TooComplex => "SFX-LIM-002",
+    TooComplex,
     /// A repetition bound or window that is too large.
-    RepeatLimit => "SFX-LIM-003",
+    RepeatLimit,
     /// The expanded pattern would pass a compile budget.
-    CompileLimit => "SFX-LIM-004",
+    CompileLimit,
     /// No call could run the program within the workspace budget.
-    WorkspaceLimit => "SFX-LIM-006",
+    WorkspaceLimit,
     /// The ambiguity check ran out of budget: not analysed, so refused.
-    AmbiguityCheckLimit => "SFX-LIM-007",
+    AmbiguityCheckLimit,
     /// A node where the IR does not allow it (for example a capture in
     /// `after`).
-    Placement => "SFX-IR-003",
+    Placement,
     /// The front end or VM produced something invalid. A bug, never the
     /// user's mistake.
-    Internal => "SFX-INT-001",
+    Internal,
+}
+
+impl Code {
+    /// Every code, for coverage tests.
+    pub const ALL: &'static [Code] = &[
+        Code::LexCharacter,
+        Code::LexInvisible,
+        Code::LexEscape,
+        Code::LexByteOrderMark,
+        Code::LexIndentation,
+        Code::LexControl,
+        Code::LexConfusable,
+        Code::Syntax,
+        Code::ReservedName,
+        Code::DuplicateName,
+        Code::UnknownName,
+        Code::SetOperand,
+        Code::Bound,
+        Code::ScopeMissing,
+        Code::CaptureDuplicate,
+        Code::CaptureInRepetition,
+        Code::LineSeparatorInRest,
+        Code::AmbiguousSteps,
+        Code::AmbiguousChoice,
+        Code::AmbiguousRepetition,
+        Code::AmbiguousSeparator,
+        Code::AmbiguousStepsW,
+        Code::AmbiguousRepetitionW,
+        Code::AmbiguousSeparatorW,
+        Code::WarningsNotAnalysed,
+        Code::SnippetCycle,
+        Code::SnippetArguments,
+        Code::ExpansionLimit,
+        Code::ReservedSnippetName,
+        Code::FormalApplied,
+        Code::ModuleName,
+        Code::ImportCycle,
+        Code::NameCollision,
+        Code::LockMismatch,
+        Code::ModuleLimit,
+        Code::Loader,
+        Code::LanguageVersion,
+        Code::SameTextInSearch,
+        Code::OverlappingStops,
+        Code::SameTextUnbounded,
+        Code::SameTextPrefixSplit,
+        Code::SameTextTrimmed,
+        Code::SameTextAbsent,
+        Code::UpToNotFollowed,
+        Code::ParameterMissing,
+        Code::ParameterTooLong,
+        Code::ParameterUnknown,
+        Code::ParameterCount,
+        Code::ParameterNameTooLong,
+        Code::NotYetSupported,
+        Code::OperationNotAllowed,
+        Code::SourceTooLarge,
+        Code::TooComplex,
+        Code::RepeatLimit,
+        Code::CompileLimit,
+        Code::WorkspaceLimit,
+        Code::AmbiguityCheckLimit,
+        Code::Placement,
+        Code::Internal,
+    ];
+
+    /// The stable string form.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Code::LexCharacter => "SFX-LEX-001",
+            Code::LexInvisible => "SFX-LEX-002",
+            Code::LexEscape => "SFX-LEX-003",
+            Code::LexByteOrderMark => "SFX-LEX-004",
+            Code::LexIndentation => "SFX-LEX-005",
+            Code::LexControl => "SFX-LEX-006",
+            Code::LexConfusable => "SFX-LEX-007-W",
+            Code::Syntax => "SFX-SYN-001",
+            Code::ReservedName => "SFX-NAME-001",
+            Code::DuplicateName => "SFX-NAME-002",
+            Code::UnknownName => "SFX-NAME-003",
+            Code::SetOperand => "SFX-SET-001",
+            Code::Bound => "SFX-BOUND-001",
+            Code::ScopeMissing => "SFX-SCOPE-001",
+            Code::CaptureDuplicate => "SFX-CAP-001",
+            Code::CaptureInRepetition => "SFX-CAP-002",
+            Code::LineSeparatorInRest => "SFX-CAP-003-W",
+            Code::AmbiguousSteps => "SFX-AMBIG-001",
+            Code::AmbiguousChoice => "SFX-AMBIG-002",
+            Code::AmbiguousRepetition => "SFX-AMBIG-003",
+            Code::AmbiguousSeparator => "SFX-AMBIG-004",
+            Code::AmbiguousStepsW => "SFX-AMBIG-001-W",
+            Code::AmbiguousRepetitionW => "SFX-AMBIG-003-W",
+            Code::AmbiguousSeparatorW => "SFX-AMBIG-004-W",
+            Code::WarningsNotAnalysed => "SFX-LIM-007-W",
+            Code::SnippetCycle => "SFX-COMP-001",
+            Code::SnippetArguments => "SFX-COMP-003",
+            Code::ExpansionLimit => "SFX-COMP-004",
+            Code::ReservedSnippetName => "SFX-COMP-005",
+            Code::FormalApplied => "SFX-COMP-006",
+            Code::ModuleName => "SFX-MOD-001",
+            Code::ImportCycle => "SFX-MOD-002",
+            Code::NameCollision => "SFX-MOD-003",
+            Code::LockMismatch => "SFX-MOD-004",
+            Code::ModuleLimit => "SFX-MOD-005",
+            Code::Loader => "SFX-MOD-006",
+            Code::LanguageVersion => "SFX-MOD-007",
+            Code::SameTextInSearch => "SFX-PRIM-003",
+            Code::OverlappingStops => "SFX-PRIM-004",
+            Code::SameTextUnbounded => "SFX-PRIM-005",
+            Code::SameTextPrefixSplit => "SFX-PRIM-006",
+            Code::SameTextTrimmed => "SFX-PRIM-007",
+            Code::SameTextAbsent => "SFX-PRIM-008",
+            Code::UpToNotFollowed => "SFX-PRIM-009",
+            Code::ParameterMissing => "SFX-PARAM-001",
+            Code::ParameterTooLong => "SFX-PARAM-002",
+            Code::ParameterUnknown => "SFX-PARAM-003",
+            Code::ParameterCount => "SFX-PARAM-004",
+            Code::ParameterNameTooLong => "SFX-PARAM-005",
+            Code::NotYetSupported => "SFX-NYI-001",
+            Code::OperationNotAllowed => "SFX-OP-001",
+            Code::SourceTooLarge => "SFX-LIM-001",
+            Code::TooComplex => "SFX-LIM-002",
+            Code::RepeatLimit => "SFX-LIM-003",
+            Code::CompileLimit => "SFX-LIM-004",
+            Code::WorkspaceLimit => "SFX-LIM-006",
+            Code::AmbiguityCheckLimit => "SFX-LIM-007",
+            Code::Placement => "SFX-IR-003",
+            Code::Internal => "SFX-INT-001",
+        }
+    }
 }
 
 impl Code {
