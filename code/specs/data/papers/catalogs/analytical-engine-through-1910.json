@@ -7,6 +7,10 @@
     {
       "observation": "Catalog record for the 1889 printing confirms the historical edition. A later reprint contains diagrams described as absent from that original printing.",
       "source": "https://openlibrary.org/books/OL52456478M"
+    },
+    {
+      "observation": "The reprint marks eight pages for the 1888 proceedings, versus two in the Bath meeting abstract. Check the original collected edition for the fuller version.",
+      "source": "https://doi.org/10.1017/cbo9780511694721.033"
     }
   ],
   "claims": [
@@ -119,6 +123,18 @@
       "statement": "The meeting account reports a demonstration of a 29-place mechanism that used anticipating carriage."
     },
     {
+      "blob_sha256": "b76fe2f042a1250e8d1015d34878728b9df41794d1fbecad0c10efb3ed2660e2",
+      "end_byte": 88932,
+      "id": "hpb-1910-mill-printed-results",
+      "printed_page": "519",
+      "quote": "made to print the calculated results on paper, from which a zinc \nblock has been made.",
+      "scan_pdf_page": 39,
+      "source": "hpb-1910-mnras-article",
+      "span_sha256": "164cbda347f15d26c836c09d841c7d02f91ec6efdb6f0865ed526d9638e78bda",
+      "start_byte": 88846,
+      "statement": "Henry Babbage reported that after further work the apparatus printed the calculated results on paper and a zinc block was made from the printout."
+    },
+    {
       "blob_sha256": "f39f8ffb880b2e78b58a823451a88f25d3c8224e828618d7a18c5761d4c20662",
       "end_byte": 180817,
       "id": "mnras-1910-printer-failure",
@@ -176,6 +192,16 @@
       "bibliographic_reference": "https://www.cambridge.org/core/books/babbages-calculating-engines/letter-of-general-menabrea-to-the-editor-of-cosmos/C45796790180A5D37BAFB0A962E5B909",
       "review": "Locate the original issue and check whether the letter covers the Analytical Engine directly.",
       "title": "Letter of General Menabrea, to the Editor of Cosmos"
+    },
+    {
+      "bibliographic_reference": "https://doi.org/10.1017/cbo9780511694721.030",
+      "review": "Check the original for direct Analytical Engine content under the inclusion criteria.",
+      "title": "Excerpt from the Ninth Bridgewater Treatise"
+    },
+    {
+      "bibliographic_reference": "https://doi.org/10.1017/cbo9780511694721.031",
+      "review": "Check the original for direct Analytical Engine content under the inclusion criteria.",
+      "title": "Excerpt from the Exposition of 1851"
     }
   ],
   "sources": [
@@ -445,13 +471,36 @@
       "title": "Babbage’s Calculating Engines"
     },
     {
-      "catalog_url": "https://ui.adsabs.harvard.edu/abs/1910MNRAS..70..517B/abstract",
+      "assets": [
+        {
+          "bytes": 3238749,
+          "path": "cas/objects/sha256/b24af1568d045c97da469f0390ab26ceafeb97ffae3036116da74b05024cf54f",
+          "role": "edition-scan",
+          "sha256": "b24af1568d045c97da469f0390ab26ceafeb97ffae3036116da74b05024cf54f",
+          "source_url": "https://archive.org/download/monthly-notices-of-the-royal-astronomical-society_1910-04-08_70_6/monthly-notices-of-the-royal-astronomical-society_1910-04-08_70_6.pdf"
+        },
+        {
+          "bytes": 92484,
+          "path": "cas/objects/sha256/b76fe2f042a1250e8d1015d34878728b9df41794d1fbecad0c10efb3ed2660e2",
+          "role": "archive-ocr",
+          "sha256": "b76fe2f042a1250e8d1015d34878728b9df41794d1fbecad0c10efb3ed2660e2",
+          "source_url": "https://archive.org/download/monthly-notices-of-the-royal-astronomical-society_1910-04-08_70_6/monthly-notices-of-the-royal-astronomical-society_1910-04-08_70_6_djvu.txt"
+        }
+      ],
+      "catalog_url": "https://archive.org/details/monthly-notices-of-the-royal-astronomical-society_1910-04-08_70_6",
+      "contributor": "Internet Archive",
       "id": "hpb-1910-mnras-article",
       "meeting_year": null,
-      "printed_location": "Monthly Notices of the Royal Astronomical Society 70(7), pp. 517–526, including figures",
+      "printed_location": "Monthly Notices of the Royal Astronomical Society 70(6), pp. 517–520 and plate 15",
       "publication_year": 1910,
-      "source_lead": "Complete original scan needed. The issue scan consulted skips to printed p. 527. HathiTrust lists full volume scans under ISSN 0035-8711, including mdp.39015019246431, but its reader returned HTTP 403. A later Fourmilab transcription is a finding aid.",
-      "status": "source-gap",
+      "rights": {
+        "basis": "Historic original printing and mechanically derived scan and OCR, past original-edition terms.",
+        "territories_reviewed": [
+          "US",
+          "UK"
+        ]
+      },
+      "status": "local-source-verified",
       "title": "Babbage’s Analytical Engine"
     },
     {
