@@ -758,18 +758,26 @@ class _OwnedCaptureEvidence:
         raise CaptureRetentionError("owned evidence cannot close before acknowledgment")
 
 
-def _run_local_check_and_retain(plan_raw, capture):
+def _run_local_check_and_retain(plan_raw, capture, outer_check=run_local_producer_output_check):
     """Run the outer oracle once, then acknowledge once, preserving its error."""
     owner = capture.evidence_owner
+    primary = None
     try:
-        admitted = run_local_producer_output_check(plan_raw, capture=capture)
+        admitted = outer_check(plan_raw, capture=capture)
     except Exception:
         primary = sys.exc_info()
         try:
             owner.finish()
         except Exception as retention_error:
             owner.note_secondary(retention_error)
-        raise primary[1].with_traceback(primary[2])
+        finally:
+            raise primary[1].with_traceback(primary[2])
+    finally:
+        active_exception = sys.exc_info()
+        if primary is None and active_exception[0] is not None:
+            # Process interruption is not acknowledged as a completed oracle
+            # outcome; preserve it and leave the owned root held.
+            owner._hold(active_exception[1])
     owner.finish()
     return admitted
 
@@ -2344,25 +2352,62 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         self.assertEqual(len(late_calls), 1)
 
     def test_tree_change_after_ack_holds_snapshot_and_skips_cleanup_retry(self):
+        for mode in ("addition", "replacement"):
+            with self.subTest(mode=mode):
+                calls = []
+                holder = {}
+
+                def mutate_owned_root(snapshot, calls=calls, holder=holder, mode=mode):
+                    calls.append(snapshot)
+                    root = holder["owner"].root
+                    if mode == "addition":
+                        (root / "late-file").write_bytes(b"late")
+                    else:
+                        original = root.with_name(root.name + "-original")
+                        root.rename(original)
+                        root.mkdir()
+                        (root / "foreign.txt").write_bytes(b"foreign")
+                        holder["original"] = original
+                    return True
+
+                owner = self._owner(mutate_owned_root)
+                holder["owner"] = owner
+                (owner.root / "payload.bin").write_bytes(b"owned")
+                expected_error = "identity changed" if mode == "replacement" else "changed after collection"
+                with self.assertRaisesRegex(CaptureRetentionError, expected_error):
+                    owner.finish()
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(owner._state, "HELD")
+                if mode == "addition":
+                    self.assertTrue(owner.root.is_dir())
+                    self.assertEqual((owner.root / "late-file").read_bytes(), b"late")
+                else:
+                    self.assertEqual((owner.root / "foreign.txt").read_bytes(), b"foreign")
+                    self.assertEqual((holder["original"] / "payload.bin").read_bytes(), b"owned")
+                with self.assertRaises(CaptureRetentionError):
+                    owner.finish()
+                self.assertEqual(len(calls), 1)
+
+    def test_outer_process_interruption_holds_root_without_acknowledgment(self):
         calls = []
-        holder = {}
+        owner = self._owner(lambda snapshot: calls.append(snapshot) or True)
 
-        def mutate_owned_root(snapshot):
-            calls.append(snapshot)
-            (holder["owner"].root / "late-file").write_bytes(b"late")
-            return True
+        def capture(_raw):
+            raise AssertionError("the interrupted oracle does not call capture")
 
-        owner = self._owner(mutate_owned_root)
-        holder["owner"] = owner
-        (owner.root / "payload.bin").write_bytes(b"owned")
-        with self.assertRaisesRegex(CaptureRetentionError, "changed after collection"):
-            owner.finish()
+        capture.evidence_owner = owner
+
+        def interrupted_oracle(_raw, *, capture):
+            raise KeyboardInterrupt("outer test interrupted")
+
+        with self.assertRaisesRegex(KeyboardInterrupt, "outer test interrupted"):
+            _run_local_check_and_retain(b"plan", capture, outer_check=interrupted_oracle)
+        self.assertEqual(calls, [])
+        self.assertEqual(owner._state, "HELD")
+        self.assertIsInstance(owner._failure, KeyboardInterrupt)
         self.assertTrue(owner.root.is_dir())
-        self.assertEqual((owner.root / "late-file").read_bytes(), b"late")
-        self.assertEqual(len(calls), 1)
-        with self.assertRaises(CaptureRetentionError):
-            owner.finish()
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(owner._root_fd, -1)
+        self.assertEqual(owner._parent_fd, -1)
 
 
 class SourceCapturePlatformSelectionTests(unittest.TestCase):
