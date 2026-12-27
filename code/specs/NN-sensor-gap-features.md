@@ -28,10 +28,11 @@ observed `ModelFeatures`, pre-gap context and the optional validated observed
 anchor. It has no labels argument.
 
 `FeatureScaler(means, scales)` is immutable and has exactly eight finite means
-and eight positive finite scales. `fit_scaler(projected_gaps)` accepts an
-immutable tuple of `ProjectedGap` records, rejects an empty tuple and any
-record not marked `train`, and refuses more than 10,000 projected row slots in
-total before flattening or collecting values. `None` slots count toward this
+within the corresponding raw feature bounds and eight finite scales at least
+the smallest positive normal binary64 value. `fit_scaler(projected_gaps)`
+accepts an immutable tuple of `ProjectedGap` records, rejects an empty tuple
+and any record not marked `train`, and refuses more than 10,000 projected row
+slots in total before flattening or collecting values. `None` slots count toward this
 bound. It fits each column independently from its non-`None` values using the
 population mean and population standard deviation. A constant column uses
 scale `1.0`. Every usable raw row has eight finite values; partial-column rows
