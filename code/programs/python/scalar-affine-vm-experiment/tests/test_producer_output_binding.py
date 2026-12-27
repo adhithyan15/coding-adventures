@@ -2517,12 +2517,14 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
             (lambda: _OwnedCaptureEvidence(lambda _snapshot: True, max_bytes=True), ValueError),
             (lambda: _OwnedCaptureEvidence(lambda _snapshot: True, max_entries=0), ValueError),
             (lambda: _OwnedCaptureEvidence(lambda _snapshot: True, clock=None), TypeError),
+            (lambda: _OwnedCaptureEvidence(lambda _snapshot: True, checkpoint=False), TypeError),
         )
         for construct, error_type in constructor_cases:
             with self.subTest(constructor=error_type.__name__), self.assertRaises(error_type):
                 construct()
 
         owner = self._owner(lambda _snapshot: True)
+        owner._check_budget("before finish start")
         with self.assertRaises(CaptureRetentionError):
             owner.set_plan("not bytes")
         with self.assertRaises(CaptureRetentionError):
@@ -2701,10 +2703,11 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         for phase, mode in (*pre_ack_cases, *post_ack_cases):
             with self.subTest(phase=phase):
                 retained = []
-                state = {"fired": False}
+                state = {"fired": False, "phases": []}
                 owner_box = {}
 
                 def checkpoint(actual_phase, *, phase=phase, mode=mode, state=state, owner_box=owner_box):
+                    state["phases"].append(actual_phase)
                     if actual_phase == phase and not state["fired"]:
                         state["fired"] = True
                         mutate(owner_box["owner"].root, mode)
@@ -2725,6 +2728,8 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
                 if (phase, mode) in post_ack_cases:
                     self.assertEqual(len(retained), 1)
                     self.assertIsNotNone(owner._snapshot)
+                    physical = next(item for item in retained[0].items if item.role == "physical_file")
+                    self.assertEqual(physical.raw_bytes, b"original")
                 else:
                     self.assertEqual(retained, [])
                     if phase == "verify-directory-opened":
@@ -2732,6 +2737,11 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
                     else:
                         self.assertIsNone(owner._snapshot)
                 self.assertTrue(owner.root.exists())
+                phase_count = len(state["phases"])
+                with self.assertRaises(CaptureRetentionError):
+                    owner.finish()
+                self.assertEqual(len(state["phases"]), phase_count)
+                self.assertEqual(len(retained), 1 if (phase, mode) in post_ack_cases else 0)
 
     def test_finish_checkpoint_error_and_budget_precedence(self):
         invalid_calls = []
@@ -2745,6 +2755,20 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         self.assertEqual(invalid_calls, [])
         self.assertEqual(invalid._state, "HELD")
         self.assertTrue(invalid.root.is_dir())
+
+        pre_callback_calls = []
+        pre_deadline = self._owner(
+            lambda _snapshot: True,
+            clock=lambda: 10.1,
+            checkpoint=lambda phase: pre_callback_calls.append(phase),
+        )
+        pre_deadline._started = 0.0
+        pre_deadline._finish_active = True
+        with self.assertRaisesRegex(CaptureRetentionError, "before checkpoint"):
+            pre_deadline._checkpoint("file-opened")
+        pre_deadline._finish_active = False
+        self.assertEqual(pre_callback_calls, [])
+        pre_deadline._hold(CaptureRetentionError("checkpoint pre-deadline control complete"))
 
         standalone_error = RuntimeError("checkpoint failure without overrun")
 
@@ -2798,20 +2822,71 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         self.assertEqual(late._state, "HELD")
         self.assertTrue(any("exact None" in item for item in late._secondary))
 
+        none_state = {"value": 0.0}
+        none_retained = []
+
+        def none_clock():
+            return none_state["value"]
+
+        def late_none(phase):
+            if phase == "file-opened":
+                none_state["value"] = 10.1
+            return None
+
+        none_late = self._owner(
+            lambda snapshot: none_retained.append(snapshot) or True,
+            clock=none_clock,
+            checkpoint=late_none,
+        )
+        (none_late.root / "payload.bin").write_bytes(b"overrun with exact none")
+        with self.assertRaisesRegex(CaptureRetentionError, "10 second budget"):
+            none_late.finish()
+        self.assertEqual(none_retained, [])
+        self.assertTrue(none_late.root.is_dir())
+        self.assertFalse(any("checkpoint must return exact None" in item for item in none_late._secondary))
+
+        exact_state = {"value": 0.0}
+        exact_retained = []
+
+        def exact_clock():
+            return exact_state["value"]
+
+        def exact_checkpoint(phase):
+            if phase == "file-opened":
+                exact_state["value"] = 10.0
+            return None
+
+        exact = self._owner(
+            lambda snapshot: exact_retained.append(snapshot) or True,
+            clock=exact_clock,
+            checkpoint=exact_checkpoint,
+        )
+        (exact.root / "payload.bin").write_bytes(b"exact callback deadline")
+        exact_root = exact.root
+        exact.finish()
+        self.assertEqual(len(exact_retained), 1)
+        self.assertFalse(exact_root.exists())
+
         close_calls = []
         acknowledged = []
         close_error = RuntimeError("synthetic close-boundary failure")
+        after_ack_closes = {"count": 0}
+        closing_holder = {}
 
         def close_checkpoint(phase):
             if phase == "before-descriptor-close" and acknowledged:
-                close_calls.append(phase)
-                raise close_error
+                after_ack_closes["count"] += 1
+                if after_ack_closes["count"] == 2:
+                    close_calls.append(phase)
+                    os.close(closing_holder["root_fd"])
+                    raise close_error
             return None
 
         closing = self._owner(
             lambda snapshot: acknowledged.append(snapshot) or True,
             checkpoint=close_checkpoint,
         )
+        closing_holder["root_fd"] = closing._root_fd
         (closing.root / "payload.bin").write_bytes(b"acknowledged before close")
         closed_root = closing.root
         with self.assertRaises(RuntimeError) as raised_close:
@@ -2822,7 +2897,10 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         self.assertEqual(closing._root_fd, -1)
         self.assertEqual(closing._parent_fd, -1)
         self.assertTrue(closed_root.is_dir())
-        self.assertEqual((closed_root / "payload.bin").read_bytes(), b"acknowledged before close")
+        self.assertFalse((closed_root / "payload.bin").exists())
+        physical = next(item for item in acknowledged[0].items if item.role == "physical_file")
+        self.assertEqual(physical.raw_bytes, b"acknowledged before close")
+        self.assertTrue(any(item.startswith("OSError:") for item in closing._secondary))
 
         oracle_error = AssertionError("original oracle failure")
         secondary_error = RuntimeError("checkpoint after oracle failure")
