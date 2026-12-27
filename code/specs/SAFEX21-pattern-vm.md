@@ -1380,3 +1380,7 @@ Performance evidence must identify the compared revisions, build profile,
 haystacks and sampling plan. The H1 baseline, corpus selection, per-row VM
 classification and 1.5 ratio bar remain unchanged. Fixed-workload diagnostics
 are useful for selecting changes but cannot establish the pooled corpus verdict.
+
+Closure dispatch can also be inlined to avoid passing a thread's captures and
+search position across a call boundary for every consumed scalar. The same
+instruction sequence and per-instruction checks must still execute.
