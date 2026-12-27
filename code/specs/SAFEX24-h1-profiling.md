@@ -53,3 +53,14 @@ Compare spans before timing: this mode changes the requested output contract,
 so reduced capture work is not an optimization of the capture-preserving API
 and must not be folded into its benchmark figures. Keep zero-group cases as
 controls. Use this to decide whether capture storage deserves further work.
+
+## Descriptive reports without a fixed target
+
+The owner's current instruction removes specific performance targets. New H1
+reports use schema 3: retain every ratio, raw engine measurement, workload and
+corpus pool, row classification and confidence interval, but omit `bar` and
+`within_bar`. These reports describe costs and remaining inefficiencies without
+a ratio pass/fail verdict. Row classification remains a diagnostic grouping;
+scan and idle cases remain visible. Existing schema 1/2 data and its renderer
+remain compatible and retain their historical verdicts. Historical results are
+not rewritten. Tests check unchanged medians and both report forms.
