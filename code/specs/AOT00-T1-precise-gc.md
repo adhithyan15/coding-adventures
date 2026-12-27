@@ -263,6 +263,28 @@ This replaces the conservative `gc_scan_region(sp … stack_base)` loop. Frames 
 **no** record (e.g. a C runtime frame, or an un-migrated backend) are scanned
 conservatively — correctness preserved, precision lost only there.
 
+#### Native ABI adapter boundary (#23837)
+
+Select the host ABI in the C ABI runtime. Its adapter supplies the precise entry
+trampoline, callee-saved register capture, and frame decoder. The decoder takes
+checked reads relative to a frame cursor and returns the caller's frame base and
+return PC. System V x86-64, Windows x64, and AArch64 each provide an adapter.
+They may share a decoder when their frame records agree. Stack bounds come from
+the OS side of the native runtime.
+
+The stack walker receives the decoder as an argument and checks that each
+returned frame advances within the stopped thread's readable stack. A failed
+decode conservatively covers the unclassified remainder of that stack, and
+reports the reason to its caller. The collector consumes precise slots and
+conservative regions without choosing an ABI. A new target supplies an ABI
+adapter and stack maps compatible with it. Collection algorithms require no
+target changes.
+
+Exercise the walker with a different synthetic frame layout and an injected
+decoder failure. The fault case must check that the collector preserves a live
+object in the unread portion of the stack. A control that drops that portion must
+fail the same reachability assertion.
+
 ### 4.3 Call sites are implicit safepoints
 
 A callee may allocate and thus collect, so **every call site** is a safepoint: the
