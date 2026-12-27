@@ -2659,6 +2659,76 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         self.assertEqual((planned._root_fd, planned._parent_fd), (-1, -1))
         self.assertTrue(any("precondition failed" in item for item in planned._secondary))
 
+        ledger_owned = _OwnedCaptureEvidence(lambda snapshot: retained.append(snapshot) or True)
+        ledger_owned.set_ledger([])
+        ledger_root = ledger_owned.root
+        ledger_owned.discard_unexposed_empty_root(primary)
+        self.assertTrue(ledger_root.exists())
+        self.assertEqual((ledger_owned._root_fd, ledger_owned._parent_fd), (-1, -1))
+
+    def test_unexposed_rollback_preserves_unexpected_root_and_runs_entries(self):
+        primary = SourceBindingError("source drift primary control")
+
+        extra = _OwnedCaptureEvidence(lambda _snapshot: self.fail("rollback must not retain"))
+        extra_root = extra.root
+        (extra_root / "foreign-sentinel").write_bytes(b"keep root member")
+        (extra_root / "runs").mkdir()
+        extra.discard_unexposed_empty_root(primary)
+        self.assertEqual((extra_root / "foreign-sentinel").read_bytes(), b"keep root member")
+        self.assertTrue((extra_root / "runs").is_dir())
+        self.assertEqual((extra._root_fd, extra._parent_fd), (-1, -1))
+
+        non_directory = _OwnedCaptureEvidence(lambda _snapshot: self.fail("rollback must not retain"))
+        non_directory_root = non_directory.root
+        (non_directory_root / "runs").write_bytes(b"preserve non-directory")
+        non_directory.discard_unexposed_empty_root(primary)
+        self.assertEqual((non_directory_root / "runs").read_bytes(), b"preserve non-directory")
+        self.assertEqual((non_directory._root_fd, non_directory._parent_fd), (-1, -1))
+
+    def test_unexposed_rollback_root_replacement_is_secondary_and_preserved(self):
+        primary = SourceBindingError("source drift primary control")
+
+        class SwapAfterStagingRemoval(_OwnedCaptureEvidence):
+            def __init__(self):
+                super().__init__(lambda _snapshot: self.fail("rollback must not retain"))
+                self.verify_count = 0
+                self.moved_root = None
+
+            def _verify_root(self):
+                super()._verify_root()
+                self.verify_count += 1
+                if self.verify_count == 2:
+                    self.moved_root = self.root.with_name(self.root.name + "-pinned-original")
+                    self.root.rename(self.moved_root)
+                    self.root.mkdir()
+                    (self.root / "foreign-sentinel").write_bytes(b"replacement")
+
+        owner = SwapAfterStagingRemoval()
+        root = owner.root
+        owner.run_staging = root / "runs"
+        owner.run_staging.mkdir()
+        owner.discard_unexposed_empty_root(primary)
+        self.assertIs(owner._failure, primary)
+        self.assertEqual((owner._root_fd, owner._parent_fd), (-1, -1))
+        self.assertEqual((root / "foreign-sentinel").read_bytes(), b"replacement")
+        self.assertTrue(owner.moved_root.is_dir())
+        self.assertTrue(any("root identity changed" in item for item in owner._secondary))
+
+    def test_unexposed_rollback_descriptor_failure_keeps_source_error(self):
+        owner = _OwnedCaptureEvidence(lambda _snapshot: self.fail("rollback must not retain"))
+        root = owner.root
+        (root / "runs").mkdir()
+        os.close(owner._root_fd)
+        os.close(owner._parent_fd)
+        primary = SourceBindingError("source drift primary control")
+
+        owner.discard_unexposed_empty_root(primary)
+
+        self.assertIs(owner._failure, primary)
+        self.assertTrue((root / "runs").is_dir())
+        self.assertEqual((owner._root_fd, owner._parent_fd), (-1, -1))
+        self.assertTrue(any(item.startswith("OSError:") for item in owner._secondary))
+
     def test_exact_snapshot_and_repeat_close_are_data_only_and_idempotent(self):
         calls = []
 
@@ -4325,6 +4395,85 @@ raise SystemExit(9)
             with self.assertRaisesRegex(SourceBindingError, "command deadline exceeded"):
                 observer._run(["version"])
             self.assertTrue(after_cleanup.expired)
+
+    def test_owned_child_wait_timeout_and_overall_deadline_are_reported_after_cleanup(self):
+        class EmptySelector:
+            def register(self, *_arguments, **_keywords):
+                return None
+
+            def get_map(self):
+                return {}
+
+            def close(self):
+                return None
+
+        class OverallDeadlineClock:
+            def __init__(self):
+                self.after_cleanup = False
+                self.post_cleanup_calls = 0
+
+            def __call__(self):
+                if not self.after_cleanup:
+                    return 0.0
+                self.post_cleanup_calls += 1
+                return 1.0 if self.post_cleanup_calls == 1 else 1.01
+
+        class ExpireAfterCleanupSelector(EmptySelector):
+            def __init__(self, clock):
+                self.clock = clock
+
+            def close(self):
+                self.clock.after_cleanup = True
+
+        with tempfile.TemporaryDirectory(prefix="nn59-source-binding-owned-wait-") as temporary:
+            root = Path(temporary)
+            slow_git = root / "slow-git"
+            slow_git.write_text("#!/bin/sh\nexec sleep 5\n", encoding="utf-8")
+            slow_git.chmod(0o755)
+            timed_out_children = []
+
+            def cleanup_child(child):
+                timed_out_children.append(child)
+                _clean_probe_process_group(child)
+
+            observer = _GitSourceObserver(
+                root,
+                time.monotonic() + 0.1,
+                selector_factory=EmptySelector,
+                git_locator=lambda _name: slow_git,
+                process_cleanup=cleanup_child,
+            )
+            with self.assertRaisesRegex(SourceBindingError, "command deadline exceeded"):
+                observer._run(["version"])
+            self.assertEqual(len(timed_out_children), 1)
+            self.assertIsNotNone(timed_out_children[0].returncode)
+            self.assertTrue(timed_out_children[0].stdout.closed)
+            self.assertTrue(timed_out_children[0].stderr.closed)
+
+            fast_git = root / "fast-git"
+            fast_git.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            fast_git.chmod(0o755)
+            clock = OverallDeadlineClock()
+            cleaned = []
+
+            def cleanup_fast_child(child):
+                cleaned.append(child)
+                _clean_probe_process_group(child)
+
+            observer = _GitSourceObserver(
+                root,
+                1.0,
+                selector_factory=lambda: ExpireAfterCleanupSelector(clock),
+                git_locator=lambda _name: fast_git,
+                process_cleanup=cleanup_fast_child,
+                monotonic=clock,
+            )
+            with self.assertRaisesRegex(SourceBindingError, "Git deadline exceeded"):
+                observer._run(["version"])
+            self.assertEqual(len(cleaned), 1)
+            self.assertIsNotNone(cleaned[0].returncode)
+            self.assertTrue(cleaned[0].stdout.closed)
+            self.assertTrue(cleaned[0].stderr.closed)
 
     def test_git_spawn_and_nonzero_controls_refuse_without_fallback(self):
         with tempfile.TemporaryDirectory(prefix="nn59-source-binding-git-errors-") as temporary:
