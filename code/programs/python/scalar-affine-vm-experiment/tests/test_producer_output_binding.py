@@ -2096,8 +2096,14 @@ class CapturedProducerOutputTests(unittest.TestCase):
 
 class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
     @staticmethod
-    def _owner(retainer, *, clock=time.monotonic, max_bytes=_OwnedCaptureEvidence.MAX_BYTES, max_entries=_OwnedCaptureEvidence.MAX_ENTRIES):
-        owner = _OwnedCaptureEvidence(retainer, clock=clock, max_bytes=max_bytes, max_entries=max_entries)
+    def _owner(retainer, *, clock=time.monotonic, max_bytes=_OwnedCaptureEvidence.MAX_BYTES, max_entries=_OwnedCaptureEvidence.MAX_ENTRIES, checkpoint=None):
+        owner = _OwnedCaptureEvidence(
+            retainer,
+            clock=clock,
+            max_bytes=max_bytes,
+            max_entries=max_entries,
+            checkpoint=checkpoint,
+        )
         owner.set_plan(b"plan")
         owner.set_ledger([{"command_id": "full", "returncode": 0}])
         return owner
@@ -2540,6 +2546,178 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
             with self.assertRaisesRegex(CaptureRetentionError, "identity or type changed"):
                 fifo_owner._read_regular(fifo_owner._root_fd, "stream", "stream", expected)
             fifo_owner._hold(CaptureRetentionError("unit control complete"))
+
+    def test_finish_checkpoint_absence_none_and_phase_only_contract(self):
+        default_retained = []
+        default_owner = self._owner(lambda snapshot: default_retained.append(snapshot) or True)
+        (default_owner.root / "payload.bin").write_bytes(b"plain")
+        default_owner.finish()
+        self.assertEqual(len(default_retained), 1)
+
+        calls = []
+        retained = []
+
+        def checkpoint(*arguments, **keywords):
+            self.assertEqual(keywords, {})
+            self.assertEqual(len(arguments), 1)
+            self.assertIs(type(arguments[0]), str)
+            calls.append(arguments[0])
+            return None
+
+        owner = self._owner(
+            lambda snapshot: retained.append(snapshot) or True,
+            checkpoint=checkpoint,
+        )
+        nested = owner.root / "nested"
+        nested.mkdir()
+        (nested / "payload.bin").write_bytes(b"phase evidence")
+        owner.finish()
+        self.assertEqual(len(retained), 1)
+        self.assertTrue(calls)
+        self.assertEqual(
+            set(calls),
+            {
+                "scan-directory-opened",
+                "scan-directory-finished",
+                "verify-directory-opened",
+                "file-opened",
+                "file-read",
+                "cleanup-directory-opened",
+                "cleanup-file-opened",
+                "before-descriptor-close",
+                "before-cleanup-entry",
+            },
+        )
+
+    def test_finish_checkpoint_interleavings_revalidate_owned_entries(self):
+        pre_ack_cases = (
+            ("scan-directory-opened", "scan-open"),
+            ("scan-directory-finished", "scan-finished"),
+            ("verify-directory-opened", "verify-open"),
+            ("file-opened", "file-open"),
+            ("file-read", "file-read"),
+        )
+        post_ack_cases = (
+            ("cleanup-directory-opened", "cleanup-directory"),
+            ("cleanup-file-opened", "cleanup-file"),
+            ("before-cleanup-entry", "cleanup-entry"),
+        )
+
+        def mutate(root, mode):
+            nested = root / "nested"
+            payload = nested / "payload.bin"
+            if mode in ("scan-open", "scan-finished", "verify-open", "cleanup-directory"):
+                (nested / (mode + ".late")).write_bytes(b"directory changed")
+            else:
+                payload.write_bytes((mode + " changed").encode("ascii"))
+
+        for phase, mode in (*pre_ack_cases, *post_ack_cases):
+            with self.subTest(phase=phase):
+                retained = []
+                state = {"fired": False}
+                owner_box = {}
+
+                def checkpoint(actual_phase, *, phase=phase, mode=mode, state=state, owner_box=owner_box):
+                    if actual_phase == phase and not state["fired"]:
+                        state["fired"] = True
+                        mutate(owner_box["owner"].root, mode)
+                    return None
+
+                owner = self._owner(
+                    lambda snapshot, retained=retained: retained.append(snapshot) or True,
+                    checkpoint=checkpoint,
+                )
+                owner_box["owner"] = owner
+                nested = owner.root / "nested"
+                nested.mkdir()
+                (nested / "payload.bin").write_bytes(b"original")
+                with self.assertRaises(CaptureRetentionError):
+                    owner.finish()
+                self.assertTrue(state["fired"])
+                self.assertEqual(owner._state, "HELD")
+                if (phase, mode) in post_ack_cases:
+                    self.assertEqual(len(retained), 1)
+                    self.assertIsNotNone(owner._snapshot)
+                else:
+                    self.assertEqual(retained, [])
+                    self.assertIsNone(owner._snapshot)
+                self.assertTrue(owner.root.exists())
+
+    def test_finish_checkpoint_error_and_budget_precedence(self):
+        invalid_calls = []
+        invalid = self._owner(
+            lambda snapshot: invalid_calls.append(snapshot) or True,
+            checkpoint=lambda _phase: False,
+        )
+        (invalid.root / "payload.bin").write_bytes(b"invalid return")
+        with self.assertRaisesRegex(CaptureRetentionError, "checkpoint.*None"):
+            invalid.finish()
+        self.assertEqual(invalid_calls, [])
+        self.assertEqual(invalid._state, "HELD")
+        self.assertTrue(invalid.root.is_dir())
+
+        callback_error = RuntimeError("checkpoint callback failed")
+        clock_state = {"value": 0.0}
+
+        def clock():
+            return clock_state["value"]
+
+        def raising_checkpoint(phase):
+            if phase == "file-opened":
+                clock_state["value"] = 10.1
+                raise callback_error
+            return None
+
+        raising = self._owner(lambda _snapshot: True, clock=clock, checkpoint=raising_checkpoint)
+        (raising.root / "payload.bin").write_bytes(b"callback and overrun")
+        with self.assertRaises(RuntimeError) as raised:
+            raising.finish()
+        self.assertIs(raised.exception, callback_error)
+        self.assertEqual(raising._state, "HELD")
+        self.assertTrue(any("10 second budget" in item for item in raising._secondary))
+
+        late_state = {"value": 0.0}
+
+        def late_clock():
+            return late_state["value"]
+
+        def late_invalid(phase):
+            if phase == "file-opened":
+                late_state["value"] = 10.1
+                return False
+            return None
+
+        late = self._owner(lambda _snapshot: True, clock=late_clock, checkpoint=late_invalid)
+        (late.root / "payload.bin").write_bytes(b"overrun and bad return")
+        with self.assertRaisesRegex(CaptureRetentionError, "10 second budget"):
+            late.finish()
+        self.assertEqual(late._state, "HELD")
+        self.assertTrue(any("exact None" in item for item in late._secondary))
+
+        close_calls = []
+        close_error = RuntimeError("synthetic close-boundary failure")
+
+        def close_checkpoint(phase):
+            if phase == "before-descriptor-close":
+                close_calls.append(phase)
+                raise close_error
+            return None
+
+        acknowledged = []
+        closing = self._owner(
+            lambda snapshot: acknowledged.append(snapshot) or True,
+            checkpoint=close_checkpoint,
+        )
+        (closing.root / "payload.bin").write_bytes(b"acknowledged before close")
+        closed_root = closing.root
+        with self.assertRaises(RuntimeError) as raised_close:
+            closing.finish()
+        self.assertIs(raised_close.exception, close_error)
+        self.assertEqual(len(acknowledged), 1)
+        self.assertEqual(close_calls, ["before-descriptor-close"])
+        self.assertEqual(closing._root_fd, -1)
+        self.assertEqual(closing._parent_fd, -1)
+        self.assertFalse(closed_root.exists())
 
 
 class SourceCapturePlatformSelectionTests(unittest.TestCase):
