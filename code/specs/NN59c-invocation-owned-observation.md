@@ -129,3 +129,149 @@ capture behavior remain unchanged.
 The regression is about per-case selection and namespace interference
 (CWE-362, CWE-668). It does not authenticate injected providers, qualify
 installed environments, or change producer, promotion, or release status.
+
+## Retained evidence for a local capture (issue 23761)
+
+### Scope and lifecycle
+
+This is an opt-in lifecycle for the one local capture controller. Ordinary
+`PublicLifecycleCliTests` setup and cleanup, installed-profile execution,
+serialized outputs, and all unrelated fixtures keep their current behavior.
+The change does not add a reusable storage service or change the producer
+admission result. The selected profile remains `LOCAL_DEVELOPMENT`,
+`publishable` remains false, and admitted evidence remains null.
+
+The owner has one preparation and one terminal close state. Its ordered phases
+are `PREPARED`, `CHILDREN_REAPED`, `SNAPSHOT_FROZEN`, `ACKNOWLEDGED`, and
+`CLOSED`, or `HELD` on a failure. Preparation records the exact owned-root
+identity and the deterministic set of allowed relative evidence names. The
+capture runs once. Before collection, every child started by this owner must
+have exited and been reaped; an unreaped child, timed-out join, or uncertain
+ownership fails closed and leaves the root held. There are no collection,
+copy, callback, or cleanup retries.
+
+After the independent output oracle has returned or raised, the owner makes
+one read-only collection attempt and freezes one immutable `CaptureEvidenceV1`
+value. Collection is allowed after either oracle outcome. The retainer callback
+receives only this frozen data value. It receives no live root, path, file
+descriptor, process handle, mutable buffer, filesystem service, or callback
+that can reopen the root. The callback returns exact boolean `True` to
+acknowledge the snapshot; every other return or exception is a failed
+acknowledgment. Only a successful acknowledgment permits explicit cleanup of
+the verified owned root. A later successful `close()` is idempotent and does
+not call the retainer again. Any failed collection, copy, acknowledgment, or
+cleanup moves the owner to `HELD`; subsequent close attempts do not retry or
+erase evidence.
+
+The owner must not use an automatic `TemporaryDirectory` finalizer, unittest
+cleanup, destructor, weakref callback, or garbage-collection hook that could
+remove a `HELD` root after control returns. It uses explicit cleanup after
+acknowledgment. If a cleanup action fails or ownership cannot be proved, the
+root remains for manual inspection. A cleanup failure after acknowledgment is
+still `HELD`; the acknowledged immutable copy is retained and no second
+cleanup attempt is made.
+
+### Frozen data contract
+
+`CaptureEvidenceV1` is a frozen, slotted data value composed only of exact
+`str`, `bytes`, `int`, `bool`, and immutable tuples of those values. It has a
+fixed format tag and an ordered tuple of `EvidenceItemV1` values. Each item
+contains an exact POSIX relative name, a fixed role, exact bytes, byte length,
+and SHA-256 of those same bytes. The roles are `plan`, `invocation_ledger`,
+`returned_record`, and `physical_file`. Names are unique and in canonical
+lexical order. The fixed names are `capture/plan.json` and
+`capture/invocation-ledger.json`; `returned/observation.json`;
+`returned/full-run/<member>` for each of the ten `CAPS` member names;
+`returned/checkpoint-137/resume-checkpoint.json`;
+`returned/resumed-run/<member>` for each of the ten `CAPS` member names; and
+`returned/exact-asset-infer/inference-output.json`. Physical names are
+`physical/runs/full-run/<member>` for each `CAPS` member, the single
+`physical/runs/checkpoint-137/resume-checkpoint.json`,
+`physical/runs/resumed-run/<member>` for each `CAPS` member, and
+`physical/exact-asset-infer/inference-output.json`. The permitted set is
+fixed, but its included subset is determined by completed invocations and
+returned records: a failed first `full-run` may have its ten physical members
+and no returned tuple, while a passing capture has all listed returned
+records and physical members. Plan and ledger are always required. Missing
+files for a completed invocation, or a returned record that differs from its
+physical bytes, fails collection. No discovered name extends the fixed set.
+The plan item preserves the exact bytes supplied to the capture; the ledger
+item preserves the exact canonical invocation ledger; returned-record items
+preserve each exact byte string returned to the output oracle; physical-file
+items preserve the exact named files read from the owned root. No value is
+reconstructed from parsed JSON when an original byte string is available. A
+snapshot is not a claim of durable storage or independent source
+authentication.
+
+Relative names must be nonempty slash-separated paths with no absolute form,
+empty component, `.` or `..` component, backslash, NUL, or unrecognized name.
+The allowed set is derived once from the fixed plan and the selected output
+records before capture; a later directory walk cannot extend it. Duplicate,
+missing required, extra, malformed, or escaping names fail collection. The
+owner checks the root identity and every component without following links
+before collection and again before cleanup. Root replacement, symlinks,
+hardlinks, nonregular files, or a changed device/inode identity fail closed.
+Only regular files with the expected single-link ownership are copied. The
+owner never deletes a replacement root, a foreign file, or any held root.
+
+The limits apply cumulatively to one capture and all its evidence items:
+64 MiB total exact payload bytes, 1024 evidence items, and 10 seconds total
+for child reap, collection, copy, acknowledgment, and explicit cleanup.
+Limits are checked before accepting each item and after every blocking stage;
+overflow is a failure and is never truncated into an apparent pass. The clock
+is an explicit narrow dependency. Tests cover exactly-at and one-over byte,
+entry, and elapsed-time boundaries with a deterministic clock. A synchronous
+retainer cannot be forcibly preempted by this Python interface: elapsed time
+is checked when it returns, and an over-budget return leaves the root held.
+This is a measured acceptance bound, not a hard real-time guarantee, process
+kill guarantee, or native filesystem confinement claim.
+
+### Outcome and error precedence
+
+The public-test Fraction oracle and, when capture returns, the independent
+output admission oracle run before retention acknowledgment. Their first
+exception and traceback are primary. If an oracle fails and retention also
+fails, the caller re-raises the original oracle exception; retention failure
+is recorded as bounded secondary diagnostic data and the root remains held.
+A retention failure after all applicable oracles pass is surfaced as a
+retention failure and also leaves the root held. The retainer is never called
+with partial data. A failed collection or copy has no snapshot to
+acknowledge. No failure path reports a successful retained-evidence status.
+
+The old behavior provides the pre-fix regression: a real public CLI run uses
+the existing `mutate_first_update=True` option only for the named `full-run`
+invocation, writes its physical output and invocation record, and the public
+test's independent exact-rational Fraction oracle rejects the wrong update.
+This option is forwarded through one narrow case-owned invocation-options
+seam; it does not change the other four commands. The old controller removes
+its root before that oracle failure can be inspected. The regression must
+assert the public CLI actually ran, the `runs/full-run/vm-state.json` asset
+and corresponding ledger record existed, and the intended Fraction mismatch
+occurred; an import, setup, missing-file, or callback exception is not this
+RED. The repaired behavior repeats that same owned case, freezes the bytes
+and ledger, and proves the original Fraction failure is still visible while
+the retainer receives the exact data and the owned root still exists. A
+separate passing capture proves successful retention too.
+
+### Bounded controls and security limits
+
+Independent tests cover one successful acknowledgment, retainer exception,
+wrong acknowledgment type/value, collection and copy failure, repeated
+successful close, and preservation of the original oracle exception when
+retention fails. They assert no retry and no root deletion in every held case.
+Filesystem controls cover replacement of the root between phases, symlink,
+hardlink, nonregular file, missing/extra entry, and malformed or seeded
+malicious relative names. Budget controls cover exactly 64 MiB/1024 entries/
+10 seconds and one unit over each limit. A finalizer/garbage-collection
+control verifies that a held root is not later removed automatically. Tests
+also verify that the callback can inspect and retain the immutable bytes but
+cannot obtain a live filesystem capability from its argument.
+
+This bounded test-owned protocol addresses path traversal (CWE-22), link
+following and replacement races (CWE-59 and CWE-367), resource exhaustion
+(CWE-400), and accidental cleanup of retained evidence (CWE-459). It does not
+prove hostile-process isolation, defend against a privileged filesystem
+attacker, guarantee crash durability, or establish native OS confinement.
+Those limitations remain open; no Warrant, source-proof, type-proof, SAT,
+installed-runtime, hardware, producer, or release gate is satisfied by this
+local evidence-retention behavior.
