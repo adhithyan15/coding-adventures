@@ -65,7 +65,9 @@ class DigitPngTests(unittest.TestCase):
 
     def test_rejects_blank_and_nonopaque(self) -> None:
         blank = synthetic_png(("...", "..."))
-        translucent = synthetic_png(("#",), {"#": (0, 0, 0, 127), ".": (255, 255, 255, 255)})
+        translucent = synthetic_png(
+            ("#",), {"#": (0, 0, 0, 127), ".": (255, 255, 255, 255)}
+        )
         with self.assertRaises(ValueError):
             extract_png_features(blank)
         with self.assertRaises(ValueError):
