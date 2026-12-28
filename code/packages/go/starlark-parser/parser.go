@@ -38,9 +38,29 @@
 package starlarkparser
 
 import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/adhithyan15/coding-adventures/code/packages/go/lexer"
 	"github.com/adhithyan15/coding-adventures/code/packages/go/parser"
 	starlarklexer "github.com/adhithyan15/coding-adventures/code/packages/go/starlark-lexer"
 )
+
+// LexError is a source text the lexer refused.
+type LexError struct{ Message string }
+
+func (e *LexError) Error() string { return e.Message }
+
+// tokenize turns the lexer's panic on bad input into an error.
+func tokenize(source string) (tokens []lexer.Token, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			tokens, err = nil, &LexError{Message: fmt.Sprint(r)}
+		}
+	}()
+	return starlarklexer.TokenizeStarlark(source)
+}
 
 // CreateStarlarkParser tokenizes the source code using the Starlark lexer,
 // then returns a GrammarParser configured with the Starlark parser grammar,
@@ -63,12 +83,15 @@ func CreateStarlarkParser(source string) (*parser.GrammarParser, error) {
 	// Step 1: Tokenize the source using the Starlark lexer.
 	// This produces tokens with INDENT/DEDENT for indentation,
 	// KEYWORD for recognized keywords, and panics on reserved keywords.
-	tokens, err := starlarklexer.TokenizeStarlark(source)
+	tokens, err := tokenize(source)
 	if err != nil {
 		return nil, err
 	}
 
-	return parser.NewGrammarParser(tokens, ParserGrammarData), nil
+	p := parser.NewGrammarParser(tokens, ParserGrammarData)
+	p.AddPreParse(shieldStringsOnce())
+	p.AddPostParse(unshieldStrings)
+	return p, nil
 }
 
 // ParseStarlark is a convenience function that parses Starlark source code
@@ -104,5 +127,12 @@ func ParseStarlark(source string) (*parser.ASTNode, error) {
 	if err != nil {
 		return nil, err
 	}
-	return starlarkParser.Parse()
+	tree, err := starlarkParser.Parse()
+	var parseErr *parser.GrammarParseError
+	if errors.As(err, &parseErr) {
+		// An error can quote the string token it stopped at; drop the mark.
+		parseErr.Tok.Value = strings.TrimPrefix(parseErr.Tok.Value, mark)
+		parseErr.Message = strings.ReplaceAll(parseErr.Message, `"\x00`, `"`)
+	}
+	return tree, err
 }
