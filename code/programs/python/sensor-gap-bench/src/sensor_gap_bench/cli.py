@@ -74,9 +74,14 @@ def run(
     synthetic_runner: Callable[[], dict] = run_synthetic,
     uci_runner: Callable[[bytes], dict] = run_uci,
     measure_runner: Callable[[bytes], dict] | None = None,
+    startup_runner: Callable[[], dict] | None = None,
 ) -> int:
     """Run one command using only the injected host boundaries."""
     args = tuple(argv)
+    if args == ("measure", "startup"):
+        if startup_runner is None:
+            return _error(write_error, _MEASURE_UNAVAILABLE, 1)
+        return _emit_report(startup_runner, write_json, write_error)
     if args[:1] == ("measure",):
         if len(args) != 4 or args[1:3] != ("uci374", "--member") or not args[3]:
             return _error(write_error, _MEASURE_USAGE, 2)
@@ -99,9 +104,17 @@ def run(
     else:
         return _error(write_error, _USAGE, 2)
 
+    return _emit_report(comparison, write_json, write_error)
+
+
+def _emit_report(
+    comparison: Callable[[], dict],
+    write_json: Callable[[bytes], object],
+    write_error: Callable[[str], object],
+) -> int:
     try:
         body = _encode(comparison())
-    except (TypeError, ValueError, ArithmeticError, RuntimeError, KeyError):
+    except (OSError, TypeError, ValueError, ArithmeticError, RuntimeError, KeyError):
         return _error(write_error, _COMPARISON_ERROR, 1)
     try:
         write_json(body)
@@ -137,11 +150,18 @@ def _write_stdout(data: bytes) -> None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Bind concrete host adapters at the installed entrypoint."""
+    args = tuple(sys.argv[1:] if argv is None else argv)
+    startup = None
+    if args == ("measure", "startup") and sys.platform == "linux":
+        from sensor_gap_bench.worker_host import installed_startup_probe
+
+        startup = installed_startup_probe
     return run(
-        sys.argv[1:] if argv is None else argv,
+        args,
         open_member=_open_member,
         write_json=_write_stdout,
         write_error=sys.stderr.write,
+        startup_runner=startup,
     )
 
 

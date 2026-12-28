@@ -69,10 +69,32 @@ def test_startup_without_binding_fails_without_touching_member():
         raise AssertionError("startup touched an input or emitted a report")
 
     stderr = []
-    assert run(
-        ["measure", "startup"],
-        open_member=forbidden,
-        write_json=forbidden,
-        write_error=stderr.append,
-    ) == 1
+    assert (
+        run(
+            ["measure", "startup"],
+            open_member=forbidden,
+            write_json=forbidden,
+            write_error=stderr.append,
+        )
+        == 1
+    )
     assert stderr == ["sensor-gap-bench: measurement worker unavailable\n"]
+
+
+def test_startup_emits_one_complete_report_without_opening_member():
+    def no_member(_):
+        raise AssertionError("startup requested a file")
+
+    stdout, stderr = [], []
+    assert (
+        run(
+            ["measure", "startup"],
+            open_member=no_member,
+            write_json=stdout.append,
+            write_error=stderr.append,
+            startup_runner=lambda: {"startup_ns": 55},
+        )
+        == 0
+    )
+    assert stdout == [b'{"startup_ns":55}\n']
+    assert not stderr

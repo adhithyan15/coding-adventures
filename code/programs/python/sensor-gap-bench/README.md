@@ -26,7 +26,8 @@ The UCI comparison covers one building with artificial masks and is
 exploratory. Host timing and memory are unmeasured. See the [command
 specification](../../../specs/NN-sensor-gap-bench.md) for boundary details.
 
-The local measurement slice adds an injectable paired timing collector.
-`sensor-gap-bench measure uci374 --member FILE` reports that its worker is
-unavailable until a launcher is bound. Installed Linux timing and peak RSS
-remain pending. [Measurement specification](../../../specs/NN-sensor-gap-cost.md)
+On Linux, `sensor-gap-bench measure startup` launches a fixed installed
+worker, measures launch through its ready record, and reports the direct
+worker's peak RSS. It reads no member and runs no fit. UCI worker fitting,
+inference, and warm measurements remain unavailable.
+[Measurement specification](../../../specs/NN-sensor-gap-cost.md) · [#23807](https://github.com/adhithyan15/coding-adventures/issues/23807)

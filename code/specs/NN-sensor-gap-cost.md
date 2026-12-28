@@ -35,12 +35,13 @@ measures elapsed nanoseconds from immediately before launch to receipt of the
 complete record using a nonnegative monotonic clock.
 
 The parent checks a 900-second deadline and samples only the direct child's
-Linux `/proc` resident size while waiting, with at most 50 ms between
-read waits. The proposed 1 GiB RSS ceiling is checked against each live
+Linux `/proc` resident size while waiting, with a 50 ms cap on each read wait. A poll count derived from the
+deadline and wire extent guards against a stuck clock. The proposed 1 GiB RSS ceiling is checked against each live
 sample and the final peak record using 1024 bytes per KiB. Exact
-kernel memory confinement is outside this scope. The worker runs without
-stdin or stderr capture. The parent closes its stdout and kills and reaps
-the direct child on error.
+kernel memory confinement is outside this scope. The parent closes the input pipe immediately and combines worker stderr
+with the same bounded output pipe. Diagnostics therefore fail the wire
+contract and never reach the caller. The parent closes its stdout handle
+and kills and reaps the direct child on error.
 
 Report startup duration, worker peak bytes, and observed Linux runtime/arch
 identity with explicit measurement provenance. Report fitting, inference,

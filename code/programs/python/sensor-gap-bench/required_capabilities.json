@@ -14,7 +14,31 @@
       "action": "write",
       "target": "*",
       "justification": "The program emits one bounded JSON report or a payload-blind stderr diagnostic."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "current-python-isolated-sensor-gap-worker",
+      "justification": "Only measure startup launches the fixed installed worker module with the current Python interpreter."
+    },
+    {
+      "category": "proc",
+      "action": "signal",
+      "target": "direct-sensor-gap-worker",
+      "justification": "The startup watchdog kills only the direct child it owns."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "/proc/<direct-sensor-gap-worker-pid>/status",
+      "justification": "The startup watchdog reads a bounded Linux status record for only its unreaped child."
+    },
+    {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "The startup coordinator measures one child with its injected monotonic clock."
     }
   ],
-  "justification": "Only the application edge opens the selected binary member or writes to process streams. It delegates bounded bytes to the pure comparison core."
+  "justification": "The application edge reads one selected member and writes bounded reports. Linux measure startup launches one fixed isolated child and watches only that child with an injected monotonic clock."
 }
