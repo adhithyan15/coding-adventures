@@ -224,13 +224,16 @@ pub fn parse_exact_literal(
             return Err(broken());
         }
         boundary = r.end;
+        // Trivia eligibility is guaranteed by the sole fixed SPACE skip rule.
+        // The shared coordinator validates exact partition ranges; do not rescan
+        // trivia bytes here and charge only one visit for an unpriced byte walk.
         if let LexicalPieceKind::Token(i) | LexicalPieceKind::Eof(i) = piece.kind {
             if i != seen || i >= 5 {
                 return Err(broken());
             }
             seen += 1;
             ranges[i] = r.clone();
-            let t = &snapshot.tokens()[i];
+            let t = snapshot.tokens().get(i).ok_or_else(broken)?;
             positions[i] = (t.line, t.column);
             if kind(t, "LBRACE") {
                 depth = depth.checked_add(1).ok_or_else(|| limit(r.clone()))?;
@@ -249,8 +252,12 @@ pub fn parse_exact_literal(
                     return Err(limit(r));
                 }
                 let mut n = 0usize;
-                for b in raw.bytes() {
+                for index in 0..raw.len() {
                     charge(&mut pre, 1, r.clone())?;
+                    let b = raw.as_bytes()[index];
+                    if index == 0 && b == b'0' {
+                        return Err(limit(r));
+                    }
                     if !b.is_ascii_digit() {
                         return Err(broken());
                     }
@@ -259,16 +266,25 @@ pub fn parse_exact_literal(
                         .and_then(|n| n.checked_add((b - b'0') as usize))
                         .ok_or_else(|| limit(r.clone()))?;
                 }
-                if raw.starts_with('0') || n == 0 || n > l.max_count.min(256) {
+                if n == 0 || n > l.max_count.min(256) {
                     return Err(limit(r));
                 }
+                // Prepay later bounded source/CST digit correlation before parser work.
+                charge(&mut pre, raw.len(), r.clone())?;
                 if count.replace((i, n as u32)).is_some() {
                     return Err(broken());
                 }
             }
         }
     }
-    if boundary != source.len() {
+    if boundary != source.len()
+        || depth != 0
+        || snapshot
+            .tokens()
+            .last()
+            .is_none_or(|t| t.type_ != TokenType::Eof)
+        || ranges[seen.saturating_sub(1)] != (source.len()..source.len())
+    {
         return Err(broken());
     }
     let grammar =
@@ -299,6 +315,7 @@ pub fn parse_exact_literal(
         return Err(broken());
     }
     charge(&mut visits, 4, span.clone())?;
+    charge(&mut visits, 1, ranges[0].clone())?;
     let ASTNodeOrToken::Token(t) = &literal.children[0] else {
         return Err(broken());
     };
@@ -309,7 +326,6 @@ pub fn parse_exact_literal(
     } else {
         return Err(broken());
     };
-    charge(&mut visits, 1, ranges[0].clone())?;
     let a = token(&suffix.children[0], "LBRACE", &mut visits)?;
     let n = token(&suffix.children[1], "COUNT", &mut visits)?;
     let b = token(&suffix.children[2], "RBRACE", &mut visits)?;
@@ -321,6 +337,8 @@ pub fn parse_exact_literal(
     let (ordinal, count) = count.ok_or_else(broken)?;
     if ordinal != 2
         || n.value.as_bytes() != source[ranges[2].clone()].as_bytes()
+        || source.get(ranges[1].clone()) != Some("{")
+        || source.get(ranges[3].clone()) != Some("}")
         || a.value != "{"
         || b.value != "}"
     {
@@ -403,8 +421,9 @@ pub fn translate_exact_literal(
     let mut work = l.max_lowering_work.min(256 << 10);
     let result = (|| {
         charge(&mut work, 3, syntax.span())?;
-        for b in syntax.body.bytes() {
+        for index in 0..syntax.body.len() {
             charge(&mut work, 1, syntax.span())?;
+            let b = syntax.body.as_bytes()[index];
             if !(32..=126).contains(&b) {
                 return Err(broken());
             }

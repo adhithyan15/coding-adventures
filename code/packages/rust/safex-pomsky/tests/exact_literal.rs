@@ -231,49 +231,195 @@ fn existing_profiles_do_not_gain_repeat_syntax() {
     assert!(compile_choices("'ab'{2}", &ChoiceOptions::default()).is_err());
 }
 
+fn fixture_span(value: &serde_json::Value, text: &str) -> Option<Range<usize>> {
+    if value.is_null() {
+        return None;
+    }
+    let pair = value
+        .as_array()
+        .expect("span must be null or exact two-integer array");
+    assert_eq!(pair.len(), 2);
+    let start = usize::try_from(pair[0].as_u64().expect("unsigned start")).unwrap();
+    let end = usize::try_from(pair[1].as_u64().expect("unsigned end")).unwrap();
+    assert!(start < end && end <= text.len());
+    assert!(text.is_char_boundary(start) && text.is_char_boundary(end));
+    Some(start..end)
+}
+fn fields(value: &serde_json::Value, expected: &[&str]) {
+    let actual: std::collections::BTreeSet<_> = value
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(actual, expected.iter().copied().collect());
+}
 #[test]
 fn official_finite_observations_are_not_frontend_translation() {
     let fixture: serde_json::Value =
         serde_json::from_str(include_str!("../fixtures/exact-count-observations.json")).unwrap();
+    fields(
+        &fixture,
+        &[
+            "schema_version",
+            "profile",
+            "upstream_commit",
+            "rust_regex_version",
+            "regex_automata_version",
+            "source_count",
+            "eligible_count",
+            "excluded_count",
+            "text_observations",
+            "scope_cells",
+            "cases",
+            "limits",
+        ],
+    );
+    assert_eq!(fixture["schema_version"], 1);
     assert_eq!(fixture["source_count"], 48);
+    assert_eq!(fixture["eligible_count"], 36);
+    assert_eq!(fixture["excluded_count"], 12);
+    assert_eq!(fixture["text_observations"], 282);
     assert_eq!(fixture["scope_cells"], 846);
-    let mut cells = 0;
-    for case in fixture["cases"].as_array().unwrap() {
-        let source = case["source"].as_str().unwrap();
-        if !case["profile_eligible"].as_bool().unwrap() {
+    assert_eq!(fixture["profile"], EXACT_LITERAL_PROFILE);
+    assert_eq!(fixture["upstream_commit"], safex_pomsky::UPSTREAM_COMMIT);
+    let cases = fixture.get("cases").unwrap().as_array().unwrap();
+    assert_eq!(cases.len(), 48);
+    let (
+        mut cells,
+        mut texts,
+        mut eligible,
+        mut excluded,
+        mut successes,
+        mut refusals,
+        mut excluded_success,
+    ) = (0, 0, 0, 0, 0, 0, 0);
+    let mut ids = std::collections::BTreeSet::new();
+    for (index, case) in cases.iter().enumerate() {
+        assert_eq!(case["id"], format!("case-{:03}", index + 1));
+        assert!(ids.insert(case["id"].as_str().unwrap()));
+        let source = case.get("source").unwrap().as_str().unwrap();
+        let yes = case.get("profile_eligible").unwrap().as_bool().unwrap();
+        let success = case
+            .get("official_compiler_success")
+            .unwrap()
+            .as_bool()
+            .unwrap();
+        assert_eq!(
+            case.get("official_status").unwrap().as_i64().unwrap(),
+            if success { 0 } else { 1 }
+        );
+        let mut keys = vec![
+            "id",
+            "source",
+            "profile_eligible",
+            "official_compiler_success",
+            "official_status",
+        ];
+        keys.push(if success {
+            "official_rust_regex"
+        } else {
+            "official_error_codes"
+        });
+        if success {
+            successes += 1;
+            assert!(!case["official_rust_regex"].as_str().unwrap().is_empty() || !yes);
+        } else {
+            refusals += 1;
+            assert!(!case["official_error_codes"].as_array().unwrap().is_empty());
+        }
+        if !yes {
+            excluded += 1;
+            excluded_success += usize::from(success);
+            keys.push("exclusion");
+            fields(case, &keys);
+            assert!(case["exclusion"].as_str().is_some());
             assert!(compile_exact_literal(source, &ExactLiteralOptions::default()).is_err());
             continue;
         }
+        eligible += 1;
+        assert!(success);
+        keys.extend(["decoded_body", "count", "quoting", "observations"]);
+        fields(case, &keys);
+        let body = case["decoded_body"].as_str().unwrap();
+        let count = usize::try_from(case["count"].as_u64().unwrap()).unwrap();
+        assert!((1..=256).contains(&count));
+        assert!(!body.is_empty());
+        let literal = match case["quoting"].as_str().unwrap() {
+            "raw" => format!("'{body}'"),
+            "cooked" => format!("\"{}\"", body.replace('\\', "\\\\").replace('"', "\\\"")),
+            _ => panic!("unknown quoting"),
+        };
+        assert_eq!(source, format!("{literal}{{{count}}}"));
+        let observations = case["observations"].as_array().unwrap();
+        assert!((1..=16).contains(&observations.len()));
+        texts += observations.len();
         for scope in [Scope::AtStart, Scope::WholeText, Scope::Search] {
             let options = ExactLiteralOptions {
                 scope,
                 ..ExactLiteralOptions::default()
             };
+            let syntax = parse_exact_literal(source, &options).unwrap();
+            assert_eq!(syntax.body(), body);
+            assert_eq!(syntax.count() as usize, count);
             let pattern = compile_exact_literal(source, &options).unwrap();
             let name = match scope {
                 Scope::AtStart => "at_start",
                 Scope::WholeText => "whole_text",
                 Scope::Search => "search",
             };
-            for observation in case["observations"].as_array().unwrap() {
+            for observation in observations {
+                fields(observation, &["text", "spans"]);
                 let text = observation["text"].as_str().unwrap();
-                let expected = model(
-                    case["decoded_body"].as_str().unwrap().as_bytes(),
-                    case["count"].as_u64().unwrap() as usize,
-                    text.as_bytes(),
-                    scope,
+                fields(&observation["spans"], &["at_start", "whole_text", "search"]);
+                let span = fixture_span(
+                    observation
+                        .get("spans")
+                        .unwrap()
+                        .get(name)
+                        .expect("required scope"),
+                    text,
                 );
-                let observed = &observation["spans"][name];
-                let span = observed.as_array().map(|pair| {
-                    pair[0].as_u64().unwrap() as usize..pair[1].as_u64().unwrap() as usize
-                });
-                assert_eq!(expected, span);
+                assert_eq!(model(body.as_bytes(), count, text.as_bytes(), scope), span);
                 assert_eq!(pattern.find(text).unwrap(), span);
+                assert_eq!(pattern.is_match(text).unwrap(), span.is_some());
                 cells += 1;
             }
         }
     }
-    assert_eq!(cells, 846);
+    assert_eq!(
+        (
+            eligible,
+            excluded,
+            successes,
+            refusals,
+            excluded_success,
+            texts,
+            cells
+        ),
+        (36, 12, 43, 5, 7, 282, 846)
+    );
+}
+#[test]
+fn malformed_owned_fixture_spans_cannot_become_misses() {
+    for value in [
+        serde_json::json!({}),
+        serde_json::json!(false),
+        serde_json::json!([0]),
+        serde_json::json!([0, 1, 2]),
+        serde_json::json!([-1, 1]),
+        serde_json::json!([0, 9]),
+    ] {
+        assert!(std::panic::catch_unwind(|| fixture_span(&value, "a")).is_err());
+    }
+}
+#[test]
+fn count_scan_and_later_cst_correlation_are_both_prepaid() {
+    let mut options = ExactLiteralOptions::default();
+    options.limits.max_preparse_work = 7;
+    assert!(parse_exact_literal("'a'{1}", &options).is_ok());
+    options.limits.max_preparse_work = 6;
+    assert!(parse_exact_literal("'a'{1}", &options).is_err());
 }
 
 #[test]
