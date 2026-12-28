@@ -1,6 +1,6 @@
 # BVM21 — Board VM against on-board language interpreters
 
-**Status:** draft protocol, not yet run. Extends
+**Status:** draft protocol, not yet run. Harness design added 2026-12-28. Extends
 [BVM20](BVM20-interactive-to-native-benchmark.md) with two more ways to run
 the same three workloads on the same boards.
 
@@ -34,10 +34,21 @@ For the same program, written in the same language, this experiment asks:
 
 Hand-written C from BVM20 remains the yardstick.
 
-Boards: ESP32 DevKit V1 and Raspberry Pi Pico for MicroPython (both have
-official ports); Espruino on the ESP32, and on the others only if an
-official build exists (to be checked). The Uno R4 WiFi only where an
-official port exists.
+Boards:
+
+| Board | MicroPython | Espruino |
+| --- | --- | --- |
+| ESP32 DevKit V1 | official port (`ESP32_GENERIC`, ESP-IDF v5.5.2) | official build (`ESP32_IDF4`, ESP-IDF v4.4.8) |
+| Raspberry Pi Pico | official port (`RPI_PICO`) | none (Espruino's `PICO_R1_3` is an STM32 board) |
+| Arduino Uno R4 WiFi | no official board; a board definition of ours (below) | none |
+
+The Uno R4 WiFi is included at the owner's request (2026-12-28) although
+MicroPython has no board for it. Its `renesas-ra` port supports the same
+RA4M1 chip (boards `EK_RA4M1`, `RA4M1_CLICKER`), so we add a board
+definition, `UNO_R4_WIFI`, linked above the Arduino bootloader (flash from
+`0x4000`) and talking over the UART the board's USB bridge serves. Results
+on it are labelled "unofficial port", and the board definition is published
+with the results.
 
 ## Instrumentation must be identical
 
@@ -58,6 +69,38 @@ relative to Board VM, so the comparison must use the same hooks.
   (whole region, no per-effect hooks). Reported separately; never mixed with
   the fair tier.
 
+## Fair-tier harness
+
+The interpreter is a third host for the BVM20 bench core, beside the VM and
+native C:
+
+* `core/bench_core.c` gains a build mode `BVM_MODE_INTERP`. Its trial loop
+  is the native loop: `bench_workload()` runs the workload once between two
+  cycle-counter reads. In this mode `bench_workload()` calls the function
+  the language registered, and maps its result (an integer, or an
+  exception) to the trial status the host already checks.
+* For MicroPython, a user C module `bvmbench` compiles `bench_core.c`
+  unchanged with a port file `bench_port_micropython.c`. The port reads the
+  same cycle counter as BVM20 (CCOUNT on the ESP32, the extended SysTick on
+  the Pico, DWT on the RA4M1), drives the pins through the same vendor layer
+  BVM20 uses where the interpreter allows it (ESP-IDF `gpio_set_level`,
+  which Arduino's `digitalWrite` wraps; pico-sdk `gpio_put`; FSP
+  `R_IOPORT`), and uses the interpreter's own console stream as the serial
+  link. The module exposes the six hooks (`gpio_open`, `gpio_write`,
+  `gpio_read`, `gpio_close`, `sleep_ms`, `now_ms`) and `serve(fn, variant)`.
+  `serve` answers the BVM20 host commands (`#I`, `#T n`, `#R`) and one more,
+  `#X`, which returns to the REPL so the host can upload an edited workload.
+* For Espruino, the same C files form a library (`libs/bvmbench`) with
+  Espruino's wrapper comments for the same functions.
+* The boot chunk reports `mode=mpy` or `mode=espruino` and
+  `variant=bytecode|native|viper|js`, so the host tool, the run-status gate
+  and the analysis treat these as further builds of the same run.
+
+Iteration latency in the interpreters is measured as in BVM20's live mode,
+from saving the edit to the first correct trace: `#X`, upload the edited
+module through the interpreter's own file transfer (raw REPL), soft reset,
+`#T 1`.
+
 ## Workloads
 
 `mix`, `toggle` and `pulse` exactly as BVM20, written idiomatically in each
@@ -73,12 +116,22 @@ As BVM20: effect region, call region, effect gap, footprint, iteration
 latency, 30 trials per cell, median/IQR/range, the same run-status gate and
 provenance (commit, clean tree, interpreter version and build hash).
 
-## Dependencies to obtain (needs owner approval before download)
+## Dependencies
 
-* MicroPython source (and the submodules its ESP32 and RP2040 ports need).
-* ESP-IDF at the version that MicroPython release requires (ESP32 port).
-* The Pico SDK (MicroPython submodule) and a current arm-none-eabi GCC.
-* Espruino source, or for the quick tier the official prebuilt images.
+Approved by the owner on 2026-12-28 ("download both the quick and fair
+versions"), and pinned:
+
+* MicroPython v1.29.0 source, with the submodules its ESP32, RP2040 and
+  Renesas RA ports need.
+* ESP-IDF v5.5.2 (MicroPython's ESP32 port) and v4.4.8 (Espruino's
+  `ESP32_IDF4` board), with the tools their installers fetch (compilers,
+  CMake, Ninja).
+* Arm GNU Toolchain 14.3.rel1 (arm-none-eabi GCC 14.3.1), checked against
+  Arm's published SHA-256.
+* Espruino `RELEASE_2V29` source.
+* For the quick tier, the official images `ESP32_GENERIC-20260824-v1.29.0.bin`,
+  `RPI_PICO-20260824-v1.29.0.uf2` and `espruino_2v29_esp32.bin`, with their
+  SHA-256 recorded in the run's provenance.
 
 ## Risks
 
@@ -88,3 +141,7 @@ provenance (commit, clean tree, interpreter version and build hash).
   source so readers can judge whether one side was written unfairly.
 * MicroPython's `viper` gives up Python semantics for speed; it is reported
   as a variant, not as "MicroPython".
+* The Uno R4 WiFi MicroPython build is ours, not the project's; a slow
+  result there may be our board definition's fault (clock or flash wait
+  states set wrongly), so its boot chunk reports the CPU clock it measured
+  and the analysis refuses a clock that does not match the board's.
