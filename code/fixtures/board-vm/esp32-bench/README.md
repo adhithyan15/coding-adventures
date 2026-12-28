@@ -151,6 +151,10 @@ export BVM_BENCH_HOST=$CARGO_TARGET_DIR/release/bvm-bench
 # Simulated stage: no board needed.
 $BVM_BENCH_HOST emit /tmp/bvm-emit
 python3 check_host.py /tmp/bvm-emit
+# The bench core's text protocol on a fake port; with a second argument, the
+# core's output must also equal that core's byte for byte (for example the
+# core at the commit a published run used).
+python3 test_core.py /tmp/bvm-emit
 
 # Device stage, one board at a time. Commit first: the run records the
 # commit and the number of uncommitted files when it starts.

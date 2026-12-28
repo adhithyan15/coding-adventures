@@ -18,6 +18,8 @@
  *             plain digits, or is over BENCH_MAX_TRIALS, gets #BVMERR
  *   #R        software reset (every start, reset or not, sends #BVMRESET)
  *   #B        reset into the bootloader, where the board has one we can reach
+ *   #X        interpreter builds only: answer #BVMEXIT and return from
+ *             serve() to the language's REPL
  *
  * The host sends a 0x00 before every command. It ends whatever partial frame
  * or command line a failed write or a lost byte left behind, so the board can
@@ -35,6 +37,11 @@
 #include "bench_port.h"
 #include "bench_config.h"
 #include "bvm_native.h"
+
+/* BVM21: an on-board interpreter hosting this core (see bench_core.h). */
+#ifndef BVM_MODE_INTERP
+#define BVM_MODE_INTERP 5
+#endif
 
 /* Room for the largest workload's trace (mix: 2 opens, 256 reads, 256
    writes, 2 closes = 516 events) with a little slack, at 12 bytes an event.
@@ -214,11 +221,27 @@ static void out_end_chunk(void) {
 
 static int32_t module_len = -1; /* embedded builds: bytes compiled in */
 
+/* The build's mode and workload names, as the boot, reset and trace chunks
+   report them. Firmware builds fix both at compile time; an interpreter
+   build (BVM21) learns them when the language calls serve(). */
+#if BVM_BENCH_MODE == BVM_MODE_INTERP
+extern const char *bench_interp_mode_name(void);
+extern const char *bench_interp_workload_name(void);
+#define MODE_NAME bench_interp_mode_name()
+#define WORKLOAD_NAME bench_interp_workload_name()
+#else
+#define MODE_NAME BVM_BENCH_MODE_NAME
+#define WORKLOAD_NAME BVM_BENCH_WORKLOAD
+#endif
+
 static void emit_boot(void) {
   char info[256];
   size_t n = port_info(info, sizeof info - 1);
   info[n] = 0;
-  out_str("#BVMBOOT board=" BENCH_BOARD " mode=" BVM_BENCH_MODE_NAME " wl=" BVM_BENCH_WORKLOAD);
+  out_str("#BVMBOOT board=" BENCH_BOARD " mode=");
+  out_str(MODE_NAME);
+  out_str(" wl=");
+  out_str(WORKLOAD_NAME);
   out_kv("cpu_hz", port_cpu_hz());
   out_kv("trace_max", BENCH_TRACE_MAX);
   if (module_len >= 0) out_kv("module_len", (uint32_t)module_len);
@@ -231,13 +254,18 @@ static void emit_boot(void) {
    knows the board rebooted (brownout, watchdog, a USB glitch) and fails the
    run at once instead of waiting out a timeout. */
 static void emit_reset(void) {
-  out_str("#BVMRESET board=" BENCH_BOARD " mode=" BVM_BENCH_MODE_NAME "\n");
+  out_str("#BVMRESET board=" BENCH_BOARD " mode=");
+  out_str(MODE_NAME);
+  out_str("\n");
   out_end_chunk();
 }
 
 static void emit_trial(uint32_t trial, uint8_t status, uint8_t kind, uint32_t value,
                        uint32_t instructions, uint32_t call_cycles) {
-  out_str("#BVMTRACE board=" BENCH_BOARD " mode=" BVM_BENCH_MODE_NAME " wl=" BVM_BENCH_WORKLOAD);
+  out_str("#BVMTRACE board=" BENCH_BOARD " mode=");
+  out_str(MODE_NAME);
+  out_str(" wl=");
+  out_str(WORKLOAD_NAME);
   out_kv("trial", trial);
   out_kv("status", status);
   out_kv("kind", kind);
@@ -292,6 +320,11 @@ static int32_t parse_trial_count(const char *s) {
 static void run_trials(uint32_t n);
 
 /* line excludes the leading '#' and the '\n'. */
+#if BVM_BENCH_MODE == BVM_MODE_INTERP
+static volatile int exit_requested;
+int bench_core_exit_requested(void) { return exit_requested; }
+#endif
+
 static void handle_command(const char *line) {
   switch (line[0]) {
     case 'I': emit_boot(); break;
@@ -307,6 +340,16 @@ static void handle_command(const char *line) {
     }
     case 'R': out_flush(); port_serial_flush(); port_reset(); break;
     case 'B': out_flush(); port_serial_flush(); port_bootloader(); break;
+#if BVM_BENCH_MODE == BVM_MODE_INTERP
+    /* Interpreter builds only: leave serve() for the language's REPL, so the
+       host can upload an edited workload (BVM21 iteration latency). */
+    case 'X':
+      out_str("#BVMEXIT\n");
+      out_end_chunk();
+      out_flush();
+      exit_requested = 1;
+      break;
+#endif
     default: break;
   }
 }
@@ -460,6 +503,9 @@ static void run_trials(uint32_t n) {
 void bench_core_setup(void) {
 #if BVM_BENCH_MODE == BVM_MODE_EMBEDDED
   module_len = bench_embedded_init();
+#endif
+#if BVM_BENCH_MODE == BVM_MODE_INTERP
+  exit_requested = 0;
 #endif
   emit_reset();
 }
