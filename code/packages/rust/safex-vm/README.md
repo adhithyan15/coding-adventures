@@ -580,3 +580,20 @@ empty-match suppression and execution receipts retain their behavior. The
 [functional qualification](DEFERRED-PEEK-QUALIFICATION.md) records the owned
 comparison controls, phase-continuation evidence and coverage limits; it makes
 no performance claim.
+
+
+## Empty look-scratch setup: source checkpoint
+
+The constructor has a small empty-table selector and a separate fallible setup
+helper for real look windows. Workspace admission and earlier VM reservations
+remain in place. The three look reservations, their error mapping, per-call
+lifetime and logical charges retain their order. An empty table reserves no
+look storage; a nonempty table still prepares the longest window even when an
+early alternative needs none.
+
+Five added controls specify old/new constructor parity, both look directions,
+charge refusal followed by reuse, line boundaries, longest-window preparation
+and resource-priority behavior. The source is uncompiled and the tests are
+unexecuted. This checkpoint has no code-generation, performance or readiness
+qualification. The helper may add overhead for context patterns; changing source
+shape alone establishes no improvement. No public API or backend changes.
