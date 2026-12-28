@@ -821,6 +821,19 @@ inline std::vector<std::string> dijkstra_shortest_path(const Graph& graph,
     std::reverse(path.begin(), path.end());
     return path;
 }
+
+inline std::vector<std::string> shortest_path_validated(
+    const Graph& graph, const std::string& start, const std::string& end,
+    const std::vector<WeightedEdge>& stored_edges) {
+    if (!graph.has_node(start) || !graph.has_node(end)) return {};
+    if (start == end) return {start};
+    bool all_unit = true;
+    for (const auto& edge : stored_edges) {
+        if (edge.weight != 1.0) { all_unit = false; break; }
+    }
+    return all_unit ? bfs_shortest_path(graph, start, end)
+                    : dijkstra_shortest_path(graph, start, end);
+}
 }  // namespace detail
 
 inline std::vector<std::string> shortest_path(const Graph& graph,
@@ -833,21 +846,41 @@ inline std::vector<std::string> shortest_path(const Graph& graph,
                         "shortest_path requires finite, non-negative edge weights");
         }
     }
-    if (!graph.has_node(start) || !graph.has_node(end)) {
-        return {};
-    }
-    if (start == end) {
-        return {start};
-    }
-    bool all_unit = true;
-    for (const auto& edge : stored_edges) {
-        if (edge.weight != 1.0) {
-            all_unit = false;
-            break;
+    return detail::shortest_path_validated(graph, start, end, stored_edges);
+}
+
+// Like shortest_path, but distinguishes a topologically connected query whose
+// every accumulated route cost overflows from a missing/disconnected route.
+inline std::vector<std::string> shortest_path_with_overflow(
+    const Graph& graph, const std::string& start, const std::string& end) {
+    const std::vector<WeightedEdge> edges = graph.edges();
+    for (const WeightedEdge& edge : edges) {
+        if (!std::isfinite(edge.weight) || edge.weight < 0.0) {
+            throw Error(ErrorKind::InvalidWeight,
+                        "shortest_path requires finite, non-negative edge weights");
         }
     }
-    return all_unit ? detail::bfs_shortest_path(graph, start, end)
-                    : detail::dijkstra_shortest_path(graph, start, end);
+    if (!graph.has_node(start) || !graph.has_node(end)) return {};
+    if (start == end) return {start};
+    const std::vector<std::string> route = detail::shortest_path_validated(graph, start, end, edges);
+    if (!route.empty()) return route;
+    std::vector<std::string> pending{start};
+    std::map<std::string, bool> reached{{start, true}};
+    while (!pending.empty()) {
+        const std::string node = pending.back();
+        pending.pop_back();
+        for (const auto& neighbor : graph.neighbors(node)) {
+            if (neighbor == end) {
+                throw Error(ErrorKind::WeightOverflow,
+                            "every shortest-path route sum overflows");
+            }
+            if (!reached[neighbor]) {
+                reached[neighbor] = true;
+                pending.push_back(neighbor);
+            }
+        }
+    }
+    return {};
 }
 
 namespace detail {

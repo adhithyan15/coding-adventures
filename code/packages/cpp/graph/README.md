@@ -145,6 +145,11 @@ non-finite edge anywhere in the graph throws `ErrorKind::InvalidWeight`; valid
 graphs retain the vector result, including an empty vector for no route. This
 precondition does not treat finite path-sum overflow as an invalid edge.
 
+`shortest_path_with_overflow(gr, start, end)` preserves the same finite route
+selection and missing/disconnected empty-vector result, but throws
+`ErrorKind::WeightOverflow` when endpoints exist, a topological route exists,
+and every accumulated route sum overflows. A finite alternate route wins.
+
 `eulerian_trail(gr)` returns a deterministic node sequence that consumes every
 undirected edge exactly once, or `std::nullopt` if no trail exists. An edge-free
 graph returns an engaged empty sequence, including when it has isolated nodes.

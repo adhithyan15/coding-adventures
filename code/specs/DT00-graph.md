@@ -905,6 +905,11 @@ The Graph class is the root of the DT hierarchy. All specializations build on it
 - shortest_path: unweighted (BFS) and weighted (Dijkstra), including no-path case.
   C++ validates every stored weight as finite and non-negative before missing
   endpoint or same-node handling; invalid disconnected edges raise InvalidWeight.
+- The additive C++ `shortest_path_with_overflow` distinguishes connected routes
+  whose every binary64 sum overflows (`WeightOverflow`) from disconnection;
+  finite alternatives win and missing endpoints remain empty. The graph-wide
+  invalid-weight precondition precedes endpoint checks; finite route costs use
+  left-to-right binary64 addition. It does not change the legacy API.
 - minimum_spanning_tree: verify result has exactly V-1 edges, all nodes covered,
   total weight is minimal, and no cycles.
 - Edge cases: empty graph, single-node graph, complete graph (all nodes connected).
