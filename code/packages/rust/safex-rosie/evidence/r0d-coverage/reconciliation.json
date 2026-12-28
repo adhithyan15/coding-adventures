@@ -1,0 +1,290 @@
+{
+  "scope": "Frozen ordinary-function source-extent calculation and unique annotated row union, not a general LLVM algorithm, branch coverage, pure-production metric or transitive proof. Own cfg(test) controls included; external test modules/generated/dependency files excluded.",
+  "source_commit": "e756b1194e72e542ab117e799f29f42d76e1e89a",
+  "reconciler_path": "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0a-coverage/reconcile.py",
+  "reconciler_sha256": "feff10ef03f56030b5c0eaf636f5c773cf4431a2eba9c4b160388560211c4a9e",
+  "manifest_sha256": "4b07bc9a16a9a6f5741f909acc90d10a4f1f79c166356ae1828809c7e5e391a6",
+  "files": {
+    "choices.rs": {
+      "function_instantiations": 17,
+      "source_extent_groups": 17,
+      "group_line_sum": 242,
+      "group_covered_line_sum": 234,
+      "union_lines": 237,
+      "union_covered_lines": 232,
+      "annotated_unique_lines": 237,
+      "annotated_covered_lines": 232,
+      "overlaps": [
+        {
+          "line": 128,
+          "group_count": 2,
+          "covered": [
+            false,
+            false
+          ]
+        },
+        {
+          "line": 131,
+          "group_count": 2,
+          "covered": [
+            false,
+            false
+          ]
+        },
+        {
+          "line": 140,
+          "group_count": 2,
+          "covered": [
+            false,
+            false
+          ]
+        },
+        {
+          "line": 163,
+          "group_count": 2,
+          "covered": [
+            true,
+            true
+          ]
+        },
+        {
+          "line": 310,
+          "group_count": 2,
+          "covered": [
+            true,
+            true
+          ]
+        }
+      ]
+    },
+    "cpu.rs": {
+      "function_instantiations": 31,
+      "source_extent_groups": 31,
+      "group_line_sum": 286,
+      "group_covered_line_sum": 283,
+      "union_lines": 277,
+      "union_covered_lines": 274,
+      "annotated_unique_lines": 277,
+      "annotated_covered_lines": 274,
+      "overlaps": [
+        {
+          "line": 82,
+          "group_count": 2,
+          "covered": [
+            true,
+            true
+          ]
+        },
+        {
+          "line": 128,
+          "group_count": 3,
+          "covered": [
+            true,
+            true,
+            true
+          ]
+        },
+        {
+          "line": 164,
+          "group_count": 2,
+          "covered": [
+            true,
+            true
+          ]
+        },
+        {
+          "line": 170,
+          "group_count": 2,
+          "covered": [
+            true,
+            true
+          ]
+        },
+        {
+          "line": 315,
+          "group_count": 2,
+          "covered": [
+            true,
+            true
+          ]
+        },
+        {
+          "line": 379,
+          "group_count": 2,
+          "covered": [
+            true,
+            true
+          ]
+        },
+        {
+          "line": 391,
+          "group_count": 2,
+          "covered": [
+            true,
+            true
+          ]
+        },
+        {
+          "line": 438,
+          "group_count": 2,
+          "covered": [
+            true,
+            true
+          ]
+        }
+      ]
+    },
+    "cpu/choice.rs": {
+      "function_instantiations": 15,
+      "source_extent_groups": 15,
+      "group_line_sum": 148,
+      "group_covered_line_sum": 146,
+      "union_lines": 145,
+      "union_covered_lines": 144,
+      "annotated_unique_lines": 145,
+      "annotated_covered_lines": 144,
+      "overlaps": [
+        {
+          "line": 172,
+          "group_count": 2,
+          "covered": [
+            true,
+            true
+          ]
+        },
+        {
+          "line": 187,
+          "group_count": 2,
+          "covered": [
+            false,
+            true
+          ]
+        },
+        {
+          "line": 196,
+          "group_count": 2,
+          "covered": [
+            true,
+            true
+          ]
+        }
+      ]
+    },
+    "lib.rs": {
+      "function_instantiations": 37,
+      "source_extent_groups": 37,
+      "group_line_sum": 479,
+      "group_covered_line_sum": 467,
+      "union_lines": 466,
+      "union_covered_lines": 459,
+      "annotated_unique_lines": 466,
+      "annotated_covered_lines": 459,
+      "overlaps": [
+        {
+          "line": 308,
+          "group_count": 2,
+          "covered": [
+            true,
+            true
+          ]
+        },
+        {
+          "line": 312,
+          "group_count": 2,
+          "covered": [
+            false,
+            false
+          ]
+        },
+        {
+          "line": 324,
+          "group_count": 2,
+          "covered": [
+            true,
+            true
+          ]
+        },
+        {
+          "line": 334,
+          "group_count": 2,
+          "covered": [
+            false,
+            false
+          ]
+        },
+        {
+          "line": 383,
+          "group_count": 2,
+          "covered": [
+            true,
+            true
+          ]
+        },
+        {
+          "line": 497,
+          "group_count": 2,
+          "covered": [
+            true,
+            true
+          ]
+        },
+        {
+          "line": 560,
+          "group_count": 2,
+          "covered": [
+            false,
+            false
+          ]
+        },
+        {
+          "line": 593,
+          "group_count": 2,
+          "covered": [
+            false,
+            false
+          ]
+        },
+        {
+          "line": 597,
+          "group_count": 2,
+          "covered": [
+            false,
+            false
+          ]
+        },
+        {
+          "line": 664,
+          "group_count": 2,
+          "covered": [
+            true,
+            true
+          ]
+        },
+        {
+          "line": 677,
+          "group_count": 2,
+          "covered": [
+            true,
+            true
+          ]
+        },
+        {
+          "line": 680,
+          "group_count": 2,
+          "covered": [
+            true,
+            true
+          ]
+        },
+        {
+          "line": 726,
+          "group_count": 2,
+          "covered": [
+            true,
+            true
+          ]
+        }
+      ]
+    }
+  }
+}
