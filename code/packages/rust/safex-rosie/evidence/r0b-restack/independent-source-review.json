@@ -1,0 +1,23 @@
+{
+  "result": "SOURCE SECURITY REVIEW PASS; fresh qualification and exact final finisher review pending",
+  "head": "58207bfa240d572f9b2fb946d589c535251ca0c0",
+  "tree": "905b6336a1f56148ecaa45c1ea5bfb89805ce073",
+  "ancestry_source_identity_sha256": "1e2a2b203529328abaffbacfb814818103c516472073f802c62c044569117513",
+  "reviewed_change": "R0b adds bounded literal/raw-group translation and CPU Boolean/span matching through the checked VM; exact production/package/grammar/spec tree is unchanged from old qualified child7c994 after valid merged-parent restack.",
+  "findings": [],
+  "checks": [
+    "Independently recomputed parent squash application, initial normal merge and all mandatory ancestry; normalized ownpatch equality includes binary content.",
+    "Read complete cpu.rs, owned unit controls, both model/reference integration tests, BUILD, manifests, lib exports and SAFEX28 amendment. R0a parse/grammar remains byte-identical.",
+    "Source/IR/work caps precede IR reservations, full emission work precharged, checked core always mandatory, caller VM limits preserved; typed errors never mapped to negative matches.",
+    "Private owned controls detect wrong scope/order/span, omitted frontend budgets, malformed child, storage refusal; no production control switch or ambient host provider.",
+    "Only local safex-vm dependency added; runtime capability list remains empty; no new third-party/test exception or native reference invocation in shipping tests.",
+    "Only explicitly constrained literal/raw-sequence profile and Boolean/span operations claimed; AtStart native prefix semantics and host Search/WholeText adapters remain distinguished.",
+    "Existing clean unit-only coverage and separate warned combined coverage are correctly differentiated; source identity preserved, no fresh coverage/native/performance claim made for restack."
+  ],
+  "limitations": [
+    "Fresh affected BUILD/fmt/Clippy/policy receipts still in progress.",
+    "No release acceptance before exact final tree review and current queue gate.",
+    "No local Windows execution or complete transitive capability-boundary proof; documented G-1 remains.",
+    "Reference/native corpus is finite and unchanged; no broad Rosie/PEG or performance claim."
+  ]
+}

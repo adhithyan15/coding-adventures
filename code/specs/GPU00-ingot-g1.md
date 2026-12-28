@@ -902,6 +902,8 @@ applied to G1 as a **+10% glue allowance**.
 
 ### 6.4 Totals and alternatives
 
+*The table below is the pre-measurement estimate, kept so the error of the method is visible; the measured figures follow it.*
+
 | Instance | Lanes x W | Cells before glue | With +10% glue | Flops |
 |---|---|---:|---:|---:|
 | **G1** | 4 x 8 | 4 x 352 + 345 = **1,753** | **~1,930** | 229 |
@@ -916,22 +918,49 @@ shared part is 12 cells smaller for a 2:1 colour mux.) G0 per lane: `ingot4_alu`
 mask 10 + `c` 8 + `d` 8 = 219; its decoder is the Ingot-4 decoder 78 plus about
 30 for the new ops.
 
-**Area in gate-equivalents, not cells.** A flop is not a gate: a sky130 reset
-flop (`dfrtp`) is about 25 um2, several NAND2s (about 3.75 um2 each; the review
-that prompted this section used 4-5 GE per reset flop, a first-principles figure
-here is nearer 6-7 GE; to be measured). There are 229 of them. A rough figure:
-229 flops x about 5.5 GE = ~1,260 GE, plus ~1,520 combinational cells x about
-2 GE = ~3,040 GE, so **G1 is about 4,300 GE, roughly 16,000 um2 of cell area**;
-G1-2L about 2,500 GE (~9,500 um2). Against a Tiny Tapeout 1x1 tile of roughly
-16,000 um2 at 100% (usable area much less after placement), **G1 is a 1x2 tile
-design and G1-2L is a 1x1 candidate**: the recorded default of O1 assumes 1x2
-for G1. These are order-of-magnitude figures, not measurements.
+**Area in gate-equivalents, not cells.** A flop is not a gate: a sky130 reset flop (`dfrtp_1`)
+is about 25 um2 against about 3.75 um2 for a NAND2, so about 6.7 GE. The estimate this
+section carried before G1-07 was about 4,300 GE (roughly 16,000 um2) for G1 and about 2,500 GE
+for G1-2L, from 229 flops at about 5.5 GE plus about 1,520 combinational cells at about 2 GE.
+It is replaced by the measurement below.
 
-**Range and confidence.** The ALU is the least certain line (Ingot-4's ALU has
-a more complex op set per bit than the cheap bitwise ops added here, but a
-wider result mux); call the G1 total **1,500-2,300 cells before glue-removal**.
-Tiny Tapeout's tile size and price are to be re-read from the current
-documentation. **None of this is a measurement.**
+**Measured (G1-07, `code/programs/rust/ingotg1-verilog-votes`).** The Verilog is what
+`hnl-verilog` writes for `build_top(4, 8)` and `build_top(2, 8)`; Yosys 0.33 and Verilator 5.020;
+the receipts are `results/g1.json` and `results/g1_2l.json`, byte-checked by that program's
+`check` without any tool. External votes: no evidence rung is raised. No sky130 liberty file
+was used, so there is **no um2 from a library**; the unit is the gate-equivalent of a
+transistor model, defined below.
+
+| | G1 `(4, 8)` | G1-2L `(2, 8)` |
+|---|---:|---:|
+| HNL cells, flattened (constants and 64 / 30 `BUF`s included) | 1,846 | 1,076 |
+| flip-flops, Yosys = HNL | 229 | 139 |
+| Yosys generic flow (`proc; flatten; opt; techmap; opt`), cells | 1,558 = 1,329 + 229 | 945 = 806 + 139 |
+| Yosys cmos flow (`synth; dfflegalize; abc -g cmos`), cells | 1,836 = 1,607 + 229 | 1,096 = 957 + 139 |
+| cmos transistors, combinational (`stat -tech cmos`) | 9,838 | 5,588 |
+| **gate-equivalents, `ge_cmos`** | **3,986** | **2,324** |
+| cell area at 3.75 um2 per GE, `um2_cmos` | 14,948 um2 | 8,714 um2 |
+| the 6.4 rule of thumb on the generic count, `ge_spec6` | 3,918 | 2,377 |
+| Verilator `-Wall` | 16 `UNUSEDSIGNAL`, all allowed | 16 `UNUSEDSIGNAL`, all allowed |
+| equivalence of the writer's Verilog with the synthesised netlist, generic and cmos | agree | agree |
+
+* **Unit.** `ge_cmos = T/4 + (20/3) F`: `T` the transistors Yosys counts for the
+  combinational cells (NAND2 = 4), `F` the flip-flops, each 20/3 GE (a `dfrtp_1` over a NAND2).
+  `ge_spec6 = 5.5 F + 2 C` with `C` the combinational cells of the generic flow. Both are
+  **models**: the transistor count takes an inverter as half a gate (about +100 GE for G1's 201
+  inverters), ignores placement buffers, the clock tree and filler, and enable flops are
+  legalised to a plain reset flop plus a mux. The two models agree within 2.5%. Treat either as
+  about +/-10% of a mapped cell area; the hardening run decides.
+* **The estimate was about 7% high** for both instances (3,986 against about 4,300 GE and 2,324
+  against about 2,500 GE). Of the 1,846 HNL cells, 64 `BUF`s are plain wire aliases, 10 are constants,
+  8 are dead, and in the generic flow 156 `MUX2` + `DFF_R` pairs become enable flops.
+* **The dead cells.** Eight cells of the netlist are read by nothing, the same eight in both
+  instances: six `AND4` decoder product terms with no control line and the two top carry-outs
+  of the `h` and `v` counters of the `vga-timing` brick. Verilator reports their nets and `ena`
+  and `uio_in[7:0]` except bit 6 (`UNUSEDSIGNAL` x 16); `opt_clean` deletes the cells.
+* **Fit against the tile budget.** See open question O1 in section 11, which carries the input
+  to the owner's decision. G1 does not fit a 1x1 tile; G1 fits a 1x2 tile; G1-2L fits a 1x1 only
+  at a utilisation the repository's figures leave open.
 
 ### 6.5 The rule
 
@@ -940,8 +969,12 @@ number** (PF46 section 9, "Honest accounting"), before any package decision
 **and before the per-configuration proofs**: the Verilog + Yosys spike is slice
 G1-07, right after the top level (G1-06), so G1 vs G1-2L is decided early, and
 the Tiny Tapeout tile limits are re-read from the current documentation at that
-time. This section is replaced by that figure when it exists. The fallback
-trigger of section 1.3 is evaluated against *that* figure, not against this one.
+time. Section 6.4 now carries that figure (G1-07, measured). The fallback
+trigger of section 1.3 is evaluated against *that* figure, not against the old
+estimate. **Not yet done:** the tile limits could not be re-read from the current
+Tiny Tapeout documentation (the host was unreachable from the session that ran
+G1-07), so O1 below carries the two tile sizes the repository already holds and
+marks both unverified.
 
 ---
 
@@ -1347,7 +1380,7 @@ image rotation.
 | G1-04 | Lane datapath `ig1_lane` (`lanes`, `W` parameters): regfile via `datapath::regfile`, `ig1_lane_alu`, `RDS` mux, compare, `c`/`d`; **chip-local** | lane netlist equals `lane_step` on random state (64 per call); P1 exhaustive; counts in the README | L | D |
 | G1-05 | Shader decoder `ig1_decoder` (+ `done`, `ir` capture), generated from the ISA table; chip-local | P2 exhaustive over 512; every byte decodes | M | H |
 | G1-06 | `build_top(lanes, w)` + `TopGpu`: brick, `ig1_lead` glue, decoder, lanes, display mux, output registers, pin map of section 5 | S1..S6, T1, T2 give the right colours at sampled `(x, y)`; counts table (cells, flops); reset check (sync pins high) | L | D |
-| G1-07 | **Verilog + Yosys `stat` spike** (`hnl-verilog`, Verilator lint, Yosys equivalence) | the Yosys figure replaces section 6; **G1 vs G1-2L decided and recorded before any per-configuration proof** | M | H |
+| G1-07 | **Verilog + Yosys `stat` spike** (`hnl-verilog`, Verilator lint, Yosys equivalence) | the Yosys figure replaces section 6; **G1 vs G1-2L decided and recorded before any per-configuration proof** (done as a measurement in `code/programs/rust/ingotg1-verilog-votes`; the decision itself is the owner's, O1 in section 11) | M | H |
 | G1-08 | G1-local per-clock 4-lane lock-step harness; pin comparison; dirty-state and past-`END` runs; mutation hook | model = netlist = plain interpreter = closed form on all goldens at several `f`; mutation sweep kills at least 99% | M | D |
 | G1-09 | `ingotg1-proofs`: P1-P4, P8, P10 (and the glue proof of P6b), receipts and `evidence/hw-claims.json` | receipts regenerate byte-identically; `check` re-verifies; every control SAT with replay | L | D |
 | G1-10 | Non-interference P5 (4 miters) and P5s (structural), budget P7, P6d simulation wired in | 4 miters UNSAT with DRAT accepted; cross-wire and `moff -> done` sabotage rejected; B1 enumerated | M | D |
@@ -1375,7 +1408,7 @@ settle anything the default itself defers (for example the Yosys figure for O1).
 
 | # | Question | Recorded default | Owner? | Owner decision |
 |---|---|---|---|
-| **O1** | Area: G1 or G1-2L? | **Parametric G1, decided on an early Yosys figure (G1-07, in gate-equivalents); assume 1x2 tiles.** G1-2L is the pre-registered fallback if the figure exceeds the owner's budget | **Owner** (it costs money) |
+| **O1** | Area: G1 or G1-2L? | **Parametric G1, decided on an early Yosys figure (G1-07, in gate-equivalents); assume 1x2 tiles.** G1-2L is the pre-registered fallback if the figure exceeds the owner's budget | **Owner** (it costs money) | **Input from G1-07 (measured, not a decision):** G1 is 3,986 GE (about 14,950 um2 at 3.75 um2 per GE, a transistor-model figure), G1-2L 2,324 GE (about 8,700 um2). Against the two tile sizes the repository holds, 16,000 um2 (section 6.4) and 18,000 um2 at 50% to 67% utilisation (ING04, ING07), both unverified: **G1 does not fit 1x1** (83% to 93% of the raw tile); **G1 fits 1x2**, with about 7% margin at 50% utilisation; **G1-2L fits 1x1 only at 54% (16,000 um2 tile) or 48% (18,000 um2 tile) utilisation or better**, i.e. marginal, and fits 1x2 comfortably. The numbers are in `code/programs/rust/ingotg1-verilog-votes/README.md`. The 1x2 default is not contradicted. |
 | **O2** | 4-bit or 8-bit lanes? | 8-bit is the product; 4-bit only as a test configuration | no |
 | **O3** | Colour depth and PMOD | Tiny VGA, 6-bit colour, pin order of section 5 (from `mole99/tiny-vga` and `TinyTapeout/vga-playground`) | **Owner** confirms they own the PMOD |
 | **O4** | Pixel clock and monitor | 25.175 MHz nominal; the design is clock-agnostic (one clock, no dividers) | **Owner**, for the monitor test |
@@ -1386,8 +1419,7 @@ settle anything the default itself defers (for example the Yosys figure for O1).
 | **O9** | `hold` pin | `hold` on `uio[6]`, with a 2-flop synchroniser; `frm` pulses whether or not `hold` is high | no |
 | **O10** | Next step on the GPU branch | `lanes` and `W` stay parametric so G2 can reuse the lane; G2 itself is deferred | no |
 | **O11** | `frm` as a shader-switch trigger | `frm` stays at `(784, 524)` (0 cells); the safe window is the vertical blanking (section 5). Decoding it at `(767, 524)`, one group before the slot-0 fetch, would cost about +3 to 4 cells and make "switch right after `frm`" correct; not built, decided with O5 when the ROM device is named | **Owner**, with O5 |
-| **O12** | `lane_id` width | Leave it `W` bits wide (decision Q2): the 24 constant-gather `BUF`s of the lane ports fold away in synthesis; revisit only if G1-07 shows them surviving | no |
-
+| **O12** | `lane_id` width | Leave it `W` bits wide (decision Q2): the 24 constant-gather `BUF`s of the lane ports fold away in synthesis; revisit only if G1-07 shows them surviving | no | **Measured (G1-07): the `BUF`s do not survive.** A `BUF` is a plain `assign` in the Verilog, a wire alias in Yosys: 0 `BUF` cells after `proc` and in the final netlist, 0 cell pins tied to a constant. The 24 `lane_id` and the 24 `x` gathers (64 `BUF`s in all at G1, 30 at G1-2L) cost nothing; the default stands |
 ---
 
 ## 12. Non-goals and honest scope

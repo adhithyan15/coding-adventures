@@ -19,7 +19,7 @@
 // We use the generator g=2 to derive expected values. The ALOG table
 // starts: ALOG[0]=1, ALOG[1]=2, ALOG[7]=128, ALOG[8]=29, ALOG[9]=58.
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   ZERO,
   ONE,

@@ -12,6 +12,8 @@ NOTEQ = "!="
 LE = "<="
 GE = ">="
 BYTES_LITERAL = /b"(?:[0-9a-f]{2})*"/
+# Raw quoted text for v2 refinements. Its spelling includes the delimiters.
+TEXT_LITERAL = /"(?:[^"\\\r\n]|\\[^\r\n])*"/
 U64_LITERAL = /(?:0|[1-9][0-9]*)u64/
 U8_LITERAL = /(?:0|[1-9][0-9]*)u8/
 U16_LITERAL = /(?:0|[1-9][0-9]*)u16/
