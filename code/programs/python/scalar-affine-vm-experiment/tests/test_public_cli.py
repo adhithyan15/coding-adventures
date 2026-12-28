@@ -12,11 +12,14 @@ import sys
 import tempfile
 import tomllib
 import unittest
+from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
 from fixture_path_support import trusted_temporary_root
+
+from scalar_affine_vm_experiment.lifecycle import compact_bytes
 
 APP_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = Path(__file__).resolve().parents[5]
@@ -205,8 +208,67 @@ def _confusion_counts(calls: list[dict[str, object]]) -> list[int]:
 @unittest.skipUnless(HAS_POSIX_PINNED_FILESYSTEM, "POSIX pinned-directory CLI is unsupported on this host")
 class PublicLifecycleCliTests(unittest.TestCase):
     execution_profile: InstalledCliProfile | None = None
+    OWNED_CONTEXT_RUN_IDS = frozenset(
+        {"full-run", "checkpoint-137", "prefix-137", "resumed-run"}
+    )
+
+    def bind_context_provider(
+        self,
+        provider: Callable[[str], object],
+        expected_source_revision: str,
+    ) -> None:
+        """Bind one provider and revision to this owned case only."""
+        if not callable(provider):
+            raise TypeError("context provider must be callable")
+        if type(expected_source_revision) is not str:
+            raise TypeError("expected source revision must be text")
+        self.context_provider = provider
+        self.context_provider_revision = expected_source_revision
+
+    def _provided_context(self, run_id: str) -> str:
+        provider = self.context_provider
+        expected_revision = self.context_provider_revision
+        raw = provider(run_id)
+        if type(raw) is not str:
+            raise TypeError("context provider must return text")
+        try:
+            encoded = raw.encode("utf-8")
+        except UnicodeEncodeError as error:
+            raise ValueError("context provider returned invalid UTF-8 text") from error
+        if len(encoded) > 4096:
+            raise ValueError("context provider exceeded the 4096-byte limit")
+        try:
+            document = json.loads(raw)
+            canonical = compact_bytes(document).decode("utf-8")
+        except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError) as error:
+            raise ValueError("context provider returned invalid JSON") from error
+        expected_keys = (
+            "format",
+            "run_id",
+            "source_revision",
+            "source_files",
+            "runtime",
+            "packages",
+            "platform",
+        )
+        if type(document) is not dict or tuple(document) != expected_keys or canonical != raw:
+            raise ValueError("context provider returned a noncanonical context record")
+        if document["format"] != "NN59-context-v1" or document["run_id"] != run_id:
+            raise ValueError("context provider returned the wrong context identity")
+        if type(document["source_revision"]) is not str or document["source_revision"] != expected_revision:
+            raise ValueError("context provider returned the wrong source revision")
+        return raw
 
     def _context(self, run_id: str) -> str:
+        # Optional case-local hooks let the producer controller observe and
+        # supply context at the owned request boundary. With neither hook set,
+        # the public ordinary/installed behavior below is unchanged.
+        observer = getattr(self, "context_identity_observer", None)
+        if observer is not None:
+            observer(run_id, _context)
+        provider = getattr(self, "context_provider", None)
+        if provider is not None and run_id in self.OWNED_CONTEXT_RUN_IDS:
+            return self._provided_context(run_id)
         return _context(run_id) if self.execution_profile is None else _context(run_id, self.execution_profile)
 
     def setUp(self) -> None:

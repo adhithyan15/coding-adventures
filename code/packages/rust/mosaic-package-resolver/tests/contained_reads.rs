@@ -267,6 +267,18 @@ fn build_refuses_a_fifo_user_manifest() {
 /// going through `Display`, which bounds what it prints. So it is bounded
 /// when it is stored. A manifest whose one 200,000-byte line fails to parse
 /// gets a parse error quoting that line.
+///
+/// This test asks only for the guarantee a caller relies on, the bound,
+/// not for which layer supplied it:
+///
+/// | layer                         | what it does                                      |
+/// |-------------------------------|---------------------------------------------------|
+/// | `mosaic-package-manifest`     | reports a syntax error with only a short excerpt |
+/// | this crate's `bounded_detail` | cuts anything still over the limit and says `N bytes omitted` |
+///
+/// The manifest crate's error is already short, so the second layer does not
+/// fire here and its `bytes omitted` marker is absent. Its cut is tested
+/// directly in `src/lib.rs` and in `tests/error_bounds.rs`.
 #[test]
 fn build_stores_a_bounded_manifest_error() {
     let tmp = TempDir::new().unwrap();
@@ -281,7 +293,8 @@ fn build_stores_a_bounded_manifest_error() {
                 "stored {} bytes",
                 error.len()
             );
-            assert!(error.contains("bytes omitted"), "{error}");
+            // It names the failure.
+            assert!(error.contains("syntax error"), "{error}");
         }
         other => panic!("expected BadDependencyManifest, got {other:?}"),
     }
