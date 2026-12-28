@@ -669,6 +669,26 @@ Skipped:   (D,E,5) would create a cycle
 Time: O(E log E) for sorting + O(E · α(V)) for Union-Find (α is the inverse Ackermann
 function — effectively O(1) in practice).
 
+### Python minimum spanning forest
+
+Python also exposes `minimum_spanning_forest(graph)`, returning an immutable,
+validated `MinimumSpanningForest[T]` with `edges`, `components`, and
+`total_weight`. `edges` is a tuple of canonical `(u, v, weight)` triples
+ordered by weight and then by each endpoint's `(module, qualified type name,
+repr)` key. Distinct nodes with identical keys do not have a universal tie
+order. `components` is an ordered tuple of frozensets and includes isolated
+vertices; the empty graph has no components. Self-loops are ignored. Finite negative
+weights are supported. Every stored edge weight is validated before selection:
+non-finite or non-convertible values raise `ValueError`, even on loops or
+disconnected components. The sum is computed with `math.fsum`; a non-finite
+total raises `ValueError`. Edge presence is stored separately from weight in
+both Python representations, so zero-weight edges are valid; self-loops appear
+once in `edges()` and are validated
+but ignored during forest selection.
+
+The forest API does not alter `minimum_spanning_tree`: that function still
+raises `ValueError` when a graph with more than one node is disconnected.
+
 ## Public API
 
 ```python
@@ -717,6 +737,7 @@ def connected_components(graph: Graph[T]) -> list[frozenset[T]]: ...
 def has_cycle(graph: Graph[T]) -> bool: ...
 def shortest_path(graph: Graph[T], start: T, end: T) -> list[T]: ...
 def minimum_spanning_tree(graph: Graph[T]) -> frozenset[tuple[T, T, float]]: ...
+def minimum_spanning_forest(graph: Graph[T]) -> MinimumSpanningForest[T]: ...
 ```
 
 ## Composition Model

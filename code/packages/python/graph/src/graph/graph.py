@@ -140,8 +140,8 @@ class Graph[T]:
                 for row in self._matrix:
                     row.append(0.0)
                 self._matrix.append([0.0] * (idx + 1))
-                for row in self._present:
-                    row.append(False)
+                for presence_row in self._present:
+                    presence_row.append(False)
                 self._present.append([False] * (idx + 1))
         if properties is not None:
             self._node_properties[node].update(properties)
@@ -177,8 +177,8 @@ class Graph[T]:
             for row in self._matrix:
                 row.pop(idx)
             self._present.pop(idx)
-            for row in self._present:
-                row.pop(idx)
+            for presence_row in self._present:
+                presence_row.pop(idx)
 
     def has_node(self, node: T) -> bool:
         """Return True if node is in the graph."""

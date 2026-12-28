@@ -48,6 +48,7 @@ mod lower;
 mod memo;
 #[cfg(test)]
 mod memo_tests;
+mod plan;
 mod program;
 mod scan;
 mod skip;
@@ -74,5 +75,9 @@ pub use inspection::{
 };
 pub use ir::{Extent, Ir, NodeId, NodeKind, Pattern};
 pub use limits::Limits;
+pub use plan::{
+    BulkPlanInfo, BulkProfile, DefaultPlanBuilder, PlanBuilder, PlanFacts, PlanLimits,
+    PlanProposal, PlanRefusal, PlanStorage, PlanningError, PlanningFailure, VecPlanStorage,
+};
 pub use skip_scan::{LeadSet, SafeScan, Scanned, StartScan};
 pub use vm::Usage;

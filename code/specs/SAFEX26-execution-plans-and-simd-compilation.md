@@ -2,8 +2,9 @@
 
 ## 0. Status, scope, and authority
 
-The reference-only selection interface in §2.1 and bounded VM instruction
-inspection in §7.1 are implemented as initial M1 slices. The execution-plan
+The reference-only selection interface in §2.1, checked literal-plan preparation
+in §2.2 and bounded VM instruction inspection in §7.1 are implemented as initial
+M1 slices. The execution-plan
 optimizer, bulk executors and native compiler remain proposed; no new general
 safety or performance claim is live.
 It extends [SAFEX21](SAFEX21-pattern-vm.md), preserving its checked-construction
@@ -103,6 +104,56 @@ scan; it does not claim every underlying machine instruction is scalar.
 This slice adds no program identity token, target feature detector, allocated
 plan, fake SIMD provider, optimizer budget, or changes to logical `Usage`.
 Full plan validation and native execution remain later M1/M2–M6 work.
+
+### 2.2 Initial checked literal plan
+
+The next M1 slice prepares a private K1 plan without enabling execution. It
+recognizes the actual validated reference program: `WholeText`, no capture
+slots, start-of-text assertion, one or more ASCII `Char` instructions,
+end-of-text assertion and `Match`, with no intervening instruction. Equivalent
+IR trees with that program shape receive the same eligibility. The plan carries
+an owned contiguous literal and immutable version/count/profile metadata, bound
+to its owning immutable checked program; it is not a transferable execution
+handle or native artifact. No CPU width, feature probe or GPU operation is part
+of the semantic IR or this plan.
+
+K1 admission also checks the complete reference header: supported VM ISA 1,
+empty class/switch/scan/look tables, no obliging/history flags and zero capture
+slots. An instruction-only check is insufficient: for example, a zero-repeated
+scan can leave stop tables that affect constructor workspace even without a
+Scan opcode. Such programs remain valid reference computations but are outside
+this initial optimization profile. The header check MUST name every Program
+field without an omitted-field pattern, forcing review when the schema grows.
+It MUST NOT automatically adopt a newer reference ISA's cost schedule.
+
+`prepare_bulk_plan` uses default providers. `prepare_bulk_plan_with` injects a
+`PlanBuilder` proposal and a separate `PlanStorage` provider. Builder facts
+contain only checked ISA version, instruction count and literal length. The
+engine independently validates the proposal against the actual program facts;
+a provider cannot introduce instructions or execution authority. The storage
+provider receives only a byte count and transfers an empty owned buffer. The
+engine checks its length/capacity before filling it with the private literal.
+No provider receives source, input or capture payloads; none is retained or
+called during matching. Their own work, allocations and panics are outside VM
+match budgets and require a host contract.
+
+`PlanLimits` bounds instruction inspection and retained literal capacity, each
+defaulting to 65,536. Check the instruction cap before shape inspection, then
+eligibility and literal length before callbacks. Check proposal metadata before
+asking storage. Refuse a nonempty buffer, insufficient capacity or capacity
+above the configured literal bound before writing it. The bound describes
+retained buffer capacity, not allocator metadata or arbitrary host-provider
+peak allocation. Default storage uses fallible reservation.
+
+Typed failures use `SFX-PLAN-001` through `SFX-PLAN-007`, respectively for the
+instruction cap, unsupported shape, literal cap, declined builder, mismatched
+proposal, refused storage and invalid storage. Every refusal preserves any
+previous plan and execution selection. Success exposes only a `BulkPlanInfo`
+snapshot; `BulkRequired` remains unavailable until an executor is implemented.
+Preparation does not change matching, captures, logical usage or budget failures.
+Tests must demonstrate shape/extent/Unicode/capture refusals, equivalent lowered
+forms, exact/one-under limits, malformed proposals, every storage fault, callback
+order/counts, prior-state preservation and unchanged reference behavior.
 
 ## 3. Initial compilation profiles
 
@@ -267,3 +318,71 @@ zero/exact/one-under limits, each refusal position, no later callbacks, and
 unchanged matching/usage after inspection. No raw payload should appear in the
 instruction records or errors. This inspection slice does not complete checked
 plan identity, accelerated execution, or actual native observation.
+
+## 8. Future GPU lowering: architecture requirement, not an executor
+
+The shared checked pattern IR MUST remain independent of CPU vector widths,
+registers and instruction sets. It MAY feed a future GPU backend through a
+separate target-specific representation. Frontends MUST NOT need to emit GPU
+operations or rewrite an equivalent pattern for eligibility. This requirement
+adds no GPU implementation, device authority, dependency approval or live claim.
+It does not extend the current public selection enum or make `NativeRequired`
+a GPU request. An explicit GPU contract and target identity are required first.
+
+SIMT presents individual threads; GPU hardware groups their execution and may
+mask inactive lanes when paths diverge. It is related to SIMD, but a CPU vector
+instruction selection strategy is not a GPU lowering strategy. Neither model
+automatically parallelizes the sequential dependencies of a pattern.
+
+### 8.1 Proposed initial profile and semantics
+
+A first GPU design SHOULD investigate bounded batches of independent records
+with an already checked pattern, independent per-record budgets and bounded,
+buffered outputs. This is an investigation profile, not an eligibility promise.
+It MUST state encoding, extent, winning-match priority, span/capture capabilities,
+memory/output bounds and reference correspondence. Recognition, selected spans
+and full captures are separate output contracts. Results MUST be associated with
+their original record even when device completion is reordered.
+
+Shared atomic fuel across racing threads does not establish deterministic
+reference charge/error ordering. A profile advertised as equivalent MUST retain
+the reference's logical resource-event prefixes and first typed failure for
+each record. A different batch-wide contract requires an explicit separate API
+and specification; it MUST NOT silently weaken existing operations. Refuse an
+unsupported profile or choose reference execution before observable effects.
+Device failure, cancellation and partial completion MUST be distinguishable
+from logical VM resource errors; outputs cannot be silently treated as complete.
+
+### 8.2 Host boundary and faults
+
+Device description, bounded compilation/artifact validation, scoped buffer
+allocation and transfer, submission, completion/synchronization, cancellation,
+inspection and measurement require separate narrow injectable interfaces.
+Pure semantic/planning code MUST NOT discover devices, load drivers, allocate
+device memory or acquire process/filesystem authority implicitly. Authority is
+declared and attenuated at the application adapter boundary. Buffer handles
+carry bounds, ownership and lifecycle; asynchronous completion cannot outlive
+the required owned storage or expose freed storage.
+
+Fault providers MUST cover unavailable or wrong devices, stale artifact/target
+identity, allocation/transfer/output refusal, submission and asynchronous
+completion failure, cancellation races and reordered completion. Invalid native
+code is not executed as a fault test. Simulated providers test interface behavior,
+not real GPU correctness or performance. Native driver/JIT dependencies and any
+code-loading authority require separate review; the CPU AOT scope is unchanged.
+
+### 8.3 Evidence and instruction quality
+
+Bind program/policy identity, artifact, compiler options, GPU target, loaded
+binary and driver/JIT context. Distinguish selection, submission, completion,
+inspected native instructions and observed execution paths. CUDA PTX is an
+intermediate representation; PTX presence is not native SASS inspection or
+evidence that vector paths ran. Other GPU platforms require their corresponding
+artifact and execution evidence.
+
+Report kernel time separately from complete-call latency, including packing,
+transfers, launch, synchronization and output materialization. Measure short and
+long records, batch sizes, residency assumptions, divergence, memory efficiency,
+register pressure/spills and scalar/CPU fallback where applicable. A fast kernel
+does not establish an end-to-end improvement. GPU regex execution and capture
+extraction already have precedents; no novelty follows merely from this target.
