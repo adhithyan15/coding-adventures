@@ -6,6 +6,7 @@ medical truth, independent authoring, split isolation or access confinement.
 """
 
 import json
+import math
 import re
 from dataclasses import dataclass
 from hashlib import sha256
@@ -28,9 +29,21 @@ def _constant(value):
     raise ValueError("nonfinite JSON constant")
 
 
+def _float(value):
+    result = float(value)
+    if not math.isfinite(result):
+        raise ValueError("nonfinite JSON number")
+    return result
+
+
 def _loads(raw):
     try:
-        return json.loads(raw.decode("utf-8"), object_pairs_hook=_object, parse_constant=_constant)
+        return json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=_object,
+            parse_constant=_constant,
+            parse_float=_float,
+        )
     except (UnicodeError, RecursionError, json.JSONDecodeError) as error:
         raise ValueError("invalid corpus JSON") from error
 
@@ -105,6 +118,7 @@ def bind_training(manifest_raw, expected_sha256, payloads, *, context=128):
         or not 1 <= len(manifest_raw) <= 1048576
         or sha256(manifest_raw).hexdigest() != expected_sha256
         or type(payloads) is not dict
+        or len(payloads) != 2
         or set(payloads) != set(_NAMES)
         or not _integer(context, 1, 65536)
     ):
@@ -139,10 +153,15 @@ def bind_training(manifest_raw, expected_sha256, payloads, *, context=128):
             or not raw.endswith(b"\n")
         ):
             raise ValueError("TRAIN payload hash, size or final newline differs")
-        rows = raw[:-1].split(b"\n")
-        if len(rows) != count:
+        # Count before splitting: adversarial newlines must not allocate a huge
+        # list merely to discover that the independently declared count differs.
+        if raw.count(b"\n") != count:
             raise ValueError("TRAIN payload row count differs")
+        rows = raw.split(b"\n")
+        rows.pop()  # The final newline was checked above; this is its empty tail.
         for line in rows:
+            if len(line) > 256 * 1024:
+                raise ValueError("TRAIN JSON line byte budget exceeded")
             row = _loads(line)
             maximum = max(maximum, _row(row, context))
             if row["id"] in identifiers:

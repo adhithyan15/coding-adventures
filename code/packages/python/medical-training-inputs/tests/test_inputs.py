@@ -113,12 +113,37 @@ class InputsTest(unittest.TestCase):
 
     def test_rehashed_bad_json(self):
         manifest, payloads = bundle()
-        for raw in [b"\xff\n", b"{\n", b'{"x":1,"x":2}\n', b'{"x":NaN}\n', b"\n"]:
+        for raw in [b"\xff\n", b"{\n", b'{"x":1,"x":2}\n', b'{"x":NaN}\n', b'{"x":1e999}\n', b"\n"]:
             changed = {**payloads, "train.jsonl": raw}
             m = copy.deepcopy(manifest)
             m["files"]["train.jsonl"] = {"bytes": len(raw), "sha256": sha256(raw).hexdigest()}
             with self.subTest(raw=raw), self.assertRaises(ValueError):
                 bind(m, changed)
+
+    def test_early_line_budgets(self):
+        manifest, payloads = bundle()
+        for raw, message in [
+            (b"{}\n" * 10000, "row count differs"),
+            (b'{"x":"' + b"x" * (256 * 1024) + b'"}\n', "line byte budget"),
+        ]:
+            changed = {**payloads, "train.jsonl": raw}
+            m = copy.deepcopy(manifest)
+            m["files"]["train.jsonl"] = {"bytes": len(raw), "sha256": sha256(raw).hexdigest()}
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                bind(m, changed)
+
+    def test_overflow_in_otherwise_valid_train_metadata(self):
+        valid = row("new")
+        valid["metadata_number"] = 1.0
+        manifest, payloads = bundle(new=[valid])
+        raw = payloads["train.jsonl"].replace(
+            b'"metadata_number": 1.0', b'"metadata_number": 1e999'
+        )
+        self.assertNotEqual(raw, payloads["train.jsonl"])
+        payloads["train.jsonl"] = raw
+        manifest["files"]["train.jsonl"] = {"bytes": len(raw), "sha256": sha256(raw).hexdigest()}
+        with self.assertRaisesRegex(ValueError, "nonfinite JSON number"):
+            bind(manifest, payloads)
 
     def test_rehashed_bad_rows(self):
         for field, value in [
@@ -136,6 +161,9 @@ class InputsTest(unittest.TestCase):
             bind(*bundle(new=[row()]))
         with self.assertRaises(ValueError):
             bind(*bundle(), context=6)
+        valid = row("new")
+        valid["metadata_number"] = 1.25
+        self.assertEqual(bind(*bundle(new=[valid])).records()[1]["metadata_number"], 1.25)
 
     def test_frame_controls(self):
         for field, value in [

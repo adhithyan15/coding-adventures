@@ -23,4 +23,3 @@ Never delete active checkpoints, original corpora, accepted/rejected models or
 the primary worktree to make room. Verify failed partial checkout identities
 before removing only regenerable outputs, and record active-run integrity
 separately. A recovered worktree is not proof that training remained healthy.
-

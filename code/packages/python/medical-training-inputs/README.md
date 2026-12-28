@@ -4,6 +4,8 @@ A pure standard-library gate between frozen PoE corpus bytes and a numerical
 training application. It verifies a pinned manifest, both exact TRAIN payloads,
 all row counts/identities and every UTF-8 evidence boundary before encoding.
 It accepts no heldout payload, file path, native provider or implicit service.
+Manifest/payload/line byte budgets and pre-split newline counts bound parsing;
+overflowing numeric literals and nonfinite constants fail closed.
 
 ```python
 from medical_training_inputs import bind_training

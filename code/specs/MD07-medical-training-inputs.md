@@ -19,9 +19,12 @@ the correctness of that caller's pin.
 - Accept only the `recursive_repair_corpus_v4` manifest with true prospective
   freeze flag. Require integer accepted/new/combined counts, positive and within
   two million total. The combined count must equal the sum.
-- The manifest and payloads are bounded byte strings; reject non-UTF-8, duplicate
+- The manifest is at most1MiB, each payload at most256MiB and each JSONL row at
+  most256KiB before decoding. Require exactly two payload names before creating
+  a name set; count newlines before splitting into row objects. Reject non-UTF-8, duplicate
   JSON object keys, nonfinite JSON constants, malformed JSON and recursion errors.
-  Require the exact supplied manifest digest and each payload's byte count/hash.
+  Reject overflowing numeric literals as well as NaN/Infinity constants. Require
+  the exact supplied manifest digest and each payload's byte count/hash.
 - Every nonempty JSONL row must be a TRAIN row with a unique bounded identifier,
   nonempty UTF-8 source no longer than the caller's context bound, and a list of
   at most 128 frames. No blank lines or missing trailing newline are permitted.
