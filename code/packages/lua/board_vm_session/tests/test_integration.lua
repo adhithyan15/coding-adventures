@@ -27,6 +27,32 @@ local function exists(path)
     return file ~= nil
 end
 
+-- The generated command line, run by a real `sh` with nothing on stdin. This
+-- is the check that catches a broken quoter. The session test at the end of
+-- this file cannot: a quoter that leaves a quote open makes the shell wait for
+-- more input while it holds the response FIFO, and the client, which has no
+-- read timeout in standard Lua, waits with it. Here stdin is /dev/null, so an
+-- open quote ends in a syntax error, and an injected command runs and leaves
+-- its marker; both are seen once `os.execute` returns, because it waits for
+-- the shell to exit.
+describe("the command line under a real shell", function()
+    it("runs no part of an argument as shell code", function()
+        local marker = os.tmpname()
+        os.remove(marker)
+        local hostile = "'; touch " .. marker .. "; $(touch " .. marker
+            .. ") `touch " .. marker .. "` '\n\\"
+        local script = os.tmpname()
+        local file = assert(io.open(script, "w"))
+        file:write(posix.command_line({ "/nonexistent/" .. hostile, hostile }, "/dev/null"))
+        file:close()
+        os.execute("sh " .. posix.quote(script) .. " </dev/null >/dev/null 2>&1")
+        os.remove(script)
+        local injected = exists(marker)
+        os.remove(marker)
+        assert.is_false(injected)
+    end)
+end)
+
 describe("a real session", function()
     if not found then
         if required then
