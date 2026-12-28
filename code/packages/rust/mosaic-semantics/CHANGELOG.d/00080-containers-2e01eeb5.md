@@ -1,4 +1,4 @@
-### Column, Row and Group on the roster (UI97 brick 5)
+## Column, Row and Group on the roster (UI97 brick 5)
 
 - `Primitive::Column`, `Primitive::Row` and `Primitive::Group`, with their
   semantics tables, and `Node::group` for a named group.

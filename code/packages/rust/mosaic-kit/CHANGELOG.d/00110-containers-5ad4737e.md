@@ -1,4 +1,4 @@
-### Column, Row and Group (UI97 brick 5)
+## Column, Row and Group (UI97 brick 5)
 
 - `Kit::column`, `Kit::row` and `Kit::group`, with the `Column`, `Row` and
   `Group` props. Every `Kit` must now implement them, and `Kit::Node` must
