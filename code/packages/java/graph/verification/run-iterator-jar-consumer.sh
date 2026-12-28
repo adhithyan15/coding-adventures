@@ -27,12 +27,20 @@ test -f "$source_jar"
 cp "$source_jar" "$staged_jar"
 jar tf "$staged_jar" | grep -Fxq com/codingadventures/graph/Graph.class
 jar tf "$staged_jar" | grep -Fxq com/codingadventures/graph/Traversals.class
+jar tf "$staged_jar" | grep -Fxq com/codingadventures/graph/ShortestPaths.class
+jar tf "$staged_jar" | grep -Fxq com/codingadventures/graph/ShortestPathResult.class
+jar tf "$staged_jar" | grep -Fxq com/codingadventures/graph/MinimumSpanningForest.class
+jar tf "$staged_jar" | grep -Fxq com/codingadventures/graph/MinimumSpanningForestResult.class
 
 mkdir -p "$scratch/consumer" "$scratch/classes"
 cat >"$scratch/consumer/Consumer.java" <<'EOF'
 import com.codingadventures.graph.Graph;
 import com.codingadventures.graph.NodeNotFoundError;
 import com.codingadventures.graph.Traversals;
+import com.codingadventures.graph.ShortestPaths;
+import com.codingadventures.graph.ShortestPathResult;
+import com.codingadventures.graph.MinimumSpanningForest;
+import com.codingadventures.graph.MinimumSpanningForestResult;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -44,8 +52,52 @@ public final class Consumer {
         Path expectedJar = Path.of(args[0]).toRealPath();
         Path actualGraphJar = Path.of(Graph.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toRealPath();
         Path actualTraversalsJar = Path.of(Traversals.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toRealPath();
+        Path actualShortestPathsJar = Path.of(ShortestPaths.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toRealPath();
+        Path actualResultJar = Path.of(ShortestPathResult.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toRealPath();
+        Path actualForestJar = Path.of(MinimumSpanningForest.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toRealPath();
+        Path actualForestResultJar = Path.of(MinimumSpanningForestResult.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toRealPath();
         check(expectedJar.equals(actualGraphJar), "Graph class came from staged JAR");
         check(expectedJar.equals(actualTraversalsJar), "Traversals class came from staged JAR");
+        check(expectedJar.equals(actualShortestPathsJar), "ShortestPaths class came from staged JAR");
+        check(expectedJar.equals(actualResultJar), "ShortestPathResult class came from staged JAR");
+        check(expectedJar.equals(actualForestJar), "MinimumSpanningForest class came from staged JAR");
+        check(expectedJar.equals(actualForestResultJar), "MinimumSpanningForestResult class came from staged JAR");
+
+        Graph ingress = new Graph();
+        ingress.addEdge("zero", "target", 0.0);
+        ingress.addEdge("maximum", "target", Double.MAX_VALUE);
+        check(ingress.edgeWeight("zero", "target") == 0.0, "zero weight accepted from staged JAR");
+        check(ingress.edgeWeight("maximum", "target") == Double.MAX_VALUE, "maximum finite weight accepted from staged JAR");
+        boolean invalidRejected = false;
+        try {
+            ingress.addEdge("unmutated-left", "unmutated-right", Double.NaN);
+        } catch (IllegalArgumentException expected) {
+            invalidRejected = true;
+        }
+        check(invalidRejected && !ingress.hasNode("unmutated-left"), "invalid weight rejected before node mutation");
+        boolean updateRejected = false;
+        try {
+            ingress.setEdgeProperty("zero", "target", "weight", Double.POSITIVE_INFINITY);
+        } catch (IllegalArgumentException expected) {
+            updateRejected = true;
+        }
+        check(updateRejected && ingress.edgeWeight("zero", "target") == 0.0, "invalid property update leaves weight unchanged");
+
+        Graph weighted = new Graph();
+        weighted.addEdge("start", "middle", 1.0);
+        weighted.addEdge("middle", "end", 1.0);
+        weighted.addEdge("start", "end", Double.MAX_VALUE);
+        ShortestPathResult route = ShortestPaths.shortestPath(weighted, "start", "end");
+        check(route.status() == ShortestPathResult.Status.FINITE, "finite result status");
+        check(route.path().equals(List.of("start", "middle", "end")), "minimum route from staged JAR");
+        check(route.distance().orElseThrow() == 2.0, "finite route distance from staged JAR");
+
+        Graph forestInput = new Graph();
+        forestInput.addEdge("b", "c", 2.0);
+        forestInput.addEdge("a", "b", 1.0);
+        MinimumSpanningForestResult forest = MinimumSpanningForest.compute(forestInput);
+        check(forest.edges().size() == 2 && forest.componentCount() == 1, "minimum spanning tree from staged JAR");
+        check(forest.totalWeight().orElseThrow() == 3.0, "minimum spanning total from staged JAR");
 
         Graph graph = new Graph();
         graph.addEdge("A", "B");

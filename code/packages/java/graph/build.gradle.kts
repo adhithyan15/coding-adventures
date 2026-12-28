@@ -13,6 +13,7 @@ tasks.withType<JavaCompile> {
     targetCompatibility = "21"
     options.release.set(21)
     options.encoding = "UTF-8"
+    options.compilerArgs.addAll(listOf("-Xlint:all", "-Werror"))
 }
 
 dependencies {
@@ -37,7 +38,16 @@ val runIteratorTests = tasks.register<JavaExec>("runIteratorTests") {
     outputs.upToDateWhen { false }
 }
 
+val runConcurrentTests = tasks.register<JavaExec>("runConcurrentTests") {
+    group = "verification"
+    description = "Runs bounded synchronized-owner history and snapshot checks."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.graph.ConcurrentGraphTest")
+    outputs.upToDateWhen { false }
+}
+
 tasks.test {
     enabled = false
-    dependsOn(runTests, runIteratorTests)
+    dependsOn(runTests, runIteratorTests, runConcurrentTests)
 }

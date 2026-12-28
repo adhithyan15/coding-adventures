@@ -9,7 +9,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-public final class Graph implements TraversalGraph {
+/**
+ * An undirected weighted graph whose edge weights are finite, nonnegative doubles.
+ * Zero and {@link Double#MAX_VALUE} are valid weights.
+ */
+public final class Graph implements UndirectedWeightedGraph {
     public record WeightedEdge(String leftNode, String rightNode, double weight) {}
 
     private record EdgeKey(String first, String second) {
@@ -68,6 +72,7 @@ public final class Graph implements TraversalGraph {
     }
 
     public void addEdge(String leftNode, String rightNode, double weight) {
+        validateWeight(weight);
         addNode(leftNode);
         addNode(rightNode);
         adjacency.get(leftNode).put(rightNode, weight);
@@ -76,6 +81,7 @@ public final class Graph implements TraversalGraph {
     }
 
     public void addEdge(String leftNode, String rightNode, double weight, Map<String, Object> properties) {
+        validateWeight(weight);
         addNode(leftNode);
         addNode(rightNode);
         adjacency.get(leftNode).put(rightNode, weight);
@@ -158,7 +164,9 @@ public final class Graph implements TraversalGraph {
             if (!(value instanceof Number number)) {
                 throw new IllegalArgumentException("Edge property 'weight' must be numeric.");
             }
-            setEdgeWeight(leftNode, rightNode, number.doubleValue());
+            double weight = number.doubleValue();
+            validateWeight(weight);
+            setEdgeWeight(leftNode, rightNode, weight);
         }
         edgeProperties.computeIfAbsent(EdgeKey.of(leftNode, rightNode), ignored -> new LinkedHashMap<>())
                 .put(key, value);
@@ -180,6 +188,7 @@ public final class Graph implements TraversalGraph {
         }
     }
 
+    @Override
     public List<WeightedEdge> edges() {
         Set<EdgeKey> seen = new LinkedHashSet<>();
         List<WeightedEdge> result = new ArrayList<>();
@@ -243,6 +252,12 @@ public final class Graph implements TraversalGraph {
             target.putAll(properties);
         }
         target.put("weight", weight);
+    }
+
+    private static void validateWeight(double weight) {
+        if (!Double.isFinite(weight) || weight < 0.0) {
+            throw new IllegalArgumentException("Edge weight must be finite and nonnegative.");
+        }
     }
 
     private void setEdgeWeight(String leftNode, String rightNode, double weight) {
