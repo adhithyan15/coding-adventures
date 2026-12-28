@@ -23,6 +23,9 @@ describe("client", function()
         assert.are.equal("loopback-uno-r4", board.session.board)
         assert.are.same({ "board-vm-session", "--port", "/dev/x" },
             bvm.argv{ port = "/dev/x" })
+        assert.are.same({ "board-vm-session", "--port", "/dev/x",
+            "--console-prefix", "#BVM" },
+            bvm.argv{ console_prefix = "#BVM", port = "/dev/x" })
     end)
 
     it("refuses bad options", function()
@@ -61,6 +64,15 @@ describe("client", function()
         assert.are.same({ program_id = 1, bytes = 9, crc32 = "1" },
             board:upload_hex("42aF"))
         assert.are.equal("upload 1 hex 42aF", process.written[3])
+    end)
+
+    it("asks for a foreground run only when told to", function()
+        local board, process = open(
+            "ok upload program_id=1 bytes=9 crc32=1", fake.RUN, fake.RUN)
+        board:run({ words = { "halt" } }, { foreground = true, budget = 20 })
+        board:run_id(1, 30, false)
+        assert.are.same({ "upload 1 asm halt", "run 1 20 foreground",
+            "run 1 30" }, process.written)
     end)
 
     it("speaks every other request", function()
@@ -177,6 +189,8 @@ describe("client", function()
             function() board:upload_hex("") end,
             function() board:run_id(1, "10") end,
             function() board:run({ words = { "halt" } }, { budgit = 1 }) end,
+            function() board:run_id(1, 10, "yes") end,
+            function() board:run({ words = { "halt" } }, { foreground = 1 }) end,
             function()
                 local words = {}
                 for index = 1, 2000 do words[index] = "halt" end

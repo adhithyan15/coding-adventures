@@ -22,6 +22,11 @@ local FLAGS = {
     { "board", "--board" },
     { "baud", "--baud" },
     { "timeout_ms", "--timeout-ms" },
+    -- Firmware that prints text chunks on the protocol wire (the BVM20 bench
+    -- firmware, prefix "#BVM") needs this, or its text reaches the frame
+    -- decoder. With it the program also clears the port's input on open.
+    -- BVM04h section 2.1.
+    { "console_prefix", "--console-prefix" },
 }
 
 local OTHER = { command = true, launcher = true, process = true }

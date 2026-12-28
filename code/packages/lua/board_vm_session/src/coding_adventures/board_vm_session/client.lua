@@ -222,27 +222,50 @@ local function run_report(board, fields, verb)
     return report
 end
 
+local function check_foreground(foreground)
+    if foreground ~= nil and type(foreground) ~= "boolean" then
+        errors.raise("usage", "foreground is true or false")
+    end
+end
+
 --- Run an uploaded program.
-function Board:run_id(id, budget)
+--
+-- `foreground` chooses how a real board runs it (BVM04h, `run`):
+--
+--   false or nil  a background run. The board runs one slice and answers
+--                 `running`; it continues only if its firmware polls the
+--                 run. The simulator runs the whole budget at once.
+--   true          a foreground run. The board answers only when the program
+--                 has halted, faulted or used up its budget. Use this on
+--                 firmware that does not poll background runs, such as the
+--                 BVM20 bench firmware.
+function Board:run_id(id, budget, foreground)
     budget = budget or 1000
     if math.type(budget) ~= "integer" then
         errors.raise("usage", "a budget is a whole number of instructions")
     end
+    check_foreground(foreground)
     local line = "run " .. program_id(id) .. " " .. budget
+    if foreground then
+        line = line .. " foreground"
+    end
     return run_report(self, request(self, "run", line), "run")
 end
 
---- Upload `program` and run it. Options: `budget` (1000) and `id` (1).
+--- Upload `program` and run it. Options: `budget` (1000), `id` (1) and
+--- `foreground` (false; see `run_id`).
 function Board:run(program, options)
     options = options or {}
     for key in pairs(options) do
-        if key ~= "budget" and key ~= "id" then
+        if key ~= "budget" and key ~= "id" and key ~= "foreground" then
             errors.raise("usage", "unknown run option '" .. tostring(key)
-                .. "'; the options are budget and id")
+                .. "'; the options are budget, id and foreground")
         end
     end
+    -- Check every option before the upload writes anything.
+    check_foreground(options.foreground)
     self:upload(program, options.id)
-    return self:run_id(options.id, options.budget)
+    return self:run_id(options.id, options.budget, options.foreground)
 end
 
 function Board:stop()

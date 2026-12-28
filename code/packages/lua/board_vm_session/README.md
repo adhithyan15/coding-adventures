@@ -63,16 +63,26 @@ path can never become shell code.
 
 | Call | Does |
 |---|---|
-| `bvm.open{...}` | options: `endpoint` or `port`, `board`, `baud`, `timeout_ms`, `command`, and `launcher` or `process` |
+| `bvm.open{...}` | options: `endpoint` or `port`, `board`, `baud`, `timeout_ms`, `console_prefix`, `command`, and `launcher` or `process` |
 | `board:program(fn)` | build a program; `fn` gets the builder |
-| `board:run(program, {budget=, id=})` | upload and run (defaults 1000 and 1) |
-| `board:upload(program, id)`, `board:upload_hex(hex, id)`, `board:run_id(id, budget)` | the two halves |
+| `board:run(program, {budget=, id=, foreground=})` | upload and run (defaults 1000, 1 and false) |
+| `board:upload(program, id)`, `board:upload_hex(hex, id)`, `board:run_id(id, budget, foreground)` | the two halves |
 | `board:hello()`, `caps()`, `ping()`, `reset()`, `stop()`, `close()` | the other requests |
 
 Builder: `gpio_open(pin, mode)`, `sleep(ms)`, `time_now()`, `repeat_(n, fn)`,
 `halt()`, `return_top()`, `emit(word)`. Pins: `high()`, `low()`,
 `write(bool)`, `read()`, `close()`. A misspelled method raises an error that
 lists the real ones.
+
+Firmware that prints text on the same wire as the protocol, such as the BVM20
+bench firmware, needs `console_prefix = "#BVM"` with `port`. Without it the
+text it prints after a run reaches the next session's frame decoder, and that
+session fails with a transport error (BVM04h section 2.1).
+
+A run is a background run unless `foreground` is true. A real board answers a
+background run with `running` after one slice and goes on only if its firmware
+polls the run; firmware that does not (the BVM20 bench firmware is one) needs
+`foreground = true`. The simulator runs the whole budget either way.
 
 A run report has `status`, `program_id`, `instructions`, `elapsed_ms`,
 `stack_depth`, `open_handles`, `returns` (a list of `{type, value}`), `events`
