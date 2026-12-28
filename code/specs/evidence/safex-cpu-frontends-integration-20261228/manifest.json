@@ -1,0 +1,57 @@
+{
+  "branch": "lab/safex-class-oracles-7f55cc51-aeb2-4c5d-bdea-51384e693c48",
+  "head": "efda556fd72979bf6c26e61eb2ac318293fabeec",
+  "tree": "ac00d8eabbc335c6791414d10805c58f22b285be",
+  "components": {
+    "pomsky": "5621a6ba9f124fba47bc88ed97d2c09702489691",
+    "rosie": "0c0cae58a035b0db6fb5bbad3f6deaee2877de2d",
+    "snippets": "7eb574c605ebbc2a6397af1947d221f4165cebec",
+    "held_receipt": "f156f627a8466fe034bd93b9d6d5dc7e42024af8"
+  },
+  "package_trees": {
+    "pomsky": "b262605448ceeade0b0eb2ed7678c331fb7f4070",
+    "rosie": "8493a62f916e51ce579fff6b578b39e09986fd0c",
+    "held_receipt": "836d9a0e4aa1f1c55f3b315cdf683ed81e4d0e95"
+  },
+  "scope": "Laboratory integration only. No PR/release or performance acceptance follows; held receipt remains held. No source/grammar/data changes beyond exact audited component merges. Shared workspace changes preserve both members/lock entries.",
+  "schema_version": 1,
+  "logs": [
+    {
+      "path": "frontends-tests.log.gz",
+      "sha256": "04020a831db13a27565a70e9a834fa964594ac1fcc0817dbc6c74507ef3f3696",
+      "expanded_sha256": "ca9d0f4effb101d41cf89171527d0a989dc3663ac82c264f165765b841cd2517",
+      "expanded_bytes": 10625,
+      "suites": 13,
+      "passed": 65,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "path": "composition-tests.log.gz",
+      "sha256": "2c3c2a36895041e2f5c46c90dae0c480bd5c8752a7bbc63b6a55f90ec0290077",
+      "expanded_sha256": "178e1f72d499b713ffc893430b355b17d3209fa08feaf309f8f02e7a264f7740",
+      "expanded_bytes": 759,
+      "suites": 1,
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0
+    }
+  ],
+  "rust": "1.100.0",
+  "platform": "Linux x86_64",
+  "target": "/workspace/safex-work/target-frontends-combined",
+  "build_choices": {
+    "jobs": 1,
+    "incremental": false,
+    "debug_info": false,
+    "frontend_opt_level": 2,
+    "vm_opt_level": 2,
+    "debug_assertions": true,
+    "overflow_checks": true
+  },
+  "reference_cells": {
+    "pomsky": 69906,
+    "rosie": 36669
+  },
+  "qualification_scope": "Joint execution of existing full frontend suites and four SafeX composition refusals on exact merged component packages. Not cross-frontend snippets, native SIMD, corpus coverage, performance acceptance, release ancestry or transitive authority proof."
+}
