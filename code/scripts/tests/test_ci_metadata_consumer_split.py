@@ -649,10 +649,17 @@ class MetadataConsumerSplitTests(unittest.TestCase):
         ):
             expected = variable + ": ${{ needs.detect.outputs." + flag + " }}"
             self.assertIn(expected, self.rollup)
-        self.assertIn(
-            'for required in "$BUILD_TOOL_JAVA_REQUIRED" "$BUILD_TOOL_KOTLIN_REQUIRED" "$BUILD_TOOL_DART_REQUIRED"; do',
-            self.rollup,
-        )
+        self.assertIn("for selector in", self.rollup)
+        for selector in (
+            "ADJ_CONSUMER_REQUIRED",
+            "BUILD_TOOL_CONFORMANCE_REQUIRED",
+            "BUILD_TOOL_JAVA_REQUIRED",
+            "BUILD_TOOL_KOTLIN_REQUIRED",
+            "BUILD_TOOL_DART_REQUIRED",
+            "BUILD_TOOL_SOURCE_REGISTRY_REQUIRED",
+        ):
+            self.assertIn(f'"${selector}"', self.rollup)
+        self.assertIn("metadata consumer selector is missing or malformed", self.rollup)
         self.assertIn(
             'case "$ADJ_CONSUMER_REQUIRED:$BUILD_TOOL_CONFORMANCE_REQUIRED:$BUILD_TOOL_JAVA_REQUIRED:$BUILD_TOOL_KOTLIN_REQUIRED:$BUILD_TOOL_DART_REQUIRED:$BUILD_TOOL_SOURCE_REGISTRY_REQUIRED" in',
             self.rollup,
@@ -661,7 +668,6 @@ class MetadataConsumerSplitTests(unittest.TestCase):
         self.assertIn('if [ "$CONSUMER_VALIDATION_RESULT" != success ]; then', self.rollup)
         self.assertIn('if [ "$CONSUMER_VALIDATION_RESULT" != skipped ]; then', self.rollup)
         # A missing selector output must fail the rollup, not read as false.
-        self.assertIn("source-input registry selector is missing or malformed", self.rollup)
 
 
 if __name__ == "__main__":

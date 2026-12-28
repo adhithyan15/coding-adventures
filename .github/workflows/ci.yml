@@ -8117,14 +8117,16 @@ jobs:
               fail=1
             fi
           fi
-          case "$BUILD_TOOL_SOURCE_REGISTRY_REQUIRED" in
-            true|false) ;;
-            *) echo "::error::source-input registry selector is missing or malformed ($BUILD_TOOL_SOURCE_REGISTRY_REQUIRED)"; fail=1 ;;
-          esac
-          for required in "$BUILD_TOOL_JAVA_REQUIRED" "$BUILD_TOOL_KOTLIN_REQUIRED" "$BUILD_TOOL_DART_REQUIRED"; do
-            case "$required" in
+          for selector in \
+            "$ADJ_CONSUMER_REQUIRED" \
+            "$BUILD_TOOL_CONFORMANCE_REQUIRED" \
+            "$BUILD_TOOL_JAVA_REQUIRED" \
+            "$BUILD_TOOL_KOTLIN_REQUIRED" \
+            "$BUILD_TOOL_DART_REQUIRED" \
+            "$BUILD_TOOL_SOURCE_REGISTRY_REQUIRED"; do
+            case "$selector" in
               true|false) ;;
-              *) echo "::error::build-tool port selector is missing or malformed ($required)"; fail=1 ;;
+              *) echo "::error::metadata consumer selector is missing or malformed ($selector)"; fail=1 ;;
             esac
           done
           case "$ADJ_CONSUMER_REQUIRED:$BUILD_TOOL_CONFORMANCE_REQUIRED:$BUILD_TOOL_JAVA_REQUIRED:$BUILD_TOOL_KOTLIN_REQUIRED:$BUILD_TOOL_DART_REQUIRED:$BUILD_TOOL_SOURCE_REGISTRY_REQUIRED" in
