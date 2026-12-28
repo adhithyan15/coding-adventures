@@ -7,6 +7,7 @@ import re
 import shlex
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
 def inspect_setup(disassembly: str, level: int) -> None:
@@ -44,6 +45,7 @@ def main() -> None:
     parser.add_argument("sketch")
     parser.add_argument("level", choices=("high", "low"))
     parser.add_argument("--objdump", default="xtensa-esp-elf-objdump")
+    parser.add_argument("--esptool", default="esptool")
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", args.sketch):
         parser.error("expected the Arduino sketch directory name")
@@ -72,6 +74,34 @@ def main() -> None:
     if "-Os" not in arguments:
         raise ValueError("sketch was not compiled with -Os")
     binary = image.read_bytes()
+    with TemporaryDirectory() as scratch:
+        rebuilt = Path(scratch) / "native.bin"
+        # This is the Arduino 3.3.13 app-image recipe for the tested 4 MB profile.
+        subprocess.run(
+            [
+                args.esptool,
+                "--chip",
+                "esp32",
+                "elf2image",
+                "--flash-mode",
+                "dio",
+                "--flash-freq",
+                "80m",
+                "--flash-size",
+                "4MB",
+                "--elf-sha256-offset",
+                "0xb0",
+                "-o",
+                rebuilt,
+                elf,
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if binary != rebuilt.read_bytes():
+            raise ValueError("flash image differs from the checked ELF's rebuilt image")
     print(f"GPIO2 {args.level.upper()} with -Os, {len(binary)} bytes")
     with elf.open("rb") as stream:
         print(f"ELF SHA-256 {hashlib.file_digest(stream, 'sha256').hexdigest()}")

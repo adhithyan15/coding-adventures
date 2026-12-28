@@ -62,6 +62,8 @@ handle bookkeeping on this board. The bench's Arduino app images for HIGH and
 LOW each measured 256,688 bytes, used `-Os`, and contained no Board VM
 symbols. This evidence covers the emitted image and the observed calls at its
 GPIO boundary. Native flashing and cold-boot observation are separate gates.
-Use `--objdump` to select the ESP32 core's Xtensa binary inspection tool if it
-is outside PATH. As a negative control, the same verifier rejects the linked
-LOW image when asked to verify a HIGH write.
+Use `--objdump` and `--esptool` to select the ESP32 core tools if they are
+outside PATH. The verifier also rebuilds the app image from the inspected ELF
+using the fixed bench flash layout and checks for byte identity. It rejects
+the linked LOW image when asked to verify a HIGH write, and rejects a flash
+image that differs from the checked ELF.
