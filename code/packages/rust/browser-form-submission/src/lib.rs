@@ -952,28 +952,27 @@ fn collect_successful_controls(
     image_coordinates: ImageSubmitCoordinates,
 ) -> Result<Vec<FormDatum>, FormPlanningError> {
     let mut groups = Vec::new();
-    let mut used = vec![false; model.controls().len()];
     let mut used_orders = Vec::new();
     for (sequence, source) in form.controls.iter().enumerate() {
-        let dynamic = find_dynamic_control(model, form.id.as_deref(), form_index, source, &used);
-        if let Some((index, _, _)) = dynamic {
-            used[index] = true;
+        let position = model.form_control_document_order(
+            form.id.as_deref(),
+            form_index,
+            source.id.as_deref(),
+            source.name.as_deref(),
+            &source.control_type,
+            &used_orders,
+        );
+        used_orders.extend(position);
+        // Live state belongs to the control at that position and to no other.
+        // A control that is not rendered has none and submits what the
+        // document wrote.
+        let dynamic = position.and_then(|position| find_dynamic_control(model, position));
+        if dynamic.is_none() && superseded_radio(model, form.id.as_deref(), form_index, source) {
+            continue;
         }
-        let document_order = dynamic
-            .as_ref()
-            .map(|(_, _, binding)| binding.document_order)
-            .or_else(|| {
-                model.form_control_document_order(
-                    form.id.as_deref(),
-                    form_index,
-                    source.id.as_deref(),
-                    source.name.as_deref(),
-                    &source.control_type,
-                    &used_orders,
-                )
-            })
-            .unwrap_or(usize::MAX.saturating_sub(form.controls.len() - sequence));
-        used_orders.push(document_order);
+        // Only an `<output>` has no position, and it sorts after the rest.
+        let document_order =
+            position.unwrap_or(usize::MAX.saturating_sub(form.controls.len() - sequence));
         let mut data = Vec::new();
         append_control_entries(
             &mut data,
@@ -1029,47 +1028,46 @@ fn collect_successful_controls(
     Ok(data)
 }
 
-fn find_dynamic_control<'a>(
-    model: &'a BrowserControlModel,
+/// The live control at one document position, if it is rendered.
+fn find_dynamic_control(
+    model: &BrowserControlModel,
+    document_order: usize,
+) -> Option<(&ControlState, &ControlBinding)> {
+    // Bindings are collected walking the tree, so they are sorted by position.
+    model
+        .bindings()
+        .binary_search_by_key(&document_order, |binding| binding.document_order)
+        .ok()
+        .map(|index| (&model.controls()[index], &model.bindings()[index]))
+}
+
+/// Whether an unrendered radio button has lost its checkedness to a rendered
+/// member of its group: a group has one checked button, and only the rendered
+/// ones can have been chosen since the page was written.
+fn superseded_radio(
+    model: &BrowserControlModel,
     form_id: Option<&str>,
     form_index: usize,
     source: &BrowserFormControl,
-    used: &[bool],
-) -> Option<(usize, &'a ControlState, &'a ControlBinding)> {
-    model
-        .controls()
-        .iter()
-        .zip(model.bindings())
-        .enumerate()
-        .find(|(index, (_, binding))| {
-            !used[*index]
-                && associated_with(binding, form_id, form_index)
-                && source
-                    .id
-                    .as_ref()
-                    .is_some_and(|id| binding.id.as_ref() == Some(id))
-        })
-        .or_else(|| {
-            model
-                .controls()
-                .iter()
-                .zip(model.bindings())
-                .enumerate()
-                .find(|(index, (control, binding))| {
-                    !used[*index]
-                        && associated_with(binding, form_id, form_index)
-                        && source.name == control.name
-                        && source.control_type == binding.control_type
-                })
-        })
-        .map(|(index, (control, binding))| (index, control, binding))
+) -> bool {
+    source.control_type == "radio"
+        && model
+            .controls()
+            .iter()
+            .zip(model.bindings())
+            .any(|(control, binding)| {
+                associated_with(binding, form_id, form_index)
+                    && control.kind == ControlKind::Radio
+                    && control.checked
+                    && control.name == source.name
+            })
 }
 
 fn append_control_entries(
     data: &mut Vec<FormDatum>,
     model: &BrowserControlModel,
     source: &BrowserFormControl,
-    dynamic: Option<(usize, &ControlState, &ControlBinding)>,
+    dynamic: Option<(&ControlState, &ControlBinding)>,
     submitter: Option<&ControlBinding>,
     image_coordinates: ImageSubmitCoordinates,
 ) {
@@ -1078,7 +1076,7 @@ fn append_control_entries(
     }
     let active_submitter = dynamic
         .as_ref()
-        .and_then(|(_, _, binding)| submitter.map(|submitter| binding.key == submitter.key))
+        .and_then(|(_, binding)| submitter.map(|submitter| binding.key == submitter.key))
         .unwrap_or(false);
     match source.control_type.as_str() {
         "button" | "reset" => return,
@@ -1086,7 +1084,7 @@ fn append_control_entries(
         "checkbox" | "radio"
             if !dynamic
                 .as_ref()
-                .map(|(_, control, _)| control.checked)
+                .map(|(control, _)| control.checked)
                 .unwrap_or(source.checked) =>
         {
             return
@@ -1116,7 +1114,7 @@ fn append_control_entries(
     };
     if source.control_type == "file" {
         let mut files = dynamic
-            .and_then(|(_, _, binding)| model.selected_files(&binding.key))
+            .and_then(|(_, binding)| model.selected_files(&binding.key))
             .unwrap_or_default()
             .to_vec();
         // With nothing selected HTML still sends one entry: an empty file with
@@ -1140,7 +1138,7 @@ fn append_control_entries(
     let values = match source.control_type.as_str() {
         "select" => dynamic
             .as_ref()
-            .map(|(_, control, _)| {
+            .map(|(control, _)| {
                 control
                     .selected_indices
                     .iter()
@@ -1155,14 +1153,7 @@ fn append_control_entries(
                     .cloned()
                     .collect()
             })
-            .unwrap_or_else(|| {
-                source
-                    .option_items
-                    .iter()
-                    .filter(|option| option.selected && !option.disabled)
-                    .map(|option| option.value.clone())
-                    .collect()
-            }),
+            .unwrap_or_else(|| unrendered_selection(source)),
         "checkbox" | "radio" => vec![source.value.clone().unwrap_or_else(|| "on".into())],
         "submit" => vec![source.value.clone().unwrap_or_default()],
         // A hidden field named `_charset_` is the page asking which encoding
@@ -1170,7 +1161,7 @@ fn append_control_entries(
         "hidden" if name.eq_ignore_ascii_case("_charset_") => vec!["UTF-8".to_string()],
         _ => dynamic
             .as_ref()
-            .map(|(_, control, _)| vec![normalize_line_breaks(&control.value)])
+            .map(|(control, _)| vec![normalize_line_breaks(&control.value)])
             .unwrap_or_else(|| {
                 if source.submission_values.is_empty() {
                     vec![normalize_line_breaks(source.value.as_deref().unwrap_or(""))]
@@ -1192,25 +1183,39 @@ fn append_control_entries(
     append_dirname_entry(data, model, source, dynamic);
 }
 
+/// The values an unrendered select was written with. A single-choice select
+/// with nothing marked `selected` shows, and so submits, its first enabled
+/// option.
+fn unrendered_selection(source: &BrowserFormControl) -> Vec<String> {
+    let options = &source.option_items;
+    let none_selected = !source.multiple && !options.iter().any(|option| option.selected);
+    options
+        .iter()
+        .filter(|option| !option.disabled && (option.selected || none_selected))
+        .take(if none_selected { 1 } else { usize::MAX })
+        .map(|option| option.value.clone())
+        .collect()
+}
+
 fn append_dirname_entry(
     data: &mut Vec<FormDatum>,
     model: &BrowserControlModel,
     source: &BrowserFormControl,
-    dynamic: Option<(usize, &ControlState, &ControlBinding)>,
+    dynamic: Option<(&ControlState, &ControlBinding)>,
 ) {
     if !matches!(source.control_type.as_str(), "text" | "search" | "textarea") {
         return;
     }
     let dirname = dynamic
         .as_ref()
-        .and_then(|(_, _, binding)| binding.dirname.as_deref())
+        .and_then(|(_, binding)| binding.dirname.as_deref())
         .or(source.dirname.as_deref())
         .filter(|dirname| !dirname.is_empty());
     let Some(dirname) = dirname else {
         return;
     };
     let direction = dynamic
-        .and_then(|(_, _, binding)| model.directionality(&binding.key))
+        .and_then(|(_, binding)| model.directionality(&binding.key))
         .unwrap_or_default();
     data.push(FormDatum::Text(FormEntry {
         name: dirname.to_string(),

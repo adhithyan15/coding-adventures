@@ -482,8 +482,8 @@ fn text_operations_on_non_text_controls() {
     assert_eq!(single.selected_values(&key).unwrap(), ["b"]);
 }
 
-/// The document order lookup finds a control by id, or by name and type,
-/// within one form and skipping the ones already used.
+/// The document order lookup finds the next control with this id, name and
+/// type within one form, skipping the ones already used.
 #[test]
 fn document_order_lookup() {
     let model = model(
@@ -493,12 +493,13 @@ fn document_order_lookup() {
     let find = |form, index, id, name, kind, used: &[usize]| {
         model.form_control_document_order(form, index, id, name, kind, used)
     };
-    let first = find(None, 0, Some("a"), None, "text", &[]).unwrap();
-    assert_eq!(find(None, 0, None, Some("n"), "text", &[]), Some(first));
-    let second = find(None, 0, None, Some("n"), "text", &[first]).unwrap();
+    let first = find(None, 0, Some("a"), Some("n"), "text", &[]).unwrap();
+    let second = find(None, 0, None, Some("n"), "text", &[]).unwrap();
     assert!(second > first);
-    assert!(find(None, 0, Some("zz"), Some("n"), "hidden", &[]).unwrap() > second);
-    assert_eq!(find(None, 0, Some("zz"), Some("m"), "text", &[]), None);
+    assert_eq!(find(None, 0, None, Some("n"), "text", &[second]), None);
+    assert!(find(None, 0, None, Some("n"), "hidden", &[]).unwrap() > second);
+    assert_eq!(find(None, 0, Some("zz"), Some("n"), "text", &[]), None);
+    assert_eq!(find(None, 0, Some("a"), Some("m"), "text", &[]), None);
     assert_eq!(find(None, 0, None, Some("n"), "radio", &[]), None);
     assert!(find(Some("f"), 9, None, Some("n"), "text", &[]).is_some());
     assert_eq!(find(Some("g"), 9, None, Some("n"), "text", &[]), None);

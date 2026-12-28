@@ -1206,6 +1206,15 @@ impl BrowserControlModel {
         self.custom_elements.take_lifecycle_events()
     }
 
+    /// Where in the document one of a form's controls sits.
+    ///
+    /// A form's source controls are listed in tree order, and so are the
+    /// controls here, including those that are not rendered and have no live
+    /// state. Asking for them in turn, passing the positions already taken,
+    /// therefore pairs each source control with itself: `id`, `name` and type
+    /// must all agree, and among controls alike in all three the earliest
+    /// untaken one is the next in tree order. Matching on less would hand a
+    /// control the position, and so the value, of a same-named sibling.
     pub fn form_control_document_order(
         &self,
         form_id: Option<&str>,
@@ -1223,8 +1232,9 @@ impl BrowserControlModel {
                 None => binding.form_index == Some(form_index),
             })
             .find(|binding| {
-                id.is_some_and(|id| binding.id.as_deref() == Some(id))
-                    || (binding.name.as_deref() == name && binding.control_type == control_type)
+                binding.id.as_deref() == id
+                    && binding.name.as_deref() == name
+                    && binding.control_type == control_type
             })
             .map(|binding| binding.document_order)
     }
