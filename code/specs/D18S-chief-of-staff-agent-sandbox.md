@@ -1811,7 +1811,11 @@ through S-I3 before two weeks are spent on Windows.
        that agent's write channels. There is at most one live broker per
        agent. The order matters: the old broker is killed *and reaped*
        (P2.6b's kill-before-reap) before the abandon. A slow old broker
-       must not commit after its reservation was abandoned.
+       must not commit after its reservation was abandoned. The abandon runs
+       on the new broker's relay thread, off the control-plane lock (issue
+       22681); until that thread finishes, no other broker is launched for the
+       agent or for a channel it may write, so it cannot clear a newer
+       broker's reservation (D18R).
      - The daemon still mints message ids and timestamps, so timestamps
        share one origin. That makes the receiver's duplicate-id check (a
        message id must not come back at another sequence) the broker's own
@@ -2030,13 +2034,17 @@ through S-I3 before two weeks are spent on Windows.
         - The broker is verified and launched on its relay's thread, off the
           daemon's control-plane lock (issue 22659), and the supervisor does
           not wait for it or for its Ready (issue 22645): the host's process
-          is spawned at once and is offered its secure channel only after
+          is spawned without waiting for the broker and is offered its secure channel only after
           Ready has passed (D18R). The host's end ends the
           broker; the broker's end, or a violation, ends the host. Both are
           killed and reaped.
-        - At most one live broker per agent: a relaunch waits until the old
-          relay thread has joined. Only then are pending reservations
-          abandoned.
+        - At most one live broker per agent, and per writable channel: a
+          relaunch waits until the old relay thread has joined. Only then does
+          the new relay thread abandon pending reservations (issue 22681).
+        - The agent package is verified on a preparation thread, off the lock
+          (issue 22681). The host is spawned by a later `start`, under the
+          lock, after the bindings are read (D18R). The host's own
+          verification against the registered digest is unchanged.
         - The relay thread answers the host itself, through a shared host
           link (the secure channel and the writer behind one lock). So a
           channel operation does not wait for the next refresh.
