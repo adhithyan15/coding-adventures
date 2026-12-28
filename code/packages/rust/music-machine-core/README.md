@@ -61,3 +61,9 @@ let mut sink = WavFileSink::new("song.wav", None)?;
 render_score_to_wav_file(&score, &mut sink, DEFAULT_MAX_SAMPLE_COUNT)?;
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+Score files that are symbolic links, or sit below one, are refused when
+checked. **Remaining gap:** a parent directory swapped for a link between the
+check and the open is followed on every platform; a link swapped in as the
+final component is refused only on the targets listed for
+`wav_sink::host::guard_open_flags`, and followed elsewhere, Windows included.

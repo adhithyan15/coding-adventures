@@ -32,7 +32,14 @@ fn copy(audio: &pcm_audio::PcmAudio) -> Result<(), wav_sink::WavSinkError> {
   - Rejects any `..` path components.
   - Requires `.wav` or `.wave` extension (case-insensitive).
   - Enforces `base_dir` containment when provided.
-  - Prohibits symbolic links on target and ancestors via `symlink_metadata`.
+  - Refuses symbolic links it finds on the target and ancestors via
+    `symlink_metadata`, and opens with `O_NOFOLLOW | O_NONBLOCK` where known.
+  - **Remaining gap:** the check and the open are separate steps. A parent
+    directory swapped for a link in between is followed on every platform
+    (`std` has no `openat`). A link swapped in as the final component is
+    refused on Linux/Android (x86, x86_64, arm, aarch64, riscv, powerpc,
+    loongarch64, s390x), macOS, iOS, FreeBSD and OpenBSD, and followed
+    elsewhere, Windows included. The same applies to the FIFO protection.
   - Re-verifies regular file on open.
 - **CWE-400 (Resource Exhaustion)**:
   - Reads bounded up front by `MAX_WAV_BYTES = 64 MiB`.

@@ -4,14 +4,23 @@
 //! authority over exactly one score file, validated (CWE-22) and made absolute
 //! when granted and validated again at each read. For WAV output use
 //! [`wav_sink::host::WavFileSink`].
+//!
+//! Symbolic links are refused by the path check, which looks at names. The
+//! open that follows uses [`wav_sink::host::guard_open_flags`]. **What is still
+//! open:** a parent directory swapped for a link between the check and the open
+//! is followed on every platform (`std` has no `openat`); a link swapped in as
+//! the final component is refused only on the targets that function lists, and
+//! is followed elsewhere, Windows included. Do not rely on this adapter against
+//! an attacker who can rename entries on the path while it runs.
 
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 use crate::error::MusicMachineError;
 use crate::io::ScoreSource;
 use crate::limits::MAX_SCORE_BYTES;
+use wav_sink::host::guard_open_flags;
 
 /// Reject a path if it is a symbolic link.
 fn reject_symlink(p: &Path) -> Result<(), MusicMachineError> {
@@ -64,6 +73,20 @@ fn validate_input_path(path: &Path) -> Result<(), MusicMachineError> {
     Ok(())
 }
 
+/// Open the already validated score, past the point a swap could happen.
+fn open_score(path: &Path) -> Result<File, MusicMachineError> {
+    let io_error = |e: std::io::Error| MusicMachineError::Io(e.to_string());
+    let mut options = OpenOptions::new();
+    options.read(true);
+    let file = guard_open_flags(&mut options)
+        .open(path)
+        .map_err(io_error)?;
+    if !file.metadata().map_err(io_error)?.is_file() {
+        return Err(MusicMachineError::Io("score is not a regular file".into()));
+    }
+    Ok(file)
+}
+
 /// Read-only authority over one score file.
 #[derive(Debug)]
 pub struct ScoreFileSource {
@@ -88,16 +111,35 @@ impl ScoreFileSource {
 impl ScoreSource for ScoreFileSource {
     fn read_bytes(&mut self, limit: usize) -> Result<Vec<u8>, MusicMachineError> {
         validate_input_path(&self.path)?;
-        let io_error = |e: std::io::Error| MusicMachineError::Io(e.to_string());
-        let file = File::open(&self.path).map_err(io_error)?;
-        if !file.metadata().map_err(io_error)?.is_file() {
-            return Err(MusicMachineError::Io("score is not a regular file".into()));
-        }
+        let file = open_score(&self.path)?;
         let mut bytes = Vec::new();
         // The file may grow after validation; bound the read itself.
         file.take(limit as u64)
             .read_to_end(&mut bytes)
-            .map_err(io_error)?;
+            .map_err(|e| MusicMachineError::Io(e.to_string()))?;
         Ok(bytes)
+    }
+}
+
+/// The open itself, past the path checks: what a swap after validation meets.
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_symlink_or_fifo_met_at_open_is_refused() {
+        let dir = std::env::temp_dir().join(format!("mm-core-open-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let real = dir.join("real.score");
+        fs::write(&real, "A4/q").unwrap();
+        assert!(open_score(&real).is_ok());
+        let link = dir.join("link.score");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(open_score(&link).is_err());
+        let fifo = dir.join("pipe.score");
+        let status = std::process::Command::new("mkfifo").arg(&fifo).status();
+        assert!(status.unwrap().success());
+        assert!(open_score(&fifo).is_err());
+        fs::remove_dir_all(&dir).unwrap();
     }
 }
