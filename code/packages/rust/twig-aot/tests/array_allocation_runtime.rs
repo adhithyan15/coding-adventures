@@ -1,5 +1,6 @@
 //! Verify the runtime allocation contract with a GC substitute that records
 //! requests and can refuse an allocation without exhausting the host.
+//! The same substitute injects field statuses to verify the trap wrappers.
 #![cfg(all(unix, target_pointer_width = "64"))]
 
 use std::path::Path;
@@ -41,5 +42,20 @@ fn array_allocation_contract() {
         assert!(!output.status.success(), "{mode}");
         assert_eq!(output.stdout, stdout.as_bytes(), "{mode}");
         assert_eq!(output.stderr, stderr.as_bytes(), "{mode}");
+    }
+
+    for access in ["load", "store"] {
+        for (mode, stderr) in [
+            ("ok", ""),
+            ("null", "trap: Trap.Null\n"),
+            ("type", "trap: Trap.Type\n"),
+            ("bounds", "trap: Trap.Bounds\n"),
+        ] {
+            let argument = format!("field-{access}-{mode}");
+            let output = Command::new(&driver).arg(&argument).output().expect("run field fixture");
+            assert_eq!(output.status.success(), mode == "ok", "{argument}");
+            assert_eq!(output.stdout, b"before", "{argument}");
+            assert_eq!(output.stderr, stderr.as_bytes(), "{argument}");
+        }
     }
 }
