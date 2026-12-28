@@ -36,3 +36,13 @@ def export_to_sink(
 
     sink(artifact.document_json, artifact.sha256)
     return result
+
+
+def bind_build_authorizer(
+    *,
+    expected_source_sha256: str,
+    expected_wheel_sha256: str,
+    permission: Callable[[ArtifactExportMetadata, ArtifactDevelopmentExample], bool],
+) -> Callable[[ArtifactExportMetadata, ArtifactDevelopmentExample], bool]:
+    """Bind caller-supplied build pins to one explicit permission policy."""
+    raise NotImplementedError
