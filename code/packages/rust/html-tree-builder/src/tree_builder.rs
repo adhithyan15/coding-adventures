@@ -1542,9 +1542,9 @@ impl TreeBuilder {
             "a" => {
                 if let Some(existing) = self.formatting.last_named_after_marker(&self.arena, "a") {
                     self.error("unexpected-start-tag-implies-end-tag");
-                    if !self.adoption_agency("a") {
-                        self.any_other_end_tag("a");
-                    }
+                    // The agency falls back to "any other end tag" only
+                    // when the list holds no <a>, and it does: `existing`.
+                    let _ = self.adoption_agency("a");
                     self.formatting.remove(existing);
                     self.open.remove(&self.arena, existing);
                 }
@@ -2078,10 +2078,7 @@ impl TreeBuilder {
                         .is_some_and(|kind| kind.eq_ignore_ascii_case("hidden")) =>
             {
                 self.error("unexpected-hidden-input-in-table");
-                let Tok::StartTag(tag) = token else {
-                    unreachable!("matched a start tag")
-                };
-                self.insert_void_element(&tag);
+                self.insert_void_element(tag);
                 Flow::Done
             }
             Tok::StartTag(tag) if tag.name == "form" => {
@@ -2512,10 +2509,7 @@ impl TreeBuilder {
                 self.insert_text(&text);
                 self.frameset_ok = false;
             }
-            Tok::Comment(ref data) if self.comment_is_cdata && data.starts_with("[CDATA[") => {
-                let Tok::Comment(data) = token else {
-                    unreachable!("matched a comment")
-                };
+            Tok::Comment(data) if self.comment_is_cdata && data.starts_with("[CDATA[") => {
                 self.cdata_section(&data);
             }
             Tok::Comment(_) | Tok::ProcessingInstruction { .. } => {
@@ -2981,5 +2975,30 @@ mod tests {
             ]
         );
         assert!(split_runs("").is_empty());
+    }
+
+    /// The stack helpers are total: with nothing open, or with a node that is
+    /// not an element, they do nothing rather than panic.
+    #[test]
+    fn stack_helpers_do_nothing_with_nothing_to_act_on() {
+        let mut builder = TreeBuilder::new(HtmlScriptingMode::Disabled);
+        builder.generate_implied_end_tags(None);
+        builder.generate_all_implied_end_tags_thoroughly();
+        builder.clear_stack_back_to(&["table"]);
+        assert!(builder.open.is_empty());
+
+        let text = builder.arena.create(NodeKind::Text("x".into()));
+        builder.merge_attributes(
+            text,
+            Tag {
+                name: "body".into(),
+                attributes: Vec::new(),
+                self_closing: false,
+            },
+        );
+        builder.open.push(&builder.arena, text);
+        builder.generate_implied_end_tags(None);
+        builder.generate_all_implied_end_tags_thoroughly();
+        assert_eq!(builder.open.len(), 1);
     }
 }
