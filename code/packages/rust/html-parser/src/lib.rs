@@ -4195,6 +4195,12 @@ impl BrowserDocument {
     /// Summarize `document`. Elements deeper than [`MAX_TREE_DEPTH`] are read
     /// as siblings, so a tree of any depth is safe to pass.
     pub fn from_document(document: &Document) -> Self {
+        Self::from_document_within(document, limits::DEFAULT_MAX_COPY_BYTES)
+    }
+
+    /// [`Self::from_document`] with a copy budget of the caller's size. Tests
+    /// pass zero, so that only what is free of charge gets through.
+    pub(crate) fn from_document_within(document: &Document, copy_bytes: usize) -> Self {
         let document = &*depth::bounded_document(document);
         let html = find_first_element_in_nodes(&document.children, "html");
         let head = find_first_element_in_nodes(&document.children, "head");
@@ -4248,7 +4254,7 @@ impl BrowserDocument {
 
         // The budget, and with it the base URL, is settled before anything is
         // resolved, the head's links included.
-        let budget = ProjectionBudget::for_tree(limits::DEFAULT_MAX_COPY_BYTES, &document.children);
+        let budget = ProjectionBudget::for_tree(copy_bytes, &document.children);
         // A base too long to repeat into every link is reported as written but
         // not resolved against.
         let authored_base = (summary.base_href.clone(), summary.base_target.clone());
@@ -4346,7 +4352,8 @@ impl BrowserDocument {
         summary.form_autofill_descriptors = browser_form_autofill_descriptors(&summary.forms);
         summary.form_submission_descriptors = browser_form_submission_descriptors(&summary.forms);
         summary.form_reset_descriptors = browser_form_reset_descriptors(&summary.forms);
-        summary.form_validation_descriptors = browser_form_validation_descriptors(&summary.forms);
+        summary.form_validation_descriptors =
+            browser_form_validation_descriptors(&summary.forms, &budget);
         summary.resource_endpoint_descriptors = browser_resource_endpoint_descriptors(&summary);
         summary.link_resource_descriptors = browser_link_resource_descriptors(&summary.resources);
         summary.anchor_descriptors = browser_anchor_descriptors(&summary.anchors);
@@ -4387,21 +4394,44 @@ impl BrowserContentTree {
         let body_children = body
             .map(|element| element.children.as_slice())
             .unwrap_or(document.children.as_slice());
-        Self::from_nodes_with_base(body_children, base_href, base_target)
+        Self::from_nodes_with_base(
+            body_children,
+            base_href,
+            base_target,
+            limits::DEFAULT_MAX_COPY_BYTES,
+        )
+    }
+
+    /// [`Self::from_document`] with a copy budget of the caller's size, as
+    /// [`BrowserDocument::from_document_within`].
+    #[cfg(test)]
+    pub(crate) fn from_document_within(document: &Document, copy_bytes: usize) -> Self {
+        let document = &*depth::bounded_document(document);
+        let body = find_first_element_in_nodes(&document.children, "body");
+        let body_children = body
+            .map(|element| element.children.as_slice())
+            .unwrap_or(document.children.as_slice());
+        Self::from_nodes_with_base(
+            body_children,
+            browser_authored_base_href(document),
+            browser_authored_base_target(document),
+            copy_bytes,
+        )
     }
 
     pub fn from_nodes(nodes: &[Node]) -> Self {
         let nodes = &*depth::bounded_nodes(nodes);
-        Self::from_nodes_with_base(nodes, None, None)
+        Self::from_nodes_with_base(nodes, None, None, limits::DEFAULT_MAX_COPY_BYTES)
     }
 
     fn from_nodes_with_base(
         nodes: &[Node],
         base_href: Option<&str>,
         base_target: Option<&str>,
+        copy_bytes: usize,
     ) -> Self {
         let mut children = Vec::new();
-        let budget = ProjectionBudget::for_tree(limits::DEFAULT_MAX_COPY_BYTES, nodes);
+        let budget = ProjectionBudget::for_tree(copy_bytes, nodes);
         let labels = LabelIndex::new(nodes, &budget);
         let id_texts = IdTextIndex::new(nodes, &budget);
         let (base_href, base_target) =
@@ -18929,7 +18959,7 @@ fn browser_content_node_for_element(
         checked: element.attribute("checked").is_some(),
         selected: element.attribute("selected").is_some(),
         multiple: browser_multiple(element),
-        options: browser_content_options(element),
+        options: browser_content_options(element, id_texts.budget()),
         table_section_kind: browser_table_section_kind(element),
         colspan: element.attribute("colspan").map(ToOwned::to_owned),
         rowspan: element.attribute("rowspan").map(ToOwned::to_owned),
@@ -26050,7 +26080,7 @@ fn browser_control_submission_values(
     match element.name.as_str() {
         "input" if control_type == "file" => Vec::new(),
         "input" => vec![browser_input_value(element).unwrap_or_default()],
-        "select" => selected_option_values(element),
+        "select" => selected_option_values(element, texts),
         "textarea" => vec![texts.raw_text(element)],
         _ => Vec::new(),
     }
@@ -26103,7 +26133,7 @@ fn browser_content_value(element: &Element, texts: &ProjectionBudget) -> Option<
             None => browser_content_text(element, "option", texts).unwrap_or_default(),
         }),
         "output" => Some(texts.element_text(element)),
-        "select" => selected_option_value(&element.children),
+        "select" => selected_option_value(&element.children, texts),
         "textarea" => Some(texts.raw_text(element)),
         _ => None,
     }
@@ -26332,11 +26362,21 @@ fn collect_browser_structured_property(
             .and_then(|url| resolve_browser_url(url, base_href)),
         value_url,
     };
-    for name in itemprop {
-        properties.push(BrowserStructuredProperty {
-            name,
-            ..property.clone()
-        });
+    for (position, name) in itemprop.into_iter().enumerate() {
+        // The first name keeps the value. Each further name repeats it, so
+        // `itemprop="a b c"` on a long URL is charged for the repeats.
+        let mut repeat = property.clone();
+        if position > 0 {
+            for field in [
+                &mut repeat.value,
+                &mut repeat.value_url,
+                &mut repeat.resolved_value_url,
+            ] {
+                *field = field.take().map(|value| texts.string(&value));
+            }
+        }
+        repeat.name = name;
+        properties.push(repeat);
     }
 }
 
@@ -26349,27 +26389,30 @@ fn non_empty_string(value: String) -> Option<String> {
     (!value.is_empty()).then_some(value)
 }
 
-fn browser_content_options(element: &Element) -> Vec<String> {
+fn browser_content_options(element: &Element, texts: &ProjectionBudget) -> Vec<String> {
     match element.name.as_str() {
-        "select" => collect_select_options(&element.children),
+        "select" => collect_select_options(&element.children, texts),
         _ => Vec::new(),
     }
 }
 
-fn browser_control_selected_options(element: &Element) -> Vec<String> {
+fn browser_control_selected_options(element: &Element, texts: &ProjectionBudget) -> Vec<String> {
     if element.name == "select" {
-        selected_option_values(element)
+        selected_option_values(element, texts)
     } else {
         Vec::new()
     }
 }
 
-fn browser_control_option_items(element: &Element) -> Vec<BrowserSelectOption> {
+fn browser_control_option_items(
+    element: &Element,
+    texts: &ProjectionBudget,
+) -> Vec<BrowserSelectOption> {
     if element.name != "select" {
         return Vec::new();
     }
 
-    collect_select_option_items(&element.children)
+    collect_select_option_items(&element.children, texts)
 }
 
 fn browser_control_datalist_options(element: &Element, body: &BodyIndex<'_>) -> Arc<[String]> {
@@ -26389,13 +26432,17 @@ fn browser_output_for(element: &Element) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn collect_datalist_options(nodes: &[Node]) -> Vec<String> {
+fn collect_datalist_options(nodes: &[Node], texts: &ProjectionBudget) -> Vec<String> {
     let mut options = Vec::new();
-    collect_datalist_options_into(nodes, &mut options);
+    collect_datalist_options_into(nodes, &mut options, texts);
     options
 }
 
-fn collect_datalist_options_into(nodes: &[Node], options: &mut Vec<String>) {
+fn collect_datalist_options_into(
+    nodes: &[Node],
+    options: &mut Vec<String>,
+    texts: &ProjectionBudget,
+) {
     projection::work(nodes.len());
     for node in nodes {
         let Node::Element(element) = node else {
@@ -26403,20 +26450,27 @@ fn collect_datalist_options_into(nodes: &[Node], options: &mut Vec<String>) {
         };
 
         if element.name == "option" {
-            options.push(browser_option_value(element));
+            options.push(browser_option_value(element, texts));
         } else {
-            collect_datalist_options_into(&element.children, options);
+            collect_datalist_options_into(&element.children, options, texts);
         }
     }
 }
 
-fn collect_datalist_option_items(nodes: &[Node]) -> Vec<BrowserDatalistOption> {
+fn collect_datalist_option_items(
+    nodes: &[Node],
+    texts: &ProjectionBudget,
+) -> Vec<BrowserDatalistOption> {
     let mut options = Vec::new();
-    collect_datalist_option_items_into(nodes, &mut options);
+    collect_datalist_option_items_into(nodes, &mut options, texts);
     options
 }
 
-fn collect_datalist_option_items_into(nodes: &[Node], options: &mut Vec<BrowserDatalistOption>) {
+fn collect_datalist_option_items_into(
+    nodes: &[Node],
+    options: &mut Vec<BrowserDatalistOption>,
+    texts: &ProjectionBudget,
+) {
     projection::work(nodes.len());
     for node in nodes {
         let Node::Element(element) = node else {
@@ -26425,26 +26479,26 @@ fn collect_datalist_option_items_into(nodes: &[Node], options: &mut Vec<BrowserD
 
         if element.name == "option" {
             options.push(BrowserDatalistOption {
-                value: browser_option_value(element),
+                value: browser_option_value(element, texts),
                 label: element.attribute("label").map(ToOwned::to_owned),
-                text: browser_option_display_text(element),
+                text: browser_option_display_text(element, texts),
                 disabled: element.attribute("disabled").is_some(),
             });
         } else {
-            collect_datalist_option_items_into(&element.children, options);
+            collect_datalist_option_items_into(&element.children, options, texts);
         }
     }
 }
 
-fn selected_option_value(nodes: &[Node]) -> Option<String> {
+fn selected_option_value(nodes: &[Node], texts: &ProjectionBudget) -> Option<String> {
     let mut first = None;
-    selected_option_value_in(nodes, &mut first).or(first)
+    selected_option_value_in(nodes, &mut first, texts).or(first)
 }
 
-fn selected_option_values(element: &Element) -> Vec<String> {
+fn selected_option_values(element: &Element, texts: &ProjectionBudget) -> Vec<String> {
     let mut first = None;
     let mut selected = Vec::new();
-    collect_selected_option_values(&element.children, &mut first, &mut selected);
+    collect_selected_option_values(&element.children, &mut first, &mut selected, texts);
     if selected.is_empty() && !browser_multiple(element) {
         first.into_iter().collect()
     } else {
@@ -26456,40 +26510,56 @@ fn collect_selected_option_values(
     nodes: &[Node],
     first: &mut Option<String>,
     selected: &mut Vec<String>,
+    texts: &ProjectionBudget,
 ) {
     for node in nodes {
         let Node::Element(element) = node else {
             continue;
         };
         if element.name == "option" {
-            let value = browser_option_value(element);
+            // Only the first option and the selected ones are read.
+            let chosen = element.attribute("selected").is_some();
+            if first.is_some() && !chosen {
+                continue;
+            }
+            let value = browser_option_value(element, texts);
             if first.is_none() {
                 *first = Some(value.clone());
             }
-            if element.attribute("selected").is_some() {
+            if chosen {
                 selected.push(value);
             }
-        } else {
-            collect_selected_option_values(&element.children, first, selected);
+        } else if element.name != "select" {
+            collect_selected_option_values(&element.children, first, selected, texts);
         }
     }
 }
 
-fn selected_option_value_in(nodes: &[Node], first: &mut Option<String>) -> Option<String> {
+fn selected_option_value_in(
+    nodes: &[Node],
+    first: &mut Option<String>,
+    texts: &ProjectionBudget,
+) -> Option<String> {
     for node in nodes {
         let Node::Element(element) = node else {
             continue;
         };
         if element.name == "option" {
-            let value = browser_option_value(element);
+            let chosen = element.attribute("selected").is_some();
+            if first.is_some() && !chosen {
+                continue;
+            }
+            let value = browser_option_value(element, texts);
             if first.is_none() {
                 *first = Some(value.clone());
             }
-            if element.attribute("selected").is_some() {
+            if chosen {
                 return Some(value);
             }
-        } else if let Some(value) = selected_option_value_in(&element.children, first) {
-            return Some(value);
+        } else if element.name != "select" {
+            if let Some(value) = selected_option_value_in(&element.children, first, texts) {
+                return Some(value);
+            }
         }
     }
     None
@@ -26517,20 +26587,20 @@ fn browser_input_value(element: &Element) -> Option<String> {
     }
 }
 
-fn browser_option_display_text(element: &Element) -> String {
-    let text = visible_text_for_nodes(&element.children);
+fn browser_option_display_text(element: &Element, texts: &ProjectionBudget) -> String {
+    let text = texts.visible_text(&element.children);
     if text.is_empty() {
-        element.attribute("label").unwrap_or_default().to_string()
+        texts.string(element.attribute("label").unwrap_or_default())
     } else {
         text
     }
 }
 
-fn browser_option_value(element: &Element) -> String {
+fn browser_option_value(element: &Element, texts: &ProjectionBudget) -> String {
     element
         .attribute("value")
         .map(ToOwned::to_owned)
-        .unwrap_or_else(|| browser_option_display_text(element))
+        .unwrap_or_else(|| browser_option_display_text(element, texts))
 }
 
 fn is_browser_block_element(name: &str) -> bool {
@@ -26947,9 +27017,12 @@ fn browser_form(
     // Each control's records repeat the form's own attributes, so a control
     // costs what those hold. Past the budget the form keeps the controls it
     // has.
+    // Names count too: an `on...` attribute's name is listed with each control.
     let form_bytes = element.attributes.iter().fold(
         base_href.map_or(0, str::len) + base_target.map_or(0, str::len),
-        |total: usize, attribute| total.saturating_add(attribute.value.len()),
+        |total: usize, attribute| {
+            total.saturating_add(attribute.name.len() + attribute.value.len())
+        },
     );
     let mut controls = Vec::new();
     let mut around = ControlFieldsets {
@@ -26999,7 +27072,7 @@ fn browser_form(
         .iter()
         .map(|object| browser_form_object(object, id_texts, base_href))
         .collect();
-    let form_labels = browser_form_labels(members, &controls, &measurements);
+    let form_labels = browser_form_labels(members, &controls, &measurements, body.budget);
     let datalists = browser_form_datalists(body, &controls);
     let selects = browser_form_selects(&controls);
     let outputs = browser_form_outputs(&controls, body.budget);
@@ -27445,9 +27518,10 @@ impl<'f> FormRelations<'f> {
         }
     }
 
-    /// The ids and legends of the fieldsets around the control at `index`,
-    /// outermost first. Membership is by ancestry, as for a fieldset's
-    /// `elements`, not by the control's id or name. Each control repeats
+    /// The ids and legends of the fieldsets around the control at `index`
+    /// that share its form, outermost first. Membership is by ancestry, not
+    /// by the control's id or name. (A fieldset's `elements` in the standard
+    /// also ignores form owners; these lists do not.) Each control repeats
     /// them, so they are copied only within the budget.
     fn fieldsets(&self, index: usize, budget: &ProjectionBudget) -> (Vec<String>, Vec<String>) {
         let mut link = self.around.controls.get(index).and_then(Option::as_deref);
@@ -27529,7 +27603,11 @@ fn output_targets<'f>(
         .collect();
     let cost = targets.iter().fold(0, |total: usize, target| {
         total.saturating_add(projection::strings_cost(
-            target.id.iter().chain(&target.name),
+            target
+                .id
+                .iter()
+                .chain(&target.name)
+                .chain(std::iter::once(&target.control_type)),
         ))
     });
     if budget.copy(cost) {
@@ -28059,13 +28137,25 @@ fn browser_reset_event(handler: &str) -> bool {
 
 fn browser_form_validation_descriptors(
     forms: &[BrowserForm],
+    budget: &ProjectionBudget,
 ) -> Vec<BrowserFormValidationDescriptor> {
     forms
         .iter()
         .flat_map(|form| {
-            form.controls
-                .iter()
-                .filter_map(|control| browser_form_validation_descriptor(form, control))
+            // Gathered once for the form, then repeated for each control.
+            let ids = browser_form_submitter_ids(form);
+            let novalidate_ids = browser_form_submitter_novalidate_ids(form);
+            let cost = projection::strings_cost(ids.iter().chain(&novalidate_ids));
+            form.controls.iter().filter_map(move |control| {
+                let first = novalidate_ids.first();
+                let mut descriptor = browser_form_validation_descriptor(form, control, first)?;
+                // Controls times submitters, so charged for each control.
+                if budget.copy(cost) {
+                    descriptor.submitter_ids = ids.clone();
+                    descriptor.submitter_novalidate_ids = novalidate_ids.clone();
+                }
+                Some(descriptor)
+            })
         })
         .collect()
 }
@@ -28073,14 +28163,16 @@ fn browser_form_validation_descriptors(
 fn browser_form_validation_descriptor(
     form: &BrowserForm,
     control: &BrowserFormControl,
+    // Found once for the form; searching for it per control is quadratic.
+    novalidate_id: Option<&String>,
 ) -> Option<BrowserFormValidationDescriptor> {
     if !browser_form_control_has_validation_state(control) {
         return None;
     }
 
     let validation_block_reasons = browser_form_validation_block_reasons(control);
-    let submitter_ids = browser_form_submitter_ids(form);
-    let submitter_novalidate_ids = browser_form_submitter_novalidate_ids(form);
+    // Only whether there is one decides the kind. The lists themselves are
+    // the caller's to fill in, within its budget.
     Some(BrowserFormValidationDescriptor {
         form_id: form.id.clone(),
         form_name: form.name.clone(),
@@ -28093,7 +28185,7 @@ fn browser_form_validation_descriptor(
         validation_kind: browser_form_validation_kind(
             control,
             form.novalidate,
-            &submitter_novalidate_ids,
+            novalidate_id.map_or(&[], std::slice::from_ref),
         ),
         text: control.text.clone(),
         accessible_name: control
@@ -28113,8 +28205,8 @@ fn browser_form_validation_descriptor(
         validation_barred_reason: control.validation_barred_reason.clone(),
         validation_blocked: !validation_block_reasons.is_empty(),
         validation_block_reasons,
-        submitter_ids,
-        submitter_novalidate_ids,
+        submitter_ids: Vec::new(),
+        submitter_novalidate_ids: Vec::new(),
     })
 }
 
@@ -28199,6 +28291,7 @@ fn browser_form_labels(
     members: &FormMembers<'_>,
     controls: &[BrowserFormControl],
     measurements: &[BrowserFormMeasurement],
+    budget: &ProjectionBudget,
 ) -> Vec<BrowserFormLabel> {
     let mut by_control = HashMap::new();
     for control in controls {
@@ -28215,7 +28308,9 @@ fn browser_form_labels(
     members
         .labels
         .iter()
-        .filter_map(|(label, text)| browser_form_label(label, text, &by_control, &by_measurement))
+        .filter_map(|(label, text)| {
+            browser_form_label(label, text, &by_control, &by_measurement, budget)
+        })
         .collect()
 }
 
@@ -28224,7 +28319,11 @@ fn browser_form_label(
     text: &Rc<str>,
     controls: &HashMap<&str, &BrowserFormControl>,
     measurements: &HashMap<&str, &BrowserFormMeasurement>,
+    budget: &ProjectionBudget,
 ) -> Option<BrowserFormLabel> {
+    // Any number of labels may name one control, so its id, name and type are
+    // references here, not the control's own copy.
+    let copy = |value: Option<&str>| value.map(|value| budget.string(value));
     let text = text.to_string();
     if let Some(for_control) = element.attribute("for") {
         if let Some(control) = controls.get(for_control) {
@@ -28232,9 +28331,9 @@ fn browser_form_label(
                 id: element.attribute("id").map(ToOwned::to_owned),
                 for_control: Some(for_control.to_string()),
                 text,
-                control_id: control.id.clone(),
-                control_name: control.name.clone(),
-                control_type: Some(control.control_type.clone()),
+                control_id: copy(control.id.as_deref()),
+                control_name: copy(control.name.as_deref()),
+                control_type: copy(Some(&control.control_type)),
                 association: "explicit".to_string(),
             });
         }
@@ -28243,21 +28342,22 @@ fn browser_form_label(
             id: element.attribute("id").map(ToOwned::to_owned),
             for_control: Some(for_control.to_string()),
             text,
-            control_id: measurement.id.clone(),
+            control_id: copy(measurement.id.as_deref()),
             control_name: None,
-            control_type: Some(measurement.measurement_type.clone()),
+            control_type: copy(Some(&measurement.measurement_type)),
             association: "explicit".to_string(),
         });
     }
 
     let control_element = first_labelable_descendant(element)?;
-    let control_type = browser_labelable_element_type(control_element);
+    // An input's type is as long as the page made it.
+    let control_type = copy(browser_labelable_element_type(control_element).as_deref());
     Some(BrowserFormLabel {
         id: element.attribute("id").map(ToOwned::to_owned),
         for_control: None,
         text,
-        control_id: control_element.attribute("id").map(ToOwned::to_owned),
-        control_name: control_element.attribute("name").map(ToOwned::to_owned),
+        control_id: copy(control_element.attribute("id")),
+        control_name: copy(control_element.attribute("name")),
         control_type,
         association: "implicit".to_string(),
     })
@@ -29037,10 +29137,10 @@ fn browser_form_control(
         validation_barred_reason,
         checked: element.attribute("checked").is_some(),
         multiple: browser_multiple(element),
-        selected_options: browser_control_selected_options(element),
-        option_items: browser_control_option_items(element),
+        selected_options: browser_control_selected_options(element, id_texts.budget()),
+        option_items: browser_control_option_items(element, id_texts.budget()),
         text,
-        options: browser_content_options(element),
+        options: browser_content_options(element, id_texts.budget()),
     }
 }
 
@@ -29060,28 +29160,38 @@ fn first_direct_child_element_named<'a>(element: &'a Element, name: &str) -> Opt
     })
 }
 
-fn collect_select_options(nodes: &[Node]) -> Vec<String> {
+/// A select's options are the `<option>`s below it. A `<select>` can open
+/// inside another, behind an element such as `<object>`; the options below it
+/// are its own, or every list would hold all the lists under it.
+fn collect_select_options(nodes: &[Node], texts: &ProjectionBudget) -> Vec<String> {
     let mut options = Vec::new();
-    collect_select_options_into(nodes, &mut options);
+    collect_select_options_into(nodes, &mut options, texts);
     options
 }
 
-fn collect_select_options_into(nodes: &[Node], options: &mut Vec<String>) {
+fn collect_select_options_into(
+    nodes: &[Node],
+    options: &mut Vec<String>,
+    texts: &ProjectionBudget,
+) {
     for node in nodes {
         let Node::Element(element) = node else {
             continue;
         };
         if element.name == "option" {
-            options.push(visible_text_for_nodes(&element.children));
-        } else {
-            collect_select_options_into(&element.children, options);
+            options.push(texts.visible_text(&element.children));
+        } else if element.name != "select" {
+            collect_select_options_into(&element.children, options, texts);
         }
     }
 }
 
-fn collect_select_option_items(nodes: &[Node]) -> Vec<BrowserSelectOption> {
+fn collect_select_option_items(
+    nodes: &[Node],
+    texts: &ProjectionBudget,
+) -> Vec<BrowserSelectOption> {
     let mut items = Vec::new();
-    collect_select_option_items_into(nodes, &mut items, None, false);
+    collect_select_option_items_into(nodes, &mut items, None, false, texts);
     items
 }
 
@@ -29090,6 +29200,7 @@ fn collect_select_option_items_into(
     items: &mut Vec<BrowserSelectOption>,
     group_label: Option<&str>,
     group_disabled: bool,
+    texts: &ProjectionBudget,
 ) {
     for node in nodes {
         let Node::Element(element) = node else {
@@ -29098,13 +29209,17 @@ fn collect_select_option_items_into(
 
         if element.name == "option" {
             items.push(BrowserSelectOption {
-                value: browser_option_value(element),
+                value: browser_option_value(element, texts),
                 label: element.attribute("label").map(ToOwned::to_owned),
-                text: browser_option_display_text(element),
+                text: browser_option_display_text(element, texts),
                 selected: element.attribute("selected").is_some(),
                 disabled: group_disabled || element.attribute("disabled").is_some(),
-                group_label: group_label.map(ToOwned::to_owned),
+                // Written once on the group, repeated in each of its options.
+                group_label: group_label.map(|label| texts.string(label)),
             });
+            continue;
+        }
+        if element.name == "select" {
             continue;
         }
 
@@ -29120,6 +29235,7 @@ fn collect_select_option_items_into(
             items,
             child_group_label,
             child_group_disabled,
+            texts,
         );
     }
 }

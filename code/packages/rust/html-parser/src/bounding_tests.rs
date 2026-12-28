@@ -329,10 +329,13 @@ fn a_refused_text_is_a_prefix_cut_between_characters() {
     let raw = budget.element_text(outer);
     assert!(raw.len() <= FREE_BYTES && raw.starts_with('s'), "{raw}");
     assert!(refused(&budget.diagnostics()));
-    // Text with no element below it belongs to one element, and is free.
+    // The first read of an element's own text is its own copy, and is free.
+    // Every later one is a repeat, and is charged like any other.
     let leaf = element(&source, "leaf");
     assert_eq!(budget.visible_text(&leaf.children), long);
-    assert_eq!(budget.raw_text(leaf), long);
+    for repeat in [budget.visible_text(&leaf.children), budget.raw_text(leaf)] {
+        assert!(repeat.len() <= FREE_BYTES && long.starts_with(&repeat));
+    }
 }
 
 #[test]

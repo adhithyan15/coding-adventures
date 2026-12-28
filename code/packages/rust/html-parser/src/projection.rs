@@ -32,11 +32,20 @@
 //!   nav: "a word"   ul: "a word"   li: "a word"   ul: "a word"   ...
 //! ```
 //!
-//! An element with no element children holds text no other such element does,
-//! so it is read for free. Every other element's text is taken from an
+//! Every read of text goes through [`ProjectionBudget::visible_text`] or
+//! [`ProjectionBudget::raw_text`]. The first read of an element that has no
+//! element children is free: that is the text's own copy, and all of them
+//! together are no more than the page. Every other read is taken from an
 //! allowance of [`TEXT_ALLOWANCE`] times what the tree holds, then from a
-//! copy budget of its own; past both, only a short prefix is read. The total
-//! stays linear in the page.
+//! copy budget of its own; past both, only a short prefix is read.
+//!
+//! An attribute that one element writes and another element's record repeats
+//! (a control's id in its labels, a group's label in its options) is a
+//! reference, and goes through [`ProjectionBudget::string`].
+//!
+//! What is uncharged is therefore at most one copy of the page, the allowance,
+//! and [`FREE_BYTES`] for each reference and record: linear in the page,
+//! though the last term can be many times its size.
 //!
 //! The indexes here also answer each lookup in constant time. Searching the
 //! whole tree once per reference is itself quadratic.
@@ -104,6 +113,8 @@ pub(crate) struct ProjectionBudget {
     text_budget: CopyBudget,
     text_allowance: Cell<usize>,
     refused: Cell<bool>,
+    /// The leaf texts already read once, by the address of their nodes.
+    claimed: RefCell<HashSet<*const Node>>,
     /// [`Measure`] of each element asked about. The keys are addresses in the
     /// one tree being projected, which outlives the budget.
     measures: RefCell<HashMap<*const Element, Measure>>,
@@ -116,6 +127,7 @@ impl ProjectionBudget {
             text_budget: CopyBudget::new(bytes),
             text_allowance: Cell::new(0),
             refused: Cell::new(false),
+            claimed: RefCell::default(),
             measures: RefCell::default(),
         }
     }
@@ -139,6 +151,25 @@ impl ProjectionBudget {
             self.refused.set(true);
         }
         allowed
+    }
+
+    /// A reference's copy of `value`: all of it while the budget lasts,
+    /// otherwise a prefix of at most [`FREE_BYTES`].
+    pub(crate) fn string(&self, value: &str) -> String {
+        if self.copy(value.len()) {
+            return value.to_string();
+        }
+        let mut end = FREE_BYTES;
+        while !value.is_char_boundary(end) {
+            end -= 1;
+        }
+        value[..end].to_string()
+    }
+
+    /// Whether this is the first read of text that no other element owns.
+    fn first_copy(&self, nodes: &[Node]) -> bool {
+        !nodes.iter().any(|node| matches!(node, Node::Element(_)))
+            && self.claimed.borrow_mut().insert(nodes.as_ptr())
     }
 
     /// Measure `nodes`, remembering each element, so that no subtree is read
@@ -215,7 +246,7 @@ impl ProjectionBudget {
     /// The visible text under `nodes`, for one record: all of it within the
     /// allowance and budget, otherwise a prefix of about [`FREE_BYTES`].
     pub(crate) fn visible_text(&self, nodes: &[Node]) -> String {
-        if is_leaf(nodes) || self.descendant_text(self.measure(nodes).visible) {
+        if self.first_copy(nodes) || self.descendant_text(self.measure(nodes).visible) {
             crate::visible_text_for_nodes(nodes)
         } else {
             let mut text = String::new();
@@ -227,7 +258,7 @@ impl ProjectionBudget {
     /// The `textContent` of `element`, bounded as [`Self::visible_text`] is.
     pub(crate) fn raw_text(&self, element: &Element) -> String {
         let nodes = &element.children;
-        if is_leaf(nodes) || self.descendant_text(self.measure(nodes).raw) {
+        if self.first_copy(nodes) || self.descendant_text(self.measure(nodes).raw) {
             crate::element_raw_text(element)
         } else {
             let mut text = String::new();
@@ -256,12 +287,6 @@ impl ProjectionBudget {
             "text past the copy budget was not repeated into the projection",
         )]
     }
-}
-
-/// Text with no elements in it belongs to one element only, so reading it for
-/// each record about that element is linear in the page.
-fn is_leaf(nodes: &[Node]) -> bool {
-    !nodes.iter().any(|node| matches!(node, Node::Element(_)))
 }
 
 /// What a refused copy may still read. Nodes are counted apart from bytes so
@@ -515,7 +540,7 @@ impl<'d> DatalistIndex<'d> {
         };
         Arc::clone(self.items.borrow_mut().entry(id).or_insert_with(|| {
             if self.affords(element, nested) {
-                crate::collect_datalist_option_items(&element.children).into()
+                crate::collect_datalist_option_items(&element.children, self.budget).into()
             } else {
                 Arc::default()
             }
@@ -528,7 +553,7 @@ impl<'d> DatalistIndex<'d> {
         };
         Arc::clone(self.values.borrow_mut().entry(id).or_insert_with(|| {
             if self.affords(element, nested) {
-                crate::collect_datalist_options(&element.children).into()
+                crate::collect_datalist_options(&element.children, self.budget).into()
             } else {
                 Arc::default()
             }
