@@ -311,3 +311,24 @@ def test_family_06_binds_ten_complete_original_train_geometries() -> None:
     assert designs[4][0][-1] == (20, 14)
     assert designs[7][1] == ((9, 12), (13, 12), (17, 11))
     assert family_id in AUTHORED_GEOMETRY_FAMILY_IDS
+
+
+def test_family_07_binds_ten_original_train_designs() -> None:
+    from procedural_digits_v1.registry import family_split
+
+    family = "geometry-family-07"
+    assert family_split(family) == "train"
+    designs = tuple(family_centerlines(family, label) for label in range(10))
+    assert len(set(designs)) == 10
+    assert len({geometry_fingerprint(name) for name in AUTHORED_GEOMETRY_FAMILY_IDS}) == 8
+    assert designs[0][0][0] == designs[0][0][-1] == (7, 11)
+    assert len(designs[7]) == 1
+    assert designs[7][0][-1] == (8, 20)
+    assert len(designs[8]) == 2
+    assert all(stroke[0] == stroke[-1] for stroke in designs[8])
+    assert all(
+        6 <= x <= 18 and 3 <= y <= 20
+        for design in designs
+        for stroke in design
+        for x, y in stroke
+    )
