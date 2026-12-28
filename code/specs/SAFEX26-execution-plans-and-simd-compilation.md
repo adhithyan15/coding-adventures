@@ -2,9 +2,10 @@
 
 ## 0. Status, scope, and authority
 
-The reference-only selection interface in §2.1 is implemented as the first
-M1a slice. The execution-plan optimizer, bulk executors and native compiler
-remain proposed; no new general safety or performance claim is live.
+The reference-only selection interface in §2.1 and bounded VM instruction
+inspection in §7.1 are implemented as initial M1 slices. The execution-plan
+optimizer, bulk executors and native compiler remain proposed; no new general
+safety or performance claim is live.
 It extends [SAFEX21](SAFEX21-pattern-vm.md), preserving its checked-construction
 boundary, matching policies, operations, and evidence distinctions. The
 implementation sequence is [SAFEX30](SAFEX30-simd-frontends-implementation-plan.md).

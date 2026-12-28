@@ -60,6 +60,47 @@ native backend. No accelerated executor or native compiler is added by this
 selection interface. Results, captures, logical `Usage`, and budget failures
 retain their reference behavior.
 
+## Bounded instruction inspection
+
+`inspect_instructions` visits the actual validated VM instructions in PC order.
+Pass an `InstructionVisitor` to collect records or inject a refusal. Each record
+contains its PC, opcode name, modelled program weight and reference thread charge;
+it contains no literal, class contents, input or capture text.
+
+```rust
+use safex_vm::{CheckedPattern, Extent, InspectionLimits, InspectionRefusal,
+    InstructionVisitor, Ir, Limits, VmInstruction};
+
+struct Counter(usize);
+impl InstructionVisitor for Counter {
+    fn visit(&mut self, instruction: VmInstruction) -> Result<(), InspectionRefusal> {
+        assert_eq!(instruction.pc(), self.0);
+        self.0 += 1;
+        Ok(())
+    }
+}
+let mut ir = Ir::new();
+let root = ir.literal("hello");
+let pattern = CheckedPattern::compile(
+    &ir.finish(root, Extent::WholeText), Limits::default()
+).unwrap();
+let mut counter = Counter(0);
+let summary = pattern.inspect_instructions(InspectionLimits::default(), &mut counter).unwrap();
+assert_eq!(summary.delivered(), counter.0);
+assert_eq!(summary.instruction_count(), counter.0);
+```
+
+The default cap is 65,536 records. The next record is checked against the cap
+before calling the visitor (`SFX-INSPECT-001`). Visitor refusal stops delivery
+with `SFX-INSPECT-002`; its delivered count includes the refused record.
+Inspection allocates nothing in the core and changes no matching state. The
+visitor is not retained or called while matching; its own allocations, work,
+I/O and panics remain the caller's responsibility outside match budgets.
+
+These are VM instructions and logical charges, not machine-code disassembly,
+hardware instruction counts, an execution trace or evidence of SIMD execution.
+Native artifact inspection and runtime kernel-entry evidence remain future work.
+
 ## `text up to`
 
 `ir.scan_up_to(&["-->"], include)` consumes up to the first position where a
