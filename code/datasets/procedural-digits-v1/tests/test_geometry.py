@@ -198,7 +198,7 @@ def test_family_05_is_registered_and_has_ten_original_designs() -> None:
     all_fingerprints = {
         geometry_fingerprint(family_id) for family_id in AUTHORED_GEOMETRY_FAMILY_IDS
     }
-    assert len(all_fingerprints) == 9
+    assert len(all_fingerprints) == 10
     assert designs[0][0][0] == (3, 12)
 
 
