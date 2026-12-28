@@ -1471,7 +1471,9 @@ fn apply_declaration_winners(
         }
     }
     let mut resolved_winners = winners.into_iter().collect::<Vec<_>>();
-    resolved_winners.sort_by(|left, right| left.0.cmp(&right.0));
+    // Apply in ascending cascade priority, not by name: where a shorthand and a
+    // longhand set the same value, the one that wins the cascade must be last.
+    resolved_winners.sort_by_key(|(_, (priority, _))| *priority);
     for (property, (_, raw_value)) in resolved_winners {
         if property.starts_with("--") {
             continue;
@@ -7074,5 +7076,22 @@ mod tests {
                 "{style:?}"
             );
         }
+    }
+
+    /// CSS Cascade: a shorthand and a longhand compete by importance,
+    /// specificity and order, whatever their names.
+    #[test]
+    fn shorthands_and_longhands_apply_in_cascade_order() {
+        table!(|s: &HtmlComputedStyle| s.flex_item.grow;
+            "flex-grow: 4; flex: initial" => 0.0,
+            "flex: initial; flex-grow: 4" => 4.0,
+            "flex-grow: 4 !important; flex: initial" => 4.0,
+        );
+        table!(|s: &HtmlComputedStyle| s.positioned.overflow_x;
+            "overflow-x: scroll; overflow: hidden" => Overflow::Hidden,
+        );
+        table!(|s: &HtmlComputedStyle| s.flex_container.row_gap;
+            "row-gap: 9px; gap: 1px" => 1.0,
+        );
     }
 }
