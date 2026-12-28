@@ -1,0 +1,1 @@
+- Bind the NN59 local producer controller's context provider to its owned public CLI test case. The case checks canonical context bytes, the requested run ID and revision, and the existing 4096-byte limit; ordinary and installed defaults remain unchanged. Remove the controller's two module-level context assignments and its PY1 allowlist entry while preserving PY2.

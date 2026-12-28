@@ -27,6 +27,7 @@ type planned struct {
 	dir      string   // repository path of the package
 	tracked  []string // every tracked file in the repository, sorted
 	declared map[string]kp.Declared
+	roles    map[string]string // declared file -> role
 	order    []string
 	pack     kp.Pack
 	packName string
@@ -96,6 +97,7 @@ func plan(c Config) (planned, error) {
 		return p, err
 	}
 	roles, tombstoned := fileRoles(state)
+	p.roles = roles
 	regular := func(name string) bool {
 		f, err := c.Texts.Open(name)
 		return err == nil && f.Close() == nil
@@ -235,6 +237,10 @@ func checkFragment(declared map[string]kp.Declared, f kp.Fragment) (map[string]k
 // declaredInputs holds a pack to the declared inputs.  The one addition is to
 // a "dep:" action, whose dependency lists its own files: they may only lie
 // under a directory outside the package that the declaration already names.
+// Such a directory is exactly "../<name>", one package beside this one. An input
+// such as "../tsconfig.base.json" names none, and neither does a longer spelling
+// such as "../../typescript/tsconfig.base.json", whose directory holds every
+// package beside this one (CWE-22).
 func declaredInputs(d kp.Declared, inputs []string) bool {
 	if !strings.HasPrefix(d.Name, "dep:") || len(inputs) <= len(d.Inputs) {
 		return same(d.Inputs, inputs)
@@ -245,13 +251,21 @@ func declaredInputs(d kp.Declared, inputs []string) bool {
 	for _, added := range inputs[len(d.Inputs):] {
 		under := false
 		for _, in := range d.Inputs {
-			under = under || (strings.HasPrefix(in, "../") && strings.HasPrefix(added, path.Dir(in)+"/"))
+			dir := path.Dir(in)
+			under = under || (sibling(dir) && strings.HasPrefix(added, dir+"/"))
 		}
 		if !under || pattern(added) || path.Clean(added) != added {
 			return false
 		}
 	}
 	return true
+}
+
+// sibling reports whether dir is "../<name>", with one clean component that
+// names a directory beside this package.
+func sibling(dir string) bool {
+	name, ok := strings.CutPrefix(dir, "../")
+	return ok && name != "" && name != "." && name != ".." && !strings.Contains(name, "/")
 }
 
 func same(a, b []string) bool {
