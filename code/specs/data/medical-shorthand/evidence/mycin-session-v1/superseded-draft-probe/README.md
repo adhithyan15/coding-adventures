@@ -1,0 +1,1 @@
+This initial integration probe loaded only the authored draft and restored a coverage edge already refuted by the existing gate. Its incorrect single-agent output is retained as failure evidence. The final loader uses the existing gated covers_accepted edges; current review traces select the combination. These probe outputs are not a complete replay epoch.

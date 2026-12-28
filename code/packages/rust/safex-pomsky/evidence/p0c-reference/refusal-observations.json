@@ -1,0 +1,609 @@
+{
+  "schema_version": 1,
+  "inputs_sha256": "5543ed5f7ecfb92a766a904593aeb93196331e5a607c6989d79bcef321b0914a",
+  "runner_sha256": "eab72c9f95b1eb6f0511bc9106d3d56ec8b74854c15cfe211915d3c2463bd037",
+  "scope": "Compile-only finite malformed/unsupported profile controls. Compiled outside-profile forms are not claimed supported. No refusal is interpreted as no-match.",
+  "cases": [
+    {
+      "frontend": "rosie",
+      "id": "duplicate",
+      "source": "[aa]",
+      "expectation": "compiler-refusal",
+      "compiled": false,
+      "result": {
+        "observation": "compiler-refusal",
+        "api_status": 0,
+        "pattern_handle": 0,
+        "messages_utf8": "[{\"formatted\":\"Syntax error\\n\\t[parser]: duplicate in character list: a at positions 1 and 2\\n\\tin user input :1:2: [aa]\",\"who\":\"parser\",\"message\":\"duplicate in character list: a at positions 1 and 2\"}]",
+        "raw": {
+          "input_sha256": "37bb4ae130e30af50f1b110cb508e030b7d14c61f063c97b5c8d71d57aaafd70",
+          "stdout_sha256": "18f0af2e7c4bb3c93bce70a9722fbe0d7cb62aafbf5658eb8f7d6196b1ec4d3d",
+          "stderr_sha256": "57c6e01b1b78b60fb8d428f2324995baf7ae1fffcd2197090837ccd40beff1f9",
+          "process_status": 20
+        },
+        "texts": [],
+        "prefix_queries": []
+      }
+    },
+    {
+      "frontend": "rosie",
+      "id": "equal",
+      "source": "[a-a]",
+      "expectation": "compiler-refusal",
+      "compiled": false,
+      "result": {
+        "observation": "compiler-refusal",
+        "api_status": 0,
+        "pattern_handle": 0,
+        "messages_utf8": "[{\"who\":\"compiler\",\"formatted\":\"Compile error\\n\\t[compiler]: character range contains only one character\\n\\tin user input :1:2: [a-a]\",\"message\":\"character range contains only one character\"}]",
+        "raw": {
+          "input_sha256": "b11500b3d32b9d8cfca4536dfed9f7249245b914164d11661648769e1bdc73ed",
+          "stdout_sha256": "37138e2b2dd8328fc49108fc78c0a3a97aa05b1350344f10ed2a335081657737",
+          "stderr_sha256": "57c6e01b1b78b60fb8d428f2324995baf7ae1fffcd2197090837ccd40beff1f9",
+          "process_status": 20
+        },
+        "texts": [],
+        "prefix_queries": []
+      }
+    },
+    {
+      "frontend": "rosie",
+      "id": "descending",
+      "source": "[z-a]",
+      "expectation": "compiler-refusal",
+      "compiled": false,
+      "result": {
+        "observation": "compiler-refusal",
+        "api_status": 0,
+        "pattern_handle": 0,
+        "messages_utf8": "[{\"message\":\"character range start comes after end\",\"formatted\":\"Compile error\\n\\t[compiler]: character range start comes after end\\n\\tin user input :1:2: [z-a]\",\"who\":\"compiler\"}]",
+        "raw": {
+          "input_sha256": "556c3a5ee69481159f2323278eba9861308ae16d5bcf5ab3838d1550072b3dc0",
+          "stdout_sha256": "7df5d18d8a93d2a0f693181d159ec6914f7d4d7439a9d4fac7e4689c587524de",
+          "stderr_sha256": "57c6e01b1b78b60fb8d428f2324995baf7ae1fffcd2197090837ccd40beff1f9",
+          "process_status": 20
+        },
+        "texts": [],
+        "prefix_queries": []
+      }
+    },
+    {
+      "frontend": "rosie",
+      "id": "empty",
+      "source": "[]",
+      "expectation": "observe",
+      "compiled": true,
+      "result": {
+        "observation": "matched",
+        "api_status": 0,
+        "pattern_handle": 1,
+        "messages_utf8": "",
+        "raw": {
+          "input_sha256": "b31d3bbdd7c9b15108764430f5e79eb02d1842a01a3545d06e00a9fbb9023a9d",
+          "stdout_sha256": "cdde49851a62bb00c56acd1463b868e6da1f401baa6168aea42d6cb67cf072f0",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_status": 0
+        },
+        "texts": [],
+        "prefix_queries": []
+      }
+    },
+    {
+      "frontend": "rosie",
+      "id": "negated",
+      "source": "[^a]",
+      "expectation": "observe",
+      "compiled": true,
+      "result": {
+        "observation": "matched",
+        "api_status": 0,
+        "pattern_handle": 1,
+        "messages_utf8": "",
+        "raw": {
+          "input_sha256": "4d1a26cc8e614bc0ef2bb8a44cb810ad1431582cd94e10aa9ce6e11450e2fce7",
+          "stdout_sha256": "cdde49851a62bb00c56acd1463b868e6da1f401baa6168aea42d6cb67cf072f0",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_status": 0
+        },
+        "texts": [],
+        "prefix_queries": []
+      }
+    },
+    {
+      "frontend": "rosie",
+      "id": "named",
+      "source": "[:digit:]",
+      "expectation": "observe",
+      "compiled": true,
+      "result": {
+        "observation": "matched",
+        "api_status": 0,
+        "pattern_handle": 1,
+        "messages_utf8": "",
+        "raw": {
+          "input_sha256": "bd13466c201e930c44498badc9e01df2cc5e45d87935fec4fbbe1ab6e2384cc6",
+          "stdout_sha256": "cdde49851a62bb00c56acd1463b868e6da1f401baa6168aea42d6cb67cf072f0",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_status": 0
+        },
+        "texts": [],
+        "prefix_queries": []
+      }
+    },
+    {
+      "frontend": "rosie",
+      "id": "escaped",
+      "source": "[\\x61]",
+      "expectation": "observe",
+      "compiled": true,
+      "result": {
+        "observation": "matched",
+        "api_status": 0,
+        "pattern_handle": 1,
+        "messages_utf8": "",
+        "raw": {
+          "input_sha256": "8addffc249f09c80b5a13b8efe64d62da8d0e6d0a669184a08538c9bd45a1b6e",
+          "stdout_sha256": "cdde49851a62bb00c56acd1463b868e6da1f401baa6168aea42d6cb67cf072f0",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_status": 0
+        },
+        "texts": [],
+        "prefix_queries": []
+      }
+    },
+    {
+      "frontend": "rosie",
+      "id": "unicode",
+      "source": "[\u00e9]",
+      "expectation": "observe",
+      "compiled": true,
+      "result": {
+        "observation": "matched",
+        "api_status": 0,
+        "pattern_handle": 1,
+        "messages_utf8": "",
+        "raw": {
+          "input_sha256": "14590c952096f28cacf7b9e48c7af03ad8e5c9ff8a4b08a4d1dacbc11070bc28",
+          "stdout_sha256": "cdde49851a62bb00c56acd1463b868e6da1f401baa6168aea42d6cb67cf072f0",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_status": 0
+        },
+        "texts": [],
+        "prefix_queries": []
+      }
+    },
+    {
+      "frontend": "rosie",
+      "id": "union",
+      "source": "[[a-f][0-9]]",
+      "expectation": "observe",
+      "compiled": true,
+      "result": {
+        "observation": "matched",
+        "api_status": 0,
+        "pattern_handle": 1,
+        "messages_utf8": "",
+        "raw": {
+          "input_sha256": "3dbb8dfcd3af32fbe1bd8bbf5c9bc0cc9011288d4b72033b817c51e6962566b6",
+          "stdout_sha256": "cdde49851a62bb00c56acd1463b868e6da1f401baa6168aea42d6cb67cf072f0",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_status": 0
+        },
+        "texts": [],
+        "prefix_queries": []
+      }
+    },
+    {
+      "frontend": "rosie",
+      "id": "cooked",
+      "source": "([a-z] \"!\")",
+      "expectation": "observe",
+      "compiled": true,
+      "result": {
+        "observation": "matched",
+        "api_status": 0,
+        "pattern_handle": 1,
+        "messages_utf8": "",
+        "raw": {
+          "input_sha256": "07774f5694ac475911bc0b5837d37999b65d84530c2360efc7a879bec7e43fbd",
+          "stdout_sha256": "cdde49851a62bb00c56acd1463b868e6da1f401baa6168aea42d6cb67cf072f0",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_status": 0
+        },
+        "texts": [],
+        "prefix_queries": []
+      }
+    },
+    {
+      "frontend": "rosie",
+      "id": "unbraced",
+      "source": "[a-z] \"!\"",
+      "expectation": "observe",
+      "compiled": true,
+      "result": {
+        "observation": "matched",
+        "api_status": 0,
+        "pattern_handle": 1,
+        "messages_utf8": "",
+        "raw": {
+          "input_sha256": "cd6093dc5fc259fd18dadf34383aac18c917af415c773b680f69906aea65961d",
+          "stdout_sha256": "cdde49851a62bb00c56acd1463b868e6da1f401baa6168aea42d6cb67cf072f0",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_status": 0
+        },
+        "texts": [],
+        "prefix_queries": []
+      }
+    },
+    {
+      "frontend": "rosie",
+      "id": "repetition",
+      "source": "[a-z]+",
+      "expectation": "observe",
+      "compiled": true,
+      "result": {
+        "observation": "matched",
+        "api_status": 0,
+        "pattern_handle": 1,
+        "messages_utf8": "",
+        "raw": {
+          "input_sha256": "f1eae46d43ffe68382e8efe017082fe427934ce85f6a0c57ba47b1aee78735fa",
+          "stdout_sha256": "cdde49851a62bb00c56acd1463b868e6da1f401baa6168aea42d6cb67cf072f0",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_status": 0
+        },
+        "texts": [],
+        "prefix_queries": []
+      }
+    },
+    {
+      "frontend": "pomsky",
+      "id": "equal",
+      "source": "['a'-'a']",
+      "expectation": "compiler-refusal",
+      "compiled": false,
+      "result": {
+        "observation": "compiler-refusal",
+        "response": {
+          "version": "1",
+          "success": false,
+          "path": null,
+          "diagnostics": [
+            {
+              "severity": "error",
+              "kind": "syntax",
+              "code": "P0115",
+              "spans": [
+                {
+                  "start": 1,
+                  "end": 8
+                }
+              ],
+              "description": "Character range must be in increasing order, but it is U+0061 - U+0061",
+              "help": [
+                "Use a single character: 'a'"
+              ],
+              "fixes": [],
+              "visual": "error P0115(syntax):  \u00d7 Character range must be in increasing order, but it is U+0061 - U+0061\n   \u256d\u2500\u2500\u2500\u2500\n 1 \u2502 ['a'-'a']\n   \u00b7  \u2500\u2500\u2500\u252c\u2500\u2500\u2500\n   \u00b7     \u2570\u2500\u2500 error occurred here\n   \u2570\u2500\u2500\u2500\u2500\n  help: Use a single character: 'a'\n"
+            }
+          ],
+          "timings": {
+            "all": 21,
+            "tests": 0
+          }
+        },
+        "raw": {
+          "input_sha256": "7ad3a60819c72e1a57135778d9d8198bc1f71ce610f62be4732af19e416cc648",
+          "stdout_sha256": "22819ece646a128675aa11b7fea8c793032f677e773fe5731ca96765ad550526",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_status": 1
+        }
+      }
+    },
+    {
+      "frontend": "pomsky",
+      "id": "descending",
+      "source": "['z'-'a']",
+      "expectation": "compiler-refusal",
+      "compiled": false,
+      "result": {
+        "observation": "compiler-refusal",
+        "response": {
+          "version": "1",
+          "success": false,
+          "path": null,
+          "diagnostics": [
+            {
+              "severity": "error",
+              "kind": "syntax",
+              "code": "P0115",
+              "spans": [
+                {
+                  "start": 1,
+                  "end": 8
+                }
+              ],
+              "description": "Character range must be in increasing order, but it is U+007A - U+0061",
+              "help": [
+                "Switch the characters: 'a'-'z'"
+              ],
+              "fixes": [],
+              "visual": "error P0115(syntax):  \u00d7 Character range must be in increasing order, but it is U+007A - U+0061\n   \u256d\u2500\u2500\u2500\u2500\n 1 \u2502 ['z'-'a']\n   \u00b7  \u2500\u2500\u2500\u252c\u2500\u2500\u2500\n   \u00b7     \u2570\u2500\u2500 error occurred here\n   \u2570\u2500\u2500\u2500\u2500\n  help: Switch the characters: 'a'-'z'\n"
+            }
+          ],
+          "timings": {
+            "all": 25,
+            "tests": 0
+          }
+        },
+        "raw": {
+          "input_sha256": "73eff8a7c9568191c3b73f7f369e596002115818fc47e1ce94472358c6b27d3b",
+          "stdout_sha256": "53a76c280b829e9ace4f4854c423968df8e7b79a21b2b93704542adb300826db",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_status": 1
+        }
+      }
+    },
+    {
+      "frontend": "pomsky",
+      "id": "wide-endpoint",
+      "source": "['ab'-'z']",
+      "expectation": "compiler-refusal",
+      "compiled": false,
+      "result": {
+        "observation": "compiler-refusal",
+        "response": {
+          "version": "1",
+          "success": false,
+          "path": null,
+          "diagnostics": [
+            {
+              "severity": "error",
+              "kind": "syntax",
+              "code": "P0114",
+              "spans": [
+                {
+                  "start": 1,
+                  "end": 5
+                }
+              ],
+              "description": "Strings used in ranges can only contain 1 code point",
+              "help": [],
+              "fixes": [],
+              "visual": "error P0114(syntax):  \u00d7 Strings used in ranges can only contain 1 code point\n   \u256d\u2500\u2500\u2500\u2500\n 1 \u2502 ['ab'-'z']\n   \u00b7  \u2500\u2500\u252c\u2500\n   \u00b7    \u2570\u2500\u2500 error occurred here\n   \u2570\u2500\u2500\u2500\u2500\n"
+            }
+          ],
+          "timings": {
+            "all": 25,
+            "tests": 0
+          }
+        },
+        "raw": {
+          "input_sha256": "b2067c74a2db81cf725ec2f2cbde97734d6d0e0a28dcd522ff207f9a6da95b2d",
+          "stdout_sha256": "c5be585856e611128e9767005ebd3148eefb0a36ef2b39071dbf6457cac7867a",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_status": 1
+        }
+      }
+    },
+    {
+      "frontend": "pomsky",
+      "id": "empty",
+      "source": "[]",
+      "expectation": "observe",
+      "compiled": false,
+      "result": {
+        "observation": "compiler-refusal",
+        "response": {
+          "version": "1",
+          "success": false,
+          "path": null,
+          "diagnostics": [
+            {
+              "severity": "error",
+              "kind": "syntax",
+              "code": "P0306",
+              "spans": [
+                {
+                  "start": 0,
+                  "end": 2
+                }
+              ],
+              "description": "This character class is empty",
+              "help": [],
+              "fixes": [],
+              "visual": "error P0306(syntax):  \u00d7 This character class is empty\n   \u256d\u2500\u2500\u2500\u2500\n 1 \u2502 []\n   \u00b7 \u2500\u252c\n   \u00b7  \u2570\u2500\u2500 error occurred here\n   \u2570\u2500\u2500\u2500\u2500\n"
+            }
+          ],
+          "timings": {
+            "all": 20,
+            "tests": 0
+          }
+        },
+        "raw": {
+          "input_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "stdout_sha256": "decb146c8455d9120dec77a2cb8a978537797207fe6930a2bfb1fbf5c792243e",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_status": 1
+        }
+      }
+    },
+    {
+      "frontend": "pomsky",
+      "id": "empty-member",
+      "source": "['']",
+      "expectation": "observe",
+      "compiled": false,
+      "result": {
+        "observation": "compiler-refusal",
+        "response": {
+          "version": "1",
+          "success": false,
+          "path": null,
+          "diagnostics": [
+            {
+              "severity": "error",
+              "kind": "syntax",
+              "code": "P0306",
+              "spans": [
+                {
+                  "start": 0,
+                  "end": 4
+                }
+              ],
+              "description": "This character class is empty",
+              "help": [],
+              "fixes": [],
+              "visual": "error P0306(syntax):  \u00d7 This character class is empty\n   \u256d\u2500\u2500\u2500\u2500\n 1 \u2502 ['']\n   \u00b7 \u2500\u2500\u252c\u2500\n   \u00b7   \u2570\u2500\u2500 error occurred here\n   \u2570\u2500\u2500\u2500\u2500\n"
+            }
+          ],
+          "timings": {
+            "all": 36,
+            "tests": 0
+          }
+        },
+        "raw": {
+          "input_sha256": "ef761e2f93912b3b7ae80b272a7900e6e204378adde80c69615ae9901ae1cc60",
+          "stdout_sha256": "1d9d6cbc9e4e6d45d93d109acc0487a89218afd4623ed3f778768bf7423cdfd9",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_status": 1
+        }
+      }
+    },
+    {
+      "frontend": "pomsky",
+      "id": "negated",
+      "source": "!['a']",
+      "expectation": "observe",
+      "compiled": true,
+      "result": {
+        "observation": "matched",
+        "response": {
+          "version": "1",
+          "success": true,
+          "path": null,
+          "output": "[^a]",
+          "diagnostics": [],
+          "timings": {
+            "all": 68,
+            "tests": 0
+          }
+        },
+        "raw": {
+          "input_sha256": "347e7482b5bc8c87e5313272e1a001910dc4bbb500dc26ebb2e9200c495d3ecb",
+          "stdout_sha256": "cb4237440743339c61a87b276ba97a90755b006ec9505bacc131250fb0f0cce0",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_status": 0
+        }
+      }
+    },
+    {
+      "frontend": "pomsky",
+      "id": "named",
+      "source": "[ascii_digit]",
+      "expectation": "observe",
+      "compiled": true,
+      "result": {
+        "observation": "matched",
+        "response": {
+          "version": "1",
+          "success": true,
+          "path": null,
+          "output": "[0-9]",
+          "diagnostics": [],
+          "timings": {
+            "all": 54,
+            "tests": 0
+          }
+        },
+        "raw": {
+          "input_sha256": "53bf248f774209a2e20d9533545597edcc7712bafd8eb30ce123c78ecb9eb198",
+          "stdout_sha256": "7973062dd4f7c73294bed9aa2e57af4079222ec62f3f824fee41b67b202943dc",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_status": 0
+        }
+      }
+    },
+    {
+      "frontend": "pomsky",
+      "id": "unicode",
+      "source": "['\u00e9']",
+      "expectation": "observe",
+      "compiled": true,
+      "result": {
+        "observation": "matched",
+        "response": {
+          "version": "1",
+          "success": true,
+          "path": null,
+          "output": "\u00e9",
+          "diagnostics": [],
+          "timings": {
+            "all": 56,
+            "tests": 0
+          }
+        },
+        "raw": {
+          "input_sha256": "b27e2935ec1832df703aad46d118f6f20e8788bbd66c2e562b872e0f8b31d672",
+          "stdout_sha256": "057941384f0dac619cf9478bc129d288162cbeebb35d1dde32ff93e946c01a50",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_status": 0
+        }
+      }
+    },
+    {
+      "frontend": "pomsky",
+      "id": "repetition",
+      "source": "['a'-'z']+",
+      "expectation": "observe",
+      "compiled": true,
+      "result": {
+        "observation": "matched",
+        "response": {
+          "version": "1",
+          "success": true,
+          "path": null,
+          "output": "[a-z]+",
+          "diagnostics": [],
+          "timings": {
+            "all": 72,
+            "tests": 0
+          }
+        },
+        "raw": {
+          "input_sha256": "8451098248c585774495b28cace395aa12b123e8268b3c7a1219e7e365a5504b",
+          "stdout_sha256": "5a45eb5cf1dc59a905768939da8d01ec1cb0d51763b997cea7d9b29497e659a7",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_status": 0
+        }
+      }
+    },
+    {
+      "frontend": "pomsky",
+      "id": "group",
+      "source": "(['a'] | ['b'])",
+      "expectation": "observe",
+      "compiled": true,
+      "result": {
+        "observation": "matched",
+        "response": {
+          "version": "1",
+          "success": true,
+          "path": null,
+          "output": "[ab]",
+          "diagnostics": [],
+          "timings": {
+            "all": 74,
+            "tests": 0
+          }
+        },
+        "raw": {
+          "input_sha256": "fc0cf00c3fb6763366d3ebb41f5c8a8177df551b3735279cba52dfa3afe07887",
+          "stdout_sha256": "5d59f736295516e2ecea4f54b3a55a6412d4f754a867cb6f2c5e240ee7330779",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "process_status": 0
+        }
+      }
+    }
+  ]
+}

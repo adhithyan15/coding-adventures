@@ -1,0 +1,202 @@
+{
+  "scope": "Inert parent-integration qualification. No new runtime source/tests/grammar/reference/coverage run, dependency grant, capability or performance claim.",
+  "source_head": "d61c7016379c404e0723eedfe33f75dc85aecc8c",
+  "source_tree": "ec338b57010acb1575af5e2b51d59a00203f9710",
+  "base": "0c95abe053a4cc12c989d2c78720f714e5373e41",
+  "parent_pr": 24061,
+  "parent_reviewed_head": "ab3f0150b4d3442ec500ae1e489002df31d89699",
+  "parent_squash": "9ea7e08d9fd47b09aa9d082326a21a87a7a9b9c1",
+  "original_child": "5621a6ba9f124fba47bc88ed97d2c09702489691",
+  "own_patch_raw_sha256": "62c816e5ab6f005c16ce3b6a32b19adfda24890cf865b067e6c5515663d750f4",
+  "own_patches_raw_identical": true,
+  "BUILD_tests_doctests": 34,
+  "capability": {
+    "result": "PASS",
+    "files": 9,
+    "bytes": 78349,
+    "G1_unanalyzed_dependencies": 4,
+    "transitive_certificate": false
+  },
+  "inventory": {
+    "approved_names": 71,
+    "manifests": 1898,
+    "new_grants": 0
+  },
+  "members": {
+    "restack-proof.json.gz": {
+      "bytes": 920,
+      "sha256": "fb6399b2385249767a354f517963ac3069cd67ef59a31a496ba015b8ad9ce5b4",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/restack-proof.json",
+      "source_bytes": 1875,
+      "source_sha256": "3788ba0a1f0c41400afa6a9ba300edbaa9382707b803943fdb9f67386f9caf5d"
+    },
+    "source-preservation.json.gz": {
+      "bytes": 1602,
+      "sha256": "7f707a621bece09547a3ed7d423f9f15fb35d2b5e66a33f51e85a8e2cd374007",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/source-preservation.json",
+      "source_bytes": 4964,
+      "source_sha256": "00908ea77d315bf64c1388f278f81ef44226586c361098b029c9da461fb1d911"
+    },
+    "restack.log.gz": {
+      "bytes": 1155,
+      "sha256": "d595d43a7b908f508e95a4e63bd961be25cf13a956568a85b52e8d792d9b6210",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/restack.log",
+      "source_bytes": 2365,
+      "source_sha256": "f7e3321c96566737dfbac17ce7aabca69db85bd4067f1c654e343382d7fa69bd"
+    },
+    "child-before-restack.diff.gz": {
+      "bytes": 288560,
+      "sha256": "bffb1fdd1882cd0e9384856e18aacafcef56aee006b46ac1925d5fa34cab6e8e",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/child-before-restack.diff",
+      "source_bytes": 2458160,
+      "source_sha256": "62c816e5ab6f005c16ce3b6a32b19adfda24890cf865b067e6c5515663d750f4"
+    },
+    "child-after-restack.diff.gz": {
+      "bytes": 288560,
+      "sha256": "bffb1fdd1882cd0e9384856e18aacafcef56aee006b46ac1925d5fa34cab6e8e",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/child-after-restack.diff",
+      "source_bytes": 2458160,
+      "source_sha256": "62c816e5ab6f005c16ce3b6a32b19adfda24890cf865b067e6c5515663d750f4"
+    },
+    "post-build-protection.json.gz": {
+      "bytes": 676,
+      "sha256": "32519886f8ea5dc26b45ffa426e30b225f1d200709a943e8787a7d9dc579ade3",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/post-build-protection.json",
+      "source_bytes": 1248,
+      "source_sha256": "63abb60306579c3e29b629fd26d23db41b4e5afc71607de03c6abbaeee774a34"
+    },
+    "dependencies.log.gz": {
+      "bytes": 121,
+      "sha256": "6622ba14dbd172ebc725476ad71a80741fecc8a0f25b5f184b5e823a5aa74518",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/dependencies.log",
+      "source_bytes": 125,
+      "source_sha256": "578616cd0073a83c364561c002dd4cf22e6e65733ca1deb7563ccad039cf3f7c"
+    },
+    "monkey.log.gz": {
+      "bytes": 95,
+      "sha256": "f3564c5076c91203219026bb146845ad9b1f293424dbc9ac12e27a4be8767850",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/monkey.log",
+      "source_bytes": 79,
+      "source_sha256": "25aad6dc07cdb2b2701013cb66d14d7539411be7bdba731a27bb67502b08d776"
+    },
+    "ci-s17.log.gz": {
+      "bytes": 73,
+      "sha256": "6a3e611072978ec0254e00974fcfa51b73e09598db52862adb915d8d75043e65",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/ci-s17.log",
+      "source_bytes": 57,
+      "source_sha256": "ffcfb84f6ee7d4277cbe4dbe792c3f25254b6f5dccfec890903395ff68c977c7"
+    },
+    "lessons.log.gz": {
+      "bytes": 55,
+      "sha256": "d65e5b2850f200657ab9786f5addaec5ef0d66cb38a460a777051dd095df7f39",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/lessons.log",
+      "source_bytes": 35,
+      "source_sha256": "a620d0557368b770d9e3ccdd2e354864c4f127f0b0e9643bd96c49542a88cb2b"
+    },
+    "source-push.json.gz": {
+      "bytes": 261,
+      "sha256": "88b4ed1f331dcb801f6aa18cb8d437857095ea84251dde84e6e1130b938ed86a",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/source-push.json",
+      "source_bytes": 328,
+      "source_sha256": "6766b8ea28e2180c7f0b4590fffb602065d11b08fa1c9d4e89a1d679da10268c"
+    },
+    "source-secret-scan.log.gz": {
+      "bytes": 103,
+      "sha256": "a8c8c36f9d8fa6e88d235670ea4f4d406aa8886973c5f45571d34e80317467e3",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/source-secret-scan.log",
+      "source_bytes": 174,
+      "source_sha256": "0f7e97cde11817332415e05c5bffe2604dc836c85013c6b0e388cfc2e1e72a17"
+    },
+    "source-secret-scan-reviewed-false-positives.json.gz": {
+      "bytes": 494,
+      "sha256": "d5edbca3efb18ce65dc51d941e6ba2d74ffdf19f91ad2549438d2b8be17fbffd",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/source-secret-scan-reviewed-false-positives.json",
+      "source_bytes": 825,
+      "source_sha256": "8f4ff3e0452e3e1dfa3a9e20d342b96cb88b60a7b5ab8785ddc5d1ebbb022642"
+    },
+    "build.log.gz": {
+      "bytes": 1932,
+      "sha256": "51f190f22e3b70f3251335a8078109ff387ef9d825bd90918576c2632e6437b0",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/build.log",
+      "source_bytes": 5781,
+      "source_sha256": "fd603f664936ef328b966b1b01e15500ab3fdb0f460ac47cc1ba38d1c9d96e58"
+    },
+    "build.json.gz": {
+      "bytes": 401,
+      "sha256": "46b3d13465086cffd92a42c1410e907403980913a55e794278d6c7d0fd0f58d4",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/build.json",
+      "source_bytes": 636,
+      "source_sha256": "570ad9f45a9781e789820396d78c2310ba3849caa33b227c7b1c3f1d2e48c88d"
+    },
+    "clippy.log.gz": {
+      "bytes": 414,
+      "sha256": "76099266f2f207cb2789a7c64fb52e36b264d7f06d3419e365d59830cf7aeb9d",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/clippy.log",
+      "source_bytes": 1806,
+      "source_sha256": "0c94ee21014ce287467b6a49233747862b6018b2dd9effbc049e7fc09e0fe0a1"
+    },
+    "clippy.json.gz": {
+      "bytes": 421,
+      "sha256": "7f25c95077f659233e1d293588f7a7c87361d6be9df35951b3cc876abf5a797f",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/clippy.json",
+      "source_bytes": 699,
+      "source_sha256": "1a7ba29e18095c641ec259cdc0b0e95763edb99d1cc7299ba0a789131552cace"
+    },
+    "fmt.log.gz": {
+      "bytes": 20,
+      "sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/fmt.log",
+      "source_bytes": 0,
+      "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "fmt.json.gz": {
+      "bytes": 395,
+      "sha256": "7166726d13fc417737fb23bea313f3540e160071bf1d659e6a7fa82d391213f6",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/fmt.json",
+      "source_bytes": 648,
+      "source_sha256": "fea02978d9bf676efff1a7a36629b900160c5b52dfb9b59993c0664d011c2641"
+    },
+    "shipping-lib.log.gz": {
+      "bytes": 207,
+      "sha256": "9d6446929b247b03186603e623e8b110045d0f7df2f5c6defde2509d100d1493",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/shipping-lib.log",
+      "source_bytes": 572,
+      "source_sha256": "aa44d80694c488c885687d193ae6cb6566456c4582ccb7da514342414ec058b5"
+    },
+    "shipping-lib.json.gz": {
+      "bytes": 405,
+      "sha256": "1fa01078a2a7902585ec97208465511d65d9d1ef976484da2a2365963d5cf7b3",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/shipping-lib.json",
+      "source_bytes": 654,
+      "source_sha256": "e8f2679274dc2d0322160cc1a18a2736f29ecc2392fdd2f7e4e358f1d5ecc202"
+    },
+    "independent-source-review.json.gz": {
+      "bytes": 1396,
+      "sha256": "3ff8e7b992411c2b741df8386fad1007baa0d273eabef0a2c6a69cfec5195495",
+      "source_path": "/workspace/safex-research/pomsky-p0c-restack-review/source-review-d61c7016.json",
+      "source_bytes": 2502,
+      "source_sha256": "5e9dc756d5126ec23f7b4eb4b8c34f03e2936313c75b9798fed14b58b5bd3353"
+    },
+    "run-guarded.py.txt.gz": {
+      "bytes": 932,
+      "sha256": "62c11c8a6a4859e6a40d85cd9e552eb41b1eac9c3430e01d1c4fd388c3fb30ab",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/run-guarded.py",
+      "source_bytes": 1843,
+      "source_sha256": "039e80f5bec02dc44f8432e308989dd351e8f81a102e0d2d36fd14f7e213c5c1"
+    },
+    "restack-after-verified-parent.py.txt.gz": {
+      "bytes": 2042,
+      "sha256": "a709fcf3f39b6be894e82e29de999ca29aba864136fbb2f804155c76e022deb6",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/restack-after-verified-parent.py",
+      "source_bytes": 5541,
+      "source_sha256": "d236486532ab3acee076d052fca816685204debdf95dbbdbe1ca03030cf0b3dc"
+    },
+    "retain-qualification.py.txt.gz": {
+      "bytes": 2106,
+      "sha256": "8b5369bf8fe5312c416f9b307e01e3b55c485728e2d39ea5c4b6f7b50fb725f1",
+      "source_path": "/workspace/safex-work/pomsky-p0c-restack/retain-qualification.py",
+      "source_bytes": 5132,
+      "source_sha256": "f05026527cc4c81eff41fa43fe1f3b59625919535f876050fd1446060d5c7de6"
+    }
+  }
+}
