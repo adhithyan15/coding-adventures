@@ -1174,7 +1174,11 @@ Exceeding one is a `limit` error. Recursion is an error.
 Work that grows with the size of a value is charged in steps or in allocation,
 before it is done: a successful builtin, method or operator call costs in
 proportion to what it reads, and empty lists, dicts and closures are not free.
-A table test walks every builtin and method to check this.
+A table test walks every builtin and method, and the `*` and `**` call forms,
+to check this. A keyword name is paid for by its length before it is hashed, a
+bound method taken as a value is an allocation, and every line of output is
+charged its length plus a fixed cost. A line is recorded once, however many
+builtins are running when it is printed.
 
 **Deviations from the specification.**
 

@@ -68,6 +68,14 @@ func (th *thread) alloc(count, size int) {
 	th.allocated += count * size
 }
 
+// emit records one line of output.  A line is kept until the evaluation ends,
+// so it is paid for even when it is empty.
+func (th *thread) emit(line string) {
+	th.alloc(1, sizeEntry)
+	th.alloc(len(line), sizeByte)
+	th.output = append(th.output, line)
+}
+
 // Approximate sizes charged per item.
 const (
 	sizeByte  = 1

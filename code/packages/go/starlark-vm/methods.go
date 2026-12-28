@@ -30,6 +30,8 @@ func bind[R any](table map[string]method[R], recv R, name string) (*Builtin, boo
 func (th *thread) method(x Value, name string) (*Builtin, bool) {
 	b, ok := th.lookupMethod(x, name)
 	if ok {
+		// A bound method is a new object, and a program can keep it.
+		th.alloc(1, sizeEntry)
 		b.recv = x
 	}
 	return b, ok

@@ -110,7 +110,13 @@ func init() {
 		if given[0] {
 			sep = wantString("print(sep=)", v[0])
 		}
-		th.output = append(th.output, th.joinStr(args, sep))
+		line := th.joinStr(args, sep)
+		th.emit(line)
+		// The line also belongs to the running VM's Output. It is copied here,
+		// once: every builtin still running would otherwise copy it again.
+		if th.current != nil {
+			th.current.v.Output = append(th.current.v.Output, line)
+		}
 		return nil
 	})
 	raw("fail", func(th *thread, args []Value, kwargs []kwarg) Value {

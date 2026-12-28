@@ -67,6 +67,8 @@ func callFunctionKW(m *machine, instr vm.Instruction, _ vm.CodeObject) {
 	var kwargs []kwarg
 	seen := map[string]bool{}
 	named := func(name string, x Value) {
+		// ** can pass a name of any length, and looking it up hashes it.
+		m.step(len(name) / 64)
 		if seen[name] {
 			fail("keyword argument %s given twice", name)
 		}
@@ -105,14 +107,7 @@ func callFunctionKW(m *machine, instr vm.Instruction, _ vm.CodeObject) {
 func (m *machine) invoke(args []Value, kwargs []kwarg) {
 	fn := m.pop()
 	resume := m.v.PC + 1
-	printed := len(m.output)
-	result := m.call(fn, args, kwargs)
-	// Text printed by a builtin also belongs to this VM's output. A Starlark
-	// function has already added its own.
-	if _, builtin := fn.(*Builtin); builtin {
-		m.v.Output = append(m.v.Output, m.output[printed:]...)
-	}
-	m.push(result)
+	m.push(m.call(fn, args, kwargs))
 	m.v.PC = resume
 }
 

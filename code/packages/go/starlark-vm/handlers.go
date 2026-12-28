@@ -518,8 +518,8 @@ func (m *machine) register() {
 	m.v.RegisterOpcode(op.OpPrintValue, func(v *vm.GenericVM, _ vm.Instruction, _ vm.CodeObject) *string {
 		m.step(1)
 		text := m.str(m.pop())
-		m.output = append(m.output, text)
-		v.AdvancePC()
+		m.emit(text)
+		v.AdvancePC() // the VM adds the returned text to its own Output
 		return &text
 	})
 }

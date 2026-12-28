@@ -254,6 +254,7 @@ func (th *thread) format(format string, args []Value, kwargs []kwarg) string {
 				th.step(len(kwargs))
 				named = make(map[string]Value, len(kwargs))
 				for _, kw := range kwargs {
+					th.step(len(kw.name) / 64) // hashed
 					named[kw.name] = kw.value
 				}
 			}
