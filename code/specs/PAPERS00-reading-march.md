@@ -83,6 +83,28 @@ confirm 26 answers and all 38 pins. Verification covers the exact text
 and proof steps. The editorial review establishes what those excerpts
 support and which conclusions are historical interpretation.
 
+### A reading without redistribution clearance
+
+The 1965 Multics overview separates two questions. Can a reader identify
+the edition and check a passage? Can we redistribute those bytes as a
+CAS object? Until the second question is settled, keep a citation-only
+record under `data/papers/citations/`. Record the publication, the
+particular rendering consulted, its URL, byte count, SHA-256 and rights
+status. Give each proposed claim a stable ID, a paraphrase, a section
+locator and a half-open range in those exact response bytes. Check the
+whole digest before using any range. A different rendering requires
+fresh review of the locators.
+
+Keep these records outside the CAS, the verified claims directory and
+generated Adj answers. Admission to the verified corpus requires a
+rights-reviewed snapshot, evidence review and replay of the pins.
+Distinguish design claims from evidence of operation and later adoption.
+
+For Multics, compare reading a whole immutable object with positional
+reads and a read-only mapping of the same spans. Validate identical
+outputs before timing. Report the object size, access pattern, setup
+costs, cache conditions and a workload where the choice loses.
+
 ## Execution order
 
 1. This spec PR (spec plus learning-track scaffolding).
