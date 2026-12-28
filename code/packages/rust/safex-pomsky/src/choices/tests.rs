@@ -1,5 +1,7 @@
 //! Owned stage and semantic faults: no parser hooks, globals or allocator patch.
 use super::*;
+type StageEdit = fn(&mut GrammarASTNode, &[Token]);
+type StageCase = (&'static str, &'static str, StageEdit);
 
 #[test]
 fn owned_broken_cst_ranges_kinds_and_storage_return_typed_refusals() {
@@ -261,7 +263,7 @@ fn malformed_owned_inner_stage_shapes_are_refused_before_becoming_ir() {
     let token = |node: &mut GrammarASTNode, tokens: &[Token]| {
         node.children[0] = ASTNodeOrToken::Token(tokens[0].clone());
     };
-    let cases: [(&str, &str, fn(&mut GrammarASTNode, &[Token])); 12] = [
+    let cases: [StageCase; 12] = [
         ("'a'", "sequence", |n, _| n.children.clear()),
         ("'a'", "sequence", |n, t| {
             n.children[0] = ASTNodeOrToken::Token(t[0].clone())
