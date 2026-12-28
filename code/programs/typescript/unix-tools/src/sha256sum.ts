@@ -48,8 +48,9 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
-import { listName as nameInList, readName, reportName } from "./checksum-names.js";
-import { asBytes, asText, printable, readStandardInput, type ToolHost } from "./tool-io.js";
+import { listName as nameInList, readName } from "./checksum-names.js";
+import { checkList, type CheckIo, type Checksum, type EntrySource } from "./checksum-check.js";
+import { asByteString, asBytes, printable, readStandardInput, type ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -142,29 +143,31 @@ export function parseChecksumLine(
 // Business Logic: Verify checksums from a file.
 // ---------------------------------------------------------------------------
 
+/** What the shared `-c` loop needs to know about SHA256. */
+const SHA256_LIST: Checksum = {
+  tool: "sha256sum",
+  label: "SHA256",
+  parse: parseChecksumLine,
+  digest: computeSha256,
+};
+
 /**
- * Verify checksums listed in a check file.
- *
- * Each line of the check file should be in sha256sum output format.
- * We recompute the hash for each referenced file and compare.
- *
- * As in GNU, a line starting with `#` is a comment, and a line may end in
- * CRLF. A comment is neither a checksum nor a mistake, so `--strict` passes
- * over it, and a list of nothing but comments has verified nothing.
+ * Verify checksums listed in a check file. The work, and what it prints, is
+ * `checkList` in `checksum-check.ts`.
  *
  * The list and the names in it may be someone else's, so nothing from them is
- * printed with its control characters intact (CWE-150).
+ * printed with its control characters intact (CWE-150), and only the very
+ * bytes of a name are ever opened.
  *
- * @param checkContent - The content of the checksum file.
+ * @param checkContent - The list, as a byte string (read with "latin1").
  * @param quiet        - Don't print OK for successful verifications.
- * @param statusOnly   - Don't print anything; just return success/failure.
+ * @param statusOnly   - Don't report results; just return success/failure.
  * @param strict       - Fail on improperly formatted lines.
  * @param warn         - Warn about improperly formatted lines.
  * @param listName     - What to call the list if it has no checksum in it.
- * @returns True if all checksums matched, false otherwise. A list with no
- *          properly formatted line at all is false: nothing was verified, and
- *          an empty or truncated list must not pass for a good one (as GNU,
- *          which says so even under --status).
+ * @param source       - Where an entry named `-` reads from, and whether
+ *                       paths are bytes. The defaults refuse both.
+ * @returns True if every listed file was read and matched.
  */
 export function verifyChecksums(
   checkContent: string,
@@ -172,59 +175,12 @@ export function verifyChecksums(
   statusOnly: boolean,
   strict: boolean,
   warn: boolean,
-  io: Pick<ToolHost, "stdout" | "stderr">,
-  listName: string = "'standard input'"
+  io: CheckIo,
+  listName: string = "'standard input'",
+  source: EntrySource = {}
 ): boolean {
-  const lines = checkContent.split("\n");
-  let allOk = true;
-  let checked = 0;
-
-  for (const raw of lines) {
-    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
-    if (line.startsWith("#") || line.trim() === "") continue;
-
-    const parsed = parseChecksumLine(line);
-    if (!parsed) {
-      if (warn && !statusOnly) {
-        io.stderr.write(`sha256sum: ${printable(line)}: improperly formatted SHA256 checksum line\n`);
-      }
-      if (strict) allOk = false;
-      continue;
-    }
-    checked++;
-
-    try {
-      const data = fs.readFileSync(parsed.filename);
-      const computed = computeSha256(data);
-      const match = computed === parsed.hash;
-
-      if (!match) allOk = false;
-
-      if (!statusOnly) {
-        if (match && !quiet) {
-          io.stdout.write(`${reportName(parsed.filename)}: OK\n`);
-        } else if (!match) {
-          io.stdout.write(`${reportName(parsed.filename)}: FAILED\n`);
-        }
-      }
-    } catch {
-      allOk = false;
-      if (!statusOnly) {
-        io.stderr.write(
-          `sha256sum: ${printable(parsed.filename)}: No such file or directory\n`
-        );
-      }
-    }
-  }
-
-  if (checked === 0) {
-    io.stderr.write(
-      `sha256sum: ${printable(listName)}: no properly formatted checksum lines found\n`
-    );
-    return false;
-  }
-
-  return allOk;
+  const options = { quiet, statusOnly, strict, warn };
+  return checkList(SHA256_LIST, checkContent, options, io, listName, source);
 }
 
 // ---------------------------------------------------------------------------
@@ -282,12 +238,12 @@ export function run(host: ToolHost): void {
     for (const file of files) {
       let content: string;
       if (file === "-") {
-        const input = readStandardInput("sha256sum", host, asText);
+        const input = readStandardInput("sha256sum", host, asByteString);
         if (input === null) continue;
         content = input;
       } else {
         try {
-          content = fs.readFileSync(file, "utf-8");
+          content = fs.readFileSync(file, "latin1");
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : String(err);
           host.stderr.write(`sha256sum: ${printable(`${file}: ${message}`)}\n`);
@@ -297,7 +253,13 @@ export function run(host: ToolHost): void {
       }
 
       const name = file === "-" ? undefined : file;
-      if (!verifyChecksums(content, quiet, statusOnly, strict, warn, host, name)) {
+      // An entry named `-` reads standard input, unless the list did.
+      const source: EntrySource = {
+        readInput:
+          file === "-" ? undefined : () => readStandardInput("sha256sum", host, asBytes),
+        bytePaths: host.platform !== "win32",
+      };
+      if (!verifyChecksums(content, quiet, statusOnly, strict, warn, host, name, source)) {
         allOk = false;
       }
     }

@@ -88,6 +88,9 @@ export function quoting<T extends ToolIo>(io: T): T {
 /** Standard input as UTF-8 text, which is what most tools work on. */
 export const asText = (bytes: Buffer): string => bytes.toString("utf-8");
 
+/** Standard input as a byte string: one character per byte, nothing lost. */
+export const asByteString = (bytes: Buffer): string => bytes.toString("latin1");
+
 /** Standard input exactly as it came, for hashing or copying. */
 export const asBytes = (bytes: Buffer): Buffer => bytes;
 

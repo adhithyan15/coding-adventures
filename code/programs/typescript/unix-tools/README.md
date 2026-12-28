@@ -94,6 +94,16 @@ carriage return or backslash is written escaped, on a line starting with `\`,
 as GNU does, so `-c` can read it back. `-c` escapes control characters in
 everything it prints from a list.
 
+As in GNU, `-c` reads standard input for an entry named `-` (never the file
+`./-`; in a list that came from standard input the line is badly formatted),
+prints `name: FAILED open or read` for a file it cannot read, and ends each
+list with `WARNING:` counts of bad lines, unreadable files and mismatches.
+
+Listed names are kept as bytes, so the file opened is exactly the one the list
+names. A name that is not UTF-8 is shown as `\xNN`, and on Windows, which
+cannot hold one, it is refused. (Names given on the command line are still
+decoded by Node as UTF-8.)
+
 ## How It Fits in the Stack
 
 ```

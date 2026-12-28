@@ -27,8 +27,15 @@
  *     could drive their terminal, so the rest are shown as `\xNN` too
  *     (`reportName`).
  *
+ * `-c` holds a name as the bytes the list had (see `checksum-check.ts`), which
+ * need not be UTF-8. Bytes that are not are shown one by one as `\xNN`
+ * (`shownBytes`, `reportBytes`), never as U+FFFD, which would name some other
+ * file.
+ *
  * @module checksum-names
  */
+
+import { isUtf8 } from "node:buffer";
 
 import { printable } from "./tool-io.js";
 
@@ -78,4 +85,22 @@ export function readName(field: string): string | null {
 export function reportName(name: string): string {
   const shown = printable(escape(name));
   return shown === name ? name : `\\${shown}`;
+}
+
+/**
+ * A name's bytes as a message shows them. UTF-8 is decoded and its control
+ * characters escaped; otherwise every byte outside printable ASCII is.
+ */
+export function shownBytes(name: Buffer): string {
+  if (isUtf8(name)) return printable(name.toString("utf-8"));
+  return name
+    .toString("latin1")
+    .replace(/[^\x20-\x7e]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`);
+}
+
+/** A name's bytes as the `-c` report shows them: `reportName`, for bytes. */
+export function reportBytes(name: Buffer): string {
+  if (isUtf8(name)) return reportName(name.toString("utf-8"));
+  // Not UTF-8, so something will be escaped: the leading `\` is certain.
+  return `\\${shownBytes(Buffer.from(escape(name.toString("latin1")), "latin1"))}`;
 }

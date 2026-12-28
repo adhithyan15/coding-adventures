@@ -84,6 +84,7 @@ describe.each([
   /** The absolute path of a fixture. `tmp` itself needs no escaping. */
   const at = (name: string) => `${tmp}/${name}`;
   const bad = (line: string) => `${tool}: ${line}: improperly formatted ${label} checksum line\n`;
+  const oneBad = `${tool}: WARNING: 1 line is improperly formatted\n`;
   const nothing = `${tool}: 'standard input': no properly formatted checksum lines found\n`;
 
   describe("comment lines", () => {
@@ -99,7 +100,7 @@ describe.each([
 
     it("start in the first column only, as in GNU", () => {
       const got = invoke(run, ["-c", "--strict", "-w"], `  # no\n${sum}  ${at("plain")}\n`);
-      expect(got).toMatchObject({ code: 1, err: bad("  # no") });
+      expect(got).toMatchObject({ code: 1, err: bad("  # no") + oneBad });
     });
 
     it("alone are not a checksum list", () => {
@@ -121,13 +122,13 @@ describe.each([
 
     it("escapes the line it quotes", () => {
       const got = invoke(run, ["-c", "-w"], `${junk}\n${sum}  ${at("plain")}\n`);
-      expect(got).toMatchObject({ code: 0, err: bad(shown) });
+      expect(got).toMatchObject({ code: 0, err: bad(shown) + oneBad });
     });
 
     it("escapes it in the real program", () => {
       expect(cli(tool, ["-c", "-w"], tmp, `${junk}\n${sum}  plain\n`)).toMatchObject({
         code: 0,
-        err: bad(shown),
+        err: bad(shown) + oneBad,
       });
     });
   });
@@ -152,18 +153,26 @@ describe.each([
 
     it("tells a real ESC from the four characters that spell it", () => {
       const got = invoke(run, ["-c"], `${zero}  ${at("g\x1bh")}\n\\${zero}  ${at("g\\\\x1bh")}\n`);
-      expect(got.out).toBe(`\\${at("g\\x1bh")}: FAILED\n`);
-      expect(got.err).toBe(`${tool}: ${at("g\\x1bh")}: No such file or directory\n`);
+      expect(got.out).toBe(
+        `\\${at("g\\x1bh")}: FAILED\n\\${at("g\\\\x1bh")}: FAILED open or read\n`,
+      );
+      expect(got.err).toContain(`${tool}: ${at("g\\x1bh")}: No such file or directory\n`);
     });
 
     it("escapes a name that cannot be read", () => {
       const got = invoke(run, ["-c"], `\\${sum}  no\\nsuch\x1b\n`);
-      expect(got).toMatchObject({ code: 1, out: "", err: `${tool}: no\\x0asuch\\x1b: No such file or directory\n` });
+      expect(got).toEqual({
+        code: 1,
+        out: "\\no\\nsuch\\x1b: FAILED open or read\n",
+        err:
+          `${tool}: no\\x0asuch\\x1b: No such file or directory\n` +
+          `${tool}: WARNING: 1 listed file could not be read\n`,
+      });
     });
 
     it.each(["a\\qb", "a\\", "a\\\\\\"])("counts the bad escape in %j as a bad line", (field) => {
       const got = invoke(run, ["-c", "-w"], `\\${sum}  ${field}\n${sum}  ${at("plain")}\n`);
-      expect(got).toMatchObject({ code: 0, out: `${at("plain")}: OK\n`, err: bad(`\\${sum}  ${field}`) });
+      expect(got).toMatchObject({ code: 0, out: `${at("plain")}: OK\n`, err: bad(`\\${sum}  ${field}`) + oneBad });
     });
 
     it("reads a list with CRLF line endings, as GNU does", () => {

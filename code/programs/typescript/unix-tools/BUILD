@@ -16,6 +16,8 @@ npx vitest run tests/tool-run.test.ts
 npx vitest run tests/ignored-flags.test.ts
 # Checksum lists: comments, and names escaped both ways (#23998, #23067).
 npx vitest run tests/checksum-lists.test.ts
+# -c: entries named "-", GNU's warnings, and names kept as bytes (#24004).
+npx vitest run tests/checksum-check.test.ts
 # A tool runs because of its command line, never its environment (CWE-489).
 npx vitest run tests/entry.test.ts
 # The sources must type-check.
