@@ -74,7 +74,17 @@ writes the canonical representation and returns the number of bytes written.
 `decode(data)` returns a validated ring. It checks input length and fixed
 header fields before allocating the owned ring buffer, then validates the
 canonical image. The input wire image (`W`) plus new owned ring buffer (`W`)
-fits the reserved `2W`; it does not make a third full-wire copy. Public types
+fits the reserved `2W`. Copy directly into the new buffer without an
+intermediate wire-sized object, including an implicit copy from a
+`memoryview`. Reset clears the existing slot region using fixed-size zeroing
+scratch independent of capacity, with each clearing chunk at most 1,024 bytes.
+These storage rules leave the v1 image, validation, capacity and reservation
+unchanged. A CPython `tracemalloc` regression compares preallocated-input
+operations at small and large capacities, separating decode's required output
+buffer from temporary growth. This diagnostic measures traced allocation,
+while the total incremental interpreter-memory requirement remains open.
+
+Public types
 document byte ownership, identity constraints, capacity, and memory accounting.
 
 ## Boundaries and verification
