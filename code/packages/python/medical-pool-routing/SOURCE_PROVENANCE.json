@@ -1,0 +1,29 @@
+{
+  "scope": "Portable source-window routing component; numerical application remains a separate unpublished fixture epoch",
+  "issue": 23885,
+  "source_module_sha256": "282dc9c78946be3dbd6afc33961a1f99749dd371f6e5a00e28c9c8211a504ac5",
+  "application_receipts": {
+    "NUMERIC_FIXTURE_QUALIFICATION.json": "9e353dbafa9f7b0c531342069660c5e020d6760ed6b10af5311039db74baf82c",
+    "PROJECTION_FEATURE_QUALIFICATION.json": "9b63c6a82e4e31abb80073b24050ef4d04deb7ebdf745c3fe144e02956ce2ab0",
+    "prepared-train-v2/MANIFEST.json": "b1e67f3ae055e4b3e87f68325c4ac59b449616da7a7f5c2a0da3ab0a9e61e583"
+  },
+  "fixture_controls": {
+    "supervised_updates": 6,
+    "exact_serialized_resume": true,
+    "unobserved_column_unchanged": true,
+    "no_test_access": true
+  },
+  "actual_train_projection": {
+    "source_notes": 55000,
+    "windows": 79555,
+    "sha256": "02e9a6158e533b66f7043e60a481192e8e09ec827d6090520faacb42544eb0f1"
+  },
+  "full_router_qualification": false,
+  "new_model_experiment": false,
+  "clinical_validation": false,
+  "limits": [
+    "No weights or native application source shipped in this component.",
+    "Original annotation scopes define completeness; labels are controlled synthetic, not clinically reviewed.",
+    "Fresh router heldouts/isolation, checkpoint lifecycle and end-to-end resource acceptance remain outstanding."
+  ]
+}
