@@ -1,61 +1,144 @@
-# ESP32 interactive-to-native benchmark (BVM20)
+# Interactive-to-native benchmark (BVM20)
 
-This fixture is the complete, rebuilt-from-scratch experiment behind
-[BVM20](../../../specs/BVM20-interactive-to-native-benchmark.md). It asks one
-question: what does it cost to develop a board program interactively on the
-Board VM, and what do you get when you eject that same program?
+This fixture is the complete experiment behind
+[BVM20](../../../specs/BVM20-interactive-to-native-benchmark.md), rebuilt
+from scratch. It asks one question on three boards: what does it cost to
+develop a board program interactively on the Board VM, and what do you get
+when you eject that same program?
 
-There is one VM (`board-vm-runtime`). It is deployed in two places:
+(The directory keeps its original name, `esp32-bench`, from when the ESP32
+was the only board; it now covers three.)
 
-* **live** — the VM runs on the board behind the Board VM protocol; the host
-  uploads a module over USB-UART and runs it, with no reflash;
-* **embedded** — the same VM and the same module bytes are compiled into the
-  firmware image and run at boot or on command.
+There is one VM (`board-vm-runtime`). The experiment deploys it in two
+places:
+
+* **live**: the VM runs on the board behind the Board VM protocol. The host
+  uploads a module over the serial link and runs it, with no reflash.
+* **embedded**: the same VM and the same module bytes are compiled into the
+  firmware image and run on command.
 
 **Native ejection** removes the VM: `board-vm-eject`'s `native_c` proves the
 module safe to run without the VM's checks and emits one C function. A fourth
 build, **hand-written C** for the same behaviour, is the yardstick for how
-good the ejected code is.
+good the ejected code is. It is not a mode anyone would deploy.
 
-Every build reaches the hardware through the same six hook functions
-(`bvm_native.h`), implemented once in `sketch/bvm_bench/bench_hooks.cpp`. The
-VM's HAL calls them; native code calls them. Each hook records the Xtensa
-cycle counter on entry and exit, so all four builds are measured by the same
-instrument.
+## Boards
+
+| Board | CPU | RAM | Cycle counter | Serial | Reflash without hands |
+| --- | --- | --- | --- | --- | --- |
+| ESP32 DevKit V1 (reference) | Xtensa LX6, 240 MHz | 320 KB usable | CCOUNT | CP2102 USB-UART, 921,600 baud | esptool's reset sequence over DTR/RTS |
+| Arduino Uno R4 WiFi | Renesas RA4M1, Cortex-M4F, 48 MHz | 32 KB | DWT CYCCNT | the board's ESP32-S3 USB bridge, 115,200 baud | bootloader entry over SWD through the same bridge (see below) |
+| Raspberry Pi Pico | RP2040, Cortex-M0+, 125 MHz | 264 KB | SysTick, extended to 32 bits by its wrap interrupt | USB CDC from the bench itself | `#B` command or a 1200-baud touch into the USB bootloader, then picotool |
+
+Every board runs **byte-identical modules and the same ejected C**. The pins
+have the same numbers everywhere: pin 2 is the output and pin 4 is an input
+with its pull-up enabled and nothing attached, so it always reads HIGH and
+every trace is deterministic. On the ESP32 and the Pico these are GPIO2 and
+GPIO4 (GPIO2 is the DevKit's blue LED); on the Uno R4 they are D2 and D4.
+
+## How the code is split
+
+```
+  host (bvm-bench, Python scripts)          one serial link
+ ------------------------------------------ - - - - - - - - - - - - - -
+  core/bench_core.c   hooks, trace, wire format, run loop   (all boards)
+  firmware/           the VM: live endpoint or embedded     (all boards)
+  ejected / handwritten C                                   (all boards)
+ ------------------------------------------ core/bench_port.h
+  boards/esp32/   boards/uno_r4/   boards/pico/     (one small port each)
+```
+
+Every build reaches the hardware through the same hook functions
+(`bvm_hook_gpio_open`, `_write`, `_read`, `_close`, `bvm_hook_sleep_ms`,
+`bvm_hook_now_ms`) in `core/bench_core.c`. The VM's HAL calls them; native
+and hand-written code call them. Each hook reads the cycle counter on entry
+and exit, so all four builds are measured by the same instrument, and the
+trace format is shared.
+
+The hooks only accept pins 2 and 4, so a port's pin functions are never
+called with any other pin. A port refuses a pin mode it cannot provide (the
+RA4M1 has no pull-downs) instead of substituting a different one, and the
+hook records the refusal.
+
+A board port (`core/bench_port.h`) is a cycle counter, three pin functions,
+a delay and a millisecond clock, non-blocking serial, reset, bootloader entry,
+a panic stop (`port_panic`, called if the Board VM library itself panics) and
+a line of board facts. Adding a board means writing those and nothing else.
 
 ## Layout
 
 | Path | What it is |
 | --- | --- |
-| `host/` | `bvm-bench`: assembles the workloads (`src/workloads.rs`), ejects them, runs them on the Rust VM with a recording HAL, and drives the board over serial |
+| `host/` | `bvm-bench`: assembles the workloads (`src/workloads.rs`), ejects them, runs them on the Rust VM with a recording HAL, drives a board over serial, and resolves `usb:<vid>:<pid>` to a port |
 | `oracle.py` | Independent Python statement of what each workload must do; uses no Board VM code |
 | `handwritten/` | Hand-written C for each workload |
-| `host_check.c`, `check_host.py` | Simulated check: VM, ejected C and hand-written C traces must equal the oracle before anything is flashed |
-| `firmware/` | Rust static library: the VM behind the hooks, with the protocol endpoint (`live`) or a compiled-in module (`embedded`) |
-| `sketch/bvm_bench/` | Arduino sketch: hooks, trace buffer, and the run loop for each mode |
-| `build.sh`, `flash.sh` | Build and flash one image |
-| `bench.py` | The whole experiment: every mode and workload, then iteration latency |
-| `analyze.py` | Checks every trial against the oracle and writes `summary.md`/`summary.json` |
-| `results/` | Recorded runs: summary plus compressed raw traces |
+| `host_check.c`, `check_host.py` | Simulated check: the VM's, the ejected C's and the hand-written C's traces must equal the oracle before anything is flashed |
+| `core/` | The shared bench core and the port contract |
+| `firmware/` | Rust static library: the VM behind the hooks, with the protocol endpoint (`live`) or a compiled-in module (`embedded`); the device is built at compile time, never on a stack |
+| `boards/<board>/` | The three ports: Arduino sketches for the ESP32 and Uno R4, a Rust `no_std` binary for the Pico |
+| `build.sh`, `flash.sh` | Build and flash one image for one board |
+| `bench.py` | The whole experiment on one board: every mode and workload, then iteration latency |
+| `record_env.sh` | Toolchain versions, board identity and image hashes for a run |
+| `analyze.py` | Checks every trial against the oracle and writes `summary.md` and `summary.json` |
+| `compare.py` | Puts several boards' runs side by side, from their summaries only |
 
 ## Workloads
 
 | Name | What it does | What it isolates |
 | --- | --- | --- |
-| `mix` | 256 × (read GPIO4, 32-bit LCG + xorshift, write the top bit to GPIO2); returns the state | Interpretation cost of arithmetic and control flow |
-| `toggle` | 500 alternating writes to GPIO2 | Per-effect dispatch cost |
+| `mix` | 256 × (read pin 4, 32-bit LCG + xorshift, write the state's top bit to pin 2); returns the state | Interpretation cost of arithmetic and control flow |
+| `toggle` | 500 alternating writes to pin 2 | Per-effect dispatch cost |
 | `pulse` | 5 × (HIGH, 100 ms, LOW, 200 ms) | Whether interpretation matters when the program mostly waits |
 
-GPIO2 is the DevKit's blue LED. GPIO4 is configured `INPUT_PULLUP` with
-nothing attached, so it reads HIGH and every trace is deterministic.
+The ESP32 pilot run used 1,000 toggles; the trace of 1,000 did not fit
+beside the live VM in the Uno R4's 32 KB, so every board now uses 500.
+
+## Wire format
+
+Everything the board sends is a chunk ending in one 0x00 byte: either a
+Board VM protocol frame (live mode: COBS-encoded, with the protocol's own
+CRC-16) or a text chunk starting with `#BVM`. Every text chunk ends with a
+line `#SUM <h>`, where `h` is the 32-bit FNV-1a hash of the chunk's bytes
+before that line. `analyze.py` excludes a trial whose chunk fails its sum as
+"corrupt in transit" rather than reading a damaged trace. Every start sends
+`#BVMRESET`, so the host can tell a reset from a slow answer.
+
+Host commands are text lines, each preceded by a 0x00 byte that ends
+whatever partial frame or line a lost byte left behind:
+
+| Command | Effect |
+| --- | --- |
+| `#I` | reply with a `#BVMBOOT` chunk: board, build, mode and board facts |
+| `#T <n>` | run the compiled-in workload n times (not in live mode): one `#BVMTRACE` chunk per run, then `#BVMDONE`; a count that is not plain digits, or is over 10,000, gets `#BVMERR` instead |
+| `#R` | software reset |
+| `#B` | reset into the bootloader, where the board has one it can reach |
+
+In live mode, commands share the link with protocol frames; how the two are
+told apart is explained at the top of `core/bench_core.c`.
+
+The host is what writes a run's logs, and it refuses anything that would
+make them misleading. It uses a boot chunk only if its sum verifies (the
+boot chunk carries the CPU clock that every timing is converted with), it
+ends a collection if a board line starts with `#HOST` (the prefix of its
+own lines in the log), and it gives each collection a deadline and a size
+limit, so a board that never stops sending fails the run instead of
+hanging it.
 
 ## Running it
 
-Requirements: Rust 1.100.0, the espup Xtensa toolchain installed as
-`+bvm-esp`, arduino-cli with the ESP32 core 3.3.13, and one ESP32 DevKit V1.
+Requirements:
+
+* Rust 1.100.0 for the host tool and the Pico, with the `thumbv6m-none-eabi`
+  target and picotool on `PATH`;
+* for the ESP32: the espup Xtensa toolchain installed as `+bvm-esp`, and
+  arduino-cli with the ESP32 core 3.3.13;
+* for the Uno R4: arduino-cli with the Arduino Renesas core 1.5.3, which
+  brings its Arm GCC, OpenOCD and bossac;
+* Python 3 with no packages (the recorded runs used 3.13).
 
 ```bash
-export BVM_ESP32_TOOLS=/path/to/esp32-tools   # export-esp.sh + arduino-data
+export BVM_ESP32_TOOLS=/path/to/esp32-tools        # export-esp.sh + arduino-data
+export BVM_UNO_R4_ARDUINO=/path/to/arduino-data    # with renesas_uno installed
 export BVM_ARDUINO_CLI=/path/to/arduino-cli
 cargo +1.100.0 build --locked --offline --release --manifest-path host/Cargo.toml
 export BVM_BENCH_HOST=$CARGO_TARGET_DIR/release/bvm-bench
@@ -64,14 +147,97 @@ export BVM_BENCH_HOST=$CARGO_TARGET_DIR/release/bvm-bench
 $BVM_BENCH_HOST emit /tmp/bvm-emit
 python3 check_host.py /tmp/bvm-emit
 
-# Device stage. Back up the board's flash first (esptool read-flash).
-python3 bench.py /dev/cu.usbserial-0001 /path/to/run --trials 30 --edits 10
-python3 analyze.py /path/to/run
+# Device stage, one board at a time. Commit first: the run records the
+# commit and the number of uncommitted files when it starts.
+python3 bench.py esp32  /dev/cu.usbserial-0001 runs/esp32  --trials 30 --edits 10
+python3 bench.py uno_r4 usb:2341:1002          runs/uno_r4
+python3 bench.py pico   usb:2e8a:000a          runs/pico
+for run in runs/*; do ./record_env.sh "$run"; python3 analyze.py "$run"; done
+python3 compare.py runs/esp32 runs/pico runs/uno_r4 --out runs/compare.md
 ```
+
+`bench.py` refuses a run directory that already exists, and writes
+`meta.json` when it starts and again when it stops: the commit, the
+uncommitted files at the start, every retry, and a status of `complete` or
+`failed` with the reason.
+
+`analyze.py <run>` writes `summary.md` and `summary.json` into the run. Its
+first section is the run's status: "Complete" only when every mode and
+workload has every trial, intact and matching the oracle, the run finished,
+the source tree was clean, no stack reached its limit and every iteration
+edit was correct. Otherwise it lists each problem and exits with status 1.
+The data is still reported either way.
+
+To re-analyse a finished run with a later analyzer, give an output path
+outside it (`analyze.py <run> /elsewhere/summary.md`): a run's own summary
+is evidence and must not be replaced.
+
+`build.sh` deletes and rewrites `emit/` and `src/` in its output directory,
+so it only writes to an empty directory or one it made itself (it leaves a
+`.bvm-bench-build` marker).
+
+A full run takes 20 to 40 minutes per board, most of it flashing. Nothing
+else may use the board's USB port while it runs.
+
+### Before the first run on a board
+
+**Back up its flash.** Nothing here restores a board for you.
+
+* ESP32: `esptool read-flash 0 0x400000 esp32-backup.bin`.
+* Uno R4 WiFi: read it over SWD through the bridge with the core's OpenOCD,
+  configured as in `flash.sh`, with
+  `-c "init; halt; dump_image uno-backup.bin 0x0 0x40000; shutdown"`. Take
+  two dumps and compare them.
+* Pico: `picotool save -a pico-backup.bin` from the bootloader.
+
+**Get the bench onto the board once.** After that, every reflash is
+unattended.
+
+* ESP32: nothing to do.
+* Pico: if it runs other firmware, hold BOOTSEL while plugging it in.
+* Uno R4 WiFi: the first flash depends on what the board runs now. If its
+  firmware drives the RA4M1's own USB (it then shows up as `2341:006d`, not
+  as the bridge), hold RESET while plugging the board in, so the RA4M1 stays
+  in its bootloader and the bridge owns the connector. Asking such firmware
+  for the bootloader with a 1200-baud touch can leave macOS with a disabled
+  port until the board is replugged.
+
+### How the Uno R4 is reflashed
+
+The Uno R4 WiFi's USB connector goes to an ESP32-S3 that acts as a serial
+bridge and a CMSIS-DAP debug probe for the RA4M1. The bridge is supposed to
+reset the RA4M1 into its bootloader when the host opens it at 1200 baud. On
+our board that never reset the RA4M1. So `flash.sh` does over SWD what that
+reset would do: it halts the RA4M1, writes `0x07738135` to the backup
+register VBTBKR[0] (the bootloader's "stay" value) with PRCR unlocked, and
+resets it. Then it waits until bossac sees the SAM-BA bootloader and uploads
+with arduino-cli's touch turned off. Finally it writes the register back to 0
+over SWD and resets the RA4M1 into the new sketch: once in about a dozen
+flashes the value was still set when bossac reset the board, which then
+stayed in its bootloader instead of starting the sketch. One reflash takes
+about 13 seconds.
+
+### The Uno R4's stack
+
+The Renesas core gives the main stack 1 KB, at the top of RAM with the heap
+just below it, and nothing traps an overflow. The live VM needs more than
+that, so the Uno sketch runs the bench on its own 2 KB stack. It paints the
+bench stack and the main stack at boot and reports the deepest use it has
+seen in its board facts (`#I`):
+
+```
+stack_bytes=1024 stack_min_free=756 stack_overflow_bytes=0
+bench_stack_bytes=2048 bench_stack_used=1164
+```
+
+`stack_overflow_bytes` counts bytes written below the main stack's limit. It
+must be 0. Measured: native 728, embedded 876 and live 1,164 bytes of the
+bench stack.
 
 ## Evidence class
 
-Timing is **device-instrumented**: the ESP32 measures itself with its cycle
-counter. The pins are not observed externally, and one unit is not a
-population. Edge timing, unit-to-unit spread and energy need more boards and
-an external logic analyzer, and are reported separately when added.
+Timing is **device-instrumented**: each board measures itself with its own
+cycle counter, at the CPU clock it reports at boot. The pins are not observed
+externally, and one unit of each board is not a population. Edge timing,
+unit-to-unit spread and energy need more units and an external logic
+analyzer, and are reported separately when added.

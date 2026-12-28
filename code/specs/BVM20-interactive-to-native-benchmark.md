@@ -1,7 +1,8 @@
-# BVM20 — Interactive-to-native ESP32 benchmark
+# BVM20 — Interactive-to-native benchmark
 
-**Status:** proposed experiment protocol. ESP32 DevKit V1 is the reference
-board (see [BVM14](BVM14-board-port-contract-and-qualification.md)).
+**Status:** experiment protocol, run on three boards. ESP32 DevKit V1 is the
+reference board (see [BVM14](BVM14-board-port-contract-and-qualification.md));
+the Arduino Uno R4 WiFi and the Raspberry Pi Pico are the other two.
 **Depends on:** the locals and `u32` operations in
 [BVM02](BVM02-board-vm-bytecode-ir.md#locals-and-unsigned-integer-operations).
 
@@ -9,8 +10,8 @@ board (see [BVM14](BVM14-board-port-contract-and-qualification.md)).
 
 Board VM's claim is a workflow: develop a hardware program interactively
 against a live VM on the board, then *eject* the same program into firmware you
-can ship. This experiment asks three things about that workflow on one class of
-board:
+can ship. This experiment asks three things about that workflow, on three
+boards with different CPUs, clocks and memory sizes:
 
 1. **Interactivity.** How long does one edit-and-observe iteration take live,
    compared with rebuilding and reflashing firmware?
@@ -34,7 +35,7 @@ has no interpreter at all:
 
 | Mode | What runs on the board | How it is produced |
 | --- | --- | --- |
-| Live VM | Protocol endpoint + runtime; the host uploads the module and sends RUN | `bench live` over USB-UART |
+| Live VM | Protocol endpoint + runtime; the host uploads the module and sends RUN | `bvm-bench collect … live` over the board's serial link |
 | Embedded VM | Runtime + the exact module bytes compiled into the image; no protocol | `bench eject --embedded` |
 | Native ejection | C function generated from the module, no VM | `bench eject --native` (`board-vm-eject` `native_c`) |
 | Hand-written C | A C function a developer would write for the same behaviour | checked-in reference, not generated |
@@ -43,20 +44,41 @@ The hand-written build is a yardstick for ejection quality, not a deployment
 mode a user would choose.
 
 Every mode calls the same C hook functions for GPIO and time
-(`bvm_hook_gpio_open`, `_write`, `_read`, `_close`, `bvm_hook_sleep_ms`). The
-hooks record each effect with the Xtensa cycle counter. Instrumentation cost
-is therefore the same per effect in every mode, and the trace format is shared.
+(`bvm_hook_gpio_open`, `_write`, `_read`, `_close`, `bvm_hook_sleep_ms`,
+`bvm_hook_now_ms`). The hooks record each effect with the board's cycle
+counter. Instrumentation cost is therefore the same per effect in every mode,
+and the trace format is shared.
+
+## Boards
+
+| Board | CPU | Clock | RAM | Cycle counter |
+| --- | --- | --- | --- | --- |
+| ESP32 DevKit V1 | Xtensa LX6 | 240 MHz | 320 KB usable | CCOUNT |
+| Arduino Uno R4 WiFi | Renesas RA4M1 (Cortex-M4F) | 48 MHz | 32 KB | DWT CYCCNT |
+| Raspberry Pi Pico | RP2040 (Cortex-M0+) | 125 MHz | 264 KB | SysTick, extended to 32 bits by counting its wraps |
+
+The hooks, the trace, the wire format and the run loop are one C file
+compiled for every board. Each board supplies only a small port: the cycle
+counter, three pin functions, delay and millisecond clock, serial, reset,
+bootloader entry, a panic stop and a line of board facts. Every board runs byte-identical
+modules and the same ejected C.
+
+A port must refuse a pin mode its hardware cannot provide; it must not
+substitute another one (a floating input for a missing pull-down, say). The
+hook records the refusal and the open fails, as it would on the VM.
 
 ## Workloads
 
-All workloads use GPIO2 (the DevKit's blue LED) as output. `mix` also reads
-GPIO4, configured `INPUT_PULLUP` with nothing attached, so every read is HIGH.
-That keeps the expected trace deterministic.
+All workloads use pin 2 as output. `mix` also reads pin 4, configured as an
+input with its pull-up enabled and nothing attached, so every read is HIGH.
+That keeps the expected trace deterministic. The numbers are the same on every
+board: GPIO2 and GPIO4 on the ESP32 (GPIO2 is the DevKit's blue LED) and the
+Pico, D2 and D4 on the Uno R4 WiFi.
 
 | Name | Shape | What it isolates |
 | --- | --- | --- |
 | `mix` | 256 iterations: read GPIO4, update a 32-bit state with multiply/add/xor-shift, write the state's top bit to GPIO2. Returns the final state. | Interpretation cost of arithmetic and control flow |
-| `toggle` | 500 alternating writes to GPIO2 in a counted loop, no delays (1,000 in the ESP32 pilot; halved so the largest trace fits beside the live endpoint in the Uno R4 WiFi's 32 KB of RAM) | Per-effect dispatch cost |
+| `toggle` | 500 alternating writes to pin 2 in a counted loop, no delays (1,000 in the ESP32 pilot; halved so the largest trace fits beside the live endpoint in the Uno R4 WiFi's 32 KB of RAM) | Per-effect dispatch cost |
 | `pulse` | Five HIGH/LOW pulses with fixed delays summing to 1,500 ms | Whether interpretation matters when the program mostly waits |
 
 ## Oracles
@@ -68,37 +90,62 @@ That keeps the expected trace deterministic.
 * Every device trial must reproduce the oracle trace exactly (kind, pin,
   level, delay argument) and the return value. A trial that does not match is
   recorded as a failure, never dropped.
+* Every text chunk the board sends ends with the 32-bit FNV-1a hash of its
+  bytes. A trial whose chunk fails the hash is counted as corrupt in transit,
+  apart from oracle mismatches, and is excluded from fidelity and timing: a
+  lost digit in a timestamp would otherwise pass as a measurement.
 
 ## Measurements
 
 * **Effect region:** cycles from entry of the first hook call to exit of the
-  last hook call in a run, converted at the measured CPU clock (240 MHz). It is
-  identical in definition across modes.
+  last hook call in a run, converted at the CPU clock the board reports at
+  boot. It is identical in definition across modes and boards.
+* **Effect gap:** cycles from one hook's exit to the next hook's entry; the
+  median per trial. It is the work done between two effects, in cycles, so it
+  compares across boards with different clocks.
 * **Call region:** cycles around the whole run call on the device. For live
   runs this starts when the RUN frame is handed to the device and ends when
   the report is encoded, so it includes per-run validation and protocol work.
 * **Transition gap:** for `pulse`, cycles from a sleep hook's return to the
   next write hook's entry.
-* **Footprint:** application image bytes, static DRAM/IRAM from the linked ELF
-  section sizes, the ejected function's symbol size, and free heap at start.
+* **Footprint:** application image bytes and static RAM, from the linked
+  image's section sizes, for every image a run flashes.
+* **Stack:** on boards whose stack is small (the Uno R4 WiFi's main stack is
+  1 KB and nothing traps an overflow), the deepest stack use, measured by
+  painting the stack at boot and reported with the board facts. A run whose
+  stack ever went past its limit is invalid. The Uno R4 WiFi runs the bench
+  on its own painted 2 KB stack, since the live VM needed more than the 1 KB
+  main stack; the main stack is still painted and reported.
 * **Iteration latency:** host wall-clock time from "parameter edited" to
   "result reported by the board" for ten distinct edits per mode. Live: build
   module, upload, run. Embedded/native: build module, eject, compile, flash,
   reboot, run. Compiles are incremental after a warm-up build.
 
 Each timing cell is 30 trials in one boot session unless stated. We report
-median, interquartile range, minimum and maximum. All trials, including
-failures, go into the raw CSV.
+median, interquartile range, minimum and maximum. Everything the board sent,
+including failures, is kept unfiltered in the run directory, with the source
+commit and the list of uncommitted files recorded when the run starts, and
+the run's status (complete, or failed and why) when it stops.
+
+The analysis reports a run as complete only when every mode and workload has
+every trial, intact and matching the oracle; the run finished; the source
+tree was clean at the start; no stack reached its limit; and every iteration
+edit was correct. Otherwise it lists each problem and exits with an error.
+Only complete runs are reported as results.
+
+The ESP32 pilot run (2026-12-27) used 1,000 toggles and an earlier version
+of the instrumentation, so its numbers are reported separately and not mixed
+with later runs.
 
 ## Evidence classes
 
 Results are labelled with exactly one of:
 
 * **simulated** — host runs with fake HALs (oracle agreement, ejector tests);
-* **device-instrumented** — the ESP32 measuring itself with its cycle counter;
+* **device-instrumented** — a board measuring itself with its cycle counter;
 * **physically observed** — an operator or an external instrument.
 
-This experiment's first run uses one unit and device-instrumented timing only.
+Each board's runs use one unit and device-instrumented timing only.
 Claims about electrical edge timing, unit-to-unit variation and energy need
 additional units and an external logic analyzer. Those results must be
 labelled separately when added.
@@ -135,7 +182,9 @@ benchmark workloads are finite, and the oracle checks their termination.
 
 ## Reproduction
 
-Everything needed is under `code/fixtures/board-vm/esp32-bench/`: workloads,
-oracle, ejector invocation, firmware sketch, host tool, analysis script, and
-the raw results of each recorded run with the toolchain versions and image
-hashes that produced them.
+Everything needed is under `code/fixtures/board-vm/esp32-bench/` (named for
+the first board; it covers all three): workloads, oracle, ejector invocation,
+the shared bench core, the three board ports, the host tool, the run,
+analysis and comparison scripts, and its README's procedure for backing up,
+flashing and running each board. Each run directory holds everything the
+board sent, the toolchain versions and image hashes, and its summary.
