@@ -14,18 +14,18 @@
   "dependencies": {
     "@coding-adventures/atbash-cipher": "file:../../../packages/typescript/atbash-cipher",
     "@coding-adventures/caesar-cipher": "file:../../../packages/typescript/caesar-cipher",
-    "@coding-adventures/lattice-transpiler": "file:../../../packages/typescript/lattice-transpiler",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@coding-adventures/vite-plugin-lattice": "file:../../../packages/typescript/vite-plugin-lattice",
     "@testing-library/jest-dom": "^6.0.0",
     "@testing-library/react": "^16.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^6.0.0",
     "@vitest/coverage-v8": "^4.1.11",
-    "jsdom": "^25.0.0",
+    "jsdom": "^31.1.0",
     "typescript": "~5.7.0",
     "vite": "^8.0.0",
     "vitest": "^4.1.11",

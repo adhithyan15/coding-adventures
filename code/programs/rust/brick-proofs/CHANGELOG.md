@@ -89,3 +89,37 @@ A re-review reached `validated` three ways; each is closed and has a test that f
   `elapsed() < 3 s`. That bound failed on a macOS runner in a debug build at 3.002 s for the linear
   scan. Each now times the scan at n and 8n (best of 5) and requires a ratio under 32. Locally the
   linear scan measures 7–10× and a deliberately quadratic rescan 72×.
+
+## Unreleased (B14, #21575)
+
+- New brick `vga-timing` (contract, receipt, three parameter sets, five model sabotages), registered
+  in `bricks::all()`; adds the `hnl-bricks-io` path dependency.
+- `kit`: `Rung` (`tested`, `exhaustive`, `checked`; no `bounded`), `PatternPart` and the default
+  trait method `pattern()`.  `conform`: row 6b reports each part of the pattern and the weakest
+  rung (a part that fails is `pattern-failed`); part 1 is derived from the receipt rows.
+- `conform`: the `spec` digest of a `kind reset` row binds the model source and the initial state.
+- `conform --chip` judges each cited brick among all registered bricks (the committed lock pins all).
+- Tests that assumed one brick (`test_chip`, `test_cli`, `test_conform`, `test_independence`,
+  `test_index`) now expect two; new `tests/test_vga_timing.rs`.
+
+### B14 round 2
+
+- Third twin `8 x 5` (a power-of-two line, no back porch, front porches); sixth sabotage
+  `out-of-range-no-wrap` (only the every-state claims are run for it; the step claim under the
+  invariant accepts it, asserted in `tests/test_vga_timing.rs`).
+- `BrickProof::time_dependent()`: row 6b is declared, never opt-in; a declared brick with no
+  parts, or parts without the declaration, is `pattern-failed`.  Only parts 2 and 3 are accepted,
+  part 2 at most `exhaustive`, part 3 at most `tested`.  Part 1 prints "from every state" only with
+  the rows that earn it, else "under the invariant".
+- Part 2 also reads the porches and the picture off the machine's waveform and enumerates every
+  state of each registered set (the next `h` below `h_total`; the next `v` below `v_total` at a
+  line end).  Part 3 says it starts from the all-ones state.
+- A `kind reset` row that matches no registered set is a `spec-digest` failure.
+
+### B14 coordinator follow-up (after the round-2 re-review)
+
+- `BrickProof::time_dependent()` no longer has a default. Every brick (and every test double)
+  now answers it explicitly, so a new time-dependent brick cannot skip row 6b by staying silent.
+  `ripple-adder` declares `false`.
+- The part-1 failure reason now says "checked by SAT", not "proved by SAT". The evidence ladder
+  never says "proved".

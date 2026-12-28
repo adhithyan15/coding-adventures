@@ -9,9 +9,10 @@ use chief_of_staff_host_runtime::{
     AgentPackageRuntime, DenoLaunchPlan, PackageKeyType, PackageKeyring, TrustedPackageKey,
 };
 use chief_of_staff_process_supervisor::{
-    DenyHostLaunchBindings, HostLaunchBindingProvider, HostProgram, LaunchBindingProviderError,
-    MonotonicClock, ProcessHostSupervisor, ProcessSupervisorConfig, ProcessSupervisorError,
-    RequestBudget, SessionIdSource, SystemMonotonicClock,
+    DenyHostLaunchBindings, FrameBudget, HostLaunchBindingProvider, HostProgram,
+    LaunchBindingProviderError, MonotonicClock, Pacer, ProcessHostSupervisor,
+    ProcessSupervisorConfig, ProcessSupervisorError, RequestBudget, SessionIdSource,
+    SystemMonotonicClock, ThreadPacer,
 };
 use chief_of_staff_secure_host_channel::SessionId;
 use chief_of_staff_service_reconciler::{HostSupervisor, SupervisorObservation, SupervisorPhase};
@@ -180,6 +181,7 @@ fn package_digest(path: &Path) -> [u8; 32] {
         "DATA_PLANE",
         "EXIT_BEFORE_READY",
         "FLOOD",
+        "HEARTBEAT_FLOOD",
         "IGNORE_TERMINATE",
         "NEVER_READY",
         "ORPHAN",
@@ -325,6 +327,7 @@ fn assert_refused_before_launch(package: &TestPackage, expected: ProcessSupervis
         probe.clone(),
         Arc::new(generate_identity_keypair()),
         Arc::new(TestClock::default()),
+        Arc::new(ThreadPacer),
         Box::new(CountingSessions(probe.sessions.clone(), TestSessions(0))),
     );
 
@@ -412,6 +415,7 @@ fn new_supervisor_with_bindings(
         bootstrap_timeout,
         graceful_timeout,
         Arc::new(TestClock::default()),
+        Arc::new(ThreadPacer),
     )
 }
 
@@ -429,6 +433,7 @@ fn new_supervisor_with_clock(
         bootstrap_timeout,
         graceful_timeout,
         clock,
+        Arc::new(ThreadPacer),
     )
 }
 
@@ -439,6 +444,7 @@ fn new_supervisor_full(
     bootstrap_timeout: Duration,
     graceful_timeout: Duration,
     clock: Arc<dyn MonotonicClock>,
+    pacer: Arc<dyn Pacer>,
 ) -> ProcessHostSupervisor {
     let program = HostProgram::new(
         env!("CARGO_BIN_EXE_process-supervisor-test-child"),
@@ -453,6 +459,7 @@ fn new_supervisor_full(
         launch_bindings,
         identity,
         clock,
+        pacer,
         Box::new(TestSessions(0)),
     )
 }
@@ -976,6 +983,8 @@ fn a_response_the_worker_cannot_deliver_ends_its_host() {
         thread::sleep(Duration::from_millis(10));
     };
     assert_eq!(error, ProcessSupervisorError::Control);
+    // The host was ready before it sent a request: not a launch failure.
+    assert!(!supervisor.launch_failed(registration.host_name()));
     assert!(matches!(
         supervisor.inspect(&registration).unwrap(),
         SupervisorObservation::Instance(instance)
@@ -1144,6 +1153,7 @@ fn a_host_that_never_becomes_ready_is_ended() {
         }
     };
     assert_eq!(error, ProcessSupervisorError::BootstrapTimeout);
+    assert!(supervisor.launch_failed(registration.host_name()));
     // Killed. On Unix a killed process has a signal, not an exit code; on
     // Windows `Child::kill` is `TerminateProcess(handle, 1)`, so the code is
     // the 1 it was ended with. A host cannot exit 1 by itself here: it never
@@ -1294,11 +1304,34 @@ fn bootstrap_timeout_and_oversized_record_are_cleaned_up() {
         let keyring = Arc::new(keyring());
         let identity = Arc::new(generate_identity_keypair());
         let mut supervisor = new_supervisor(keyring, identity, timeout, Duration::from_millis(100));
-        assert_eq!(supervisor.start(&registration), Err(expected));
-        assert_eq!(
-            supervisor.inspect(&registration).unwrap(),
-            SupervisorObservation::Absent
+        // `start` does not wait for the hello (issue 22138): the failure is
+        // found by a later `inspect`, and the host is then Exited, with no
+        // exit code, as a failed launch.
+        supervisor.start(&registration).unwrap();
+        assert_eq!(await_error(&mut supervisor, &registration), expected);
+        assert!(supervisor.launch_failed(registration.host_name()));
+        let exited = await_phase(
+            &mut supervisor,
+            &registration,
+            SupervisorPhase::Exited { exit_code: None },
         );
+        assert_eq!(exited.process_id(), None);
+        assert_no_pumps_soon(&supervisor);
+    }
+}
+
+/// Refresh until the supervisor reports why it ended the host.
+fn await_error(
+    supervisor: &mut ProcessHostSupervisor,
+    registration: &HostRegistration,
+) -> ProcessSupervisorError {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Err(error) = supervisor.inspect(registration) {
+            return error;
+        }
+        assert!(Instant::now() < deadline, "the host was never ended");
+        thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -1331,6 +1364,7 @@ fn wrong_ready_and_exit_before_ready_fail_closed() {
         loop {
             if let Err(error) = supervisor.inspect(&registration) {
                 assert_eq!(error, expected);
+                assert!(supervisor.launch_failed(registration.host_name()));
                 break;
             }
             assert!(Instant::now() < deadline, "failure was not observed");
@@ -1361,12 +1395,8 @@ fn graceful_timeout_hard_kills_and_drop_reaps() {
     await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
     let started = Instant::now();
     supervisor.stop(registration.host_name()).unwrap();
+    await_exited(&mut supervisor, &registration);
     assert!(started.elapsed() >= Duration::from_millis(90));
-    assert!(matches!(
-        supervisor.inspect(&registration).unwrap(),
-        SupervisorObservation::Instance(ref instance)
-            if matches!(instance.phase(), SupervisorPhase::Exited { .. })
-    ));
 
     let second = TestPackage::new("drop", None);
     let second_registration = second.registration("drop-host");
@@ -1576,9 +1606,10 @@ fn a_host_just_answered_after_a_long_request_is_not_stale() {
     supervisor.stop(registration.host_name()).unwrap();
 }
 
-/// A clock that panics, but only on a host's pump thread. The pump calls it
-/// when it answers a request itself (here: one over budget), so this injects
-/// a pump panic through a collaborator the supervisor already takes.
+/// A clock that panics, but only on a host's pump thread. The pump reads it
+/// to charge each frame to the frame budget (and to stamp an answer it sends
+/// itself), so this injects a pump panic through a collaborator the
+/// supervisor already takes.
 #[derive(Default)]
 struct PumpPanickingClock(TestClock);
 
@@ -1682,6 +1713,7 @@ fn a_hard_killed_host_leaves_no_pump() {
     await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
     assert_eq!(supervisor.running_host_pumps(), 1);
     supervisor.stop(registration.host_name()).unwrap();
+    await_exited(&mut supervisor, &registration);
     assert_no_pumps_soon(&supervisor);
 }
 
@@ -1765,4 +1797,352 @@ fn a_manifest_tier_at_the_signing_keys_ceiling_still_spawns() {
     supervisor.start(&registration).unwrap();
     await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
     supervisor.stop(registration.host_name()).unwrap();
+}
+
+/// Issue 22138: the daemon calls the supervisor under one lock that every API
+/// request and tick also needs. Starting a host that never says hello must not
+/// keep that lock: here the lock is taken for a query while such a host is
+/// still within its bootstrap timeout.
+#[test]
+fn a_silent_host_does_not_hold_the_supervisors_lock() {
+    let bootstrap_timeout = Duration::from_secs(60);
+    let package = TestPackage::new("silent-lock", Some("SILENT_BOOTSTRAP"));
+    let registration = package.registration("silent-lock-host");
+    let supervisor = Arc::new(Mutex::new(new_supervisor(
+        Arc::new(keyring()),
+        Arc::new(generate_identity_keypair()),
+        bootstrap_timeout,
+        Duration::from_secs(1),
+    )));
+    let (locked, started_locking) = std::sync::mpsc::channel();
+    let began = Instant::now();
+    let starter = {
+        let supervisor = Arc::clone(&supervisor);
+        let registration = registration.clone();
+        thread::spawn(move || {
+            let mut supervisor = supervisor.lock().unwrap();
+            locked.send(()).unwrap();
+            supervisor.start(&registration).unwrap();
+        })
+    };
+    started_locking.recv().unwrap();
+    let observed = supervisor.lock().unwrap().inspect(&registration).unwrap();
+    // Far under the bootstrap timeout, and under the ten seconds the silent
+    // child lives, with room for a loaded CI machine to verify and spawn.
+    assert!(
+        began.elapsed() < Duration::from_secs(5),
+        "the lock was held"
+    );
+    assert!(matches!(
+        observed,
+        SupervisorObservation::Instance(instance)
+            if instance.phase() == SupervisorPhase::Starting
+    ));
+    starter.join().unwrap();
+    // Stopping it needs no handshake either: it is killed at once.
+    let mut supervisor = supervisor.lock().unwrap();
+    supervisor.stop(registration.host_name()).unwrap();
+    assert!(matches!(
+        supervisor.inspect(&registration).unwrap(),
+        SupervisorObservation::Instance(instance)
+            if instance.phase() == (SupervisorPhase::Exited { exit_code: None })
+    ));
+}
+
+/// A stop the operator asked for is not a failed launch, even when it lands
+/// before the handshake, where the host is killed at once.
+#[test]
+fn a_stop_before_the_handshake_is_not_a_launch_failure() {
+    let package = TestPackage::new("stop-early", Some("SILENT_BOOTSTRAP"));
+    let registration = package.registration("stop-early-host");
+    let mut supervisor = new_supervisor(
+        Arc::new(keyring()),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(60),
+        Duration::from_secs(1),
+    );
+    supervisor.start(&registration).unwrap();
+    let SupervisorObservation::Instance(instance) = supervisor.inspect(&registration).unwrap()
+    else {
+        panic!("the host is gone");
+    };
+    let pid = instance.process_id().unwrap();
+
+    supervisor.stop(registration.host_name()).unwrap();
+    assert!(!supervisor.launch_failed(registration.host_name()));
+    assert!(matches!(
+        supervisor.inspect(&registration).unwrap(),
+        SupervisorObservation::Instance(instance)
+            if matches!(instance.phase(), SupervisorPhase::Exited { .. })
+    ));
+    assert!(!supervisor.launch_failed(registration.host_name()));
+    assert_reaped(pid);
+    assert_no_pumps_soon(&supervisor);
+}
+
+#[test]
+fn stop_returns_at_once_and_a_later_inspect_kills_a_host_that_ignores_it() {
+    let graceful = Duration::from_secs(2);
+    let package = TestPackage::new("stop-later", Some("IGNORE_TERMINATE"));
+    let registration = package.registration("stop-later-host");
+    let mut supervisor = new_supervisor(
+        Arc::new(keyring()),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(3),
+        graceful,
+    );
+    supervisor.start(&registration).unwrap();
+    let running = await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
+    let pid = running.process_id().unwrap();
+
+    let asked = Instant::now();
+    supervisor.stop(registration.host_name()).unwrap();
+    supervisor.stop(registration.host_name()).unwrap();
+    assert!(asked.elapsed() < graceful / 2, "stop waited for the host");
+    assert!(matches!(
+        supervisor.inspect(&registration).unwrap(),
+        SupervisorObservation::Instance(instance)
+            if instance.phase() == SupervisorPhase::Stopping
+    ));
+    // Asked to stop is not gone: a corrupt-record repair must wait (D18R R2d).
+    assert!(supervisor.is_active(registration.host_name()).unwrap());
+    // A stopping host is not a started one.
+    assert_eq!(
+        supervisor.start(&registration),
+        Err(ProcessSupervisorError::StillStopping)
+    );
+
+    let exited = await_phase(
+        &mut supervisor,
+        &registration,
+        SupervisorPhase::Exited {
+            exit_code: if cfg!(windows) { Some(1) } else { None },
+        },
+    );
+    assert!(asked.elapsed() >= graceful, "killed before its time");
+    assert_eq!(exited.process_id(), None);
+    assert!(!supervisor.is_active(registration.host_name()).unwrap());
+    assert_reaped(pid);
+    assert_no_pumps_soon(&supervisor);
+}
+
+/// The process is gone, not merely dead: a zombie would still be signalable.
+#[cfg(unix)]
+fn assert_reaped(pid: u32) {
+    // SAFETY: signal 0 only checks that the process exists.
+    let found = unsafe { libc::kill(pid as libc::pid_t, 0) };
+    assert_eq!(found, -1, "process {pid} was left behind");
+}
+
+#[cfg(not(unix))]
+fn assert_reaped(_pid: u32) {}
+
+#[test]
+fn dropping_the_supervisor_ends_starting_and_stopping_hosts() {
+    // The daemon's shutdown drops the supervisor. A host still bootstrapping,
+    // or asked to stop and not yet reaped, must not survive it.
+    let silent = TestPackage::new("drop-silent", Some("SILENT_BOOTSTRAP"));
+    let silent_host = silent.registration("drop-silent-host");
+    let stubborn = TestPackage::new("drop-stubborn", Some("IGNORE_TERMINATE"));
+    let stubborn_host = stubborn.registration("drop-stubborn-host");
+    let mut supervisor = new_supervisor(
+        Arc::new(keyring()),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(60),
+        Duration::from_secs(60),
+    );
+    supervisor.start(&silent_host).unwrap();
+    supervisor.start(&stubborn_host).unwrap();
+    let stubborn_pid = await_phase(&mut supervisor, &stubborn_host, SupervisorPhase::Running)
+        .process_id()
+        .unwrap();
+    let SupervisorObservation::Instance(instance) = supervisor.inspect(&silent_host).unwrap()
+    else {
+        panic!("the silent host is gone");
+    };
+    let silent_pid = instance.process_id().unwrap();
+    supervisor.stop(stubborn_host.host_name()).unwrap();
+
+    let began = Instant::now();
+    drop(supervisor);
+    assert!(began.elapsed() < Duration::from_secs(5), "shutdown waited");
+    assert_reaped(silent_pid);
+    assert_reaped(stubborn_pid);
+}
+
+/// Hold one request in flight on a fake clock, move the clock by `elapsed`,
+/// and return the clock's reading with the liveness the host is reported with.
+/// The clock reads 1 when the request arrives.
+fn liveness_of_a_held_request(
+    label: &str,
+    max_in_flight: Duration,
+    elapsed: Duration,
+) -> (u64, u64) {
+    let package = TestPackage::new(label, Some("ONE_REQUEST"));
+    let registration = package.registration("held-host");
+    let dispatcher = Arc::new(GatedDispatcher {
+        gated_host: "held-host",
+        released: Mutex::new(false),
+        release: std::sync::Condvar::new(),
+        inner: TestDataPlaneDispatcher::default(),
+    });
+    let clock = Arc::new(ManualClock(AtomicU64::new(1)));
+    let mut supervisor = new_supervisor_with_clock(
+        Arc::new(keyring()),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(2),
+        Duration::from_secs(2),
+        clock.clone(),
+    )
+    .with_data_plane_dispatcher(dispatcher.clone())
+    .with_max_in_flight(max_in_flight);
+    supervisor.start(&registration).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !supervisor
+        .data_plane_request_in_flight(registration.host_name())
+        .unwrap()
+    {
+        assert!(Instant::now() < deadline, "no request arrived");
+        thread::sleep(Duration::from_millis(10));
+    }
+    clock
+        .0
+        .fetch_add(elapsed.as_nanos() as u64, Ordering::SeqCst);
+    let SupervisorObservation::Instance(instance) = supervisor.inspect(&registration).unwrap()
+    else {
+        panic!("the host is gone");
+    };
+    assert_eq!(instance.phase(), SupervisorPhase::Running);
+    let reading = (clock.now_ns(), instance.last_heartbeat_ns().unwrap());
+    dispatcher.open();
+    supervisor.stop(registration.host_name()).unwrap();
+    reading
+}
+
+#[test]
+fn a_request_pending_past_the_bound_stops_counting_as_liveness() {
+    // Issue 22506: a dispatch that never returns kept its host "Running" for
+    // good. Past the bound, liveness stays where the bound ran out, so it
+    // ages like any silent host's and the reconciler sees it go stale.
+    let bound = Duration::from_secs(60);
+    let max_age_ns = Duration::from_secs(15).as_nanos() as u64;
+    let (now, heartbeat) = liveness_of_a_held_request("wedged", bound, Duration::from_secs(3600));
+    assert_eq!(heartbeat, 1 + bound.as_nanos() as u64);
+    assert!(now - heartbeat > max_age_ns, "a wedged host is not stale");
+}
+
+#[test]
+fn a_request_within_the_bound_keeps_counting_as_liveness() {
+    // Exactly at the bound is still within it.
+    let bound = Duration::from_secs(60);
+    let (now, heartbeat) = liveness_of_a_held_request("slow", bound, bound);
+    assert_eq!(heartbeat, now);
+}
+
+/// A pacer that sleeps for no time: it moves the fake clock by what it was
+/// asked to wait.
+struct ClockPacer {
+    clock: Arc<ManualClock>,
+    pauses: AtomicU64,
+}
+
+impl Pacer for ClockPacer {
+    fn pause(&self, duration: Duration) {
+        self.pauses.fetch_add(1, Ordering::SeqCst);
+        self.clock
+            .0
+            .fetch_add(duration.as_nanos() as u64, Ordering::SeqCst);
+    }
+}
+
+fn paced_supervisor(budget: FrameBudget) -> (ProcessHostSupervisor, Arc<ClockPacer>) {
+    let clock = Arc::new(ManualClock(AtomicU64::new(1)));
+    let pacer = Arc::new(ClockPacer {
+        clock: clock.clone(),
+        pauses: AtomicU64::new(0),
+    });
+    let supervisor = new_supervisor_full(
+        Arc::new(keyring()),
+        Arc::new(TestLaunchBindings),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(2),
+        Duration::from_secs(2),
+        clock,
+        pacer.clone(),
+    )
+    .with_frame_budget(budget);
+    (supervisor, pacer)
+}
+
+#[test]
+fn a_host_sending_heartbeats_over_its_frame_budget_is_paced() {
+    // Issue 22506: heartbeats were never charged, so a host could have them
+    // decrypted as fast as it could write them. Ready, one heartbeat and then
+    // forty more are 42 frames; four come out of the full bucket and each of
+    // the other 38 waits for its token.
+    let package = TestPackage::new("beats", Some("HEARTBEAT_FLOOD"));
+    let registration = package.registration("beats-host");
+    let (mut supervisor, pacer) = paced_supervisor(FrameBudget {
+        burst: 4,
+        per_second: 1000,
+    });
+    supervisor.start(&registration).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while supervisor.paced_frames(registration.host_name()).unwrap() < 38 {
+        supervisor.inspect(&registration).unwrap();
+        assert!(Instant::now() < deadline, "the flood was never paced");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        supervisor.paced_frames(registration.host_name()).unwrap(),
+        38
+    );
+    assert!(pacer.pauses.load(Ordering::SeqCst) >= 38);
+    // Paced, not punished: the host is still there.
+    await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
+    supervisor.stop(registration.host_name()).unwrap();
+}
+
+#[test]
+fn a_host_within_its_frame_budget_is_never_paced() {
+    let package = TestPackage::new("polite", Some("FLOOD"));
+    let registration = package.registration("polite-host");
+    let (supervisor, pacer) = paced_supervisor(FrameBudget::DEFAULT);
+    let mut supervisor =
+        supervisor.with_data_plane_dispatcher(Arc::new(TestDataPlaneDispatcher::default()));
+    supervisor.start(&registration).unwrap();
+    let result = package.path.join("FLOOD_RESULT");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !result.exists() {
+        supervisor.inspect(&registration).unwrap();
+        assert!(Instant::now() < deadline, "timed out waiting for the host");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        supervisor.paced_frames(registration.host_name()).unwrap(),
+        0
+    );
+    assert_eq!(pacer.pauses.load(Ordering::SeqCst), 0);
+    supervisor.stop(registration.host_name()).unwrap();
+}
+
+#[test]
+fn stopping_a_paced_host_ends_it_and_its_pump() {
+    // One token and no refill: Ready is read, the heartbeat waits for good.
+    let package = TestPackage::new("held-back", None);
+    let registration = package.registration("held-back-host");
+    let (mut supervisor, _pacer) = paced_supervisor(FrameBudget {
+        burst: 1,
+        per_second: 0,
+    });
+    supervisor.start(&registration).unwrap();
+    await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while supervisor.paced_frames(registration.host_name()).unwrap() == 0 {
+        assert!(Instant::now() < deadline, "the pump never waited");
+        thread::sleep(Duration::from_millis(10));
+    }
+    supervisor.stop(registration.host_name()).unwrap();
+    await_exited(&mut supervisor, &registration);
+    assert_no_pumps_soon(&supervisor);
 }

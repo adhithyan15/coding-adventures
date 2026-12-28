@@ -157,10 +157,16 @@ fn the_real_indexes_are_current() {
     assert_eq!(check_indexes(&real_ctx()), []);
     // the committed index files are exactly what the generator writes
     let bricks = std::fs::read_to_string(program_dir().join("src/bricks/mod.rs")).unwrap();
-    assert_eq!(bricks, render(Kind::Bricks, &set(&["ripple_adder"])));
+    assert_eq!(
+        bricks,
+        render(Kind::Bricks, &set(&["ripple_adder", "vga_timing"]))
+    );
     let models =
         std::fs::read_to_string(packages_root().join("brick-models/src/models/mod.rs")).unwrap();
-    assert_eq!(models, render(Kind::Models, &set(&["ripple_adder"])));
+    assert_eq!(
+        models,
+        render(Kind::Models, &set(&["ripple_adder", "vga_timing"]))
+    );
 }
 
 #[test]

@@ -6,6 +6,9 @@
  * imports is never loaded, so it is not listed at all, not even as 0 %. A
  * missing check must never read as a pass.
  *
+ * Node also applies its percentages to the total only, so one badly covered
+ * file can hide behind the others. Every file must meet them on its own.
+ *
  * This is a second test reporter. A reporter is just a function that reads the
  * runner's events; the `test:coverage` event carries the list of measured
  * files. We compare that list with the package's own hand-written source list
@@ -25,6 +28,9 @@ const SOURCE_DIRECTORY = "/packages/typescript/state-machine/src/";
  */
 const DECLARATION_ONLY = {};
 
+/** What every source file must reach by itself, lines and branches alike. */
+const MINIMUM_PERCENT = 95;
+
 /** The declared sources, as paths relative to `src/`. `.d.ts` files hold no code. */
 function sourceFiles() {
   return (packageConfig.files ?? [])
@@ -37,7 +43,10 @@ export default async function* coverageGuard(events) {
   for await (const event of events) {
     if (event.type === "test:coverage") {
       // Windows paths use back-slashes; compare with forward slashes only.
-      measured = event.data.summary.files.map((file) => file.path.replaceAll("\\", "/"));
+      measured = event.data.summary.files.map((file) => ({
+        ...file,
+        path: file.path.replaceAll("\\", "/"),
+      }));
     }
   }
   if (measured === null) {
@@ -53,10 +62,24 @@ export default async function* coverageGuard(events) {
     throw new Error(`coverage guard: the package's source list is empty`);
   }
   const missing = expected.filter(
-    (name) => !measured.some((path) => path.endsWith(SOURCE_DIRECTORY + name)),
+    (name) => !measured.some((file) => file.path.endsWith(SOURCE_DIRECTORY + name)),
   );
   if (missing.length > 0) {
     throw new Error(`coverage guard: not measured: ${missing.join(", ")}`);
   }
-  yield `# coverage guard: all ${expected.length} package source files were measured\n`;
+  // A figure that is absent is not at least 95 either, so it fails too.
+  const short = expected.filter((name) => {
+    const file = measured.find((entry) => entry.path.endsWith(SOURCE_DIRECTORY + name));
+    return !(
+      file.coveredLinePercent >= MINIMUM_PERCENT &&
+      file.coveredBranchPercent >= MINIMUM_PERCENT
+    );
+  });
+  if (short.length > 0) {
+    throw new Error(
+      `coverage guard: under ${MINIMUM_PERCENT} % of lines or branches: ${short.join(", ")}`,
+    );
+  }
+  yield `# coverage guard: all ${expected.length} package source files were measured, ` +
+    `each at ${MINIMUM_PERCENT} % or more\n`;
 }

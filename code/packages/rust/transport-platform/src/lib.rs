@@ -221,6 +221,26 @@ impl From<io::Error> for PlatformError {
     }
 }
 
+/// Run one non-blocking system call, asking again for as long as it reports
+/// `Interrupted` (EINTR).
+///
+/// EINTR is not a failure of the file descriptor: a signal cut the call short
+/// before it transferred anything, so repeating it cannot lose or duplicate
+/// bytes. Because the descriptors here are non-blocking, the retry cannot stall
+/// either. Every other outcome, `WouldBlock` included, is returned at once, so
+/// a persistent error cannot spin this loop.
+///
+/// `accept` needs no wrapper: the standard library already retries it on Unix.
+#[cfg(any(unix, test))]
+fn retry_interrupted<T>(mut call: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    loop {
+        match call() {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            outcome => return outcome,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AcceptedStream {
     pub stream: StreamId,
@@ -787,7 +807,7 @@ pub mod bsd {
                 .streams
                 .get_mut(&stream)
                 .ok_or(PlatformError::InvalidResource)?;
-            match state.socket.read(buffer) {
+            match retry_interrupted(|| state.socket.read(buffer)) {
                 Ok(0) => Ok(ReadOutcome::Closed),
                 Ok(n) => Ok(ReadOutcome::Read(n)),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
@@ -806,7 +826,7 @@ pub mod bsd {
                 .streams
                 .get_mut(&stream)
                 .ok_or(PlatformError::InvalidResource)?;
-            match state.socket.write(buffer) {
+            match retry_interrupted(|| state.socket.write(buffer)) {
                 Ok(0) => Ok(WriteOutcome::Closed),
                 Ok(n) => Ok(WriteOutcome::Wrote(n)),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
@@ -825,7 +845,7 @@ pub mod bsd {
                 .streams
                 .get_mut(&stream)
                 .ok_or(PlatformError::InvalidResource)?;
-            match state.socket.write_vectored(buffers) {
+            match retry_interrupted(|| state.socket.write_vectored(buffers)) {
                 Ok(0) => Ok(WriteOutcome::Closed),
                 Ok(n) => Ok(WriteOutcome::Wrote(n)),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
@@ -1184,42 +1204,46 @@ pub mod linux {
 
         fn drain_counter_fd(fd: &OwnedFd) -> Result<(), PlatformError> {
             let mut buffer = 0u64;
-            let read = unsafe {
-                libc::read(
-                    fd.as_raw_fd(),
-                    (&mut buffer as *mut u64).cast(),
-                    std::mem::size_of::<u64>(),
-                )
-            };
-            if read == -1 {
-                let error = io::Error::last_os_error();
-                if error.kind() == io::ErrorKind::WouldBlock {
-                    Ok(())
+            let outcome = retry_interrupted(|| {
+                let read = unsafe {
+                    libc::read(
+                        fd.as_raw_fd(),
+                        (&mut buffer as *mut u64).cast(),
+                        std::mem::size_of::<u64>(),
+                    )
+                };
+                if read == -1 {
+                    Err(io::Error::last_os_error())
                 } else {
-                    Err(PlatformError::from(error))
+                    Ok(())
                 }
-            } else {
-                Ok(())
+            });
+            match outcome {
+                // Nothing to drain: the counter is already zero.
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(()),
+                outcome => outcome.map_err(PlatformError::from),
             }
         }
 
         fn write_counter_fd(fd: &OwnedFd, value: u64) -> Result<(), PlatformError> {
-            let written = unsafe {
-                libc::write(
-                    fd.as_raw_fd(),
-                    (&value as *const u64).cast(),
-                    std::mem::size_of::<u64>(),
-                )
-            };
-            if written == -1 {
-                let error = io::Error::last_os_error();
-                if error.kind() == io::ErrorKind::WouldBlock {
-                    Ok(())
+            let outcome = retry_interrupted(|| {
+                let written = unsafe {
+                    libc::write(
+                        fd.as_raw_fd(),
+                        (&value as *const u64).cast(),
+                        std::mem::size_of::<u64>(),
+                    )
+                };
+                if written == -1 {
+                    Err(io::Error::last_os_error())
                 } else {
-                    Err(PlatformError::from(error))
+                    Ok(())
                 }
-            } else {
-                Ok(())
+            });
+            match outcome {
+                // The counter is full, so a wake is already pending.
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(()),
+                outcome => outcome.map_err(PlatformError::from),
             }
         }
 
@@ -1496,7 +1520,7 @@ pub mod linux {
                 .streams
                 .get_mut(&stream)
                 .ok_or(PlatformError::InvalidResource)?;
-            match state.socket.read(buffer) {
+            match retry_interrupted(|| state.socket.read(buffer)) {
                 Ok(0) => Ok(ReadOutcome::Closed),
                 Ok(n) => Ok(ReadOutcome::Read(n)),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
@@ -1515,7 +1539,7 @@ pub mod linux {
                 .streams
                 .get_mut(&stream)
                 .ok_or(PlatformError::InvalidResource)?;
-            match state.socket.write(buffer) {
+            match retry_interrupted(|| state.socket.write(buffer)) {
                 Ok(0) => Ok(WriteOutcome::Closed),
                 Ok(n) => Ok(WriteOutcome::Wrote(n)),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
@@ -1534,7 +1558,7 @@ pub mod linux {
                 .streams
                 .get_mut(&stream)
                 .ok_or(PlatformError::InvalidResource)?;
-            match state.socket.write_vectored(buffers) {
+            match retry_interrupted(|| state.socket.write_vectored(buffers)) {
                 Ok(0) => Ok(WriteOutcome::Closed),
                 Ok(n) => Ok(WriteOutcome::Wrote(n)),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
@@ -1655,24 +1679,7 @@ pub mod linux {
                 .ok_or(PlatformError::InvalidResource)?;
             let fd = state.fd.try_clone().map_err(PlatformError::from)?;
             Ok(WakeHandle::from_trigger(move || {
-                let value: u64 = 1;
-                let written = unsafe {
-                    libc::write(
-                        fd.as_raw_fd(),
-                        (&value as *const u64).cast(),
-                        std::mem::size_of::<u64>(),
-                    )
-                };
-                if written == -1 {
-                    let error = io::Error::last_os_error();
-                    if error.kind() == io::ErrorKind::WouldBlock {
-                        Ok(())
-                    } else {
-                        Err(PlatformError::from(error))
-                    }
-                } else {
-                    Ok(())
-                }
+                Self::write_counter_fd(&fd, 1)
             }))
         }
 
@@ -1765,6 +1772,30 @@ pub mod linux {
         libc::timespec {
             tv_sec: duration.as_secs().min(i64::MAX as u64) as libc::time_t,
             tv_nsec: duration.subsec_nanos() as libc::c_long,
+        }
+    }
+
+    #[cfg(test)]
+    mod counter_fd_tests {
+        use super::*;
+
+        /// The helpers against a real `eventfd`: a signal cannot be aimed at
+        /// them from here (the retry itself is tested with a scripted closure),
+        /// but their ordinary outcomes can be checked.
+        #[test]
+        fn counter_fd_helpers_write_drain_and_tolerate_would_block() {
+            let fd = EpollTransportPlatform::create_eventfd().expect("eventfd");
+            EpollTransportPlatform::write_counter_fd(&fd, 1).expect("write counter");
+            EpollTransportPlatform::drain_counter_fd(&fd).expect("drain counter");
+            // Drained already, so this read would block, which is not an error.
+            EpollTransportPlatform::drain_counter_fd(&fd).expect("drain empty counter");
+            // Filling the counter makes the next write block, likewise fine.
+            EpollTransportPlatform::write_counter_fd(&fd, u64::MAX - 1).expect("fill counter");
+            EpollTransportPlatform::write_counter_fd(&fd, 1).expect("write full counter");
+            // Any other failure still reaches the caller: `eventfd` rejects
+            // `u64::MAX` with EINVAL.
+            EpollTransportPlatform::write_counter_fd(&fd, u64::MAX)
+                .expect_err("invalid counter value");
         }
     }
 }
@@ -3459,6 +3490,33 @@ mod tests {
                     kind: CloseKind::ReadClosed
                 } if *id == stream
             )));
+        }
+    }
+
+    #[test]
+    fn retry_interrupted_retries_only_interrupted_calls() {
+        // A closure that plays back a script stands in for the system call, so
+        // no real signal is needed to produce EINTR.
+        let script = |steps: [Result<usize, io::ErrorKind>; 3]| {
+            let mut steps = steps.into_iter();
+            move || steps.next().expect("script").map_err(io::Error::from)
+        };
+
+        let mut twice_interrupted = script([
+            Err(io::ErrorKind::Interrupted),
+            Err(io::ErrorKind::Interrupted),
+            Ok(8),
+        ]);
+        assert_eq!(
+            retry_interrupted(&mut twice_interrupted).expect("retried call"),
+            8
+        );
+
+        // Anything else, `WouldBlock` included, comes back from the first call.
+        for kind in [io::ErrorKind::WouldBlock, io::ErrorKind::BrokenPipe] {
+            let mut failing = script([Err(kind), Ok(8), Ok(8)]);
+            let error = retry_interrupted(&mut failing).expect_err("not retried");
+            assert_eq!(error.kind(), kind);
         }
     }
 

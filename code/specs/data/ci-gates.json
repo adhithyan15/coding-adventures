@@ -37,6 +37,7 @@
         "code/specs/SAFEX03-rust-checked-compilation.md",
         "code/specs/SAFEX04-rust-boolean-execution.md",
         "code/specs/SAFEX05-rust-language-evidence.md",
+        "code/specs/SAFEX09-source-bound-helper-receipts.md",
         "code/specs/SAFEX10-independent-source-language-oracle.md",
         "code/specs/SAFEX13-rust-compile-diagnostics.md",
         "code/specs/SAFEX14-rust-unicode-scalar-qualification.md",
@@ -574,9 +575,6 @@
       "description": "Build-tool conformance corpus and execution contract validation.",
       "packages": [
         "go/programs/build-tool",
-        "java/programs/build-tool",
-        "kotlin/programs/build-tool",
-        "dart/programs/build-tool",
         "ocaml/programs/build-tool"
       ],
       "paths": [
@@ -585,12 +583,7 @@
         "code/specs/build-plan-v1.md",
         "code/scripts/build_tool_conformance.py",
         "code/scripts/build_tool_conformance_execution.py",
-        "code/scripts/tests/test_build_tool_conformance_*.py",
-        "code/programs/go/build-tool/**",
-        "code/programs/java/build-tool/**",
-        "code/programs/kotlin/build-tool/**",
-        "code/programs/dart/build-tool/**",
-        "code/programs/ocaml/build-tool/**"
+        "code/scripts/tests/test_build_tool_conformance_*.py"
       ]
     },
     "contracts-build-tool-source-registry": {
@@ -777,6 +770,36 @@
         "code/grammars/strace/**",
         "code/scripts/tests/test_assert_kiln_sandbox_tests.py",
         ".github/workflows/kiln-sandbox.yml"
+      ]
+    },
+    "contracts-build-tool-java-conformance": {
+      "scope": "step",
+      "description": "Native Java build-tool adapter against the shared build-tool conformance corpus.",
+      "packages": [
+        "java/programs/build-tool"
+      ],
+      "paths": [
+        "code/programs/java/build-tool/**"
+      ]
+    },
+    "contracts-build-tool-kotlin-conformance": {
+      "scope": "step",
+      "description": "Native Kotlin build-tool adapter against the shared build-tool conformance corpus.",
+      "packages": [
+        "kotlin/programs/build-tool"
+      ],
+      "paths": [
+        "code/programs/kotlin/build-tool/**"
+      ]
+    },
+    "contracts-build-tool-dart-conformance": {
+      "scope": "step",
+      "description": "Native Dart build-tool adapter against the shared build-tool conformance corpus.",
+      "packages": [
+        "dart/programs/build-tool"
+      ],
+      "paths": [
+        "code/programs/dart/build-tool/**"
       ]
     }
   }

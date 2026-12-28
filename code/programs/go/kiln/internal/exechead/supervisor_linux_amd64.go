@@ -416,6 +416,13 @@ func (s *Supervisor) runReceiver() {
 	}
 	s.startWriter(killable)
 	s.lfd.Store(int32(lfd))
+	// Abort may have run while receiveListener was waiting, when there was
+	// no descriptor to close. Publish first, then re-check: either this
+	// closes the late listener or a concurrent Abort closes the published
+	// one. An aborted receive loop must not leave an unanswered listener.
+	if s.aborted.Load() {
+		s.closeListener()
+	}
 	s.mu.Lock()
 	s.received = true
 	s.mu.Unlock()
@@ -932,6 +939,7 @@ func (s *Supervisor) groupFor(tgid int, id uint64, first bool, tid int) (*group,
 		// has been alive throughout, so the pidfd names that very process.
 		if !s.valid(id) {
 			syscall.Close(pfd)
+			s.dropUnbound(first)
 			return nil, false
 		}
 	}
@@ -962,6 +970,7 @@ func (s *Supervisor) groupFor(tgid int, id uint64, first bool, tid int) (*group,
 		stillValid := s.valid(id)
 		s.mu.Lock()
 		if !stillValid {
+			s.dropUnbound(first)
 			return nil, false
 		}
 		g = &group{tgid: tgid, pidfd: -1, tainted: true}
@@ -984,6 +993,19 @@ func (s *Supervisor) groupFor(tgid int, id uint64, first bool, tid int) (*group,
 		}
 	}
 	return g, true
+}
+
+// dropUnbound counts a notification that stopped being valid while its group
+// was being set up.  If it was the first one, the one-shot init-pidfd flag it
+// claimed is given back: nothing was bound, and the next notification (the
+// restart of the same execve) must be allowed to bind, or a later kill would
+// fall back to killing strace.  Only the processor goroutine claims the flag, so
+// giving it back races with nothing.
+func (s *Supervisor) dropUnbound(first bool) {
+	s.dropped.Add(1)
+	if first {
+		s.initBound.Store(false)
+	}
 }
 
 // pidfdState says whether the group has a pidfd and whether it has exited.  The

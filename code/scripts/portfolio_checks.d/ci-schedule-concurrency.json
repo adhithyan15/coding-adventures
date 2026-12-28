@@ -1,0 +1,14 @@
+{
+  "description": "#22497: the daily cross-OS and 6-hourly Linux scheduled builds resolve to different ci.yml concurrency groups; push, PR and dispatch groups are unchanged.",
+  "commands": [
+    [
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "code/scripts/tests",
+      "-p",
+      "test_ci_schedule_concurrency.py"
+    ]
+  ]
+}

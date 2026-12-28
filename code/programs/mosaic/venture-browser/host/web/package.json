@@ -6,7 +6,7 @@
     "test": "node --test test/VentureChromeInteraction.test.js"
   },
   "devDependencies": {
-    "jsdom": "31.1.0"
+    "jsdom": "31.3.0"
   },
   "engines": {
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"

@@ -75,6 +75,10 @@
 //! `time`. The plan says so: those rules are `Ambient`, not enforced (D18S
 //! S-P1a). An agent without the capability is **not** deterministic.
 //!
+//! Threads are ambient too: `clone` with `CLONE_THREAD` is allowed for every
+//! agent, so `thread` rules are `Ambient` and an agent without them is not
+//! single-threaded.
+//!
 //! `/proc`, `/sys`, the rest of `/dev`, the vault and every other path
 //! cannot be opened by the agent (S-I1).
 //!

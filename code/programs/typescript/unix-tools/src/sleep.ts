@@ -44,7 +44,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser } from "@coding-adventures/cli-builder";
+import { Parser, operands } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -178,7 +178,7 @@ async function main(): Promise<void> {
 
   // --- Step 3: Parse durations and compute total ---------------------------
 
-  const args = (result as { arguments: Record<string, unknown> }).arguments;
+  const args = operands(result);
   let durations = args["duration"] as string[] | string;
 
   if (typeof durations === "string") {
