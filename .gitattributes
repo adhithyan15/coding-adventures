@@ -146,3 +146,6 @@ code/specs/data/medical-shorthand/evidence/layout-repair-v2/figures/results.png 
 code/packages/rust/oct-formatter/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/oct-semantic-tokens/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/oct-parser/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/css-parser/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/lattice-parser/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/lattice-ast-to-css/CHANGELOG.d/*.md whitespace=-blank-at-eof
