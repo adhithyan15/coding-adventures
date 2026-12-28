@@ -1,54 +1,63 @@
 defmodule CodingAdventures.BoardVm do
   @moduledoc """
-  A Board VM SDK for the BEAM — in pure Elixir/Erlang.
+  A Board VM SDK for the BEAM: idiomatic Elixir and Erlang over the one
+  Board VM.
 
   Board VM is a small bytecode VM for microcontrollers (ESP32, Arduino Uno
   R4 WiFi, Raspberry Pi Pico). A host builds a program as BVM1 bytecode and
   sends it over a link using the BVM01 protocol; the board validates and
-  runs it. This package implements the host side with no native code, to
-  show that *any* language that can build bytes and open a socket can drive
-  hardware through Board VM:
+  runs it. Board VM has one implementation, in Rust, and this package
+  reaches it through a native extension built on the repository's own
+  `erl-nif-bridge`: Rust owns every byte (bytecode, validation, framing)
+  and the virtual board *is* the firmware's VM. Elixir owns what the BEAM
+  is good at:
 
-  | Layer                  | Module                                     |
-  |------------------------|--------------------------------------------|
-  | DSL (compile time)     | `CodingAdventures.BoardVm.Dsl`             |
-  | Assembler (data)       | `CodingAdventures.BoardVm.Asm`             |
-  | Bytecode               | `Op`, `Bvm1`, `Validator`, `Capability`, `Target` |
-  | Wire protocol          | `Frame`, `Payload`, `Cobs`, `Crc`, `Uleb128`, `StreamDecoder` |
-  | Session rules          | `Session`                                  |
-  | Links                  | `Transport` (`Transport.Tcp`, `Transport.Fake`) |
-  | Supervised board       | `Board`, `BoardSupervisor`                 |
-  | Virtual board          | `Sim`, `Sim.Machine`                       |
-  | BVM20 workloads        | `Workloads`                                |
+  | Layer                  | Module                                     | Bytes by |
+  |------------------------|--------------------------------------------|----------|
+  | DSL (compile time)     | `CodingAdventures.BoardVm.Dsl`             | Rust     |
+  | Assembler (data)       | `CodingAdventures.BoardVm.Asm`             | Rust     |
+  | Capability names       | `Capability`, `Target`                     | —        |
+  | Session rules          | `Session`                                  | Rust     |
+  | Stream splitting       | `StreamDecoder`                            | —        |
+  | Links                  | `Transport` (`Transport.Tcp`, `Transport.Fake`) | —   |
+  | Supervised board       | `Board`, `BoardSupervisor`                 | —        |
+  | Virtual board          | `Sim`                                      | Rust VM  |
+  | BVM20 workloads        | `Workloads`                                | Rust     |
+  | Native extension       | `Native`                                   | Rust     |
 
   Erlang reaches every runtime function by its full module atom, e.g.
   `'Elixir.CodingAdventures.BoardVm.Asm':assemble/2`.
   """
 
-  alias CodingAdventures.BoardVm.Sim.Machine
+  alias CodingAdventures.BoardVm.{Session, Sim}
 
   @doc """
-  Run a module on the virtual board's interpreter: a quick way to see what a
-  program does before a board is attached. Returns
+  Run a module on a virtual board (the Rust device and VM a real board runs,
+  with recorded pins): a quick way to see what a program does before a
+  board is attached. The module is uploaded and run over real BVM01 frames.
+  Returns
 
-  * `status` — `:halted`, `:faulted` or `:budget_exceeded`;
-  * `returns` — the returned value, as `[u32: 42]` (empty if none);
-  * `events` — what the program did to the board, oldest first, as
+  * `status`: `:halted`, `:budget_exceeded`, … from the `RUN_REPORT`, or
+    `:faulted` when the board answered with an error;
+  * `returns`: the returned value, as `[u32: 42]` (empty if none);
+  * `events`: what the program did to the board, oldest first, as
     `{:gpio_open, pin, mode}`, `{:gpio_write, pin, high?}`,
     `{:gpio_read, pin, high?}`, `{:gpio_close, pin}` and `{:sleep_ms, ms}`;
-  * `trace` — the same events as the numeric `{kind, pin, arg}` triples the
+  * `trace`: the same events as the numeric `{kind, pin, arg}` triples the
     Rust VM's `.vmtrace` files use (1 open … 5 sleep);
-  * `executed` — instructions run, including the last one;
-  * `fault` — `{reason, ip}` when `status` is `:faulted`, else `nil`.
+  * `executed`: instructions run, as the board reports it;
+  * `fault`: the board's error (`%{code:, reason:, …}`) when `status` is
+    `:faulted`, else `nil`.
 
-  Options: `:budget` (default 1,000,000 instructions) and `:read_level`
-  (`fn pin, mode -> 0 | 1 end`, the level a `gpio_read` sees).
+  Options: `:budget` (default 1,000,000 instructions) and `:inputs`
+  (`%{pin => high?}`, the levels a `gpio_read` sees; default low).
 
       iex> run = CodingAdventures.BoardVm.simulate(CodingAdventures.BoardVm.Workloads.pulse())
       iex> Enum.take(run.events, 3)
       [{:gpio_open, 2, :output}, {:gpio_write, 2, true}, {:sleep_ms, 100}]
 
-  Raises `ArgumentError` if `module` is not a BVM1 module.
+  Raises `ArgumentError` if `module` is not a binary, or if the virtual
+  board refuses to load it (not a BVM1 module, too large, or invalid).
   """
   @spec simulate(binary(), keyword()) :: map()
   def simulate(module, opts \\ [])
@@ -57,29 +66,26 @@ defmodule CodingAdventures.BoardVm do
     do: raise(ArgumentError, "not a BVM1 module: expected a binary, got #{inspect(module)}")
 
   def simulate(module, opts) do
-    case Machine.execute(module, opts) do
-      {:ok, m} ->
-        trace = Machine.events(m)
+    case Sim.run(module, opts) do
+      {:ok, %{fault: fault, events: events}} ->
+        result(:faulted, [], events, 0, Map.put(fault, :reason, Session.error_reason(fault.code)))
 
-        %{
-          status: m.status,
-          returns: m.returns,
-          events: Enum.map(trace, &event/1),
-          trace: trace,
-          executed: m.executed,
-          fault: m.fault
-        }
+      {:ok, report} ->
+        result(report.status, report.returns, report.events, report.instructions_executed, nil)
 
       {:error, reason} ->
-        raise ArgumentError, "not a BVM1 module: #{inspect(reason)}"
+        raise ArgumentError, "not a BVM1 module the board would load: #{inspect(reason)}"
     end
   end
 
-  @modes %{0 => :input, 1 => :output, 2 => :input_pullup, 3 => :input_pulldown}
-
-  defp event({1, pin, mode}), do: {:gpio_open, pin, Map.fetch!(@modes, mode)}
-  defp event({2, pin, level}), do: {:gpio_write, pin, level == 1}
-  defp event({3, pin, level}), do: {:gpio_read, pin, level == 1}
-  defp event({4, pin, _}), do: {:gpio_close, pin}
-  defp event({5, _, ms}), do: {:sleep_ms, ms}
+  defp result(status, returns, events, executed, fault) do
+    %{
+      status: status,
+      returns: returns,
+      events: events,
+      trace: Sim.trace(events),
+      executed: executed,
+      fault: fault
+    }
+  end
 end

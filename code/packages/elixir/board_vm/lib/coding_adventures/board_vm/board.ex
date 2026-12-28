@@ -36,7 +36,15 @@ defmodule CodingAdventures.BoardVm.Board do
     `{:board_link_failed, reason}`. The supervisor restarts it.
   * A program the board would refuse is refused **before** any byte is
     sent: `{:error, {:invalid_program, reason}}`, checked with the same
-    validator the board runs, against the capabilities the board reported.
+    Rust validator the board runs, against the capabilities the board
+    reported.
+
+  ## The bytes
+
+  Every frame this process sends is built, and every reply decoded, by the
+  shared Rust core through `CodingAdventures.BoardVm.Native` (see
+  `Session`). This module decides *when* to send what, which reply answers
+  which request, and when a link can no longer be trusted.
 
   ## Options
 
@@ -46,7 +54,8 @@ defmodule CodingAdventures.BoardVm.Board do
     2,000);
   * `:nonce` — a zero-arity function returning a `u32` for `HELLO` (default:
     derived from `:erlang.unique_integer/1`; the nonce correlates, it does
-    not authenticate);
+    not authenticate). A value outside `u32` stops `init` with
+    `{:bad_option, :nonce, value}` before any link opens;
   * `:min_frame_payload` — refuse a board whose `HELLO_ACK` advertises a
     smaller `max_frame_payload` (default 32). BVM01 sets no minimum, but a
     board advertising almost none would force one byte per round trip and
@@ -71,11 +80,27 @@ defmodule CodingAdventures.BoardVm.Board do
 
   use GenServer
 
-  alias CodingAdventures.BoardVm.{Bvm1, Capability, Frame, Session, Validator}
+  alias CodingAdventures.BoardVm.{Asm, Capability, Session}
 
   @default_timeout 2_000
   @default_budget 100_000
   @run_reset_vm 0x01
+
+  # Options are checked in the caller's process, so a mistyped option comes
+  # back as `{:error, {:bad_option, key, value}}` or
+  # `{:error, {:unknown_option, key}}` instead of crashing the board process
+  # (and, for load_and_run, after an upload) or being silently ignored.
+  # `:call_timeout` bounds the GenServer call itself.
+  @call_opts [:call_timeout]
+  @run_opts [
+    :reset_vm,
+    :keep_handles,
+    :background,
+    :flags,
+    :instruction_budget,
+    :time_budget_ms,
+    :call_timeout
+  ]
 
   # -- API ---------------------------------------------------------------------
 
@@ -107,11 +132,15 @@ defmodule CodingAdventures.BoardVm.Board do
   """
   def info(board), do: GenServer.call(board, :info)
 
-  @doc "`PING`. Pass `nonce: n` for the strict four-byte form."
+  @doc """
+  `PING`: is the board there and answering? Returns `:ok`.
+
+  This is the empty `PING`. BVM01 also defines a four-byte nonce form, but
+  the shared Rust host builds only the empty one, and this SDK sends only
+  frames Rust builds; the request id already ties the `PONG` to the `PING`.
+  """
   def ping(board, opts \\ []) do
-    with :ok <- check_keyword(opts),
-         :ok <- check_nonce(Keyword.get(opts, :nonce)),
-         do: call(board, {:ping, Keyword.get(opts, :nonce)}, opts)
+    with :ok <- check_opts(opts, @call_opts), do: call(board, :ping, opts)
   end
 
   @doc """
@@ -121,7 +150,7 @@ defmodule CodingAdventures.BoardVm.Board do
   def upload(board, program_id, module, opts \\ []) do
     with :ok <- check_program_id(program_id),
          :ok <- check_module(module),
-         :ok <- check_keyword(opts),
+         :ok <- check_opts(opts, @call_opts),
          do: call(board, {:upload, program_id, module}, opts)
   end
 
@@ -141,27 +170,29 @@ defmodule CodingAdventures.BoardVm.Board do
   """
   def run(board, program_id, opts \\ []) do
     with :ok <- check_program_id(program_id),
-         :ok <- check_run_opts(opts),
+         :ok <- check_run_opts(opts, @run_opts),
          do: call(board, {:run, program_id, opts}, opts)
   end
 
   @doc "`STOP` the running program. Returns `{:ok, run_report}`."
-  def stop(board, opts \\ []), do: call(board, :stop, opts)
+  def stop(board, opts \\ []) do
+    with :ok <- check_opts(opts, @call_opts), do: call(board, :stop, opts)
+  end
 
   @doc "`RESET_VM`: release every runtime resource on the board."
-  def reset_vm(board, opts \\ []), do: call(board, :reset_vm, opts)
+  def reset_vm(board, opts \\ []) do
+    with :ok <- check_opts(opts, @call_opts), do: call(board, :reset_vm, opts)
+  end
 
   @doc """
   Validate locally against what the board advertised, upload, then run.
   Options as for `run/3`, plus `:program_id` (default 1).
   """
   def load_and_run(board, module, opts \\ []) do
-    with :ok <- check_run_opts(opts), do: call(board, {:load_and_run, module, opts}, opts)
+    with :ok <- check_run_opts(opts, [:program_id | @run_opts]),
+         do: call(board, {:load_and_run, module, opts}, opts)
   end
 
-  # Run options are checked in the caller's process, so a mistyped option
-  # comes back as `{:error, {:bad_option, key, value}}` instead of crashing
-  # the board process (and, for load_and_run, after an upload).
   @run_bool_opts [:reset_vm, :keep_handles, :background]
   # Only bits 0..2 of the RUN flag byte are defined; the encoder refuses the rest.
   @run_ranges [
@@ -170,10 +201,6 @@ defmodule CodingAdventures.BoardVm.Board do
     time_budget_ms: 0..0xFFFF_FFFF
   ]
 
-  defp check_nonce(nil), do: :ok
-  defp check_nonce(n) when is_integer(n) and n in 0..0xFFFF_FFFF, do: :ok
-  defp check_nonce(n), do: {:error, {:bad_option, :nonce, n}}
-
   defp check_module(module) when is_binary(module), do: :ok
   defp check_module(module), do: {:error, {:bad_option, :module, module}}
 
@@ -181,13 +208,24 @@ defmodule CodingAdventures.BoardVm.Board do
     if Keyword.keyword?(opts), do: :ok, else: {:error, {:bad_option, :opts, opts}}
   end
 
+  defp check_opts(opts, allowed) do
+    with :ok <- check_keyword(opts), do: check_known(opts, allowed)
+  end
+
+  defp check_known(opts, allowed) do
+    case Enum.find(opts, fn {key, _} -> key not in allowed end) do
+      nil -> :ok
+      {key, _} -> {:error, {:unknown_option, key}}
+    end
+  end
+
   defp check_program_id(id) when is_integer(id) and id in 0..0xFFFF, do: :ok
   defp check_program_id(id), do: {:error, {:bad_option, :program_id, id}}
 
   # Options must be a keyword list: Keyword.get would also find a key in a
   # longer tuple such as {:flags, 1, :x}, which the checks below never see.
-  defp check_run_opts(opts) do
-    with :ok <- check_keyword(opts), do: check_run_values(opts)
+  defp check_run_opts(opts, allowed) do
+    with :ok <- check_opts(opts, allowed), do: check_run_values(opts)
   end
 
   defp check_run_values(opts) do
@@ -222,7 +260,8 @@ defmodule CodingAdventures.BoardVm.Board do
     timeout = Keyword.get(opts, :response_timeout_ms, @default_timeout)
     nonce_fun = Keyword.get(opts, :nonce, &default_nonce/0)
 
-    with {:ok, link} <- transport.connect(transport_opts),
+    with {:ok, nonce} <- check_nonce(nonce_fun.()),
+         {:ok, link} <- transport.connect(transport_opts),
          state = %{
            transport: transport,
            link: link,
@@ -233,51 +272,35 @@ defmodule CodingAdventures.BoardVm.Board do
            caps: nil,
            callable: MapSet.new()
          },
-         {:ok, state} <- handshake(state, nonce_fun.()) do
+         {:ok, state} <- handshake(state, nonce) do
       {:ok, state}
     else
       {:error, reason, state} ->
         state.transport.close(state.link)
         {:stop, {:board_link_failed, reason}}
 
+      {:error, {:bad_option, _, _} = reason} ->
+        {:stop, reason}
+
       {:error, reason} ->
         {:stop, {:board_link_failed, reason}}
     end
   end
 
-  # BVM01's error codes as atoms, so a caller can match
-  # `{:error, {:board, %{reason: :handle_not_found}}}` instead of 0x0102.
-  # The numeric `code` stays in the map; a code this table does not know
-  # (a newer board, a vendor extension) is `:unknown`.
-  @error_reasons %{
-    0x0001 => :invalid_frame,
-    0x0002 => :unsupported_version,
-    0x0003 => :unsupported_message,
-    0x0004 => :payload_too_large,
-    0x0005 => :bad_crc,
-    0x0100 => :unsupported_capability,
-    0x0101 => :resource_busy,
-    0x0102 => :handle_not_found,
-    0x0200 => :invalid_program,
-    0x0201 => :invalid_bytecode,
-    0x0202 => :stack_overflow,
-    0x0203 => :stack_underflow,
-    0x0204 => :budget_exceeded,
-    0x0300 => :storage_unavailable,
-    0x0301 => :storage_full,
-    0x0400 => :board_fault
-  }
-
-  defp reason(code), do: Map.get(@error_reasons, code, :unknown)
+  defp reason(code), do: Session.error_reason(code)
 
   defp default_nonce, do: Bitwise.band(:erlang.unique_integer([:positive]), 0xFFFF_FFFF)
 
+  # Checked before connecting, so a bad nonce function opens no link.
+  defp check_nonce(n) when is_integer(n) and n in 0..0xFFFF_FFFF, do: {:ok, n}
+  defp check_nonce(n), do: {:error, {:bad_option, :nonce, n}}
+
   defp handshake(state, nonce) do
-    with {:ok, payload, state} <- exchange(state, &Session.hello(&1, nonce), :hello_ack),
-         {:ok, hello} <- tag(Session.check_hello_ack(payload, nonce), state),
+    with {:ok, hello, state} <-
+           exchange(state, {:hello, Session.host_name(), nonce}, :hello_ack),
+         {:ok, hello} <- tag(Session.check_hello_ack(hello, nonce), state),
          :ok <- frame_room(hello, state),
-         {:ok, payload, state} <- exchange(state, &Session.caps_query/1, :caps_report),
-         {:ok, caps} <- tag(Session.check_caps_report(payload), state) do
+         {:ok, caps, state} <- exchange(state, :caps_query, :caps_report) do
       {:ok,
        %{state | hello: hello, caps: caps, callable: Capability.callable_ids(caps.capabilities)}}
     else
@@ -312,12 +335,10 @@ defmodule CodingAdventures.BoardVm.Board do
   def handle_call(:info, _from, state),
     do: {:reply, %{hello: state.hello, caps: state.caps, callable: state.callable}, state}
 
-  def handle_call({:ping, nonce}, _from, state) do
+  def handle_call(:ping, _from, state) do
     state
-    |> exchange(&Session.ping(&1, nonce), :pong)
-    |> then_check(fn payload ->
-      if nonce, do: Session.check_pong(payload, nonce), else: Session.check_empty(payload)
-    end)
+    |> exchange(:ping, :pong)
+    |> then_check(&Session.check_empty/1)
     |> finish(:recoverable)
   end
 
@@ -329,14 +350,14 @@ defmodule CodingAdventures.BoardVm.Board do
 
   def handle_call(:stop, _from, state) do
     state
-    |> exchange(&Session.stop/1, :run_report)
-    |> then_check(&Session.check_run_report/1)
+    |> exchange(:stop, :run_report)
+    |> then_check(&{:ok, &1})
     |> finish(:recoverable)
   end
 
   def handle_call(:reset_vm, _from, state) do
     state
-    |> exchange(&Session.reset_vm/1, :reset_vm)
+    |> exchange(:reset_vm, :reset_vm)
     |> then_check(&Session.check_empty/1)
     |> finish(:recoverable)
   end
@@ -364,45 +385,48 @@ defmodule CodingAdventures.BoardVm.Board do
   # -- operations ---------------------------------------------------------------
 
   # The board validates on PROGRAM_END; doing it here first turns a refused
-  # upload (fatal: the link is mid-upload) into a clean local error.
-  defp check_program(state, module) when is_binary(module) do
-    with {:ok, parsed} <- Bvm1.parse(module) do
-      Validator.validate(parsed, state.callable, state.caps.max_stack_values)
-    end
-  end
+  # upload (fatal: the link is mid-upload) into a clean local error. It is
+  # the board's own check: Rust's validator, against the ids the board
+  # advertised and its stack limit.
+  defp check_program(state, module) when is_binary(module),
+    do: Asm.validate(module, state.callable, state.caps.max_stack_values)
 
   defp check_program(_state, other), do: {:error, {:not_a_module, other}}
 
   defp do_upload(state, program_id, module) do
-    begin = Session.begin_payload(program_id, module)
-    size = max(Session.chunk_size(state.hello.max_frame_payload), 1)
-
-    with {:ok, payload, state} <-
-           exchange(state, &Session.program_begin(&1, program_id, module), :program_begin),
-         :ok <- tag_ok(Session.check_echo(:program_begin, payload, begin), state),
-         {:ok, state} <- chunks(state, program_id, module, 0, size),
-         {:ok, payload, state} <-
-           exchange(state, &Session.program_end(&1, program_id), :program_end),
-         :ok <-
-           tag_ok(Session.check_echo(:program_end, payload, %{program_id: program_id}), state) do
+    with {:ok, begin, state} <- echoed(state, {:program_begin, program_id, module}),
+         {:ok, state} <- chunks(state, program_id, module, 0),
+         {:ok, _end, state} <- echoed(state, {:program_end, program_id}) do
       {:ok, begin, state}
     end
   end
 
-  defp tag_ok(:ok, _state), do: :ok
-  defp tag_ok({:error, reason}, state), do: {:error, reason, state}
+  # One upload step whose reply must echo the request exactly.
+  defp echoed(state, request) do
+    case Session.request(state.session, request) do
+      {:ok, built, session} -> %{state | session: session} |> transact(built) |> echo(built)
+      {:error, reason} -> {:error, reason, state}
+    end
+  end
 
-  defp chunks(state, _id, module, offset, _size) when offset >= byte_size(module),
-    do: {:ok, state}
+  defp echo({:ok, body, state}, built), do: tag_body(Session.check_echo(body, built), body, state)
+  defp echo(other, _built), do: other
 
-  defp chunks(state, id, module, offset, size) do
-    bytes = binary_part(module, offset, min(size, byte_size(module) - offset))
-    expected = %{program_id: id, offset: offset, bytes: bytes}
+  defp tag_body(:ok, body, state), do: {:ok, body, state}
+  defp tag_body({:error, reason}, _body, state), do: {:error, reason, state}
 
-    with {:ok, payload, state} <-
-           exchange(state, &Session.program_chunk(&1, id, offset, bytes), :program_chunk),
-         :ok <- tag_ok(Session.check_echo(:program_chunk, payload, expected), state) do
-      chunks(state, id, module, offset + byte_size(bytes), size)
+  defp chunks(state, _id, module, offset) when offset >= byte_size(module), do: {:ok, state}
+
+  defp chunks(state, id, module, offset) do
+    room = state.hello.max_frame_payload
+
+    case Session.program_chunk(state.session, id, module, offset, room) do
+      {:ok, built, bytes, session} ->
+        with {:ok, _echo, state} <- %{state | session: session} |> transact(built) |> echo(built),
+             do: chunks(state, id, module, offset + byte_size(bytes))
+
+      {:error, reason} ->
+        {:error, reason, state}
     end
   end
 
@@ -412,8 +436,8 @@ defmodule CodingAdventures.BoardVm.Board do
     time = Keyword.get(opts, :time_budget_ms, 0)
 
     state
-    |> exchange(&Session.run(&1, program_id, flags, budget, time), :run_report)
-    |> then_check(&Session.check_run_report/1)
+    |> exchange({:run, program_id, flags, budget, time}, :run_report)
+    |> then_check(&{:ok, &1})
     |> check_program_id(program_id)
   end
 
@@ -427,20 +451,27 @@ defmodule CodingAdventures.BoardVm.Board do
 
   # -- the exchange --------------------------------------------------------------
 
-  # Send one request and wait for the one reply that answers it.
-  # Returns {:ok, payload, state} | {:board_error, error, state} | {:error, reason, state}.
-  defp exchange(state, build, expected) do
-    {id, wire, session} = build.(state.session)
-    state = %{state | session: session}
+  # Build a request with Rust, send it, and wait for the one reply that
+  # answers it. Returns {:ok, body, state} | {:board_error, error, state} |
+  # {:error, reason, state}.
+  defp exchange(state, request, expected) do
+    case Session.request(state.session, request) do
+      {:ok, built, session} -> transact(%{state | session: session}, built, expected)
+      {:error, reason} -> {:error, reason, state}
+    end
+  end
 
-    with {:ok, link} <- wrap(state.transport.send_frame(state.link, wire), state),
+  defp transact(state, built), do: transact(state, built, elem(built.expect, 0))
+
+  defp transact(state, built, expected) do
+    with {:ok, link} <- wrap(state.transport.send_frame(state.link, built.wire), state),
          state = %{state | link: link},
          {:ok, reply, link} <- wrap(state.transport.recv_frame(state.link, state.timeout), state),
          state = %{state | link: link},
-         {:ok, frame} <- wrap(Frame.decode_wire(reply), state) do
-      case Session.admit(frame, id, expected) do
-        {:ok, payload} ->
-          {:ok, payload, state}
+         {:ok, response} <- wrap(Session.decode(reply), state) do
+      case Session.admit(response, built.request_id, expected) do
+        {:ok, body} ->
+          {:ok, body, state}
 
         {:board_error, error} ->
           {:board_error, Map.put(error, :reason, reason(error.code)), state}
@@ -454,8 +485,8 @@ defmodule CodingAdventures.BoardVm.Board do
   defp wrap({:error, reason}, state), do: {:error, reason, state}
   defp wrap(ok, _state), do: ok
 
-  defp then_check({:ok, payload, state}, check) do
-    case check.(payload) do
+  defp then_check({:ok, body, state}, check) do
+    case check.(body) do
       :ok -> {:ok, :ok, state}
       {:ok, value} -> {:ok, value, state}
       {:error, reason} -> {:error, reason, state}

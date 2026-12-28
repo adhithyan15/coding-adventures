@@ -3,14 +3,14 @@ defmodule CodingAdventures.BoardVm.Transport.Fake do
   A transport to a virtual board, with faults injected from below.
 
   The far end of the "wire" is a `Fake.Link` process that owns a `Sim`
-  board and a *fault plan*. Each request the host sends consumes the next
+  board (the real Rust device and VM) and a *fault plan*. Each request the host sends consumes the next
   fault in the plan (or `:pass` when the plan is empty):
 
   | Fault             | What the host sees                                   |
   |-------------------|------------------------------------------------------|
   | `:pass`           | the board's real reply                               |
   | `:drop`           | nothing: the request (or its reply) was lost         |
-  | `{:corrupt, i}`   | the reply with one bit flipped at raw byte `i`, re-framed, so COBS parses and the CRC fails |
+  | `{:corrupt, i}`   | the reply with data byte `i` changed (COBS code bytes are skipped), so the frame still splits and parses and its CRC fails |
   | `:reset`          | the link goes down; reconnecting finds a fresh board |
   | `{:garbage, bin}` | line noise before the reply (COBS must resync)       |
   | `:duplicate`      | the *previous* reply again, then this one            |
@@ -92,9 +92,7 @@ defmodule CodingAdventures.BoardVm.Transport.Fake.Link do
 
   use GenServer
 
-  import Bitwise
-
-  alias CodingAdventures.BoardVm.{Cobs, Frame, Sim}
+  alias CodingAdventures.BoardVm.Sim
 
   @doc """
   Options: `:sim_opts` (passed to `Sim.new/1`, also used after a `:reset`),
@@ -113,8 +111,19 @@ defmodule CodingAdventures.BoardVm.Transport.Fake.Link do
   def add_faults(link, faults) when is_list(faults),
     do: GenServer.call(link, {:add_faults, faults})
 
-  @doc "Every raw request frame received, oldest first (across reconnects)."
+  @doc """
+  Every request received, as the wire bytes the host sent (COBS-encoded,
+  with the terminator), oldest first, across reconnects. Decode one with
+  `CodingAdventures.BoardVm.Native.decode_response/1`, which reads any
+  frame.
+  """
   def requests(link), do: GenServer.call(link, :requests)
+
+  @doc """
+  What programs did to the current virtual board, oldest first, since it
+  was created (a `:reset` starts a new board and a new list).
+  """
+  def events(link), do: GenServer.call(link, :events)
 
   @doc "The current virtual board."
   def sim(link), do: GenServer.call(link, :sim)
@@ -150,7 +159,8 @@ defmodule CodingAdventures.BoardVm.Transport.Fake.Link do
        connections: 0,
        outbox: [],
        last_reply: <<>>,
-       requests: []
+       requests: [],
+       events: []
      }}
   end
 
@@ -168,6 +178,7 @@ defmodule CodingAdventures.BoardVm.Transport.Fake.Link do
 
   def handle_call(:requests, _from, s), do: {:reply, Enum.reverse(s.requests), s}
   def handle_call(:sim, _from, s), do: {:reply, s.sim, s}
+  def handle_call(:events, _from, s), do: {:reply, Enum.reverse(s.events), s}
   def handle_call(:connections, _from, s), do: {:reply, s.connections, s}
 
   def handle_call({:send, _wire}, _from, %{connected: false} = s),
@@ -180,10 +191,15 @@ defmodule CodingAdventures.BoardVm.Transport.Fake.Link do
         [] -> {:pass, []}
       end
 
-    {replies, sim} = Sim.handle_wire(s.sim, wire)
-    reply = IO.iodata_to_binary(replies)
+    {:ok, %{reply: reply, events: events}} = Sim.exchange(s.sim, wire)
 
-    s = %{s | faults: faults, sim: sim, requests: request_log(wire, s.requests)}
+    s = %{
+      s
+      | faults: faults,
+        requests: [wire | s.requests],
+        events: Enum.reverse(events, s.events)
+    }
+
     s = apply_fault(fault, reply, s)
     {:reply, :ok, %{s | last_reply: if(reply == <<>>, do: s.last_reply, else: reply)}}
   end
@@ -192,13 +208,6 @@ defmodule CodingAdventures.BoardVm.Transport.Fake.Link do
 
   def handle_call(:take, _from, s),
     do: {:reply, {:ok, IO.iodata_to_binary(Enum.reverse(s.outbox))}, %{s | outbox: []}}
-
-  defp request_log(wire, log) do
-    case Frame.decode_wire_raw(wire) do
-      {:ok, raw} -> [raw | log]
-      {:error, _} -> [{:undecodable, wire} | log]
-    end
-  end
 
   defp apply_fault(:pass, reply, s), do: queue(s, reply)
   defp apply_fault(:drop, _reply, s), do: s
@@ -211,18 +220,36 @@ defmodule CodingAdventures.BoardVm.Transport.Fake.Link do
   defp apply_fault({:corrupt, index}, reply, s), do: queue(s, corrupt(reply, index))
 
   defp apply_fault(:reset, _reply, s),
-    do: %{s | connected: false, outbox: [], sim: Sim.new(s.sim_opts)}
+    do: %{s | connected: false, outbox: [], sim: Sim.new(s.sim_opts), events: []}
 
   defp queue(s, bytes), do: %{s | outbox: [bytes | s.outbox]}
 
-  # Flip one bit inside the raw frame (not the COBS bytes), then re-frame,
-  # so the damage reaches the CRC check instead of breaking COBS.
+  # Change one *data* byte of the COBS-encoded reply, leaving the COBS
+  # structure intact, so the frame still splits at its terminator and
+  # decodes, and the damage reaches the CRC check. COBS code bytes sit at
+  # 0, then at each code byte's position plus its value; every other byte
+  # before the terminator is data. A data byte is never 0, and the
+  # replacement (b + 1, or 0xFE for 0xFF) is never 0 either.
   defp corrupt(<<>>, _index), do: <<>>
 
   defp corrupt(wire, index) do
-    {:ok, raw} = Frame.decode_wire_raw(wire)
-    at = rem(index, byte_size(raw))
-    <<before::binary-size(at), byte, rest::binary>> = raw
-    <<Cobs.encode(<<before::binary, bxor(byte, 0x01), rest::binary>>)::binary, 0>>
+    body = binary_part(wire, 0, byte_size(wire) - 1)
+    codes = code_positions(body, 0, MapSet.new())
+    data = for i <- 0..(byte_size(body) - 1), not MapSet.member?(codes, i), do: i
+
+    case data do
+      [] ->
+        wire
+
+      _ ->
+        at = Enum.at(data, rem(index, length(data)))
+        <<before::binary-size(at), byte, rest::binary>> = wire
+        <<before::binary, if(byte == 0xFF, do: 0xFE, else: byte + 1), rest::binary>>
+    end
   end
+
+  defp code_positions(body, at, acc) when at >= byte_size(body), do: acc
+
+  defp code_positions(body, at, acc),
+    do: code_positions(body, at + :binary.at(body, at), MapSet.put(acc, at))
 end

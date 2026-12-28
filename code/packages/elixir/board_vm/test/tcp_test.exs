@@ -4,12 +4,12 @@ defmodule CodingAdventures.BoardVm.TcpTest do
   use ExUnit.Case, async: true
   @moduletag :capture_log
 
-  alias CodingAdventures.BoardVm.{Board, Frame, Session, Workloads}
+  alias CodingAdventures.BoardVm.{Board, Native, Session, Workloads}
   alias CodingAdventures.BoardVm.Test.LoopbackServer
   alias CodingAdventures.BoardVm.Transport.Tcp
 
   defp ping_wire do
-    {_id, wire, _} = Session.ping(Session.new(), nil)
+    {:ok, %{wire: wire}, _} = Session.request(Session.new(), :ping)
     wire
   end
 
@@ -37,7 +37,7 @@ defmodule CodingAdventures.BoardVm.TcpTest do
     {:ok, link} = Tcp.connect(host: "127.0.0.1", port: port)
     {:ok, link} = Tcp.send_frame(link, ping_wire())
     assert {:ok, reply, _link} = Tcp.recv_frame(link, 2_000)
-    assert {:ok, %{message_type: 0x15}} = Frame.decode_wire(reply)
+    assert {:ok, %{message_type: :pong}} = Native.decode_response(reply)
   end
 
   test "the deadline covers the whole frame, not each read" do
@@ -50,14 +50,14 @@ defmodule CodingAdventures.BoardVm.TcpTest do
   test "frames that arrive together are handed out one at a time" do
     {_server, port} = LoopbackServer.start()
     {:ok, link} = Tcp.connect(host: "127.0.0.1", port: port)
-    {_, a, s} = Session.ping(Session.new(), nil)
-    {_, b, _} = Session.ping(s, 7)
+    {:ok, %{wire: a}, s} = Session.request(Session.new(), :ping)
+    {:ok, %{wire: b}, _} = Session.request(s, :ping)
     {:ok, link} = Tcp.send_frame(link, [a, b])
     Process.sleep(50)
     assert {:ok, first, link} = Tcp.recv_frame(link, 1_000)
     assert {:ok, second, _link} = Tcp.recv_frame(link, 1_000)
-    assert {:ok, %{request_id: 1}} = Frame.decode_wire(first)
-    assert {:ok, %{request_id: 2}} = Frame.decode_wire(second)
+    assert {:ok, %{request_id: 1}} = Native.decode_response(first)
+    assert {:ok, %{request_id: 2}} = Native.decode_response(second)
   end
 
   test "a peer that stops reading cannot block a send forever" do

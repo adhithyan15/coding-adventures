@@ -1,255 +1,236 @@
 defmodule CodingAdventures.BoardVm.BytecodeTest do
-  # Unit tests for the BVM1 layer: instruction encoding, the module
-  # container, the validator and the assembler. Each error case names the
-  # one rule it breaks, in the order the Rust validator checks them.
+  # Unit tests for the bytecode layer as the BEAM sees it: the Rust
+  # assembler, module parser and validator reached through `Asm`, and the
+  # capability table the DSL keeps in Elixir.
+  #
+  # Expected bytes are written out by hand from BVM02's opcode table, not
+  # produced by any encoder, so a wrong encoding cannot agree with itself.
+  # Error cases name the one rule they break, in the order Rust checks.
   use ExUnit.Case, async: true
 
-  alias CodingAdventures.BoardVm.{Asm, Bvm1, Capability, Op, Uleb128, Validator}
+  alias CodingAdventures.BoardVm.{Asm, Capability}
 
-  doctest CodingAdventures.BoardVm.Op
-  doctest CodingAdventures.BoardVm.Bvm1
+  doctest CodingAdventures.BoardVm.Asm
+  doctest CodingAdventures.BoardVm.Capability
 
-  @gpio_time Capability.ids_for_families([:gpio_digital, :time])
+  @gpio_time Capability.ids_for_families([:gpio_digital, :time]) |> Enum.sort()
 
-  # One of every instruction with operands at their edges.
+  # One of every instruction with operands at their edges, and its bytes.
   @every_op [
-              :halt,
-              :nop,
-              :push_false,
-              :push_true,
-              {:push_u8, 0},
-              {:push_u8, 255},
-              {:push_u16, 0xFFFF},
-              {:push_u32, 0xFFFF_FFFF},
-              {:push_i16, -0x8000},
-              {:push_i16, 0x7FFF},
-              {:push_bytes, 0xFFFF, 255},
-              :dup,
-              :drop,
-              :swap,
-              :over,
-              {:local_get, 7},
-              {:local_set, 0},
-              {:jump_s8, -128},
-              {:jump_if_false_s8, 127},
-              {:jump_if_true_s8, 0},
-              {:call_u8, 0x01},
-              {:call_u16, 0x1234},
-              :return_top
-            ] ++
-              ~w(add_u32 sub_u32 mul_u32 and_u32 or_u32 xor_u32 shl_u32 shr_u32 eq_u32 lt_u32 nez_u32 bool_to_u32)a
+    {:halt, <<0x00>>},
+    {:nop, <<0x01>>},
+    {:push_false, <<0x10>>},
+    {:push_true, <<0x11>>},
+    {{:push_u8, 0}, <<0x12, 0>>},
+    {{:push_u8, 255}, <<0x12, 255>>},
+    {{:push_u16, 0xFFFF}, <<0x13, 0xFF, 0xFF>>},
+    {{:push_u32, 0xFFFF_FFFF}, <<0x14, 0xFF, 0xFF, 0xFF, 0xFF>>},
+    {{:push_i16, -0x8000}, <<0x15, 0x00, 0x80>>},
+    {{:push_i16, 0x7FFF}, <<0x15, 0xFF, 0x7F>>},
+    {{:push_bytes, 0xFFFF, 255}, <<0x16, 0xFF, 0xFF, 255>>},
+    {:dup, <<0x20>>},
+    {:drop, <<0x21>>},
+    {:swap, <<0x22>>},
+    {:over, <<0x23>>},
+    {{:local_get, 7}, <<0x24, 7>>},
+    {{:local_set, 0}, <<0x25, 0>>},
+    {{:jump_s8, -128}, <<0x30, 0x80>>},
+    {{:jump_if_false_s8, 127}, <<0x31, 0x7F>>},
+    {{:jump_if_true_s8, 0}, <<0x32, 0>>},
+    {{:call_u8, 0x01}, <<0x40, 0x01>>},
+    {{:call_u16, 0x1234}, <<0x41, 0x34, 0x12>>},
+    {:return_top, <<0x50>>},
+    {:add_u32, <<0x60>>},
+    {:sub_u32, <<0x61>>},
+    {:mul_u32, <<0x62>>},
+    {:and_u32, <<0x63>>},
+    {:or_u32, <<0x64>>},
+    {:xor_u32, <<0x65>>},
+    {:shl_u32, <<0x66>>},
+    {:shr_u32, <<0x67>>},
+    {:eq_u32, <<0x68>>},
+    {:lt_u32, <<0x69>>},
+    {:nez_u32, <<0x6A>>},
+    {:bool_to_u32, <<0x6B>>}
+  ]
 
-  describe "Op" do
-    test "every instruction round-trips through encode and decode" do
-      for op <- @every_op do
-        bytes = Op.encode(op)
-        assert byte_size(bytes) == Op.encoded_len(op)
-        assert Op.decode(bytes, 0) == {:ok, op, byte_size(bytes)}
+  @raw_branches [:jump_s8, :jump_if_false_s8, :jump_if_true_s8]
+
+  # A BVM1 module from raw parts, for cases the assembler would refuse
+  # to build (raw branches, broken code). Lengths here stay under 128, so
+  # each ULEB128 is one byte.
+  defp raw(code, opts \\ []) do
+    pool = Keyword.get(opts, :pool, <<>>)
+    flags = Keyword.get(opts, :flags, 0)
+    max_stack = Keyword.get(opts, :max_stack, 4)
+
+    <<"BVM1", 1, flags, max_stack, 0, byte_size(code), code::binary, byte_size(pool),
+      pool::binary>>
+  end
+
+  defp check(code, opts \\ []), do: Asm.validate(raw(code, opts), @gpio_time, 32)
+
+  describe "instructions, decoded by Rust" do
+    test "every instruction decodes from BVM02's bytes" do
+      for {op, bytes} <- @every_op do
+        assert Asm.disassemble(raw(bytes)) ==
+                 {:ok, %{flags: 0, max_stack: 4, code: [op], const_pool: ""}},
+               inspect(op)
+      end
+    end
+
+    test "the assembler emits BVM02's bytes for every non-branch instruction" do
+      # Two operands no board accepts: a pool offset past any pool, and a
+      # capability id nothing defines. Their bytes are covered above.
+      unplaceable = [{:push_bytes, 0xFFFF, 255}, {:call_u16, 0x1234}]
+
+      for {op, bytes} <- @every_op,
+          not (is_tuple(op) and elem(op, 0) in @raw_branches),
+          op not in unplaceable do
+        # Three values on the stack satisfy any instruction's pops.
+        prefix = [{:push_u8, 0}, {:push_u8, 0}, {:push_u8, 0}]
+        assert {:ok, module} = Asm.assemble(prefix ++ [op, :halt], max_stack: 5), inspect(op)
+        # Header (9 bytes: magic, version, flags, max_stack, reserved, len)
+        # and three PUSH_U8s (6 bytes) come first.
+        assert binary_part(module, 15, byte_size(bytes)) == bytes, inspect(op)
       end
 
-      code = Op.encode_all(@every_op)
-      assert {:ok, decoded} = Op.decode_all(code)
-      assert Enum.map(decoded, &elem(&1, 1)) == @every_op
+      assert Asm.assemble([{:push_u8, 1}, :return_top], max_stack: 1) ==
+               {:ok, <<"BVM1", 1, 0, 1, 0, 3, 0x12, 1, 0x50, 0>>}
     end
 
-    test "encode refuses operands that do not fit" do
-      for bad <- [
-            {:push_u8, 256},
-            {:push_u8, -1},
-            {:push_u16, 0x1_0000},
-            {:push_u32, 0x1_0000_0000},
-            {:push_i16, 0x8000},
-            {:push_bytes, 0x1_0000, 0},
-            {:local_get, 256},
-            {:jump_s8, 128},
-            {:jump_s8, -129},
-            {:call_u16, -1},
-            {:push_u8, :x},
-            :not_an_op,
-            {:frobnicate, 1}
-          ] do
-        assert_raise ArgumentError, fn -> Op.encode(bad) end
-      end
+    test "decode reports truncation and unknown opcodes with their offset" do
+      assert Asm.disassemble(raw(<<0x13, 1>>)) == {:error, {:decode, {:unexpected_eof, 0}}}
+
+      assert Asm.disassemble(raw(<<0x00, 0x7F>>)) ==
+               {:error, {:decode, {{:unknown_opcode, 0x7F}, 1}}}
+
+      assert Asm.disassemble(raw(<<0x02>>)) == {:error, {:decode, {{:unknown_opcode, 2}, 0}}}
     end
 
-    test "decode reports truncation and unknown opcodes" do
-      assert Op.decode(<<0x13, 1>>, 0) == {:error, :unexpected_eof}
-      assert Op.decode(<<0x14, 1, 2, 3>>, 0) == {:error, :unexpected_eof}
-      assert Op.decode(<<0x16, 1, 2>>, 0) == {:error, :unexpected_eof}
-      assert Op.decode(<<>>, 0) == {:error, :unexpected_eof}
-      assert Op.decode(<<0x02>>, 0) == {:error, {:unknown_opcode, 0x02}}
-      assert Op.decode(<<0xFF>>, 0) == {:error, {:unknown_opcode, 0xFF}}
-      assert Op.decode_all(<<0x00, 0x7F>>) == {:error, {1, {:unknown_opcode, 0x7F}}}
-    end
-
-    test "stack effects match BVM02" do
-      assert Op.stack_effect(:halt) == {0, 0}
-      assert Op.stack_effect(:dup) == {1, 2}
-      assert Op.stack_effect(:over) == {2, 3}
-      assert Op.stack_effect(:swap) == {2, 2}
-      assert Op.stack_effect(:add_u32) == {2, 1}
-      assert Op.stack_effect(:lt_u32) == {2, 1}
-      assert Op.stack_effect(:nez_u32) == {1, 1}
-      assert Op.stack_effect({:jump_if_true_s8, 0}) == {1, 0}
-      assert Op.stack_effect({:jump_s8, 0}) == {0, 0}
+    test "stack effects come from the Rust IR" do
+      assert Asm.stack_effect(:halt) == {0, 0}
+      assert Asm.stack_effect(:dup) == {1, 2}
+      assert Asm.stack_effect(:over) == {2, 3}
+      assert Asm.stack_effect(:swap) == {2, 2}
+      assert Asm.stack_effect(:add_u32) == {2, 1}
+      assert Asm.stack_effect(:nez_u32) == {1, 1}
+      assert Asm.stack_effect({:jump_if_true_s8, 0}) == {1, 0}
+      assert Asm.stack_effect({:jump_s8, 0}) == {0, 0}
+      assert Asm.stack_effect({:label, 0}) == {0, 0}
+      assert Asm.stack_effect({:jump, 3}) == {0, 0}
+      assert Asm.stack_effect({:jump_if_false, 0}) == {1, 0}
       # gpio.open (u8 pin, u8 mode) -> handle; gpio.write (handle, bool) -> unit
-      assert Op.stack_effect({:call_u8, 0x01}) == {2, 1}
-      assert Op.stack_effect({:call_u8, 0x02}) == {2, 0}
-    end
-
-    test "capability and branch classification" do
-      assert Op.called_capability({:call_u16, 0x20}) == 0x20
-      assert Op.called_capability(:nop) == nil
-      assert Op.branch?({:jump_s8, 1})
-      refute Op.branch?({:call_u8, 1})
-      assert :halt in Op.bare_instructions()
+      assert Asm.stack_effect({:call_u8, 0x01}) == {2, 1}
+      assert Asm.stack_effect({:call_u8, 0x02}) == {2, 0}
+      assert_raise ArgumentError, fn -> Asm.stack_effect(:frobnicate) end
+      assert_raise ArgumentError, fn -> Asm.stack_effect({:push_u8, 256}) end
     end
   end
 
-  describe "Uleb128" do
-    test "encodes the u32 range minimally" do
-      assert Uleb128.encode(0) == <<0>>
-      assert Uleb128.encode(127) == <<127>>
-      assert Uleb128.encode(128) == <<0x80, 1>>
-      assert Uleb128.encode(0xFFFF_FFFF) == <<0xFF, 0xFF, 0xFF, 0xFF, 0x0F>>
-      assert_raise ArgumentError, fn -> Uleb128.encode(-1) end
-      assert_raise ArgumentError, fn -> Uleb128.encode(0x1_0000_0000) end
-    end
-
-    test "protocol decoding" do
-      assert Uleb128.decode_protocol(<<0xFF, 0xFF, 0xFF, 0xFF, 0x0F, 9>>) ==
-               {:ok, 0xFFFF_FFFF, <<9>>}
-
-      assert Uleb128.decode_protocol(<<0xFF, 0xFF, 0xFF, 0xFF, 0x10>>) == {:error, :uleb_overflow}
-      assert Uleb128.decode_protocol(<<0x80, 0x80>>) == {:error, :truncated_uleb}
-      assert Uleb128.decode_protocol(<<>>) == {:error, :truncated_uleb}
-      assert Uleb128.decode_protocol(<<0x80, 0x80, 0x80, 0x80, 0x80>>) == {:error, :uleb_overflow}
-    end
-
-    test "module decoding" do
-      assert Uleb128.decode_module(<<0x80, 0x01>>) == {:ok, 128, <<>>}
-      assert Uleb128.decode_module(<<0x80>>) == {:error, :truncated_uleb}
-      assert Uleb128.decode_module(<<0xFF, 0xFF, 0xFF, 0xFF, 0x1F>>) == {:error, :truncated_uleb}
-    end
-  end
-
-  describe "Bvm1" do
-    @module %{flags: 0, max_stack: 2, code: <<0x12, 1, 0x50>>, const_pool: <<>>}
-
-    test "encode and parse are inverse" do
-      bytes = Bvm1.encode(@module)
-      assert bytes == <<"BVM1", 1, 0, 2, 0, 3, 0x12, 1, 0x50, 0>>
-      assert Bvm1.parse(bytes) == {:ok, @module}
-
-      with_pool = %{@module | flags: 0b111, const_pool: "abc"}
-      assert with_pool |> Bvm1.encode() |> Bvm1.parse() == {:ok, with_pool}
-      assert Bvm1.encode(Map.delete(@module, :const_pool)) == bytes
-    end
-
-    test "encode refuses reserved flags and oversized stacks" do
-      assert_raise ArgumentError, fn -> Bvm1.encode(%{@module | flags: 0b1000}) end
-      assert_raise ArgumentError, fn -> Bvm1.encode(%{@module | flags: -1}) end
-      assert_raise ArgumentError, fn -> Bvm1.encode(%{@module | max_stack: 256}) end
-    end
-
+  describe "module container" do
     test "parse errors follow the header order" do
-      good = Bvm1.encode(@module)
-      assert Bvm1.parse(<<"BVM1", 1, 0>>) == {:error, :too_short}
+      good = raw(<<0x00>>)
+      assert Asm.disassemble(<<"BVM1", 1, 0>>) == {:error, {:module, :too_short}}
 
-      assert Bvm1.parse(<<"BVM2", binary_part(good, 4, byte_size(good) - 4)::binary>>) ==
-               {:error, :bad_magic}
+      assert Asm.disassemble("BVM2" <> binary_part(good, 4, byte_size(good) - 4)) ==
+               {:error, {:module, :bad_magic}}
 
-      assert Bvm1.parse(<<"BVM1", 2, 0, 2, 0, 0, 0>>) == {:error, {:unsupported_version, 2}}
-      assert Bvm1.parse(<<"BVM1", 1, 0x18, 2, 0, 0, 0>>) == {:error, {:reserved_flags, 0x18}}
-      assert Bvm1.parse(<<"BVM1", 1, 0, 2, 9, 0, 0>>) == {:error, {:reserved_header_byte, 9}}
-      assert Bvm1.parse(<<"BVM1", 1, 0, 2, 0, 0x80, 0x80, 0>>) == {:error, :truncated_uleb}
-      assert Bvm1.parse(<<"BVM1", 1, 0, 2, 0, 5, 0>>) == {:error, :length_out_of_bounds}
-      assert Bvm1.parse(<<good::binary, 0>>) == {:error, :trailing_bytes}
+      assert Asm.disassemble(<<"BVM1", 2, 0, 2, 0, 0, 0>>) ==
+               {:error, {:module, {:unsupported_version, 2}}}
+
+      assert Asm.disassemble(<<"BVM1", 1, 0x18, 2, 0, 0, 0>>) ==
+               {:error, {:module, {:reserved_flags, 0x18}}}
+
+      assert Asm.disassemble(<<"BVM1", 1, 0, 2, 9, 0, 0>>) ==
+               {:error, {:module, {:reserved_header_byte, 9}}}
+
+      assert Asm.disassemble(<<"BVM1", 1, 0, 2, 0, 0x80, 0x80, 0>>) ==
+               {:error, {:module, :truncated_uleb}}
+
+      assert Asm.disassemble(<<"BVM1", 1, 0, 2, 0, 5, 0>>) ==
+               {:error, {:module, :length_out_of_bounds}}
+
+      assert Asm.disassemble(good <> <<0>>) == {:error, {:module, :trailing_bytes}}
     end
 
-    test "flag names" do
-      assert Bvm1.flag_may_run_forever() == 1
-      assert Bvm1.flag_uses_events() == 2
-      assert Bvm1.flag_requests_persistent_handles() == 4
+    test "flags and pool survive a round trip" do
+      assert {:ok, bytes} =
+               Asm.assemble([:halt], %{max_stack: 1, flags: 0b111, const_pool: "abc"})
+
+      assert Asm.disassemble(bytes) ==
+               {:ok, %{flags: 7, max_stack: 1, code: [:halt], const_pool: "abc"}}
     end
   end
 
-  describe "Validator" do
-    defp module(code, opts \\ []) do
-      %{
-        flags: Keyword.get(opts, :flags, 0),
-        max_stack: Keyword.get(opts, :max_stack, 4),
-        code: Op.encode_all(code),
-        const_pool: Keyword.get(opts, :pool, <<>>)
-      }
-    end
-
-    defp check(code, opts \\ []), do: Validator.validate(module(code, opts), @gpio_time, 32)
-
+  describe "validation (the board's own check)" do
     test "accepts a well-formed program" do
-      assert check([{:push_u8, 2}, {:push_u8, 1}, {:call_u8, 0x01}, :drop, :halt]) == :ok
+      assert check(<<0x12, 2, 0x12, 1, 0x40, 0x01, 0x21, 0x00>>) == :ok
     end
 
     test "module-level limits come first" do
-      assert check([:halt], max_stack: 0) == {:error, :max_stack_is_zero}
+      assert check(<<0x00>>, max_stack: 0) == {:error, :max_stack_is_zero}
 
-      assert Validator.validate(module([:halt], max_stack: 33), @gpio_time, 32) ==
+      assert Asm.validate(raw(<<0x00>>, max_stack: 33), @gpio_time, 32) ==
                {:error, :declared_stack_too_large}
     end
 
     test "stack discipline" do
-      assert check([:drop]) == {:error, {:stack_underflow, 0}}
-      assert check([:push_true, :push_true], max_stack: 1) == {:error, {:stack_overflow, 1}}
+      assert check(<<0x21>>) == {:error, {:stack_underflow, 0}}
+      assert check(<<0x11, 0x11>>, max_stack: 1) == {:error, {:stack_overflow, 1}}
       # The persistent-handles flag starts the stack at depth one.
-      assert check([:drop, :halt], flags: 0b100) == :ok
+      assert check(<<0x21, 0x00>>, flags: 0b100) == :ok
     end
 
     test "locals, capabilities and the constant pool" do
-      assert Validator.max_locals() == 8
-      assert check([{:local_get, 8}]) == {:error, {:local_out_of_range, 0}}
+      assert check(<<0x24, 8>>) == {:error, {:local_out_of_range, 0}}
+      # 0x20 is a network capability: known to Rust, not on this board.
+      assert check(<<0x12, 1, 0x12, 1, 0x40, 0x20>>) == {:error, {:unsupported_capability, 0x20}}
+      assert check(<<0x16, 0, 0, 3, 0x21>>, pool: "abc") == :ok
 
-      assert check([{:push_u8, 1}, {:push_u8, 1}, {:call_u8, 0x20}]) ==
-               {:error, {:unsupported_capability, 0x20}}
-
-      assert check([{:push_bytes, 0, 3}, :drop], pool: "abc") == :ok
-
-      assert check([{:push_bytes, 1, 3}, :drop], pool: "abc") ==
+      assert check(<<0x16, 1, 0, 3, 0x21>>, pool: "abc") ==
                {:error, {:const_pool_out_of_bounds, 0}}
 
-      big = Validator.max_byte_buffer() + 1
+      big = :binary.copy(<<0>>, 33)
 
-      assert check([{:push_bytes, 0, big}], pool: :binary.copy(<<0>>, big)) ==
+      assert check(<<0x16, 0, 0, 33>>, pool: big) ==
                {:error, {:byte_buffer_too_large, 0}}
+    end
+
+    test "capability ids are checked exactly, not by family" do
+      # gpio.read (0x03) is in the gpio_digital family, but this board
+      # advertises only gpio.open; a family check would admit it.
+      code = <<0x12, 1, 0x12, 0, 0x40, 0x01, 0x40, 0x03, 0x21, 0x00>>
+      assert Asm.validate(raw(code), [0x01], 32) == {:error, {:unsupported_capability, 0x03}}
+      assert Asm.validate(raw(code), [0x01, 0x03], 32) == :ok
     end
 
     test "jump targets" do
       # A jump to the end of the code is a legal exit.
-      assert check([{:jump_s8, 0}]) == :ok
-      assert check([{:jump_s8, 1}]) == {:error, {:jump_target_out_of_bounds, 3}}
-      assert check([{:jump_s8, -3}]) == {:error, {:jump_target_out_of_bounds, 0}}
-
-      assert check([{:push_u16, 1}, :drop, {:jump_s8, -5}]) ==
+      assert check(<<0x30, 0>>) == :ok
+      assert check(<<0x30, 1>>) == {:error, {:jump_target_out_of_bounds, 3}}
+      assert check(<<0x30, 0xFD>>) == {:error, {:jump_target_out_of_bounds, 0}}
+      # PUSH_U16 1, DROP, JUMP -5 lands inside the PUSH_U16 operand.
+      assert check(<<0x13, 1, 0, 0x21, 0x30, 0xFB>>) ==
                {:error, {:jump_target_not_boundary, 1}}
 
-      assert check([{:push_u16, 1}, :drop, {:jump_s8, -6}]) == :ok
+      assert check(<<0x13, 1, 0, 0x21, 0x30, 0xFA>>) == :ok
     end
 
-    test "decode errors are tagged, and a broken instruction is still a start" do
-      bad = %{flags: 0, max_stack: 4, code: <<0x30, 0x00, 0x02>>, const_pool: <<>>}
-      assert Validator.validate(bad, @gpio_time, 32) == {:error, {:decode, {:unknown_opcode, 2}}}
+    test "decode errors are tagged" do
+      assert check(<<0x30, 0x00, 0x02>>) ==
+               {:error, {:decode, {:unknown_opcode, 2}}}
 
-      truncated = %{flags: 0, max_stack: 4, code: <<0x13, 1>>, const_pool: <<>>}
-      assert Validator.validate(truncated, @gpio_time, 32) == {:error, {:decode, :unexpected_eof}}
+      assert check(<<0x13, 1>>) == {:error, {:decode, :unexpected_eof}}
     end
 
-    test "validate_binary parses first" do
-      assert Validator.validate_binary(Bvm1.encode(module([:halt])), @gpio_time, 32) == :ok
-      assert Validator.validate_binary("nope", @gpio_time, 32) == {:error, :too_short}
+    test "a malformed module is a module error" do
+      assert Asm.validate("nope", @gpio_time, 32) == {:error, {:module, :too_short}}
     end
   end
 
   describe "Asm" do
-    test "resolves labels to relative offsets, forwards and backwards" do
+    test "resolves named labels to relative offsets, forwards and backwards" do
       items = [
         {:label, :top},
         :push_true,
@@ -259,35 +240,44 @@ defmodule CodingAdventures.BoardVm.BytecodeTest do
         :halt
       ]
 
-      assert {:ok, code} = Asm.assemble_code(items)
+      assert {:ok, module} = Asm.assemble(items, max_stack: 1)
 
-      assert Op.decode_all(code) ==
-               {:ok,
-                [{0, :push_true}, {1, {:jump_if_false_s8, 2}}, {3, {:jump_s8, -5}}, {5, :halt}]}
+      assert {:ok, %{code: [:push_true, {:jump_if_false_s8, 2}, {:jump_s8, -5}, :halt]}} =
+               Asm.disassemble(module)
 
-      assert {:ok, _} = Asm.assemble_code([{:jump_if_true, 1}, {:label, 1}])
+      # Any term names a label: here an integer and a tuple.
+      assert {:ok, _} =
+               Asm.assemble([:push_true, {:jump_if_true, 1}, {:label, 1}, :halt], max_stack: 1)
+
+      assert {:ok, _} = Asm.assemble([{:jump, {:l, 2}}, {:label, {:l, 2}}, :halt], max_stack: 1)
     end
 
-    test "assembly errors" do
-      assert Asm.assemble_code([{:jump_s8, 0}]) == {:error, :raw_branch}
-      assert Asm.assemble_code([{:label, 1}, {:label, 1}]) == {:error, {:label_rebound, 1}}
-      assert Asm.assemble_code([{:jump, 9}]) == {:error, {:unbound_label, 9}}
+    test "assembly errors name the caller's labels" do
+      assert Asm.assemble([{:jump_s8, 0}], max_stack: 1) == {:error, :raw_branch}
 
-      assert Asm.assemble_code([{:push_u8, 300}]) ==
+      assert Asm.assemble([{:label, :a}, {:label, :a}], max_stack: 1) ==
+               {:error, {:label_rebound, :a}}
+
+      assert Asm.assemble([{:jump, :nowhere}], max_stack: 1) ==
+               {:error, {:unbound_label, :nowhere}}
+
+      assert Asm.assemble([{:push_u8, 300}], max_stack: 1) ==
                {:error, {:invalid_instruction, {:push_u8, 300}}}
 
-      far = [{:jump, :end}] ++ List.duplicate(:nop, 200) ++ [{:label, :end}]
-      assert {:error, {:branch_out_of_range, 0, 200}} = Asm.assemble_code(far)
+      assert Asm.assemble([:frobnicate], max_stack: 1) ==
+               {:error, {:invalid_instruction, :frobnicate}}
+
+      far = [{:jump, :end}] ++ List.duplicate(:nop, 200) ++ [{:label, :end}, :halt]
+      assert {:error, {:branch_out_of_range, 0, 200}} = Asm.assemble(far, max_stack: 1)
+
+      # More than 65,536 items is refused by the NIF's bound, as documented;
+      # that bound also keeps every label number in range.
+      many = for(i <- 0..65_535, do: {:label, i}) ++ [{:jump, :last}, {:label, :last}, :halt]
+      assert_raise ArgumentError, fn -> Asm.assemble(many, max_stack: 1) end
     end
 
-    test "assemble builds and validates a module" do
-      assert {:ok, bytes} = Asm.assemble([{:push_u8, 1}, :return_top], max_stack: 1)
-      assert bytes == Bvm1.encode(%{flags: 0, max_stack: 1, code: <<0x12, 1, 0x50>>})
-
-      assert {:ok, _} = Asm.assemble([:halt], %{max_stack: 1, flags: 1, const_pool: "x"})
-
-      assert Asm.assemble([:drop], max_stack: 1) ==
-               {:error, {:validate, {:stack_underflow, 0}}}
+    test "assemble validates against the target" do
+      assert Asm.assemble([:drop], max_stack: 1) == {:error, {:validate, {:stack_underflow, 0}}}
 
       assert Asm.assemble([:halt], max_stack: 40, board_max_stack: 32) ==
                {:error, {:validate, :declared_stack_too_large}}
@@ -295,20 +285,34 @@ defmodule CodingAdventures.BoardVm.BytecodeTest do
       assert Asm.assemble([{:push_u8, 1}, {:push_u8, 1}, {:call_u8, 0x01}],
                max_stack: 2,
                capabilities: []
-             ) ==
-               {:error, {:validate, {:unsupported_capability, 0x01}}}
+             ) == {:error, {:validate, {:unsupported_capability, 0x01}}}
+    end
 
-      assert {:error, {:unbound_label, :x}} = Asm.assemble([{:jump, :x}], max_stack: 1)
+    test "options of the wrong type raise instead of being guessed at" do
+      assert_raise KeyError, fn -> Asm.assemble([:halt], []) end
+      assert_raise ArgumentError, fn -> Asm.assemble([:halt], max_stack: 256) end
+      assert_raise ArgumentError, fn -> Asm.assemble([:halt], max_stack: 1, flags: :x) end
+      assert_raise ArgumentError, fn -> Asm.assemble([:halt], max_stack: 1, const_pool: [1]) end
+
+      assert_raise ArgumentError, fn ->
+        Asm.assemble([:halt], max_stack: 1, capabilities: [-1])
+      end
+
+      assert_raise FunctionClauseError, fn -> Asm.assemble(:halt, max_stack: 1) end
     end
   end
 
   describe "Capability" do
-    test "the table is consistent" do
+    test "the table is consistent, and its signatures agree with Rust" do
       for cap <- Capability.all() do
         assert Capability.fetch(cap.id) == cap
         assert Capability.id(cap.name) == cap.id
-        {pops, pushes} = Capability.stack_effect(cap.id)
-        assert pops >= 0 and pushes in [0, 1]
+
+        if cap.args do
+          pushes = if cap.returns == :unit, do: 0, else: 1
+          call = if cap.id < 256, do: {:call_u8, cap.id}, else: {:call_u16, cap.id}
+          assert Asm.stack_effect(call) == {length(cap.args), pushes}, cap.name
+        end
       end
 
       assert Capability.fetch(0xFFFF) == nil
@@ -324,8 +328,8 @@ defmodule CodingAdventures.BoardVm.BytecodeTest do
 
     test "only bytecode-callable descriptors count" do
       descriptors = [
-        %{id: 0x01, flags: 0x0001},
-        %{id: 0x7001, flags: 0x0000}
+        %{id: 0x01, bytecode_callable: true},
+        %{id: 0x7001, bytecode_callable: false}
       ]
 
       assert Capability.callable_ids(descriptors) == MapSet.new([0x01])
@@ -334,6 +338,7 @@ defmodule CodingAdventures.BoardVm.BytecodeTest do
     test "DSL names" do
       assert Capability.dsl_name(Capability.fetch(0x10)) == :sleep_ms
       assert Capability.dsl_name(Capability.fetch(0x01)) == :gpio_open
+      assert Capability.dsl_name(%{args: nil, name: "network.tcp_connect"}) == nil
     end
   end
 end

@@ -6,7 +6,7 @@ defmodule CodingAdventures.BoardVm.DslTest do
   use ExUnit.Case, async: true
 
   alias CodingAdventures.BoardVm
-  alias CodingAdventures.BoardVm.{Bvm1, Dsl, Op}
+  alias CodingAdventures.BoardVm.{Asm, Dsl}
 
   defp run(ast, target \\ :esp32, opts \\ []) do
     ast |> Dsl.compile_ast(target, opts) |> BoardVm.simulate()
@@ -130,10 +130,9 @@ defmodule CodingAdventures.BoardVm.DslTest do
 
     test "constant byte literals go to the const pool" do
       bytes = Dsl.compile_ast(quote(do: storage_write(1, 0, <<1, 2, "ab">>)), :any)
-      assert {:ok, %{const_pool: <<1, 2, "ab">>, code: code}} = Bvm1.parse(bytes)
-      assert {:ok, ops} = Op.decode_all(code)
-      assert Enum.any?(ops, &match?({_, {:push_bytes, 0, 4}}, &1))
-      assert Enum.any?(ops, &match?({_, {:call_u8, 0x38}}, &1))
+      assert {:ok, %{const_pool: <<1, 2, "ab">>, code: ops}} = Asm.disassemble(bytes)
+      assert {:push_bytes, 0, 4} in ops
+      assert {:call_u8, 0x38} in ops
     end
 
     test "@attributes come from attrs: at run time" do
@@ -149,7 +148,7 @@ defmodule CodingAdventures.BoardVm.DslTest do
 
     test "forever: sets the may-run-forever flag; max_stack: raises the declared need" do
       bytes = Dsl.compile_ast(quote(do: halt()), :esp32, forever: true, max_stack: 9)
-      assert {:ok, %{flags: 1, max_stack: 9}} = Bvm1.parse(bytes)
+      assert {:ok, %{flags: 1, max_stack: 9}} = Asm.disassemble(bytes)
     end
 
     test "targets given as keyword lists" do
@@ -168,11 +167,10 @@ defmodule CodingAdventures.BoardVm.DslTest do
              |> Map.get(:returns) == [bool: true]
 
       bytes = Dsl.compile_ast(quote(do: storage_write(1, 0, @blob)), :any, attrs: %{blob: "hi"})
-      assert {:ok, %{const_pool: "hi"}} = Bvm1.parse(bytes)
+      assert {:ok, %{const_pool: "hi"}} = Asm.disassemble(bytes)
 
       bytes = Dsl.compile_ast(quote(do: rtc_set(5)), :any)
-      assert {:ok, %{code: code}} = Bvm1.parse(bytes)
-      assert {:ok, [{0, {:push_u32, 5}} | _]} = Op.decode_all(code)
+      assert {:ok, %{code: [{:push_u32, 5} | _]}} = Asm.disassemble(bytes)
     end
 
     test "the nameless program form" do
@@ -490,7 +488,10 @@ defmodule CodingAdventures.BoardVm.DslTest do
                {:gpio_close, 2}
              ]
 
-      assert_raise ArgumentError, ~r/not a BVM1 module/, fn -> BoardVm.simulate("nope") end
+      assert_raise ArgumentError, ~r/not a BVM1 module the board would load/, fn ->
+        BoardVm.simulate("nope")
+      end
+
       assert_raise ArgumentError, ~r/expected a binary/, fn -> BoardVm.simulate(:nope) end
     end
   end

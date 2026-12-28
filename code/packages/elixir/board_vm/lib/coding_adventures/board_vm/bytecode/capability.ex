@@ -12,9 +12,11 @@ defmodule CodingAdventures.BoardVm.Capability do
 
   Every capability has a fixed stack contract: how many values it pops (its
   arguments, pushed left to right, so the *last* argument is on top) and
-  whether it pushes a result. The validator needs those numbers to prove a
-  program cannot underflow the stack; the DSL needs the argument *types* to
-  refuse a boolean where a pin number belongs.
+  whether it pushes a result. Those numbers belong to Rust: the validator and
+  `Asm.stack_effect/1` read them from `board_vm_ir::stack_effect`, and a test
+  requires every signature here to agree with them. What this table adds is
+  what Rust does not know: the DSL's names and the argument *types*, so the
+  DSL can refuse a boolean where a pin number belongs.
 
   ## Argument kinds
 
@@ -46,13 +48,11 @@ defmodule CodingAdventures.BoardVm.Capability do
   profile can be written as "GPIO and time" instead of six numbers.
   """
 
-  import Bitwise
-
-  # {id, name, family, args | nil, returns, pops, pushes}
+  # {id, name, family, args | nil, returns | nil}
   #
-  # `args` is nil for the network capabilities: the Rust IR knows their stack
-  # effects, so the validator must too, but BVM02 does not yet give their
-  # argument types, so the DSL does not expose them.
+  # `args` is nil for the network capabilities: BVM02 does not yet give their
+  # argument types, so the DSL does not expose them. They are listed so a
+  # target or a board's CAPS_REPORT can name them.
   @table [
     {0x01, "gpio.open", :gpio_digital, [:pin, :mode], :handle},
     {0x02, "gpio.write", :gpio_digital, [:handle, :bool], :unit},
@@ -85,55 +85,33 @@ defmodule CodingAdventures.BoardVm.Capability do
     {0x38, "storage.write", :storage, [:pin, :u16, :bytes], :unit},
     {0x39, "storage.read", :storage, [:pin, :u16, :u8], :bytes},
     {0x51, "storage.size", :storage, [:pin], :u32},
-    {0x3A, "network.tcp_open", :network_tcp, nil, {3, 1}},
-    {0x3B, "network.tcp_write", :network_tcp, nil, {2, 0}},
-    {0x3C, "network.tcp_read", :network_tcp, nil, {1, 1}},
-    {0x3D, "network.tcp_close", :network_tcp, nil, {1, 0}},
-    {0x3E, "network.udp_open", :network_udp, nil, {3, 1}},
-    {0x3F, "network.udp_write", :network_udp, nil, {2, 0}},
-    {0x40, "network.udp_read", :network_udp, nil, {1, 1}},
-    {0x41, "network.udp_close", :network_udp, nil, {1, 0}},
-    {0x42, "network.wifi_associate", :network_wifi, nil, {3, 1}},
-    {0x43, "network.wifi_disconnect", :network_wifi, nil, {1, 0}},
-    {0x44, "network.wifi_status", :network_wifi, nil, {1, 1}},
-    {0x45, "network.dns_resolve", :network_dns, nil, {2, 1}},
-    {0x46, "network.tcp_connected", :network_tcp, nil, {1, 1}},
-    {0x47, "network.udp_available", :network_udp, nil, {1, 1}},
-    {0x48, "network.dns_set_server", :network_dns, nil, {2, 0}},
-    {0x49, "network.tcp_available", :network_tcp, nil, {1, 1}},
-    {0x4A, "network.dns_query", :network_dns, nil, {2, 1}},
-    {0x4B, "network.dns_response_ipv4", :network_dns, nil, {2, 1}},
-    {0x4C, "network.udp_write_bytes", :network_udp, nil, {2, 0}},
-    {0x4D, "network.udp_read_bytes", :network_udp, nil, {2, 1}},
-    {0x4E, "network.dns_exchange_udp", :network_dns_udp, nil, {5, 1}},
-    {0x4F, "network.dns_exchange_udp_retry", :network_dns_udp, nil, {7, 1}},
-    {0x50, "network.dns_exchange_udp_fallback", :network_dns_udp, nil, {8, 1}}
+    {0x3A, "network.tcp_open", :network_tcp, nil, nil},
+    {0x3B, "network.tcp_write", :network_tcp, nil, nil},
+    {0x3C, "network.tcp_read", :network_tcp, nil, nil},
+    {0x3D, "network.tcp_close", :network_tcp, nil, nil},
+    {0x3E, "network.udp_open", :network_udp, nil, nil},
+    {0x3F, "network.udp_write", :network_udp, nil, nil},
+    {0x40, "network.udp_read", :network_udp, nil, nil},
+    {0x41, "network.udp_close", :network_udp, nil, nil},
+    {0x42, "network.wifi_associate", :network_wifi, nil, nil},
+    {0x43, "network.wifi_disconnect", :network_wifi, nil, nil},
+    {0x44, "network.wifi_status", :network_wifi, nil, nil},
+    {0x45, "network.dns_resolve", :network_dns, nil, nil},
+    {0x46, "network.tcp_connected", :network_tcp, nil, nil},
+    {0x47, "network.udp_available", :network_udp, nil, nil},
+    {0x48, "network.dns_set_server", :network_dns, nil, nil},
+    {0x49, "network.tcp_available", :network_tcp, nil, nil},
+    {0x4A, "network.dns_query", :network_dns, nil, nil},
+    {0x4B, "network.dns_response_ipv4", :network_dns, nil, nil},
+    {0x4C, "network.udp_write_bytes", :network_udp, nil, nil},
+    {0x4D, "network.udp_read_bytes", :network_udp, nil, nil},
+    {0x4E, "network.dns_exchange_udp", :network_dns_udp, nil, nil},
+    {0x4F, "network.dns_exchange_udp_retry", :network_dns_udp, nil, nil},
+    {0x50, "network.dns_exchange_udp_fallback", :network_dns_udp, nil, nil}
   ]
 
-  @entries Map.new(@table, fn
-             {id, name, family, nil, {pops, pushes}} ->
-               {id,
-                %{
-                  id: id,
-                  name: name,
-                  family: family,
-                  args: nil,
-                  returns: nil,
-                  pops: pops,
-                  pushes: pushes
-                }}
-
-             {id, name, family, args, returns} ->
-               {id,
-                %{
-                  id: id,
-                  name: name,
-                  family: family,
-                  args: args,
-                  returns: returns,
-                  pops: length(args),
-                  pushes: if(returns == :unit, do: 0, else: 1)
-                }}
+  @entries Map.new(@table, fn {id, name, family, args, returns} ->
+             {id, %{id: id, name: name, family: family, args: args, returns: returns}}
            end)
 
   @by_name Map.new(@entries, fn {id, entry} -> {entry.name, id} end)
@@ -158,9 +136,6 @@ defmodule CodingAdventures.BoardVm.Capability do
     :network_dns
   ]
 
-  # BVM01 capability-descriptor flag bits.
-  @flag_bytecode_callable 0x0001
-
   @doc "Every capability entry, as maps sorted by id."
   @spec all() :: [map()]
   def all, do: @entries |> Map.values() |> Enum.sort_by(& &1.id)
@@ -172,19 +147,6 @@ defmodule CodingAdventures.BoardVm.Capability do
   @doc "The id for a dotted name such as `\"gpio.open\"`, or `nil`."
   @spec id(String.t()) :: non_neg_integer() | nil
   def id(name) when is_binary(name), do: Map.get(@by_name, name)
-
-  @doc """
-  `{pops, pushes}` for a capability call, exactly as the Rust IR's
-  `stack_effect`. An unknown id is `{0, 0}`: the validator rejects it as
-  unsupported before its stack effect could matter.
-  """
-  @spec stack_effect(non_neg_integer()) :: {non_neg_integer(), non_neg_integer()}
-  def stack_effect(id) do
-    case fetch(id) do
-      nil -> {0, 0}
-      entry -> {entry.pops, entry.pushes}
-    end
-  end
 
   @doc "The family names a capability set can be built from."
   @spec families() :: [atom()]
@@ -225,14 +187,14 @@ defmodule CodingAdventures.BoardVm.Capability do
   @doc """
   The bytecode-callable capability ids in a decoded `CAPS_REPORT`.
 
-  A descriptor counts only when its `bytecode_callable` flag is set: BVM01
-  reports protocol features (`0x7001` program.ram_exec, ...) in the same
-  list, and those are not things a program may `CALL`.
+  A descriptor counts only when Rust decoded its `bytecode_callable` flag
+  as set: BVM01 reports protocol features (`0x7001` program.ram_exec, ...)
+  in the same list, and those are not things a program may `CALL`.
   """
   @spec callable_ids([map()]) :: MapSet.t()
   def callable_ids(descriptors) do
     descriptors
-    |> Enum.filter(&((&1.flags &&& @flag_bytecode_callable) != 0))
+    |> Enum.filter(& &1.bytecode_callable)
     |> MapSet.new(& &1.id)
   end
 

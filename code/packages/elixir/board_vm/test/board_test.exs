@@ -14,7 +14,7 @@ defmodule CodingAdventures.BoardVm.BoardTest do
   # quiet (the reports are still shown for a failing test).
   @moduletag :capture_log
 
-  alias CodingAdventures.BoardVm.{Board, BoardSupervisor, Frame, Payload, Workloads}
+  alias CodingAdventures.BoardVm.{Asm, Board, BoardSupervisor, Native, Workloads}
   alias CodingAdventures.BoardVm.Transport.Fake
   alias CodingAdventures.BoardVm.Transport.Fake.Link
 
@@ -31,13 +31,53 @@ defmodule CodingAdventures.BoardVm.BoardTest do
     board
   end
 
-  defp request_types(link) do
-    link
-    |> Link.requests()
-    |> Enum.map(fn raw ->
-      {:ok, frame} = Frame.decode_raw(raw)
-      frame.message_type
-    end)
+  # The requests the board process sent, decoded by Rust.
+  defp sent(link) do
+    for wire <- Link.requests(link) do
+      {:ok, frame} = Native.decode_response(wire)
+      frame
+    end
+  end
+
+  defp request_types(link), do: link |> sent() |> Enum.map(& &1.message_type)
+
+  # The RUN flag byte of the last request: RUN's payload is program id
+  # (u16 LE), then the flags.
+  defp last_run_flags(link) do
+    %{message_type: :run, payload: <<_id::little-16, flags, _::binary>>} =
+      link |> sent() |> List.last()
+
+    flags
+  end
+
+  # Reply frames no correct board sends, built by Rust from payloads
+  # written out here from BVM01's layouts (little-endian, strings
+  # ULEB-prefixed), so a test can say exactly what is wrong with them.
+  defp reply(type, id, payload, flags \\ 0x02) do
+    {:ok, wire} = Native.encode_frame(flags, type, id, payload)
+    wire
+  end
+
+  defp str(s), do: <<byte_size(s), s::binary>>
+
+  defp hello_ack(host_nonce, max_frame_payload) do
+    <<1, str("b")::binary, str("r")::binary, host_nonce::little-32, 1::little-32,
+      max_frame_payload::little-16>>
+  end
+
+  defp error_payload(code, request_id),
+    do:
+      <<code::little-16, request_id::little-16, 0xFFFF::little-16, 0xFFFF_FFFF::little-32,
+        str("no")::binary>>
+
+  # Halted (0), one instruction, no returns.
+  defp run_report(program_id),
+    do: <<program_id::little-16, 0, 1::little-32, 0::little-32, 0, 0, 0>>
+
+  # A module larger than one 256-byte frame: a run of NOPs, then HALT.
+  defp big_module(n) do
+    {:ok, module} = Asm.assemble(List.duplicate(:nop, n) ++ [:halt], max_stack: 1)
+    module
   end
 
   # The exit reason of a board started by board/2, whose monitor was set
@@ -58,17 +98,19 @@ defmodule CodingAdventures.BoardVm.BoardTest do
       link = link()
       board = board(link, nonce: fn -> 0xABCD end)
 
-      assert request_types(link) == [0x01, 0x03]
+      assert request_types(link) == [:hello, :caps_query]
       info = Board.info(board)
       assert info.hello.host_nonce == 0xABCD
       assert info.caps.max_stack_values == 32
       assert MapSet.member?(info.callable, 0x01)
     end
 
-    test "ping, in the legacy and the strict form" do
-      board = board(link())
+    test "ping" do
+      link = link()
+      board = board(link)
       assert Board.ping(board) == :ok
-      assert Board.ping(board, nonce: 0x1234_5678) == :ok
+      # The empty PING: the Rust host builds no nonce form.
+      assert %{message_type: :ping, payload: ""} = link |> sent() |> List.last()
     end
 
     test "load_and_run runs the BVM20 workloads with the Rust VM's results" do
@@ -86,18 +128,19 @@ defmodule CodingAdventures.BoardVm.BoardTest do
     end
 
     test "an upload larger than one frame is sent in offset chunks" do
-      link = link(sim_opts: [max_frame_payload: 32])
+      link = link()
       board = board(link)
-      module = Workloads.mix()
+      module = big_module(1_000)
 
       assert {:ok, %{total_len: len}} = Board.upload(board, 3, module)
       assert len == byte_size(module)
 
+      # PROGRAM_CHUNK: program id (u16), offset (u32 LE), ULEB length, bytes.
       chunks =
-        for raw <- Link.requests(link),
-            {:ok, %{message_type: 0x06, payload: p}} <- [Frame.decode_raw(raw)],
-            {:ok, chunk} <- [Payload.decode_program_chunk(p)],
-            do: chunk
+        for %{message_type: :program_chunk, payload: p} <- sent(link) do
+          <<_id::little-16, offset::little-32, rest::binary>> = p
+          %{offset: offset, bytes: uleb_bytes(rest)}
+        end
 
       assert length(chunks) > 1
       assert Enum.map_join(chunks, & &1.bytes) == module
@@ -106,6 +149,8 @@ defmodule CodingAdventures.BoardVm.BoardTest do
       ends = Enum.scan(chunks, 0, fn chunk, _ -> chunk.offset + byte_size(chunk.bytes) end)
       assert Enum.map(chunks, & &1.offset) == [0 | Enum.drop(ends, -1)]
       assert {:ok, %{status: :halted}} = Board.run(board, 3)
+      # Every chunk filled the board's 256-byte payload but the last.
+      assert Enum.all?(Enum.drop(chunks, -1), &(byte_size(&1.bytes) > 240))
     end
 
     test "a budget-limited run, then stop and reset_vm" do
@@ -129,20 +174,16 @@ defmodule CodingAdventures.BoardVm.BoardTest do
       assert {:ok, %{status: :running}} =
                Board.run(board, 1, background: true, keep_handles: true, instruction_budget: 50)
 
-      {:ok, run} = Link.requests(link) |> List.last() |> Frame.decode_raw()
-      {:ok, request} = Payload.decode_run_request(run.payload)
-      assert request.flags == 0x01 + 0x02 + 0x04
+      assert last_run_flags(link) == 0x01 + 0x02 + 0x04
 
       assert {:ok, %{status: status}} = Board.stop(board)
       assert status in [:stopped, :halted]
 
       assert {:ok, %{status: :halted}} = Board.run(board, 1, reset_vm: true)
-      {:ok, run} = Link.requests(link) |> List.last() |> Frame.decode_raw()
-      assert {:ok, %{flags: 0x01}} = Payload.decode_run_request(run.payload)
+      assert last_run_flags(link) == 0x01
 
       assert {:ok, _} = Board.run(board, 1, flags: 0x00)
-      {:ok, run} = Link.requests(link) |> List.last() |> Frame.decode_raw()
-      assert {:ok, %{flags: 0x00}} = Payload.decode_run_request(run.payload)
+      assert last_run_flags(link) == 0x00
     end
   end
 
@@ -167,7 +208,13 @@ defmodule CodingAdventures.BoardVm.BoardTest do
         assert Board.load_and_run(board, Workloads.pulse(), opts) ==
                  {:error, {:bad_option, key, value}}
 
-        assert Board.run(board, 1, opts) == {:error, {:bad_option, key, value}}
+        # run/3 takes the program id as an argument, not an option.
+        expected =
+          if key == :program_id,
+            do: {:error, {:unknown_option, :program_id}},
+            else: {:error, {:bad_option, key, value}}
+
+        assert Board.run(board, 1, opts) == expected
       end
 
       odd = [{:flags, 1, :x}]
@@ -176,9 +223,18 @@ defmodule CodingAdventures.BoardVm.BoardTest do
       assert Board.load_and_run(board, Workloads.pulse(), odd) ==
                {:error, {:bad_option, :opts, odd}}
 
-      for nonce <- [-1, 0x1_0000_0000, "x"] do
-        assert Board.ping(board, nonce: nonce) == {:error, {:bad_option, :nonce, nonce}}
-      end
+      # Options a call does not take are refused, not ignored: a PING has
+      # no nonce form (the Rust host builds none), and a misspelt run
+      # option is not silently dropped.
+      assert Board.ping(board, nonce: 1) == {:error, {:unknown_option, :nonce}}
+      assert Board.run(board, 1, budget: 5) == {:error, {:unknown_option, :budget}}
+      assert Board.stop(board, x: 1) == {:error, {:unknown_option, :x}}
+      assert Board.reset_vm(board, [:x]) == {:error, {:bad_option, :opts, [:x]}}
+
+      assert Board.upload(board, 1, "m", program_id: 2) ==
+               {:error, {:unknown_option, :program_id}}
+
+      assert Board.run(board, 1, program_id: 2) == {:error, {:unknown_option, :program_id}}
 
       assert Board.upload(board, 1, :not_binary) == {:error, {:bad_option, :module, :not_binary}}
 
@@ -205,7 +261,9 @@ defmodule CodingAdventures.BoardVm.BoardTest do
       assert {:error, {:invalid_program, :declared_stack_too_large}} =
                Board.load_and_run(board, deep)
 
-      assert {:error, {:invalid_program, :bad_magic}} = Board.load_and_run(board, "not a module")
+      assert {:error, {:invalid_program, {:module, :bad_magic}}} =
+               Board.load_and_run(board, "not a module")
+
       assert {:error, {:invalid_program, {:not_a_module, 7}}} = Board.load_and_run(board, 7)
 
       pwm = CodingAdventures.BoardVm.Dsl.compile_ast(quote(do: pwm_write(1, 2)), :any)
@@ -230,15 +288,50 @@ defmodule CodingAdventures.BoardVm.BoardTest do
     test "a board that advertises almost no frame room is refused at the handshake" do
       # Eight bytes of payload would leave one byte per upload chunk: a board
       # could stretch a 4 KB upload into hours of round trips.
-      link = link(sim_opts: [max_frame_payload: 8])
+      tiny = reply(0x02, 1, hello_ack(1, 8))
 
       assert {:error, {:board_link_failed, {:frame_payload_too_small, 8}}} =
-               Board.start(transport: {Fake, link: link})
+               Board.start(
+                 transport: {Fake, link: link(faults: [{:reply, tiny}])},
+                 nonce: fn -> 1 end
+               )
+
+      link = link(faults: [{:reply, tiny}])
 
       assert {:ok, board} =
-               Board.start(transport: {Fake, link: link}, min_frame_payload: 8)
+               Board.start(
+                 transport: {Fake, link: link},
+                 min_frame_payload: 8,
+                 nonce: fn -> 1 end
+               )
 
       assert Board.ping(board) == :ok
+    end
+
+    test "a nonce function that returns a non-u32 stops init before connecting" do
+      link = link()
+
+      for bad <- [-1, 0x1_0000_0000, :x] do
+        assert Board.start(transport: {Fake, link: link}, nonce: fn -> bad end) ==
+                 {:error, {:bad_option, :nonce, bad}}
+      end
+
+      assert Link.connections(link) == 0
+    end
+
+    test "a board with too little frame room for any chunk refuses the upload" do
+      # min_frame_payload lets the caller accept a 6-byte board, but a
+      # PROGRAM_CHUNK needs 7 bytes of header before its first module byte.
+      link = link(faults: [{:reply, reply(0x02, 1, hello_ack(1, 6))}])
+
+      assert {:ok, board} =
+               Board.start(
+                 transport: {Fake, link: link},
+                 min_frame_payload: 6,
+                 nonce: fn -> 1 end
+               )
+
+      assert {:error, {:frame_payload_too_small, 6}} = Board.upload(board, 1, Workloads.pulse())
     end
 
     test "start/1 does not link, so a failed handshake does not reach the caller" do
@@ -250,7 +343,7 @@ defmodule CodingAdventures.BoardVm.BoardTest do
 
     for {fault, reason} <- [
           {:drop, :timeout},
-          {{:corrupt, 3}, :bad_crc},
+          {{:corrupt, 3}, {:malformed_response, :bad_crc}},
           {:reset, :closed},
           {{:garbage, <<1, 2, 3, 0>>}, :any},
           {:duplicate, {:request_id_mismatch, :_, :_}}
@@ -278,39 +371,35 @@ defmodule CodingAdventures.BoardVm.BoardTest do
       link = link()
       board = board(link)
 
-      stray =
-        Frame.encode(%{flags: 0x02, message_type: 0x15, request_id: 0x7777, payload: <<>>})
+      stray = reply(0x15, 0x7777, <<>>)
 
       Link.add_faults(link, [{:reply, stray}])
       assert {:error, {:request_id_mismatch, _, 0x7777}} = Board.ping(board)
       assert {:board_link_failed, _} = await_down(board)
     end
 
-    test "a strict PONG with the wrong nonce is refused" do
+    test "a PONG that carries a payload is refused" do
       link = link()
       board = board(link)
-
       # Request id 3: after HELLO (1) and CAPS_QUERY (2).
-      wrong =
-        Frame.encode(%{flags: 0x02, message_type: 0x15, request_id: 3, payload: <<9, 9, 9, 9>>})
-
-      Link.add_faults(link, [{:reply, wrong}])
-      assert {:error, {:pong_nonce_mismatch, 1, _}} = Board.ping(board, nonce: 1)
+      Link.add_faults(link, [{:reply, reply(0x15, 3, <<9, 9, 9, 9>>)}])
+      assert {:error, {:malformed_response, {:unexpected_payload, 4}}} = Board.ping(board)
     end
 
     test "any fault in the middle of an upload is fatal" do
-      link = link(sim_opts: [max_frame_payload: 32])
+      link = link()
       board = board(link)
       Link.add_faults(link, [:pass, :pass, :drop])
 
-      assert {:error, :timeout} = Board.upload(board, 1, Workloads.mix())
+      assert {:error, :timeout} = Board.upload(board, 1, big_module(1_000))
       assert {:board_link_failed, :timeout} = await_down(board)
     end
 
     test "a board that refuses the upload is fatal too" do
-      link = link(sim_opts: [max_program_bytes: 16])
+      link = link()
       board = board(link)
-      assert {:error, {:board, _}} = Board.upload(board, 1, Workloads.mix())
+      # The virtual board holds 4,096 program bytes.
+      assert {:error, {:board, _}} = Board.upload(board, 1, big_module(5_000))
       assert {:board_link_failed, {:board, _}} = await_down(board)
     end
 
@@ -320,19 +409,7 @@ defmodule CodingAdventures.BoardVm.BoardTest do
       {:ok, _} = Board.upload(board, 1, Workloads.pulse())
 
       # Upload took ids 3..6 (begin, one chunk, end); RUN is id 6.
-      report =
-        Payload.encode_run_report(%{
-          program_id: 2,
-          status: :halted,
-          instructions_executed: 1,
-          elapsed_ms: 0,
-          stack_depth: 0,
-          open_handles: 0,
-          returns: []
-        })
-
-      wrong = Frame.encode(%{flags: 0x02, message_type: 0x09, request_id: 6, payload: report})
-      Link.add_faults(link, [{:reply, wrong}])
+      Link.add_faults(link, [{:reply, reply(0x09, 6, run_report(2))}])
       assert {:error, {:run_report_program_mismatch, 2}} = Board.run(board, 1)
       assert {:board_link_failed, _} = await_down(board)
     end
@@ -349,30 +426,19 @@ defmodule CodingAdventures.BoardVm.BoardTest do
       link = link()
       board = board(link)
 
-      echo =
-        Payload.encode_program_begin(%{program_id: 1, format: 1, total_len: 1, program_crc32: 0})
-
-      wrong = Frame.encode(%{flags: 0x02, message_type: 0x05, request_id: 3, payload: echo})
-      Link.add_faults(link, [{:reply, wrong}])
+      # PROGRAM_BEGIN echo: program id, format 1, total length 1, CRC 0.
+      echo = <<1::little-16, 1, 1::little-32, 0::little-32>>
+      Link.add_faults(link, [{:reply, reply(0x05, 3, echo)}])
 
       assert {:error, {:echo_mismatch, :program_begin, _}} =
                Board.upload(board, 1, Workloads.pulse())
     end
 
     test "a board that answers HELLO with an ERROR" do
-      err =
-        Payload.encode_error(%{
-          code: 2,
-          request_id: 1,
-          program_id: 0xFFFF,
-          bytecode_offset: 0xFFFF_FFFF,
-          message: "no"
-        })
-
-      reply = Frame.encode(%{flags: 0x06, message_type: 0x13, request_id: 1, payload: err})
+      err = reply(0x13, 1, error_payload(2, 1), 0x06)
 
       assert {:error, {:board_link_failed, {:board, %{code: 2, reason: :unsupported_version}}}} =
-               GenServer.start(Board, transport: {Fake, link: link(faults: [{:reply, reply}])})
+               GenServer.start(Board, transport: {Fake, link: link(faults: [{:reply, err}])})
     end
 
     test "a handshake that fails stops init" do
@@ -387,21 +453,7 @@ defmodule CodingAdventures.BoardVm.BoardTest do
       assert {:error, {:board_link_failed, :timeout}} =
                GenServer.start(Board, transport: {Fake, link: link(faults: [:pass, :drop])})
 
-      bad_ack =
-        Frame.encode(%{
-          flags: 0x02,
-          message_type: 0x02,
-          request_id: 1,
-          payload:
-            Payload.encode_hello_ack(%{
-              selected_version: 1,
-              board_name: "b",
-              runtime_name: "r",
-              host_nonce: 999,
-              board_nonce: 1,
-              max_frame_payload: 256
-            })
-        })
+      bad_ack = reply(0x02, 1, hello_ack(999, 256))
 
       assert {:error, {:board_link_failed, _}} =
                GenServer.start(Board,
@@ -468,5 +520,17 @@ defmodule CodingAdventures.BoardVm.BoardTest do
         Process.sleep(10)
         wait_for_board(sup, old, tries - 1)
     end
+  end
+
+  # The bytes after a ULEB128 length prefix.
+  defp uleb_bytes(bin), do: uleb_bytes(bin, 0, 0)
+
+  defp uleb_bytes(<<1::1, low::7, rest::binary>>, shift, acc),
+    do: uleb_bytes(rest, shift + 7, acc + Bitwise.bsl(low, shift))
+
+  defp uleb_bytes(<<0::1, low::7, rest::binary>>, shift, acc) do
+    len = acc + Bitwise.bsl(low, shift)
+    <<bytes::binary-size(len)>> = rest
+    bytes
   end
 end

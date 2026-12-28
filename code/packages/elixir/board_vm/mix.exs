@@ -4,19 +4,22 @@ defmodule CodingAdventures.BoardVm.MixProject do
   # ---------------------------------------------------------------------------
   # coding_adventures_board_vm — a Board VM SDK for the BEAM (spec BVM04g).
   #
-  # Pure Elixir/Erlang: no NIF, no port program, no Rust. The point of the
-  # package is to show that BVM1 bytecode and the BVM01 wire protocol are the
-  # interface a language targets, not the Rust library that happens to
-  # implement them first.
+  # There is one Board VM, in Rust. The bytes (bytecode, frames, the virtual
+  # board) belong to the shared Rust crates, reached through this package's
+  # own NIF in native/board_vm_native, built on code/packages/rust/
+  # erl-nif-bridge. BUILD compiles it and copies it to
+  # priv/board_vm_native.so, where Native's @on_load finds it. Elixir keeps
+  # the API, the DSL, supervision and typo-safe errors.
   #
-  # The only dependency is test-only: the Elixir lane's own property-based
-  # testing and fuzzing engines in `test_bootstrap`.
+  # No Hex dependencies. The only Mix dependency is test-only: the Elixir
+  # lane's own property-based testing and fuzzing engines in
+  # `test_bootstrap`.
   # ---------------------------------------------------------------------------
 
   def project do
     [
       app: :coding_adventures_board_vm,
-      version: "0.1.0",
+      version: "0.2.0",
       elixir: "~> 1.18",
       start_permanent: Mix.env() == :prod,
       elixirc_paths: elixirc_paths(Mix.env()),
@@ -27,10 +30,13 @@ defmodule CodingAdventures.BoardVm.MixProject do
       # server, fixture readers, the Erlang client) are excluded.
       test_coverage: [
         summary: [threshold: 95],
-        ignore_modules: [~r/\.Test\./, :board_vm_erlang_client]
+        # Native's function bodies are stubs that the NIF replaces when the
+        # module loads, so no test can run them; the Rust behind them is
+        # measured separately (see README, "Testing").
+        ignore_modules: [~r/\.Test\./, :board_vm_erlang_client, CodingAdventures.BoardVm.Native]
       ],
       description:
-        "Board VM SDK for the BEAM: BVM1 bytecode, BVM01 protocol, supervised boards, a compile-time DSL."
+        "Board VM SDK for the BEAM over the shared Rust Board VM (a NIF): supervised boards, a compile-time DSL, a virtual board."
     ]
   end
 

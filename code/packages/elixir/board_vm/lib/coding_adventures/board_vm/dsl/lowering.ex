@@ -46,7 +46,14 @@ defmodule CodingAdventures.BoardVm.Dsl.Lowering do
   refused, because on the second iteration the board would fault.
   """
 
-  alias CodingAdventures.BoardVm.{Asm, Bvm1, Capability, Op, Target, Validator}
+  alias CodingAdventures.BoardVm.{Asm, Capability, Target}
+
+  # BVM1 module flag bit 0, `FLAG_PROGRAM_MAY_RUN_FOREVER` in board-vm-ir.
+  @flag_may_run_forever 0x01
+
+  # board-vm-ir's MAX_BYTE_BUFFER_LEN. Rust's validator enforces it; the
+  # DSL checks it first only to point at the offending literal.
+  @max_byte_literal 32
 
   @max_locals 8
 
@@ -132,20 +139,25 @@ defmodule CodingAdventures.BoardVm.Dsl.Lowering do
     {items, ctx} = lower_body(body, %{base | types: types, strict: true})
     items = if terminated?(body), do: items, else: items ++ [:halt]
 
-    code =
-      case Asm.assemble_code(items) do
-        {:ok, code} -> code
-        {:error, {:branch_out_of_range, _ip, distance}} -> too_long!(ctx, distance)
-      end
-
     need = max(max_depth(items), 1)
     max_stack = declared_stack!(ctx, opts, need)
-    flags = if Keyword.get(opts, :forever, false), do: Bvm1.flag_may_run_forever(), else: 0
-    module = %{flags: flags, max_stack: max_stack, code: code, const_pool: ctx.pool}
+    flags = if Keyword.get(opts, :forever, false), do: @flag_may_run_forever, else: 0
 
-    case Validator.validate(module, target.capabilities, target.max_stack) do
-      :ok ->
-        Bvm1.encode(module)
+    # Rust lays the code out, writes the module and validates it against
+    # the target, at compile time: the program a board receives is the
+    # one the compiler checked.
+    case Asm.assemble(items,
+           max_stack: max_stack,
+           flags: flags,
+           const_pool: ctx.pool,
+           capabilities: target.capabilities,
+           board_max_stack: target.max_stack
+         ) do
+      {:ok, module} ->
+        module
+
+      {:error, {:branch_out_of_range, _ip, distance}} ->
+        too_long!(ctx, distance)
 
       {:error, reason} ->
         fail!(ctx, line, "the lowered program fails validation: #{inspect(reason)}")
@@ -196,7 +208,9 @@ defmodule CodingAdventures.BoardVm.Dsl.Lowering do
     end
   end
 
-  # The validator's linear stack walk, over assembler items.
+  # The validator's linear stack walk, over assembler items, with each
+  # item's effect from the Rust IR. It picks the stack size to declare;
+  # Rust's validator then proves it.
   defp max_depth(items) do
     {_depth, max} =
       Enum.reduce(items, {0, 0}, fn item, {depth, max} ->
@@ -208,10 +222,10 @@ defmodule CodingAdventures.BoardVm.Dsl.Lowering do
     max
   end
 
-  defp item_effect({:label, _}), do: {0, 0}
-  defp item_effect({:jump, _}), do: {0, 0}
-  defp item_effect({kind, _}) when kind in [:jump_if_false, :jump_if_true], do: {1, 0}
-  defp item_effect(op), do: Op.stack_effect(op)
+  defp item_effect({kind, _}) when kind in [:label, :jump, :jump_if_false, :jump_if_true],
+    do: Asm.stack_effect({kind, 0})
+
+  defp item_effect(op), do: Asm.stack_effect(op)
 
   defp terminated?(body) do
     case statements(body) |> List.last() do
@@ -419,7 +433,7 @@ defmodule CodingAdventures.BoardVm.Dsl.Lowering do
   defp expr(n, kind, ctx) when is_integer(n), do: literal(n, kind, [], ctx)
 
   defp expr(bin, _kind, ctx) when is_binary(bin) do
-    if byte_size(bin) > Validator.max_byte_buffer(),
+    if byte_size(bin) > @max_byte_literal,
       do: fail!(ctx, [], "a byte literal holds at most 32 bytes, got #{byte_size(bin)}")
 
     offset = byte_size(ctx.pool)

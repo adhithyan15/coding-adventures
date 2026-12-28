@@ -15,7 +15,7 @@
 -define(BOARD, 'Elixir.CodingAdventures.BoardVm.Board').
 -define(FAKE, 'Elixir.CodingAdventures.BoardVm.Transport.Fake').
 -define(LINK, 'Elixir.CodingAdventures.BoardVm.Transport.Fake.Link').
--define(FRAME, 'Elixir.CodingAdventures.BoardVm.Frame').
+-define(NATIVE, 'Elixir.CodingAdventures.BoardVm.Native').
 
 %% Assemble "open pin 2, blink it three times, close it" with labels.
 blink_module() ->
@@ -41,9 +41,10 @@ run_on_fake_board(Module) ->
     gen_server:stop(Board),
     Result.
 
-%% Encode and decode a frame given as a map.
+%% Frame a message and read it back. The bytes are the Rust core's
+%% (board-vm-protocol through the NIF); Erlang calls the NIF module directly.
 frame_roundtrip() ->
-    Frame = #{flags => 1, message_type => 16#14, request_id => 7, payload => <<1, 2, 3, 4>>},
-    Wire = ?FRAME:encode(Frame),
-    {ok, Frame} = ?FRAME:decode_wire(Wire),
+    {ok, Wire} = ?NATIVE:encode_frame(1, 16#14, 7, <<1, 2, 3, 4>>),
+    {ok, #{request_id := 7, payload := <<1, 2, 3, 4>>, message_type := ping}} =
+        ?NATIVE:decode_response(Wire),
     Wire.

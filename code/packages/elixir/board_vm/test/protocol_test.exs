@@ -1,50 +1,14 @@
 defmodule CodingAdventures.BoardVm.ProtocolTest do
-  # Unit tests for the protocol layer beyond the shared corpus: the stream
-  # decoder's bounds, frame encoding guards, the session's builders and
-  # response checks, targets, and the fake link's own controls.
+  # Unit tests for the protocol layer beyond the shared corpus: the request
+  # builders (Rust) and the session rules (Elixir) together, the stream
+  # splitter's bounds, targets, and the fake link's own controls.
   use ExUnit.Case, async: true
 
-  alias CodingAdventures.BoardVm.{
-    Cobs,
-    Crc,
-    Frame,
-    Payload,
-    Session,
-    StreamDecoder,
-    Target
-  }
-
+  alias CodingAdventures.BoardVm.{Native, Session, StreamDecoder, Target}
   alias CodingAdventures.BoardVm.Transport.Fake
   alias CodingAdventures.BoardVm.Transport.Fake.Link
 
-  doctest CodingAdventures.BoardVm.Crc
-  doctest CodingAdventures.BoardVm.Cobs
-
-  describe "CRC and COBS" do
-    test "check values" do
-      assert Crc.crc16("123456789") == 0x29B1
-      assert Crc.crc32("123456789") == 0xCBF4_3926
-      assert Crc.crc32("") == 0
-    end
-
-    test "COBS edge cases" do
-      for data <- [
-            <<>>,
-            <<0>>,
-            <<0, 0>>,
-            :binary.copy(<<1>>, 254),
-            :binary.copy(<<1>>, 255),
-            :binary.copy(<<1>>, 600)
-          ] do
-        encoded = Cobs.encode(data)
-        refute :binary.match(encoded, <<0>>) != :nomatch
-        assert Cobs.decode(encoded) == {:ok, data}
-      end
-
-      assert {:error, :invalid_cobs} = Cobs.decode(<<0>>)
-      assert {:error, :invalid_cobs} = Cobs.decode(<<5, 1>>)
-    end
-  end
+  doctest CodingAdventures.BoardVm.Session
 
   describe "StreamDecoder" do
     test "splits, reassembles and skips empty frames" do
@@ -68,182 +32,181 @@ defmodule CodingAdventures.BoardVm.ProtocolTest do
     end
   end
 
-  describe "Frame" do
-    test "message types by name and flags" do
-      assert Frame.message_type(:hello) == 0x01
-      assert Frame.message_types()[:pong] == 0x15
-      assert Frame.flag_response_required() == 1
-      assert Frame.flag_is_response() == 2
-      assert Frame.flag_is_error_response() == 4
-      assert_raise KeyError, fn -> Frame.message_type(:nope) end
-    end
-
-    test "encode refuses fields that do not fit" do
-      ok = %{flags: 0, message_type: 1, request_id: 1, payload: <<>>}
-      assert_raise ArgumentError, fn -> Frame.encode_raw(%{ok | flags: 8}) end
-      assert_raise ArgumentError, fn -> Frame.encode_raw(%{ok | message_type: 256}) end
-      assert_raise ArgumentError, fn -> Frame.encode_raw(%{ok | request_id: 0x1_0000}) end
-    end
-
-    test "wire decoding errors" do
-      assert Frame.decode_wire(<<>>) == {:error, :input_too_short}
-      assert Frame.decode_wire(<<1, 2>>) == {:error, :missing_terminator}
-      assert Frame.decode_wire(<<5, 1, 0>>) == {:error, :invalid_cobs}
-    end
+  # A request frame decoded back by Rust, to read what Rust built.
+  defp sent(built) do
+    {:ok, frame} = Native.decode_response(built.wire)
+    frame
   end
 
-  describe "Payload error paths" do
-    test "encoders refuse what the protocol cannot carry" do
-      assert_raise ArgumentError, fn ->
-        Payload.encode_store_program(%{program_id: 1, slot: 0, boot_policy: 9})
-      end
-
-      assert_raise ArgumentError, fn ->
-        Payload.encode_run_request(%{
-          program_id: 1,
-          flags: 0x80,
-          instruction_budget: 0,
-          time_budget_ms: 0
-        })
-      end
-
-      assert_raise ArgumentError, fn ->
-        Payload.encode_program_begin(%{program_id: 1, format: 2, total_len: 0, program_crc32: 0})
-      end
-    end
-
-    test "caps and run reports refuse impossible counts before decoding" do
-      header =
-        Payload.encode_caps_report(%{
-          board_id: "b",
-          runtime_id: "r",
-          max_program_bytes: 1,
-          max_stack_values: 1,
-          max_handles: 1,
-          supports_store_program: true,
-          capabilities: []
-        })
-
-      # Claim 1,000 descriptors with no bytes behind them.
-      lying = binary_part(header, 0, byte_size(header) - 1) <> <<0xE8, 0x07>>
-      assert Payload.decode_caps_report(lying) == {:error, :input_too_short}
-
-      report =
-        Payload.encode_run_report(%{
-          program_id: 1,
-          status: :halted,
-          instructions_executed: 1,
-          elapsed_ms: 0,
-          stack_depth: 0,
-          open_handles: 0,
-          returns: [{:u8, 1}]
-        })
-
-      assert {:ok, %{returns: [u8: 1]}} = Payload.decode_run_report(report)
-      lying = binary_part(report, 0, 13) <> <<9, 2, 1>>
-      assert Payload.decode_run_report(lying) == {:error, {:return_count_exceeds_payload, 9, 2}}
-      assert Payload.decode_run_report(report <> <<0>>) == {:error, :trailing_bytes}
-    end
-
-    test "status names" do
-      assert Payload.status_name(4) == :faulted
-      assert Payload.status_name(9) == nil
-      assert Payload.status_code(:running) == 1
-    end
-
-    test "every value round-trips; a value runs out of bytes cleanly" do
-      for v <- [
-            :unit,
-            {:bool, false},
-            {:u8, 7},
-            {:u16, 7},
-            {:u32, 7},
-            {:i16, -7},
-            {:handle, 7},
-            {:bytes, "x"},
-            {:string, "é"}
-          ] do
-        assert Payload.decode_value(Payload.encode_value(v)) == {:ok, v}
-      end
-
-      assert {:error, _} = Payload.decode_value(<<>>)
-      assert {:error, _} = Payload.decode_value(<<0x04, 1>>)
-      assert {:error, _} = Payload.decode_value(<<0x07, 5, 1>>)
-    end
-  end
-
-  describe "Session" do
+  describe "Session: building requests (Rust bytes)" do
     test "request ids start at 1 and wrap to 1, never 0" do
-      {1, _, s} = Session.request(Session.new(), :ping, <<>>)
+      {:ok, %{request_id: 1}, s} = Session.request(Session.new(), :ping)
       assert s.next_request_id == 2
-      {0xFFFF, _, s} = Session.request(%Session{next_request_id: 0xFFFF}, :ping, <<>>)
+      {:ok, %{request_id: 0xFFFF}, s} = Session.request(%Session{next_request_id: 0xFFFF}, :ping)
       assert s.next_request_id == 1
       assert Session.host_name() == "board-vm-beam"
     end
 
-    test "chunk sizes keep PROGRAM_CHUNK within the frame payload" do
-      for max <- [0, 7, 8, 64, 134, 135, 136, 256, 1024, 20_000, 70_000] do
-        size = Session.chunk_size(max)
+    test "every request has the type, id and response-required flag BVM01 gives it" do
+      module = <<"BVM1", 1, 0, 1, 0, 1, 0, 0>>
 
-        payload =
-          Payload.encode_program_chunk(%{
-            program_id: 1,
-            offset: 0,
-            bytes: :binary.copy(<<1>>, size)
-          })
-
-        assert size == 0 or byte_size(payload) <= max
+      for {request, type} <- [
+            {{:hello, "h", 9}, :hello},
+            {:caps_query, :caps_query},
+            {:ping, :ping},
+            {:stop, :stop},
+            {:reset_vm, :reset_vm},
+            {{:program_begin, 1, module}, :program_begin},
+            {{:program_chunk, 1, 0, module}, :program_chunk},
+            {{:program_end, 1}, :program_end},
+            {{:run, 1, 1, 100, 0}, :run}
+          ] do
+        {:ok, built, _} = Session.request(%Session{next_request_id: 42}, request)
+        frame = sent(built)
+        assert frame.message_type == type, inspect(request)
+        assert frame.request_id == 42
+        assert frame.flags == 0x01
+        assert built.payload_len == byte_size(frame.payload)
       end
     end
 
-    test "HELLO_ACK checks" do
-      ack = fn v, n ->
-        Payload.encode_hello_ack(%{
-          selected_version: v,
-          board_name: "b",
-          runtime_name: "r",
-          host_nonce: n,
-          board_nonce: 0,
-          max_frame_payload: 64
-        })
+    test "upload requests carry the reply Rust expects back" do
+      module = <<"BVM1", 1, 0, 1, 0, 1, 0, 0>>
+      {:ok, begin, _} = Session.request(Session.new(), {:program_begin, 3, module})
+
+      assert {:program_begin,
+              %{program_id: 3, format: :bvm_module, total_len: 11, program_crc32: crc}} =
+               begin.expect
+
+      # Rust's CRC-32 is the IEEE one zlib and the BEAM use.
+      assert crc == :erlang.crc32(module)
+
+      {:ok, chunk, _} = Session.request(Session.new(), {:program_chunk, 3, 4, "abc"})
+      assert chunk.expect == {:program_chunk, %{program_id: 3, offset: 4, len: 3}}
+
+      {:ok, done, _} = Session.request(Session.new(), {:program_end, 3})
+      assert done.expect == {:program_end, %{program_id: 3}}
+
+      {:ok, ping, _} = Session.request(Session.new(), :ping)
+      assert ping.expect == nil
+    end
+
+    test "Rust refuses what the protocol cannot carry" do
+      s = Session.new()
+      assert Session.request(s, {:hello, <<0xFF>>, 1}) == {:error, :invalid_utf8}
+
+      # The NIF's badarg comes back as a value, and the session does not
+      # advance.
+      for bad <- [
+            {:run, 1, 1, -1, 0},
+            {:program_end, 0x1_0000},
+            :frobnicate,
+            {:hello, "x"},
+            {:hello, "x", -1}
+          ] do
+        assert Session.request(s, bad) == {:error, {:bad_request, bad}}
       end
 
-      assert {:ok, %{selected_version: 1}} = Session.check_hello_ack(ack.(1, 5), 5)
-      assert Session.check_hello_ack(ack.(2, 5), 5) == {:error, {:unsupported_version, 2}}
-      assert Session.check_hello_ack(ack.(1, 6), 5) == {:error, {:hello_nonce_mismatch, 5, 6}}
-      assert {:error, {:malformed_response, _}} = Session.check_hello_ack(<<1>>, 5)
-      assert {:error, {:malformed_response, _}} = Session.check_caps_report(<<1>>)
-      assert {:error, {:malformed_response, _}} = Session.check_run_report(<<1>>)
+      assert {:ok, %{request_id: 1}, %{next_request_id: 2}} = Session.hello(s, 7)
+    end
+
+    test "program_chunk fits PROGRAM_CHUNK within the board's frame payload" do
+      module = :binary.copy(<<0xA5>>, 70_000)
+
+      for max <- [8, 9, 64, 134, 135, 136, 256, 1024, 20_000, 65_535] do
+        {:ok, built, bytes, s} = Session.program_chunk(Session.new(), 1, module, 0, max)
+        assert built.payload_len <= max
+        assert s.next_request_id == 2
+        # It is the largest chunk that fits: one more byte would not.
+        {:ok, bigger, _} =
+          Session.request(
+            Session.new(),
+            {:program_chunk, 1, 0, binary_part(module, 0, byte_size(bytes) + 1)}
+          )
+
+        assert bigger.payload_len > max, "max #{max}"
+      end
+
+      # The tail of a module is sent whole when it fits.
+      {:ok, _, bytes, _} = Session.program_chunk(Session.new(), 1, module, 69_990, 256)
+      assert byte_size(bytes) == 10
+
+      for max <- [0, 1, 7] do
+        assert Session.program_chunk(Session.new(), 1, module, 0, max) ==
+                 {:error, {:frame_payload_too_small, max}}
+      end
+    end
+  end
+
+  describe "Session: checking replies (Elixir rules on Rust fields)" do
+    test "HELLO_ACK checks" do
+      ack = %{selected_version: 1, host_nonce: 5}
+      assert {:ok, ^ack} = Session.check_hello_ack(ack, 5)
+
+      assert Session.check_hello_ack(%{ack | selected_version: 2}, 5) ==
+               {:error, {:unsupported_version, 2}}
+
+      assert Session.check_hello_ack(%{ack | host_nonce: 6}, 5) ==
+               {:error, {:hello_nonce_mismatch, 5, 6}}
     end
 
     test "upload echoes must match exactly" do
       begin = %{program_id: 1, format: 1, total_len: 3, program_crc32: 9}
-      payload = Payload.encode_program_begin(begin)
-      assert Session.check_echo(:program_begin, payload, begin) == :ok
-
-      assert {:error, {:echo_mismatch, :program_begin, _}} =
-               Session.check_echo(:program_begin, payload, %{begin | total_len: 4})
-
-      assert {:error, {:malformed_response, _}} =
-               Session.check_echo(:program_end, <<1>>, %{program_id: 1})
-
-      assert Session.check_echo(:program_end, <<1, 0>>, %{program_id: 1}) == :ok
+      built = %{expect: {:program_begin, begin}}
+      assert Session.check_echo(begin, built) == :ok
+      other = %{begin | total_len: 4}
+      assert Session.check_echo(other, built) == {:error, {:echo_mismatch, :program_begin, other}}
     end
 
-    test "PONG checks" do
-      assert Session.check_pong(<<5, 0, 0, 0>>, 5) == :ok
-      assert Session.check_pong(<<6, 0, 0, 0>>, 5) == {:error, {:pong_nonce_mismatch, 5, 6}}
-      assert Session.check_pong(<<>>, 5) == {:error, {:pong_wrong_payload, 0}}
-      assert Session.check_empty(<<>>) == :ok
-      assert {:error, _} = Session.check_empty(<<1>>)
+    test "an empty reply" do
+      assert Session.check_empty(0) == :ok
+      assert Session.check_empty(4) == {:error, {:malformed_response, {:unexpected_payload, 4}}}
     end
 
-    test "admission: a valid ERROR payload with a broken body" do
-      frame = %{flags: 0x06, message_type: 0x13, request_id: 1, payload: <<1>>}
-      assert {:error, {:malformed_response, _}} = Session.admit(frame, 1, :pong)
+    test "a broken frame is a malformed response" do
+      {:ok, wire} = Native.encode_frame(0x02, 0x15, 1, "abcd")
+      {at, 4} = :binary.match(wire, "abcd")
+      <<before::binary-size(at), _a, rest::binary>> = wire
 
-      frame = %{flags: 0x02, message_type: 0x02, request_id: 1, payload: <<>>}
-      assert Session.admit(frame, 1, :pong) == {:error, {:unexpected_message, 0x15, 0x02}}
+      assert Session.decode(<<before::binary, ?z, rest::binary>>) ==
+               {:error, {:malformed_response, :bad_crc}}
+
+      assert Session.decode(<<5, 1, 2, 3, 4, 0>>) ==
+               {:error, {:malformed_response, :input_too_short}}
+
+      assert {:error, {:malformed_response, _}} = Session.decode(<<>>)
+    end
+
+    test "admission: malformed bodies and the wrong reply type" do
+      # A correctly flagged ERROR whose payload is one byte.
+      {:ok, wire} = Native.encode_frame(0x06, 0x13, 1, <<1>>)
+      {:ok, response} = Session.decode(wire)
+      assert {:malformed, _} = response.body
+      assert {:error, {:malformed_response, _}} = Session.admit(response, 1, :pong)
+
+      # A correctly flagged HELLO_ACK whose payload is truncated.
+      {:ok, wire} = Native.encode_frame(0x02, 0x02, 1, <<1>>)
+      {:ok, response} = Session.decode(wire)
+      assert {:error, {:malformed_response, _}} = Session.admit(response, 1, :hello_ack)
+
+      # A sound HELLO_ACK when a PONG was expected.
+      {:ok, wire} = Native.encode_frame(0x02, 0x15, 1, <<>>)
+      {:ok, response} = Session.decode(wire)
+
+      assert Session.admit(response, 1, :hello_ack) ==
+               {:error, {:unexpected_message, :hello_ack, :pong}}
+
+      assert {:ok, 0} = Session.admit(response, 1, :pong)
+
+      # A vendor type keeps its number.
+      {:ok, wire} = Native.encode_frame(0x02, 0x80, 1, <<>>)
+      {:ok, response} = Session.decode(wire)
+      assert Session.admit(response, 1, :pong) == {:error, {:unexpected_message, :pong, 0x80}}
+    end
+
+    test "error reasons" do
+      assert Session.error_reason(0x0203) == :stack_underflow
+      assert Session.error_reason(0x7777) == :unknown
     end
   end
 
@@ -277,7 +240,8 @@ defmodule CodingAdventures.BoardVm.ProtocolTest do
       assert %CodingAdventures.BoardVm.Sim{} = Link.sim(link)
 
       {:ok, t} = Fake.send_frame(t, <<1, 2, 3>>)
-      assert [{:undecodable, <<1, 2, 3>>}] = Link.requests(link)
+      assert Link.requests(link) == [<<1, 2, 3>>]
+      assert Link.events(link) == []
       assert Fake.recv_frame(t, 10) == {:error, :timeout}
 
       :ok = Fake.close(t)
@@ -291,14 +255,39 @@ defmodule CodingAdventures.BoardVm.ProtocolTest do
       {:ok, t} = Fake.connect(%{link: link})
 
       Link.add_faults(link, [{:garbage, :binary.copy(<<0x55>>, 2_000)}])
-      {_, wire, _} = Session.ping(Session.new(), nil)
-      {:ok, t} = Fake.send_frame(t, wire)
+      {:ok, ping, _} = Session.request(Session.new(), :ping)
+      {:ok, t} = Fake.send_frame(t, ping.wire)
       assert Fake.recv_frame(t, 10) == {:error, :frame_too_large}
 
-      # A request the board ignores has an empty reply; corrupting it is a no-op.
+      # A frame flagged as a response is not a request: the board drops it
+      # without a reply (BVM01 request admission), so there is nothing to
+      # corrupt and the host sees a timeout.
       Link.add_faults(link, [{:corrupt, 0}])
-      {:ok, t} = Fake.send_frame(t, <<1, 2, 3, 0>>)
+      {:ok, pong} = Native.encode_frame(0x02, 0x15, 5, <<>>)
+      {:ok, t} = Fake.send_frame(t, pong)
       assert Fake.recv_frame(t, 10) == {:error, :timeout}
+
+      # Bytes that are no frame at all get the board's INVALID_FRAME error.
+      {:ok, t} = Fake.send_frame(t, <<1, 2, 3, 0>>)
+      assert {:ok, reply, _t} = Fake.recv_frame(t, 10)
+
+      assert {:ok, %{message_type: :error, body: {:error, %{code: 0x0001}}}} =
+               Session.decode(reply)
+    end
+
+    test "corruption changes a data byte and keeps the COBS structure" do
+      {:ok, link} = Link.start_link()
+      {:ok, t} = Fake.connect(link: link)
+
+      for index <- 0..12 do
+        Link.add_faults(link, [{:corrupt, index}])
+        {:ok, ping, _} = Session.request(Session.new(), :ping)
+        {:ok, t} = Fake.send_frame(t, ping.wire)
+        {:ok, reply, _} = Fake.recv_frame(t, 10)
+        # Still one frame with one terminator, and it fails only its CRC.
+        assert :binary.matches(reply, <<0>>) == [{byte_size(reply) - 1, 1}]
+        assert Session.decode(reply) == {:error, {:malformed_response, :bad_crc}}
+      end
     end
 
     test "two frames in one read are handed out one at a time" do

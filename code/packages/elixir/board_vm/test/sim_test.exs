@@ -1,330 +1,399 @@
 defmodule CodingAdventures.BoardVm.SimTest do
-  # The virtual board: the interpreter's fault model and the BVM01 endpoint
-  # in front of it. Faults here are the board's answers to bad programs
-  # that slipped past (or never met) a validator.
+  # The virtual board is the firmware's own Rust device and VM, so what it
+  # does with a program is Rust's to test (board-vm-device and
+  # board-vm-runtime have their own suites). These tests cover what the BEAM
+  # adds: the resource, its limits, the recording HAL as Elixir sees it,
+  # and that a whole conversation over real frames does what a board does.
   use ExUnit.Case, async: true
 
-  alias CodingAdventures.BoardVm.{Bvm1, Frame, Op, Payload, Session, Sim, Workloads}
-  alias CodingAdventures.BoardVm.Sim.Machine
+  alias CodingAdventures.BoardVm
+  alias CodingAdventures.BoardVm.{Asm, Native, Session, Sim, Workloads}
+  import Bitwise, only: [<<<: 2]
 
-  import Bitwise, only: [|||: 2]
+  doctest CodingAdventures.BoardVm.Sim
 
-  defp module(ops, max_stack \\ 8, pool \\ <<>>) do
-    Bvm1.encode(%{flags: 0, max_stack: max_stack, code: Op.encode_all(ops), const_pool: pool})
+  # One request and its admitted reply, over the virtual board's stream.
+  defp talk(sim, session, request, expected) do
+    {:ok, built, session} = Session.request(session, request)
+    {:ok, out} = Sim.exchange(sim, built.wire)
+    {:ok, response} = Session.decode(out.reply)
+    {Session.admit(response, built.request_id, expected), out, session}
   end
 
-  defp exec(ops, opts \\ []) do
-    {:ok, m} =
-      Machine.execute(
-        module(ops, Keyword.get(opts, :max_stack, 8), Keyword.get(opts, :pool, <<>>)),
-        opts
+  defp upload(sim, module, program_id \\ 1) do
+    s = Session.new()
+    {{:ok, _}, _, s} = talk(sim, s, {:program_begin, program_id, module}, :program_begin)
+    {:ok, chunk, _bytes, s} = Session.program_chunk(s, program_id, module, 0, 256)
+    {:ok, out} = Sim.exchange(sim, chunk.wire)
+    {:ok, response} = Session.decode(out.reply)
+    {:ok, _} = Session.admit(response, chunk.request_id, :program_chunk)
+    {{:ok, _}, _, s} = talk(sim, s, {:program_end, program_id}, :program_end)
+    s
+  end
+
+  defp blink do
+    {:ok, module} =
+      Asm.assemble(
+        [
+          {:push_u8, 2},
+          {:push_u8, 1},
+          {:call_u8, 0x01},
+          :dup,
+          :push_true,
+          {:call_u8, 0x02},
+          {:call_u8, 0x04},
+          :halt
+        ],
+        max_stack: 3
       )
 
-    m
+    module
   end
 
-  defp fault(ops, opts \\ []) do
-    m = exec(ops, opts)
-    assert m.status == :faulted
-    m.fault
-  end
+  describe "a conversation" do
+    test "HELLO and CAPS_QUERY describe the virtual board" do
+      sim = Sim.new(board_nonce: 0xABCD)
 
-  describe "Machine" do
-    test "stack and type faults" do
-      assert fault([:drop]) == {:stack_underflow, 0}
-      assert fault([:push_true, :push_true], max_stack: 1) == {:stack_overflow, 1}
-      assert fault([:push_true, :nez_u32]) == {:type_mismatch, 1}
-      assert fault([{:push_u8, 1}, :bool_to_u32]) == {:type_mismatch, 2}
-      assert fault([{:push_u8, 1}, {:jump_if_true_s8, 0}]) == {:type_mismatch, 2}
-      assert fault([{:local_get, 0}, {:push_u8, 1}, :add_u32]) == {:type_mismatch, 4}
+      {{:ok, ack}, _, s} = talk(sim, Session.new(), {:hello, "t", 7}, :hello_ack)
+      assert ack.board_name == "beam-sim"
+      assert ack.runtime_name == "board-vm-device"
+      assert ack.host_nonce == 7
+      assert ack.board_nonce == 0xABCD
+      assert ack.max_frame_payload == 256
+
+      {{:ok, caps}, _, _} = talk(sim, s, :caps_query, :caps_report)
+      assert caps.max_stack_values == 32
+      assert caps.max_program_bytes == 4096
+      callable = for c <- caps.capabilities, c.bytecode_callable, do: c.id
+      assert Enum.sort(callable) == [0x01, 0x02, 0x03, 0x04, 0x10, 0x11]
     end
 
-    test "bytecode faults the validator would have caught" do
-      assert fault([{:jump_s8, 5}]) == {:invalid_bytecode, 0}
-      assert fault([{:local_get, 9}]) == {:invalid_bytecode, 0}
-      assert fault([{:push_bytes, 0, 4}], pool: "ab") == {:invalid_bytecode, 0}
-
-      {:ok, m} = Machine.execute(Bvm1.encode(%{flags: 0, max_stack: 2, code: <<0x02>>}))
-      assert m.fault == {:invalid_bytecode, 0}
+    test "upload, run in the foreground, and see what the program did" do
+      sim = Sim.new()
+      s = upload(sim, blink())
+      {{:ok, report}, out, _} = talk(sim, s, {:run, 1, 0x01, 1_000, 0}, :run_report)
+      assert report.status == :halted
+      assert report.program_id == 1
+      assert out.events == [{:gpio_open, 2, :output}, {:gpio_write, 2, true}, {:gpio_close, 2}]
+      assert out.events_dropped == 0
     end
 
-    test "capability faults" do
-      open = [{:push_u8, 2}, {:push_u8, 1}, {:call_u8, 0x01}]
-      assert fault([{:push_u8, 2}, {:push_u8, 9}, {:call_u8, 0x01}]) == {:type_mismatch, 4}
-      assert fault(open ++ open) == {:resource_busy, 10}
-      assert fault(open, max_handles: 0) == {:resource_busy, 4}
-
-      assert fault([{:push_u8, 1}, {:push_u8, 1}, {:call_u8, 0x20}]) ==
-               {:unsupported_capability, 4}
-
-      # Close a handle, then use it.
-      assert fault(open ++ [:dup, {:call_u8, 0x04}, :push_true, {:call_u8, 0x02}]) ==
-               {:handle_not_found, 10}
-
-      assert fault([:push_true, {:call_u8, 0x10}]) == {:type_mismatch, 1}
-    end
-
-    test "every arithmetic op, with wrapping" do
-      run = fn op, a, b -> exec([{:push_u32, a}, {:push_u32, b}, op, :return_top]).returns end
-      assert run.(:sub_u32, 0, 1) == [u32: 0xFFFF_FFFF]
-      assert run.(:mul_u32, 0x1_0000, 0x1_0000) == [u32: 0]
-      assert run.(:and_u32, 6, 3) == [u32: 2]
-      assert run.(:or_u32, 6, 3) == [u32: 7]
-      assert run.(:xor_u32, 6, 3) == [u32: 5]
-      assert run.(:shl_u32, 1, 33) == [u32: 2]
-      assert run.(:shr_u32, 8, 35) == [u32: 1]
-      assert run.(:eq_u32, 4, 4) == [bool: true]
-      assert run.(:lt_u32, 5, 4) == [bool: false]
-    end
-
-    test "stack shuffles, bytes and time" do
-      assert exec([{:push_u8, 1}, {:push_u8, 2}, :swap, :return_top]).returns == [u8: 1]
-      assert exec([{:push_u8, 1}, {:push_u8, 2}, :over, :return_top]).returns == [u8: 1]
-      assert exec([{:push_bytes, 1, 2}, :return_top], pool: "abc").returns == [bytes: "bc"]
-      assert exec([{:push_i16, -2}, :push_false, :drop, :return_top]).returns == [i16: -2]
-
-      m = exec([{:push_u16, 250}, {:call_u8, 0x10}, {:call_u8, 0x11}, :return_top])
-      assert m.returns == [u32: 250]
-      assert m.elapsed_ms == 250
-    end
-
-    test "a budget pauses the machine and run/2 resumes it" do
-      {:ok, parsed} = Bvm1.parse(Workloads.toggle())
-      m = parsed |> Machine.new() |> Machine.run(100)
-      assert m.status == :budget_exceeded
-      assert m.executed == 100
-      m = Machine.run(m, 1_000_000)
-      assert m.status == :halted
-      assert m.executed == 7009
-    end
-
-    test "running off the end halts; reads follow the injected level" do
-      assert exec([:nop]).status == :halted
-
-      read = [{:push_u8, 4}, {:push_u8, 0}, {:call_u8, 0x01}, {:call_u8, 0x03}, :return_top]
-      assert exec(read).returns == [bool: false]
-      assert exec(read, read_level: fn 4, 0 -> 1 end).returns == [bool: true]
-      assert Machine.default_read_level(4, 2) == 1
-    end
-
-    test "execute refuses what does not parse" do
-      assert Machine.execute("nope") == {:error, :too_short}
-    end
-  end
-
-  describe "endpoint" do
-    defp send_req(sim, session, build) do
-      {id, wire, session} = build.(session)
-      {[reply], sim} = Sim.handle_wire(sim, wire)
-      {:ok, frame} = Frame.decode_wire(reply)
-      {Session.admit(frame, id, :pong) |> unwrap(frame), sim, session}
-    end
-
-    # Admit any reply type: return {:ok, frame} or {:board_error, error}.
-    defp unwrap({:board_error, error}, _frame), do: {:board_error, error}
-    defp unwrap(_, frame), do: {:ok, frame}
-
-    defp upload(sim, session, id, bytes) do
-      {{:ok, _}, sim, session} = send_req(sim, session, &Session.program_begin(&1, id, bytes))
-      {{:ok, _}, sim, session} = send_req(sim, session, &Session.program_chunk(&1, id, 0, bytes))
-      send_req(sim, session, &Session.program_end(&1, id))
-    end
-
-    # A program the validator accepts that loops forever around a write: the
-    # cheapest way for a peer to ask the board for unbounded work.
-    defp forever_writing do
-      {:ok, module} =
-        CodingAdventures.BoardVm.Asm.assemble(
+    test "a background run continues in poll slices, then STOP ends it" do
+      {:ok, forever} =
+        Asm.assemble(
           [
             {:push_u8, 2},
             {:push_u8, 1},
             {:call_u8, 0x01},
-            {:local_set, 0},
             {:label, :top},
-            {:local_get, 0},
+            :dup,
             :push_true,
             {:call_u8, 0x02},
             {:jump, :top}
           ],
+          max_stack: 3,
+          flags: 0x01
+        )
+
+      sim = Sim.new()
+      s = upload(sim, forever)
+      {{:ok, first}, _, s} = talk(sim, s, {:run, 1, 0x05, 50, 0}, :run_report)
+      assert first.status == :running
+
+      assert {:ok, %{report: %{status: :running}, events: events}} = Sim.poll(sim, 50)
+      assert events != []
+      assert Enum.all?(events, &(&1 == {:gpio_write, 2, true}))
+
+      {{:ok, stopped}, _, _} = talk(sim, s, :stop, :run_report)
+      assert stopped.status == :stopped
+      assert {:ok, %{report: :idle, events: []}} = Sim.poll(sim, 50)
+    end
+
+    test "a background run that finishes reports its return value at the next poll" do
+      # Ten thousand trips round a countdown, then return 7: longer than the
+      # first 50-instruction slice, so the result arrives through poll/2.
+      {:ok, module} =
+        Asm.assemble(
+          [
+            {:push_u16, 10_000},
+            {:label, :top},
+            {:push_u8, 1},
+            :sub_u32,
+            :dup,
+            :nez_u32,
+            {:jump_if_true, :top},
+            :drop,
+            {:push_u32, 7},
+            :return_top
+          ],
+          max_stack: 3
+        )
+
+      sim = Sim.new()
+      s = upload(sim, module)
+      {{:ok, %{status: :running}}, _, _} = talk(sim, s, {:run, 1, 0x05, 50, 0}, :run_report)
+      assert poll_until_done(sim) == {:ok, %{status: :halted, returns: [u32: 7]}}
+    end
+
+    test "a background run that faults reports the fault at the next poll" do
+      # Validates (one pass, straight line) but underflows on the second
+      # trip round the loop: push, drop, jump back to the drop.
+      code = <<0x12, 116, 0x21, 0x30, 0xFD>>
+      module = <<"BVM1", 1, 0, 3, 0, byte_size(code)>> <> code <> <<0>>
+      sim = Sim.new()
+      s = upload(sim, module)
+      {{:ok, %{status: :running}}, _, _} = talk(sim, s, {:run, 1, 0x05, 1, 0}, :run_report)
+      # The runtime's own fault kind and the offset of the DROP.
+      assert poll_until_done(sim) == {:error, {:runtime, :stack_underflow, 2}}
+    end
+
+    # Foreground (RUN_REPORT or ERROR frame) and background (poll) are two
+    # Rust paths out of the same runtime; they must agree on what a program
+    # returned and where it faulted. The background path also names the
+    # fault kind, which the device's ERROR frame does not (it reports every
+    # runtime fault as INVALID_PROGRAM, "runtime rejected program").
+    @agree [
+      {[:push_true, :return_top], {:returns, [bool: true]}},
+      {[{:push_u8, 3}, :return_top], {:returns, [u8: 3]}},
+      {[{:push_u16, 300}, :return_top], {:returns, [u16: 300]}},
+      {[{:push_i16, -3}, :return_top], {:returns, [i16: -3]}},
+      {[{:push_u32, 70_000}, :return_top], {:returns, [u32: 70_000]}},
+      {[{:push_bytes, 0, 2}, :return_top], {:returns, [bytes: "ab"]}},
+      {[{:push_u8, 2}, {:push_u8, 1}, {:call_u8, 0x01}, :return_top], {:returns, [handle: 256]}},
+      {[:halt], {:returns, []}},
+      {[:push_true, {:push_u8, 1}, :add_u32, :halt], {:fault, :type_mismatch}},
+      {[{:label, :top}, {:push_u8, 1}, {:jump, :top}], {:fault, :stack_overflow}},
+      {[{:push_u8, 9}, :push_true, {:call_u8, 0x02}, :halt], {:fault, :type_mismatch}},
+      # 9 is not a GPIO mode: the runtime sees the wrong type, not a mode.
+      {[{:push_u8, 2}, {:push_u8, 9}, {:call_u8, 0x01}, :halt], {:fault, :type_mismatch}},
+      {[{:push_u8, 1}, {:label, :l}, :drop, {:jump, :l}], {:fault, :stack_underflow}}
+    ]
+
+    test "foreground and background runs agree on returns and fault offsets" do
+      for {items, expected} <- @agree do
+        {:ok, module} = Asm.assemble(items, max_stack: 32, const_pool: "ab", flags: 0x01)
+        fore = BoardVm.simulate(module, budget: 1_000)
+
+        sim = Sim.new()
+        s = upload(sim, module)
+        # A one-instruction first slice, so every longer program's result
+        # comes through poll (a lone HALT is done within it).
+        back =
+          case talk(sim, s, {:run, 1, 0x05, 1, 0}, :run_report) do
+            {{:ok, %{status: :running}}, _, _} -> poll_until_done(sim)
+            {{:ok, %{status: st, returns: r}}, _, _} -> {:ok, %{status: st, returns: r}}
+          end
+
+        case expected do
+          {:returns, returns} ->
+            assert {fore.status, fore.returns} == {:halted, returns}, inspect(items)
+            assert back == {:ok, %{status: :halted, returns: returns}}, inspect(items)
+
+          {:fault, kind} ->
+            assert %{reason: :invalid_program, message: "runtime rejected program"} = fore.fault
+
+            assert back == {:error, {:runtime, kind, fore.fault.bytecode_offset}},
+                   inspect({items, back, fore.fault})
+        end
+      end
+    end
+
+    test "a poll slice above the instruction cap is refused" do
+      sim = Sim.new(max_instruction_budget: 10)
+      assert Sim.poll(sim, 11) == {:error, {:instruction_budget, 11}}
+      assert {:ok, %{report: :idle}} = Sim.poll(sim, 10)
+    end
+
+    test "inputs: a pin reads what the host set, and a pulled-up pin reads high" do
+      read = fn mode ->
+        {:ok, module} =
+          Asm.assemble(
+            [{:push_u8, 4}, {:push_u8, mode}, {:call_u8, 0x01}, {:call_u8, 0x03}, :return_top],
+            max_stack: 2
+          )
+
+        module
+      end
+
+      # Mode 0 input, mode 2 input with pull-up.
+      assert BoardVm.simulate(read.(0)).returns == [bool: false]
+      assert BoardVm.simulate(read.(2)).returns == [bool: true]
+      assert BoardVm.simulate(read.(0), inputs: %{4 => true}).returns == [bool: true]
+      assert BoardVm.simulate(read.(2), inputs: %{4 => false}).returns == [bool: false]
+
+      assert BoardVm.simulate(read.(0), inputs: %{4 => true}).events |> Enum.at(1) ==
+               {:gpio_read, 4, true}
+    end
+  end
+
+  describe "limits" do
+    test "a RUN above the budget cap is refused: no reply, no state change" do
+      sim = Sim.new(max_instruction_budget: 100)
+      s = upload(sim, blink())
+      {:ok, run, s} = Session.request(s, {:run, 1, 0x01, 101, 0})
+      assert {:ok, out} = Sim.exchange(sim, run.wire)
+      assert out.reply == ""
+      assert out.refused == [{:instruction_budget, 101}]
+      assert out.events == []
+
+      # At the cap it runs.
+      {{:ok, %{status: :halted}}, _, _} = talk(sim, s, {:run, 1, 0x01, 100, 0}, :run_report)
+    end
+
+    test "events past max_events are counted, not kept" do
+      sim = Sim.new(max_events: 2)
+      s = upload(sim, blink())
+      {{:ok, _}, out, _} = talk(sim, s, {:run, 1, 0x01, 1_000, 0}, :run_report)
+      assert out.events == [{:gpio_open, 2, :output}, {:gpio_write, 2, true}]
+      assert out.events_dropped == 1
+    end
+
+    test "one call serves at most 32 frames; the rest wait" do
+      sim = Sim.new()
+
+      {wires, _} =
+        Enum.map_reduce(1..40, Session.new(), fn _, s ->
+          {:ok, built, s} = Session.request(s, :ping)
+          {built.wire, s}
+        end)
+
+      assert {:ok, first} = Sim.exchange(sim, wires)
+      assert first.pending > 0
+      assert {:ok, second} = Sim.exchange(sim, "")
+      assert second.pending == 0
+      assert length(split(first.reply)) + length(split(second.reply)) == 40
+    end
+
+    test "a partial frame waits for the rest" do
+      sim = Sim.new()
+      {:ok, ping, _} = Session.request(Session.new(), :ping)
+      {head, tail} = String.split_at(ping.wire, 3)
+      # The device's stream reader holds the partial frame itself.
+      assert {:ok, %{reply: "", pending: 0}} = Sim.exchange(sim, head)
+      assert {:ok, %{reply: reply, pending: 0}} = Sim.exchange(sim, tail)
+      assert {:ok, %{message_type: :pong}} = Session.decode(reply)
+    end
+
+    test "one call takes at most 70,000 bytes, and unread input at most 1 MiB" do
+      sim = Sim.new()
+      assert_raise ArgumentError, fn -> Sim.exchange(sim, :binary.copy(<<1>>, 70_001)) end
+
+      # 35,000 two-byte frames per call, of which each call serves 32: the
+      # queue grows by about 70 KB a call until the 1 MiB bound refuses more.
+      flood = :binary.copy(<<1, 0>>, 35_000)
+
+      results = Enum.map(1..16, fn _ -> Sim.exchange(sim, flood) end)
+      assert {:error, :input_overflow} in results
+      {:ok, last_ok} = results |> Enum.filter(&match?({:ok, _}, &1)) |> List.last()
+      assert last_ok.pending > 900_000
+      assert last_ok.pending <= 1_048_576
+    end
+
+    test "inputs are bounded" do
+      sim = Sim.new()
+      for pin <- 0..4095, do: :ok = Sim.set_input(sim, pin, true)
+      assert Sim.set_input(sim, 4096, true) == {:error, :too_many_inputs}
+      # Changing a pin already set is always allowed.
+      assert Sim.set_input(sim, 7, false) == :ok
+    end
+
+    test "options are checked" do
+      assert_raise ArgumentError, ~r/unknown Sim options/, fn -> Sim.new(max_budget: 5) end
+      assert_raise ArgumentError, fn -> Sim.new(max_events: -1) end
+      assert_raise ArgumentError, fn -> Sim.new(max_events: 10_000_001) end
+      assert_raise ArgumentError, fn -> Sim.new(board_nonce: 1 <<< 32) end
+      assert_raise ArgumentError, fn -> Sim.new(max_instruction_budget: :lots) end
+      assert %Sim{} = Sim.new(%{max_events: 0})
+    end
+  end
+
+  describe "simulate/2" do
+    test "BVM20 workloads" do
+      assert %{status: :halted, executed: 94} = BoardVm.simulate(Workloads.pulse())
+    end
+
+    test "a runtime fault is reported, with BVM01's reason" do
+      # gpio.write on a handle that was never opened.
+      {:ok, module} =
+        Asm.assemble([{:push_u8, 9}, :push_true, {:call_u8, 0x02}, :halt],
           max_stack: 2
         )
 
-      module
+      run = BoardVm.simulate(module)
+      assert run.status == :faulted
+      assert run.returns == []
+      assert %{code: code, reason: reason} = run.fault
+      assert Native.encode_frame(0, 0, 0, "") |> elem(0) == :ok
+      assert reason == CodingAdventures.BoardVm.Session.error_reason(code)
+      assert reason != :unknown
     end
 
-    test "a RUN cannot buy more work than the board allows" do
-      sim = Sim.new(max_instruction_budget: 10_000, max_events: 500)
-      s = Session.new()
-      {{:ok, _}, sim, s} = upload(sim, s, 1, forever_writing())
-
-      # The largest budget the wire can carry is clamped, and the history keeps
-      # only the newest events, however many runs ask.
-      {{:ok, frame}, sim, s} = send_req(sim, s, &Session.run(&1, 1, 0x02, 0xFFFF_FFFF, 1))
-      {:ok, report} = Payload.decode_run_report(frame.payload)
-      assert report.instructions_executed <= 10_000
-      assert length(Sim.events(sim)) == 500
-
-      {{:ok, _}, sim, _} = send_req(sim, s, &Session.run(&1, 1, 0x02, 0xFFFF_FFFF, 1))
-      assert length(Sim.events(sim)) == 500
-      assert sim.machine.events_dropped > 0
+    test "the budget limits a run" do
+      run = BoardVm.simulate(Workloads.toggle(), budget: 100)
+      assert run.status == :budget_exceeded
+      assert run.executed == 100
     end
 
-    test "HELLO with no common version, and a malformed HELLO" do
-      sim = Sim.new()
-      s = Session.new()
+    test "Sim.run reports what the board refused, and a zero budget runs nothing" do
+      {:ok, big} = Asm.assemble(List.duplicate(:nop, 5_000) ++ [:halt], max_stack: 1)
+      assert {:error, {:board, %{message: "payload too large"}}} = Sim.run(big)
 
-      bad_version =
-        Payload.encode_hello(%{min_version: 2, max_version: 3, host_name: "h", host_nonce: 1})
-
-      {{:board_error, %{code: 2}}, _, s} =
-        send_req(sim, s, &Session.request(&1, :hello, bad_version))
-
-      {{:board_error, %{code: 1}}, _, _} = send_req(sim, s, &Session.request(&1, :hello, <<1>>))
+      assert {:ok, %{status: :budget_exceeded, instructions_executed: 0}} =
+               Sim.run(Workloads.pulse(), budget: 0)
     end
 
-    test "unsupported messages and board-only types" do
-      sim = Sim.new()
-      s = Session.new()
-
-      {{:board_error, %{code: 3}}, _, _} =
-        send_req(sim, s, &Session.request(&1, :store_program, <<1, 0, 0, 0>>))
-
-      # A board-to-host type sent as a request is dropped without a reply.
-      {_id, wire, _} = Session.request(s, :hello_ack, <<>>)
-      assert Sim.handle_wire(sim, wire) == {[], sim}
-      assert Sim.handle_wire(sim, <<1, 2, 3, 0>>) == {[], sim}
-      assert Sim.handle_wire(sim, <<0x55>>) == {[], sim}
+    test "modules the board would not load raise" do
+      assert_raise ArgumentError, ~r/would load/, fn -> BoardVm.simulate("nope") end
+      too_big = <<"BVM1", 1, 0, 1, 0, 0x81, 0x20>> <> :binary.copy(<<1>>, 4097) <> <<0>>
+      assert_raise ArgumentError, ~r/would load/, fn -> BoardVm.simulate(too_big) end
+      {:ok, bad} = Asm.assemble([:halt], max_stack: 1)
+      # A stack bound the board cannot give.
+      bad = binary_part(bad, 0, 6) <> <<33>> <> binary_part(bad, 7, byte_size(bad) - 7)
+      assert_raise ArgumentError, ~r/would load/, fn -> BoardVm.simulate(bad) end
     end
+  end
 
-    test "upload refusals" do
-      sim = Sim.new(max_program_bytes: 8)
-      s = Session.new()
-      big = Workloads.pulse()
+  describe "trace/1" do
+    test "names every event kind numerically" do
+      events = [
+        {:gpio_open, 2, :output},
+        {:gpio_open, 3, :input},
+        {:gpio_open, 4, :input_pullup},
+        {:gpio_open, 5, :input_pulldown},
+        {:gpio_write, 2, false},
+        {:gpio_read, 4, true},
+        {:gpio_close, 2},
+        {:sleep_ms, 9}
+      ]
 
-      {{:board_error, %{code: 4}}, sim, s} = send_req(sim, s, &Session.program_begin(&1, 1, big))
-
-      {{:board_error, %{code: 1}}, sim, s} =
-        send_req(sim, s, &Session.request(&1, :program_begin, <<1>>))
-
-      {{:board_error, %{code: 0x200}}, sim, s} =
-        send_req(sim, s, &Session.program_chunk(&1, 1, 0, "x"))
-
-      {{:board_error, %{code: 1}}, sim, s} =
-        send_req(sim, s, &Session.request(&1, :program_chunk, <<1>>))
-
-      {{:board_error, %{code: 0x200}}, sim, s} = send_req(sim, s, &Session.program_end(&1, 1))
-
-      {{:board_error, %{code: 1}}, _, _} =
-        send_req(sim, s, &Session.request(&1, :program_end, <<1>>))
+      assert Sim.trace(events) ==
+               [
+                 {1, 2, 1},
+                 {1, 3, 0},
+                 {1, 4, 2},
+                 {1, 5, 3},
+                 {2, 2, 0},
+                 {3, 4, 1},
+                 {4, 2, 0},
+                 {5, 0, 9}
+               ]
     end
+  end
 
-    test "an incomplete upload, a bad CRC and invalid bytecode are refused at END" do
-      sim = Sim.new()
-      s = Session.new()
-      mod = Workloads.pulse()
+  defp split(bytes), do: :binary.split(bytes, <<0>>, [:global, :trim_all])
 
-      {{:ok, _}, sim, s} = send_req(sim, s, &Session.program_begin(&1, 1, mod))
+  # Poll until the background run is over; returns its report's status and
+  # returns, or the poll's error.
+  defp poll_until_done(sim, tries \\ 10_000) do
+    case Sim.poll(sim, 1_000) do
+      {:ok, %{report: %{status: :running}}} when tries > 0 ->
+        poll_until_done(sim, tries - 1)
 
-      {{:ok, _}, sim, s} =
-        send_req(sim, s, &Session.program_chunk(&1, 1, 0, binary_part(mod, 0, 10)))
+      {:ok, %{report: %{status: status, returns: returns}}} ->
+        {:ok, %{status: status, returns: returns}}
 
-      {{:board_error, %{code: 0x200}}, sim, s} = send_req(sim, s, &Session.program_end(&1, 1))
-
-      {{:board_error, %{code: 0x200}}, sim, s} =
-        upload(sim, s, 1, mod)
-        |> then(fn {_, sim, s} ->
-          # Re-upload with a lying CRC.
-          begin =
-            Payload.encode_program_begin(%{
-              program_id: 2,
-              format: 1,
-              total_len: byte_size(mod),
-              program_crc32: 0
-            })
-
-          {{:ok, _}, sim, s} = send_req(sim, s, &Session.request(&1, :program_begin, begin))
-          {{:ok, _}, sim, s} = send_req(sim, s, &Session.program_chunk(&1, 2, 0, mod))
-          send_req(sim, s, &Session.program_end(&1, 2))
-        end)
-
-      bad = module([:drop])
-      {{:board_error, %{code: 0x201}}, _, _} = upload(sim, s, 3, bad)
-    end
-
-    test "chunks may arrive out of order and overlap" do
-      sim = Sim.new()
-      s = Session.new()
-      mod = Workloads.pulse()
-      half = div(byte_size(mod), 2)
-
-      {{:ok, _}, sim, s} = send_req(sim, s, &Session.program_begin(&1, 1, mod))
-
-      {{:ok, _}, sim, s} =
-        send_req(
-          sim,
-          s,
-          &Session.program_chunk(&1, 1, half, binary_part(mod, half, byte_size(mod) - half))
-        )
-
-      {{:ok, _}, sim, s} =
-        send_req(sim, s, &Session.program_chunk(&1, 1, 0, binary_part(mod, 0, half + 3)))
-
-      {{:ok, _}, sim, s} = send_req(sim, s, &Session.program_end(&1, 1))
-      {{:ok, frame}, _sim, _} = send_req(sim, s, &Session.run(&1, 1, 1, 0, 0))
-      assert {:ok, %{status: :halted}} = Payload.decode_run_report(frame.payload)
-    end
-
-    test "background runs continue across RUN requests, then STOP" do
-      sim = Sim.new()
-      s = Session.new()
-      {{:ok, _}, sim, s} = upload(sim, s, 1, Workloads.toggle())
-
-      # reset + background, a small slice
-      {{:ok, f1}, sim, s} = send_req(sim, s, &Session.run(&1, 1, 0x01 ||| 0x04, 50, 0))
-
-      assert {:ok, %{status: :running, instructions_executed: 50}} =
-               Payload.decode_run_report(f1.payload)
-
-      # continue (no reset)
-      {{:ok, f2}, sim, s} = send_req(sim, s, &Session.run(&1, 1, 0x04, 50, 0))
-      assert {:ok, %{instructions_executed: 100}} = Payload.decode_run_report(f2.payload)
-
-      {{:ok, f3}, sim, s} = send_req(sim, s, &Session.stop/1)
-      assert {:ok, %{status: :stopped, program_id: 1}} = Payload.decode_run_report(f3.payload)
-      assert sim.machine == nil
-
-      # keep_handles (0x02) keeps a halted machine around.
-      {{:ok, _}, sim, s} = send_req(sim, s, &Session.run(&1, 1, 0x01 ||| 0x02, 0, 0))
-      assert sim.machine != nil
-      {{:ok, _}, sim, _} = send_req(sim, s, &Session.reset_vm/1)
-      assert sim.machine == nil
-    end
-
-    test "RUN for a missing program, a malformed RUN, and a STOP with nothing loaded" do
-      sim = Sim.new()
-      s = Session.new()
-      {{:board_error, %{code: 0x200}}, sim, s} = send_req(sim, s, &Session.run(&1, 9, 1, 0, 0))
-      {{:board_error, %{code: 1}}, sim, s} = send_req(sim, s, &Session.request(&1, :run, <<1>>))
-      {{:ok, f}, _, _} = send_req(sim, s, &Session.stop/1)
-      assert {:ok, %{program_id: 0, status: :stopped}} = Payload.decode_run_report(f.payload)
-    end
-
-    test "events accumulate across runs, oldest first" do
-      sim = Sim.new()
-      s = Session.new()
-      {{:ok, _}, sim, s} = upload(sim, s, 1, Workloads.pulse())
-      {{:ok, _}, sim, _} = send_req(sim, s, &Session.run(&1, 1, 1, 0, 0))
-      assert hd(Sim.events(sim)) == {1, 2, 1}
-      assert List.last(Sim.events(sim)) == {4, 2, 0}
-    end
-
-    test "a CAPS report lists vendor ids too" do
-      sim = Sim.new(capabilities: [0x01, 0xFF00])
-      {_id, wire, _} = Session.caps_query(Session.new())
-      {[reply], _} = Sim.handle_wire(sim, wire)
-      {:ok, frame} = Frame.decode_wire(reply)
-      {:ok, report} = Payload.decode_caps_report(frame.payload)
-      assert Enum.any?(report.capabilities, &(&1.name == "vendor"))
+      {:ok, %{report: {:error, reason}}} ->
+        {:error, reason}
     end
   end
 end

@@ -4,7 +4,8 @@ defmodule CodingAdventures.BoardVm.Test.LoopbackServer do
   `Transport.Tcp` end to end without hardware.
 
   It listens on an ephemeral port, accepts connections one at a time, and
-  answers each request frame with the `Sim` board's reply. `:mode` makes it
+  hands the bytes it reads to a `Sim` board (the real Rust device, through
+  the NIF) and writes back whatever the board answers. `:mode` makes it
   misbehave the way a network peer can:
 
   * `:normal` — answer every frame;
@@ -17,6 +18,9 @@ defmodule CodingAdventures.BoardVm.Test.LoopbackServer do
   """
 
   alias CodingAdventures.BoardVm.{Sim, StreamDecoder}
+
+  # The server cuts the stream into frames itself only so the misbehaving
+  # modes can act per request; each whole frame then goes to the board.
 
   @doc "Start a server; returns `{pid, port}`."
   def start(mode \\ :normal) do
@@ -93,7 +97,7 @@ defmodule CodingAdventures.BoardVm.Test.LoopbackServer do
   end
 
   defp answer(socket, mode, wire, sim) do
-    {replies, sim} = Sim.handle_wire(sim, wire)
+    {:ok, %{reply: replies}} = Sim.exchange(sim, wire)
 
     case mode do
       {:trickle, ms} ->

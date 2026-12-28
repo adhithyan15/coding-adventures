@@ -1,6 +1,6 @@
 defmodule CodingAdventures.BoardVm.Asm do
   @moduledoc """
-  A label assembler for BVM1, the Elixir twin of the Rust `board-vm-asm`.
+  Assemble, validate and disassemble BVM1 programs, written as plain data.
 
   Writing bytecode by hand means counting bytes for every jump: a branch's
   offset is measured from the *end* of the branch instruction, and inserting
@@ -16,16 +16,38 @@ defmodule CodingAdventures.BoardVm.Asm do
         {:local_get, 0}, :return_top
       ]
 
-  and it works out the offsets in two passes:
+  and gets back a validated BVM1 module.
 
-      pass 1: lay out every instruction; record each label's byte position
-              (every branch is exactly 2 bytes, so positions are final)
-      pass 2: encode; a branch at `ip` to label `L` gets
-              offset = position(L) - (ip + 2)
+  ## Who does what
 
-  The offset is a signed byte, so a target must lie within -128..127 bytes of
-  the end of the branch. One that does not fit is an error, never a wrapped
-  offset that jumps somewhere else.
+  The bytes come from Rust, from the same `board-vm-asm` and
+  `board-vm-language-core` every Board VM SDK uses, through
+  `CodingAdventures.BoardVm.Native`. This module does only what Rust cannot:
+  it lets you name labels with any Elixir term (`:top`, `{:loop, 3}`, a
+  reference) and reports errors with your names. Rust numbers labels; this
+  module numbers yours in order of first appearance and translates back.
+
+  | Step | Where |
+  |---|---|
+  | label names → numbers, and back in errors | here |
+  | instruction terms → `board_vm_ir::Op` | Rust |
+  | two-pass layout, signed 8-bit branch offsets | Rust (`board_vm_asm::Assembler`) |
+  | BVM1 header, ULEB128 lengths, constant pool | Rust (`build_raw_module`) |
+  | validation (stack, locals, jumps, pool, capabilities) | Rust (`board_vm_ir::validate`) |
+
+  ## Instructions
+
+      :halt | :nop | :push_false | :push_true | {:push_u8, n} | {:push_u16, n}
+      | {:push_u32, n} | {:push_i16, n} | {:push_bytes, offset, len} | :dup
+      | :drop | :swap | :over | {:call_u8, id} | {:call_u16, id} | :return_top
+      | {:local_get, i} | {:local_set, i} | :add_u32 | :sub_u32 | :mul_u32
+      | :and_u32 | :or_u32 | :xor_u32 | :shl_u32 | :shr_u32 | :eq_u32
+      | :lt_u32 | :nez_u32 | :bool_to_u32
+
+  plus `{:label, name}`, `{:jump, name}`, `{:jump_if_false, name}` and
+  `{:jump_if_true, name}`. Raw branches (`{:jump_s8, off}` …) appear in
+  `disassemble/1` output but are refused as input (`:raw_branch`): offsets
+  are the assembler's job.
 
   Everything here is plain data, so Erlang calls it directly:
 
@@ -34,125 +56,110 @@ defmodule CodingAdventures.BoardVm.Asm do
           \#{max_stack => 2, capabilities => [1]}).
   """
 
-  alias CodingAdventures.BoardVm.{Bvm1, Op, Validator}
+  alias CodingAdventures.BoardVm.{Capability, Native}
 
-  @branches %{jump: :jump_s8, jump_if_false: :jump_if_false_s8, jump_if_true: :jump_if_true_s8}
-
-  @doc """
-  Resolve labels and return the code section alone.
-
-  Errors, in the order the Rust assembler reports them:
-  `:raw_branch` (a `jump_*_s8` instruction given directly — use the label
-  forms), `{:label_rebound, name}`, then during encoding
-  `{:unbound_label, name}` or `{:branch_out_of_range, ip, distance}`.
-  """
-  @spec assemble_code([term()]) :: {:ok, binary()} | {:error, term()}
-  def assemble_code(items) when is_list(items) do
-    with :ok <- check_items(items, MapSet.new()) do
-      positions = layout(items, 0, %{})
-      encode(items, positions, 0, [])
-    end
-  end
-
-  # Raw branches and rebound labels are caught before layout, so the first
-  # one in program order is the one reported.
-  defp check_items([], _bound), do: :ok
-
-  defp check_items([{:label, name} | rest], bound) do
-    if MapSet.member?(bound, name),
-      do: {:error, {:label_rebound, name}},
-      else: check_items(rest, MapSet.put(bound, name))
-  end
-
-  defp check_items([{kind, _name} | rest], bound) when is_map_key(@branches, kind),
-    do: check_items(rest, bound)
-
-  defp check_items([item | rest], bound) do
-    cond do
-      Op.branch?(item) -> {:error, :raw_branch}
-      encodable?(item) -> check_items(rest, bound)
-      true -> {:error, {:invalid_instruction, item}}
-    end
-  end
-
-  defp encodable?(item) do
-    _ = Op.encode(item)
-    true
-  rescue
-    ArgumentError -> false
-  end
-
-  defp layout([], _ip, positions), do: positions
-  defp layout([{:label, name} | rest], ip, pos), do: layout(rest, ip, Map.put(pos, name, ip))
-
-  defp layout([{kind, _name} | rest], ip, pos) when is_map_key(@branches, kind),
-    do: layout(rest, ip + 2, pos)
-
-  defp layout([op | rest], ip, pos), do: layout(rest, ip + Op.encoded_len(op), pos)
-
-  defp encode([], _positions, _ip, acc), do: {:ok, acc |> Enum.reverse() |> IO.iodata_to_binary()}
-
-  defp encode([{:label, _} | rest], positions, ip, acc), do: encode(rest, positions, ip, acc)
-
-  defp encode([{kind, name} | rest], positions, ip, acc) when is_map_key(@branches, kind) do
-    case Map.fetch(positions, name) do
-      :error ->
-        {:error, {:unbound_label, name}}
-
-      {:ok, target} ->
-        distance = target - (ip + 2)
-
-        if distance in -128..127 do
-          bytes = Op.encode({Map.fetch!(@branches, kind), distance})
-          encode(rest, positions, ip + 2, [bytes | acc])
-        else
-          {:error, {:branch_out_of_range, ip, distance}}
-        end
-    end
-  end
-
-  defp encode([op | rest], positions, ip, acc) do
-    bytes = Op.encode(op)
-    encode(rest, positions, ip + byte_size(bytes), [bytes | acc])
-  end
+  @branch_kinds [:label, :jump, :jump_if_false, :jump_if_true]
 
   @doc """
   Assemble, wrap in a BVM1 header and validate.
 
   Options (a keyword list or a map, so Erlang can pass a map):
 
-  * `:max_stack` (required) — the module's declared stack need;
-  * `:flags` — module flags, default `0`;
-  * `:const_pool` — constant-pool bytes for `PUSH_BYTES`, default `<<>>`;
-  * `:capabilities` — the callable capability ids to validate against
-    (default: GPIO and time, the Rust `CapabilitySet::blink_mvp`);
-  * `:board_max_stack` — the board's stack limit, default `32`.
+  * `:max_stack` (required): the module's declared stack need;
+  * `:flags`: module flags, default `0`;
+  * `:const_pool`: constant-pool bytes for `PUSH_BYTES`, default `<<>>`;
+  * `:capabilities`: the callable capability ids to validate against
+    (default: GPIO and time, the boards' `blink_mvp` set);
+  * `:board_max_stack`: the board's stack limit, default `32`.
 
-  Returns `{:ok, module_binary}` — already validated — or `{:error, reason}`
-  where reason is an assembly error or `{:validate, reason}`.
+  Returns `{:ok, module}`, already validated, or `{:error, reason}`:
+
+  * `{:invalid_instruction, item}`: not an instruction, or an operand out
+    of range;
+  * `:raw_branch`, `{:label_rebound, name}`, `{:unbound_label, name}`,
+    `{:branch_out_of_range, ip, distance}`: assembler errors;
+  * `{:validate, reason}`: what a board would refuse, for example
+    `{:validate, {:stack_underflow, 4}}`.
+
+  Raises `ArgumentError` for options of the wrong type, or for an item list
+  that is not a proper list of at most 65,536 items.
+
+      iex> {:ok, module} = CodingAdventures.BoardVm.Asm.assemble(
+      ...>   [{:push_u8, 2}, {:push_u8, 1}, {:call_u8, 0x01}, :drop, :halt],
+      ...>   max_stack: 2)
+      iex> binary_part(module, 0, 4)
+      "BVM1"
   """
   @spec assemble([term()], keyword() | map()) :: {:ok, binary()} | {:error, term()}
-  def assemble(items, opts) do
+  def assemble(items, opts) when is_list(items) do
     opts = Map.new(opts)
     max_stack = Map.fetch!(opts, :max_stack)
     flags = Map.get(opts, :flags, 0)
     pool = Map.get(opts, :const_pool, <<>>)
-
-    caps =
-      Map.get_lazy(opts, :capabilities, fn ->
-        CodingAdventures.BoardVm.Capability.ids_for_families([:gpio_digital, :time])
-      end)
-
+    caps = opts |> Map.get_lazy(:capabilities, &default_capabilities/0) |> Enum.to_list()
     board_max_stack = Map.get(opts, :board_max_stack, 32)
 
-    with {:ok, code} <- assemble_code(items) do
-      module = %{flags: flags, max_stack: max_stack, code: code, const_pool: pool}
-      binary = Bvm1.encode(module)
+    {numbered, names} = number_labels(items)
 
-      case Validator.validate(module, caps, board_max_stack) do
-        :ok -> {:ok, binary}
-        {:error, reason} -> {:error, {:validate, reason}}
-      end
+    case Native.assemble(numbered, max_stack, flags, pool, caps, board_max_stack) do
+      {:ok, module} -> {:ok, module}
+      {:error, reason} -> {:error, rename(reason, names, items)}
     end
   end
+
+  @doc """
+  Validate a module the way a board would: against the exact capability ids
+  it advertises and its stack limit. Returns `:ok` or `{:error, reason}`,
+  where a malformed module is `{:module, reason}` (`:bad_magic`,
+  `:trailing_bytes`, …).
+  """
+  @spec validate(binary(), Enumerable.t(), 0..255) :: :ok | {:error, term()}
+  def validate(module, capability_ids, board_max_stack) when is_binary(module),
+    do: Native.validate(module, Enum.to_list(capability_ids), board_max_stack)
+
+  @doc """
+  Decode a module into `%{flags:, max_stack:, code: [instruction], const_pool:}`.
+
+      iex> {:ok, module} = CodingAdventures.BoardVm.Asm.assemble([:halt], max_stack: 1)
+      iex> CodingAdventures.BoardVm.Asm.disassemble(module)
+      {:ok, %{flags: 0, max_stack: 1, code: [:halt], const_pool: ""}}
+  """
+  @spec disassemble(binary()) :: {:ok, map()} | {:error, term()}
+  def disassemble(module) when is_binary(module), do: Native.decode_module(module)
+
+  @doc "`{pops, pushes}` for one instruction, from the Rust IR."
+  @spec stack_effect(term()) :: {non_neg_integer(), non_neg_integer()}
+  def stack_effect(item), do: Native.stack_effect(item)
+
+  defp default_capabilities,
+    do: Capability.ids_for_families([:gpio_digital, :time]) |> Enum.sort()
+
+  # Give every label name a number, in order of first appearance, and
+  # rewrite the label and branch items to use it. Anything else passes
+  # through untouched for Rust to judge.
+  defp number_labels(items) do
+    {numbered, {_next, names}} =
+      Enum.map_reduce(items, {0, %{}}, fn
+        {kind, name}, {next, names} = acc when kind in @branch_kinds ->
+          case Map.fetch(names, name) do
+            {:ok, n} -> {{kind, n}, acc}
+            :error -> {{kind, next}, {next + 1, Map.put(names, name, next)}}
+          end
+
+        item, acc ->
+          {item, acc}
+      end)
+
+    {numbered, Map.new(names, fn {name, n} -> {n, name} end)}
+  end
+
+  # Errors name labels by number and instructions by their numbered form;
+  # give the caller back their own terms.
+  defp rename({:unbound_label, n}, names, _items), do: {:unbound_label, Map.get(names, n, n)}
+  defp rename({:label_rebound, n}, names, _items), do: {:label_rebound, Map.get(names, n, n)}
+
+  # No `{:invalid_instruction, {:jump, n}}` case: a label number is out of
+  # range only past 65,536 labels, and the NIF refuses a list that long
+  # before it reads a label.
+  defp rename(reason, _names, _items), do: reason
 end

@@ -7,14 +7,14 @@ defmodule CodingAdventures.BoardVm.WorkloadsTest do
   #   2. traces  — what the Rust VM did when it ran them: every HAL event,
   #                the returned value and the instruction count (*.vmtrace);
   #   3. oracle  — a few lines of plain Elixir that compute the same effects
-  #                with no bytecode at all, so a bug shared by the Rust VM and
-  #                this interpreter would still show.
+  #                with no bytecode at all, so a bug in the one Rust VM (which
+  #                both the traces and `simulate/2` run) would still show.
   use ExUnit.Case, async: true
 
   doctest CodingAdventures.BoardVm
 
   alias CodingAdventures.BoardVm
-  alias CodingAdventures.BoardVm.{Bvm1, Validator, Capability, Workloads}
+  alias CodingAdventures.BoardVm.{Asm, Capability, Workloads}
   import CodingAdventures.BoardVm.Test.Fixtures
 
   import Bitwise
@@ -58,8 +58,7 @@ defmodule CodingAdventures.BoardVm.WorkloadsTest do
       caps = Capability.ids_for_families([:gpio_digital, :time])
 
       for {_name, bytes} <- @golden do
-        assert {:ok, module} = Bvm1.parse(bytes)
-        assert :ok = Validator.validate(module, caps, 32)
+        assert :ok = Asm.validate(bytes, caps, 32)
       end
     end
   end

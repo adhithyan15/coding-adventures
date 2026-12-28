@@ -1,369 +1,206 @@
 defmodule CodingAdventures.BoardVm.Sim do
   @moduledoc """
-  A virtual Board VM board: the BVM01 endpoint a real board runs, in front of
-  the `Sim.Machine` interpreter.
+  A virtual Board VM board: the firmware's own Rust code, with recorded pins.
 
-  `handle_raw/2` takes one raw request frame and returns the raw response
-  frames plus the new board state — a pure function, so tests, the fake
-  transport and the TCP test endpoint all drive the same model:
+  There is one Board VM, and it is written in Rust. A virtual board is that
+  VM, not a model of it: `new/1` creates, inside the native extension, the
+  same `BoardVmDevice` dispatcher, `DeviceStreamEndpoint` stream reader and
+  `board-vm-runtime` interpreter that an ESP32 runs. Only the bottom layer
+  differs: a HAL that records what a program did to the pins instead of
+  doing it.
 
-      {responses, sim} = Sim.handle_raw(sim, raw_request)
+      host bytes ──▶ DeviceStreamEndpoint ──▶ BoardVmDevice ──▶ Runtime ──▶ SimHal
+                     (COBS, framing)          (admission,       (BVM1)      (records
+                                               upload, RUN)                  events)
 
-  ## What it implements
+  The board is a resource owned by the BEAM: it lives as long as something
+  holds the `%Sim{}`, and every call into it is serialized by a lock in
+  Rust, so processes may share one.
 
-  * **Request admission** (BVM01 "Board request admission"): a frame is
-    dispatched only if its id is nonzero, it is not flagged as a response or
-    error, and its type is host-to-board or bidirectional. Anything else is
-    dropped without a reply — answering a response could start an error
-    loop.
-  * `HELLO` → `HELLO_ACK` (version 1 only), `CAPS_QUERY` → `CAPS_REPORT`.
-  * Upload: `PROGRAM_BEGIN` / `PROGRAM_CHUNK` (retransmits allowed) /
-    `PROGRAM_END`, which checks length, CRC-32, structure and capabilities,
-    refusing with `InvalidProgram` / `InvalidBytecode`.
-  * `RUN` (foreground, or background in instruction slices), `STOP`,
-    `RESET_VM`, and `PING` in both the empty and four-byte forms.
-  * Everything else is `UnsupportedMessage`.
+      sim = Sim.new()
+      {:ok, out} = Sim.exchange(sim, request_wire)
+      out.reply   #=> the board's reply bytes
+      out.events  #=> what the program did, e.g. [{:gpio_open, 2, :output}, …]
 
-  Frames that fail to decode (bad CRC, broken COBS) get no reply here.
+  ## Limits
+
+  The virtual board answers a peer it does not trust, so it bounds the work
+  one call can buy:
+
+  * a RUN asking for more than `:max_instruction_budget` instructions
+    (default 1,000,000) is refused by the device's own admission hook: no
+    reply and no state change, listed under `refused` in the outcome;
+  * each call records at most `:max_events` events (default 100,000) and
+    counts the rest in `events_dropped`;
+  * one call serves at most 32 frames and holds at most 1 MiB of unread
+    input; further frames wait for the next call (`pending` bytes).
+
+  Program bytes (4,096), stack depth (32) and open handles (8) are fixed
+  when the native extension is compiled: they are type parameters of the
+  Rust device. The board advertises GPIO and time, the `blink_mvp` set.
   """
 
-  alias CodingAdventures.BoardVm.{Bvm1, Capability, Crc, Frame, Payload, Validator}
-  alias CodingAdventures.BoardVm.Sim.Machine
+  alias CodingAdventures.BoardVm.{Native, Session}
 
-  @error_codes %{
-    invalid_frame: 0x0001,
-    unsupported_version: 0x0002,
-    unsupported_message: 0x0003,
-    payload_too_large: 0x0004,
-    invalid_program: 0x0200,
-    invalid_bytecode: 0x0201
-  }
+  @enforce_keys [:ref]
+  defstruct [:ref]
 
-  # Board-to-host-only types a board must not accept as requests.
-  @board_only [0x02, 0x04, 0x09, 0x0F, 0x11, 0x12, 0x13]
+  @type t :: %__MODULE__{ref: reference()}
 
-  defstruct board_id: "beam-sim",
-            runtime_id: "board-vm-beam-sim",
-            board_nonce: 0x5EED_0001,
-            max_frame_payload: 256,
-            max_program_bytes: 4096,
-            max_stack: 32,
-            max_handles: 8,
-            max_instruction_budget: 1_000_000,
-            max_events: 100_000,
-            capabilities: nil,
-            read_level: nil,
-            upload: nil,
-            program: nil,
-            machine: nil,
-            events: []
-
-  @type t :: %__MODULE__{}
+  @typedoc "What a program did to the board."
+  @type event ::
+          {:gpio_open, non_neg_integer(), :input | :output | :input_pullup | :input_pulldown}
+          | {:gpio_write, non_neg_integer(), boolean()}
+          | {:gpio_read, non_neg_integer(), boolean()}
+          | {:gpio_close, non_neg_integer()}
+          | {:sleep_ms, non_neg_integer()}
 
   @doc """
   A fresh virtual board.
 
-  Options: `:capabilities` (ids; default GPIO and time), `:max_stack`
-  (default 32, the ESP32 bound), `:max_frame_payload` (256, the TCP
-  server's), `:max_program_bytes`, `:max_handles`, `:board_id`,
-  `:read_level` (see `Sim.Machine`), `:max_instruction_budget` and
-  `:max_events`.
-
-  The virtual board answers requests from a peer it does not trust, so it
-  bounds the work one frame can buy. A RUN's `instruction_budget` is clamped
-  to `max_instruction_budget` (default 1,000,000; a budget of 0 means
-  100,000). The event history holds at most `max_events` (default
-  100,000): each run's events are added at the newest end and the oldest
-  are discarded. One machine also stops recording once it has logged
-  `max_events` (counting the rest in `events_dropped`), so a background or
-  handle-keeping program that saturates its log adds nothing more. Without these limits, one RUN of a program that loops forever
-  around a write, with a budget of `0xFFFFFFFF`, would occupy the process
-  for most of an hour and record a billion events. `time_budget_ms` is not
-  enforced: the virtual board has no clock, and its sleeps take no time.
+  Options (keyword list or map): `:max_instruction_budget` (`u32`),
+  `:max_events` (0..10,000,000) and `:board_nonce` (`u32`, the nonce its
+  `HELLO_ACK` reports). Unknown keys raise, so a typo is not ignored.
   """
-  @spec new(keyword()) :: t()
+  @spec new(keyword() | map()) :: t()
   def new(opts \\ []) do
-    caps =
-      Keyword.get_lazy(opts, :capabilities, fn ->
-        Capability.ids_for_families([:gpio_digital, :time])
-      end)
+    opts = Map.new(opts)
 
-    struct!(
-      __MODULE__,
-      opts
-      |> Keyword.put(:capabilities, MapSet.new(caps))
-      |> Keyword.put_new(:read_level, &Machine.default_read_level/2)
-    )
-  end
+    case Map.keys(opts) -- [:max_instruction_budget, :max_events, :board_nonce] do
+      [] -> :ok
+      unknown -> raise ArgumentError, "unknown Sim options: #{inspect(unknown)}"
+    end
 
-  @doc "Every GPIO/time effect since the board was created, oldest first."
-  @spec events(t()) :: list()
-  def events(%__MODULE__{events: events}), do: Enum.reverse(events)
-
-  @doc "Handle one wire frame; returns `{response_wire_frames, sim}`."
-  @spec handle_wire(t(), binary()) :: {[binary()], t()}
-  def handle_wire(sim, wire) do
-    case Frame.decode_wire_raw(wire) do
-      {:ok, raw} ->
-        {raws, sim} = handle_raw(sim, raw)
-        {Enum.map(raws, &Frame.encode_wire/1), sim}
-
-      {:error, _} ->
-        {[], sim}
+    case Native.sim_new(opts) do
+      {:ok, ref} -> %__MODULE__{ref: ref}
     end
   end
 
-  @doc "Handle one raw frame; returns `{response_raw_frames, sim}`."
-  @spec handle_raw(t(), binary()) :: {[binary()], t()}
-  def handle_raw(sim, raw) do
-    case Frame.decode_raw(raw) do
-      {:ok, frame} -> if admitted?(frame), do: dispatch(sim, frame), else: {[], sim}
-      {:error, _} -> {[], sim}
-    end
-  end
+  @doc """
+  Send bytes to the board, as if over its serial line, and collect what it
+  did. Bytes need not be whole frames: a partial frame waits for the rest.
 
-  defp admitted?(%{request_id: 0}), do: false
-  defp admitted?(%{flags: flags}) when flags > 1, do: false
-  defp admitted?(%{message_type: type}), do: type not in @board_only
+  Returns `{:ok, outcome}` where `outcome` has `reply` (the bytes the board
+  wrote back), `events` (what programs did, oldest first),
+  `events_dropped`, `refused` (`{:instruction_budget, n}` for each RUN
+  refused by the budget limit), `stream_errors` (frames dropped as
+  unparseable, as a board drops them) and `pending` (unread input bytes).
+  Returns `{:error, :input_overflow}` when the input would pass 1 MiB.
+  """
+  @spec exchange(t(), iodata()) :: {:ok, map()} | {:error, atom()}
+  def exchange(%__MODULE__{ref: ref}, bytes),
+    do: Native.sim_exchange(ref, IO.iodata_to_binary(bytes))
 
-  defp dispatch(sim, %{message_type: 0x01} = f), do: hello(sim, f)
-  defp dispatch(sim, %{message_type: 0x03} = f), do: reply(sim, f, :caps_report, caps(sim))
-  defp dispatch(sim, %{message_type: 0x05} = f), do: program_begin(sim, f)
-  defp dispatch(sim, %{message_type: 0x06} = f), do: program_chunk(sim, f)
-  defp dispatch(sim, %{message_type: 0x07} = f), do: program_end(sim, f)
-  defp dispatch(sim, %{message_type: 0x08} = f), do: run(sim, f)
-  defp dispatch(sim, %{message_type: 0x0A} = f), do: stop(sim, f)
-  defp dispatch(sim, %{message_type: 0x0B} = f), do: reply(release(sim), f, :reset_vm, <<>>)
-  defp dispatch(sim, %{message_type: 0x14} = f), do: ping(sim, f)
-  defp dispatch(sim, f), do: error(sim, f, :unsupported_message, "unsupported message")
+  @doc """
+  Give a background run one slice of at most `budget` instructions (the
+  device clamps slices further). Returns `{:ok, %{report:, events:,
+  events_dropped:}}` where `report` is `:idle` when nothing runs in the
+  background, a run report, or `{:error, why}` when the run ended early:
+  `:invalid_program`, `:invalid_bytecode`, or `{:runtime, kind, ip}` with
+  the runtime's fault kind (`:stack_underflow`, `:type_mismatch`, …) and the
+  bytecode offset. A slice above the board's instruction cap is
+  `{:error, {:instruction_budget, n}}`.
+  """
+  @spec poll(t(), non_neg_integer()) :: {:ok, map()} | {:error, term()}
+  def poll(%__MODULE__{ref: ref}, budget), do: Native.sim_poll(ref, budget)
 
-  # -- HELLO / CAPS ----------------------------------------------------------
+  @doc "Set the level `gpio_read` reports for `pin` (default low)."
+  @spec set_input(t(), non_neg_integer(), boolean()) :: :ok | {:error, :too_many_inputs}
+  def set_input(%__MODULE__{ref: ref}, pin, high), do: Native.sim_set_input(ref, pin, high)
 
-  defp hello(sim, f) do
-    case Payload.decode_hello(f.payload) do
-      {:ok, %{min_version: min, max_version: max} = hello} when min <= 1 and max >= 1 ->
-        ack = %{
-          selected_version: 1,
-          board_name: sim.board_id,
-          runtime_name: sim.runtime_id,
-          host_nonce: hello.host_nonce,
-          board_nonce: sim.board_nonce,
-          max_frame_payload: sim.max_frame_payload
-        }
+  @modes %{input: 0, output: 1, input_pullup: 2, input_pulldown: 3}
 
-        reply(sim, f, :hello_ack, Payload.encode_hello_ack(ack))
+  @doc """
+  Events as the numeric `{kind, pin, arg}` triples of the Rust `.vmtrace`
+  files: 1 open (arg = mode), 2 write (1 high), 3 read (1 high), 4 close,
+  5 sleep (pin 0, arg = ms).
 
-      {:ok, _} ->
-        error(sim, f, :unsupported_version, "no mutually supported version")
+      iex> CodingAdventures.BoardVm.Sim.trace([{:gpio_open, 2, :output}, {:sleep_ms, 5}])
+      [{1, 2, 1}, {5, 0, 5}]
+  """
+  @spec trace([event()]) :: [{1..5, non_neg_integer(), non_neg_integer()}]
+  def trace(events), do: Enum.map(events, &triple/1)
 
-      {:error, _} ->
-        error(sim, f, :invalid_frame, "invalid frame")
-    end
-  end
+  defp triple({:gpio_open, pin, mode}), do: {1, pin, Map.fetch!(@modes, mode)}
+  defp triple({:gpio_write, pin, high}), do: {2, pin, bit(high)}
+  defp triple({:gpio_read, pin, high}), do: {3, pin, bit(high)}
+  defp triple({:gpio_close, pin}), do: {4, pin, 0}
+  defp triple({:sleep_ms, ms}), do: {5, 0, ms}
 
-  defp caps(sim) do
-    callable =
-      sim.capabilities
-      |> Enum.sort()
-      |> Enum.map(fn id ->
-        name = (Capability.fetch(id) || %{name: "vendor"}).name
-        %{id: id, version: 1, flags: 0x0001, name: name}
-      end)
+  defp bit(true), do: 1
+  defp bit(false), do: 0
 
-    Payload.encode_caps_report(%{
-      board_id: sim.board_id,
-      runtime_id: sim.runtime_id,
-      max_program_bytes: sim.max_program_bytes,
-      max_stack_values: sim.max_stack,
-      max_handles: sim.max_handles,
-      supports_store_program: false,
-      capabilities:
-        callable ++ [%{id: 0x7001, version: 1, flags: 0x0002, name: "program.ram_exec"}]
-    })
-  end
+  @doc """
+  Upload `module` to a fresh virtual board, run it in the foreground, and
+  report. This is what `CodingAdventures.BoardVm.simulate/2` calls; it
+  speaks real BVM01 to the board, frame by frame.
 
-  # -- upload ------------------------------------------------------------------
+  Options: `:budget` (default 1,000,000 instructions) and `:inputs`
+  (`%{pin => high?}`, the levels `gpio_read` sees).
+  """
+  @spec run(binary(), keyword()) :: {:ok, map()} | {:error, term()}
+  def run(module, opts \\ []) when is_binary(module) do
+    budget = Keyword.get(opts, :budget, 1_000_000)
+    sim = new(max_instruction_budget: budget, max_events: 1_000_000)
 
-  defp program_begin(sim, f) do
-    case Payload.decode_program_begin(f.payload) do
-      {:ok, %{total_len: len}} when len > sim.max_program_bytes ->
-        error(sim, f, :payload_too_large, "program too large")
-
-      {:ok, begin} ->
-        upload = Map.merge(begin, %{buffer: :binary.copy(<<0>>, begin.total_len), covered: []})
-        reply(%{sim | upload: upload, program: nil}, f, :program_begin, f.payload)
-
-      {:error, _} ->
-        error(sim, f, :invalid_frame, "invalid frame")
-    end
-  end
-
-  defp program_chunk(sim, f) do
-    with {:ok, chunk} <- Payload.decode_program_chunk(f.payload),
-         %{program_id: id} = upload when id == chunk.program_id <- sim.upload,
-         true <- chunk.offset + byte_size(chunk.bytes) <= upload.total_len do
-      len = byte_size(chunk.bytes)
-      <<before::binary-size(chunk.offset), _::binary-size(len), rest::binary>> = upload.buffer
-      buffer = <<before::binary, chunk.bytes::binary, rest::binary>>
-      covered = merge([{chunk.offset, chunk.offset + len} | upload.covered])
-
-      reply(
-        %{sim | upload: %{upload | buffer: buffer, covered: covered}},
-        f,
-        :program_chunk,
-        f.payload
-      )
-    else
-      {:error, _} -> error(sim, f, :invalid_frame, "invalid frame")
-      _ -> error(sim, f, :invalid_program, "chunk outside the upload")
-    end
-  end
-
-  # Merge [start, end) intervals so coverage is easy to test at END.
-  defp merge(intervals) do
-    intervals
-    |> Enum.sort()
-    |> Enum.reduce([], fn
-      {s, e}, [{ps, pe} | rest] when s <= pe -> [{ps, max(pe, e)} | rest]
-      interval, acc -> [interval | acc]
+    Enum.each(Keyword.get(opts, :inputs, %{}), fn {pin, high} ->
+      :ok = set_input(sim, pin, high)
     end)
-    |> Enum.reverse()
+
+    with {:ok, hello, s} <-
+           call(sim, Session.new(), {:hello, Session.host_name(), 1}, :hello_ack),
+         {:ok, s} <- upload(sim, s, module, hello.max_frame_payload) do
+      foreground(sim, s, budget)
+    end
   end
 
-  defp program_end(sim, f) do
-    with {:ok, %{program_id: id}} <- Payload.decode_program_end(f.payload),
-         %{program_id: ^id} = up <- sim.upload,
-         true <- complete?(up),
-         true <- Crc.crc32(up.buffer) == up.program_crc32 do
-      case validate(sim, up.buffer) do
-        {:ok, module} ->
-          reply(
-            %{sim | upload: nil, program: %{id: id, module: module}},
-            f,
-            :program_end,
-            f.payload
-          )
+  defp upload(sim, s, module, room) do
+    with {:ok, _, s} <- call(sim, s, {:program_begin, 1, module}, :program_begin),
+         {:ok, s} <- chunks(sim, s, module, 0, room),
+         {:ok, _, s} <- call(sim, s, {:program_end, 1}, :program_end) do
+      {:ok, s}
+    end
+  end
 
-        {:error, reason} ->
-          error(
-            %{sim | upload: nil},
-            f,
-            :invalid_bytecode,
-            "invalid bytecode: #{inspect(reason)}"
-          )
+  defp chunks(_sim, s, module, offset, _room) when offset >= byte_size(module), do: {:ok, s}
+
+  defp chunks(sim, s, module, offset, room) do
+    with {:ok, built, bytes, s} <- Session.program_chunk(s, 1, module, offset, room),
+         {:ok, _, _events} <- send_built(sim, built, :program_chunk) do
+      chunks(sim, s, module, offset + byte_size(bytes), room)
+    end
+  end
+
+  # RUN flags 0x01: reset the VM first, as a board's first run would.
+  defp foreground(sim, s, budget) do
+    {:ok, built, _s} = Session.request(s, {:run, 1, 0x01, budget, 0})
+
+    case send_built(sim, built, :run_report) do
+      {:ok, report, events} -> {:ok, Map.put(report, :events, events)}
+      {:board_error, error, events} -> {:ok, %{fault: error, events: events}}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp call(sim, s, request, expected) do
+    {:ok, built, s} = Session.request(s, request)
+
+    case send_built(sim, built, expected) do
+      {:ok, body, _events} -> {:ok, body, s}
+      {:board_error, error, _events} -> {:error, {:board, error}}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp send_built(sim, built, expected) do
+    {:ok, out} = exchange(sim, built.wire)
+
+    with {:ok, response} <- Session.decode(out.reply) do
+      case Session.admit(response, built.request_id, expected) do
+        {:ok, body} -> {:ok, body, out.events}
+        {:board_error, error} -> {:board_error, error, out.events}
+        {:error, reason} -> {:error, reason}
       end
-    else
-      {:error, _} -> error(sim, f, :invalid_frame, "invalid frame")
-      _ -> error(%{sim | upload: nil}, f, :invalid_program, "incomplete or corrupt upload")
     end
-  end
-
-  defp complete?(%{total_len: 0}), do: true
-  defp complete?(%{total_len: len, covered: [{0, len}]}), do: true
-  defp complete?(_), do: false
-
-  defp validate(sim, bytes) do
-    with {:ok, module} <- Bvm1.parse(bytes),
-         :ok <- Validator.validate(module, sim.capabilities, sim.max_stack) do
-      {:ok, module}
-    end
-  end
-
-  # -- run ---------------------------------------------------------------------
-
-  defp run(sim, f) do
-    case Payload.decode_run_request(f.payload) do
-      {:ok, %{program_id: id} = req} when is_map(sim.program) and sim.program.id == id ->
-        machine =
-          if Bitwise.band(req.flags, 0x01) != 0 or sim.machine == nil,
-            do:
-              Machine.new(sim.program.module,
-                read_level: sim.read_level,
-                max_handles: sim.max_handles,
-                max_events: sim.max_events
-              ),
-            else: sim.machine
-
-        requested = if req.instruction_budget == 0, do: 100_000, else: req.instruction_budget
-        before = machine.event_count
-        machine = Machine.run(machine, min(requested, sim.max_instruction_budget))
-        # The machine's log is newest first, so its head is this run's events.
-        new_events = Enum.take(machine.events, machine.event_count - before)
-        sim = %{sim | events: Enum.take(new_events ++ sim.events, sim.max_events)}
-        background = Bitwise.band(req.flags, 0x04) != 0
-        status = run_status(machine.status, background)
-        keep = status == :running or Bitwise.band(req.flags, 0x02) != 0
-        report = report(id, status, machine)
-        reply(%{sim | machine: if(keep, do: machine, else: nil)}, f, :run_report, report)
-
-      {:ok, _} ->
-        error(sim, f, :invalid_program, "no such program")
-
-      {:error, _} ->
-        error(sim, f, :invalid_frame, "invalid frame")
-    end
-  end
-
-  defp run_status(:budget_exceeded, true), do: :running
-  defp run_status(status, _background), do: status
-
-  defp report(id, status, machine) do
-    Payload.encode_run_report(%{
-      program_id: id,
-      status: status,
-      instructions_executed: Bitwise.band(machine.executed, 0xFFFF_FFFF),
-      elapsed_ms: Bitwise.band(machine.elapsed_ms, 0xFFFF_FFFF),
-      stack_depth: min(length(machine.stack), 255),
-      open_handles: map_size(machine.handles),
-      returns: machine.returns
-    })
-  end
-
-  defp stop(sim, f) do
-    id = if sim.program, do: sim.program.id, else: 0
-    machine = sim.machine || %Machine{}
-    reply(release(sim), f, :run_report, report(id, :stopped, machine))
-  end
-
-  defp release(sim), do: %{sim | machine: nil}
-
-  # -- ping --------------------------------------------------------------------
-
-  defp ping(sim, %{payload: payload} = f) when byte_size(payload) in [0, 4],
-    do: reply(sim, f, :pong, payload)
-
-  defp ping(sim, f), do: error(sim, f, :invalid_frame, "invalid frame")
-
-  # -- replies -----------------------------------------------------------------
-
-  defp reply(sim, f, type, payload) do
-    frame = %{
-      flags: Frame.flag_is_response(),
-      message_type: Frame.message_type(type),
-      request_id: f.request_id,
-      payload: payload
-    }
-
-    {[Frame.encode_raw(frame)], sim}
-  end
-
-  defp error(sim, f, code, message) do
-    payload =
-      Payload.encode_error(%{
-        code: Map.fetch!(@error_codes, code),
-        request_id: f.request_id,
-        program_id: 0xFFFF,
-        bytecode_offset: 0xFFFF_FFFF,
-        message: message
-      })
-
-    frame = %{
-      flags: Bitwise.bor(Frame.flag_is_response(), Frame.flag_is_error_response()),
-      message_type: Frame.message_type(:error),
-      request_id: f.request_id,
-      payload: payload
-    }
-
-    {[Frame.encode_raw(frame)], sim}
   end
 end
