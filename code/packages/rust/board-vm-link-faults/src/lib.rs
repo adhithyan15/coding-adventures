@@ -21,6 +21,11 @@ use coding_adventures_test_bootstrap::prng::SplitMix64;
 
 pub mod mutate;
 
+/// A complete Board VM ping request on the wire, delimiter included.
+pub const PING_WIRE: [u8; 10] = [0x02, 0x01, 0x04, 0x14, 0x01, 0x22, 0x03, 0x52, 0xCD, 0x00];
+/// The reply a healthy device gives to [`PING_WIRE`].
+pub const PONG_WIRE: [u8; 10] = [0x06, 0x01, 0x02, 0x15, 0x01, 0x22, 0x03, 0x65, 0xFF, 0x00];
+
 /// One thing the next read (or reads) will do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
