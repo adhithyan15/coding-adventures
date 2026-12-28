@@ -160,7 +160,6 @@ fn iir_verify_corpus_report() {{
     let sources: &[&str] = &[
 {rows}
     ];
-    std::panic::set_hook(Box::new(|_| {{}}));
     let mut modules = Vec::new();
     let (mut panics, mut hangs) = (0, 0);
     for &source in sources {{
