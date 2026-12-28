@@ -9,6 +9,10 @@ use std::fmt::Write;
 
 /// Longest piece of client or board text quoted back in a message.
 const MAX_QUOTED: usize = 160;
+/// Longest whole message. The session's own longest sentence (a start that
+/// could not get in step, with its hint) is under 400 characters; cutting
+/// it at 160 removed the hint.
+pub const MAX_MESSAGE: usize = 480;
 
 /// Encode every byte outside `A-Z a-z 0-9 - . _ ~` as `%XX`.
 pub fn percent_encode(text: &str) -> String {
@@ -26,7 +30,11 @@ pub fn percent_encode(text: &str) -> String {
 
 /// Cut text to a bounded length on a character boundary before quoting it.
 pub fn clip(text: &str) -> &str {
-    match text.char_indices().nth(MAX_QUOTED) {
+    clip_to(text, MAX_QUOTED)
+}
+
+fn clip_to(text: &str, characters: usize) -> &str {
+    match text.char_indices().nth(characters) {
         Some((at, _)) => &text[..at],
         None => text,
     }
@@ -58,7 +66,7 @@ impl Failure {
         push_fields(&mut line, &self.fields);
         push_fields(&mut line, extra);
         line.push_str(" message=");
-        line.push_str(&percent_encode(clip(&self.message)));
+        line.push_str(&percent_encode(clip_to(&self.message, MAX_MESSAGE)));
         line
     }
 }
@@ -89,7 +97,9 @@ mod tests {
         let line = failure.render(&[("events", "sleep:1".to_owned())]);
         assert!(line.starts_with("err ping kind=board events=sleep:1 message="));
         assert!(!line.contains('\n'));
-        assert!(line.len() < 600);
+        // 480 characters, each at most 3 bytes once encoded.
+        assert!(line.len() < 1_500);
+        assert_eq!(clip_to(&failure.message, MAX_MESSAGE).len(), MAX_MESSAGE);
         assert_eq!(clip("\u{e9}".repeat(200).as_str()).chars().count(), 160);
     }
 }

@@ -22,11 +22,27 @@
 //! input delivers runs of them; passed on, the first one would be reported
 //! as a response that is "too short".
 //!
-//! Both bounds below turn a board that prints without end into an error
-//! rather than a session that never answers.
+//! Three bounds turn a board that prints without end into an error rather
+//! than a session that never answers. Two count bytes and chunks. They are
+//! not enough alone: the port's read timeout is per byte, so a board that
+//! sends one byte just inside every timeout keeps one request waiting for
+//! 65,536 timeouts, and a board flooding console text at 115200 baud takes
+//! 90 s to reach the chunk bound whatever the timeout says. The third bound
+//! is therefore time ([`ConsoleFilter::with_exchange_limit`]):
+//!
+//! ```text
+//!  write(request) ............ every byte read is checked ............
+//!  ^ deadline = now + limit                         past it: TimedOut ^
+//! ```
+//!
+//! The clock is passed in, so tests run hours of dribbling in microseconds.
 
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
+use std::rc::Rc;
+
+/// Microseconds on a clock that never goes back.
+pub type Micros = Rc<dyn Fn() -> u64>;
 
 /// Longest chunk held while looking for its terminator.
 pub const MAX_CHUNK_BYTES: usize = 65_536;
@@ -41,6 +57,10 @@ pub struct ConsoleFilter<S> {
     /// A chunk that passed, being handed to the reader.
     ready: VecDeque<u8>,
     skipped: usize,
+    /// The clock and how long one exchange may take; `None`: no time bound.
+    limit: Option<(Micros, u64)>,
+    /// When the exchange in progress must be over.
+    deadline: Option<u64>,
 }
 
 impl<S> ConsoleFilter<S> {
@@ -53,7 +73,49 @@ impl<S> ConsoleFilter<S> {
             partial: Vec::new(),
             ready: VecDeque::new(),
             skipped: 0,
+            limit: None,
+            deadline: None,
         }
+    }
+
+    /// Bound each exchange in time: from a write (the request) until
+    /// `limit_us` later, after which reads fail with `TimedOut`. A read can
+    /// overrun by one read timeout of the stream below, never more.
+    ///
+    /// Without this the filter is bounded in bytes only, which is right for
+    /// a stream that ends (a file, a test script) and wrong for a port.
+    pub fn with_exchange_limit(mut self, clock: Micros, limit_us: u64) -> Self {
+        self.limit = Some((clock, limit_us));
+        self
+    }
+
+    /// Start the time allowed for one exchange.
+    fn start_exchange(&mut self) {
+        if let Some((clock, limit_us)) = &self.limit {
+            self.deadline = Some(clock().saturating_add(*limit_us));
+        }
+    }
+
+    /// `TimedOut` once the exchange has used its time.
+    fn check_deadline(&mut self) -> io::Result<()> {
+        let Some((clock, _)) = &self.limit else {
+            return Ok(());
+        };
+        let Some(deadline) = self.deadline else {
+            // A read with no request before it: its time starts here.
+            self.start_exchange();
+            return Ok(());
+        };
+        if clock() < deadline {
+            return Ok(());
+        }
+        // What was collected belongs to an exchange that is over.
+        self.partial.clear();
+        self.skipped = 0;
+        Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "the board did not finish its answer in time",
+        ))
     }
 
     fn is_console(&self) -> bool {
@@ -71,6 +133,9 @@ impl<S: Read> Read for ConsoleFilter<S> {
             return Ok(0);
         }
         while self.ready.is_empty() {
+            // Before every byte, so neither a dribble nor a flood of
+            // console text can outlast the exchange.
+            self.check_deadline()?;
             let mut byte = [0_u8; 1];
             if self.stream.read(&mut byte)? == 0 {
                 return Ok(0);
@@ -112,6 +177,8 @@ impl<S: Read> Read for ConsoleFilter<S> {
 
 impl<S: Write> Write for ConsoleFilter<S> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        // A request is going out: its answer's time starts now.
+        self.start_exchange();
         self.stream.write(bytes)
     }
 

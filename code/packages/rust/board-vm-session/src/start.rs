@@ -23,7 +23,9 @@ const CONSOLE_SETTLE_MS: u64 = 2_000;
 const MAX_CONSOLE_PREFIX: usize = 32;
 
 pub const USAGE: &str = "usage: board-vm-session [--endpoint <ep> | --port <path>] \
-[--board <id>] [--baud <n>] [--timeout-ms <n>] [--console-prefix <text>]";
+[--board <id>] [--baud <n>] [--timeout-ms <n>] [--console-prefix <text>]
+  --timeout-ms: longest silence from the board. With --console-prefix one request is also
+  bounded as a whole: timeout plus the time the line carries 65536 bytes (655360000/baud ms)";
 
 struct Options {
     board: ReplOptions,
@@ -164,7 +166,9 @@ fn open_console_port(
         monotonic_micros(),
         &mut fresh_nonces(),
     )
-    .map_err(|error| format!("serial {path}: {error}"))?;
+    // What happened first, the port last: a long path must not push the
+    // explanation out of the message.
+    .map_err(|error| format!("{error} (serial {path})"))?;
     Ok((format!("serial {path} baud={baud_rate}"), transport))
 }
 

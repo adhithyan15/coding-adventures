@@ -38,7 +38,8 @@ board-vm-session [--endpoint <ep> | --port <path>] [--board <id>]
 Endpoints are the ones `board-vm` accepts (`serial://`, `tcp://`,
 `ble://`, Bluetooth classic) plus `sim://`, an in-process board that runs the
 real runtime against a recording HAL. `--timeout-ms` is 1..=600000 (default:
-the serial transport's default, 1000).
+the serial transport's default, 1000). It is the longest silence allowed from
+the board; with `--console-prefix` a whole request is bounded too (2.2).
 
 ### 2.1 Boards that print on the same wire
 
@@ -82,7 +83,8 @@ last waits until `--timeout-ms` has passed since the start. `--timeout-ms`
 bounds the wait for a first answer. Once a HELLO has been answered the
 remaining rounds (250 ms each) are used whatever the timeout, so a noisy line
 adds at most 8 x 450 ms. On failure the `err session kind=connect` message
-says which case it was: nothing received; bytes received but no answer (with
+(up to 480 characters, the explanation first and the port last) says which
+case it was: nothing received; bytes received but no answer (with
 the byte count and the number of intact stale frames); or answered but never
 quiet. When more bytes arrived than the baud rate can carry, the message says
 the host's serial driver is replaying old input.
@@ -94,6 +96,27 @@ id is `0xFFFF`. That answer is among the discarded frames on every start.
 waiting at most 1000 ms. This applies to `quit`, end of input, a failed
 start, and a connection dropped under 7.1. A session that is killed cannot
 do it; the next start-up recovers.
+
+**One exchange is bounded in time.** The port's read timeout is per byte, so
+the byte and chunk bounds of 2.1 alone let a board that sends one byte inside
+every timeout, or floods console text, hold a request far beyond
+`--timeout-ms`. With `--console-prefix`, from the moment a request frame is
+written its answer must be complete within
+
+```text
+exchange limit = --timeout-ms + 655,360,000 / baud  ms
+                 (silence allowed    (one 65,536-byte console chunk
+                  before an answer)   at 10 bits a byte)
+
+1000 ms at 921600 baud: 1711 ms        1000 ms at 115200 baud: 6689 ms
+```
+
+checked before every byte read. Past it the exchange fails as a `transport`
+error (a timeout) and 7.1 applies. A read already waiting can overrun by one
+`--timeout-ms`, and the quiet close adds at most 1000 ms. A foreground run
+that stays silent for up to `--timeout-ms` and a full trace chunk in front of
+the next answer both fit; a run that needs longer needs a larger
+`--timeout-ms`, as before.
 
 ## 3. Line discipline
 

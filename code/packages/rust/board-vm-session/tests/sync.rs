@@ -58,6 +58,11 @@ struct State {
     /// The line prints console text for ever, this many bytes a millisecond
     /// (0: it does not).
     chatter_per_ms: u64,
+    /// The chatter is `#BVM` console chunks of 60,000 bytes, each ended by
+    /// `00`, instead of text that never ends. This many bytes sent so far.
+    chatter_chunks: Option<u64>,
+    /// One byte arrives every this many microseconds (0: no dribble).
+    dribble_every_us: u64,
     read_error: Option<io::ErrorKind>,
     write_error: Option<io::ErrorKind>,
     written: Vec<u8>,
@@ -82,6 +87,8 @@ impl Line {
             replay_until_arrivals: 0,
             glue: Vec::new(),
             chatter_per_ms: 0,
+            chatter_chunks: None,
+            dribble_every_us: 0,
             read_error: None,
             write_error: None,
             written: Vec::new(),
@@ -161,8 +168,30 @@ impl Read for Port {
         }
         // Console text at a believable rate: time passes as it arrives.
         let length = out.len().min(64);
+        if state.dribble_every_us > 0 {
+            // One byte, just inside the session's read timeout, for ever.
+            // A reader with a shorter timeout than the gap (the quiet wait)
+            // sees silence.
+            if state.dribble_every_us > state.read_timeout {
+                state.now += state.read_timeout;
+                return Err(io::Error::from(io::ErrorKind::TimedOut));
+            }
+            state.now += state.dribble_every_us;
+            out[0] = b'x';
+            return Ok(1);
+        }
         if let Some(took) = (length as u64 * MS).checked_div(state.chatter_per_ms) {
             out[..length].fill(b'x');
+            if let Some(sent) = state.chatter_chunks {
+                for (index, byte) in out[..length].iter_mut().enumerate() {
+                    *byte = match (sent + index as u64) % 60_000 {
+                        at @ 0..=3 => b"#BVM"[at as usize],
+                        59_999 => 0,
+                        _ => b'x',
+                    };
+                }
+                state.chatter_chunks = Some(sent + length as u64);
+            }
             state.now += took;
             return Ok(length);
         }
@@ -692,4 +721,191 @@ fn a_session_starts_on_a_dirty_line_and_says_why_when_it_cannot() {
         lines,
         ["err session kind=connect message=fake%20line%3A%20no%20answer%20to%203%20HELLO%20in%201000%20ms%3A%20the%20board%20sent%20nothing"]
     );
+}
+
+// ----- One exchange is bounded in time, not only in bytes -------------------
+
+use board_vm_session::session::Session;
+use board_vm_session::sync::ConsoleTransport;
+
+/// 1000 ms at 115200 baud: the limit is 1000 + 5689 ms.
+fn slow_line() -> Timing {
+    Timing {
+        timeout: Duration::from_millis(1_000),
+        baud_rate: 115_200,
+    }
+}
+
+/// A session over `line`. `bounded: false` is the control: the same
+/// transport as it was before the deadline existed.
+fn session(line: &Line, bounded: bool) -> Session<Hardware<ConsoleTransport<Port>>> {
+    let line = line.clone();
+    Session::new(Box::new(move || {
+        let timing = slow_line();
+        let transport = if bounded {
+            open_in_step(line.port(), "#BVM", &timing, line.clock(), &mut nonces())
+                .map_err(|error| error.to_string())?
+        } else {
+            let mut port = QuietClose::new(line.port(), line.clock());
+            synchronise(&mut port, &timing, &line.clock(), &mut nonces())
+                .map_err(|error| error.to_string())?;
+            StreamTransport::new(ConsoleFilter::new(port, "#BVM"))
+        };
+        Ok(("fake line".to_owned(), Hardware(transport)))
+    }))
+}
+
+/// How long one `ping` took on the line's clock, and its response line.
+fn timed_ping(
+    session: &mut Session<Hardware<ConsoleTransport<Port>>>,
+    line: &Line,
+) -> (u64, String) {
+    let before = line.now_ms();
+    let (response, _) = session.respond(b"ping");
+    (line.now_ms() - before, response)
+}
+
+/// The most one request may take: the exchange limit, one read that was
+/// already waiting, and the quiet wait before the dropped port closes.
+fn request_bound_ms() -> u64 {
+    slow_line().exchange_limit_us() / MS + 1_000 + QUIET_LIMIT_MS + 20
+}
+
+#[test]
+fn the_exchange_limit_is_the_timeout_plus_one_full_chunk_on_the_line() {
+    assert_eq!(slow_line().exchange_limit_us() / MS, 1_000 + 5_688);
+    assert_eq!(timing(1_000).exchange_limit_us() / MS, 1_000 + 711);
+    let no_baud = Timing {
+        timeout: Duration::from_millis(1_000),
+        baud_rate: 0,
+    };
+    assert_eq!(no_baud.exchange_limit_us(), 1_000 * MS);
+}
+
+#[test]
+fn a_board_that_dribbles_cannot_hold_a_request() {
+    let dribble = |line: &Line| line.0.borrow_mut().dribble_every_us = 900 * MS;
+    let line = Line::new();
+    let mut bounded = session(&line, true);
+    bounded.open().unwrap();
+    dribble(&line);
+    let (took_ms, response) = timed_ping(&mut bounded, &line);
+    assert_eq!(
+        response,
+        "err ping kind=transport message=Transport%28Io%29"
+    );
+    assert!(took_ms <= request_bound_ms(), "{took_ms} ms");
+
+    // Recovery: the board behaves again; the next request reconnects,
+    // says HELLO, and is answered.
+    line.0.borrow_mut().dribble_every_us = 0;
+    assert_eq!(bounded.respond(b"ping").0, "ok ping");
+    assert_eq!(bounded.respond(b"ping").0, "ok ping");
+
+    // Control: without the deadline the same dribble holds the request
+    // until the chunk bound, 65,536 bytes at 0.9 s each: over 16 hours.
+    let line = Line::new();
+    let mut unbounded = session(&line, false);
+    unbounded.open().unwrap();
+    dribble(&line);
+    let (took_ms, response) = timed_ping(&mut unbounded, &line);
+    assert!(
+        response.starts_with("err ping kind=transport"),
+        "{response}"
+    );
+    assert!(took_ms > 16 * 3_600 * 1_000, "{took_ms} ms");
+}
+
+#[test]
+fn a_flood_of_console_text_cannot_hold_a_request() {
+    // 115200 baud carries 11.52 bytes a millisecond.
+    let flood = |line: &Line| {
+        let mut state = line.0.borrow_mut();
+        state.chatter_per_ms = 11;
+        state.chatter_chunks = Some(0);
+    };
+    let line = Line::new();
+    let mut bounded = session(&line, true);
+    bounded.open().unwrap();
+    flood(&line);
+    let (took_ms, response) = timed_ping(&mut bounded, &line);
+    assert_eq!(
+        response,
+        "err ping kind=transport message=Transport%28Io%29"
+    );
+    assert!(took_ms <= request_bound_ms(), "{took_ms} ms");
+
+    // While it floods, a reconnection fails with what it saw.
+    let (took_ms, response) = timed_ping(&mut bounded, &line);
+    assert!(
+        response.starts_with("err ping kind=connect message=no%20answer%20to"),
+        "{response}"
+    );
+    assert!(took_ms <= request_bound_ms(), "{took_ms} ms");
+
+    // Recovery once the flood stops.
+    line.0.borrow_mut().chatter_per_ms = 0;
+    assert_eq!(bounded.respond(b"ping").0, "ok ping");
+
+    // Control: without the deadline the request lasts until 16 chunks of
+    // 60,000 bytes have been dropped: 87 s on a 1 s timeout.
+    let line = Line::new();
+    let mut unbounded = session(&line, false);
+    unbounded.open().unwrap();
+    flood(&line);
+    let (took_ms, response) = timed_ping(&mut unbounded, &line);
+    assert!(
+        response.starts_with("err ping kind=transport"),
+        "{response}"
+    );
+    assert!(took_ms > 80_000, "{took_ms} ms");
+}
+
+#[test]
+fn a_full_trace_in_front_of_an_answer_still_fits() {
+    // The largest console chunk, arriving at line speed, then the answer.
+    let line = Line::new();
+    let mut session = session(&line, true);
+    session.open().unwrap();
+    {
+        let mut state = line.0.borrow_mut();
+        let mut trace = b"#BVMTRACE ".to_vec();
+        trace.resize(65_535, b'7');
+        trace.push(0);
+        for (index, piece) in trace.chunks(64).enumerate() {
+            state.arrive(index as u64 * 5_556, piece);
+        }
+    }
+    let (took_ms, response) = timed_ping(&mut session, &line);
+    assert_eq!(response, "ok ping");
+    assert!(
+        took_ms >= 5_600,
+        "the trace really took its time: {took_ms} ms"
+    );
+}
+
+#[test]
+fn a_start_up_message_keeps_its_hint_whatever_the_port_is_called() {
+    use board_vm_session::response::{Failure, MAX_MESSAGE};
+    let worst = SyncError::Unanswered {
+        waited_ms: 600_000,
+        seen: Discarded {
+            bytes: u64::MAX,
+            frames: u32::MAX,
+            hellos: 8,
+        },
+        faster_than_line: true,
+    };
+    let path = "/dev/".to_owned() + &"p".repeat(200);
+    let message = format!("{worst} (serial {path})");
+    assert!(
+        worst.to_string().len() < MAX_MESSAGE,
+        "{}",
+        worst.to_string().len()
+    );
+    let line = Failure::new("session", "connect", message).render(&[]);
+    assert!(line.contains("unplugging%20the%20adapter%20does"), "{line}");
+    assert!(line.contains("no%20answer%20to%208%20HELLO"), "{line}");
+    // Control: at the old 160 characters the hint was gone.
+    assert!(!worst.to_string()[..160].contains("unplugging"));
 }

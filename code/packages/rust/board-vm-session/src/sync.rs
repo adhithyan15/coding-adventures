@@ -55,7 +55,6 @@
 
 use std::fmt;
 use std::io::{self, Read, Write};
-use std::rc::Rc;
 use std::time::Duration;
 
 use board_vm_cli::DEFAULT_HOST_NAME;
@@ -66,7 +65,8 @@ use board_vm_protocol::{
 };
 use board_vm_stream::StreamTransport;
 
-use crate::console::ConsoleFilter;
+pub use crate::console::Micros;
+use crate::console::{ConsoleFilter, MAX_CHUNK_BYTES};
 
 /// A line with nothing on it for this long is quiet. The longest pause seen
 /// inside one burst from a board was 16 ms (the USB bridge's latency timer).
@@ -99,9 +99,6 @@ pub trait TimedPort: Read + Write {
     fn set_read_timeout(&mut self, timeout: Duration) -> io::Result<()>;
 }
 
-/// Microseconds on a clock that never goes back.
-pub type Micros = Rc<dyn Fn() -> u64>;
-
 /// The settings of one start-up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Timing {
@@ -109,6 +106,25 @@ pub struct Timing {
     pub timeout: Duration,
     /// Only used to recognise bytes arriving faster than the line can carry.
     pub baud_rate: u32,
+}
+
+impl Timing {
+    /// The longest one exchange may take, in microseconds: the timeout (a
+    /// foreground run may stay silent that long before its report) plus the
+    /// time the line needs to carry one console chunk of the largest size,
+    /// so a full trace in front of an answer still fits.
+    ///
+    /// ```text
+    ///  1000 ms at 921600 baud:  1000 + 65536 x 10 / 921600 s = 1711 ms
+    ///  1000 ms at 115200 baud:  1000 + 65536 x 10 / 115200 s = 6689 ms
+    /// ```
+    pub fn exchange_limit_us(&self) -> u64 {
+        let timeout_us = u64::try_from(self.timeout.as_micros()).unwrap_or(u64::MAX);
+        let chunk_us = (MAX_CHUNK_BYTES as u64 * 10_000_000)
+            .checked_div(u64::from(self.baud_rate))
+            .unwrap_or(0);
+        timeout_us.saturating_add(chunk_us)
+    }
 }
 
 /// What was thrown away on the way to being in step.
@@ -493,7 +509,8 @@ pub type ConsoleTransport<P> = StreamTransport<ConsoleFilter<QuietClose<P>>, 102
 /// session uses for a board that prints on the protocol's wire.
 ///
 /// A port that cannot be brought into step is still closed quietly, so one
-/// failed start does not cause the next.
+/// failed start does not cause the next. Every exchange on the transport is
+/// bounded by [`Timing::exchange_limit_us`].
 pub fn open_in_step<P: TimedPort>(
     port: P,
     prefix: &str,
@@ -503,5 +520,7 @@ pub fn open_in_step<P: TimedPort>(
 ) -> Result<ConsoleTransport<P>, SyncError> {
     let mut port = QuietClose::new(port, clock.clone());
     synchronise(&mut port, timing, &clock, nonces)?;
-    Ok(StreamTransport::new(ConsoleFilter::new(port, prefix)))
+    let filter =
+        ConsoleFilter::new(port, prefix).with_exchange_limit(clock, timing.exchange_limit_us());
+    Ok(StreamTransport::new(filter))
 }

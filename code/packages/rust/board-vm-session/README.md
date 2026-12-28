@@ -62,6 +62,9 @@ For a real board replace `--endpoint sim://` with `--port /dev/cu.usbmodem...`
   replays, and it closes the port only once the line is quiet (BVM04h
   section 2.2). A start that cannot get in step says what it saw, for example
   `no answer to 3 HELLO in 1000 ms: the board sent nothing`.
+- With `--console-prefix` one request cannot outlast `--timeout-ms` plus the
+  time the line needs for one 65,536-byte console chunk (6.7 s at 115200 baud
+  with the default timeout), however slowly or copiously the board sends.
 - `sim://` runs the real runtime with a recording HAL: GPIO and sleep only,
   512-byte programs, an 8-value stack, and no return values in run reports.
 
