@@ -11,3 +11,8 @@ leading-byte region under four budget settings, plus an owned high-bit-folding
 control that produces a false match and changes a typed-error prefix. Existing
 finite/seeded, scalar/block/reference checks remain required. Native measurements
 and full qualification precede release; no new SIMD or broad speed claim follows.
+
+Completed trace/nontrace BUILD (176/175 library tests), bounded fuzzing and fresh
+native conformance. Retained the source-bound B-A-A-B local diagnostic and all
+5,488 compressed samples, with ranges and unchanged-path controls. Findings
+remain scoped to the checked literal profile and the measured host.

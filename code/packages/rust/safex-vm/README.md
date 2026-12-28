@@ -176,6 +176,8 @@ the routine charges the same decode/work events and returns without advancing
 into that scalar. EOF is checked first, and both fuel charges precede the byte
 load. Full Unicode decoding is unnecessary for this admitted comparison.
 Logical usage and output conversion remain unchanged.
+The [ASCII scalar qualification note](ASCII-SCALAR-QUALIFICATION.md) records
+finite/native checks, raw comparison data and the measurement limits.
 
 
 ## Opt-in CPU block execution

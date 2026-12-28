@@ -1,0 +1,20 @@
+00000000000dd8f0 <safex_vm::cpu_blocks::mismatch_mask16>:
+   dd8f0:	f3 0f 6f 07          	movdqu (%rdi),%xmm0
+   dd8f4:	f3 0f 6f 0e          	movdqu (%rsi),%xmm1
+   dd8f8:	66 0f 74 c8          	pcmpeqb %xmm0,%xmm1
+   dd8fc:	66 0f d7 c1          	pmovmskb %xmm1,%eax
+   dd900:	f7 d0                	not    %eax
+   dd902:	c3                   	ret
+   dd903:	cc                   	int3
+   dd904:	cc                   	int3
+   dd905:	cc                   	int3
+   dd906:	cc                   	int3
+   dd907:	cc                   	int3
+   dd908:	cc                   	int3
+   dd909:	cc                   	int3
+   dd90a:	cc                   	int3
+   dd90b:	cc                   	int3
+   dd90c:	cc                   	int3
+   dd90d:	cc                   	int3
+   dd90e:	cc                   	int3
+   dd90f:	cc                   	int3
