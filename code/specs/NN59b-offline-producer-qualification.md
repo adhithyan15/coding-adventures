@@ -484,6 +484,14 @@ nonempty absolute POSIX data strings at most4096 UTF-8 bytes, without empty,
 are exactly three ordered `{name, path}` records in logical-name order
 `dataset.jsonl, graph.json, run-config.json`. Digests are nonzero SHA-256.
 
+Before installed runtime observation or setup, the test controller uses the
+runner's explicit source revision when supplied, with the environment value
+as the fallback. The selected revision must match the owned installed
+profile's source revision. An injected recorder can verify this ordering in
+ordinary controller tests without executing the selected interpreter. These
+checks cover revision consistency. Full source and input byte binding and
+post-plan equality for the installed controller are separate requirements.
+
 The test controller must derive the runtime record from the selected executable.
 The controller host must be Linux; an unsupported host refuses before creating
 the probe process, while pure installed-plan preflight remains available. On a
