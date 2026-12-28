@@ -37,7 +37,15 @@ const RECEIPT: &str = include_str!("../../../../specs/hardware/ingot4-isa.receip
 
 /// The models both machines' `step` call: the label names them.
 const SHARED: [&str; 9] = [
-    "add5", "carry_bit", "hi", "jcn_any", "jcn_taken", "lo", "reg_read", "sub5", "two_byte",
+    "add5",
+    "carry_bit",
+    "hi",
+    "jcn_any",
+    "jcn_taken",
+    "lo",
+    "reg_read",
+    "sub5",
+    "two_byte",
 ];
 
 // ------------------------------------------------------------------ the claim --
@@ -136,18 +144,22 @@ fn step_widths(name: &str) -> Vec<u32> {
 #[test]
 fn every_next_state_model_and_both_steps_lower_within_48_levels() {
     let regs = (0..16).map(|i| format!("r{i}"));
-    let isa: Vec<String> = ["pc", "acc", "cy", "sp", "halted", "stack0", "stack1", "stack2"]
-        .iter()
-        .map(|s| s.to_string())
-        .chain(regs.clone())
-        .map(|f| format!("isa_{f}"))
-        .collect();
-    let uarch: Vec<String> = ["pc", "acc", "cy", "sp", "halted", "e0", "e1", "e2", "phase", "ir"]
-        .iter()
-        .map(|s| s.to_string())
-        .chain(regs)
-        .map(|f| format!("u_{f}"))
-        .collect();
+    let isa: Vec<String> = [
+        "pc", "acc", "cy", "sp", "halted", "stack0", "stack1", "stack2",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .chain(regs.clone())
+    .map(|f| format!("isa_{f}"))
+    .collect();
+    let uarch: Vec<String> = [
+        "pc", "acc", "cy", "sp", "halted", "e0", "e1", "e2", "phase", "ir",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .chain(regs)
+    .map(|f| format!("u_{f}"))
+    .collect();
     for (machine, step, fields, recorded) in [
         ("Ingot4Isa", "isa_step", isa, ISA_STEP_DEPTH),
         ("Ingot4Uarch", "u_step", uarch, UARCH_STEP_DEPTH),
