@@ -1,0 +1,6 @@
+# R0c keeps raw braces; cooked parentheses and ambient sequences are refused.
+source = literal | ascii_class | raw_group ;
+literal = TEXT ;
+ascii_class = CLASS ;
+raw_group = LBRACE item { item } RBRACE ;
+item = literal | ascii_class | raw_group ;
