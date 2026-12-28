@@ -133,3 +133,11 @@ then pads three opaque background columns on both sides and applies IMG04
 nearest affine inverse `[[1.25, 0, 0.125], [0, 1, 0]]` to a 24×24 output.
 Its six-character style ID and 64-character item ID are distinct, and its
 source payload carries a style marker without changing any existing style.
+
+The `wide` paired style uses IMG04 nearest affine scaling by 6/5 around each
+rendered glyph's opaque ink bounding-box center. Its deterministic horizontal
+translation is clamped to keep the expanded ink bounds within the 24px canvas.
+If an input occupies the full horizontal canvas and cannot gain width while
+preserving every ink column, rendering fails with `ValueError` rather than
+silently emitting a duplicate. The source payload records the selected scale
+and translation; prior styles remain byte-identical.
