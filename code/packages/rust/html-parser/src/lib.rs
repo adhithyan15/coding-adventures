@@ -17,6 +17,8 @@ mod classification_tests;
 mod copy_budget;
 mod depth;
 mod diagnostics;
+#[cfg(test)]
+mod helper_tests;
 mod limits;
 mod open_stack;
 mod projection;
@@ -16261,12 +16263,10 @@ fn browser_script_storage_access_descriptor(
     let uses_cookies =
         normalized_text.contains("document.cookie") || normalized_text.contains("cookie=");
     let uses_indexed_db = normalized_text.contains("indexeddb");
-    let uses_cache_storage = normalized_text.contains("caches.")
-        || normalized_text.contains("caches.open")
-        || normalized_text.contains("cachestorage");
-    let uses_service_worker = normalized_text.contains("serviceworker")
-        || normalized_text.contains("service-worker")
-        || normalized_text.contains("navigator.serviceworker");
+    let uses_cache_storage =
+        normalized_text.contains("caches.") || normalized_text.contains("cachestorage");
+    let uses_service_worker =
+        normalized_text.contains("serviceworker") || normalized_text.contains("service-worker");
     let uses_storage_manager = normalized_text.contains("navigator.storage")
         || normalized_text.contains(".persist(")
         || normalized_text.contains(".estimate(");
@@ -16418,10 +16418,8 @@ fn browser_script_worker_messaging_descriptor(
     let creates_worker =
         normalized_text.contains("new worker") && !normalized_text.contains("new sharedworker");
     let registers_service_worker = normalized_text.contains("serviceworker.register")
-        || normalized_text.contains("service-worker.register")
-        || normalized_text.contains("navigator.serviceworker.register");
-    let uses_post_message =
-        normalized_text.contains("postmessage(") || normalized_text.contains(".postmessage(");
+        || normalized_text.contains("service-worker.register");
+    let uses_post_message = normalized_text.contains("postmessage(");
     let listens_message_events = normalized_text.contains("addeventlistener('message'")
         || normalized_text.contains("addeventlistener(\"message\"")
         || normalized_text.contains("onmessage");
@@ -18128,10 +18126,9 @@ fn is_absolute_url(url: &str) -> bool {
         && scheme.as_bytes()[0].is_ascii_alphabetic()
         && scheme
             .bytes()
+            // The only other characters a scheme may hold. This also rules out
+            // the `/`, `?` and `#` that would make the colon part of a path.
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
-        && !scheme.contains('/')
-        && !scheme.contains('?')
-        && !scheme.contains('#')
 }
 
 fn split_hierarchical_url(url: &str) -> Option<(&str, &str, &str)> {
@@ -20228,19 +20225,10 @@ fn browser_clipboard_interaction_descriptors(
         }
     }
 
-    for event_descriptor in &document.event_handler_descriptors {
-        if event_descriptor.source != "element" {
-            continue;
-        }
-        if descriptors.iter().any(|descriptor| {
-            descriptor.element == event_descriptor.element && descriptor.id == event_descriptor.id
-        }) {
-            continue;
-        }
-        if browser_event_descriptor_has_clipboard_state(event_descriptor) {
-            descriptors.push(browser_clipboard_descriptor_from_event(event_descriptor));
-        }
-    }
+    // No pass over the event handler descriptors is needed. An element with a
+    // handler is always an interactive element too, and the loop above keeps
+    // every interactive element that has such a handler; the handlers on
+    // `<html>` and `<body>` are not reported here.
 
     descriptors
 }
@@ -20269,13 +20257,6 @@ fn browser_interactive_has_clipboard_state(element: &BrowserInteractiveElement) 
         || element.editing_mode.is_some()
         || !browser_event_handlers_by_kind(&element.event_handlers, browser_clipboard_event)
             .is_empty()
-}
-
-fn browser_event_descriptor_has_clipboard_state(
-    event_descriptor: &BrowserEventHandlerDescriptor,
-) -> bool {
-    !browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_clipboard_event)
-        .is_empty()
 }
 
 fn browser_clipboard_descriptor_from_text_entry(
@@ -20397,61 +20378,6 @@ fn browser_clipboard_descriptor_from_interactive(
         inert: element.inert,
         aria_hidden: element.aria_hidden,
         clipboard_blocked: !clipboard_block_reasons.is_empty(),
-        clipboard_block_reasons,
-    }
-}
-
-fn browser_clipboard_descriptor_from_event(
-    event_descriptor: &BrowserEventHandlerDescriptor,
-) -> BrowserClipboardInteractionDescriptor {
-    let clipboard_handlers =
-        browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_clipboard_event);
-    let copy_handlers =
-        browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_copy_event);
-    let cut_handlers =
-        browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_cut_event);
-    let paste_handlers =
-        browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_paste_event);
-    let input_handlers = Vec::new();
-    let clipboard_block_reasons = Vec::new();
-
-    BrowserClipboardInteractionDescriptor {
-        element: event_descriptor.element.clone(),
-        id: event_descriptor.id.clone(),
-        role: event_descriptor.role.clone(),
-        authored_role: None,
-        clipboard_kind: browser_clipboard_kind(
-            false,
-            false,
-            false,
-            &copy_handlers,
-            &cut_handlers,
-            &paste_handlers,
-            &input_handlers,
-            &clipboard_block_reasons,
-        ),
-        text: event_descriptor.text.clone(),
-        accessible_name: None,
-        control_type: None,
-        name: None,
-        form_owner: None,
-        value: None,
-        contenteditable: None,
-        editing_mode: None,
-        spellcheck: None,
-        handler_count: clipboard_handlers.len(),
-        clipboard_handlers,
-        copy_handlers,
-        cut_handlers,
-        paste_handlers,
-        input_handlers,
-        focusable: false,
-        readonly: false,
-        disabled: false,
-        hidden: false,
-        inert: false,
-        aria_hidden: false,
-        clipboard_blocked: false,
         clipboard_block_reasons,
     }
 }
@@ -20888,13 +20814,11 @@ fn browser_composition_interaction_descriptors(
         }
     }
 
+    // Only the handlers on `<html>` and `<body>` are still to be listed: an
+    // element with a handler is always an interactive element too, so the loop
+    // above has covered it. Each of the two sources occurs at most once.
     for event_descriptor in &document.event_handler_descriptors {
-        if descriptors.iter().any(|descriptor| {
-            descriptor.element == event_descriptor.element
-                && descriptor.id == event_descriptor.id
-                && (event_descriptor.source == "element"
-                    || descriptor.source == event_descriptor.source)
-        }) {
+        if event_descriptor.source == "element" {
             continue;
         }
         if browser_event_descriptor_has_composition_state(event_descriptor) {
@@ -21246,19 +21170,10 @@ fn browser_pointer_interaction_descriptors(
         }
     }
 
-    for event_descriptor in &document.event_handler_descriptors {
-        if event_descriptor.source != "element" {
-            continue;
-        }
-        if descriptors.iter().any(|descriptor| {
-            descriptor.element == event_descriptor.element && descriptor.id == event_descriptor.id
-        }) {
-            continue;
-        }
-        if browser_event_descriptor_has_pointer_state(event_descriptor) {
-            descriptors.push(browser_pointer_descriptor_from_event(event_descriptor));
-        }
-    }
+    // No pass over the event handler descriptors is needed. An element with a
+    // handler is always an interactive element too, and the loop above keeps
+    // every interactive element that has such a handler; the handlers on
+    // `<html>` and `<body>` are not reported here.
 
     descriptors
 }
@@ -21274,16 +21189,6 @@ fn browser_interactive_has_pointer_state(element: &BrowserInteractiveElement) ->
             browser_pointer_interaction_event,
         )
         .is_empty()
-}
-
-fn browser_event_descriptor_has_pointer_state(
-    event_descriptor: &BrowserEventHandlerDescriptor,
-) -> bool {
-    !browser_event_handlers_by_kind(
-        &event_descriptor.event_handlers,
-        browser_pointer_interaction_event,
-    )
-    .is_empty()
 }
 
 fn browser_pointer_descriptor_from_interactive(
@@ -21349,74 +21254,6 @@ fn browser_pointer_descriptor_from_interactive(
         inert: element.inert,
         aria_hidden: element.aria_hidden,
         pointer_blocked: !pointer_block_reasons.is_empty(),
-        pointer_block_reasons,
-    }
-}
-
-fn browser_pointer_descriptor_from_event(
-    event_descriptor: &BrowserEventHandlerDescriptor,
-) -> BrowserPointerInteractionDescriptor {
-    let pointer_handlers = browser_event_handlers_by_kind(
-        &event_descriptor.event_handlers,
-        browser_pointer_interaction_event,
-    );
-    let mouse_handlers =
-        browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_mouse_event);
-    let touch_handlers =
-        browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_touch_event);
-    let wheel_handlers =
-        browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_wheel_event);
-    let click_handlers =
-        browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_click_event);
-    let drag_handlers =
-        browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_drag_event);
-    let drop_handlers =
-        browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_drop_event);
-    let pointer_block_reasons = Vec::new();
-
-    BrowserPointerInteractionDescriptor {
-        element: event_descriptor.element.clone(),
-        id: event_descriptor.id.clone(),
-        role: event_descriptor.role.clone(),
-        authored_role: None,
-        pointer_kind: browser_pointer_kind(
-            None,
-            false,
-            false,
-            &pointer_handlers,
-            &mouse_handlers,
-            &touch_handlers,
-            &wheel_handlers,
-            &click_handlers,
-            &drag_handlers,
-            &drop_handlers,
-            &pointer_block_reasons,
-        ),
-        text: event_descriptor.text.clone(),
-        accessible_name: None,
-        control_type: None,
-        command: None,
-        command_for: None,
-        popover_target: None,
-        popover_target_action: None,
-        contenteditable: None,
-        editing_mode: None,
-        draggable: None,
-        draggable_state: None,
-        handler_count: pointer_handlers.len(),
-        pointer_handlers,
-        mouse_handlers,
-        touch_handlers,
-        wheel_handlers,
-        click_handlers,
-        drag_handlers,
-        drop_handlers,
-        focusable: false,
-        disabled: false,
-        hidden: false,
-        inert: false,
-        aria_hidden: false,
-        pointer_blocked: false,
         pointer_block_reasons,
     }
 }
@@ -21525,13 +21362,11 @@ fn browser_scroll_interaction_descriptors(
         }
     }
 
+    // Only the handlers on `<html>` and `<body>` are still to be listed: an
+    // element with a handler is always an interactive element too, so the loop
+    // above has covered it. Each of the two sources occurs at most once.
     for event_descriptor in &document.event_handler_descriptors {
-        if descriptors.iter().any(|descriptor| {
-            descriptor.element == event_descriptor.element
-                && descriptor.id == event_descriptor.id
-                && (event_descriptor.source == "element"
-                    || descriptor.source == event_descriptor.source)
-        }) {
+        if event_descriptor.source == "element" {
             continue;
         }
         if browser_event_descriptor_has_scroll_state(event_descriptor) {
@@ -22231,11 +22066,6 @@ fn browser_interactive_has_context_menu_state(
             .authored_role
             .as_deref()
             .is_some_and(browser_menu_role)
-        || (element.popover.is_some()
-            && element
-                .authored_role
-                .as_deref()
-                .is_some_and(browser_menu_role))
         || (element.popover_target.is_some()
             && browser_aria_haspopup_menu(element.aria_haspopup.as_deref()))
         || event_descriptor
