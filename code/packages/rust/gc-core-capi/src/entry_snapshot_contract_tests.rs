@@ -7,8 +7,6 @@
 //! naked assembly so the nonvolatile sentinels are not compiler-spilled into a
 //! caller frame that could hide a broken entry snapshot.
 
-use super::anchor_trampoline;
-
 const SNAPSHOT_WORDS: usize = 6;
 const SNAPSHOT_BYTES: usize = SNAPSHOT_WORDS * core::mem::size_of::<usize>();
 
