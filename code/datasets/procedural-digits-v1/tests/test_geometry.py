@@ -101,7 +101,6 @@ def test_shard_identifier_lengths_are_rejected_before_parsing() -> None:
 
 def test_forward_slant_pairs_and_regenerates_with_independent_affine_oracle() -> None:
     from image_codec_png import decode_png
-
     from procedural_digits_v1.shards import iter_style_shard, regenerate_shard_record
 
     upright = tuple(iter_style_shard("geometry-family-00", "upright"))
@@ -153,7 +152,7 @@ def test_families_03_and_04_have_complete_distinct_original_designs() -> None:
 
 def test_registry_lists_every_authored_train_family() -> None:
     from procedural_digits_v1.geometry import family_centerlines
-    from procedural_digits_v1.registry import AUTHORED_GEOMETRY_FAMILY_IDS, family_split
+    from procedural_digits_v1.registry import AUTHORED_GEOMETRY_FAMILY_IDS
 
     assert AUTHORED_GEOMETRY_FAMILY_IDS == tuple(
         f"geometry-family-{index:02}" for index in range(9)
@@ -165,7 +164,6 @@ def test_registry_lists_every_authored_train_family() -> None:
 
 def test_backward_slant_pairs_and_matches_opposite_shear_oracle() -> None:
     from image_codec_png import decode_png
-
     from procedural_digits_v1.shards import iter_style_shard, regenerate_shard_record
 
     upright = tuple(iter_style_shard("geometry-family-00", "upright"))
@@ -206,7 +204,6 @@ def test_family_05_is_registered_and_has_ten_original_designs() -> None:
 
 def test_narrow_shard_matches_independent_centered_scale_oracle() -> None:
     from image_codec_png import decode_png
-
     from procedural_digits_v1.shards import iter_style_shard, regenerate_shard_record
 
     upright = tuple(iter_style_shard("geometry-family-00", "upright"))
@@ -234,7 +231,6 @@ def test_narrow_shard_matches_independent_centered_scale_oracle() -> None:
 
 def test_wide_style_preserves_ink_and_increases_glyph_width() -> None:
     from image_codec_png import decode_png
-
     from procedural_digits_v1.shards import iter_style_shard, regenerate_shard_record
 
     upright = tuple(iter_style_shard("geometry-family-00", "upright"))
@@ -276,7 +272,6 @@ def test_wide_style_preserves_ink_and_increases_glyph_width() -> None:
 
 def test_wide_clamp_preserves_distinct_upright_placements() -> None:
     from image_codec_png import decode_png
-
     from procedural_digits_v1.shards import regenerate_shard_record
 
     prefix = "procedural-digits-v1/geometry-family-01"
@@ -359,9 +354,10 @@ def test_family_08_registry_count_and_all_prior_fingerprints() -> None:
     assert AUTHORED_GEOMETRY_FAMILY_IDS == tuple(
         f"geometry-family-{index:02}" for index in range(9)
     )
-    assert len(
-        {geometry_fingerprint(family) for family in AUTHORED_GEOMETRY_FAMILY_IDS}
-    ) == 9
+    assert (
+        len({geometry_fingerprint(family) for family in AUTHORED_GEOMETRY_FAMILY_IDS})
+        == 9
+    )
     assert family_split("geometry-family-09") == "train"
 
 
