@@ -2,8 +2,10 @@ package com.codingadventures.graph;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Set;
 
 public final class Traversals {
@@ -58,6 +60,28 @@ public final class Traversals {
         return order;
     }
 
+    /**
+     * Create a lazy breadth-first traversal iterator. The start node is
+     * validated immediately. The iterator returns each node before reading
+     * that node's neighbors, so sequential mutations made before the next
+     * {@code hasNext()} expansion are visible.
+     */
+    public static Iterator<String> breadthFirstIterator(TraversalGraph graph, String startNode) {
+        ensureNode(graph, startNode);
+        return new TraversalIterator(graph, startNode, false);
+    }
+
+    /**
+     * Create a lazy depth-first traversal iterator. The start node is
+     * validated immediately. The iterator returns each node before reading
+     * that node's neighbors, so sequential mutations made before the next
+     * {@code hasNext()} expansion are visible.
+     */
+    public static Iterator<String> depthFirstIterator(TraversalGraph graph, String startNode) {
+        ensureNode(graph, startNode);
+        return new TraversalIterator(graph, startNode, true);
+    }
+
     public static Set<String> reachable(TraversalGraph graph, String startNode) {
         LinkedHashSet<String> reachable = new LinkedHashSet<>(breadthFirst(graph, startNode));
         reachable.remove(startNode);
@@ -88,6 +112,85 @@ public final class Traversals {
     private static void ensureNode(TraversalGraph graph, String node) {
         if (!graph.hasNode(node)) {
             throw new NodeNotFoundError(node);
+        }
+    }
+
+    private static final class TraversalIterator implements Iterator<String> {
+        private final TraversalGraph graph;
+        private final boolean depthFirst;
+        private final Set<String> visited = new LinkedHashSet<>();
+        private final ArrayDeque<String> pending = new ArrayDeque<>();
+        private String currentNode;
+        private String nextNode;
+        private boolean expandCurrent;
+
+        private TraversalIterator(TraversalGraph graph, String startNode, boolean depthFirst) {
+            this.graph = graph;
+            this.depthFirst = depthFirst;
+            pending.addLast(startNode);
+            if (!depthFirst) {
+                visited.add(startNode);
+            }
+        }
+
+        @Override
+        public boolean hasNext() {
+            if (nextNode != null) {
+                if (graph.hasNode(nextNode)) {
+                    return true;
+                }
+                nextNode = null;
+            }
+
+            if (expandCurrent) {
+                expandCurrent = false;
+                if (graph.hasNode(currentNode)) {
+                    List<String> neighbors = graph.neighbors(currentNode);
+                    if (depthFirst) {
+                        for (int index = neighbors.size() - 1; index >= 0; index--) {
+                            String neighbor = neighbors.get(index);
+                            if (!visited.contains(neighbor)) {
+                                pending.addLast(neighbor);
+                            }
+                        }
+                    } else {
+                        for (String neighbor : neighbors) {
+                            if (visited.add(neighbor)) {
+                                pending.addLast(neighbor);
+                            }
+                        }
+                    }
+                }
+            }
+
+            while (!pending.isEmpty()) {
+                String candidate = depthFirst ? pending.removeLast() : pending.removeFirst();
+                if (!graph.hasNode(candidate)) {
+                    continue;
+                }
+                if (depthFirst && visited.contains(candidate)) {
+                    continue;
+                }
+                nextNode = candidate;
+                return true;
+            }
+
+            return false;
+        }
+
+        @Override
+        public String next() {
+            if (!hasNext()) {
+                throw new NoSuchElementException();
+            }
+            String result = nextNode;
+            nextNode = null;
+            if (depthFirst) {
+                visited.add(result);
+            }
+            currentNode = result;
+            expandCurrent = true;
+            return result;
         }
     }
 }

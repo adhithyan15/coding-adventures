@@ -12,10 +12,18 @@ import java.util.Set;
 public final class Graph implements TraversalGraph {
     public record WeightedEdge(String leftNode, String rightNode, double weight) {}
 
+    private record EdgeKey(String first, String second) {
+        private static EdgeKey of(String leftNode, String rightNode) {
+            return leftNode.compareTo(rightNode) <= 0
+                    ? new EdgeKey(leftNode, rightNode)
+                    : new EdgeKey(rightNode, leftNode);
+        }
+    }
+
     private final Map<String, Map<String, Double>> adjacency = new LinkedHashMap<>();
     private final Map<String, Object> graphProperties = new LinkedHashMap<>();
     private final Map<String, Map<String, Object>> nodeProperties = new LinkedHashMap<>();
-    private final Map<String, Map<String, Object>> edgeProperties = new LinkedHashMap<>();
+    private final Map<EdgeKey, Map<String, Object>> edgeProperties = new LinkedHashMap<>();
 
     @Override
     public int size() {
@@ -39,7 +47,7 @@ public final class Graph implements TraversalGraph {
 
         for (String neighbor : List.copyOf(neighbors.keySet())) {
             adjacency.get(neighbor).remove(node);
-            edgeProperties.remove(canonicalEdgeKey(node, neighbor));
+            edgeProperties.remove(EdgeKey.of(node, neighbor));
         }
         adjacency.remove(node);
         nodeProperties.remove(node);
@@ -81,7 +89,7 @@ public final class Graph implements TraversalGraph {
         }
         adjacency.get(leftNode).remove(rightNode);
         adjacency.get(rightNode).remove(leftNode);
-        edgeProperties.remove(canonicalEdgeKey(leftNode, rightNode));
+        edgeProperties.remove(EdgeKey.of(leftNode, rightNode));
     }
 
     public boolean hasEdge(String leftNode, String rightNode) {
@@ -137,7 +145,7 @@ public final class Graph implements TraversalGraph {
             throw new EdgeNotFoundError(leftNode, rightNode);
         }
         Map<String, Object> copy = new LinkedHashMap<>(edgeProperties.getOrDefault(
-                canonicalEdgeKey(leftNode, rightNode), Map.of()));
+                EdgeKey.of(leftNode, rightNode), Map.of()));
         copy.put("weight", edgeWeight(leftNode, rightNode));
         return Collections.unmodifiableMap(copy);
     }
@@ -152,7 +160,7 @@ public final class Graph implements TraversalGraph {
             }
             setEdgeWeight(leftNode, rightNode, number.doubleValue());
         }
-        edgeProperties.computeIfAbsent(canonicalEdgeKey(leftNode, rightNode), ignored -> new LinkedHashMap<>())
+        edgeProperties.computeIfAbsent(EdgeKey.of(leftNode, rightNode), ignored -> new LinkedHashMap<>())
                 .put(key, value);
     }
 
@@ -162,24 +170,24 @@ public final class Graph implements TraversalGraph {
         }
         if ("weight".equals(key)) {
             setEdgeWeight(leftNode, rightNode, 1.0);
-            edgeProperties.computeIfAbsent(canonicalEdgeKey(leftNode, rightNode), ignored -> new LinkedHashMap<>())
+            edgeProperties.computeIfAbsent(EdgeKey.of(leftNode, rightNode), ignored -> new LinkedHashMap<>())
                     .put("weight", 1.0);
             return;
         }
-        Map<String, Object> properties = edgeProperties.get(canonicalEdgeKey(leftNode, rightNode));
+        Map<String, Object> properties = edgeProperties.get(EdgeKey.of(leftNode, rightNode));
         if (properties != null) {
             properties.remove(key);
         }
     }
 
     public List<WeightedEdge> edges() {
-        Set<String> seen = new LinkedHashSet<>();
+        Set<EdgeKey> seen = new LinkedHashSet<>();
         List<WeightedEdge> result = new ArrayList<>();
         for (Map.Entry<String, Map<String, Double>> entry : adjacency.entrySet()) {
             for (Map.Entry<String, Double> neighbor : entry.getValue().entrySet()) {
                 String leftNode = entry.getKey();
                 String rightNode = neighbor.getKey();
-                String edgeKey = canonicalEdgeKey(leftNode, rightNode);
+                EdgeKey edgeKey = EdgeKey.of(leftNode, rightNode);
                 if (seen.add(edgeKey)) {
                     if (leftNode.compareTo(rightNode) <= 0) {
                         result.add(new WeightedEdge(leftNode, rightNode, neighbor.getValue()));
@@ -217,12 +225,6 @@ public final class Graph implements TraversalGraph {
         return Traversals.isConnected(this);
     }
 
-    private static String canonicalEdgeKey(String leftNode, String rightNode) {
-        return leftNode.compareTo(rightNode) <= 0
-                ? leftNode + "\0" + rightNode
-                : rightNode + "\0" + leftNode;
-    }
-
     private static Map<String, Object> immutablePropertyCopy(Map<String, Object> properties) {
         return Collections.unmodifiableMap(new LinkedHashMap<>(properties));
     }
@@ -235,7 +237,7 @@ public final class Graph implements TraversalGraph {
     }
 
     private void mergeEdgeProperties(String leftNode, String rightNode, double weight, Map<String, Object> properties) {
-        Map<String, Object> target = edgeProperties.computeIfAbsent(canonicalEdgeKey(leftNode, rightNode),
+        Map<String, Object> target = edgeProperties.computeIfAbsent(EdgeKey.of(leftNode, rightNode),
                 ignored -> new LinkedHashMap<>());
         if (properties != null) {
             target.putAll(properties);

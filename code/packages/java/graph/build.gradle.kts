@@ -28,7 +28,16 @@ val runTests = tasks.register<JavaExec>("runTests") {
     outputs.upToDateWhen { false }
 }
 
+val runIteratorTests = tasks.register<JavaExec>("runIteratorTests") {
+    group = "verification"
+    description = "Runs the lazy traversal iterator L0 suite."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.graph.TraversalIteratorTest")
+    outputs.upToDateWhen { false }
+}
+
 tasks.test {
     enabled = false
-    dependsOn(runTests)
+    dependsOn(runTests, runIteratorTests)
 }
