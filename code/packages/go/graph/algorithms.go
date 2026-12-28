@@ -525,7 +525,34 @@ func (ds *disjointSet) union(left, right string) {
 	}
 }
 
+// validateFiniteSpanningWeights scans storage before Graph.Edges sorts by
+// weight: NaN would otherwise make that comparator an invalid ordering.
+// Check the whole graph, including loops and disconnected components.
+func validateFiniteSpanningWeights(g *Graph, operation string) error {
+	if g.repr == AdjacencyList {
+		for left, neighbors := range g.adj {
+			for right, weight := range neighbors {
+				if math.IsNaN(weight) || math.IsInf(weight, 0) {
+					return fmt.Errorf("%s requires finite edge weights; edge %q-%q has weight %v", operation, left, right, weight)
+				}
+			}
+		}
+	} else {
+		for row, weights := range g.matrix {
+			for col, weight := range weights {
+				if weight != 0 && (math.IsNaN(weight) || math.IsInf(weight, 0)) {
+					return fmt.Errorf("%s requires finite edge weights; edge %q-%q has weight %v", operation, g.nodeList[row], g.nodeList[col], weight)
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func MinimumSpanningTree(g *Graph) ([]WeightedEdge, error) {
+	if err := validateFiniteSpanningWeights(g, "minimum spanning tree"); err != nil {
+		return nil, err
+	}
 	if g.Size() == 0 || g.Size() == 1 {
 		return []WeightedEdge{}, nil
 	}
@@ -571,24 +598,9 @@ var ErrForestWeightOverflow = errors.New("minimum spanning forest total weight e
 func MinimumSpanningForest(g *Graph) (MinimumSpanningForestResult, error) {
 	nodes := g.Nodes()
 	result := MinimumSpanningForestResult{Edges: []WeightedEdge{}, Components: [][]string{}}
-	if g.repr == AdjacencyList {
-		for left, neighbors := range g.adj {
-			for right, weight := range neighbors {
-				if math.IsNaN(weight) || math.IsInf(weight, 0) {
-					return MinimumSpanningForestResult{}, fmt.Errorf("minimum spanning forest requires finite edge weights; edge %q-%q has weight %v", left, right, weight)
-				}
-			}
-		}
-	} else {
-		for row, weights := range g.matrix {
-			for col, weight := range weights {
-				if weight != 0 && (math.IsNaN(weight) || math.IsInf(weight, 0)) {
-					return MinimumSpanningForestResult{}, fmt.Errorf("minimum spanning forest requires finite edge weights; edge %q-%q has weight %v", g.nodeList[row], g.nodeList[col], weight)
-				}
-			}
-		}
+	if err := validateFiniteSpanningWeights(g, "minimum spanning forest"); err != nil {
+		return MinimumSpanningForestResult{}, err
 	}
-
 	edges := g.Edges()
 	// Graph.Edges preserves representation-specific endpoint orientation. Canonicalize
 	// here so equal-weight choices stay identical across adjacency list and matrix.
