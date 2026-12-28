@@ -254,3 +254,14 @@ experimental fixtures assigned to development slots 14–16. Those fixtures
 already exposed those development roles. This production increment does not
 establish a fresh blind assessment. Families 15–19 stay reserved, and no
 test geometry or rasters are generated or read.
+
+## Development family 15 geometry
+
+Author ten original digit centerlines in the assigned development family 15,
+using tapered diagonals, stepped ends and a short diagonal crossbar in 7.
+Render 500 opaque 24×24 images across the five existing styles. Compare the
+new geometry and pixels with prior production and acquisition specimens.
+Preserve all 7,000 TRAIN and 500 development family 14 PNG and source digests.
+The earlier acquisition experiment already exposed development roles 14–16.
+Keep those fixture identities separate from the new production specimens.
+Families 16–19 stay reserved and no test observations are accessed.
