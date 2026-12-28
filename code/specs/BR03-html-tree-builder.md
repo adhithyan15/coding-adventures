@@ -191,16 +191,35 @@ Depth rules:
   charges foster-parented formatting and `<selectedcontent>` contents. Both
   are deliberate departures.
 
-The browser projections of `html-parser` share a datalist's options between the
-controls that name it, and charge other text repeated per reference to a budget
-of their own (8 MiB), with one `projection-copy-limit` diagnostic. Text of
-nested elements is still repeated once per level, up to the depth limit.
+The browser projections of `html-parser` write what elements refer to, and the
+text below each element, into their records. Each projection bounds that:
 
-Not bounded, and therefore not claimed as discharged for `html-parser`:
+| what is repeated | bound | past it |
+|---|---|---|
+| a datalist's options | shared by the controls that name it; a list inside another datalist is charged before it is built | the nested list is empty |
+| the base URL and target | charged for every reference, head elements and `imagesrcset` candidates included, before anything is resolved | relative URLs stay unresolved |
+| labels, referenced text, form attributes, output lists | 8 MiB budget; each reference may copy 256 bytes uncharged | the copy is left out |
+| fieldsets of a control (those around it, as in the standard's `elements`) and the control lists of nested fieldsets | the same budget | the lists are empty |
+| text below an element that has element children | eight times the tree's size, then a second 8 MiB budget | a short prefix is kept |
+
+Every refusal is reported as `projection-copy-limit`. Text with no element
+children is not charged, since no other such element holds it. The projections
+take a parsed `Document`, not the options it was parsed with, so they use the
+default sizes whatever `max_copy_bytes` the caller chose.
+
+Not bounded below a large constant times the input, and therefore not claimed
+as discharged for `html-parser`:
 
 - With hundreds of elements open, each token costs time in proportion to the
   depth: linear in the input, but with a large constant, since the scope
   questions are asked of the whole stack and not cached.
+- Some projection collectors walk a subtree once for each enclosing element
+  that asks: the searches for a first heading, caption, legend, summary or
+  labelable descendant, the table row and cell walks, and the control lists of
+  nested fieldsets. Time grows with the input times the depth limit.
+- Records derived from other records copy them a fixed number of times without
+  a charge of their own.
+- Projection paths without a regression test have not been shown to be bounded.
 
 After the tokenizer refuses input with `LimitExceeded`, it refuses every later
 chunk until `reset`, so the token stream never has a hole.

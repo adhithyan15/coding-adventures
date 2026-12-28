@@ -14,8 +14,11 @@
 //! | [`HtmlParserLimits::max_copy_bytes`] | 8 MiB | the parser stops copying elements, with one diagnostic |
 //!
 //! The browser projections repeat what elements refer to (labels, referenced
-//! text, a form's attributes) into each record. They keep a budget of their
-//! own, of the same default size: see `projection.rs`.
+//! text, a form's attributes) and the text below each element into their
+//! records. They keep budgets of their own: see `projection.rs`. A projection
+//! takes a parsed `Document`, not the options it was parsed with, so it always
+//! uses [`DEFAULT_MAX_COPY_BYTES`]; a tighter
+//! [`HtmlParserLimits::max_copy_bytes`] does not reach it.
 //!
 //! `max_input_bytes` counts **decoded** UTF-8 bytes, the `source.len()` the
 //! parser is handed. The limit on the raw response body belongs to whoever
