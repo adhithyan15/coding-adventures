@@ -1262,11 +1262,31 @@ mod tests {
 
     #[test]
     fn refuses_merges_with_different_depths_or_types() {
+        // Different depths at a join: admission refuses it now (BVM02, "Stack
+        // depth on every path"), before the ejector's own analysis runs, so the
+        // assembler cannot even produce the module.
         let mut asm = Assembler::new();
         let join = asm.label();
         asm.op(Op::PushTrue).jump_if_true(join).op(Op::PushU8(1));
         asm.bind(join).op(Op::Halt);
-        assert!(matches!(refusal(&asm), NativeEjectError::MergeConflict(_)));
+        assert!(matches!(
+            asm.finish(8, 0, CapabilitySet::blink_mvp(), 16),
+            Err(board_vm_asm::AsmError::Validate(
+                board_vm_ir::ValidateError::StackDepthMismatch(5)
+            ))
+        ));
+        // The ejector still checks depths itself where paths join, as a second
+        // line of defence; that check is exercised on the states directly.
+        let mut deeper = State::ENTRY;
+        deeper.depth = 1;
+        deeper.stack[0] = Abs::Bool;
+        assert_eq!(
+            merge(&State::ENTRY, &deeper, 5),
+            Err(NativeEjectError::MergeConflict(5))
+        );
+
+        // Same depth, different types: admission does not judge types, so
+        // the ejector's refusal is the one that applies.
 
         let mut asm = Assembler::new();
         let other = asm.label();

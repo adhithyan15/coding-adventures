@@ -4,6 +4,12 @@ version = "0.1.0"
 edition = "2021"
 description = "No-heap Rust interpreter runtime for Board VM bytecode"
 
+[features]
+# Place the dispatch loop and capability dispatch in RAM on chips that run
+# flash through a cache (see `run_code_slice_with_const_pool`). Off by
+# default: a board crate turns it on for its own linker script.
+hot-path-in-ram = []
+
 [dependencies]
 board-vm-ir = { path = "../board-vm-ir" }
 

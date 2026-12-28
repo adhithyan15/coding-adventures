@@ -1647,6 +1647,10 @@ struct BackgroundRun {
     /// record cannot outlive the bytes it describes, because every request
     /// that writes the program drops the whole run.
     admitted: Option<CapabilitySet>,
+    /// The board clock (`now_ms`) when the RUN that started this run began.
+    /// Every slice's report gives `elapsed_ms` from here, so a background run
+    /// reports how long it has been running, not the board's uptime.
+    started_ms: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2149,11 +2153,17 @@ where
 
         let module = parse_module(&self.program[..self.program_len])
             .map_err(|_| BoardFault::InvalidBytecode)?;
+        // `elapsed_ms` in every report is the time since this point, on the
+        // board's millisecond clock. The clock wraps after about 49.7 days,
+        // so the difference is taken with wrapping arithmetic: a run that
+        // spans the wrap still reports its true length (under 49.7 days).
+        let started_ms = self.runtime.hal().now_ms();
         if run.flags & RUN_FLAG_BACKGROUND_RUN != 0 {
             self.background = Some(BackgroundRun {
                 program_id: run.program_id,
                 cursor: RunCursor::new(),
                 admitted: Some(admitted_for),
+                started_ms,
             });
             let report =
                 self.run_background_slice(limit_background_budget(run.instruction_budget))?;
@@ -2171,7 +2181,11 @@ where
             )
             .map_err(BoardFault::Runtime)?;
         write_run_report_response(
-            BackgroundRunReport::from_runtime(run.program_id, report, self.runtime.hal().now_ms()),
+            BackgroundRunReport::from_runtime(
+                run.program_id,
+                report,
+                self.runtime.hal().now_ms().wrapping_sub(started_ms),
+            ),
             request.request_id,
             payload_out,
             frame_out,
@@ -2187,13 +2201,21 @@ where
         if !request.payload.is_empty() {
             return Err(BoardFault::InvalidFrame);
         }
+        // How long the stopped background run had been running; 0 if none
+        // was. Read before the reset drops the run.
+        let elapsed_ms = self.background.as_ref().map_or(0, |background| {
+            self.runtime
+                .hal()
+                .now_ms()
+                .wrapping_sub(background.started_ms)
+        });
         self.stop_and_reset().map_err(BoardFault::Cleanup)?;
         let payload_len = encode_run_report_header(
             &RunReportHeader {
                 program_id: self.program_id,
                 status: ProtocolRunStatus::Stopped,
                 instructions_executed: 0,
-                elapsed_ms: self.runtime.hal().now_ms(),
+                elapsed_ms,
                 stack_depth: 0,
                 open_handles: 0,
                 return_count: 0,
@@ -2293,7 +2315,10 @@ where
         let report = BackgroundRunReport::from_background(
             background.program_id,
             report,
-            self.runtime.hal().now_ms(),
+            self.runtime
+                .hal()
+                .now_ms()
+                .wrapping_sub(background.started_ms),
         );
         if report.status == ProtocolRunStatus::Running {
             self.background = Some(background);
@@ -2804,6 +2829,11 @@ impl BoardFault {
     fn code(self) -> u16 {
         match self {
             Self::Protocol(ProtocolError::BadCrc) => ERROR_BAD_CRC,
+            // Only the response encoders return OutputTooSmall: the request
+            // was fine, and the board cannot fit its answer in its own
+            // payload buffer. That is the board's fault, not the frame's; an
+            // "invalid frame" here sends the host looking at the wire.
+            Self::Protocol(ProtocolError::OutputTooSmall) => ERROR_BOARD_FAULT,
             Self::Protocol(_) | Self::InvalidFrame => ERROR_INVALID_FRAME,
             Self::UnsupportedMessage => ERROR_UNSUPPORTED_MESSAGE,
             Self::PayloadTooLarge => ERROR_PAYLOAD_TOO_LARGE,
@@ -2835,6 +2865,7 @@ impl BoardFault {
 
     fn message(self) -> &'static str {
         match self {
+            Self::Protocol(ProtocolError::OutputTooSmall) => "response too large for the board",
             Self::Protocol(_) | Self::InvalidFrame => "invalid frame",
             Self::UnsupportedMessage => "unsupported message",
             Self::PayloadTooLarge => "payload too large",
@@ -3108,7 +3139,8 @@ mod tests {
         }
 
         fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
-            self.now_ms += duration_ms as u32;
+            // A board's millisecond clock wraps; so does this one.
+            self.now_ms = self.now_ms.wrapping_add(duration_ms as u32);
             self.push_event(Event::SleepMs(duration_ms));
             Ok(())
         }
@@ -3256,6 +3288,7 @@ mod tests {
             program_id: 0x1234,
             cursor: RunCursor::new(),
             admitted: None,
+            started_ms: 0,
         });
         device.bootloader_reboot_requested = true;
         device.hal_mut().now_ms = 55;
@@ -4023,6 +4056,64 @@ mod tests {
         }
     }
 
+    // --- A response the board cannot fit is the board's fault.
+
+    /// More capabilities than a 256-byte CAPS_REPORT can list (each entry is
+    /// at least 25 bytes with these names).
+    const TOO_MANY_CAPABILITIES: [CapabilityDescriptor<'static>; 16] = {
+        let entry = CapabilityDescriptor {
+            id: 0x7000,
+            version: 1,
+            flags: 0,
+            name: "vendor.a-long-capability-name",
+        };
+        [entry; 16]
+    };
+
+    #[test]
+    fn a_caps_report_too_large_for_the_payload_buffer_is_a_board_fault() {
+        let mut device = BoardVmDevice::new(
+            DeviceDescriptor {
+                board_id: "test-board",
+                runtime_id: DEFAULT_DEVICE_RUNTIME_ID,
+                board_nonce: 1,
+                max_frame_payload: DEFAULT_MAX_FRAME_PAYLOAD,
+                supports_store_program: false,
+                capabilities: &TOO_MANY_CAPABILITIES,
+            },
+            FakeHal::new(CapabilitySet::blink_mvp()),
+        );
+        let mut session = HostSession::new();
+        let mut request = [0u8; 64];
+        let caps = session.caps_query_frame(&mut request).unwrap();
+        let (mut payload, mut response) = ([0u8; 256], [0u8; 320]);
+        let len = handle(
+            &mut device,
+            &request[..caps.len],
+            &mut payload,
+            &mut response,
+        );
+        let frame = decode_frame(&response[..len]).unwrap();
+        assert_eq!(frame.message_type, MessageType::ERROR);
+        let error = decode_error_payload(frame.payload).unwrap();
+        // Not ERROR_INVALID_FRAME: the request was intact.
+        assert_eq!(error.code, ERROR_BOARD_FAULT);
+        assert_eq!(error.message, "response too large for the board");
+
+        // The board still answers what it can.
+        let ping = session.ping_frame(&mut request).unwrap();
+        let len = handle(
+            &mut device,
+            &request[..ping.len],
+            &mut payload,
+            &mut response,
+        );
+        assert_eq!(
+            decode_frame(&response[..len]).unwrap().message_type,
+            MessageType::PONG
+        );
+    }
+
     fn new_store_device() -> Device {
         BoardVmDevice::new(
             DeviceDescriptor {
@@ -4222,6 +4313,86 @@ mod tests {
         assert!(device.is_background_running());
     }
 
+    // --- `elapsed_ms` is how long the run has taken, not the board's uptime.
+    //
+    // The fake HAL's clock starts at zero, so a device that reported its
+    // clock reading would pass any test that leaves it there. These start
+    // it far from zero, and one starts it just before the u32 wrap.
+
+    fn run_report(device: &mut Device, request: &[u8]) -> RunReportHeader {
+        let mut device_payload = [0u8; 256];
+        let mut response = [0u8; 320];
+        let len = handle(device, request, &mut device_payload, &mut response);
+        let frame = decode_frame(&response[..len]).unwrap();
+        assert_eq!(frame.message_type, MessageType::RUN_REPORT);
+        decode_run_report_header(frame.payload).unwrap().0
+    }
+
+    #[test]
+    fn a_foreground_run_reports_its_own_duration() {
+        let mut device = new_device();
+        let mut session = HostSession::new();
+        let (mut host_payload, mut request) = ([0u8; 128], [0u8; 192]);
+        let (mut device_payload, mut response) = ([0u8; 256], [0u8; 320]);
+        upload_blink_program(
+            &mut device,
+            &mut session,
+            &mut host_payload,
+            &mut request,
+            &mut device_payload,
+            &mut response,
+        );
+        device.hal_mut().now_ms = 1_000_000;
+        let run = session
+            .run_frame(
+                DEFAULT_PROGRAM_ID,
+                RUN_FLAG_RESET_VM_BEFORE_RUN,
+                100,
+                0,
+                &mut host_payload,
+                &mut request,
+            )
+            .unwrap();
+        let report = run_report(&mut device, &request[..run.len]);
+        let slept = device.hal().now_ms - 1_000_000;
+        assert!(slept > 0, "blink sleeps, so the run takes time");
+        assert_eq!(report.elapsed_ms, slept);
+    }
+
+    #[test]
+    fn a_background_run_reports_time_since_its_run_across_the_clock_wrap() {
+        let mut device = new_device();
+        let mut session = HostSession::new();
+        let started = u32::MAX - 10;
+        device.hal_mut().now_ms = started;
+        start_background_blink(&mut device, &mut session);
+        let mut last = 0;
+        for _ in 0..20 {
+            let report = device.poll_background(100).unwrap().unwrap();
+            let expected = device.hal().now_ms.wrapping_sub(started);
+            assert_eq!(report.elapsed_ms, expected);
+            assert!(report.elapsed_ms >= last, "elapsed never goes backward");
+            last = report.elapsed_ms;
+        }
+        assert!(
+            device.hal().now_ms < started,
+            "the clock wrapped during the run"
+        );
+
+        // STOP reports how long the stopped run had been running.
+        let mut request = [0u8; 64];
+        let stop = session.stop_frame(&mut request).unwrap();
+        let expected = device.hal().now_ms.wrapping_sub(started);
+        assert_eq!(
+            run_report(&mut device, &request[..stop.len]).elapsed_ms,
+            expected
+        );
+
+        // With nothing running, STOP reports zero, not the clock.
+        let stop = session.stop_frame(&mut request).unwrap();
+        assert_eq!(run_report(&mut device, &request[..stop.len]).elapsed_ms, 0);
+    }
+
     #[test]
     fn background_slices_do_not_repeat_admission() {
         let mut device = new_device();
@@ -4275,6 +4446,7 @@ mod tests {
             program_id: device.program_id,
             cursor: RunCursor::new(),
             admitted: None,
+            started_ms: 0,
         });
 
         assert_eq!(

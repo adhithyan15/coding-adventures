@@ -19,9 +19,9 @@ path = "src/lib.rs"
 [features]
 live = ["dep:board-vm-device"]
 embedded = []
-board-esp32 = ["dep:board-vm-esp32"]
+board-esp32 = ["dep:board-vm-esp32", "board-vm-runtime/hot-path-in-ram"]
 board-uno-r4 = ["dep:board-vm-uno-r4"]
-board-pico = ["dep:board-vm-pico"]
+board-pico = ["dep:board-vm-pico", "board-vm-runtime/hot-path-in-ram"]
 
 [dependencies]
 board-vm-device = { path = "../../../../packages/rust/board-vm-device", optional = true }

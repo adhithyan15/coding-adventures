@@ -22,6 +22,22 @@ mpy=${BVM_MPY_DIR:?set BVM_MPY_DIR to the MicroPython checkout}
 
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
+# This script deletes and rewrites usermods/ (and, for the Uno R4, boards/)
+# inside <out-dir>. So it only works in a directory it made itself (marked
+# below) or an empty one: pointed at the bench's own directory or at a
+# MicroPython port by mistake, it refuses instead of deleting their boards/.
+marker="$out/.bvm-mpy-build"
+if [[ ! -e "$marker" ]]; then
+    # Assigned on its own line so that set -e stops the script when ls
+    # fails (an unreadable directory): inside [[ ]] a failed substitution
+    # is just empty, and the directory would pass as empty.
+    contents=$(ls -A "$out")
+    if [[ -n "$contents" ]]; then
+        echo "$out is not empty and is not a build_mpy.sh output directory; refusing to write there" >&2
+        exit 2
+    fi
+    echo "made by build_mpy.sh; safe for it to rewrite" > "$marker"
+fi
 stage="$out/usermods/bvmbench"
 rm -rf "$out/usermods"
 mkdir -p "$stage"

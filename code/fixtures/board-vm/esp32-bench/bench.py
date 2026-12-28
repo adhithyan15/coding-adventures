@@ -11,7 +11,8 @@ mode, each from "edit saved" to "first run's trace received on the host".
 Everything the board sends is kept, unfiltered, under <run-dir>/raw.
 
 A collection that fails (a board that resets, a port that vanishes, a
-corrupted frame) is retried up to twice from a fresh reset. Every failure is
+corrupted frame) is retried up to twice from a fresh reset, and so is a
+flash whose flasher loses the link. Every failure is
 logged and counted in meta.json: retries are reported, never hidden.
 
 Environment: see build.sh (BVM_ESP32_TOOLS, BVM_UNO_R4_ARDUINO,
@@ -116,8 +117,34 @@ def steps(
     def build(mode: str, wl: str, out: Path) -> None:
         sh(str(HERE / "build.sh"), a.board, mode, wl, str(out), log=log)
 
-    def flash(out: Path) -> None:
-        sh(str(HERE / "flash.sh"), a.board, str(out), a.port, log=log)
+    def flash(out: Path) -> int:
+        """Flash one image; return how many attempts it took.
+
+        A flasher can lose the link while it is still talking to the boot
+        ROM (esptool's "No more data to read from the serial port" during
+        Connecting, seen once on the ESP32 bench). That says nothing
+        about the image or the VM, so it is retried like a collection, up to
+        twice, and every retry is recorded in meta.json. The iteration
+        latency rows also record the attempt count, and their flash time
+        includes the failed attempts: that is what the developer waited.
+        """
+        for attempt in range(3):
+            try:
+                sh(str(HERE / "flash.sh"), a.board, str(out), a.port, log=log)
+                return attempt + 1
+            except subprocess.CalledProcessError as err:
+                meta["retries"].append(
+                    {
+                        "what": f"flash {out.name}",
+                        "attempt": attempt,
+                        "exit": err.returncode,
+                    }
+                )
+                print(
+                    f"  flash {out.name}: attempt {attempt} failed (exit {err.returncode})",
+                    flush=True,
+                )
+        raise SystemExit(f"flash {out.name}: failed three times; see {log}")
 
     def build_flash(mode: str, wl: str, out: Path) -> None:
         build(mode, wl, out)
@@ -185,13 +212,13 @@ def steps(
     for mode in ["embedded", "native"]:
         out = builds / f"iterate-{mode}"
         build_flash(mode, "edit99", out)  # untimed warm-up of the build cache
-        rows = ["edit,build_s,flash_s,boot_run_s,total_s,trace_ok"]
+        rows = ["edit,build_s,flash_s,boot_run_s,total_s,trace_ok,flash_attempts"]
         for e in range(a.edits):
             print(f"{mode} iterate {e}", flush=True)
             t0 = time.monotonic()
             build(mode, f"edit{e}", out)
             t1 = time.monotonic()
-            flash(out)
+            attempts = flash(out)
             t2 = time.monotonic()
             dest = raw / f"iterate-{mode}-{e}.txt"
             collect(mode, f"edit{e}", 1, dest)
@@ -206,7 +233,8 @@ def steps(
                 == 10 + 2 * e
             )
             rows.append(
-                f"{e},{t1 - t0:.3f},{t2 - t1:.3f},{t3 - t2:.3f},{t3 - t0:.3f},{ok}"
+                f"{e},{t1 - t0:.3f},{t2 - t1:.3f},{t3 - t2:.3f},{t3 - t0:.3f},{ok},"
+                f"{attempts}"
             )
         (raw / f"iterate-{mode}.csv").write_text("\n".join(rows) + "\n")
 

@@ -1469,7 +1469,12 @@ pub const fn uno_r4_device_descriptor(
     uno_r4_device_descriptor_for_capabilities(target, board_nonce, target.capabilities)
 }
 
-const fn uno_r4_device_descriptor_for_capabilities(
+/// The descriptor for a device that offers exactly `capabilities` of the
+/// target's table: what a HAL actually implements, which may be less than
+/// the board could do. A board must advertise only what it can run, and a
+/// CAPS_REPORT of the whole Uno R4 WiFi table (56 entries, 1,206 bytes) does
+/// not fit a 256-byte frame.
+pub const fn uno_r4_device_descriptor_for_capabilities(
     target: &'static TargetDescriptor,
     board_nonce: u32,
     capabilities: CapabilitySet,
@@ -2340,6 +2345,61 @@ mod tests {
         assert_eq!(
             board.gpio_open(99, GpioMode::Output),
             Err(HalError::InvalidPin)
+        );
+    }
+
+    /// What CAPS_QUERY gets from a device built on `descriptor`: the
+    /// CAPS_REPORT's capability count, or the ERROR's code.
+    fn caps_answer(descriptor: DeviceDescriptor<'static>) -> Result<usize, u16> {
+        use board_vm_host::HostSession;
+        use board_vm_protocol::{
+            decode_caps_report_header, decode_error_payload, decode_frame, MessageType,
+        };
+        let mut device: UnoR4Device<FakeBackend> =
+            BoardVmDevice::new(descriptor, UnoR4Board::wifi(FakeBackend::new()));
+        let mut request = [0u8; 64];
+        let caps = HostSession::new().caps_query_frame(&mut request).unwrap();
+        let (mut payload, mut response) = ([0u8; 256], [0u8; 320]);
+        let len = device
+            .handle_raw_frame(&request[..caps.len], &mut payload, &mut response)
+            .unwrap();
+        let frame = decode_frame(&response[..len]).unwrap();
+        if frame.message_type == MessageType::CAPS_REPORT {
+            let (header, _) = decode_caps_report_header(frame.payload).unwrap();
+            Ok(header.capability_count as usize)
+        } else {
+            Err(decode_error_payload(frame.payload).unwrap().code)
+        }
+    }
+
+    #[test]
+    fn a_descriptor_for_what_the_hal_runs_fits_one_caps_report() {
+        let descriptor =
+            uno_r4_device_descriptor_for_capabilities(&UNO_R4_WIFI, 7, CapabilitySet::blink_mvp());
+        // GPIO, sleep and clock, plus `led_matrix.frame`, which the
+        // constructor adds for any target with a matrix. A HAL without one
+        // still never runs it: admission needs the HAL's support as well as
+        // the advertisement. Tightening that is a change to production
+        // descriptors, left to its own change.
+        assert_eq!(
+            descriptor.capabilities,
+            &BLINK_MVP_WITH_LED_MATRIX_CAPABILITIES
+        );
+        assert_eq!(
+            caps_answer(descriptor),
+            Ok(BLINK_MVP_WITH_LED_MATRIX_CAPABILITIES.len())
+        );
+    }
+
+    /// The whole Uno R4 WiFi table does not fit a 256-byte frame. Until the
+    /// protocol can page a CAPS_REPORT, a device must advertise what its HAL
+    /// runs, and asking a whole-table device says so plainly.
+    #[test]
+    fn the_whole_table_does_not_fit_one_caps_report() {
+        let descriptor = uno_r4_device_descriptor(&UNO_R4_WIFI, 7);
+        assert_eq!(
+            caps_answer(descriptor),
+            Err(board_vm_device::ERROR_BOARD_FAULT)
         );
     }
 
