@@ -110,14 +110,23 @@ Admission stages remain independent and ordered:
 
 Proposed independent new wrapper defaults/hard ceilings are: count 256/256,
 count digits 3/3, pre-CST work 65,536/131,072, CST conversion visits 256/1,024,
-semantic AST nodes 2/2, logical AST bytes 128 KiB/128 KiB, expanded match bytes
+semantic decoding work 128 KiB/128 KiB, semantic AST nodes 2/2, logical AST bytes 128 KiB/128 KiB, expanded match bytes
 64 KiB/64 KiB and lowering traversal work 256 KiB/256 KiB. Caller zero refuses
 work requiring that resource; no limit resets at a stage boundary. Existing
 source and VM limits remain independent. Logical AST storage charges decoded
 bytes plus 64 bytes per semantic node and 8 per child edge. Pre-CST charges one
 per token/trivia/EOF visit plus one per count digit examined. CST conversion
-charges one before each CST node/edge visit; its semantic decoding ledger also
-charges each source escape/decoded byte using existing literal accounting.
+charges one before each CST node/edge visit. A separate `max_decoding_work`
+ledger charges one before examining each literal-interior source byte
+(including both bytes of an escape) and one before copying each decoded byte.
+ASCII eligibility and decoded width are accumulated in those same charged
+visits. The ledger is independent of decoded-literal-byte/storage ceilings,
+pre-CST work and lowering work; no stage reuses another stage's credit. Its
+default and hard ceiling are 131,072 units. Caller zero refuses every nonempty
+literal before decoding/copying; exact and one-under tests must cover raw and
+cooked literals. For raw `'ab'`, decoding costs four units; for cooked
+`"a\\b"` (decoded `a\b`), its four source bytes plus three decoded bytes
+cost seven units. These fees do not change lowering's separate `2*(L+3)`.
 Lowering performs two explicit admitted walks, each charging one per semantic
 node, child edge and literal byte examined/copied. No multiplication by N is
 hidden in these frontend ledgers; core expansion is separately charged by the
