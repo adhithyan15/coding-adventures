@@ -1,0 +1,206 @@
+-- NET05 -- the response side and the limits of rust/http1-client.
+--
+-- CWE classes and their exploit tests: http1-client.hardening.json.
+--
+-- There are no evidence bindings yet: this document is admitted, parsed and
+-- type-checked, and the crate's own tests exercise what it states
+-- (tests/*.rs).  No
+-- Warrant harness has run it against the code.
+--
+-- `get(response)` is one call of HttpClient::get_with, with default settings,
+-- a clock that does not move, and a transport that delivers `response` and
+-- then closes.  `check_config` is HttpClient::validate, with timeouts in
+-- milliseconds (a missing read or write timeout is 0).
+--
+-- Recorded, not faked: redirects, the deadline, transport faults and the
+-- request bytes involve several exchanges or an injected clock, which this
+-- document does not model.  The crate does not decode chunked bodies; it
+-- refuses them.
+warrant http1_client v1
+  error HttpError = INCOMPLETE_HEAD | HEAD_TOO_LARGE | STATUS_LINE | CONTENT_LENGTH | PROTOCOL_SWITCH | TOO_MANY_INTERIM | BODY_TOO_LARGE | UNSUPPORTED_FRAMING | TRANSPORT | INVALID_CONFIG | URL_TOO_LONG | INVALID_REQUEST_TARGET | TRANSFER_CODING | OUT_OF_MEMORY | MULTIPLE_LOCATION | NUL_IN_HEAD
+
+  record Response(status: U32, body: Bytes)
+
+  -- "HTTP/1.0 200 OK", CR LF, "Content-Length: 0", CR LF, CR LF
+  model empty_ok() -> Bytes = b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e6774683a20300d0a0d0a"
+  model timeout_ok(ms: U64) -> Bool = ms >= 1u64 and ms <= 3600000u64
+
+  op get(response: Bytes) -> Result<Response, HttpError>
+  op check_config(max_redirects: U64, max_head_bytes: U64, max_body_bytes: U64, max_interim: U64, agent_bytes: U64, total_ms: U64, connect_ms: U64, read_ms: U64, write_ms: U64, buffer_size: U64) -> Result<Bool, HttpError>
+  op check_url_length(bytes: U64) -> Result<Bool, HttpError>
+  -- The fragment of a URL, given or redirected to.  It is never sent, but it
+  -- returns in final_url.  (A NUL in a Location header never gets this far:
+  -- the head is refused.)  check_url_length applies to a given URL, to a
+  -- Location and to the URL the Location resolves to.
+  op check_fragment(fragment: Bytes) -> Result<Bool, HttpError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels get:
+    response public
+  labels check_config:
+    max_redirects public
+    max_head_bytes public
+    max_body_bytes public
+    max_interim public
+    agent_bytes public
+    total_ms public
+    connect_ms public
+    read_ms public
+    write_ms public
+    buffer_size public
+  labels check_fragment:
+    fragment public
+  labels check_url_length:
+    bytes public
+
+  input get.response:
+    hostile
+    ensures no_panic, terminates
+
+  input check_config.max_redirects:
+    hostile
+    rejects max_redirects > 20u64 with HttpError.INVALID_CONFIG
+    ensures no_panic, terminates
+  input check_config.max_head_bytes:
+    hostile
+    rejects max_head_bytes == 0u64 or max_head_bytes > 1048576u64 with HttpError.INVALID_CONFIG
+    ensures no_panic, terminates
+  input check_config.max_body_bytes:
+    hostile
+    rejects max_body_bytes > 1073741824u64 with HttpError.INVALID_CONFIG
+    ensures no_panic, terminates
+  input check_config.max_interim:
+    hostile
+    rejects max_interim > 32u64 with HttpError.INVALID_CONFIG
+    ensures no_panic, terminates
+  input check_config.agent_bytes:
+    hostile
+    rejects agent_bytes > 1024u64 with HttpError.INVALID_CONFIG
+    ensures no_panic, terminates
+  input check_config.total_ms:
+    hostile
+    rejects not timeout_ok(total_ms) with HttpError.INVALID_CONFIG
+    ensures no_panic, terminates
+  input check_config.connect_ms:
+    hostile
+    rejects not timeout_ok(connect_ms) with HttpError.INVALID_CONFIG
+    ensures no_panic, terminates
+  input check_config.read_ms:
+    hostile
+    rejects not timeout_ok(read_ms) with HttpError.INVALID_CONFIG
+    ensures no_panic, terminates
+  input check_config.write_ms:
+    hostile
+    rejects not timeout_ok(write_ms) with HttpError.INVALID_CONFIG
+    ensures no_panic, terminates
+  input check_config.buffer_size:
+    hostile
+    rejects buffer_size == 0u64 or buffer_size > 1048576u64 with HttpError.INVALID_CONFIG
+    ensures no_panic, terminates
+
+  input check_fragment.fragment:
+    hostile
+    ensures no_panic, terminates
+
+  input check_url_length.bytes:
+    hostile
+    rejects bytes > 65536u64 with HttpError.URL_TOO_LONG
+    ensures no_panic, terminates
+
+  -- Head bytes: 64 KiB.  Body bytes: 64 MiB, grown as they arrive.
+  bound get:
+    heap <= 2 * len(response) + 1048576
+    steps <= 64 * len(response) + 1048576
+    depth <= 8
+
+  -- ---- known values ---------------------------------------------------------
+  example declared_length:
+    get(b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e6774683a20320d0a0d0a6f6b") == Ok(Response(200u32, b"6f6b"))
+  example until_close:
+    get(b"485454502f312e3020323030204f4b0d0a0d0a626f6479") == Ok(Response(200u32, b"626f6479"))
+  example interim_is_skipped:
+    get(b"485454502f312e312031303020436f6e74696e75650d0a0d0a485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e6774683a20320d0a0d0a6f6b") == Ok(Response(200u32, b"6f6b"))
+  example repeated_equal_length:
+    get(b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e6774683a20320d0a436f6e74656e742d4c656e6774683a20320d0a0d0a6f6b") == Ok(Response(200u32, b"6f6b"))
+  example no_content_has_no_body:
+    get(b"485454502f312e3020323034204e6f20436f6e74656e740d0a0d0a7a7a") == Ok(Response(204u32, b""))
+  example empty_stream:
+    get(b"") == Err(HttpError.INCOMPLETE_HEAD)
+  example switch_is_refused:
+    get(b"485454502f312e312031303120537769746368696e672050726f746f636f6c730d0a0d0a") == Err(HttpError.PROTOCOL_SWITCH)
+  example interim_alone:
+    get(b"485454502f312e312031303020436f6e74696e75650d0a0d0a") == Err(HttpError.INCOMPLETE_HEAD)
+  example nine_interim:
+    get(b"485454502f312e312031303020436f6e74696e75650d0a0d0a485454502f312e312031303020436f6e74696e75650d0a0d0a485454502f312e312031303020436f6e74696e75650d0a0d0a485454502f312e312031303020436f6e74696e75650d0a0d0a485454502f312e312031303020436f6e74696e75650d0a0d0a485454502f312e312031303020436f6e74696e75650d0a0d0a485454502f312e312031303020436f6e74696e75650d0a0d0a485454502f312e312031303020436f6e74696e75650d0a0d0a485454502f312e312031303020436f6e74696e75650d0a0d0a485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e6774683a20320d0a0d0a6f6b") == Err(HttpError.TOO_MANY_INTERIM)
+  example version_two:
+    get(b"485454502f322e3020323030204f4b0d0a0d0a") == Err(HttpError.STATUS_LINE)
+  example status_600:
+    get(b"485454502f312e3020363030204e6f0d0a0d0a") == Err(HttpError.STATUS_LINE)
+  example one_digit_status:
+    get(b"485454502f312e302037204e6f0d0a0d0a") == Err(HttpError.STATUS_LINE)
+  example signed_length:
+    get(b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e6774683a202b320d0a0d0a6f6b") == Err(HttpError.CONTENT_LENGTH)
+  example conflicting_length:
+    get(b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e6774683a20320d0a436f6e74656e742d4c656e6774683a20330d0a0d0a6f6b") == Err(HttpError.CONTENT_LENGTH)
+  example short_body:
+    get(b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e6774683a20330d0a0d0a6f6b") == Err(HttpError.TRANSPORT)
+  example declared_length_over_limit:
+    get(b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e6774683a2036373130383836350d0a0d0a") == Err(HttpError.BODY_TOO_LARGE)
+  example chunked_is_unsupported:
+    get(b"485454502f312e3120323030204f4b0d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a300d0a0d0a") == Err(HttpError.UNSUPPORTED_FRAMING)
+  example bare_line_feed:
+    get(b"485454502f312e3020323030204f4b0a436f6e74656e742d4c656e6774683a20320a0a6f6b") == Ok(Response(200u32, b"6f6b"))
+  example folded_line_is_not_a_header:
+    get(b"485454502f312e3020323030204f4b0d0a583a20610d0a20436f6e74656e742d4c656e6774683a20310d0a0d0a6f6b") == Ok(Response(200u32, b"6f6b"))
+  example space_before_colon:
+    get(b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e677468203a20310d0a0d0a6f6b") == Ok(Response(200u32, b"6f"))
+  example non_token_name_is_dropped:
+    get(b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e6774680b3a20310d0a0d0a6f6b") == Ok(Response(200u32, b"6f6b"))
+  example bare_carriage_return_ends_a_line:
+    get(b"485454502f312e3020323030204f4b0d0a583a20610d436f6e74656e742d4c656e6774683a20310d0a0d0a6f6b") == Ok(Response(200u32, b"6f"))
+  example differing_locations:
+    get(b"485454502f312e302033303220460d0a4c6f636174696f6e3a202f610d0a4c6f636174696f6e3a202f620d0a0d0a") == Err(HttpError.MULTIPLE_LOCATION)
+  example two_blank_lines_first:
+    get(b"0d0a0d0a485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e6774683a20320d0a0d0a6f6b") == Ok(Response(200u32, b"6f6b"))
+  example five_blank_lines_first:
+    get(b"0a0a0a0a0a485454502f312e3020323030204f4b0d0a0d0a") == Err(HttpError.STATUS_LINE)
+  example nul_in_a_value:
+    get(b"485454502f312e3020323030204f4b0d0a583a206100620d0a0d0a6f6b") == Err(HttpError.NUL_IN_HEAD)
+  example high_byte_in_a_value:
+    get(b"485454502f312e3020323030204f4b0d0a583a20ff0d0a0d0a6f6b") == Ok(Response(200u32, b"6f6b"))
+  example line_without_colon_is_skipped:
+    get(b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e67746820310d0a0d0a6f6b") == Ok(Response(200u32, b"6f6b"))
+  example line_without_name_is_skipped:
+    get(b"485454502f312e3020323030204f4b0d0a3a20310d0a0d0a6f6b") == Ok(Response(200u32, b"6f6b"))
+  example length_with_transfer_coding:
+    get(b"485454502f312e3020323030204f4b0d0a436f6e74656e742d4c656e6774683a20320d0a5472616e736665722d456e636f64696e673a206368756e6b65640d0a0d0a6f6b") == Err(HttpError.CONTENT_LENGTH)
+  example unknown_transfer_coding:
+    get(b"485454502f312e3020323030204f4b0d0a5472616e736665722d456e636f64696e673a20677a69700d0a0d0a6f6b") == Err(HttpError.TRANSFER_CODING)
+  example default_configuration_accepted:
+    check_config(5u64, 65536u64, 67108864u64, 8u64, 11u64, 300000u64, 30000u64, 30000u64, 30000u64, 8192u64) == Ok(true)
+  example missing_read_timeout_refused:
+    check_config(5u64, 65536u64, 67108864u64, 8u64, 11u64, 300000u64, 30000u64, 0u64, 30000u64, 8192u64) == Err(HttpError.INVALID_CONFIG)
+  example fragment_of_text:
+    check_fragment(b"612062") == Ok(true)
+  example fragment_with_nul:
+    check_fragment(b"610062") == Err(HttpError.INVALID_REQUEST_TARGET)
+  example url_at_the_limit:
+    check_url_length(65536u64) == Ok(true)
+  example url_past_the_limit:
+    check_url_length(65537u64) == Err(HttpError.URL_TOO_LONG)
+
+  -- ---- universal claims -----------------------------------------------------
+  claim a_control_byte_in_a_fragment_is_refused:
+    forall c: U8 | c < 32u8 or c == 127u8. check_fragment(be_bytes(c)) == Err(HttpError.INVALID_REQUEST_TARGET)
+  claim printable_fragments_are_accepted:
+    forall c: U8 | c >= 32u8 and c < 127u8. check_fragment(be_bytes(c)) == Ok(true)
+  claim anything_without_a_head_is_refused:
+    forall data: Bytes | len(data) < 13. get(data) != Ok(Response(200u32, data))
+  claim a_first_byte_other_than_h_is_refused:
+    forall c: U8 | c != 72u8 and c != 13u8 and c != 10u8. get(concat(be_bytes(c), empty_ok())) != Ok(Response(200u32, b""))
+  claim trailing_bytes_past_the_declared_length_are_ignored:
+    forall data: Bytes | len(data) <= 4. get(concat(empty_ok(), data)) == Ok(Response(200u32, b""))

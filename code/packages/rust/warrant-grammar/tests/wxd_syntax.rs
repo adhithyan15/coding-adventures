@@ -11,9 +11,9 @@
 //!    giving them meaning is the checker's job, see `tests/wxd_checker.rs`);
 //! 2. the canonical grammar engine accepts the same text, from the loaded and
 //!    from the embedded artifact alike;
-//! 3. the canonical token and grammar files are byte-for-byte the files
-//!    wave 3 shipped (their SHA-256 is pinned below).  A WX-D slice that needed
-//!    a grammar change would fail here first.
+//! 3. the canonical token and grammar files match the reviewed revision
+//!    pinned below. Subsequent grammar slices update the pin and retain
+//!    these compatibility checks.
 
 use coding_adventures_sha256::sha256_hex;
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
@@ -191,24 +191,17 @@ fn the_canonical_grammar_accepts_every_form_from_both_artifacts() {
 }
 
 #[test]
-fn the_canonical_token_and_grammar_files_are_unchanged_by_wx_d() {
-    // Pinned on origin/main before WX-D1 (wave 3 plus WX-H/E).  VER04k section
-    // 1.2: "no new reserved words, no new tokens, no new multi-character
-    // operators".  A change here is a grammar change and needs the
-    // specification first.
-    //
-    // Re-pinned by ADL-001a (VER33 section 4.9, owner decision Q8): the one
-    // reserved word `profile` and the one rule `profile_clause` of the header
-    // `warrant NAME [ v1 ] [ profile NAME ]`.  WX-D adds nothing; the pin moves
-    // only for the profile header, with VER33 as the specification.
+fn the_canonical_token_and_grammar_files_match_the_reviewed_revision() {
+    // VER37 W1 adds v2 interface productions and a quoted text token.
+    // The legacy expression productions still refuse quoted text.
     let tokens = include_str!("../../../../grammars/warrant/warrant.tokens");
     let grammar = include_str!("../../../../grammars/warrant/warrant.grammar");
     assert_eq!(
         sha256_hex(tokens.as_bytes()),
-        "40fe20f1281c999f27f1545b420af98a1250b3ed5334fdb50d8af1623593ddeb"
+        "a80a9e344476113bcf8249ec777047335b4eb2b5ca36f7e08d56c60da95e36c9"
     );
     assert_eq!(
         sha256_hex(grammar.as_bytes()),
-        "88b6aa656af2c587915658153a921026e82781a06462e598744e8dce58d14057"
+        "0ec03d3aec83e259a74321a8aa3b8f3fda63ea29a0ea1829be95ce8659210a6a"
     );
 }

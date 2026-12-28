@@ -1,0 +1,240 @@
+{
+  "kind": "full-corpus diagnostic; shortened sampling, unchanged H1 selection/texts/judging",
+  "sampling": {
+    "samples": 5,
+    "min_sample_ns": 2000000
+  },
+  "haystack_bytes": 1048576,
+  "iteration_sizes": [
+    1000,
+    2000,
+    4000,
+    8000,
+    16000
+  ],
+  "corpus_patterns": 200,
+  "features": [
+    "pcre2",
+    "re2"
+  ],
+  "re2_version": "20230301-3build1",
+  "pypi_sha256": "8be8f414313a270d1444f563e47055aa7dcda57d3c9f15ff6fcb0087f503bd4a",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "started_utc": "2026-12-27T08:55:08Z",
+  "runs": [
+    {
+      "label": "corpus-baseline-1",
+      "binary_sha256": "86e4bcb221c7a300767c284f8d0c38a60a0550e7015587cdda084452222ec378",
+      "elapsed_seconds": 356.3910396430001,
+      "load": [
+        2.32861328125,
+        1.78271484375,
+        1.58203125
+      ],
+      "failures": [],
+      "corpus": {
+        "available": 63343,
+        "failures": [],
+        "measured": 200,
+        "measured_with_prefilter": 102,
+        "not_expressible_by_all": 51,
+        "rows_dropped_as_idle": 50,
+        "rows_dropped_as_scan": 101,
+        "rows_judged": 49,
+        "tried": 251
+      },
+      "ratios": {
+        "all_searches": {
+          "ci_high": 2.1399544352668896,
+          "ci_low": 1.6838849943654317,
+          "covers": "all judged rows",
+          "median": 1.9834257995259477,
+          "n": 67,
+          "patterns": 56,
+          "rows": 67
+        },
+        "all_searches_corpus": {
+          "ci_high": 2.2920396817049355,
+          "ci_low": 1.522116206132901,
+          "covers": "judged rows of corpus patterns",
+          "median": 2.011400621962173,
+          "n": 49,
+          "patterns": 49,
+          "rows": 49
+        },
+        "all_searches_workloads": {
+          "ci_high": 2.1585988661975777,
+          "ci_low": 1.7382257587784082,
+          "covers": "judged rows of workloads",
+          "median": 1.9716473056983594,
+          "n": 18,
+          "patterns": 7,
+          "rows": 18
+        },
+        "bar": 1.5,
+        "find_all": {
+          "ci_high": 2.192370535374575,
+          "ci_low": 1.3775321373296694,
+          "covers": "judged find_all rows",
+          "median": 1.9690518258913217,
+          "n": 53,
+          "patterns": 53,
+          "rows": 53
+        },
+        "find_dense": {
+          "ci_high": 2.3948146867776376,
+          "ci_low": 1.6893852512267584,
+          "covers": "judged find_dense rows",
+          "median": 1.943408216063765,
+          "n": 7,
+          "patterns": 7,
+          "rows": 7
+        },
+        "is_match_dense": {
+          "ci_high": 2.3236794304632977,
+          "ci_low": 1.9735827325794946,
+          "covers": "judged is_match_dense rows",
+          "median": 2.0999251400355305,
+          "n": 7,
+          "patterns": 7,
+          "rows": 7
+        },
+        "unjudged_idle": {
+          "ci_high": 3.102692224597896,
+          "ci_low": 2.761509420990751,
+          "covers": "unjudged rows where the PikeVM gives up early",
+          "median": 2.9771819048504264,
+          "n": 142,
+          "patterns": 50,
+          "rows": 142
+        },
+        "unjudged_scan": {
+          "ci_high": 3.346384838926008,
+          "ci_low": 2.198416830980162,
+          "covers": "unjudged rows where the PikeVM scans",
+          "median": 2.7969616802229584,
+          "n": 327,
+          "patterns": 108,
+          "rows": 327
+        },
+        "unjudged_sparse_vm": {
+          "ci_high": 1.9971819651069742,
+          "ci_low": 1.5745624959961866,
+          "covers": "sparse-text rows where the PikeVM runs its VM, unjudged",
+          "median": 1.7642043556091638,
+          "n": 114,
+          "patterns": 57,
+          "rows": 114
+        },
+        "within_bar": false
+      }
+    },
+    {
+      "label": "corpus-candidate-1",
+      "binary_sha256": "6b2d2e3c78db2cda55036374d3b3c329633d4fe05229e69023cbde8a6e31e734",
+      "elapsed_seconds": 305.2252788200003,
+      "load": [
+        1.30029296875,
+        1.36083984375,
+        1.4384765625
+      ],
+      "failures": [],
+      "corpus": {
+        "available": 63343,
+        "failures": [],
+        "measured": 200,
+        "measured_with_prefilter": 102,
+        "not_expressible_by_all": 51,
+        "rows_dropped_as_idle": 50,
+        "rows_dropped_as_scan": 101,
+        "rows_judged": 49,
+        "tried": 251
+      },
+      "ratios": {
+        "all_searches": {
+          "ci_high": 1.6637806810540217,
+          "ci_low": 1.2751617580405106,
+          "covers": "all judged rows",
+          "median": 1.5185613097283315,
+          "n": 67,
+          "patterns": 56,
+          "rows": 67
+        },
+        "all_searches_corpus": {
+          "ci_high": 1.8010993993107984,
+          "ci_low": 1.311139670355176,
+          "covers": "judged rows of corpus patterns",
+          "median": 1.554242236071736,
+          "n": 49,
+          "patterns": 49,
+          "rows": 49
+        },
+        "all_searches_workloads": {
+          "ci_high": 1.6160740434481577,
+          "ci_low": 1.202959445926372,
+          "covers": "judged rows of workloads",
+          "median": 1.342163069230419,
+          "n": 18,
+          "patterns": 7,
+          "rows": 18
+        },
+        "bar": 1.5,
+        "find_all": {
+          "ci_high": 1.7189375338960986,
+          "ci_low": 1.1809569874821628,
+          "covers": "judged find_all rows",
+          "median": 1.5073518639256718,
+          "n": 53,
+          "patterns": 53,
+          "rows": 53
+        },
+        "find_dense": {
+          "ci_high": 1.5533930130652112,
+          "ci_low": 1.2098150998550072,
+          "covers": "judged find_dense rows",
+          "median": 1.2751617580405106,
+          "n": 7,
+          "patterns": 7,
+          "rows": 7
+        },
+        "is_match_dense": {
+          "ci_high": 1.6685338723836944,
+          "ci_low": 1.5185613097283315,
+          "covers": "judged is_match_dense rows",
+          "median": 1.6160740434481577,
+          "n": 7,
+          "patterns": 7,
+          "rows": 7
+        },
+        "unjudged_idle": {
+          "ci_high": 3.021589839475478,
+          "ci_low": 2.636314629623709,
+          "covers": "unjudged rows where the PikeVM gives up early",
+          "median": 2.7939686462826105,
+          "n": 142,
+          "patterns": 50,
+          "rows": 142
+        },
+        "unjudged_scan": {
+          "ci_high": 4.398920129373846,
+          "ci_low": 2.2101227970222195,
+          "covers": "unjudged rows where the PikeVM scans",
+          "median": 2.8339714299581713,
+          "n": 327,
+          "patterns": 108,
+          "rows": 327
+        },
+        "unjudged_sparse_vm": {
+          "ci_high": 1.6943958266320762,
+          "ci_low": 1.2964700320219764,
+          "covers": "sparse-text rows where the PikeVM runs its VM, unjudged",
+          "median": 1.4203412434678153,
+          "n": 114,
+          "patterns": 57,
+          "rows": 114
+        },
+        "within_bar": false
+      }
+    }
+  ]
+}

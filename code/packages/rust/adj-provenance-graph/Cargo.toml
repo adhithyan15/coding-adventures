@@ -14,6 +14,8 @@ path = "src/bin/pgraph.rs"
 
 [dependencies]
 adjudication-ir = { path = "../adjudication-ir" }
+# The `pgraph` binary only: its command line is a cli-builder spec.
+cli-builder = { path = "../cli-builder" }
 coding_adventures_bounded_json = { path = "../bounded-json" }
 coding_adventures_sha256 = { path = "../sha256" }
 
