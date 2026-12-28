@@ -43,6 +43,21 @@ class LiveRepositoryTests(unittest.TestCase):
                     "uses: softprops/", path.read_text(encoding="utf-8").lower()
                 )
 
+    def test_release_workflows_install_gradle_with_our_script(self) -> None:
+        workflows = policy.load_workflows(policy.ROOT / ".github/workflows")
+        for name in ("release-engram.yml", "release-journal.yml", "release-task-app.yml"):
+            with self.subTest(workflow=name):
+                uses = list(policy.uses_of(workflows[name]))
+                self.assertFalse([u for u in uses if u.startswith("gradle/")])
+                runs = [
+                    step.get("run", "")
+                    for job in workflows[name]["jobs"].values()
+                    for step in job.get("steps") or []
+                ]
+                self.assertTrue(
+                    any("-I code/scripts/ci/install_gradle.py" in run for run in runs)
+                )
+
     def test_release_write_jobs_do_not_persist_checkout_credentials(self) -> None:
         workflows = policy.load_workflows(policy.ROOT / ".github/workflows")
         for name in (
