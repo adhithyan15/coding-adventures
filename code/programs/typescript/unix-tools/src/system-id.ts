@@ -7,6 +7,9 @@
  * directory, whose `id` would then be run (#24028). So there is no shell and
  * no lookup, only these two places.
  *
+ * Nor is it handed the caller's environment, any of which may not have
+ * decoded: `id` needs none of it.
+ *
  * @module system-id
  */
 
@@ -15,6 +18,9 @@ import { accessSync, constants } from "node:fs";
 
 /** Where the system keeps `id`. */
 const CANDIDATES = ["/usr/bin/id", "/bin/id"];
+
+/** The whole environment `id` is run with. */
+const ENVIRONMENT = Object.freeze({ LC_ALL: "C" });
 
 /** Run `id` with `args` and return what it printed. */
 export type SystemId = (args: string[]) => string;
@@ -37,10 +43,13 @@ function executable(file: string): boolean {
 export function systemId(
   args: string[],
   exists: (file: string) => boolean = executable,
-  run: (file: string, args: string[]) => string = (file, argv) =>
-    execFileSync(file, argv, { encoding: "utf-8" }),
+  run: (file: string, args: string[], environment: Record<string, string>) => string = (
+    file,
+    argv,
+    environment,
+  ) => execFileSync(file, argv, { encoding: "utf-8", env: environment }),
 ): string {
   const command = CANDIDATES.find(exists);
   if (command === undefined) throw new Error("no id command");
-  return run(command, args);
+  return run(command, args, { ...ENVIRONMENT });
 }

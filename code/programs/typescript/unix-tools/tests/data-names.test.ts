@@ -29,7 +29,7 @@ import {
 import { run as env } from "../src/env.js";
 import { run as df } from "../src/df.js";
 import type { ToolHost } from "../src/tool-io.js";
-import { lossyPath } from "../src/unix-parser.js";
+import { lossyEnvironment } from "../src/unix-parser.js";
 import { getUserInfo, run as id } from "../src/id.js";
 import { systemId } from "../src/system-id.js";
 
@@ -224,8 +224,9 @@ describe.skipIf(process.platform !== "linux")("the real CLI never touches the lo
     }
     const result = sh(`PATH="$PWD/$bad:$PATH"; export PATH\n${script}`, tool);
     expect(result.status).toBeGreaterThan(0);
-    expect(result.stderr).toContain(`PATH`);
-    expect(result.stderr).toContain(SHOWN);
+    expect(result.stderr).toContain("environment variable (not UTF-8): 'PATH'");
+    // The variable is named; what it holds is not printed.
+    expect(result.stderr).not.toContain(SHOWN);
     expect(fs.existsSync(bytes("ran"))).toBe(false);
   }, 40_000);
 
@@ -251,8 +252,8 @@ describe.skipIf(process.platform !== "linux")("the real CLI never touches the lo
     lookalikePath();
     const result = onLookalikePath(script, tool);
     expect(result.status).toBe(126);
-    expect(result.stderr).toContain("PATH holds a name that is not UTF-8");
-    expect(result.stderr).toContain(SHOWN);
+    expect(result.stderr).toContain("environment variable (not UTF-8): 'PATH'");
+    expect(result.stderr).not.toContain(SHOWN);
     expect(result.stdout).toBe("");
     expect(fs.existsSync(bytes("ran"))).toBe(false);
   }, 40_000);
@@ -274,11 +275,32 @@ describe.skipIf(process.platform !== "linux")("the real CLI never touches the lo
     expect(fs.existsSync(bytes("ran"))).toBe(false);
   }, 40_000);
 
-  // Node decoded it before this program ran, so it cannot be passed on as it
-  // was; it is not used as a name here, so it is not refused (see README).
-  it("env runs a program even when some other value is not UTF-8", () => {
-    const result = sh(`V="$bad"; export V\n"$@" printenv V`, "env");
-    expect([result.status, result.stdout, result.stderr]).toEqual([0, `${BAD}\n`, ""]);
+  // Every variable reaches the child re-encoded, and many are read as names:
+  // LD_*, BASH_ENV, ENV, PYTHONPATH. So none may be lossy, whatever it is.
+  const withVariable = (name: string, script: string, tool: string) =>
+    sh(`${name}="$PWD/$bad"; export ${name}\n${script}`, tool);
+
+  it.each<[string, string, string, number]>([
+    ["LD_LIBRARY_PATH", "env", `"$@" /bin/sh -c 'echo ran > ran'`, 126],
+    ["LD_LIBRARY_PATH", "xargs", `"$@" /bin/sh -c 'echo ran > ran' </dev/null`, 126],
+    ["LD_LIBRARY_PATH", "df", `"$@"`, 1],
+    ["BASH_ENV", "env", `"$@" /bin/sh -c 'echo ran > ran'`, 126],
+    ["OTHER", "env", `"$@" /bin/sh -c 'echo ran > ran'`, 126],
+  ])("a lossy %s: %s starts nothing", (name, tool, script, status) => {
+    const result = withVariable(name, script, tool);
+    expect(result.status).toBe(status);
+    expect(result.stderr).toBe(`${tool}: unsupported environment variable (not UTF-8): '${name}'\n`);
+    expect(result.stdout).toBe("");
+    expect(fs.existsSync(bytes("ran"))).toBe(false);
+  }, 40_000);
+
+  it.each<[string, string]>([
+    ["-u", `"$@" -u LD_LIBRARY_PATH /bin/echo ran`],
+    ["-i", `"$@" -i /bin/echo ran`],
+    ["a clean value", `"$@" LD_LIBRARY_PATH= /bin/echo ran`],
+  ])("env runs the program after %s", (_case, script) => {
+    const result = withVariable("LD_LIBRARY_PATH", script, "env");
+    expect([result.status, result.stdout, result.stderr]).toEqual([0, "ran\n", ""]);
   }, 40_000);
 });
 
@@ -375,26 +397,37 @@ describe("walks and lists, in process", () => {
   });
 });
 
-describe("a PATH that did not decode", () => {
-  it.each<[string | undefined, boolean]>([
-    [`/a/${BAD}:/bin`, true],
-    [`/bin:/a/${BAD}`, true],
-    ["/bin", false],
-    ["", false],
-    [undefined, false],
-  ])("PATH=%s", (searchPath, refused) => {
-    expect(lossyPath(searchPath) !== null).toBe(refused);
+describe("an environment that did not decode", () => {
+  it.each<[string, Record<string, string | undefined>, string | null]>([
+    ["a value", { A: "a", PATH: `/a/${BAD}:/bin` }, "PATH"],
+    ["a name", { [`X${BAD}`]: "1" }, `X${SHOWN}`],
+    ["a name with a control character", { "a\x1b": BAD }, "\\a\\x1b"],
+    ["neither", { PATH: "/bin", GONE: undefined }, null],
+    ["an empty environment", {}, null],
+  ])("%s", (_case, environment, named) => {
+    expect(lossyEnvironment(environment)).toBe(
+      named === null ? null : `unsupported environment variable (not UTF-8): '${named}'`,
+    );
   });
 
   it.each(["true", "/bin/true", "./true"])("executeCommand does not start %s", (program) => {
     let warned = "";
     const result = executeCommand([program], {
       verbose: false,
-      searchPath: `/a/${BAD}:/bin`,
+      environment: { LD_PRELOAD: BAD },
       warn: (m) => void (warned += m),
     });
     expect(result).toEqual({ stdout: "", exitCode: 126, stop: true });
-    expect(warned).toContain(SHOWN);
+    expect(warned).toBe("xargs: unsupported environment variable (not UTF-8): 'LD_PRELOAD'\n");
+  });
+
+  it("executeCommand hands the program the environment it judged", () => {
+    const result = executeCommand(["/bin/sh", "-c", 'printf %s "$ONLY"'], {
+      verbose: false,
+      environment: { ONLY: "this" },
+      warn: () => {},
+    });
+    expect([result.exitCode, result.stdout]).toEqual([0, "this"]);
   });
 });
 
@@ -418,6 +451,12 @@ describe("id takes its group names from the op it is given", () => {
       ["-g", "-n"],
     );
     expect([result.status, result.out]).toEqual([0, `${os.userInfo().gid}\n`]);
+  });
+
+  it("hands the system id a fixed environment, none of the caller's", () => {
+    let handed: unknown;
+    systemId(["-gn"], () => true, (_file, _args, environment) => ((handed = environment), "g"));
+    expect(handed).toEqual({ LC_ALL: "C" });
   });
 
   it("the system one is run by an absolute path", () => {
@@ -522,7 +561,7 @@ describe("each tool reports the refusal and fails", () => {
   ])("%s on a lossy PATH", (name, run, args, status) => {
     const result = invoke(run, args, { env: { PATH: `/a/${BAD}` } });
     expect(result.status).toBe(status);
-    expect(result.err).toBe(`${name}: PATH holds a name that is not UTF-8: '/a/${SHOWN}'\n`);
+    expect(result.err).toBe(`${name}: unsupported environment variable (not UTF-8): 'PATH'\n`);
     expect(result.out).toBe("");
   });
 });

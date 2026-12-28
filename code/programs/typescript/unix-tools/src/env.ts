@@ -59,7 +59,7 @@ import { execFileSync } from "node:child_process";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, flagValues, lossyPath, operands } from "./unix-parser.js";
+import { Parser, flagValues, lossyEnvironment, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
 
@@ -303,9 +303,9 @@ export function run(host: ToolHost): void {
   // The operands are handed to the program as they are, one argument each, as
   // `execvp` does. Joining them into a string for a shell would let the shell
   // read them again: `env printf %s 'a; rm x'` would run `rm`.
-  // The PATH the program would get, assignments and all. Its entries are
-  // names, to us and to the program (#24028). Other values are not checked.
-  const refusal = lossyPath(env.PATH);
+  // Judged as the program would get it, after -i, -u and the assignments, so
+  // any of those can remove or replace a variable that did not decode (#24028).
+  const refusal = lossyEnvironment(env);
   if (refusal !== null) {
     host.stderr.write(`env: ${refusal}\n`);
     host.exit(126);

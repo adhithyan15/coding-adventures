@@ -322,7 +322,7 @@ from it leads into a look-alike `caf<U+FFFD>.d`. So:
 
 | Tool | In such a directory |
 |------|---------------------|
-| `env` | runs the program in the real directory; it names one only for `-C` |
+| `env` | refused while `PWD` holds the name, as a shell's `cd` leaves it; with `-u PWD -u OLDPWD` the program runs in the real directory |
 | `tar -c`, `-x` | refused unless `-C` is absolute |
 | `realpath` | refuses a relative operand, `--relative-to` or `--relative-base` |
 | `pwd` | refused |
@@ -359,20 +359,29 @@ listed exactly. (`-c` still stores ASCII names only, #23044.) `rm -r` is not in
 the table: Node (checked on 22) removes a tree
 by its names' bytes.
 
-`PATH` is a list of names too, and a program that is started receives it
-re-encoded. So `env` and `xargs` start **nothing** when the `PATH` the program
-would get holds U+FFFD (status 126), even a program named with a `/`, since it
-may look others up. `env` judges the final environment, so a clean `PATH=...`
-assignment, `-u PATH` or `-i` lets it run. `df` refuses likewise (status 1).
-`id` and `groups` run `/usr/bin/id` or `/bin/id` directly, with no shell and no
-`PATH` lookup; no tool hands a command to a shell.
+The environment is decoded the same way, and a program that is started
+receives it re-encoded, then reads much of it as names: `PATH`, `LD_*`,
+`BASH_ENV`, `PYTHONPATH` and so on. So `env`, `xargs` and `df` start
+**nothing** when any variable the program would get holds U+FFFD, in its name
+or its value (status 126; `df` exits 1). The message names the variable and
+does not print its value:
 
-**Other environment values are not checked**, because no tool opens them.
-They are not passed on unchanged either: Node decodes the environment before a
-tool runs, so a program started by `env`, `xargs` or `df` gets the bytes of
-U+FFFD (`EF BF BD`) where a value was not UTF-8. A program that uses such a
-value as a path sees the look-alike; these tools cannot prevent that. That
-includes loader and shell variables such as `LD_LIBRARY_PATH` and `BASH_ENV`.
+```
+env: unsupported environment variable (not UTF-8): 'LD_LIBRARY_PATH'
+```
+
+There is no list of harmless variables, so an unrelated one that is not UTF-8
+stops these tools too. `env` judges the final environment, after `-i`, `-u` and
+the assignments, so `env -u VAR`, `env VAR=clean` and `env -i` still run.
+Printing the environment (`env`, `printenv`) starts nothing and is unchanged.
+
+One consequence: in a directory whose name is not UTF-8 a shell exports that
+name as `PWD` (and `OLDPWD` after leaving it), so `xargs` and `df` refuse
+there until those are unset.
+
+`id` and `groups` run `/usr/bin/id` or `/bin/id` directly, with no shell, no
+`PATH` lookup and nothing of the caller's environment (only `LC_ALL=C`). No
+tool hands a command to a shell.
 
 Recovering the original bytes, so that such files can be used and not only
 refused, is a possible future enhancement.

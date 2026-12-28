@@ -105,17 +105,25 @@ export function lossyNameMessage(name: string): string {
 }
 
 // Names also arrive as data: from standard input, a directory, an archive.
-// Those are checked where they are read (#24028). One more list of names is
-// `PATH`: a program is looked for in each of its directories. A program that
-// is started is handed it too, re-encoded, so a lossy entry would have the
-// look-alike directory's programs run by the child even where the child itself
-// was named with a "/". So nothing is started at all. Other environment values
-// are passed on unchecked: no tool opens them.
+// Those are checked where they are read (#24028). The environment is one more
+// list of them. A program that is started receives it re-encoded, and reads
+// much of it as names: PATH, LD_*, BASH_ENV, ENV, PYTHONPATH and so on. No
+// list of those could be kept complete, so with any variable lossy, in its
+// name or its value, nothing is started.
 
-/** Why nothing may be started with `searchPath` as its `PATH`, or null. */
-export function lossyPath(searchPath: string | undefined): string | null {
-  if (searchPath === undefined || !isLossy(searchPath)) return null;
-  return `PATH holds a name that is not UTF-8: '${shownLossy(searchPath)}'`;
+/**
+ * Why nothing may be started with this environment, or null if it may. The
+ * variable is named; its value, which may be a secret, is not shown.
+ */
+export function lossyEnvironment(
+  environment: Readonly<Record<string, string | undefined>>,
+): string | null {
+  const found = Object.entries(environment).find(
+    ([name, value]) => isLossy(name) || (value !== undefined && isLossy(value)),
+  );
+  return found === undefined
+    ? null
+    : `unsupported environment variable (not UTF-8): '${shownLossy(found[0])}'`;
 }
 
 /**

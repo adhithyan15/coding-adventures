@@ -321,8 +321,17 @@ describe.skipIf(process.platform !== "linux")("the real CLI in a directory named
     decoyIsUntouched();
   }, 40_000);
 
-  it("env runs the command where it really is", () => {
+  // The shell's `cd` exported PWD, which did not decode either (#24028).
+  it("env starts nothing while PWD names that directory", () => {
     const result = real("env", ["rm", "x"]);
+    expect(result.status).toBe(126);
+    expect(result.stderr).toBe("env: unsupported environment variable (not UTF-8): 'PWD'\n");
+    expect(fs.readFileSync(meant("x"), "utf-8")).toBe("meant\n");
+    decoyIsUntouched();
+  }, 40_000);
+
+  it("env, with PWD unset, runs the command where it really is", () => {
+    const result = real("env", ["-u", "PWD", "-u", "OLDPWD", "rm", "x"]);
     expect([result.status, result.stderr]).toEqual([0, ""]);
     expect(fs.existsSync(meant("x"))).toBe(false);
     decoyIsUntouched();

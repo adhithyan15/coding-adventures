@@ -64,7 +64,7 @@ import {
   Parser,
   flagValues,
   givenFlags,
-  lossyPath,
+  lossyEnvironment,
   operands,
 } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
@@ -437,8 +437,8 @@ export function run(host: ToolHost, systemDf: SystemDf = execSystemDf): void {
     files = [files];
   }
 
-  // df is found on PATH, whose entries are names (#24028).
-  const refusal = lossyPath(host.env.PATH);
+  // df is found on PATH and reads the environment, re-encoded (#24028).
+  const refusal = lossyEnvironment(host.env);
   if (refusal !== null) {
     host.stderr.write(`df: ${refusal}\n`);
     host.exit(1);

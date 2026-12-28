@@ -106,7 +106,7 @@ import {
   flagValues,
   givenFlags,
   isLossy,
-  lossyPath,
+  lossyEnvironment,
   lossyNameMessage,
   operands,
 } from "./unix-parser.js";
@@ -156,8 +156,11 @@ export interface XargsOptions {
    * this. Left off, output is captured and returned, up to 1 MiB a command.
    */
   inheritOutput?: boolean;
-  /** The `PATH` each command is started with. */
-  searchPath?: string;
+  /**
+   * The environment each command is started with. The command line passes its
+   * own; with none, a command gets an empty one, never the caller's unasked.
+   */
+  environment?: Record<string, string | undefined>;
   /** Where diagnostics go; standard error unless a caller says otherwise. */
   warn: (message: string) => void;
 }
@@ -393,10 +396,11 @@ export function buildCommands(
  */
 export function executeCommand(
   command: readonly string[],
-  opts: Pick<XargsOptions, "verbose" | "inheritOutput" | "searchPath" | "warn">
+  opts: Pick<XargsOptions, "verbose" | "inheritOutput" | "environment" | "warn">
 ): { stdout: string; exitCode: number; stop: boolean } {
   const warn = opts.warn;
-  const refusal = lossyPath(opts.searchPath);
+  const environment = opts.environment ?? {};
+  const refusal = lossyEnvironment(environment);
   if (refusal !== null) {
     warn(`xargs: ${refusal}\n`);
     return { stdout: "", exitCode: 126, stop: true };
@@ -410,6 +414,7 @@ export function executeCommand(
   try {
     const output = execFileSync(program, args, {
       encoding: "utf-8",
+      env: environment,
       stdio: opts.inheritOutput
         ? ["ignore", "inherit", "inherit"]
         : ["ignore", "pipe", "pipe"],
@@ -610,7 +615,7 @@ export function run(host: ToolHost): void {
     verbose: flags.verbose || false,
     noRunIfEmpty: flags.no_run_if_empty || false,
     inheritOutput: true,
-    searchPath: host.env.PATH,
+    environment: host.env,
     warn: (message) => void host.stderr.write(message),
   };
 
