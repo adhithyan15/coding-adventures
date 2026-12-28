@@ -43,3 +43,31 @@ but remain explicitly outside P0c. A frontend profile refusal does not label
 those forms invalid upstream, and no refusal was converted into no-match.
 These controls are separate from the accepted 154-pattern/69,906-cell corpus;
 neither its original positive observations nor the 924-frame bundle changed.
+
+
+## Executed v1 and the future refusal validator
+
+`collect.py.txt` and the explicit `collect-executed-v1.py.txt` copy are the exact
+executed source, SHA256
+`ab0eb542d59afac8fb05d4834adf776b501a1c1214036714faeb3d482b9bcd1a`.
+An independent final audit found that its Rosie compile-status 20 branch could
+misclassify a nonzero API failure (for example engine/OOM/system failure) as a
+semantic compiler refusal. This is a historical tool limitation, not a frontend
+capability or waiver. All three actual frozen Rosie refusals have API status 0/handle 0
+and nonempty diagnostics, and all positive observations have API status 0. The actual
+Pomsky compiler classification requires schema/status agreement. Original source,
+observations, projections and raw bundles were left byte-identical.
+
+`collect_v2.py.txt` is a separately labeled future collector, not the producer of
+any retained native observation. Its new pure validator requires API status 0, handle 0
+and a nonempty diagnostic array with closed string fields and duplicate-key
+rejection; nonzero API failures become incomplete observations. It also refuses
+to overwrite an existing observation destination. `check_v2.py.txt` and the
+exact `v2-protocol-check.json` record 14 owned invalid controls rejected, all
+three actual frozen refusal messages replayed, and five shared research fixture
+hashes checked unchanged before/after. An independent reviewer reproduced that
+bounded offline result without any native reference execution or provider patch.
+This validates only the classification delta and listed controls, not general
+collector/protocol completeness. The checker references the original shared
+research directory, including Rosie originals retained separately; the Pomsky
+package does not claim a complete runnable archive of that shared environment.

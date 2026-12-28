@@ -19,8 +19,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 3063,
-      "sha256": "40d28641667c036f6c879244f923d633ad8447f01a265e8797eb161442841462"
+      "bytes": 4882,
+      "sha256": "99e49552f97399162faf83f892d8bffd3ea0f6fa779b3d9fc2bb4cf5023c7a7c"
     },
     {
       "path": "cases-manifest.json",
@@ -33,9 +33,24 @@
       "sha256": "a136156e4b71ea6af9e89e133129e346b880ecc94778db010b0e9367f5d67bed"
     },
     {
+      "path": "check_v2.py.txt",
+      "bytes": 3400,
+      "sha256": "6f595fab4fbf6501a08f816d4b4214bd47c822e1e84e1ea22d316931f7bf954c"
+    },
+    {
+      "path": "collect-executed-v1.py.txt",
+      "bytes": 11183,
+      "sha256": "ab0eb542d59afac8fb05d4834adf776b501a1c1214036714faeb3d482b9bcd1a"
+    },
+    {
       "path": "collect.py.txt",
       "bytes": 11183,
       "sha256": "ab0eb542d59afac8fb05d4834adf776b501a1c1214036714faeb3d482b9bcd1a"
+    },
+    {
+      "path": "collect_v2.py.txt",
+      "bytes": 12516,
+      "sha256": "76a218e36ef0d2ba88156c0686b9a8cce496b2090399c5d5d55705042fdac4c1"
     },
     {
       "path": "collection.log",
@@ -146,7 +161,29 @@
       "path": "rosie-refusal-raw-frames.json.gz",
       "bytes": 1808,
       "sha256": "a3d1f533ab07a5cf43f061e61f47f75594ddbbb11094005eebcc17ea9362aafe"
+    },
+    {
+      "path": "v2-protocol-check.json",
+      "bytes": 1506,
+      "sha256": "19e8718ea682e053334decd43a55f04aea7b6d7e2618cac634036abe6e61e079"
     }
   ],
-  "qualification_source_checkpoint": "386a356fb6d4cd3df671d19c0677f0fc552f3d13"
+  "qualification_source_checkpoint": "386a356fb6d4cd3df671d19c0677f0fc552f3d13",
+  "executed_collector_v1": {
+    "path": "collect-executed-v1.py.txt",
+    "sha256": "ab0eb542d59afac8fb05d4834adf776b501a1c1214036714faeb3d482b9bcd1a",
+    "historical_limit": "Counterfactual nonzero Rosie compile API status could be labeled compiler-refusal. Actual recorded refusals are API0/handle0 with diagnostics; observations unchanged."
+  },
+  "forward_collector_v2": {
+    "path": "collect_v2.py.txt",
+    "sha256": "76a218e36ef0d2ba88156c0686b9a8cce496b2090399c5d5d55705042fdac4c1",
+    "producer_of_retained_native_observations": false
+  },
+  "offline_protocol_check": {
+    "path": "v2-protocol-check.json",
+    "sha256": "19e8718ea682e053334decd43a55f04aea7b6d7e2618cac634036abe6e61e079",
+    "validator_invalid_controls": 14,
+    "actual_frozen_refusals_replayed": 3,
+    "native_execution": false
+  }
 }

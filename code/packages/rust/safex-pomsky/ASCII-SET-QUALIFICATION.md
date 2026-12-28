@@ -85,3 +85,19 @@ negative match. They do not alter the original positive corpus or its 924 frames
 Complete provenance and inert host recipes are in
 [reference evidence](evidence/p0c-reference/README.md). Independent final security
 review and parent-first release ordering remain separate gates.
+
+
+## Historical reference-tool limitation and offline correction
+
+The executed shared collector v1 could classify a counterfactual nonzero Rosie
+compile API failure as compiler refusal. The actual retained Rosie refusals are
+all API status 0/handle 0 with nonempty diagnostics; every positive observation is API status 0.
+Pomsky classification already requires JSON-schema/process-status agreement.
+Frozen native observations, original collector bytes, projections and raw bundles
+remain unchanged. The separately labeled future V2 source adds strict semantic
+refusal validation and a destination-overwrite guard; it is not credited as the
+producer of old data. Fourteen owned invalid controls and three actual frozen
+refusal replays pass offline, with five shared fixture hashes unchanged. This
+is a scoped pure-validator check, not a new native run, compatibility proof or
+runtime-library change. Exact V1/V2/check/report identities and caveats are in
+[reference evidence](evidence/p0c-reference/README.md).
