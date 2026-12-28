@@ -333,6 +333,12 @@ Known limits:
   the default budgets; other branches are tried only against branches that can
   start with the same character. A list of a few hundred branches that are not
   plain literals (a keyword followed by a set, say) can still run out.
+- **Window membership during compilation.** Without any `after` or `before`
+  nodes, validation already tells the compiler that every choice is outside
+  a window. Sizing and emission can use that fact without building maps.
+  Patterns with windows still mark descendants so choices inside a window
+  stay out of keyword tries and ambiguity site numbering. This leaves
+  compile budgets unchanged. No timing improvement is assumed.
 - **Keyword lists share their prefixes when matching.** A choice's literal
   branches are lowered as a trie: a search for 5,000 keywords of 3 to 12
   letters costs about 16 steps per character (it was about 10,000), measured
@@ -554,6 +560,15 @@ candidate extends promptly, that prefix is discarded without constructing hash
 tables. One buffer is reserved lazily and charged by its full retained capacity;
 tight budgets use direct recording. Overflow and search completion flush marks
 in visit order. Only committed dead states can prune subsequent searches.
+
+When memoization is disabled and no memo exists, setup skips the program's
+memo-eligibility walk. Existing memo state and enabled rules retain their
+eligibility/reset behavior. Workspace admission, fallible VM reservations,
+metering, result admission and executor reports follow their existing paths.
+The owned state and forced-probe controls test this narrow setup change; they
+do not establish a timing improvement. The
+[functional qualification](DISABLED-MEMO-QUALIFICATION.md) records the full
+checks and their limits.
 
 The [memo bookkeeping profile](performance/memo-staging-20261227.md) records
 focused repeated measurements, broader diagnostics and accounting comparisons.

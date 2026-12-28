@@ -123,6 +123,12 @@ export function defaultRepoRoot(): string {
  */
 export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   {
+    path: "code/packages/rust/board-vm-client/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
     path: "code/packages/rust/aarch64-backend/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
@@ -643,6 +649,12 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
     entryShape: "bullet",
+  },
+  {
+    // Sharded so concurrent JPEG codec fixes add separate files (#23124).
+    path: "code/packages/rust/image-codec-jpeg/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
   },
   {
     // 2 bullet entries under 2 `##` version headings. Sharded before BR04
