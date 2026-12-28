@@ -1,0 +1,18 @@
+symbol x_ampicillin : bool
+symbol x_aztreonam : bool
+symbol x_cefepime : bool
+symbol x_ceftriaxone : bool
+symbol x_meropenem : bool
+symbol x_moxifloxacin : bool
+symbol x_tmp_smx : bool
+symbol x_vancomycin : bool
+symbol y_combo_0 : bool
+constrain y_combo_0 <= x_vancomycin
+constrain y_combo_0 <= x_ceftriaxone
+constrain y_combo_0 - (x_vancomycin + x_ceftriaxone) >= -1
+symbol y_combo_1 : bool
+constrain y_combo_1 <= x_vancomycin
+constrain y_combo_1 <= x_cefepime
+constrain y_combo_1 - (x_vancomycin + x_cefepime) >= -1
+constrain x_moxifloxacin + x_vancomycin + y_combo_0 + y_combo_1 >= 1
+minimize 1 * x_ampicillin + 4 * x_aztreonam + 2 * x_cefepime + 1 * x_ceftriaxone + 3 * x_meropenem + 4 * x_moxifloxacin + 3 * x_tmp_smx + 1 * x_vancomycin

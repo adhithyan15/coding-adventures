@@ -38,6 +38,11 @@ supervisor evidence; a running replacement is launched by later reconciliation.
 through the same serialized control plane as authenticated requests without
 pretending that the daemon process is a remote session.
 
+`list_hosts` shows a corrupt record as `{host_name, corrupt, diagnostic,
+revision}`. `deregister_corrupt_host` and `replace_corrupt_host` repair it by
+that revision and are authorized separately from registration and
+deregistration (D18R R2d).
+
 ## Validation
 
 ```sh

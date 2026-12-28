@@ -1,1 +1,20 @@
-[]
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "typescript/matrix-rust-napi",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "matrix_rust_napi.node",
+      "justification": "Existence probe for the compiled addon at the package root, the only place it is looked for."
+    },
+    {
+      "category": "ffi",
+      "action": "load",
+      "target": "matrix_rust_napi",
+      "justification": "Loads the compiled Rust N-API addon that this package wraps."
+    }
+  ],
+  "justification": "Typed wrapper over the matrix-rust-napi addon. GENERATION GAP: the AddonHost interface (exists, load) accepted by createAddonLoader is a hand-written interim bridge, and the existence probe is not a distinct D21 fs operation; the default wiring to node:fs and createRequire still lives in the library module because matrix and other consumers import it directly. Replace it with the D21a generated capability when available."
+}

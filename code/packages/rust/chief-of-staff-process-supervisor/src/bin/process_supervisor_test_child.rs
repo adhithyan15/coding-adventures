@@ -199,6 +199,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if !has_marker("NO_HEARTBEAT") {
         control.heartbeat()?;
     }
+    if has_marker("HEARTBEAT_FLOOD") {
+        // Far more heartbeats than any step of a real host sends.
+        for _ in 0..40 {
+            control.heartbeat()?;
+        }
+    }
     if has_marker("DATA_PLANE") {
         exercise_data_plane(&mut control)?;
     }

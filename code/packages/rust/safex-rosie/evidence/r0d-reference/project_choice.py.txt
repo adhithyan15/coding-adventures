@@ -1,0 +1,179 @@
+"""Complete fixed-width-choice projections and inert raw frames; no provider run."""
+
+import base64
+import gzip
+import hashlib
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+PINS = {
+    "rosie": "d6ad3b739bfd7fa7871638604bd43902cb135e2bb28539ab8166acdc6f88fad4",
+    "pomsky": "c2fcbd02af668decc738229ed22de9f87ea7b1743b29f1c68d8917cc0895a472",
+}
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def main():
+    postflight = json.loads((ROOT / "postflight.json").read_bytes())
+    if postflight["status"] != "COMPLETE_INPUT_SOURCE_TOOL_IDENTITIES_UNCHANGED":
+        raise ValueError("collection lacks final postflight success")
+    destinations = [
+        ROOT / (frontend + suffix)
+        for frontend in PINS
+        for suffix in (
+            "-parity.json",
+            "-initial.json.gz",
+            "-observed.json.gz",
+            "-raw-frames.json.gz",
+            "-projection-manifest.json",
+        )
+    ]
+    if any(path.exists() for path in destinations):
+        raise ValueError("immutable projection destination exists")
+    for frontend, pin in PINS.items():
+        initial_path = ROOT / (frontend + "-independent-cases.json")
+        observed_path = ROOT / (frontend + "-observations.json")
+        initial_bytes = initial_path.read_bytes()
+        observed_bytes = observed_path.read_bytes()
+        if sha(initial_bytes) != pin:
+            raise ValueError("initial identity")
+        if sha(observed_bytes) != postflight["observations_sha256"][frontend]:
+            raise ValueError("postflight observation identity")
+        original = json.loads(initial_bytes)
+        observed = json.loads(observed_bytes)
+        if observed["discrepancy_count"] != 0 or observed["discrepancies"]:
+            raise ValueError("cannot label discrepancies as positive parity")
+        if not (original["pattern_count"] == observed["pattern_count"] == 21):
+            raise ValueError("pattern count")
+        if not (
+            original["scope_cells"]
+            == observed["scope_cells"]
+            == observed["attempted_scope_cells"]
+            == 9546
+        ):
+            raise ValueError("complete cell count")
+        if observed["provenance"]["initial_cases_sha256"] != pin:
+            raise ValueError("source provenance")
+        cases = []
+        for model, native in zip(
+            original["patterns"], observed["patterns"], strict=True
+        ):
+            if not (
+                model["id"] == native["id"]
+                and model["source"] == native["source"]
+                and native["observation"] == "matched"
+            ):
+                raise ValueError("case correspondence/refusal")
+            cells = []
+            for authored, actual in zip(model["texts"], native["texts"], strict=True):
+                if not (
+                    authored["text"] == actual["text"]
+                    and authored["expected_spans"] == actual["observed_spans"]
+                ):
+                    raise ValueError("text/scope correspondence")
+                cells.append(
+                    {"text": actual["text"], "observed_spans": actual["observed_spans"]}
+                )
+            cases.append(
+                {
+                    "id": model["id"],
+                    "source": model["source"],
+                    "model": model["model"],
+                    "positive_byte_width": model["positive_byte_width"],
+                    "texts": cells,
+                }
+            )
+        provenance = {
+            **observed["provenance"],
+            "full_observations_sha256": sha(observed_bytes),
+            "postflight_sha256": sha((ROOT / "postflight.json").read_bytes()),
+            "projection_script_sha256": sha(Path(__file__).read_bytes()),
+            "projection_scope": "Every original pattern/text/scope exactly once; independently authored recursive model and common byte width retained. No omissions, refusals or discrepancies. Native raw traces remain separately frozen. Finite synthetic Boolean/whole-span evidence, not capture-tree, full-language, usage or performance evidence.",
+        }
+        projection = {
+            "schema_version": 1,
+            "profile": frontend + "-fixed-width-choice-reference-initial",
+            "pattern_count": len(cases),
+            "scope_cells": observed["scope_cells"],
+            "native_prefix_queries": observed["native_prefix_queries"],
+            "provenance": provenance,
+            "patterns": cases,
+        }
+        data = (
+            json.dumps(projection, ensure_ascii=True, separators=(",", ":")) + "\n"
+        ).encode()
+        output = ROOT / (frontend + "-parity.json")
+        output.write_bytes(data)
+        originals = {}
+        for label, source_bytes in [
+            ("initial", initial_bytes),
+            ("observed", observed_bytes),
+        ]:
+            compressed = gzip.compress(source_bytes, mtime=0)
+            path = ROOT / (frontend + "-" + label + ".json.gz")
+            path.write_bytes(compressed)
+            originals[label] = {
+                "path": path.name,
+                "compressed_sha256": sha(compressed),
+                "original_sha256": sha(source_bytes),
+                "expanded_bytes": len(source_bytes),
+            }
+        raw = []
+        for path in sorted((ROOT / "raw" / frontend).iterdir()):
+            content = path.read_bytes()
+            raw.append(
+                {
+                    "path": path.name,
+                    "bytes": len(content),
+                    "sha256": sha(content),
+                    "base64": base64.b64encode(content).decode(),
+                }
+            )
+        expected_raw_files = 63 if frontend == "rosie" else 126
+        if len(raw) != expected_raw_files:
+            raise ValueError("complete raw file count")
+        packed = (
+            json.dumps(
+                {"schema_version": 1, "encoding": "base64", "files": raw},
+                separators=(",", ":"),
+            )
+            + "\n"
+        ).encode()
+        archive = gzip.compress(packed, mtime=0)
+        archive_path = ROOT / (frontend + "-raw-frames.json.gz")
+        archive_path.write_bytes(archive)
+        manifest = {
+            "schema_version": 1,
+            "profile": projection["profile"],
+            "path": output.name,
+            "bytes": len(data),
+            "sha256": sha(data),
+            "patterns": len(cases),
+            "scope_cells": projection["scope_cells"],
+            "native_prefix_queries": projection["native_prefix_queries"],
+            "originals": originals,
+            "raw_frames": {
+                "path": archive_path.name,
+                "bytes": len(archive),
+                "expanded_bytes": len(packed),
+                "sha256": sha(archive),
+                "files": len(raw),
+            },
+        }
+        (ROOT / (frontend + "-projection-manifest.json")).write_text(
+            json.dumps(manifest, indent=2) + "\n"
+        )
+        print(json.dumps(manifest), flush=True)
+    if any(
+        sha((ROOT / (name + "-independent-cases.json")).read_bytes()) != pin
+        for name, pin in PINS.items()
+    ):
+        raise ValueError("postprojection immutable input identity")
+
+
+if __name__ == "__main__":
+    main()
