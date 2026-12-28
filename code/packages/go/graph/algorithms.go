@@ -329,3 +329,83 @@ func MinimumSpanningTree(g *Graph) ([]WeightedEdge, error) {
 
 	return result, nil
 }
+
+// MinimumSpanningForestResult contains a deterministic minimum spanning forest.
+// Components includes every graph node, including isolated nodes.
+type MinimumSpanningForestResult struct {
+	Edges       []WeightedEdge
+	Components  [][]string
+	TotalWeight float64
+}
+
+// ErrForestWeightOverflow is returned when adding selected finite edge weights
+// in deterministic edge order produces a non-finite float64 intermediate total.
+var ErrForestWeightOverflow = errors.New("minimum spanning forest total weight exceeds float64 range")
+
+// MinimumSpanningForest computes a deterministic minimum spanning forest.
+// Unlike MinimumSpanningTree, disconnected and empty graphs are valid inputs.
+// Finite negative weights are supported; stored non-finite weights are rejected.
+// The total uses float64 addition in selected-edge order and errors if any
+// intermediate total is non-finite, even if later cancellation could recover.
+func MinimumSpanningForest(g *Graph) (MinimumSpanningForestResult, error) {
+	nodes := g.Nodes()
+	result := MinimumSpanningForestResult{Edges: []WeightedEdge{}, Components: [][]string{}}
+	if g.repr == AdjacencyList {
+		for left, neighbors := range g.adj {
+			for right, weight := range neighbors {
+				if math.IsNaN(weight) || math.IsInf(weight, 0) {
+					return MinimumSpanningForestResult{}, fmt.Errorf("minimum spanning forest requires finite edge weights; edge %q-%q has weight %v", left, right, weight)
+				}
+			}
+		}
+	} else {
+		for row, weights := range g.matrix {
+			for col, weight := range weights {
+				if weight != 0 && (math.IsNaN(weight) || math.IsInf(weight, 0)) {
+					return MinimumSpanningForestResult{}, fmt.Errorf("minimum spanning forest requires finite edge weights; edge %q-%q has weight %v", g.nodeList[row], g.nodeList[col], weight)
+				}
+			}
+		}
+	}
+
+	edges := g.Edges()
+	// Graph.Edges preserves representation-specific endpoint orientation. Canonicalize
+	// here so equal-weight choices stay identical across adjacency list and matrix.
+	for i := range edges {
+		if edges[i].Right < edges[i].Left {
+			edges[i].Left, edges[i].Right = edges[i].Right, edges[i].Left
+		}
+	}
+	sort.Slice(edges, func(i, j int) bool {
+		if edges[i].Weight != edges[j].Weight {
+			return edges[i].Weight < edges[j].Weight
+		}
+		if edges[i].Left != edges[j].Left {
+			return edges[i].Left < edges[j].Left
+		}
+		return edges[i].Right < edges[j].Right
+	})
+	ds := newDisjointSet(nodes)
+	for _, edge := range edges {
+		if edge.Left == edge.Right || ds.find(edge.Left) == ds.find(edge.Right) {
+			continue
+		}
+		nextTotal := result.TotalWeight + edge.Weight
+		if math.IsNaN(nextTotal) || math.IsInf(nextTotal, 0) {
+			return MinimumSpanningForestResult{}, ErrForestWeightOverflow
+		}
+		ds.union(edge.Left, edge.Right)
+		result.Edges = append(result.Edges, edge)
+		result.TotalWeight = nextTotal
+	}
+	componentsByRoot := make(map[string][]string)
+	for _, node := range nodes {
+		root := ds.find(node)
+		componentsByRoot[root] = append(componentsByRoot[root], node)
+	}
+	for _, component := range componentsByRoot {
+		result.Components = append(result.Components, component)
+	}
+	sort.Slice(result.Components, func(i, j int) bool { return result.Components[i][0] < result.Components[j][0] })
+	return result, nil
+}

@@ -1,5 +1,22 @@
 # VER delivery backlog
 
+## Go minimum spanning forest current-main restack (READY LOCAL)
+
+The additive Go MSF candidate is ready locally on current main at
+`ff3ef3f6f45ea1a7a82081e0f252c8e8a6dfefed`. It preserves the existing
+connected-only MST API, canonicalizes MSF's private edge list for stable ties,
+returns components including isolates, and rejects non-finite selected-edge
+intermediate totals. Go 1.24.12 `vet`, `build`, race tests and coverage passed;
+the bounded oracle covers 729 four-node states in both representations, with
+120 seeded K4 mutations and 300 byte-fuzz executions capped at five nodes. The
+staged external module consumer passed. Independent Luna review: PASS. See the
+[verification receipt](DS-GRAPH-GO-MINIMUM-SPANNING-FOREST-VERIFICATION.md).
+
+Separate follow-up: general `Graph.Edges()` still exposes representation-specific
+endpoint orientation for equal-weight matrix edges when node insertion order
+differs. MSF canonicalizes its own copy; general edge parity remains open.
+No SAT/SMT, hosted CI, push, PR, or publication claim is made.
+
 Implementation queue for VER00 and the Rust VER26 pilot. Reconcile fetched
 `origin/main` and open PRs before selecting each item. Initial audit: main
 `462710b53fc`, bootstrap PR #18807 at `4e608afe3bc9`. Local tests, an open PR
