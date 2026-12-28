@@ -652,7 +652,7 @@ model units, not CPU instruction counts or elapsed-time bounds. Probe chains
 stop at opaque nodes: deep content below a Repeat, Choice, Capture, Context or
 multi-child Seq does not increase that terminal's probe depth. In the existing
 million-level Seq/Choice/Repeat(1,1) stack fixture, `N=1,000,001`,
-`B=1,000,002`, `R=E=666,666` and `delta=0`, giving price `7,000,004`, which fits
+`B=1,333,335`, `R=E=666,666` and `delta=0`, giving price `7,333,337`, which fits
 its original ten-million compile allowance. The previous full-subtree-depth
 bound needlessly refused that cheap-to-probe tree; its failed qualification
 and diagnostic maximal-budget fixture are retained as superseded evidence.
