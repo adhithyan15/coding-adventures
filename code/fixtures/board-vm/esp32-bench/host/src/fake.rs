@@ -29,6 +29,7 @@
 //! | `drop_delimiter_of_chunk` | board → host | lost 0x00 |
 //! | `trickle` | board → host | slow link, tiny USB packets |
 //! | `endless_garbage` | board → host | wrong baud, floating line |
+//! | `endless_empty_chunks` | board → host | line stuck low (a stream of 0x00) |
 //! | `fail_host_write_at` | host → board | cable pulled, port closed |
 //! | `reset_after_trials` | board | brownout, watchdog mid-run |
 //! | `vanish_on_run_frame` | port list | disconnect mid-exchange |
@@ -81,6 +82,9 @@ pub struct Faults {
     /// Each read returns at most one byte.
     pub trickle: bool,
     pub endless_garbage: bool,
+    /// Every read returns 0x00 bytes (empty chunks), one millisecond of
+    /// board time apart, forever.
+    pub endless_empty_chunks: bool,
     /// The host's write fails after this many bytes in total (once).
     pub fail_host_write_at: Option<usize>,
     /// In "#T n", reboot after sending this many trials (once).
@@ -432,6 +436,12 @@ impl ByteLink for FakeLink {
         if s.chatty && s.out.is_empty() {
             s.clock.sleep(Duration::from_secs(1));
             s.push_text("#BVMNOISE\n");
+        }
+        if s.faults.endless_empty_chunks {
+            s.clock.sleep(Duration::from_millis(1));
+            let n = buf.len().min(64);
+            buf[..n].fill(0);
+            return Ok(n);
         }
         if s.faults.endless_garbage {
             buf.fill(0x55);

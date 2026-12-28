@@ -123,8 +123,11 @@ boot chunk carries the CPU clock that every timing is converted with), it
 ends a collection if a board line starts with `#HOST` (the prefix of its
 own lines in the log), and it gives each collection a deadline and a size
 limit, so a board that never stops sending fails the run instead of
-hanging it. Waiting for the boot chunk after a reset has its own deadline,
-checked before every chunk, for the same reason.
+hanging it. Waiting for the boot chunk after a reset, waiting for any text
+chunk and waiting for a frame's response each have one deadline for the
+whole wait, checked before every chunk, so a board that streams chunks of
+the wrong kind (a line stuck low sends nothing but empty ones) cannot hold
+the host either.
 
 ## Running it
 
@@ -217,8 +220,8 @@ with arduino-cli's touch turned off. Finally it writes the register back to 0
 over SWD and resets the RA4M1 into the new sketch: once in about a dozen
 flashes the value was still set when bossac reset the board, which then
 stayed in its bootloader instead of starting the sketch. If anything fails
-after the bootloader entry (the bootloader stays silent, the upload fails),
-the same reset to 0 runs on the way out, so a failed flash leaves the board
+from the first register write on (the write itself, a silent bootloader, a
+failed upload, the final clear), the same reset to 0 runs on the way out, so a failed flash leaves the board
 running its previous sketch rather than stuck in the bootloader. One reflash
 takes about 13 seconds.
 
@@ -242,15 +245,31 @@ bench stack.
 ## Publishing a run
 
 A run directory identifies the hardware and the host it ran on: the ESP32's
-boot line carries its MAC address, the Uno R4's its RA4M1 unique ID, port
-names carry USB serial numbers, and logs carry the host's paths. Publish a
-copy made by `publish_copy.py <run> <dest>`, never the run itself. It
-replaces those values, seals the affected chunks again (a boot chunk is used
-only if its sum verifies), leaves out `build/` (images embed host paths; their
-hashes are in `environment.txt`), and refuses to finish unless the copy
-parses exactly as the original on every trial, event and verdict and no
-original identifier remains anywhere in it. `REDACTIONS.md` in the copy
-lists what changed.
+boot line carries its MAC address and esptool prints it again in the log, the
+Uno R4's boot line carries the RA4M1 unique ID, OpenOCD logs the debug
+bridge's serial number, port names carry USB serial numbers, and logs carry
+the host's paths. Publish a copy made by `publish_copy.py <run> <dest>`, never
+the run itself. It works in layers, so that one missed spelling does not
+leak:
+
+* it copies only an allowlist: board output and iteration timings under
+  `raw/`, `meta.json`, `environment.txt` and the summaries. `bench.log` (tool
+  output) and `build/` (images embed host paths; their hashes are in
+  `environment.txt`) stay private, and an unexpected file under `raw/` stops
+  the copy rather than being dropped;
+* it harvests identifier values from every file, `bench.log` included, and
+  replaces each in every spelling, case-insensitively;
+* it seals the affected chunks again (a boot chunk is used only if its sum
+  verifies);
+* it then checks the copy, its file names and `REDACTIONS.md` for anything
+  *shaped* like an identifier, harvested or not (a separated MAC, a
+  `mac`/`uid`/`serial`/`SER` field not followed by `REDACTED`, a device or
+  home path, the host name), and that the copy parses exactly as the
+  original on every trial, event and verdict.
+
+Any failure deletes the copy. `REDACTIONS.md` in the copy lists what
+changed. `test_publish_copy.py` tests each layer with the line shapes the
+real tools print.
 
 ## Evidence class
 

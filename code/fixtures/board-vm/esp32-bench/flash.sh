@@ -55,11 +55,13 @@ uno_r4)
                 mwh 0x4001e3fe 0xa500; reset run; shutdown" >&2
     }
     dev=$("$host" resolve "$port" 15)
-    swd_set_stay_and_reset 0x07738135
-    # From here on, leaving by any path (bootloader silent, upload failed,
+    # From the first write on, leaving by any path (the write itself
+    # failing after it landed, the bootloader silent, the upload failed, the
     # port gone) must clear the value too, or the board stays in its
-    # bootloader and the next run cannot reach it.
+    # bootloader and the next run cannot reach it. So the trap goes in
+    # before the write, and comes out only after the final clear succeeds.
     trap 'swd_set_stay_and_reset 0 || true' EXIT
+    swd_set_stay_and_reset 0x07738135
     ready=0
     for _ in $(seq 1 40); do
         if "$bossac" --port="${dev#/dev/}" -U -i 2>/dev/null | grep -q "SAM-BA"; then
@@ -74,8 +76,8 @@ uno_r4)
         "${BVM_ARDUINO_CLI:-arduino-cli}" upload -p "$dev" --fqbn arduino:renesas_uno:unor4wifi \
         --upload-property upload.use_1200bps_touch=false --input-dir "$out" >&2
     "$host" resolve "$port" 15 >/dev/null
-    trap - EXIT
     swd_set_stay_and_reset 0
+    trap - EXIT
     "$host" resolve "$port" 15 >/dev/null
     ;;
 pico)

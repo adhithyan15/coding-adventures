@@ -199,11 +199,22 @@ impl<'c> Link<'c> {
 
     /// The next text chunk, whether queued while waiting for a frame or
     /// arriving now. Frames here are unexpected and skipped.
+    ///
+    /// Bounded by one timeout overall, not per chunk: a board streaming
+    /// chunks that are not text (empty ones, a stuck line of zeros) would
+    /// otherwise satisfy every per-chunk timeout and never return.
     pub fn next_text(&mut self) -> io::Result<Vec<u8>> {
         if let Some(chunk) = self.text.pop_front() {
             return Ok(chunk);
         }
+        let deadline = self.clock.now() + self.timeout;
         loop {
+            if self.clock.now() >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "no text chunk from board",
+                ));
+            }
             let chunk = self.next_chunk()?;
             if is_text(&chunk) {
                 return Ok(chunk);
@@ -294,7 +305,13 @@ impl RawFrameTransport for Link<'_> {
             .write_all(&wire[..n])
             .map_err(|_| TransportError::Io)?;
         self.io.flush().map_err(|_| TransportError::Io)?;
+        // One timeout for the whole exchange, as in `next_text`: empty
+        // chunks would otherwise keep it waiting forever.
+        let deadline = self.clock.now() + self.timeout;
         loop {
+            if self.clock.now() >= deadline {
+                return Err(TransportError::Io);
+            }
             let mut chunk = self.next_chunk().map_err(|_| TransportError::Io)?;
             if is_text(&chunk) {
                 // A restart means no response is coming: fail now rather

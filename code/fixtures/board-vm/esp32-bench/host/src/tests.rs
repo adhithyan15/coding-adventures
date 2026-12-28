@@ -269,6 +269,29 @@ fn endless_garbage_is_bounded_not_buffered_forever() {
 }
 
 #[test]
+fn a_line_of_zeros_cannot_hold_a_text_wait_or_a_frame_exchange_forever() {
+    use board_vm_client::RawFrameTransport;
+    let faults = Faults {
+        endless_empty_chunks: true,
+        ..Faults::default()
+    };
+    let (clock, board) = board("live", "toggle", faults);
+    let io = board.open(FAKE_PATH, target().line).unwrap();
+    let mut link = Link::new(io, &*clock);
+    link.timeout = Duration::from_secs(2);
+    let err = link.next_text().unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+    let start = clock.now();
+    let mut out = [0u8; 64];
+    assert!(link.exchange_raw_frame(&[1, 2, 3], &mut out).is_err());
+    assert!(
+        clock.now() - start < Duration::from_secs(5),
+        "{:?}",
+        clock.now()
+    );
+}
+
+#[test]
 fn a_corrupted_response_frame_fails_the_exchange_cleanly_then_recovers() {
     let faults = Faults {
         corrupt_response_frame: true,
