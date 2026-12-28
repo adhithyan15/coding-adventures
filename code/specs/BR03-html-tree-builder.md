@@ -164,7 +164,7 @@ spend. The HTML standard allows implementations to impose such limits.
 |---|---|---|
 | input, in **decoded** UTF-8 bytes (`source.len()`) | 64 MiB | a typed `InputTooLarge` error before anything is parsed |
 | depth of the element tree (`html` is 1) | 512, as in Blink | `html-parser`: the document ends there; `html-tree-builder`: deeper elements become siblings, in document order |
-| stored diagnostics, lexer and parser each | 4,096 | counted in `diagnostics_dropped` / `lexer_diagnostics_dropped` |
+| stored diagnostics, lexer and parser each | 4,096 | counted in `diagnostics_dropped` / `lexer_diagnostics_dropped`; `html-parser`'s `tree-depth-limit` is stored anyway |
 | bytes the tree construction copies (`max_copy_bytes`) | 8 MiB | no further reconstruction or `<selectedcontent>` copy; a copy the tree surgery needs has no attributes; one diagnostic |
 
 The input limit applies to the decoded text because that is what a parser is
@@ -178,14 +178,29 @@ Depth rules:
   an element deeper than the limit is not inserted, and every later token but
   end-of-file is ignored, with one `tree-depth-limit` diagnostic giving the
   position. The same holds for `</br>`, and `</p>` with no open paragraph,
-  which insert an element. The test counts the open elements, an `html` or
-  `body` not yet made, the table sections a tag implies and the pending
-  formatting elements, so the document can end a few levels short of the limit.
-  A parser fed again afterwards stays ended.
+  which insert an element. A parser fed again afterwards stays ended.
+- The diagnostic is guaranteed: whenever `html-parser` ends a document, the
+  parser diagnostics hold exactly one `tree-depth-limit`, even if
+  `max_diagnostics` was already reached (it is then stored on top of the limit,
+  so the list holds at most one entry more). Its absence means the parser did
+  not end the document.
+- The document can end well short of the limit. What is counted is the open
+  elements (or the current element's depth, if greater), one for each of `html`
+  and `body` not yet made, the table sections a tag implies (up to two), the
+  pending formatting elements (up to 64, whether or not the new element reopens
+  them) and one for the new element. So the tree can end 64 or more levels
+  short. The open elements can also be many more than the levels of the tree,
+  because content moved out in front of a table stays above the table on the
+  stack but sits beside it in the tree: repeating `<table><div>` ends the
+  document with the tree about half as deep as the limit. The only promise
+  about depth is that the tree is never deeper than the limit.
 - A tree that is too deep anyway, built by a caller or left by a tree repair,
   is cut at the first element past the limit in document order: that element
-  and everything after it are removed. The copy of the selected option in a
-  `<selectedcontent>` is cut the same way inside itself.
+  and everything after it are removed. In the parser this is a
+  `tree-depth-limit` too. The copy of the selected option in a
+  `<selectedcontent>` is cut the same way inside itself; that shortens only the
+  copy and is not reported. The browser projections cut a too-deep tree a
+  caller passes to them in the same way, and record no diagnostic for it.
 - Nothing is moved or left out singly, so what remains keeps its ancestors.
   Content past the depth limit is not moved out of a disabled `fieldset`,
   `template` or `datalist`, and script text stays script text. What remains is
