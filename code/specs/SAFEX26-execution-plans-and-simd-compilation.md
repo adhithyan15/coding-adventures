@@ -71,6 +71,36 @@ after falling back. `explain` records selected mode, eligibility reasons, target
 and whether execution was reference, precompiled bulk, or emitted native code.
 Tracing initially uses reference execution and reports that choice explicitly.
 
+### 2.1 First implementation slice: selection without accelerated execution
+
+M1a adds `ExecutionMode`, `ExecutionBackend`, immutable `ExecutionInfo`, and a
+`BackendSelector` interface. `CheckedPattern::set_execution_mode` uses the
+default selector; `set_execution_mode_with` accepts a caller-supplied selector
+for policy and fault tests. The selector sees only the requested mode and a
+read-only description of implemented backends, never the program or input.
+Its proposal is independently checked against implemented support and the
+request's requirement before configuration changes. Refusal leaves the previous
+selection intact. The callback is used during configuration, is not retained,
+and never runs in the per-character matching loop; caller-provided callback
+work/panics are outside the VM's match budget, just as other host callbacks
+require their own contract.
+
+Initially only `Reference` exists as an executable backend. Legacy compilation
+uses `Auto` and reports `Reference`; explicit `Reference` also succeeds.
+`BulkRequired` and `NativeRequired` return a typed unavailable-backend error.
+A selector that declines, proposes an unavailable backend, or violates the
+request is refused; a selector cannot add code or authorize an executor.
+Stable error codes are `SFX-EXEC-001` (unavailable), `SFX-EXEC-002` (requirement
+not met), and `SFX-EXEC-003` (selector declined).
+
+`execution_info` is a snapshot of configuration, not an executable plan,
+instruction trace, measured speed result, or proof of kernel entry. Reference
+execution includes the existing qualified helpers, including the starting-byte
+scan; it does not claim every underlying machine instruction is scalar.
+This slice adds no program identity token, target feature detector, allocated
+plan, fake SIMD provider, optimizer budget, or changes to logical `Usage`.
+Full plan validation and native execution remain later M1/M2–M6 work.
+
 ## 3. Initial compilation profiles
 
 K0 is the unchanged interpreter. K1 admits a nonempty ASCII literal under
@@ -159,3 +189,39 @@ computations agree. No fixed speed threshold is specified. Regressions are
 published and can keep a profile disabled. Capture-allocation and context costs
 are investigated separately; scanner improvements cannot be credited with
 removing those costs.
+
+## 7. Interfaces, faults, and execution evidence
+
+Planning/eligibility, backend selection, execution, target description,
+instruction inspection, and measurement have separate narrow interfaces.
+Default implementations are supplied at the composition boundary. Pure core
+logic does not acquire filesystem, clocks, process execution, or CPU-probing
+authority to make inspection convenient. Per-byte kernels may remain statically
+specialized; interfaces do not require virtual dispatch inside their hot loops.
+
+Fault injection uses explicit owned test providers and constructor/configuration
+arguments, not monkey patching or global process mutation. Tests cover declined
+selection, inconsistent backend proposals, unavailable target/adapter, stale
+artifact identity, resource refusal, and invalid reported bounds. Faulty native
+machine code is not executed to test metadata refusal. Trusted execution is
+enabled only after the relevant conformance and admission obligations pass.
+
+Evidence has explicit levels: configuration selected; executor entry observed;
+artifact bytes emitted; instructions independently inspected; actual target
+execution measured. A selected label or disassembled unused function does not
+prove that its SIMD instructions ran. Observations bind program/plan/artifact
+identity, target, mode, entry/fallback reason and instrumentation method. An
+injected fake observer or executor is labeled simulated test evidence.
+
+The host-side instruction-inspection interface accepts an artifact identity and
+bounded bytes/handles, and returns instruction offsets, lengths, mnemonics,
+operands and required ISA features, or an explicit unavailable/error result.
+Native artifact manifests expose expected kernels/entry ranges for comparison.
+Disassembly and actual entry/trace measurements are separate records. No raw
+input or capture text is needed in an execution event.
+
+Instruction optimality is an experimental question: compare alternatives under
+equivalent contracts, record code size and actual cycles/throughput and available
+hardware counters, and explain target-specific tradeoffs. Fewer instructions or
+wider vectors alone do not establish optimality. Missing counters/inspection
+tools are reported as not measured; they are not zero or passing results.
