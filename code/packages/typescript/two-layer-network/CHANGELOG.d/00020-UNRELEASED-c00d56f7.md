@@ -1,5 +1,3 @@
-# Changelog
-
 ## Unreleased
 
 ### Changed
@@ -22,8 +20,3 @@
   tolerance for every op this package uses.  Browser builds keep the
   pure-TS implementation.
 
-## 0.1.0
-
-- Added a two-layer fully connected network with backpropagation.
-- Added sigmoid, tanh, ReLU, and linear activations.
-- Added deterministic initialization helpers and XOR-oriented tests.

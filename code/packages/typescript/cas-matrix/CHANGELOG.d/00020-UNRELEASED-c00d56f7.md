@@ -1,5 +1,3 @@
-# Changelog
-
 ## Unreleased
 
 - Migrate test suite from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and native `node --test` with `--experimental-test-coverage`.
@@ -18,9 +16,3 @@
   the pure-TS implementation per the new package.json `exports`
   conditional.
 
-## 0.1.0
-
-- Port matrix construction, shape helpers, arithmetic, determinant, and inverse
-  to pure TypeScript.
-- Add exact rational norms, LU decomposition with partial pivoting, and
-  nullspace/columnspace/rowspace basis operations.
