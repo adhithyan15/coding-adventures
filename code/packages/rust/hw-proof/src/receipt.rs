@@ -1145,14 +1145,14 @@ impl Row {
                     );
                 }
             }
-            Some(RowKind::InvariantBase | RowKind::InvariantStep)
-                if self.is_system_invariant() =>
-            {
+            Some(RowKind::InvariantBase | RowKind::InvariantStep) if self.is_system_invariant() => {
                 if !refine_form || has("ext") || has("done") || has("mem") || has("obs") {
                     return bad("a system invariant row carries the refine iface without its ext, done, obs and mem parts");
                 }
                 if parsed("K") != Some(1) || has("iinit") {
-                    return bad("the K of a system invariant row's iface is 1, and it has no iinit part");
+                    return bad(
+                        "the K of a system invariant row's iface is 1, and it has no iinit part",
+                    );
                 }
             }
             _ => {

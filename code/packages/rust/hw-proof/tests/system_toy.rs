@@ -48,8 +48,8 @@ use hnl_aig::Port;
 use hw_proof::{
     prove, prove_system, rung_of, rungs, AbsMap, BvDomain, Claim, Code, Control, ControlScope,
     Failure, FieldDef, Form, Limits, Machine, NetlistSystem, Pred, Refinement, Replay, Row,
-    RowKind, Rung, Spec, SpecIo, SpecOut, SystemDescription, SystemIdentity, SystemRules, Transition, TransitionParts,
-    TransitionSystem,
+    RowKind, Rung, Spec, SpecIo, SpecOut, SystemDescription, SystemIdentity, SystemRules,
+    Transition, TransitionParts, TransitionSystem,
 };
 
 // ----------------------------------------------------------------- the machine --
@@ -751,7 +751,11 @@ fn a_claim_that_states_what_a_system_with_no_reset_pin_cannot_have_is_refused() 
     // A constant-true Inv conjunct: no sabotage of the system can make its rows fail, so
     // the rows would be vacuous and the claim is refused.
     let r = refinement(&m, 2, &p0, &vok).inv(&one);
-    finding(prove_system(&claim(&r), &toy, &lim), Code::Hw06, "no control");
+    finding(
+        prove_system(&claim(&r), &toy, &lim),
+        Code::Hw06,
+        "no control",
+    );
 
     // Citations: a netlist claim's inv and reset ids.
     let r = refinement(&m, 2, &p0, &vok);
@@ -1377,7 +1381,10 @@ fn a_described_system_carries_the_warrant_labels_and_iface_parts() {
         } else {
             "shared=alu_add+carry"
         };
-        assert!(iface.contains("impl=ToyImpl,spec=ToySpec,layout="), "{iface}");
+        assert!(
+            iface.contains("impl=ToyImpl,spec=ToySpec,layout="),
+            "{iface}"
+        );
         assert!(iface.contains("inv=none"), "{iface}");
         assert!(iface.ends_with(tail), "{iface}");
         row.render().unwrap();

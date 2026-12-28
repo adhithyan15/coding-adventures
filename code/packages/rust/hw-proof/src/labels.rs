@@ -62,7 +62,8 @@ pub const LABEL_WARRANT_OBSERVED: &str = "step refinement of a Warrant machine t
 pub const LABEL_WARRANT_NO_OUT: &str = "correct given supplied inputs: next state only, no outputs observed; not a statement about any netlist; not a basis for gate.isa-equivalence";
 
 const SHARED_HEAD: &str = "; implementation and specification share model text (";
-const SHARED_TAIL: &str = "): the semantics of the shared models rest on the lock-step test (tested), not on this claim";
+const SHARED_TAIL: &str =
+    "): the semantics of the shared models rest on the lock-step test (tested), not on this claim";
 
 /// The label of a Warrant `refine` row (VER04y 7.5): one of the two above, plus the
 /// shared-text sentence when `shared` (the models both `step`s call) is not empty.
@@ -98,8 +99,7 @@ pub fn is_warrant_label(label: &str) -> bool {
                 .and_then(|r| r.strip_suffix(SHARED_TAIL))
                 .is_some_and(|names| {
                     names.split(", ").all(|n| {
-                        !n.is_empty()
-                            && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                        !n.is_empty() && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
                     })
                 }),
             None => false,

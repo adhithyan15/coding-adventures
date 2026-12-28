@@ -106,8 +106,7 @@ use crate::eval::{broadcast, io_lanes, one_bit_lanes, port_map};
 use crate::induct::{cone_inputs_within, eval_pred, instantiate_both, io_over, Point, Template};
 use crate::labels::{
     label_warrant, CollapseReason, LABEL_INDUCTION_SYSTEM, LABEL_INIT_SYSTEM, LABEL_REFINE_NO_OBS,
-    LABEL_REFINE_OBS, LABEL_REFINE_SYSTEM,
-    LABEL_REFINE_WRAPPED, LABEL_SAT_DRAT,
+    LABEL_REFINE_OBS, LABEL_REFINE_SYSTEM, LABEL_REFINE_WRAPPED, LABEL_SAT_DRAT,
 };
 use crate::limits::Limits;
 use crate::miter::{
@@ -121,9 +120,8 @@ use crate::solve::{
     judge, model_satisfies, propagation_refutes, solve_cnf, Evidence, Judged, Verdict,
 };
 use crate::system::{
-    SystemDescription,
-    ClockRun, Control, ControlScope, CutShape, Form, NetlistSystem, SystemIdentity, Transition,
-    TransitionSystem,
+    ClockRun, Control, ControlScope, CutShape, Form, NetlistSystem, SystemDescription,
+    SystemIdentity, Transition, TransitionSystem,
 };
 use bit_blaster::aig::{Aig, Edge, Node};
 use bit_blaster::bv::BitVec;
@@ -1147,12 +1145,22 @@ pub(crate) enum RMode {
     /// still the real one, and on a netlist that passed the obligation none can be violated,
     /// so the model of a SAT control is a model of the flipped conjunct.
     Flip(usize),
+    /// Conjunct `j` alone: used only to say WHICH part of a refuted obligation failed.
+    Only(usize),
 }
 
 impl RMode {
     /// Whether the conjunct at position `i` of the list is the flipped one.
     fn flips(self, i: usize) -> bool {
         self == RMode::Flip(i)
+    }
+
+    /// The violations `Bad` is made of, out of the list of one per conjunct.
+    fn picked(self, all: Vec<BitVec>) -> Vec<BitVec> {
+        match self {
+            RMode::Only(j) => all.into_iter().skip(j).take(1).collect(),
+            RMode::Real | RMode::Flip(_) => all,
+        }
     }
 }
 
@@ -1903,7 +1911,7 @@ impl Rb {
                 .enumerate()
                 .map(|(i, &c)| refine_conj_bad(&mut sym, &frame, &g, c, mode.flips(i)))
                 .collect();
-            one(&or_all(&mut sym, &all), "Bad")?
+            one(&or_all(&mut sym, &mode.picked(all)), "Bad")?
         } else if form == Form::Init {
             // The `init` row (VER04y 6.1): for all s with I.init(s), Boundary(s) and A.init(abs s)
             // and A.inv(abs s). No clock is run and no input is read: the one constraint is the
@@ -1930,7 +1938,7 @@ impl Rb {
                 .enumerate()
                 .map(|(i, &c)| state_conj_bad(&mut sym, &frame, 0, c, mode.flips(i)))
                 .collect();
-            one(&or_all(&mut sym, &all), "Bad")?
+            one(&or_all(&mut sym, &mode.picked(all)), "Bad")?
         } else if matches!(form, Form::InvBase | Form::InvStep) {
             // VER04y 6.1 (1). Base: for all s with I.init(s), Inv(s). Step: for all s, i with
             // Inv(s), Inv(step(s, i)). Neither reads `Boundary`: `Inv` holds at every clock.
@@ -1963,7 +1971,7 @@ impl Rb {
                 .enumerate()
                 .map(|(i, &c)| state_conj_bad(&mut sym, &frame, at, c, mode.flips(i)))
                 .collect();
-            one(&or_all(&mut sym, &all), "Bad")?
+            one(&or_all(&mut sym, &mode.picked(all)), "Bad")?
         } else {
             constraints.extend(env_first.iter().copied());
             constraints.push(rst0);
@@ -1989,7 +1997,7 @@ impl Rb {
                 .enumerate()
                 .map(|(i, &c)| state_conj_bad(&mut sym, &frame, 1, c, mode.flips(i)))
                 .collect();
-            one(&or_all(&mut sym, &all), "Bad")?
+            one(&or_all(&mut sym, &mode.picked(all)), "Bad")?
         };
         domain_ok(&sym, sym_id)?;
         // (Every growth of the graph is checked against the budget as it happens: by the
@@ -2587,6 +2595,37 @@ fn counterexample(
     }))
 }
 
+/// A refuted obligation of a system with no reset pin, narrowed to the first of its parts that
+/// fails alone, in the order (a), (b), (b'), (c), (d), (e). The solver's first model of the
+/// whole obligation may break only a later part (from a state an earlier part would have
+/// refused), so the earlier one, which is nearer the cause, would go unsaid.
+///
+/// `None`: say what the whole obligation's model says (a netlist claim, whose messages are
+/// unchanged; or a part that could not be decided on its own). Run only after a refutation.
+fn first_failing_part(ctx: &Ctx<'_, '_>, row_id: &str) -> Option<Failure> {
+    if ctx.sys.rules().requires_reset {
+        return None;
+    }
+    for j in 0..ctx.conjs.len() {
+        let rb = Rb::build(
+            ctx.rf,
+            ctx.plan,
+            ctx.form,
+            ctx.sys.transition(),
+            RMode::Only(j),
+            ctx.limits,
+        )
+        .ok()?;
+        let enc = rb.encode();
+        check_checker_size(&enc.cnf).ok()?;
+        let out = solve_cnf(&enc.cnf, ctx.limits.max_conflicts, true);
+        if let Judged::Model(model) = judge(&enc.cnf, &out, ctx.limits).ok()? {
+            return Some(counterexample(ctx, &rb, &enc, &model, row_id));
+        }
+    }
+    None
+}
+
 /// One control attempt on `sys` (the original system, or a sabotaged copy of it) read as
 /// `mode`. `Ok(None)`: UNSAT (a survivor, proof checked). `Ok(Some)`: SAT and every replay
 /// passed.
@@ -2624,6 +2663,7 @@ fn attempt(
     let said = match mode {
         RMode::Real => conc.real.iter().any(|&b| b),
         RMode::Flip(j) => conc.flipped.get(j).copied().unwrap_or(false),
+        RMode::Only(j) => conc.real.get(j).copied().unwrap_or(false),
     };
     if !(conc.holds(ctx.form) & holds & said & bad) {
         return Err(hw(
@@ -2738,7 +2778,10 @@ fn run_obligation(ctx: &Ctx<'_, '_>, row_id: &str) -> Result<ObOut, Failure> {
     let out = solve_cnf(&enc.cnf, ctx.limits.max_conflicts, true);
     let evidence = match judge(&enc.cnf, &out, ctx.limits)? {
         Judged::Holds(ev) => ev,
-        Judged::Model(model) => return Err(counterexample(ctx, &rb, &enc, &model, row_id)),
+        Judged::Model(model) => {
+            return Err(first_failing_part(ctx, row_id)
+                .unwrap_or_else(|| counterexample(ctx, &rb, &enc, &model, row_id)))
+        }
     };
     let dimacs = write_dimacs(&enc.cnf);
     // A `Bad` that folded to the constant false is reported as such (VER18 6.6), as `prove`
@@ -3254,10 +3297,16 @@ pub(crate) fn prove_over(
 
 /// The names a system puts in its rows are tokens: they cannot forge a part of the `iface`.
 fn description_grammar(d: &SystemDescription) -> Result<(), Failure> {
-    for name in [&d.impl_machine, &d.spec_machine].into_iter().chain(&d.shared) {
+    for name in [&d.impl_machine, &d.spec_machine]
+        .into_iter()
+        .chain(&d.shared)
+    {
         id_token("a machine or model name", name)?;
         if name.contains(['.', '/', '-']) {
-            return Err(hw(Code::Hw10, "a machine or model name is not an identifier"));
+            return Err(hw(
+                Code::Hw10,
+                "a machine or model name is not an identifier",
+            ));
         }
     }
     let hex = d.layout.len() == 64
