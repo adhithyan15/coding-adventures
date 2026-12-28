@@ -392,6 +392,15 @@ reordered field changes the row (the VER18 5.5 conjunct-digest pattern).
 5. **Differential.** Slice 5 compares the evaluator with the `bit-blaster` backend and the
    wiring-only backend. The `Concrete` and `Symbolic` domains of section 14 need
    `hw-proof` and arrive with slice 6b.
+6. **For slice 6b.** `lower_flat` does not check `max_input_bits` (the caller creates the
+   inputs), so 6b must apply the limit itself on that path. A parameter may be named
+   `result`, the name of the scalar output port, so 6b must not merge input and output
+   ports by name. The 1024-leaf-bit ceiling covers intermediates: with a state near it, an
+   intermediate aggregate containing that state (a pair of it and anything) is W0812. The
+   `Concrete` and `Symbolic` differential legs are deferred to 6b.
+7. **Work per leaf.** An aggregate `==` or `if` costs one node unit per leaf besides its
+   node, charged by the lowering whatever the backend. (The `validate(profile)` of item 4
+   is the caller's pre-check; `blast_model` always validates again with `file.profile`.)
 
 ### 3.7 The evaluator side
 
