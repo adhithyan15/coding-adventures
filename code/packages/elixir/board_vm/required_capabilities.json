@@ -4,6 +4,18 @@
   "package": "elixir/board_vm",
   "capabilities": [
     {
+      "category": "ffi",
+      "action": "load",
+      "target": "board_vm_native",
+      "justification": "Native's @on_load loads the package's own NIF, priv/board_vm_native.so, built from native/board_vm_native over the shared Rust Board VM crates. Only that one library, by its fixed path in this application's priv directory."
+    },
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "board_vm_native",
+      "justification": "The NIF owns the bytes: bytecode assembly, decoding and validation, BVM01 frame encoding and decoding, and the virtual board (board-vm-device on a recording HAL). Its 13 functions take bounded terms, catch every Rust panic and return values; long calls run on dirty CPU schedulers."
+    },
+    {
       "category": "net",
       "action": "connect",
       "target": "*:*",
@@ -40,5 +52,5 @@
       "justification": "A test compiles the README's marked examples so they stay runnable."
     }
   ],
-  "justification": "A Board VM SDK whose core is pure computation over binaries. Host authority is confined to the TCP transport adapter, which the consumer injects into a Board at the application boundary, and to test fixtures and a loopback test server. No process, environment or native-code access; no serial device is opened."
+  "justification": "A Board VM SDK whose bytes are owned by the shared Rust Board VM crates, reached through the package's own NIF (ffi load/call of board_vm_native only). The Rust side is pure computation over bounded inputs: it opens no files, sockets or devices, and its virtual board touches no pins. Host authority is otherwise confined to the TCP transport adapter, which the consumer injects into a Board at the application boundary, and to test fixtures and a loopback test server. No process or environment access; no serial device is opened."
 }

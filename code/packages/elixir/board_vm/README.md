@@ -3,8 +3,13 @@
 Drive microcontrollers from Elixir or Erlang with ordinary BEAM tools. A
 board is a supervised process. A program is a function in your module,
 checked when the module compiles. Results come back as `{:ok, _}` and
-`{:error, _}` tuples you pattern match on. The package is plain Elixir: no
-NIF, no port program, no Rust.
+`{:error, _}` tuples you pattern match on.
+
+There is one Board VM, and it is written in Rust. This package reaches it
+through a NIF built on the shared Rust crates, so the bytecode the DSL
+emits, the frames a `Board` sends and the virtual board the tests run on
+are all the same code an ESP32 runs. Elixir keeps what the BEAM is good at:
+the API, the compile-time DSL, supervision and errors you can match on.
 
 Spec: [BVM04g](../../../specs/BVM04g-elixir-board-vm-sdk.md).
 
@@ -78,7 +83,10 @@ leaves the host. If the cable drops, a bit flips or the board resets, the
 board process crashes. Its supervisor then reconnects and handshakes again,
 the way an OTP developer expects. The failure policy is described below.
 
-The same calls work against the virtual board, which is how the tests run:
+The same calls work against the virtual board, which is how the tests run.
+The virtual board is the Rust firmware's own dispatcher (`board-vm-device`)
+and interpreter (`board-vm-runtime`) on a HAL that records pin activity
+instead of touching pins:
 
 <!-- readme-test -->
 ```elixir
@@ -238,62 +246,124 @@ why. The owner asked for this list as a finding.
   :handle_not_found}`) next to its number. A code this SDK does not know
   becomes `:unknown`.
 
-## Why this package exists: any language can do this
+## Who owns what
 
-Board VM lets a microcontroller run small programs it receives over a wire.
-The first host libraries were written in Rust, so it is natural to assume
-that driving a board means linking that Rust code. This package shows that
-assumption is wrong. A board understands only two things, and both are
-documented byte formats:
-
-1. **BVM1 bytecode** ([BVM02](../../../specs/BVM02-board-vm-bytecode-ir.md)): the
-   program. It is a short header and one-byte opcodes with little-endian
-   operands.
-2. **The BVM01 wire protocol**
-   ([BVM01](../../../specs/BVM01-board-vm-protocol.md)): framed request and
-   reply messages. Each one is a small header, a payload and a CRC-16, sent
-   COBS-encoded with a zero byte at the end.
-
-Any language that can build a byte string and open a byte stream can drive a
-Board VM board. Erlang's binaries and pattern matching are a very good fit,
-and the whole stack here is about 4,800 lines of literate Elixir, explanations included.
-
-## How a language without a hardware story drives a board
-
-These are the steps for any language. This package does each one, and the
-module that does it is named so you can read it as a worked example.
-
-| Step | What you write | Here |
+| Concern | Owner | Here |
 |---|---|---|
-| 1. Encode instructions | One function per opcode: `push_u8 n` → `<<0x12, n>>` | `Op` |
-| 2. Wrap a module | `"BVM1"`, version, flags, max stack, then length-prefixed code and constants | `Bvm1` |
-| 3. Check it like the board will | The validator: stack depths, locals, capabilities, jump targets | `Validator` |
-| 4. Frame a message | Header + payload + CRC-16, then COBS + `0x00` | `Frame`, `Cobs`, `Crc`, `Uleb128` |
-| 5. Talk | HELLO, CAPS_QUERY, PROGRAM_BEGIN/CHUNK/END, RUN, and read each reply | `Session` |
-| 6. Move bytes | Anything that carries bytes both ways: TCP, a serial port, a pipe | `Transport` |
+| Encoding instructions, assembling, decoding modules | Rust: `board-vm-asm`, `board-vm-ir` | `Asm` (labels by name), `Native` |
+| Validating a module like a board does | Rust: `board-vm-ir` | `Asm.validate/3` |
+| Stack effects, capability ids and descriptors | Rust: `board-vm-ir`, `board-vm-language-core` | `Capability` (names for the DSL) |
+| Framing: header, payload, CRC-16, COBS | Rust: `board-vm-protocol`, `board-vm-host` | `Session`, `Native` |
+| Running programs (the virtual board) | Rust: `board-vm-device`, `board-vm-runtime` | `Sim`, `simulate/2` |
+| Reply admission (ids, types, echoes) | Elixir | `Session` |
+| The DSL, typo-safe errors, supervision, transports | Elixir | `Dsl`, `Board`, `Transport` |
 
-The shared conformance corpus in
-[`code/fixtures/board-vm/protocol/v1`](../../../fixtures/board-vm/protocol/v1)
-was written by an independent Python reference. It tells you when your codec
-is right, whatever language it is in. This package passes all of it,
-byte-exact, and no Rust is involved.
+Elixir never builds or parses a frame or a module byte by byte. It asks
+Rust, and Rust reports what it built: a request comes back with its wire
+bytes, the echo the board must send, and its payload length. That last one
+is how `Session.program_chunk/5` sizes upload chunks to a board's frame
+limit without knowing the payload layout.
+
+### The NIF's three promises
+
+`CodingAdventures.BoardVm.Native` has 13 functions. Each one keeps these:
+
+1. **Bad input is an `ArgumentError`, never a crash.** Every argument is
+   type- and range-checked before Rust sees it, and every input is bounded:
+   65,536 instructions, a 1 MiB module, 70,000 wire bytes, 65,536 callable
+   ids. An integer out of range is refused, not truncated. The Elixir API
+   above `Native` turns these into values where a caller could pass a typo
+   (`Session.request/2` returns `{:error, {:bad_request, request}}`).
+2. **A Rust panic is a value.** Every call runs inside `catch_unwind`, so a
+   panic returns `{:error, :native_panic}` and the BEAM carries on. A
+   virtual board that panicked while locked answers `{:error,
+   :sim_poisoned}` from then on; other boards are unaffected.
+3. **Long calls run on dirty schedulers.** Assembling, validating,
+   decoding, and every virtual-board exchange run on dirty CPU schedulers.
+   The tests measure this with `:erlang.statistics(:scheduler_wall_time)`.
+   A 4-million-instruction run spends 98.6% of its time on dirty
+   schedulers, and an Elixir loop of the same length serves as a negative
+   control.
+
+Each virtual board is a NIF resource, freed when nothing holds it. One
+board serves concurrent callers behind a mutex.
+
+## What the native route changed
+
+These are the places where going native forced a design change that shows
+from Elixir:
+
+1. **The virtual board is `board-vm-device`, not `board-vm-loopback`.** The
+   loopback's RUN_REPORT always says `return_count: 0`, and it keeps only
+   128 events per exchange. The device is what boards ship.
+2. **`ping/1` has no nonce.** The shared Rust host builds only the empty
+   PING, and this SDK sends only frames Rust builds. The request id already
+   ties the PONG to the PING. Passing `nonce:` is `{:error,
+   {:unknown_option, :nonce}}`.
+3. **The virtual board's limits are fixed at compile time:** 4,096 program
+   bytes, 32 stack values, 8 handles, GPIO and time only. `board-vm-device`
+   takes them as const generics.
+4. **Reply admission stays in Elixir.** Rust has the admission rules only
+   inside `board-vm-client`'s blocking exchange, which owns the transport.
+   A `Board` owns its transport, so it applies the rules itself, to fields
+   Rust decoded.
+5. **The stream decoder stays in Elixir.** Cutting a byte stream at `0x00`
+   is I/O buffering, and it bounds what a peer can make the host hold.
+6. **Upload echoes are compared to what Rust says the board must send**
+   (`expect`). Chunk echoes are compared by length.
+7. **`simulate/2` takes `inputs: %{pin => high?}` instead of a
+   `read_level` callback.** A NIF cannot call back into the BEAM in the
+   middle of a run.
+8. **Upload chunks are sized by measurement.** Elixir no longer knows the
+   PROGRAM_CHUNK layout, so it asks Rust for the payload length of a
+   candidate chunk and grows or shrinks it. The result is the largest chunk
+   that fits, checked over every frame size from 0 to 20,000.
+9. **`Native.encode_frame/4` was added** for vendor message types and for
+   tests that need frames no host would send.
+10. **A malformed reply body keeps its header.** `decode_response` returns
+    `{:malformed, reason}` as the body, so admission can still apply
+    BVM01's order: id first, then type, then body.
+11. **Background runs need `Sim.poll/2`.** The device runs a background
+    program in slices, so the virtual board's clock is the caller's.
+12. **The fake link corrupts a COBS data byte** instead of re-framing a
+    damaged frame, because there is no Elixir COBS encoder to do it with.
+13. **A RUN above the virtual board's budget cap is refused without a
+    reply**, as the device's admission does. The exchange result lists it
+    under `refused`.
+14. **Pull-up pins read high on the virtual board** unless an input sets
+    them. With that change, the BVM20 workloads reproduce the Rust VM
+    traces exactly.
+
+Two findings about the Rust side came out of the property tests:
+
+- **Every runtime fault is the same error on the wire.** The device sends
+  INVALID_PROGRAM (`0x0200`) with the message "runtime rejected program"
+  for a stack underflow, a stack overflow and a type mismatch alike. Only
+  the bytecode offset tells them apart. A background run's poll does keep
+  the kind (`{:runtime, :stack_underflow, ip}`), and the tests check that
+  both paths agree on the offset.
+- **The validator does not promise a fault-free run.** It checks a module
+  in one linear pass. A loop that drops more than it pushes validates and
+  then underflows on its second trip. The property test allows exactly
+  this class of fault and no other.
 
 ## Layers
 
 ```
   your code ──► DSL (program :blink do ... end) ──► BVM1 bytes at compile time
-                       │
+                       │                               (Asm → NIF → board-vm-asm)
                        ▼
   Board (GenServer, one per board) ◄── BoardSupervisor (restart, escalate)
-      │  validates locally against the board's CAPS_REPORT
+      │  validates locally against the board's CAPS_REPORT (NIF → board-vm-ir)
       ▼
-  Session (request ids, reply admission) ── Frame / Payload / COBS / CRC
+  Session (request ids, reply admission) ── NIF → board-vm-host, -protocol
       │
       ▼
   Transport behaviour ─┬─ Transport.Tcp  (:gen_tcp)
                        └─ Transport.Fake (virtual board + fault plan, for tests)
-
-  Sim + Sim.Machine — a virtual board: the BVM01 endpoint and the interpreter
+                                │
+                                ▼
+  Sim: a virtual board. NIF → board-vm-device + board-vm-runtime, recording HAL
 ```
 
 ## From Erlang
@@ -340,45 +410,76 @@ answered, and crash when the link's state is ambiguous.
 ## Testing
 
 ```bash
-mix deps.get && mix test --cover
+cd native/board_vm_native && cargo build --release
+cp target/release/libboard_vm_native.dylib ../../priv/board_vm_native.so   # .so on Linux
+cd ../.. && mix deps.get && mix test --cover
 ```
 
-The suite has 344 tests and 7 doctests, and covers 98% of the library's lines:
+`BUILD` and `BUILD_windows` do the same. The suite has 266 tests and 7
+doctests.
 
-- **Shared corpus.** All of BVM09: 150 frame and payload vectors, 10 reply
-  admission rows, and 13 PING-session rows. The nine endpoint rows run
-  against the virtual board and are compared byte for byte.
+- **Coverage.** The Elixir library is at 96.7% of its lines. `Native` is
+  left out because its function bodies are stubs that the NIF replaces when
+  the module loads, so no test can run them. To cover the Rust behind it,
+  the NIF crate is built with `-C instrument-coverage` and the same suite
+  runs against it. The crate's own lines (1,175, in `src/`) are 95.5%
+  covered. What is missed is mostly exhaustive error-mapping arms that no
+  entry point can reach: errors from encoders given buffers that are always
+  large enough, and the load-failure path.
+- **Shared corpus.** All of BVM09 runs through Rust: 59 wire vectors from
+  `frames.tsv` through `decode_response` and `encode_frame`, 10 reply
+  admission rows, and the PING session's nine endpoint rows against the
+  virtual board, byte for byte.
 - **BVM20 golden workloads.** The DSL output is byte-identical to the Rust
-  `board-vm-asm` output (`test/fixtures/bvm20/golden.tsv`, with provenance).
-  The Rust VM traces are reproduced event for event, with the same
-  instruction counts, and a plain-Elixir oracle model agrees.
+  `board-vm-asm` output (`test/fixtures/bvm20/golden.tsv`, with
+  provenance). Run on the virtual board, the workloads reproduce the Rust
+  VM traces event for event, with the same instruction counts. A
+  plain-Elixir oracle agrees, so a bug in the one VM would still show.
 - **Properties.** These use the lane's own engine, `test_bootstrap`:
-  - encodings and framing round-trip;
-  - one flipped bit is always caught;
+  - what the assembler accepts disassembles to exactly what went in;
+  - frames round-trip through Rust, and one flipped bit is never accepted
+    unchanged;
+  - upload chunks are the largest that fit, at any offset and frame size;
   - a validated module never faults on bytecode or capabilities;
   - random DSL arithmetic matches Elixir arithmetic modulo 2^32.
-- **Fuzzing.** Also with `test_bootstrap`. It covers the wire decoder and
-  every payload decoder, module parse, validate and execute, the virtual
-  board endpoint, and the stream decoder's bound. Negative controls confirmed
-  that both engines fail closed.
+- **Fuzzing.** Also with `test_bootstrap`. Random bytes go to
+  `decode_response` (and on to admission), to `decode_module` and
+  `validate`, which must agree, and into a virtual board's stream, which
+  must stay usable. Random terms go to `assemble`. The stream decoder's
+  bound is checked too. Negative controls confirm the engines fail closed.
+- **The NIF's promises.** Every NIF, in every argument position, is given
+  a matrix of wrong terms: pids, references, funs, improper lists,
+  oversized binaries, integers just past each range. The result must be an
+  `ArgumentError` and nothing else; a classifier that is itself tested on
+  negative controls decides this. Panics are injected through two probes,
+  one of which panics while holding a board's lock. 5,000 boards are
+  created and dropped, 64 processes share one board, and a ticker process
+  must keep its schedule while a 60-million-instruction run is in progress.
+- **Foreground against background.** Each kind of return value and several
+  runtime faults run both ways; the reports must agree.
 - **Faults from above.** Typos, missing capabilities, type errors and
-  resource limits are compile errors. Unrunnable modules are refused locally.
+  resource limits are compile errors. Unknown options are refused, not
+  ignored. Unrunnable modules are refused locally.
 - **Faults from below.** Drop, corrupt, reset, line noise, duplicate, stray
   and forged replies, with supervisor restart and escalation. A loopback TCP
   server tests trickled bytes, silence, a closed connection and a flood.
-- **Erlang interop.** An Erlang module assembles, uploads and runs a program.
+- **Erlang interop.** An Erlang module assembles, uploads and runs a
+  program, and frames a message through the NIF.
 
 Nothing is monkey patched ([CI-S16](../../../specs/CI-S16-no-monkey-patching.md)).
-Transports are injected, and faults are data passed to the fake link.
+Transports are injected, faults are data passed to the fake link, and the
+panic probes are NIF functions of their own.
 
 ## Gaps
 
-- **No serial transport.** The BEAM has no portable serial API. A serial
-  port needs either a NIF or a port driver (for example `circuits_uart`),
-  and this package rules out both. Bytes can still reach a USB board through
-  any byte pipe that implements the four-function `Transport` behaviour:
-  `connect`, `send_frame`, `recv_frame` and `close`. A serial-to-TCP bridge
-  is one example.
+- **No serial transport yet.** The BEAM has no portable serial API. With
+  a NIF in place, a serial transport over the Rust host's port code is a
+  natural next step, but it opens devices, so it waits for the owner's go.
+  Bytes can still reach a USB board through any byte pipe that implements
+  the four-function `Transport` behaviour: `connect`, `send_frame`,
+  `recv_frame` and `close`. A serial-to-TCP bridge is one example.
+- **The virtual board is fixed in size and offers GPIO and time only.**
+  Its limits are const generics in `board-vm-device`.
 - **No TCP board server in Rust yet.** BVMS-63c is spec-only. This package
   tests `Transport.Tcp` against its own loopback virtual board instead.
 - **Network capabilities are not in the DSL.** `0x3A`–`0x50` have stack
@@ -387,5 +488,8 @@ Transports are injected, and faults are data passed to the fake link.
 ## Where it fits
 
 It is a sibling of the Rust, TypeScript, Ruby, Java and C# Board VM packages,
-and shares their fixtures. It depends on nothing outside the BEAM. Its only
-test dependency is `../test_bootstrap`.
+and shares their fixtures. Its native extension depends on
+`../../rust/erl-nif-bridge` and the Board VM crates in `../../rust`
+(`board-vm-asm`, `-device`, `-host`, `-ir`, `-language-core`, `-protocol`,
+`-runtime`). It adds no Hex dependency; its only test dependency is
+`../test_bootstrap`.
