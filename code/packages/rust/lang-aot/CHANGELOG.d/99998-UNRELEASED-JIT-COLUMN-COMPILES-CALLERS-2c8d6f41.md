@@ -8,3 +8,9 @@
   `..._run_with_only_main_interpreted_by_the_jit`.
 - The Nib ledger's JIT column is regenerated: 281 cells pass compiled (201
   before), 51 are partial (113) and 73 interpreted (91).
+- Three of those cells (`audit-static-counter-matrix-style`,
+  `audit-static-init-nonzero-in-callee-first-fn` and
+  `spec-n6-evaluation-order-01`) moved from interpreted to partial-jit after
+  the rest, and the ledger recorded before them was stale: in each, the callee
+  returns a `u8` static whose only stores are `Int`, so the result is
+  `KIND_INT` and `main` compiles.
