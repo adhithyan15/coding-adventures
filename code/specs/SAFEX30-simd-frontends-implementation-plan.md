@@ -40,6 +40,26 @@ require a later design/implementation work item under the umbrella issue.
 It is not an exit gate for the current CPU milestones and no GPU executor is
 implied by reference selection or VM instruction inspection.
 
+### 1.1 Delivery priority: portable CPU and frontend parity first
+
+The owner prioritizes portable CPU execution, unchanged-source frontend profiles
+and regex conformance before releasing optional CPU SIMD; GPU follows those CPU
+milestones. Existing experimental vector/shortcut branches may retain evidence
+without being released. The dependency diagram permits this ordering; it does
+not require SIMD before a frontend can run. Establish the supported semantics,
+refusals and CPU baseline for SafeX/regex, Pomsky and Rosie before expanding
+accelerated eligibility. Coverage means the named profile, not full upstream
+compatibility. Performance targets do not replace conformance or justify a
+known regression.
+
+A later GPU handoff must bind source/artifact identities, hardware and driver,
+backend/profile, commands and retained raw outputs. Compare end-to-end costs
+(including submission, synchronization and any transfers) with device-only
+execution. Shared/unified memory can avoid explicit transfer copies but does
+not remove synchronization, dispatch or bandwidth costs. Memory-domain/lifetime
+interfaces must distinguish host/shared/device ownership; no GPU implementation
+or new host authority is introduced by this priority amendment.
+
 ## 2. Milestones and PR boundaries
 
 | Milestone | Small delivery slices | Exit evidence |

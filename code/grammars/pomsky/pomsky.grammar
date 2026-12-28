@@ -1,0 +1,3 @@
+# Pomsky P0a: syntax only. No grouping/branch/repetition semantics are inferred.
+source = literal { literal } ;
+literal = RAW_TEXT | COOKED_TEXT ;
