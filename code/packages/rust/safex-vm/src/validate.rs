@@ -774,7 +774,10 @@ mod tests {
                 ..Limits::default()
             };
             assert!(validate(&pattern, &limits).is_ok());
-            let short = Limits { max_compile_steps: need - 1, ..limits };
+            let short = Limits {
+                max_compile_steps: need - 1,
+                ..limits
+            };
             let error = validate(&pattern, &short).unwrap_err();
             assert_eq!(error.id, DiagnosticId::CompileLimit);
             // A charged trie fails at the final aggregate check; a single
@@ -801,7 +804,10 @@ mod tests {
         let mut ir = Ir::new();
         let root = ir.choice(&[NodeId(99)]);
         let pattern = ir.finish(root, Extent::Search);
-        let limits = Limits { max_compile_steps: 0, ..Limits::default() };
+        let limits = Limits {
+            max_compile_steps: 0,
+            ..Limits::default()
+        };
         let error = validate(&pattern, &limits).unwrap_err();
         assert_eq!(error.id, DiagnosticId::MalformedIr);
         assert!(error.span.is_none());

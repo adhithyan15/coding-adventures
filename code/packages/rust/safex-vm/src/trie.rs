@@ -301,7 +301,10 @@ mod tests {
                 }
                 let mut visits = 0;
                 let stream = words.iter().copied().inspect(|_| visits += 1);
-                assert_eq!(construction_cost(stream), Some(allocated_choice_price(&words)));
+                assert_eq!(
+                    construction_cost(stream),
+                    Some(allocated_choice_price(&words))
+                );
                 assert_eq!(visits, words.len());
                 cases += 1;
             }
@@ -315,12 +318,26 @@ mod tests {
         let mut deduplicated = duplicates.to_vec();
         deduplicated.sort_unstable();
         deduplicated.dedup();
-        assert_ne!(allocated_choice_price(&duplicates), allocated_choice_price(&deduplicated));
+        assert_ne!(
+            allocated_choice_price(&duplicates),
+            allocated_choice_price(&deduplicated)
+        );
         let empty_words = ["", ""];
-        let filtered: Vec<_> = empty_words.iter().copied().filter(|w| !w.is_empty()).collect();
-        assert_ne!(allocated_choice_price(&empty_words), allocated_choice_price(&filtered));
+        let filtered: Vec<_> = empty_words
+            .iter()
+            .copied()
+            .filter(|w| !w.is_empty())
+            .collect();
+        assert_ne!(
+            allocated_choice_price(&empty_words),
+            allocated_choice_price(&filtered)
+        );
         let unicode = ["é", "😀"];
-        let wrong_scalar_price = unicode.iter().map(|w| w.chars().count() as u64).sum::<u64>() + 6;
+        let wrong_scalar_price = unicode
+            .iter()
+            .map(|w| w.chars().count() as u64)
+            .sum::<u64>()
+            + 6;
         assert_ne!(allocated_choice_price(&unicode), wrong_scalar_price);
     }
 
