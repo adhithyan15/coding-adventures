@@ -1304,12 +1304,27 @@ ${depsJSON}
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@vitejs/plugin-react": "^4.3.4",
-    "electron": "^34.3.0",
-    "electron-builder": "^25.1.8",
+    "electron": "^43.10.1",
+    "electron-builder": "^26.15.3",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "typescript": "^5.0.0",
     "vite": "^6.4.1"
+  },
+  "overrides": {
+    "cross-spawn@>=7.0.0 <7.1.2": "^7.1.2",
+    "minimatch@>=7.0.0 <11.0.10": "^11.0.10",
+    "semver@~7.7.3": "^7.8.6",
+    "tar": "^8.0.4",
+    "@electron/universal": {
+      "minimatch": "^11.0.10",
+      "@electron/asar": {
+        "minimatch": "^3.1.5"
+      },
+      "dir-compare": {
+        "minimatch": "^3.1.5"
+      }
+    }
   },
   "build": {
     "appId": "com.coding-adventures.${pkgName}",

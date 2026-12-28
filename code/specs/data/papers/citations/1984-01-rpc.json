@@ -1,0 +1,25 @@
+{
+  "paper": "birrell-nelson-implementing-rpc-1984",
+  "title": "Implementing Remote Procedure Calls",
+  "authors": ["Andrew D. Birrell", "Bruce Jay Nelson"],
+  "venue": "ACM Transactions on Computer Systems",
+  "volume": 2,
+  "issue": 1,
+  "date": "1984-02",
+  "pages": [39, 59],
+  "doi": "10.1145/2080.357392",
+  "source_urls": {
+    "doi": "https://doi.org/10.1145/2080.357392",
+    "crossref": "https://api.crossref.org/works/10.1145/2080.357392",
+    "michigan_course_copy": "https://web.eecs.umich.edu/~mosharaf/Readings/RPC.pdf",
+    "wisconsin_course_copy": "https://pages.cs.wisc.edu/~remzi/Classes/739/Fall2017/Papers/rpc.pdf"
+  },
+  "matched_copy_identity": {
+    "bytes": 1558354,
+    "sha256": "20982d07692fd62d199e2b3357f4578250c1e05808512966a3fce2a959eed8a1",
+    "pdf_leaves": 21
+  },
+  "rights": "The ACM notice on printed page 39 (PDF leaf 1) conditions copying and reserves republication. Citation metadata only: no PDF, OCR, excerpt, transcript, transformed source, or historical claim bytes are stored.",
+  "locator_policy": "Printed pages and PDF leaves are navigation locators only. The matching-course-copy digest identifies reported public copies and is not an evidence anchor.",
+  "claims": []
+}
