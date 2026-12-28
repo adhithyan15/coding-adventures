@@ -13,6 +13,8 @@
 #![allow(clippy::too_many_arguments)]
 
 #[cfg(test)]
+mod bounding_tests;
+#[cfg(test)]
 mod classification_tests;
 mod copy_budget;
 mod depth;
@@ -4244,6 +4246,20 @@ impl BrowserDocument {
             ..Self::default()
         };
 
+        // The budget, and with it the base URL, is settled before anything is
+        // resolved, the head's links included.
+        let budget = ProjectionBudget::new(limits::DEFAULT_MAX_COPY_BYTES);
+        // A base too long to repeat into every link is reported as written but
+        // not resolved against.
+        let authored_base = (summary.base_href.clone(), summary.base_target.clone());
+        let (base_href, base_target) = projection::affordable_base(
+            &document.children,
+            authored_base.0.as_deref(),
+            authored_base.1.as_deref(),
+            &budget,
+        );
+        summary.base_href = base_href.map(ToOwned::to_owned);
+        summary.base_target = base_target.map(ToOwned::to_owned);
         if let Some(head) = head {
             collect_head_browser_facts(&head.children, &mut summary);
         }
@@ -4261,21 +4277,9 @@ impl BrowserDocument {
                 summary.global_state_descriptors.push(descriptor);
             }
         }
-        let budget = ProjectionBudget::new(limits::DEFAULT_MAX_COPY_BYTES);
         let labels = LabelIndex::new(body_children, &budget);
         let id_texts = IdTextIndex::new(body_children, &budget);
         let body_index = BodyIndex::new(body_children, &budget);
-        // A base too long to repeat into every link is reported as written but
-        // not resolved against.
-        let authored_base = (summary.base_href.clone(), summary.base_target.clone());
-        let (base_href, base_target) = projection::affordable_base(
-            body_children,
-            authored_base.0.as_deref(),
-            authored_base.1.as_deref(),
-            &budget,
-        );
-        summary.base_href = base_href.map(ToOwned::to_owned);
-        summary.base_target = base_target.map(ToOwned::to_owned);
         collect_browser_facts(body_children, &mut summary, &labels, &id_texts, &body_index);
         summary.script_execution_descriptors =
             browser_script_execution_descriptors(&summary.scripts);
@@ -4320,7 +4324,6 @@ impl BrowserDocument {
         summary.pointer_interaction_descriptors = browser_pointer_interaction_descriptors(&summary);
         summary.scroll_interaction_descriptors = browser_scroll_interaction_descriptors(&summary);
         (summary.base_href, summary.base_target) = authored_base;
-        summary.diagnostics = budget.diagnostics();
         summary.lifecycle_event_descriptors = browser_lifecycle_event_descriptors(&summary);
         summary.animation_interaction_descriptors =
             browser_animation_interaction_descriptors(&summary);
@@ -4346,6 +4349,8 @@ impl BrowserDocument {
             browser_navigation_group_descriptors(&summary.navigation_groups);
         summary.section_landmark_descriptors =
             browser_section_landmark_descriptors(&summary.section_landmarks);
+        // Last, so that a refusal by any step above is reported.
+        summary.diagnostics = budget.diagnostics();
         summary
     }
 }

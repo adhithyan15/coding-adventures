@@ -252,6 +252,9 @@ impl<'d> DatalistIndex<'d> {
 
 /// The base URL and base target a projection resolves with.
 ///
+/// `nodes` must hold every element the projection resolves, the head's
+/// included, and the answer must be had before any of them is resolved.
+///
 /// Both are written once in `<base>` and copied into every link, so their
 /// excess is charged for all the references at once. A base that does not fit
 /// is not used: relative URLs stay unresolved, which is safer than resolving
@@ -279,7 +282,7 @@ pub(crate) fn affordable_base<'a>(
             let references = match attribute.name.as_str() {
                 "href" | "src" | "action" | "formaction" | "data" | "cite" | "poster"
                 | "itemid" => 1,
-                "ping" | "srcset" | "attributionsrc" => attribute
+                "ping" | "srcset" | "imagesrcset" | "attributionsrc" => attribute
                     .value
                     .split(|c: char| c.is_ascii_whitespace() || c == ',')
                     .filter(|token| !token.is_empty())
@@ -294,12 +297,8 @@ pub(crate) fn affordable_base<'a>(
             href_cost = href_cost
                 .saturating_add(copied.saturating_sub(FREE_BYTES).saturating_mul(references));
         }
-        if matches!(
-            element.name.as_str(),
-            "a" | "area" | "form" | "button" | "input"
-        ) {
-            target_cost = target_cost.saturating_add(target_len.saturating_sub(FREE_BYTES));
-        }
+        // Any element can be a command element, which repeats the base target.
+        target_cost = target_cost.saturating_add(target_len.saturating_sub(FREE_BYTES));
     }
     // `copy` forgives `FREE_BYTES` once, which the sum can bear.
     (
