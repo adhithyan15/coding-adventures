@@ -39,7 +39,8 @@ or transitive capability certificate. No dependency, capability or default
 backend change is present.
 
 A coordinator-approved CPU0 B-A-A-B pair retained 9632 rows across 344 cells and
-52.49 seconds of native process time. It covered all six result/usage/reported
+52.49 seconds of recorded run-stage wall time (child execution plus output
+reading/parsing/grouping and bookkeeping). It covered all six result/usage/reported
 APIs, tiny and long K1 inputs, and reference class/alternation controls. Long
 result/usage scalar cells improved locally, but reported controls, tiny inputs
 and reference-only paths include regressions. Same-control drift and broad

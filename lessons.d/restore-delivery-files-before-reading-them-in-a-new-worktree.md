@@ -33,3 +33,9 @@ The new delivery's full checkout then completed cleanly. Broad checks run only
 after full materialization; any new head on the older branch needs its relevant
 full validation restored before another push. Worktree removal still waits for
 verified merge and preserved remote history.
+
+A later tiny no-checkout evidence editor populated its sparse artifact paths but
+left tracked root AGENTS.md/CLAUDE.md absent. `git status` exposed those deletions
+before staging. Restore the two exact tracked files from HEAD, then verify only
+the intended documents/manifest/lesson are changed. Initializing an index alone
+does not prove that every selected delivery file was materialized.

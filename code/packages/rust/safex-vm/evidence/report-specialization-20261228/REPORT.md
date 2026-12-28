@@ -2,7 +2,7 @@
 
 Source f156f627a8466fe034bd93b9d6d5dc7e42024af8 against main 40bd392b4f67fb31944404b062a1cf8d62d88a33. Complete functional BUILD, native preflight and finite source coverage passed as recorded in functional-qualification.json. Independent review/release readiness is separate. The initial generic-scan candidate remains HELD because fresh local timing is mixed.
 
-One coordinator-approved CPU0 B-A-A-B pair retained 9632 rows across 344 cells. Native process wall time was 52.49 seconds. All six APIs, K1 lengths 1/2/4/8/1024, hit/empty/early/long misses and reference-only class/alternation controls are included. This is a local diagnostic, not a population, significance, broad speedup or engine-rank claim.
+One coordinator-approved CPU0 B-A-A-B pair retained 9632 rows across 344 cells. Recorded run-stage wall time was 52.49 seconds, including child execution plus output reading/parsing/grouping and bookkeeping. All six APIs, K1 lengths 1/2/4/8/1024, hit/empty/early/long misses and reference-only class/alternation controls are included. This is a local diagnostic, not a population, significance, broad speedup or engine-rank claim.
 
 ## Selected scalar cells
 
