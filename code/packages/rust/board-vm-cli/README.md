@@ -99,7 +99,8 @@ ejected artifact format while owning their own HAL and startup behavior.
 
 `board-vm` prints for people. A program that wants to drive a board over pipes
 should use [`board-vm-session`](../board-vm-session/README.md), which shares
-this crate's transports through `open_hardware_transport`.
+this crate's endpoints through `open_hardware_stream` (the byte streams, on
+which it puts its own per-request deadline) and `open_hardware_transport`.
 
 ## Try it without hardware
 

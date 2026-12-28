@@ -505,8 +505,33 @@ impl<P: TimedPort> TimedPort for QuietClose<P> {
 /// The frame transport over a console-printing board's port.
 pub type ConsoleTransport<P> = StreamTransport<ConsoleFilter<QuietClose<P>>, 1024>;
 
+/// The frame transport over a stream that gets the time bound only.
+pub type BoundedTransport<S> = StreamTransport<ConsoleFilter<S>, 1024>;
+
+/// Frames over `stream` with every exchange bounded by
+/// [`Timing::exchange_limit_us`], and nothing else: no start-up HELLO, no
+/// quiet close, no console prefix. For streams that are not a serial line
+/// (a socket), where the two rules above have nothing to fix but a peer can
+/// still send one byte inside every read timeout.
+///
+/// ```text
+///  plain frame reader, 1024-byte frames, 1 s timeout:  1024 x 1 s = 17 min
+///  with the bound, 115200 baud:                          6.7 s
+/// ```
+pub fn bounded_frames<S: Read + Write>(
+    stream: S,
+    timing: &Timing,
+    clock: Micros,
+) -> BoundedTransport<S> {
+    // An empty prefix matches nothing, so only empty chunks are dropped.
+    let filter =
+        ConsoleFilter::new(stream, "").with_exchange_limit(clock, timing.exchange_limit_us());
+    StreamTransport::new(filter)
+}
+
 /// Both rules and the console filter around one open port: the transport a
-/// session uses for a board that prints on the protocol's wire.
+/// session uses for every serial port. `prefix` names the text chunks of a
+/// board that prints on the protocol's wire; an empty one drops none.
 ///
 /// A port that cannot be brought into step is still closed quietly, so one
 /// failed start does not cause the next. Every exchange on the transport is

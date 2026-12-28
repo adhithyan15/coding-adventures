@@ -909,3 +909,116 @@ fn a_start_up_message_keeps_its_hint_whatever_the_port_is_called() {
     // Control: at the old 160 characters the hint was gone.
     assert!(!worst.to_string()[..160].contains("unplugging"));
 }
+
+// ----- The same bound without --console-prefix -------------------------------
+
+use board_vm_session::sync::bounded_frames;
+use board_vm_session::transport::EventSource;
+
+/// The three ways a stream without a console prefix can be wrapped.
+#[derive(Clone, Copy, Debug)]
+enum Plain {
+    /// A serial port: in step, quiet close, deadline (prefix "").
+    Serial,
+    /// A socket: the deadline only.
+    Socket,
+    /// The control: the frame reader alone, as before the deadline.
+    FrameReaderOnly,
+}
+
+struct AnyTransport(Box<dyn RawFrameTransport>);
+
+impl RawFrameTransport for AnyTransport {
+    fn exchange_raw_frame(
+        &mut self,
+        request: &[u8],
+        out: &mut [u8],
+    ) -> Result<usize, board_vm_client::TransportError> {
+        self.0.exchange_raw_frame(request, out)
+    }
+}
+
+impl EventSource for AnyTransport {}
+
+fn plain_session(line: &Line, how: Plain) -> Session<AnyTransport> {
+    let line = line.clone();
+    Session::new(Box::new(move || {
+        let timing = slow_line();
+        let transport: Box<dyn RawFrameTransport> = match how {
+            Plain::Serial => Box::new(
+                open_in_step(line.port(), "", &timing, line.clock(), &mut nonces())
+                    .map_err(|error| error.to_string())?,
+            ),
+            Plain::Socket => {
+                // A new connection is a new socket: what the old one still
+                // held is gone with it. (A serial line keeps it, which is
+                // why that path synchronises.)
+                line.0.borrow_mut().inbox.clear();
+                Box::new(bounded_frames(line.port(), &timing, line.clock()))
+            }
+            Plain::FrameReaderOnly => Box::new(StreamTransport::<_, 1024>::new(line.port())),
+        };
+        Ok(("fake line".to_owned(), AnyTransport(transport)))
+    }))
+}
+
+#[test]
+fn without_a_console_prefix_a_dribbling_board_cannot_hold_a_request_either() {
+    let ping = |session: &mut Session<AnyTransport>, line: &Line| {
+        let before = line.now_ms();
+        let (response, _) = session.respond(b"ping");
+        (line.now_ms() - before, response)
+    };
+    for how in [Plain::Serial, Plain::Socket] {
+        let line = Line::new();
+        let mut session = plain_session(&line, how);
+        session.open().unwrap();
+        line.0.borrow_mut().dribble_every_us = 900 * MS;
+        let (took_ms, response) = ping(&mut session, &line);
+        assert_eq!(
+            response, "err ping kind=transport message=Transport%28Io%29",
+            "{how:?}"
+        );
+        assert!(took_ms <= request_bound_ms(), "{how:?}: {took_ms} ms");
+
+        // Recovery: the next request reconnects, says HELLO and is answered.
+        line.0.borrow_mut().dribble_every_us = 0;
+        assert_eq!(session.respond(b"ping").0, "ok ping", "{how:?}");
+        assert_eq!(session.respond(b"ping").0, "ok ping", "{how:?}");
+    }
+
+    // Control: the frame reader alone gives up only when its 1024-byte
+    // buffer is full, 1024 x 0.9 s later: over 15 minutes for one request.
+    let line = Line::new();
+    let mut session = plain_session(&line, Plain::FrameReaderOnly);
+    session.open().unwrap();
+    line.0.borrow_mut().dribble_every_us = 900 * MS;
+    let (took_ms, response) = ping(&mut session, &line);
+    assert!(
+        response.starts_with("err ping kind=transport"),
+        "{response}"
+    );
+    assert!(took_ms > 15 * 60 * 1_000, "{took_ms} ms");
+}
+
+#[test]
+fn without_a_console_prefix_frames_pass_and_a_dirty_serial_line_still_starts() {
+    // Every start-up fault at once, on the path with no prefix.
+    let line = Line::with(|state| {
+        state.decoder.extend_from_slice(&OLD_PONG[..4]);
+        state.arrive(0, OLD_ACK);
+        state.replay_until_arrivals = 1;
+    });
+    let mut session = plain_session(&line, Plain::Serial);
+    assert!(session.open().unwrap().starts_with("ok session version=1"));
+    assert_eq!(session.respond(b"ping").0, "ok ping");
+    drop(session);
+    assert_eq!(line.0.borrow().unread_at_close, Some(0), "closed quietly");
+
+    // The socket wrapping changes nothing about a well-behaved peer.
+    let line = Line::new();
+    let mut session = plain_session(&line, Plain::Socket);
+    session.open().unwrap();
+    assert_eq!(session.respond(b"ping").0, "ok ping");
+    assert_eq!(session.respond(b"caps").0.split(' ').nth(1), Some("caps"));
+}

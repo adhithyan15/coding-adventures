@@ -1,0 +1,3 @@
+## Unreleased - hardware byte streams for other front ends
+
+- Add `open_hardware_stream`, `HardwareStream` and `ByteStream`: the same endpoints as `open_hardware_transport`, one layer lower. A serial port or TCP socket is returned as its byte stream, opened exactly as before (board open plan, settle time, socket timeouts), so that `board-vm-session` can put a per-exchange deadline between the stream and the frames. A frame reader alone lets a peer that sends one byte inside every read timeout hold a request for 1024 timeouts. Bluetooth is returned as a frame transport, as it has no byte stream. `sim://` is refused. Nothing existing changes behaviour.

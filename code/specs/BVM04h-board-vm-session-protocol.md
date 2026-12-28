@@ -39,7 +39,7 @@ Endpoints are the ones `board-vm` accepts (`serial://`, `tcp://`,
 `ble://`, Bluetooth classic) plus `sim://`, an in-process board that runs the
 real runtime against a recording HAL. `--timeout-ms` is 1..=600000 (default:
 the serial transport's default, 1000). It is the longest silence allowed from
-the board; with `--console-prefix` a whole request is bounded too (2.2).
+the board; on serial and TCP a whole request is bounded too (2.2).
 
 ### 2.1 Boards that print on the same wire
 
@@ -66,7 +66,11 @@ leaves the driver returning old input (zeros and copies of the last bytes
 received) on the next open, faster than the line rate, until new bytes
 arrive; `tcflush` and reopening do not clear it.
 
-With `--console-prefix` the session therefore does two things.
+On every serial port, with or without `--console-prefix` (`--port`, a
+detected port, or a `serial://` endpoint), the session therefore does two
+things. Without the option the port is opened as `board-vm` opens it (the
+board's open plan and settle time) and no chunk is treated as console text.
+TCP gets neither: a new connection carries nothing from an old one.
 
 **Start-up.** Before the HELLO of section 3, in rounds:
 
@@ -100,8 +104,10 @@ do it; the next start-up recovers.
 **One exchange is bounded in time.** The port's read timeout is per byte, so
 the byte and chunk bounds of 2.1 alone let a board that sends one byte inside
 every timeout, or floods console text, hold a request far beyond
-`--timeout-ms`. With `--console-prefix`, from the moment a request frame is
-written its answer must be complete within
+`--timeout-ms`; the frame reader alone gives up only when its 1024-byte
+buffer is full, 1024 timeouts later. On every serial port and every TCP
+connection, with or without `--console-prefix`, from the moment a request
+frame is written its answer must be complete within
 
 ```text
 exchange limit = --timeout-ms + 655,360,000 / baud  ms
@@ -116,7 +122,9 @@ error (a timeout) and 7.1 applies. A read already waiting can overrun by one
 `--timeout-ms`, and the quiet close adds at most 1000 ms. A foreground run
 that stays silent for up to `--timeout-ms` and a full trace chunk in front of
 the next answer both fit; a run that needs longer needs a larger
-`--timeout-ms`, as before.
+`--timeout-ms`, as before. For TCP the same formula is used with `--baud`
+(default 115200). Bluetooth endpoints exchange whole frames through the
+operating system and are not covered by this bound.
 
 ## 3. Line discipline
 

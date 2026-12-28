@@ -2,7 +2,9 @@
 
 use std::io::{BufRead, Write};
 
-use board_vm_cli::{is_sim_endpoint, open_hardware_transport, ReplOptions};
+use board_vm_cli::{
+    is_sim_endpoint, open_hardware_stream, ByteStream, HardwareStream, ReplOptions,
+};
 use board_vm_serial::{BoardSerialTransport, ClearBuffer, SerialConfig, SerialPort};
 use std::io::{self, Read};
 use std::rc::Rc;
@@ -10,9 +12,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::response::Failure;
 use crate::session::Session;
-use crate::sync::{open_in_step, Micros, TimedPort, Timing};
+use crate::sync::{
+    bounded_frames, open_in_step, BoundedTransport, ConsoleTransport, Micros, TimedPort, Timing,
+};
 use crate::transport::{Connector, EventSource, Hardware, SimBoard};
-use board_vm_client::RawFrameTransport;
+use board_vm_client::{RawFrameTransport, TransportError};
 
 /// The serial transport's own default, so both front ends behave alike.
 const DEFAULT_TIMEOUT_MS: u64 = 1_000;
@@ -24,7 +28,7 @@ const MAX_CONSOLE_PREFIX: usize = 32;
 
 pub const USAGE: &str = "usage: board-vm-session [--endpoint <ep> | --port <path>] \
 [--board <id>] [--baud <n>] [--timeout-ms <n>] [--console-prefix <text>]
-  --timeout-ms: longest silence from the board. With --console-prefix one request is also
+  --timeout-ms: longest silence from the board. On serial and TCP one request is also
   bounded as a whole: timeout plus the time the line carries 65536 bytes (655360000/baud ms)";
 
 struct Options {
@@ -172,6 +176,62 @@ fn open_console_port(
     Ok((format!("serial {path} baud={baud_rate}"), transport))
 }
 
+/// Every hardware endpoint without `--console-prefix`, each with the bounds
+/// its kind of stream can take.
+///
+/// ```text
+///  serial      in step at start, quiet close, exchange deadline
+///  TCP         exchange deadline
+///  Bluetooth   whole frames from the operating system; nothing to bound here
+/// ```
+enum Bounded {
+    Serial(ConsoleTransport<SerialLine>),
+    Tcp(BoundedTransport<Box<dyn ByteStream>>),
+    Framed(Box<dyn RawFrameTransport>),
+}
+
+impl RawFrameTransport for Bounded {
+    fn exchange_raw_frame(
+        &mut self,
+        request: &[u8],
+        response_out: &mut [u8],
+    ) -> Result<usize, TransportError> {
+        match self {
+            Self::Serial(transport) => transport.exchange_raw_frame(request, response_out),
+            Self::Tcp(transport) => transport.exchange_raw_frame(request, response_out),
+            Self::Framed(transport) => transport.exchange_raw_frame(request, response_out),
+        }
+    }
+}
+
+/// Open what `options` names and put the session's bounds on it. The
+/// streams are opened by `board-vm-cli`, exactly as its own front end
+/// opens them (board open plans, settle times, socket timeouts).
+fn open_bounded(options: &ReplOptions) -> Result<(String, Bounded), String> {
+    let timing = Timing {
+        timeout: Duration::from_millis(options.timeout_ms),
+        baud_rate: options.baud_rate,
+    };
+    let (label, stream) = open_hardware_stream(options).map_err(|error| error.to_string())?;
+    let transport = match stream {
+        HardwareStream::Serial(port) => Bounded::Serial(
+            open_in_step(
+                SerialLine(port),
+                "",
+                &timing,
+                monotonic_micros(),
+                &mut fresh_nonces(),
+            )
+            .map_err(|error| format!("{error} ({label})"))?,
+        ),
+        HardwareStream::Tcp(stream) => {
+            Bounded::Tcp(bounded_frames(stream, &timing, monotonic_micros()))
+        }
+        HardwareStream::Framed(transport) => Bounded::Framed(transport),
+    };
+    Ok((label, transport))
+}
+
 /// Run a whole session and return the process exit status: 0 for a clean end,
 /// 1 if the session could not start or the pipes failed, 2 for bad arguments.
 pub fn run<I, R, W, E>(args: I, input: &mut R, output: &mut W, log: &mut E) -> u8
@@ -211,9 +271,7 @@ where
         start(connect, input, output, log)
     } else {
         let connect = Box::new(move || {
-            open_hardware_transport(&options)
-                .map(|(label, transport)| (label, Hardware(transport)))
-                .map_err(|error| error.to_string())
+            open_bounded(&options).map(|(label, transport)| (label, Hardware(transport)))
         });
         start(connect, input, output, log)
     }

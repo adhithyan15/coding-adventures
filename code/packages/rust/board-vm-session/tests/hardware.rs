@@ -140,6 +140,9 @@ fn the_shared_transport_opener_refuses_the_simulator() {
         .err()
         .unwrap();
     assert!(refused.to_string().contains("sim://"), "{refused}");
+    // The stream opener the session itself uses refuses it too.
+    let refused = board_vm_cli::open_hardware_stream(&options).err().unwrap();
+    assert!(refused.to_string().contains("sim://"), "{refused}");
 }
 
 /// A writer that accepts `room` flushes and then breaks, like a closed pipe.
