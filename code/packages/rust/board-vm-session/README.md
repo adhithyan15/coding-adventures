@@ -56,6 +56,12 @@ For a real board replace `--endpoint sim://` with `--port /dev/cu.usbmodem...`
 - After a transport or protocol error the connection is dropped and reopened
   by the next request, so a late answer can never be read as the next one.
   Nothing is retried for you. Reopening a serial port can reset some boards.
+- With `--console-prefix` a start does not trust a freshly opened port: it
+  sends HELLO with a new nonce until that HELLO is answered and the line is
+  quiet, discarding old answers, console tails and anything a host driver
+  replays, and it closes the port only once the line is quiet (BVM04h
+  section 2.2). A start that cannot get in step says what it saw, for example
+  `no answer to 3 HELLO in 1000 ms: the board sent nothing`.
 - `sim://` runs the real runtime with a recording HAL: GPIO and sleep only,
   512-byte programs, an 8-value stack, and no return values in run reports.
 

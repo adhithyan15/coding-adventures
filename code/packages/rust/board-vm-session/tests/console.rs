@@ -67,6 +67,29 @@ fn console_chunks_are_dropped_and_frames_pass_untouched() {
     assert_eq!(passed(data), b"\x01\x02\x00\x03\x04\x00#B\x00");
 }
 
+/// A lone `00` is not a frame. A driver replaying old input delivers runs
+/// of them, and the first used to be reported as `Protocol(InputTooShort)`.
+#[test]
+fn empty_chunks_are_dropped_and_an_endless_run_of_them_is_an_error() {
+    assert_eq!(passed(b"\x00\x00\x01\x02\x00\x00"), b"\x01\x02\x00");
+    // Mixed with console text they share one bound.
+    let mut data = b"\x00#BVM\x00".repeat(MAX_SKIPPED_CHUNKS / 2);
+    data.extend_from_slice(b"ok\x00");
+    assert_eq!(passed(&data), b"ok\x00");
+    let zeros = vec![0; MAX_SKIPPED_CHUNKS + 1];
+    let mut filter = ConsoleFilter::new(Script::new(&zeros), "#BVM");
+    let mut out = [0; 8];
+    let error = filter.read(&mut out).unwrap_err();
+    assert!(error.to_string().contains("empty chunks"), "{error}");
+    // Recovery: the bound starts again, and a frame after it still passes.
+    let mut data = vec![0; MAX_SKIPPED_CHUNKS + 1];
+    data.extend_from_slice(b"\x00ok\x00");
+    let mut filter = ConsoleFilter::new(Script::new(&data), "#BVM");
+    assert!(filter.read(&mut out).is_err());
+    assert_eq!(filter.read(&mut out).unwrap(), 3);
+    assert_eq!(&out[..3], b"ok\x00");
+}
+
 #[test]
 fn a_read_that_times_out_loses_nothing() {
     let mut script = Script::new(b"ab\x00");

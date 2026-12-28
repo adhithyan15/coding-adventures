@@ -12,6 +12,10 @@
 //!             -> response          (exactly one line, flushed)
 //! ```
 //!
+//! Below the session, a serial port for a board that prints on the wire is
+//! wrapped twice: `sync` brings it into step and closes it only when quiet,
+//! and `console` drops the board's text chunks.
+//!
 //! The protocol is specified in `code/specs/BVM04h-board-vm-session-protocol.md`.
 //! There is no VM here: bytecode runs on `board-vm-runtime`, on a board or in
 //! the in-process simulator.
@@ -25,6 +29,7 @@ pub mod request;
 pub mod response;
 pub mod session;
 pub mod start;
+pub mod sync;
 pub mod transport;
 
 /// Longest request line, not counting the newline.

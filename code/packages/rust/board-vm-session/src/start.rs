@@ -3,14 +3,14 @@
 use std::io::{BufRead, Write};
 
 use board_vm_cli::{is_sim_endpoint, open_hardware_transport, ReplOptions};
-use board_vm_serial::{BoardSerialTransport, ClearBuffer, SerialConfig};
-use board_vm_stream::StreamTransport;
-use std::time::Duration;
-
-use crate::console::ConsoleFilter;
+use board_vm_serial::{BoardSerialTransport, ClearBuffer, SerialConfig, SerialPort};
+use std::io::{self, Read};
+use std::rc::Rc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::response::Failure;
 use crate::session::Session;
+use crate::sync::{open_in_step, Micros, TimedPort, Timing};
 use crate::transport::{Connector, EventSource, Hardware, SimBoard};
 use board_vm_client::RawFrameTransport;
 
@@ -86,16 +86,67 @@ fn options<I: Iterator<Item = String>>(mut args: I) -> Result<Options, String> {
     })
 }
 
-/// Open a serial port with the console filter between it and the frames.
+/// The operating system's serial port, as start-up sees it.
+struct SerialLine(Box<dyn SerialPort>);
+
+impl Read for SerialLine {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        self.0.read(out)
+    }
+}
+
+impl Write for SerialLine {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
+
+impl TimedPort for SerialLine {
+    fn set_read_timeout(&mut self, timeout: Duration) -> io::Result<()> {
+        self.0.set_timeout(timeout).map_err(io::Error::from)
+    }
+}
+
+/// The host's monotonic clock in microseconds, counted from now.
+fn monotonic_micros() -> Micros {
+    let start = Instant::now();
+    Rc::new(move || u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX))
+}
+
+/// HELLO nonces no earlier session used: the wall clock's nanoseconds, then
+/// a xorshift step per nonce. They need to differ from old ones still on the
+/// line, not to be secret.
+fn fresh_nonces() -> impl FnMut() -> u32 {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+    // Fold all 128 bits in; xorshift must not start at zero.
+    let mut state = (nanos as u32) ^ ((nanos >> 32) as u32) | 1;
+    move || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state
+    }
+}
+
+/// Open a serial port for a board that prints on the protocol's wire: the
+/// port is brought into step (`sync`), closes only when quiet, and has the
+/// console filter between it and the frames.
 fn open_console_port(
     path: &str,
     baud_rate: u32,
     timeout_ms: u64,
     prefix: &str,
 ) -> Result<(String, impl RawFrameTransport), String> {
+    let timeout = Duration::from_millis(timeout_ms);
     let config = SerialConfig::new(path)
         .baud_rate(baud_rate)
-        .timeout(Duration::from_millis(timeout_ms))
+        .timeout(timeout)
         .dtr_on_open(true)
         .clear_on_open(false)
         .settle_on_open(Duration::from_millis(CONSOLE_SETTLE_MS));
@@ -105,8 +156,15 @@ fn open_console_port(
         .into_inner();
     port.clear(ClearBuffer::Input)
         .map_err(|error| format!("{error:?}"))?;
-    let transport: StreamTransport<_, 1024> =
-        StreamTransport::new(ConsoleFilter::new(port, prefix));
+    let timing = Timing { timeout, baud_rate };
+    let transport = open_in_step(
+        SerialLine(port),
+        prefix,
+        &timing,
+        monotonic_micros(),
+        &mut fresh_nonces(),
+    )
+    .map_err(|error| format!("serial {path}: {error}"))?;
     Ok((format!("serial {path} baud={baud_rate}"), transport))
 }
 
@@ -186,5 +244,24 @@ where
             let _ = writeln!(log, "board-vm-session: {error}");
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nonces_differ_and_the_clock_does_not_go_back() {
+        let mut next = fresh_nonces();
+        let drawn: Vec<u32> = (0..64).map(|_| next()).collect();
+        let mut distinct = drawn.clone();
+        distinct.sort_unstable();
+        distinct.dedup();
+        assert_eq!(distinct.len(), drawn.len());
+        assert!(drawn.iter().all(|nonce| *nonce != 0));
+        let clock = monotonic_micros();
+        let first = clock();
+        assert!(clock() >= first);
     }
 }

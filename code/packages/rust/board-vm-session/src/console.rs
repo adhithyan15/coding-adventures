@@ -17,6 +17,11 @@
 //! "Contains", not "starts with": a board's boot ROM prints text with no
 //! terminator, so it arrives glued to the front of the first chunk.
 //!
+//! An empty chunk (a `00` with nothing before it) is dropped too. It cannot
+//! be a frame, and a line that was idle low or a host driver replaying old
+//! input delivers runs of them; passed on, the first one would be reported
+//! as a response that is "too short".
+//!
 //! Both bounds below turn a board that prints without end into an error
 //! rather than a session that never answers.
 
@@ -25,7 +30,7 @@ use std::io::{self, Read, Write};
 
 /// Longest chunk held while looking for its terminator.
 pub const MAX_CHUNK_BYTES: usize = 65_536;
-/// Most chunks dropped in a row, without one passed through.
+/// Most chunks (console or empty) dropped in a row, without one passed through.
 pub const MAX_SKIPPED_CHUNKS: usize = 16;
 
 pub struct ConsoleFilter<S> {
@@ -78,12 +83,15 @@ impl<S: Read> Read for ConsoleFilter<S> {
                 }
                 continue;
             }
-            if self.is_console() {
+            // `partial` ends with the `00`, so length 1 is an empty chunk.
+            if self.partial.len() == 1 || self.is_console() {
                 self.partial.clear();
                 self.skipped += 1;
                 if self.skipped > MAX_SKIPPED_CHUNKS {
                     self.skipped = 0;
-                    return Err(io::Error::other("the board only prints console text"));
+                    return Err(io::Error::other(
+                        "the board sends only console text or empty chunks",
+                    ));
                 }
             } else {
                 self.skipped = 0;

@@ -49,8 +49,51 @@ a `00` byte like a frame, between protocol frames. `--console-prefix <text>`
 boot-ROM noise has no terminator and arrives glued to the first chunk. It is
 accepted only with `--port`. Bounds: a chunk longer than 65536 bytes, or more
 than 16 discarded chunks without a frame between them, is a transport error.
+An empty chunk (a lone `00`) is discarded the same way and counts toward the
+same bound; it is never a frame.
 With this option the port is opened 8N1 with DTR asserted, input cleared, and
-a 2000 ms settle.
+a 2000 ms settle, and is then brought into step (2.2).
+
+### 2.2 Getting in step, and closing quietly
+
+A serial port that has just been opened may deliver bytes that answer nothing
+this session asked: answers to an aborted session's requests, the tail of a
+console chunk, the board's complaint about half a frame left in its decoder,
+or bytes the board never sent at all. The last was measured on macOS with a
+CP210x adapter (ESP32 DevKit V1): closing the port while bytes are arriving
+leaves the driver returning old input (zeros and copies of the last bytes
+received) on the next open, faster than the line rate, until new bytes
+arrive; `tcflush` and reopening do not clear it.
+
+With `--console-prefix` the session therefore does two things.
+
+**Start-up.** Before the HELLO of section 3, in rounds:
+
+1. Write `00`, then a HELLO whose `host_nonce` is new (request ids
+   `0xB000`..). The `00` ends any half frame in the board's decoder.
+2. Read chunks until the round ends. A chunk is the answer only if it is an
+   intact HELLO_ACK echoing the nonce of *any* HELLO sent in this start-up;
+   everything else is discarded and counted.
+3. On an answer, discard until the line has been silent for 50 ms. If it is
+   still delivering bytes after 200 ms, start another round.
+
+The first round waits 250 ms and each later one twice as long; the eighth and
+last waits until `--timeout-ms` has passed since the start. `--timeout-ms`
+bounds the wait for a first answer. Once a HELLO has been answered the
+remaining rounds (250 ms each) are used whatever the timeout, so a noisy line
+adds at most 8 x 450 ms. On failure the `err session kind=connect` message
+says which case it was: nothing received; bytes received but no answer (with
+the byte count and the number of intact stale frames); or answered but never
+quiet. When more bytes arrived than the baud rate can carry, the message says
+the host's serial driver is replaying old input.
+
+A board answers the leading `00` with an "invalid frame" ERROR whose request
+id is `0xFFFF`. That answer is among the discarded frames on every start.
+
+**Close.** The port is closed only after the line has been silent for 50 ms,
+waiting at most 1000 ms. This applies to `quit`, end of input, a failed
+start, and a connection dropped under 7.1. A session that is killed cannot
+do it; the next start-up recovers.
 
 ## 3. Line discipline
 
@@ -185,7 +228,7 @@ as `?`.
 | Kind | Cause |
 |---|---|
 | `usage` | bad command-line arguments (`err session` only) |
-| `connect` | the transport could not be opened |
+| `connect` | the transport could not be opened, or could not be brought into step (2.2) |
 | `empty_request`, `line_too_long`, `invalid_utf8`, `unknown_request` | the line itself |
 | `bad_arguments`, `bad_number`, `out_of_range`, `bad_hex` | the request's arguments |
 | `too_many_words`, `unknown_op`, `unknown_capability`, `bad_label`, `duplicate_label`, `unknown_label`, `branch_out_of_range` | assembly |
