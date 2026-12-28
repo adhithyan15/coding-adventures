@@ -1049,3 +1049,7 @@ const MAX_STACK_SCAN: usize = 256 * 1024 * 1024;
 #[cfg(test)]
 #[path = "stack_scan_tests.rs"]
 mod tests;
+
+#[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
+#[path = "entry_snapshot_contract_tests.rs"]
+mod entry_snapshot_contract_tests;
