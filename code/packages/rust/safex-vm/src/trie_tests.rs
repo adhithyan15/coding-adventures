@@ -466,6 +466,17 @@ fn singleton_views_preserve_original_tree_depth_and_source_diagnostics() {
             DiagnosticId::ParseLimit
         );
     }
+    let mut empty_literal = pattern.clone();
+    let NodeKind::Literal { text, .. } = &mut empty_literal.nodes[0].kind else {
+        panic!("authored first literal")
+    };
+    text.clear();
+    assert_eq!(
+        CheckedPattern::compile(&empty_literal, Limits::default())
+            .unwrap_err()
+            .id,
+        DiagnosticId::MalformedIr
+    );
     let mut malformed = pattern.clone();
     malformed.nodes[4].kind = NodeKind::Choice(vec![NodeId(1), NodeId(1)]);
     assert_eq!(
@@ -573,4 +584,131 @@ fn singleton_wrapped_words_expose_the_owned_wrong_order_control() {
     pattern.policies.match_policy = MatchPolicy::LeftmostFirst;
     let (_, broken, plain) = both(pattern, Sharing::IgnoreOrder);
     assert_ne!(results(&broken, "ab"), results(&plain, "ab"));
+}
+
+#[test]
+fn singleton_views_price_mixed_direct_and_multibyte_words_without_double_charging() {
+    use crate::DiagnosticId;
+    let mut ir = Ir::new();
+    let e = ir.literal("é");
+    let x = ir.literal("x");
+    let abc = ir.literal("abc");
+    let abc = ir.seq(&[abc]);
+    let abc = ir.seq(&[abc]);
+    let choice = ir.choice(&[e, x, abc]);
+    let root = ir.seq(&[choice]);
+    let mut pattern = ir.finish(root, Extent::AtStart);
+    pattern.policies.ambiguity = AmbiguityPolicy::Report;
+    // Seven nodes plus five literal scalars give W=12. The direct é/x
+    // construction price 9 is retained once; expanded construction is 15.
+    // A=28, R=E=3: 12+9+28+6+3+(15-9)=64, rather than 73.
+    CheckedPattern::compile(
+        &pattern,
+        Limits {
+            max_compile_steps: 64,
+            ..Limits::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        CheckedPattern::compile(
+            &pattern,
+            Limits {
+                max_compile_steps: 63,
+                ..Limits::default()
+            }
+        )
+        .unwrap_err()
+        .id,
+        DiagnosticId::CompileLimit
+    );
+}
+
+#[test]
+fn singleton_views_keep_prefix_priority_with_a_continuation() {
+    let mut ir = Ir::new();
+    let ab = ir.literal("ab");
+    let ab = ir.seq(&[ab]);
+    let a = ir.literal("a");
+    let a = ir.seq(&[a]);
+    let choice = ir.choice(&[ab, a]);
+    let b = ir.literal("b");
+    let root = ir.seq(&[choice, b]);
+    let mut pattern = ir.finish(root, Extent::AtStart);
+    pattern.policies.match_policy = MatchPolicy::LeftmostFirst;
+    pattern.policies.ambiguity = AmbiguityPolicy::Report;
+    let (_, shared, plain) = both(pattern.clone(), Sharing::Trie);
+    assert_eq!(shared.program().insts, plain.program().insts);
+    assert_eq!(shared.find("abb").unwrap().unwrap().span, 0..3);
+    let (_, broken, _) = both(pattern, Sharing::IgnoreOrder);
+    assert_ne!(results(&broken, "abb"), results(&plain, "abb"));
+}
+
+#[test]
+fn singleton_views_retain_captures_and_the_owned_cross_capture_fault_loses_them() {
+    let mut ir = Ir::new();
+    let a = ir.literal("a");
+    let a = ir.capture("picked", a);
+    let a = ir.seq(&[a]);
+    let b = ir.literal("b");
+    let b = ir.seq(&[b]);
+    let root = ir.choice(&[a, b]);
+    let pattern = ir.finish(root, Extent::Search);
+    let (_, shared, plain) = both(pattern.clone(), Sharing::Trie);
+    assert_eq!(shared.capture_names().len(), 1);
+    assert_eq!(
+        shared.find("a").unwrap().unwrap().captures,
+        vec![Some(0..1)]
+    );
+    assert_eq!(results(&shared, "a"), results(&plain, "a"));
+    let (_, broken, _) = both(pattern, Sharing::CrossCapture);
+    assert_ne!(results(&broken, "a"), results(&plain, "a"));
+}
+
+#[test]
+fn singleton_views_price_emitted_repeats_and_unemitted_arms_conservatively() {
+    use crate::DiagnosticId;
+    for (min, max, price) in [
+        (0, Some(0), 41),
+        (2, Some(2), 65),
+        (0, None, 53),
+        (2, None, 77),
+    ] {
+        let mut ir = Ir::new();
+        let a = ir.literal("a");
+        let a = ir.seq(&[a]);
+        let b = ir.literal("b");
+        let b = ir.seq(&[b]);
+        let choice = ir.choice(&[a, b]);
+        let root = ir.repeat(choice, min, max);
+        let mut pattern = ir.finish(root, Extent::Search);
+        pattern.policies.ambiguity = AmbiguityPolicy::Report;
+        assert_eq!(pattern.nodes.len(), 6);
+        // A=24, 2R=8 and delta=8. Root work is 1/17/9/25;
+        // copied view E is 0/8/4/12. Even {0,0} keeps the probe price.
+        CheckedPattern::compile(
+            &pattern,
+            Limits {
+                max_compile_steps: price,
+                ..Limits::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            CheckedPattern::compile(
+                &pattern,
+                Limits {
+                    max_compile_steps: price - 1,
+                    ..Limits::default()
+                }
+            )
+            .unwrap_err()
+            .id,
+            DiagnosticId::CompileLimit
+        );
+        let (_, shared, plain) = both(pattern, Sharing::Trie);
+        for text in ["", "a", "ab", "aba", "x", "abxab"] {
+            assert_eq!(results(&shared, text), results(&plain, text));
+        }
+    }
 }

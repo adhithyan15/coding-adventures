@@ -56,11 +56,46 @@
 //! The code is never longer than the unshared branches: an edge of the trie is
 //! either one `Char` or one table entry, and each word adds at most a `Switch`
 //! or `Split` and a `Jmp`, where the unshared list has a `Split` and a `Jmp`
-//! per branch. So every compile budget that admitted the unshared program
-//! admits this one.
+//! per branch. This is a program-size bound: the original instruction and
+//! program-byte admissions remain conservative for the emitted program.
+//! Direct-literal legacy sharing keeps its compile price. Singleton sequence
+//! recognition has a separately prepaid view price and can conservatively
+//! refuse a near-limit compilation that its unshared form admitted.
 
 use crate::ir::{NodeId, NodeKind, Pattern};
 use crate::program::Inst;
+
+/// Recognition is borrowed and selected only after its work is admitted.
+/// Direct is also the ambiguity check's view: source grouping is never erased.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LiteralView {
+    Direct,
+    SingletonSeq,
+    /// Owned semantic fault: dropping a capture must change returned captures.
+    #[cfg(test)]
+    CrossCapture,
+}
+
+/// A literal arm, possibly behind transparent singleton sequence nodes. All
+/// callers use this one rule. No recursion, owned string, rewrite or map is
+/// involved. A node-count cap also fails closed if an internal caller ever
+/// violates the already validated tree precondition.
+fn literal(pattern: &Pattern, mut child: NodeId, view: LiteralView) -> Option<&str> {
+    for _ in 0..pattern.nodes.len() {
+        match &pattern.nodes.get(child.0)?.kind {
+            NodeKind::Literal { text, .. } => return (!text.is_empty()).then_some(text.as_str()),
+            NodeKind::Seq(children) if view != LiteralView::Direct && children.len() == 1 => {
+                child = children[0];
+            }
+            #[cfg(test)]
+            NodeKind::Capture { child: inner, .. } if view == LiteralView::CrossCapture => {
+                child = *inner;
+            }
+            _ => return None,
+        }
+    }
+    None
+}
 
 /// A target that means "leave the choice".
 const EXIT: usize = usize::MAX;
@@ -88,6 +123,9 @@ pub(crate) enum Sharing {
     /// of the branches decides the result.
     #[cfg(test)]
     IgnoreOrder,
+    /// Broken on purpose: treats a captured literal as an uncaptured word.
+    #[cfg(test)]
+    CrossCapture,
 }
 
 /// May a choice of `words` and `others` (as [`partition`] split it) be shared
@@ -113,26 +151,55 @@ pub(crate) fn order_free(words: &[&str], others: &[NodeId]) -> bool {
 pub(crate) fn partition<'p>(
     pattern: &'p Pattern,
     children: &[NodeId],
+    view: LiteralView,
 ) -> Option<(Vec<&'p str>, Vec<NodeId>)> {
     let mut words = Vec::new();
     let mut others = Vec::new();
     for &child in children {
-        match &pattern.nodes.get(child.0)?.kind {
-            NodeKind::Literal { text, .. } => words.push(text.as_str()),
-            _ => others.push(child),
+        if let Some(word) = literal(pattern, child, view) {
+            words.push(word);
+        } else {
+            others.push(child);
         }
     }
     (words.len() >= 2).then_some((words, others))
+}
+
+/// Price an expanded partition without materializing either output vector.
+/// The administrative and walk allowance is already paid before this pass.
+/// A one-word partition has no trie, just as in the direct legacy partition.
+pub(crate) fn partition_cost(
+    pattern: &Pattern,
+    children: &[NodeId],
+    view: LiteralView,
+) -> Option<u64> {
+    let (mut count, mut bytes) = (0_u64, 0_u64);
+    for &child in children {
+        if let Some(word) = literal(pattern, child, view) {
+            count = count.checked_add(1)?;
+            bytes = bytes.checked_add(u64::try_from(word.len()).ok()?)?;
+        }
+    }
+    if count < 2 {
+        Some(0)
+    } else {
+        cost_from_counts(count, bytes)
+    }
 }
 
 /// The modelled cost of building the trie of `words`, in compile steps: one
 /// per word and per byte to lay the runs out, and `log2(words)` per word to
 /// sort them. Charged **before** [`Trie::new`] runs.
 pub(crate) fn construction_cost(words: &[&str]) -> Option<u64> {
-    let count = words.len() as u64;
-    let bytes = words.iter().map(|w| w.len() as u64).sum::<u64>();
+    let count = u64::try_from(words.len()).ok()?;
+    let bytes = words.iter().try_fold(0_u64, |sum, word| {
+        sum.checked_add(u64::try_from(word.len()).ok()?)
+    })?;
+    cost_from_counts(count, bytes)
+}
+
+fn cost_from_counts(count: u64, bytes: u64) -> Option<u64> {
     let log = u64::from(u64::BITS - count.leading_zeros());
-    // `None`: past `u64`, so past every limit.
     bytes.checked_add(count.checked_mul(1 + log)?)
 }
 

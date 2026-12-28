@@ -41,12 +41,14 @@ use crate::ir::{
 use crate::limits::Limits;
 use crate::program::Inst;
 use crate::scan::{table_cost, StopError, Stops};
-use crate::trie::{construction_cost, partition};
+use crate::trie::{construction_cost, partition, partition_cost, LiteralView};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What validation learned, for lowering.
 #[derive(Debug)]
 pub(crate) struct Validated {
+    /// Only this prepaid view may be used by executable trie lowering.
+    pub literal_view: LiteralView,
     /// Instructions each node lowers to.
     pub size: Vec<u64>,
     /// For a capture node, its index in `capture_names`.
@@ -308,6 +310,31 @@ fn tree_shape(pattern: &Pattern) -> Result<Vec<Option<(usize, usize)>>, CompileE
 
 /// Check the whole pattern. On success the facts lowering needs are returned.
 pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, CompileError> {
+    validate_with_view(pattern, limits, LiteralView::SingletonSeq)
+}
+
+/// The caller explicitly keeps Off compilation on its original direct view.
+pub(crate) fn validate_with_view(
+    pattern: &Pattern,
+    limits: &Limits,
+    requested: LiteralView,
+) -> Result<Validated, CompileError> {
+    validate_under(pattern, limits, requested, ViewPricing::Sound)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ViewPricing {
+    Sound,
+    #[cfg(test)]
+    Omit,
+}
+
+fn validate_under(
+    pattern: &Pattern,
+    limits: &Limits,
+    requested: LiteralView,
+    pricing: ViewPricing,
+) -> Result<Validated, CompileError> {
     check_header(pattern)?;
     let count = pattern.nodes.len();
     if count > limits.max_ast_nodes {
@@ -332,6 +359,7 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
     let mut class_ranges = 0_usize;
     // What lowering will spend building keyword tries (`crate::trie`).
     let mut trie_steps = 0_u64;
+    let mut has_singleton_arm = false;
     let mut scan_index = vec![0_usize; count];
     let mut scans: Vec<Stops> = Vec::new();
     let mut max_chars: Vec<Option<u64>> = vec![Some(0); count];
@@ -474,13 +502,22 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                 scans.push(stops_built);
                 (Some(1 + after), Some(after))
             }
-            NodeKind::Seq(_) => (sum(&size), sum(&work)),
+            NodeKind::Seq(children) => {
+                // This only observes the original node/parent shapes; no new
+                // child follow or allocation happens before the view price.
+                has_singleton_arm |= requested != LiteralView::Direct
+                    && children.len() == 1
+                    && parent[index].is_some_and(|(up, _)| {
+                        matches!(pattern.nodes[up].kind, NodeKind::Choice(_))
+                    });
+                (sum(&size), sum(&work))
+            }
             NodeKind::Choice(c) => {
                 if c.is_empty() {
                     return fail(Id::MalformedIr, "a choice needs a branch");
                 }
                 let jumps = 2 * (c.len() as u64 - 1);
-                if let Some((words, _)) = partition(pattern, c) {
+                if let Some((words, _)) = partition(pattern, c, LiteralView::Direct) {
                     let cost = construction_cost(&words);
                     let Some(total) = cost.and_then(|n| trie_steps.checked_add(n)) else {
                         return fail(Id::CompileLimit, "lowering would take too many steps");
@@ -694,12 +731,12 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
     let steps = trie_steps
         .checked_add(scan_entries)
         .and_then(|built| work[root].checked_add(built));
-    if steps.is_none_or(|steps| steps > limits.max_compile_steps) {
+    let Some(steps) = steps.filter(|&steps| steps <= limits.max_compile_steps) else {
         return Err(CompileError::global(
             DiagnosticId::CompileLimit,
             "lowering would take too many steps",
         ));
-    }
+    };
 
     // Price the program's memory before any of it exists: the instructions
     // (body, two anchors, `Match`), the ranges, and one table header per set.
@@ -722,7 +759,18 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
         ));
     }
 
+    // Original validation and byte admission are complete. The temporary work
+    // vector is no longer needed for its old purpose; reuse it for copied view
+    // work instead of retaining a new recognition cache.
+    let literal_view = if has_singleton_arm {
+        price_literal_views(
+            pattern, limits, &depth, &mut work, steps, trie_steps, requested, pricing,
+        )?
+    } else {
+        LiteralView::Direct
+    };
     Ok(Validated {
+        literal_view,
         size,
         capture_index,
         capture_names,
@@ -735,10 +783,171 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
     })
 }
 
+/// Reserve all new walks before following a wrapper. A=4N covers two passes
+/// over nodes/tree edges; R covers one sizing and one estimator walk; E covers
+/// the emitted copies. Original direct prices were already admitted above.
+#[allow(clippy::too_many_arguments)]
+fn price_literal_views(
+    pattern: &Pattern,
+    limits: &Limits,
+    depth: &[usize],
+    extra: &mut [u64],
+    base: u64,
+    old_tries: u64,
+    requested: LiteralView,
+    _pricing: ViewPricing,
+) -> Result<LiteralView, CompileError> {
+    let fail = || {
+        CompileError::global(
+            DiagnosticId::CompileLimit,
+            "singleton literal views would take too many compile steps",
+        )
+    };
+    #[cfg(test)]
+    if _pricing == ViewPricing::Omit {
+        return Ok(requested);
+    }
+    let admitted = |steps: Option<u64>| {
+        steps
+            .filter(|&n| n <= limits.max_compile_steps)
+            .ok_or_else(fail)
+    };
+    let nodes = u64::try_from(pattern.nodes.len()).map_err(|_| fail())?;
+    let admin = admitted(nodes.checked_mul(4).and_then(|n| base.checked_add(n)))?;
+    let mut walks = 0_u64;
+    for (index, node) in pattern.nodes.iter().enumerate() {
+        let mut local = 0_u64;
+        if let NodeKind::Choice(arms) = &node.kind {
+            for arm in arms {
+                if matches!(&pattern.nodes[arm.0].kind, NodeKind::Seq(c) if c.len() == 1) {
+                    local = local
+                        .checked_add(u64::try_from(depth[arm.0]).map_err(|_| fail())?)
+                        .ok_or_else(fail)?;
+                }
+            }
+        }
+        walks = walks.checked_add(local).ok_or_else(fail)?;
+        let below = match &node.kind {
+            NodeKind::Repeat {
+                child, min, max, ..
+            } => {
+                let copies = match max {
+                    Some(max) => u64::from(*max),
+                    None => u64::from(*min).checked_add(1).ok_or_else(fail)?,
+                };
+                extra[child.0].checked_mul(copies).ok_or_else(fail)?
+            }
+            NodeKind::Capture { child, .. } | NodeKind::Context { child, .. } => extra[child.0],
+            NodeKind::Seq(children) | NodeKind::Choice(children) => children
+                .iter()
+                .try_fold(0_u64, |sum, child| sum.checked_add(extra[child.0]))
+                .ok_or_else(fail)?,
+            NodeKind::Literal { .. }
+            | NodeKind::Set { .. }
+            | NodeKind::Position(_)
+            | NodeKind::ScanUpTo { .. }
+            | NodeKind::SameText { .. }
+            | NodeKind::Nested { .. }
+            | NodeKind::NotInM1(_) => 0,
+        };
+        extra[index] = below.checked_add(local).ok_or_else(fail)?;
+    }
+    let prepaid = admitted(
+        walks
+            .checked_mul(2)
+            .and_then(|n| admin.checked_add(n))
+            .and_then(|n| n.checked_add(extra[pattern.root.0])),
+    )?;
+    // This pass is allocation-free, and its wrapper follows are prepaid.
+    let mut new_tries = 0_u64;
+    for node in &pattern.nodes {
+        if let NodeKind::Choice(children) = &node.kind {
+            new_tries = new_tries
+                .checked_add(partition_cost(pattern, children, requested).ok_or_else(fail)?)
+                .ok_or_else(fail)?;
+        }
+    }
+    let additional = new_tries.checked_sub(old_tries).ok_or_else(fail)?;
+    admitted(prepaid.checked_add(additional))?;
+    Ok(requested)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ir::{Extent, Ir};
+
+    #[test]
+    fn omitted_singleton_view_work_admits_the_owned_underpriced_program() {
+        let mut ir = Ir::new();
+        let a = ir.literal("a");
+        let a = ir.seq(&[a]);
+        let b = ir.literal("b");
+        let b = ir.seq(&[b]);
+        let choice = ir.choice(&[a, b]);
+        let outer = ir.seq(&[choice]);
+        let root = ir.seq(&[outer]);
+        let mut pattern = ir.finish(root, Extent::AtStart);
+        pattern.policies.ambiguity = AmbiguityPolicy::Report;
+        let limits = Limits {
+            max_compile_steps: 56,
+            ..Limits::default()
+        };
+        assert_eq!(
+            validate(&pattern, &limits).unwrap_err().id,
+            DiagnosticId::CompileLimit
+        );
+        let underpriced = validate_under(
+            &pattern,
+            &limits,
+            LiteralView::SingletonSeq,
+            ViewPricing::Omit,
+        )
+        .unwrap();
+        let (program, _) =
+            crate::lower::lower(&pattern, &underpriced, crate::trie::Sharing::Trie).unwrap();
+        assert!(program
+            .insts
+            .iter()
+            .any(|inst| matches!(inst, Inst::Switch(_))));
+        program.validate(&limits).unwrap();
+    }
+
+    #[test]
+    fn singleton_copy_price_overflow_is_a_typed_refusal() {
+        // Owned internal-stage data isolates checked multiplication without
+        // expanding any repetition or allocating a large program.
+        let mut ir = Ir::new();
+        let a = ir.literal("a");
+        let a = ir.seq(&[a]);
+        let b = ir.literal("b");
+        let b = ir.seq(&[b]);
+        let choice = ir.choice(&[a, b]);
+        let inner = ir.repeat(choice, 0, Some(u32::MAX));
+        let root = ir.repeat(inner, 0, Some(u32::MAX));
+        let pattern = ir.finish(root, Extent::Search);
+        let depths = [1, 2, 1, 2, 3, 4, 5];
+        let mut extra = [0; 7];
+        let limits = Limits {
+            max_compile_steps: u64::MAX,
+            ..Limits::default()
+        };
+        assert_eq!(
+            price_literal_views(
+                &pattern,
+                &limits,
+                &depths,
+                &mut extra,
+                0,
+                0,
+                LiteralView::SingletonSeq,
+                ViewPricing::Sound
+            )
+            .unwrap_err()
+            .id,
+            DiagnosticId::CompileLimit
+        );
+    }
 
     /// The price of a program's memory is checked before any of it exists. A
     /// whole-text `a` is four instructions: the two anchors, the character and

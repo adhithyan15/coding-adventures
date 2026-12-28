@@ -56,8 +56,8 @@ use crate::plan::{
 use crate::program::Program;
 use crate::skip::{SkipMode, StartSkip};
 use crate::skip_scan::StartScan;
-use crate::trie::Sharing;
-use crate::validate::validate;
+use crate::trie::{LiteralView, Sharing};
+use crate::validate::{validate, validate_with_view};
 use crate::vm::{workspace_bytes, Found, Meters, Usage, Vm, Window};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -195,7 +195,14 @@ impl CheckedPattern {
         limits: Limits,
         sharing: Sharing,
     ) -> Result<Self, CompileError> {
-        let facts = validate(pattern, &limits)?;
+        let facts = match sharing {
+            Sharing::Off => validate_with_view(pattern, &limits, LiteralView::Direct)?,
+            #[cfg(test)]
+            Sharing::CrossCapture => {
+                validate_with_view(pattern, &limits, LiteralView::CrossCapture)?
+            }
+            _ => validate(pattern, &limits)?,
+        };
         let lowered = |sharing| {
             let (program, layout) = lower(pattern, &facts, sharing).ok_or_else(|| {
                 CompileError::global(DiagnosticId::CompilerInvariant, "lowering failed")

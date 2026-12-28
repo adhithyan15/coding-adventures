@@ -338,6 +338,14 @@ Known limits:
   letters costs about 16 steps per character (it was about 10,000), measured
   over 1 MB of lower-case text. Only literal branches are shared; a branch
   that is a keyword followed by something else still costs its own steps.
+  A prepaid compiler view also recognizes arms wrapped only in singleton Seq
+  groups, keeping original IR/spans and the unshared ambiguity Layout. Captures,
+  windows, assertions, repeats, empty/multiple-child sequences and classes stay
+  opaque. The extra view work has an explicit conservative compile price;
+  newly probed shapes can be refused near `max_compile_steps`, while direct-only
+  and explicit unshared compilation keep their legacy prices. Runtime limits
+  remain active against the actual program; smaller opcodes/Usage alone are
+  not native speed evidence. This warehouse source is awaiting qualification.
 - **Work** is `O(P²)` states but up to `O(P⁴)` steps in the worst case (long
   runs of optional steps). The budget is what is enforced.
 

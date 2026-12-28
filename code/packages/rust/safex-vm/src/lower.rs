@@ -339,7 +339,7 @@ fn shared_sizes(
                     let ignore_order = sharing == Sharing::IgnoreOrder;
                     #[cfg(not(test))]
                     let ignore_order = false;
-                    partition(pattern, children).filter(|(words, others)| {
+                    partition(pattern, children, facts.literal_view).filter(|(words, others)| {
                         !first || ignore_order || order_free(words, others)
                     })
                 };
@@ -616,13 +616,16 @@ fn lower_form(
             NodeKind::Choice(children) => {
                 let end = start.checked_add(size(index)?)?;
                 // A branch is a child, or (`None`) the trie of the literals.
-                let branches: Vec<Option<usize>> =
-                    match (&tries[index], partition(pattern, children)) {
-                        (Some(_), Some((_, others))) => std::iter::once(None)
-                            .chain(others.into_iter().map(|c| Some(c.0)))
-                            .collect(),
-                        _ => children.iter().map(|c| Some(c.0)).collect(),
-                    };
+                let branches: Vec<Option<usize>> = if tries[index].is_some() {
+                    // Sizing selected this exact prepaid view. Off/check
+                    // programs never follow wrappers or widen that choice.
+                    let (_, others) = partition(pattern, children, facts.literal_view)?;
+                    std::iter::once(None)
+                        .chain(others.into_iter().map(|c| Some(c.0)))
+                        .collect()
+                } else {
+                    children.iter().map(|c| Some(c.0)).collect()
+                };
                 let mut at = start;
                 let mut entries = Vec::with_capacity(branches.len());
                 let (last, rest) = branches.split_last()?;
