@@ -110,6 +110,12 @@ pub(crate) unsafe fn build_precise_roots(
 ///
 /// # Safety
 /// Same contract as `build_precise_roots`.
+//
+// Eight parameters, one over clippy's limit: the walk's seven plus the frame
+// budget. They are eight independent things (who admits a reservation, how to
+// decode a frame, three stack coordinates, the budget, two output lists), and
+// this private function has exactly one production caller, directly above.
+#[allow(clippy::too_many_arguments)]
 unsafe fn build_precise_roots_bounded(
     heap: &mut FlatHeap,
     decoder: &impl FrameDecoder,
