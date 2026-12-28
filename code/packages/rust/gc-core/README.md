@@ -109,12 +109,12 @@ arenas). All of it is reserved with `try_reserve`, and a refusal is a typed
 use gc_core::{FlatHeap, GcError};
 
 let mut heap = FlatHeap::new();
-let root = [heap.alloc(16) as usize];
+let root = [heap.alloc(16, 0) as usize]; // 16 bytes, kind 0 (untyped)
 heap.set_reservation_budget(Some(0)); // tests only: refuse every reservation
-let refused = unsafe { heap.collect(&root) };
+let refused = heap.collect(&root);
 assert!(matches!(refused, Err(GcError::Worklist { .. })));
 heap.set_reservation_budget(None);
-assert!(unsafe { heap.collect(&root) }.is_ok());
+assert!(heap.collect(&root).is_ok());
 ```
 
 `alloc` and `write_barrier` keep their signatures: `alloc` returns null if it
