@@ -24,6 +24,15 @@ but `\r`, U+2028 and U+2029 also end a line. Code following one of those was
 therefore executable code that the checker read as comment and never saw. The
 same review found a ReDoS and a regex-literal confusion.
 
+**How it ended.**
+
+- HLD01: the MEDIUM and LOW findings were fixed on the same branch, and two
+  delta reviews passed. Before the branch was queued, the reviewed head
+  `bdfcda62be7` replaced the unreviewed one on origin.
+- KILN22 4b: its full review then passed with one INFO, so the unreviewed head
+  turned out to be clean. Being clean afterwards does not justify pushing
+  first: nobody knew it was clean when it was published.
+
 **Why "it is only a backup" is wrong.** It helps to picture a push not as
 saving a file but as printing it. This repository is public, so a branch push
 publishes the code the moment it lands, whether or not a pull request exists.
