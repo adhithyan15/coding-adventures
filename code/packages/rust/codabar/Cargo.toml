@@ -1,8 +1,11 @@
 [package]
 name = "codabar"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 
 [dependencies]
 barcode-layout-1d = { path = "../barcode-layout-1d" }
 paint-instructions = { path = "../paint-instructions" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
