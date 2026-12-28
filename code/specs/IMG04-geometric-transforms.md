@@ -243,6 +243,24 @@ Procedure for all continuous transforms:
 For nearest-neighbour (no blending), colorspace conversion is not needed —
 the source RGBA8 pixel is copied as-is.
 
+#### Python straight-alpha sampling
+
+Python IMG04's RGBA8 input and output store straight color. For a blended
+sample, let each tap have linear light color `Cᵢ`, normalized alpha `aᵢ`
+and existing filter weight `wᵢ`. Apply the same filter to premultiplied
+color `P = Σ wᵢ · aᵢ · Cᵢ` and alpha `A = Σ wᵢ · aᵢ`. The alpha byte is
+`round(255 · clamp(A, 0, 1))`. If that byte is zero, emit canonical
+transparent black. Otherwise recover straight linear color, bound each
+channel to [0, 1], then encode it to sRGB.
+
+Catmull-Rom taps have signed weights. They can produce a non-positive
+alpha, an alpha above one, or a color outside the linear gamut. A
+positive alpha is used before clamping when dividing each color sum by
+`A`, so a constant color stays constant through alpha overshoot.
+Alpha is bounded separately for output. Fully opaque neighborhoods
+retain their existing color arithmetic. Nearest-neighbor remains a
+literal byte copy, including RGB stored under alpha zero.
+
 ---
 
 ## 4. Scale (Resize)
