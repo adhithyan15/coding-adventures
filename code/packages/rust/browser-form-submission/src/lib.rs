@@ -1230,7 +1230,9 @@ fn resolve_action(action: &str, document_url: &str) -> Result<String, FormPlanni
 fn with_query(action: &str, query: &str) -> Result<String, FormPlanningError> {
     let mut url =
         Url::parse(action).map_err(|_| FormPlanningError::InvalidAction(action.to_string()))?;
-    url.query = (!query.is_empty()).then(|| query.to_string());
+    // HTML's "mutate action URL" replaces the query even with an empty string,
+    // so a form with nothing to send still navigates to `action?`.
+    url.query = Some(query.to_string());
     Ok(url.to_url_string())
 }
 
