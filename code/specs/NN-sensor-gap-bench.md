@@ -19,7 +19,9 @@ the comparison core. The command does not repeat a fit or select a winner.
 
 ## Host boundary
 
-The application edge binds the single argument as a read-only binary stream.
+The application edge binds the single argument as an unbuffered read-only
+binary stream and checks the opened descriptor is a regular file before any
+read. It uses nonblocking open where the platform provides it.
 The comparison receives only bytes. The boundary reads in chunks of at most
 64 KiB, up to 16 MiB plus one sentinel byte. A member outside the cap fails
 before the comparison. The UCI loader checks both the exact 11,979,363-byte
