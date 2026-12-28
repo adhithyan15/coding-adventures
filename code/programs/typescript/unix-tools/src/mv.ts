@@ -52,6 +52,7 @@ import { copyEntry, newRun } from "./copy-tree.js";
 import { runAsProgram } from "./node-io.js";
 import { type Exit, type OpenFs, type ToolIo, openOrRefuse, parseCommandLine, quoting } from "./tool-io.js";
 import { type Dir, type Info, type SafeFs, hasCode, identity, isWithin, referent, sameFile, splitOperand, using } from "./safe-fs.js";
+import { failure, quoteaf } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -100,22 +101,22 @@ export function moveFile(
   written: Set<string> = new Set(),
 ): string[] {
   const source = splitOperand(src);
-  if (source.name === ".") throw new Error(`cannot move '${src}': Device or resource busy`);
+  if (source.name === ".") throw new Error(`cannot move ${quoteaf(src)}: Device or resource busy`);
   return using(fs.openDir(source.parent), (from) => {
     const info = from.lstat(source.name);
-    if (info === null) throw new Error(`cannot stat '${src}': No such file or directory`);
-    if (source.mustBeDir && info.kind !== "dir") throw new Error(`'${src}' is not a directory`);
+    if (info === null) throw new Error(`cannot stat ${quoteaf(src)}: No such file or directory`);
+    if (source.mustBeDir && info.kind !== "dir") throw new Error(`${quoteaf(src)} is not a directory`);
 
     const target = splitOperand(dst);
     return using(fs.openDir(target.parent), (parent) => {
       const there = parent.stat(target.name);
       const into = !opts.noTargetDirectory && there?.kind === "dir";
       if (target.mustBeDir && there?.kind !== "dir" && info.kind !== "dir") {
-        throw new Error(`'${dst}' is not a directory`);
+        throw new Error(`${quoteaf(dst)} is not a directory`);
       }
       const use = (to: Dir, toName: string, label: string): string[] => {
         if (!place(fs.euid, from, source.name, info, to, toName, opts, written, src, label)) return [];
-        return opts.verbose ? [`renamed '${src}' -> '${label}'`] : [];
+        return opts.verbose ? [`renamed ${quoteaf(src)} -> ${quoteaf(label)}`] : [];
       };
       if (!into) return use(parent, target.name, dst);
       return using(parent.pin(target.name, true), (held) =>
@@ -138,7 +139,7 @@ function place(
   src: string,
   label: string,
 ): boolean {
-  if (toName === ".") throw new Error(`cannot move '${src}' to '${label}': Device or resource busy`);
+  if (toName === ".") throw new Error(`cannot move ${quoteaf(src)} to ${quoteaf(label)}: Device or resource busy`);
   const existing = to.lstat(toName);
   if (existing !== null) {
     // Follow both: `mv link-to-f f` would replace f with a link to itself.
@@ -147,19 +148,19 @@ function place(
       sameFile(info, referent(to, toName)) ||
       sameFile(referent(from, fromName), existing)
     ) {
-      throw new Error(`'${src}' and '${label}' are the same file`);
+      throw new Error(`${quoteaf(src)} and ${quoteaf(label)} are the same file`);
     }
     if (opts.noClobber) return false;
     if (written.has(identity(existing))) {
-      throw new Error(`will not overwrite just-created '${label}' with '${src}'`);
+      throw new Error(`will not overwrite just-created ${quoteaf(label)} with ${quoteaf(src)}`);
     }
     if (opts.update && existing.mtimeNs >= info.mtimeNs) return false;
     if ((info.kind === "dir") !== (existing.kind === "dir")) {
-      throw new Error(`cannot overwrite '${label}': one of it and '${src}' is a directory`);
+      throw new Error(`cannot overwrite ${quoteaf(label)}: one of it and ${quoteaf(src)} is a directory`);
     }
   }
   if (info.kind === "dir" && isWithin(to, info)) {
-    throw new Error(`cannot move '${src}' to a subdirectory of itself, '${label}'`);
+    throw new Error(`cannot move ${quoteaf(src)} to a subdirectory of itself, ${quoteaf(label)}`);
   }
 
   try {
@@ -206,7 +207,7 @@ function moveAcross(
     const { uid, mode } = staging.info();
     if (uid !== euid || (mode & 0o777) !== 0o700 || staging.list().length !== 0) {
       discardStage(to, stage, staging);
-      throw new Error(`staging directory '${stage}' was tampered with; not moving '${src}'`);
+      throw new Error(`staging directory ${quoteaf(stage)} was tampered with; not moving ${quoteaf(src)}`);
     }
     try {
       try {
@@ -242,7 +243,7 @@ function publish(staging: Dir, name: string, to: Dir, noClobber: boolean, label:
       return staging.unlink(name);
     }
     if (noClobber && to.lstat(name) !== null) {
-      throw new Error(`'${label}' appeared while moving; not replacing it`);
+      throw new Error(`${quoteaf(label)} appeared while moving; not replacing it`);
     }
     if (kind !== "dir") return staging.rename(name, to, name);
     pinned.chmod(mode | 0o700);
@@ -312,7 +313,7 @@ function requireDirectory(fs: SafeFs, dir: string): void {
   try {
     fs.openDir(dir).close();
   } catch {
-    throw new Error(`target '${dir}' is not a directory`);
+    throw new Error(`target ${quoteaf(dir)} is not a directory`);
   }
 }
 
@@ -353,9 +354,9 @@ export function run(argv: string[], terminal: ToolIo, openFs: OpenFs, exit: Exit
   if (fs === null) return;
   try {
     if (directory !== undefined || args.length > 1) requireDirectory(fs, destination);
-    if (opts.noTargetDirectory && args.length > 1) throw new Error(`extra operand '${args[1]}'`);
+    if (opts.noTargetDirectory && args.length > 1) throw new Error(`extra operand ${quoteaf(args[1])}`);
   } catch (err: unknown) {
-    io.stderr(`mv: ${(err as Error).message}\n`);
+    io.stderr(`mv: ${failure(err)}\n`);
     return exit(1);
   }
 
@@ -367,7 +368,7 @@ export function run(argv: string[], terminal: ToolIo, openFs: OpenFs, exit: Exit
         io.stdout(msg + "\n");
       }
     } catch (err: unknown) {
-      io.stderr(`mv: ${(err as Error).message}\n`);
+      io.stderr(`mv: ${failure(err)}\n`);
       status = 1;
     }
   }

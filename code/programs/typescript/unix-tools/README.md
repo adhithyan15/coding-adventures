@@ -232,7 +232,8 @@ fails), an entry named `-` is `FAILED open or read` and the run fails, with or
 without `--strict`; the list itself is still read from the path named.
 
 Listed names are kept as bytes, so the file opened is exactly the one the list
-names. A name that is not UTF-8 is shown as `\xNN`, and on Windows, which
+names. A name that is not UTF-8 is shown as `\xNN` in the report (`$'\351'` in a
+message), and on Windows, which
 cannot hold one, it is refused. (Names given on the command line are still
 decoded by Node as UTF-8.)
 
@@ -297,8 +298,8 @@ On vfat, exfat, NTFS or root-squashed NFS, where a new directory cannot be made
 private, `cp -R` into a new directory and `mv` across devices abort and leave
 the source alone.
 A file name that is not valid UTF-8 (or contains U+FFFD) is refused, because it
-could not be passed back to the system unchanged. Control characters in names
-are shown as `\xNN` in messages. `/proc/self/fd` is checked at start-up. `cp`, and `mv` across devices, refuse devices,
+could not be passed back to the system unchanged. Names in messages
+are quoted (see "Names on a terminal"). `/proc/self/fd` is checked at start-up. `cp`, and `mv` across devices, refuse devices,
 FIFOs and sockets.
 Very deep trees can run out of file descriptors, which stops the run safely.
 
@@ -331,6 +332,21 @@ The last line of each tool is `runAsTool(import.meta.url, run)` (or
 named on the command line. Importing a tool does nothing. `tests/entry.test.ts`
 reads each file's syntax tree and rejects anything else that acts on load, or
 any mention of `process`.
+
+## Names on a terminal
+
+A file name may hold escape sequences, newlines or bidirectional controls.
+`src/quote.ts` is the one place that decides how a name is shown:
+
+- **Messages** always quote it, in GNU's `shell-escape` style:
+  `cat: 'a'$'\033''b': No such file or directory`.
+- **Listings** follow GNU: `ls` quotes only for a terminal; `tar -t`/`-v`,
+  `xargs -t`, `diff` headers, `wc` (names with a newline) and `-v` messages
+  always do; `df` writes `?`. `du`, `realpath`, `grep`, `head`, `tail`,
+  `env` and `printenv` write names as they are.
+- **File contents** are never touched.
+
+Unlike GNU in a UTF-8 locale, the bidirectional controls are escaped too.
 
 ## Reading the command line
 

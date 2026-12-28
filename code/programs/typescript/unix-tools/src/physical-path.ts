@@ -19,6 +19,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isLossy, lossyNameMessage } from "./unix-parser.js";
+import { quoteaf } from "./quote.js";
 
 /**
  * `name` seen from the directory `dir`, joined as text and otherwise left
@@ -41,20 +42,6 @@ export function faithfulName(name: string): string {
   return name;
 }
 
-const REASONS: Record<string, string> = {
-  EACCES: "Permission denied",
-  ELOOP: "Too many levels of symbolic links",
-  ENAMETOOLONG: "File name too long",
-  ENOENT: "No such file or directory",
-  ENOTDIR: "Not a directory",
-};
-
-/** What went wrong, in GNU's words where there are some. */
-export function reason(err: unknown): string {
-  const { code, message } = err as NodeJS.ErrnoException;
-  return REASONS[code ?? ""] ?? message;
-}
-
 /** As many links as the Linux kernel follows before it calls it a loop. */
 const MAX_LINKS = 40;
 
@@ -68,7 +55,7 @@ function assertNotAFile(file: string): void {
     throw err;
   }
   if (!isDirectory) {
-    throw Object.assign(new Error(`not a directory: '${file}'`), { code: "ENOTDIR" });
+    throw Object.assign(new Error(`not a directory: ${quoteaf(file)}`), { code: "ENOTDIR" });
   }
 }
 
@@ -112,7 +99,7 @@ export function resolveAllButLast(absolute: string): string {
     file = joinPath(parent, faithfulName(target));
   }
   // libc reports a loop itself; this is for links changed under our feet.
-  throw Object.assign(new Error(`too many levels of symbolic links: '${absolute}'`), { code: "ELOOP" });
+  throw Object.assign(new Error(`too many levels of symbolic links: ${quoteaf(absolute)}`), { code: "ELOOP" });
 }
 
 /**
@@ -185,7 +172,7 @@ export function resolveAllowingMissing(absolute: string, mode: "lenient" | "stri
       continue;
     }
     if (mode === "strict") {
-      throw new Error(`cannot follow the symbolic link '${next}'`);
+      throw new Error(`cannot follow the symbolic link ${quoteaf(next)}`);
     }
     if (++links > MAX_LINKS) {
       done = next;

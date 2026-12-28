@@ -21,6 +21,8 @@
  * @module sort-keys
  */
 
+import { quoteaf } from "./quote.js";
+
 /** One `-k`, as written. */
 export interface KeyDef {
   /** Fields to skip to reach the first one, and characters within it. */
@@ -42,8 +44,8 @@ const KEYDEF = /^(\d+)(?:\.(\d+))?([bdfghiMnrV]*)(?:,(\d+)(?:\.(\d+))?([bdfghiMn
 /** Read a KEYDEF. Throws on one that cannot be honoured, never guesses. */
 export function parseKeyDef(text: string): KeyDef {
   const match = KEYDEF.exec(text);
-  const bad = (why: string): Error => new Error(`${why}: invalid field specification '${text}'`);
-  if (!match) throw new Error(`invalid field specification '${text}'`);
+  const bad = (why: string): Error => new Error(`${why}: invalid field specification ${quoteaf(text)}`);
+  if (!match) throw new Error(`invalid field specification ${quoteaf(text)}`);
   const [, field, char, opts, endField, endChar, endOpts = ""] = match;
   if (Number(field) === 0 || (endField !== undefined && Number(endField) === 0)) {
     throw bad("field number is zero");
@@ -67,7 +69,7 @@ export function parseSeparator(text: string | undefined): string | undefined {
   // The command line cannot pass an empty one; a caller of the library can.
   if (text === "") throw new Error("empty tab");
   // A character outside ASCII is several bytes on the command line.
-  if (Buffer.byteLength(text) !== 1) throw new Error(`multi-character tab '${text}'`);
+  if (Buffer.byteLength(text) !== 1) throw new Error(`multi-character tab ${quoteaf(text)}`);
   return text;
 }
 

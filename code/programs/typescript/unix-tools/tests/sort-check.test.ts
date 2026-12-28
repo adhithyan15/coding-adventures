@@ -234,7 +234,7 @@ describe("sort -c", () => {
 
   it("escapes the line, and the name", () => {
     const got = sort(["-c", "a\x07"], "", { "a\x07": "z\n\x1b[2J\x9b\xff\n" });
-    expect(got.err).toBe("sort: a\\x07:2: disorder: \\x1b[2J\\x9b\\xff\n");
+    expect(got.err).toBe("sort: 'a'$'\\a':2: disorder: \\x1b[2J\\x9b\\xff\n");
   });
 
   it("shows a UTF-8 line as text", () => {

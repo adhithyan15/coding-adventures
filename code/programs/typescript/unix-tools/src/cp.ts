@@ -69,6 +69,7 @@ import { type CopyRun, copyEntry, newRun } from "./copy-tree.js";
 import { runAsProgram } from "./node-io.js";
 import { type Exit, type OpenFs, type ToolIo, openOrRefuse, parseCommandLine, quoting } from "./tool-io.js";
 import { type Dir, type SafeFs, isWithin, splitOperand, using } from "./safe-fs.js";
+import { failure, quoteaf } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -143,10 +144,10 @@ export function copyFile(
   return using(fs.openDir(source.parent), (from) => {
     const follow = source.mustBeDir || source.name === "." || !(opts.recursive || opts.noDereference);
     const info = follow ? from.stat(source.name) : from.lstat(source.name);
-    if (info === null) throw new Error(`cannot stat '${src}': No such file or directory`);
-    if (source.mustBeDir && info.kind !== "dir") throw new Error(`'${src}' is not a directory`);
+    if (info === null) throw new Error(`cannot stat ${quoteaf(src)}: No such file or directory`);
+    if (source.mustBeDir && info.kind !== "dir") throw new Error(`${quoteaf(src)} is not a directory`);
     if (info.kind === "dir" && !opts.recursive) {
-      throw new Error(`-r not specified; omitting directory '${src}'`);
+      throw new Error(`-r not specified; omitting directory ${quoteaf(src)}`);
     }
 
     const target = splitOperand(dst);
@@ -154,18 +155,18 @@ export function copyFile(
       const there = parent.stat(target.name);
       const into = !opts.noTargetDirectory && there?.kind === "dir";
       if (target.mustBeDir && there?.kind !== "dir" && info.kind !== "dir") {
-        throw new Error(`'${dst}' is not a directory`);
+        throw new Error(`${quoteaf(dst)} is not a directory`);
       }
       const use = (to: Dir, toName: string, toLabel: string): string[] => {
         if (info.kind === "dir") refuseOverlap(from, source.name, to, toName, src, toLabel);
         copyEntry(run, { from, fromName: source.name, to, toName, label: src, toLabel, follow });
-        return opts.verbose ? [`'${src}' -> '${toLabel}'`] : [];
+        return opts.verbose ? [`${quoteaf(src)} -> ${quoteaf(toLabel)}`] : [];
       };
       if (!into) return use(parent, target.name, dst);
 
       // "src/." copies the contents; "src/.." has no last segment to keep.
       if (source.name === "." && /(^|\/)\.\.\/*$/.test(src)) {
-        throw new Error(`refusing to copy '${src}': its name would leave '${dst}'`);
+        throw new Error(`refusing to copy ${quoteaf(src)}: its name would leave ${quoteaf(dst)}`);
       }
       return using(parent.pin(target.name, true), (held) =>
         using(held.openDir(), (to) =>
@@ -193,13 +194,13 @@ function refuseOverlap(
       const source = sourceDir.info();
       const existing = toName === "." ? to.info() : to.lstat(toName);
       if (existing !== null && existing.dev === source.dev && existing.ino === source.ino) {
-        throw new Error(`'${label}' and '${toLabel}' are the same file`);
+        throw new Error(`${quoteaf(label)} and ${quoteaf(toLabel)} are the same file`);
       }
       if (isWithin(to, source)) {
-        throw new Error(`cannot copy a directory, '${label}', into itself, '${toLabel}'`);
+        throw new Error(`cannot copy a directory, ${quoteaf(label)}, into itself, ${quoteaf(toLabel)}`);
       }
       if (existing?.kind === "dir" && isWithin(sourceDir, existing)) {
-        throw new Error(`'${label}' and '${toLabel}' overlap`);
+        throw new Error(`${quoteaf(label)} and ${quoteaf(toLabel)} overlap`);
       }
     }),
   );
@@ -225,7 +226,7 @@ export function requireDirectory(fs: SafeFs, dir: string): void {
   try {
     fs.openDir(dir).close();
   } catch {
-    throw new Error(`target '${dir}' is not a directory`);
+    throw new Error(`target ${quoteaf(dir)} is not a directory`);
   }
 }
 
@@ -287,9 +288,9 @@ export function run(argv: string[], terminal: ToolIo, openFs: OpenFs, exit: Exit
   if (fs === null) return;
   try {
     if (directory !== undefined || args.length > 1) requireDirectory(fs, destination);
-    if (opts.noTargetDirectory && args.length > 1) throw new Error(`extra operand '${args[1]}'`);
+    if (opts.noTargetDirectory && args.length > 1) throw new Error(`extra operand ${quoteaf(args[1])}`);
   } catch (err: unknown) {
-    io.stderr(`cp: ${(err as Error).message}\n`);
+    io.stderr(`cp: ${failure(err)}\n`);
     return exit(1);
   }
 
@@ -302,7 +303,7 @@ export function run(argv: string[], terminal: ToolIo, openFs: OpenFs, exit: Exit
         io.stdout(msg + "\n");
       }
     } catch (err: unknown) {
-      io.stderr(`cp: ${(err as Error).message}\n`);
+      io.stderr(`cp: ${failure(err)}\n`);
       status = 1;
     }
   }

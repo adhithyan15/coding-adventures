@@ -59,6 +59,7 @@ import { fileURLToPath } from "node:url";
 import { Parser, flagValues, givenFlags, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
+import { printable, quotef, reason } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -304,10 +305,9 @@ export function grepFile(
 
   try {
     content = fs.readFileSync(filePath, "utf-8");
-  } catch {
-    throw new Error(
-      `grep: ${filePath}: No such file or directory`
-    );
+  } catch (err: unknown) {
+    // The real cause: a directory and a file we may not read are not missing.
+    throw new Error(`grep: ${quotef(filePath)}: ${reason(err)}`);
   }
 
   const lines = content.split("\n");
@@ -456,7 +456,7 @@ export function run(host: ToolHost): void {
     host.exit(anyMatch ? 0 : 1);
   } catch (err: unknown) {
     if (err instanceof Error) {
-      host.stderr.write(err.message + "\n");
+      host.stderr.write(printable(err.message) + "\n");
     }
     host.exit(2);
   }

@@ -16,6 +16,7 @@
  */
 
 import { type Dir, type File, type Info, type Pinned, hasCode, identity, referent, sameFile, using } from "./safe-fs.js";
+import { quoteaf } from "./quote.js";
 
 export interface CopyPolicy {
   force: boolean;
@@ -62,11 +63,11 @@ const join = (dir: string, name: string): string => (dir.endsWith("/") ? dir + n
 /** May this existing destination be replaced? false means "skip quietly". */
 function mayReplace(run: CopyRun, source: Info, target: Info, entry: Entry): boolean {
   if (sameFile(source, target)) {
-    throw new Error(`'${entry.label}' and '${entry.toLabel}' are the same file`);
+    throw new Error(`${quoteaf(entry.label)} and ${quoteaf(entry.toLabel)} are the same file`);
   }
   if (run.policy.noClobber) return false;
   if (run.written.has(identity(target))) {
-    throw new Error(`will not overwrite just-created '${entry.toLabel}' with '${entry.label}'`);
+    throw new Error(`will not overwrite just-created ${quoteaf(entry.toLabel)} with ${quoteaf(entry.label)}`);
   }
   return !(run.policy.update && target.mtimeNs >= source.mtimeNs);
 }
@@ -75,11 +76,11 @@ function mayReplace(run: CopyRun, source: Info, target: Info, entry: Entry): boo
 export function copyEntry(run: CopyRun, entry: Entry): void {
   const { from, fromName, follow } = entry;
   const info = follow ? from.stat(fromName) : from.lstat(fromName);
-  if (info === null) throw new Error(`cannot stat '${entry.label}': No such file or directory`);
+  if (info === null) throw new Error(`cannot stat ${quoteaf(entry.label)}: No such file or directory`);
   if (info.kind === "dir") copyDirectory(run, info, entry);
   else if (info.kind === "symlink") copyLink(run, info, entry);
   else if (info.kind === "file") copyContents(run, entry);
-  else throw new Error(`'${entry.label}' is not a regular file, directory or link`);
+  else throw new Error(`${quoteaf(entry.label)} is not a regular file, directory or link`);
 }
 
 function copyContents(run: CopyRun, entry: Entry): void {
@@ -87,18 +88,18 @@ function copyContents(run: CopyRun, entry: Entry): void {
   using(entry.from.openRead(entry.fromName, entry.follow), (source) => {
     // Ask the open file, not the name: this is what will be read.
     const info = source.info();
-    if (info.kind !== "file") throw new Error(`'${entry.label}' is not a regular file`);
+    if (info.kind !== "file") throw new Error(`${quoteaf(entry.label)} is not a regular file`);
     const existing = to.lstat(toName);
     if (existing !== null) {
-      if (run.policy.exclusive) throw new Error(`'${entry.toLabel}' already exists`);
+      if (run.policy.exclusive) throw new Error(`${quoteaf(entry.toLabel)} already exists`);
       // `stat` too: a destination link may lead back to the source.
       if (sameFile(info, to.stat(toName))) mayReplace(run, info, info, entry);
       if (!mayReplace(run, info, existing, entry)) return;
       if (existing.kind === "symlink") {
-        throw new Error(`not writing through symbolic link '${entry.toLabel}'`);
+        throw new Error(`not writing through symbolic link ${quoteaf(entry.toLabel)}`);
       }
       if (existing.kind !== "file") {
-        throw new Error(`cannot overwrite '${entry.toLabel}': not a regular file`);
+        throw new Error(`cannot overwrite ${quoteaf(entry.toLabel)}: not a regular file`);
       }
     }
     writeFile(run, source, info, entry);
@@ -121,10 +122,10 @@ function writeFile(run: CopyRun, source: File, info: Info, entry: Entry): void {
     // then truncate. Nothing can change between this check and the write.
     const target = file.info();
     if (sameFile(info, target)) {
-      throw new Error(`'${entry.label}' and '${entry.toLabel}' are the same file`);
+      throw new Error(`${quoteaf(entry.label)} and ${quoteaf(entry.toLabel)} are the same file`);
     }
     if (target.kind !== "file") {
-      throw new Error(`cannot overwrite '${entry.toLabel}': not a regular file`);
+      throw new Error(`cannot overwrite ${quoteaf(entry.toLabel)}: not a regular file`);
     }
     // -n and -u again, about the file actually opened: it may have appeared
     // or changed since the look by name.
@@ -160,12 +161,12 @@ function copyLink(run: CopyRun, info: Info, entry: Entry): void {
   const { to, toName } = entry;
   const existing = to.lstat(toName);
   if (existing !== null) {
-    if (run.policy.exclusive) throw new Error(`'${entry.toLabel}' already exists`);
+    if (run.policy.exclusive) throw new Error(`${quoteaf(entry.toLabel)} already exists`);
     const pointedAt = referent(entry.from, entry.fromName);
     if (sameFile(pointedAt, existing)) mayReplace(run, existing, existing, entry); // throws
     if (!mayReplace(run, info, existing, entry)) return;
     if (existing.kind === "dir") {
-      throw new Error(`cannot overwrite directory '${entry.toLabel}' with non-directory`);
+      throw new Error(`cannot overwrite directory ${quoteaf(entry.toLabel)} with non-directory`);
     }
     to.unlink(toName);
   }
@@ -185,15 +186,15 @@ function copyLink(run: CopyRun, info: Info, entry: Entry): void {
 
 function copyDirectory(run: CopyRun, info: Info, entry: Entry): void {
   if (run.forbidden.has(identity(info))) {
-    throw new Error(`cannot copy a directory, '${entry.label}', into itself`);
+    throw new Error(`cannot copy a directory, ${quoteaf(entry.label)}, into itself`);
   }
   // "." means "merge into the destination directory itself".
   const existing = entry.toName === "." ? entry.to.info() : entry.to.lstat(entry.toName);
   if (existing !== null && existing.kind !== "dir") {
-    throw new Error(`cannot overwrite non-directory '${entry.toLabel}' with directory '${entry.label}'`);
+    throw new Error(`cannot overwrite non-directory ${quoteaf(entry.toLabel)} with directory ${quoteaf(entry.label)}`);
   }
   if (sameFile(info, existing)) {
-    throw new Error(`'${entry.label}' and '${entry.toLabel}' are the same file`);
+    throw new Error(`${quoteaf(entry.label)} and ${quoteaf(entry.toLabel)} are the same file`);
   }
   const creating = run.policy.exclusive || existing === null;
   if (creating) entry.to.mkdir(entry.toName, 0o700);
@@ -232,7 +233,7 @@ function copyDirectory(run: CopyRun, info: Info, entry: Entry): void {
 }
 
 const tampered = (label: string): Error =>
-  new Error(`new directory '${label}' was tampered with, or cannot be private here`);
+  new Error(`new directory ${quoteaf(label)} was tampered with, or cannot be private here`);
 
 /**
  * `mkdir` gave a name, not a handle. Another writer of the parent could have

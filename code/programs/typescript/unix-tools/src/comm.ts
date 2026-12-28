@@ -54,6 +54,7 @@ import { fileURLToPath } from "node:url";
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
+import { quotef, reason } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -222,8 +223,7 @@ export function run(host: ToolHost): void {
   try {
     lines1 = readFile(file1Path);
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    host.stderr.write(`comm: ${file1Path}: ${message}\n`);
+    host.stderr.write(`comm: ${quotef(file1Path)}: ${reason(err)}\n`);
     host.exit(1);
     return;
   }
@@ -231,8 +231,7 @@ export function run(host: ToolHost): void {
   try {
     lines2 = readFile(file2Path);
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    host.stderr.write(`comm: ${file2Path}: ${message}\n`);
+    host.stderr.write(`comm: ${quotef(file2Path)}: ${reason(err)}\n`);
     host.exit(1);
     return;
   }

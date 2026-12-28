@@ -89,6 +89,7 @@ import { Parser, operands } from "./unix-parser.js";
 import { nodeSortFiles, runAsTool } from "./node-io.js";
 import { printable, readStandardInput, type ToolHost } from "./tool-io.js";
 import { extractKey, parseKeyDef, parseSeparator, type KeyDef } from "./sort-keys.js";
+import { quoteaf, quotef, reason } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -631,8 +632,7 @@ function shown(line: string): string {
  * outside, so control characters are escaped before they reach a terminal.
  */
 function complain(host: ToolHost, file: string, err: unknown): void {
-  const message = err instanceof Error ? err.message : String(err);
-  refuse(host, `${file}: ${message}`);
+  refuse(host, `${quotef(file)}: ${reason(err)}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -722,7 +722,7 @@ export function runSort(host: ToolHost, fileSystem: SortFiles): void {
     // the file it names.
     if (outputFile !== undefined) return refuse(host, `options '-${check}o' are incompatible`);
     if (files.length > 1) {
-      return refuse(host, `extra operand '${files[1]}' not allowed with -${check}`);
+      return refuse(host, `extra operand ${quoteaf(files[1])} not allowed with -${check}`);
     }
   }
   try {
@@ -777,7 +777,7 @@ export function runSort(host: ToolHost, fileSystem: SortFiles): void {
     if (bad < 0) return;
     if (check === "c") {
       host.stderr.write(
-        `sort: ${printable(files[0])}:${bad + 1}: disorder: ${shown(lines[bad])}\n`
+        `sort: ${quotef(files[0])}:${bad + 1}: disorder: ${shown(lines[bad])}\n`
       );
     }
     host.exitCode = 1;

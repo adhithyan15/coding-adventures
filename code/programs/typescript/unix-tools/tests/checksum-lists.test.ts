@@ -120,7 +120,7 @@ describe.each([
 
   describe("-w", () => {
     const junk = "junk\x1b[2J\x07\u2028";
-    const shown = "junk\\x1b[2J\\x07\\x2028";
+    const shown = "junk\\x1b[2J\\x07\\u{2028}";
 
     it("escapes the line it quotes", () => {
       const got = invoke(run, ["-c", "-w"], `${junk}\n${sum}  ${at("plain")}\n`);
@@ -158,7 +158,7 @@ describe.each([
       expect(got.out).toBe(
         `\\${at("g\\x1bh")}: FAILED\n\\${at("g\\\\x1bh")}: FAILED open or read\n`,
       );
-      expect(got.err).toContain(`${tool}: ${at("g\\x1bh")}: No such file or directory\n`);
+      expect(got.err).toContain(`${tool}: '${at("g\\x1bh")}': No such file or directory\n`);
     });
 
     it("escapes a name that cannot be read", () => {
@@ -167,7 +167,7 @@ describe.each([
         code: 1,
         out: "\\no\\nsuch\\x1b: FAILED open or read\n",
         err:
-          `${tool}: no\\x0asuch\\x1b: No such file or directory\n` +
+          `${tool}: 'no'$'\\n''such'$'\\033': No such file or directory\n` +
           `${tool}: WARNING: 1 listed file could not be read\n`,
       });
     });
@@ -194,7 +194,7 @@ describe.each([
       for (const args of [["-c"], []]) {
         const got = invoke(run, [...args, at("gone\x1b[2J")]);
         expect(got.code).toBe(1);
-        expect(got.err).toContain("gone\\x1b[2J");
+        expect(got.err).toContain("gone'$'\\033''[2J': No such file");
         expect(got.err).not.toContain("\x1b");
       }
     });

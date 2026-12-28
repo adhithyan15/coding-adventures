@@ -79,6 +79,7 @@ import {
 import { runAsTool } from "./node-io.js";
 import { joinPath } from "./physical-path.js";
 import type { ToolHost } from "./tool-io.js";
+import { cQuote, failure } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -558,8 +559,8 @@ export function formatUnified(
   const output: string[] = [];
 
   // File headers.
-  output.push(`--- ${fileNameA}`);
-  output.push(`+++ ${fileNameB}`);
+  output.push(`--- ${cQuote(fileNameA)}`);
+  output.push(`+++ ${cQuote(fileNameB)}`);
 
   // Group edits into hunks with context.
   // Each hunk includes context lines before and after changes.
@@ -711,8 +712,8 @@ export function formatContext(
 
   const output: string[] = [];
 
-  output.push(`*** ${fileNameA}`);
-  output.push(`--- ${fileNameB}`);
+  output.push(`*** ${cQuote(fileNameA)}`);
+  output.push(`--- ${cQuote(fileNameB)}`);
 
   const hunks = groupEditsIntoHunks(edits, linesA.length, linesB.length, contextLines);
 
@@ -971,7 +972,7 @@ export function run(host: ToolHost): void {
     host.exit(0);
   } catch (err: unknown) {
     if (err instanceof Error) {
-      host.stderr.write(`diff: ${err.message}\n`);
+      host.stderr.write(`diff: ${failure(err)}\n`);
     }
     host.exit(2);
   }

@@ -47,6 +47,7 @@ import { fileURLToPath } from "node:url";
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
+import { quoteaf, reason } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -144,7 +145,7 @@ export function run(host: ToolHost): void {
         fs.rmdirSync(d);
 
         if (verbose) {
-          host.stdout.write(`rmdir: removing directory, '${d}'\n`);
+          host.stdout.write(`rmdir: removing directory, ${quoteaf(d)}\n`);
         }
       } catch (err: unknown) {
         // Check if this is a "not empty" error that we should ignore.
@@ -153,8 +154,7 @@ export function run(host: ToolHost): void {
           continue;
         }
 
-        const message = err instanceof Error ? err.message : String(err);
-        host.stderr.write(`rmdir: ${message}\n`);
+        host.stderr.write(`rmdir: failed to remove ${quoteaf(d)}: ${reason(err)}\n`);
         host.exitCode = 1;
         // If removing a parent fails, stop the chain for this path.
         break;

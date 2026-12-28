@@ -210,7 +210,7 @@ describe.each([
     try {
       const list = path.join(tmp, "a\x1b[2J");
       fs.writeFileSync(list, "");
-      expect(invoke(run, ["-c", list])).toEqual({ code: 1, out: "", err: nothing(`${tmp}/a\\x1b[2J`) });
+      expect(invoke(run, ["-c", list])).toEqual({ code: 1, out: "", err: nothing(`'${tmp}/a'$'\\033''[2J'`) });
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

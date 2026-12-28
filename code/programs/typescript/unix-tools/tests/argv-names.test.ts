@@ -92,7 +92,7 @@ describe("an operand that may name a file is refused", () => {
 
   it("shows control characters and backslashes escaped too", () => {
     const [message] = refusals(["cat", "a\x1b\\b\uFFFD"]);
-    expect(message).toContain("\\a\\x1b\\\\b\\u{FFFD}");
+    expect(message).toContain("'a'$'\\033''\\b\\u{FFFD}'");
     expect(message).not.toContain("\x1b");
   });
 

@@ -20,6 +20,9 @@
 
 import { Parser, type ParseResult, type Parsed } from "./unix-parser.js";
 import type { SafeFs } from "./safe-fs.js";
+import { printable, reason } from "./quote.js";
+
+export { printable };
 
 export interface ToolIo {
   stdout(text: string): void;
@@ -45,6 +48,8 @@ export interface ToolHost {
     write(chunk: string | Uint8Array): boolean;
     on(event: "error", listener: (err: NodeJS.ErrnoException) => void): unknown;
     once(event: "drain", listener: () => void): unknown;
+    /** Set when standard output is a terminal. */
+    isTTY?: boolean;
   };
   stderr: { write(text: string): unknown };
   stdin: { isTTY?: boolean };
@@ -79,14 +84,6 @@ export type OpenFs = () => SafeFs;
  * a caller has to say which one it means; `if (answer)` would be wrong.
  */
 export type StdinAnswer = "yes" | "no" | "unknown";
-
-/** Show control characters as \xNN, so a file name cannot drive the terminal. */
-export function printable(text: string): string {
-  return text.replace(
-    /[\x00-\x1f\x7f-\x9f\u2028\u2029]/g,
-    (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`,
-  );
-}
 
 /** `io` with every message escaped. A final newline is the message's own. */
 export function quoting<T extends ToolIo>(io: T): T {
@@ -134,8 +131,7 @@ export function readStandardInput<T extends string | Buffer>(
   try {
     return decode(host.readStdin());
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    host.stderr.write(`${tool}: -: ${printable(message)}\n`);
+    host.stderr.write(`${tool}: -: ${reason(err)}\n`);
     host.exitCode = 1;
     return null;
   }

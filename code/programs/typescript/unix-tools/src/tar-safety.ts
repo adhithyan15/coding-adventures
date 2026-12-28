@@ -53,6 +53,7 @@
  */
 
 import * as path from "node:path";
+import { quoteaf } from "./quote.js";
 
 /** The only thing these checks need to know about the filesystem. */
 export interface PathInspector {
@@ -69,7 +70,7 @@ const LINK_TYPES = new Set(["1", "2"]);
 /** Build the error for a refused entry. The name is quoted so that control
  * characters in a hostile name cannot disturb the terminal. */
 function refuse(reason: string, name: string): Error {
-  return new Error(`refusing ${reason}: ${JSON.stringify(name)}`);
+  return new Error(`refusing ${reason}: ${quoteaf(name)}`);
 }
 
 /** A ustar header gives a name, and a link target, 100 bytes each. */
@@ -117,7 +118,7 @@ export function assertAllowedType(typeflag: string, name: string): void {
     throw refuse("a link entry (hard and symbolic links are not extracted)", name);
   }
   if (!ALLOWED_TYPES.has(typeflag)) {
-    throw refuse(`an entry of unsupported type ${JSON.stringify(typeflag)}`, name);
+    throw refuse(`an entry of unsupported type ${quoteaf(typeflag)}`, name);
   }
 }
 

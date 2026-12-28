@@ -234,7 +234,7 @@ describe.skipIf(process.platform === "win32")("ln enters a directory operand onl
   it.each([["-s"], ["-sn"], ["-v"]])("%s without -f finds d/x taken", (flags) => {
     entry("directory");
     const result = ln([flags, at("x"), at("d")]);
-    expect([result.err.includes("EEXIST"), result.status]).toEqual([true, 1]);
+    expect([result.err.includes("File exists"), result.status]).toEqual([true, 1]);
     expect(fs.readdirSync(at("d/x"))).toEqual([]);
   });
 

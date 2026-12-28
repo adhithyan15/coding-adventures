@@ -132,7 +132,7 @@ describe("sort -o with an input that cannot be read", () => {
   it("escapes control characters in the name and the reason", () => {
     const result = sort(["-o", "f", "a\x1b[2J\nb"]);
     expect(result.code).toBe(2);
-    expect(result.err).toContain("sort: a\\x1b[2J\\x0ab: EACCES");
+    expect(result.err).toContain("sort: 'a'$'\\033''[2J'$'\\n''b': EACCES");
     expect(result.err.trimEnd()).not.toMatch(/[\x00-\x1f]/);
   });
 });
@@ -163,7 +163,7 @@ describe("sort -o when every input is read", () => {
     });
     expect(result).toMatchObject({ code: 2, out: "" });
     expect(result.err).toBe(
-      "sort: no\\x07dir: ENOENT: no such file or directory, open 'no\\x07dir'\n",
+      "sort: 'no'$'\\a''dir': ENOENT: no such file or directory, open 'no\\x07dir'\n",
     );
   });
 });
@@ -187,7 +187,7 @@ describe("the real program", () => {
       // A directory cannot be read as a file, not even by root.
       const failed = start("-o", "data", "data", ".");
       expect(failed).toMatchObject({ status: 2, stdout: "" });
-      expect(failed.stderr).toMatch(/^sort: \.: EISDIR/);
+      expect(failed.stderr).toMatch(/^sort: \.: Is a directory/);
       expect(fs.readFileSync(file, "utf-8")).toBe(KEPT);
 
       expect(start("-o", "data", "data")).toMatchObject({ status: 0, stdout: "", stderr: "" });

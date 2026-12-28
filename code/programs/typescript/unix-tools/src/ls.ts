@@ -66,6 +66,7 @@ import { Parser, flagValues, isLossy, operands, refuseName } from "./unix-parser
 import { runAsTool } from "./node-io.js";
 import { joinPath } from "./physical-path.js";
 import type { ToolHost } from "./tool-io.js";
+import { failure, quoteaf, quotef, reason, shellName } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -110,6 +111,8 @@ export interface ListOptions {
    * (#24028). Without it, such an entry is an error.
    */
   refuse?: (message: string) => void;
+  /** How a name is shown. Without it, as it is: what a pipe gets. */
+  quote?: (name: string) => string;
 }
 
 // ---------------------------------------------------------------------------
@@ -178,10 +181,8 @@ export function listDirectory(
 
   try {
     names = fs.readdirSync(dirPath);
-  } catch {
-    throw new Error(
-      `ls: cannot access '${dirPath}': No such file or directory`
-    );
+  } catch (err: unknown) {
+    throw new Error(`ls: cannot access ${quoteaf(dirPath)}: ${reason(err)}`);
   }
 
   // --- Step 2: Filter hidden entries -------------------------------------
@@ -405,6 +406,7 @@ export function formatDate(date: Date): string {
  * ```
  */
 export function formatEntry(entry: DirEntry, opts: ListOptions): string {
+  const name = opts.quote ? opts.quote(entry.name) : entry.name;
   let suffix = "";
 
   // Classify mode: append a character indicating file type.
@@ -415,7 +417,7 @@ export function formatEntry(entry: DirEntry, opts: ListOptions): string {
   }
 
   if (!opts.long) {
-    return entry.name + suffix;
+    return name + suffix;
   }
 
   // Long format: permissions links owner group size date name
@@ -437,7 +439,7 @@ export function formatEntry(entry: DirEntry, opts: ListOptions): string {
 
   const date = formatDate(entry.mtime);
 
-  return `${perms} ${links} ${owner} ${group} ${size} ${date} ${entry.name}${suffix}`;
+  return `${perms} ${links} ${owner} ${group} ${size} ${date} ${name}${suffix}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -475,7 +477,11 @@ export function run(host: ToolHost): void {
   // The spec defaults this to ["."].
   const files = operands(result).files as string[];
 
+  // As in GNU: names are quoted for a terminal and written as they are to
+  // anything else.
+  const terminal = host.stdout.isTTY === true;
   const opts: ListOptions = {
+    quote: terminal ? shellName : undefined,
     all: flags.all || false,
     almostAll: flags.almost_all || false,
     long: flags.long || false,
@@ -496,7 +502,7 @@ export function run(host: ToolHost): void {
   try {
     for (const filePath of files) {
       if (files.length > 1) {
-        host.stdout.write(`${filePath}:\n`);
+        host.stdout.write(`${terminal ? quotef(filePath) : filePath}:\n`);
       }
 
       const entries = listDirectory(filePath, opts);
@@ -516,7 +522,7 @@ export function run(host: ToolHost): void {
     }
   } catch (err: unknown) {
     if (err instanceof Error) {
-      host.stderr.write(err.message + "\n");
+      host.stderr.write(failure(err) + "\n");
     }
     host.exit(1);
   }

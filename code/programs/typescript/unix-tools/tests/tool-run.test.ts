@@ -709,7 +709,12 @@ describe("createToolHost and runAsTool", () => {
     expect([tool.argv, tool.platform, tool.env, tool.cwd(), tool.getgroups!()]).toEqual([
       host.argv, "linux", { A: "1" }, "/here", [7],
     ]);
-    expect([tool.stdout, tool.stderr, tool.stdin]).toEqual([stream, stream, host.stdin]);
+    expect([tool.stdout, tool.stdin]).toEqual([stream, host.stdin]);
+    // Standard error goes through a last escaping step (#23067).
+    const said: string[] = [];
+    const speaking = { ...host, stderr: { write: (text: string) => said.push(text) } };
+    createToolHost(speaking).stderr.write("a\x1b\x07\u009b\u202e\tb\nc\n");
+    expect(said).toEqual(["a\\x1b\\x07\\x9b\\u{202e}\tb\nc\n"]);
     expect([String(tool.readStdin()), String(tool.readDevStdin())]).toEqual(["0", "/dev/stdin"]);
     tool.exitCode = 4;
     expect([host.exitCode, tool.exitCode]).toEqual([4, 4]);

@@ -36,6 +36,7 @@ import type { LnOps } from "./ln.js";
 import type { SortFiles } from "./sort.js";
 import type { SplitIo } from "./split.js";
 import type { Exit, OpenFs, StdinAnswer, ToolHost } from "./tool-io.js";
+import { printableLines } from "./quote.js";
 
 /** The parts of `process` a tool is connected to. */
 export interface Process {
@@ -61,7 +62,7 @@ const realStdin: Stdin = {
 export function createNodeIo(host: Process, stdin: Stdin = realStdin): SplitIo {
   return Object.freeze({
     stdout: (text: string) => void host.stdout.write(text),
-    stderr: (text: string) => void host.stderr.write(text),
+    stderr: (text: string) => void host.stderr.write(printableLines(text)),
     umask: () => host.umask(),
     stdin: () => {
       // Described by its descriptor, so that `split < xaa` still knows that
@@ -414,7 +415,10 @@ export function createToolHost(
     get platform() { return host.platform; },
     get env() { return host.env; },
     get stdout() { return host.stdout; },
-    get stderr() { return host.stderr; },
+    // Whatever a tool did not quote, no control reaches the terminal from here.
+    get stderr() {
+      return { write: (text: string) => host.stderr.write(printableLines(text)) };
+    },
     get stdin() { return host.stdin; },
     get exitCode() { return host.exitCode; },
     set exitCode(status) { host.exitCode = status; },

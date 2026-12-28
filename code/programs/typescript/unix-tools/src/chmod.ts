@@ -66,6 +66,7 @@ import { fileOperands, flagValues, givenFlags, operands, unsupportedOption } fro
 import { runAsProgram } from "./node-io.js";
 import { type Exit, type OpenFs, type ToolIo, openOrRefuse, parseCommandLine, quoting } from "./tool-io.js";
 import { type Pinned, type SafeFs, splitOperand, using } from "./safe-fs.js";
+import { failure, quoteaf, quotef } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -189,7 +190,7 @@ export function parseOctalMode(modeStr: string): number | null {
  * ```
  */
 export function parseSymbolicMode(modeStr: string): SymbolicClause[] {
-  const invalid = (): Error => new Error(`chmod: invalid mode: '${modeStr}'`);
+  const invalid = (): Error => new Error(`chmod: invalid mode: ${quoteaf(modeStr)}`);
 
   return modeStr.split(",").flatMap((part): SymbolicClause[] => {
     // Who (optional), then one or more actions: "go-w+x", "g=u". An action
@@ -450,7 +451,7 @@ function chmodPinned(
   if (changed) {
     pinned.chmod(newMode);
   }
-  const message = `mode of '${filePath}' changed from ${formatMode(oldMode)} to ${formatMode(newMode)}`;
+  const message = `mode of ${quoteaf(filePath)} changed from ${formatMode(oldMode)} to ${formatMode(newMode)}`;
   const naiveMode = calculateMode(modeStr, oldMode, info.kind === "dir", 0);
   return { filePath, oldMode, newMode, naiveMode, changed, message };
 }
@@ -461,7 +462,7 @@ function pinOperand(fs: SafeFs, filePath: string): Pinned {
   const pinned = using(fs.openDir(parent), (dir) => dir.pin(name, true));
   if (mustBeDir && pinned.info().kind !== "dir") {
     pinned.close();
-    throw new Error(`'${filePath}' is not a directory`);
+    throw new Error(`${quoteaf(filePath)} is not a directory`);
   }
   return pinned;
 }
@@ -606,7 +607,7 @@ export function run(commandLine: string[], terminal: ToolIo, openFs: OpenFs, exi
   const args = operands(result);
 
   if (extra !== null) {
-    io.stderr(`chmod: '${extra}': only one mode may start with '-'; write '${dashMode},${extra}'\n`);
+    io.stderr(`chmod: ${quoteaf(extra)}: only one mode may start with '-'; write ${quoteaf(`${dashMode},${extra}`)}\n`);
     return exit(1);
   }
   const modeStr = dashMode ?? (args.mode as string);
@@ -617,7 +618,7 @@ export function run(commandLine: string[], terminal: ToolIo, openFs: OpenFs, exi
   );
   if (late !== null) {
     io.stderr(
-      `chmod: '${late}' follows an operand: put options first; only if a file is really named '${late}', write './${late}'\n`,
+      `chmod: ${quoteaf(late)} follows an operand: put options first; only if a file is really named ${quoteaf(late)}, write './${late}'\n`,
     );
     return exit(1);
   }
@@ -636,7 +637,7 @@ export function run(commandLine: string[], terminal: ToolIo, openFs: OpenFs, exi
 
   let exitCode = 0;
   const report = (err: unknown): void => {
-    if (!opts.silent) io.stderr(`chmod: ${(err as Error).message}\n`);
+    if (!opts.silent) io.stderr(`chmod: ${failure(err)}\n`);
     exitCode = 1;
   };
   try {
@@ -665,7 +666,7 @@ export function run(commandLine: string[], terminal: ToolIo, openFs: OpenFs, exi
         // GNU says so rather than let "-w" read as done.
         if (dashMode !== null && (r.newMode & ~r.naiveMode) !== 0) {
           io.stderr(
-            `chmod: ${r.filePath}: new permissions are ${symbolic(r.newMode)}, not ${symbolic(r.naiveMode)}\n`,
+            `chmod: ${quotef(r.filePath)}: new permissions are ${symbolic(r.newMode)}, not ${symbolic(r.naiveMode)}\n`,
           );
           exitCode = 1;
         }

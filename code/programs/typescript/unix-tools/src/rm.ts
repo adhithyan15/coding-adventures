@@ -48,6 +48,7 @@ import { fileURLToPath } from "node:url";
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
+import { quoteaf, reason } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -119,23 +120,23 @@ export function run(host: ToolHost): void {
           // Remove directory and all contents recursively.
           fs.rmSync(file, { recursive: true, force: true });
           if (verbose) {
-            host.stdout.write(`removed directory '${file}'\n`);
+            host.stdout.write(`removed directory ${quoteaf(file)}\n`);
           }
         } else if (removeEmptyDirs) {
           // Only remove if empty (like rmdir).
           fs.rmdirSync(file);
           if (verbose) {
-            host.stdout.write(`removed directory '${file}'\n`);
+            host.stdout.write(`removed directory ${quoteaf(file)}\n`);
           }
         } else {
-          host.stderr.write(`rm: cannot remove '${file}': Is a directory\n`);
+          host.stderr.write(`rm: cannot remove ${quoteaf(file)}: Is a directory\n`);
           host.exitCode = 1;
         }
       } else {
         // Regular file, symlink, etc.
         fs.unlinkSync(file);
         if (verbose) {
-          host.stdout.write(`removed '${file}'\n`);
+          host.stdout.write(`removed ${quoteaf(file)}\n`);
         }
       }
     } catch (err: unknown) {
@@ -147,8 +148,7 @@ export function run(host: ToolHost): void {
         }
       }
 
-      const message = err instanceof Error ? err.message : String(err);
-      host.stderr.write(`rm: cannot remove '${file}': ${message}\n`);
+      host.stderr.write(`rm: cannot remove ${quoteaf(file)}: ${reason(err)}\n`);
       host.exitCode = 1;
     }
   }

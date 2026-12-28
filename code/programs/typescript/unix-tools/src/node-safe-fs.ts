@@ -24,6 +24,7 @@
 import * as fs from "node:fs";
 import type { Dir, File, Info, Kind, Pinned, SafeFs } from "./safe-fs.js";
 import { isLossy, lossyNameMessage } from "./unix-parser.js";
+import { quoteaf, reason } from "./quote.js";
 
 /** Linux `O_PATH`; the same value on x86, arm and arm64. Node omits it. */
 const O_PATH = 0o10000000;
@@ -67,7 +68,7 @@ function faithful(name: string): string {
 /** A `Dir` name must stay inside its directory (CWE-22). */
 function component(name: string): string {
   if (name === "" || name === ".." || name.includes("/") || name.includes("\0")) {
-    throw new Error(`invalid file name: ${JSON.stringify(name)}`);
+    throw new Error(`invalid file name: ${quoteaf(name)}`);
   }
   return faithful(name);
 }
@@ -80,10 +81,9 @@ function named<T>(name: string, body: () => T): T {
   try {
     return body();
   } catch (err) {
-    const { code, message } = err as NodeJS.ErrnoException;
-    // Drop the code in front, and the system call and paths behind.
-    const reason = message.replace(/^[A-Z0-9]+: /, "").replace(/, [a-z]+( '[\s\S]*)?$/, "");
-    throw Object.assign(new Error(`'${name}': ${reason}`), { code });
+    const { code } = err as NodeJS.ErrnoException;
+    // `reason` drops the code in front, and the system call and paths behind.
+    throw Object.assign(new Error(`${quoteaf(name)}: ${reason(err)}`), { code });
   }
 }
 

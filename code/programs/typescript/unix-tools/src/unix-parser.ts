@@ -31,8 +31,8 @@ import {
   type ParseResult,
   type VersionResult,
 } from "@coding-adventures/cli-builder";
+import { printable, quoteaf } from "./quote.js";
 
-import { reportName } from "./checksum-names.js";
 
 export type { ParseResult };
 
@@ -96,12 +96,12 @@ export function isLossy(name: string): boolean {
 
 /** A lossy name as a message shows it: controls and U+FFFD escaped. */
 export function shownLossy(name: string): string {
-  return reportName(name).replaceAll("\uFFFD", "\\u{FFFD}");
+  return quoteaf(name).replaceAll("\uFFFD", "\\u{FFFD}");
 }
 
 /** The one wording for a refused name, wherever it came from. */
 export function lossyNameMessage(name: string): string {
-  return `unsupported file name (not UTF-8): '${shownLossy(name)}'`;
+  return `unsupported file name (not UTF-8): ${shownLossy(name)}`;
 }
 
 // Names also arrive as data: from standard input, a directory, an archive.
@@ -123,7 +123,7 @@ export function lossyEnvironment(
   );
   return found === undefined
     ? null
-    : `unsupported environment variable (not UTF-8): '${shownLossy(found[0])}'`;
+    : `unsupported environment variable (not UTF-8): ${shownLossy(found[0])}`;
 }
 
 /**
@@ -146,7 +146,7 @@ export function refuseName(refuse: ((message: string) => void) | undefined, name
 export function workingDirectory(cwd: () => string): string {
   const here = cwd();
   if (isLossy(here)) {
-    throw new Error(`unsupported working directory (not UTF-8): '${shownLossy(here)}'`);
+    throw new Error(`unsupported working directory (not UTF-8): ${shownLossy(here)}`);
   }
   return here;
 }
@@ -195,7 +195,14 @@ export class Parser extends CliBuilderParser {
   }
 
   override parse(): Parsed {
-    const result = super.parse();
+    let result: Parsed;
+    try {
+      result = super.parse();
+    } catch (err: unknown) {
+      if (!(err instanceof ParseErrors)) throw err;
+      // These echo the words they are about, so no tool has to remember to.
+      throw new ParseErrors(err.errors.map((e) => ({ ...e, message: printable(e.message) })));
+    }
     // Help and version act on no file.
     if (!("arguments" in result)) return result;
     const refused = lossyNames(this.tool, result);

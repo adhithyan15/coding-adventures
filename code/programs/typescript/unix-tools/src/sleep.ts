@@ -47,6 +47,7 @@ import { fileURLToPath } from "node:url";
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
+import { failure, quoteaf } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -103,7 +104,7 @@ const SUFFIX_MULTIPLIERS: Record<string, number> = {
  */
 export function parseDuration(s: string): number {
   if (s.length === 0) {
-    throw new Error(`invalid time interval '${s}'`);
+    throw new Error(`invalid time interval ${quoteaf(s)}`);
   }
 
   // Check if the last character is a suffix letter.
@@ -124,11 +125,11 @@ export function parseDuration(s: string): number {
   const value = parseFloat(numberPart);
 
   if (isNaN(value) || numberPart.trim().length === 0) {
-    throw new Error(`invalid time interval '${s}'`);
+    throw new Error(`invalid time interval ${quoteaf(s)}`);
   }
 
   if (value < 0) {
-    throw new Error(`invalid time interval '${s}'`);
+    throw new Error(`invalid time interval ${quoteaf(s)}`);
   }
 
   return value * multiplier;
@@ -193,8 +194,7 @@ export async function run(host: ToolHost): Promise<void> {
     try {
       totalSeconds += parseDuration(dur);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      host.stderr.write(`sleep: ${message}\n`);
+      host.stderr.write(`sleep: ${failure(err)}\n`);
       host.exit(1);
     }
   }

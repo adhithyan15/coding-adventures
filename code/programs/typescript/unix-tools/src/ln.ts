@@ -60,6 +60,7 @@ import { Parser, operands } from "./unix-parser.js";
 import { nodeLnOps, runAsTool } from "./node-io.js";
 import { joinPath } from "./physical-path.js";
 import type { ToolHost } from "./tool-io.js";
+import { failure, quoteaf, quotef } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -173,7 +174,7 @@ export function run(host: ToolHost, ops: LnOps = nodeLnOps): void {
     const dir = targets[targets.length - 1];
     // With `-n` a link to a directory is not one, as in the two-operand form.
     if (!look(ops, dir, !noDereference)?.isDirectory()) {
-      host.stderr.write(`ln: target '${dir}' is not a directory\n`);
+      host.stderr.write(`ln: target ${quoteaf(dir)} is not a directory\n`);
       host.exit(1);
     }
 
@@ -241,14 +242,14 @@ function whyNotReplace(
       (found) => found?.dev === destination.dev && found.ino === destination.ino
     )
   );
-  if (same) return `'${target}' and '${linkName}' are the same file`;
+  if (same) return `${quoteaf(target)} and ${quoteaf(linkName)} are the same file`;
 
   // A hard link needs a source that can be linked. Say so in those words,
   // rather than in the kernel's.
   if (!symbolic) {
     const source = look(ops, target, false);
-    if (source === null) return `failed to access '${target}'`;
-    if (source.isDirectory()) return `'${target}': hard link not allowed for directory`;
+    if (source === null) return `failed to access ${quoteaf(target)}`;
+    if (source.isDirectory()) return `${quoteaf(target)}: hard link not allowed for directory`;
   }
   return null;
 }
@@ -307,7 +308,7 @@ function removeTemporary(host: ToolHost, ops: LnOps, temporary: string): void {
     ops.unlinkSync(temporary);
   } catch (err: unknown) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
-    host.stderr.write(`ln: could not remove temporary '${temporary}'\n`);
+    host.stderr.write(`ln: could not remove temporary ${quoteaf(temporary)}\n`);
     host.exitCode = 1;
   }
 }
@@ -346,7 +347,7 @@ function createLink(
   if (force) {
     // `lstat`: a link to a directory is a link, and may be replaced.
     const refusal = look(ops, linkName, false)?.isDirectory()
-      ? `${linkName}: cannot overwrite directory`
+      ? `${quotef(linkName)}: cannot overwrite directory`
       : whyNotReplace(ops, target, linkName, symbolic);
     if (refusal !== null) {
       host.stderr.write(`ln: ${refusal}\n`);
@@ -364,13 +365,12 @@ function createLink(
 
     if (verbose) {
       const arrow = symbolic ? " -> " : " => ";
-      host.stdout.write(`'${linkName}'${arrow}'${target}'\n`);
+      host.stdout.write(`${quoteaf(linkName)}${arrow}${quoteaf(target)}\n`);
     }
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
     // The kernel's message may name the temporary file, so say what was asked.
-    const what = force ? `cannot replace '${linkName}': ` : "";
-    host.stderr.write(`ln: ${what}${message}\n`);
+    const what = force ? `cannot replace ${quoteaf(linkName)}: ` : "";
+    host.stderr.write(`ln: ${what}${failure(err)}\n`);
     host.exitCode = 1;
   }
 }

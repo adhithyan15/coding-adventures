@@ -62,6 +62,7 @@ import { fileOperands, flagValues, givenFlags, operands, unsupportedOption } fro
 import { runAsProgram } from "./node-io.js";
 import { type Exit, type OpenFs, type ToolIo, openOrRefuse, parseCommandLine, quoting } from "./tool-io.js";
 import { type Pinned, type SafeFs, splitOperand, using } from "./safe-fs.js";
+import { failure, quoteaf, reason } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -187,7 +188,7 @@ export function parseOwnerSpec(spec: string): OwnerSpec {
 function parseId(idStr: string): number {
   const id = /^[0-9]+$/.test(idStr) ? Number(idStr) : NaN;
   if (!(id < 4294967295)) {
-    throw new Error(`chown: invalid user or group: '${idStr}'`);
+    throw new Error(`chown: invalid user or group: ${quoteaf(idStr)}`);
   }
   return id;
 }
@@ -238,19 +239,19 @@ function chownPinned(pinned: Pinned, filePath: string, spec: OwnerSpec): ChownRe
     try {
       pinned.chown(newUid, newGid);
     } catch (err: unknown) {
-      const errMsg = err instanceof Error ? err.message : String(err);
+      const errMsg = reason(err);
       return {
         ...result,
         changed: false,
-        message: `chown: changing ownership of '${filePath}': ${errMsg}`,
+        message: `chown: changing ownership of ${quoteaf(filePath)}: ${errMsg}`,
         error: true,
       };
     }
   }
 
   const message = changed
-    ? `changed ownership of '${filePath}' from ${oldUid}:${oldGid} to ${newUid}:${newGid}`
-    : `ownership of '${filePath}' retained as ${oldUid}:${oldGid}`;
+    ? `changed ownership of ${quoteaf(filePath)} from ${oldUid}:${oldGid} to ${newUid}:${newGid}`
+    : `ownership of ${quoteaf(filePath)} retained as ${oldUid}:${oldGid}`;
 
   return { ...result, changed, message, error: false };
 }
@@ -261,7 +262,7 @@ function pinOperand(fs: SafeFs, filePath: string, follow: boolean): Pinned {
   const pinned = using(fs.openDir(parent), (dir) => dir.pin(name, follow || mustBeDir));
   if (mustBeDir && pinned.info().kind !== "dir") {
     pinned.close();
-    throw new Error(`'${filePath}' is not a directory`);
+    throw new Error(`${quoteaf(filePath)} is not a directory`);
   }
   return pinned;
 }
@@ -306,7 +307,7 @@ export function chownRecursive(
       newUid: -1,
       newGid: -1,
       changed: false,
-      message: `chown: cannot access '${label}': ${(err as Error).message}`,
+      message: `chown: cannot access ${quoteaf(label)}: ${reason(err)}`,
       error: true,
     });
   };
@@ -368,7 +369,7 @@ export function run(argv: string[], terminal: ToolIo, openFs: OpenFs, exit: Exit
   );
   if (late !== null) {
     io.stderr(
-      `chown: '${late}' follows an operand: put options first; only if a file is really named '${late}', write './${late}'\n`,
+      `chown: ${quoteaf(late)} follows an operand: put options first; only if a file is really named ${quoteaf(late)}, write './${late}'\n`,
     );
     return exit(1);
   }
@@ -424,7 +425,7 @@ export function run(argv: string[], terminal: ToolIo, openFs: OpenFs, exit: Exit
     } catch (err: unknown) {
       if (!opts.silent) {
         if (err instanceof Error) {
-          io.stderr(`chown: ${err.message}\n`);
+          io.stderr(`chown: ${failure(err)}\n`);
         }
       }
       exitCode = 1;

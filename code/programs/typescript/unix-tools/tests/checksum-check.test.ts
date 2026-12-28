@@ -349,7 +349,7 @@ describe.each([
     it("says the bytes, escaped, when the file is not there", () => {
       const got = invoke(run, ["-c"], line(bytes("no", 0xff, 0x1b)));
       expect(got.out).toBe("\\no\\xff\\x1b: FAILED open or read\n");
-      expect(got.err).toContain(`${tool}: no\\xff\\x1b: No such file or directory\n`);
+      expect(got.err).toContain(`${tool}: 'no'$'\\377\\033': No such file or directory\n`);
     });
 
     it("leaves a UTF-8 name as it is", () => {
@@ -376,7 +376,7 @@ describe.each([
       expect(got).toEqual({
         code: 1,
         out: "\\caf\\xe9: FAILED open or read\n",
-        err: `${tool}: caf\\xe9: name is not valid UTF-8\n` + warning("1 listed file could not be read"),
+        err: `${tool}: 'caf'$'\\351': name is not valid UTF-8\n` + warning("1 listed file could not be read"),
       });
     });
 

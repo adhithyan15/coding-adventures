@@ -65,6 +65,7 @@ import { flagValues, operands } from "./unix-parser.js";
 import { runAsProgram } from "./node-io.js";
 import { type Exit, type OpenFs, type ToolIo, openOrRefuse, parseCommandLine, quoting } from "./tool-io.js";
 import { type File, type Info, type SafeFs, sameFile, splitOperand, using } from "./safe-fs.js";
+import { failure, quoteaf } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -267,7 +268,7 @@ export function parseByteSize(sizeStr: string): number {
   const match = sizeStr.match(/^(\d+)\s*([kmg]b?)?$/i);
 
   if (!match) {
-    throw new Error(`split: invalid number of bytes: '${sizeStr}'`);
+    throw new Error(`split: invalid number of bytes: ${quoteaf(sizeStr)}`);
   }
 
   const value = parseInt(match[1], 10);
@@ -286,7 +287,7 @@ export function parseByteSize(sizeStr: string): number {
     case "":
       return value;
     default:
-      throw new Error(`split: invalid number of bytes: '${sizeStr}'`);
+      throw new Error(`split: invalid number of bytes: ${quoteaf(sizeStr)}`);
   }
 }
 
@@ -396,7 +397,7 @@ export function openInput(fs: SafeFs, filePath: string): SplitInput {
     const info = file.info();
     if (info.kind !== "file") {
       file.close();
-      throw new Error(`'${filePath}' is not a regular file`);
+      throw new Error(`${quoteaf(filePath)} is not a regular file`);
     }
     return {
       info,
@@ -411,7 +412,7 @@ export function openInput(fs: SafeFs, filePath: string): SplitInput {
 export function parseCount(text: string, what: string): number {
   const value = /^[0-9]+$/.test(text) ? Number(text) : 0;
   if (!(value > 0 && Number.isSafeInteger(value))) {
-    throw new Error(`invalid ${what}: '${text}'`);
+    throw new Error(`invalid ${what}: ${quoteaf(text)}`);
   }
   return value;
 }
@@ -430,11 +431,11 @@ export function planSplit(
   suffixOpts: SuffixOptions
 ): SplitMode {
   if (suffixOpts.additionalSuffix.includes("/")) {
-    throw new Error(`invalid suffix '${suffixOpts.additionalSuffix}', contains directory separator`);
+    throw new Error(`invalid suffix ${quoteaf(suffixOpts.additionalSuffix)}, contains directory separator`);
   }
   const length = parseCount(String(suffixOpts.suffixLength), "suffix length");
   if (length > MAX_SUFFIX_LENGTH) {
-    throw new Error(`invalid suffix length: '${length}' (at most ${MAX_SUFFIX_LENGTH})`);
+    throw new Error(`invalid suffix length: ${quoteaf(String(length))} (at most ${MAX_SUFFIX_LENGTH})`);
   }
   if (flags.bytes !== undefined && flags.bytes !== null) {
     const count = parseByteSize(flags.bytes);
@@ -459,16 +460,16 @@ interface Piece {
  */
 function openPiece(fs: SafeFs, input: SplitInput, filename: string, umask: number): Piece {
   const { parent, name, mustBeDir } = splitOperand(filename);
-  if (mustBeDir || name === ".") throw new Error(`'${filename}' is not a file name`);
+  if (mustBeDir || name === ".") throw new Error(`${quoteaf(filename)} is not a file name`);
   return using(fs.openDir(parent), (dir) => {
-    const irregular = `'${filename}' is not a regular file`;
+    const irregular = `${quoteaf(filename)} is not a regular file`;
     const existing = dir.lstat(name);
     if (existing !== null && existing.kind !== "file") throw new Error(irregular);
     const { file, created } = dir.openWrite(name);
     try {
       const info = file.info();
       if (sameFile(info, input.info as Info)) {
-        throw new Error(`'${filename}' would overwrite input; aborting`);
+        throw new Error(`${quoteaf(filename)} would overwrite input; aborting`);
       }
       if (info.kind !== "file") throw new Error(irregular);
       file.truncate();
@@ -585,12 +586,12 @@ export function run(argv: string[], terminal: SplitIo, openFs: OpenFs, exit: Exi
     const input = filePath === "-" ? io.stdin() : openInput(fs, filePath);
     using(input, () => {
       splitStream(fs, input, mode, prefix, suffixOpts, io.umask(), (filename) => {
-        if (flags.verbose) io.stderr(`creating file '${filename}'\n`);
+        if (flags.verbose) io.stderr(`creating file ${quoteaf(filename)}\n`);
       });
     });
   } catch (err: unknown) {
     if (err instanceof Error) {
-      io.stderr(`split: ${err.message.replace(/^split: /, "")}\n`);
+      io.stderr(`split: ${failure(err).replace(/^split: /, "")}\n`);
     }
     return exit(1);
   }

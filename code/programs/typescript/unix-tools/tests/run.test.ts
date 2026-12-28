@@ -323,7 +323,7 @@ describe("messages", () => {
   it.runIf(linux)("keep one line per file, however it is named", () => {
     write("a\nb", "x");
     const result = invoke("cp", ["-v", at("a\nb"), at("c")]);
-    expect(result.out).toContain("a\\x0ab");
+    expect(result.out).toContain("/a'$'\\n''b' -> ");
     expect(result.out.trimEnd().split("\n")).toHaveLength(1);
   });
 });

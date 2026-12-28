@@ -46,6 +46,7 @@ import { fileURLToPath } from "node:url";
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
+import { failure, quoteaf, quotef, reason } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -117,7 +118,7 @@ function parseTimestamp(stamp: string): Date {
     hour = parseInt(mainPart.substring(8, 10), 10);
     minute = parseInt(mainPart.substring(10, 12), 10);
   } else {
-    throw new Error(`invalid timestamp format: '${stamp}'`);
+    throw new Error(`invalid timestamp format: ${quoteaf(stamp)}`);
   }
 
   return new Date(year, month - 1, day, hour, minute, seconds);
@@ -185,7 +186,7 @@ export function run(host: ToolHost): void {
   if (dateStr) {
     targetTime = new Date(dateStr);
     if (isNaN(targetTime.getTime())) {
-      host.stderr.write(`touch: invalid date format '${dateStr}'\n`);
+      host.stderr.write(`touch: invalid date format ${quoteaf(dateStr)}\n`);
       host.exit(1);
     }
   } else if (referenceFile) {
@@ -193,16 +194,14 @@ export function run(host: ToolHost): void {
       const stat = fs.statSync(referenceFile);
       targetTime = stat.mtime;
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      host.stderr.write(`touch: ${referenceFile}: ${message}\n`);
+      host.stderr.write(`touch: ${quotef(referenceFile)}: ${reason(err)}\n`);
       host.exit(1);
     }
   } else if (timestampStr) {
     try {
       targetTime = parseTimestamp(timestampStr);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      host.stderr.write(`touch: ${message}\n`);
+      host.stderr.write(`touch: ${failure(err)}\n`);
       host.exit(1);
     }
   }
@@ -222,8 +221,7 @@ export function run(host: ToolHost): void {
       try {
         fs.writeFileSync(file, "");
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err);
-        host.stderr.write(`touch: ${file}: ${message}\n`);
+        host.stderr.write(`touch: ${quotef(file)}: ${reason(err)}\n`);
         host.exitCode = 1;
         continue;
       }
@@ -246,8 +244,7 @@ export function run(host: ToolHost): void {
 
       fs.utimesSync(file, newAtime, newMtime);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      host.stderr.write(`touch: ${file}: ${message}\n`);
+      host.stderr.write(`touch: ${quotef(file)}: ${reason(err)}\n`);
       host.exitCode = 1;
     }
   }

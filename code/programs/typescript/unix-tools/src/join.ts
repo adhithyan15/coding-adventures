@@ -68,6 +68,7 @@ import { fileURLToPath } from "node:url";
 import { Parser, flagValues, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
+import { failure } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -404,7 +405,7 @@ export function run(host: ToolHost): void {
     }
   } catch (err: unknown) {
     if (err instanceof Error) {
-      host.stderr.write(`join: ${err.message}\n`);
+      host.stderr.write(`join: ${failure(err)}\n`);
     }
     host.exit(1);
   }

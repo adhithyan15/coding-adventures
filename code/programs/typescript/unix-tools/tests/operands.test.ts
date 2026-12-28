@@ -107,7 +107,7 @@ describe("positional operands take effect", { timeout: 60_000 }, () => {
         timeout: 30_000,
       });
       expect(child).toMatchObject({ status, stdout: "" });
-      expect(child.stderr.startsWith(`${prefix}EISDIR`), child.stderr).toBe(true);
+      expect(child.stderr.startsWith(`${prefix}Is a directory`), child.stderr).toBe(true);
     } finally {
       fs.closeSync(directory);
     }

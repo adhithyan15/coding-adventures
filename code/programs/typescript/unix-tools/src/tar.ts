@@ -88,6 +88,7 @@ import {
   resolveInside,
   type PathInspector,
 } from "./tar-safety.js";
+import { cEscape, failure, quoteaf } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -340,7 +341,7 @@ function readString(buf: Buffer, offset: number, length: number): string {
 export function createHeaderBlock(header: TarHeader): Buffer {
   const buf = Buffer.alloc(BLOCK_SIZE, 0);
 
-  const named = (field: string): string => `the ${field} of ${JSON.stringify(header.name)}:`;
+  const named = (field: string): string => `the ${field} of ${quoteaf(header.name)}:`;
 
   // --- Write the header fields -----------------------------------------
 
@@ -451,8 +452,8 @@ export function parseHeaderBlock(buf: Buffer): TarHeader | null {
   const prefix = readString(buf, 345, 155);
   if (prefix !== "") {
     const posix = buf.toString("latin1", 257, 263) === `${USTAR_MAGIC}\0`;
-    if (!posix) problem = `refusing a name prefix in a header that is not ustar: ${JSON.stringify(name)}`;
-    else if (name === "") problem = `refusing a name prefix and no name: ${JSON.stringify(prefix)}`;
+    if (!posix) problem = `refusing a name prefix in a header that is not ustar: ${quoteaf(name)}`;
+    else if (name === "") problem = `refusing a name prefix and no name: ${quoteaf(prefix)}`;
     else name = `${prefix}/${name}`;
   }
 
@@ -664,7 +665,7 @@ function* members(archiveData: Buffer): Generator<{ header: TarHeader; data: Buf
     }
     const { size, typeflag } = header;
     if (size > 0 && NO_DATA_TYPES.has(typeflag)) {
-      throw new Error(`${at}: a size on an entry of type "${typeflag}", which has no data`);
+      throw new Error(`${at}: a size on an entry of type ${quoteaf(typeflag)}, which has no data`);
     }
     if (size > archiveData.length - offset) {
       throw new Error(`${at}: the size, ${size}, is larger than what is left of the archive`);
@@ -730,7 +731,7 @@ export function listArchive(archiveData: Buffer): TarHeader[] {
       entries.push(header);
 
       if (EXTENSION_TYPES.has(header.typeflag)) {
-        const type = JSON.stringify(header.typeflag);
+        const type = quoteaf(header.typeflag);
         if (header.typeflag !== "L" && header.typeflag !== "K") {
           header.problem = `pax headers are not supported (${type}); the rest of the listing is not shown`;
           break;
@@ -1088,7 +1089,7 @@ export function run(host: ToolHost): void {
         }
         if (verbose) {
           for (const entry of result.entries) {
-            host.stderr.write(entry + "\n");
+            host.stderr.write(cEscape(entry) + "\n");
           }
         }
         break;
@@ -1114,9 +1115,9 @@ export function run(host: ToolHost): void {
           if (verbose) {
             const modeStr = (entry.mode & 0o7777).toString(8).padStart(4, "0");
             const sizeStr = entry.size.toString().padStart(7, " ");
-            host.stdout.write(`${modeStr} ${entry.uid}/${entry.gid} ${sizeStr} ${entry.name}\n`);
+            host.stdout.write(`${modeStr} ${entry.uid}/${entry.gid} ${sizeStr} ${cEscape(entry.name)}\n`);
           } else {
-            host.stdout.write(entry.name + "\n");
+            host.stdout.write(cEscape(entry.name) + "\n");
           }
         }
         break;
@@ -1136,7 +1137,7 @@ export function run(host: ToolHost): void {
         });
         if (verbose) {
           for (const name of extracted) {
-            host.stderr.write(name + "\n");
+            host.stderr.write(cEscape(name) + "\n");
           }
         }
         break;
@@ -1144,7 +1145,7 @@ export function run(host: ToolHost): void {
     }
   } catch (err: unknown) {
     if (err instanceof Error) {
-      host.stderr.write(`tar: ${err.message}\n`);
+      host.stderr.write(`tar: ${failure(err)}\n`);
     }
     host.exit(2);
   }

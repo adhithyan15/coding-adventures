@@ -48,6 +48,7 @@ import { fileURLToPath } from "node:url";
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import { asText, readStandardInput, type ToolHost } from "./tool-io.js";
+import { quotef, reason } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -190,8 +191,7 @@ export function run(host: ToolHost): void {
       try {
         content = fs.readFileSync(file, "utf-8");
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err);
-        host.stderr.write(`head: ${file}: ${message}\n`);
+        host.stderr.write(`head: ${quotef(file)}: ${reason(err)}\n`);
         host.exitCode = 1;
         continue;
       }

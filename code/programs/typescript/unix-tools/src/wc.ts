@@ -62,6 +62,7 @@ import { fileURLToPath } from "node:url";
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import { asText, readStandardInput, type ToolHost } from "./tool-io.js";
+import { quotef, reason, shellName } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -228,8 +229,10 @@ function formatLine(
 
   // Add the filename (unless it's stdin, which has no name to show
   // when only one file is being processed).
+  // As in GNU, only a name holding a newline is quoted: it would otherwise
+  // read as a line of counts of its own.
   if (counts.filename) {
-    parts.push(counts.filename);
+    parts.push(counts.filename.includes("\n") ? shellName(counts.filename) : counts.filename);
   }
 
   return parts.join(" ");
@@ -334,8 +337,7 @@ export function run(host: ToolHost): void {
         content = fs.readFileSync(file, "utf-8");
         allCounts.push(countContent(content, file));
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err);
-        host.stderr.write(`wc: ${file}: ${message}\n`);
+        host.stderr.write(`wc: ${quotef(file)}: ${reason(err)}\n`);
         host.exitCode = 1;
       }
     }

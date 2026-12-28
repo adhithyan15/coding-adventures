@@ -43,8 +43,9 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, isLossy, operands, refuseName } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
-import { joinPath, reason } from "./physical-path.js";
+import { joinPath } from "./physical-path.js";
 import type { ToolHost } from "./tool-io.js";
+import { quoteaf, reason } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -273,7 +274,7 @@ function cannotReach(file: string, dereference: boolean): string | null {
     else fs.lstatSync(file);
     return null;
   } catch (err: unknown) {
-    return `cannot access '${file}': ${reason(err)}`;
+    return `cannot access ${quoteaf(file)}: ${reason(err)}`;
   }
 }
 

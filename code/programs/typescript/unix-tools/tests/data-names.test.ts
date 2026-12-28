@@ -403,12 +403,12 @@ describe("an environment that did not decode", () => {
   it.each<[string, Record<string, string | undefined>, string | null]>([
     ["a value", { A: "a", PATH: `/a/${BAD}:/bin` }, "PATH"],
     ["a name", { [`X${BAD}`]: "1" }, `X${SHOWN}`],
-    ["a name with a control character", { "a\x1b": BAD }, "\\a\\x1b"],
+    ["a name with a control character", { "a\x1b": BAD }, "'a'$'\\033'"],
     ["neither", { PATH: "/bin", GONE: undefined }, null],
     ["an empty environment", {}, null],
   ])("%s", (_case, environment, named) => {
     expect(lossyEnvironment(environment)).toBe(
-      named === null ? null : `unsupported environment variable (not UTF-8): '${named}'`,
+      named === null ? null : `unsupported environment variable (not UTF-8): ${named.startsWith("'") ? named : `'${named}'`}`,
     );
   });
 

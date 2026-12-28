@@ -59,7 +59,8 @@ import {
   type Checksum,
   type EntrySource,
 } from "./checksum-check.js";
-import { asByteString, asBytes, printable, readStandardInput, type StdinAnswer, type ToolHost } from "./tool-io.js";
+import { asByteString, asBytes, readStandardInput, type StdinAnswer, type ToolHost } from "./tool-io.js";
+import { quotef, reason } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -191,7 +192,7 @@ export function verifyChecksums(
   strict: boolean,
   warn: boolean,
   io: CheckIo,
-  listName: string = "'standard input'",
+  listName: string = "standard input",
   source: EntrySource
 ): boolean {
   const options = { quiet, statusOnly, strict, warn };
@@ -266,8 +267,7 @@ export function run(host: ToolHost): void {
         try {
           content = asByteString(host.readFile(file));
         } catch (err: unknown) {
-          const message = err instanceof Error ? err.message : String(err);
-          host.stderr.write(`md5sum: ${printable(`${file}: ${message}`)}\n`);
+          host.stderr.write(`md5sum: ${quotef(file)}: ${reason(err)}\n`);
           host.exitCode = 1;
           continue;
         }
@@ -305,8 +305,7 @@ export function run(host: ToolHost): void {
         try {
           data = fs.readFileSync(file);
         } catch (err: unknown) {
-          const message = err instanceof Error ? err.message : String(err);
-          host.stderr.write(`md5sum: ${printable(`${file}: ${message}`)}\n`);
+          host.stderr.write(`md5sum: ${quotef(file)}: ${reason(err)}\n`);
           host.exitCode = 1;
           continue;
         }

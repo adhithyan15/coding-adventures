@@ -43,6 +43,7 @@ import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import { systemId } from "./system-id.js";
 import type { ToolHost } from "./tool-io.js";
+import { quoteaf } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -139,7 +140,7 @@ export function run(host: ToolHost): void {
     for (const user of users) {
       const groups = getUserGroups(user);
       if (groups === null) {
-        host.stderr.write(`groups: '${user}': no such user\n`);
+        host.stderr.write(`groups: ${quoteaf(user)}: no such user\n`);
         host.exitCode = 1;
       } else {
         host.stdout.write(`${user} : ${groups.join(" ")}\n`);

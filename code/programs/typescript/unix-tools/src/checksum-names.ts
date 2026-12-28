@@ -37,7 +37,7 @@
 
 import { isUtf8 } from "node:buffer";
 
-import { printable } from "./tool-io.js";
+import { printable, quotef, quotefBytes } from "./quote.js";
 
 /** The three characters that would be lost or misread in a list. */
 const ESCAPES: Record<string, string> = { "\\": "\\\\", "\n": "\\n", "\r": "\\r" };
@@ -96,6 +96,11 @@ export function shownBytes(name: Buffer): string {
   return name
     .toString("latin1")
     .replace(/[^\x20-\x7e]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`);
+}
+
+/** A name's bytes in front of a colon in a message: `quotef`, for bytes. */
+export function messageName(name: Buffer): string {
+  return isUtf8(name) ? quotef(name.toString("utf-8")) : quotefBytes(name);
 }
 
 /** A name's bytes as the `-c` report shows them: `reportName`, for bytes. */

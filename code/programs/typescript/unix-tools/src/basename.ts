@@ -43,7 +43,8 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
-import { printable, type ToolHost } from "./tool-io.js";
+import { type ToolHost } from "./tool-io.js";
+import { quoteaf } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -165,7 +166,7 @@ export function run(host: ToolHost): void {
   } else if (names.length > 2) {
     // Without -a or -s there is room for NAME and SUFFIX only. Printing just
     // the first and dropping the rest would look like success.
-    host.stderr.write(`basename: extra operand '${printable(names[2])}'\n`);
+    host.stderr.write(`basename: extra operand ${quoteaf(names[2])}\n`);
     host.exit(1);
   } else if (names.length === 2) {
     // Traditional mode: second argument is the suffix.

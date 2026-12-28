@@ -48,6 +48,7 @@ import { fileURLToPath } from "node:url";
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
+import { quoteaf, reason } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -75,7 +76,7 @@ const SPEC_FILE = path.resolve(__dirname, "..", "mkdir.json");
 function parseMode(modeStr: string): number {
   const mode = parseInt(modeStr, 8);
   if (isNaN(mode)) {
-    throw new Error(`invalid mode: '${modeStr}'`);
+    throw new Error(`invalid mode: ${quoteaf(modeStr)}`);
   }
   return mode;
 }
@@ -143,11 +144,10 @@ export function run(host: ToolHost): void {
       }
 
       if (verbose) {
-        host.stdout.write(`mkdir: created directory '${dir}'\n`);
+        host.stdout.write(`mkdir: created directory ${quoteaf(dir)}\n`);
       }
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      host.stderr.write(`mkdir: ${message}\n`);
+      host.stderr.write(`mkdir: cannot create directory ${quoteaf(dir)}: ${reason(err)}\n`);
       host.exitCode = 1;
     }
   }

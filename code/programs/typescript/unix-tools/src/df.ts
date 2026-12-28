@@ -69,6 +69,7 @@ import {
 } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import { printable, type ToolHost } from "./tool-io.js";
+import { questionMarks } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -335,6 +336,9 @@ export function formatDfTable(
       ])
     ),
   ];
+
+  // A mount point is whatever someone named it. GNU df shows controls as `?`.
+  for (const row of rows) row.forEach((cell, i) => (row[i] = questionMarks(cell)));
 
   // Compute column widths.
   const widths = rows[0].map((_, column) =>

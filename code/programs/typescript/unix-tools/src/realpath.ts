@@ -51,12 +51,12 @@ import { Parser, operands, workingDirectory } from "./unix-parser.js";
 import {
   faithfulName,
   joinPath,
-  reason,
   resolveAllButLast,
   resolveAllowingMissing,
 } from "./physical-path.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
+import { quotef, reason } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -182,7 +182,7 @@ export function run(host: ToolHost): void {
   const resolve = (operand: string): string =>
     resolvePath(operand, host.cwd, canonicalizeExisting, canonicalizeMissing, noSymlinks);
   const report = (operand: string, err: unknown): void => {
-    host.stderr.write(`realpath: ${operand || "''"}: ${reason(err)}\n`);
+    host.stderr.write(`realpath: ${quotef(operand)}: ${reason(err)}\n`);
   };
 
   // As in GNU, a DIR that cannot be resolved ends the run, -q or not.

@@ -224,7 +224,7 @@ export function run(host: ToolHost): void {
     const found = flags["physical"] ? getPhysicalPwd() : getLogicalPwd(host.env);
     // `$PWD` is decoded too, and may be spelt through such a name.
     if (isLossy(found)) {
-      throw new Error(`unsupported file name (not UTF-8): '${shownLossy(found)}'`);
+      throw new Error(`unsupported file name (not UTF-8): ${shownLossy(found)}`);
     }
     host.stdout.write(found + "\n");
   } catch (err: unknown) {

@@ -1,0 +1,20 @@
+### [Unreleased] No name reaches a terminal unescaped (#23067)
+
+#### Security
+
+- File names and operands were written raw into messages and some listings, so
+  a name could drive the terminal or reorder text (CWE-117/150). Messages now
+  quote names as GNU does (`'a'$'\033''b'`), and escape C0, DEL, C1 and the
+  bidirectional controls. Standard error has a last escaping step besides.
+- `ls` quotes names when standard output is a terminal; `tar -c -v`, `-t` and
+  `-tv` escape them always; `xargs -t` quotes each word; `diff` headers are
+  C-quoted; `wc` quotes a name holding a newline; `df` shows controls as `?`.
+  Other listings and all file contents are written as they are.
+
+#### Fixed
+
+- Errors name the real cause: `grep` no longer calls a directory or a locked
+  file missing, and system messages read as GNU's ("Is a directory").
+- `env -C` on a bad directory blames the directory and exits 125, not the
+  program with 127; a program that cannot be run is now reported.
+- `env V=VALUE` with a newline in VALUE was run as a command.

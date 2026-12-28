@@ -44,6 +44,7 @@ import { fileURLToPath } from "node:url";
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import { asBytes, readStandardInput, type ToolHost } from "./tool-io.js";
+import { quotef, reason } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -136,8 +137,7 @@ export function run(host: ToolHost): void {
     try {
       fs.writeFileSync(file, input, { flag: writeFlag });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      host.stderr.write(`tee: ${file}: ${message}\n`);
+      host.stderr.write(`tee: ${quotef(file)}: ${reason(err)}\n`);
       host.exitCode = 1;
     }
   }

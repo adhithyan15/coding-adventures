@@ -58,8 +58,9 @@
  */
 
 import { isUtf8 } from "node:buffer";
-import { reportBytes, shownBytes } from "./checksum-names.js";
-import { printable, type StdinAnswer, type ToolHost } from "./tool-io.js";
+import { messageName, reportBytes, shownBytes } from "./checksum-names.js";
+import { type StdinAnswer, type ToolHost } from "./tool-io.js";
+import { quotef, reason } from "./quote.js";
 
 /** What tells `md5sum` from `sha256sum`. */
 export interface Checksum {
@@ -140,13 +141,6 @@ export function inputEntry(
 }
 
 /** The words for the errors a listed file is likely to give. */
-const REASONS: Record<string, string> = {
-  ENOENT: "No such file or directory",
-  EACCES: "Permission denied",
-  EISDIR: "Is a directory",
-  ENOTDIR: "Not a directory",
-  ERR_INVALID_ARG_VALUE: "Invalid argument", // a NUL in the name
-};
 
 /** GNU's summary line: "1 line is ...", "2 lines are ...". */
 function warning(tool: string, count: number, one: string, many: string): string {
@@ -191,18 +185,17 @@ export function checkList(
   const read = (name: Buffer, isInput: boolean): Buffer | null => {
     // `readInput` reports its own failure.
     if (isInput) return source.readInput!();
-    let reason: string;
+    let why: string;
     if (!source.bytePaths && !isUtf8(name)) {
-      reason = "name is not valid UTF-8";
+      why = "name is not valid UTF-8";
     } else {
       try {
         return source.readFile(name);
       } catch (err: unknown) {
-        const { code, message } = err as NodeJS.ErrnoException;
-        reason = REASONS[code ?? ""] ?? printable(message);
+        why = reason(err);
       }
     }
-    io.stderr.write(`${tool}: ${shownBytes(name)}: ${reason}\n`);
+    io.stderr.write(`${tool}: ${messageName(name)}: ${why}\n`);
     return null;
   };
 
@@ -238,7 +231,7 @@ export function checkList(
   }
 
   if (checked === 0) {
-    io.stderr.write(`${tool}: ${printable(listName)}: no properly formatted checksum lines found\n`);
+    io.stderr.write(`${tool}: ${quotef(listName)}: no properly formatted checksum lines found\n`);
     return false;
   }
 

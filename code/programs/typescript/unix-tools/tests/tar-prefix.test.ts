@@ -79,9 +79,9 @@ describe("the real CLI and long names", () => {
   }, 40_000);
 
   it.each<["long-gnu" | "long-posix" | "incremental-gnu", RegExp]>([
-    ["long-gnu", /unsupported type "L"/],
-    ["long-posix", /unsupported type "x"/],
-    ["incremental-gnu", /unsupported type "D"|not ustar/],
+    ["long-gnu", /unsupported type 'L'/],
+    ["long-posix", /unsupported type 'x'/],
+    ["incremental-gnu", /unsupported type 'D'|not ustar/],
   ])("-x writes nothing from %s", (name, message) => {
     put(name);
     const result = tar("-xf", "in.tar", "-C", "out");
@@ -100,7 +100,7 @@ describe("the real CLI and long names", () => {
     // pax gives every entry an extension header, "first" included.
     expect(result.stdout).toBe(type === "x" ? "" : "first\n");
     expect(result.stderr).toContain(
-      type === "x" ? "pax headers are not supported" : 'unsupported extension header "L"',
+      type === "x" ? "pax headers are not supported" : "unsupported extension header 'L'",
     );
     expect(result.stderr).not.toContain("bbbbbbbbbb");
   }, 40_000);
@@ -255,7 +255,7 @@ describe("extension headers that replace what follows", () => {
     expect(entries.map((e) => e.name)).not.toContain("phantom");
     expect(entries.filter((e) => e.problem === undefined)).toEqual([]);
     expect(entries.map((e) => e.problem)).toEqual([
-      `pax headers are not supported ("${type}"); the rest of the listing is not shown`,
+      `pax headers are not supported ('${type}'); the rest of the listing is not shown`,
     ]);
   });
 
@@ -283,7 +283,7 @@ describe("tar -t, given a fake host", () => {
   it("says which headers it could not read, and fails", () => {
     const result = list("long-gnu");
     expect([result.status, result.out]).toEqual([2, "first\n"]);
-    expect(result.err.match(/^tar: unsupported extension header "L"/gm)).toHaveLength(2);
+    expect(result.err.match(/^tar: unsupported extension header 'L'/gm)).toHaveLength(2);
     expect(result.err.match(/^tar: not listing an entry/gm)).toHaveLength(2);
   });
 

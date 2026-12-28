@@ -52,6 +52,7 @@ import { fileURLToPath } from "node:url";
 import { Parser, flagValues, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
+import { failure, quotef } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -478,7 +479,7 @@ export function run(host: ToolHost): void {
       for (let i = 0; i < eof.length; i++) {
         if (eof[i] === 0x0a) lines++;
       }
-      host.stderr.write(formatEof(eofName, minLen, lines) + "\n");
+      host.stderr.write(formatEof(quotef(eofName), minLen, lines) + "\n");
 
       if (cmpResult.firstDiff) {
         host.stdout.write(
@@ -502,7 +503,7 @@ export function run(host: ToolHost): void {
     host.exit(1);
   } catch (err: unknown) {
     if (err instanceof Error) {
-      host.stderr.write(`cmp: ${err.message}\n`);
+      host.stderr.write(`cmp: ${failure(err)}\n`);
     }
     host.exit(2);
   }

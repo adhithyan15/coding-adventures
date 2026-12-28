@@ -54,6 +54,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+import { accessSync, constants, statSync } from "node:fs";
 
 // ---------------------------------------------------------------------------
 // Import CLI Builder.
@@ -62,6 +63,7 @@ import { execFileSync } from "node:child_process";
 import { Parser, flagValues, lossyEnvironment, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
+import { quoteaf, reason } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -201,7 +203,8 @@ export function parseArgs(
     // A valid assignment looks like: NAME=VALUE
     // NAME must start with a letter or underscore, followed by
     // letters, digits, or underscores.
-    const match = args[i].match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);
+    // The value may hold anything, newlines included.
+    const match = args[i].match(/^([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)$/);
     if (match) {
       assignments.push(args[i]);
     } else {
@@ -311,6 +314,18 @@ export function run(host: ToolHost): void {
     host.exit(126);
   }
 
+  // Asked first: a failed `cwd` is otherwise reported as the program's own
+  // "not found". GNU leaves with 125 and blames the directory.
+  if (opts.chdir !== null) {
+    try {
+      if (!statSync(opts.chdir).isDirectory()) throw Object.assign(new Error(), { code: "ENOTDIR" });
+      accessSync(opts.chdir, constants.X_OK);
+    } catch (err: unknown) {
+      host.stderr.write(`env: cannot change directory to ${quoteaf(opts.chdir)}: ${reason(err)}\n`);
+      host.exit(125);
+    }
+  }
+
   try {
     execFileSync(command[0], command.slice(1), {
       env,
@@ -323,8 +338,12 @@ export function run(host: ToolHost): void {
     // POSIX: 127 if the command was not found, 126 if it could not be run.
     const { code, status } = err as { code?: string; status?: number | null };
     if (code === "ENOENT") {
-      host.stderr.write(`env: '${command[0]}': No such file or directory\n`);
+      host.stderr.write(`env: ${quoteaf(command[0])}: No such file or directory\n`);
       host.exit(127);
+    }
+    // With no status the program never ran, and nothing else has said why.
+    if (status === undefined || status === null) {
+      host.stderr.write(`env: ${quoteaf(command[0])}: ${reason(err)}\n`);
     }
     host.exit(status ?? 126);
   }

@@ -112,6 +112,7 @@ import {
 } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
+import { failure, quotef, shellName } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -406,7 +407,7 @@ export function executeCommand(
     return { stdout: "", exitCode: 126, stop: true };
   }
   if (opts.verbose) {
-    warn(command.join(" ") + "\n");
+    warn(command.map(shellName).join(" ") + "\n");
   }
 
   const [program, ...args] = command;
@@ -429,7 +430,7 @@ export function executeCommand(
       stdout?: string;
     };
     const failed = (exitCode: number, why?: string) => {
-      if (why) warn(`xargs: ${program}: ${why}\n`);
+      if (why) warn(`xargs: ${quotef(program)}: ${why}\n`);
       // Only an ordinary failure lets the remaining commands run.
       return { stdout: stdout || "", exitCode, stop: exitCode !== 123 };
     };
@@ -498,7 +499,7 @@ export function runXargs(
     items = parseItems(input, opts);
   } catch (err: unknown) {
     const warn = opts.warn;
-    warn(`xargs: ${(err as Error).message}\n`);
+    warn(`xargs: ${failure(err)}\n`);
     return { output: "", exitCode: 1 };
   }
 
