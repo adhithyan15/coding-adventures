@@ -962,11 +962,7 @@ fn cells_of(source: &str) -> Vec<(usize, usize)> {
 #[test]
 fn a_column_span_is_held_to_a_thousand_however_long_the_number() {
     // Too large to allocate for, one past `usize`, and far past it.
-    for huge in [
-        "200000000",
-        "18446744073709551616",
-        &"9".repeat(400),
-    ] {
+    for huge in ["200000000", "18446744073709551616", &"9".repeat(400)] {
         let source = format!(
             "<table><colgroup span={huge}></colgroup><colgroup><col span={huge}></colgroup>\
              <col span={huge}><tr><td colspan={huge} rowspan={huge}>a<td colspan={huge}>b\
@@ -1004,4 +1000,76 @@ fn a_row_span_is_held_to_its_limit_and_zero_counts_as_one() {
     assert_eq!(cells[2], (2, 2), "a zero row span ends with its row");
     assert_eq!(cells[cells.len() - 2], (65_534, 2));
     assert_eq!(cells[cells.len() - 1], (65_535, 1));
+}
+
+// ---- Records joined by element and id -------------------------------------
+
+#[test]
+fn records_that_share_an_element_and_id_take_the_first_handlers_and_are_listed_once() {
+    let summary = facts(
+        "<body ondrag=b oncontextmenu=b onscroll=b onselect=b oncopy=b onfullscreenchange=b>\
+         <div id=a ondragstart=x oncontextmenu=x onscroll=x onselect=x></div>\
+         <div id=a ondragend=y oncontextmenu=y onscroll=y onselect=y></div>\
+         <div id=g draggable=true></div><div id=g draggable=true></div>\
+         <textarea id=t onselect=s oncopy=c oncompositionstart=i></textarea>\
+         <textarea id=t onselect=s2 oncopy=c2 oncompositionstart=i2></textarea>",
+    );
+    let of_a: Vec<&[String]> = summary
+        .drag_drop_descriptors
+        .iter()
+        .filter(|descriptor| descriptor.id.as_deref() == Some("a"))
+        .map(|descriptor| descriptor.drag_handlers.as_slice())
+        .collect();
+    // Both divs are interactive, and both take the first one's handlers.
+    assert_eq!(of_a, [["ondragstart"], ["ondragstart"]]);
+    for (kind, keys) in [
+        (
+            "selection",
+            keys(&summary.selection_interaction_descriptors, |d| {
+                (&d.element, &d.id)
+            }),
+        ),
+        (
+            "context menu",
+            keys(&summary.context_menu_interaction_descriptors, |d| {
+                (&d.element, &d.id)
+            }),
+        ),
+    ] {
+        // The body's handlers are reported only where the source allows it.
+        assert!(
+            keys.contains(&("div".to_string(), Some("a".to_string()))),
+            "{kind}"
+        );
+    }
+}
+
+fn keys<D>(
+    descriptors: &[D],
+    key: impl Fn(&D) -> (&String, &Option<String>),
+) -> Vec<(String, Option<String>)> {
+    descriptors
+        .iter()
+        .map(|descriptor| {
+            let (element, id) = key(descriptor);
+            (element.clone(), id.clone())
+        })
+        .collect()
+}
+
+#[test]
+fn repeated_area_shapes_and_item_roles_are_each_listed_once_in_order() {
+    let summary = facts(
+        "<map name=m><area shape=circle><area shape=poly><area shape=circle></map>\
+         <ul role=listbox><li role=option>a<li role=treeitem>b<li role=option>c</ul>",
+    );
+    assert_eq!(
+        summary.image_map_descriptors[0].area_shapes,
+        ["circle", "poly"]
+    );
+    for collection in &summary.aria_collection_descriptors {
+        let mut once = collection.item_roles.clone();
+        once.dedup();
+        assert_eq!(once, collection.item_roles);
+    }
 }

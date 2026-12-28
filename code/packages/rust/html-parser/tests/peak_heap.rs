@@ -316,10 +316,7 @@ fn cwe_407_a_refused_copy_is_never_made() {
     let names: String = (0..1000).map(|i| format!("n{i} ")).collect();
     let cells = "<td>x".repeat(1000);
     let pages = [
-        (
-            "table id",
-            format!("<table id={long}><tr>{cells}</table>"),
-        ),
+        ("table id", format!("<table id={long}><tr>{cells}</table>")),
         (
             "table caption",
             format!("<table><caption>{long}</caption><tr>{cells}</table>"),

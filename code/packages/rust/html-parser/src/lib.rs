@@ -15609,13 +15609,13 @@ fn browser_image_usemap_name(usemap: &str) -> Option<String> {
 }
 
 fn browser_image_map_area_shapes(areas: &[BrowserImageMapArea]) -> Vec<String> {
-    let mut shapes = Vec::new();
-    for area in areas {
-        if !shapes.contains(&area.shape) {
-            shapes.push(area.shape.clone());
-        }
-    }
-    shapes
+    // As many shapes as the page cares to write: a set keeps each once.
+    let mut seen = HashSet::new();
+    areas
+        .iter()
+        .filter(|area| seen.insert(area.shape.as_str()))
+        .map(|area| area.shape.clone())
+        .collect()
 }
 
 fn browser_image_map_block_reasons(
@@ -19339,12 +19339,7 @@ fn browser_input_planning_descriptors(
     forms: &[BrowserForm],
     interactive_elements: &[BrowserInteractiveElement],
 ) -> Vec<BrowserInputPlanningDescriptor> {
-    let mut by_id: HashMap<&str, &BrowserInteractiveElement> = HashMap::new();
-    for element in interactive_elements {
-        if let Some(id) = element.id.as_deref() {
-            by_id.entry(id).or_insert(element);
-        }
-    }
+    let by_id = browser_interactive_by_id(interactive_elements);
     let mut descriptors = Vec::new();
     for form in forms {
         for text_entry in &form.text_entries {
@@ -19405,11 +19400,7 @@ fn browser_input_planning_descriptor_from_text_entry(
     }
 
     BrowserInputPlanningDescriptor {
-        element: if text_entry.control_type == "textarea" {
-            "textarea".to_string()
-        } else {
-            "input".to_string()
-        },
+        element: browser_text_entry_element(text_entry).to_string(),
         id: text_entry.id.clone(),
         input_kind: browser_text_entry_input_kind(text_entry).to_string(),
         control_type: Some(text_entry.control_type.clone()),
@@ -19556,14 +19547,15 @@ fn browser_text_entry_input_kind(text_entry: &BrowserFormTextEntry) -> &'static 
 
 fn browser_drag_drop_descriptors(document: &BrowserDocument) -> Vec<BrowserDragDropDescriptor> {
     let mut descriptors = Vec::new();
+    let events = browser_element_events(&document.event_handler_descriptors);
+    let mut listed = HashSet::new();
 
     for element in &document.interactive_elements {
-        let event_descriptor = browser_matching_event_descriptor(
-            &document.event_handler_descriptors,
-            &element.element,
-            element.id.as_deref(),
-        );
+        let event_descriptor = events
+            .get(&browser_join_key(&element.element, &element.id))
+            .copied();
         if browser_interactive_has_drag_drop_state(element, event_descriptor) {
+            listed.insert(browser_join_key(&element.element, &element.id));
             descriptors.push(browser_drag_drop_descriptor_from_interactive(
                 element,
                 event_descriptor,
@@ -19572,18 +19564,13 @@ fn browser_drag_drop_descriptors(document: &BrowserDocument) -> Vec<BrowserDragD
     }
 
     for global in &document.global_state_descriptors {
-        if descriptors
-            .iter()
-            .any(|descriptor| descriptor.element == global.element && descriptor.id == global.id)
-        {
+        let key = browser_join_key(&global.element, &global.id);
+        if listed.contains(&key) {
             continue;
         }
-        let event_descriptor = browser_matching_event_descriptor(
-            &document.event_handler_descriptors,
-            &global.element,
-            global.id.as_deref(),
-        );
+        let event_descriptor = events.get(&key).copied();
         if browser_global_has_drag_drop_state(global, event_descriptor) {
+            listed.insert(key);
             descriptors.push(browser_drag_drop_descriptor_from_global(
                 global,
                 event_descriptor,
@@ -19595,12 +19582,12 @@ fn browser_drag_drop_descriptors(document: &BrowserDocument) -> Vec<BrowserDragD
         if event_descriptor.source != "element" {
             continue;
         }
-        if descriptors.iter().any(|descriptor| {
-            descriptor.element == event_descriptor.element && descriptor.id == event_descriptor.id
-        }) {
+        let key = browser_join_key(&event_descriptor.element, &event_descriptor.id);
+        if listed.contains(&key) {
             continue;
         }
         if browser_event_descriptor_has_drag_drop_state(event_descriptor) {
+            listed.insert(key);
             descriptors.push(browser_drag_drop_descriptor_from_event(event_descriptor));
         }
     }
@@ -19608,16 +19595,58 @@ fn browser_drag_drop_descriptors(document: &BrowserDocument) -> Vec<BrowserDragD
     descriptors
 }
 
-fn browser_matching_event_descriptor<'a>(
-    event_descriptors: &'a [BrowserEventHandlerDescriptor],
-    element: &str,
-    id: Option<&str>,
-) -> Option<&'a BrowserEventHandlerDescriptor> {
-    event_descriptors.iter().find(|descriptor| {
-        descriptor.source == "element"
-            && descriptor.element == element
-            && descriptor.id.as_deref() == id
-    })
+/// The element and id by which two projected records are taken to be about
+/// the same thing.
+///
+/// Each page chooses how many records and events there are, so every join on
+/// this pair goes through a set or a map: searching one list once for each
+/// entry of another is quadratic (CWE-407).
+type BrowserJoinKey<'a> = (&'a str, Option<&'a str>);
+
+fn browser_join_key<'a>(element: &'a str, id: &'a Option<String>) -> BrowserJoinKey<'a> {
+    (element, id.as_deref())
+}
+
+/// The first of `events` under each element and id.
+fn browser_events_by_key<'a>(
+    events: impl Iterator<Item = &'a BrowserEventHandlerDescriptor>,
+) -> HashMap<BrowserJoinKey<'a>, &'a BrowserEventHandlerDescriptor> {
+    let mut by_key = HashMap::new();
+    for event in events {
+        by_key
+            .entry(browser_join_key(&event.element, &event.id))
+            .or_insert(event);
+    }
+    by_key
+}
+
+/// The same for the handlers written on elements, leaving out those of the
+/// document and body.
+fn browser_element_events(
+    events: &[BrowserEventHandlerDescriptor],
+) -> HashMap<BrowserJoinKey<'_>, &BrowserEventHandlerDescriptor> {
+    browser_events_by_key(events.iter().filter(|event| event.source == "element"))
+}
+
+/// The first interactive element with each id.
+fn browser_interactive_by_id(
+    elements: &[BrowserInteractiveElement],
+) -> HashMap<&str, &BrowserInteractiveElement> {
+    let mut by_id = HashMap::new();
+    for element in elements {
+        if let Some(id) = element.id.as_deref() {
+            by_id.entry(id).or_insert(element);
+        }
+    }
+    by_id
+}
+
+fn browser_text_entry_element(text_entry: &BrowserFormTextEntry) -> &'static str {
+    if text_entry.control_type == "textarea" {
+        "textarea"
+    } else {
+        "input"
+    }
 }
 
 fn browser_interactive_has_drag_drop_state(
@@ -19857,16 +19886,20 @@ fn browser_clipboard_interaction_descriptors(
     document: &BrowserDocument,
 ) -> Vec<BrowserClipboardInteractionDescriptor> {
     let mut descriptors = Vec::new();
+    let by_id = browser_interactive_by_id(&document.interactive_elements);
+    let mut listed = HashSet::new();
 
     for form in &document.forms {
         for text_entry in &form.text_entries {
-            let matching_interactive = text_entry.id.as_deref().and_then(|id| {
-                document
-                    .interactive_elements
-                    .iter()
-                    .find(|element| element.id.as_deref() == Some(id))
-            });
+            let matching_interactive = text_entry
+                .id
+                .as_deref()
+                .and_then(|id| by_id.get(id).copied());
             if browser_text_entry_has_clipboard_state(text_entry, matching_interactive) {
+                listed.insert((
+                    browser_text_entry_element(text_entry),
+                    text_entry.id.as_deref(),
+                ));
                 descriptors.push(browser_clipboard_descriptor_from_text_entry(
                     text_entry,
                     matching_interactive,
@@ -19876,13 +19909,12 @@ fn browser_clipboard_interaction_descriptors(
     }
 
     for element in &document.interactive_elements {
-        if descriptors
-            .iter()
-            .any(|descriptor| descriptor.element == element.element && descriptor.id == element.id)
-        {
+        let key = browser_join_key(&element.element, &element.id);
+        if listed.contains(&key) {
             continue;
         }
         if browser_interactive_has_clipboard_state(element) {
+            listed.insert(browser_join_key(&element.element, &element.id));
             descriptors.push(browser_clipboard_descriptor_from_interactive(element));
         }
     }
@@ -19938,11 +19970,7 @@ fn browser_clipboard_descriptor_from_text_entry(
         browser_clipboard_block_reasons_for_text_entry(text_entry, matching_interactive);
 
     BrowserClipboardInteractionDescriptor {
-        element: if text_entry.control_type == "textarea" {
-            "textarea".to_string()
-        } else {
-            "input".to_string()
-        },
+        element: browser_text_entry_element(text_entry).to_string(),
         id: text_entry.id.clone(),
         role: Some("control".to_string()),
         authored_role: matching_interactive.and_then(|element| element.authored_role.clone()),
@@ -20120,16 +20148,20 @@ fn browser_selection_interaction_descriptors(
     document: &BrowserDocument,
 ) -> Vec<BrowserSelectionInteractionDescriptor> {
     let mut descriptors = Vec::new();
+    let by_id = browser_interactive_by_id(&document.interactive_elements);
+    let mut listed = HashSet::new();
 
     for form in &document.forms {
         for text_entry in &form.text_entries {
-            let matching_interactive = text_entry.id.as_deref().and_then(|id| {
-                document
-                    .interactive_elements
-                    .iter()
-                    .find(|element| element.id.as_deref() == Some(id))
-            });
+            let matching_interactive = text_entry
+                .id
+                .as_deref()
+                .and_then(|id| by_id.get(id).copied());
             if browser_text_entry_has_selection_state(text_entry, matching_interactive) {
+                listed.insert((
+                    browser_text_entry_element(text_entry),
+                    text_entry.id.as_deref(),
+                ));
                 descriptors.push(browser_selection_descriptor_from_text_entry(
                     text_entry,
                     matching_interactive,
@@ -20139,24 +20171,23 @@ fn browser_selection_interaction_descriptors(
     }
 
     for element in &document.interactive_elements {
-        if descriptors
-            .iter()
-            .any(|descriptor| descriptor.element == element.element && descriptor.id == element.id)
-        {
+        let key = browser_join_key(&element.element, &element.id);
+        if listed.contains(&key) {
             continue;
         }
         if browser_interactive_has_selection_state(element) {
+            listed.insert(browser_join_key(&element.element, &element.id));
             descriptors.push(browser_selection_descriptor_from_interactive(element));
         }
     }
 
     for event_descriptor in &document.event_handler_descriptors {
-        if descriptors.iter().any(|descriptor| {
-            descriptor.element == event_descriptor.element && descriptor.id == event_descriptor.id
-        }) {
+        let key = browser_join_key(&event_descriptor.element, &event_descriptor.id);
+        if listed.contains(&key) {
             continue;
         }
         if browser_event_descriptor_has_selection_state(event_descriptor) {
+            listed.insert(key);
             descriptors.push(browser_selection_descriptor_from_event(event_descriptor));
         }
     }
@@ -20218,11 +20249,7 @@ fn browser_selection_descriptor_from_text_entry(
         browser_selection_block_reasons_for_text_entry(text_entry, matching_interactive);
 
     BrowserSelectionInteractionDescriptor {
-        element: if text_entry.control_type == "textarea" {
-            "textarea".to_string()
-        } else {
-            "input".to_string()
-        },
+        element: browser_text_entry_element(text_entry).to_string(),
         id: text_entry.id.clone(),
         role: Some("control".to_string()),
         authored_role: matching_interactive.and_then(|element| element.authored_role.clone()),
@@ -20446,16 +20473,20 @@ fn browser_composition_interaction_descriptors(
     document: &BrowserDocument,
 ) -> Vec<BrowserCompositionInteractionDescriptor> {
     let mut descriptors = Vec::new();
+    let by_id = browser_interactive_by_id(&document.interactive_elements);
+    let mut listed = HashSet::new();
 
     for form in &document.forms {
         for text_entry in &form.text_entries {
-            let matching_interactive = text_entry.id.as_deref().and_then(|id| {
-                document
-                    .interactive_elements
-                    .iter()
-                    .find(|element| element.id.as_deref() == Some(id))
-            });
+            let matching_interactive = text_entry
+                .id
+                .as_deref()
+                .and_then(|id| by_id.get(id).copied());
             if browser_text_entry_has_composition_state(text_entry, matching_interactive) {
+                listed.insert((
+                    browser_text_entry_element(text_entry),
+                    text_entry.id.as_deref(),
+                ));
                 descriptors.push(browser_composition_descriptor_from_text_entry(
                     text_entry,
                     matching_interactive,
@@ -20465,13 +20496,12 @@ fn browser_composition_interaction_descriptors(
     }
 
     for element in &document.interactive_elements {
-        if descriptors
-            .iter()
-            .any(|descriptor| descriptor.element == element.element && descriptor.id == element.id)
-        {
+        let key = browser_join_key(&element.element, &element.id);
+        if listed.contains(&key) {
             continue;
         }
         if browser_interactive_has_composition_state(element) {
+            listed.insert(browser_join_key(&element.element, &element.id));
             descriptors.push(browser_composition_descriptor_from_interactive(element));
         }
     }
@@ -20556,11 +20586,7 @@ fn browser_composition_descriptor_from_text_entry(
         browser_composition_block_reasons_for_text_entry(text_entry, matching_interactive);
 
     BrowserCompositionInteractionDescriptor {
-        element: if text_entry.control_type == "textarea" {
-            "textarea".to_string()
-        } else {
-            "input".to_string()
-        },
+        element: browser_text_entry_element(text_entry).to_string(),
         id: text_entry.id.clone(),
         role: Some("control".to_string()),
         authored_role: matching_interactive.and_then(|element| element.authored_role.clone()),
@@ -20989,22 +21015,19 @@ fn browser_scroll_interaction_descriptors(
     document: &BrowserDocument,
 ) -> Vec<BrowserScrollInteractionDescriptor> {
     let mut descriptors = Vec::new();
+    let by_id = browser_interactive_by_id(&document.interactive_elements);
+    let events = browser_element_events(&document.event_handler_descriptors);
+    let mut listed = HashSet::new();
 
     for range in &document.aria_ranges {
         if range.role != "scrollbar" {
             continue;
         }
-        let matching_interactive = range.id.as_deref().and_then(|id| {
-            document
-                .interactive_elements
-                .iter()
-                .find(|element| element.id.as_deref() == Some(id))
-        });
-        let event_descriptor = browser_matching_event_descriptor(
-            &document.event_handler_descriptors,
-            &range.element,
-            range.id.as_deref(),
-        );
+        let matching_interactive = range.id.as_deref().and_then(|id| by_id.get(id).copied());
+        let event_descriptor = events
+            .get(&browser_join_key(&range.element, &range.id))
+            .copied();
+        listed.insert(browser_join_key(&range.element, &range.id));
         descriptors.push(browser_scroll_descriptor_from_aria_range(
             range,
             matching_interactive,
@@ -21013,13 +21036,12 @@ fn browser_scroll_interaction_descriptors(
     }
 
     for element in &document.interactive_elements {
-        if descriptors
-            .iter()
-            .any(|descriptor| descriptor.element == element.element && descriptor.id == element.id)
-        {
+        let key = browser_join_key(&element.element, &element.id);
+        if listed.contains(&key) {
             continue;
         }
         if browser_interactive_has_scroll_state(element) {
+            listed.insert(browser_join_key(&element.element, &element.id));
             descriptors.push(browser_scroll_descriptor_from_interactive(element));
         }
     }
@@ -21503,19 +21525,18 @@ fn browser_fullscreen_interaction_descriptors(
     document: &BrowserDocument,
 ) -> Vec<BrowserFullscreenInteractionDescriptor> {
     let mut descriptors = Vec::new();
+    // An embedded policy takes the first handler of any source.
+    let events = browser_events_by_key(document.event_handler_descriptors.iter());
+    let mut listed = HashSet::new();
 
     for policy in &document.embedded_policy_descriptors {
         if !policy.allowfullscreen && !browser_allow_fullscreen_policy(policy.allow.as_deref()) {
             continue;
         }
 
-        let matching_event_descriptor =
-            document
-                .event_handler_descriptors
-                .iter()
-                .find(|event_descriptor| {
-                    browser_fullscreen_descriptor_matches_policy(event_descriptor, policy)
-                });
+        let key = browser_join_key(&policy.element, &policy.browsing_context_name);
+        let matching_event_descriptor = events.get(&key).copied();
+        listed.insert(key);
         descriptors.push(browser_fullscreen_descriptor_from_embedded_policy(
             policy,
             matching_event_descriptor,
@@ -21526,30 +21547,16 @@ fn browser_fullscreen_interaction_descriptors(
         if !browser_event_descriptor_has_fullscreen_interaction_state(event_descriptor) {
             continue;
         }
-        if descriptors.iter().any(|descriptor| {
-            browser_fullscreen_descriptor_matches_event(descriptor, event_descriptor)
-        }) {
+        if !listed.insert(browser_join_key(
+            &event_descriptor.element,
+            &event_descriptor.id,
+        )) {
             continue;
         }
         descriptors.push(browser_fullscreen_descriptor_from_event(event_descriptor));
     }
 
     descriptors
-}
-
-fn browser_fullscreen_descriptor_matches_policy(
-    event_descriptor: &BrowserEventHandlerDescriptor,
-    policy: &BrowserEmbeddedPolicyDescriptor,
-) -> bool {
-    event_descriptor.element == policy.element
-        && event_descriptor.id.as_deref() == policy.browsing_context_name.as_deref()
-}
-
-fn browser_fullscreen_descriptor_matches_event(
-    descriptor: &BrowserFullscreenInteractionDescriptor,
-    event_descriptor: &BrowserEventHandlerDescriptor,
-) -> bool {
-    descriptor.element == event_descriptor.element && descriptor.id == event_descriptor.id
 }
 
 fn browser_event_descriptor_has_fullscreen_interaction_state(
@@ -21687,14 +21694,15 @@ fn browser_context_menu_interaction_descriptors(
     document: &BrowserDocument,
 ) -> Vec<BrowserContextMenuInteractionDescriptor> {
     let mut descriptors = Vec::new();
+    let events = browser_element_events(&document.event_handler_descriptors);
+    let mut listed = HashSet::new();
 
     for element in &document.interactive_elements {
-        let event_descriptor = browser_matching_event_descriptor(
-            &document.event_handler_descriptors,
-            &element.element,
-            element.id.as_deref(),
-        );
+        let event_descriptor = events
+            .get(&browser_join_key(&element.element, &element.id))
+            .copied();
         if browser_interactive_has_context_menu_state(element, event_descriptor) {
+            listed.insert(browser_join_key(&element.element, &element.id));
             descriptors.push(browser_context_menu_descriptor_from_interactive(
                 element,
                 event_descriptor,
@@ -21706,12 +21714,12 @@ fn browser_context_menu_interaction_descriptors(
         if event_descriptor.source != "element" {
             continue;
         }
-        if descriptors.iter().any(|descriptor| {
-            descriptor.element == event_descriptor.element && descriptor.id == event_descriptor.id
-        }) {
+        let key = browser_join_key(&event_descriptor.element, &event_descriptor.id);
+        if listed.contains(&key) {
             continue;
         }
         if browser_event_descriptor_has_context_menu_state(event_descriptor) {
+            listed.insert(key);
             descriptors.push(browser_context_menu_descriptor_from_event(event_descriptor));
         }
     }
@@ -22240,13 +22248,13 @@ fn browser_aria_collection_element(
 }
 
 fn browser_aria_collection_item_roles(items: &[BrowserAriaCollectionItem]) -> Vec<String> {
-    let mut roles = Vec::new();
-    for item in items {
-        if !roles.contains(&item.role) {
-            roles.push(item.role.clone());
-        }
-    }
-    roles
+    // As many roles as the page cares to write: a set keeps each once.
+    let mut seen = HashSet::new();
+    items
+        .iter()
+        .filter(|item| seen.insert(&item.role))
+        .map(|item| item.role.clone())
+        .collect()
 }
 
 fn browser_aria_collection_selection_mode(
