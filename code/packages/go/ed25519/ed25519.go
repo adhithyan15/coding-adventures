@@ -186,8 +186,9 @@ func basePoint() *Point {
 //	X3 = E·F,  Y3 = G·H,  T3 = E·H,  Z3 = F·G
 //
 // This formula is "complete" — it works for all input pairs, including
-// doubling, adding the identity, and adding inverses. No conditional branches
-// means no timing side channels.
+// doubling, adding the identity, and adding inverses, so the formula has no
+// special-case branches. That does not make it constant-time: the big-integer
+// arithmetic underneath takes time that depends on the values.
 func pointAdd(p1, p2 *Point) *Point {
 	a := new(big.Int).Mul(p1.X, p2.X)
 	a.Mod(a, p)
@@ -436,7 +437,7 @@ func reverseBytes(b []byte) []byte {
 // Clamping modifies the raw hash bytes to produce a safe scalar:
 //   - Clear low 3 bits: scalar is multiple of 8 (prevents small-subgroup attacks)
 //   - Clear bit 255: scalar < 2²⁵⁵
-//   - Set bit 254: scalar >= 2²⁵⁴ (constant number of bits, prevents timing attacks)
+//   - Set bit 254: scalar >= 2²⁵⁴ (fixed bit length; this alone does not make signing constant-time)
 
 // clamp takes the first 32 bytes of a SHA-512 hash and returns the clamped scalar.
 func clamp(h [64]byte) *big.Int {

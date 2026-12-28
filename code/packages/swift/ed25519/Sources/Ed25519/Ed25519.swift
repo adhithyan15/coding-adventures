@@ -13,8 +13,8 @@
 // Why Twisted Edwards Curves?
 // ===========================
 // Edwards curves have a "complete" addition formula that works for ALL pairs
-// of points -- including doubling and the identity. No special cases! This
-// eliminates an entire class of timing side-channel attacks.
+// of points -- including doubling and the identity. No special cases! That
+// alone does not make an implementation constant-time, and this one is not.
 //
 // The "twisted" variant (coefficient a = -1) enables faster arithmetic
 // while preserving completeness.

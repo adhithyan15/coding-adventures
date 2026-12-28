@@ -10,8 +10,8 @@
  * ===========================
  * Edwards curves have a remarkable property: their addition formula is
  * "complete" -- it works for ALL pairs of points, including doubling and
- * the identity. No special cases! This eliminates an entire class of
- * timing side-channel attacks that plague Weierstrass curve implementations.
+ * the identity. No special cases! That alone does not make an implementation
+ * constant-time, and this one is not.
  *
  * The "twisted" variant (coefficient a = -1 instead of a = 1) enables faster
  * arithmetic while preserving completeness. Ed25519 uses a = -1.
@@ -22,7 +22,7 @@
  * - Deterministic signatures (no random nonce needed -- replay-safe)
  * - Fast: ~70 microseconds for signing on modern hardware
  * - Small: 32-byte public keys, 64-byte signatures
- * - Resistant to timing attacks (complete addition formula)
+ * - NOT constant-time: signing time depends on secret values
  *
  * How Signing Works (Intuition)
  * =============================
@@ -166,8 +166,8 @@ function modPow(base: bigint, exp: bigint, m: bigint): bigint {
 //   a * a^(p-2) ≡ 1 (mod p)
 //   a^(-1) = a^(p-2) mod p
 //
-// This is simpler (and constant-time) compared to the extended Euclidean
-// algorithm, though slightly slower.
+// This is simpler than the extended Euclidean algorithm, though slightly
+// slower. It is NOT constant-time: BigInt arithmetic takes value-dependent time.
 
 function modInv(a: bigint, m: bigint): bigint {
   return modPow(a, m - 2n, m);
@@ -508,8 +508,8 @@ function scalarToBytes(n: bigint): Uint8Array {
 //   2. Clear bit 255 → keeps the scalar below 2^255
 //
 //   3. Set bit 254 → ensures the scalar has a fixed bit length.
-//      This makes the scalar multiplication take the same number of
-//      steps regardless of the secret key, reducing timing leaks.
+//      This does not make scalarMul constant-time: it reduces the scalar mod L
+//      first, and both its loop count and its additions depend on the bits.
 //
 // After clamping, the scalar is in the range [2^254, 2^255) and divisible by 8.
 

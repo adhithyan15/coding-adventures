@@ -193,7 +193,8 @@ def point_add(p1: Point, p2: Point) -> Point:
       - Adding the identity
       - Adding inverses (result is identity)
 
-    No conditional branches means no timing side channels.
+    The formula has no special-case branches. That does not make it
+    constant-time: the integer arithmetic takes value-dependent time.
 
     Cost: 9 multiplications in GF(p)
     """
@@ -414,8 +415,8 @@ def point_decode(data: bytes) -> Point:
 #     which avoids reduction artifacts.
 #
 #   - Set bit 254 (second-highest bit of byte[31]): ensures the scalar is
-#     >= 2^254, giving a constant number of bits. This prevents timing attacks
-#     based on scalar length.
+#     >= 2^254, giving a fixed bit length. This removes leaks of the scalar's
+#     length only; it does not make signing constant-time.
 
 
 def _clamp(h: bytes) -> int:

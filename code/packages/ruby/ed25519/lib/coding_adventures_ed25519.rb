@@ -9,7 +9,7 @@
 # - 128-bit security level
 # - Deterministic signatures (no random nonce)
 # - 32-byte public keys, 64-byte signatures
-# - Complete addition formula (timing-attack resistant)
+# - Complete addition formula (no special cases; not constant-time)
 
 require_relative "coding_adventures_ed25519/version"
 require_relative "coding_adventures_ed25519/ed25519"

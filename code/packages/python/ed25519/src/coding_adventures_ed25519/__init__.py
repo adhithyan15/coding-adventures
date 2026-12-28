@@ -42,8 +42,8 @@ exchange. The same underlying mathematical group is used, but the Edwards
 form allows efficient, complete addition formulas.
 
 "Complete" means the same formula works for ALL point pairs -- no special
-cases for doubling, identity, or points at infinity. This simplifies code
-and eliminates timing side channels from conditional branches.
+cases for doubling, identity, or points at infinity. This simplifies code.
+It does not make this implementation constant-time.
 
 Extended Coordinates
 ====================

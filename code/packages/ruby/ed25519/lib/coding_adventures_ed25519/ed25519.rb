@@ -11,8 +11,8 @@
 # ===========================
 # Edwards curves have a remarkable property: their addition formula is
 # "complete" -- it works for ALL pairs of points, including doubling and
-# the identity. No special cases needed! This eliminates an entire class
-# of timing side-channel attacks.
+# the identity. No special cases needed! That alone does not make an
+# implementation constant-time, and this one is not.
 #
 # The "twisted" variant (coefficient a = -1) enables faster arithmetic
 # while preserving completeness.
@@ -22,7 +22,7 @@
 # - 128-bit security level (equivalent to ~3072-bit RSA)
 # - Deterministic signatures (no random nonce needed)
 # - 32-byte public keys, 64-byte signatures
-# - Resistant to timing attacks (complete addition formula)
+# - NOT constant-time: signing time depends on secret values
 #
 # Ruby Integer Note
 # =================
@@ -82,7 +82,7 @@ module CodingAdventures
     # Modular exponentiation: base^exp mod m
     #
     # Uses the square-and-multiply algorithm. Ruby has Integer#pow(exp, mod)
-    # built in, which is optimized and constant-time for large integers.
+    # built in, which is optimized but NOT constant-time.
     def self.mod_pow(base, exp, m)
       base.pow(exp, m)
     end
