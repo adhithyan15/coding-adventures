@@ -137,3 +137,13 @@ test("package-lock.json only downloads external packages from registry.npmjs.org
     }
   }
 });
+
+// The nested override applies to @electron/universal's whole subtree, so the
+// two dependencies that need the minimatch 3 API are pinned back.
+test("package.json declares the nested @electron/universal minimatch override", () => {
+  assert.deepEqual(packageJson.overrides?.["@electron/universal"], {
+    "minimatch": "^11.0.10",
+    "@electron/asar": { "minimatch": "^3.1.5" },
+    "dir-compare": { "minimatch": "^3.1.5" },
+  });
+});
