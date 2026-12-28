@@ -72,6 +72,21 @@ The additional analyzer output remains byte-identical to the prior scalar scan.
 These are finite behavioral tests and static review, not a general correctness
 proof, measured line coverage, SIMD execution or instruction-optimality result.
 
+## Release restack
+
+After checked plans merged in #23915, the final parent
+`b4f4be21392adccb613e613c095a8b28d9f11158` was retained first. Squash
+`e979633bcfac25a144320c77e328036abae2994c` was verified against its first
+parent plus that head before the CI-S19 main bridge. The complete own patch was
+preserved. VM, both frontend and test-bootstrap package trees and the locked VM
+dependency closure remain byte-identical to corrected qualification `8e50456c69`.
+The full-build evidence above therefore retains the same runtime/test inputs.
+
+Post-restack checks passed: all four public plan tests, five trace scalar tests,
+formatting, all-target trace Clippy, frontend Cargo check, dependency policy
+(71 names / 1,896 manifests), CI-S17 and lesson validation. Final documentation
+receives exact-tree review before release.
+
 ## Capability-analysis limitation
 
 The additional analyzer still exits 1 with 32 existing baseline findings.

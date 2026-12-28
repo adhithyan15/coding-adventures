@@ -24,6 +24,8 @@ pub(crate) enum Rule {
     IgnoreBlockMismatch,
     #[cfg(test)]
     BlockWithoutBudget,
+    #[cfg(test)]
+    FoldHighBit,
 }
 
 pub(crate) fn run(
@@ -130,9 +132,9 @@ fn run_rule(
         }
     }
     for &expected in &literal[at..] {
-        let Some(c) = text[at..].chars().next() else {
+        if at == text.len() {
             return Ok(None);
-        };
+        }
         #[cfg(test)]
         if _rule == Rule::ReversedCharges {
             meters.charge(1)?;
@@ -146,8 +148,19 @@ fn run_rule(
             meters.decode()?;
             meters.charge(1)?;
         }
+        // Every previous equal byte is ASCII, so `at` is a scalar boundary.
+        // A multibyte leading byte cannot equal an ASCII expected byte. There
+        // is no need to decode its continuation bytes or advance into them.
+        // Read input only after both logical fuel events have been admitted.
+        let byte = *text.as_bytes().get(at).ok_or(MatchError::Invariant)?;
+        #[cfg(test)]
+        let byte = if _rule == Rule::FoldHighBit {
+            byte & 0x7f
+        } else {
+            byte
+        };
         meters.execution.scalar_test();
-        if c != char::from(expected) {
+        if byte != expected {
             return Ok(None);
         }
         // A matching scalar is ASCII, so the next byte is a UTF-8 boundary.
@@ -182,6 +195,96 @@ mod tests {
         bulk.set_execution_mode(ExecutionMode::BulkRequired)
             .unwrap();
         (reference, bulk)
+    }
+
+    #[test]
+    fn ascii_comparisons_cover_every_valid_utf8_leading_region() {
+        let mut texts: Vec<String> = (0..=127).map(|b| char::from(b).to_string()).collect();
+        // One valid representative for each possible multibyte leading byte:
+        // C2..DF, E0..EF and F0..F4. No surrogate is constructed.
+        let codes = (0x80..0x800)
+            .step_by(64)
+            .chain(std::iter::once(0x800))
+            .chain((1..16).map(|n| n << 12))
+            .chain([0x10000, 0x40000, 0x80000, 0xc0000, 0x100000]);
+        let mut leading = [false; 256];
+        for code in codes {
+            let text = char::from_u32(code).unwrap().to_string();
+            leading[usize::from(text.as_bytes()[0])] = true;
+            texts.push(text);
+        }
+        assert!(leading[0xc2..=0xf4].iter().all(|&seen| seen));
+        assert_eq!(leading.iter().filter(|&&seen| seen).count(), 51);
+        assert_eq!(texts.len(), 179);
+        for byte in 0..=127 {
+            let literal = char::from(byte).to_string();
+            let (reference, bulk) = pair(&literal);
+            let workspace = reference.find_reported("").usage.workspace_bytes;
+            for text in &texts {
+                for limits in [
+                    Limits::default(),
+                    Limits {
+                        max_match_steps: 1,
+                        ..Limits::default()
+                    },
+                    Limits {
+                        max_match_steps: 2,
+                        ..Limits::default()
+                    },
+                    Limits {
+                        max_decode_steps: 0,
+                        ..Limits::default()
+                    },
+                ] {
+                    check(&literal, text, limits, &reference, &bulk, workspace);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn negative_control_high_bit_folding_changes_results_and_error_prefixes() {
+        let text = "\u{1000}"; // E1 80 80: masking would falsely read a, NUL, NUL.
+        let run = |literal: &str, limits: Limits, rule: Rule| {
+            let (reference, _) = pair(literal);
+            let plan = crate::plan::prepare(
+                reference.program(),
+                PlanLimits::default(),
+                &crate::DefaultPlanBuilder,
+                &mut crate::VecPlanStorage,
+            )
+            .unwrap();
+            let mut meters = Meters::new(&limits, false);
+            let answer = run_rule(
+                &plan,
+                reference.program(),
+                text,
+                &limits,
+                &mut meters,
+                rule,
+                CpuBulkOptions::default(),
+            )
+            .map(|found| found.map(|one| one.start..one.end));
+            (answer, meters.usage)
+        };
+        let sound = run("a\0\0", Limits::default(), Rule::Sound);
+        let bad = run("a\0\0", Limits::default(), Rule::FoldHighBit);
+        assert_eq!(sound.0, Ok(None));
+        assert_eq!(bad.0, Ok(Some(0..3)));
+        let tight = Limits {
+            max_match_steps: 2,
+            ..Limits::default()
+        };
+        let sound = run("a", tight, Rule::Sound);
+        let bad = run("a", tight, Rule::FoldHighBit);
+        assert_eq!(sound.0, Ok(None));
+        assert!(matches!(
+            bad.0,
+            Err(MatchError::LimitExceeded {
+                resource: MatchResource::MatchSteps,
+                limit: 2
+            })
+        ));
     }
 
     /// Finite event model: derive how many scalars are tested independently of

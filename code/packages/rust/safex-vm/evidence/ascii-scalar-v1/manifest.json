@@ -1,0 +1,183 @@
+{
+  "baseline_source": "006a49d06668570232b52958c2d200aec4194fda",
+  "candidate_source": "0110c8ac7347aa252dd837015c549c717f014703",
+  "candidate_tree": "35b5fe3c189f33c07c778a7751376d3f186875d6",
+  "source_blobs": {
+    "code/packages/rust/safex-vm/src/cpu_blocks.rs": "d458ed49dcf30f77e27a0c1475db24a634fc9fd5",
+    "code/packages/rust/safex-vm/src/literal.rs": "797ff7ac6425de0257ecfbd7a4d9cde75a3cca34",
+    "code/packages/rust/safex-vm/src/plan.rs": "865f3dee1d99700db838a9c67f470ca4f80bcb8b",
+    "code/packages/rust/safex-vm/src/vm.rs": "925e9446d33a8e7e03ed4cc63894c16f4fdab2ab"
+  },
+  "compiler": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.0\nLLVM version: 23.1.5",
+  "target": "x86-64 baseline; no trace feature",
+  "profile": {
+    "overflow_checks": true,
+    "debug_assertions": false
+  },
+  "RUSTFLAGS": "-C target-cpu=x86-64",
+  "build_command": [
+    "cargo",
+    "test",
+    "--manifest-path",
+    "code/packages/rust/Cargo.toml",
+    "--locked",
+    "-p",
+    "safex-vm",
+    "--release",
+    "--test",
+    "cpu_blocks",
+    "--no-run",
+    "--message-format=json",
+    "--config",
+    "profile.release.overflow-checks=true",
+    "--config",
+    "profile.release.debug-assertions=false"
+  ],
+  "benchmark_command": [
+    "rustc",
+    "--edition=2021",
+    "-C",
+    "opt-level=3",
+    "-C",
+    "target-cpu=x86-64",
+    "-C",
+    "overflow-checks=yes",
+    "-C",
+    "debug-assertions=no",
+    "/workspace/safex-research/cpu-kernel-probe/ablation-ascii-scalar/literal-ablation.rs",
+    "-o",
+    "/workspace/safex-research/cpu-kernel-probe/ablation-ascii-scalar/literal-ablation",
+    "--extern",
+    "safex_vm=/workspace/safex-research/cpu-kernel-probe/integrated-ascii-scalar/deps/libsafex_vm-e9602d442b997260.rlib",
+    "--extern",
+    "regex=/workspace/safex-research/cpu-kernel-probe/integrated-ascii-scalar/deps/libregex-1f74bd7959a565f7.rlib",
+    "-L",
+    "dependency=/workspace/safex-research/cpu-kernel-probe/integrated-ascii-scalar/deps"
+  ],
+  "cpu_affinity": [
+    0
+  ],
+  "order": [
+    {
+      "run": "b1",
+      "variant": "candidate",
+      "origin": "/workspace/safex-research/cpu-kernel-probe/ablation-ascii-scalar/samples.jsonl"
+    },
+    {
+      "run": "a1",
+      "variant": "baseline",
+      "begin": "2026-12-28T05:17:01.420817+00:00",
+      "end": "2026-12-28T05:17:19.156168+00:00"
+    },
+    {
+      "run": "a2",
+      "variant": "baseline",
+      "begin": "2026-12-28T05:17:19.157733+00:00",
+      "end": "2026-12-28T05:17:35.646525+00:00"
+    },
+    {
+      "run": "b2",
+      "variant": "candidate",
+      "begin": "2026-12-28T05:17:35.646726+00:00",
+      "end": "2026-12-28T05:17:53.108195+00:00"
+    }
+  ],
+  "binary_record": {
+    "path": "literal-ablation",
+    "bytes": 7495280,
+    "sha256": "1e045b86c15f94268a7d7f38a36685aa8f3578e01ee959ac5e786e8a4108ef17"
+  },
+  "native_test_binary": {
+    "path": "cpu_blocks-tests",
+    "bytes": 1633128,
+    "sha256": "0eecc018dabfdcfc123b56d01ab7572e3201b433b50acbcd2ea6947d895e5fee"
+  },
+  "binaries_in_package": false,
+  "raw_files": [
+    {
+      "path": "a1.jsonl.gz",
+      "uncompressed_bytes": 179962,
+      "uncompressed_sha256": "449298c98f05988bb24d72d45fe99dcbff32029a3e5217bf0f1d7a723a62f55f",
+      "rows": 1372
+    },
+    {
+      "path": "a2.jsonl.gz",
+      "uncompressed_bytes": 179931,
+      "uncompressed_sha256": "2022f25f2607bda646e95facc44f66c8bb2b1fbae85d4da472ea8d92e7a2ad2e",
+      "rows": 1372
+    },
+    {
+      "path": "b1.jsonl.gz",
+      "uncompressed_bytes": 180051,
+      "uncompressed_sha256": "a505297459a51b495aed6c742449e4703bc146a0e3acfdac6bbbaa8c541b25d4",
+      "rows": 1372
+    },
+    {
+      "path": "b2.jsonl.gz",
+      "uncompressed_bytes": 180034,
+      "uncompressed_sha256": "d9e0ab6e949073f4100262c6016baff2391393ebdb806799e09b04044713ce49",
+      "rows": 1372
+    }
+  ],
+  "scope": "B-A-A-B local diagnostic: seven samples per cell per run, fourteen per variant, with separate per-run medians. Shared cloud; host isolation/frequency and significance are not established. No population pooling. Both variants take receipts from a separate untimed find_reported query, not the timed invocation. At these two sources ordinary find and detailed reporting share the same matcher. M4 outcome-only observation APIs are absent from this independent slice.",
+  "files": [
+    {
+      "path": "PROTOCOL.md",
+      "bytes": 5573,
+      "sha256": "1aa8503e133cce2e2854a697e6179de0130db2197c18267e3a0f79c3afda3d00"
+    },
+    {
+      "path": "a1.jsonl.gz",
+      "bytes": 14226,
+      "sha256": "3e44251e233b9f31f6331c6da9da37aadb352950b28adf023b104aa456224ac4"
+    },
+    {
+      "path": "a2.jsonl.gz",
+      "bytes": 14144,
+      "sha256": "2ad4afea004e6e1daa50f84fe203ee75ab3cd67bd347bbb8c532e9a5bf167e3c"
+    },
+    {
+      "path": "b1.jsonl.gz",
+      "bytes": 14136,
+      "sha256": "6fc2648665428699d1ef28e86986263235a26376b04e2e8c4a32404a5766f755"
+    },
+    {
+      "path": "b2.jsonl.gz",
+      "bytes": 14112,
+      "sha256": "3997ebd715a4a94fb7fd3c7323e752dcc17cd4cfb8fee450c076a2568c2dbe75"
+    },
+    {
+      "path": "kernel-disassembly.txt",
+      "bytes": 827,
+      "sha256": "b9dfb52e9fd1dfd56d5ee8f1b60ce1754a62a5b58e5b2115cf500087fc620ff3"
+    },
+    {
+      "path": "summary.jsonl",
+      "bytes": 74170,
+      "sha256": "e69ab80c3f7d6020ae4b4e513fa207979d221efcbc6923514f6fec0a2aeb31ad"
+    }
+  ],
+  "baseline_manifest_sha256": "fd1bb2354e316efabb9adaae88adfdddb18a4af2b39a9d68090a1e7f4c5392a5",
+  "candidate_manifest_sha256": "619848dfabae3011f390e385a65400d0222d1d41269ea8b9741ea0a276d15ced",
+  "baseline_binary": {
+    "path": "literal-ablation",
+    "bytes": 7497328,
+    "sha256": "26c0bd8ebc32827dbcb41635c200d0ee9e660c7f05269642ef7077ce46e2ba49"
+  },
+  "host_context": {
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "machine": "x86_64",
+    "cpu_quota": "400000 100000",
+    "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+    "relevant_advertised_features": [
+      "avx",
+      "avx2",
+      "avx512bw",
+      "avx512f",
+      "sse2",
+      "sse4_1",
+      "sse4_2",
+      "ssse3"
+    ]
+  }
+}

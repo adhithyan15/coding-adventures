@@ -170,6 +170,15 @@ avoided; this does not promise identical allocator/OOM outcomes. Execution
 reports are ordinary per-call diagnostic data, not native code certificates.
 This scalar slice makes no SIMD or measured speedup claim.
 
+For the checked ASCII profile, a scalar comparison needs only one input byte.
+After an equal ASCII prefix, a non-ASCII leading byte cannot equal the literal;
+the routine charges the same decode/work events and returns without advancing
+into that scalar. EOF is checked first, and both fuel charges precede the byte
+load. Full Unicode decoding is unnecessary for this admitted comparison.
+Logical usage and output conversion remain unchanged.
+The [ASCII scalar qualification note](ASCII-SCALAR-QUALIFICATION.md) records
+finite/native checks, raw comparison data and the measurement limits.
+
 ## Outcome-only query observations
 
 `find` and `is_match` use the same strategy as the additive `find_observed` and
@@ -195,6 +204,7 @@ remaining bound, avoiding duplicate backend/plan checks on normal inputs.
 A taken predicate sets `bulk_length_rejected()` with Bulk entry, zero scalar
 comparisons/block calls and no kernel ID. This is evidence of a negative
 predicate, not SIMD entry. CPU block options and the default backend are unchanged.
+
 
 ## Opt-in CPU block execution
 
