@@ -87,15 +87,18 @@ class InstalledSourceRevisionTests(unittest.TestCase):
             ],
         )
 
-        self._inputs[2].write_bytes(b"\xc7" * 4097)
         calls = []
 
         def record(executable, cwd):
             calls.append((executable, cwd))
             raise RecorderReached
 
-        with self.assertRaisesRegex(ValueError, "selected file"):
-            actual_controller(
-                profile, {}, source_revision=SELECTED, probe_observer=record
-            )
+        self._inputs[2].write_bytes(b"\xc7" * 4097)
+        try:
+            with self.assertRaisesRegex(ValueError, "selected file"):
+                actual_controller(
+                    profile, {}, source_revision=SELECTED, probe_observer=record
+                )
+        finally:
+            self._inputs[2].write_bytes(b"\xc7\x04\x05")
         self.assertEqual(calls, [])
