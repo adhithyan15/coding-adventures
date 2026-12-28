@@ -61,9 +61,37 @@ gains a second target shape (D-5):
 The classification is still made by head functions. What the engine adds is
 that each count is a call it made.
 
+**Only exactly `true` passes.** While a sink is connected, a property's
+predicate and a target's `check` must return the boolean `true`. Anything else
+is a failure: `undefined`, a truthy value, and above all a **thenable**, which
+would otherwise count as truthy before it had settled, or after it rejects. A
+thenable from `run` or `refusal` is a failure too, so a rejected `run` is never
+"accepted". The engine judges the raw returned value, before any wrapper turns
+it into a boolean (today `assertProperty` passes everything but `false`). With
+no sink connected, other users of the engines see no change.
+
 The test's name is **not** an argument from the test. It is the full name of
 the test the runner is executing. A campaign outside a test, or a second
-campaign of the same engine in one test, makes the run fail.
+campaign of the same engine in one test, is a violation (below).
+
+**Tests in an evidence action may not overlap** in one process. One current
+name is then enough. `test-bootstrap`'s seam reports a test that starts while
+another is running, which is a violation. Attributing by async context
+(`AsyncLocalStorage`) instead would need E0 to show it reliable under node
+22.23.5 and an amendment here; until then concurrency is forbidden.
+
+**A violation is written to the record, not only thrown.** A test can catch a
+throw. The sink appends a violation line at once, before the engine throws:
+
+| Violation | When |
+|---|---|
+| `second-campaign` | a second campaign of one engine in one test |
+| `outside-test` | a campaign with no test running |
+| `second-connect` | `connectEvidence` called again |
+| `concurrent-test` | a test starts while another is running |
+| `not-true` | a predicate, `check`, `run` or `refusal` broke the rule above |
+
+Any violation line fails the action, whatever the tests reported.
 
 ### 3.2 How the record leaves the process
 
@@ -72,8 +100,11 @@ rules 16-17). Each gains one injected seam, of the kind `never-pass` already
 uses:
 
 ```ts
-connectEvidence(sink: (e: PropertyEvidence | FuzzEvidence) => void): void
-// may be called once; a second call throws
+connectEvidence(sink: {
+  record(e: PropertyEvidence | FuzzEvidence): void
+  violation(kind: ViolationKind): void
+}): void
+// may be called once; a second call records a violation and throws
 ```
 
 A new internal package, `typescript/kiln-evidence`, composes them (D-4). It may
@@ -81,19 +112,41 @@ not add any npm dependency: it depends only on `pbt`, `fuzz` and
 `test-bootstrap` by `file:` link, with nothing from the registry at run time.
 Building it needs the compiler, so it carries only the build-time
 `devDependencies` that the other `dep:` packages carry, at the same locked
-versions. Its preload
-entry is added to the test argv **by the base-built plugin**, only for
-`property` and `fuzz`:
+versions. Its preload entry is added to the test argv **by the base-built
+plugin**, only for `property` and `fuzz`, as the **absolute `file:` URL of the
+staged, base-built file**:
 
 ```text
-node --import @coding-adventures/kiln-evidence/preload … --test …
+node --import file:///<work>/code/packages/typescript/kiln-evidence/dist/preload.js … --test …
 ```
 
-`--import` runs before any test module, in every test process. The preload
-connects both sinks first, takes the current test's name from a once-only seam
-in `test-bootstrap`'s runner, and writes through one host file. Test code never
-receives the sink. It joins the judge: built from base, a gate path, a judge
-source, and part of the engine digest (§5.2 of KILN22).
+A bare specifier is not used: `--import @coding-adventures/kiln-evidence/preload`
+is resolved from the package under test, and a package that takes that name can
+answer it with its own file by self-reference. The plugin also **refuses any
+head package that states the name of a judge or engine package**
+(`@coding-adventures/test-bootstrap`, `pbt`, `fuzz`, `kiln-evidence`) outside
+that package's own directory, nested `package.json` files included. The plugin
+already refuses `exports` in the judged package, so this is a second layer. The
+`never-pass` preload of KILN22 §4.2 is passed by absolute URL in the same way.
+
+`--import` runs before any test module, in every test process. Before any
+module of the change loads, the preload reads the evidence directory's path,
+removes it from the environment, **creates and opens its own file**, captures
+the built-ins it writes with, connects both sinks and takes the once-only
+current-test seam of `test-bootstrap`'s runner. It writes through one host
+file. Test code never receives the sink. The package joins the judge: built
+from base, a gate path, a judge source, and part of the engine digest (§5.2 of
+KILN22), as do the D-7 scan and its allowlist (§4.1).
+
+**Supply chain.** `kiln-evidence` is held to these, each by a check in the
+base-built validator that fails closed:
+
+| Rule | Check |
+|---|---|
+| never published | `"private": true` |
+| nothing new from the registry | every lockfile entry that is not one of the in-repo `file:` links is one of the build-time `devDependencies`, with `resolved` and `integrity` **identical** to the same entry in `test-bootstrap`'s lockfile; a missing field fails |
+| no install-time code | no `preinstall`, `install`, `postinstall` or `prepare` script (and fetches keep `--ignore-scripts`) |
+| least authority | it has a `required_capabilities.json` that grants writes to the evidence directory only, and the one read of the variable that names that directory |
 
 The preload and the tests must load the **same instance** of each engine, as
 `never-pass` requires. A second or vendored copy has no sink, so it records
@@ -113,6 +166,11 @@ If a fallback fails too, no later step starts: the floors stay advisory, §5's
 precondition is not met, and slice 6 does not skip `property` or `fuzz`. The
 spike's result, either way, is written into this section before E1.
 
+E0 must also show, on a `windows-2025` runner, which owner SID a file the
+preload creates actually has, and that the rule of §3.3 accepts it and refuses
+another user's. If it does not, §3.3 is amended before E3; the check is never
+dropped or made advisory.
+
 ### 3.3 Format
 
 One file per test process, in a directory in the action's scratch space that
@@ -122,6 +180,7 @@ the plugin names, as `RangeDir` is named for coverage (D-2):
 ```json
 {"schema":"kiln-evidence/2","engine":"pbt","test":"s > p","cases":1000}
 {"schema":"kiln-evidence/2","engine":"fuzz","test":"s > fuzz target x","iterations":20000,"accepted":4100,"distinct":18000,"codes":["INVALID_TOKEN"]}
+{"schema":"kiln-evidence/2","violation":"second-campaign"}
 ```
 
 `codes` is sorted and unique. There are no timestamps, inputs, seeds or thrown
@@ -132,14 +191,29 @@ recover.
 `kp.TestRunResult` gains `Evidence map[string][]byte`, read by the core after
 the process group is killed, as `Ranges` is.
 
-**The reader refuses** (D-2), before the judge sees any bytes, an evidence
-directory or file that is a symbolic link, a file that is not a regular file, a
-file or directory not owned by the user running Kiln, and anything over the
-size bounds of §3.4. It opens without following links and checks the type,
-owner and size on the open file, so nothing can be swapped between check and
-read. The bounds are applied while reading, not from the stated size alone.
-"Owner" is the user id on Linux and macOS and the owner SID on Windows. A host
-that cannot establish it fails. The owner check does not stop head code, which
+**The directory is Kiln's.** For each action Kiln creates a fresh evidence
+directory with an exclusive create (an existing one fails the action) and mode
+0700. The preload creates its file with an exclusive create too.
+
+**The reader refuses** (D-2), before the judge sees any bytes, anything that is
+not a plain, owned, bounded file in that directory:
+
+| Step | Linux and macOS | Windows |
+|---|---|---|
+| the directory | open with `O_DIRECTORY\|O_NOFOLLOW`; `fstat` for the owner | open with `OPEN_REPARSE_POINT`, not shared for delete, so it cannot be swapped while held |
+| listing | list the open handle | list the open handle |
+| each file | `openat` relative to the handle, with `O_NOFOLLOW\|O_NONBLOCK` (so a FIFO cannot block) | open with `OPEN_REPARSE_POINT` under the held directory |
+| then, on the handle | `fstat`: a regular file, the owner, the size | **every** reparse point is rejected; a regular file, the size, and the owner read **from the handle** |
+
+Nothing is checked by path and then opened by path. Size bounds (§3.4) are
+applied while reading, not from the stated size alone. Duplicate records are
+detected **across all files**, not within one.
+
+**Owners.** On Linux and macOS: the user id running Kiln. On Windows: the SID
+of the run's user, or `BUILTIN\Administrators` **only when** Kiln's process
+token is elevated and that group is the token's default owner (as objects made
+by an elevated process are then owned by it). E0 proves this. A host that
+cannot establish an owner fails. The owner check does not stop head code, which
 runs as that same user.
 
 ### 3.4 Judging, fail closed
@@ -154,7 +228,8 @@ in slice 4b, now to these records. Each row is a failure:
 | a file over 1 MiB, more than 64 files, more than 4,096 records, or a code set over 512 | `evidence-record` |
 | a line that is not exactly the schema: unknown or repeated key, wrong type, no final newline, a code outside `[A-Z0-9_]{1,64}` | `evidence-record` |
 | a record for a test that is not declared, did not pass, or may not record; an engine that does not match the action | `evidence-record` |
-| two records for one test | `evidence-record` |
+| two records for one test, in one file or across files | `evidence-record` |
+| any violation line (§3.1) | `evidence-record` |
 | `accepted` or `distinct` above `iterations` | `evidence-record` |
 | a declared test with no record | `evidence-missing` |
 | below a floor | `evidence-below-floor` |
@@ -173,7 +248,7 @@ Head owns the test bodies, the generators, the corpus, the oracle and `src/`.
 |---|---|---|
 | lowers `CASES`, or prints a number | **caught** | caught |
 | uses its own or a copied engine | **caught** | caught |
-| writes the record file with `node:fs` | the D-7 scan refuses the plain form; a disguised one passes | caught only with OS isolation |
+| writes the record file with `node:fs` | the D-7 scan refuses the forms of §4.1; its residuals pass | caught only with OS isolation |
 | reads the sink through `node:inspector`, or subverts the runtime | passes | caught only with OS isolation |
 | a predicate that returns `true`, a constant generator, a target that never calls lz77 | passes | passes |
 | a `run` that throws whichever codes are wanted | passes | passes |
@@ -182,10 +257,11 @@ Head owns the test bodies, the generators, the corpus, the oracle and `src/`.
 
 So, with in-process emission, a floor guarantees:
 
-> Unless test code deliberately writes the record file or subverts its own
-> process, then in each declared test the base-built engine made at least N
-> calls of a function **head chose**, all passed, and (for fuzz) that function
-> returned at least A times and each contract code was thrown.
+> Unless any code of the change loaded into the process (tests, their helpers
+> or `src/`) deliberately writes the record file or subverts the process, then
+> in each declared test the base-built engine made at least N calls of a
+> function **head chose**, each returned `true`, and (for fuzz) `run` returned
+> at least A times and each contract code was thrown.
 
 It does **not** guarantee that the calls exercised lz77 or asserted anything.
 What limits that stays as it is: per-action 95% coverage of `src/`, the range
@@ -195,9 +271,53 @@ judge, and review of the diff. `never-pass` runs `unit` only.
 trust boundary against a hostile author**, and neither KILN22 nor any report may
 say it is. What changes is the kind of edit needed: a false number today is one
 `console.log` that looks like ordinary test code; afterwards it is deliberate
-host access in a test file, which the D-7 scan also refuses in its plain forms.
+host access in code of the change, which the D-7 scan refuses in the forms
+listed below.
 
 Two negative controls pin these limits (§6), so the claim cannot drift.
+
+### 4.1 The D-7 scan
+
+A base-built scan over the **syntax tree** of **every module of the change that
+is loaded into the test process**: test files, their helpers and `src/`, not
+test files alone. It parses with the locked TypeScript compiler's parser, so
+names are compared after parsing (a `\u0065val` identifier is `eval`). A file
+that does not parse cleanly **fails**. A module in any other form (`.js`,
+`.cjs`, `.mjs`, `.jsx`, `.node`, `.wasm`) fails.
+
+**Imports are an allow-list, not a deny-list.** It applies to `import`,
+`export … from`, `import()` and `require`. Type-only imports are erased and
+ignored.
+
+| Permitted specifier |
+|---|
+| a relative path that resolves to another scanned source of the package |
+| exactly `@coding-adventures/test-bootstrap`, `@coding-adventures/pbt` or `@coding-adventures/fuzz` (no subpath) |
+
+Everything else fails: `node:` names, the bare built-ins (`fs`,
+`child_process`, `module`, `inspector`, `vm`, `worker_threads` and the rest),
+every third-party package, `data:`, `file:` and absolute URLs, and an
+`import()` whose argument is not a string literal.
+
+**Constructs refused:** `process`, `require`, `createRequire`, `module`,
+`eval`, `Function`, `globalThis`, `global`, and reading a property named
+`constructor` (dotted or by a literal key), which otherwise reaches `Function`
+through `(()=>{}).constructor("…")`.
+
+An **allowlist entry** (file, construct or specifier, reason) is a base-built
+exception. It opens that construct **for the whole file**, not for one line or
+one use, and should be read that way when it is added.
+
+**Known residuals. These pass:**
+
+- a computed property key that is not a literal (`x["construc" + "tor"]`,
+  `Reflect.get(x, key)`); refusing all computed access would refuse ordinary
+  indexing;
+- anything an allowed package exports that reaches the host
+  (`test-bootstrap` exports more than its test API), and a defect in one;
+- patching a built-in that base code reads after the change has loaded;
+- anything inside a file whose allowlist entry opens the construct;
+- a form nobody has thought of. The list is what is known, not what is possible.
 
 ## 5. History check and slice 6
 
@@ -211,8 +331,9 @@ base does. A pull request that changes `evidence` rules changes gate paths, so
 
 **Slice 6.**
 
-- Precondition added: steps E2-E5 and E8 of §7 are on `main` (E8 is `fuzz`
-  declaring the Warrant contract, owed by slice 4b, D3's two-pull-request
+- Precondition added: steps E2-E8 of §7 are on `main`. That includes the
+  scan **enforcing** and printed lines refused (E7, after E6), and `fuzz`
+  declaring the Warrant contract (E8, owed by slice 4b, D3's two-pull-request
   plan).
 - **Requirement.** Every `pilot/run-*.json` of `property` and `fuzz` states the
   **effective floors** (for each of cases, iterations and accepted, the higher
@@ -241,16 +362,24 @@ base does. A pull request that changes `evidence` rules changes gate paths, so
 | a test prints a large `cases` line and runs 10 cases | `evidence-below-floor` |
 | the test runs no campaign, or a vendored copy of the engine | `evidence-missing` |
 | the preload removed from the argv (fake pack) | `evidence-missing` |
-| test code calls `connectEvidence` | the call throws; the test fails |
+| test code calls `connectEvidence`, inside `try/catch` | `evidence-record` (a `second-connect` line) |
 | a failing property, or a campaign with a crash | no record; fails |
-| a second campaign in one test; a campaign outside a test | fails |
+| a second campaign in one test, or a campaign outside a test, each inside `try/catch` | `evidence-record` |
+| two tests of a file running concurrently | `evidence-record` |
+| a predicate or `check` returning a resolved, rejected or pending Promise, `1` or nothing; a `run` returning a Promise | the action fails; no record |
+| the judged package takes the name `@coding-adventures/kiln-evidence` and exports its own `preload` | refused; and the argv still names the base-built file |
+| one test recorded in two files | `evidence-record` |
 | evidence file truncated, extra key, repeated key, symlink, directory, oversized, too many | `evidence-record` |
 | a record for an undeclared, failed or `unit` test; two for one test | `evidence-record` |
 | `iterations` 19,999; a contract code never thrown; a code not in the contract | the matching failure |
 | marker raises a floor | the record's digest changes |
-| **known gap:** a predicate that only returns `true` | **passes** |
-| a link or another user's file in place of an evidence file or directory (fake host) | `evidence-record` |
-| a test imports `node:fs`, and no allowlist entry covers it | the D-7 scan fails |
+| a link, reparse point, FIFO or another user's file in place of an evidence file or directory | `evidence-record` |
+| the evidence directory already exists before the action | the action fails |
+| each of `import "fs"`, `import("node:vm")`, `export * from "child_process"`, a `data:` import, `require`, `createRequire`, `globalThis.process`, `(()=>{}).constructor("…")`, `\u0065val`, in a test, a helper and `src/` | the D-7 scan fails |
+| a `.js` or `.mjs` module, or a file that does not parse | the scan fails |
+| `kiln-evidence` without `private`, with an install script, or with a lockfile entry that differs | the validator fails |
+| **known gap:** a non-literal computed key that reaches `Function` | **passes** the scan |
+| a test imports `node:fs`, and no allowlist entry covers it | the D-7 scan fails (from E7) |
 | an allowlist entry without a reason | the scan fails |
 | a run record without the effective floors, or with lower ones | refused; nothing skipped |
 | a matching record that only the judged pull request adds, for any action | nothing skipped |
@@ -265,10 +394,10 @@ lz77 change.
 
 | Step | Gate path | Change |
 |---|---|---|
-| E0 | - | spike of §3.2; nothing merged but its result in this file |
-| E1 | yes | the D-7 scan, **reporting only**, run over lz77's tests and the engines' own tests (`pbt`, `fuzz`, `test-bootstrap`). Each exception becomes an explicit allowlist entry (file, construct, reason) held by the base-built scan. No pattern or directory entries |
+| E0 | - | spike of §3.2, the Windows owner rule included; nothing merged but its result in this file |
+| E1 | yes | the D-7 scan, **reporting only**, run over lz77's tests, helpers and `src/` and the engines' own tests (`pbt`, `fuzz`, `test-bootstrap`). Each exception becomes an explicit allowlist entry (file, construct, reason) held by the base-built scan. No pattern or directory entries |
 | E2 | yes | `pbt` and `fuzz`: `connectEvidence`, counting, the `run`/`check` target; `test-bootstrap`: the current-test seam |
-| E3 | yes | `typescript/kiln-evidence`; the guarded reader of §3.3, with its Windows owner SID check that fails closed; the plugin adds the preload when the package takes it, and judges any record present. `distinct` is reported (D-6). Printed records are still required. Also rewords the `movedEvidence` comment (§8) |
+| E3 | yes | `typescript/kiln-evidence`; the guarded reader of §3.3, with its Windows owner SID check that fails closed; the plugin adds the preload, by absolute URL, when the package takes it, refuses the judge packages' names, and judges any record present; the supply-chain checks of §3.2; `kiln-evidence` added to **both** sparse checkouts of `kiln-pilot.yml`, and to the judge sources, gate paths and engine digest. `distinct` is reported (D-6). Printed records are still required. Also rewords the `movedEvidence` comment (§8) |
 | E4 | no | lz77 takes `kiln-evidence` (a `dep:` action) and the new target shape, and keeps its prints |
 | E5 | yes | the judge requires engine records and applies the floors to them only. Removing the dependency or action then fails by `evidence-missing` |
 | E6 | no | lz77 drops its prints |
@@ -276,6 +405,17 @@ lz77 change.
 | E8 | two | the `fuzz` contract input (owed to slice 6) |
 
 A second package later adopts E4's shape directly.
+
+**A cross-system run before E3, E4 and E5 merge.** A pull request runs the
+pilot on Linux and Windows only, and `main` runs macOS once a day, so a step
+could turn `main` red on a system its pull request never ran. That would
+restart the 5b count (§5). Each of these three steps therefore needs a green
+pilot run on **Linux, macOS and Windows** from its branch before it merges: a
+`workflow_dispatch` of `ci.yml` with `full_build` and `cross_os_full`. The
+branch must then be one commit on top of `main`, because the job takes `HEAD^1`
+as the judge's base. The run is linked in the pull request. CI does not enforce
+this; it is a rule for whoever lands the step. A dispatch run is never counted
+by the history check.
 
 ### 7.1 Open follow-ups
 
@@ -317,8 +457,8 @@ All **DECIDED (by the coordinator, 2026-12-28)**.
 | D-4 | Where the composition lives | **a**: new internal package `kiln-evidence` | b: `test-bootstrap` depends on the engines (breaks P24). c: engines read the environment (ambient authority) | It may not add any npm dependency (§3.2) |
 | D-5 | `accepted` and `codes` | **a**: the engine classifies, through `run`/`check`/`refusal` | b: the target returns a label. c: keep printing them | |
 | D-6 | Distinct fuzz inputs | **b**: report now, set a floor later | a: nothing. c: a floor now | |
-| D-7 | Host access in test files | **b**: a base-built scan refusing `node:` imports, `process`, `eval`, `Function` and dynamic `import` | a: nothing. c: Node's `--permission` | Friction only. First measure lz77's and the engines' own tests against it; each exception is an explicit allowlist entry with a reason (E1) |
-| D-8 | Slice 6 | **a**: `property` and `fuzz` may be skipped once E2-E5 and E8 are on `main` | b: never skip those two until D-1 c. c: slice 6 waits for D-1 c | For **every** action, a skip applies only when the inputs digest, which includes the effective floors (§5), matches a record produced on `main`, meaning one already merged there; never the judged pull request's own (§9.1) |
+| D-7 | Host access in test files | **b**: a base-built scan of host access | a: nothing. c: Node's `--permission` | Friction only. Specified in §4.1 (tightened by the spec review: an import allow-list over every loaded module). First measure lz77's and the engines' own tests against it; each exception is an explicit allowlist entry with a reason (E1) |
+| D-8 | Slice 6 | **a**: `property` and `fuzz` may be skipped once E2-E8 are on `main` | b: never skip those two until D-1 c. c: slice 6 waits for D-1 c | For **every** action, a skip applies only when the inputs digest, which includes the effective floors (§5), matches a record produced on `main`, meaning one already merged there; never the judged pull request's own (§9.1) |
 | D-9 | A printed `kiln-evidence` line after the cutover | **a**: it fails | b: ignore it | |
 
 ### 9.1 What "a record produced on `main`" means

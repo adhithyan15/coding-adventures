@@ -841,8 +841,10 @@ Every action digest includes `engine`: the SHA-256 over the sorted
 `(path, content hash)` list of the engine sources (Kiln, the plugin SDK and
 plugin, the Go modules above, `test-bootstrap`, `pbt`, `fuzz`, the host
 contracts and their mirrors, the gate script and the pilot's workflow file),
-plus the pinned Go version. Markdown and changelogs are left out. An engine
-change therefore invalidates every earlier record.
+plus the pinned Go version. From [KILN23](KILN23-engine-evidence-records.md)
+step E3 the list also holds `typescript/kiln-evidence` (its preload included)
+and the D-7 scan with its allowlist. Markdown and changelogs are left out. An
+engine change therefore invalidates every earlier record.
 
 A **revert to an old state** would otherwise skip on a historical verdict: its
 digest has a record on base from long ago. Two rules limit this. §6 skips an
@@ -1721,7 +1723,8 @@ That is the tracked follow-up "engine-emitted evidence records": a tool-first
 change, due before the gate is relied on and before slice 6.
 Its design and the decisions taken on it are in
 [KILN23](KILN23-engine-evidence-records.md). It is friction, not a trust
-boundary against a hostile author.
+boundary against a hostile author. It adds `typescript/kiln-evidence`, its
+preload, and the test-code scan with its allowlist to the engine digest (§5.2).
 
 ### Slice 5: the flip, in two pull requests
 
@@ -1886,7 +1889,8 @@ and its negative controls below have been run against the real repository.
 2026-12-28).**
 
 - **Precondition:** engine-emitted evidence records are required by the base
-  judge, and `fuzz` declares the Warrant contract (KILN23 §7, E2-E5 and E8).
+  judge, the test-code scan enforces, printed lines are refused, and `fuzz`
+  declares the Warrant contract (KILN23 §7, E2-E8).
 - **Requirement:** every run record of `property` and `fuzz` states the
   **effective floors** (the higher of the plugin's and the marker's) in the
   action definition, so they are part of the digest. A record without them, or
