@@ -9,8 +9,8 @@
 #   1. Development: tsx or ts-node runs TypeScript directly (JIT transform)
 #   2. Production: tsc compiles to JavaScript, then node runs the output
 #
-# For the build system, we use the development approach — tsx handles
-# TypeScript on the fly, so there's no separate compilation step.
+# For the build system there is no separate compilation step: Vitest transforms
+# the TypeScript it tests on the fly.
 #
 # TypeScript programs live under code/programs/typescript/<name>/ and have
 # a conventional entry point at src/index.ts.
@@ -32,10 +32,17 @@ def ts_binary(name, srcs = [], deps = [], entry_point = "src/index.ts"):
     # Register a TypeScript binary (executable program) target.
     #
     # TypeScript binaries run via Node.js with tsx for TypeScript support.
-    # The build tool will:
-    #     npm ci --quiet              — install dependencies
-    #     npx vitest run --coverage   — run tests if they exist
-    #     npx tsx <entry_point>       — verify the program starts
+    # The rule's commands are:
+    #     npm ci --quiet                                  — install exactly
+    #                                                       what the lockfile says
+    #     npm exec --offline -- vitest run --coverage     — run the tests with
+    #                                                       the locally installed
+    #                                                       Vitest only
+    #
+    # `npm install` and `npx` are avoided on purpose: the first may rewrite the
+    # lockfile, and the second may download a package that is not installed.
+    # These are the same commands the Go build tool runs for a ts_binary today.
+    # The program itself is not started by the build.
     #
     # Args:
     #     name: The program name, matching the directory under
@@ -55,32 +62,29 @@ def ts_binary(name, srcs = [], deps = [], entry_point = "src/index.ts"):
     #
     #           IMPORTANT: Same transitive dep rule as ts_library — list ALL
     #           transitive file: dependencies directly. npm ci doesn't
-    #           recursively install file: deps' own file: deps.
+    #           recursively install file: deps' own file: deps. This list is
+    #           metadata only and installs nothing (see #24104).
     #
-    #     entry_point: The TypeScript file to execute when running this
-    #           program. Defaults to "src/index.ts" — the standard convention
-    #           for TypeScript packages in this monorepo.
+    #     entry_point: The program's main TypeScript file. Defaults to
+    #           "src/index.ts" — the standard convention for TypeScript
+    #           packages in this monorepo. It is recorded as metadata; no
+    #           build command runs it.
     #
     #           Examples:
     #               "src/index.ts"     — standard entry point
     #               "src/cli.ts"       — CLI-specific entry point
     #               "src/main.ts"      — alternative main file
-    #
-    #           The build tool runs this via tsx (TypeScript execute), which
-    #           transforms TypeScript to JavaScript on the fly without
-    #           needing a tsc compilation step.
     return {
-        # "ts_binary" triggers TypeScript binary-specific build logic:
+        # "ts_binary" names the rule. "commands" is what runs:
         #   - npm ci for reproducible dependency installation
-        #   - Tests via vitest if test files exist
-        #   - Entry point validation via tsx
+        #   - tests through the lockfile-local Vitest, offline
         "rule": "ts_binary",
         "name": name,
         "srcs": srcs,
         "deps": deps,
         "entry_point": entry_point,
         "commands": [
-            {"type": "cmd", "program": "npm", "args": ["install", "--silent"]},
-            {"type": "cmd", "program": "npx", "args": ["vitest", "run", "--coverage"]},
+            {"type": "cmd", "program": "npm", "args": ["ci", "--quiet"]},
+            {"type": "cmd", "program": "npm", "args": ["exec", "--offline", "--", "vitest", "run", "--coverage"]},
         ],
     }
