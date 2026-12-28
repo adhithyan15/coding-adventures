@@ -2,7 +2,9 @@
 
 ## 0. Status, scope, and authority
 
-Proposed; this document adds no implemented behavior or live safety claim.
+The reference-only selection interface in §2.1 is implemented as the first
+M1a slice. The execution-plan optimizer, bulk executors and native compiler
+remain proposed; no new general safety or performance claim is live.
 It extends [SAFEX21](SAFEX21-pattern-vm.md), preserving its checked-construction
 boundary, matching policies, operations, and evidence distinctions. The
 implementation sequence is [SAFEX30](SAFEX30-simd-frontends-implementation-plan.md).
@@ -161,6 +163,11 @@ Input windows and scratch/output storage are admitted before access/allocation.
 A block crossing a logical failure boundary MUST use an established method,
 such as a bounded reference tail, to reproduce the reference failure. It is
 insufficient to charge a whole block and report a later failure.
+
+Conformance compares ordered resource-event prefixes, not only final sums.
+Moving a decode charge ahead of a work charge can change the first failing
+resource even if totals agree. Bulk/native profiles must establish the same
+failure order, including near-boundary exit before observable block effects.
 
 The existing start skip is a precedent for constant-cost skipped positions.
 Whole-prefix filtering can bypass partial matches with varying work; candidate
