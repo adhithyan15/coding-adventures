@@ -14,29 +14,57 @@ for the protocol and why it is built this way.
 | `bvmbench/bench_config.h` | the core's configuration (`BVM_MODE_INTERP`) |
 | `bvmbench/micropython.cmake`, `.mk` | user C module build files (CMake and Make ports) |
 | `build_mpy.sh` | stages the module with the core and builds one board's image |
+| `uno_r4_board.py` | derives the unofficial UNO R4 WiFi board from MicroPython's EK_RA4M1 |
+| `flash_mpy.sh` | flashes a `build_mpy.sh` output (checks its SHA-256 first) |
+| `sweep.py` | uploads and collects all nine cells on one board, checking the clock |
 | `workloads/*.py` | each workload as `workload_bytecode`, `workload_native`, `workload_viper` |
 | `workloads/main_template.py` | the board's `main.py`: sets the BVM20 clock, then `serve()` |
 | `test_workloads.py` | runs all nine variants under CPython against `oracle.py` (`python3 test_workloads.py`) |
 
-## Running it (ESP32)
+## Running it
+
+| Board | MicroPython port | SDK | Clock (as BVM20) | Port the host uses |
+| --- | --- | --- | --- | --- |
+| ESP32 DevKit V1 | esp32 (ESP32_GENERIC) | ESP-IDF v5.5.2 | 240 MHz | the CP2102's serial port |
+| Raspberry Pi Pico | rp2 (RPI_PICO) | pico-sdk 2.3.0 | 125 MHz | `usb:2e8a:0005` |
+| Arduino UNO R4 WiFi | renesas-ra (ours, from EK_RA4M1) | FSP 4.4.0 | 48 MHz | `usb:2341:1002` |
 
 ```sh
-export BVM_MPY_DIR=/path/to/micropython         # v1.29.0, submodules updated
-export IDF_PATH=/path/to/esp-idf-v5.5.2 IDF_TOOLS_PATH=/path/to/espressif-tools
-./build_mpy.sh esp32 /tmp/bvm-emit /tmp/mpy-esp32   # /tmp/bvm-emit from `bvm-bench emit`
-esptool.py --chip esp32 --port <port> erase_flash
-esptool.py --chip esp32 --port <port> -b 460800 write_flash 0x1000 /tmp/mpy-esp32/firmware.bin
-
-# One cell: put the workload and a main.py on the board, then collect.
-sed -e s/WORKLOAD/toggle/g -e s/VARIANT/bytecode/g -e s/FREQ/240_000_000/ \
-    workloads/main_template.py > /tmp/main.py
-$BVM_BENCH_HOST mpy-put esp32-mpy <port> toggle.py=workloads/toggle.py main.py=/tmp/main.py
-$BVM_BENCH_HOST collect esp32-mpy <port> mpy_bytecode toggle 30 toggle-bytecode.txt
+export BVM_MPY_DIR=/path/to/micropython        # v1.29.0, the port's submodules updated
+export BVM_BENCH_HOST=/path/to/bvm-bench
+# ESP32: IDF_PATH and IDF_TOOLS_PATH name ESP-IDF v5.5.2 and its tools.
+# Pico and Uno: cmake, ninja (Pico) and arm-none-eabi-gcc 14.3 on PATH.
+./build_mpy.sh <board> /tmp/bvm-emit /tmp/mpy-<board>   # /tmp/bvm-emit from `bvm-bench emit`
+./flash_mpy.sh <board> /tmp/mpy-<board> <port>
+python3 sweep.py <board> <port> <cpu-hz> 30 /tmp/mpy-<board> <run-dir>
 ```
 
-`analyze.py` checks the traces against the same oracle as every BVM20
-build. The Pico and Uno R4 WiFi builds are not done yet (`build_mpy.sh`
-refuses them).
+`sweep.py` writes `<run-dir>/raw/mpy_<variant>-<workload>.txt`, the layout
+`analyze.py` reads, so the traces are checked against the same oracle as
+every BVM20 build. Each cell uploads the workload and a `main.py` with
+`bvm-bench mpy-put`, then runs `bvm-bench collect`; a cell whose boot chunk
+reports another clock fails.
+
+### Fairness: the same primitive as BVM20 on every board
+
+The bench port (`bvmbench/bench_port_micropython.c`) makes each effect with
+the primitive the board's BVM20 firmware uses (its header has the table).
+Two places differ from MicroPython's own HAL, on purpose: the Pico counts
+cycles with SysTick (MicroPython's `ticks_cpu()` there is the microsecond
+timer), and the Uno writes pins with one PCNTR3 store as Arduino does
+(MicroPython's renesas-ra HAL unlocks the PFS write protection around
+each write).
+
+### The unofficial UNO R4 WiFi board
+
+MicroPython has no UNO R4 board. `uno_r4_board.py` derives one from
+EK_RA4M1 (same chip) and lists every change: the HOCO clock, the REPL on
+the USB bridge's UART, the image at 0x4000 after the Arduino bootloader,
+and, to fit, nine unused built-in modules left out, no frozen modules and
+a smaller GC heap (12,800 bytes, because the bench's 528-event trace buffer
+takes 6.3 KB). The interpreter's configuration (EXTRA_FEATURES level,
+computed goto, the Thumb emitter for `@native` and `@viper`) is as on the
+other boards.
 
 ## Notes
 

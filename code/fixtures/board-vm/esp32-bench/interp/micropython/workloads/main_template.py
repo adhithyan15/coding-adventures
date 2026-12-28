@@ -8,7 +8,8 @@
 # measured at the same clock. The boot chunk reports the clock in force.
 import machine
 
-machine.freq(FREQ)  # noqa: F821  (FREQ is filled in by the host)
+if machine.freq() != FREQ:  # noqa: F821  (FREQ is filled in by the host)
+    machine.freq(FREQ)  # noqa: F821
 
 import bvmbench
 import WORKLOAD as module
