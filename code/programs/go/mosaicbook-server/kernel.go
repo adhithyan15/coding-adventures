@@ -58,9 +58,12 @@ const (
 	kernelMaxPrimitives = 64
 	kernelMaxStories    = 32
 	kernelMaxCases      = 32
-	kernelMaxNodes      = 64
-	kernelMaxSaid       = 64
-	kernelMaxFindings   = 64
+	// A column of 100 children is 102 nodes and 100 lines said.
+	kernelMaxNodes = 128
+	kernelMaxSaid  = 128
+	// The levels of the tree the recording kit mounts into (UI96).
+	kernelMaxDepth    = 64
+	kernelMaxFindings = 64
 )
 
 var (
@@ -540,7 +543,7 @@ func (l *kernelLines) node(c *kernelCase, fields []string) {
 	switch {
 	case len(c.Nodes) == kernelMaxNodes:
 		l.fail(reasonTooMany)
-	case err != nil || depth < 0 || depth >= kernelMaxNodes,
+	case err != nil || depth < 0 || depth >= kernelMaxDepth,
 		!kernelWordPattern.MatchString(fields[1]),
 		!named && (fields[2] != "-" || fields[3] != ""),
 		!listed(fields[4]), !listed(fields[5]):
