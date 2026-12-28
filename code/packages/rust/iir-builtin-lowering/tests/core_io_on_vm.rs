@@ -318,7 +318,7 @@ fn a_lowered_module_with_many_functions_and_calls_is_checked() {
     let mut m = module((0..20_000).map(|_| call()).collect());
     for i in 0..FUNCTIONS {
         let body = vec![IIRInstr::new("ret_void", None, vec![], "void")];
-        m.add_or_replace(IIRFunction::new(&format!("f{i}"), vec![], "void", body));
+        m.add_or_replace(IIRFunction::new(format!("f{i}"), vec![], "void", body));
     }
     m.add_or_replace(function(PRINT_I64).unwrap());
     m.add_or_replace(function(WRITE_I64).unwrap());
