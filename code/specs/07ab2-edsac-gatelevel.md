@@ -118,6 +118,33 @@ independent literal frames and trace values. A negative control that changes
 only `last_output` to `0x0e` must be rejected at that field. This is a finite
 software sequence-control fault and recovery check, not a hardware claim.
 
+A reset-after-fault schedule exercises the lifecycle boundary after committed
+host-visible I/O. Reuse the terminal fixture's public O 101 (`0x90ca`) and I
+100 (`0x80c8`) orders at 1021 and 1022, then require
+`SequenceControlOverflow` from `step()` at 1023. The preserved committed frame
+is memory[100]=`0x00115`, SCR 1023, input cursor 1, output `[0x1b]`,
+last-output `0x1b`, order tank `0x80c8`, multiplicand `[0x0040, 0, 0]`, and
+loaded extent 1021/3. Check this same typed error and complete frame on both
+the functional and gate simulators.
+
+Call public `reset()` on each simulator and compare every field with an
+independently constructed power-on frame: zero memory and registers, SCR zero,
+short multiplicand length, empty tape and output, input cursor zero,
+last-output zero, not halted, and loaded extent 0/0. Load the new literal
+three-word image `[0x80c8, 0x90ca, 0xd000]` at origin zero, set tape `[0x07]`,
+and seed memory[101]=`0x0e000`. Running exactly three orders must produce
+literal traces `(0→1, 0x80c8, I 100F, 0x07)`,
+`(1→2, 0x90ca, O 101F, 0x0e)`, and `(2→3, 0xd000, Z 0F, no I/O)` on both
+implementations. Independently construct the full final frame: only those
+three program words, memory[100]=7, memory[101]=`0x0e000`, SCR 3, order tank
+`0xd000`, zero accumulator/multiplier, multiplicand `[0x2032, 0, 0]` with
+short length, tape `[0x07]` at cursor 1, output `[0x0e]`, last-output `0x0e`,
+halted, and loaded extent 0/3. This exact state demonstrates that neither the
+old tape cursor nor old output prefix survives reset. A negative control that
+adds stale output `0x1b` to the independent final frame must be rejected at
+the `output` field. This is another finite in-process recovery test and does
+not add production hooks or claim physical I/O behavior.
+
 A deterministic recovery scenario uses a small synthetic input/output program.
 It tries malformed inputs at instruction boundaries, exhausts a run budget
 after speculative tape and teleprinter effects, and retries a tape read after
