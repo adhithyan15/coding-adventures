@@ -1536,6 +1536,23 @@ def actual_controller(
     return plan, capture, captured
 
 
+def installed_input_snapshot(profile):
+    """Return ordered input identities from one bounded read per binding."""
+    rows = sorted(
+        zip(
+            ("dataset.jsonl", "run-config.json", "graph.json"),
+            profile.inputs,
+            strict=True,
+        ),
+        key=lambda row: row[0],
+    )
+    snapshot = []
+    for name, path in rows:
+        raw, _mode = _read_bound_file(path.parent, path.name, 4096)
+        snapshot.append({"name": name, "bytes": len(raw), "sha256": sha(raw)})
+    return snapshot
+
+
 def installed_controller(
     profile, artifact_reference, *, source_revision=None, probe_observer=None
 ):
@@ -1549,6 +1566,7 @@ def installed_controller(
         revision = os.environ.get("NN59_LOCAL_SOURCE_REVISION")
     if type(revision) is not str or not revision or profile.source_revision != revision:
         raise ValueError("installed profile source revision differs from runner revision")
+    input_snapshot = installed_input_snapshot(profile)
     probe = _probe_selected_interpreter if probe_observer is None else probe_observer
     runtime = probe(profile.executable, profile.cwd)
     runtime_label = "Python " + runtime["version"]
@@ -1606,7 +1624,7 @@ def installed_controller(
                 for name, purpose, argv in zip(names, purposes, argv_rows, strict=True)]
     plan = {"format": "NN59-local-installed-output-plan-v1", "mode": "LOCAL_DEVELOPMENT", "source_revision": revision, "source_files": sources,
                 "tool": {"name": "python", "version": runtime["version"], "abi": runtime["abi"], "platform": runtime["platform"], "sha256": runtime["sha256"]},
-                "context": context, "inputs": [{"name": r["name"], "bytes": len(Path(r["path"]).read_bytes()), "sha256": sha(Path(r["path"]).read_bytes())} for r in installed["input_files"]],
+                "context": context, "inputs": input_snapshot,
                 "test_origins": origins, "commands": commands, "installed": installed}
     captured = []
     def capture(raw):

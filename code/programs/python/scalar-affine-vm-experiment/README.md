@@ -94,6 +94,13 @@ admit this installed command shape. Installed artifact identity checks and the
 source-built runtime's optional-module gaps remain separate obligations; no
 resolver/native/platform or public producer qualification is implied.
 
+Before its inert-capable runtime probe, the installed test controller checks
+revision equality, then reads each of the three selected input files once
+through the existing pinned regular-file reader with the existing 4096-byte
+per-file bound. It derives each input's plan length and SHA-256 from those same
+bytes. This is a narrow controller preflight, not a full source, context or
+plan binding.
+
 The local producer-output controller supplies context through the owned public
 CLI test case for its four primary run IDs. The test case validates canonical
 context bytes, exact run ID and source revision, and the existing 4096-byte
