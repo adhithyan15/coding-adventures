@@ -193,6 +193,31 @@ class ReceiptValidationTests(unittest.TestCase):
             with self.assertRaisesRegex(receipt.ReceiptError, "canonical"):
                 receipt.check_canonical_receipt_bytes((root / "receipt.json").read_bytes(), parsed)
 
+    def test_atomic_writer_preserves_old_receipt_on_failure_and_other_hard_link(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            destination = root / "receipt.json"
+            destination.write_bytes(b"old receipt")
+
+            def fail_before_replace() -> None:
+                raise OSError("injected pre-replace write failure")
+
+            with self.assertRaisesRegex(receipt.ReceiptError, "injected pre-replace"):
+                receipt.write_receipt_bytes(
+                    root,
+                    b"new receipt",
+                    Path("receipt.json"),
+                    before_replace=fail_before_replace,
+                )
+            self.assertEqual(destination.read_bytes(), b"old receipt")
+            self.assertEqual([path.name for path in root.iterdir()], ["receipt.json"])
+
+            alias = root / "receipt-alias.json"
+            alias.hardlink_to(destination)
+            receipt.write_receipt_bytes(root, b"new receipt", Path("receipt.json"))
+            self.assertEqual(destination.read_bytes(), b"new receipt")
+            self.assertEqual(alias.read_bytes(), b"old receipt")
+
     def test_missing_edge_fields_report_the_specific_receipt_path(self) -> None:
         expected = {
             "edges": [
