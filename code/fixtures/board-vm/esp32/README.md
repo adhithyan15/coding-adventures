@@ -48,6 +48,7 @@ mkdir -p native_high
 host/target/debug/board-vm-esp32-bench native-arduino python-high.bvm native_high/native_high.ino
 arduino-cli compile --fqbn esp32:esp32:esp32:FlashSize=4M,PartitionScheme=default \
   --build-path native_high_build native_high
+python3 verify-native-build.py native_high_build native_high high
 ```
 
 The emitter admits only the canonical finite write to the onboard GPIO2 and
@@ -61,3 +62,6 @@ handle bookkeeping on this board. The bench's Arduino app images for HIGH and
 LOW each measured 256,688 bytes, used `-Os`, and contained no Board VM
 symbols. This evidence covers the emitted image and the observed calls at its
 GPIO boundary. Native flashing and cold-boot observation are separate gates.
+Use `--objdump` to select the ESP32 core's Xtensa binary inspection tool if it
+is outside PATH. As a negative control, the same verifier rejects the linked
+LOW image when asked to verify a HIGH write.
