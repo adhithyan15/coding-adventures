@@ -19,6 +19,10 @@ merge, with no speculative squash bridge. The qualification record retains the
 per-path proof. Releasing on different parents requires the repository's
 parent-first integration, checks and exact-tree review again.
 
+The later [merged-parent record](P0D-RESTACK-QUALIFICATION.md) preserves these
+source/reference/coverage observations and records fresh affected-package checks.
+Inventory counts below describe the original qualification, not that later run.
+
 ## Contracts and independent controls
 
 Legacy P0a/P0c entry points, grammar pairs, defaults and CR behavior remain

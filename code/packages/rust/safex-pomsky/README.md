@@ -202,3 +202,5 @@ fallback are absent from this library.
 
 Exact source, reference, resource-control and source-line bindings are in
 [FIXED-WIDTH-CHOICE-QUALIFICATION.md](FIXED-WIDTH-CHOICE-QUALIFICATION.md).
+The [merged-parent qualification](P0D-RESTACK-QUALIFICATION.md) records fresh
+affected-package checks with the source, fixtures and historical coverage preserved.
