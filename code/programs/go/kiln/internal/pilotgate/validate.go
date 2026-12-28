@@ -9,10 +9,12 @@ package pilotgate
 //	  2   (nothing: the packages to run are the union of both trees' markers)
 //	  3   a state moving more than one step; a marker removed from a state
 //	      other than shadow, or together with changes to its package; a move
-//	      to retired, which nothing can yet prove safe (see [retireRule])
+//	      to retired without the history's word, or with a change to
+//	      .github (see retire.go)
 //	  4   retired with a BUILD file; any other state without one
 //	  5   a marker whose directory cannot be planned
-//	  6   ci.yml not wiring the pilot's job into "CI gate"
+//	  6   ci.yml not wiring the pilot's job and the history job into
+//	      "CI gate"
 //	  7   a test file that no test action runs
 //	  8   a required action, its rule or one of its test names dropped without
 //	      saying so
@@ -37,7 +39,13 @@ import (
 // The gate's own source: a change may not remove it, or the one-time bootstrap
 // of section 9.1 would apply again.
 var gateSources = []string{"code/programs/go/kiln/pilotgatecmd.go",
-	"code/programs/go/kiln/internal/pilotgate/gate.go", gateWorkflow}
+	"code/programs/go/kiln/internal/pilotgate/gate.go", gateWorkflow,
+	// Without these a later base would have no history check, and its job
+	// would take that for the time before there was one.
+	historyCommand, "code/programs/go/kiln/internal/pilotgate/history.go"}
+
+// historyCommand is the file the history job looks for in base.
+const historyCommand = "code/programs/go/kiln/pilothistorycmd.go"
 
 const (
 	kilnModuleDir = "code/programs/go/kiln"
@@ -50,6 +58,9 @@ type Input struct {
 	Packs      []kp.Pack
 	// Changed are the paths that differ between base and head.
 	Changed []string
+	// Retirement says why a package may not move to retired; nil refuses
+	// every such move (see retire.go).
+	Retirement func(pkg string) error
 }
 
 // PackagePlan is one package the gate must run.
@@ -185,7 +196,7 @@ func Validate(in Input) (Validation, error) {
 				}
 			}
 		}
-		retireRule(&v, p)
+		retireRule(&v, p, in)
 		buildRule(&v, name, dir, effective.State, headFiles)
 		if inBase {
 			// A marker that head removes has no floors there, so a marker
@@ -196,21 +207,6 @@ func Validate(in Input) (Validation, error) {
 		v.Packages = append(v.Packages, p)
 	}
 	return v, nil
-}
-
-// retireRule refuses every move to retired.
-//
-// Section 8.1 allows that move only after 20 consecutive clean comparisons on
-// each host over at least 7 days, checked by a job, `kiln-pilot-history`, that
-// does not exist yet.  Without it the gate has no evidence either way, and a
-// check that cannot run must not read as passed.  The change that adds the
-// job replaces this rule with its verdict.  Because this binary is built from
-// the base commit, that change has to merge before the one that retires a
-// package.  A package already retired at base is not moving, and passes.
-func retireRule(v *Validation, p PackagePlan) {
-	if p.State == Retired && p.PreviousState != Retired {
-		v.fail("retire-unproven", p.Name+" cannot move to retired: nothing here can show the clean comparisons section 8.1 requires")
-	}
 }
 
 // floorRule is rule 10: an evidence floor a marker raised stays raised.  The

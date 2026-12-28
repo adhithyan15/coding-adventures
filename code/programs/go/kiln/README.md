@@ -322,9 +322,23 @@ to the plugin or to the test library therefore does not judge itself.
 
 The states are `shadow` (the build tool decides, Kiln also runs), `native`
 (Kiln decides, `BUILD` still runs beside it) and `retired` (no `BUILD`, Kiln
-only). A change moves one step. For now `validate` refuses every move to
-`retired` (`retire-unproven`): the job that counts the clean comparisons
-section 8.1 requires, `kiln-pilot-history`, is not built yet.
+only). A change moves one step.
+
+### Retiring: `kiln pilot history`
+
+A move to `retired` needs 20 clean comparisons in a row on each of Linux,
+Windows and macOS, spanning at least 7 days, the newest at most 72 hours old
+(KILN22 section 8.1). `kiln pilot history --head DIR --base DIR --base-commit
+SHA --repository OWNER/NAME` decides it from the gate reports of past `push`
+and `schedule` runs of `ci.yml` on `main`, read through GitHub's API with the
+token in `KILN_HISTORY_TOKEN`. It runs as the `kiln-pilot-history` job (job id
+`kiln-history`, `actions: read`), which "CI gate" requires. Anything that
+cannot be read is "not proven".
+
+`validate` and `gate` cannot read the history, so they accept the move only
+when head's `ci.yml` wires that job exactly (else `retire-unproven`), and
+refuse it in a change that also edits `.github/`
+(`retire-with-workflow-change`).
 
 A marker may also list `retired_tests`: declared test names that need no block
 in the package's Warrant contract, for removing a block in two changes (KILN22

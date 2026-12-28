@@ -1,4 +1,5 @@
-// `kiln pilot validate` and `kiln pilot gate` (KILN22 sections 8.2 and 9):
+// `kiln pilot validate` and `kiln pilot gate` (KILN22 sections 8.2 and 9; the
+// `history` subcommand is in pilothistorycmd.go):
 // the wiring of internal/pilotgate.  This is the CI job's gate script.  The
 // job builds it from the BASE commit and points it at both checkouts:
 //
@@ -25,6 +26,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"time"
 
 	kp "github.com/adhithyan15/coding-adventures/code/packages/go/kiln-plugin"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/pilot"
@@ -33,22 +35,23 @@ import (
 	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/source"
 )
 
-const gateUsage = "usage: kiln pilot <validate|gate> --head DIR --base DIR --base-commit SHA [--bootstrap]" +
-	" [--engine-output FILE] [--summary FILE] [--report FILE]"
+const gateUsage = "usage: kiln pilot <validate|gate|history> --head DIR --base DIR --base-commit SHA [--bootstrap]" +
+	" [--engine-output FILE] [--summary FILE] [--report FILE] [--repository OWNER/NAME]"
 
 type gateArgs struct {
-	command, head, base, baseCommit, engineOutput, summary, report string
-	bootstrap                                                      bool
+	command, head, base, baseCommit, engineOutput, summary, report, repository string
+	bootstrap                                                                  bool
 }
 
 func parseGate(args []string) (gateArgs, bool) {
 	a := gateArgs{}
-	if len(args) == 0 || (args[0] != "validate" && args[0] != "gate") {
+	if len(args) == 0 || (args[0] != "validate" && args[0] != "gate" && args[0] != "history") {
 		return a, false
 	}
 	a.command = args[0]
 	values := map[string]*string{"--head": &a.head, "--base": &a.base, "--base-commit": &a.baseCommit,
-		"--engine-output": &a.engineOutput, "--summary": &a.summary, "--report": &a.report}
+		"--engine-output": &a.engineOutput, "--summary": &a.summary, "--report": &a.report,
+		"--repository": &a.repository}
 	for i := 1; i < len(args); i++ {
 		if args[i] == "--bootstrap" {
 			a.bootstrap = true
@@ -77,6 +80,11 @@ type gateHost struct {
 	older    func(headRoot string) pilotgate.Older
 	// pilot, when set, stands in for running the declared actions.
 	pilot pilotgate.Pilot
+	// What only the history command uses: the record of earlier runs of a
+	// repository, the variable holding its token, and the time.
+	history func(repository, token string) (pilotgate.History, error)
+	getenv  func(string) string
+	now     func() time.Time
 }
 
 func realGateHost() gateHost {
@@ -84,6 +92,9 @@ func realGateHost() gateHost {
 		open:     func(dir string) pilotgate.Tree { return source.NewGit(dir) },
 		identify: identify,
 		older:    func(root string) pilotgate.Older { return pilothost.Older{Root: root} },
+		history:  githubHistory,
+		getenv:   os.Getenv,
+		now:      time.Now,
 	}
 }
 
@@ -214,6 +225,12 @@ func runGate(args []string, stdout, stderr io.Writer, host gateHost) int {
 		Input: pilotgate.Input{Head: host.open(a.head), Base: host.open(a.base), Packs: host.packs, Changed: changed},
 		Judge: judge, OS: runtime.GOOS, Older: host.older(a.head),
 	}
+	if a.command == "history" {
+		return historyOnly(a, config, host, out)
+	}
+	// Neither of these can read the history, so a retirement is accepted only
+	// when head wires the job that does (KILN22 section 11, slice 5b).
+	config.Retirement = pilotgate.DeferToHistoryJob(config.Head)
 	if a.command == "validate" {
 		return validateOnly(a, config, out)
 	}

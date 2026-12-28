@@ -230,6 +230,24 @@
       "action": "exec",
       "target": "sh, or cmd on Windows",
       "justification": "The pilot gate runs the package's own BUILD lines, to compare them with Kiln's result (KILN22 section 9)."
+    },
+    {
+      "category": "net",
+      "action": "connect",
+      "target": "api.github.com:443",
+      "justification": "`kiln pilot history` reads the CI workflow's runs on main, their jobs and their report artifacts. GET only. Hand-written bridge; to be generated from Warrant capability contracts."
+    },
+    {
+      "category": "net",
+      "action": "connect",
+      "target": "*:443",
+      "justification": "`kiln pilot history` follows the artifact download's redirect to the storage host GitHub names, which it does not fix in advance. HTTPS only, at most three redirects, without the token, and the bytes are size-limited and unpacked in memory."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "KILN_HISTORY_TOKEN",
+      "justification": "The job token, holding `actions: read`, that `kiln pilot history` sends to api.github.com."
     }
   ],
   "justification": "Kiln's key encoder is pure computation; the CLI reads a vector file and prints results; the Source and Host adapters run git, read the CI environment and walk the source tree. KILN09 explicitly selects the named trusted Linux/amd64 native fixture adapter for SDK, private filesystem, process and clock effects; its narrow byte runner ports are a manual bridge with no manifest-to-interface generation or hermetic-read attestation, and independent analysis remains a separate review obligation."

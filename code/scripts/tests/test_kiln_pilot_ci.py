@@ -148,7 +148,9 @@ class TheBaseCommitOfAPush(unittest.TestCase):
 class CiGateRequiresThePilot(unittest.TestCase):
     """Run ci-gate's own script, with everything else passing."""
 
-    def run_gate(self, pilot: str) -> subprocess.CompletedProcess[str]:
+    def run_gate(
+        self, pilot: str, history: str = "success"
+    ) -> subprocess.CompletedProcess[str]:
         ci = read("ci.yml")
         job = ci[ci.index("\n  ci-gate:\n") :]
         names = re.findall(r"(?m)^          ([A-Z0-9_]+): ", job[: job.index("run: |")])
@@ -161,7 +163,12 @@ class CiGateRequiresThePilot(unittest.TestCase):
                 env[name] = "true"
             else:
                 env[name] = ""
-        env.update(EVENT_NAME="push", FULL_BUILD="true", KILN_PILOT_RESULT=pilot)
+        env.update(
+            EVENT_NAME="push",
+            FULL_BUILD="true",
+            KILN_PILOT_RESULT=pilot,
+            KILN_HISTORY_RESULT=history,
+        )
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "gate.sh"
             script.write_text(gate_script(ci), encoding="utf-8")
@@ -187,6 +194,84 @@ class CiGateRequiresThePilot(unittest.TestCase):
         self.assertNotRegex(job.group(0), r"(?m)^\s+if:")
         needs = re.search(r"(?m)^  ci-gate:\n.*\n    needs: \[(.*)\]$", ci)
         self.assertIn("kiln-pilot", needs.group(1).split(", "))
+
+class HistoryJob(unittest.TestCase):
+    """KILN22 section 11, slice 5b: `kiln-pilot-history` (job id kiln-history).
+
+    `kiln pilot validate` holds the job's text; what is checked here is that
+    the text it holds grants no more than it should.
+    """
+
+    def setUp(self) -> None:
+        ci = read("ci.yml")
+        job = ci[ci.index("\n  kiln-history:\n") + 1 :]
+        job = job[: re.search(r"\n\n  #", job).start()]
+        self.job = job
+        self.steps = steps(job)
+
+    def test_its_authority_is_two_reads(self) -> None:
+        self.assertIn(
+            "    permissions:\n      contents: read\n      actions: read\n    defaults:", self.job
+        )
+        self.assertNotIn("write", self.job)
+        self.assertNotIn("secrets", self.job)
+        self.assertNotIn("\n    if:", self.job)
+        self.assertEqual(self.job.count("persist-credentials: false"), 2)
+
+    def test_every_action_is_pinned_to_a_commit(self) -> None:
+        used = re.findall(r"uses: (\S+)", self.job)
+        self.assertEqual(len(used), 3)
+        for action in used:
+            self.assertRegex(action, r"^[\w./-]+@[0-9a-f]{40}$")
+
+    def test_no_expression_is_part_of_a_script(self) -> None:
+        for name, step in self.steps.items():
+            if "run: |\n" in step:
+                self.assertNotIn("${{", step.split("run: |\n", 1)[1], name)
+
+    def test_only_the_last_step_has_the_token(self) -> None:
+        self.assertEqual(self.job.count("github.token"), 1)
+        self.assertIn("github.token", list(self.steps.values())[-1])
+
+    def script(self) -> str:
+        step = list(self.steps.values())[-1]
+        return textwrap.dedent(step.split("run: |\n", 1)[1])
+
+    def test_nothing_of_the_change_runs(self) -> None:
+        self.assertNotIn("cd head", self.job)
+        self.assertEqual(self.script().count("go build"), 1)
+        self.assertIn("cd base/code/programs/go/kiln && go build", self.script())
+
+    @unittest.skipUnless(shutil.which("bash") and os.name == "posix", "needs bash")
+    def test_it_passes_without_building_only_when_base_has_no_check(self) -> None:
+        for has_check in (False, True):
+            with self.subTest(has_check=has_check), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "base/code/programs/go/kiln").mkdir(parents=True)
+                if has_check:
+                    (root / "base/code/programs/go/kiln/pilothistorycmd.go").touch()
+                # A `go` that fails, so a build that is attempted shows.
+                (root / "go").write_text("#!/bin/sh\nexit 7\n", encoding="utf-8")
+                (root / "go").chmod(0o755)
+                (root / "step.sh").write_text(self.script(), encoding="utf-8")
+                env = {"PATH": tmp + os.pathsep + os.environ["PATH"], "RUNNER_TEMP": tmp}
+                done = subprocess.run(
+                    ["bash", "step.sh"], cwd=tmp, env=env, capture_output=True, check=False
+                )
+                self.assertEqual(done.returncode, 7 if has_check else 0)
+
+    def run_gate(self, history: str) -> subprocess.CompletedProcess[str]:
+        return CiGateRequiresThePilot("run_gate").run_gate("success", history)
+
+    @unittest.skipUnless(shutil.which("bash") and os.name == "posix", "needs bash")
+    def test_ci_gate_accepts_only_its_success(self) -> None:
+        self.assertEqual(self.run_gate("success").returncode, 0)
+        for result in ("skipped", "failure", "cancelled", ""):
+            with self.subTest(result=result):
+                done = self.run_gate(result)
+                self.assertNotEqual(done.returncode, 0, done.stdout)
+                self.assertIn("kiln-pilot-history did not pass", done.stdout)
+
 
 REFUSAL_STEP = "Refuse a package that Kiln alone builds (KILN22 8.3)"
 

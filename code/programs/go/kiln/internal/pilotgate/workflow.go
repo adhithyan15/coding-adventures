@@ -10,6 +10,9 @@ package pilotgate
 // a different matrix or a different called workflow all fail alike.  Changing
 // the job therefore takes two pull requests, this list first.
 //
+// The history job (slice 5b) is held the same way, all of its steps included,
+// since they are written in ci.yml and not in a called workflow.
+//
 // What it cannot stop is an edit to the "CI gate" job's own script that keeps
 // these lines and ignores them.  Section 5.4 accepts that (P20); the guard of
 // section 5.5 is the answer to it.
@@ -38,6 +41,149 @@ var pilotJobForms = []string{`  kiln-pilot:
     uses: ./.github/workflows/kiln-pilot.yml
     with:
       os: ${{ matrix.os }}`}
+
+// historyJobForms are the accepted texts of the history job (KILN22 section
+// 11, slice 5b).  Its own `defaults` keep a workflow-level default shell from
+// replacing what its steps run.
+var historyJobForms = []string{`  kiln-history:
+    name: kiln-pilot-history
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the tree under test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: head
+          fetch-depth: 2
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout: |
+            .github
+            code/kiln
+            code/programs/go/kiln
+            code/packages/go
+      - name: Find the base commit
+        id: base
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          sha="$(git -C head rev-parse 'HEAD^1')"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          if [ "$EVENT" = push ] && [ "$BEFORE" != "$sha" ]; then
+            echo "::error::this push did not add exactly one first-parent commit, so the judge has no trusted base"
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Check out the base commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.base.outputs.sha }}
+          path: base
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout: |
+            .github
+            code/kiln
+            code/programs/go/kiln
+            code/packages/go
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.26.1'
+          cache: false
+      - name: Prove any retirement from the history of main
+        env:
+          GOWORK: 'off'
+          GOFLAGS: -mod=readonly
+          GOPROXY: 'off'
+          GOTOOLCHAIN: local
+          CGO_ENABLED: '0'
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+          REPOSITORY: ${{ github.repository }}
+          KILN_HISTORY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ ! -f base/code/programs/go/kiln/pilothistorycmd.go ]; then
+            echo "::notice::base has no history check; its validator refuses every retirement"
+            exit 0
+          fi
+          (cd base/code/programs/go/kiln && go build -buildvcs=true -o "$RUNNER_TEMP/kiln-history/kiln" .)
+          "$RUNNER_TEMP/kiln-history/kiln" pilot history --head head --base base --base-commit "$BASE_SHA" --repository "$REPOSITORY" --summary "$GITHUB_STEP_SUMMARY"`}
+
+// The lines "CI gate" must hold for the history job.
+const (
+	historyNeedsResult = `          KILN_HISTORY_RESULT: ${{ needs['kiln-history'].result }}`
+	historyCase        = `          case "$KILN_HISTORY_RESULT" in
+            success) ;;
+            *) echo "::error::kiln-pilot-history did not pass (result: $KILN_HISTORY_RESULT)"; fail=1 ;;
+          esac`
+)
+
+// checkHistoryWiring lists what is wrong with ci.yml's wiring of the history
+// job.
+func checkHistoryWiring(blocks map[string][][]string) []string {
+	var wrong []string
+	job := blocks["kiln-history"]
+	if len(job) != 1 {
+		return []string{"ci.yml must define the job kiln-history exactly once"}
+	}
+	known := false
+	for _, form := range historyJobForms {
+		// The forms are compared as the file's lines are read: without blank
+		// and comment lines.
+		known = known || strings.Join(job[0], "\n") == form
+	}
+	if !known {
+		wrong = append(wrong, "the job kiln-history is not in an accepted form")
+	}
+	gates := blocks["ci-gate"]
+	if len(gates) != 1 {
+		return append(wrong, "ci.yml must define the job ci-gate exactly once")
+	}
+	gate := gates[0]
+	needed, always, results := false, false, 0
+	for _, line := range gate {
+		if m := needsList.FindStringSubmatch(line); m != nil {
+			for _, n := range strings.Split(m[1], ",") {
+				needed = needed || strings.TrimSpace(n) == "kiln-history"
+			}
+		}
+		always = always || line == gateAlways
+		if strings.Contains(line, "kiln-history") && strings.Contains(line, ".result") {
+			results++
+			if line != historyNeedsResult {
+				wrong = append(wrong, "ci-gate reads the history's result in an unexpected way")
+			}
+		}
+		if strings.Contains(line, "continue-on-error") {
+			wrong = append(wrong, "ci-gate may not continue on error")
+		}
+		if strings.Contains(line, "KILN_HISTORY_RESULT=") {
+			wrong = append(wrong, "ci-gate may not assign the history's result")
+		}
+	}
+	if !needed {
+		wrong = append(wrong, "ci-gate must list kiln-history in `needs`")
+	}
+	if !always {
+		wrong = append(wrong, "ci-gate must run with `if: always()`")
+	}
+	if results != 1 {
+		wrong = append(wrong, "ci-gate must take the history's result into KILN_HISTORY_RESULT, once")
+	}
+	if !strings.Contains("\n"+strings.Join(gate, "\n")+"\n", "\n"+historyCase+"\n") {
+		wrong = append(wrong, "ci-gate must fail unless the history's result is exactly success")
+	}
+	return wrong
+}
 
 // The lines "CI gate" must hold.
 const (
@@ -87,7 +233,7 @@ func jobBlocks(text string) map[string][][]string {
 // checkWorkflow lists what is wrong with ci.yml's wiring of the pilot.
 func checkWorkflow(text string) []string {
 	blocks := jobBlocks(text)
-	var wrong []string
+	wrong := checkHistoryWiring(blocks)
 	switch pilot := blocks["kiln-pilot"]; {
 	case len(pilot) != 1:
 		wrong = append(wrong, "ci.yml must define the job kiln-pilot exactly once")

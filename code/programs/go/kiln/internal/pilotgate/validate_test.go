@@ -70,8 +70,9 @@ func TestNativeAndRetiredControls(t *testing.T) {
 	head := asCommitted(t)
 	delete(head, lz77+"/BUILD")
 	refused(t, validate(t, head, asCommitted(t)), "build-missing", "native")
-	// Without the history job, even the one-step move to retired is refused,
-	// and it is the only thing refused about an otherwise well-formed one.
+	// With nothing to read the history ([Input.Retirement] nil), even the
+	// one-step move to retired is refused, and it is the only thing refused
+	// about an otherwise well-formed one.
 	head = asCommitted(t)
 	retired(head)
 	v := validate(t, head, asCommitted(t))
