@@ -229,6 +229,12 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   // Four version sections, minus one, so a lost shard still fails.
   "code/programs/typescript/engram-electron/CHANGELOG.md": 3,
   "code/packages/rust/clr-simulator/CHANGELOG.md": 15,
+  // Sharded with the LANG108 I/O cutover; each has only its own short history.
+  "code/packages/rust/cobol-iir-compiler/CHANGELOG.md": 8,
+  "code/packages/rust/ruby-iir-compiler/CHANGELOG.md": 9,
+  "code/packages/rust/javascript-iir-compiler/CHANGELOG.md": 9,
+  "code/packages/rust/perl-iir-compiler/CHANGELOG.md": 2,
+  "code/packages/rust/flow-matic-iir-compiler/CHANGELOG.md": 3,
 };
 const DUCTUS_PLAN: DocShardPlan = {
   path: DUCTUS_CHANGELOG,
