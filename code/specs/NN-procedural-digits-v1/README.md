@@ -265,3 +265,15 @@ Preserve all 7,000 TRAIN and 500 development family 14 PNG and source digests.
 The earlier acquisition experiment already exposed development roles 14–16.
 Keep those fixture identities separate from the new production specimens.
 Families 16–19 stay reserved and no test observations are accessed.
+
+## Development family 16 geometry
+
+Author ten original centerlines in the final assigned development family,
+with angular bowls, low joins and a single uncrossed 7. The existing
+development entry points render 500 opaque 24×24 rasters across five styles.
+Check exact source distinctness and decoded pixels against the 8,000 prior
+production records, and compare separately with the historical acquisition
+fixtures. Keep the 14/3/3 registry fixed and all earlier image and source
+identities stable. The development roles were previously exposed through
+separately versioned acquisition fixtures. Test families 17–19 remain
+reserved and no test observations are accessed.
