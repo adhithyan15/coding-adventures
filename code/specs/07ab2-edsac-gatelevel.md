@@ -89,6 +89,34 @@ Tests lock the gate machine against `edsac-simulator` for every order family,
 both legal operand lengths, short/long store packing, signed branches, serial
 shifts, multiplication, collation, rounding, paper-tape and teleprinter I/O,
 halt, complete snapshots, and every typed lifecycle/decode failure. Faults
-must leave all DFFs and host metadata unchanged. Debug and release tests,
-Clippy and rustdoc with warnings denied, the package BUILD recipe, and at least
-80% line coverage must pass.
+must leave all DFFs and host metadata unchanged.
+
+A transactional run fault after speculative input, memory writes, or output
+restores the complete state at the start of that call. A failed step keeps the
+current order available to retry and preserves side effects from earlier
+successful steps. Invalid transport, tape replacement, and snapshot restore
+leave the entire current state intact.
+
+A deterministic recovery scenario uses a small synthetic input/output program.
+It tries malformed inputs at instruction boundaries, exhausts a run budget
+after speculative tape and teleprinter effects, and retries a tape read after
+input exhaustion. Check exact errors, complete machine frames, and independent
+expected tape codes. The plan exercises the public machine boundary in process.
+
+A seeded restart schedule begins at a saved checkpoint after the first input
+and output orders. It generates a bounded order for two distinct faults: an
+invalid saved input cursor and an exhausted run budget. Each operation must
+return its typed error without changing any field in the complete saved frame.
+After the fault schedule, the test advances through the next read and output
+orders to create a state that differs from the checkpoint, including an extra
+output. It asserts the divergence, restores the exact saved checkpoint in both
+models, and asserts the full frame has rolled back before replay. A no-op
+restore therefore fails before replay can conceal stale state. The test then
+replays the remaining orders. The seed, generated order, checkpoint, and replay
+command must be visible in failure diagnostics. The final state is checked against
+literal expected I/O and memory values as well as the independent functional
+model. This is a finite deterministic software schedule; it does not claim
+physical hardware or arbitrary host-adapter fault coverage.
+
+Debug and release tests, Clippy and rustdoc with warnings denied, the package
+BUILD recipe, and at least 80% line coverage must pass.

@@ -2755,7 +2755,7 @@ chip inherits it without a new crate.
 * **`gate.rom.latency-zero`** stays a declared floor. The demo-board condition is written into its record
   (`code/assumptions/ingot4-ids.proposed.json`): the board presents the byte for the address, then drives `clk`, holds the byte over the
   edge and answers every address. It is documented, not enforced; it closes when board firmware enforces it.
-* **Timing.** No static-timing or slew evidence is committed. A Tiny Tapeout GDS run of `tt_um_ingot4` (sky130A, OpenLane 2, OpenROAD) reported
+* **Timing.** No static-timing or slew evidence is committed. A Tiny Tapeout GDS run of `tt_um_ingot4` (since renamed `tt_um_adhithyan15_ingot4`; sky130A, OpenLane 2, OpenROAD) reported
   no setup and no hold violation, but a `Max Slew violations` warning in the ss and tt corners (see `ingot4-proofs/README.md`);
   that belongs to the wrapper slice, not to this section.
 
