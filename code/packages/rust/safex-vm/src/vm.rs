@@ -1287,6 +1287,100 @@ mod tests {
         assert_eq!(meters.usage, before);
     }
 
+    #[test]
+    fn disabled_memo_probe_changes_no_search_result_usage_error_or_trace() {
+        let mut programs = Vec::new();
+        for kind in 0..4 {
+            let mut ir = Ir::new();
+            let root = match kind {
+                0 => ir.literal("ab"),
+                1 => {
+                    let a = ir.literal("a");
+                    let b = ir.literal("b");
+                    ir.choice(&[a, b])
+                }
+                2 => {
+                    let a = ir.literal("a");
+                    ir.capture("picked", a)
+                }
+                _ => {
+                    let a = ir.literal("a");
+                    let saved = ir.capture("picked", a);
+                    let same = ir.same_text("picked");
+                    ir.seq(&[saved, same])
+                }
+            };
+            let extent = if kind == 3 {
+                Extent::AtStart
+            } else {
+                Extent::Search
+            };
+            let pattern = ir.finish(root, extent);
+            let checked = crate::CheckedPattern::compile(&pattern, Limits::default()).unwrap();
+            programs.push(checked.program().clone());
+        }
+        for program in &programs {
+            let required = workspace_bytes(program).unwrap();
+            for text in ["", "a", "ab", "aa", "x", "🙂a"] {
+                for yes_no in [false, true] {
+                    for resource in 0..4 {
+                        let edge = if resource == 0 { required } else { 2 };
+                        for cap in [0, edge.saturating_sub(1), edge, edge + 1] {
+                            let mut limits = Limits::default();
+                            match resource {
+                                0 => limits.max_vm_workspace_bytes = cap,
+                                1 => limits.max_match_steps = cap,
+                                2 => limits.max_decode_steps = cap,
+                                _ => limits.max_live_threads = cap as usize,
+                            }
+                            let run = |force| {
+                                let mut meters = Meters::new(&limits, false);
+                                #[cfg(feature = "trace")]
+                                {
+                                    meters.trace = vec![0; program.insts.len()];
+                                }
+                                meters
+                                    .execution
+                                    .enter(crate::execution::ExecutionBackend::Reference);
+                                let result = (|| {
+                                    let mut vm = Vm::new(program, text, &limits, &mut meters)?;
+                                    vm.force_disabled_memo_probe = force;
+                                    vm.remember_dead_states(Rule::Off, &limits);
+                                    vm.search(
+                                        &mut meters,
+                                        &Window {
+                                            from: 0,
+                                            to: text.len(),
+                                            unanchored: program.extent == Extent::Search,
+                                            first_is_enough: yes_no,
+                                        },
+                                    )
+                                    .map(|found| {
+                                        found.map(|one| {
+                                            (
+                                                one.start,
+                                                one.end,
+                                                (0..program.slot_count / 2)
+                                                    .map(|i| one.capture(i))
+                                                    .collect::<Vec<_>>(),
+                                            )
+                                        })
+                                    })
+                                })();
+                                #[cfg(feature = "trace")]
+                                let trace = meters.trace;
+                                #[cfg(not(feature = "trace"))]
+                                let trace: Vec<u8> = Vec::new();
+                                (result, meters.usage, meters.execution, trace)
+                            };
+                            assert_eq!(run(false), run(true), "{text:?}, {resource}, {cap}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// The workspace formula's constants are the sizes of the structures
     /// today. A change that makes this fail changes `Usage.workspace_bytes`
     /// only if it also changes a constant: a structure that shrank may keep
