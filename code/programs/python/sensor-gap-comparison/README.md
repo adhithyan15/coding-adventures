@@ -147,7 +147,15 @@ execution, or scoring; successful output passes the same whole-envelope
 readback API.
 
 The pure exporter does not consume `UciComparisonReport` and does not attest
-source or wheel hashes. Host binding, replay against an independent oracle,
-and installed command/offline wheel consumer integration remain pending. The
-pure artifact API does not read `UciComparisonReport.example` or any report
-test-role values. This package change does not complete issue #23808.
+source or wheel hashes. `replay_artifact` verifies the independent envelope
+digest, reconstructs only the stored owned label-free example, projects and
+normalizes it with the stored scaler, restores step 256, and adds the
+preceding T4 anchor back to the three residual predictions. It returns the
+ordered three row keys, residuals, and reconstructed temperatures without
+training, refitting, or scoring.
+
+Host binding, actual source/wheel authorization, installed command/offline
+wheel consumer integration, and product verification against an original
+in-memory specimen remain pending. The pure artifact API does not read
+`UciComparisonReport.example` or any report test-role values. This package
+change does not complete issue #23808.

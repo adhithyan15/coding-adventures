@@ -394,7 +394,80 @@ def export_artifact(state: ArtifactExportState) -> ArtifactExportResult:
 
 def replay_artifact(data: bytes, *, expected_sha256: str) -> ArtifactReplayResult:
     """Replay one owned example from an independently authenticated envelope."""
-    raise NotImplementedError
+    validated = read_validated_artifact(data, expected_sha256=expected_sha256)
+    document = read_artifact(data, expected_sha256=expected_sha256)
+    from neural_framework import DenseNetwork
+    from sensor_gap_baseline import FeatureScaler, project_gap, transform
+    from sensor_gap_task import MaskedExample, ModelFeatures, SensorRow, SplitAssignment
+
+    example_doc = document["development_example"]
+    anchor_doc = example_doc["anchor"]
+    anchor = SensorRow(
+        anchor_doc["series_id"],
+        anchor_doc["step"],
+        tuple(anchor_doc["temperatures_c"]),
+        tuple(anchor_doc["humidities_percent"]),
+    )
+    features = tuple(
+        ModelFeatures(
+            tuple(item["neighbors"]),
+            item["preceding_t4_c"],
+            item["elapsed_steps"],
+        )
+        for item in example_doc["features"]
+    )
+    series_id = example_doc["series_id"]
+    gap_start_step = example_doc["gap_start_step"]
+    example = MaskedExample(
+        features,
+        (None, None, None),
+        (False, False, False),
+        ("T4", "RH_4"),
+        "validation",
+        3,
+    )
+    assignment = SplitAssignment(
+        series_id,
+        "validation",
+        0,
+        gap_start_step + 3,
+        36,
+        gap_start_step,
+    )
+    projected = project_gap(
+        example,
+        series_id=series_id,
+        gap_start_step=gap_start_step,
+        assignment=assignment,
+        anchor=anchor,
+    )
+    scaler_doc = document["scaler"]
+    scaler = FeatureScaler(tuple(scaler_doc["means"]), tuple(scaler_doc["scales"]))
+    scaled = transform(projected, scaler)
+    if len(scaled.rows) != 3 or any(row is None for row in scaled.rows):
+        raise ValueError("artifact replay requires exactly three projected rows")
+    checkpoint = validated.checkpoints[2]
+    checkpoint_document = read_artifact(
+        checkpoint.document_json, expected_sha256=checkpoint.sha256
+    )
+    model = DenseNetwork.from_checkpoint(checkpoint_document)
+    predictions = model.predict([list(row) for row in scaled.rows])
+    if type(predictions) is not list or len(predictions) != 3:
+        raise ValueError("checkpoint replay returned an invalid output shape")
+    residuals = []
+    temperatures = []
+    anchor_t4 = anchor.temperatures_c[3]
+    if anchor_t4 is None:
+        raise ValueError("artifact replay anchor T4 must be observed")
+    for prediction in predictions:
+        if type(prediction) is not list or len(prediction) != 1:
+            raise ValueError("checkpoint replay returned an invalid output shape")
+        residual = _require_number(prediction[0], "replayed residual")
+        temperature = _require_number(anchor_t4 + residual, "reconstructed T4")
+        residuals.append(residual)
+        temperatures.append(temperature)
+    keys = tuple((series_id, gap_start_step, offset) for offset in range(3))
+    return ArtifactReplayResult(keys, tuple(residuals), tuple(temperatures))
 
 
 def read_validated_artifact(
