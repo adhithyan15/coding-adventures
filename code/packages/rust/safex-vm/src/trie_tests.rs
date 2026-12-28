@@ -351,3 +351,226 @@ fn a_leftmost_first_keyword_list_is_shared() {
     // a keyword and now costs one switch. Measured: 9 and 4.
     assert!(before >= 9 && after * 2 <= before, "{before} {after}");
 }
+
+/// Source-preserving frontends keep grouping nodes. Only a private executable
+/// view may recognize their literal arms; the public arena still has every node.
+fn grouped_words(words: &[&str], wrappers: usize, outer: usize, extent: Extent) -> Pattern {
+    let mut ir = Ir::new();
+    let arms: Vec<_> = words
+        .iter()
+        .map(|word| {
+            let mut arm = ir.literal(word);
+            for _ in 0..wrappers {
+                arm = ir.seq(&[arm]);
+            }
+            arm
+        })
+        .collect();
+    let mut root = ir.choice(&arms);
+    for _ in 0..outer {
+        root = ir.seq(&[root]);
+    }
+    let mut pattern = ir.finish(root, extent);
+    pattern.policies.ambiguity = AmbiguityPolicy::Report;
+    pattern
+}
+
+#[test]
+fn singleton_literal_views_match_direct_shapes_and_every_existing_operation() {
+    let groups: &[&[&str]] = &[
+        &["a", "b"],
+        &["ab", "ac"],
+        &["ab", "a"],
+        &["a", "a", "b"],
+        &["é", "ø"],
+        &["\0", "x"],
+    ];
+    for words in groups {
+        for policy in [MatchPolicy::LeftmostLongest, MatchPolicy::LeftmostFirst] {
+            for extent in [
+                Extent::AtStart,
+                Extent::WholeText,
+                Extent::Search,
+                Extent::EachLine(LineFamily::Safex),
+            ] {
+                let mut flat = grouped_words(words, 0, 0, extent);
+                flat.policies.match_policy = policy;
+                let direct = CheckedPattern::compile(&flat, Limits::default()).unwrap();
+                for wrappers in [1, 3] {
+                    let mut grouped = grouped_words(words, wrappers, 2, extent);
+                    grouped.policies.match_policy = policy;
+                    let (_, shared, plain) = both(grouped, Sharing::Trie);
+                    assert_eq!(shared.program().insts, direct.program().insts);
+                    assert_eq!(shared.program().tables, direct.program().tables);
+                    for text in ["", "a", "ab", "ac", "abac", "\0", "é", "🙂é", "\ra\nb\r\n"] {
+                        assert_eq!(results(&shared, text), results(&plain, text));
+                        assert_eq!(results(&shared, text), results(&direct, text));
+                        // Identical executable programs have identical logical
+                        // Usage; the unshared program deliberately has its own.
+                        assert_eq!(shared.find_with_usage(text), direct.find_with_usage(text));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn singleton_view_prices_have_explicit_new_and_unchanged_legacy_boundaries() {
+    use crate::DiagnosticId;
+    let mut grouped = grouped_words(&["a", "b"], 1, 2, Extent::AtStart);
+    grouped.policies.match_policy = MatchPolicy::LeftmostFirst;
+    assert_eq!(grouped.nodes.len(), 7);
+    let limits = |steps| Limits {
+        max_compile_steps: steps,
+        ..Limits::default()
+    };
+    CheckedPattern::compile(&grouped, limits(57)).unwrap();
+    let refused = CheckedPattern::compile(&grouped, limits(56)).unwrap_err();
+    assert_eq!(refused.id, DiagnosticId::CompileLimit);
+    assert!(refused.path.is_empty());
+    assert_eq!(refused.span, None);
+    CheckedPattern::compile_sharing(&grouped, limits(9), Sharing::Off).unwrap();
+    assert_eq!(
+        CheckedPattern::compile_sharing(&grouped, limits(8), Sharing::Off)
+            .unwrap_err()
+            .id,
+        DiagnosticId::CompileLimit
+    );
+    let mut direct = grouped_words(&["a", "b"], 0, 0, Extent::AtStart);
+    direct.policies.match_policy = MatchPolicy::LeftmostFirst;
+    CheckedPattern::compile(&direct, limits(13)).unwrap();
+    assert_eq!(
+        CheckedPattern::compile(&direct, limits(12)).unwrap_err().id,
+        DiagnosticId::CompileLimit
+    );
+}
+
+#[test]
+fn singleton_views_preserve_original_tree_depth_and_source_diagnostics() {
+    use crate::ir::{CaseMode, Span};
+    use crate::DiagnosticId;
+    let pattern = grouped_words(&["a", "b"], 1, 2, Extent::AtStart);
+    for limits in [
+        Limits {
+            max_ast_nodes: 6,
+            ..Limits::default()
+        },
+        Limits {
+            max_nesting_depth: 4,
+            ..Limits::default()
+        },
+    ] {
+        assert_eq!(
+            CheckedPattern::compile(&pattern, limits).unwrap_err().id,
+            DiagnosticId::ParseLimit
+        );
+    }
+    let mut malformed = pattern.clone();
+    malformed.nodes[4].kind = NodeKind::Choice(vec![NodeId(1), NodeId(1)]);
+    assert_eq!(
+        CheckedPattern::compile(&malformed, Limits::default())
+            .unwrap_err()
+            .id,
+        DiagnosticId::MalformedIr
+    );
+    let mut unsupported = pattern;
+    unsupported.nodes[2].span = Span { start: 7, end: 10 };
+    let NodeKind::Literal { case, .. } = &mut unsupported.nodes[2].kind else {
+        panic!("authored second literal")
+    };
+    *case = CaseMode::AsciiFold;
+    let error = CheckedPattern::compile(
+        &unsupported,
+        Limits {
+            max_compile_steps: 56,
+            ..Limits::default()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(error.id, DiagnosticId::NotSupportedInM1);
+    assert_eq!(error.path, vec![0, 0, 1, 0]);
+    assert_eq!(error.span, Some(Span { start: 7, end: 10 }));
+}
+
+#[test]
+fn singleton_views_do_not_cross_opaque_nodes() {
+    use crate::ir::PositionKind;
+    for kind in 0..6 {
+        let mut ir = Ir::new();
+        let opaque = match kind {
+            0 => ir.seq(&[]),
+            1 => {
+                let a = ir.literal("a");
+                let b = ir.literal("b");
+                ir.seq(&[a, b])
+            }
+            2 => {
+                let a = ir.literal("a");
+                ir.repeat(a, 1, Some(1))
+            }
+            3 => {
+                let a = ir.literal("a");
+                ir.capture("picked", a)
+            }
+            4 => ir.position(PositionKind::StartOfText),
+            _ => {
+                let a = ir.literal("a");
+                ir.context(false, false, a)
+            }
+        };
+        let left = ir.seq(&[opaque]);
+        let z = ir.literal("z");
+        let right = ir.seq(&[z]);
+        let root = ir.choice(&[left, right]);
+        let pattern = ir.finish(root, Extent::Search);
+        let (_, shared, plain) = both(pattern, Sharing::Trie);
+        assert!(shared
+            .program()
+            .insts
+            .iter()
+            .all(|inst| !matches!(inst, crate::program::Inst::Switch(_))));
+        if kind == 3 {
+            assert_eq!(shared.capture_names().len(), 1);
+            assert_eq!(
+                shared.find("a").unwrap().unwrap().captures,
+                vec![Some(0..1)]
+            );
+        }
+        for text in ["", "a", "ab", "z", "az", "🙂z"] {
+            assert_eq!(results(&shared, text), results(&plain, text));
+        }
+    }
+}
+
+#[test]
+fn singleton_choices_inside_a_window_keep_the_original_program() {
+    for behind in [false, true] {
+        let mut ir = Ir::new();
+        let a = ir.literal("a");
+        let a = ir.seq(&[a]);
+        let b = ir.literal("b");
+        let b = ir.seq(&[b]);
+        let choice = ir.choice(&[a, b]);
+        let root = ir.context(behind, false, choice);
+        let pattern = ir.finish(root, Extent::Search);
+        let (_, shared, plain) = both(pattern, Sharing::Trie);
+        assert_eq!(shared.program().insts, plain.program().insts);
+        assert!(shared
+            .program()
+            .insts
+            .iter()
+            .all(|inst| !matches!(inst, crate::program::Inst::Switch(_))));
+        for text in ["", "a", "b", "x", "ab", "🙂a"] {
+            assert_eq!(results(&shared, text), results(&plain, text));
+        }
+    }
+}
+
+#[test]
+fn singleton_wrapped_words_expose_the_owned_wrong_order_control() {
+    let mut pattern = grouped_words(&["ab", "a"], 2, 1, Extent::AtStart);
+    pattern.policies.match_policy = MatchPolicy::LeftmostFirst;
+    let (_, broken, plain) = both(pattern, Sharing::IgnoreOrder);
+    assert_ne!(results(&broken, "ab"), results(&plain, "ab"));
+}
