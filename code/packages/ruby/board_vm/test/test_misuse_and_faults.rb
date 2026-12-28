@@ -38,6 +38,22 @@ module CodingAdventures
       end
     end
 
+    # Answers every RUN (foreground 0x08, background 0x0A) the way a board
+    # answers a request it could not decode: an error with request id 0.
+    class UndecodableRunTransport < FaultyTransport
+      RUN_TYPES = [0x08, 0x0A].freeze
+
+      def transact(frame, timeout_ms:)
+        type, = FakeWire.parse(frame)
+        return super unless RUN_TYPES.include?(type)
+
+        @sent << frame
+        error = [3, 0, 0xFFFF, 0xFFFF_FFFF].pack("vvvV") + FakeWire.string("frame CRC mismatch")
+        FakeWire.frame(type: 0x13, request_id: 0, payload: error,
+          flags: FakeWire::IS_RESPONSE | FakeWire::IS_ERROR)
+      end
+    end
+
     module Harness
       def connect(transport, board: :uno_r4_wifi)
         BoardVM.connect(board: board, port: "/dev/fake", transport: transport, timeout_ms: 100)
@@ -222,6 +238,17 @@ module CodingAdventures
             result = OPERATION.call(board)
             assert_equal "run_report", result.kind, "#{name}: no recovery after exchange #{step}"
           end
+        end
+      end
+
+      # Regression: this error used to be skipped as a reply to some other
+      # request, and Led#blink, which tolerates a run timeout, then returned
+      # as if the board had run the program.
+      def test_an_undecodable_request_error_is_the_answer_not_a_stale_reply
+        {"gpio.write" => OPERATION, "blink" => ->(board) { board.led.blink }}.each do |name, operation|
+          transport = UndecodableRunTransport.new
+          error = assert_raises(BoardError, "#{name} accepted a refused RUN") { operation.call(connect(transport)) }
+          assert_match(/frame CRC mismatch/, error.message, name)
         end
       end
 

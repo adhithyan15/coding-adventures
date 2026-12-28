@@ -16,6 +16,9 @@ module CodingAdventures
       # More stale frames than this in a row means the peer is babbling; give
       # up rather than read forever.
       MAX_STALE_RESPONSES = 16
+      # The request id a board puts on an error when it could not decode the
+      # request (see stale_response?).
+      UNDECODABLE_REQUEST_ID = 0
 
       def initialize(
         board:,
@@ -1243,11 +1246,28 @@ module CodingAdventures
         end
       end
 
+      # A reply to some earlier request is skipped; anything else is the answer.
+      #
+      # One error is never skipped even though its id does not match: an error
+      # with request id 0. The board sends it when it could not decode the
+      # request at all (a corrupted frame, a bad CRC), so it cannot know the
+      # request's id. It is the answer to the one request in flight, and
+      # skipping it would let a refused RUN look like success to a caller that
+      # tolerates a timeout (Led#blink).
+      #
+      #   reply                      expected id 5    verdict
+      #   ------------------------   -------------    -----------------
+      #   id 5, any kind             5                answer
+      #   id 4, any kind             5                stale, keep reading
+      #   id 0, error                5                answer (undecodable request)
+      #   id 0, not an error         5                stale
       def stale_response?(decoded_response, expected_request_id, expected_response_kind)
         return false if decoded_response.nil?
 
+        error = decoded_response["error"] || decoded_response["kind"] == "error"
+        return false if error && decoded_response["request_id"] == UNDECODABLE_REQUEST_ID
         return true if expected_request_id && decoded_response["request_id"] != expected_request_id
-        return false if decoded_response["error"] || decoded_response["kind"] == "error"
+        return false if error
 
         expected_response_kind && decoded_response["kind"] != expected_response_kind
       end
