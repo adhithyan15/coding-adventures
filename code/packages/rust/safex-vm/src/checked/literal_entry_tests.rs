@@ -23,10 +23,15 @@ fn pattern(literal: &str, mode: ExecutionMode) -> CheckedPattern {
 type Observation = (Result<Option<Match>, MatchError>, Usage, ExecutionReport);
 
 fn observe<const REPORT: bool>(p: &CheckedPattern, text: &str, choice: Choice) -> Observation {
-    let _record = match choice {
+    let record = match choice {
         Choice::Sound => REPORT,
         Choice::OmitRequired => false,
         Choice::KeepUnrequested => true,
+    };
+    let reporting = if record {
+        LiteralReporting::Record
+    } else {
+        LiteralReporting::Omit
     };
     let mut meters = Meters::new(&p.limits, false);
     let mut found = None;
@@ -38,7 +43,7 @@ fn observe<const REPORT: bool>(p: &CheckedPattern, text: &str, choice: Choice) -
                 found = Some(p.to_match(&one, &mut total)?);
                 Ok(ControlFlow::Break(()))
             };
-            p.scan(text, &mut meters, false, Rule::Off, &mut visit)
+            p.scan(text, &mut meters, false, Rule::Off, reporting, &mut visit)
         })
         .map(|()| found);
     (result, meters.usage, meters.execution)
@@ -199,12 +204,17 @@ fn other_scan_routes_retain_enabled_reports() {
 #[test]
 fn trace_diagnostics_keep_truthful_reference_fallback() {
     let p = pattern("ab", ExecutionMode::BulkRequired);
-    for _reporting in [true, false] {
+    for reporting in [LiteralReporting::Record, LiteralReporting::Omit] {
         let mut meters = Meters::new(&p.limits, false);
         meters.trace = vec![0; p.program.insts.len()];
-        p.scan("ab", &mut meters, false, Rule::Off, &mut |_, _| {
-            Ok(ControlFlow::Break(()))
-        })
+        p.scan(
+            "ab",
+            &mut meters,
+            false,
+            Rule::Off,
+            reporting,
+            &mut |_, _| Ok(ControlFlow::Break(())),
+        )
         .unwrap();
         assert_eq!(
             meters.execution.backend(),
