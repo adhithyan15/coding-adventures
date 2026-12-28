@@ -161,7 +161,8 @@ class ReceiptValidationTests(unittest.TestCase):
             },
             {"name": "simulator", "edges": []},
         ]
-        endpoints = receipt.validate_shipping_closure(packages, ["gate"])
+        shipping_nodes, endpoints = receipt.validate_shipping_closure(packages, ["gate"])
+        self.assertEqual(shipping_nodes, ["gate", "simulator"])
         self.assertEqual([endpoint["name"] for endpoint in endpoints], ["test-bootstrap"])
 
         mutated = copy.deepcopy(packages)
@@ -180,6 +181,12 @@ class ReceiptValidationTests(unittest.TestCase):
             (root / "link").symlink_to(outside, target_is_directory=True)
             with self.assertRaisesRegex(receipt.ReceiptError, "symlink"):
                 receipt.safe_receipt_path(root, Path("link/receipt.json"))
+            sentinel = outside / "sentinel"
+            sentinel.write_bytes(b"leave this file alone")
+            (root / "receipt-link.json").symlink_to(sentinel)
+            with self.assertRaisesRegex(receipt.ReceiptError, "symlink"):
+                receipt.safe_receipt_path(root, Path("receipt-link.json"))
+            self.assertEqual(sentinel.read_bytes(), b"leave this file alone")
 
             (root / "receipt.json").write_text('{"format": "one"}\n')
             parsed = receipt.parse_receipt_bytes((root / "receipt.json").read_bytes())
@@ -231,6 +238,10 @@ class ReceiptValidationTests(unittest.TestCase):
         for name in ("transistors", "edsac-simulator", "manchester-baby-simulator"):
             self.assertEqual(packages[name]["f8"]["status"], "pass")
         self.assertTrue(all(item["f8b"]["status"] == "not-run" for item in first["packages"]))
+        self.assertEqual(
+            first["shipping_nodes"],
+            ["arithmetic", "edsac-gatelevel", "edsac-simulator", "logic-gates", "manchester-baby-gatelevel", "transistors"],
+        )
         self.assertEqual(
             [endpoint["name"] for endpoint in first["dev_endpoints"]],
             ["capability-runtime-conformance", "coding_adventures_sha256", "coding_adventures_test_bootstrap", "manchester-baby-simulator"],

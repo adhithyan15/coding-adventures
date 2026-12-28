@@ -1,4 +1,26 @@
 {
+  "dev_endpoints": [
+    {
+      "manifest_path": "code/packages/rust/capability-runtime-conformance/Cargo.toml",
+      "name": "capability-runtime-conformance",
+      "version": "0.1.0"
+    },
+    {
+      "manifest_path": "code/packages/rust/sha256/Cargo.toml",
+      "name": "coding_adventures_sha256",
+      "version": "0.1.0"
+    },
+    {
+      "manifest_path": "code/packages/rust/test-bootstrap/Cargo.toml",
+      "name": "coding_adventures_test_bootstrap",
+      "version": "0.5.2"
+    },
+    {
+      "manifest_path": "code/packages/rust/manchester-baby-simulator/Cargo.toml",
+      "name": "manchester-baby-simulator",
+      "version": "0.1.0"
+    }
+  ],
   "edge_counts": {
     "build": 0,
     "dev": 7,
@@ -450,6 +472,14 @@
   "roots": [
     "edsac-gatelevel",
     "manchester-baby-gatelevel"
+  ],
+  "shipping_nodes": [
+    "arithmetic",
+    "edsac-gatelevel",
+    "edsac-simulator",
+    "logic-gates",
+    "manchester-baby-gatelevel",
+    "transistors"
   ],
   "workspace_manifest": "code/packages/rust/Cargo.toml"
 }

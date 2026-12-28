@@ -6,6 +6,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import stat
 import subprocess
 import sys
 import tomllib
@@ -260,6 +262,64 @@ def _lock_index(lock: dict[str, Any]) -> dict[tuple[str, str, str | None], dict[
     return result
 
 
+def lock_index(packages: list[dict[str, Any]]) -> dict[tuple[str, str, str | None], dict[str, Any]]:
+    """Index lock entries for focused drift controls."""
+    return _lock_index({"package": packages})
+
+
+def _lock_reference_identity(
+    reference: str,
+    by_identity: dict[tuple[str, str, str | None], dict[str, Any]],
+) -> tuple[str, str, str | None]:
+    name = reference.split(maxsplit=1)[0] if reference else ""
+    candidates = [identity for identity in by_identity if identity[0] == name]
+    matched = []
+    for identity in candidates:
+        candidate_name, version, source = identity
+        forms = {candidate_name, f"{candidate_name} {version}"}
+        if source is not None:
+            forms.add(f"{candidate_name} {version} ({source})")
+        if reference in forms:
+            matched.append(identity)
+    if len(matched) != 1:
+        raise ReceiptError(f"Cargo.lock dependency reference {reference!r} is unknown or ambiguous")
+    return matched[0]
+
+
+def _identity_label(identity: tuple[str, str, str | None]) -> str:
+    name, version, source = identity
+    return f"{name} {version}" + (f" ({source})" if source else "")
+
+
+def check_parent_lock_edges(
+    expected_identities: set[tuple[str, str, str | None]],
+    parent_lock_entry: dict[str, Any],
+    lock_by_identity: dict[tuple[str, str, str | None], dict[str, Any]],
+    parent_name: str,
+) -> None:
+    """Require Cargo.lock's flattened parent edges to match resolved metadata."""
+    references = parent_lock_entry.get("dependencies", [])
+    if not isinstance(references, list) or any(not isinstance(item, str) for item in references):
+        raise ReceiptError(f"{parent_name}: malformed Cargo.lock direct dependency list")
+    actual: set[tuple[str, str, str | None]] = set()
+    for reference in references:
+        identity = _lock_reference_identity(reference, lock_by_identity)
+        if identity in actual:
+            raise ReceiptError(
+                f"{parent_name}: duplicate Cargo.lock parent edge {_identity_label(identity)}"
+            )
+        actual.add(identity)
+    missing = expected_identities - actual
+    extra = actual - expected_identities
+    if missing or extra:
+        details = []
+        if missing:
+            details.append("missing " + ", ".join(sorted(_identity_label(item) for item in missing)))
+        if extra:
+            details.append("extra " + ", ".join(sorted(_identity_label(item) for item in extra)))
+        raise ReceiptError(f"{parent_name}: Cargo.lock parent edge mismatch: {'; '.join(details)}")
+
+
 def _metadata_for_manifest(metadata: dict[str, Any], path: Path) -> dict[str, Any]:
     matches = [
         package
@@ -304,6 +364,57 @@ def _check_package_metadata(manifest_doc: dict[str, Any], metadata_package: dict
                 f"{path}: cargo metadata {field} differs from Cargo.toml "
                 f"({metadata_package.get(field)!r} != {package.get(field)!r})"
             )
+
+
+def validate_shipping_closure(
+    packages: list[dict[str, Any]], roots: list[str] | tuple[str, ...]
+) -> tuple[list[str], list[dict[str, str]]]:
+    """Check root shipping reachability and account separately for dev-only nodes."""
+    by_name = {package["name"]: package for package in packages}
+    if len(by_name) != len(packages):
+        raise ReceiptError("advertised closure has duplicate package names")
+    missing_roots = set(roots) - set(by_name)
+    if missing_roots:
+        raise ReceiptError("closure roots are not advertised: " + ", ".join(sorted(missing_roots)))
+
+    reached = set(roots)
+    pending = list(roots)
+    dev_endpoints: dict[tuple[str, str, str], dict[str, str]] = {}
+    while pending:
+        parent_name = pending.pop()
+        for edge in by_name[parent_name].get("edges", []):
+            role = edge.get("role")
+            target = edge.get("resolved_name")
+            if role in ("normal", "build"):
+                if not isinstance(target, str) or not target:
+                    raise ReceiptError(f"{parent_name}: shipping edge has no resolved package name")
+                if target not in by_name:
+                    raise ReceiptError(
+                        f"undeclared shipping node {target} reached from {parent_name}"
+                    )
+                if target not in reached:
+                    reached.add(target)
+                    pending.append(target)
+            elif role == "dev":
+                version = edge.get("resolved_version")
+                manifest_path = edge.get("resolved_manifest_path")
+                if not all(isinstance(value, str) and value for value in (target, version, manifest_path)):
+                    raise ReceiptError(f"{parent_name}: dev endpoint has incomplete resolved identity")
+                dev_endpoints[(target, version, manifest_path)] = {
+                    "name": target,
+                    "version": version,
+                    "manifest_path": manifest_path,
+                }
+
+    endpoints = [dev_endpoints[key] for key in sorted(dev_endpoints)]
+    dev_audited_nodes = {endpoint["name"] for endpoint in endpoints if endpoint["name"] in by_name}
+    unaccounted = set(by_name) - reached - dev_audited_nodes
+    if unaccounted:
+        raise ReceiptError(
+            "audited manifest nodes are neither shipping-reachable nor dev endpoints: "
+            + ", ".join(sorted(unaccounted))
+        )
+    return sorted(reached), endpoints
 
 
 def build_receipt(root: Path = REPO, metadata: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -357,6 +468,16 @@ def build_receipt(root: Path = REPO, metadata: dict[str, Any] | None = None) -> 
                 f"closure node path {relative_manifest} names {metadata_package['name']}, "
                 f"expected {expected_name}"
             )
+        lock_identity = (
+            metadata_package["name"],
+            metadata_package["version"],
+            metadata_package.get("source"),
+        )
+        lock_entry = lock_by_identity.get(lock_identity)
+        if lock_entry is None:
+            raise ReceiptError(f"missing scoped Cargo.lock identity for {expected_name}")
+        check_lock_identity(metadata_package, lock_entry)
+        resolved_edge_identities: set[tuple[str, str, str | None]] = set()
         for edge, metadata_edge in matched:
             totals[edge["role"]] += 1
             resolved = _resolved_package(
@@ -365,12 +486,13 @@ def build_receipt(root: Path = REPO, metadata: dict[str, Any] | None = None) -> 
                 edge["package_name"],
             )
             identity = (resolved["name"], resolved["version"], resolved.get("source"))
-            lock_entry = lock_by_identity.get(identity)
-            if lock_entry is None:
+            resolved_lock_entry = lock_by_identity.get(identity)
+            if resolved_lock_entry is None:
                 raise ReceiptError(
                     f"edge {_edge_label(edge)} resolved to {identity}, missing from Cargo.lock"
                 )
-            check_lock_identity(resolved, lock_entry)
+            check_lock_identity(resolved, resolved_lock_entry)
+            resolved_edge_identities.add(identity)
             edge["resolved_name"] = resolved["name"]
             edge["resolved_version"] = resolved["version"]
             edge["resolved_manifest_path"] = _repo_relative(
@@ -385,11 +507,12 @@ def build_receipt(root: Path = REPO, metadata: dict[str, Any] | None = None) -> 
                     if key != "manifest_path"
                 }
             )
-        lock_identity = (metadata_package["name"], metadata_package["version"], metadata_package.get("source"))
-        lock_entry = lock_by_identity.get(lock_identity)
-        if lock_entry is None:
-            raise ReceiptError(f"missing scoped Cargo.lock identity for {expected_name}")
-        check_lock_identity(metadata_package, lock_entry)
+        check_parent_lock_edges(
+            resolved_edge_identities,
+            lock_entry,
+            lock_by_identity,
+            expected_name,
+        )
         lock_dependencies = sorted(lock_entry.get("dependencies", []))
         manifest_text = raw.decode("utf-8")
         helper_shipping = shipping_edges_from_manifest(manifest_text)
@@ -432,6 +555,8 @@ def build_receipt(root: Path = REPO, metadata: dict[str, Any] | None = None) -> 
             }
         )
 
+    shipping_nodes, dev_endpoints = validate_shipping_closure(packages, ROOTS)
+
     smoke_calls = []
     for name in ("manchester-baby-simulator", "edsac-simulator"):
         build_path = root / "code/packages/rust" / name / "BUILD"
@@ -453,6 +578,8 @@ def build_receipt(root: Path = REPO, metadata: dict[str, Any] | None = None) -> 
         "workspace_manifest": WORKSPACE_MANIFEST.as_posix(),
         "roots": list(ROOTS),
         "packages": packages,
+        "shipping_nodes": shipping_nodes,
+        "dev_endpoints": dev_endpoints,
         "edge_counts": totals,
         "functional_build_artifact_smoke": smoke_calls,
         "f8_summary": {
@@ -501,23 +628,90 @@ def serialize_receipt(receipt: dict[str, Any]) -> bytes:
     return (json.dumps(receipt, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
+def _json_object_without_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ReceiptError(f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+
+def parse_receipt_bytes(raw: bytes) -> Any:
+    try:
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=_json_object_without_duplicates)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ReceiptError(f"invalid receipt JSON: {error}") from error
+
+
+def check_canonical_receipt_bytes(raw: bytes, parsed: Any) -> None:
+    if raw != serialize_receipt(parsed):
+        raise ReceiptError("committed receipt is not canonical JSON bytes")
+
+
+def safe_receipt_path(root: Path, relative_path: Path = RECEIPT_PATH) -> Path:
+    """Resolve the fixed receipt path without accepting symlinks or escapes."""
+    root = root.resolve()
+    if (
+        not relative_path.parts
+        or relative_path.is_absolute()
+        or any(part in ("", ".", "..") for part in relative_path.parts)
+    ):
+        raise ReceiptError("receipt path must be a normalized repository-relative path")
+    candidate = root / relative_path
+    current = root
+    for index, part in enumerate(relative_path.parts):
+        current = current / part
+        try:
+            metadata = current.lstat()
+        except FileNotFoundError:
+            if index != len(relative_path.parts) - 1:
+                raise ReceiptError(f"receipt parent path is missing: {current}")
+            break
+        if stat.S_ISLNK(metadata.st_mode):
+            raise ReceiptError(f"receipt path contains symlink: {current}")
+        if index != len(relative_path.parts) - 1 and not stat.S_ISDIR(metadata.st_mode):
+            raise ReceiptError(f"receipt parent is not a directory: {current}")
+        if index == len(relative_path.parts) - 1 and not stat.S_ISREG(metadata.st_mode):
+            raise ReceiptError(f"receipt destination is not a regular file: {current}")
+        try:
+            current.resolve(strict=True).relative_to(root)
+        except (OSError, ValueError) as error:
+            raise ReceiptError(f"receipt path escapes repository: {current}") from error
+    return candidate
+
+
+def write_receipt_bytes(path: Path, raw: bytes) -> None:
+    """Write only the validated fixed receipt destination, refusing final symlinks."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    try:
+        descriptor = os.open(path, flags, 0o644)
+        with os.fdopen(descriptor, "wb") as output:
+            output.write(raw)
+    except OSError as error:
+        raise ReceiptError(f"cannot write receipt safely: {error}") from error
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="compare the committed receipt with current source")
     args = parser.parse_args()
-    destination = REPO / RECEIPT_PATH
     try:
+        destination = safe_receipt_path(REPO)
         expected = build_receipt(REPO)
         expected_bytes = serialize_receipt(expected)
         if args.check:
             try:
-                actual = json.loads(destination.read_text(encoding="utf-8"))
-            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+                actual_bytes = destination.read_bytes()
+            except OSError as error:
                 raise ReceiptError(f"cannot read committed receipt: {error}") from error
+            actual = parse_receipt_bytes(actual_bytes)
             check_receipt_equal(expected, actual)
+            check_canonical_receipt_bytes(actual_bytes, actual)
             return 0
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(expected_bytes)
+        write_receipt_bytes(destination, expected_bytes)
         return 0
     except ReceiptError as error:
         print(f"Rust dependency receipt: {error}", file=sys.stderr)
