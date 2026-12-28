@@ -1,8 +1,10 @@
 # KILN23 — Engine-emitted evidence records (amends KILN22)
 
 **Status:** the decisions of §9 are **DECIDED (by the coordinator,
-2026-12-28)**. Nothing here is
-implemented. The spike E0 (§7) comes first and gates everything else.
+2026-12-28)**, and so are the amendments of §9.2, made from the Linux half of
+the spike E0 ([results](KILN23-e0-results.md)). Nothing here is implemented.
+**E0 is still open:** Windows and macOS are unproven, and no later step (§7)
+may merge before they are.
 
 Issue #23740, item 2 (and item 1, §8). Amends
 [KILN22](KILN22-leaf-package-pilot.md) §5, §10.6 and §11 (slices 4b and 6).
@@ -71,24 +73,45 @@ it into a boolean (today `assertProperty` passes everything but `false`). With
 no sink connected, other users of the engines see no change.
 
 The test's name is **not** an argument from the test. It is the full name of
-the test the runner is executing. A campaign outside a test, or a second
-campaign of the same engine in one test, is a violation (below).
+the test the runner is executing.
 
-**Tests in an evidence action may not overlap** in one process. One current
-name is then enough. `test-bootstrap`'s seam reports a test that starts while
-another is running, which is a violation. Attributing by async context
-(`AsyncLocalStorage`) instead would need E0 to show it reliable under node
-22.23.5 and an amendment here; until then concurrency is forbidden.
+**DECIDED (coordinator, 2026-12-28, from E0 Linux results).** A campaign is attributed by the **async
+context it runs in**, not by one "current name". E0 showed that a current name
+credits work left by one test (a timer, or the body of a timed-out test) to the
+next test, which could then pass its floor with no campaign of its own. So
+`test-bootstrap` wraps every test body: the wrapper takes the full name from
+node's test context and runs the body inside an `AsyncLocalStorage` store of
+its own. A campaign counts only when the store it starts in is that of **the
+test now running**. Anything else, deferred work outside its own test's run
+included, is `outside-test` and is never credited. A campaign in a hook or at
+module scope is `outside-test` too. The wrapper keeps the body's parameter
+count (node picks the `done` style by it) and, for a `done` body, wraps `done`.
+
+**DECIDED (coordinator, 2026-12-28, from E0 Linux results).** **Tests in an evidence action may not
+overlap** in one process. While the seam is taken, the wrapper **refuses** a
+`concurrency` option on `describe`, `it` or `test` with any value other than
+`1` or `false`: it records `concurrency-option` and throws.
+`--test-concurrency=1` is not enough, since it does not override that option.
+Detecting a test that starts while another is running (`concurrent-test`) stays
+as a second layer. This replaces the earlier rule that forbade concurrency
+until E0 had shown `AsyncLocalStorage` reliable; concurrency stays forbidden.
+
+**DECIDED (coordinator, 2026-12-28, from E0 Linux results).** Each engine calls the sink's
+`begin(engine)` before the first case or mutation of a campaign. A second
+`begin` of one engine inside one test is `second-campaign`, **whether or not the
+first campaign passed**, so a failed campaign swallowed by `try/catch` cannot
+be followed by a trivial one that is credited.
 
 **A violation is written to the record, not only thrown.** A test can catch a
 throw. The sink appends a violation line at once, before the engine throws:
 
 | Violation | When |
 |---|---|
-| `second-campaign` | a second campaign of one engine in one test |
-| `outside-test` | a campaign with no test running |
+| `second-campaign` | a second `begin` of one engine in one test, after a passed or a failed campaign |
+| `outside-test` | a campaign whose async context is not that of the test now running (none, a hook, or work left by another test) |
 | `second-connect` | `connectEvidence` called again |
 | `concurrent-test` | a test starts while another is running |
+| `concurrency-option` | a test or suite asks for `concurrency` other than `1` or `false` |
 | `not-true` | a predicate, `check`, `run` or `refusal` broke the rule above |
 
 Any violation line fails the action, whatever the tests reported.
@@ -101,11 +124,14 @@ uses:
 
 ```ts
 connectEvidence(sink: {
+  begin(engine: "pbt" | "fuzz"): void   // before the first case or mutation
   record(e: PropertyEvidence | FuzzEvidence): void
   violation(kind: ViolationKind): void
 }): void
 // may be called once; a second call records a violation and throws
 ```
+
+`begin` writes any `outside-test` or `second-campaign` line and then throws.
 
 A new internal package, `typescript/kiln-evidence`, composes them (D-4). It may
 not add any npm dependency: it depends only on `pbt`, `fuzz` and
@@ -136,23 +162,23 @@ that package's own directory, nested `package.json` files included. The plugin
 already refuses `exports` in the judged package, so this is a second layer. The
 `never-pass` preload of KILN22 §4.2 is passed by absolute URL in the same way.
 
-`--import` runs before any test module, in every test process, and probably in
-the `node --test` **runner** (parent) process too. The test files run in child
-processes, which inherit the runner's environment, so a preload that removed
-the directory variable in the runner would leave the children with nothing and
-no record would be written. The preload therefore **does not delete the
-variable in a process that still has test processes to spawn**; it may delete
-it in a test file's own process, after capturing it. E0 proves which processes
-load the preload, how they are told apart, and that the records come from the
-child processes (or proves inheritance some other way).
+**DECIDED (coordinator, 2026-12-28, from E0 Linux results).** Under node 22.23.5 an `--import`
+preload runs **only in the test files' child processes**, not in the
+`node --test` runner. The children inherit the directory variable from the
+runner, so no rule about keeping it for them is needed. The preload keeps a
+guard: if `NODE_TEST_CONTEXT` is absent, that is, outside a `node --test`
+child, it **refuses to connect**: no sink, no file. The missing records then
+fail the action. Inside a child it may delete the directory variable after
+capturing it.
 
 Before any module of the change loads, the preload reads the evidence
-directory's path, **creates and opens its own file**, captures
-the built-ins it writes with, connects both sinks and takes the once-only
-current-test seam of `test-bootstrap`'s runner. It writes through one host
-file. Test code never receives the sink. The package joins the judge: built
-from base, a gate path, a judge source, and part of the engine digest (§5.2 of
-KILN22), as do the D-7 scan and its allowlist (§4.1).
+directory's path, **creates and opens its own file**, captures the built-ins it
+writes with, connects both sinks and takes the once-only current-test seam of
+`test-bootstrap`'s runner (the body wrapper of §3.1, which holds the
+`AsyncLocalStorage`). It writes through one host file. Test code never receives
+the sink. The package joins the judge: built from base, a gate path, a judge
+source, and part of the engine digest (§5.2 of KILN22), as do the D-7 scan and
+its allowlist (§4.1).
 
 **Supply chain.** `kiln-evidence` is held to these, each by a check in the
 base-built validator that fails closed:
@@ -168,25 +194,37 @@ The preload and the tests must load the **same instance** of each engine, as
 `never-pass` requires. A second or vendored copy has no sink, so it records
 nothing, and the judge fails for a missing record.
 
+**DECIDED (coordinator, 2026-12-28, from E0 Linux results).** `--preserve-symlinks` and
+`NODE_PRESERVE_SYMLINKS` split every engine reached through a `file:` link into
+two instances. Kiln **refuses or unsets** both for an evidence action (the
+plugin's argv never carries the flag, and the variable is not passed, neither
+directly nor inside `NODE_OPTIONS`). A split instance, however it arises,
+**fails closed**: no records, so `evidence-missing`.
+
 Without the preload (lz77's `BUILD`, until 5b removes it) no sink is connected,
 the engines behave as before, and nothing is written.
 
-**Unverified, so the spike E0 comes first and gates every other step:**
+**The spike E0 comes first and gates every other step.** Its Linux results are
+in [KILN23-e0-results.md](KILN23-e0-results.md).
 
-| E0 must show | If it fails |
-|---|---|
-| in a staged tree, on all three systems, the `file:` links give the preload and the tests one instance of each engine | the preload design is withdrawn. Proposed instead: `kiln-evidence` re-exports the engines and tests import them from it, so there is one resolution path. That is spiked and §3.2 amended before E2 |
-| with `node --test` and `--import`, on all three systems, records are written by the test files' child processes, which have the directory variable | the preload passes the directory to the children another proven way (for example in the preload URL's query). §3.2 is amended before E2 |
-| under node 22.23.5 the runner seam gives the full name of the running test | proposed instead: `test-bootstrap` wraps every test body, as `never-pass` does, and the wrapper supplies the name. Spiked the same way |
+| E0 must show, on all three systems | Linux | If it fails on Windows or macOS |
+|---|---|---|
+| in a staged tree, the `file:` links give the preload and the tests one instance of each engine | shown (a copied layout, not yet a run through `kiln pilot`) | the preload design is withdrawn. Proposed instead: `kiln-evidence` re-exports the engines and tests import them from it, so there is one resolution path. That is spiked and §3.2 amended before E1 |
+| with `node --test` and `--import`, the test files' child processes load the preload, have the directory variable and write the records | shown | the preload passes the directory another proven way (for example in the preload URL's query). §3.2 is amended before E1 |
+| under node 22.23.5 the body wrapper gives the full name, and `AsyncLocalStorage` keeps each campaign with its own test | shown | no fallback is known. §3.1 is redesigned before E1 |
+| the reader of §3.3 works, and on Windows the owner rule holds | the `os.Root` form, shown | §3.3 is amended before E3; a check is never dropped or made advisory |
 
-If a fallback fails too, no later step starts: the floors stay advisory, §5's
-precondition is not met, and slice 6 does not skip `property` or `fuzz`. The
-spike's result, either way, is written into this section before E1.
+**DECIDED (coordinator, 2026-12-28, from E0 Linux results).** **E0 stays OPEN** until the Windows and
+macOS lists of §6 of the results file are proven. **E1 and every later step may
+not merge before then.** The cross-system proof runs as a spike started by
+`workflow_dispatch` on a branch, scheduled once CI allows. If it fails and no
+fallback holds, no later step starts: the floors stay advisory, §5's
+precondition is not met, and slice 6 does not skip `property` or `fuzz`. Its
+result, either way, is written into this section before E1.
 
-E0 must also show, on a `windows-2025` runner, which owner SID a file the
-preload creates actually has, and that the rule of §3.3 accepts it and refuses
-another user's. If it does not, §3.3 is amended before E3; the check is never
-dropped or made advisory.
+On a `windows-2025` runner E0 must show which owner SID a file the preload
+creates actually has, and that the rule of §3.3 accepts it and refuses another
+user's.
 
 ### 3.3 Format
 
@@ -217,16 +255,23 @@ not a plain, owned, bounded file in that directory:
 
 | Step | Linux and macOS | Windows |
 |---|---|---|
-| the **directory** | open with `O_DIRECTORY\|O_NOFOLLOW` (a link in its place fails); `fstat` **the handle**: a directory, owned as below | open with `OPEN_REPARSE_POINT`, not shared for delete, so it cannot be swapped while held; **on the handle**: a directory, **not a reparse point** of any kind, and the owner read from the handle, as below |
-| listing | list the open handle | list the open handle |
-| each file | `openat` relative to the handle, with `O_NOFOLLOW\|O_NONBLOCK` (so a FIFO cannot block) | open with `OPEN_REPARSE_POINT` under the held directory |
-| then, on the handle | `fstat`: a regular file, the owner, the size | **every** reparse point is rejected; a regular file, the size, and the owner read **from the handle** |
+| the **directory** | open with `O_DIRECTORY\|O_NOFOLLOW` (a link in its place fails); `fstat` **the handle**: a directory, owned as below. Then `os.OpenRoot`, and require `os.SameFile` of the root's `.` and the held handle | open with `OPEN_REPARSE_POINT`, not shared for delete, so it cannot be swapped while held; **on the handle**: a directory, **not a reparse point** of any kind, and the owner read from the handle, as below |
+| listing | list the held handle | list the open handle |
+| each file | `root.Lstat(name)`, then `root.OpenFile(name, O_RDONLY\|O_NONBLOCK)` (so a FIFO cannot block) | open with `OPEN_REPARSE_POINT` under the held directory |
+| then, on the handle | `fstat`: a regular file, the owner, the size, **`nlink == 1`**; the `lstat` result must be a regular file and **the same file** (`os.SameFile`) as the `fstat` result | **every** reparse point is rejected; a regular file, the size, **a link count of 1**, and the owner read **from the handle** |
+
+**DECIDED (coordinator, 2026-12-28, from E0 Linux results).** The Linux and macOS column is the `os.Root`
+form with same-file checks, because Go's standard library has no `openat` on
+macOS. **The checks are all required:** `os.Root` follows a link inside the
+root even with `O_NOFOLLOW`, and `os.OpenRoot` follows a directory link. A hard
+link passes every other check, so a file must have exactly one link. The form
+was tried on Linux only.
 
 The directory's checks come first: if one fails, nothing in it is listed or
 opened. The file checks do not stand in for them, nor they for the file checks.
-Nothing is checked by path and then opened by path. Size bounds (§3.4) are
-applied while reading, not from the stated size alone. Duplicate records are
-detected **across all files**, not within one.
+A check made by name (`lstat`) is never trusted alone: the file opened must be
+the same file, and the other checks are made on its handle. Size bounds (§3.4) are applied while reading, not from the stated size
+alone. Duplicate records are detected **across all files**, not within one.
 
 **Owners.** On Linux and macOS: the user id running Kiln. On Windows: the SID
 of the run's user, or `BUILTIN\Administrators` **only when** Kiln's process
@@ -234,6 +279,16 @@ token is elevated and that group is the token's default owner (as objects made
 by an elevated process are then owned by it). E0 proves this. A host that
 cannot establish an owner fails. The owner check does not stop head code, which
 runs as that same user.
+
+**DECIDED (coordinator, 2026-12-28, from E0 Linux results).** Reading an owner from a handle on Windows
+needs `GetSecurityInfo`, which Go's standard library does not export.
+`golang.org/x/sys/windows` provides it, but it is **not** in Kiln's `go.mod`
+(checked 2026-12-28: no `golang.org/x` requirement in Kiln, its plugins or the
+Go modules it uses; D24 allows no third-party module, and
+`TestNoThirdPartyDependencies` enforces that). Adding it is a new dependency
+that **needs owner review**: it is an open item (§7.1) and blocks the Windows
+reader of E3. `GetSecurityInfo` is never hand-rolled through
+`syscall.NewLazyDLL` without review.
 
 ### 3.4 Judging, fail closed
 
@@ -243,7 +298,8 @@ in slice 4b, now to these records. Each row is a failure:
 | Condition | Code |
 |---|---|
 | the directory is absent or unreadable, or holds anything but regular `<digits>.jsonl` files | `evidence-record` |
-| the directory or a file is a symbolic link, or is not owned by the user running Kiln | `evidence-record` |
+| the directory or a file is a symbolic link, or is not owned as §3.3 requires | `evidence-record` |
+| a file with more than one hard link | `evidence-record` |
 | a file over 1 MiB, more than 64 files, more than 4,096 records, or a code set over 512 | `evidence-record` |
 | a line that is not exactly the schema: unknown or repeated key, wrong type, no final newline, a code outside `[A-Z0-9_]{1,64}` | `evidence-record` |
 | a record for a test that is not declared, did not pass, or may not record; an engine that does not match the action | `evidence-record` |
@@ -389,7 +445,13 @@ base does. A pull request that changes `evidence` rules changes gate paths, so
 | test code calls `connectEvidence`, inside `try/catch` | `evidence-record` (a `second-connect` line) |
 | a failing property, or a campaign with a crash | no record; fails |
 | a second campaign in one test, or a campaign outside a test, each inside `try/catch` | `evidence-record` |
-| two tests of a file running concurrently | `evidence-record` |
+| a **failed** campaign inside `try/catch`, then a passing one in the same test | `evidence-record` (`second-campaign`) |
+| a campaign from a timer or a timed-out body of another test, inside `try/catch` | `evidence-record` (`outside-test`); the other test is not credited |
+| `concurrency: true`, or `2`, on a `describe` or a test | `evidence-record` (`concurrency-option`) |
+| two tests of a file running concurrently despite the refusal (fake seam) | `evidence-record` (`concurrent-test`) |
+| the preload loaded outside a `node --test` child | it connects nothing and creates no file |
+| `--preserve-symlinks` or `NODE_PRESERVE_SYMLINKS` asked for | refused or unset; a forced split gives `evidence-missing` |
+| a hard link to another file in place of an evidence file | `evidence-record` |
 | a predicate or `check` returning a resolved, rejected or pending Promise, `1` or nothing; a `run` returning a Promise | the action fails; no record |
 | the judged package takes the name `@coding-adventures/kiln-evidence` and exports its own `preload` | refused; and the argv still names the base-built file |
 | one test recorded in two files | `evidence-record` |
@@ -413,15 +475,16 @@ base does. A pull request that changes `evidence` rules changes gate paths, so
 
 ## 7. Migration
 
-E0 is first and gates everything else. Each later step is one pull request
+E0 is first and gates everything else: it is **open** (§3.2), and E1 and later
+steps may not merge until it is closed. Each later step is one pull request
 (E8 is two) and leaves `main` green. A gate-path step carries no records and no
 lz77 change.
 
 | Step | Gate path | Change |
 |---|---|---|
-| E0 | - | spike of §3.2, the Windows owner rule included; nothing merged but its result in this file |
+| E0 | - | spike of §3.2, the Windows owner rule included; nothing merged but its results. Linux done; Windows and macOS **open**, by `workflow_dispatch` on a branch once CI allows |
 | E1 | yes | the D-7 scan, **reporting only**, run over lz77's tests, helpers and `src/` and the engines' own tests (`pbt`, `fuzz`, `test-bootstrap`). Each exception becomes an explicit allowlist entry (file, construct, reason) held by the base-built scan. No pattern or directory entries |
-| E2 | yes | `pbt` and `fuzz`: `connectEvidence`, counting, the `run`/`check` target; `test-bootstrap`: the current-test seam |
+| E2 | yes | `pbt` and `fuzz`: `connectEvidence`, `begin`, counting, the `run`/`check` target; `test-bootstrap`: the current-test seam, as a body wrapper with `AsyncLocalStorage` that refuses `concurrency` |
 | E3 | yes | `typescript/kiln-evidence`; the guarded reader of §3.3, with its Windows owner SID check that fails closed; the plugin adds the preload, by absolute URL, when the package takes it, refuses the judge packages' names, and judges any record present; the supply-chain checks of §3.2; `kiln-evidence` added to **both** sparse checkouts of `kiln-pilot.yml`, and to the judge sources, gate paths and engine digest. `distinct` is reported (D-6). Printed records are still required. Also rewords the `movedEvidence` comment (§8) |
 | E4 | no | lz77 takes `kiln-evidence` (a `dep:` action) and the new target shape, and keeps its prints |
 | E5 | yes | the judge requires engine records and applies the floors to them only. Removing the dependency or action then fails by `evidence-missing` |
@@ -451,6 +514,8 @@ The first is filed as issue #24021; the others are recorded only here.
 | Process split **with** OS isolation: the engine in a parent that head cannot write to, under a separate user or sandbox. Isolation goes straight to this; the split without isolation is not to be built | D-1 | open, #24021 |
 | Measure the V8 call-count cross-check (how often it would fire, what it costs, what it misses) | D-3 | open |
 | Set a floor for distinct fuzz inputs from the reported values | D-6 | open |
+| Owner review of `golang.org/x/sys/windows` in Kiln (or another reviewed way to read an owner from a handle); blocks the Windows reader of E3 | §3.3, E0 | open |
+| Prove the Windows and macOS lists of the E0 results; gates E1 and later | E0 | open |
 
 ## 8. Item 1: the per-name ratchet (lands earlier, already built)
 
@@ -498,3 +563,15 @@ changes.
 The condition applies to **every** action, not only `property` and `fuzz`. Such
 a record was first proven by the run of the pull request that added it; what
 never happens is that run's record enabling a skip before it is merged.
+
+### 9.2 Amendments from the Linux half of E0
+
+All **DECIDED (coordinator, 2026-12-28, from E0 Linux results)**.
+
+| # | Decided | Where |
+|---|---|---|
+| D-10 | The preload runs only in test-file children; it refuses to connect without `NODE_TEST_CONTEXT`. `--preserve-symlinks` and `NODE_PRESERVE_SYMLINKS` are refused or unset, and a split instance fails closed | §3.2 |
+| D-11 | Attribution by a `test-bootstrap` body wrapper with `AsyncLocalStorage`, not one current name; the wrapper refuses `concurrency`; overlap detection stays; work outside its test's context is a violation | §3.1 |
+| D-12 | The sink has `begin(engine)`; any second `begin` of an engine in a test is `second-campaign` | §3.1, §3.2 |
+| D-13 | The reader uses `os.Root` with same-file checks on Linux and macOS, and requires one hard link. `golang.org/x/sys/windows` is not yet a Kiln dependency and needs owner review | §3.3 |
+| D-14 | E0 stays open until Windows and macOS are proven; E1 and later may not merge before | §3.2, §7 |

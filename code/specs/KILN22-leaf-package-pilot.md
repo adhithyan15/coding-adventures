@@ -1731,6 +1731,10 @@ Its design and the decisions taken on it are in
 [KILN23](KILN23-engine-evidence-records.md). It is friction, not a trust
 boundary against a hostile author. It adds `typescript/kiln-evidence`, its
 preload, and the test-code scan with its allowlist to the engine digest (§5.2).
+Its spike E0 is **open**: proven on Linux only
+([results](KILN23-e0-results.md)), and no later step of it may merge until
+Windows and macOS are proven (DECIDED (coordinator, 2026-12-28, from E0 Linux
+results), KILN23 §9.2).
 
 ### Slice 5: the flip, in two pull requests
 

@@ -232,3 +232,17 @@ E0 is open until these run. None of them was run here.
   seam, the violation cases.
 - §3.3: `O_DIRECTORY|O_NOFOLLOW`, the `os.Root` form above (or another),
   FIFO with `O_NONBLOCK`, owner, `nlink`.
+
+## Follow-ups
+
+The decisions taken on these results are in KILN23 §9.2. Not decided there, and
+not done by this spike (no code was edited):
+
+- `code/packages/typescript/test-bootstrap/src/never-pass.ts`: its comment says
+  the preload runs "in the runner and in the process of every test file". Under
+  22.23.5 it runs only in the test files' processes. Correct the comment.
+- The real preload should refuse an unset or non-absolute evidence directory
+  (§1).
+- Add to KILN23's known residuals, once tried: redefining `fullName` on
+  `TestContext.prototype` (§3).
+
