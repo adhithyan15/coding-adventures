@@ -23,4 +23,6 @@
 - The line-by-line guard pattern in `tests/entry.test.ts` is replaced by a check
   of each tool's syntax tree (`tests/entry-check.ts`), with cases it must
   reject.
+  It fails on a file that does not parse, and on load-time member reads,
+  computed names, shadowed helper names and re-exports.
 - `tests/tool-run.test.ts` runs every `ToolHost` tool in-process.

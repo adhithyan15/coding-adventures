@@ -9,9 +9,19 @@
  *      is exactly `runAsTool(import.meta.url, run);` (or `runAsProgram`),
  *      with that function imported from `./node-io.js`.
  *   2. Everything else at the top is a declaration, whose initialiser calls
- *      nothing but the few path helpers below.
- *   3. The file never names `process` or `globalThis`, so it has no
+ *      nothing but the few path helpers below. It reads no member (a getter is
+ *      a call), destructures and spreads nothing, assigns nothing, and has no
+ *      computed name or decorator. `import.meta.url` is the one exception.
+ *   3. No top-level name stands in for one of those helpers or guards, and no
+ *      re-export loads a further module.
+ *   4. The file never names `process` or `globalThis`, so it has no
  *      environment to consult.
+ *   5. A file that does not parse is a problem in itself: the parser recovers
+ *      quietly, and the tree it guesses at proves nothing.
+ *
+ * Not covered: operators that convert an object to a primitive (`${o}`, `o + 1`,
+ * `instanceof`) can run its methods, and an imported module's own load is that
+ * module's business.
  *
  * It proves nothing about `node-io.ts`, where the decision is made; that is
  * what the subprocess tests are for.
@@ -32,29 +42,98 @@ const PURE = new Set([
 
 const GUARDS = ["runAsTool", "runAsProgram"];
 
+/**
+ * The names those rest on, and where each may come from. `null` is a global,
+ * which nothing may redeclare.
+ */
+const RESERVED = new Map<string, string | null>([
+  ["fileURLToPath", "node:url"],
+  ["path", "node:path"],
+  ["runAsTool", "./node-io.js"],
+  ["runAsProgram", "./node-io.js"],
+  ["Object", null],
+  ["Set", null],
+  ["Map", null],
+]);
+
 /** Modules that hand out the process under another name. */
 const BANNED_MODULES = ["process", "node:process"];
 
 export function entryProblems(text: string): string[] {
   const source = ts.createSourceFile("tool.ts", text, ts.ScriptTarget.Latest, true);
-  const problems: string[] = [];
+  const { diagnostics = [] } = ts.transpileModule(text, {
+    reportDiagnostics: true,
+    compilerOptions: { target: ts.ScriptTarget.Latest, module: ts.ModuleKind.ESNext },
+  });
+  const problems: string[] = diagnostics.map(
+    (d) => `does not parse: ${ts.flattenDiagnosticMessageText(d.messageText, " ")}`,
+  );
   const report = (node: ts.Node, why: string) => {
     const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
     problems.push(`${line + 1}: ${why}`);
   };
 
-  /** Calls made while `node` is evaluated; function bodies wait to be called. */
+  /** What runs while `node` is evaluated; function bodies wait to be called. */
   const onLoad = (node: ts.Node): void => {
-    if (ts.isFunctionLike(node)) return;
+    // Types are erased. A class's `extends` clause looks like one but is not.
+    if (ts.isHeritageClause(node) && node.token === ts.SyntaxKind.ImplementsKeyword) return;
+    if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return;
+    // Both run when a class or object is built, even on a method.
+    if (ts.isComputedPropertyName(node)) return report(node, "computed name runs on load");
+    if (ts.isDecorator(node)) return report(node, "decorator runs on load");
+    if (ts.isFunctionLike(node)) {
+      // The body waits; the name and the decorators do not.
+      if (node.name) onLoad(node.name);
+      if (ts.canHaveDecorators(node)) ts.getDecorators(node)?.forEach(onLoad);
+      node.parameters.forEach((p) => ts.getDecorators(p)?.forEach(onLoad));
+      return;
+    }
     if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
       const name = (ts.isNewExpression(node) ? "new " : "") + node.expression.getText(source);
       if (!PURE.has(name)) report(node, `calls ${name} on load`);
+      // An allowed callee has been judged; only its arguments are left.
+      else return node.arguments?.forEach(onLoad);
+    }
+    if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+      if (node.getText(source) !== "import.meta.url") report(node, "reads a member on load");
+      return;
+    }
+    if (ts.isObjectBindingPattern(node) || ts.isArrayBindingPattern(node)) {
+      report(node, "destructures on load");
+    }
+    if (ts.isSpreadElement(node) || ts.isSpreadAssignment(node)) report(node, "spreads on load");
+    if (
+      (ts.isBinaryExpression(node) &&
+        node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+        node.operatorToken.kind <= ts.SyntaxKind.LastAssignment) ||
+      ts.isDeleteExpression(node) ||
+      ts.isPostfixUnaryExpression(node) ||
+      (ts.isPrefixUnaryExpression(node) &&
+        (node.operator === ts.SyntaxKind.PlusPlusToken ||
+          node.operator === ts.SyntaxKind.MinusMinusToken))
+    ) {
+      report(node, "assigns on load");
     }
     if (ts.isTaggedTemplateExpression(node) || ts.isAwaitExpression(node)) {
       report(node, "runs code on load");
     }
     if (ts.isClassStaticBlockDeclaration(node)) report(node, "static block runs on load");
     ts.forEachChild(node, onLoad);
+  };
+
+  /** A top-level name, which must not take the place of a trusted one. */
+  const declares = (name: ts.Node | undefined, from: string | null = null): void => {
+    if (!name) return;
+    if (ts.isObjectBindingPattern(name) || ts.isArrayBindingPattern(name)) {
+      for (const element of name.elements) {
+        if (ts.isBindingElement(element)) declares(element.name, from);
+      }
+      return;
+    }
+    const text = name.getText(source);
+    if (RESERVED.has(text) && (from === null || RESERVED.get(text) !== from)) {
+      report(name, `redeclares ${text}`);
+    }
   };
 
   const imported = new Set<string>();
@@ -66,6 +145,12 @@ export function entryProblems(text: string): string[] {
       if (!statement.importClause) report(statement, "imports a module for its effects");
       if (BANNED_MODULES.includes(from)) report(statement, `imports ${from}`);
       const bindings = statement.importClause?.namedBindings;
+      declares(statement.importClause?.name);
+      if (bindings && ts.isNamespaceImport(bindings)) declares(bindings.name, from);
+      else if (bindings) {
+        // An alias would bring some other export in under a trusted name.
+        for (const e of bindings.elements) declares(e.name, e.propertyName ? null : from);
+      }
       if (from === "./node-io.js" && bindings && ts.isNamedImports(bindings)) {
         for (const element of bindings.elements) {
           if (!element.propertyName) imported.add(element.name.text);
@@ -88,12 +173,22 @@ export function entryProblems(text: string): string[] {
       ts.isEnumDeclaration(statement) ||
       ts.isExportAssignment(statement)
     ) {
+      if (ts.isVariableStatement(statement)) {
+        for (const d of statement.declarationList.declarations) declares(d.name);
+      } else if (!ts.isExportAssignment(statement)) {
+        declares(statement.name);
+      }
       onLoad(statement);
+    } else if (ts.isFunctionDeclaration(statement)) {
+      declares(statement.name);
+    } else if (ts.isExportDeclaration(statement)) {
+      // `export ... from` loads a module just as a bare `import` does.
+      if (statement.moduleSpecifier && !statement.isTypeOnly) {
+        report(statement, "re-exports from a module");
+      }
     } else if (
-      !ts.isFunctionDeclaration(statement) &&
       !ts.isInterfaceDeclaration(statement) &&
-      !ts.isTypeAliasDeclaration(statement) &&
-      !ts.isExportDeclaration(statement)
+      !ts.isTypeAliasDeclaration(statement)
     ) {
       // `if`, `for`, `try`, a block, a namespace: all of them act on load.
       report(statement, "a top-level statement other than the guard");
@@ -102,7 +197,7 @@ export function entryProblems(text: string): string[] {
 
   const names = (node: ts.Node): void => {
     // Type positions name nothing at run time.
-    if (ts.isTypeNode(node)) return;
+    if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return;
     if (ts.isIdentifier(node) && (node.text === "process" || node.text === "globalThis")) {
       report(node, `names ${node.text}`);
     }

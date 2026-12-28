@@ -81,7 +81,13 @@ export function createNodeIo(host: Process, stdin: Stdin = realStdin): SplitIo {
  * | `tsx cp.jsx`      | `cp.ts` and `cp.jsx`   | `cp.jsx`|
  *
  * The "both on disk" rows are why `.js` and `.jsx` stand for `.ts` only when
- * there is no file of that name: a real one is a different program, even if it imports `cp.ts`.
+ * there is no file of that name: a real one is a different program, even if it
+ * imports `cp.ts`.
+ *
+ * The extensionless row is not so careful. With a real `cp.js` beside `cp.ts`,
+ * `tsx cp` runs `cp.js`, but the `.ts` candidate still matches, so a `cp.ts`
+ * that `cp.js` imports takes itself for the program too. No tool here has
+ * such a `.js` file.
  * Every candidate is compared by real path, so links resolve as usual.
  */
 export function isEntry(moduleUrl: string, script: string | undefined): boolean {
