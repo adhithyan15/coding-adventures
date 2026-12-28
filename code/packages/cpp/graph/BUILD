@@ -7,3 +7,7 @@ sh tools/fuzz_shortest_path_weight_gcc.sh
 sh tools/public_shortest_path_overflow_consumer.sh
 sh tools/negative_shortest_path_overflow_controls.sh
 sh tools/fuzz_shortest_path_overflow_gcc.sh
+sh tools/run_vertex_connectivity.sh
+sh tools/public_vertex_connectivity_consumer.sh
+sh tools/negative_vertex_connectivity_controls.sh
+sh tools/fuzz_vertex_connectivity_gcc.sh

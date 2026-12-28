@@ -18,7 +18,8 @@ graph algorithms.
 - **Algorithms** — free functions `bfs`, `dfs`, `is_connected`,
   `connected_components`, `has_cycle`, `shortest_path` (BFS for unit weights,
   else Dijkstra), `minimum_spanning_tree` (Kruskal + union-find), and
-  `minimum_spanning_forest` for disconnected graphs and isolated nodes.
+  `minimum_spanning_forest` for disconnected graphs and isolated nodes. The
+  separate `vertex_connectivity.hpp` adds a global unit-vertex cut query.
 
 Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 (carrying an `ErrorKind`). Edge sorting uses a faithful `total_cmp` (Rust
@@ -28,6 +29,7 @@ Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 
 ```cpp
 #include "graph.hpp"
+#include "vertex_connectivity.hpp"
 namespace g = ca::graph;
 
 g::Graph gr(g::Repr::AdjacencyList);
@@ -37,6 +39,7 @@ gr.add_edge("Amsterdam", "Berlin", 655.0);
 auto path = g::shortest_path(gr, "London", "Berlin");   // {London, Amsterdam, Berlin}
 auto mst  = g::minimum_spanning_tree(gr);
 auto forest = g::minimum_spanning_forest(gr);
+auto vertex_cut = g::vertex_connectivity(gr);
 // forest.edges, forest.components, forest.total_weight
 ```
 
@@ -50,6 +53,13 @@ does not treat finite path-sum overflow as an invalid edge.
 selection and missing/disconnected empty-vector result, but throws
 `ErrorKind::WeightOverflow` when endpoints exist, the topology connects them,
 and every accumulated route sum overflows. A finite alternate route wins.
+
+`vertex_connectivity(gr)` returns the minimum number of vertices whose
+removal separates a pair of surviving vertices. It returns zero for empty,
+singleton, or disconnected graphs; a complete graph returns `V-1` (including
+K2=1). Loops and weights are ignored; this simple Graph has no parallel edges.
+The query uses a node-split unit-capacity flow network for each nonadjacent
+endpoint pair. Worst-case time is O(V³(V+E)²) and network storage O(V²+E).
 
 `minimum_spanning_tree` keeps its connected-only behavior and throws
 `ErrorKind::NotConnected` when the graph is disconnected. The additive forest

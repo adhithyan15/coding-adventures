@@ -1,0 +1,17 @@
+# C++ graph vertex connectivity — standalone current-stack verification
+
+## Source and contract
+
+This candidate starts from durable C++ shortest-path branch `warehouse/cpp-shortest-path-latest-main@8ebaf59ac4101ef783e31a35c19d308bc45b1c29` (its main parent was `faa2a754c262c5a683cdf6eb92e7dd7070806ddd`). It extracts only the ten new vertex-connectivity header/test/tool/consumer/fuzz files from reviewed implementation commit `3f0505f7646bf33183cdb1abeb0211d1cc8d7613`, recorded on `codex/cpp-graph-vertex-connectivity-current-main@617f37348e431a90c9e8b891a7f046d6e0fe16d2`. Every extracted file's blob matches that source. The old vertex header depends only on the public `graph.hpp` and standard headers; its SHA-256 is `886941781a536c51e92699adae3cffde1256b21a1b11bd4e5fb2cbed170987f6`. The parent `graph.hpp` blob `ac3cc30368a2d11854a17e2a20835380f36a7f3a` is unchanged, preserving the separately reviewed shortest-path APIs. Unmerged predecessor C++ graph algorithms were not replayed.
+
+As of `origin/main@37a14337533bd06de3cf456284b0221023455f6f`, the advance since the parent main `faa2a754` touches none of this candidate's C++ graph, DT00, shared backlog, or receipt paths. This is a path-overlap check, not a claim that the warehouse branch is merged.
+
+`vertex_connectivity(const Graph&)` returns the global minimum number of non-endpoint vertices whose removal separates two surviving vertices in a connected simple undirected graph. Empty, singleton and disconnected graphs return zero; a complete graph returns V-1, including K2=1. Loops and weights are ignored, and this Graph has no parallel edges. The implementation checks connectivity, then evaluates nonadjacent endpoint pairs with node-split unit-capacity networks and deterministic augmenting paths.
+
+## Bounded verification
+
+The independent oracle builds adjacency from raw edge pairs, enumerates subsets of removable non-endpoint vertices and uses a separate BFS to check separation. Its exhaustive domain has `2+8+64+1,024+32,768 = 33,866` loop-inclusive topologies from one through five vertices per representation, checked under both forward and reversed node/edge insertion. A fixed `0xA17C0A11` seed checks 512 six-to-ten-vertex topologies per representation and insertion order. Directed controls cover empty/singleton/loop-only, K2, path, cycle, complete K6, disconnected and figure-eight graphs. The copied-header consumer checks both representations; actual wrong-count and zero-separator-capacity mutants are executed and must fail.
+
+GCC 14.2.0 `CXX=g++-14 bash -e ./BUILD` passed from `code/packages/cpp/graph`: baseline tests (105,452 checks), shortest-path integration tests (655,488 checks), vertex unit/model tests (206,329 checks), copied-header consumers, both vertex mutation controls (rejected), and deterministic ASan/UBSan replay; all checks reported zero failures. The vertex replay uses 20,000 bounded byte histories with seed `0xA17C0A11`, checking both representations and insertion histories. The `BUILD_windows` change is command-order evidence only; native Windows, Clang, hosted CI, PR merge and package publication are not claimed.
+
+These finite domains and sanitizer runs are not a proof for arbitrary graph sizes. A SAT/SMT encoding of bounded separators is feasible, but no solver run or global-proof claim is made for this item. Independent exact-tree correctness and CI-S19 security review passed for the staged source/tests; the finishing commit will pin the final reviewed tree after this receipt update.

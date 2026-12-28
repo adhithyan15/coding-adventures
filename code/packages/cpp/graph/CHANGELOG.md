@@ -6,6 +6,9 @@ All notable changes to this package will be documented in this file.
 
 ### Added
 
+- Add deterministic node-split max-flow `vertex_connectivity(const Graph&)`
+  for global unit-vertex separators, with explicit complete/disconnected cases.
+
 - Validate all stored edge weights as finite and nonnegative before C++
   `shortest_path` endpoint shortcuts.
 - Add `shortest_path_with_overflow` to distinguish connected queries whose
