@@ -103,7 +103,7 @@
     },
     "cat-until-eof": {
       "beam": {"class":"pass"},
-      "clr": {"class":"known-divergence","issues":["#23323"],"observed":{"ending":"returned","exit":0,"stdout_hex":"0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f"}},
+      "clr": {"class":"pass"},
       "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
       "jvm": {"class":"pass"},
       "llvm": {"class":"pass"},
@@ -132,8 +132,8 @@
       "wasm": {"class":"pass"}
     },
     "echo-all-256": {
-      "beam": {"class":"known-divergence","issues":["#21505"],"observed":{"ending":"compile-error beam-emit: too many distinct variables","exit":null,"stdout_hex":""}},
-      "clr": {"class":"known-divergence","issues":["#23323"],"observed":{"ending":"returned","exit":0,"stdout_hex":"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"}},
+      "beam": {"class":"pass"},
+      "clr": {"class":"pass"},
       "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
       "jvm": {"class":"pass"},
       "llvm": {"class":"pass"},
@@ -203,7 +203,7 @@
     },
     "increment-bytes": {
       "beam": {"class":"pass"},
-      "clr": {"class":"known-divergence","issues":["#23323"],"observed":{"ending":"returned","exit":0,"stdout_hex":"49424d"}},
+      "clr": {"class":"pass"},
       "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
       "jvm": {"class":"pass"},
       "llvm": {"class":"pass"},
@@ -213,7 +213,7 @@
     },
     "input-0xff-is-not-eof": {
       "beam": {"class":"pass"},
-      "clr": {"class":"known-divergence","issues":["#23323"],"observed":{"ending":"returned","exit":0,"stdout_hex":"0141"}},
+      "clr": {"class":"pass"},
       "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
       "jvm": {"class":"pass"},
       "llvm": {"class":"pass"},
@@ -233,7 +233,7 @@
     },
     "input-invalid-utf8": {
       "beam": {"class":"pass"},
-      "clr": {"class":"known-divergence","issues":["#23323"],"observed":{"ending":"returned","exit":0,"stdout_hex":"000000"}},
+      "clr": {"class":"pass"},
       "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
       "jvm": {"class":"pass"},
       "llvm": {"class":"pass"},
@@ -243,7 +243,7 @@
     },
     "input-utf8": {
       "beam": {"class":"pass"},
-      "clr": {"class":"known-divergence","issues":["#23323"],"observed":{"ending":"returned","exit":0,"stdout_hex":"e900"}},
+      "clr": {"class":"pass"},
       "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
       "jvm": {"class":"pass"},
       "llvm": {"class":"pass"},

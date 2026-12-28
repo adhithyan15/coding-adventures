@@ -14,3 +14,8 @@
   the rest, and the ledger recorded before them was stale: in each, the callee
   returns a `u8` static whose only stores are `Int`, so the result is
   `KIND_INT` and `main` compiles.
+- Merging main brought in the Brainfuck conformance harness (#23356), which
+  still served `putchar` and `getchar`. Its VM and JIT columns now grant the
+  two byte capabilities and its Wasm host imports the two host byte ops. The
+  regenerated ledger records six CLR cells (#23323) and one BEAM cell (#21505)
+  as passing.
