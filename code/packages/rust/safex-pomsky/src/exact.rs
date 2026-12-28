@@ -272,13 +272,15 @@ pub fn parse_exact_literal(
                 // Prepay later bounded source/CST digit correlation before parser work.
                 charge(&mut pre, raw.len(), r.clone())?;
                 if count.replace((i, n as u32)).is_some() {
-                    return Err(broken());
+                    return Err(diag(Category::NotImplemented, Phase::Parsing, r));
                 }
             }
         }
     }
+    if depth != 0 {
+        return Err(diag(Category::Syntax, Phase::Parsing, span));
+    }
     if boundary != source.len()
-        || depth != 0
         || snapshot
             .tokens()
             .last()
@@ -379,8 +381,11 @@ pub fn parse_exact_literal(
             }
             charge(&mut work, 1, r.clone())?;
             byte = raw[i];
-            if supplied[i] != byte || !matches!(byte, b'\\' | b'"') {
+            if supplied[i] != byte {
                 return Err(broken());
+            }
+            if !matches!(byte, b'\\' | b'"') {
+                return Err(diag(Category::Syntax, Phase::Decoding, r));
             }
             i += 1;
         }
@@ -411,9 +416,34 @@ pub fn parse_exact_literal(
     })
 }
 
+// A private pure ownership boundary, not a public allocator provider or host
+// capability. Tests own refusing collaborators; no global allocator is patched.
+trait CandidateStorage {
+    fn nodes(&mut self, value: &mut Vec<Node>, count: usize) -> Result<(), ()>;
+    fn text(&mut self, value: &mut String, count: usize) -> Result<(), ()>;
+}
+struct FallibleStorage;
+impl CandidateStorage for FallibleStorage {
+    fn nodes(&mut self, value: &mut Vec<Node>, count: usize) -> Result<(), ()> {
+        value.try_reserve_exact(count).map_err(|_| ())
+    }
+    fn text(&mut self, value: &mut String, count: usize) -> Result<(), ()> {
+        value.try_reserve_exact(count).map_err(|_| ())
+    }
+}
+fn lowering_storage(span: Range<usize>) -> Diagnostic {
+    diag(Category::CoreRefusal, Phase::Lowering, span)
+}
 pub fn translate_exact_literal(
     source: &str,
     options: &ExactLiteralOptions,
+) -> Result<Translation, ExactLiteralCompileError> {
+    translate_with_storage(source, options, &mut FallibleStorage)
+}
+fn translate_with_storage(
+    source: &str,
+    options: &ExactLiteralOptions,
+    storage: &mut impl CandidateStorage,
 ) -> Result<Translation, ExactLiteralCompileError> {
     let syntax =
         parse_exact_literal(source, options).map_err(ExactLiteralCompileError::Frontend)?;
@@ -442,10 +472,13 @@ pub fn translate_exact_literal(
         // All remaining candidate work/storage is now admitted, before any arena
         // or candidate String reservation; the emission consumes prepaid credit.
         let mut nodes = Vec::new();
-        nodes.try_reserve_exact(2).map_err(|_| broken())?;
+        storage
+            .nodes(&mut nodes, 2)
+            .map_err(|_| lowering_storage(syntax.span()))?;
         let mut text = String::new();
-        text.try_reserve_exact(syntax.body.len())
-            .map_err(|_| broken())?;
+        storage
+            .text(&mut text, syntax.body.len())
+            .map_err(|_| lowering_storage(syntax.span()))?;
         text.push_str(&syntax.body);
         nodes.push(Node {
             span: Span {
@@ -506,34 +539,70 @@ pub fn compile_exact_literal(
 #[cfg(test)]
 mod storage_tests {
     use super::*;
-    struct OwnedStorage { nodes:usize, texts:usize, refuse_nodes:bool, refuse_text:bool }
+    struct OwnedStorage {
+        nodes: usize,
+        texts: usize,
+        refuse_nodes: bool,
+        refuse_text: bool,
+    }
     impl CandidateStorage for OwnedStorage {
-        fn nodes(&mut self,value:&mut Vec<Node>,count:usize)->Result<(),()> {
-            self.nodes+=1;if self.refuse_nodes{return Err(())}value.try_reserve_exact(count).map_err(|_|())
+        fn nodes(&mut self, value: &mut Vec<Node>, count: usize) -> Result<(), ()> {
+            self.nodes += 1;
+            if self.refuse_nodes {
+                return Err(());
+            }
+            value.try_reserve_exact(count).map_err(|_| ())
         }
-        fn text(&mut self,value:&mut String,count:usize)->Result<(),()> {
-            self.texts+=1;if self.refuse_text{return Err(())}value.try_reserve_exact(count).map_err(|_|())
+        fn text(&mut self, value: &mut String, count: usize) -> Result<(), ()> {
+            self.texts += 1;
+            if self.refuse_text {
+                return Err(());
+            }
+            value.try_reserve_exact(count).map_err(|_| ())
         }
     }
     #[test]
     fn owned_ir_reservation_refusals_keep_lowering_phase_and_span() {
-        for (refuse_nodes,refuse_text,calls) in [(true,false,(1,0)),(false,true,(1,1))] {
-            let mut storage=OwnedStorage{nodes:0,texts:0,refuse_nodes,refuse_text};
-            let error=translate_with_storage("'ab'{2}",&ExactLiteralOptions::default(),&mut storage).unwrap_err();
-            let ExactLiteralCompileError::Frontend(error)=error else{panic!("wrong stage")};
-            assert_eq!(error.category,Category::CoreRefusal);assert_eq!(error.phase,Phase::Lowering);assert_eq!(error.span,0..7);
-            assert_eq!((storage.nodes,storage.texts),calls);
+        for (refuse_nodes, refuse_text, calls) in [(true, false, (1, 0)), (false, true, (1, 1))] {
+            let mut storage = OwnedStorage {
+                nodes: 0,
+                texts: 0,
+                refuse_nodes,
+                refuse_text,
+            };
+            let error =
+                translate_with_storage("'ab'{2}", &ExactLiteralOptions::default(), &mut storage)
+                    .unwrap_err();
+            let ExactLiteralCompileError::Frontend(error) = error else {
+                panic!("wrong stage")
+            };
+            assert_eq!(error.category, Category::CoreRefusal);
+            assert_eq!(error.phase, Phase::Lowering);
+            assert_eq!(error.span, 0..7);
+            assert_eq!((storage.nodes, storage.texts), calls);
         }
     }
     #[test]
     fn whole_candidate_admission_precedes_owned_reservation_services() {
-        for fault in [0,1,2] {
-            let mut options=ExactLiteralOptions::default();
-            match fault {0=>options.limits.max_lowering_work=9,1=>options.limits.max_ir_storage_bytes=137,_=>options.limits.max_ir_nodes=1}
-            let mut storage=OwnedStorage{nodes:0,texts:0,refuse_nodes:true,refuse_text:true};
-            let error=translate_with_storage("'ab'{2}",&options,&mut storage).unwrap_err();
-            let ExactLiteralCompileError::Frontend(error)=error else{panic!("wrong stage")};
-            assert_eq!(error.category,Category::AnalysisLimit);assert_eq!((storage.nodes,storage.texts),(0,0));
+        for fault in [0, 1, 2] {
+            let mut options = ExactLiteralOptions::default();
+            match fault {
+                0 => options.limits.max_lowering_work = 9,
+                1 => options.limits.max_ir_storage_bytes = 137,
+                _ => options.limits.max_ir_nodes = 1,
+            }
+            let mut storage = OwnedStorage {
+                nodes: 0,
+                texts: 0,
+                refuse_nodes: true,
+                refuse_text: true,
+            };
+            let error = translate_with_storage("'ab'{2}", &options, &mut storage).unwrap_err();
+            let ExactLiteralCompileError::Frontend(error) = error else {
+                panic!("wrong stage")
+            };
+            assert_eq!(error.category, Category::AnalysisLimit);
+            assert_eq!((storage.nodes, storage.texts), (0, 0));
         }
     }
 }

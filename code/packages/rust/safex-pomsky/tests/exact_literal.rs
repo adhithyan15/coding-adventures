@@ -446,12 +446,31 @@ fn exact_canonical_grammar_pair_is_valid_and_unknown_tokens_stay_visible() {
 #[test]
 fn malformed_written_input_keeps_typed_source_diagnostics() {
     for (source, category, phase, span) in [
-        (r#""\n"{2}"#, Category::Syntax, safex_pomsky::Phase::Decoding, 0..4),
-        ("'a'{2", Category::Syntax, safex_pomsky::Phase::Parsing, 0..6),
-        ("'a'1 2", Category::NotImplemented, safex_pomsky::Phase::Parsing, 5..6),
+        (
+            r#""\n"{2}"#,
+            Category::Syntax,
+            safex_pomsky::Phase::Decoding,
+            0..4,
+        ),
+        (
+            "'a'{2",
+            Category::Syntax,
+            safex_pomsky::Phase::Parsing,
+            0..6,
+        ),
+        (
+            "'a'1 2",
+            Category::NotImplemented,
+            safex_pomsky::Phase::Parsing,
+            5..6,
+        ),
     ] {
-        let error=parse_exact_literal(source,&ExactLiteralOptions::default()).unwrap_err();
-        assert_eq!(error.category,category);assert_eq!(error.phase,phase);assert_eq!(error.span,span);
-        assert!(source.is_char_boundary(error.span.start)&&source.is_char_boundary(error.span.end));
+        let error = parse_exact_literal(source, &ExactLiteralOptions::default()).unwrap_err();
+        assert_eq!(error.category, category);
+        assert_eq!(error.phase, phase);
+        assert_eq!(error.span, span);
+        assert!(
+            source.is_char_boundary(error.span.start) && source.is_char_boundary(error.span.end)
+        );
     }
 }
