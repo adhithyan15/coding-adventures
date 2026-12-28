@@ -310,7 +310,7 @@ the target:
    is minimized by the §5.3 minimizer while the outcome stays the same, using
    at most `Budgets::hang_shrink_probes` further executions. The default is
    0: the witness is kept as found and the target is called exactly as often
-   as without the field. Probes stop at the wall-clock budget. A witness
+   as without the field. Probes stop at the wall-clock budget.
    When the probes or the clock run out the minimizer stops at once and
    builds no further candidate. A witness
    records `shrink_complete`, true only if the minimizer stopped by itself;
