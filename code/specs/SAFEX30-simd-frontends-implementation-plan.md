@@ -134,3 +134,27 @@ Its child issues own mutable progress and link back to the pinned specifications
 
 These links identify work items; this specification carries no duplicate status
 or completion checklist.
+
+## 7. Combined CPU integration checks
+
+Before independently developed frontend and observation changes are released,
+an integration laboratory may merge their exact immutable warehouse checkpoints
+and run the frontend parity suites against the same checked VM. Record every
+component head and the resulting tree. Include the supported SafeX snippet
+composition refusals so a shared engine change cannot quietly relax them.
+Report source/model/upstream agreement separately from logical resource and
+receipt agreement. These are finite synthetic conformance checks, not a corpus
+coverage estimate or native SIMD claim.
+
+Keep this laboratory separate from release branches. Its merge resolutions
+must preserve both real workspace members, dependency records and component
+changes; a combined tree is not proof that any parent has merged. The ordinary
+CI-S19 parent-first/squash-restack/review procedure still governs every small
+release. No aggregate PR or speculative `ours` merge follows from a laboratory
+pass. Reusable code gains no host reference runner, implicit fallback or grant.
+
+Shared VM integration does not register foreign syntax as SafeX snippets or
+PartialExpressions. Candidate IR remains inert until checked construction, and
+the source language keeps its own ambiguity/capture/composition checks. Test
+owned faults and global budget boundaries under the appropriate named profile;
+do not infer cross-frontend composition semantics from independent parity.
