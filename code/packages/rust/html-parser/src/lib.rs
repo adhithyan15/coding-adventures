@@ -19,6 +19,9 @@ mod limits;
 mod open_stack;
 #[cfg(test)]
 mod scaling_tests;
+mod shell_index;
+#[cfg(test)]
+mod shell_index_tests;
 
 pub use limits::{
     HtmlParserLimits, DEFAULT_MAX_DIAGNOSTICS, DEFAULT_MAX_FORMATTING_COPY_BYTES,
@@ -35,6 +38,9 @@ use copy_budget::CopyBudget;
 use diagnostics::Diagnostics;
 use dom_core::{Attribute, Document, DocumentType, Element, Node};
 use open_stack::OpenElementStack;
+use shell_index::ShellIndex;
+use std::cell::Cell;
+use std::collections::HashSet;
 use std::fmt;
 use std::rc::Rc;
 
@@ -4656,7 +4662,7 @@ pub struct HtmlParser {
     /// and it leaves the element open, so this is set in one place. It lets
     /// [`Self::document_has_closed_frameset`] answer "no" without walking the
     /// whole document on every token (issue #23130).
-    frameset_inserted: bool,
+    frameset_inserted: Cell<bool>,
     pending_formatting_reconstruction: Vec<(String, Vec<Attribute>)>,
     template_suspended_formatting: Vec<Vec<(String, Vec<Attribute>)>>,
     table_marker_suspended_formatting: Vec<TableMarkerSuspendedFormatting>,
@@ -4667,6 +4673,9 @@ pub struct HtmlParser {
     /// What may still be spent copying formatting elements. See
     /// [`copy_budget`].
     copies: CopyBudget,
+    /// Facts about `html` and `body` kept so that no token has to search for
+    /// them. See [`shell_index`].
+    shell: ShellIndex,
     /// Whether the depth limit has been reported.
     depth_limit_reported: bool,
     options: HtmlParseOptions,
@@ -4696,7 +4705,7 @@ impl Default for HtmlParser {
         Self {
             document: Document::new(),
             open_elements: Default::default(),
-            frameset_inserted: false,
+            frameset_inserted: Cell::new(false),
             pending_formatting_reconstruction: Vec::new(),
             template_suspended_formatting: Vec::new(),
             table_marker_suspended_formatting: Vec::new(),
@@ -4705,6 +4714,7 @@ impl Default for HtmlParser {
             prunable_empty_reconstructed_formatting_paths: Vec::new(),
             diagnostics: Diagnostics::default(),
             copies: CopyBudget::new(limits::DEFAULT_MAX_FORMATTING_COPY_BYTES),
+            shell: ShellIndex::default(),
             depth_limit_reported: false,
             options: HtmlParseOptions::default(),
             is_fragment: false,
@@ -4743,6 +4753,7 @@ impl HtmlParser {
             initial_insertion_mode,
             diagnostics: Diagnostics::new(options.limits.max_diagnostics),
             copies: CopyBudget::new(options.limits.max_formatting_copy_bytes),
+            shell: ShellIndex::default(),
             ..Self::default()
         }
     }
@@ -4762,11 +4773,14 @@ impl HtmlParser {
 
         let mut document = Document::new();
         document.push_child(html);
+        let mut shell = ShellIndex::default();
+        note_subtrees(&mut shell, &document.children);
 
         Self {
             document,
+            shell,
             open_elements: vec![vec![0], vec![0, 1]].into(),
-            frameset_inserted: false,
+            frameset_inserted: Cell::new(false),
             pending_formatting_reconstruction: Vec::new(),
             template_suspended_formatting: Vec::new(),
             table_marker_suspended_formatting: Vec::new(),
@@ -4813,11 +4827,14 @@ impl HtmlParser {
         let form_element_pointer_set =
             options.fragment_has_form_ancestor || matches!(context_element, "form");
         let (document, open_elements) = fragment_context_shell(context_element, context_attributes);
+        let mut shell = ShellIndex::default();
+        note_subtrees(&mut shell, &document.children);
 
         Self {
             document,
+            shell,
             open_elements: open_elements.into(),
-            frameset_inserted: context_element == "frameset",
+            frameset_inserted: Cell::new(context_element == "frameset"),
             pending_formatting_reconstruction: Vec::new(),
             template_suspended_formatting: Vec::new(),
             table_marker_suspended_formatting: Vec::new(),
@@ -5055,8 +5072,9 @@ impl HtmlParser {
                         // current one, so make room for it first.
                         self.close_elements_at_depth(self.options.limits.tree_depth());
                         self.append_start_tag(name, attributes, self_closing);
-                        if is_frameset && !self.frameset_inserted {
-                            self.frameset_inserted = self.has_open_html_element("frameset");
+                        if is_frameset && !self.frameset_inserted.get() {
+                            self.frameset_inserted
+                                .set(self.has_open_html_element("frameset"));
                         }
                     }
                     Token::EndTag { name } => self.handle_end_tag(&name),
@@ -5679,7 +5697,7 @@ impl HtmlParser {
         if !in_foreign_content
             && self.open_elements.is_empty()
             && !self.has_document_element()
-            && !self.document.children.iter().any(is_body_content_node)
+            && !self.has_top_level_body_content()
             && !self.document_has_closed_frameset()
             && (is_head_element(&name) || name == "head")
             && name != "html"
@@ -6294,7 +6312,7 @@ impl HtmlParser {
             return;
         }
         if !in_foreign_content && name == "html" && self.has_document_element() {
-            self.document.push_child(Node::element(name, attributes));
+            self.push_document_child(Node::element(name, attributes));
             return;
         }
 
@@ -6617,7 +6635,7 @@ impl HtmlParser {
         if self.open_elements.is_empty()
             && is_html_whitespace_text(&text)
             && !self.has_document_element()
-            && !self.document.children.iter().any(is_body_content_node)
+            && !self.has_top_level_body_content()
         {
             if self.explicit_head_end_seen {
                 let mut html = Node::element("html".to_string(), Vec::new());
@@ -6627,7 +6645,7 @@ impl HtmlParser {
                         .push(Node::element("head".to_string(), Vec::new()));
                     html_element.children.push(Node::text(text));
                 }
-                self.document.push_child(html);
+                self.push_document_child(html);
                 return;
             }
             return;
@@ -6861,32 +6879,11 @@ impl HtmlParser {
             .pending_formatting_reconstruction
             .first()
             .is_some_and(|(name, _)| name == "a");
-        let current_has_authored_table_structure = self
-            .open_elements
-            .last()
-            .and_then(|path| element_ref_at_path(&self.document, path))
-            .is_some_and(|element| {
-                element.children.iter().any(|child| {
-                    matches!(
-                        child,
-                        Node::Element(child)
-                            if matches!(
-                                child.name.as_str(),
-                                "caption"
-                                    | "colgroup"
-                                    | "tbody"
-                                    | "thead"
-                                    | "tfoot"
-                                    | "tr"
-                                    | "td"
-                                    | "th"
-                            )
-                    )
-                })
-            });
-        if self.current_element_is_table_structure()
-            && active_fostered_anchor
-            && !current_has_authored_table_structure
+        // The cheap questions first: the last one reads every child of the
+        // current element, which may hold any number of comments.
+        if active_fostered_anchor
+            && self.current_element_is_table_structure()
+            && !self.current_has_authored_table_structure()
         {
             if let Some(path) = self.previous_pending_formatting_path_before_open_table() {
                 if let Some(element) = element_at_path_mut(&mut self.document, &path) {
@@ -6901,12 +6898,7 @@ impl HtmlParser {
             && !self.document_has_body_element()
             && !self.body_has_non_whitespace_child()
         {
-            if let Some(Node::Element(html)) = self
-                .document
-                .children
-                .iter_mut()
-                .find(|node| matches!(node, Node::Element(element) if element.name == "html"))
-            {
+            if let Some(html) = self.document_html_mut() {
                 html.children.push(node);
                 return;
             }
@@ -6917,12 +6909,7 @@ impl HtmlParser {
             && !self.document_has_body_element()
             && !self.body_has_non_whitespace_child()
         {
-            if let Some(Node::Element(html)) = self
-                .document
-                .children
-                .iter_mut()
-                .find(|node| matches!(node, Node::Element(element) if element.name == "html"))
-            {
+            if let Some(html) = self.document_html_mut() {
                 html.children.push(node);
                 return;
             }
@@ -6935,12 +6922,7 @@ impl HtmlParser {
             return;
         }
         if matches!(self.document_tail_mode, DocumentTailMode::AfterBody) {
-            if let Some(Node::Element(html)) = self
-                .document
-                .children
-                .iter_mut()
-                .find(|node| matches!(node, Node::Element(element) if element.name == "html"))
-            {
+            if let Some(html) = self.document_html_mut() {
                 html.children.push(node);
                 return;
             }
@@ -6965,65 +6947,88 @@ impl HtmlParser {
             return;
         }
         if self.explicit_body_end_seen {
-            if let Some(Node::Element(html)) = self
-                .document
-                .children
-                .iter_mut()
-                .find(|node| matches!(node, Node::Element(element) if element.name == "html"))
-            {
+            if let Some(html) = self.document_html_mut() {
                 html.children.push(node);
                 return;
             }
-            if !self
-                .document
-                .children
+            let start = self.shell.document_tail_start(&self.document.children);
+            if !self.document.children[start..]
                 .iter()
                 .any(|node| matches!(node, Node::Element(element) if element.name == "body"))
             {
-                self.document
-                    .children
-                    .push(Node::element("body".to_string(), Vec::new()));
+                self.push_document_child(Node::element("body".to_string(), Vec::new()));
             }
             self.document.children.push(node);
             return;
         }
-        if self.open_elements.is_empty()
-            || (self.current_element_is("html") && !self.explicit_body_end_seen)
+        if self.document_has_body_element()
+            && (self.open_elements.is_empty()
+                || (self.current_element_is("html") && !self.explicit_body_end_seen))
         {
-            let body_children = self.document.children.iter_mut().find_map(|node| {
-                let Node::Element(html) = node else {
-                    return None;
-                };
-                html.children.iter_mut().find_map(|child| {
-                    let Node::Element(body) = child else {
-                        return None;
-                    };
-                    (body.name == "body" && !body.children.is_empty()).then_some(&mut body.children)
-                })
-            });
-            if let Some(body_children) = body_children {
-                body_children.push(node);
+            if let Some(body) = self.document_html_mut().and_then(filled_body) {
+                body.children.push(node);
+                return;
+            }
+            let start = self.shell.document_tail_start(&self.document.children);
+            let body = self.document.children[start..]
+                .iter_mut()
+                .find_map(|node| match node {
+                    Node::Element(element) => filled_body(element),
+                    _ => None,
+                });
+            if let Some(body) = body {
+                body.children.push(node);
                 return;
             }
         }
         self.append_node(node);
     }
 
+    fn current_has_authored_table_structure(&self) -> bool {
+        self.open_elements
+            .last()
+            .and_then(|path| element_ref_at_path(&self.document, path))
+            .is_some_and(|element| {
+                element.children.iter().any(|child| {
+                    matches!(
+                        child,
+                        Node::Element(child)
+                            if matches!(
+                                child.name.as_str(),
+                                "caption"
+                                    | "colgroup"
+                                    | "tbody"
+                                    | "thead"
+                                    | "tfoot"
+                                    | "tr"
+                                    | "td"
+                                    | "th"
+                            )
+                    )
+                })
+            })
+    }
+
     fn append_node(&mut self, node: Node) -> usize {
+        let top_level = self.open_elements.is_empty();
+        self.shell.note(&node, top_level);
         if let Some(children) = self.current_children_mut() {
             children.push(node);
             children.len() - 1
         } else {
-            self.document.push_child(node);
+            self.push_document_child(node);
             self.document.children.len() - 1
         }
     }
 
+    fn push_document_child(&mut self, node: Node) {
+        self.shell.note(&node, true);
+        self.document.push_child(node);
+    }
+
     fn append_node_to_document_html(&mut self, node: Node) -> Option<Vec<usize>> {
-        let html_index =
-            self.document.children.iter().position(
-                |node| matches!(node, Node::Element(element) if element.name == "html"),
-            )?;
+        let html_index = self.shell.html_position(&self.document.children)?;
+        self.shell.note(&node, false);
         let Some(Node::Element(html)) = self.document.children.get_mut(html_index) else {
             return None;
         };
@@ -7045,6 +7050,7 @@ impl HtmlParser {
         let Some(element) = element_at_path_mut(&mut self.document, &path) else {
             return false;
         };
+        self.shell.note(&node, false);
         element.children.push(node);
         true
     }
@@ -7074,31 +7080,20 @@ impl HtmlParser {
         let Some(element) = element_at_path_mut(&mut self.document, &path) else {
             return false;
         };
-        for attribute in attributes {
-            if element.attribute(&attribute.name).is_none() {
-                element.attributes.push(attribute.clone());
-            }
-        }
+        self.shell
+            .add_missing_attributes(element, &path, attributes);
         true
     }
 
     fn merge_attributes_into_document_element(&mut self, attributes: &[Attribute]) -> bool {
-        let Some(element) = self
-            .document
-            .children
-            .iter_mut()
-            .find_map(|node| match node {
-                Node::Element(element) if element.name == "html" => Some(element),
-                _ => None,
-            })
-        else {
+        let Some(index) = self.shell.html_position(&self.document.children) else {
             return false;
         };
-        for attribute in attributes {
-            if element.attribute(&attribute.name).is_none() {
-                element.attributes.push(attribute.clone());
-            }
-        }
+        let Some(Node::Element(html)) = self.document.children.get_mut(index) else {
+            return false;
+        };
+        self.shell
+            .add_missing_attributes(html, &[index], attributes);
         true
     }
 
@@ -7201,9 +7196,9 @@ impl HtmlParser {
         };
         element.namespace.is_none()
             && element.name == "font"
-            && element.attribute("size") == Some("7")
             && element.children.len() == 1
             && matches!(element.children.first(), Some(Node::Text(text)) if text.data == "\n")
+            && element.attribute("size") == Some("7")
     }
 
     fn current_html_element_suppresses_formatting_reconstruction(&self) -> bool {
@@ -7616,6 +7611,9 @@ impl HtmlParser {
                 return;
             };
             children.remove(remove_index);
+            if marker_path.len() <= 1 {
+                self.shell.disturbed(remove_index);
+            }
             decrement_open_element_paths_after_remove(
                 &mut self.open_elements,
                 &marker_path,
@@ -7642,6 +7640,9 @@ impl HtmlParser {
         );
         if should_remove {
             children.remove(remove_index);
+            if parent_path.len() <= 1 {
+                self.shell.disturbed(remove_index);
+            }
             decrement_open_element_paths_after_remove(
                 &mut self.open_elements,
                 parent_path,
@@ -7651,6 +7652,7 @@ impl HtmlParser {
     }
 
     fn insert_node_before_open_table(&mut self, node: Node) -> Option<Vec<usize>> {
+        self.shell.note(&node, false);
         let last_template = self
             .open_elements
             .resolve(&self.document)
@@ -7723,6 +7725,7 @@ impl HtmlParser {
             }
         }
         let (&table_index, parent_path) = table_path.split_last()?;
+        self.shell.note(&node, parent_path.is_empty());
         let children = children_at_path_mut(&mut self.document.children, parent_path)?;
 
         if let Node::Text(text) = node {
@@ -7738,6 +7741,9 @@ impl HtmlParser {
             children.insert(table_index, node);
         }
 
+        if parent_path.len() <= 1 {
+            self.shell.disturbed(table_index);
+        }
         increment_open_element_paths_after_insert(
             &mut self.open_elements,
             parent_path,
@@ -8106,7 +8112,7 @@ impl HtmlParser {
         }
         if !in_foreign_content
             && !self.is_fragment
-            && self.document_has_closed_html_frameset()
+            && self.document_has_closed_frameset()
             && !self.explicit_html_end_seen
             && !self.current_element_is("noframes")
             && name != "html"
@@ -10691,6 +10697,9 @@ impl HtmlParser {
 
     fn remove_reconstructed_formatting_node(&mut self, path: &[usize]) {
         remove_node_at_path(&mut self.document.children, path);
+        if let [.., index] = path {
+            self.shell.disturbed(*index);
+        }
         self.stack_displaced_formatting_paths
             .retain(|candidate| candidate.as_slice() != path);
         self.prunable_empty_reconstructed_formatting_paths
@@ -11707,34 +11716,41 @@ impl HtmlParser {
             })
     }
 
+    /// A doctype is only ever added before any other content, so if there is
+    /// one it is the first node that is not a comment.
     fn has_document_type(&self) -> bool {
-        self.document
-            .children
-            .iter()
-            .any(|node| matches!(node, Node::DocumentType(_)))
+        matches!(
+            self.shell.first_content(&self.document.children),
+            Some(Node::DocumentType(_))
+        )
     }
 
     fn has_document_element(&self) -> bool {
-        self.document
-            .children
-            .iter()
-            .any(|node| matches!(node, Node::Element(element) if element.name == "html"))
+        self.shell.html_position(&self.document.children).is_some()
     }
 
     fn has_non_comment_document_content(&self) -> bool {
-        self.document
-            .children
+        self.shell.first_content(&self.document.children).is_some()
+    }
+
+    fn has_top_level_body_content(&self) -> bool {
+        let start = self.shell.content_start(&self.document.children);
+        self.document.children[start..]
             .iter()
-            .any(|node| !matches!(node, Node::Comment(_) | Node::ProcessingInstruction(_)))
+            .any(is_body_content_node)
+    }
+
+    /// The `html` element, wherever it is among the document's children.
+    fn document_html_mut(&mut self) -> Option<&mut Element> {
+        let index = self.shell.html_position(&self.document.children)?;
+        match self.document.children.get_mut(index) {
+            Some(Node::Element(html)) => Some(html),
+            _ => None,
+        }
     }
 
     fn reopen_document_body(&mut self) {
-        let Some(html_index) = self
-            .document
-            .children
-            .iter()
-            .position(|node| matches!(node, Node::Element(element) if element.name == "html"))
-        else {
+        let Some(html_index) = self.shell.html_position(&self.document.children) else {
             return;
         };
         self.open_elements.push(vec![html_index]);
@@ -11747,8 +11763,9 @@ impl HtmlParser {
             .iter()
             .position(|node| matches!(node, Node::Element(element) if element.name == "body"))
             .unwrap_or_else(|| {
-                html.children
-                    .push(Node::element("body".to_string(), Vec::new()));
+                let body = Node::element("body".to_string(), Vec::new());
+                self.shell.note(&body, false);
+                html.children.push(body);
                 html.children.len() - 1
             });
         self.open_elements.push(vec![html_index, body_index]);
@@ -11775,8 +11792,9 @@ impl HtmlParser {
                         html.children
                             .push(Node::element("head".to_string(), Vec::new()));
                     }
-                    html.children
-                        .push(Node::element("body".to_string(), Vec::new()));
+                    let body = Node::element("body".to_string(), Vec::new());
+                    self.shell.note(&body, false);
+                    html.children.push(body);
                     html.children.len() - 1
                 });
         let mut body_path = html_path;
@@ -11785,12 +11803,7 @@ impl HtmlParser {
     }
 
     fn reopen_document_head(&mut self) {
-        let Some(html_index) = self
-            .document
-            .children
-            .iter()
-            .position(|node| matches!(node, Node::Element(element) if element.name == "html"))
-        else {
+        let Some(html_index) = self.shell.html_position(&self.document.children) else {
             return;
         };
         self.open_elements.push(vec![html_index]);
@@ -11810,55 +11823,30 @@ impl HtmlParser {
         self.open_elements.push(vec![html_index, head_index]);
     }
 
+    /// A frameset is in the tree and none is open.
     fn document_has_closed_frameset(&self) -> bool {
-        if !self.frameset_inserted {
-            return false;
-        }
-        if self
-            .open_elements
-            .resolve(&self.document)
-            .iter()
-            .any(|path| {
-                path.element.is_some_and(|element| {
-                    element.namespace.is_none() && element.name == "frameset"
+        self.frameset_inserted.get()
+            && !self
+                .open_elements
+                .resolve(&self.document)
+                .iter()
+                .any(|path| {
+                    path.element.is_some_and(|element| {
+                        element.namespace.is_none() && element.name == "frameset"
+                    })
                 })
-            })
-        {
-            return false;
-        }
-        self.document
-            .children
-            .iter()
-            .any(|node| node_contains_html_element_named(node, "frameset"))
-    }
-
-    fn document_has_closed_html_frameset(&self) -> bool {
-        if !self.frameset_inserted {
-            return false;
-        }
-        if self
-            .open_elements
-            .resolve(&self.document)
-            .iter()
-            .any(|path| {
-                path.element.is_some_and(|element| {
-                    element.namespace.is_none() && element.name == "frameset"
-                })
-            })
-        {
-            return false;
-        }
-        self.document
-            .children
-            .iter()
-            .any(|node| node_contains_html_element_named(node, "frameset"))
+            && {
+                let found = self.shell.has_frameset(&self.document.children);
+                // Once gone, only another start tag can bring one back.
+                if !found {
+                    self.frameset_inserted.set(false);
+                }
+                found
+            }
     }
 
     fn document_has_body_element(&self) -> bool {
-        self.document
-            .children
-            .iter()
-            .any(|node| node_contains_element_named(node, "body"))
+        self.shell.has_body()
     }
 
     fn has_table_context_above(&self, element_index: usize) -> bool {
@@ -12212,32 +12200,30 @@ impl HtmlParser {
     }
 
     fn body_has_non_whitespace_child(&self) -> bool {
-        self.document.children.iter().any(|node| {
-            if matches!(node, Node::Text(text) if !text.data.chars().all(is_html_whitespace)) {
-                return true;
-            }
-            let Node::Element(element) = node else {
-                return false;
-            };
-            if element.name == "body" {
-                return element
-                    .children
-                    .iter()
-                    .any(|child| !matches!(child, Node::Text(text) if text.data.chars().all(is_html_whitespace)));
-            }
-            if element.name != "html" {
-                return false;
-            }
-            element.children.iter().any(|child| match child {
-                Node::Text(text) => !text.data.chars().all(is_html_whitespace),
-                Node::Element(body) if body.name == "body" => body.children.iter().any(|child| {
-                    !matches!(
-                        child,
-                        Node::Text(text) if text.data.chars().all(is_html_whitespace)
-                    )
-                }),
+        let content =
+            |node: &Node| !matches!(node, Node::Text(text) if is_html_whitespace_text(&text.data));
+        let html_holds_content = |html: &Element| {
+            let start = self.shell.html_tail_start(&html.children);
+            html.children[start..].iter().any(|child| match child {
+                Node::Text(_) => content(child),
+                Node::Element(body) if body.name == "body" => body.children.iter().any(content),
                 _ => false,
             })
+        };
+        let children = &self.document.children;
+        // `html` itself is looked at first and by position, because what
+        // follows it in the document may be a long run of comments.
+        let html_index = self.shell.html_position(children);
+        if let Some(Node::Element(html)) = html_index.and_then(|index| children.get(index)) {
+            if html_holds_content(html) {
+                return true;
+            }
+        }
+        let start = self.shell.document_tail_start(children);
+        children[start..].iter().any(|node| match node {
+            Node::Text(_) => content(node),
+            Node::Element(body) if body.name == "body" => body.children.iter().any(content),
+            _ => false,
         })
     }
 
@@ -13357,10 +13343,9 @@ fn normalize_document_shell(document: Document, scripting: HtmlScriptingMode) ->
             Node::Element(mut element) if element.name == "html" => {
                 builder.seen_document_element = true;
                 builder.seen_html_element_node = true;
-                append_missing_attributes(
-                    &mut builder.html_attributes,
-                    std::mem::take(&mut element.attributes),
-                );
+                builder
+                    .html_attributes
+                    .add_missing(std::mem::take(&mut element.attributes));
                 for child in element.children.drain(..) {
                     builder.push_html_child(child);
                 }
@@ -13382,13 +13367,20 @@ fn normalize_document_shell(document: Document, scripting: HtmlScriptingMode) ->
     normalized
 }
 
-fn append_missing_attributes(target: &mut Vec<Attribute>, attributes: Vec<Attribute>) {
-    for attribute in attributes {
-        if target
-            .iter()
-            .all(|existing| existing.name != attribute.name)
-        {
-            target.push(attribute);
+/// Attributes gathered from several start tags, the first of each name. The
+/// names are kept in a set so that gathering stays linear.
+#[derive(Debug, Default)]
+struct AttributeList {
+    list: Vec<Attribute>,
+    names: HashSet<String>,
+}
+
+impl AttributeList {
+    fn add_missing(&mut self, attributes: Vec<Attribute>) {
+        for attribute in attributes {
+            if self.names.insert(attribute.name.clone()) {
+                self.list.push(attribute);
+            }
         }
     }
 }
@@ -13568,11 +13560,12 @@ fn marked_shell_element(
     context_attributes: &[Attribute],
 ) -> Node {
     let attributes = if marker {
-        let mut attributes = context_attributes.to_vec();
-        attributes.push(Attribute {
+        // First, where `fragment_marker_value` looks.
+        let mut attributes = vec![Attribute {
             name: FRAGMENT_CONTEXT_MARKER.to_string(),
             value: context_element.to_string(),
-        });
+        }];
+        attributes.extend_from_slice(context_attributes);
         attributes
     } else {
         Vec::new()
@@ -13782,10 +13775,12 @@ fn has_fragment_context_marker(element: &Element) -> bool {
 }
 
 fn fragment_marker_value(element: &Element) -> Option<&str> {
+    // Only the first attribute is looked at: every open element is asked, many
+    // times per token, and an element may carry tens of thousands (CWE-407).
     element
         .attributes
-        .iter()
-        .find(|attribute| attribute.name == FRAGMENT_CONTEXT_MARKER)
+        .first()
+        .filter(|attribute| attribute.name == FRAGMENT_CONTEXT_MARKER)
         .map(|attribute| attribute.value.as_str())
 }
 
@@ -13796,9 +13791,9 @@ struct DocumentShellBuilder {
     seen_head_element: bool,
     seen_body_content: bool,
     seen_body_element: bool,
-    html_attributes: Vec<Attribute>,
-    head_attributes: Vec<Attribute>,
-    body_attributes: Vec<Attribute>,
+    html_attributes: AttributeList,
+    head_attributes: AttributeList,
+    body_attributes: AttributeList,
     pre_head_html_children: Vec<Node>,
     head_children: Vec<Node>,
     pre_body_html_children: Vec<Node>,
@@ -13812,10 +13807,8 @@ impl DocumentShellBuilder {
         match node {
             Node::Element(mut element) if element.name == "head" => {
                 self.seen_head_element = true;
-                append_missing_attributes(
-                    &mut self.head_attributes,
-                    std::mem::take(&mut element.attributes),
-                );
+                self.head_attributes
+                    .add_missing(std::mem::take(&mut element.attributes));
                 for child in element.children.drain(..) {
                     self.push_head_child(child);
                 }
@@ -13823,10 +13816,8 @@ impl DocumentShellBuilder {
             Node::Element(mut element) if element.name == "body" => {
                 self.seen_body_content = true;
                 self.seen_body_element = true;
-                append_missing_attributes(
-                    &mut self.body_attributes,
-                    std::mem::take(&mut element.attributes),
-                );
+                self.body_attributes
+                    .add_missing(std::mem::take(&mut element.attributes));
                 self.body_children.append(&mut element.children);
             }
             Node::Comment(_) | Node::ProcessingInstruction(_)
@@ -13904,10 +13895,8 @@ impl DocumentShellBuilder {
     fn push_head_child(&mut self, node: Node) {
         match node {
             Node::Element(mut element) if element.name == "html" => {
-                append_missing_attributes(
-                    &mut self.html_attributes,
-                    std::mem::take(&mut element.attributes),
-                );
+                self.html_attributes
+                    .add_missing(std::mem::take(&mut element.attributes));
                 for child in element.children.drain(..) {
                     self.push_html_child(child);
                 }
@@ -13917,9 +13906,9 @@ impl DocumentShellBuilder {
     }
 
     fn finish(self, scripting: HtmlScriptingMode) -> Node {
-        let head = Node::element("head".to_string(), self.head_attributes);
-        let body = Node::element("body".to_string(), self.body_attributes);
-        let mut html = Node::element("html".to_string(), self.html_attributes);
+        let head = Node::element("head".to_string(), self.head_attributes.list);
+        let body = Node::element("body".to_string(), self.body_attributes.list);
+        let mut html = Node::element("html".to_string(), self.html_attributes.list);
 
         let Node::Element(mut head) = head else {
             unreachable!("Node::element always returns an element")
@@ -14215,6 +14204,25 @@ fn is_ignorable_before_body(node: &Node) -> bool {
     }
 }
 
+/// Tell `shell` about every element of a tree the parser was handed.
+fn note_subtrees(shell: &mut ShellIndex, nodes: &[Node]) {
+    let mut stack: Vec<(&Node, bool)> = nodes.iter().map(|node| (node, true)).collect();
+    while let Some((node, top_level)) = stack.pop() {
+        shell.note(node, top_level);
+        if let Node::Element(element) = node {
+            stack.extend(element.children.iter().map(|child| (child, false)));
+        }
+    }
+}
+
+/// The first child of `element` that is a `body` with something in it.
+fn filled_body(element: &mut Element) -> Option<&mut Element> {
+    element.children.iter_mut().find_map(|child| match child {
+        Node::Element(body) if body.name == "body" && !body.children.is_empty() => Some(body),
+        _ => None,
+    })
+}
+
 fn is_body_content_node(node: &Node) -> bool {
     match node {
         Node::DocumentType(_) | Node::Comment(_) | Node::ProcessingInstruction(_) => false,
@@ -14224,6 +14232,8 @@ fn is_body_content_node(node: &Node) -> bool {
 }
 
 fn node_contains_element_named(node: &Node, name: &str) -> bool {
+    #[cfg(test)]
+    open_stack::work::add(1);
     let Node::Element(element) = node else {
         return false;
     };
@@ -14234,9 +14244,9 @@ fn node_contains_element_named(node: &Node, name: &str) -> bool {
             .any(|child| node_contains_element_named(child, name))
 }
 
+/// The search [`ShellIndex`] replaced, kept as the tests' reference.
+#[cfg(test)]
 fn node_contains_html_element_named(node: &Node, name: &str) -> bool {
-    #[cfg(test)]
-    open_stack::work::add(1);
     let Node::Element(element) = node else {
         return false;
     };

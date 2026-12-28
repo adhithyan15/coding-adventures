@@ -41,3 +41,65 @@ fn cwe_407_twice_the_siblings_cost_about_twice_as_much() {
         assert_growth(&tag.repeat(1000), &tag.repeat(2000), 250);
     }
 }
+
+/// Each of these made every token search what the tokens before it had built:
+/// the whole tree for a `<body>`, the document's children for `<html>`, a list
+/// of comments for anything that was not one (issue #23739). Now each is
+/// linear.
+fn assert_linear(prefix: &str, unit: &str) {
+    let page = |count: usize| prefix.to_string() + &unit.repeat(count);
+    assert_growth(&page(1000), &page(2000), 250);
+}
+
+#[test]
+fn cwe_407_elements_in_head_and_before_body_cost_linear_time() {
+    assert_linear("<head>", "<meta>");
+    assert_linear("<head>", "<meta><br>");
+    assert_linear("<head></head><body>", "<br>");
+    assert_linear("", "<template><b></template>");
+}
+
+#[test]
+fn cwe_407_comment_runs_cost_linear_time() {
+    for prefix in [
+        "<p></p>",
+        "<head></head>",
+        "<html></html>",
+        "<head></head><p></p>",
+        "<frameset></frameset>",
+        "<table>",
+    ] {
+        assert_linear(prefix, "<!---->");
+    }
+    assert_linear("<head></head>", " <!---->");
+    // Before the first element: nothing is searched at all, so there is
+    // nothing to count until a tag arrives.
+    assert_linear("", "<!----><br>");
+    assert_linear(&"<!---->".repeat(1000), "<!DOCTYPE html>");
+}
+
+/// A `<frameset>` behind a long `head` is found once, not once per token.
+#[test]
+fn cwe_407_tokens_after_a_closed_frameset_cost_linear_time() {
+    let page = |count: usize| {
+        "<head>".to_string()
+            + &"<meta>".repeat(count)
+            + "</head><frameset></frameset>"
+            + &"<!---->".repeat(count)
+    };
+    assert_growth(&page(1000), &page(2000), 250);
+}
+
+/// Each repeated `<html>` or `<body>` tag adds the attributes its element
+/// lacks, without reading all the element already has.
+#[test]
+fn cwe_407_repeated_shell_tags_cost_linear_time() {
+    for tag in ["body", "html"] {
+        let page = |count: usize| {
+            (0..count)
+                .map(|index| format!("<{tag} a{index}>"))
+                .collect::<String>()
+        };
+        assert_growth(&page(1000), &page(2000), 250);
+    }
+}

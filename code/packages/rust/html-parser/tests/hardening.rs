@@ -326,3 +326,26 @@ fn cwe_776_every_repair_survives_a_spent_budget() {
         }
     }
 }
+
+/// Merging keeps the first value of each name, in order, however many tags
+/// repeat them, on both `html` and `body`.
+#[test]
+fn repeated_shell_tags_keep_the_first_value_of_each_attribute() {
+    let source =
+        "<html a=1><body a=1><div></div><body a=2 b=2><html a=2 b=2><body b=3 c=3><html c=3>";
+    let document = parse_html(source).expect("parses");
+    let Node::Element(html) = &document.children[0] else {
+        panic!("an html element: {document:?}");
+    };
+    let Some(Node::Element(body)) = html.children.get(1) else {
+        panic!("a body element: {document:?}");
+    };
+    for element in [html, body] {
+        let attributes: Vec<String> = element
+            .attributes
+            .iter()
+            .map(|attribute| format!("{}={}", attribute.name, attribute.value))
+            .collect();
+        assert_eq!(attributes, ["a=1", "b=2", "c=3"], "{}", element.name);
+    }
+}
