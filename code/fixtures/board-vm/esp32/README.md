@@ -38,6 +38,8 @@ cmp python-high.bvm ruby-high.bvm
 The two SDKs produced byte-identical modules for HIGH and for LOW. These
 artifacts provide shared inputs for the existing VM uploader and the
 [first native-ejection lane](../../../specs/BVM19-native-ejection-first-slice.md).
+The Python, Ruby and Lua Blink builders also produced the same 36-byte GPIO2
+module as the USB, BLE, and offline delivery bench tests.
 
 ## Native standalone build
 
@@ -51,8 +53,10 @@ arduino-cli compile --fqbn esp32:esp32:esp32:FlashSize=4M,PartitionScheme=defaul
 The emitter admits only the canonical finite write to the onboard GPIO2 and
 creates a new sketch file. The optimized Xtensa `setup` calls `pinMode` and
 `digitalWrite` with the independently expected pin, mode and level, then
-returns to the Arduino scheduler. The matching VM tests observe one open,
-one write, one close, and a halted VM with zero live handles. The close is VM
+returns to the Arduino scheduler. The matching tests package the same module
+for an embedded VM, check byte identity, and run it through the production
+interpreter. It observes one open, one write, one close, and a halted VM with
+zero live handles. The close is VM
 handle bookkeeping on this board. The bench's Arduino app images for HIGH and
 LOW each measured 256,688 bytes, used `-Os`, and contained no Board VM
 symbols. This evidence covers the emitted image and the observed calls at its

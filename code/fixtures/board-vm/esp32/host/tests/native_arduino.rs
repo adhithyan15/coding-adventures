@@ -5,8 +5,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use board_vm_eject::{build_module_eject_artifact, EjectOptions};
 use board_vm_host::{write_gpio_write_module, GpioWriteProgram, GPIO_WRITE_MODULE_LEN};
-use board_vm_ir::parse_module;
+use board_vm_ir::{parse_module, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_WRITE};
 use board_vm_loopback::{FakeEvent, FakeHal};
 use board_vm_runtime::{GpioMode, Level, RunStatus, Runtime};
 
@@ -69,8 +70,17 @@ fn renders_one_gpio2_write_for_each_admitted_level() {
             format!("#include <Arduino.h>\n\nvoid setup() {{\n    pinMode(2, OUTPUT);\n    digitalWrite(2, {level});\n}}\n\nvoid loop() {{\n    delay(1000);\n}}\n")
         );
 
+        let embedded = build_module_eject_artifact(
+            &bytes,
+            &[CAP_GPIO_OPEN, CAP_GPIO_WRITE, CAP_GPIO_CLOSE],
+            EjectOptions::new(7),
+        )
+        .unwrap();
+        assert_eq!(embedded.module, bytes);
         let mut vm = Runtime::<_, 8, 2>::new(FakeHal::new());
-        let report = vm.run_module(&parse_module(&bytes).unwrap(), 32).unwrap();
+        let report = vm
+            .run_module(&parse_module(embedded.module).unwrap(), 32)
+            .unwrap();
         assert_eq!(report.status, RunStatus::Halted);
         assert_eq!(report.open_handles, 0);
         assert_eq!(
