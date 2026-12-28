@@ -108,3 +108,47 @@ fn the_button_has_the_four_stories_and_each_says_what_the_kit_did() {
     assert!(long[1].starts_with("input\t100000\t"));
     assert!(long.contains(&"refused\ttext is longer than 65536 bytes"));
 }
+
+/// The containers' stories show reading order, a group's start and end, the
+/// empty finding, and both bounds at the cap and one over it.
+#[test]
+fn the_containers_have_their_stories() {
+    let files = generated();
+    let column = &files["Column.kdump"];
+    assert!(case(column, "Read top to bottom")
+        .windows(3)
+        .any(|w| w == ["say\tFirst line", "say\tSecond line", "say\tThird line"]));
+    assert!(case(column, "Nothing in it").contains(&"finding\tempty-container\t1"));
+    assert!(case(column, "An empty one inside a full one").contains(&"finding\tempty-container\t3"));
+    assert!(case(column, "One child").contains(&"summary\t3\t1\t0"));
+    assert!(case(column, "100 children").contains(&"summary\t102\t100\t0"));
+    // The recorder's root and 63 levels, with nothing found.
+    assert!(case(column, "63 levels, the cap").contains(&"summary\t64\t1\t0"));
+    assert!(case(column, "64 levels, one over the cap")
+        .contains(&"refused\tnested deeper than 63 levels"));
+    assert!(case(column, "1,025 children, one over the cap")
+        .contains(&"refused\tmore than 1024 children"));
+    assert!(case(&files["Row.kdump"], "Read start to end").contains(&"say\tSave, button"));
+
+    let group = &files["Group.kdump"];
+    let nested: Vec<&str> = case(group, "A group in a group")
+        .into_iter()
+        .filter_map(|line| line.strip_prefix("say\t"))
+        .collect();
+    assert_eq!(
+        nested,
+        [
+            "Payment, group",
+            "Choose how to pay",
+            "Card, group",
+            "Visa",
+            "Save, button",
+            "Card, end of group",
+            "Payment, end of group",
+        ]
+    );
+    assert!(case(group, "A name and nothing in it").contains(&"finding\tempty-container\t1"));
+    assert!(case(group, "Right-to-left override")
+        .iter()
+        .any(|l| l.starts_with("refused\t")));
+}

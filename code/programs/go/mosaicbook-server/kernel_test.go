@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -459,5 +460,47 @@ func TestTheCommittedTextAndHeadingStoriesAreThere(t *testing.T) {
 				t.Errorf("no story %s/%s", tag, id)
 			}
 		}
+	}
+}
+
+// The committed container entries (UI97 brick 5) load: reading order, a named
+// group's start and end, the empty-container finding, 100 children and the
+// deepest nest a kit builds (the recorder's root and 63 levels).
+func TestTheCommittedContainerStoriesAreThere(t *testing.T) {
+	book, err := loadKernelBook(embeddedKernel())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for tag, ids := range map[string][]string{
+		"Column": {"text", "children", "empty", "deep", "wide"},
+		"Row":    {"mixed", "empty"},
+		"Group":  {"named", "unnamed", "nested", "empty", "hostile-name"},
+	} {
+		for _, id := range ids {
+			if _, _, ok := book.find(tag, id); !ok {
+				t.Errorf("no story %s/%s", tag, id)
+			}
+		}
+	}
+	_, deep, _ := book.find("Column", "deep")
+	atCap, over := deep.Cases[0], deep.Cases[1]
+	if len(atCap.Nodes) != 64 || atCap.Nodes[63].Depth != 63 {
+		t.Errorf("the deepest case has %d nodes", len(atCap.Nodes))
+	}
+	if over.Refused != "nested deeper than 63 levels" {
+		t.Errorf("one over the cap: %q", over.Refused)
+	}
+	_, many, _ := book.find("Column", "children")
+	if got := len(many.Cases[1].Said); got != 100 {
+		t.Errorf("100 children said %d lines", got)
+	}
+	_, empty, _ := book.find("Group", "empty")
+	c := empty.Cases[0]
+	if len(c.Findings) != 1 || c.Findings[0].Problem != "empty-container" {
+		t.Errorf("findings: %v", c.Findings)
+	}
+	want := []string{"Delivery address, group", "Delivery address, end of group"}
+	if !slices.Equal(c.Said, want) {
+		t.Errorf("said %v", c.Said)
 	}
 }

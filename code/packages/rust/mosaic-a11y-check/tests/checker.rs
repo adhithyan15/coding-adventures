@@ -3,7 +3,7 @@
 use mosaic_a11y_check::{check, expected_focus_order, visible, Finding, Problem};
 use mosaic_semantics::{
     authored_name, authored_shown, authored_text, ActionKind, ContainerRole, HeadingLevel, Limits,
-    Name, Node, NodeId, RiskClass, Role, SemanticTree, States,
+    Name, Node, NodeId, RiskClass, Role, SemanticTree, States, DEFAULT_MAX_DEPTH,
 };
 
 fn screen() -> (SemanticTree, NodeId) {
@@ -328,4 +328,91 @@ fn a_heading_with_no_text_is_reported() {
     }));
     // Built through `named`, so it has no level either.
     assert_eq!(found.len(), 2);
+}
+
+fn found(tree: &SemanticTree) -> Vec<(Option<NodeId>, Problem)> {
+    let order = expected_focus_order(tree);
+    check(tree, &order)
+        .iter()
+        .map(|f| (f.id, f.problem))
+        .collect()
+}
+
+#[test]
+fn an_empty_container_is_found_and_a_filled_one_is_not() {
+    let mut tree = SemanticTree::new(1, Limits::default());
+    let layout = || Node::container(ContainerRole::Group);
+    let root = tree.insert(None, layout()).unwrap();
+    assert_eq!(found(&tree), [(Some(root), Problem::EmptyContainer)]);
+    let column = tree.insert(Some(root), layout()).unwrap();
+    let group = tree
+        .insert(Some(root), Node::group(authored_name!("G")))
+        .unwrap();
+    // Only the innermost empty ones: the root now holds something.
+    assert_eq!(
+        found(&tree),
+        [
+            (Some(column), Problem::EmptyContainer),
+            (Some(group), Problem::EmptyContainer)
+        ]
+    );
+    for at in [column, group] {
+        tree.insert(Some(at), Node::text(authored_shown!("x")))
+            .unwrap();
+    }
+    assert_eq!(found(&tree), []);
+}
+
+#[test]
+fn a_group_whose_name_is_gone_is_found() {
+    let mut tree = SemanticTree::new(1, Limits::default());
+    let root = tree
+        .insert(None, Node::container(ContainerRole::Group))
+        .unwrap();
+    let label = tree
+        .insert(Some(root), Node::text(authored_shown!("L")))
+        .unwrap();
+    let group = tree
+        .insert(Some(root), Node::group(Name::labelled_by(label)))
+        .unwrap();
+    tree.insert(Some(group), Node::text(authored_shown!("x")))
+        .unwrap();
+    assert_eq!(found(&tree), []);
+    tree.remove(label).unwrap();
+    assert_eq!(found(&tree), [(Some(group), Problem::EmptyGroupName)]);
+}
+
+/// The default tree refuses the level past the cap. A host that raises the
+/// limit is told, once, at the first level past it.
+#[test]
+fn nesting_beyond_the_cap_is_found_when_a_host_allows_it() {
+    let limits = Limits {
+        max_depth: DEFAULT_MAX_DEPTH + 3,
+        ..Limits::default()
+    };
+    let mut tree = SemanticTree::new(1, limits);
+    let layout = || Node::container(ContainerRole::Group);
+    let mut at = tree.insert(None, layout()).unwrap();
+    let mut chain = vec![at];
+    for _ in 1..DEFAULT_MAX_DEPTH {
+        at = tree.insert(Some(at), layout()).unwrap();
+        chain.push(at);
+    }
+    let leaf = tree
+        .insert(Some(at), Node::text(authored_shown!("x")))
+        .unwrap();
+    // One past the cap.
+    assert_eq!(found(&tree), [(Some(leaf), Problem::TooDeeplyNested)]);
+    tree.remove(leaf).unwrap();
+    // Exactly at it: nothing but the empty innermost container.
+    assert_eq!(found(&tree), [(Some(at), Problem::EmptyContainer)]);
+    let past = tree.insert(Some(at), layout()).unwrap();
+    let further = tree.insert(Some(past), layout()).unwrap();
+    assert_eq!(
+        found(&tree),
+        [
+            (Some(past), Problem::TooDeeplyNested),
+            (Some(further), Problem::EmptyContainer)
+        ]
+    );
 }
