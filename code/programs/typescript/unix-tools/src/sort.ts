@@ -7,6 +7,16 @@
  * reads lines from files (or stdin), sorts them according to various
  * criteria, and writes the result to stdout (or a file).
  *
+ * === All the input, or no output ===
+ *
+ * Nothing is written until every input has been read. A sort that is missing
+ * some of its lines looks just like a whole one, and `-o` often names one of
+ * the inputs (`sort -o data data`), so writing it would replace the only copy:
+ *
+ *     read every input --> all there? --yes--> sort --> open and write output
+ *                               |
+ *                               +------no----> report each failure, exit 1
+ *
  * === How sort Works ===
  *
  * By default, sort performs a lexicographic (dictionary) comparison of
@@ -47,7 +57,6 @@
  * @module sort
  */
 
-import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -56,8 +65,8 @@ import { fileURLToPath } from "node:url";
 // ---------------------------------------------------------------------------
 
 import { Parser, operands } from "./unix-parser.js";
-import { runAsTool } from "./node-io.js";
-import { asText, readStandardInput, type ToolHost } from "./tool-io.js";
+import { nodeSortFiles, runAsTool } from "./node-io.js";
+import { asText, printable, readStandardInput, type ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -92,6 +101,25 @@ export interface SortOptions {
   stable: boolean;
   fieldSeparator?: string;
   key?: string[];
+}
+
+// ---------------------------------------------------------------------------
+// Types: the files sort may touch.
+// ---------------------------------------------------------------------------
+
+/**
+ * The two things `sort` does to the filesystem, and nothing else: take in a
+ * whole input, and create or replace the `-o` output. `run` is handed one of
+ * these, so a test can give it files that fail on demand. The real one is
+ * `nodeSortFiles` in `node-io.ts`.
+ *
+ * Both throw when they cannot do what was asked.
+ */
+export interface SortFiles {
+  /** All of the file at `path`, as UTF-8 text. */
+  read(path: string): string;
+  /** Make `path` hold exactly `text`. */
+  write(path: string, text: string): void;
 }
 
 // ---------------------------------------------------------------------------
@@ -397,6 +425,22 @@ export function sortLines(lines: string[], opts: SortOptions): string[] {
 }
 
 // ---------------------------------------------------------------------------
+// Errors.
+// ---------------------------------------------------------------------------
+
+/**
+ * Say which file failed and why, and set the exit status to 1.
+ *
+ * Both the name and the system's message (which repeats the name) come from
+ * outside, so control characters are escaped before they reach a terminal.
+ */
+function complain(host: ToolHost, file: string, err: unknown): void {
+  const message = err instanceof Error ? err.message : String(err);
+  host.stderr.write(`sort: ${printable(`${file}: ${message}`)}\n`);
+  host.exitCode = 1;
+}
+
+// ---------------------------------------------------------------------------
 // Main: parse args via CLI Builder, then sort.
 // ---------------------------------------------------------------------------
 
@@ -405,11 +449,11 @@ export function sortLines(lines: string[], opts: SortOptions): string[] {
  *
  * 1. Parse arguments with CLI Builder.
  * 2. Handle --help and --version.
- * 3. Read input from files or stdin.
+ * 3. Read input from files or stdin; stop here if any of it could not be had.
  * 4. Sort the lines.
  * 5. Write the output.
  */
-export function run(host: ToolHost): void {
+export function run(host: ToolHost, fileSystem: SortFiles = nodeSortFiles): void {
   // --- Step 1: Parse arguments ---------------------------------------------
 
   let result;
@@ -421,7 +465,7 @@ export function run(host: ToolHost): void {
     if (err && typeof err === "object" && "errors" in err) {
       const errors = (err as { errors: Array<{ message: string }> }).errors;
       for (const error of errors) {
-        host.stderr.write(`sort: ${error.message}\n`);
+        host.stderr.write(`sort: ${printable(error.message)}\n`);
       }
       host.exit(1);
     }
@@ -476,20 +520,24 @@ export function run(host: ToolHost): void {
   }
 
   let allLines: string[] = [];
+  // A failed input does not stop the loop, so that every one gets named.
+  let failed = false;
 
   for (const file of files) {
     let content: string;
     if (file === "-") {
       const input = readStandardInput("sort", host, asText);
-      if (input === null) continue;
+      if (input === null) {
+        failed = true;
+        continue;
+      }
       content = input;
     } else {
       try {
-        content = fs.readFileSync(file, "utf-8");
+        content = fileSystem.read(file);
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err);
-        host.stderr.write(`sort: ${file}: ${message}\n`);
-        host.exitCode = 1;
+        complain(host, file, err);
+        failed = true;
         continue;
       }
     }
@@ -502,6 +550,10 @@ export function run(host: ToolHost): void {
     allLines = allLines.concat(lines);
   }
 
+  // Some lines are missing, so there is no result to give. The output has not
+  // been opened yet, and now it will not be: what FILE held, it still holds.
+  if (failed) return;
+
   // --- Step 5: Sort --------------------------------------------------------
 
   const sorted = sortLines(allLines, opts);
@@ -510,8 +562,15 @@ export function run(host: ToolHost): void {
 
   const output = sorted.join(delimiter) + (sorted.length > 0 ? delimiter : "");
 
+  // This is the first moment FILE is touched. It is rewritten in place, as
+  // GNU sort does, which keeps its permissions and links; so a disk that fills
+  // part way through the write can still leave it cut short.
   if (outputFile) {
-    fs.writeFileSync(outputFile, output, "utf-8");
+    try {
+      fileSystem.write(outputFile, output);
+    } catch (err: unknown) {
+      complain(host, outputFile, err);
+    }
   } else {
     host.stdout.write(output);
   }

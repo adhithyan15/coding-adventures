@@ -471,6 +471,7 @@ describe("standard input that cannot be had", () => {
   });
 
   // One operand is lost; the others are still done, and the status says so.
+  // Not `sort`: its output is one result made of every input (#23996).
   it.each<[string, string[], RegExp | string]>([
     ["cat", ["-", "@/abc"], "c\na\nb\n"],
     ["cut", ["-c", "1", "-", "@/abc"], "c\na\nb\n"],
@@ -482,7 +483,6 @@ describe("standard input that cannot be had", () => {
     ["paste", ["-", "@/abc"], "\tc\n\ta\n\tb\n"],
     ["rev", ["-", "@/abc"], "c\na\nb\n"],
     ["sha256sum", ["-", "@/abc"], /^[0-9a-f]{64} {2}\S*abc\n$/],
-    ["sort", ["-", "@/abc"], "a\nb\nc\n"],
     ["tail", ["-q", "-", "@/abc"], "c\na\nb\n"],
     ["unexpand", ["-", "@/abc"], "c\na\nb\n"],
     ["wc", ["-l", "-", "@/abc"], /^3 \S*abc\n$/],

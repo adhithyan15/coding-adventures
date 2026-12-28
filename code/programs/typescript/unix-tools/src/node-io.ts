@@ -6,9 +6,10 @@
  * @module node-io
  */
 
-import { existsSync, fstatSync, readFileSync, readSync, realpathSync } from "node:fs";
+import { existsSync, fstatSync, readFileSync, readSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createNodeFs } from "./node-safe-fs.js";
+import type { SortFiles } from "./sort.js";
 import type { SplitIo } from "./split.js";
 import type { Exit, OpenFs, ToolHost } from "./tool-io.js";
 
@@ -61,6 +62,12 @@ export function createNodeIo(host: Process, stdin: Stdin = realStdin): SplitIo {
     },
   });
 }
+
+/** The real files behind `sort`: each input whole, and the `-o` output. */
+export const nodeSortFiles: SortFiles = Object.freeze({
+  read: (path: string) => readFileSync(path, "utf-8"),
+  write: (path: string, text: string) => writeFileSync(path, text, "utf-8"),
+});
 
 /**
  * Is the module at `moduleUrl` the program being run? Asked of the command

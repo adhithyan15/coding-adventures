@@ -8,6 +8,8 @@ npx vitest run tests/operands.test.ts
 npx vitest run tests/file-safety.test.ts tests/run.test.ts tests/cp.test.ts tests/mv.test.ts tests/chmod.test.ts tests/chmod-oracle.test.ts tests/chown.test.ts tests/split.test.ts
 # A shell glob over many files must keep parsing (src/unix-parser.ts).
 npx vitest run tests/unix-parser.test.ts
+# A failed input must leave `sort -o FILE` untouched (#23996).
+npx vitest run tests/sort-output.test.ts
 # Archives are untrusted input: extraction must stay in its output directory.
 npx vitest run tests/tar.test.ts tests/tar-security.test.ts
 # Every tool, in-process, with a fake host.
