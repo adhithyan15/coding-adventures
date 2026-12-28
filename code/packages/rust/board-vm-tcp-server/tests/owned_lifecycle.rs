@@ -20,6 +20,12 @@ use board_vm_tcp_server::{
     ConnectionEvent, OwnedBoardVmTcpServer, PeerCloseReason, TcpServerConfig, TcpServerError,
 };
 
+/// How long a test waits for the kernel before calling it stuck. A connection
+/// that `connect` has returned for may not be in the listener's accept queue
+/// yet, so every accept goes through `poll_until_non_idle`; `poll` answering
+/// `Idle` in that window is correct.
+const PATIENCE: Duration = Duration::from_secs(10);
+
 fn loopback() -> SocketAddr {
     SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0)
 }
@@ -29,10 +35,10 @@ fn descriptor() -> DeviceDescriptor<'static> {
 }
 
 fn connect_peer(address: SocketAddr) -> TcpStream {
-    let peer = TcpStream::connect_timeout(&address, Duration::from_secs(1)).unwrap();
-    peer.set_write_timeout(Some(Duration::from_secs(1)))
+    let peer = TcpStream::connect_timeout(&address, PATIENCE).unwrap();
+    peer.set_write_timeout(Some(PATIENCE))
         .unwrap();
-    peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    peer.set_read_timeout(Some(PATIENCE)).unwrap();
     peer
 }
 
@@ -121,7 +127,7 @@ where
     H: BoardHal,
     F: FnMut() -> H,
 {
-    let deadline = Instant::now() + Duration::from_secs(1);
+    let deadline = Instant::now() + PATIENCE;
     loop {
         let poll = server.poll().unwrap();
         if poll.connection != ConnectionEvent::Idle {
@@ -173,7 +179,7 @@ fn upload_blink<H, F, const W: usize, const R: usize, const P: usize>(
 }
 
 fn drain_responses(peer: &mut TcpStream, count: usize) {
-    let deadline = Instant::now() + Duration::from_secs(1);
+    let deadline = Instant::now() + PATIENCE;
     peer.set_read_timeout(Some(Duration::from_millis(50)))
         .unwrap();
     for _ in 0..count {
@@ -197,7 +203,7 @@ fn drain_responses(peer: &mut TcpStream, count: usize) {
         }
         assert!(frame.len() <= 1024);
     }
-    peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    peer.set_read_timeout(Some(PATIENCE)).unwrap();
 }
 
 fn drive_background_failure<F>(
@@ -217,7 +223,7 @@ where
     let mut wire = [0u8; 1024];
     let wire_len = encode_wire_frame(&raw[..run.len], &mut wire).unwrap();
     peer.write_all(&wire[..wire_len]).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(1);
+    let deadline = Instant::now() + PATIENCE;
     loop {
         match server.poll() {
             Err(error) => return error,
@@ -245,7 +251,7 @@ fn accepted_poll_never_schedules_background_and_second_peer_waits() {
     .unwrap();
     let address = server.local_addr().unwrap();
     let first = connect_peer(address);
-    let accepted = server.poll().unwrap();
+    let accepted = poll_until_non_idle(&mut server);
     assert!(matches!(accepted.connection, ConnectionEvent::Accepted(_)));
     assert_eq!(accepted.background, None);
     let _second = connect_peer(address);
@@ -268,7 +274,7 @@ fn literal_ping_is_served_without_background_dispatch() {
     let address = server.local_addr().unwrap();
     let mut peer = connect_peer(address);
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     let poll = send_raw(&mut server, &mut peer, &PING_RAW);
@@ -276,7 +282,7 @@ fn literal_ping_is_served_without_background_dispatch() {
         matches!(poll.connection, ConnectionEvent::Served { response_wire_bytes } if response_wire_bytes == 10)
     );
     assert_eq!(poll.background, None);
-    peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    peer.set_read_timeout(Some(PATIENCE)).unwrap();
     let mut response = [0u8; 10];
     peer.read_exact(&mut response).unwrap();
     assert_eq!(
@@ -311,7 +317,7 @@ fn eof_resets_before_fresh_factory_accept() {
     let address = server.local_addr().unwrap();
     let first = connect_peer(address);
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     first.shutdown(Shutdown::Both).unwrap();
@@ -324,7 +330,7 @@ fn eof_resets_before_fresh_factory_accept() {
     ));
     let second = connect_peer(address);
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     assert_eq!(factory_calls.get(), 2);
@@ -353,7 +359,7 @@ fn clean_eof_with_live_handle_runs_cleanup_before_next_accept() {
     let address = server.local_addr().unwrap();
     let mut peer = connect_peer(address);
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     upload_blink(&mut server, &mut peer);
@@ -433,7 +439,7 @@ fn scheduled_background_failure_retains_preceding_served_and_cleanup_custody() {
     let address = server.local_addr().unwrap();
     let mut peer = connect_peer(address);
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     upload_blink(&mut server, &mut peer);
@@ -446,7 +452,7 @@ fn scheduled_background_failure_retains_preceding_served_and_cleanup_custody() {
     let mut wire = [0u8; 1024];
     let wire_len = encode_wire_frame(&raw[..run.len], &mut wire).unwrap();
     peer.write_all(&wire[..wire_len]).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(1);
+    let deadline = Instant::now() + PATIENCE;
     let error = loop {
         match server.poll() {
             Err(error) => break error,
@@ -532,7 +538,7 @@ fn scheduled_background_failure_with_successful_cleanup_allows_fresh_factory_pee
     let mut peer = connect_peer(address);
     let first_peer = peer.local_addr().unwrap();
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     upload_blink(&mut server, &mut peer);
@@ -577,7 +583,7 @@ fn scheduled_background_failure_with_successful_cleanup_allows_fresh_factory_pee
     );
     let next = connect_peer(address);
     let next_peer = next.local_addr().unwrap();
-    let accepted = server.poll().unwrap();
+    let accepted = poll_until_non_idle(&mut server);
     assert!(matches!(accepted.connection, ConnectionEvent::Accepted(peer) if peer == next_peer));
     assert_eq!(factory_calls.get(), 2);
     assert_eq!(accepted.background, None);
@@ -611,7 +617,7 @@ fn queued_peer_waits_for_explicit_retry_before_accept() {
     let mut first = connect_peer(address);
     let first_addr = first.local_addr().unwrap();
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     let error = drive_background_failure(&mut server, &mut first);
@@ -633,7 +639,7 @@ fn queued_peer_waits_for_explicit_retry_before_accept() {
     assert!(server.retry_cleanup().is_ok());
     assert_eq!(close_attempts.get(), 2);
     assert_eq!(factory_calls.get(), 1);
-    let accepted = server.poll().unwrap();
+    let accepted = poll_until_non_idle(&mut server);
     assert!(
         matches!(accepted.connection, ConnectionEvent::Accepted(peer) if peer == queued.local_addr().unwrap())
     );
@@ -663,7 +669,7 @@ fn pending_drop_does_not_implicitly_retry_cleanup() {
     let address = server.local_addr().unwrap();
     let mut peer = connect_peer(address);
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Accepted(_)
     ));
     let error = drive_background_failure(&mut server, &mut peer);
@@ -706,7 +712,7 @@ mod p1_23_owned_server {
     }
 
     fn read_one_wire(peer: &mut TcpStream) -> Vec<u8> {
-        peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        peer.set_read_timeout(Some(PATIENCE)).unwrap();
         let mut bytes = Vec::new();
         loop {
             let mut byte = [0u8; 1];
@@ -757,7 +763,7 @@ mod p1_23_owned_server {
         let mut peer = connect_peer(address);
         let expected_peer = peer.local_addr().unwrap();
         assert!(matches!(
-            server.poll().unwrap().connection,
+            poll_until_non_idle(&mut server).connection,
             ConnectionEvent::Accepted(_)
         ));
         start_live_handle(&mut server, &mut peer);
@@ -812,7 +818,7 @@ mod p1_23_owned_server {
             let address = server.local_addr().unwrap();
             let mut peer = connect_peer(address);
             assert!(matches!(
-                server.poll().unwrap().connection,
+                poll_until_non_idle(&mut server).connection,
                 ConnectionEvent::Accepted(_)
             ));
             start_live_handle(&mut server, &mut peer);
@@ -849,7 +855,7 @@ mod p1_23_owned_server {
         let mut refused = connect_peer(address);
         let refused_peer = refused.local_addr().unwrap();
         assert!(matches!(
-            server.poll().unwrap().connection,
+            poll_until_non_idle(&mut server).connection,
             ConnectionEvent::Accepted(_)
         ));
         let refusal = send_raw(&mut server, &mut refused, &ping_257_raw);
@@ -868,7 +874,7 @@ mod p1_23_owned_server {
 
         let mut control = connect_peer(address);
         assert!(matches!(
-            server.poll().unwrap().connection,
+            poll_until_non_idle(&mut server).connection,
             ConnectionEvent::Accepted(_)
         ));
         let served = send_raw(&mut server, &mut control, &ping_256_raw);
@@ -919,7 +925,7 @@ mod p1_23_owned_server {
         let mut refused = connect_peer(address);
         let refused_peer = refused.local_addr().unwrap();
         assert!(matches!(
-            server.poll().unwrap().connection,
+            poll_until_non_idle(&mut server).connection,
             ConnectionEvent::Accepted(_)
         ));
         let result = send_raw(&mut server, &mut refused, &RUN_100_001);
@@ -938,7 +944,7 @@ mod p1_23_owned_server {
 
         let mut admitted = connect_peer(address);
         assert!(matches!(
-            server.poll().unwrap().connection,
+            poll_until_non_idle(&mut server).connection,
             ConnectionEvent::Accepted(_)
         ));
         let served = send_raw(&mut server, &mut admitted, &RUN_100_000);
@@ -1092,7 +1098,7 @@ mod p1_24_cases_3_4 {
             }
         ));
         let mut response = [0u8; 10];
-        peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        peer.set_read_timeout(Some(PATIENCE)).unwrap();
         peer.read_exact(&mut response).unwrap();
         assert_eq!(
             response,
@@ -1136,7 +1142,7 @@ mod p1_24_cases_3_4 {
         assert_eq!(poll.background, None);
         assert_eq!(response_wire_bytes, 34);
         crc_peer
-            .set_read_timeout(Some(Duration::from_secs(1)))
+            .set_read_timeout(Some(PATIENCE))
             .unwrap();
         let mut crc_response = [0u8; 34];
         crc_peer.read_exact(&mut crc_response).unwrap();
@@ -1244,7 +1250,7 @@ mod p1_24_cases_3_4 {
             poll_until_non_idle(&mut server).connection,
             ConnectionEvent::Accepted(_)
         ));
-        let deadline = Instant::now() + Duration::from_secs(1);
+        let deadline = Instant::now() + PATIENCE;
         let idle = loop {
             let poll = server.poll().unwrap();
             if poll.connection != ConnectionEvent::Idle {
@@ -1282,7 +1288,7 @@ mod p1_24_cases_3_4 {
             ConnectionEvent::Accepted(_)
         ));
         partial.write_all(&[0x01]).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(1);
+        let deadline = Instant::now() + PATIENCE;
         let frame = loop {
             let poll = framed.poll().unwrap();
             if poll.connection != ConnectionEvent::Idle {
@@ -1328,7 +1334,7 @@ mod p1_24_cases_3_4 {
         start_live_handle(&mut server, &mut peer);
         peer.write_all(&[0x01]).unwrap();
         peer.shutdown(Shutdown::Write).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(1);
+        let deadline = Instant::now() + PATIENCE;
         let error = loop {
             match server.poll() {
                 Err(error) => break error,
@@ -1650,7 +1656,7 @@ mod p1_26_instruction_budget {
                     response_wire_bytes: 24
                 }
             );
-            peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+            peer.set_read_timeout(Some(PATIENCE)).unwrap();
             let mut immediate = [0u8; 24];
             peer.read_exact(&mut immediate).unwrap();
             assert_eq!(
