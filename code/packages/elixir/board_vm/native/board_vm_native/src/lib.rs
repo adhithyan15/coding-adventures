@@ -1,0 +1,297 @@
+//! # board_vm_native — the BEAM's door into the one Board VM
+//!
+//! This library is loaded by `CodingAdventures.BoardVm.Native` with
+//! `:erlang.load_nif/2`. It exports thin NIFs over the shared Rust Board VM
+//! crates, so that Elixir and Erlang programs encode, validate, frame and run
+//! Board VM programs with *the* implementation rather than a second one:
+//!
+//! ```text
+//!   Elixir DSL / Asm / Board  ──terms──▶  this crate  ──Rust values──▶  board-vm-asm
+//!                                                                       board-vm-ir
+//!                                                                       board-vm-language-core
+//!                                                                       board-vm-host
+//!                                                                       board-vm-device + runtime
+//! ```
+//!
+//! It is built on `erl-nif-bridge`, the repository's zero-dependency
+//! declaration of the `erl_nif` C API: no Rustler and no OTP headers.
+//!
+//! ## The rule this file enforces: a NIF never takes the BEAM down
+//!
+//! A NIF runs inside the BEAM's own process. If it reads out of bounds,
+//! unwinds a panic into C, or spins for a minute on a normal scheduler, the
+//! whole virtual machine (every process, every supervisor) is at risk. So
+//! every export goes through `guarded`:
+//!
+//! 1. the body reads its arguments through `terms`, which checks the shape
+//!    and bounds of every term; a bad term is `Badarg` → `ArgumentError`;
+//! 2. the body runs inside `catch_unwind`; a panic (which would be a bug in
+//!    this crate or a dependency) becomes `{:error, :native_panic}`;
+//! 3. functions whose work grows with their input, and every function that
+//!    runs bytecode, are registered on the dirty CPU scheduler.
+
+#![allow(clippy::missing_safety_doc)]
+
+mod bytecode;
+mod sim;
+mod terms;
+mod wire;
+
+use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::ptr;
+use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::Mutex;
+
+#[cfg(windows)]
+use erl_nif_bridge::win_dyn;
+use erl_nif_bridge::{
+    badarg, enif_open_resource_type, unwrap_resource, wrap_resource, ErlNifEntry, ErlNifEnv,
+    ErlNifFunc, ErlNifResourceFlags, ErlNifResourceType, ERL_NIF_DIRTY_JOB_CPU_BOUND,
+    ERL_NIF_MAJOR_VERSION, ERL_NIF_MINOR_VERSION, ERL_NIF_RT_CREATE, ERL_NIF_TERM,
+};
+
+use sim::{SimBoard, SimResource};
+use terms::*;
+
+/// The resource type for virtual boards, opened once in `load`.
+static SIM_TYPE: AtomicPtr<ErlNifResourceType> = AtomicPtr::new(ptr::null_mut());
+
+/// Run a NIF body with the safety net described in the module docs.
+unsafe fn guarded(
+    env: ErlNifEnv,
+    argc: c_int,
+    argv: *const ERL_NIF_TERM,
+    arity: usize,
+    body: unsafe fn(ErlNifEnv, &[ERL_NIF_TERM]) -> TermResult<ERL_NIF_TERM>,
+) -> ERL_NIF_TERM {
+    if argc < 0 || argc as usize != arity || (arity > 0 && argv.is_null()) {
+        return badarg(env);
+    }
+    let args: &[ERL_NIF_TERM] = if arity == 0 {
+        &[]
+    } else {
+        std::slice::from_raw_parts(argv, arity)
+    };
+    match catch_unwind(AssertUnwindSafe(|| body(env, args))) {
+        Ok(Ok(term)) => term,
+        Ok(Err(Badarg)) => badarg(env),
+        Err(_) => error(env, make_atom(env, "native_panic")),
+    }
+}
+
+/// Declare an exported NIF: `extern "C"` wrapper → `guarded` → body.
+macro_rules! nif {
+    ($wrapper:ident, $arity:expr, $body:path) => {
+        unsafe extern "C" fn $wrapper(
+            env: ErlNifEnv,
+            argc: c_int,
+            argv: *const ERL_NIF_TERM,
+        ) -> ERL_NIF_TERM {
+            guarded(env, argc, argv, $arity, $body)
+        }
+    };
+}
+
+nif!(nif_assemble, 6, bytecode::assemble);
+nif!(nif_validate, 3, bytecode::validate_nif);
+nif!(nif_decode_module, 1, bytecode::decode_module);
+nif!(nif_stack_effect, 1, bytecode::stack_effect_nif);
+nif!(nif_encode_request, 2, wire::encode_request);
+nif!(nif_decode_response, 1, wire::decode_response);
+nif!(nif_sim_new, 1, sim_new);
+nif!(nif_sim_exchange, 2, sim_exchange);
+nif!(nif_sim_poll, 2, sim_poll);
+nif!(nif_sim_set_input, 3, sim_set_input);
+nif!(nif_panic_probe, 0, panic_probe);
+
+// -- virtual-board NIFs ----------------------------------------------------------
+
+unsafe fn sim_type() -> *mut ErlNifResourceType {
+    SIM_TYPE.load(Ordering::SeqCst)
+}
+
+/// Borrow the board a resource term names, or `Badarg` for any other term.
+unsafe fn sim_arg<'a>(env: ErlNifEnv, term: ERL_NIF_TERM) -> TermResult<&'a SimResource> {
+    let rtype = sim_type();
+    if rtype.is_null() {
+        return Err(Badarg);
+    }
+    match unwrap_resource::<SimResource>(env, term, rtype) {
+        Some(ptr) => Ok(&*ptr),
+        None => Err(Badarg),
+    }
+}
+
+/// Lock a board. A lock poisoned by an earlier panic stays refused: the
+/// board's state may be half-updated, so it must not be used again.
+unsafe fn with_board(
+    env: ErlNifEnv,
+    resource: &SimResource,
+    f: impl FnOnce(&mut SimBoard) -> ERL_NIF_TERM,
+) -> ERL_NIF_TERM {
+    match resource.lock() {
+        Ok(mut board) => f(&mut board),
+        Err(_) => error(env, make_atom(env, "sim_poisoned")),
+    }
+}
+
+unsafe fn sim_new(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<ERL_NIF_TERM> {
+    let (budget, max_events, nonce) = sim::read_options(env, argv[0])?;
+    let rtype = sim_type();
+    if rtype.is_null() {
+        return Ok(error(env, make_atom(env, "not_loaded")));
+    }
+    let board: SimResource = Mutex::new(SimBoard::new(budget, max_events, nonce));
+    Ok(ok(env, wrap_resource(env, rtype, board)))
+}
+
+unsafe fn sim_exchange(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<ERL_NIF_TERM> {
+    let resource = sim_arg(env, argv[0])?;
+    let bytes = get_binary(env, argv[1], sim::exchange_limit())?;
+    Ok(with_board(env, resource, |board| match board.exchange(bytes) {
+        Ok(outcome) => ok(env, sim::outcome_term(env, &outcome)),
+        Err(reason) => error(env, make_atom(env, reason)),
+    }))
+}
+
+unsafe fn sim_poll(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<ERL_NIF_TERM> {
+    let resource = sim_arg(env, argv[0])?;
+    let budget = get_u32(env, argv[1])?;
+    Ok(with_board(env, resource, |board| {
+        if budget > sim::poll_budget_cap(board) {
+            return error(
+                env,
+                make_tuple(
+                    env,
+                    &[make_atom(env, "instruction_budget"), make_int(env, budget as i64)],
+                ),
+            );
+        }
+        ok(env, sim::poll(env, board, budget))
+    }))
+}
+
+unsafe fn sim_set_input(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<ERL_NIF_TERM> {
+    let resource = sim_arg(env, argv[0])?;
+    let pin = get_u16(env, argv[1])?;
+    let high = get_bool(env, argv[2])?;
+    Ok(with_board(env, resource, |board| {
+        match board.set_input(pin, high) {
+            Ok(()) => make_atom(env, "ok"),
+            Err(_) => error(env, make_atom(env, "too_many_inputs")),
+        }
+    }))
+}
+
+/// A deliberate panic, exported so the tests can prove the safety net holds:
+/// calling it must return `{:error, :native_panic}` and leave the BEAM up.
+unsafe fn panic_probe(_env: ErlNifEnv, _argv: &[ERL_NIF_TERM]) -> TermResult<ERL_NIF_TERM> {
+    panic!("panic_probe: a deliberate panic to test catch_unwind")
+}
+
+// -- loading ------------------------------------------------------------------------
+
+unsafe extern "C" fn sim_dtor(_env: ErlNifEnv, obj: *mut c_void) {
+    // The resource memory holds a `SimResource` written by `wrap_resource`;
+    // drop it in place (the BEAM frees the memory itself).
+    ptr::drop_in_place(obj as *mut SimResource);
+}
+
+unsafe extern "C" fn load(
+    env: ErlNifEnv,
+    _priv_data: *mut *mut c_void,
+    _load_info: ERL_NIF_TERM,
+) -> c_int {
+    let mut tried: ErlNifResourceFlags = 0;
+    let rtype = enif_open_resource_type(
+        env,
+        ptr::null(),
+        c"board_vm_sim".as_ptr(),
+        Some(sim_dtor),
+        ERL_NIF_RT_CREATE,
+        &mut tried,
+    );
+    if rtype.is_null() {
+        return 1;
+    }
+    SIM_TYPE.store(rtype, Ordering::SeqCst);
+    0
+}
+
+const DIRTY: c_uint = ERL_NIF_DIRTY_JOB_CPU_BOUND;
+
+macro_rules! func {
+    ($name:literal, $arity:literal, $f:ident, $flags:expr) => {
+        ErlNifFunc {
+            name: concat!($name, "\0").as_ptr() as *const c_char,
+            arity: $arity,
+            fptr: $f,
+            flags: $flags,
+        }
+    };
+}
+
+/// `ErlNifFunc` holds raw pointers, so a static array of them needs a
+/// wrapper that promises it is never mutated.
+struct Funcs([ErlNifFunc; 11]);
+unsafe impl Sync for Funcs {}
+
+static FUNCS: Funcs = Funcs([
+    func!("assemble", 6, nif_assemble, DIRTY),
+    func!("validate", 3, nif_validate, DIRTY),
+    func!("decode_module", 1, nif_decode_module, DIRTY),
+    func!("stack_effect", 1, nif_stack_effect, 0),
+    func!("encode_request", 2, nif_encode_request, 0),
+    func!("decode_response", 1, nif_decode_response, 0),
+    func!("sim_new", 1, nif_sim_new, 0),
+    func!("sim_exchange", 2, nif_sim_exchange, DIRTY),
+    func!("sim_poll", 2, nif_sim_poll, DIRTY),
+    func!("sim_set_input", 3, nif_sim_set_input, DIRTY),
+    func!("panic_probe", 0, nif_panic_probe, 0),
+]);
+
+struct EntryHolder(ErlNifEntry);
+unsafe impl Sync for EntryHolder {}
+
+static ENTRY: EntryHolder = EntryHolder(ErlNifEntry {
+    major: ERL_NIF_MAJOR_VERSION,
+    minor: ERL_NIF_MINOR_VERSION,
+    name: c"Elixir.CodingAdventures.BoardVm.Native".as_ptr(),
+    num_of_funcs: 11,
+    funcs: FUNCS.0.as_ptr(),
+    load: Some(load),
+    reload: None,
+    upgrade: None,
+    unload: None,
+    vm_variant: c"beam.vanilla".as_ptr(),
+    options: 0,
+    sizeof_ErlNifResourceTypeInit: 0,
+    min_erts: c"erts-13.0".as_ptr(),
+});
+
+/// The entry point the BEAM looks up in the library.
+///
+/// # Safety
+///
+/// Called by the BEAM only, once, while loading the library.
+#[cfg(not(windows))]
+#[no_mangle]
+pub unsafe extern "C" fn nif_init() -> *const ErlNifEntry {
+    &ENTRY.0
+}
+
+/// The Windows form: the BEAM passes its table of `enif_*` function pointers,
+/// which must be stored before any NIF runs.
+///
+/// # Safety
+///
+/// Called by the BEAM only, once, while loading the library.
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "C" fn nif_init(
+    callbacks: *const win_dyn::TWinDynNifCallbacks,
+) -> *const ErlNifEntry {
+    win_dyn::win_init(callbacks);
+    &ENTRY.0
+}

@@ -1,0 +1,81 @@
+defmodule CodingAdventures.BoardVm.Native do
+  @moduledoc """
+  The native extension: the BEAM's door into the one Board VM implementation.
+
+  Board VM has exactly one implementation of its bytes and its VM, written
+  in Rust and shared by every host language. This module loads
+  `priv/board_vm_native` (built from `native/board_vm_native` on the
+  repository's own `erl-nif-bridge`) and exposes it as ordinary functions:
+
+  | Function | What Rust does |
+  |---|---|
+  | `assemble/6` | resolves labels, writes the BVM1 module, validates it |
+  | `validate/3` | the board's own validation, against exact capability ids |
+  | `decode_module/1` | parses a module and decodes every instruction |
+  | `stack_effect/1` | one instruction's `{pops, pushes}` |
+  | `encode_request/2` | one BVM01 request frame, COBS and CRC included |
+  | `decode_response/1` | one BVM01 reply frame, into maps |
+  | `sim_*` | a virtual board: the firmware's dispatcher and VM, on a recording HAL |
+
+  Nothing in Elixir builds or checks those bytes a second time.
+
+  ## Failure modes
+
+  * A term of the wrong shape or out of bounds (a list where a binary
+    belongs, a 300 where a `u8` belongs, a list of a million instructions)
+    raises `ArgumentError` in the caller, before Rust sees it.
+  * A well-shaped value that Rust refuses comes back as `{:error, reason}`.
+  * A panic inside the library comes back as `{:error, :native_panic}`;
+    `panic_probe/0` exists so the tests can prove that.
+  * Calls whose cost grows with their input, and every call that runs
+    bytecode, run on dirty CPU schedulers and cannot stall the normal ones.
+
+  Most code should not call this module directly: `Asm`, `Session`,
+  `Board`, `Sim` and the DSL wrap it in idiomatic Elixir.
+  """
+
+  @on_load :load_nif
+
+  @doc false
+  def load_nif do
+    path = :coding_adventures_board_vm |> :code.priv_dir() |> Path.join("board_vm_native")
+    # load_nif takes the path without its extension; the BEAM appends
+    # .so / .dll itself.
+    :erlang.load_nif(String.to_charlist(path), 0)
+  end
+
+  @doc "Assemble and validate a module; see `CodingAdventures.BoardVm.Asm`."
+  def assemble(_items, _max_stack, _flags, _const_pool, _callable_ids, _board_max_stack),
+    do: :erlang.nif_error(:not_loaded)
+
+  @doc "Validate a module against callable capability ids and a stack bound."
+  def validate(_module, _callable_ids, _board_max_stack), do: :erlang.nif_error(:not_loaded)
+
+  @doc "Parse a module into `%{flags:, max_stack:, code: [instruction], const_pool:}`."
+  def decode_module(_module), do: :erlang.nif_error(:not_loaded)
+
+  @doc "`{pops, pushes}` for an instruction or an assembler branch item."
+  def stack_effect(_item), do: :erlang.nif_error(:not_loaded)
+
+  @doc "Build one request frame; see `CodingAdventures.BoardVm.Session`."
+  def encode_request(_next_request_id, _request), do: :erlang.nif_error(:not_loaded)
+
+  @doc "Decode one reply frame."
+  def decode_response(_wire), do: :erlang.nif_error(:not_loaded)
+
+  @doc "A new virtual board resource; see `CodingAdventures.BoardVm.Sim`."
+  def sim_new(_opts), do: :erlang.nif_error(:not_loaded)
+
+  @doc "Feed bytes to a virtual board and collect what it wrote back."
+  def sim_exchange(_sim, _bytes), do: :erlang.nif_error(:not_loaded)
+
+  @doc "Run one background slice on a virtual board."
+  def sim_poll(_sim, _budget), do: :erlang.nif_error(:not_loaded)
+
+  @doc "Set the level a virtual board's `gpio_read` reports for a pin."
+  def sim_set_input(_sim, _pin, _high), do: :erlang.nif_error(:not_loaded)
+
+  @doc false
+  # A deliberate panic inside the library, to test the safety net.
+  def panic_probe, do: :erlang.nif_error(:not_loaded)
+end

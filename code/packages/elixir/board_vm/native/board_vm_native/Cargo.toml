@@ -1,0 +1,38 @@
+# The native extension behind CodingAdventures.BoardVm.Native.
+#
+# A cdylib that `:erlang.load_nif/2` loads at run time. It binds the shared
+# Rust Board VM crates — the one implementation of BVM1 bytecode, the BVM01
+# protocol and the VM — through the repository's zero-dependency
+# erl-nif-bridge (no Rustler, no OTP headers). Every dependency is an
+# in-repo path dependency; nothing comes from crates.io.
+[workspace]
+
+[package]
+name = "board-vm-native-nif"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Erlang NIF exposing the shared Board VM Rust core to Elixir and Erlang"
+build = "build.rs"
+
+[lib]
+name = "board_vm_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+erl-nif-bridge = { path = "../../../../rust/erl-nif-bridge" }
+board-vm-asm = { path = "../../../../rust/board-vm-asm" }
+board-vm-device = { path = "../../../../rust/board-vm-device" }
+board-vm-host = { path = "../../../../rust/board-vm-host" }
+board-vm-ir = { path = "../../../../rust/board-vm-ir" }
+board-vm-language-core = { path = "../../../../rust/board-vm-language-core" }
+board-vm-protocol = { path = "../../../../rust/board-vm-protocol" }
+board-vm-runtime = { path = "../../../../rust/board-vm-runtime" }
+
+# A panic must unwind so catch_unwind can turn it into {:error, :native_panic};
+# "abort" would take the whole BEAM down with it.
+[profile.release]
+panic = "unwind"
+
+[profile.dev]
+panic = "unwind"
