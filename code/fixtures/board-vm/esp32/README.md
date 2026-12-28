@@ -67,3 +67,27 @@ outside PATH. The verifier also rebuilds the app image from the inspected ELF
 using the fixed bench flash layout and checks for byte identity. It rejects
 the linked LOW image when asked to verify a HIGH write, and rejects a flash
 image that differs from the checked ELF.
+
+The native HIGH image was flashed to the existing ESP32 application slot at
+`0x10000` after verifying the bootloader and partition layout. The Mac's USB
+bridge disappeared, and the operator observed the blue GPIO2 LED stay on
+after a charger-only cold boot. The exact original VM application was restored
+and verified. BLE passed smoke, and USB passed on retry after a HELLO timeout.
+
+## Standalone embedded VM build
+
+Use the same 22-byte HIGH module as the native build. Select a distinct
+firmware build directory so the baseline restore artifact stays available.
+
+```sh
+BVM_ESP32_EMBEDDED_MODULE="$PWD/python-high.bvm" \
+  bash build-firmware.sh firmware-embedded-high
+```
+
+The build admits a finite GPIO2 write and stages its canonical bytes unchanged.
+The VM runs it once before the firmware services inbound transport requests.
+The checked app contained one exact copy of the selected module at app offset
+`0x1CD40`, and its bootloader, partitions and boot app bytes matched the
+restored VM build. Build controls refused both Blink and a finite write to GPIO4.
+A separate default build contained no embedded module. The embedded VM image
+has completed the build and layout gate. Its physical cold boot is pending.

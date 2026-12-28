@@ -12,6 +12,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-eject"
+version = "0.1.0"
+dependencies = [
+ "board-vm-host",
+ "board-vm-ir",
+ "board-vm-protocol",
+]
+
+[[package]]
 name = "board-vm-esp32"
 version = "0.1.0"
 dependencies = [
@@ -25,8 +34,10 @@ name = "board-vm-esp32-dual-link-bench"
 version = "0.1.0"
 dependencies = [
  "board-vm-device",
+ "board-vm-eject",
  "board-vm-esp32",
  "board-vm-esp32-firmware",
+ "board-vm-ir",
  "board-vm-runtime",
 ]
 
@@ -37,6 +48,14 @@ dependencies = [
  "board-vm-device",
  "board-vm-esp32",
  "board-vm-runtime",
+]
+
+[[package]]
+name = "board-vm-host"
+version = "0.1.0"
+dependencies = [
+ "board-vm-ir",
+ "board-vm-protocol",
 ]
 
 [[package]]

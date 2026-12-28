@@ -115,6 +115,28 @@ unsafe extern "C" fn bench_vm_init(runtime_id: *const u8, len: usize, nonce: u32
         ble: esp32_endpoint(Wire(BLE)),
         was_running: false,
     });
+
+    #[cfg(feature = "embedded-boot")]
+    if let Some(server) = (&mut *(&raw mut SERVER)).as_mut() {
+        run_embedded_boot(server);
+    }
+}
+
+#[cfg(feature = "embedded-boot")]
+fn run_embedded_boot(server: &mut Server) {
+    use board_vm_ir::parse_module;
+    use board_vm_runtime::RunStatus;
+
+    static MODULE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/embedded-module.bvm"));
+    // Keep the module as data supplied to the runtime in the optimized image.
+    let module = parse_module(core::hint::black_box(MODULE)).expect("validated embedded module");
+    let report = server
+        .device
+        .runtime_mut()
+        .run_module(&module, 64)
+        .expect("embedded GPIO execution");
+    assert_eq!(report.status, RunStatus::Halted);
+    assert_eq!(report.open_handles, 0);
 }
 
 #[no_mangle]

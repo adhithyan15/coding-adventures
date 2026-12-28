@@ -7,11 +7,18 @@ publish = false
 [lib]
 crate-type = ["staticlib"]
 
+[features]
+embedded-boot = ["dep:board-vm-eject", "dep:board-vm-ir"]
+
 [dependencies]
 board-vm-device = { path = "../../../packages/rust/board-vm-device" }
 board-vm-esp32 = { path = "../../../packages/rust/board-vm-esp32" }
 board-vm-esp32-firmware = { path = "../../../packages/rust/board-vm-esp32-firmware" }
+board-vm-ir = { path = "../../../packages/rust/board-vm-ir", optional = true }
 board-vm-runtime = { path = "../../../packages/rust/board-vm-runtime" }
+
+[build-dependencies]
+board-vm-eject = { path = "../../../packages/rust/board-vm-eject", optional = true }
 
 [profile.release]
 opt-level = "s"
