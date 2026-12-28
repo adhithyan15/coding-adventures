@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -314,6 +315,30 @@ def _public_generators_confine_and_atomically_replace_fixed_outputs(_ctx):
             write_report(output_dir)
         assert report_path.read_bytes() == before
         assert not list(output_dir.rglob("*.tmp-*"))
+
+    with tempfile.TemporaryDirectory() as temporary:
+        output_dir = Path(temporary) / "experiment"
+        output_dir.mkdir()
+        occupied_temp = Path(temporary) / ".report.json.tmp-fixed"
+        occupied_temp.write_bytes(b"unowned temporary-name collision")
+        with (
+            mock.patch.object(
+                mach_experiment_io.secrets, "token_hex", return_value="fixed"
+            ),
+            raises(FileExistsError),
+        ):
+            mach_experiment_io.atomic_write_beneath(
+                Path(temporary), "report.json", b"replacement"
+            )
+        assert occupied_temp.read_bytes() == b"unowned temporary-name collision"
+
+    with tempfile.TemporaryDirectory() as temporary:
+        output_dir = Path(temporary) / "experiment"
+        report_path, _, _ = write_report(output_dir)
+        report_path.unlink()
+        os.mkfifo(report_path)
+        with raises(ValueError):
+            read_experiment_report(output_dir)
     return PASS
 
 

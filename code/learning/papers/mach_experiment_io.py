@@ -10,7 +10,7 @@ from pathlib import Path
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", None)
 _DIRECTORY = getattr(os, "O_DIRECTORY", None)
 _DIRECTORY_FLAGS = os.O_RDONLY | (_DIRECTORY or 0) | (_NOFOLLOW or 0)
-_READ_FLAGS = os.O_RDONLY | (_NOFOLLOW or 0)
+_READ_FLAGS = os.O_RDONLY | os.O_NONBLOCK | (_NOFOLLOW or 0)
 _WRITE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | (_NOFOLLOW or 0)
 
 
@@ -105,6 +105,7 @@ def atomic_write_beneath(root: Path, relative: str | Path, data: bytes) -> None:
     parent_fd, leaf = _open_parent(root, relative, create=True)
     temporary = f".{leaf}.tmp-{secrets.token_hex(12)}"
     fd = -1
+    temporary_created = False
     try:
         try:
             existing = os.stat(leaf, dir_fd=parent_fd, follow_symlinks=False)
@@ -117,6 +118,7 @@ def atomic_write_beneath(root: Path, relative: str | Path, data: bytes) -> None:
                 )
         try:
             fd = os.open(temporary, _WRITE_FLAGS, 0o644, dir_fd=parent_fd)
+            temporary_created = True
             with os.fdopen(fd, "wb") as stream:
                 fd = -1
                 stream.write(data)
@@ -128,12 +130,14 @@ def atomic_write_beneath(root: Path, relative: str | Path, data: bytes) -> None:
                 src_dir_fd=parent_fd,
                 dst_dir_fd=parent_fd,
             )
+            temporary_created = False
         finally:
             if fd >= 0:
                 os.close(fd)
-            try:
-                os.unlink(temporary, dir_fd=parent_fd)
-            except FileNotFoundError:
-                pass
+            if temporary_created:
+                try:
+                    os.unlink(temporary, dir_fd=parent_fd)
+                except FileNotFoundError:
+                    pass
     finally:
         os.close(parent_fd)
