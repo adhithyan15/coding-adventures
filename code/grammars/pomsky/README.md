@@ -14,3 +14,12 @@ literal/positive-ASCII-set atoms for checked CPU lowering. It does not widen the
 P0a syntax-only pair. ASCII membership, strict range endpoints, global budgets
 and checked execution are semantic obligations of SAFEX27 §2.3, not grammar
 acceptance certificates. Native projections are checked against grammar-tools.
+
+The separate `pomsky-choice.tokens` / `pomsky-choice.grammar` pair is the opt-in
+P0d profile: recursive explicit groups, literal/set sequence and parenthesized
+choices. The Rust consumer regenerates `_choice_tokens.rs` and
+`_choice_grammar.rs` with grammar-tools and checks exact projection identity.
+Its independent `p0d-syntax.json` ledger binds selected upstream sources and
+authored nested/group/Unicode byte ranges. Equal positive arm widths, CR-data
+refusal, global budgets and checked VM admission are semantic consumer checks.
+The two earlier pairs and their consumer profiles remain unchanged.

@@ -153,3 +153,50 @@ and separately constructed checked-IR tests also cover UTF-8 spans, runtime
 budget results and typed aggregate refusals; owned controls expose wrong unions,
 range endpoints, CR rewriting, storage/stage faults and omitted shared limits.
 Qualification and evidence bindings are in [ASCII-SET-QUALIFICATION.md](ASCII-SET-QUALIFICATION.md).
+
+## Explicit fixed-width choices (P0d)
+
+```rust
+use safex_pomsky::{compile_choices, ChoiceOptions, Scope};
+let mut options = ChoiceOptions::default();
+options.cpu.scope = Scope::Search;
+let pattern = compile_choices("('é' | 'ab')", &options).unwrap();
+assert_eq!(pattern.find("λab🙂"), Ok(Some(2..4)));
+```
+
+`parse_choices`, `translate_choices` and `compile_choices` select
+`pomsky-v0.12.0-p0d-fixed-width-choice-cpu`. Plain grouped sequences and recursive
+parenthesized choices retain original UTF-8 source ranges. All arms at every
+nested choice must have equal positive **byte widths**; scalar counts may differ.
+The earlier `parse`, `translate`, `compile`, `Options` defaults and refusals stay
+unchanged. The new `ChoiceSyntax` is inert data; executable `ChoicePattern`
+construction always enters the checked VM with the caller's VM limits.
+
+The new profile refuses CR in decoded literal/class data, including the interior
+of a range. Comments and trivia keep their existing lexer behavior. Legacy
+literal emission and class CR behavior remain as specified above. Bare choices,
+empty arms/literals, variable-width choices, captures, names and repetition are
+outside this explicit profile.
+
+`ChoiceOptions.cpu` retains the source/class/work/IR-node/VM controls. Its choice
+defaults use shared parser rule depth 128; the hard ceiling is also 128.
+`ChoiceOptions.limits` separately bounds group depth (default 8, hard 16), arms
+per choice (16), total arm edges (256, hard 4,096), semantic nodes (4,096, hard
+65,536), semantic logical storage and candidate IR logical storage (each 1 MiB,
+hard 16 MiB). Tokens are guarded before recursive parsing. One ledger covers all
+branches, groups, classes and joins. Semantic child slots are priced/reserved
+before filling, and candidate node/edge/data storage is admitted before arena
+allocation. Earlier source/CST ownership has its own bounds; these logical
+ledgers do not measure allocator overhead or RSS.
+
+Only Boolean and selected full-span behavior is qualified. Structural group
+wrappers can affect VM optimization eligibility and program/workspace costs,
+so semantically equivalent IR need not have equal Usage. Exact resource-prefix
+controls use independently authored fixed IR shapes, retaining every core
+budget and typed refusal. The new profile does not alter SafeX source or snippet
+composition checks. The common reference fixtures are finite, independently
+frozen upstream/model observations; source rewriting, external execution and
+fallback are absent from this library.
+
+Exact source, reference, resource-control and source-line bindings are in
+[FIXED-WIDTH-CHOICE-QUALIFICATION.md](FIXED-WIDTH-CHOICE-QUALIFICATION.md).
