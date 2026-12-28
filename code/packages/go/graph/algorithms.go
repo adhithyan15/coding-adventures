@@ -94,6 +94,89 @@ func ConnectedComponents(g *Graph) [][]string {
 	return components
 }
 
+// ArticulationPoints returns the graph's cut vertices in lexical order. A
+// vertex is an articulation point when removing it (and its incident edges)
+// increases the number of connected components. Isolated vertices and
+// self-loops do not change the result. Traversal uses Tarjan's low-link
+// algorithm: O(V+E+A log A) for adjacency lists and O(V²+A log A) for
+// adjacency matrices, including the sort of A returned points. For adjacency
+// lists, map iteration order may vary, but it cannot affect the returned set.
+func ArticulationPoints(g *Graph) []string {
+	var nodes []string
+	if g.repr == AdjacencyList {
+		nodes = make([]string, 0, len(g.adj))
+		for node := range g.adj {
+			nodes = append(nodes, node)
+		}
+	} else {
+		nodes = g.nodeList
+	}
+	discovery := make(map[string]int, len(nodes))
+	low := make(map[string]int, len(nodes))
+	parent := make(map[string]string, len(nodes))
+	children := make(map[string]int, len(nodes))
+	points := make(map[string]bool)
+	time := 0
+
+	var visit func(string)
+	visit = func(node string) {
+		time++
+		discovery[node] = time
+		low[node] = time
+
+		var neighbors []string
+		if g.repr == AdjacencyList {
+			neighbors = make([]string, 0, len(g.adj[node]))
+			for neighbor := range g.adj[node] {
+				neighbors = append(neighbors, neighbor)
+			}
+		} else {
+			index := g.nodeIndex[node]
+			neighbors = make([]string, 0)
+			for col, weight := range g.matrix[index] {
+				if weight != 0 {
+					neighbors = append(neighbors, g.nodeList[col])
+				}
+			}
+		}
+
+		for _, neighbor := range neighbors {
+			if _, seen := discovery[neighbor]; !seen {
+				parent[neighbor] = node
+				children[node]++
+				visit(neighbor)
+				if low[neighbor] < low[node] {
+					low[node] = low[neighbor]
+				}
+				if _, hasParent := parent[node]; hasParent && low[neighbor] >= discovery[node] {
+					points[node] = true
+				}
+			} else if p, hasParent := parent[node]; !hasParent || neighbor != p {
+				if discovery[neighbor] < low[node] {
+					low[node] = discovery[neighbor]
+				}
+			}
+		}
+	}
+
+	for _, node := range nodes {
+		if _, seen := discovery[node]; seen {
+			continue
+		}
+		visit(node)
+		if children[node] > 1 {
+			points[node] = true
+		}
+	}
+
+	result := make([]string, 0, len(points))
+	for node := range points {
+		result = append(result, node)
+	}
+	sort.Strings(result)
+	return result
+}
+
 // Bridges returns the undirected edges whose removal increases the number of
 // connected components. The result is ordered lexicographically by Left, then
 // Right, and each edge retains its stored weight. The graph representations
@@ -151,6 +234,7 @@ func Bridges(g *Graph) []WeightedEdge {
 	})
 	return bridges
 }
+
 
 func HasCycle(g *Graph) bool {
 	visited := map[string]bool{}
