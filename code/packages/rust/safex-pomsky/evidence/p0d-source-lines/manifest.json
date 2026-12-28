@@ -1,0 +1,342 @@
+{
+  "scope": "One isolated instrumented native unit binary; full source-file LLVM metrics and distinct unique annotated rows. Includes owned cfg(test) hooks and lib.rs inline unit bodies; separate tests.rs/integration files excluded from source selection. No branch coverage, pure-production, performance, proof, transitive certificate or portable clean-build claim.",
+  "source_commit": "8ddc184e0ec0b2176f34145dffcb396c5c05075c",
+  "source_tree": "9bb7234136550020b92d6fba6f7ea0e5b0b6ae8e",
+  "production_review_commit": "c2c65eb2556c08951c16ba50fb7f92c437690cb8",
+  "binary": {
+    "path": "/workspace/safex-work/pomsky-p0d/coverage-unit-r2/native-unit-34f76380f9022d0a92621ac2492e58b9adbe21821440d19b3c430f83392710d2",
+    "bytes": 11718616,
+    "sha256": "34f76380f9022d0a92621ac2492e58b9adbe21821440d19b3c430f83392710d2"
+  },
+  "cargo_profile": {
+    "opt_level": "2",
+    "debuginfo": 0,
+    "debug_assertions": true,
+    "overflow_checks": true,
+    "test": true
+  },
+  "raw_profiles": [
+    {
+      "path": "/workspace/safex-work/pomsky-p0d/coverage-unit-r2/unit-profiles/14706419650422534392_0-179457.profraw",
+      "bytes": 494992,
+      "sha256": "907579a53553a8f9b1c421735e4b75aea5c68360b9810601fd375dfb7cb4dc30"
+    }
+  ],
+  "merged_profile": {
+    "path": "/workspace/safex-work/pomsky-p0d/coverage-unit-r2/merged.profdata",
+    "bytes": 277360,
+    "sha256": "1dba20d80a175b83fd8f1d654d22f52c482328ec118ee9dc908e9a31b6df7604"
+  },
+  "full_export_local": {
+    "path": "/workspace/safex-work/pomsky-p0d/coverage-unit-r2/export-full.json",
+    "bytes": 4889140,
+    "sha256": "b99dcf268b5fecaf361dbe37a97dc2c82975e7f53ae98dbb9536f7b18c49812b"
+  },
+  "tools": [
+    {
+      "path": "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+      "bytes": 619728,
+      "sha256": "2ae5513ef078b9f600ca1f7746e8e83569b2a80aadf270beef1a04b62798a946"
+    },
+    {
+      "path": "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-profdata",
+      "bytes": 630592,
+      "sha256": "162d90416d74dcb4a346d593f23a87fa0aac9284968e65853223dee6b3c3e638"
+    }
+  ],
+  "sources": [
+    {
+      "path": "code/packages/rust/safex-pomsky/src/_choice_grammar.rs",
+      "sha256": "2930062c648ee4cbe0e2faeedd49bd2d911cd7773fd0adc33dd3e8ef1db78127"
+    },
+    {
+      "path": "code/packages/rust/safex-pomsky/src/_choice_tokens.rs",
+      "sha256": "d8883b05fae852d252330eae6e78413f93a9a655a5349ee676497131330fa125"
+    },
+    {
+      "path": "code/packages/rust/safex-pomsky/src/_cpu_grammar.rs",
+      "sha256": "fe3fdce2e152db5d3da142d5fcbdd28c468dab4c5b4dada7953f8b323ebb6bfb"
+    },
+    {
+      "path": "code/packages/rust/safex-pomsky/src/_cpu_tokens.rs",
+      "sha256": "06efde6974b3e44dc62bc09d268a91cda417e7086004a40c4757574a3c035e35"
+    },
+    {
+      "path": "code/packages/rust/safex-pomsky/src/_grammar.rs",
+      "sha256": "7713a6887eaee9dbd5dc264e951d2083aaadb5b03314eef0c7dd8f85a0cc4f28"
+    },
+    {
+      "path": "code/packages/rust/safex-pomsky/src/_tokens.rs",
+      "sha256": "b15bec1968d71593b53f8f08b2339cf7201550c51a1cf0e789f25a9824154e21"
+    },
+    {
+      "path": "code/packages/rust/safex-pomsky/src/choices/tests.rs",
+      "sha256": "64e391d55576f329a8023696d7d93c0dee30fc1448d0f30791c28812a2839286"
+    },
+    {
+      "path": "code/packages/rust/safex-pomsky/src/choices.rs",
+      "sha256": "018a5358bd03735ffb98da214d28a56e249d9b11ee7897020953325ef656ec1f"
+    },
+    {
+      "path": "code/packages/rust/safex-pomsky/src/classes/tests.rs",
+      "sha256": "b752db2394a7dbba079150e8556f256b104c5f0dcea7438cfd3ef38c4595999a"
+    },
+    {
+      "path": "code/packages/rust/safex-pomsky/src/classes.rs",
+      "sha256": "537ef1505feb21672befd63e81c50e7435d3896371f09c07c744dc41701f8c89"
+    },
+    {
+      "path": "code/packages/rust/safex-pomsky/src/cpu/tests.rs",
+      "sha256": "95302cbbccbc0d1dfe07d8975cb676057b5ff773ab6519c34b1f057c048eed63"
+    },
+    {
+      "path": "code/packages/rust/safex-pomsky/src/cpu.rs",
+      "sha256": "df3995dec1af6f5375f88adc668a0238c2e09bb1434a226db831f541fff09dd7"
+    },
+    {
+      "path": "code/packages/rust/safex-pomsky/src/lib.rs",
+      "sha256": "a92398b3f70387dfff7b78d81a95db5a2e276eb1f157133700f724ebec7099bd"
+    }
+  ],
+  "commands": {
+    "export-full.json": [
+      "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+      "export",
+      "/workspace/safex-work/pomsky-p0d/coverage-unit-r2/native-unit-34f76380f9022d0a92621ac2492e58b9adbe21821440d19b3c430f83392710d2",
+      "-instr-profile=/workspace/safex-work/pomsky-p0d/coverage-unit-r2/merged.profdata",
+      "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/src/lib.rs",
+      "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/src/cpu.rs",
+      "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/src/classes.rs",
+      "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/src/choices.rs"
+    ],
+    "export-summary.json": [
+      "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+      "export",
+      "--summary-only",
+      "/workspace/safex-work/pomsky-p0d/coverage-unit-r2/native-unit-34f76380f9022d0a92621ac2492e58b9adbe21821440d19b3c430f83392710d2",
+      "-instr-profile=/workspace/safex-work/pomsky-p0d/coverage-unit-r2/merged.profdata",
+      "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/src/lib.rs",
+      "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/src/cpu.rs",
+      "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/src/classes.rs",
+      "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/src/choices.rs"
+    ],
+    "report.txt": [
+      "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+      "report",
+      "/workspace/safex-work/pomsky-p0d/coverage-unit-r2/native-unit-34f76380f9022d0a92621ac2492e58b9adbe21821440d19b3c430f83392710d2",
+      "-instr-profile=/workspace/safex-work/pomsky-p0d/coverage-unit-r2/merged.profdata",
+      "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/src/lib.rs",
+      "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/src/cpu.rs",
+      "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/src/classes.rs",
+      "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/src/choices.rs"
+    ],
+    "lib-lines.txt": [
+      "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+      "show",
+      "/workspace/safex-work/pomsky-p0d/coverage-unit-r2/native-unit-34f76380f9022d0a92621ac2492e58b9adbe21821440d19b3c430f83392710d2",
+      "-instr-profile=/workspace/safex-work/pomsky-p0d/coverage-unit-r2/merged.profdata",
+      "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/src/lib.rs"
+    ],
+    "cpu-lines.txt": [
+      "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+      "show",
+      "/workspace/safex-work/pomsky-p0d/coverage-unit-r2/native-unit-34f76380f9022d0a92621ac2492e58b9adbe21821440d19b3c430f83392710d2",
+      "-instr-profile=/workspace/safex-work/pomsky-p0d/coverage-unit-r2/merged.profdata",
+      "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/src/cpu.rs"
+    ],
+    "classes-lines.txt": [
+      "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+      "show",
+      "/workspace/safex-work/pomsky-p0d/coverage-unit-r2/native-unit-34f76380f9022d0a92621ac2492e58b9adbe21821440d19b3c430f83392710d2",
+      "-instr-profile=/workspace/safex-work/pomsky-p0d/coverage-unit-r2/merged.profdata",
+      "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/src/classes.rs"
+    ],
+    "choices-lines.txt": [
+      "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+      "show",
+      "/workspace/safex-work/pomsky-p0d/coverage-unit-r2/native-unit-34f76380f9022d0a92621ac2492e58b9adbe21821440d19b3c430f83392710d2",
+      "-instr-profile=/workspace/safex-work/pomsky-p0d/coverage-unit-r2/merged.profdata",
+      "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/src/choices.rs"
+    ]
+  },
+  "unit_run_log": {
+    "path": "/workspace/safex-work/pomsky-p0d/coverage-unit-r2-run.log",
+    "bytes": 3107,
+    "sha256": "f83dfb8ce68a21802b3033658017cce2dc7dc8ec04be82959839418fd1b5777b"
+  },
+  "build_log": {
+    "path": "/workspace/safex-work/pomsky-p0d/coverage-unit-r2-build.log",
+    "bytes": 23518,
+    "sha256": "f58de917c3d2f34057859641e5b6429028dbfa6684dfa4639503a0424ed27f4d"
+  },
+  "build_status": {
+    "command": [
+      "/workspace/task-tools/cargo/bin/cargo",
+      "test",
+      "--locked",
+      "--manifest-path",
+      "code/packages/rust/Cargo.toml",
+      "-p",
+      "safex-pomsky",
+      "--lib",
+      "--no-run",
+      "--message-format=json",
+      "--config",
+      "profile.test.package.safex-pomsky.opt-level=2",
+      "--config",
+      "profile.test.package.safex-pomsky.debug-assertions=true",
+      "--config",
+      "profile.test.package.safex-pomsky.overflow-checks=true"
+    ],
+    "exit_status": 0,
+    "configured_disk_floor_bytes": 1107296256,
+    "disk_floor_refused": false,
+    "free_before_bytes": 1204527104,
+    "free_after_bytes": 1204486144,
+    "environment": {
+      "CARGO_TARGET_DIR": "/workspace/safex-work/target-pomsky-p0d",
+      "CARGO_INCREMENTAL": "0",
+      "CARGO_BUILD_JOBS": "1",
+      "CARGO_PROFILE_DEV_DEBUG": "0",
+      "CARGO_PROFILE_TEST_DEBUG": "0",
+      "RUSTFLAGS": "-C instrument-coverage",
+      "LLVM_PROFILE_FILE": "/workspace/safex-work/pomsky-p0d/coverage-unit-r2/build-profiles/%m-%p.profraw"
+    },
+    "scope": "No benchmarks/timing claims. Supervisor terminates only its own child process group at disk floor."
+  },
+  "run_status": {
+    "command": [
+      "/workspace/safex-work/pomsky-p0d/coverage-unit-r2/native-unit-34f76380f9022d0a92621ac2492e58b9adbe21821440d19b3c430f83392710d2"
+    ],
+    "exit_status": 0,
+    "configured_disk_floor_bytes": 1107296256,
+    "disk_floor_refused": false,
+    "free_before_bytes": 1192726528,
+    "free_after_bytes": 1192226816,
+    "environment": {
+      "CARGO_TARGET_DIR": "/workspace/safex-work/target-pomsky-p0d",
+      "CARGO_INCREMENTAL": "0",
+      "CARGO_BUILD_JOBS": "1",
+      "CARGO_PROFILE_DEV_DEBUG": "0",
+      "CARGO_PROFILE_TEST_DEBUG": "0",
+      "RUSTFLAGS": "-C instrument-coverage",
+      "LLVM_PROFILE_FILE": "/workspace/safex-work/pomsky-p0d/coverage-unit-r2/unit-profiles/%m-%p.profraw"
+    },
+    "scope": "No benchmarks/timing claims. Supervisor terminates only its own child process group at disk floor."
+  },
+  "collector_source": {
+    "path": "/workspace/safex-work/pomsky-p0d/collect-unit-lines-r2.py",
+    "bytes": 4804,
+    "sha256": "909889d58faf970dcc31534e81255711ca9c8caa74c68171c6259655b1ed62e9"
+  },
+  "files": {
+    "choices-lines.txt.gz": {
+      "path": "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/evidence/p0d-source-lines/choices-lines.txt.gz",
+      "bytes": 12685,
+      "sha256": "fe8dad9e875850ccd624937802773be3d443544877d39ae93bd3f1c5f78dcc08"
+    },
+    "choices-lines.txt.stderr": {
+      "path": "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/evidence/p0d-source-lines/choices-lines.txt.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "choices-regions.json.gz": {
+      "path": "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/evidence/p0d-source-lines/choices-regions.json.gz",
+      "bytes": 17024,
+      "sha256": "fb92ba89cbc803f9b4e9d0b13a3560c6e6d267cbc30b76adb27f7e7f5a56f4e0"
+    },
+    "classes-lines.txt.gz": {
+      "path": "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/evidence/p0d-source-lines/classes-lines.txt.gz",
+      "bytes": 5855,
+      "sha256": "e640a88c7a99cd4f085b93ef9843ff59c9e76960c87521cfd13adb4071a7b09a"
+    },
+    "classes-lines.txt.stderr": {
+      "path": "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/evidence/p0d-source-lines/classes-lines.txt.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "classes-regions.json.gz": {
+      "path": "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/evidence/p0d-source-lines/classes-regions.json.gz",
+      "bytes": 7505,
+      "sha256": "a89644e838b6710ed4fcf8582a41167e2af274362ee8b5e380f2fe66cb5d8190"
+    },
+    "cpu-lines.txt.gz": {
+      "path": "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/evidence/p0d-source-lines/cpu-lines.txt.gz",
+      "bytes": 5250,
+      "sha256": "d47685c9f76d7d41356b9838089ce3858308753154edf8b6bafa5ad3541d1424"
+    },
+    "cpu-lines.txt.stderr": {
+      "path": "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/evidence/p0d-source-lines/cpu-lines.txt.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "cpu-regions.json.gz": {
+      "path": "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/evidence/p0d-source-lines/cpu-regions.json.gz",
+      "bytes": 5285,
+      "sha256": "97602c327c7c0009aade47e4d7e1eebb42fc1275ce0ebd2205dcc6e88f4b42fb"
+    },
+    "export-full.json.stderr": {
+      "path": "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/evidence/p0d-source-lines/export-full.json.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "export-summary.json.gz": {
+      "path": "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/evidence/p0d-source-lines/export-summary.json.gz",
+      "bytes": 595,
+      "sha256": "db8b47b0dc350b47637bf4d695fe217d2de6454bc0c708f31bae35cbae8daa80"
+    },
+    "export-summary.json.stderr": {
+      "path": "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/evidence/p0d-source-lines/export-summary.json.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "lib-lines.txt.gz": {
+      "path": "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/evidence/p0d-source-lines/lib-lines.txt.gz",
+      "bytes": 8857,
+      "sha256": "abb1d45869b46c8bbbc99e1c2b50e9e68b6c41e8b55c1f808b8967dcb81a700c"
+    },
+    "lib-lines.txt.stderr": {
+      "path": "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/evidence/p0d-source-lines/lib-lines.txt.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "lib-regions.json.gz": {
+      "path": "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/evidence/p0d-source-lines/lib-regions.json.gz",
+      "bytes": 9132,
+      "sha256": "abdc3a6e5fd1753d7be650ede2e6f47b0a19767560131483e5aabe384c643076"
+    },
+    "line-metrics.json": {
+      "path": "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/evidence/p0d-source-lines/line-metrics.json",
+      "bytes": 3457,
+      "sha256": "8f158d929d889c5b5d8b32837a7d70e978bb7ae0d09e36777e53ba341a1254b2"
+    },
+    "report.txt.gz": {
+      "path": "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/evidence/p0d-source-lines/report.txt.gz",
+      "bytes": 311,
+      "sha256": "ee68aa4929af1716172d49f1dcf313552c8156c5343cf249ca8ec68f1e4efc68"
+    },
+    "report.txt.stderr": {
+      "path": "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/evidence/p0d-source-lines/report.txt.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "unit-tests.log.gz": {
+      "path": "/workspace/coding-adventures/.codex/worktrees/safex-simd-specs/code/packages/rust/safex-pomsky/evidence/p0d-source-lines/unit-tests.log.gz",
+      "bytes": 1131,
+      "sha256": "8ef349f5e91d666c85364f8d932cfd6bea4e1b9296462479ebf6032010f43046"
+    }
+  },
+  "manifest_finalization": {
+    "scope": "Reporting-only exclusion of previous self-entry. Frozen native/raw profile/source, LLVM counters and reports unchanged; no native/LLVM rerun.",
+    "prior_manifest": {
+      "path": "/workspace/safex-work/pomsky-p0d/coverage-unit-r2/collector-produced-v1-manifest.json",
+      "bytes": 17722,
+      "sha256": "57449f2749c017fbc414c333aa851af28f11990c076b1c708d9cebba66ff8105"
+    },
+    "finalizer_source": {
+      "path": "/workspace/safex-work/pomsky-p0d/finalize-unit-manifest.py",
+      "bytes": 1368,
+      "sha256": "cce74c284c44fa502cc18d4e6e4b5bd0d1adc1c359674a3500be19ed835c5382"
+    }
+  }
+}

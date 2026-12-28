@@ -8,7 +8,7 @@
   Measured 2026-09-16 UTC against the NASA Glenn Research Center K-12 "State of Matter" page at the `locator`,
   tags removed without inserting a space, only ASCII whitespace collapsed. This is a text measurement, not a
   byte-provenance check — see the ceiling note below.
-  - The envelope and all three row spans occur **exactly once** on the page and **zero** times against a real
+  - The envelope and all three row spans occur **exactly once** in the page's tag-stripped text and **zero** times against a real
     404 control on the same host.
   - Every shipped span is **pure ASCII**; the page carries no non-ASCII on any line this table quotes.
   - Each row span names its own state and states the container behaviour its atom compresses.

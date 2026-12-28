@@ -30,11 +30,12 @@
 %     ? scientific_method_step(step_4, $A)   % design_the_experiment
 %
 % This is a native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
-% relation `scientific_method_step(step, action)` carrying the citation, so
-% the lookup above is the ordinary SLD binding query — the engine returns the
-% action WITH its source, on the CPU, with zero model calls, and abstains on
-% a step number the source does not define (see below). The query also runs
-% BACKWARD — bind the action and recall which step performs it:
+% relation `scientific_method_step(step, action)` carrying the provenance that
+% row states in its own `{ … }` block, and the envelope's for whatever the row
+% does not state, so the lookup above is the ordinary SLD binding query — the
+% engine returns the action WITH its source, on the CPU, with zero model calls,
+% and abstains on a step number the source does not define (see below). The
+% query also runs BACKWARD — bind the action and recall which step performs it:
 %
 %     ? scientific_method_step($S, analyze_the_data)   % step_6
 %

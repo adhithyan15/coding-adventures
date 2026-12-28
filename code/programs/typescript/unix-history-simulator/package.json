@@ -15,7 +15,7 @@
   },
   "license": "MIT",
   "devDependencies": {
-    "jsdom": "^25.0.1",
+    "jsdom": "^31.1.0",
     "typescript": "~5.9.3",
     "vite": "^8.0.0",
     "vitest": "4.1.11"

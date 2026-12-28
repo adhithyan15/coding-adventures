@@ -4627,6 +4627,38 @@ fn valid_struct_new_new_default_get_get_s_get_u_set() {
     );
 }
 
+// The GC spec's rule for `struct.get_sx? x y`: the sign suffix is present
+// IFF field y is packed (`i8`/`i16`). V8 enforces it, and it is what caught
+// this repo emitting `struct.set` as 0xFB 0x04, the number of `struct.get_u`:
+// a "set" of an `anyref` field decoded as a `get_u` of a non-packed field.
+
+#[test]
+fn invalid_struct_get_u_on_a_non_packed_field_is_rejected() {
+    assert_invalid(
+        r#"(module
+             (type $s (struct (field (mut anyref))))
+             (func (param $v (ref $s)) (result anyref) (struct.get_u $s 0 (local.get $v))))"#,
+    );
+}
+
+#[test]
+fn invalid_struct_get_s_on_a_non_packed_field_is_rejected() {
+    assert_invalid(
+        r#"(module
+             (type $s (struct (field i32)))
+             (func (param $v (ref $s)) (result i32) (struct.get_s $s 0 (local.get $v))))"#,
+    );
+}
+
+#[test]
+fn invalid_plain_struct_get_on_a_packed_field_is_rejected() {
+    assert_invalid(
+        r#"(module
+             (type $s (struct (field i8)))
+             (func (param $v (ref $s)) (result i32) (struct.get $s 0 (local.get $v))))"#,
+    );
+}
+
 #[test]
 fn invalid_struct_set_on_an_immutable_field_is_rejected() {
     assert_invalid(

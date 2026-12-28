@@ -14,6 +14,7 @@ import {
   compileParserGrammar,
   crossValidate,
   MAX_RELEX_FROM,
+  MAX_RELEX_PAIRS,
   MAX_RELEX_RULES,
   parseParserGrammar,
   parseTokenGrammar,
@@ -139,6 +140,21 @@ describe("parsing the relex: section", () => {
 
     expect(() => parseParserGrammar(`relex:\n  X from ${"Y".repeat(5000)} in mode m\n${RULES}`))
       .toThrow(/longer than 4096 characters/);
+  });
+
+  it("caps the (target, from) pairs of a section at MAX_RELEX_PAIRS", () => {
+    // 64 rules of 64 sources is exactly the cap; one more pair is over it.
+    const sources = Array.from({ length: MAX_RELEX_FROM }, (_, i) => `T${i}`).join(" | ");
+    const atCap = Array.from(
+      { length: MAX_RELEX_PAIRS / MAX_RELEX_FROM },
+      (_, i) => `  X${i} from ${sources} in mode m`,
+    );
+    expect(parseParserGrammar(`relex:\n${atCap.join("\n")}\n${RULES}`).relex).toHaveLength(
+      MAX_RELEX_PAIRS / MAX_RELEX_FROM,
+    );
+    const over = [...atCap, "  Z from T0 in mode m"];
+    expect(() => parseParserGrammar(`relex:\n${over.join("\n")}\n${RULES}`))
+      .toThrow(`Line ${MAX_RELEX_PAIRS / MAX_RELEX_FROM + 2}: Too many relex (target, from) pairs (max 4096)`);
   });
 });
 

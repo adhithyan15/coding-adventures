@@ -923,6 +923,45 @@ func jobGates(reg *Registry) []string {
 	return ids
 }
 
+// Native optional build-tool lanes must stay independent from the neutral
+// corpus selector. A change to one port runs only that port; shared corpus
+// inputs run the neutral validator without waking every optional adapter.
+func TestBuildToolPortConformanceSelectorsStayIndependent(t *testing.T) {
+	reg := loadRealRegistry(t)
+	const neutral = "contracts-build-tool-conformance"
+	ports := []string{
+		"contracts-build-tool-java-conformance",
+		"contracts-build-tool-kotlin-conformance",
+		"contracts-build-tool-dart-conformance",
+	}
+
+	assertSelection := func(name string, affected map[string]bool, changed []string, wantNeutral bool, wantPorts ...string) {
+		t.Helper()
+		got := mustEvaluate(t, reg, affected, changed, false)
+		if got[neutral] != wantNeutral {
+			t.Errorf("%s: neutral conformance = %t, want %t", name, got[neutral], wantNeutral)
+		}
+		want := map[string]bool{}
+		for _, id := range wantPorts {
+			want[id] = true
+		}
+		for _, id := range ports {
+			if got[id] != want[id] {
+				t.Errorf("%s: %s = %t, want %t", name, id, got[id], want[id])
+			}
+		}
+	}
+
+	assertSelection("unrelated change", map[string]bool{"python/unrelated": true}, []string{"code/packages/python/unrelated/x.py"}, false)
+	assertSelection("Java package", map[string]bool{"java/programs/build-tool": true}, []string{"code/programs/java/build-tool/src/Main.java"}, false, ports[0])
+	assertSelection("Kotlin package", map[string]bool{"kotlin/programs/build-tool": true}, []string{"code/programs/kotlin/build-tool/src/Main.kt"}, false, ports[1])
+	assertSelection("Dart package", map[string]bool{"dart/programs/build-tool": true}, []string{"code/programs/dart/build-tool/lib/build_tool.dart"}, false, ports[2])
+	assertSelection("Go remains the primary builder", map[string]bool{"go/programs/build-tool": true}, []string{"code/programs/go/build-tool/internal/plan/plan.go"}, true)
+	assertSelection("shared fixture", map[string]bool{}, []string{"code/specs/fixtures/build-tool-v1/cases/graph-empty.json"}, true)
+	assertSelection("shared runner", map[string]bool{}, []string{"code/scripts/build_tool_conformance.py"}, true)
+	assertSelection("near path", map[string]bool{}, []string{"code/programs/java/build-tooling/src/Main.java"}, false)
+}
+
 // TestHumanLanguagesChangeSkipsEveryJobGate is the case that motivated this
 // package: a curriculum pull request should not run a Ruby grammar regeneration
 // or six-language crypto conformance.
@@ -1079,19 +1118,18 @@ func TestUnicodeGeneratorChangeFiresAllSixUnicodeGates(t *testing.T) {
 	}
 }
 
-// The macOS and Windows build legs run only on pull requests -- main builds
-// from ubuntu shards -- so trimming a leg has no main-merge safety net. Both
-// legs carry suites gated on runner.os alone, with no toolchain flag, and these
-// gates are what keep them from disappearing on the very change that touches
-// the code they cover.
-func TestContainmentChangeKeepsBothOSLegs(t *testing.T) {
+// The Windows build leg runs only on pull requests -- main builds from ubuntu
+// shards -- so trimming it has no main-merge safety net. It carries suites
+// gated on runner.os alone, with no toolchain flag, and this gate is what keeps
+// the leg from disappearing on the very change that touches the code it covers.
+// (macOS has no pull-request leg at all: its suites run in the daily cross-OS
+// build, so no gate may summon one -- see TestNoGateSummonsAMacOSLeg.)
+func TestContainmentChangeKeepsWindowsLeg(t *testing.T) {
 	reg := loadRealRegistry(t)
 	got := mustEvaluate(t, reg, map[string]bool{}, []string{"code/scripts/adj_stdlib_provenance.py"}, false)
 
-	for _, id := range []string{"build-macos-os-suites", "build-windows-os-suites"} {
-		if !got[id] {
-			t.Errorf("gate %q must fire when ADJ containment code changes", id)
-		}
+	if !got["build-windows-os-suites"] {
+		t.Error("gate build-windows-os-suites must fire when ADJ containment code changes")
 	}
 }
 
@@ -1101,9 +1139,6 @@ func TestMSVCBootstrapChangeKeepsWindowsLeg(t *testing.T) {
 
 	if !got["build-windows-os-suites"] {
 		t.Error("build-windows-os-suites must fire when the MSVC bootstrap changes")
-	}
-	if got["build-macos-os-suites"] {
-		t.Error("build-macos-os-suites should not fire on an MSVC-only change")
 	}
 }
 

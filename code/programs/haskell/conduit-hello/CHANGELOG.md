@@ -12,6 +12,12 @@
 
 ### Fixed
 
+- `tools\run-tests.ps1` also drops every Cygwin directory (one holding
+  `cygwin1.dll`) from the Cabal process's PATH. CI's OCaml bootstrap puts
+  opam's Cygwin `bin` on PATH for every later step, and Cygwin's `sh.exe`
+  misreads the MSYS-style `/D/a/...` paths Cabal gives configure scripts.
+  The MSYS `sh` from Git for Windows (or GHCup's MSYS2) is used instead.
+
 - The Darwin BUILD now runs Cabal with the Command Line Tools developer dir
   (`DEVELOPER_DIR=/Library/Developer/CommandLineTools`), so GHC 9.4.8's CLT SDK
   sysroot gets the matching linker on macOS CI with Command Line Tools 27.

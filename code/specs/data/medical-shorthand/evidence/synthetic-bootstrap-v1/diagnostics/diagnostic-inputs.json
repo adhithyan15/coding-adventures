@@ -1,0 +1,230 @@
+[
+  {
+    "id": "original_known_demo",
+    "text": "adult; on MTX qwk; Bactrim?",
+    "reference_items": [
+      {
+        "quote": "adult",
+        "kind": "fact",
+        "subject": "patient",
+        "predicate": "demographic",
+        "value": "adult",
+        "polarity": "affirmed",
+        "certainty": "certain",
+        "time": "current"
+      },
+      {
+        "quote": "on MTX qwk",
+        "kind": "fact",
+        "subject": "patient",
+        "predicate": "medication",
+        "value": "methotrexate",
+        "polarity": "affirmed",
+        "certainty": "certain",
+        "time": "current"
+      },
+      {
+        "quote": "Bactrim?",
+        "kind": "query",
+        "subject": "patient",
+        "predicate": "medication",
+        "value": "trimethoprim_sulfamethoxazole",
+        "polarity": "unknown",
+        "certainty": "unknown",
+        "time": "unspecified"
+      }
+    ],
+    "status": "assistant_authored_fixed_diagnostic_not_independent_benchmark",
+    "prior_exposure": true
+  },
+  {
+    "id": "current_medication",
+    "text": "adult; on MTX; Bactrim?",
+    "reference_items": [
+      {
+        "quote": "adult",
+        "kind": "fact",
+        "subject": "patient",
+        "predicate": "demographic",
+        "value": "adult",
+        "polarity": "affirmed",
+        "certainty": "certain",
+        "time": "current"
+      },
+      {
+        "quote": "on MTX",
+        "kind": "fact",
+        "subject": "patient",
+        "predicate": "medication",
+        "value": "methotrexate",
+        "polarity": "affirmed",
+        "certainty": "certain",
+        "time": "current"
+      },
+      {
+        "quote": "Bactrim?",
+        "kind": "query",
+        "subject": "patient",
+        "predicate": "medication",
+        "value": "trimethoprim_sulfamethoxazole",
+        "polarity": "unknown",
+        "certainty": "unknown",
+        "time": "unspecified"
+      }
+    ],
+    "status": "assistant_authored_fixed_diagnostic_not_independent_benchmark",
+    "prior_exposure": false
+  },
+  {
+    "id": "denied_medication",
+    "text": "adult; not on MTX; Bactrim?",
+    "reference_items": [
+      {
+        "quote": "adult",
+        "kind": "fact",
+        "subject": "patient",
+        "predicate": "demographic",
+        "value": "adult",
+        "polarity": "affirmed",
+        "certainty": "certain",
+        "time": "current"
+      },
+      {
+        "quote": "not on MTX",
+        "kind": "fact",
+        "subject": "patient",
+        "predicate": "medication",
+        "value": "methotrexate",
+        "polarity": "denied",
+        "certainty": "certain",
+        "time": "current"
+      },
+      {
+        "quote": "Bactrim?",
+        "kind": "query",
+        "subject": "patient",
+        "predicate": "medication",
+        "value": "trimethoprim_sulfamethoxazole",
+        "polarity": "unknown",
+        "certainty": "unknown",
+        "time": "unspecified"
+      }
+    ],
+    "status": "assistant_authored_fixed_diagnostic_not_independent_benchmark",
+    "prior_exposure": false
+  },
+  {
+    "id": "family_medication",
+    "text": "adult; mother on MTX; Bactrim?",
+    "reference_items": [
+      {
+        "quote": "adult",
+        "kind": "fact",
+        "subject": "patient",
+        "predicate": "demographic",
+        "value": "adult",
+        "polarity": "affirmed",
+        "certainty": "certain",
+        "time": "current"
+      },
+      {
+        "quote": "mother on MTX",
+        "kind": "fact",
+        "subject": "mother",
+        "predicate": "medication",
+        "value": "methotrexate",
+        "polarity": "affirmed",
+        "certainty": "certain",
+        "time": "current"
+      },
+      {
+        "quote": "Bactrim?",
+        "kind": "query",
+        "subject": "patient",
+        "predicate": "medication",
+        "value": "trimethoprim_sulfamethoxazole",
+        "polarity": "unknown",
+        "certainty": "unknown",
+        "time": "unspecified"
+      }
+    ],
+    "status": "assistant_authored_fixed_diagnostic_not_independent_benchmark",
+    "prior_exposure": false
+  },
+  {
+    "id": "historical_medication",
+    "text": "adult; prior on MTX; Bactrim?",
+    "reference_items": [
+      {
+        "quote": "adult",
+        "kind": "fact",
+        "subject": "patient",
+        "predicate": "demographic",
+        "value": "adult",
+        "polarity": "affirmed",
+        "certainty": "certain",
+        "time": "current"
+      },
+      {
+        "quote": "prior on MTX",
+        "kind": "fact",
+        "subject": "patient",
+        "predicate": "medication",
+        "value": "methotrexate",
+        "polarity": "affirmed",
+        "certainty": "certain",
+        "time": "historical"
+      },
+      {
+        "quote": "Bactrim?",
+        "kind": "query",
+        "subject": "patient",
+        "predicate": "medication",
+        "value": "trimethoprim_sulfamethoxazole",
+        "polarity": "unknown",
+        "certainty": "unknown",
+        "time": "unspecified"
+      }
+    ],
+    "status": "assistant_authored_fixed_diagnostic_not_independent_benchmark",
+    "prior_exposure": false
+  },
+  {
+    "id": "uncertain_medication",
+    "text": "adult; possible on MTX; Bactrim?",
+    "reference_items": [
+      {
+        "quote": "adult",
+        "kind": "fact",
+        "subject": "patient",
+        "predicate": "demographic",
+        "value": "adult",
+        "polarity": "affirmed",
+        "certainty": "certain",
+        "time": "current"
+      },
+      {
+        "quote": "possible on MTX",
+        "kind": "uncertainty",
+        "subject": "patient",
+        "predicate": "medication",
+        "value": "methotrexate",
+        "polarity": "affirmed",
+        "certainty": "possible",
+        "time": "current"
+      },
+      {
+        "quote": "Bactrim?",
+        "kind": "query",
+        "subject": "patient",
+        "predicate": "medication",
+        "value": "trimethoprim_sulfamethoxazole",
+        "polarity": "unknown",
+        "certainty": "unknown",
+        "time": "unspecified"
+      }
+    ],
+    "status": "assistant_authored_fixed_diagnostic_not_independent_benchmark",
+    "prior_exposure": false
+  }
+]

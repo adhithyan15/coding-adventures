@@ -8,10 +8,11 @@
 %       % octagon
 %
 % A native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
-% relation `sign_shape(sign, shape)` carrying the source citation, so the
-% lookup above is the ordinary SLD binding query. The BACKWARD query is
-% the one a child actually asks — "which sign is the eight-sided one?" —
-% and `? sign_shape($Sign, octagon)` answers it.
+% relation `sign_shape(sign, shape)` carrying the provenance that row states in
+% its own `{ … }` block, and the envelope's for whatever the row does not
+% state, so the lookup above is the ordinary SLD binding query. The BACKWARD
+% query is the one a child actually asks — "which sign is the eight-sided one?"
+% — and `? sign_shape($Sign, octagon)` answers it.
 %
 % THIRD transportation library, joining `traffic-lights.adj` and
 % `green-signal-permitted-movement.adj`, which cite the same publisher: the

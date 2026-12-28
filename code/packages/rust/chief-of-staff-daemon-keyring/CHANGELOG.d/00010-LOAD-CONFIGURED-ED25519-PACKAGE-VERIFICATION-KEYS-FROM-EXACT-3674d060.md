@@ -1,0 +1,1 @@
+- Load configured Ed25519 package-verification keys from exact 32-byte raw files.

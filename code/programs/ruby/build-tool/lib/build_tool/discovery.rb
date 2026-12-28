@@ -74,7 +74,7 @@ module BuildTool
     # the shared host bucket for .NET programs.
     KNOWN_LANGUAGES = %w[
       csharp dart elixir fsharp go haskell java kotlin lua perl python ruby rust
-      swift typescript c cpp ocaml wasm mosaic twig starlark dotnet
+      swift typescript c cpp ocaml wasm mosaic twig starlark dotnet adj
     ].freeze
 
     # SKIP_DIRS is the set of directory names that should never be traversed
@@ -134,8 +134,18 @@ module BuildTool
     def infer_package_name(path, language)
       parts = path.to_s.tr("\\", "/").split("/").reject(&:empty?)
       kind = nil
-      parts.each_cons(2) do |candidate, _bucket|
-        kind = candidate if %w[packages programs].include?(candidate)
+      boundary = nil
+      parts.each_cons(2).with_index do |(candidate, _bucket), index|
+        next unless %w[packages programs].include?(candidate)
+
+        kind = candidate
+        boundary = index
+      end
+      # ADJ rulebook packages (specs/ADJ-PACKAGES.md) are named by their whole path
+      # below packages/adj, so facts/physics and formulas/physics stay distinct.
+      if language == "adj" && kind == "packages"
+        below = parts.drop(boundary + 2)
+        return "adj/#{below.join("/")}" unless below.empty?
       end
       infix = kind == "programs" ? "programs/" : ""
       "#{language}/#{infix}#{path.basename}"

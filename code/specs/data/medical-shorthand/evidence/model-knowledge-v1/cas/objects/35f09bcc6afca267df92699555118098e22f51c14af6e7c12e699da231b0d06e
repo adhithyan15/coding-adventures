@@ -1,0 +1,2 @@
+{"certainty":"certain","kind":"fact","polarity":"affirmed","predicate":"medication","subject":"patient","time":"planned","value":"amoxicillin"}
+{"certainty":"certain","kind":"fact","polarity":"affirmed","predicate":"allergy","subject":"patient","time":"current","value":"amoxicillin"}
