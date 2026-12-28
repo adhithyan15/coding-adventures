@@ -15,6 +15,9 @@ CI = ROOT / ".github/workflows/ci.yml"
 ADJ_FLAG = "run_contracts_adj_stdlib"
 CONFORMANCE_FLAG = "run_contracts_build_tool_conformance"
 REGISTRY_FLAG = "run_contracts_build_tool_source_registry"
+JAVA_FLAG = "run_contracts_build_tool_java_conformance"
+KOTLIN_FLAG = "run_contracts_build_tool_kotlin_conformance"
+DART_FLAG = "run_contracts_build_tool_dart_conformance"
 
 
 def job(source: str, name: str) -> str:
@@ -144,7 +147,7 @@ class MetadataConsumerSplitTests(unittest.TestCase):
     def test_consumer_job_is_selected_with_a_read_only_sparse_checkout(self) -> None:
         self.assertIn("needs: detect", self.consumer)
         self.assertIn(
-            f"if: needs.detect.outputs.{ADJ_FLAG} == 'true' || needs.detect.outputs.{CONFORMANCE_FLAG} == 'true' || needs.detect.outputs.{REGISTRY_FLAG} == 'true'",
+            f"if: needs.detect.outputs.{ADJ_FLAG} == 'true' || needs.detect.outputs.{CONFORMANCE_FLAG} == 'true' || needs.detect.outputs.{JAVA_FLAG} == 'true' || needs.detect.outputs.{KOTLIN_FLAG} == 'true' || needs.detect.outputs.{DART_FLAG} == 'true' || needs.detect.outputs.{REGISTRY_FLAG} == 'true'",
             self.consumer,
         )
         self.assertIn("runs-on: ubuntu-latest", self.consumer)
@@ -200,13 +203,16 @@ class MetadataConsumerSplitTests(unittest.TestCase):
         self.assertNotIn("sparse-checkout:", checkout)
         for setup in (
             "Set up Go",
-            "Set up JDK 21 for native build-tool contract consumers",
-            "Set up Gradle for native build-tool contract consumers",
-            "Set up Dart for native build-tool contract consumers",
             "Set up Rust for ADJ and capability-cage contracts",
             "Install uv for the Python pin check",
         ):
             self.assertIn(f"- name: {setup}", self.contracts)
+        for setup in (
+            "Set up JDK 21 for build-tool conformance",
+            "Set up Gradle for build-tool conformance",
+            "Set up Dart for build-tool conformance",
+        ):
+            self.assertIn(f"- name: {setup}", self.consumer)
         self.assertIn("Verify repo-wide metadata contracts", self.contracts)
         self.assertIn("Verify capability cage contracts", self.contracts)
         self.assertIn("test_ci_metadata_consumer_split.py", self.contracts)
@@ -432,12 +438,23 @@ class MetadataConsumerSplitTests(unittest.TestCase):
             "test_build_tool_conformance_linux_oci.py",
             "build_tool_conformance.py validate-corpus",
             "build_tool_conformance_execution.py validate-contract",
-            "gradle --no-daemon --no-build-cache --max-workers=1 -p code/programs/java/build-tool clean check",
-            "-Dkotlin.compiler.execution.strategy=in-process -Dkotlin.incremental=false -p code/programs/kotlin/build-tool clean check",
-            "dart pub get && dart analyze --fatal-infos && dart test",
         ):
             with self.subTest(command=command):
                 self.assertIn(command, conformance)
+        java = step(self.consumer, "Verify Java build-tool port")
+        kotlin = step(self.consumer, "Verify Kotlin build-tool port")
+        dart = step(self.consumer, "Verify Dart build-tool port")
+        for port, port_step, flag, command in (
+            ("Java", java, JAVA_FLAG,
+             "gradle --no-daemon --no-build-cache --max-workers=1 -p code/programs/java/build-tool clean check"),
+            ("Kotlin", kotlin, KOTLIN_FLAG,
+             "gradle --no-daemon --no-build-cache --max-workers=1 -Dkotlin.compiler.execution.strategy=in-process -Dkotlin.incremental=false -p code/programs/kotlin/build-tool clean check"),
+            ("Dart", dart, DART_FLAG,
+             "(cd code/programs/dart/build-tool && dart pub get && dart analyze --fatal-infos && dart test)"),
+        ):
+            with self.subTest(port=port):
+                self.assertIn(f"needs.detect.outputs.{flag} == 'true'", port_step)
+                self.assertIn(command, port_step)
 
     @unittest.skipUnless(shutil.which("bash"), "consumer outcome check uses Bash")
     def test_consumer_outcome_check_fails_closed(self) -> None:
@@ -490,6 +507,53 @@ class MetadataConsumerSplitTests(unittest.TestCase):
                     accepted,
                     completed.stdout + completed.stderr,
                 )
+
+    @unittest.skipUnless(shutil.which("bash"), "consumer outcome check uses Bash")
+    def test_optional_build_tool_port_outcomes_fail_closed(self) -> None:
+        script = shell_block(step(self.consumer, "Verify selected consumer steps ran"))
+        cases = (
+            ("false", "skipped", True),
+            ("true", "success", True),
+            ("true", "failure", False),
+            ("true", "skipped", False),
+            ("false", "success", False),
+            ("false", "cancelled", False),
+            ("", "skipped", False),
+            ("malformed", "skipped", False),
+        )
+        for lane in ("JAVA", "KOTLIN", "DART"):
+            for required, result, accepted in cases:
+                with self.subTest(lane=lane, required=required, result=result):
+                    env = os.environ.copy()
+                    env.update(
+                        ADJ_REQUIRED="false",
+                        ADJ_RESULT="skipped",
+                        CONFORMANCE_REQUIRED="false",
+                        CONFORMANCE_RESULT="skipped",
+                        SOURCE_REGISTRY_REQUIRED="false",
+                        SOURCE_REGISTRY_RESULT="skipped",
+                        JAVA_REQUIRED="false",
+                        JAVA_RESULT="skipped",
+                        KOTLIN_REQUIRED="false",
+                        KOTLIN_RESULT="skipped",
+                        DART_REQUIRED="false",
+                        DART_RESULT="skipped",
+                    )
+                    env[f"{lane}_REQUIRED"] = required
+                    env[f"{lane}_RESULT"] = result
+                    completed = subprocess.run(
+                        [shutil.which("bash"), "--noprofile", "--norc", "-c", script],
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        timeout=10,
+                    )
+                    self.assertEqual(
+                        completed.returncode == 0,
+                        accepted,
+                        completed.stdout + completed.stderr,
+                    )
 
     @unittest.skipUnless(shutil.which("bash"), "consumer outcome check uses Bash")
     def test_source_registry_outcome_check_fails_closed(self) -> None:
@@ -578,9 +642,24 @@ class MetadataConsumerSplitTests(unittest.TestCase):
             + " }}",
             self.rollup,
         )
-        self.assertIn("false:false:false:skipped", self.rollup)
-        self.assertIn("false:false:true:success", self.rollup)
-        self.assertIn("true:true:*:success", self.rollup)
+        for flag, variable in (
+            (JAVA_FLAG, "BUILD_TOOL_JAVA_REQUIRED"),
+            (KOTLIN_FLAG, "BUILD_TOOL_KOTLIN_REQUIRED"),
+            (DART_FLAG, "BUILD_TOOL_DART_REQUIRED"),
+        ):
+            expected = variable + ": ${{ needs.detect.outputs." + flag + " }}"
+            self.assertIn(expected, self.rollup)
+        self.assertIn(
+            'for required in "$BUILD_TOOL_JAVA_REQUIRED" "$BUILD_TOOL_KOTLIN_REQUIRED" "$BUILD_TOOL_DART_REQUIRED"; do',
+            self.rollup,
+        )
+        self.assertIn(
+            'case "$ADJ_CONSUMER_REQUIRED:$BUILD_TOOL_CONFORMANCE_REQUIRED:$BUILD_TOOL_JAVA_REQUIRED:$BUILD_TOOL_KOTLIN_REQUIRED:$BUILD_TOOL_DART_REQUIRED:$BUILD_TOOL_SOURCE_REGISTRY_REQUIRED" in',
+            self.rollup,
+        )
+        self.assertIn("*true*)", self.rollup)
+        self.assertIn('if [ "$CONSUMER_VALIDATION_RESULT" != success ]; then', self.rollup)
+        self.assertIn('if [ "$CONSUMER_VALIDATION_RESULT" != skipped ]; then', self.rollup)
         # A missing selector output must fail the rollup, not read as false.
         self.assertIn("source-input registry selector is missing or malformed", self.rollup)
 
