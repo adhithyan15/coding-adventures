@@ -431,14 +431,19 @@ struct HandleSlot {
     open: bool,
 }
 
+impl HandleSlot {
+    /// An unused slot. A `const` so `Runtime::new` can be one too.
+    const EMPTY: Self = Self {
+        generation: 0,
+        kind: HandleKind::Empty,
+        token: 0,
+        open: false,
+    };
+}
+
 impl Default for HandleSlot {
     fn default() -> Self {
-        Self {
-            generation: 0,
-            kind: HandleKind::Empty,
-            token: 0,
-            open: false,
-        }
+        Self::EMPTY
     }
 }
 
@@ -463,13 +468,16 @@ impl<H, const MAX_STACK: usize, const MAX_HANDLES: usize> Runtime<H, MAX_STACK, 
 where
     H: BoardHal,
 {
-    pub fn new(hal: H) -> Self {
+    /// A `const fn`, so a firmware image can place the runtime in a `static`
+    /// that the build lays out, instead of building it at boot on a stack
+    /// that may be as small as 1 KB (the Uno R4 WiFi's main stack).
+    pub const fn new(hal: H) -> Self {
         Self {
             hal,
             stack: [Value::Unit; MAX_STACK],
             stack_len: 0,
             locals: [Value::Unit; MAX_LOCALS],
-            handles: [HandleSlot::default(); MAX_HANDLES],
+            handles: [HandleSlot::EMPTY; MAX_HANDLES],
             cleanup_pending: false,
             cleanup_generation_bumped: false,
             pending_dns_udp: None,
@@ -1409,12 +1417,10 @@ where
     /// A local slot. Validation already rejects out-of-range indexes; this
     /// check keeps `run_code`, which executes unvalidated code, memory safe.
     fn local(&mut self, index: u8, ip: usize) -> Result<&mut Value, RuntimeError> {
-        self.locals
-            .get_mut(index as usize)
-            .ok_or(RuntimeError {
-                ip,
-                kind: RuntimeErrorKind::InvalidBytecode,
-            })
+        self.locals.get_mut(index as usize).ok_or(RuntimeError {
+            ip,
+            kind: RuntimeErrorKind::InvalidBytecode,
+        })
     }
 
     fn push(&mut self, value: Value, ip: usize) -> Result<(), RuntimeError> {
@@ -2534,14 +2540,14 @@ mod tests {
     #[test]
     fn u32_binary_operations_wrap_and_zero_extend() {
         let cases: [(u8, u32, u32, u32); 8] = [
-            (0x60, u32::MAX, 2, 1),                       // ADD wraps
-            (0x61, 1, 2, u32::MAX),                       // SUB wraps
-            (0x62, 0x1000_0001, 0x10, 0x0000_0010),       // MUL wraps
+            (0x60, u32::MAX, 2, 1),                        // ADD wraps
+            (0x61, 1, 2, u32::MAX),                        // SUB wraps
+            (0x62, 0x1000_0001, 0x10, 0x0000_0010),        // MUL wraps
             (0x63, 0xF0F0_F0F0, 0xFF00_FF00, 0xF000_F000), // AND
             (0x64, 0xF000_0000, 0x0000_000F, 0xF000_000F), // OR
             (0x65, 0xFFFF_0000, 0x0F0F_0F0F, 0xF0F0_0F0F), // XOR
-            (0x66, 1, 33, 2),                             // SHL counts mod 32
-            (0x67, 0x8000_0000, 63, 1),                   // SHR counts mod 32
+            (0x66, 1, 33, 2),                              // SHL counts mod 32
+            (0x67, 0x8000_0000, 63, 1),                    // SHR counts mod 32
         ];
         for (opcode, a, b, expected) in cases {
             let mut code = std::vec::Vec::new();
@@ -2549,7 +2555,11 @@ mod tests {
             code.extend_from_slice(&push_u32(b));
             code.extend_from_slice(&[opcode, 0x50]);
             let report = run_u32(&code).unwrap();
-            assert_eq!(report.return_value, Value::U32(expected), "opcode {opcode:#04x}");
+            assert_eq!(
+                report.return_value,
+                Value::U32(expected),
+                "opcode {opcode:#04x}"
+            );
         }
         // u8 and u16 operands are zero-extended, and the result is a u32.
         let report = run_u32(&[0x12, 0xFF, 0x13, 0x01, 0x01, 0x60, 0x50]).unwrap();
@@ -2575,10 +2585,10 @@ mod tests {
     #[test]
     fn u32_operations_reject_non_integer_operands() {
         for code in [
-            &[0x11, 0x12, 1, 0x60, 0x50][..], // bool + u8
+            &[0x11, 0x12, 1, 0x60, 0x50][..],   // bool + u8
             &[0x12, 1, 0x15, 1, 0, 0x60, 0x50], // u8 + i16
-            &[0x11, 0x6A, 0x50],              // NEZ of bool
-            &[0x12, 1, 0x6B, 0x50],           // BOOL_TO_U32 of u8
+            &[0x11, 0x6A, 0x50],                // NEZ of bool
+            &[0x12, 1, 0x6B, 0x50],             // BOOL_TO_U32 of u8
         ] {
             let error = run_u32(code).unwrap_err();
             assert_eq!(error.kind, RuntimeErrorKind::TypeMismatch, "{code:?}");
@@ -2589,13 +2599,17 @@ mod tests {
     fn locals_round_trip_and_start_each_run_as_unit() {
         let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
         // LOCAL_SET 7 <- 42; LOCAL_GET 7; RETURN_TOP
-        let report = runtime.run_code(&[0x12, 42, 0x25, 7, 0x24, 7, 0x50], 10).unwrap();
+        let report = runtime
+            .run_code(&[0x12, 42, 0x25, 7, 0x24, 7, 0x50], 10)
+            .unwrap();
         assert_eq!(report.return_value, Value::U8(42));
         // A new run must not see the previous run's local.
         let report = runtime.run_code(&[0x24, 7, 0x50], 10).unwrap();
         assert_eq!(report.return_value, Value::Unit);
         // Unvalidated code naming a slot past MAX_LOCALS faults, not panics.
-        let error = runtime.run_code(&[0x24, MAX_LOCALS as u8, 0x50], 10).unwrap_err();
+        let error = runtime
+            .run_code(&[0x24, MAX_LOCALS as u8, 0x50], 10)
+            .unwrap_err();
         assert_eq!(error.kind, RuntimeErrorKind::InvalidBytecode);
     }
 

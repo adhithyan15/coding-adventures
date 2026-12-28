@@ -1462,14 +1462,14 @@ fn crc32_ieee(bytes: &[u8]) -> u32 {
     !crc
 }
 
-pub fn uno_r4_device_descriptor(
+pub const fn uno_r4_device_descriptor(
     target: &'static TargetDescriptor,
     board_nonce: u32,
 ) -> DeviceDescriptor<'static> {
     uno_r4_device_descriptor_for_capabilities(target, board_nonce, target.capabilities)
 }
 
-fn uno_r4_device_descriptor_for_capabilities(
+const fn uno_r4_device_descriptor_for_capabilities(
     target: &'static TargetDescriptor,
     board_nonce: u32,
     capabilities: CapabilitySet,

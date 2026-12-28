@@ -106,6 +106,27 @@ operand; callers that need those checks use the module APIs.
 Boards with a heap may opt into dynamic buffers later, but tests must cover the
 fixed-buffer path.
 
+### Build-time placement
+
+These buffers must never pass through a stack. `Runtime::new`,
+`BoardVmDevice::new`, `DeviceStreamEndpoint::new` and each board crate's
+descriptor function are `const fn`, so firmware declares the device as a
+`static` that the image lays out:
+
+```rust
+static mut DEVICE: Device = BoardVmDevice::new(BOARD_DESCRIPTOR, Hal);
+```
+
+and sets the per-boot nonce at start with `set_board_nonce`, which changes
+the nonce and no other descriptor field. Building the device at boot instead
+(`STATE = Some(BoardVmDevice::new(..))`) makes the whole device a stack
+temporary: on the ESP32 Arduino core that overflowed the 8 KB loop-task stack
+and the board crash-looped, and the Uno R4 WiFi's main stack is 1 KB, where
+the overflow would corrupt memory with no trap. A board's main-stack size is
+therefore a property the port must know, alongside its RAM and flash.
+`board-vm-device/tests/const_construction.rs` fails to compile if a
+constructor stops being `const`.
+
 ## HAL Traits
 
 The runtime should depend on narrow traits rather than a specific embedded HAL.

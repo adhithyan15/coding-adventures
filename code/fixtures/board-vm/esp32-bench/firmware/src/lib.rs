@@ -35,9 +35,9 @@ mod board {
         ESP32_VM_MAX_STACK_VALUES as MAX_STACK,
     };
     #[cfg(feature = "live")]
-    pub fn descriptor(nonce: u32) -> board_vm_device::DeviceDescriptor<'static> {
-        board_vm_esp32::esp32_device_descriptor(&board_vm_esp32::ESP32_DEVKIT_V1, nonce)
-    }
+    /// Evaluated at build time; the per-boot nonce is set at init.
+    pub const DESCRIPTOR: board_vm_device::DeviceDescriptor<'static> =
+        board_vm_esp32::esp32_device_descriptor(&board_vm_esp32::ESP32_DEVKIT_V1, 0);
 }
 
 #[cfg(feature = "board-uno-r4")]
@@ -47,9 +47,9 @@ mod board {
         UNO_R4_VM_MAX_STACK_VALUES as MAX_STACK,
     };
     #[cfg(feature = "live")]
-    pub fn descriptor(nonce: u32) -> board_vm_device::DeviceDescriptor<'static> {
-        board_vm_uno_r4::uno_r4_device_descriptor(&board_vm_uno_r4::UNO_R4_WIFI, nonce)
-    }
+    /// Evaluated at build time; the per-boot nonce is set at init.
+    pub const DESCRIPTOR: board_vm_device::DeviceDescriptor<'static> =
+        board_vm_uno_r4::uno_r4_device_descriptor(&board_vm_uno_r4::UNO_R4_WIFI, 0);
 }
 
 #[cfg(feature = "board-pico")]
@@ -59,9 +59,9 @@ mod board {
         PICO_VM_MAX_STACK_VALUES as MAX_STACK,
     };
     #[cfg(feature = "live")]
-    pub fn descriptor(nonce: u32) -> board_vm_device::DeviceDescriptor<'static> {
-        board_vm_pico::pico_device_descriptor(&board_vm_pico::PICO, nonce)
-    }
+    /// Evaluated at build time; the per-boot nonce is set at init.
+    pub const DESCRIPTOR: board_vm_device::DeviceDescriptor<'static> =
+        board_vm_pico::pico_device_descriptor(&board_vm_pico::PICO, 0);
 }
 
 #[cfg(not(any(
@@ -172,12 +172,10 @@ mod embedded {
 
     static MODULE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/embedded-module.bvm"));
 
-    struct Embedded {
-        runtime: Runtime<BenchHal, MAX_STACK, MAX_HANDLES>,
-        module: Module<'static>,
-    }
-
-    static mut STATE: Option<Embedded> = None;
+    // The runtime is laid out by the build, like the live device: the Uno R4
+    // WiFi's main stack is 1 KB, too small for boot-time temporaries.
+    static mut RUNTIME: Runtime<BenchHal, MAX_STACK, MAX_HANDLES> = Runtime::new(BenchHal);
+    static mut PARSED: Option<Module<'static>> = None;
 
     /// Parse and validate the compiled-in module once, at boot, the way a
     /// shipped embedded image would. Returns the module length, or -1.
@@ -192,10 +190,7 @@ mod embedded {
         if validate(&module, CapabilitySet::blink_mvp(), MAX_STACK as u8).is_err() {
             return -1;
         }
-        STATE = Some(Embedded {
-            runtime: Runtime::new(BenchHal),
-            module,
-        });
+        PARSED = Some(module);
         bytes.len() as i32
     }
 
@@ -203,14 +198,16 @@ mod embedded {
     /// this measures interpretation only.
     #[no_mangle]
     pub unsafe extern "C" fn bench_embedded_run(budget: u32, out: *mut BenchResult) {
-        // Through a raw pointer: a reference to a `static mut` is refused
-        // by the compiler. The C core calls in from one thread only.
-        let state_ptr = &raw mut STATE;
-        let Some(state) = (*state_ptr).as_mut() else {
+        // Raw pointers: references to a `static mut` are refused by the
+        // compiler. The C core calls in from one thread only.
+        let parsed_ptr = &raw const PARSED;
+        let runtime_ptr = &raw mut RUNTIME;
+        let Some(module) = *parsed_ptr else {
             (*out).status = STATUS_FAULTED;
             return;
         };
-        let result = match state.runtime.run_code(state.module.code, budget) {
+        let runtime = &mut *runtime_ptr;
+        let result = match runtime.run_code(module.code, budget) {
             Ok(report) => {
                 let (kind, value) = encode_value(report.return_value);
                 let status = match report.status {
@@ -227,7 +224,7 @@ mod embedded {
             }
             Err(_) => {
                 // Release whatever the faulted run left open.
-                let _ = state.runtime.reset_vm();
+                let _ = runtime.reset_vm();
                 BenchResult {
                     status: STATUS_FAULTED,
                     kind: 0,
@@ -283,14 +280,20 @@ mod live {
         endpoint: DeviceStreamEndpoint<Wire>,
     }
 
-    static mut STATE: Option<Live> = None;
+    // Laid out by the build, not built at boot. `Some(Live { device:
+    // BoardVmDevice::new(..), .. })` made the whole device a stack temporary
+    // (about 12 KB of frame on the ESP32), which overflowed the Arduino loop
+    // task's 8 KB stack and crash-looped the board; the Uno R4 WiFi's main
+    // stack is 1 KB. The constructors are `const fn` for this.
+    static mut STATE: Live = Live {
+        device: BoardVmDevice::new(board::DESCRIPTOR, BenchHal),
+        endpoint: DeviceStreamEndpoint::new(Wire),
+    };
 
     #[no_mangle]
     pub unsafe extern "C" fn bench_live_init(nonce: u32) {
-        STATE = Some(Live {
-            device: BoardVmDevice::new(board::descriptor(nonce), BenchHal),
-            endpoint: DeviceStreamEndpoint::new(Wire),
-        });
+        let state_ptr = &raw mut STATE;
+        (*state_ptr).device.set_board_nonce(nonce);
     }
 
     /// Serve at most one complete frame. Returns 1 if a frame was served,
@@ -300,9 +303,7 @@ mod live {
         // Through a raw pointer: a reference to a `static mut` is refused
         // by the compiler. The C core calls in from one thread only.
         let state_ptr = &raw mut STATE;
-        let Some(state) = (*state_ptr).as_mut() else {
-            return -1;
-        };
+        let state = &mut *state_ptr;
         match state.endpoint.serve_available(&mut state.device) {
             Ok(DeviceStreamPoll::Served(_)) => 1,
             Ok(DeviceStreamPoll::Idle) => 0,

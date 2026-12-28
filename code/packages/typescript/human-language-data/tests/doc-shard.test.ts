@@ -168,6 +168,10 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/board-vm-device/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-protocol/CHANGELOG.md": 1,
   "code/packages/ruby/board_vm/CHANGELOG.md": 1,
+  // Board VM board crates, started sharded with their first entry.
+  "code/packages/rust/board-vm-esp32/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-pico/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-uno-r4/CHANGELOG.md": 0,
   "code/sites/landing-page/CHANGELOG.md": 5,
   "code/sites/blog/CHANGELOG.md": 5,
   "code/packages/go/storage-lsm-run-store/CHANGELOG.md": 4,

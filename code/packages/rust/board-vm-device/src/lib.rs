@@ -1625,6 +1625,17 @@ struct UploadState {
     active: bool,
 }
 
+impl UploadState {
+    /// No upload in progress; the same value as `Default`, usable in `const`.
+    const IDLE: Self = Self {
+        program_id: 0,
+        expected_len: 0,
+        expected_crc32: 0,
+        received_len: 0,
+        active: false,
+    };
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct BackgroundRun {
     program_id: u16,
@@ -1703,17 +1714,37 @@ impl<'a, H, const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HA
 where
     H: BoardHal,
 {
-    pub fn new(descriptor: DeviceDescriptor<'a>, hal: H) -> Self {
+    /// Build a device with no program loaded.
+    ///
+    /// This is a `const fn` so firmware can write
+    /// `static mut DEVICE: Device = BoardVmDevice::new(DESCRIPTOR, Hal);` and
+    /// have the image lay the device out in memory. Calling it at boot
+    /// instead builds the whole device, program buffer included, as a stack
+    /// temporary before moving it: with an 8 KB program buffer that overflowed
+    /// the ESP32 Arduino core's 8 KB loop stack, and would silently overrun
+    /// the Uno R4 WiFi's 1 KB main stack. Set the per-boot nonce afterwards
+    /// with [`Self::set_board_nonce`].
+    pub const fn new(descriptor: DeviceDescriptor<'a>, hal: H) -> Self {
         Self {
             descriptor,
             runtime: Runtime::new(hal),
             program: [0; MAX_PROGRAM_BYTES],
             program_len: 0,
             program_id: 0,
-            upload: UploadState::default(),
+            upload: UploadState::IDLE,
             background: None,
             bootloader_reboot_requested: false,
         }
+    }
+
+    /// Set the per-boot session nonce that HELLO reports.
+    ///
+    /// Only the nonce changes: the board id, the advertised capabilities and
+    /// every other descriptor field stay what the device was built with, so
+    /// this cannot widen what the board admits. It is for a device built at
+    /// compile time (see [`Self::new`]) whose nonce is known only at boot.
+    pub fn set_board_nonce(&mut self, board_nonce: u32) {
+        self.descriptor.board_nonce = board_nonce;
     }
 
     pub fn descriptor(&self) -> DeviceDescriptor<'a> {
@@ -2342,7 +2373,9 @@ pub struct DeviceStreamEndpoint<
 impl<S, const WIRE_BYTES: usize, const RAW_BYTES: usize, const PAYLOAD_BYTES: usize>
     DeviceStreamEndpoint<S, WIRE_BYTES, RAW_BYTES, PAYLOAD_BYTES>
 {
-    pub fn new(stream: S) -> Self {
+    /// A `const fn`, for the same reason as [`BoardVmDevice::new`]: its
+    /// buffers belong in memory the image lays out, not on a boot stack.
+    pub const fn new(stream: S) -> Self {
         Self {
             stream,
             wire: [0; WIRE_BYTES],

@@ -545,7 +545,7 @@ pub fn is_valid_digital_pin(target: &'static TargetDescriptor, pin: u16, mode: G
         .unwrap_or(false)
 }
 
-pub fn esp32_device_descriptor(
+pub const fn esp32_device_descriptor(
     target: &'static TargetDescriptor,
     board_nonce: u32,
 ) -> DeviceDescriptor<'static> {
