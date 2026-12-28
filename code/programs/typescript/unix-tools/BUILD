@@ -14,6 +14,8 @@ npx vitest run tests/tar.test.ts tests/tar-security.test.ts
 npx vitest run tests/tool-run.test.ts
 # No option is accepted and then ignored (#23990).
 npx vitest run tests/ignored-flags.test.ts
+# Checksum lists: comments, and names escaped both ways (#23998, #23067).
+npx vitest run tests/checksum-lists.test.ts
 # A tool runs because of its command line, never its environment (CWE-489).
 npx vitest run tests/entry.test.ts
 # The sources must type-check.

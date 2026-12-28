@@ -50,6 +50,7 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
+import { listName as nameInList, readName, reportName } from "./checksum-names.js";
 import { asBytes, asText, printable, readStandardInput, type ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
@@ -96,18 +97,25 @@ export function computeMd5(data: Buffer): string {
  * - Text mode:   "hash  filename"  (two spaces)
  * - Binary mode:  "hash *filename"  (space + asterisk)
  *
+ * A name with a newline, carriage return or backslash is escaped, and the
+ * line starts with `\` to say so (see `checksum-names.ts`). Under `-z` the
+ * line ends with NUL, nothing in a name can break it, and GNU escapes nothing.
+ *
  * @param hash     - The hex digest string.
  * @param filename - The file path.
  * @param binary   - Whether binary mode is active.
+ * @param zero     - Whether the line will end with NUL (`-z`).
  * @returns The formatted checksum line (without newline).
  */
 export function formatChecksum(
   hash: string,
   filename: string,
-  binary: boolean
+  binary: boolean,
+  zero: boolean = false
 ): string {
   const separator = binary ? " *" : "  ";
-  return hash + separator + filename;
+  const { prefix, name } = zero ? { prefix: "", name: filename } : nameInList(filename);
+  return prefix + hash + separator + name;
 }
 
 // ---------------------------------------------------------------------------
@@ -117,7 +125,8 @@ export function formatChecksum(
 /**
  * Parse a checksum line into its components.
  *
- * Expected format: "hash  filename" or "hash *filename".
+ * Expected format: "hash  filename" or "hash *filename". A leading `\` means
+ * the filename is escaped; an escape that means nothing makes the line bad.
  *
  * @param line - The checksum line to parse.
  * @returns An object with hash and filename, or null if malformed.
@@ -125,15 +134,16 @@ export function formatChecksum(
 export function parseChecksumLine(
   line: string
 ): { hash: string; filename: string; binary: boolean } | null {
-  // Match: 32 hex chars, then either "  " or " *", then filename.
-  const match = line.match(/^([a-fA-F0-9]{32})(  | \*)(.+)$/);
+  // Match: an optional "\", 32 hex chars, "  " or " *", then filename.
+  // `[^]` is any character at all: `.` would refuse a name holding U+2028.
+  const match = line.match(/^(\\?)([a-fA-F0-9]{32})(  | \*)([^]+)$/);
   if (!match) return null;
 
-  return {
-    hash: match[1].toLowerCase(),
-    filename: match[3],
-    binary: match[2] === " *",
-  };
+  const [, escaped, hash, mode, field] = match;
+  const filename = escaped ? readName(field) : field;
+  if (filename === null) return null;
+
+  return { hash: hash.toLowerCase(), filename, binary: mode === " *" };
 }
 
 // ---------------------------------------------------------------------------
@@ -145,6 +155,13 @@ export function parseChecksumLine(
  *
  * Each line of the check file should be in md5sum output format.
  * We recompute the hash for each referenced file and compare.
+ *
+ * As in GNU, a line starting with `#` is a comment, and a line may end in
+ * CRLF. A comment is neither a checksum nor a mistake, so `--strict` passes
+ * over it, and a list of nothing but comments has verified nothing.
+ *
+ * The list and the names in it may be someone else's, so nothing from them is
+ * printed with its control characters intact (CWE-150).
  *
  * @param checkContent - The content of the checksum file.
  * @param quiet        - Don't print OK for successful verifications.
@@ -170,13 +187,14 @@ export function verifyChecksums(
   let allOk = true;
   let checked = 0;
 
-  for (const line of lines) {
-    if (line.trim() === "") continue;
+  for (const raw of lines) {
+    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+    if (line.startsWith("#") || line.trim() === "") continue;
 
     const parsed = parseChecksumLine(line);
     if (!parsed) {
       if (warn && !statusOnly) {
-        io.stderr.write(`md5sum: ${line}: improperly formatted MD5 checksum line\n`);
+        io.stderr.write(`md5sum: ${printable(line)}: improperly formatted MD5 checksum line\n`);
       }
       if (strict) allOk = false;
       continue;
@@ -192,16 +210,16 @@ export function verifyChecksums(
 
       if (!statusOnly) {
         if (match && !quiet) {
-          io.stdout.write(`${parsed.filename}: OK\n`);
+          io.stdout.write(`${reportName(parsed.filename)}: OK\n`);
         } else if (!match) {
-          io.stdout.write(`${parsed.filename}: FAILED\n`);
+          io.stdout.write(`${reportName(parsed.filename)}: FAILED\n`);
         }
       }
     } catch {
       allOk = false;
       if (!statusOnly) {
         io.stderr.write(
-          `md5sum: ${parsed.filename}: No such file or directory\n`
+          `md5sum: ${printable(parsed.filename)}: No such file or directory\n`
         );
       }
     }
@@ -281,7 +299,7 @@ export function run(host: ToolHost): void {
           content = fs.readFileSync(file, "utf-8");
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : String(err);
-          host.stderr.write(`md5sum: ${file}: ${message}\n`);
+          host.stderr.write(`md5sum: ${printable(`${file}: ${message}`)}\n`);
           host.exitCode = 1;
           continue;
         }
@@ -312,14 +330,14 @@ export function run(host: ToolHost): void {
           data = fs.readFileSync(file);
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : String(err);
-          host.stderr.write(`md5sum: ${file}: ${message}\n`);
+          host.stderr.write(`md5sum: ${printable(`${file}: ${message}`)}\n`);
           host.exitCode = 1;
           continue;
         }
       }
 
       const hash = computeMd5(data);
-      host.stdout.write(formatChecksum(hash, displayName, binary) + lineEnd);
+      host.stdout.write(formatChecksum(hash, displayName, binary, zeroTerminated) + lineEnd);
     }
   }
 }

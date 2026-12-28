@@ -89,6 +89,11 @@ an error, as in GNU.
 `md5sum -c` and `sha256sum -c` exit 1 on a list that holds no properly
 formatted checksum line, even under `--status`: nothing was verified.
 
+In a list, lines starting with `#` are comments. A file name holding a newline,
+carriage return or backslash is written escaped, on a line starting with `\`,
+as GNU does, so `-c` can read it back. `-c` escapes control characters in
+everything it prints from a list.
+
 ## How It Fits in the Stack
 
 ```
