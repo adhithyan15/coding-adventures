@@ -29,6 +29,8 @@ there is no native/backend discovery, installation, process launch or TEST API.
 The library itself has no OS authority. A supplied journal/backend is an
 explicit trusted application boundary, not a generated capability cage or proof
 of disk confinement. File transactions, locks, hash-checked corpus adapters and
-PoE threshold/retention metrics are separate integration slices. Active frozen
+PoE per-note DEV metrics are integrated in a separate module: overall and
+positive-only F1 plus four independent negative populations are mandatory;
+final TEST, corpus and application persistence are separate integration slices. Active frozen
 U1/BERT source epochs and models remain unchanged. No experiment launch or
 promotion follows merely from passing these library tests.
