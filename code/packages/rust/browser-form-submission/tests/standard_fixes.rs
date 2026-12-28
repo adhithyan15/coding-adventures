@@ -25,3 +25,29 @@ fn a_hidden_charset_field_reports_the_submission_encoding() {
         entries(&[("_CharSet_", "UTF-8"), ("_charset_", "typed")])
     );
 }
+
+/// A named file input with no selection is still successful: it contributes
+/// one empty file with an empty filename, in either POST encoding.
+#[test]
+fn a_file_input_with_no_selection_sends_one_empty_file() {
+    let urlencoded = submit("<form method=post><input type=file name=upload></form>");
+    assert_eq!(urlencoded.body, b"upload=".to_vec());
+
+    let multipart = submit(
+        "<form method=post enctype=multipart/form-data>\
+         <input type=file name=upload></form>",
+    );
+    let boundary = multipart
+        .content_type
+        .as_deref()
+        .and_then(|value| value.strip_prefix("multipart/form-data; boundary="))
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        String::from_utf8(multipart.body).unwrap(),
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"upload\"; filename=\"\"\r\n\
+             Content-Type: application/octet-stream\r\n\r\n\r\n--{boundary}--\r\n"
+        )
+    );
+}

@@ -1091,16 +1091,26 @@ fn append_control_entries(
         return;
     };
     if source.control_type == "file" {
-        if let Some((_, _, binding)) = dynamic {
-            if let Some(files) = model.selected_files(&binding.key) {
-                data.extend(files.iter().cloned().map(|file| {
-                    FormDatum::File(FormFileEntry {
-                        name: name.clone(),
-                        file,
-                    })
-                }));
-            }
+        let mut files = dynamic
+            .and_then(|(_, _, binding)| model.selected_files(&binding.key))
+            .unwrap_or_default()
+            .to_vec();
+        // With nothing selected HTML still sends one entry: an empty file with
+        // no name, typed `application/octet-stream` on the wire.
+        if files.is_empty() {
+            files.push(HostFileSelection {
+                opaque_id: String::new(),
+                name: String::new(),
+                media_type: None,
+                bytes: Vec::new(),
+            });
         }
+        data.extend(files.into_iter().map(|file| {
+            FormDatum::File(FormFileEntry {
+                name: name.clone(),
+                file,
+            })
+        }));
         return;
     }
     let values = match source.control_type.as_str() {
