@@ -74,6 +74,14 @@ proof reports a recall abstention. Use the same classification during
 execution and verification. If a rulebook uses a different dictionary, its
 own query declarations take their types from that scope.
 
+When a `use` scope selects a dictionary with relation declarations, each
+`relate` fact in the scope must name a relation declared in that dictionary.
+The compiler reports an undefined term for a misspelling before the program
+can run a query. The check uses the fact's outer predicate. Rule heads and
+premises resolve through the program's predicate namespace. Whole-program
+vocabulary and named scopes with an empty relation set admit local predicates
+through `relate`.
+
 **Engine:** `code/packages/rust/logic-engine/`:
 - `lib.rs` — `KnowledgeBase`, `Fact`/`Rule` (with `Provenance`, `Priority`),
   `differential`, `enumerate_all`, `enumerate_governing`.
@@ -650,6 +658,28 @@ empty file, an unsupported differential query (alone or beside other work) and a
 constraints-only program are all rejected. `unproven_queries` lists every query
 with nothing verified about it. An empty recall answer from a completed search
 can accompany other verified work, including when the relation is fully specified.
+
+**Reading the replay report.** A step identifies its fact or rule when the
+resolver records a clause ID, and includes the primary citation when that
+clause has one. A citation identifies its source, pinned snapshot, and
+claimed byte span. The existing quote verdict records what the verifier
+could confirm. For a predicate rule the step shows the recorded comparison
+and identifies the observed fact or the derived computation that supplied
+the left operand. Each computation entry includes the recorded derivation
+tree beside its replay verdict, with separate byte verdicts and citations
+for the formula and observed inputs. Computation leaves link to their input
+citations by fact ID. Citation previews may be truncated, and expanded
+trace details may be omitted after the display budget is used. The
+replay verdicts remain, including for failed steps. Sensitive runs withhold citation content,
+predicate operands, and derivation trees while retaining the replay verdicts
+and byte positions.
+
+A successful replay confirms the annotated derivation and byte matches. For
+example, a square's cited side count of four can feed an erroneous formula
+that subtracts one, then trigger a rule classifying the square as having
+three sides. The report shows how that conclusion followed and lets a
+reviewer locate the faulty formula. Assessing whether the formula is
+appropriate or the citation entails the claim requires a separate review.
 
 **Defeat is labelled, not failed.** A defeated derivation is still made of sound
 steps. For each query, `precedence` lists every answer to it that is `defeated`

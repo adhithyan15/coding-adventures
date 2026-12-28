@@ -6,6 +6,33 @@ use serde_json::Value;
 use std::fs;
 use std::process::{Command, Output};
 
+#[test]
+fn an_unknown_relation_diagnostic_respects_sensitive_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = dir.path().join("invalid-relation.adj");
+    fs::write(
+        &program,
+        "dictionary papers { define recorded : relation from paper to entry }\n\
+         use papers\nrelate private_predicate(paper, entry)\n",
+    )
+    .unwrap();
+    for (setting, sensitive) in [("0", false), ("1", true)] {
+        let output = Command::new(env!("CARGO_BIN_EXE_adj-lang-cli"))
+            .arg(&program)
+            .env("ADJ_SENSITIVE_INPUT", setting)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let error = report["error"].as_str().unwrap();
+        if sensitive {
+            assert_eq!(error, "[redacted]");
+        } else {
+            assert!(error.contains("UndefinedTerm") && error.contains("private_predicate"));
+        }
+    }
+}
+
 fn report(output: Output) -> Value {
     assert!(
         output.status.success(),

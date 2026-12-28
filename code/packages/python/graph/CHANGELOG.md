@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+- Adjacency matrices now store edge presence separately from weights, preserving
+  zero-weight edges through lookup, enumeration, neighbors, updates, and removal.
+- Matrix edge enumeration includes self-loops once and uses canonical endpoint
+  ordering consistent with adjacency lists.
+
 ### Changed
 - Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_graph.py`).
 - `shortest_path` now validates every stored edge weight before choosing a

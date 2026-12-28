@@ -1999,6 +1999,7 @@ pub(crate) fn lower_with_binding_origins(
             enforce_vocabulary(
                 top_clauses,
                 defs,
+                true,
                 &formulas,
                 &symbolics,
                 &mut declared_relations,
@@ -2014,6 +2015,7 @@ pub(crate) fn lower_with_binding_origins(
                     enforce_vocabulary(
                         clauses,
                         defs,
+                        true,
                         &formulas,
                         &symbolics,
                         &mut declared_relations,
@@ -2025,6 +2027,7 @@ pub(crate) fn lower_with_binding_origins(
         enforce_vocabulary(
             flat.iter().copied(),
             &dictionary,
+            false,
             &formulas,
             &symbolics,
             &mut declared_relations,
@@ -2146,12 +2149,12 @@ fn first_use(statements: &[Statement]) -> Option<&str> {
     })
 }
 
-/// Verify every hypothesis/finding term used by `statements` is `define`d in
-/// `dictionary` and any finding value is in its declared domain. See [`lower`]
-/// for the M1 (whole-program) vs M2 (per-`use`-scope) call sites.
+/// Verify vocabulary references and finding value domains. A named scope
+/// with relation declarations also checks the predicates of asserted facts.
 fn enforce_vocabulary<'a>(
     statements: impl IntoIterator<Item = &'a Statement>,
     dictionary: &[Define],
+    named_scope: bool,
     formulas: &HashMap<&str, &FormulaDef>,
     symbolics: &HashMap<&str, &SymbolicDef>,
     declared_relations: &mut HashSet<*const AstTerm>,
@@ -2161,6 +2164,10 @@ fn enforce_vocabulary<'a>(
         .iter()
         .map(|d| (d.name.as_str(), &d.kind))
         .collect();
+    let check_relation_facts = named_scope
+        && dict
+            .values()
+            .any(|kind| matches!(kind, DefineKind::Relation { .. }));
 
     let check_hypothesis = |t: &AstTerm| -> Result<(), LowerError> {
         let (functor, _) = term_functor_value(t);
@@ -2255,6 +2262,15 @@ fn enforce_vocabulary<'a>(
                 }
             }
             Statement::Observe { term, .. } => check_finding(term)?,
+            Statement::Relate { edge, .. } if check_relation_facts => {
+                let (name, _) = term_functor_value(edge);
+                if !matches!(dict.get(name), Some(DefineKind::Relation { .. })) {
+                    return Err(LowerError::UndefinedTerm {
+                        name: name.to_string(),
+                        expected: "relation",
+                    });
+                }
+            }
             _ => {}
         }
     }
@@ -6239,6 +6255,45 @@ contributes 1000000 from answer == 3 / 10 to opt_a
             matches!(err, crate::CompileError::Lower(LowerError::UndefinedTerm { ref name, expected: "finding" }) if name == "mystery"),
             "{err:?}"
         );
+    }
+
+    #[test]
+    fn a_scoped_relation_fact_needs_a_declared_predicate() {
+        let source = "dictionary papers { define paper_claim : relation from section to claim }\n\
+                      rulebook notes { use papers relate paper_cliam(section_one, first_claim) }\n\
+                      use papers\n? paper_claim(section_one, $Claim)\n";
+        let err = compile(source).unwrap_err();
+        assert!(
+            matches!(err, crate::CompileError::Lower(LowerError::UndefinedTerm { ref name, expected: "relation" }) if name == "paper_cliam"),
+            "{err:?}"
+        );
+        compile(&source.replace("paper_cliam", "paper_claim")).unwrap();
+    }
+
+    #[test]
+    fn an_inherited_scope_checks_relation_facts() {
+        let err = compile(
+            "dictionary papers { define paper_claim : relation from section to claim }\n\
+             use papers\nrulebook notes { relate paper_cliam(section_one, first_claim) }\n",
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            crate::CompileError::Lower(LowerError::UndefinedTerm {
+                expected: "relation",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn legacy_vocabulary_scopes_allow_undeclared_relational_facts() {
+        for source in [
+            "dictionary v { define dx : hypothesis }\nuse v\nrelate local(a, b)\n",
+            "dictionary v { define public_edge : relation from a to b }\nrelate local(a, b)\n",
+        ] {
+            compile(source).unwrap();
+        }
     }
 
     #[test]

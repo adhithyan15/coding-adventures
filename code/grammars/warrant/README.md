@@ -1,4 +1,4 @@
-# Warrant v0/v1 canonical grammars
+# Warrant canonical grammars
 
 `warrant.tokens` and `warrant.grammar` implement the surface syntax of
 [VER04](../../specs/VER04-warrant-language.md), including significant layout,
@@ -50,3 +50,28 @@ grammar-level cases; the diagnostics corpus is
 
 Edits to these files move the pins in `rust/warrant-grammar/tests/wxd_syntax.rs`
 and the embedded `_tokens.rs` / `_parser.rs` (`regenerate --check`).
+
+## v2 interface ports (VER37 W1)
+
+The first [W1 grammar slice](../../specs/VER37-contract-packages-shattering-test-kits-and-action-rebuilds.md#11-small-slices-in-order)
+adds the interface header and port signatures. Write ports at the left
+margin and indent the operation signatures under their port.
+
+```text
+warrant tally v2 profile interface
+
+port Counter
+  op current() -> Nat
+  op add(amount: Nat) -> Result<Nat, Error> async
+
+port CounterFactory
+  op create() -> Counter
+```
+
+The interface productions match the version, profile, port, and async
+marker by spelling in their grammar positions. The
+[v2 syntax corpus](../../specs/fixtures/warrant-syntax-v2/cases.json) checks
+authored verdicts and subtree shapes against both the loaded grammar and the
+Rust embedding. The
+[generated front-end plan](../../specs/VER04za-warrant-generated-parsers.md)
+covers the later code generation and consumer checks.
