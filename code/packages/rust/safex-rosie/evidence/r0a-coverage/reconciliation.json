@@ -1,0 +1,92 @@
+{
+  "function_instantiations": 56,
+  "source_extent_groups": 28,
+  "group_line_sum": 356,
+  "group_covered_line_sum": 348,
+  "union_lines": 346,
+  "union_covered_lines": 341,
+  "annotated_unique_lines": 346,
+  "annotated_covered_lines": 341,
+  "overlaps": [
+    {
+      "line": 245,
+      "group_count": 2,
+      "covered": [
+        true,
+        true
+      ]
+    },
+    {
+      "line": 249,
+      "group_count": 2,
+      "covered": [
+        false,
+        false
+      ]
+    },
+    {
+      "line": 261,
+      "group_count": 2,
+      "covered": [
+        true,
+        true
+      ]
+    },
+    {
+      "line": 271,
+      "group_count": 2,
+      "covered": [
+        false,
+        false
+      ]
+    },
+    {
+      "line": 319,
+      "group_count": 2,
+      "covered": [
+        true,
+        true
+      ]
+    },
+    {
+      "line": 409,
+      "group_count": 2,
+      "covered": [
+        true,
+        true
+      ]
+    },
+    {
+      "line": 463,
+      "group_count": 2,
+      "covered": [
+        false,
+        false
+      ]
+    },
+    {
+      "line": 483,
+      "group_count": 2,
+      "covered": [
+        true,
+        true
+      ]
+    },
+    {
+      "line": 486,
+      "group_count": 2,
+      "covered": [
+        true,
+        true
+      ]
+    },
+    {
+      "line": 532,
+      "group_count": 2,
+      "covered": [
+        true,
+        true
+      ]
+    }
+  ]
+}

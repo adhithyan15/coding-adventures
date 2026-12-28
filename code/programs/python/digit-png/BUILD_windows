@@ -1,0 +1,28 @@
+REM # build-tool: deps=python/pixel_container,python/lzss,python/zip,python/image_point_ops,python/image_geometric_transforms,python/matrix,python/image_codec_png
+REM # needs-toolchain: python
+uv venv --quiet --clear --python 3.12
+if errorlevel 1 exit /b %errorlevel%
+uv pip install --python .venv\Scripts\python.exe pytest pytest-cov ruff --quiet
+if errorlevel 1 exit /b %errorlevel%
+uv pip install --python .venv\Scripts\python.exe -e ..\..\..\packages\python\pixel_container --quiet
+if errorlevel 1 exit /b %errorlevel%
+uv pip install --python .venv\Scripts\python.exe -e ..\..\..\packages\python\lzss --quiet
+if errorlevel 1 exit /b %errorlevel%
+uv pip install --python .venv\Scripts\python.exe -e ..\..\..\packages\python\zip --quiet
+if errorlevel 1 exit /b %errorlevel%
+uv pip install --python .venv\Scripts\python.exe -e ..\..\..\packages\python\image_point_ops --quiet
+if errorlevel 1 exit /b %errorlevel%
+uv pip install --python .venv\Scripts\python.exe -e ..\..\..\packages\python\image_geometric_transforms --quiet
+if errorlevel 1 exit /b %errorlevel%
+uv pip install --python .venv\Scripts\python.exe -e ..\..\..\packages\python\matrix --quiet
+if errorlevel 1 exit /b %errorlevel%
+uv pip install --python .venv\Scripts\python.exe -e ..\..\..\packages\python\image_codec_png --quiet
+if errorlevel 1 exit /b %errorlevel%
+uv pip install --python .venv\Scripts\python.exe -e . --quiet
+if errorlevel 1 exit /b %errorlevel%
+set "PYTHONPATH=src"
+.venv\Scripts\python.exe -m pytest tests\ -v --cov=digit_png --cov-branch --cov-fail-under=95 --cov-report=term-missing
+if errorlevel 1 exit /b %errorlevel%
+.venv\Scripts\python.exe -m ruff check src\ tests\
+if errorlevel 1 exit /b %errorlevel%
+.venv\Scripts\python.exe -m ruff format --check src\ tests\

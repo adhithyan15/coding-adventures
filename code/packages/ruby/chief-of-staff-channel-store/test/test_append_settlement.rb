@@ -217,7 +217,56 @@ class TestAppendSettlement < Minitest::Test
     assert_slot_conflict
   end
 
+  # +abandon_pending_at+ is the recovery step for a reservation that was not
+  # released. Sequence numbers are never reused, so naming one names exactly
+  # one reservation: the caller's own, or nothing.
+
+  def test_abandoning_at_the_pending_sequence_clears_it
+    assert_equal 0, reserve(1)
+    assert_equal true, @store.abandon_pending_at(0)
+    assert_nil pending_sequence
+    assert_equal 1, @store.state.next_sequence
+    assert_next_append(1)
+  end
+
+  def test_abandoning_at_a_stale_sequence_leaves_the_newer_reservation
+    assert_equal 0, reserve(1)
+    assert_equal true, @store.abandon_pending_at(0)
+    assert_equal 1, reserve(3)
+    newer = @store.state.pending_header
+    assert_equal false, @store.abandon_pending_at(0)
+    assert_equal newer, @store.state.pending_header
+    assert_equal 2, @store.state.next_sequence
+  end
+
+  def test_abandoning_when_nothing_is_pending_does_nothing
+    assert_equal false, @store.abandon_pending_at(0)
+    assert_equal 0, @store.state.next_sequence
+  end
+
+  def test_a_lost_abandon_race_leaves_the_rivals_reservation
+    assert_equal 0, reserve(1)
+    arm(:put, STATE, 0, :race)
+    assert_equal false, @store.abandon_pending_at(0)
+    assert_empty @backend.faults # the race really happened
+    rival = @store.state.pending_header
+    assert_equal uuid7(99), rival.message_id
+    assert_equal 1, rival.sequence
+    assert_equal 2, @store.state.next_sequence
+  end
+
+  def test_abandoning_at_something_that_is_not_a_sequence_is_refused
+    assert_equal 0, reserve(1)
+    [nil, "0", 0.0, -1, 2**64].each do |value|
+      error = assert_raises(Store::ChannelProfileError) { @store.abandon_pending_at(value) }
+      assert_equal "corrupt_record", error.code
+    end
+    assert_equal 0, pending_sequence
+  end
+
   private
+
+  def reserve(value) = @store.reserve_append(request(value), [value].pack("C")).sequence
 
   def arm(call, key, skip, effect) = @backend.faults << Fault.new(call, key, skip, effect)
 
