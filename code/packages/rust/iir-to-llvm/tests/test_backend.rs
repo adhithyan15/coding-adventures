@@ -1999,11 +1999,9 @@ fn symbol_typed_const_validates_and_lowers() {
 // 8. LLVM05 — byte-tape memory + Brainfuck I/O (LANG-MATRIX LM-L Brainfuck)
 // ===========================================================================
 
-/// `alloc_bytes dest <- size` lowers to a zero-filling, GC-tracked
-/// `@__twig_alloc_bytes` call (Twig GC completion round — no longer the raw,
-/// never-freed `@calloc` this used to emit) and declares it.
+/// Byte allocation uses the checked buffer allocator and its native handle.
 #[test]
-fn alloc_bytes_emits_twig_alloc_bytes_and_declare() {
+fn alloc_bytes_emits_checked_buffer_allocation() {
     let f = IIRFunction::new(
         "main",
         vec![],
@@ -2017,26 +2015,19 @@ fn alloc_bytes_emits_twig_alloc_bytes_and_declare() {
     );
     let ll = lower(&module_with(f));
     assert!(
-        ll.contains("declare i64 @__twig_alloc_bytes(i64)"),
+        ll.contains("declare i64 @__twig_alloc_byte_buffer(i64)"),
         "__twig_alloc_bytes declared once; got:\n{ll}"
     );
     assert!(!ll.contains("@calloc"), "calloc must no longer be called; got:\n{ll}");
     assert!(
-        ll.contains("call i64 @__twig_alloc_bytes(i64 30000)"),
-        "alloc_bytes → GC-tracked __twig_alloc_bytes; got:\n{ll}"
+        ll.contains("call i64 @__twig_alloc_byte_buffer(i64 30000)"),
+        "alloc_bytes → GC-tracked __twig_alloc_byte_buffer; got:\n{ll}"
     );
-    assert!(
-        ll.contains("%t = inttoptr i64 ") && ll.contains(" to ptr"),
-        "the i64 handle must be recovered as a ptr for load_byte/store_byte; got:\n{ll}"
-    );
+    assert!(!ll.contains("inttoptr"), "the buffer handle stays a word: {ll}");
 }
 
-/// `load_byte`/`store_byte` index the tape at byte width: zero-extend on load,
-/// truncate on store — the "byte width only at the tape boundary" contract.
 #[test]
-fn load_and_store_byte_zext_and_trunc_at_boundary() {
-    // A single-assignment `base` + `idx` keep the snippet slot-free so the
-    // gep/zext/trunc shapes are easy to eyeball.
+fn load_and_store_byte_call_the_checked_runtime() {
     let f = IIRFunction::new(
         "main",
         vec![],
@@ -2062,11 +2053,11 @@ fn load_and_store_byte_zext_and_trunc_at_boundary() {
         ],
     );
     let ll = lower(&module_with(f));
-    assert!(ll.contains("getelementptr i8, ptr %base, i64 0"), "byte-indexed gep; got:\n{ll}");
-    assert!(ll.contains("trunc i64 65 to i8"), "store truncates to the cell; got:\n{ll}");
-    assert!(ll.contains("store i8"), "store writes one byte; got:\n{ll}");
-    assert!(ll.contains("load i8, ptr"), "load reads one byte; got:\n{ll}");
-    assert!(ll.contains("zext i8"), "load zero-extends to i64; got:\n{ll}");
+    assert!(ll.contains("declare void @__twig_store_byte(i64, i64, i64)"), "{ll}");
+    assert!(ll.contains("declare i64 @__twig_load_byte(i64, i64)"), "{ll}");
+    assert!(ll.contains("call void @__twig_store_byte(i64 %base, i64 0, i64 65)"), "{ll}");
+    assert!(ll.contains("%got = call i64 @__twig_load_byte(i64 %base, i64 0)"), "{ll}");
+    assert!(!ll.contains("getelementptr i8"), "{ll}");
 }
 
 /// `store_byte` with a `dest` is rejected — it produces no value.

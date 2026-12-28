@@ -828,6 +828,8 @@ pub fn lower_iir_to_llvm(
     // line, returns an i64 handle to a `[i64 len][bytes]` heap block).
     let mut used_input_str = false;
     let mut used_alloc_bytes = false;
+    let mut used_load_byte = false;
+    let mut used_store_byte = false;
     let mut used_gc_alloc_cell = false;
     // The default and 16-byte cell shapes retain their movable pair layout.
     let mut used_gc_alloc_pair = false;
@@ -930,8 +932,11 @@ pub fn lower_iir_to_llvm(
                 }
                 _ => {}
             }
-            if i.op == "alloc_bytes" {
-                used_alloc_bytes = true;
+            match i.op.as_str() {
+                "alloc_bytes" => used_alloc_bytes = true,
+                "load_byte" => used_load_byte = true,
+                "store_byte" => used_store_byte = true,
+                _ => {}
             }
             if i.op == "alloc" {
                 let explicit_size: Option<i64> = match i.srcs.first() {
@@ -1097,13 +1102,20 @@ define internal void @__iir_windows_stdout_binary() {\n\
         // LLVM intrinsic for pow; direct libm call is the canonical approach.
         out.push_str("declare double @pow(double, double)\n");
     }
-    if used_alloc_bytes || used_arrays || used_conversions || used_str_index || used_putchar || used_getchar
+    if used_alloc_bytes || used_load_byte || used_store_byte || used_arrays
+        || used_conversions || used_str_index || used_putchar || used_getchar
         || used_input_more || used_input_i64 || used_input_str || used_str_concat || used_str_slice || used_str_eq || used_str_cmp || used_gc_alloc_cell
         || used_gc_alloc_pair || used_field_load || used_field_store || used_gc_live_bytes || used_write_barrier || used_gc_set_auto_minor
         || used_gc_collect_minor_precise || used_gc_kind_of {
         out.push('\n');
         if used_alloc_bytes {
-            out.push_str("declare i64 @__twig_alloc_bytes(i64)\n");
+            out.push_str("declare i64 @__twig_alloc_byte_buffer(i64)\n");
+        }
+        if used_load_byte {
+            out.push_str("declare i64 @__twig_load_byte(i64, i64)\n");
+        }
+        if used_store_byte {
+            out.push_str("declare void @__twig_store_byte(i64, i64, i64)\n");
         }
         if used_arrays {
             out.push_str("declare i64 @__twig_alloc_array(i64, i64)\n");
@@ -3525,36 +3537,7 @@ fn emit_real_range_check(operand: &str, state: &mut FnState, out: &mut String) {
 // LLVM05 — byte-tape memory ops (Brainfuck's implicit tape)
 // ---------------------------------------------------------------------------
 
-/// Lower `alloc_bytes dest <- size` — allocate a `size`-byte, zero-filled tape.
-///
-/// ```llvm
-/// %raw  = call i64 @__twig_alloc_bytes(i64 <size>)
-/// %dest = inttoptr i64 %raw to ptr
-/// ```
-///
-/// `@__twig_alloc_bytes` (`twig_runtime.c`) zero-initialises, same as the raw
-/// `@calloc` this used to call — but that raw `calloc` was a genuine,
-/// permanent leak (never freed, never traced): confirmed by investigation to
-/// be the one remaining Twig-GC gap on this backend once `alloc`/`gc_alloc`
-/// (records/cons cells) were confirmed to already auto-collect via
-/// `__gc_alloc_kind`'s pre-allocation check. `__twig_alloc_bytes` registers
-/// its blocks under a no-ref `HeapKind` (an empty field map — a Brainfuck
-/// tape holds no GC references, so nothing needs tracing), matching how this
-/// same runtime already allocates strings. Returns an i64 handle, like
-/// `@__twig_gc_alloc`; `inttoptr` recovers the `ptr` `load_byte`/`store_byte`
-/// expect in `env` — same shape `lower_field_store`/`lower_field_load` already
-/// use to turn `alloc`'s i64 handle back into a pointer.
-///
-/// `dest` (the tape base) is bound in `env` as an LLVM `ptr`; it is written
-/// exactly once by the `lower_brainfuck_for_aot` preamble, so it is never a
-/// promoted stack slot — later `load_byte`/`store_byte` read it straight from
-/// `env`.
-///
-/// The `size` operand is a compile-time constant from `lower_brainfuck_for_aot`
-/// (30000); we emit it verbatim. A hostile hand-built IIR could pass a huge or
-/// negative literal, but `__twig_alloc_bytes` returns `0` (null) for `n <= 0`,
-/// same "crash on first store, not a compile-time or memory-safety defect in
-/// this emitter" contract the native `alloc_bytes` lowering already relies on.
+/// Allocate a distinct zeroed byte buffer and bind its native handle.
 fn lower_alloc_bytes(
     instr: &IIRInstr,
     state: &mut FnState,
@@ -3562,9 +3545,7 @@ fn lower_alloc_bytes(
 ) -> Result<(), IIRLlvmError> {
     let dest = require_dest(instr, "alloc_bytes", state.fn_name)?.to_string();
     let size = resolve_operand(instr.srcs.first(), &state.env, "i64", state.fn_name)?;
-    let raw = state.fresh("abraw");
-    out.push_str(&format!("  {raw} = call i64 @__twig_alloc_bytes(i64 {size})\n"));
-    out.push_str(&format!("  %{dest} = inttoptr i64 {raw} to ptr\n"));
+    out.push_str(&format!("  %{dest} = call i64 @__twig_alloc_byte_buffer(i64 {size})\n"));
     state.env.insert(dest.clone(), format!("%{dest}"));
     Ok(())
 }
@@ -3689,18 +3670,7 @@ fn field_index(instr: &IIRInstr, at: usize, fn_name: &str) -> Result<i64, IIRLlv
     }
 }
 
-/// Lower `load_byte dest <- base, idx` — read one tape cell, zero-extended.
-///
-/// ```llvm
-/// %p = getelementptr i8, ptr <base>, i64 <idx>
-/// %b = load i8, ptr %p
-/// %dest = zext i8 %b to i64
-/// ```
-///
-/// The 8-bit cell becomes an `i64` register (the uniform BF value width); the
-/// `zext` is the load half of the "byte width only at the tape boundary"
-/// contract. `dest` may be a promoted slot — the slot wrapper stores the
-/// `i64` value we leave in `env[dest]`.
+/// Load one zero-extended byte through the checked byte-buffer runtime.
 fn lower_load_byte(
     instr: &IIRInstr,
     state: &mut FnState,
@@ -3709,26 +3679,12 @@ fn lower_load_byte(
     let dest = require_dest(instr, "load_byte", state.fn_name)?.to_string();
     let base = resolve_operand(instr.srcs.first(), &state.env, "i64", state.fn_name)?;
     let idx = resolve_operand(instr.srcs.get(1), &state.env, "i64", state.fn_name)?;
-    let p = state.fresh("gep");
-    let b = state.fresh("byte");
-    out.push_str(&format!("  {p} = getelementptr i8, ptr {base}, i64 {idx}\n"));
-    out.push_str(&format!("  {b} = load i8, ptr {p}\n"));
-    out.push_str(&format!("  %{dest} = zext i8 {b} to i64\n"));
+    out.push_str(&format!("  %{dest} = call i64 @__twig_load_byte(i64 {base}, i64 {idx})\n"));
     state.env.insert(dest.clone(), format!("%{dest}"));
     Ok(())
 }
 
-/// Lower `store_byte base, idx, val` (no dest) — write the low byte of `val`.
-///
-/// ```llvm
-/// %p = getelementptr i8, ptr <base>, i64 <idx>
-/// %t = trunc i64 <val> to i8
-/// store i8 %t, ptr %p
-/// ```
-///
-/// The `trunc` is the store half of the tape-boundary contract; it is exactly
-/// what makes Brainfuck's 8-bit cell wrap-around (`255 + 1 == 0`) fall out
-/// even though the arithmetic ran at `i64` width.
+/// Store the low byte of a word through the checked byte-buffer runtime.
 fn lower_store_byte(
     instr: &IIRInstr,
     state: &mut FnState,
@@ -3743,11 +3699,7 @@ fn lower_store_byte(
     let base = resolve_operand(instr.srcs.first(), &state.env, "i64", state.fn_name)?;
     let idx = resolve_operand(instr.srcs.get(1), &state.env, "i64", state.fn_name)?;
     let val = resolve_operand(instr.srcs.get(2), &state.env, "i64", state.fn_name)?;
-    let p = state.fresh("gep");
-    let t = state.fresh("trunc");
-    out.push_str(&format!("  {p} = getelementptr i8, ptr {base}, i64 {idx}\n"));
-    out.push_str(&format!("  {t} = trunc i64 {val} to i8\n"));
-    out.push_str(&format!("  store i8 {t}, ptr {p}\n"));
+    out.push_str(&format!("  call void @__twig_store_byte(i64 {base}, i64 {idx}, i64 {val})\n"));
     Ok(())
 }
 
