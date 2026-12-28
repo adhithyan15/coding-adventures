@@ -2,11 +2,13 @@
 # needs-toolchain: python
 set -euo pipefail
 # Installed leaf-to-root: the test library, then cli-builder's own dependencies,
-# then cli-builder, then this package.  cli-builder, state-machine and
-# directed-graph are loaded from source, so only test-bootstrap is compiled.
+# then cli-builder, then this package.  cli-builder and state-machine are loaded
+# from source.  test-bootstrap is compiled, and so is directed-graph: its
+# `exports` sends a plain Node import to dist/.
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
 npm ci --prefix ../directed-graph --silent
+npm run build --prefix ../directed-graph
 npm ci --prefix ../state-machine --silent
 npm ci --prefix ../cli-builder --silent
 npm ci --silent

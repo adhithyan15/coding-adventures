@@ -11,6 +11,9 @@ if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
 call npm ci --prefix ../directed-graph --silent
 if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
 
+call npm run build --prefix ../directed-graph
+if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
+
 call npm ci --prefix ../state-machine --silent
 if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
 
