@@ -2,7 +2,7 @@
 
 ## 0.1.1
 
-- **Security fix (#23056).** `decoder_module`, `front_module`, `lane_module`, `lane_alu_module` and `mask_module` now go
+- **Security fix (#23056).** `decoder_module`, `front_module`, `lane_module`, `lane_alu_module`, `mask_module` and `lead_module` now go
   through `NetlistBuilder::define_once`.  A module already under a name they use is reused only if
   it is the circuit they would have built; before, any body under that name was silently
   instantiated, and now it is `BuildError::ModuleExists`.  Netlists of genuine builds are unchanged.
