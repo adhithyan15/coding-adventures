@@ -1,21 +1,28 @@
 # VER delivery backlog
 
-## Go minimum spanning forest current-main restack (READY LOCAL)
+## Go graph delivery status
 
-The additive Go MSF candidate is ready locally on current main at
-`ff3ef3f6f45ea1a7a82081e0f252c8e8a6dfefed`. It preserves the existing
-connected-only MST API, canonicalizes MSF's private edge list for stable ties,
-returns components including isolates, and rejects non-finite selected-edge
-intermediate totals. Go 1.24.12 `vet`, `build`, race tests and coverage passed;
-the bounded oracle covers 729 four-node states in both representations, with
-120 seeded K4 mutations and 300 byte-fuzz executions capped at five nodes. The
-staged external module consumer passed. Independent Luna review: PASS. See the
-[verification receipt](DS-GRAPH-GO-MINIMUM-SPANNING-FOREST-VERIFICATION.md).
+The additive Go minimum spanning forest is **DONE / MERGED** in #23935 at
+`a0cc54b5`; current-main `algorithms.go` blob `932f8c4f` contains
+`MinimumSpanningForest`. It retains the connected-only MST API and returns
+components including isolates. The [verification receipt](DS-GRAPH-GO-MINIMUM-SPANNING-FOREST-VERIFICATION.md)
+records bounded model, replay, consumer and review evidence. The older local
+candidate `ff3ef3f6f45ea1a7a82081e0f252c8e8a6dfefed` is historical, not
+the current delivery status.
 
-Separate follow-up: general `Graph.Edges()` still exposes representation-specific
-endpoint orientation for equal-weight matrix edges when node insertion order
-differs. MSF canonicalizes its own copy; general edge parity remains open.
-No SAT/SMT, hosted CI, push, PR, or publication claim is made.
+The separate connected-only MST stored-weight precondition is a reviewed,
+durable **unmerged** warehouse branch:
+`warehouse/go-graph-mst-latest-main@ad73e4c85dc0a1b780a3682b7adbffda3163975c`.
+Its `algorithms.go` blob `e077716f` differs from current main `932f8c4f`;
+do not treat its local verification as a merge or publication.
+
+General `Graph.Edges()` finite endpoint parity is reviewed on durable,
+unmerged branch `warehouse/go-graph-edges-parity-latest-main@d04c5d02dd0218e50c74989b1b83401cb4c3a86b`.
+The separate non-finite raw-bit ordering follow-up is reviewed on durable,
+unmerged branch `warehouse/go-graph-nonfinite-latest-main@0e5770a92f954d64bcd67aeb2dfa3ad048d42afe`.
+Current-main `graph.go` blob `072f5f7f` differs from both branch blobs
+`ed8a445b` and `37314e7c`. Neither branch has a PR, merge, or package
+publication claim here. These bounded checks do not establish a SAT proof.
 
 Implementation queue for VER00 and the Rust VER26 pilot. Reconcile fetched
 `origin/main` and open PRs before selecting each item. Initial audit: main
