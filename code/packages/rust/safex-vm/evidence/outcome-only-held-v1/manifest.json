@@ -1,0 +1,380 @@
+{
+  "status": "HELD: same-length query regressions; not a release qualification",
+  "native": {
+    "source_commit": "d7cbf9bf204528660c25ee722ef3131f1c72214b",
+    "source_tree": "c223b78352bf53e40940fa8dd5ac3c1bff361015",
+    "compiler": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.0\nLLVM version: 23.1.5",
+    "target": "x86-64 baseline; no trace feature",
+    "build_command": [
+      "cargo",
+      "test",
+      "--manifest-path",
+      "code/packages/rust/Cargo.toml",
+      "--locked",
+      "-p",
+      "safex-vm",
+      "--release",
+      "--test",
+      "cpu_blocks",
+      "--test",
+      "length_rejection",
+      "--no-run",
+      "--message-format=json",
+      "--config",
+      "profile.release.overflow-checks=true",
+      "--config",
+      "profile.release.debug-assertions=false"
+    ],
+    "RUSTFLAGS": "-C target-cpu=x86-64",
+    "profile": {
+      "overflow_checks": true,
+      "debug_assertions": false
+    },
+    "libraries": {
+      "memchr": "/workspace/safex-research/cpu-kernel-probe/integrated-outcome-ascii/deps/libmemchr-a4a7fcf649f99fb9.rlib",
+      "aho_corasick": "/workspace/safex-research/cpu-kernel-probe/integrated-outcome-ascii/deps/libaho_corasick-28f66866f79cb7da.rlib",
+      "regex_syntax": "/workspace/safex-research/cpu-kernel-probe/integrated-outcome-ascii/deps/libregex_syntax-de51a334c1360aaf.rlib",
+      "coding_adventures_test_bootstrap": "/workspace/safex-research/cpu-kernel-probe/integrated-outcome-ascii/deps/libcoding_adventures_test_bootstrap-eeb5dd77a80f7f5c.rlib",
+      "regex_automata": "/workspace/safex-research/cpu-kernel-probe/integrated-outcome-ascii/deps/libregex_automata-dfab2ac464cca8ad.rlib",
+      "regex": "/workspace/safex-research/cpu-kernel-probe/integrated-outcome-ascii/deps/libregex-1f74bd7959a565f7.rlib",
+      "safex_vm": "/workspace/safex-research/cpu-kernel-probe/integrated-outcome-ascii/deps/libsafex_vm-e9602d442b997260.rlib"
+    },
+    "source_blobs": {
+      "code/packages/rust/safex-vm/src/cpu_blocks.rs": "d458ed49dcf30f77e27a0c1475db24a634fc9fd5",
+      "code/packages/rust/safex-vm/src/literal.rs": "610618ee559683c7a93af2075d4716ce6afef295",
+      "code/packages/rust/safex-vm/src/plan.rs": "865f3dee1d99700db838a9c67f470ca4f80bcb8b",
+      "code/packages/rust/safex-vm/src/vm.rs": "4498085ca4e29c0b4418bd14653b6e5b4d75d66a"
+    },
+    "evidence": "Integrated native CPU and outcome-only observation tests, finite/seeded models and owned negative controls, with linked-kernel disassembly. Length-rejection observations identify actual zero-kernel paths. No hardware trace/counters or global optimality claim.",
+    "files": [
+      {
+        "path": "build.jsonl",
+        "bytes": 10327,
+        "sha256": "95e4ce0d8e0f44e76310160ac07f6533c403be55beb3cb3979f00a575d281a7d"
+      },
+      {
+        "path": "build.log",
+        "bytes": 185,
+        "sha256": "33d1f1086f9a968817c7ba8936203b8b6f89d9e626f7282a29a7ba6a6bfb8abd"
+      },
+      {
+        "path": "cpu_blocks-tests",
+        "bytes": 1634160,
+        "sha256": "835f40cd6da79eb5e4062b18cd7e837e58c36d2b096beac58abb4d727978de23"
+      },
+      {
+        "path": "deps/libaho_corasick-28f66866f79cb7da.rlib",
+        "bytes": 3144900,
+        "sha256": "4a66b91803fe125f78fc8cdd8bbf33a90bf00f19fb5753d8e7c7ff6d2cc9ebc8"
+      },
+      {
+        "path": "deps/libaho_corasick-28f66866f79cb7da.rmeta",
+        "bytes": 2232431,
+        "sha256": "d4253f69d857681bdded3f743d25a46b996e9880d242675790d6f464b075e1bd"
+      },
+      {
+        "path": "deps/libcoding_adventures_test_bootstrap-eeb5dd77a80f7f5c.rlib",
+        "bytes": 1431160,
+        "sha256": "8c0ac610a3abf55f21907a04d295dceeec661c53fdb6ccb3025c2311b499ed58"
+      },
+      {
+        "path": "deps/libcoding_adventures_test_bootstrap-eeb5dd77a80f7f5c.rmeta",
+        "bytes": 769851,
+        "sha256": "5d1b67797ae790397067b573912bb0d5e99840b583900698003f0df4735f2c5f"
+      },
+      {
+        "path": "deps/libmemchr-a4a7fcf649f99fb9.rlib",
+        "bytes": 1621100,
+        "sha256": "b41113857267630e74925b68c4ee85e9e8b17ed098187d0f438759ec5ad805c8"
+      },
+      {
+        "path": "deps/libmemchr-a4a7fcf649f99fb9.rmeta",
+        "bytes": 1541951,
+        "sha256": "4cf2a4f2cb12ae4d843fd11d6c842ce63d3d70cecfd455a4c9539bd8541767b4"
+      },
+      {
+        "path": "deps/libregex-1f74bd7959a565f7.rlib",
+        "bytes": 1079060,
+        "sha256": "3505a40e02f243488aaad2571b68683df60548b130d9b2889bde0dc7667a7154"
+      },
+      {
+        "path": "deps/libregex-1f74bd7959a565f7.rmeta",
+        "bytes": 809362,
+        "sha256": "a32f5c89e801ed859c8a50a316f43ee1229af7ea77385390e470ca3f2cd2523a"
+      },
+      {
+        "path": "deps/libregex_automata-dfab2ac464cca8ad.rlib",
+        "bytes": 6060914,
+        "sha256": "4e8136258b639e6c5aaab9cf255f690f35c3f6a1242533fa50a58d22adbf9bae"
+      },
+      {
+        "path": "deps/libregex_automata-dfab2ac464cca8ad.rmeta",
+        "bytes": 3875340,
+        "sha256": "49efb93e66ba1ebf77a301711e68da60bdbcab7d69c003b51dc17f0a7de8d899"
+      },
+      {
+        "path": "deps/libregex_syntax-de51a334c1360aaf.rlib",
+        "bytes": 7328960,
+        "sha256": "0558f02ff7c71f5c7628cc89f8f524bd78376b1898f4d9ee79e24049b0b37af9"
+      },
+      {
+        "path": "deps/libregex_syntax-de51a334c1360aaf.rmeta",
+        "bytes": 4890397,
+        "sha256": "146f0920be213a06c07bea4bd98ca669c81a4c3985ee121bf0e436ba688321bc"
+      },
+      {
+        "path": "deps/libsafex_vm-e9602d442b997260.rlib",
+        "bytes": 3588866,
+        "sha256": "5979347ad644bd03924a19f4d86d1da4bbc0f8a39dccf3f11c844c702d232952"
+      },
+      {
+        "path": "deps/libsafex_vm-e9602d442b997260.rmeta",
+        "bytes": 1436745,
+        "sha256": "45e4534d200dc8d49f64f74be9a504eff1eaa196a50fef7c68b0d8857d8f83df"
+      },
+      {
+        "path": "kernel-model.log",
+        "bytes": 416,
+        "sha256": "aa4b0879a8c710a7fa6a3707e132b37d218e154e53c2f149e24572cba1475d94"
+      },
+      {
+        "path": "length-rejection-model.log",
+        "bytes": 889,
+        "sha256": "f92779feccc71da5c3d840e71ad7252910e42ea1cb4763a3f1a34dedc660a8f4"
+      },
+      {
+        "path": "length-rejection-tests.log",
+        "bytes": 340,
+        "sha256": "524c0c5435d7b3b691707ff48e4a21e10c3c7ad74c53550fc3bb1db44bc7cb9a"
+      },
+      {
+        "path": "length_rejection-tests",
+        "bytes": 1642136,
+        "sha256": "b4f7ad44904afb7328036c722ebd4dc2c42625ae4e13243a600a83f428182556"
+      },
+      {
+        "path": "literal-model.log",
+        "bytes": 1060,
+        "sha256": "200c6a3d5be4467acb16ba07d4b0b83d6436bff8c88020557c9525028bda449e"
+      },
+      {
+        "path": "tests.log",
+        "bytes": 333,
+        "sha256": "f45c922dafb306666742b947c69e393dd053f49768032b9e37f27487ac51c14c"
+      },
+      {
+        "path": "vm-kernel-disassembly.txt",
+        "bytes": 827,
+        "sha256": "55b92501cc3dd9d41e7534899ee3d8ffbbef6a95dd55762b88bc78cbf07127ab"
+      }
+    ]
+  },
+  "benchmark": {
+    "source_commit": "d7cbf9bf204528660c25ee722ef3131f1c72214b",
+    "source_tree": "c223b78352bf53e40940fa8dd5ac3c1bff361015",
+    "native_manifest_sha256": "2c4a83b16ee04a37faf958333afda2dd6c139ec62d5b73d44401801743b4b0e9",
+    "command": [
+      "rustc",
+      "--edition=2021",
+      "-C",
+      "opt-level=3",
+      "-C",
+      "target-cpu=x86-64",
+      "-C",
+      "overflow-checks=yes",
+      "-C",
+      "debug-assertions=no",
+      "/workspace/safex-research/cpu-kernel-probe/ablation-outcome-ascii/literal-ablation.rs",
+      "-o",
+      "/workspace/safex-research/cpu-kernel-probe/ablation-outcome-ascii/literal-ablation",
+      "--extern",
+      "safex_vm=/workspace/safex-research/cpu-kernel-probe/integrated-outcome-ascii/deps/libsafex_vm-e9602d442b997260.rlib",
+      "--extern",
+      "regex=/workspace/safex-research/cpu-kernel-probe/integrated-outcome-ascii/deps/libregex-1f74bd7959a565f7.rlib",
+      "-L",
+      "dependency=/workspace/safex-research/cpu-kernel-probe/integrated-outcome-ascii/deps"
+    ],
+    "compiler": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.0\nLLVM version: 23.1.5",
+    "cpu_affinity": [
+      0
+    ],
+    "scope": "Local steady-state diagnostic, 49 synthetic cells. Setup excluded; seven samples with alternating mode order. Detailed SafeX resource-counter conformance checked before timing; ordinary-strategy receipts come from separate outcome-only observed calls, with result equivalence asserted. regex selected-span equivalence checked separately. No population pooling, broad engine ranking, hardware-counter, optimality or preparation-cost claim.",
+    "files": [
+      {
+        "path": "host-context.json",
+        "bytes": 367,
+        "sha256": "2a955863e75b247aea1e95495864084142d118a00be9567b3648063f666e7f50"
+      },
+      {
+        "path": "literal-ablation",
+        "bytes": 7498192,
+        "sha256": "6e3f0e8d68086157a1af9009922b864c57043124d1f0a1df996d6aa79f313074"
+      },
+      {
+        "path": "literal-ablation.rs",
+        "bytes": 3243,
+        "sha256": "24915f4e94056ffd19ac74a6dcbcdf6debfa83a3b629f19afc7d038b9895a9ec"
+      },
+      {
+        "path": "literal-length-rejection-method.json",
+        "bytes": 2733,
+        "sha256": "c0258d137df3fd60fb88112789dfe53284607aaea41938d8d01ec15f50afaf80"
+      },
+      {
+        "path": "processes-after.txt",
+        "bytes": 2725,
+        "sha256": "78db976cf5caffa2caed3a7870b66245f7c5e0a16716cbb6279acbd4bbdc1626"
+      },
+      {
+        "path": "processes-before.txt",
+        "bytes": 2725,
+        "sha256": "8f9bef3a6989d03ef688b84db64cd797cc1f4c4be1ff746cccb4de9d2fa113bf"
+      },
+      {
+        "path": "run.log",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "path": "samples.jsonl",
+        "bytes": 212560,
+        "sha256": "e32fc23a8e2b7db5654f96ef19ea5dd33ad0a3e734d214b86c84f69a3076e946"
+      },
+      {
+        "path": "summary.json",
+        "bytes": 33321,
+        "sha256": "feb62280e6c3c3b8eb3fe951a049e1fd86c06b5db56e41f846709ad361900446"
+      }
+    ]
+  },
+  "repetition": {
+    "order": [
+      {
+        "run": "b1",
+        "variant": "candidate",
+        "origin": "/workspace/safex-research/cpu-kernel-probe/ablation-outcome-ascii/samples.jsonl"
+      },
+      {
+        "run": "a1",
+        "variant": "baseline",
+        "begin": "2026-12-28T05:44:26.396849+00:00",
+        "end": "2026-12-28T05:44:43.816760+00:00"
+      },
+      {
+        "run": "a2",
+        "variant": "baseline",
+        "begin": "2026-12-28T05:44:43.818034+00:00",
+        "end": "2026-12-28T05:45:01.188494+00:00"
+      },
+      {
+        "run": "b2",
+        "variant": "candidate",
+        "begin": "2026-12-28T05:45:01.188896+00:00",
+        "end": "2026-12-28T05:45:19.315594+00:00"
+      }
+    ],
+    "cpu_affinity": [
+      0
+    ],
+    "compiler": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.0\nLLVM version: 23.1.5",
+    "baseline_source": "0110c8ac7347aa252dd837015c549c717f014703",
+    "candidate_source": "d7cbf9bf204528660c25ee722ef3131f1c72214b",
+    "baseline_manifest_sha256": "619848dfabae3011f390e385a65400d0222d1d41269ea8b9741ea0a276d15ced",
+    "candidate_manifest_sha256": "69dc986d5e5aed75cc3fe98317e330a8052cad22ea6ce05f5a00100686025dea",
+    "candidate_shortcut_receipts": {
+      "b1": 294,
+      "a1": 0,
+      "a2": 0,
+      "b2": 294
+    },
+    "scope": "B-A-A-B local diagnostic: seven samples per cell per run, fourteen per variant. Separate per-run medians retained. Shared cloud, uncontrolled host/frequency, no significance or population pooling claim. Candidate receipts are separate observed invocations of the ordinary strategy; baseline receipts use its then-common reported strategy.",
+    "files": [
+      {
+        "path": "a1-processes.txt",
+        "bytes": 2725,
+        "sha256": "41627f22bb25b34a75d1a24d6c57a93562aad4c91d72bd155461f9fe326d0634"
+      },
+      {
+        "path": "a1.jsonl",
+        "bytes": 180068,
+        "sha256": "47b38b3ffe0217b2b03c71aa02be62a26b13d303e8e49a1cc44fccdc60cdc19b"
+      },
+      {
+        "path": "a1.log",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "path": "a2-processes.txt",
+        "bytes": 2725,
+        "sha256": "b4dd6cee0b2cce256f8bff36c47492ab3f2fceb3362b69748ae8e0d18ca6227e"
+      },
+      {
+        "path": "a2.jsonl",
+        "bytes": 179971,
+        "sha256": "b61431a3e8cf53b55f1044892d6cee5cb702e4588a54f60f9899f53934d5491f"
+      },
+      {
+        "path": "a2.log",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "path": "b1.jsonl",
+        "bytes": 212560,
+        "sha256": "e32fc23a8e2b7db5654f96ef19ea5dd33ad0a3e734d214b86c84f69a3076e946"
+      },
+      {
+        "path": "b2-processes.txt",
+        "bytes": 2725,
+        "sha256": "c49d5924851abf6e7056a94412a1988cc012af5411ba3133f06217d415dcad75"
+      },
+      {
+        "path": "b2.jsonl",
+        "bytes": 212507,
+        "sha256": "3cd1ab738ee3e7b116b9f4bba7477a2eabd00f54e85162b6ba2e214c89176c4b"
+      },
+      {
+        "path": "b2.log",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "path": "summary.json",
+        "bytes": 119905,
+        "sha256": "868b0cd20d6a77319ea7dae2ebc2b5007eadfdb4b07f16e93d5d4ba699edfdaa"
+      }
+    ]
+  },
+  "raw_samples": [
+    {
+      "path": "a1.jsonl.gz",
+      "bytes": 14087,
+      "sha256": "322a36238405430545ae794e64de1ef384e0888ddde26955187d71f315032976",
+      "uncompressed_sha256": "47b38b3ffe0217b2b03c71aa02be62a26b13d303e8e49a1cc44fccdc60cdc19b",
+      "rows": 1372
+    },
+    {
+      "path": "a2.jsonl.gz",
+      "bytes": 14165,
+      "sha256": "72a3d11b21e67fbadb2c289a8a8f2486f0fb10c24b9043c76f412b1750340c2f",
+      "uncompressed_sha256": "b61431a3e8cf53b55f1044892d6cee5cb702e4588a54f60f9899f53934d5491f",
+      "rows": 1372
+    },
+    {
+      "path": "b1.jsonl.gz",
+      "bytes": 13774,
+      "sha256": "55f97df28abda1c201f6bc220c89870a426859aeae2eae034ef70e83fac95349",
+      "uncompressed_sha256": "e32fc23a8e2b7db5654f96ef19ea5dd33ad0a3e734d214b86c84f69a3076e946",
+      "rows": 1372
+    },
+    {
+      "path": "b2.jsonl.gz",
+      "bytes": 13735,
+      "sha256": "128402e5b1ac35fabe36f8dfe88d1a69141f3679a13fca8a730835b9cecf7841",
+      "uncompressed_sha256": "3cd1ab738ee3e7b116b9f4bba7477a2eabd00f54e85162b6ba2e214c89176c4b",
+      "rows": 1372
+    }
+  ],
+  "scope": "49 synthetic cells; four serial B-A-A-B runs, 5488 rows. Baseline source 0110c8ac7347aa252dd837015c549c717f014703; candidate d7cbf9bf204528660c25ee722ef3131f1c72214b. Shared host, no isolation/frequency control or significance claim. Native executables remain local, hashes retained; not a complete archival artifact."
+}
