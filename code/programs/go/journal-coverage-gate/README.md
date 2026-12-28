@@ -12,6 +12,19 @@ identities, explicit child environments, and a fixed per-run snapshot leaf.
 Other hosts refuse before source execution or artifact creation. These are
 ordinary injected Go interfaces, not generated or sealed capabilities.
 
+Before an artifact run, the Linux adapter checks the pinned parent directory
+handle with `fstat`. The directory must belong to the effective UID, give its
+owner read/write/search access, have no group or other write bit, and have no
+setuid, setgid, or sticky bit. Group and other read/search access are allowed.
+The adapter repeats this check immediately before each run creation. It checks
+the opened child handle before returning or transferring it; the child must be
+effective-UID-owned with mode exactly `0700` and no special bits. If the child
+check fails after `mkdirat`, the unverified name is retained and not adopted.
+`O_NOFOLLOW` rejects a final symlink, but does not prove that a later `openat`
+opened the same directory `mkdirat` created. The checks do not defend against
+hostile same-UID or privileged namespace changes and do not independently
+enumerate ACL or filesystem policy.
+
 Direct CLI use requires `-root`, `-expected-head`, `-go-bin`, `-git-bin`,
 `-scratch-root`, `-go-cache`, `-module-cache`, `-home`, and `-path`. Cache,
 module-cache, home, and the derived temporary directory must be descendants of

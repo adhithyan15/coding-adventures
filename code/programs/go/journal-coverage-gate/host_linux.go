@@ -31,6 +31,15 @@ type nativeRootedFixtureFS struct {
 type directoryFDOpener func(string) (int, error)
 type directoryFDCloser func(*os.File) error
 
+type artifactDirectoryPolicy uint8
+
+const (
+	artifactParentDirectoryPolicy artifactDirectoryPolicy = iota + 1
+	artifactChildDirectoryPolicy
+)
+
+var errArtifactDirectoryPolicy = errors.New("artifact directory owner or mode violates policy")
+
 func openDirectoryNoFollow(path string) (int, error) {
 	return syscall.Open(path, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
 }
@@ -58,6 +67,58 @@ func openDirectoryVerified(path string, expected os.FileInfo, open directoryFDOp
 		return nil, errors.Join(errors.New("opened directory identity differs from pre-open target"), close(file))
 	}
 	return file, nil
+}
+
+// validateArtifactDirectoryInfo checks the metadata observed by fstat on an
+// already-open directory. The parent may be readable/searchable by other
+// users, but they must not be able to create or replace entries there. A run
+// directory is stricter because it is inherited by a child process.
+func validateArtifactDirectoryInfo(info os.FileInfo, effectiveUID uint32, policy artifactDirectoryPolicy) error {
+	if info == nil || !info.IsDir() {
+		return fmt.Errorf("%w: handle is not a directory", errArtifactDirectoryPolicy)
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return fmt.Errorf("%w: owner identity is unavailable", errArtifactDirectoryPolicy)
+	}
+	if stat.Uid != effectiveUID {
+		return fmt.Errorf("%w: directory owner %d does not match effective UID %d", errArtifactDirectoryPolicy, stat.Uid, effectiveUID)
+	}
+	mode := info.Mode()
+	if mode&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 {
+		return fmt.Errorf("%w: special permission bits are set", errArtifactDirectoryPolicy)
+	}
+	permissions := mode.Perm()
+	switch policy {
+	case artifactParentDirectoryPolicy:
+		if permissions&0o700 != 0o700 || permissions&0o022 != 0 {
+			return fmt.Errorf("%w: parent needs owner 0700 access and no group/other write", errArtifactDirectoryPolicy)
+		}
+	case artifactChildDirectoryPolicy:
+		if permissions != 0o700 {
+			return fmt.Errorf("%w: child mode must be exactly 0700", errArtifactDirectoryPolicy)
+		}
+	default:
+		return fmt.Errorf("%w: unknown directory policy", errArtifactDirectoryPolicy)
+	}
+	return nil
+}
+
+// validateOpenedArtifactDirectory closes a newly opened descriptor once if
+// its fstat or policy check fails. The callback keeps the close result visible
+// beside the primary rejection and is shared with deterministic fault tests.
+func validateOpenedArtifactDirectory(file *os.File, policy artifactDirectoryPolicy, close directoryFDCloser) error {
+	if file == nil || close == nil {
+		return errors.New("opened artifact directory and closer are required")
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return errors.Join(fmt.Errorf("stat opened artifact directory: %w", err), close(file))
+	}
+	if err := validateArtifactDirectoryInfo(info, uint32(os.Geteuid()), policy); err != nil {
+		return errors.Join(err, close(file))
+	}
+	return nil
 }
 
 func (NativeRootedFixtureFSOpener) OpenRoot(path string, allowedNames []string) (RootedFixtureFS, error) {
@@ -567,6 +628,9 @@ func (nativeArtifactRunFactory) OpenParentRoot(parentRoot string) (ArtifactParen
 	if err != nil {
 		return nil, err
 	}
+	if err := validateOpenedArtifactDirectory(rootFile, artifactParentDirectoryPolicy, closeDirectoryHandle); err != nil {
+		return nil, err
+	}
 	return &nativeArtifactParentRoot{root: canonical, file: rootFile}, nil
 }
 
@@ -579,6 +643,13 @@ func (p *nativeArtifactParentRoot) CreateRun(runID string) (ArtifactRun, error) 
 	if p.closed {
 		return nil, os.ErrClosed
 	}
+	parentInfo, err := p.file.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("revalidate pinned artifact parent: %w", err)
+	}
+	if err := validateArtifactDirectoryInfo(parentInfo, uint32(os.Geteuid()), artifactParentDirectoryPolicy); err != nil {
+		return nil, fmt.Errorf("revalidate pinned artifact parent: %w", err)
+	}
 	rootFD := int(p.file.Fd())
 	if err := syscall.Mkdirat(rootFD, runID, 0o700); err != nil {
 		return nil, err
@@ -588,7 +659,14 @@ func (p *nativeArtifactParentRoot) CreateRun(runID string) (ArtifactRun, error) 
 		return nil, err
 	}
 	root := filepath.Join(p.root, runID)
-	return &nativeArtifactRun{root: root, runID: runID, file: os.NewFile(uintptr(runFD), root)}, nil
+	runFile := os.NewFile(uintptr(runFD), root)
+	if runFile == nil {
+		return nil, errors.Join(errors.New("opened artifact run descriptor is invalid"), syscall.Close(runFD))
+	}
+	if err := validateOpenedArtifactDirectory(runFile, artifactChildDirectoryPolicy, closeDirectoryHandle); err != nil {
+		return nil, fmt.Errorf("validate opened artifact run: %w", err)
+	}
+	return &nativeArtifactRun{root: root, runID: runID, file: runFile}, nil
 }
 func (p *nativeArtifactParentRoot) Close() error {
 	p.mu.Lock()

@@ -422,6 +422,162 @@ func TestOpenDirectoryVerifiedRejectsChangedAncestorTargetAndClosesFD(t *testing
 	}
 }
 
+type artifactPolicyFileInfo struct {
+	mode os.FileMode
+	uid  uint32
+}
+
+func (i artifactPolicyFileInfo) Name() string       { return "policy-fixture" }
+func (i artifactPolicyFileInfo) Size() int64        { return 0 }
+func (i artifactPolicyFileInfo) Mode() os.FileMode  { return i.mode }
+func (i artifactPolicyFileInfo) ModTime() time.Time { return time.Time{} }
+func (i artifactPolicyFileInfo) IsDir() bool        { return i.mode.IsDir() }
+func (i artifactPolicyFileInfo) Sys() any           { return &syscall.Stat_t{Uid: i.uid} }
+
+func TestArtifactDirectoryPolicyRejectsUnsafeOwnerAndModes(t *testing.T) {
+	effectiveUID := uint32(os.Geteuid())
+	wrongUID := effectiveUID + 1
+	if wrongUID == effectiveUID {
+		wrongUID = 0
+	}
+	for _, tc := range []struct {
+		name   string
+		policy artifactDirectoryPolicy
+		mode   os.FileMode
+		uid    uint32
+	}{
+		{name: "parent-owner-not-searchable", policy: artifactParentDirectoryPolicy, mode: os.ModeDir | 0o600, uid: effectiveUID},
+		{name: "parent-group-write", policy: artifactParentDirectoryPolicy, mode: os.ModeDir | 0o770, uid: effectiveUID},
+		{name: "parent-other-write", policy: artifactParentDirectoryPolicy, mode: os.ModeDir | 0o702, uid: effectiveUID},
+		{name: "parent-setuid", policy: artifactParentDirectoryPolicy, mode: os.ModeDir | 0o700 | os.ModeSetuid, uid: effectiveUID},
+		{name: "parent-setgid", policy: artifactParentDirectoryPolicy, mode: os.ModeDir | 0o700 | os.ModeSetgid, uid: effectiveUID},
+		{name: "parent-sticky", policy: artifactParentDirectoryPolicy, mode: os.ModeDir | 0o700 | os.ModeSticky, uid: effectiveUID},
+		{name: "child-public-read", policy: artifactChildDirectoryPolicy, mode: os.ModeDir | 0o755, uid: effectiveUID},
+		{name: "child-group-write", policy: artifactChildDirectoryPolicy, mode: os.ModeDir | 0o770, uid: effectiveUID},
+		{name: "child-setuid", policy: artifactChildDirectoryPolicy, mode: os.ModeDir | 0o700 | os.ModeSetuid, uid: effectiveUID},
+		{name: "child-setgid", policy: artifactChildDirectoryPolicy, mode: os.ModeDir | 0o700 | os.ModeSetgid, uid: effectiveUID},
+		{name: "child-sticky", policy: artifactChildDirectoryPolicy, mode: os.ModeDir | 0o700 | os.ModeSticky, uid: effectiveUID},
+		{name: "child-wrong-owner", policy: artifactChildDirectoryPolicy, mode: os.ModeDir | 0o700, uid: wrongUID},
+		{name: "wrong-owner", policy: artifactParentDirectoryPolicy, mode: os.ModeDir | 0o700, uid: wrongUID},
+		{name: "not-directory", policy: artifactParentDirectoryPolicy, mode: 0o700, uid: effectiveUID},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			info := artifactPolicyFileInfo{mode: tc.mode, uid: tc.uid}
+			if err := validateArtifactDirectoryInfo(info, effectiveUID, tc.policy); !errors.Is(err, errArtifactDirectoryPolicy) {
+				t.Fatalf("unsafe directory facts accepted: mode=%#o uid=%d policy=%d err=%v", tc.mode, tc.uid, tc.policy, err)
+			}
+		})
+	}
+
+	// The policy permits harmless group/other reads and searches on the parent.
+	parent := scratchTempDir(t, "artifact-parent-readable-")
+	if err := os.Chmod(parent, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateArtifactDirectoryInfo(info, effectiveUID, artifactParentDirectoryPolicy); err != nil {
+		t.Fatalf("parent with no group/other write was rejected: %v", err)
+	}
+	parentRoot, err := (nativeArtifactRunFactory{}).OpenParentRoot(parent)
+	if err != nil {
+		t.Fatalf("private parent with group/other read-search bits rejected: %v", err)
+	}
+	run, err := parentRoot.CreateRun("readable-parent-run")
+	if err != nil {
+		_ = parentRoot.Close()
+		t.Fatal(err)
+	}
+	if err := run.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := parentRoot.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestArtifactParentRejectsUnsafeModeAndRevalidatesPinnedHandle(t *testing.T) {
+	unsafeAtOpen := scratchTempDir(t, "artifact-parent-unsafe-open-")
+	if err := os.Chmod(unsafeAtOpen, 0o770); err != nil {
+		t.Fatal(err)
+	}
+	if parent, err := (nativeArtifactRunFactory{}).OpenParentRoot(unsafeAtOpen); err == nil {
+		_ = parent.Close()
+		t.Fatal("group-writable parent was accepted")
+	}
+	if _, err := os.Lstat(filepath.Join(unsafeAtOpen, "must-not-exist")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unsafe parent created a child name: %v", err)
+	}
+
+	parentPath := scratchTempDir(t, "artifact-parent-revalidated-")
+	parent, err := (nativeArtifactRunFactory{}).OpenParentRoot(parentPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parent.Close()
+	if err := os.Chmod(parentPath, 0o770); err != nil {
+		t.Fatal(err)
+	}
+	run, err := parent.CreateRun("must-not-be-created")
+	if run != nil {
+		_ = run.Close()
+		t.Fatal("unsafe parent returned a run handle")
+	}
+	if !errors.Is(err, errArtifactDirectoryPolicy) {
+		t.Fatalf("changed parent policy error lost: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(parentPath, "must-not-be-created")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("changed parent created a child name: %v", err)
+	}
+}
+
+func TestArtifactOpenedDirectoryPolicyPreservesCloseError(t *testing.T) {
+	path := scratchTempDir(t, "artifact-child-policy-close-")
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := openDirectoryNoFollow(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := os.NewFile(uintptr(fd), path)
+	closeMarker := errors.New("injected opened-directory close fault")
+	closeCalls := 0
+	err = validateOpenedArtifactDirectory(file, artifactChildDirectoryPolicy, func(opened *os.File) error {
+		closeCalls++
+		return errors.Join(opened.Close(), closeMarker)
+	})
+	if !errors.Is(err, errArtifactDirectoryPolicy) || !errors.Is(err, closeMarker) || closeCalls != 1 {
+		t.Fatalf("primary/close facts or exact-close count lost: err=%v closes=%d", err, closeCalls)
+	}
+	if _, statErr := file.Stat(); !errors.Is(statErr, os.ErrClosed) {
+		t.Fatalf("rejected child descriptor remained open: %v", statErr)
+	}
+}
+
+func TestArtifactOpenedDirectoryPolicyPreservesClosedHandleStatError(t *testing.T) {
+	path := scratchTempDir(t, "artifact-child-closed-handle-")
+	fd, err := openDirectoryNoFollow(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := os.NewFile(uintptr(fd), path)
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	closeMarker := errors.New("injected close-after-stat-fault")
+	closeCalls := 0
+	err = validateOpenedArtifactDirectory(file, artifactChildDirectoryPolicy, func(opened *os.File) error {
+		closeCalls++
+		return errors.Join(opened.Close(), closeMarker)
+	})
+	if !errors.Is(err, os.ErrClosed) || !errors.Is(err, closeMarker) || closeCalls != 1 {
+		t.Fatalf("stat/close facts or close-attempt count lost: err=%v closes=%d", err, closeCalls)
+	}
+}
+
 func TestRootedFixtureInputsRejectSymlinkAndUnexpectedName(t *testing.T) {
 	parent := scratchTempDir(t, "fixture-root-")
 	fixtureRoot := filepath.Join(parent, "fixtures", "case")
@@ -479,6 +635,15 @@ func TestNativeArtifactRunOwnsOneVerifiedSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer run.Close()
+	runFile := run.(*nativeArtifactRun).file
+	runInfo, err := runFile.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runStat, ok := runInfo.Sys().(*syscall.Stat_t)
+	if !ok || !runInfo.IsDir() || runStat.Uid != uint32(os.Geteuid()) || runInfo.Mode().Perm() != 0o700 || runInfo.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 {
+		t.Fatalf("returned artifact run is not a private euid-owned directory: mode=%v sys=%T", runInfo.Mode(), runInfo.Sys())
+	}
 	if got := ReadSnapshot(run.Reader(), "snapshot.json", 1024); got.Err == nil {
 		t.Fatal("uncreated snapshot was readable")
 	}
