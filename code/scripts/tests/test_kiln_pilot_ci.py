@@ -8,6 +8,10 @@ here:
   change's code, with no secrets and a read-only token;
 * the "CI gate" script itself: run with a crafted result, it must accept the
   pilot's `success` and nothing else, `skipped` included.
+
+And one thing outside ci.yml (section 8.3): publish.yml refuses to release a
+package that Kiln alone builds. Its step is run as written, against a
+throwaway repository.
 """
 
 from __future__ import annotations
@@ -183,6 +187,135 @@ class CiGateRequiresThePilot(unittest.TestCase):
         self.assertNotRegex(job.group(0), r"(?m)^\s+if:")
         needs = re.search(r"(?m)^  ci-gate:\n.*\n    needs: \[(.*)\]$", ci)
         self.assertIn("kiln-pilot", needs.group(1).split(", "))
+
+REFUSAL_STEP = "Refuse a package that Kiln alone builds (KILN22 8.3)"
+
+
+def marker(state: str, package: str = "typescript/demo") -> str:
+    return (
+        f'{{"schema":"kiln-owner/1","package":"{package}","state":"{state}",'
+        '"required_actions":["unit"],"removed_actions":[]}'
+    )
+
+
+@unittest.skipUnless(
+    shutil.which("bash") and shutil.which("git") and os.name == "posix", "needs bash and git"
+)
+class PublishRefusesARetiredPackage(unittest.TestCase):
+    MARKER = "code/kiln/owners/typescript/demo.json"
+
+    def script(self) -> str:
+        step = steps(read("publish.yml"))[REFUSAL_STEP]
+        self.assertNotIn("if:", step.split("run: |")[0])
+        self.assertIn("PKG_DIR: ${{ steps.parse.outputs.pkg_dir }}", step)
+        body = step[step.index("        run: |\n") + len("        run: |\n") :]
+        taken = []
+        for line in body.splitlines():
+            if line and not line.startswith(" " * 10):
+                break
+            taken.append(line)
+        script = textwrap.dedent("\n".join(taken)) + "\n"
+        self.assertNotIn("${{", script)
+        return script
+
+    def release(
+        self,
+        tagged: str | None,
+        on_main: str | None,
+        pkg_dir: str = "code/packages/typescript/demo",
+    ) -> subprocess.CompletedProcess[str]:
+        """Release a commit whose marker is `tagged` while main's is `on_main`."""
+        script = self.script()
+        with tempfile.TemporaryDirectory() as tmp:
+            origin, work = Path(tmp) / "origin", Path(tmp) / "work"
+            env = {
+                "PATH": os.environ["PATH"],
+                "HOME": tmp,
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_AUTHOR_NAME": "t",
+                "GIT_AUTHOR_EMAIL": "t@example.invalid",
+                "GIT_COMMITTER_NAME": "t",
+                "GIT_COMMITTER_EMAIL": "t@example.invalid",
+                "RUNNER_TEMP": tmp,
+                "PKG_DIR": pkg_dir,
+            }
+
+            def git(where: Path, *args: str) -> str:
+                return subprocess.run(
+                    ["git", *args], cwd=where, env=env, capture_output=True,
+                    text=True, check=True,
+                ).stdout.strip()
+
+            def commit(content: str | None) -> None:
+                path = origin / self.MARKER
+                if content is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(content, encoding="utf-8")
+                git(origin, "add", "-A")
+                git(origin, "commit", "-q", "--allow-empty", "-m", "c")
+
+            origin.mkdir()
+            git(origin, "init", "-q", "-b", "main")
+            commit(tagged)
+            released = git(origin, "rev-parse", "HEAD")
+            commit(on_main)
+            git(Path(tmp), "clone", "-q", str(origin), str(work))
+            git(work, "checkout", "-q", released)
+            env["GITHUB_SHA"] = released
+            return subprocess.run(
+                ["bash", "-c", script], cwd=work, env=env,
+                capture_output=True, text=True, check=False,
+            )
+
+    def test_unmarked_shadow_and_native_packages_are_released(self) -> None:
+        for tagged, on_main in (
+            (None, None),
+            (marker("shadow"), marker("native")),
+            (marker("native"), marker("native")),
+            (None, marker("native")),
+        ):
+            with self.subTest(tagged=tagged, on_main=on_main):
+                done = self.release(tagged, on_main)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_a_retired_package_is_refused(self) -> None:
+        # Retired at the released commit, or since: an older commit still has
+        # its BUILD file, and main is what says the package has moved on.
+        for tagged, on_main in (
+            (marker("retired"), marker("retired")),
+            (marker("native"), marker("retired")),
+            (None, marker("retired")),
+            (marker("retired"), None),
+        ):
+            with self.subTest(tagged=tagged, on_main=on_main):
+                done = self.release(tagged, on_main)
+                self.assertNotEqual(done.returncode, 0, done.stdout)
+                self.assertIn("is retired to Kiln", done.stdout)
+
+    def test_a_marker_that_cannot_be_trusted_refuses(self) -> None:
+        for bad in (
+            "not json",
+            "[]",
+            "{}",
+            marker("legacy"),
+            marker("native", "typescript/other"),
+            marker("native").replace("kiln-owner/1", "kiln-owner/2"),
+            marker("retired").replace('"state"', '"state":"native","state"'),
+        ):
+            with self.subTest(marker=bad):
+                done = self.release(None, bad)
+                self.assertNotEqual(done.returncode, 0, done.stdout)
+
+    def test_a_directory_outside_packages_has_no_marker(self) -> None:
+        done = self.release(marker("retired"), None, pkg_dir="code/programs/python/demo")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_the_refusal_runs_before_anything_builds(self) -> None:
+        text = read("publish.yml")
+        parse = text[text.index("\n  parse-tag:\n") : text.index("\n  verify-tag:\n")]
+        self.assertIn(REFUSAL_STEP, parse)
 
 
 if __name__ == "__main__":

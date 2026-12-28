@@ -243,6 +243,51 @@ jobs:
           echo "Version:  $VERSION"
           echo "Dir:      $PKG_DIR"
 
+      # ── KILN22 8.3: a package Kiln alone builds is not released yet ──
+      #
+      # The gate below releases a package by running its BUILD file. A
+      # "retired" package has none: Kiln builds it, and this workflow does not
+      # run Kiln yet. So the release is refused here, by name, instead of
+      # failing later on a missing file.
+      #
+      # The ownership marker is read twice: at the commit being released and
+      # on main. An older commit, from before the package was retired, still
+      # has its BUILD file; main is what says the package has moved on. Only
+      # a marker that names this package and says "shadow" or "native" passes;
+      # anything else, an unreadable marker included, refuses.
+      - name: Refuse a package that Kiln alone builds (KILN22 8.3)
+        env:
+          PKG_DIR: ${{ steps.parse.outputs.pkg_dir }}
+        run: |
+          set -euo pipefail
+          # Only packages have markers (code/kiln/owners/<language>/<name>.json).
+          case "$PKG_DIR" in
+            code/packages/*) NAME="${PKG_DIR#code/packages/}" ;;
+            *) exit 0 ;;
+          esac
+          MARKER="code/kiln/owners/${NAME}.json"
+          git fetch --no-tags --filter=blob:none origin +refs/heads/main:refs/remotes/origin/main
+          for REV in "$GITHUB_SHA" refs/remotes/origin/main; do
+            # ls-tree and cat-file, so "no marker" and "cannot read it" differ:
+            # either git command failing stops the step.
+            ENTRY=$(git ls-tree "$REV" -- "$MARKER")
+            [ -n "$ENTRY" ] || continue
+            git cat-file blob "$REV:$MARKER" > "$RUNNER_TEMP/kiln-marker.json"
+            if ! python3 -I -c 'import json, sys
+          def once(pairs):
+              if len(dict(pairs)) != len(pairs):
+                  raise ValueError("a repeated field")
+              return dict(pairs)
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              marker = json.load(handle, object_pairs_hook=once)
+          released = (marker["schema"] == "kiln-owner/1" and marker["package"] == sys.argv[2]
+                      and marker["state"] in ("shadow", "native"))
+          sys.exit(0 if released else 1)' "$RUNNER_TEMP/kiln-marker.json" "$NAME"; then
+              echo "::error::KILN22: $NAME is retired to Kiln, or its ownership marker cannot be trusted. Releases of it are refused until publish runs Kiln."
+              exit 1
+            fi
+          done
+
   # ── VER31 9.1: the tag is hardware-key signed by a signer on main ──
   verify-tag:
     needs: parse-tag
