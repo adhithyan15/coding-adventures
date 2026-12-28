@@ -188,16 +188,20 @@ Process tests use a complete explicit environment and scratch-owned `TMPDIR`. Th
 
 The proposed package is `code/programs/go/journal-coverage-gate`, module
 `github.com/adhithyan15/coding-adventures/code/programs/go/journal-coverage-gate`,
-with capability identity `go/programs/journal-coverage-gate`. Its production Go
+with canonical capability-manifest identity `go/journal-coverage-gate`,
+following the schema's `language/dirname` rule. This logical build identity is
+distinct from the physical repository path and module path; neither is renamed.
+Its production Go
 source is `main.go`, `instrument.go`, `host.go`, `host_linux.go`,
 `host_unsupported.go`, and generated `gen_capabilities.go`; the child helper
 template in `instrument.go` remains production tool source. The current
 capability-cage generator emits self-contained source using standard-library
 imports, so the tool stays standard-library-only; verify actual output when
-generating. The current capability analyzer is known to reject
-`go/programs/...` identities because its package-identity reader accepts only
-`code/packages/...`; retain that exact nonpassing result and do not spoof the
-manifest identity or modify the analyzer to obtain a pass. The tool's module,
+generating. The current capability analyzer recognizes package identities only below
+`code/packages/...`, so it continues to report this program module as
+unsupported after the manifest identity is corrected. Retain that nonpassing
+result; do not spoof the identity, modify the analyzer or schema, or claim an
+analyzer pass. The tool's module,
 31 fixture module manifests, and generated-source inputs remain in ordinary
 repository inventory; none is exempted by location.
 
