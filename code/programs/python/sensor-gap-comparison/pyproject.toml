@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "coding-adventures-sensor-gap-comparison"
 version = "0.1.0"
-description = "Bounded native CPU comparison for synthetic sensor-gap estimates"
+description = "Bounded native CPU synthetic and UCI sensor-gap comparisons"
 requires-python = ">=3.12"
 license = "MIT"
 readme = "README.md"
