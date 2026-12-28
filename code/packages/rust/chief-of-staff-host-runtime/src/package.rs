@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 const SIGNATURE_FILE: &str = "SIGNATURE";
@@ -12,6 +12,18 @@ const KEY_ID_FILE: &str = "PUBKEY_ID";
 const HASH_DOMAIN: &[u8] = b"chief-agent-package-v1\0";
 const DENO_ENTRYPOINT: &str = "code/agent_runtime.ts";
 const SKILL_ENTRYPOINT: &str = "SKILL.md";
+/// Package paths that the layout defines as files. A directory at one of them
+/// is refused outright, so that the walk never descends into it.
+const FILE_PATHS: &[&str] = &[
+    "manifest.json",
+    "launch.sh",
+    DENO_ENTRYPOINT,
+    SKILL_ENTRYPOINT,
+    SIGNATURE_FILE,
+    KEY_ID_FILE,
+];
+/// An Ed25519 signature is exactly this many raw bytes.
+const SIGNATURE_LENGTH: u64 = 64;
 const DENO_FLAGS: &[&str] = &[
     "run",
     "--quiet",
@@ -186,16 +198,25 @@ pub fn verify_agent_package(
     if !metadata.is_dir() || metadata.file_type().is_symlink() {
         return Err(PackageVerificationError::InvalidPackageRoot);
     }
-    let key_id = fs::read_to_string(package_path.join(KEY_ID_FILE))
-        .map_err(PackageVerificationError::Io)?
+    let key_id_bytes = read_package_file(&package_path.join(KEY_ID_FILE), u64::MAX)?;
+    // A key id that is not UTF-8 is reported as the I/O error it has always
+    // been (`fs::read_to_string` answers `InvalidData`).
+    let key_id = String::from_utf8(key_id_bytes)
+        .map_err(|error| {
+            PackageVerificationError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                error,
+            ))
+        })?
         .trim()
         .to_string();
     validate_key_id(&key_id)?;
     let key = keyring
         .trusted_key(&key_id)
         .ok_or_else(|| PackageVerificationError::UntrustedKey(key_id.clone()))?;
+    // One byte more than a signature is enough to know the file is too long.
     let signature_bytes =
-        fs::read(package_path.join(SIGNATURE_FILE)).map_err(PackageVerificationError::Io)?;
+        read_package_file(&package_path.join(SIGNATURE_FILE), SIGNATURE_LENGTH + 1)?;
     let signature: [u8; 64] = signature_bytes
         .try_into()
         .map_err(|_| PackageVerificationError::InvalidSignatureLength)?;
@@ -367,25 +388,117 @@ fn collect_files(
         if metadata.file_type().is_symlink() {
             return Err(PackageVerificationError::Symlink(path));
         }
+        let relative = path
+            .strip_prefix(root)
+            .expect("walked package file must remain under root");
+        let relative = relative.to_str().map(|text| text.replace('\\', "/"));
         if metadata.is_dir() {
+            if relative
+                .as_deref()
+                .is_some_and(|text| FILE_PATHS.contains(&text))
+            {
+                return Err(PackageVerificationError::NotRegularFile(path));
+            }
             collect_files(root, &path, entries)?;
         } else if metadata.is_file() {
-            let relative = path
-                .strip_prefix(root)
-                .expect("walked package file must remain under root");
-            let relative = relative
-                .to_str()
-                .ok_or_else(|| PackageVerificationError::NonUtf8Path(path.clone()))?
-                .replace('\\', "/");
+            let relative =
+                relative.ok_or_else(|| PackageVerificationError::NonUtf8Path(path.clone()))?;
             if relative != SIGNATURE_FILE && relative != KEY_ID_FILE {
-                entries.push((
-                    relative,
-                    fs::read(path).map_err(PackageVerificationError::Io)?,
-                ));
+                // The `is_file` above only chose this branch. The answer that
+                // counts is the one `read_package_file` gets from the handle,
+                // because the name can be replaced between the two.
+                entries.push((relative, read_package_file(&path, u64::MAX)?));
             }
+        } else {
+            // A FIFO, socket or device. It is never opened: there is nothing
+            // in it to sign, and a sealed package has no use for one.
+            return Err(PackageVerificationError::NotRegularFile(path));
         }
     }
     Ok(())
+}
+
+/// Open one package file, prove it is a regular file, and only then read at
+/// most `limit` bytes of it.
+///
+/// Whoever can write to a package directory chooses what sits at each name in
+/// it. A plain `fs::read` of a FIFO waits for a writer that need never come,
+/// and a device such as `/dev/zero` never reaches end of file. Three rules
+/// close that:
+///
+/// 1. **Open without waiting.** On Unix, opening a FIFO for reading blocks
+///    until someone opens it for writing, *before* there is any handle to
+///    inspect. `O_NONBLOCK` makes the open return at once. It has no effect on
+///    reading a regular file. `O_NOCTTY` keeps a terminal device from becoming
+///    this process's controlling terminal.
+/// 2. **Ask the handle, not the name.** `File::metadata` is `fstat` on what
+///    was actually opened. Asking about the path first would leave a gap in
+///    which the file could be swapped for something else.
+/// 3. **Read only after the answer.** Anything but a regular file is refused
+///    with no bytes consumed.
+///
+/// Symlinks are refused, as everywhere else in a package: `O_NOFOLLOW` makes
+/// the Unix open fail on one. It covers the last component only; a parent
+/// directory swapped for a symlink during the walk is still followed. Other
+/// platforms have the path check below, which has that gap for the last
+/// component too.
+///
+/// This does not bound the time a regular file takes: a dead network or FUSE
+/// mount can still stall the open or the read.
+fn read_package_file(path: &Path, limit: u64) -> Result<Vec<u8>, PackageVerificationError> {
+    #[cfg(not(unix))]
+    if fs::symlink_metadata(path)
+        .map_err(PackageVerificationError::Io)?
+        .file_type()
+        .is_symlink()
+    {
+        return Err(PackageVerificationError::Symlink(path.to_path_buf()));
+    }
+
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_NOCTTY);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Windows will not open a directory at all without this flag
+        // (FILE_FLAG_BACKUP_SEMANTICS). With it, a directory opens and is
+        // refused by type below, the same way as on Unix.
+        options.custom_flags(0x0200_0000);
+    }
+    let file = options
+        .open(path)
+        .map_err(|error| refusal_for_failed_open(path, error))?;
+    let metadata = file.metadata().map_err(PackageVerificationError::Io)?;
+    if !metadata.is_file() {
+        return Err(PackageVerificationError::NotRegularFile(path.to_path_buf()));
+    }
+    let mut bytes = Vec::new();
+    file.take(limit)
+        .read_to_end(&mut bytes)
+        .map_err(PackageVerificationError::Io)?;
+    Ok(bytes)
+}
+
+/// Name the reason an open failed. Nothing is read either way, so looking at
+/// the path here decides only which error is returned.
+///
+/// The error for a symlink under `O_NOFOLLOW`, or for a socket, differs from
+/// one Unix to another, so the file type is a steadier guide than `errno`.
+fn refusal_for_failed_open(path: &Path, error: std::io::Error) -> PackageVerificationError {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            PackageVerificationError::Symlink(path.to_path_buf())
+        }
+        Ok(metadata) if !metadata.is_file() => {
+            PackageVerificationError::NotRegularFile(path.to_path_buf())
+        }
+        _ => PackageVerificationError::Io(error),
+    }
 }
 
 fn validate_key_id(key_id: &str) -> Result<(), PackageVerificationError> {
@@ -415,6 +528,9 @@ pub enum PackageVerificationError {
     UntrustedLaunchScript,
     UnexpectedSkillPackageFile(String),
     Symlink(PathBuf),
+    /// Something other than a regular file where a package file must be: a
+    /// directory, FIFO, socket or device.
+    NotRegularFile(PathBuf),
     NonUtf8Path(PathBuf),
     SignatureMismatch,
 }
@@ -449,6 +565,11 @@ impl Display for PackageVerificationError {
             Self::Symlink(path) => write!(
                 f,
                 "agent package cannot contain symlink '{}'",
+                path.display()
+            ),
+            Self::NotRegularFile(path) => write!(
+                f,
+                "agent package entry is not a regular file: '{}'",
                 path.display()
             ),
             Self::NonUtf8Path(path) => {
@@ -686,6 +807,183 @@ mod tests {
         assert!(matches!(
             hash_package_contents(&path),
             Err(PackageVerificationError::Symlink(_))
+        ));
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    /// A signed Deno package and the keyring that trusts it.
+    fn signed_fixture(label: &str) -> (PathBuf, PackageKeyring) {
+        let path = package_dir(label);
+        let (public_key, secret_key) = generate_keypair(&[51; 32]);
+        write_signed_package(&path, "prod-1", &secret_key);
+        let mut keyring = PackageKeyring::new();
+        keyring
+            .trust(
+                TrustedPackageKey::new(
+                    "prod-1",
+                    PackageKeyType::Production,
+                    public_key,
+                    PrivilegeTier::Tier3,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        (path, keyring)
+    }
+
+    /// Every name the verifier reads in a Deno package.
+    const DENO_PACKAGE_FILES: [&str; 5] = [
+        KEY_ID_FILE,
+        SIGNATURE_FILE,
+        "manifest.json",
+        "launch.sh",
+        DENO_ENTRYPOINT,
+    ];
+
+    /// Run `work` on its own thread and fail if it has not answered in time.
+    ///
+    /// The regression these tests guard against is a read that never returns.
+    /// Called directly, it would hang the whole test run; this way the test
+    /// fails, and the stuck thread dies with the test process.
+    fn within_deadline<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || sender.send(work()));
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("package read blocked instead of refusing the file")
+    }
+
+    fn verify_within_deadline(
+        path: &Path,
+        keyring: &PackageKeyring,
+    ) -> Result<VerifiedAgentPackage, PackageVerificationError> {
+        let (path, keyring) = (path.to_path_buf(), keyring.clone());
+        within_deadline(move || verify_agent_package(&path, &keyring))
+    }
+
+    /// `mkfifo(1)` rather than `libc::mkfifo`, which would need `unsafe` in a
+    /// crate that forbids it.
+    #[cfg(unix)]
+    fn make_fifo(path: &Path) {
+        let status = std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .expect("run mkfifo");
+        assert!(status.success());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fifo_in_place_of_any_package_file_is_refused_without_blocking() {
+        for file in DENO_PACKAGE_FILES {
+            let (path, keyring) = signed_fixture("fifo");
+            fs::remove_file(path.join(file)).unwrap();
+            make_fifo(&path.join(file));
+            let result = verify_within_deadline(&path, &keyring);
+            assert!(
+                matches!(
+                    &result,
+                    Err(PackageVerificationError::NotRegularFile(found))
+                        if *found == path.join(file)
+                ),
+                "{file}: {result:?}"
+            );
+            fs::remove_dir_all(path).unwrap();
+        }
+    }
+
+    /// The walk turns a FIFO away by its path, but a name can change after
+    /// that look. This drives the read itself, which must hold on its own.
+    #[cfg(unix)]
+    #[test]
+    fn reading_a_fifo_is_refused_by_the_opened_handle() {
+        let path = package_dir("fifo-read");
+        make_fifo(&path);
+        let fifo = path.clone();
+        let result = within_deadline(move || read_package_file(&fifo, u64::MAX));
+        assert!(matches!(
+            result,
+            Err(PackageVerificationError::NotRegularFile(_))
+        ));
+        fs::remove_file(path).unwrap();
+    }
+
+    /// A character device opens without complaint and can be read for ever.
+    #[cfg(unix)]
+    #[test]
+    fn reading_a_device_is_refused_by_the_opened_handle() {
+        let result = within_deadline(|| read_package_file(Path::new("/dev/zero"), u64::MAX));
+        assert!(matches!(
+            result,
+            Err(PackageVerificationError::NotRegularFile(_))
+        ));
+    }
+
+    /// Before, the walk skipped these silently. They are refused now.
+    #[cfg(unix)]
+    #[test]
+    fn unsigned_special_file_in_a_package_is_refused() {
+        let (path, keyring) = signed_fixture("extra-fifo");
+        make_fifo(&path.join("code/pipe"));
+        assert!(matches!(
+            verify_within_deadline(&path, &keyring),
+            Err(PackageVerificationError::NotRegularFile(_))
+        ));
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn directory_in_place_of_any_package_file_is_refused() {
+        for file in DENO_PACKAGE_FILES {
+            let (path, keyring) = signed_fixture("directory");
+            fs::remove_file(path.join(file)).unwrap();
+            fs::create_dir(path.join(file)).unwrap();
+            fs::write(path.join(file).join("inside"), b"not to be read").unwrap();
+            let result = verify_within_deadline(&path, &keyring);
+            assert!(
+                matches!(result, Err(PackageVerificationError::NotRegularFile(_))),
+                "{file}: {result:?}"
+            );
+            fs::remove_dir_all(path).unwrap();
+        }
+    }
+
+    /// A link is refused even when it leads to the very bytes that were
+    /// signed, and a link to a FIFO is never followed into the FIFO.
+    #[cfg(unix)]
+    #[test]
+    fn symlink_in_place_of_any_package_file_is_refused() {
+        use std::os::unix::fs::symlink;
+
+        for file in DENO_PACKAGE_FILES {
+            for target_is_fifo in [false, true] {
+                let (path, keyring) = signed_fixture("link");
+                let target = package_dir("link-target");
+                if target_is_fifo {
+                    make_fifo(&target);
+                } else {
+                    fs::copy(path.join(file), &target).unwrap();
+                }
+                fs::remove_file(path.join(file)).unwrap();
+                symlink(&target, path.join(file)).unwrap();
+                let result = verify_within_deadline(&path, &keyring);
+                assert!(
+                    matches!(result, Err(PackageVerificationError::Symlink(_))),
+                    "{file}, fifo {target_is_fifo}: {result:?}"
+                );
+                fs::remove_dir_all(path).unwrap();
+                fs::remove_file(target).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn oversized_signature_is_an_invalid_length() {
+        let (path, keyring) = signed_fixture("long-signature");
+        fs::write(path.join(SIGNATURE_FILE), [0u8; 4096]).unwrap();
+        assert!(matches!(
+            verify_agent_package(&path, &keyring),
+            Err(PackageVerificationError::InvalidSignatureLength)
         ));
         fs::remove_dir_all(path).unwrap();
     }

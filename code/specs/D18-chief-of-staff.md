@@ -1096,6 +1096,17 @@ BUILD PIPELINE
 └── 5. Output: email-reader.agent/ (sealed package)
 ```
 
+**Only regular files are read.** A package holds regular files and
+directories, nothing else. `verify_agent_package` opens each file it reads
+(`PUBKEY_ID`, `SIGNATURE` and every signed file), checks the type of the opened
+handle, and refuses anything but a regular file before reading a byte. On Unix
+the open uses `O_NONBLOCK`, so a FIFO cannot stall verification, and
+`O_NOFOLLOW`, because symlinks are refused throughout a package. A FIFO, socket
+or device anywhere in the tree is refused, as is a directory at a path the
+layout defines as a file. `SIGNATURE` is 64 raw bytes, and at most 65 are read.
+Other files have no size cap, and a regular file on an unresponsive mount can
+still stall the read.
+
 **Three key types:**
 
 ```

@@ -33,6 +33,9 @@ before SHA-256, preventing concatenation ambiguity. `SIGNATURE` is 64 raw
 Ed25519 bytes over that digest, while `PUBKEY_ID` selects a reviewed key from the
 orchestrator keyring. Production, developer, and third-party keys carry explicit
 privilege ceilings; developer keys are structurally capped at Tier 1.
+Every file is opened first and must be a regular file on the opened handle
+before it is read, so a FIFO or device in a package is refused
+(`NotRegularFile`) and cannot block verification. Symlinks are refused.
 The verified result retains the exact authenticated manifest bytes so discovery
 does not re-read policy through a verify/read race. For Level 1 it also retains
 the authenticated skill bytes for the same reason.

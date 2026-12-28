@@ -16,3 +16,7 @@ coding_adventures_sha256 = { path = "../sha256" }
 generic-job-protocol = { path = "../generic-job-protocol" }
 generic-job-runtime = { path = "../generic-job-runtime" }
 serde = { version = "1", features = ["derive"] }
+
+# `O_NONBLOCK` and `O_NOFOLLOW` for opening package files (`src/package.rs`).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

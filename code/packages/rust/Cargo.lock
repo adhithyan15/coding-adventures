@@ -2465,6 +2465,7 @@ dependencies = [
  "coding_adventures_sha256",
  "generic-job-protocol",
  "generic-job-runtime",
+ "libc",
  "serde",
 ]
 
