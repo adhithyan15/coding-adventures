@@ -897,3 +897,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "window_map_tests.rs"]
+mod window_map_tests;
