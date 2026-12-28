@@ -293,3 +293,21 @@ def test_wide_clamp_preserves_distinct_upright_placements() -> None:
         != decode_png(right_upright.png_bytes).data
     )
     assert decode_png(left_wide.png_bytes).data != decode_png(right_wide.png_bytes).data
+
+
+def test_family_06_binds_ten_complete_original_train_geometries() -> None:
+    from procedural_digits_v1.registry import family_split
+
+    family_id = "geometry-family-06"
+    assert family_split(family_id) == "train"
+    designs = [family_centerlines(family_id, digit) for digit in range(10)]
+    assert len({_independent_signature(design) for design in designs}) == 10
+    assert all(
+        len(stroke) >= 2 and all(0 <= x < 24 and 0 <= y < 24 for x, y in stroke)
+        for design in designs
+        for stroke in design
+    )
+    assert designs[0][0][0] == designs[0][0][-1] == (7, 5)
+    assert designs[4][0][-1] == (20, 14)
+    assert designs[7][1] == ((9, 12), (13, 12), (17, 11))
+    assert family_id in AUTHORED_GEOMETRY_FAMILY_IDS
