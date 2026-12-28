@@ -1,6 +1,6 @@
 //! The part of the tree anyone can perceive, and the order Tab should take.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mosaic_semantics::{ActionKind, NodeId, SemanticTree};
 
@@ -27,6 +27,24 @@ pub fn visible(tree: &SemanticTree) -> Vec<NodeId> {
         }
     }
     out
+}
+
+/// [`visible`], each node with its level, the root being 1.
+///
+/// A presented node's parent is presented and comes first, so one pass fills
+/// the levels in without walking up (CWE-407).
+pub(crate) fn visible_with_depth(tree: &SemanticTree) -> Vec<(NodeId, u32)> {
+    let mut depths = BTreeMap::new();
+    visible(tree)
+        .into_iter()
+        .map(|id| {
+            let parent = tree.parent(id).ok().flatten();
+            let above = parent.and_then(|p| depths.get(&p).copied()).unwrap_or(0);
+            let depth: u32 = above + 1;
+            depths.insert(id, depth);
+            (id, depth)
+        })
+        .collect()
 }
 
 /// The order Tab must walk (UI81): reading order, keeping the elements that are

@@ -6,12 +6,21 @@ use coding_adventures_test_bootstrap::fuzz::{fuzz_target, FuzzOptions, FuzzOutco
 use coding_adventures_test_bootstrap::pbt::{check_property, gen_bytes_slice, PbtOptions};
 use coding_adventures_test_bootstrap::Verdict;
 use common::*;
-use mosaic_a11y_check::check;
+use mosaic_a11y_check::{check, Problem};
 use mosaic_host_vectors::json::JsonValue;
 use mosaic_host_vectors::run::Driver;
 use mosaic_host_vectors::schema::{Fixture, Profile, VectorGrant};
 use mosaic_kit::{authored_name, name_from_host, name_slot, Origin};
-use mosaic_kit_fake::{InputDriver, Key, KitError, Press};
+use mosaic_kit_fake::{InputDriver, Key, KitError, Mounted, Press};
+use mosaic_semantics::NodeId;
+
+/// No finding, but for the one that is right: once every button is removed,
+/// the recorder's own root group is an empty container.
+fn clean(ui: &Mounted<Clock, Sink>, order: &[NodeId]) -> bool {
+    check(ui.tree(), order)
+        .iter()
+        .all(|f| f.problem == Problem::EmptyContainer && ui.items().is_empty())
+}
 
 /// Run a byte program against a screen, checking after every step:
 /// * exactly the presses reported as dispatched reached the sink;
@@ -50,7 +59,7 @@ fn holds(program: &[u8]) -> bool {
         let order = ui.focus_order();
         if sink.seen.borrow().len() != sent
             || ui.focused().is_some_and(|f| !order.contains(&f))
-            || !check(ui.tree(), &order).is_empty()
+            || !clean(&ui, &order)
         {
             return false;
         }

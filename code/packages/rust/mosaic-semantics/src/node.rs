@@ -401,6 +401,12 @@ impl Node {
         }
     }
 
+    /// A named `Group`. An unnamed one, like a `Column` or a `Row`, is pure
+    /// structure: [`Node::container`] with [`ContainerRole::Group`].
+    pub fn group(name: Name) -> Node {
+        Node::primitive(Primitive::Group, name)
+    }
+
     /// Add longer descriptive text.
     pub fn with_description(mut self, description: Text) -> Node {
         self.description = Some(description);

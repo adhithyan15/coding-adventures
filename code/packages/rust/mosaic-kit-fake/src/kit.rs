@@ -40,8 +40,8 @@ use std::fmt;
 
 use mosaic_agent::{AgentHost, AgentStamp, GrantId, HostFault};
 use mosaic_kit::{
-    eligibility, is_presented, Actor, Button, DispatchSink, EventName, Heading,
-    Ineligible as Ignored, Kit, SinkRefused, Text,
+    eligibility, is_presented, Actor, Button, Column, DispatchSink, EventName, Extent, Group,
+    Heading, Ineligible as Ignored, Kit, Nested, Row, SinkRefused, Text,
 };
 use mosaic_semantics::{
     ActionKind, ContainerRole, Limits, Node, NodeId, SemanticTree, ShownText, States, TreeError,
@@ -71,6 +71,25 @@ pub enum RecordedNode {
     Text(Text),
     /// A `Heading`.
     Heading(Heading),
+    /// A `Column`.
+    Column(Column<RecordedNode>),
+    /// A `Row`.
+    Row(Row<RecordedNode>),
+    /// A `Group`.
+    Group(Group<RecordedNode>),
+}
+
+impl Nested for RecordedNode {
+    fn extent(&self) -> Extent {
+        match self {
+            RecordedNode::Button(_) | RecordedNode::Text(_) | RecordedNode::Heading(_) => {
+                Extent::LEAF
+            }
+            RecordedNode::Column(column) => column.children.extent(),
+            RecordedNode::Row(row) => row.children.extent(),
+            RecordedNode::Group(group) => group.children.extent(),
+        }
+    }
 }
 
 /// The kit that records. It holds no state, so one value serves every render.
@@ -90,6 +109,18 @@ impl Kit for RecordingKit {
 
     fn heading(&self, heading: Heading) -> RecordedNode {
         RecordedNode::Heading(heading)
+    }
+
+    fn column(&self, column: Column<RecordedNode>) -> RecordedNode {
+        RecordedNode::Column(column)
+    }
+
+    fn row(&self, row: Row<RecordedNode>) -> RecordedNode {
+        RecordedNode::Row(row)
+    }
+
+    fn group(&self, group: Group<RecordedNode>) -> RecordedNode {
+        RecordedNode::Group(group)
     }
 }
 
@@ -201,9 +232,9 @@ impl From<TreeError> for KitError {
 pub struct Mounted<C, S> {
     tree: SemanticTree,
     root: NodeId,
-    /// Every node still mounted, in the order given.
+    /// The top-level nodes still mounted, in the order given.
     items: Vec<NodeId>,
-    /// Buttons in the order they were given, removed ones included.
+    /// Buttons still mounted, in reading order.
     buttons: Vec<NodeId>,
     drawn: BTreeMap<NodeId, ShownText>,
     on_click: BTreeMap<NodeId, EventName>,
@@ -220,8 +251,9 @@ pub struct Mounted<C, S> {
 }
 
 impl<C: RecordClock, S> Mounted<C, S> {
-    /// Mount `nodes` in order inside one unnamed group. Containers are not yet
-    /// primitives, so the group belongs to the recorder.
+    /// Mount `nodes` in order inside one unnamed group, which belongs to the
+    /// recorder. A container's children are mounted under it, in the order
+    /// given: that is the reading order.
     ///
     /// `tree_tag` must differ between screens alive at once (ids carry it).
     pub fn new(
@@ -237,33 +269,64 @@ impl<C: RecordClock, S> Mounted<C, S> {
         let mut buttons = Vec::new();
         let mut drawn = BTreeMap::new();
         let mut on_click = BTreeMap::new();
-        for node in nodes {
-            // Every insert is bounded by the tree's limits, so a long or
-            // endless iterator ends in `TooManyNodes`.
-            let id = match node {
-                RecordedNode::Button(button) => {
-                    let states = States {
-                        disabled: button.disabled,
-                        ..States::default()
-                    };
-                    let node = Node::button(button.name).with_states(states);
-                    let id = tree.insert(Some(root), node)?;
-                    buttons.push(id);
-                    on_click.insert(id, button.on_click);
-                    id
+        for top in nodes {
+            // A stack, not recursion. Children are pushed last first, so they
+            // are inserted first to last. Every insert is bounded by the
+            // tree's limits, so a long or endless iterator ends in
+            // `TooManyNodes`.
+            let mut pending = vec![(root, top)];
+            let mut is_top = true;
+            while let Some((parent, node)) = pending.pop() {
+                let mut children = Vec::new();
+                let id = match node {
+                    RecordedNode::Button(button) => {
+                        let states = States {
+                            disabled: button.disabled,
+                            ..States::default()
+                        };
+                        let node = Node::button(button.name).with_states(states);
+                        let id = tree.insert(Some(parent), node)?;
+                        buttons.push(id);
+                        on_click.insert(id, button.on_click);
+                        id
+                    }
+                    RecordedNode::Text(Text { content }) => {
+                        let id = tree.insert(Some(parent), Node::text(content.clone()))?;
+                        drawn.insert(id, content);
+                        id
+                    }
+                    RecordedNode::Heading(Heading { content, level }) => {
+                        let node = Node::heading(content.clone(), level);
+                        let id = tree.insert(Some(parent), node)?;
+                        drawn.insert(id, content);
+                        id
+                    }
+                    // Layout only: structure with no name, so no reader hears
+                    // it and nothing can be done to it.
+                    RecordedNode::Column(column) => {
+                        children = column.children.into_vec();
+                        tree.insert(Some(parent), Node::container(ContainerRole::Group))?
+                    }
+                    RecordedNode::Row(row) => {
+                        children = row.children.into_vec();
+                        tree.insert(Some(parent), Node::container(ContainerRole::Group))?
+                    }
+                    RecordedNode::Group(group) => {
+                        children = group.children.into_vec();
+                        match group.name {
+                            Some(name) => tree.insert(Some(parent), Node::group(name))?,
+                            None => {
+                                tree.insert(Some(parent), Node::container(ContainerRole::Group))?
+                            }
+                        }
+                    }
+                };
+                if is_top {
+                    items.push(id);
+                    is_top = false;
                 }
-                RecordedNode::Text(Text { content }) => {
-                    let id = tree.insert(Some(root), Node::text(content.clone()))?;
-                    drawn.insert(id, content);
-                    id
-                }
-                RecordedNode::Heading(Heading { content, level }) => {
-                    let id = tree.insert(Some(root), Node::heading(content.clone(), level))?;
-                    drawn.insert(id, content);
-                    id
-                }
-            };
-            items.push(id);
+                pending.extend(children.into_iter().rev().map(|child| (id, child)));
+            }
         }
         Ok(Mounted {
             tree,
@@ -290,7 +353,8 @@ impl<C: RecordClock, S> Mounted<C, S> {
         self.root
     }
 
-    /// Everything still mounted, in the order given.
+    /// The top-level nodes still mounted, in the order given. What is inside
+    /// a container is found with [`SemanticTree::children`].
     pub fn items(&self) -> &[NodeId] {
         &self.items
     }
@@ -300,7 +364,7 @@ impl<C: RecordClock, S> Mounted<C, S> {
         self.drawn.get(&id).map(ShownText::as_str)
     }
 
-    /// The buttons still mounted, in the order given.
+    /// The buttons still mounted, in reading order.
     pub fn buttons(&self) -> &[NodeId] {
         &self.buttons
     }
@@ -455,10 +519,9 @@ impl<C: RecordClock, S> Mounted<C, S> {
 
     /// Render again with `disabled` changed. A disabled button loses focus.
     ///
-    /// Only a button: the group is refused with [`KitError::NotPressable`],
-    /// because `disabled` is not inherited yet and disabling it would leave
-    /// its buttons working. When containers become primitives they must pass
-    /// `disabled` down.
+    /// Only a button: a container is refused with [`KitError::NotPressable`],
+    /// because no container has a `disabled` prop, the state is not inherited,
+    /// and disabling one would leave its buttons working.
     pub fn set_disabled(&mut self, id: NodeId, disabled: bool) -> Result<(), KitError> {
         let current = self.tree.get(id)?.states();
         if !self.on_click.contains_key(&id) {

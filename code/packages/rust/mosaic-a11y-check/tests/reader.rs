@@ -87,8 +87,10 @@ fn every_role_has_words_or_is_silently_named() {
         tree.insert(Some(root), Node::named(role, authored_name!("N")))
             .unwrap();
         let said = lines(&tree);
-        let quiet = matches!(role, Role::Text | Role::Group | Role::ListItem);
-        assert_eq!(said.len(), 1, "{role:?}");
+        let quiet = matches!(role, Role::Text | Role::ListItem);
+        // A named group also says where it ends.
+        let count = if role == Role::Group { 2 } else { 1 };
+        assert_eq!(said.len(), count, "{role:?}");
         assert_eq!(said[0] == "N", quiet, "{role:?}: {}", said[0]);
         assert!(said[0].starts_with('N'));
     }
@@ -206,4 +208,63 @@ fn text_is_read_as_it_is_and_a_heading_says_its_level() {
             "Result, heading, level 3, busy"
         ]
     );
+}
+
+/// A named group says where it starts and where it ends, nesting included.
+/// Layout around and between them is silent.
+#[test]
+fn a_named_group_announces_its_start_and_end() {
+    let (mut tree, root) = screen();
+    let layout = || Node::container(ContainerRole::Group);
+    let add = |tree: &mut SemanticTree, at, node: Node| tree.insert(Some(at), node).unwrap();
+    let outer = add(&mut tree, root, Node::group(authored_name!("Outer")));
+    let column = tree.insert(Some(outer), layout()).unwrap();
+    let inner = add(&mut tree, column, Node::group(authored_name!("Inner")));
+    add(&mut tree, inner, Node::text(authored_shown!("a")));
+    add(&mut tree, column, Node::text(authored_shown!("b")));
+    add(&mut tree, root, Node::group(authored_name!("Empty")));
+    add(&mut tree, root, Node::group(authored_name!("Last")));
+    assert_eq!(
+        lines(&tree),
+        [
+            "Outer, group",
+            "Inner, group",
+            "a",
+            "Inner, end of group",
+            "b",
+            "Outer, end of group",
+            "Empty, group",
+            "Empty, end of group",
+            "Last, group",
+            "Last, end of group",
+        ]
+    );
+    let said = transcript(&tree);
+    assert_eq!((said[1].id, said[3].id), (inner, inner));
+}
+
+#[test]
+fn a_hidden_group_is_silent_and_one_with_a_lost_label_is_not_named() {
+    let (mut tree, root) = screen();
+    let hidden = tree
+        .insert(
+            Some(root),
+            Node::group(authored_name!("Gone")).with_states(States {
+                hidden: true,
+                ..States::default()
+            }),
+        )
+        .unwrap();
+    tree.insert(Some(hidden), Node::text(authored_shown!("x")))
+        .unwrap();
+    let label = tree
+        .insert(Some(root), Node::text(authored_shown!("L")))
+        .unwrap();
+    let group = tree
+        .insert(Some(root), Node::group(Name::labelled_by(label)))
+        .unwrap();
+    tree.insert(Some(group), Node::text(authored_shown!("y")))
+        .unwrap();
+    tree.remove(label).unwrap();
+    assert_eq!(lines(&tree), ["group", "y", "end of group"]);
 }

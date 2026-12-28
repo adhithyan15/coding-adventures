@@ -8,9 +8,20 @@
 //! |---|---|
 //! | a named element | its name, then its role words, then its states |
 //! | a heading | its name, `heading`, `level 1` to `level 3`, then its states |
-//! | text, group, list item | the name alone: those roles are not spoken |
+//! | text, list item | the name alone: those roles are not spoken |
+//! | a named group | its name, `group`, then its states; and after its contents, its name, `end of group` |
 //! | an unnamed container or decorative image | nothing |
 //! | an element whose label is gone | its role and states, with no name made up |
+//!
+//! A column, a row and an unnamed group have no name, so they are silent and
+//! their contents are read as if they were not there. A named group says where
+//! it starts and ends, because a listener cannot see its border:
+//!
+//! ```text
+//!   Delivery address, group
+//!   Street, text field
+//!   Delivery address, end of group
+//! ```
 //! | a hidden element or anything inside it | nothing |
 //!
 //! States come in a fixed order: `dimmed`, `selected`, `checked` /
@@ -29,7 +40,7 @@ use std::fmt;
 
 use mosaic_semantics::{Checked, HeadingLevel, NodeId, Role, SemanticTree};
 
-use crate::visible::visible;
+use crate::visible::visible_with_depth;
 
 /// The most the reader adds after a name, in bytes: the longest role words and
 /// every state at once. A line is never longer than a name plus this. A test
@@ -80,7 +91,8 @@ fn role_words(role: Role) -> Option<&'static str> {
         Role::Image => Some("image"),
         Role::Status => Some("status"),
         Role::Alert => Some("alert"),
-        Role::Text | Role::Group | Role::ListItem => None,
+        Role::Group => Some("group"),
+        Role::Text | Role::ListItem => None,
     }
 }
 
@@ -128,15 +140,46 @@ fn utterance(tree: &SemanticTree, id: NodeId) -> Option<Utterance> {
     (!line.is_empty()).then_some(Utterance { id, line })
 }
 
-/// The whole screen, in reading order.
+/// What is said after the last thing in a named group.
+const GROUP_END: &str = "end of group";
+
+/// The closing line of `id`, if it is a named group. A group whose label is
+/// gone closes without a name, as it opened.
+fn closing(tree: &SemanticTree, id: NodeId) -> Option<Utterance> {
+    let node = tree.get(id).ok()?;
+    if node.role() != Role::Group {
+        return None;
+    }
+    node.name()?;
+    let name = tree
+        .resolve_name(id)
+        .ok()
+        .flatten()
+        .map(|text| text.as_str());
+    let words = [name, Some(GROUP_END)];
+    let line = words.into_iter().flatten().collect::<Vec<_>>().join(", ");
+    Some(Utterance { id, line })
+}
+
+/// The whole screen, in reading order. A named group has two utterances under
+/// one id: where it starts and where it ends.
 ///
 /// This reads **every** name, user and remote text included, with no grant and
 /// no filter. It must never be served through the agent surface.
 pub fn transcript(tree: &SemanticTree) -> Vec<Utterance> {
-    visible(tree)
-        .into_iter()
-        .filter_map(|id| utterance(tree, id))
-        .collect()
+    let mut out = Vec::new();
+    // Named groups not yet closed, innermost last. A stack, not recursion.
+    let mut open: Vec<(u32, Utterance)> = Vec::new();
+    for (id, depth) in visible_with_depth(tree) {
+        // Anything not below an open group comes after it has ended.
+        while let Some((_, end)) = open.pop_if(|(at, _)| *at >= depth) {
+            out.push(end);
+        }
+        out.extend(utterance(tree, id));
+        open.extend(closing(tree, id).map(|end| (depth, end)));
+    }
+    out.extend(open.into_iter().rev().map(|(_, end)| end));
+    out
 }
 
 /// The sentences alone. As with [`transcript`], never serve these through the

@@ -66,7 +66,8 @@ use std::fmt::{self, Write};
 use mosaic_a11y_check::{check, transcript, Problem};
 use mosaic_kit::{
     authored_name, authored_shown, name_from_host, name_slot, shown_from_host, Actor, Button,
-    DispatchSink, EventName, Heading, HeadingLevel, Kit, NoAgent, Origin, SinkRefused, Text,
+    Children, Column, DispatchSink, EventName, Group, Heading, HeadingLevel, Kit, Name, NoAgent,
+    Origin, Row, ShownText, SinkRefused, Text, CONTAINER_MAX_CHILDREN, NODE_MAX_LEVELS,
     SHOWN_TEXT_MAX_CHARS,
 };
 use mosaic_kit_fake::{ClockFault, KitError, Mounted, RecordClock, RecordedNode, RecordingKit};
@@ -206,6 +207,45 @@ enum Shows {
     Heading(u8),
     /// Authored headings at these numbers, in reading order.
     Outline(&'static [u8]),
+    /// A tree of containers. The text says its shape, for the `input` line.
+    Tree(&'static str, Item),
+    /// A group named by the case's input, holding one text.
+    NamedGroup,
+    /// Columns and rows, in turn, around one text: this many levels in all.
+    Nested(u32),
+    /// A column of this many texts.
+    Wide(usize),
+}
+
+/// An authored text item. A closure that captures nothing is a constant.
+macro_rules! words {
+    ($literal:literal) => {
+        Item::Text(|| authored_shown!($literal))
+    };
+}
+
+/// What a container case is made of.
+#[derive(Clone, Copy)]
+enum Item {
+    /// The developer's words, made by a function as a name is.
+    Text(fn() -> ShownText),
+    Button,
+    Column(&'static [Item]),
+    Row(&'static [Item]),
+    /// The name is made by a function because a `Name` is not a constant.
+    Group(Option<fn() -> Name>, &'static [Item]),
+}
+
+fn delivery() -> Name {
+    authored_name!("Delivery address")
+}
+
+fn payment() -> Name {
+    authored_name!("Payment")
+}
+
+fn card() -> Name {
+    authored_name!("Card")
 }
 
 struct Case {
@@ -442,6 +482,167 @@ const HEADING_STORIES: &[Story] = &[
     },
 ];
 
+const fn tree(title: &'static str, shape: &'static str, root: Item) -> Case {
+    Case {
+        title,
+        input: Input::Authored,
+        shows: Shows::Tree(shape, root),
+    }
+}
+
+const fn named_group(title: &'static str, input: Input) -> Case {
+    Case {
+        title,
+        input,
+        shows: Shows::NamedGroup,
+    }
+}
+
+const fn built(title: &'static str, shows: Shows) -> Case {
+    Case {
+        title,
+        input: Input::Authored,
+        shows,
+    }
+}
+
+const COLUMN_STORIES: &[Story] = &[
+    Story {
+        id: "text",
+        title: "A column of text",
+        cases: &[tree(
+            "Read top to bottom",
+            "text, text, text",
+            Item::Column(&[
+                words!("First line"),
+                words!("Second line"),
+                words!("Third line"),
+            ]),
+        )],
+    },
+    Story {
+        id: "children",
+        title: "One child and 100",
+        cases: &[
+            built("One child", Shows::Wide(1)),
+            built("100 children", Shows::Wide(100)),
+        ],
+    },
+    Story {
+        id: "empty",
+        title: "Empty",
+        cases: &[
+            tree("Nothing in it", "no children", Item::Column(&[])),
+            tree(
+                "An empty one inside a full one",
+                "text, column",
+                Item::Column(&[words!("Above"), Item::Column(&[])]),
+            ),
+        ],
+    },
+    Story {
+        id: "deep",
+        title: "Deep nest",
+        cases: &[
+            built("63 levels, the cap", Shows::Nested(NODE_MAX_LEVELS)),
+            built(
+                "64 levels, one over the cap",
+                Shows::Nested(NODE_MAX_LEVELS + 1),
+            ),
+        ],
+    },
+    Story {
+        id: "wide",
+        title: "Too many children",
+        cases: &[built(
+            "1,025 children, one over the cap",
+            Shows::Wide(CONTAINER_MAX_CHILDREN + 1),
+        )],
+    },
+];
+
+const ROW_STORIES: &[Story] = &[
+    Story {
+        id: "mixed",
+        title: "Text and a button",
+        cases: &[tree(
+            "Read start to end",
+            "text, button, text",
+            Item::Row(&[words!("Total"), Item::Button, words!("EUR")]),
+        )],
+    },
+    Story {
+        id: "empty",
+        title: "Empty",
+        cases: &[tree("Nothing in it", "no children", Item::Row(&[]))],
+    },
+];
+
+const GROUP_STORIES: &[Story] = &[
+    Story {
+        id: "named",
+        title: "Named",
+        cases: &[
+            named_group("Authored name", Input::Authored),
+            named_group(
+                "Named by what the user typed",
+                Input::Host("Invoice 39", Origin::User),
+            ),
+        ],
+    },
+    Story {
+        id: "unnamed",
+        title: "Unnamed",
+        cases: &[tree(
+            "Structure only",
+            "text, text",
+            Item::Group(None, &[words!("Street"), words!("City")]),
+        )],
+    },
+    Story {
+        id: "nested",
+        title: "Nested",
+        cases: &[tree(
+            "A group in a group",
+            "text, group of row",
+            Item::Group(
+                Some(payment),
+                &[
+                    words!("Choose how to pay"),
+                    Item::Group(Some(card), &[Item::Row(&[words!("Visa"), Item::Button])]),
+                ],
+            ),
+        )],
+    },
+    Story {
+        id: "empty",
+        title: "Empty",
+        cases: &[tree(
+            "A name and nothing in it",
+            "no children",
+            Item::Group(Some(delivery), &[]),
+        )],
+    },
+    Story {
+        id: "hostile-name",
+        title: "Hostile name",
+        cases: &[
+            named_group(
+                "Markup",
+                Input::Host("<script>alert(\"x\")</script>", Origin::Remote),
+            ),
+            named_group(
+                "Right-to-left override",
+                Input::Host("Pay \u{202e}txt.exe", Origin::Remote),
+            ),
+            named_group(
+                "Nothing visible",
+                Input::Host("\u{200b} \n", Origin::Remote),
+            ),
+        ],
+    },
+];
+
 /// The stories of a primitive. The `match` is exhaustive on purpose: a new
 /// primitive does not compile until it has a title and stories here.
 fn catalogue(primitive: Primitive) -> (&'static str, &'static [Story]) {
@@ -449,6 +650,9 @@ fn catalogue(primitive: Primitive) -> (&'static str, &'static [Story]) {
         Primitive::HostButton => ("Button", BUTTON_STORIES),
         Primitive::Text => ("Text", TEXT_STORIES),
         Primitive::Heading => ("Heading", HEADING_STORIES),
+        Primitive::Column => ("Column", COLUMN_STORIES),
+        Primitive::Row => ("Row", ROW_STORIES),
+        Primitive::Group => ("Group", GROUP_STORIES),
     }
 }
 
@@ -530,6 +734,9 @@ fn problem(p: Problem) -> &'static str {
         Problem::EmptyHeading => "empty-heading",
         Problem::NoHeadingLevel => "no-heading-level",
         Problem::SkippedHeadingLevel => "skipped-heading-level",
+        Problem::EmptyContainer => "empty-container",
+        Problem::EmptyGroupName => "empty-group-name",
+        Problem::TooDeeplyNested => "too-deeply-nested",
     }
 }
 
@@ -595,6 +802,58 @@ fn write_screen<W: Write>(
     )
 }
 
+/// The children of a container, as the kit takes them.
+fn children(
+    nodes: impl IntoIterator<Item = RecordedNode>,
+) -> Result<Children<RecordedNode>, String> {
+    Children::new(nodes).map_err(|refused| refused.to_string())
+}
+
+fn click() -> Result<EventName, String> {
+    EventName::new("onClick").map_err(|refused| refused.to_string())
+}
+
+/// One item of a container case. The recursion is over constants compiled in
+/// here, a few levels deep.
+fn item(item_: Item) -> Result<RecordedNode, String> {
+    let all = |items: &[Item]| {
+        let built: Result<Vec<_>, String> = items.iter().map(|&i| item(i)).collect();
+        children(built?)
+    };
+    Ok(match item_ {
+        Item::Text(content) => RecordingKit.text(Text { content: content() }),
+        Item::Button => RecordingKit.button(Button {
+            name: authored_name!("Save"),
+            disabled: false,
+            on_click: click()?,
+        }),
+        Item::Column(items) => RecordingKit.column(Column {
+            children: all(items)?,
+        }),
+        Item::Row(items) => RecordingKit.row(Row {
+            children: all(items)?,
+        }),
+        Item::Group(name, items) => RecordingKit.group(Group {
+            name: name.map(|name| name()),
+            children: all(items)?,
+        }),
+    })
+}
+
+/// A text inside columns and rows in turn, `levels` levels in all.
+fn nested(levels: u32) -> Result<RecordedNode, String> {
+    let mut node = item(words!("The innermost text"))?;
+    for level in 1..levels {
+        let children = children([node])?;
+        node = if level % 2 == 0 {
+            RecordingKit.row(Row { children })
+        } else {
+            RecordingKit.column(Column { children })
+        };
+    }
+    Ok(node)
+}
+
 /// What the kit makes of a case: the nodes to mount, or why it refused.
 fn build(case: &Case) -> Result<Result<Vec<RecordedNode>, String>, DumpError> {
     let raw = case.input.raw();
@@ -629,6 +888,25 @@ fn build(case: &Case) -> Result<Result<Vec<RecordedNode>, String>, DumpError> {
                 .map(|content| vec![RecordingKit.heading(Heading { content, level })])
                 .map_err(|refused| refused.to_string()),
         },
+        Shows::Tree(_, root) => item(root).map(|node| vec![node]),
+        Shows::Nested(levels) => nested(levels).map(|node| vec![node]),
+        Shows::Wide(count) => item(words!("x"))
+            .and_then(|text| children(std::iter::repeat_n(text, count)))
+            .map(|children| vec![RecordingKit.column(Column { children })]),
+        Shows::NamedGroup => {
+            let name = match &raw {
+                None => Ok(delivery()),
+                Some((text, origin)) => name_from_host(name_slot!("name"), text, *origin),
+            };
+            name.map_err(|refused| refused.to_string())
+                .and_then(|name| {
+                    let children = children([item(words!("Street"))?])?;
+                    Ok(vec![RecordingKit.group(Group {
+                        name: Some(name),
+                        children,
+                    })])
+                })
+        }
         Shows::Outline(numbers) => numbers
             .iter()
             .map(|&number| {
@@ -648,6 +926,10 @@ fn literal(shows: Shows) -> &'static str {
         Shows::Text => "Code 39 turns text into bars.",
         Shows::Heading(_) => "Code 39 Visualizer",
         Shows::Outline(_) => "Section",
+        Shows::Tree(shape, _) => shape,
+        Shows::NamedGroup => "Delivery address",
+        Shows::Nested(_) => "columns and rows around one text",
+        Shows::Wide(_) => "text, repeated",
     }
 }
 

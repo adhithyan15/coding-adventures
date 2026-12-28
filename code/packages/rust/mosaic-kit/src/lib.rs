@@ -72,12 +72,17 @@
 #![warn(missing_docs)]
 
 mod actor;
+mod container;
 mod eligibility;
 mod event;
 mod host_name;
 mod text;
 
 pub use actor::{Actor, NoAgent};
+pub use container::{
+    Children, Column, ContainerError, Extent, Group, Nested, Row, CONTAINER_MAX_CHILDREN,
+    NODE_MAX_LEVELS, NODE_MAX_NODES,
+};
 pub use eligibility::{eligibility, is_presented, Eligibility, Ineligible};
 pub use event::{DispatchSink, EventName, EventNameError, SinkRefused, EVENT_NAME_MAX_BYTES};
 pub use host_name::{name_from_host, shown_from_host, HOST_NAME_MAX_BYTES};
@@ -114,12 +119,16 @@ pub struct Button {
 
 /// One operation per kernel primitive.
 ///
-/// The roster holds `HostButton`, `Text` and `Heading`, so there are three
-/// operations. A new primitive adds a method here, and every kit stops
-/// compiling until it handles it.
+/// The roster holds `HostButton`, `Text`, `Heading`, `Column`, `Row` and
+/// `Group`, so there are six operations. A new primitive adds a method here,
+/// and every kit stops compiling until it handles it.
+///
+/// A container operation takes [`Children`] already within the bounds, so it
+/// cannot fail. It must keep their order.
 pub trait Kit {
     /// What the kit builds: a widget for a toolkit, a value for the recorder.
-    type Node;
+    /// It says how big it is, so that containers of it stay bounded.
+    type Node: Nested;
 
     /// A `HostButton`.
     fn button(&self, button: Button) -> Self::Node;
@@ -129,4 +138,13 @@ pub trait Kit {
 
     /// A `Heading`, static or bound, at level 1 to 3.
     fn heading(&self, heading: Heading) -> Self::Node;
+
+    /// A `Column`.
+    fn column(&self, column: Column<Self::Node>) -> Self::Node;
+
+    /// A `Row`.
+    fn row(&self, row: Row<Self::Node>) -> Self::Node;
+
+    /// A `Group`, named or not.
+    fn group(&self, group: Group<Self::Node>) -> Self::Node;
 }

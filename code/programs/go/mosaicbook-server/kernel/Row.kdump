@@ -1,0 +1,26 @@
+mosaic-kernel-dump	1
+primitive	Row	Row
+story	mixed	Text and a button
+case	Read start to end
+input	18	text, button, text
+node	0	group	-		-	-
+node	1	group	-		-	-
+node	2	text	authored	Total	-	-
+node	2	button	authored	Save	-	invoke:irreversible,focus:safe,scroll-into-view:safe
+node	2	text	authored	EUR	-	-
+say	Total
+say	Save, button
+say	EUR
+summary	5	3	0
+endcase
+endstory
+story	empty	Empty
+case	Nothing in it
+input	11	no children
+node	0	group	-		-	-
+node	1	group	-		-	-
+finding	empty-container	1
+summary	2	0	1
+endcase
+endstory
+end

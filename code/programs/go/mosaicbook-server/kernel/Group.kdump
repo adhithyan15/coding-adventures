@@ -1,0 +1,88 @@
+mosaic-kernel-dump	1
+primitive	Group	Group
+story	named	Named
+case	Authored name
+input	16	Delivery address
+node	0	group	-		-	-
+node	1	group	authored	Delivery address	-	-
+node	2	text	authored	Street	-	-
+say	Delivery address, group
+say	Street
+say	Delivery address, end of group
+summary	3	3	0
+endcase
+case	Named by what the user typed
+input	10	Invoice 39
+node	0	group	-		-	-
+node	1	group	user	Invoice 39	-	-
+node	2	text	authored	Street	-	-
+say	Invoice 39, group
+say	Street
+say	Invoice 39, end of group
+summary	3	3	0
+endcase
+endstory
+story	unnamed	Unnamed
+case	Structure only
+input	10	text, text
+node	0	group	-		-	-
+node	1	group	-		-	-
+node	2	text	authored	Street	-	-
+node	2	text	authored	City	-	-
+say	Street
+say	City
+summary	4	2	0
+endcase
+endstory
+story	nested	Nested
+case	A group in a group
+input	18	text, group of row
+node	0	group	-		-	-
+node	1	group	authored	Payment	-	-
+node	2	text	authored	Choose how to pay	-	-
+node	2	group	authored	Card	-	-
+node	3	group	-		-	-
+node	4	text	authored	Visa	-	-
+node	4	button	authored	Save	-	invoke:irreversible,focus:safe,scroll-into-view:safe
+say	Payment, group
+say	Choose how to pay
+say	Card, group
+say	Visa
+say	Save, button
+say	Card, end of group
+say	Payment, end of group
+summary	7	7	0
+endcase
+endstory
+story	empty	Empty
+case	A name and nothing in it
+input	11	no children
+node	0	group	-		-	-
+node	1	group	authored	Delivery address	-	-
+say	Delivery address, group
+say	Delivery address, end of group
+finding	empty-container	1
+summary	2	2	1
+endcase
+endstory
+story	hostile-name	Hostile name
+case	Markup
+input	27	<script>alert("x")</script>
+node	0	group	-		-	-
+node	1	group	remote	<script>alert("x")</script>	-	-
+node	2	text	authored	Street	-	-
+say	<script>alert("x")</script>, group
+say	Street
+say	<script>alert("x")</script>, end of group
+summary	3	3	0
+endcase
+case	Right-to-left override
+input	14	Pay \u{202e}txt.exe
+refused	a name cannot hold a control or override (byte 4)
+endcase
+case	Nothing visible
+input	5	\u{200b} \u{a}
+refused	a name cannot be empty
+endcase
+endstory
+end

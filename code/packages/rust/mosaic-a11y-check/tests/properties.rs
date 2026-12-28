@@ -24,7 +24,8 @@ fn build(program: &[u8], limits: Limits) -> SemanticTree {
     for step in program.as_chunks::<3>().0 {
         let at = |b: u8| ids.get(usize::from(b) % ids.len().max(1)).copied();
         let parent = at(step[1]);
-        let made = match step[0] % 8 {
+        let made = match step[0] % 9 {
+            8 => tree.insert(parent, Node::group(authored_name!("G"))).ok(),
             0 => tree
                 .insert(parent, Node::container(ContainerRole::Group))
                 .ok(),
@@ -87,6 +88,8 @@ fn invariants(tree: &SemanticTree) -> bool {
                 | Problem::RoleActionMismatch
                 | Problem::NotInvokable
                 | Problem::SkippedHeadingLevel
+                | Problem::EmptyContainer
+                | Problem::EmptyGroupName
         )
     }) && order.iter().all(|id| seen.contains(id))
         && spoken.iter().all(|u| seen.contains(&u.id))

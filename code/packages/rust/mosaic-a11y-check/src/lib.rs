@@ -5,8 +5,8 @@
 //!
 //! * [`check`] lists what is wrong: an element nobody can name, operate or
 //!   reach with the keyboard.
-//! * [`transcript`] is what a screen reader would say, one line per element:
-//!   `Save, button, dimmed`. It is the testable stand-in for "announced"
+//! * [`transcript`] is what a screen reader would say, one line per element (two
+//!   for a named group, its start and its end): `Save, button, dimmed`. It is the testable stand-in for "announced"
 //!   before a real screen reader runs.
 //!
 //! ## Hidden means absent

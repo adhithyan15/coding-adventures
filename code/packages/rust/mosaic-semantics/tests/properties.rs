@@ -3,10 +3,11 @@
 use coding_adventures_test_bootstrap::pbt::{check_property, gen_bytes_slice, PbtOptions};
 use coding_adventures_test_bootstrap::Verdict;
 use mosaic_semantics::{
-    authored_name, authored_shown, authored_text, ActionKind, Checked, HeadingLevel,
+    authored_name, authored_shown, authored_text, ActionKind, Checked, ContainerRole, HeadingLevel,
     HeadingLevelError, Limits, Name, NameSlot, Node, Number, Origin, Primitive, Provenance,
     RiskClass, Role, SemanticTree, States, Text, TextClasses, TextError, TreeError, Value,
-    ViewText, ViewValue, NAME_MAX_BYTES, SHOWN_TEXT_MAX_BYTES, SHOWN_TEXT_MAX_CHARS,
+    ViewText, ViewValue, DEFAULT_MAX_DEPTH, DEFAULT_MAX_NODES, NAME_MAX_BYTES,
+    SHOWN_TEXT_MAX_BYTES, SHOWN_TEXT_MAX_CHARS,
 };
 use std::collections::HashSet;
 
@@ -361,7 +362,14 @@ fn a_host_button_carries_its_semantics_table() {
     );
     assert_eq!(
         Primitive::ALL,
-        [Primitive::HostButton, Primitive::Text, Primitive::Heading]
+        [
+            Primitive::HostButton,
+            Primitive::Text,
+            Primitive::Heading,
+            Primitive::Column,
+            Primitive::Row,
+            Primitive::Group
+        ]
     );
 }
 
@@ -507,4 +515,45 @@ fn shown_text_follows_the_character_rules_of_a_name() {
     }
     let shown = slot.shown("hunter2", Origin::User).unwrap();
     assert_eq!(format!("{shown:?}"), "ShownText(User, <redacted>)");
+}
+
+/// Containers hold children and do nothing else. A column and a row take no
+/// name; a group may.
+#[test]
+fn containers_carry_their_semantics_tables() {
+    for (primitive, tag, named) in [
+        (Primitive::Column, "Column", false),
+        (Primitive::Row, "Row", false),
+        (Primitive::Group, "Group", true),
+    ] {
+        let table = primitive.semantics();
+        assert_eq!((table.tag, table.role), (tag, Role::Group));
+        assert!(table.states.is_empty() && table.actions.is_empty());
+        assert_eq!(!table.names.is_empty(), named, "{tag}");
+    }
+    let group = Node::group(authored_name!("Address"));
+    assert_eq!((group.role(), group.level()), (Role::Group, None));
+    assert_eq!(group.actions().count(), 0);
+}
+
+/// The depth budget: a chain exactly at the default cap is taken, and one
+/// more level is refused with a typed error and changes nothing.
+#[test]
+fn the_default_depth_cap_is_exact() {
+    let mut tree = SemanticTree::new(1, Limits::default());
+    let layout = || Node::container(ContainerRole::Group);
+    let mut at = tree.insert(None, layout()).unwrap();
+    for _ in 1..DEFAULT_MAX_DEPTH {
+        at = tree.insert(Some(at), layout()).unwrap();
+    }
+    let full = tree.len();
+    assert_eq!(full, DEFAULT_MAX_DEPTH as usize);
+    assert_eq!(
+        tree.insert(Some(at), layout()),
+        Err(TreeError::TooDeep {
+            limit: DEFAULT_MAX_DEPTH
+        })
+    );
+    assert_eq!(tree.len(), full);
+    assert_eq!(Limits::default().max_nodes, DEFAULT_MAX_NODES);
 }

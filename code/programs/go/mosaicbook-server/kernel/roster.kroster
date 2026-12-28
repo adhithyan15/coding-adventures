@@ -2,4 +2,7 @@ mosaic-kernel-roster	1
 primitive	HostButton
 primitive	Text
 primitive	Heading
+primitive	Column
+primitive	Row
+primitive	Group
 end

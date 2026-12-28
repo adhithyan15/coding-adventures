@@ -14,7 +14,8 @@ use mosaic_host_vectors::parse::parse;
 use mosaic_host_vectors::run::{run, Drivers, RunLimits, Status};
 use mosaic_host_vectors::schema::{Profile, Vector};
 use mosaic_kit::{
-    authored_shown, name_slot, shown_from_host, Heading, HeadingLevel, Kit, Origin, ShownText, Text,
+    authored_shown, name_slot, shown_from_host, Column, Group, Heading, HeadingLevel, Kit, Origin,
+    Row, ShownText, Text,
 };
 use mosaic_kit_fake::{
     AgentDriver, InputDriver, Key, KitError, Mounted, RecordedNode, RecordingKit,
@@ -287,6 +288,18 @@ impl Kit for Shouting {
 
     fn heading(&self, heading: Heading) -> RecordedNode {
         RecordingKit.heading(heading)
+    }
+
+    fn column(&self, column: Column<RecordedNode>) -> RecordedNode {
+        RecordingKit.column(column)
+    }
+
+    fn row(&self, row: Row<RecordedNode>) -> RecordedNode {
+        RecordingKit.row(row)
+    }
+
+    fn group(&self, group: Group<RecordedNode>) -> RecordedNode {
+        RecordingKit.group(group)
     }
 }
 

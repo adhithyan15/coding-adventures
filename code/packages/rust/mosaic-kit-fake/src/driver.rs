@@ -40,8 +40,9 @@ use mosaic_host_vectors::schema::{
 };
 use mosaic_host_vectors::JsonNumber;
 use mosaic_kit::{
-    eligibility, name_from_host, name_slot, shown_from_host, Button, DispatchSink, EventName,
-    Heading, HeadingLevel, Ineligible as Ignored, Kit, NoAgent, Origin, ShownText, Text,
+    eligibility, name_from_host, name_slot, shown_from_host, Button, Children, Column,
+    DispatchSink, EventName, Group, Heading, HeadingLevel, Ineligible as Ignored, Kit, NoAgent,
+    Origin, Row, ShownText, Text,
 };
 use mosaic_semantics::{Checked, Limits, NodeId, Role, SemanticTree, States};
 
@@ -178,12 +179,65 @@ fn heading_from(props: &JsonValue) -> Option<Heading> {
     })
 }
 
+/// The `children` of a container fixture: a list of
+/// `{"component": ..., "props": ...}`. The vector parser limits how deep the
+/// JSON goes, which bounds this recursion, and [`Children::new`] applies the
+/// kit's own bounds.
+fn children_from(value: &JsonValue) -> Result<Children<RecordedNode>, DriveError> {
+    let JsonValue::Array(items) = value else {
+        return Err(DriveError::Failed);
+    };
+    let mut children = Vec::new();
+    for item in items {
+        let JsonValue::Object(members) = item else {
+            return Err(DriveError::Failed);
+        };
+        let [(first, JsonValue::String(component)), (second, props)] = members.as_slice() else {
+            return Err(DriveError::Failed);
+        };
+        if first != "component" || second != "props" {
+            return Err(DriveError::Failed);
+        }
+        children.push(node_from(component, props)?);
+    }
+    Children::new(children).map_err(|_| DriveError::Failed)
+}
+
+/// A `Column`, `Row` or `Group` fixture. Only a group takes a `name`.
+fn container_from(component: &str, props: &JsonValue) -> Result<RecordedNode, DriveError> {
+    let JsonValue::Object(members) = props else {
+        return Err(DriveError::Failed);
+    };
+    let (mut name, mut children) = (None, None);
+    for (key, value) in members {
+        let repeated = match (key.as_str(), value) {
+            ("name", JsonValue::String(text)) if component == "Group" => {
+                let cleaned = name_from_host(name_slot!("name"), text, Origin::Remote);
+                name.replace(cleaned.map_err(|_| DriveError::Failed)?)
+                    .is_some()
+            }
+            ("children", _) => children.replace(children_from(value)?).is_some(),
+            _ => return Err(DriveError::Failed),
+        };
+        if repeated {
+            return Err(DriveError::Failed);
+        }
+    }
+    let children = children.ok_or(DriveError::Failed)?;
+    Ok(match component {
+        "Column" => RecordingKit.column(Column { children }),
+        "Row" => RecordingKit.row(Row { children }),
+        _ => RecordingKit.group(Group { name, children }),
+    })
+}
+
 /// What a component fixture builds.
 fn node_from(component: &str, props: &JsonValue) -> Result<RecordedNode, DriveError> {
     let node = match component {
         "HostButton" => button_from(props).map(|b| RecordingKit.button(b)),
         "Text" => text_from(props).map(|t| RecordingKit.text(t)),
         "Heading" => heading_from(props).map(|h| RecordingKit.heading(h)),
+        "Column" | "Row" | "Group" => return container_from(component, props),
         _ => return Err(DriveError::Unsupported),
     };
     node.ok_or(DriveError::Failed)

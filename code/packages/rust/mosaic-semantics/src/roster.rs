@@ -3,7 +3,8 @@
 //!
 //! UI92 brick B0 (the public, exhaustive primitive enum) does not exist yet,
 //! so the roster starts here with the primitive brick 6 names, and grows by
-//! brick: `Text` and `Heading` came with UI97 brick 4. Two rules of
+//! brick: `Text` and `Heading` came with UI97 brick 4, and the containers
+//! `Column`, `Row` and `Group` with brick 5. Two rules of
 //! the language keep an entry from lacking its table, and no macro is needed:
 //!
 //! | Mistake | What the compiler does |
@@ -34,6 +35,27 @@
 //!         Primitive::Heading => SemanticsTable {
 //!             tag: "Heading",
 //!             role: Role::Heading,
+//!             names: &[NameSource::Authored, NameSource::Slot],
+//!             states: &[],
+//!             actions: &[],
+//!         },
+//!         Primitive::Column => SemanticsTable {
+//!             tag: "Column",
+//!             role: Role::Group,
+//!             names: &[],
+//!             states: &[],
+//!             actions: &[],
+//!         },
+//!         Primitive::Row => SemanticsTable {
+//!             tag: "Row",
+//!             role: Role::Group,
+//!             names: &[],
+//!             states: &[],
+//!             actions: &[],
+//!         },
+//!         Primitive::Group => SemanticsTable {
+//!             tag: "Group",
+//!             role: Role::Group,
 //!             names: &[NameSource::Authored, NameSource::Slot],
 //!             states: &[],
 //!             actions: &[],
@@ -111,12 +133,24 @@ pub enum Primitive {
     Text,
     /// A heading, at level 1 to 3.
     Heading,
+    /// Children one above another. Layout only.
+    Column,
+    /// Children side by side. Layout only.
+    Row,
+    /// Children that belong together, optionally named.
+    Group,
 }
 
 impl Primitive {
     /// Every primitive on the roster.
-    pub const ALL: &'static [Primitive] =
-        &[Primitive::HostButton, Primitive::Text, Primitive::Heading];
+    pub const ALL: &'static [Primitive] = &[
+        Primitive::HostButton,
+        Primitive::Text,
+        Primitive::Heading,
+        Primitive::Column,
+        Primitive::Row,
+        Primitive::Group,
+    ];
 
     /// Its semantics table.
     pub const fn semantics(self) -> &'static SemanticsTable {
@@ -152,6 +186,38 @@ impl Primitive {
                 tag: "Heading",
                 role: Role::Heading,
                 names: &[NameSource::Authored, NameSource::Slot],
+                states: &[],
+                actions: &[],
+            },
+            // A container holds children in reading order. It is never
+            // operated, so it has no state and no action.
+            //
+            // A column and a row are layout only. They have no name, and
+            // `Role::Group` here is the role of pure structure, which a reader
+            // does not speak. `Role::Row` is a table's row and is not used: a
+            // layout row holds no cells.
+            Primitive::Column => &SemanticsTable {
+                tag: "Column",
+                role: Role::Group,
+                names: &[],
+                states: &[],
+                actions: &[],
+            },
+            Primitive::Row => &SemanticsTable {
+                tag: "Row",
+                role: Role::Group,
+                names: &[],
+                states: &[],
+                actions: &[],
+            },
+            Primitive::Group => &SemanticsTable {
+                tag: "Group",
+                role: Role::Group,
+                names: &[
+                    NameSource::Authored,
+                    NameSource::Slot,
+                    NameSource::LabelledBy,
+                ],
                 states: &[],
                 actions: &[],
             },

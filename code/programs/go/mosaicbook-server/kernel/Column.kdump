@@ -1,0 +1,333 @@
+mosaic-kernel-dump	1
+primitive	Column	Column
+story	text	A column of text
+case	Read top to bottom
+input	16	text, text, text
+node	0	group	-		-	-
+node	1	group	-		-	-
+node	2	text	authored	First line	-	-
+node	2	text	authored	Second line	-	-
+node	2	text	authored	Third line	-	-
+say	First line
+say	Second line
+say	Third line
+summary	5	3	0
+endcase
+endstory
+story	children	One child and 100
+case	One child
+input	14	text, repeated
+node	0	group	-		-	-
+node	1	group	-		-	-
+node	2	text	authored	x	-	-
+say	x
+summary	3	1	0
+endcase
+case	100 children
+input	14	text, repeated
+node	0	group	-		-	-
+node	1	group	-		-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+node	2	text	authored	x	-	-
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+say	x
+summary	102	100	0
+endcase
+endstory
+story	empty	Empty
+case	Nothing in it
+input	11	no children
+node	0	group	-		-	-
+node	1	group	-		-	-
+finding	empty-container	1
+summary	2	0	1
+endcase
+case	An empty one inside a full one
+input	12	text, column
+node	0	group	-		-	-
+node	1	group	-		-	-
+node	2	text	authored	Above	-	-
+node	2	group	-		-	-
+say	Above
+finding	empty-container	3
+summary	4	1	1
+endcase
+endstory
+story	deep	Deep nest
+case	63 levels, the cap
+input	32	columns and rows around one text
+node	0	group	-		-	-
+node	1	group	-		-	-
+node	2	group	-		-	-
+node	3	group	-		-	-
+node	4	group	-		-	-
+node	5	group	-		-	-
+node	6	group	-		-	-
+node	7	group	-		-	-
+node	8	group	-		-	-
+node	9	group	-		-	-
+node	10	group	-		-	-
+node	11	group	-		-	-
+node	12	group	-		-	-
+node	13	group	-		-	-
+node	14	group	-		-	-
+node	15	group	-		-	-
+node	16	group	-		-	-
+node	17	group	-		-	-
+node	18	group	-		-	-
+node	19	group	-		-	-
+node	20	group	-		-	-
+node	21	group	-		-	-
+node	22	group	-		-	-
+node	23	group	-		-	-
+node	24	group	-		-	-
+node	25	group	-		-	-
+node	26	group	-		-	-
+node	27	group	-		-	-
+node	28	group	-		-	-
+node	29	group	-		-	-
+node	30	group	-		-	-
+node	31	group	-		-	-
+node	32	group	-		-	-
+node	33	group	-		-	-
+node	34	group	-		-	-
+node	35	group	-		-	-
+node	36	group	-		-	-
+node	37	group	-		-	-
+node	38	group	-		-	-
+node	39	group	-		-	-
+node	40	group	-		-	-
+node	41	group	-		-	-
+node	42	group	-		-	-
+node	43	group	-		-	-
+node	44	group	-		-	-
+node	45	group	-		-	-
+node	46	group	-		-	-
+node	47	group	-		-	-
+node	48	group	-		-	-
+node	49	group	-		-	-
+node	50	group	-		-	-
+node	51	group	-		-	-
+node	52	group	-		-	-
+node	53	group	-		-	-
+node	54	group	-		-	-
+node	55	group	-		-	-
+node	56	group	-		-	-
+node	57	group	-		-	-
+node	58	group	-		-	-
+node	59	group	-		-	-
+node	60	group	-		-	-
+node	61	group	-		-	-
+node	62	group	-		-	-
+node	63	text	authored	The innermost text	-	-
+say	The innermost text
+summary	64	1	0
+endcase
+case	64 levels, one over the cap
+input	32	columns and rows around one text
+refused	nested deeper than 63 levels
+endcase
+endstory
+story	wide	Too many children
+case	1,025 children, one over the cap
+input	14	text, repeated
+refused	more than 1024 children
+endcase
+endstory
+end

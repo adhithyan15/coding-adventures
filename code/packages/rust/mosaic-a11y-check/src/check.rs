@@ -17,6 +17,21 @@
 //! | [`Problem::NoHeadingLevel`] | a heading that is at no level |
 //! | [`Problem::SkippedHeadingLevel`] | a heading more than one level below the one before it, such as 1 then 3 |
 //!
+//! | [`Problem::EmptyContainer`] | a group, column or row with nothing in it |
+//! | [`Problem::EmptyGroupName`] | a named group with no name text: its label is gone |
+//! | [`Problem::TooDeeplyNested`] | an element below the depth cap |
+//!
+//! ## Containers
+//!
+//! A column, a row and a group are all of role `group` in the tree, so one
+//! rule covers them: it must hold something.
+//!
+//! The depth cap is already **prevented by construction** twice: a kit cannot
+//! build deeper children (`mosaic_kit::Children`), and the tree refuses an
+//! insert past its own `Limits`. A host can raise those limits, so the checker
+//! reports what is below [`DEFAULT_MAX_DEPTH`] all the same: once per element
+//! at the first level past it, not once per descendant.
+//!
 //! ## Headings
 //!
 //! Screen-reader users move through a screen by its headings, and the levels
@@ -42,9 +57,11 @@
 
 use std::collections::BTreeSet;
 
-use mosaic_semantics::{ActionKind, HeadingLevel, Node, NodeId, Role, SemanticTree};
+use mosaic_semantics::{
+    ActionKind, HeadingLevel, Node, NodeId, Role, SemanticTree, DEFAULT_MAX_DEPTH,
+};
 
-use crate::visible::{expected_focus_order, visible};
+use crate::visible::{expected_focus_order, visible_with_depth};
 
 /// What is wrong. Closed, and carries no text from the tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +92,12 @@ pub enum Problem {
     NoHeadingLevel,
     /// A heading two or more levels below the one before it.
     SkippedHeadingLevel,
+    /// A container with no children.
+    EmptyContainer,
+    /// A named group whose name is gone.
+    EmptyGroupName,
+    /// Below the depth cap.
+    TooDeeplyNested,
 }
 
 /// One problem and the element it is about. `FocusOrderTooLong` is about no
@@ -112,6 +135,7 @@ fn is_operable(node: &Node) -> bool {
 fn check_node(
     tree: &SemanticTree,
     id: NodeId,
+    depth: u32,
     node: &Node,
     previous: &mut Option<HeadingLevel>,
     out: &mut Vec<Finding>,
@@ -132,6 +156,17 @@ fn check_node(
     let nameless = || !matches!(tree.resolve_name(id), Ok(Some(text)) if !text.as_str().is_empty());
     if needs_name && nameless() {
         report(Problem::Unnamed);
+    }
+    if role == Role::Group {
+        if node.name().is_some() && !needs_name && nameless() {
+            report(Problem::EmptyGroupName);
+        }
+        if tree.children(id).is_ok_and(|children| children.is_empty()) {
+            report(Problem::EmptyContainer);
+        }
+    }
+    if depth == DEFAULT_MAX_DEPTH + 1 {
+        report(Problem::TooDeeplyNested);
     }
     if role == Role::Text && !needs_name && nameless() {
         report(Problem::EmptyText);
@@ -215,9 +250,9 @@ fn check_order(tree: &SemanticTree, observed: &[NodeId], out: &mut Vec<Finding>)
 pub fn check(tree: &SemanticTree, focus_order: &[NodeId]) -> Vec<Finding> {
     let mut out = Vec::new();
     let mut previous = None;
-    for id in visible(tree) {
+    for (id, depth) in visible_with_depth(tree) {
         if let Ok(node) = tree.get(id) {
-            check_node(tree, id, node, &mut previous, &mut out);
+            check_node(tree, id, depth, node, &mut previous, &mut out);
         }
     }
     check_order(tree, focus_order, &mut out);
