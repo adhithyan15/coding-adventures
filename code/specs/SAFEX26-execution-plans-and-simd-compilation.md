@@ -280,6 +280,49 @@ distinguish static instruction counts, wall time and hardware counters. Missing
 counter data is not measured. No fixed speed target or global optimality claim
 is introduced; automatic default activation is a later evidence-based decision.
 
+### 3.3 Outcome-only length rejection and truthful observations
+
+The first CPU diagnostic identified avoidable work in ordinary `find` and
+`is_match`: they compute exact usage and discard it, even when a checked K1
+whole-text ASCII literal cannot match the input byte length. This slice MAY
+omit that unobservable accounting only after proving that no relevant runtime
+budget can fail. It changes no returned usage contract or allowed operation.
+
+After operation/input admission, the shortcut requires the owning prepared K1
+plan, actual Bulk selection, and differing literal/input byte lengths. For a
+literal of N bytes, independently check the complete worst-case N+3 match-work
+and N decode schedule with checked arithmetic, the reference workspace model,
+and a live-thread limit of at least one. The corrected ISA/header restrictions
+of §2.2 remain mandatory. If any proof is unavailable, execute the existing
+ordered metered path; do not bypass an earlier typed failure. A negative result
+allocates no match, so it does not consume result bytes. Hits and equal-length
+inputs keep the current matcher and result-byte conversion. No IR, CPU width,
+provider callback, dependency or host service is added.
+
+Existing `*_with_usage` and `*_reported` APIs MUST retain their exact logical
+resource counters and first-failure prefixes. Ordinary `find`/`is_match` can use
+the outcome-only strategy while preserving their result and typed errors. The
+additive `find_observed`/`is_match_observed` APIs return an
+`ExecutionObservation<T>` containing only that actual strategy's typed result
+and `ExecutionReport`, without a fabricated Usage value. Ordinary calls use the
+same strategy. Reports expose `bulk_length_rejected()` only after the shortcut
+actually executes; it reports Bulk entry with zero scalar tests/block calls and
+no kernel ID. Admission failure has no executor entry. Explicit Reference and
+an absent plan cannot use this shortcut. Detailed reported queries may perform
+more work than an outcome-only query; neither is a trace of another call.
+
+Faults use owned private test rules, never global mutation or invalid native
+code. Tests MUST detect omitted fuel admission and false kernel receipts.
+Extend the independent finite/seeded result/error differentials to ordinary and
+observed APIs. Cover exact/one-under work/decode/workspace/live/input/result
+limits, reference selection, absent/ineligible plans, operation admission,
+ASCII/Unicode length differences, equal-byte-length Unicode and unchanged
+reported usage. Native conformance and timing MUST observe the ordinary
+strategy through its own observation API rather than substituting a detailed
+reported query's receipts. Record setup, target, artifact identities, short and
+long hits/misses, unchanged paths and any regressions. Keep default backend and
+CPU block selection unchanged; no fixed speed or coverage target is introduced.
+
 ## 4. Three distinct execution implementations
 
 1. The scalar reference establishes semantics and logical accounting.
