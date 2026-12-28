@@ -1189,6 +1189,18 @@ fn imports_are_reported_with_their_media() {
         ]
     );
     assert_eq!(imports("@import url('d.css');"), vec![entry("d.css", None)]);
+    // A media feature keeps both its parentheses. Only the one that closes
+    // `url(` belongs to the address; dropping them all left a query that no
+    // longer parsed, so the sheet was never fetched.
+    let wide = "screen and ( min-width : 200px )";
+    for css in [
+        "@import \"e.css\" screen and (min-width: 200px);",
+        "@import url('e.css') screen and (min-width: 200px);",
+    ] {
+        assert_eq!(imports(css), vec![entry("e.css", Some(wide))], "{css}");
+    }
+    assert!(html_media_query_applies(Some(wide), 200.0, 1.0));
+    assert!(!html_media_query_applies(Some(wide), 199.0, 1.0));
     assert_eq!(imports("@import bare.css;")[0].0, "bare");
     assert!(imports("@import \"\";").is_empty());
     assert!(imports("@import;").is_empty());

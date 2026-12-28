@@ -3787,13 +3787,20 @@ fn parse_stylesheet_import(tokens: Vec<String>) -> Option<HtmlStylesheetImport> 
     if href.is_empty() {
         return None;
     }
-    let media = tokens
+    // What follows the address is the media query. `url('a.css')` arrives as
+    // the three tokens `url(`, the string and `)`, so that one `)` is still
+    // part of the address and is stepped over. Every later parenthesis belongs
+    // to the query, as in `screen and (min-width: 200px)`: without it the
+    // condition does not parse, an unparsed condition is false, and the
+    // imported sheet would silently never be fetched.
+    let mut query = tokens
         .iter()
         .skip(href_index.saturating_add(consumed))
-        .filter(|token| token.as_str() != ")")
-        .cloned()
-        .collect::<Vec<_>>()
-        .join(" ");
+        .peekable();
+    if consumed == 2 {
+        query.next_if(|token| token.as_str() == ")");
+    }
+    let media = query.cloned().collect::<Vec<_>>().join(" ");
     Some(HtmlStylesheetImport {
         href,
         media: (!media.trim().is_empty()).then(|| media.trim().to_string()),
