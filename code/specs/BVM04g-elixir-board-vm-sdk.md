@@ -10,24 +10,52 @@ workloads).
 
 ## Why this SDK exists
 
-Every earlier Board VM host SDK (Ruby, Python, TypeScript native) reaches the
-board through the Rust `board-vm-language-core`: the host language is syntax
-sugar and Rust owns the bytes. That is a fine engineering choice, but it hides
-the claim Board VM actually makes: **the interface is the BVM1 bytecode and the
-BVM01 wire protocol, not a Rust library.** Any language that can build bytes
-and open a link can drive a board.
+The owner's goal: hardware should be easy to build and use, idiomatically, from
+any language. This SDK shows what that looks like from a language nobody calls
+a hardware language. Pin I/O is ordinary Elixir: processes, supervision, pipes,
+pattern matching and compile-time errors for typos.
 
-This SDK proves the claim from a language nobody calls a hardware language.
-It is written in pure Elixir/Erlang — no NIF, no port program, no Rust — and
-it must produce the same bytes as the Rust reference implementation. The BEAM
-is a good fit for two reasons:
+**There is one VM, and Rust owns the bytes.** Like the Ruby, Python and
+TypeScript SDKs, this one reaches the board through the shared Rust layer
+(`board-vm-language-core`, `board-vm-host`, `board-vm-ir`, `board-vm-asm`) via a
+native extension. The Elixir side supplies everything a BEAM developer touches:
+the DSL front end, typo-safe errors, the board process, supervision and the
+transports. The Rust side supplies everything that must agree byte for byte
+with a board:
 
-* **Binaries and pattern matching** make the encoders and decoders read like
-  the tables in BVM01 and BVM02. `<<0x13, value::little-16>>` *is*
-  `PUSH_U16 value`.
-* **Supervision** maps onto an unreliable hardware link. A board link that
-  drops, resets or corrupts a frame is a process that crashes and is restarted
-  with a fresh handshake, instead of a client object left in an unknown state.
+| Concern | Owner |
+| --- | --- |
+| BVM1 instruction encoding, label resolution, module header | Rust (`board-vm-asm`, `board-vm-language-core::build_raw_module`) |
+| Bytecode validation (stack, locals, jumps, constant pool, capabilities) | Rust (`board-vm-ir::validate`, `collect_required_capabilities`) |
+| Disassembly and per-instruction stack effects | Rust (`board-vm-ir::decode_next`, `stack_effect`) |
+| BVM01 request frames (COBS, CRC, payloads, request ids) | Rust (`board-vm-language-core::build_*_wire_frame`, `board-vm-host` for `PING`/`RESET_VM`) |
+| BVM01 response decoding | Rust (`board-vm-language-core::decode_wire_response`) |
+| The virtual board | Rust: the firmware's own dispatcher, `board-vm-device`, on `board-vm-runtime` |
+| DSL syntax, names, argument kinds, compile errors | Elixir |
+| Which reply answers which request; when to give up on a link | Elixir (`Session`, `Board`) |
+| Sockets, timeouts, supervision, fault injection | Elixir (`Transport.*`, `Board`, `BoardSupervisor`) |
+
+### What changed, and why (2026-12-28)
+
+The first version of this package was pure Elixir/Erlang. It had its own BVM1
+encoder and validator, its own BVM01 codec and its own BVM02 interpreter
+(`Sim.Machine`). It matched the Rust bytes, but it was a second VM. The owner's
+direction: "We obviously shouldn't have two VMs", and "There is only one VM".
+Two implementations of the same bytes and semantics drift. Whichever one is
+not the one boards run becomes the one that is wrong.
+
+So the second VM, and every Elixir module that existed only to build or check
+bytes, was removed (`Op`, `Bvm1`, `Validator`, `Crc`, `Cobs`, `Uleb128`,
+`Frame`, `Payload`, `Sim.Machine`). The native extension is built on the repo's
+own `erl-nif-bridge` (no Rustler, no OTP headers), the same way as the other
+`code/packages/elixir/*_native` packages. The claim the package still makes:
+**a language binds the one Rust core once, and its developers then drive
+hardware in their own idiom.** The protocol and bytecode remain documented
+interfaces (BVM01, BVM02), but this SDK no longer re-implements them.
+
+The BEAM is still a good fit for the parts it keeps. A board link that drops,
+resets or corrupts a frame is a process that crashes and is restarted with a
+fresh handshake, not a client object left in an unknown state.
 
 ## Package
 
@@ -36,14 +64,21 @@ is a good fit for two reasons:
 | Path | `code/packages/elixir/board_vm` |
 | OTP app | `:coding_adventures_board_vm` |
 | Root namespace | `CodingAdventures.BoardVm` |
-| Runtime dependencies | none (OTP `kernel`, `stdlib`, `logger`) |
+| Native crate | `native/board_vm_native` (a `cdylib`, loaded by `CodingAdventures.BoardVm.Native`) |
+| Rust dependencies | `erl-nif-bridge`, `board-vm-ir`, `board-vm-asm`, `board-vm-language-core`, `board-vm-host`, `board-vm-protocol`, `board-vm-device`, `board-vm-runtime` (all in-repo path dependencies; no crates.io) |
+| Runtime Hex dependencies | none |
 | Test-only dependency | `elixir/test_bootstrap` (the Elixir lane's PBT and fuzz engines) |
+
+`BUILD` builds the crate with `cargo build --release`, copies the library to
+`priv/board_vm_native.so` (`.dll` on Windows), then runs Mix. Mix does not build
+Rust itself, for the same reason as the other native packages: `elixir_make`
+would have to be compiled before Mix can load it.
 
 Erlang code calls the same modules by their full atom, for example
 `'Elixir.CodingAdventures.BoardVm.Asm':assemble(Items, Opts)`. Every runtime
 API takes and returns plain data (binaries, integers, atoms, tuples, maps and
-lists) so it is usable from Erlang without Elixir structs or macros. Only the
-DSL is Elixir-specific, because it is a compile-time macro.
+lists), so Erlang can use it without Elixir structs or macros. Only the DSL is
+Elixir-specific, because it is a compile-time macro.
 
 ## Layers
 
@@ -51,32 +86,74 @@ DSL is Elixir-specific, because it is a compile-time macro.
  DSL (compile-time macro)         Asm (data-driven, Erlang-friendly)
              \                       /
               v                     v
-        Bvm1 module encoder + Validator  <-- Capability table, Target profiles
+   Native.assemble / validate / decode_module / stack_effect   (Rust)
                         |
+   Session (request ids, reply-to-request admission)  --->  Native.encode_request /
+                        |                                   decode_response  (Rust)
                         v
-   Session (pure: request ids, request frames, response admission)
-                        |
-                        v
-   Frame / Payload / Cobs / Crc / Uleb128 / StreamDecoder (pure codecs)
-                        |
-                        v
-   Transport behaviour:  Tcp (:gen_tcp)  |  Fake (test link + Sim board)
-                        |
-                        v
+   Transport behaviour:  Tcp (:gen_tcp)  |  Fake (test link + Sim)
+                        |                                 |
+                        v                                 v
    Board (GenServer, one per link)  under  BoardSupervisor
+                                                Sim = board-vm-device + SimHal (Rust)
 ```
 
-Everything above `Transport` is pure: no processes, sockets, clocks or
-randomness. Host services enter only through the transport module and the
+No Elixir module above `Transport` opens a socket or reads a clock, and none
+uses randomness. Host services enter only through the transport module and the
 options the application passes to `Board.start_link/1` (rule 17 of
-`CLAUDE.md`).
+`CLAUDE.md`). The native library touches no host service at all: it computes
+on its arguments, and the virtual board's clock is a counter.
 
-## 1. BVM1 encoder (`Op`, `Bvm1`, `Asm`, `Validator`)
+## 1. The native extension (`Native`)
+
+`CodingAdventures.BoardVm.Native` loads `priv/board_vm_native` in `@on_load`.
+Its functions are the only way the package reaches Rust:
+
+| Function | Scheduler | Rust |
+| --- | --- | --- |
+| `assemble(items, max_stack, flags, const_pool, callable_ids, board_max_stack)` | dirty CPU | `board_vm_asm::Assembler` → `build_raw_module` → `parse_module` + `validate` + required-capability check |
+| `validate(module, callable_ids, board_max_stack)` | dirty CPU | `parse_module`, `validate`, `collect_required_capabilities` |
+| `decode_module(module)` | dirty CPU | `parse_module`, `decode_next` |
+| `stack_effect(instruction)` | normal | `stack_effect` |
+| `encode_request(next_request_id, request)` | normal | `build_*_wire_frame`; `HostSession::ping_frame` / `reset_vm_frame` + `encode_wire_frame` |
+| `decode_response(wire)` | normal | `decode_wire_response` |
+| `sim_new(opts)`, `sim_exchange(sim, wire)`, `sim_poll(sim, budget)`, `sim_set_input(sim, pin, level)`, `sim_events(sim)` | dirty CPU (the ones that run a program) | `BoardVmDevice<SimHal, 4096, 32, 8>` |
+
+### Safety rules (a NIF must never take the BEAM down)
+
+1. **Shape, then bounds, then Rust.** Every argument is checked for its term
+   type and its range before any Rust library sees it. A term of the wrong
+   shape raises `ArgumentError` (`badarg`) in the calling process. A
+   well-formed value that Rust refuses comes back as `{:error, reason}`.
+2. **Bounded inputs.** An instruction list holds at most 65,536 items. A module
+   is at most 1 MiB. A wire frame is at most 70,000 bytes (BVM01 payloads are
+   `u16`-sized), and a constant pool at most 65,535 bytes. Larger inputs are
+   refused before anything is allocated for them. Lists are walked with the
+   bound in hand, so an improper or cyclic-looking list cannot run unbounded.
+3. **No panic crosses the boundary.** Every entry point runs inside
+   `catch_unwind` with `panic = "unwind"`. A panic becomes `{:error,
+   :native_panic}`. The virtual board sits behind a `Mutex`, and a poisoned
+   lock reports `{:error, :sim_poisoned}` from then on. It never unwinds into C.
+4. **Long work goes to dirty schedulers.** Any call whose cost grows with its
+   input, and every call that runs bytecode, is flagged
+   `ERL_NIF_DIRTY_JOB_CPU_BOUND`, so it cannot stall a normal scheduler. The
+   rest do a bounded amount of work on at most 70,000 bytes.
+5. **Bounded work per call.** The virtual board refuses a RUN whose
+   `instruction_budget` exceeds `max_instruction_budget` (default 1,000,000).
+   The refusal goes through `board-vm-device`'s own admission hook
+   (`DeviceRequestAdmission::admit_run`), so the device's state is not touched.
+   A background slice is bounded by the device itself. The HAL records at most
+   `max_events` events (default 100,000) and counts the rest as dropped.
+
+These rules are tested from Elixir (§7), including a fuzzer that sends random
+terms of every shape to every NIF and requires a tagged result or an
+`ArgumentError`, never a crash of the test VM.
+
+## 2. Bytecode (`Asm`, `Capability`, `Target`)
 
 ### Instructions
 
-`Op` encodes and decodes one instruction with binary patterns. Instructions are
-tuples or atoms:
+Instructions are plain terms, the same vocabulary as before the native rewrite:
 
 ```
 :halt | :nop | :push_false | :push_true | {:push_u8, n} | {:push_u16, n}
@@ -88,99 +165,81 @@ tuples or atoms:
 | :nez_u32 | :bool_to_u32
 ```
 
-Opcode bytes, operand widths and little-endian order are exactly BVM02's
-tables. Decoding returns `{:ok, op, next_ip}`, `{:error, :unexpected_eof}` or
-`{:error, {:unknown_opcode, byte}}`. `stack_effect/1` returns the same
-`{pops, pushes}` pairs as the Rust IR `stack_effect`, including every
-capability id the IR knows (unknown capability ids are `{0, 0}`, rejected
-separately).
-
-### Module
-
-`Bvm1.encode(%{flags:, max_stack:, code:, const_pool:})` writes the BVM1
-header, ULEB128 code length, code, ULEB128 constant-pool length and pool.
-`Bvm1.parse/1` applies BVM02's error precedence exactly: `:too_short`,
-`:bad_magic`, `{:unsupported_version, v}`, `{:reserved_flags, bits}`,
-`{:reserved_header_byte, b}`, then `code_len` (`:truncated_uleb` for a
-truncated or over-wide fifth byte), code range (`:length_out_of_bounds`),
-`const_len`, constant-pool range, then `:trailing_bytes`.
-
-### Validator
-
-`Validator.validate(module, capability_ids, board_max_stack)` is a port of the
-Rust IR `validate`: the same linear pass in the same order per instruction
-(stack effect, local index, capability, constant-pool access, jump target) and
-the same errors as tagged tuples (`:max_stack_is_zero`,
-`:declared_stack_too_large`, `{:stack_underflow, ip}`, `{:stack_overflow, ip}`,
-`{:local_out_of_range, ip}`, `{:unsupported_capability, id}`,
-`{:const_pool_out_of_bounds, ip}`, `{:byte_buffer_too_large, ip}`,
-`{:jump_target_out_of_bounds, target}`, `{:jump_target_not_boundary, target}`,
-`{:decode, reason}`). The persistent-handles flag starts the depth at 1, as in
-Rust. The validator answers boundary questions from a full decode of the code
-(the BEAM has memory to spare; the Rust ring buffer is an embedded
-optimisation, not a semantic difference).
+The NIF maps each term to a `board_vm_ir::Op`. An out-of-range operand or an
+unknown atom is `{:error, {:invalid_instruction, term}}`, never a truncated
+byte.
 
 ### Assembler
 
-`Asm.assemble(items, opts)` mirrors `board-vm-asm`: items are instructions
-plus `{:label, name}` and `{:jump, name}` / `{:jump_if_false, name}` /
-`{:jump_if_true, name}`. Pass 1 lays out offsets (every branch is two bytes),
-pass 2 resolves `offset = target - (branch_ip + 2)`. Errors:
-`{:unbound_label, name}`, `{:label_rebound, name}`, `:raw_branch` (a raw
-`jump_*_s8` tuple passed as an item), `{:branch_out_of_range, ip, distance}`.
-`opts` carries `max_stack`, `flags`, `const_pool`, the capability ids to
-validate against and the board stack limit. The result is validated with
-`Validator`; an `Asm` module that is returned has already passed the checks a
-board applies before running it.
+`Asm.assemble(items, opts)` takes instructions plus `{:label, name}` and
+`{:jump, name}` / `{:jump_if_false, name}` / `{:jump_if_true, name}`. Label
+names may be any term. Elixir numbers them in order of first appearance, and
+the NIF feeds `board_vm_asm::Assembler`. Errors are reported with the caller's
+names: `{:unbound_label, name}`, `{:label_rebound, name}`, `:raw_branch` (a raw
+`jump_*_s8` tuple passed as an item), `{:branch_out_of_range, ip, distance}`,
+or `{:validate, reason}` from the Rust validator. `opts` carries `max_stack`,
+`flags`, `const_pool`, the callable capability ids (default GPIO and time), and
+the board stack limit (default 32).
+
+Validation is `board_vm_ir::validate` with every capability family allowed,
+followed by an exact check that each `CALL` id the module makes (from
+`collect_required_capabilities`) is in the callable set. A module `assemble/2`
+returns has passed the checks a board applies before running it.
+
+`Asm.validate/3` and `Asm.disassemble/1` expose `validate` and `decode_module`.
+Validation errors are tagged tuples named after the Rust variants
+(`:max_stack_is_zero`, `{:stack_underflow, ip}`,
+`{:unsupported_capability, id}`, `{:decode, {:unknown_opcode, b}}`, …). Module
+parse errors are `{:module, reason}` (`:bad_magic`, `:trailing_bytes`, …).
+
+### Capability table and targets
+
+`Capability` is the DSL front end's signature table: id, dotted name, family
+and argument kinds (`:pin`, `:u16`, `:bool`, `:handle`, …). It knows names and
+types, which Rust does not. It does **not** carry stack effects: those come
+from `Native.stack_effect/1`, and a test requires every signature's arity and
+result to agree with Rust's `{pops, pushes}`. `Target` profiles (`:esp32`,
+`:pico`, `:uno_r4_wifi`, `:blink_mvp`, `:any`, or a keyword list) are sets of
+callable ids plus a stack limit.
 
 **Conformance:** the BVM20 workloads assembled from the same instruction list
 as `code/fixtures/board-vm/esp32-bench/host/src/workloads.rs` are
-byte-identical to the modules the Rust assembler produces (golden hex fixtures
-in the package, regenerated by `bvm-bench emit` and recorded with the source
-commit).
+byte-identical to the modules the Rust assembler produces (golden hex
+fixtures). That is now true by construction, since both go through
+`board-vm-asm`. The test still pins it, so the DSL's lowering cannot drift.
 
-## 2. Protocol (`Crc`, `Cobs`, `Uleb128`, `Frame`, `Payload`, `StreamDecoder`)
+## 3. Session (`Session`) and the wire
 
-* CRC-16/CCITT-FALSE (poly `0x1021`, init `0xFFFF`) over the raw frame; CRC-32
-  IEEE (reflected, poly `0xEDB88320`) for `PROGRAM_BEGIN.program_crc32`.
-* COBS exactly as BVM01: zero bytes are rejected in code and data positions;
-  the encoder's `0xFF` block rule matches the Rust encoder byte for byte.
-* ULEB128 `u32`: overflow when the fifth byte carries more than four payload
-  bits or the shift passes 35; truncation is `:truncated_uleb`.
-* `Frame.decode_raw/1` checks, in the Rust order: length < 8
-  (`:input_too_short`), CRC (`:bad_crc`), version, reserved flag bits
-  (`{:reserved_flags, bits}`, compressed counts as reserved in v1), payload
-  length (`:payload_length_mismatch`). `Frame.decode_wire/1` requires the
-  trailing zero (`:missing_terminator`; empty input is `:input_too_short`).
-* `Payload` encodes and decodes every BVM01 payload and the nine `Value` tags
-  with the same error categories as BVM09 (`:input_too_short`,
-  `:trailing_bytes`, `:invalid_utf8`, `{:unsupported_value, tag}`,
-  `{:invalid_bool, b}`, `{:reserved_flags, bits}` for run flags,
-  `{:unsupported_value, policy}` for boot policy).
-* `StreamDecoder` turns a byte stream into wire frames: it buffers at most
-  `max_wire_bytes` (default 1024, the TCP server's bound) before a delimiter,
-  then discards the oversize run and reports `:frame_too_large`, so a peer
-  cannot make the host buffer grow without bound. Empty frames (two zeros in a
-  row) are skipped, which is how COBS resynchronises after garbage.
+`Session` is a pure value holding the next request id (starts at 1, wraps to
+1, never 0). `Native.encode_request(next_id, request)` builds the wire frame,
+where `request` is one of:
 
-**Conformance:** every row of `code/fixtures/board-vm/protocol/v1/frames.tsv`
-is consumed: accepted rows decode to the listed fields and re-encode to the
-exact input bytes (or the recorded `canonical=` bytes); rejected rows return
-the exact category. `response-exchanges.tsv` drives the session admission
-rules and `ping-session.tsv` the PING/PONG wire bytes.
+```
+{:hello, host_name, nonce} | :caps_query | :ping | :stop | :reset_vm
+| {:program_begin, program_id, module} | {:program_chunk, program_id, offset, bytes}
+| {:program_end, program_id} | {:run, program_id, flags, instruction_budget, time_budget_ms}
+```
 
-## 3. Session (`Session`)
+It returns `%{request_id:, wire:, next_request_id:, expect:}`. `expect` is the
+body a correct echo must decode to (for example the `PROGRAM_BEGIN` echo with
+the CRC-32 Rust computed), or `nil`. Elixir therefore compares decoded terms and
+never computes a CRC.
 
-A pure value holding the next request id (starts at 1, wraps to 1, never 0).
-Each request builder returns `{request_id, wire_frame, session}` with flags
-`0x01`. `Session.admit_response/4` applies BVM01's session rules exactly:
-success needs flags `0x02`, matching outer id and the expected type; an error
-needs flags `0x06`, type `ERROR`, matching outer id and matching inner
-`ErrorPayload.request_id`. Results:
+`Native.decode_response(wire)` returns `%{request_id:, message_type:, flags:,
+is_response:, is_error:, body:}`. `body` is `{:hello_ack, map}`,
+`{:caps_report, map}`, `{:program_begin | :program_chunk | :program_end, map}`,
+`{:run_report, map}` (with `returns` as `[{kind, value}]`), `{:error, map}` or
+`{:raw, payload_len}`.
+
+`Session.admit/3` applies BVM01's session rules to that decoded map. This is
+the one piece of protocol logic kept in Elixir. Rust has it only inside
+`board-vm-client`'s blocking `exchange_checked`, which owns the transport and
+cannot call back into the BEAM. It compares fields that Rust has already
+decoded:
 
 | Outcome | Return |
 | --- | --- |
-| success | `{:ok, payload}` |
+| success | `{:ok, body}` |
 | correlated board error | `{:board_error, %{code:, request_id:, program_id:, bytecode_offset:, message:}}` |
 | wrong outer id | `{:error, {:request_id_mismatch, expected, actual}}` |
 | response flag bit with `response_required` | `{:error, {:response_flags_mismatch, flags}}` |
@@ -190,11 +249,12 @@ needs flags `0x06`, type `ERROR`, matching outer id and matching inner
 | inner id mismatch | `{:error, {:error_payload_request_id_mismatch, expected, actual}}` |
 | other type | `{:error, {:unexpected_message, expected, actual}}` |
 
-Response identity checks follow BVM01 "Host operation response mapping":
-`PROGRAM_BEGIN`, `PROGRAM_CHUNK` and `PROGRAM_END` responses must echo the
-request exactly; `HELLO_ACK` must select version 1 and echo the nonce; a
-`RUN_REPORT`'s declared return count must not exceed the remaining payload
-bytes before any value is decoded.
+**Conformance:** `ping-session.tsv` fixes the PING request bytes from
+`encode_request` and the device endpoint's reply bytes from the virtual board.
+`response-exchanges.tsv` drives `decode_response` plus `Session.admit/3`.
+`frames.tsv` is the Rust protocol crate's own conformance corpus and is tested
+there. This package checks that every accepted response row decodes through
+the NIF to the listed fields.
 
 ## 4. Transports and the board process
 
@@ -208,55 +268,69 @@ bytes before any value is decoded.
 @callback close(state) :: :ok
 ```
 
-* **`Transport.Tcp`** — `:gen_tcp` in passive binary mode with
-  `StreamDecoder`. Options: `host`, `port`, `connect_timeout_ms`,
-  `send_timeout_ms` (default 5,000) and `max_wire_bytes`. Both directions
-  have deadlines. A reply must arrive whole within the response timeout. A
-  send to a peer that stops reading fails after `send_timeout_ms` and closes
-  the socket (`send_timeout_close`). Without that, `:gen_tcp.send/2` would
-  block the board process forever, out of its supervisor's reach. Used for a
-  networked board or the Rust `board-vm-tcp-server`.
-* **`Transport.Fake`** — talks to a `Fake.Link` process that owns a virtual
+* **`Transport.Tcp`**: `:gen_tcp` in passive binary mode. Options: `host`,
+  `port`, `connect_timeout_ms`, `send_timeout_ms` (default 5,000) and
+  `max_wire_bytes`. Both directions have deadlines. A reply must arrive whole
+  within the response timeout. A send to a peer that stops reading fails after
+  `send_timeout_ms` and closes the socket (`send_timeout_close`).
+* **`Transport.Fake`**: talks to a `Fake.Link` process that owns a virtual
   board (`Sim`) and a fault plan. Faults are consumed one per request:
-  `:pass`, `:drop` (no reply: the host times out), `{:corrupt, index}` (flip
-  one bit of the reply's raw frame and re-frame it, so COBS still parses and
-  the CRC fails), `:reset` (the link closes; the next `connect` succeeds with a
-  fresh board), `{:garbage, bytes}` (bytes before the reply), `:duplicate`
-  (the previous reply is sent again before this one), `{:reply, wire}` (send
-  these exact bytes instead). The link records every request for assertions.
-* **Serial** is not provided. Configuring a UART (baud, parity, raw mode)
-  needs `termios`, which OTP does not expose without a NIF, port program or an
-  `stty` subprocess; each of those breaks the "pure BEAM" constraint. Serial
-  boards are reached through a TCP bridge (e.g. a serial-to-TCP proxy, or a
-  networked board), and a serial transport is recorded as a gap, not faked.
+  `:pass`, `:drop`, `{:corrupt, index}`, `:reset`, `{:garbage, bytes}`,
+  `:duplicate`, `{:reply, wire}`. `{:corrupt, index}` XORs one wire byte that
+  is not the delimiter; the reply then fails COBS or CRC inside the NIF. The
+  link records every request for assertions.
+* **`StreamDecoder`** splits a byte stream at BVM01's `0x00` delimiter and
+  buffers at most `max_wire_bytes` (default 1024) before one. It is kept in
+  Elixir because it is I/O buffering, not decoding. It never looks inside a
+  frame, and every frame it yields goes to `Native.decode_response/1`. A
+  frame without a delimiter within the limit is discarded as
+  `:frame_too_large`.
+* **Serial** is not provided. Configuring a UART needs `termios`. A serial
+  transport would now be possible through the native extension (for example by
+  binding `board-vm-serial`), but it would open devices on the host, and the
+  owner has reserved the attached boards for hardware benchmarks. It is
+  recorded as a gap.
 
 ### Virtual board (`Sim`)
 
-`Sim` is an Elixir model of a board for tests and offline development: a BVM01
-endpoint (request admission, HELLO, CAPS, upload with CRC32 and validation,
-RUN, STOP, RESET_VM, PING in both forms) and a BVM02 interpreter with a
-recording GPIO/time HAL. It records effects in the BVM20 trace shape
-(`{1, pin, mode}` open, `{2, pin, level}` write, `{3, pin, level}` read,
-`{4, pin, 0}` close, `{5, 0, ms}` sleep). It is a second, independent
-implementation of the VM, so agreement with the Rust VM's trace is evidence for
-both.
+`Sim` is a handle to a native resource: `board_vm_device::BoardVmDevice` with
+4,096 program bytes, 32 stack values and 8 handles, the device's GPIO-and-time
+descriptor (`DeviceDescriptor::blink_mvp`, board id `"beam-sim"`), and
+`SimHal`. This is the same dispatcher the ESP32, Pico and Uno R4 firmware run,
+on the same `board-vm-runtime`. Request admission, upload with CRC-32,
+validation against the advertised capabilities, RUN in the foreground and in
+the background, STOP, RESET_VM and both PING forms all behave as they do on a
+board.
 
-`BoardVm.simulate/2` runs a module on that interpreter for a developer. It
-returns the same effects with names, as `{:gpio_open, pin, mode}`,
-`{:gpio_write, pin, high?}`, `{:gpio_read, pin, high?}`,
-`{:gpio_close, pin}` and `{:sleep_ms, ms}`, and the numeric triples as
-`trace`.
+`board-vm-loopback` (behind `board-vm-cli`'s `sim://`) was considered and not
+used. Its RUN_REPORT always says `return_count: 0`, so a program's result, such
+as the mix workload's checksum, would be invisible. Its HAL also keeps only 128
+events per exchange. `board-vm-device` has neither limitation, and it is the
+code that boards ship.
 
-The virtual board answers peers it does not trust, so it bounds what one
-frame can buy:
+`SimHal` is the only Rust written for this package that boards do not also
+run. It is a recording `BoardHal`:
 
-- a RUN's `instruction_budget` is clamped to `max_instruction_budget`
-  (default 1,000,000);
-- the event history keeps the newest `max_events` (default 100,000);
-- past the cap, a run counts its events in `events_dropped` instead of
-  recording them.
+- `gpio_open` hands out tokens and remembers each token's pin;
+- `gpio_write` and `gpio_close` record the pin;
+- `gpio_read` returns the level set with `Sim.set_input/3` (default low);
+- `sleep_ms` advances a virtual clock and takes no time;
+- every other capability is the trait's default `Unsupported`.
 
-`time_budget_ms` is not enforced, because the virtual board has no clock.
+Events are named:
+
+```
+{:gpio_open, pin, mode}  {:gpio_write, pin, high?}  {:gpio_read, pin, high?}
+{:gpio_close, pin}       {:sleep_ms, ms}
+```
+
+`Sim.trace/1` renders them as the BVM20 numeric triples (`{1, pin, mode}`
+open, `{2, pin, level}` write, `{3, pin, level}` read, `{4, pin, 0}` close,
+`{5, 0, ms}` sleep), so they compare directly with the Rust traces.
+
+`BoardVm.simulate/2` runs a module on a fresh `Sim` through the real protocol:
+HELLO, upload and RUN. It returns `%{status:, returns:, events:, trace:,
+executed:, events_dropped:}`.
 
 ### Board process
 
@@ -266,38 +340,37 @@ transport, sends `HELLO` (version interval `[1, 1]`, host name
 `CAPS_QUERY`, and keeps the descriptor.
 
 BVM01 sets no minimum `max_frame_payload`. A board advertising less than
-`:min_frame_payload` (default 32) is still refused at the handshake. Below
-about 8 bytes every upload chunk would carry one byte, and a board could
-stretch an upload into hours of round trips.
+`:min_frame_payload` (default 32) is still refused at the handshake. Otherwise
+it could stretch an upload into hours of one-byte chunks.
 
-`start_link/1` links, like every OTP `start_link`. A failed handshake
-therefore reaches the caller as an exit, so it belongs under a supervisor.
-`start/1` starts the same process unlinked, for IEx, scripts and Erlang
-shells.
-
-Calls:
+`start_link/1` links, like every OTP `start_link`. `start/1` starts the same
+process unlinked, for IEx, scripts and Erlang shells.
 
 | Call | Wire |
 | --- | --- |
 | `info/1` | none (cached HELLO_ACK and CAPS_REPORT) |
-| `ping/2` | `PING` (empty, or strict four-byte nonce) |
+| `ping/1` | `PING` (empty: the Rust host builds no nonce form) |
 | `upload/3` | `PROGRAM_BEGIN`, `PROGRAM_CHUNK`×n (sized to `max_frame_payload`), `PROGRAM_END` |
 | `run/3` | `RUN` → `RUN_REPORT`; the flags come from `reset_vm:` (default `true`), `keep_handles:` and `background:`, or from a raw `flags:` byte |
 | `stop/1` | `STOP` → `RUN_REPORT` |
 | `reset_vm/1` | `RESET_VM` |
-| `load_and_run/3` | local validation against the board's advertised callable capabilities and stack limit, then upload and run |
+| `load_and_run/3` | local validation (Rust) against the board's advertised callable capabilities and stack limit, then upload and run |
+
+Caller input is checked before anything is sent: a bad option is
+`{:error, {:bad_option, key, value}}`, and the board process stays up.
 
 **Failure policy.** A correlated board `ERROR` to `CAPS_QUERY`, `RUN`, `STOP`,
-`PING` or `RESET_VM` is returned as `{:error, {:board, error}}` and the process
+`PING` or `RESET_VM` is returned as `{:error, {:board, error}}`, and the process
 stays up. `error.reason` is BVM01's name for the code as an atom
 (`:handle_not_found`, …; `:unknown` for a code the SDK does not know).
-Anything that leaves the link state ambiguous — transport error,
-timeout, malformed or uncorrelated response, identity mismatch, or any error
-during upload — is returned to the caller as `{:error, reason}` and then the
-process **exits** with `{:board_link_failed, reason}`. Its supervisor restarts
-it, which reconnects and re-handshakes; nothing tries to resynchronise a
-half-known session in place. A program that would fail validation on the board
-is refused before any byte is sent: `{:error, {:invalid_program, reason}}`.
+Anything that leaves the link state ambiguous is returned to the caller as
+`{:error, reason}`, and then the process **exits** with
+`{:board_link_failed, reason}`. That covers a transport error, a timeout, a
+response that is malformed (the NIF refuses to decode it) or uncorrelated, an
+identity mismatch, and any error during upload. The supervisor restarts the
+process, which reconnects and re-handshakes. A program that would fail
+validation on the board is refused before any byte is sent:
+`{:error, {:invalid_program, reason}}`.
 
 `BoardSupervisor` is a `Supervisor` (`:one_for_one`, configurable
 `max_restarts`/`max_seconds`) that owns one `Board`. Nothing is registered
@@ -311,14 +384,14 @@ defmodule Bench do
 
   program :toggle do
     led = gpio_open(2, :output)
-    loop n = u16(500) do
-      gpio_write(led, (n &&& 1) == 0)
+    for n <- 500..1//-1 do
+      led |> gpio_write((n &&& 1) == 0)
     end
     gpio_close(led)
   end
 end
 
-Bench.toggle()  #=> <<"BVM1", ...>>, built at compile time
+Bench.toggle()  #=> <<"BVM1", ...>>, built at compile time by the Rust assembler
 ```
 
 `program name, opts do ... end` (or `program do ... end`, named `:program`)
@@ -326,14 +399,15 @@ lowers its block **at compile time** and defines `name/0` returning the module
 binary, plus `__programs__/0`. The block is never evaluated as Elixir.
 
 Lowering runs while the module *body* is evaluated, not when the `program`
-macro expands. The macro emits a call to `Dsl.Lowering.compile!/6` followed by
-a `def`. Module attributes such as `@led 2` have values only at that point:
-`Module.get_attribute/2` inside a macro returns `nil` for them. A failure still
-raises `CompileError` while the module compiles.
+macro expands, because module attributes such as `@led 2` only have values at
+that point. The Elixir front end turns the block into an instruction list and
+a stack need. The NIF assembles and validates it while the module compiles, so
+a failure is still a `CompileError` with the file and line. The NIF must
+therefore load inside the compiler, which it does: `Native` has no dependency
+the compiler lacks.
 
 `Dsl.compile_ast(quoted, target, opts)` runs the same lowering at run time on a
-quoted block. `attrs:` supplies the `@attr` values. This is how generated
-programs, such as the BVM20 edit variants, are built.
+quoted block. `attrs:` supplies the `@attr` values.
 
 ### Language
 
@@ -346,19 +420,19 @@ programs, such as the BVM20 edit variants, are built.
 | `true`, `false` | `PUSH_TRUE`, `PUSH_FALSE` |
 | `@attr` | the module attribute's compile-time value, lowered as a literal |
 | `a + b`, `a - b`, `a * b` | `ADD_U32`, `SUB_U32`, `MUL_U32` |
-| `a &&& b`, `a ||| b`, `a <<< b`, `a >>> b` | `AND/OR/SHL/SHR_U32` |
-| `bxor(a, b)`, and `band/bor/bsl/bsr(a, b)` | `XOR_U32` (and `AND/OR/SHL/SHR_U32`); `a ^^^ b` is also accepted, but Elixir 1.18 deprecates the operator, so the workloads use `bxor/2` |
+| `a &&& b`, `a \|\|\| b`, `a <<< b`, `a >>> b` | `AND/OR/SHL/SHR_U32` |
+| `bxor(a, b)`, and `band/bor/bsl/bsr(a, b)` | `XOR_U32` (and `AND/OR/SHL/SHR_U32`) |
 | `a == b`, `a < b` | `EQ_U32`, `LT_U32` |
 | `a > b` | `a, b, SWAP, LT_U32` (left-to-right evaluation is preserved) |
 | `a != 0` | `a, NEZ_U32`; `a != b` is `a, b, SUB_U32, NEZ_U32` |
 | `a <= b`, `a >= b` | `>`/`<` followed by the boolean `not` below |
 | `not c` | `c, BOOL_TO_U32, PUSH_U8 0, EQ_U32` |
-| `a and b`, `a or b` | `a, BOOL_TO_U32, b, BOOL_TO_U32, AND_U32` (or `OR_U32`), `NEZ_U32`; both sides are evaluated, with no short-circuit |
+| `a and b`, `a or b` | `a, BOOL_TO_U32, b, BOOL_TO_U32, AND_U32` (or `OR_U32`), `NEZ_U32`; no short-circuit |
 | `to_u32(c)` | `c, BOOL_TO_U32` |
 | `gpio_open(pin, mode)` … | capability call; arguments left to right, `CALL_U8 id` |
-| `for _ <- 1..n do … end`, `for x <- n..1//-1 do … end` | rewritten to the two `loop` forms below before lowering; any other `for` is a compile error that names these two |
-| `a \|> f(b)` | `f(a, b)`, rewritten before lowering, as in Elixir |
-| `loop n do … end`, `loop x = n do … end` | counted do-while: `n`, `LOCAL_SET k`, body, `LOCAL_GET k, PUSH_U8 1, SUB_U32, LOCAL_SET k, LOCAL_GET k, NEZ_U32, JUMP_IF_TRUE top`; `n` must be a constant ≥ 1; `x` (read-only) counts down from `n` to 1 |
+| `for _ <- 1..n do … end`, `for x <- n..1//-1 do … end` | rewritten to the two `loop` forms below; any other `for` is a compile error that names these two |
+| `a \|> f(b)` | `f(a, b)`, as in Elixir |
+| `loop n do … end`, `loop x = n do … end` | counted do-while; `n` must be a constant ≥ 1; `x` (read-only) counts down from `n` to 1 |
 | `while c do … end` | `top: c, JUMP_IF_FALSE end, body, JUMP top, end:` |
 | `if c do … else … end` | `c, JUMP_IF_FALSE else, then, JUMP end, else: …, end:` |
 | `return e` | `e, RETURN_TOP` |
@@ -366,79 +440,69 @@ programs, such as the BVM20 edit variants, are built.
 | a call whose result is unused | the call, then `DROP` |
 | end of block | `HALT`, unless the last statement is `return` or `halt()` |
 
-Capability calls are generated from the capability table (`gpio.open` →
-`gpio_open/2`, `time.sleep_ms` → `sleep_ms/1`, `time.now_ms` → `now_ms/0`, and
-the PWM, ADC, DAC, I2C, SPI, UART, CAN, RTC, watchdog, storage and LED-matrix
-entries of BVM02). GPIO modes may be written `:input`, `:output`,
-`:input_pullup`, `:input_pulldown`. A binary literal of at most 32 bytes is a
-`PUSH_BYTES` slice of the module's constant pool.
-
 ### Compile-time checks
 
 Each failure raises `CompileError` with the file and line of the offending
 form:
 
-* an unknown operation (with a "did you mean" suggestion for near misses) or
-  wrong arity;
-* a capability the target does not advertise — the target is a profile
-  (`:esp32`, `:uno_r4_wifi`, `:pico`, `:blink_mvp`, `:any`) or
-  `[capabilities: [...ids or names...], max_stack: n]`;
-* a static type error: booleans where integers are needed (and the reverse), a
-  handle where a number is needed, a `u32`-typed variable passed where the
-  capability needs `u16` (variables are typed by the join of every value
-  assigned to them anywhere in the program);
+* an unknown operation (with a "did you mean" suggestion) or wrong arity;
+* a capability the target does not advertise;
+* a static type error (booleans where integers are needed and the reverse, a
+  handle where a number is needed, a `u32` variable where the capability needs
+  `u16`);
 * reading an undefined variable, assigning a loop counter, a ninth local, a
   `loop` count that is not a constant ≥ 1, an out-of-range literal;
-* a branch that does not fit in a signed byte;
-* a declared `max_stack:` below the computed need or above the target's limit.
+* a branch that does not fit in a signed byte (reported by the Rust
+  assembler);
+* a declared `max_stack:` below the computed need or above the target's limit;
+* anything else the Rust validator refuses.
 
-The computed `max_stack` is the deepest point of the same linear stack
-simulation the validator uses. `max_stack:` may raise it: the Rust `mix`
-workload declares 4 although it needs 3, so the DSL version declares
-`max_stack: 4` to be byte-identical.
+The computed `max_stack` is the deepest point of a linear stack simulation over
+the instruction list, using Rust's `stack_effect` for every instruction.
 
 ## 6. BVM20 workloads
 
 `CodingAdventures.BoardVm.Workloads` writes `mix`, `toggle`, `pulse` and the
-iteration-latency `edit(k)` (= `toggle` with count `10 + 2k`, lowered at run
-time by `Dsl.compile_ast/3` from a quoted block) in the DSL. All are **byte-identical** to the modules `bvm-bench
-emit` writes. They are also run on `Sim`, and their effect traces and return
-values must equal both the Rust VM traces (`*.vmtrace`, including the executed
-instruction count) and an independent Elixir model of `oracle.py`.
+iteration-latency `edit(k)` in the DSL. All are **byte-identical** to the
+modules `bvm-bench emit` writes. Run on `Sim` through the protocol, their events,
+return values and executed-instruction counts must equal the Rust VM traces
+(`*.vmtrace`). They also must equal an independent Elixir model of `oracle.py`
+(the workloads' arithmetic written as ordinary Elixir, not a VM).
 
 ## 7. Verification
 
 | Layer | Evidence |
 | --- | --- |
-| Unit | every opcode, payload, error category and session rule |
-| Golden | BVM20 module bytes and Rust VM traces; `frames.tsv`, `response-exchanges.tsv`, `ping-session.tsv` |
-| Property (`test_bootstrap` PBT) | instruction-sequence, `Bvm1`, COBS, ULEB128, frame and value round trips; one flipped bit in a raw frame is always rejected; a module the validator accepts never faults on bytecode or capabilities in `Sim.Machine`, checked with a generator built so most cases are accepted; random DSL arithmetic agrees with direct evaluation modulo 2³² on `Sim`. Assembler branch arithmetic is covered by unit tests (forward, backward, out of range) rather than a property |
-| Fuzz (`test_bootstrap` fuzz) | `Frame.decode_wire`, every payload decoder, `Bvm1.parse` + `Validator` (+ execution of what validates), `StreamDecoder` and the `Sim` endpoint never raise and always return a tagged result. Negative controls (a planted crash, a false property) confirm that both engines fail closed |
-| Fault injection, from above | compile errors for typos, missing capabilities, type errors, too many locals, long branches; refused uploads of invalid modules |
-| Fault injection, from below | fake link drops, bit flips, resets, garbage, duplicates, wrong ids and oversized frames; the board process crashes and the supervisor restarts it into a working session. Hostile peers: a TCP peer that never reads (the send times out; a negative control without the timeout stays blocked), a board advertising almost no frame room, a RUN asking for `0xFFFFFFFF` instructions of a program that loops forever around a write |
-| README | the README's leading examples are compiled and run by a test, so they stay true |
-| Interop | an Erlang module (`test/support/*.erl`, compiled by Mix through `erlc_paths` in the test environment) assembles a program and drives a board through the public API |
-| Coverage | `mix test --cover` threshold 95% over the library; test helpers are excluded |
+| Unit | every instruction form through `assemble`/`disassemble`, every request through `encode_request`/the virtual board/`decode_response`, every session rule, every board call |
+| Golden | BVM20 module bytes and Rust VM traces; `response-exchanges.tsv`, `ping-session.tsv`, accepted response rows of `frames.tsv` |
+| Property (`test_bootstrap` PBT) | random instruction lists round-trip through `assemble` and `disassemble`; the computed stack need agrees with Rust's validator; random DSL arithmetic agrees with direct evaluation modulo 2³² on the virtual board; any single-byte corruption of a reply is refused by `decode_response` or by `Session.admit` |
+| Fuzz (`test_bootstrap` fuzz) | random bytes into `decode_response`, `decode_module`, `validate`, and the virtual board's wire endpoint; random terms of every shape (deep, improper, huge, wrong-typed) into every NIF. Each returns a tagged result or raises `ArgumentError`. The VM never crashes and no NIF returns `:native_panic`. Negative controls (a planted crash, a false property) confirm that both engines fail closed |
+| Fault injection, from above | compile errors for typos, missing capabilities, type errors, too many locals, long branches; refused uploads of invalid modules; bad options refused before any frame is built |
+| Fault injection, from below | fake link drops, corrupted bytes, resets, garbage, duplicates, wrong ids and oversized frames: the board process crashes and the supervisor restarts it into a working session. Hostile peers: a TCP peer that never reads (with a negative control without the send timeout), a board advertising almost no frame room, a RUN asking for `0xFFFFFFFF` instructions (refused by the virtual board's admission, with a negative control at the limit) |
+| NIF boundary | a dirty-scheduler check (a long virtual-board RUN does not stall a normal scheduler's ping); concurrent `sim_exchange` from many processes on one resource; resources collected after their last reference |
+| README | the README's leading examples are compiled and run by a test |
+| Interop | an Erlang module assembles a program and drives a board through the public API |
+| Coverage | `mix test --cover` threshold 95% over the Elixir library; test helpers are excluded; the Rust crate has its own `cargo test` for `SimHal` and term conversion helpers that need no BEAM |
 
 No test replaces a module, function or global at runtime (CI-S16): the
-transport, nonce source and simulated input levels are all injected.
+transport, the nonce source and the simulated input levels are all injected.
 
 ## Out of scope / gaps
 
 * Serial transport (see §4).
 * An end-to-end test against the Rust `board-vm-tcp-server`: the crate is a
-  library with no binary yet (`board-vm serve` is BVMS-63c, spec-only). The
-  TCP transport is tested against an Elixir TCP endpoint hosting `Sim`, and
-  the bytes against the shared corpora.
-* Network capabilities (`0x3A..0x50`) are known to the validator's stack
-  effects but are not exposed as DSL calls: BVM02 does not yet give their
-  argument types.
+  library with no binary yet (`board-vm serve` is BVMS-63c). The TCP transport
+  is tested against an Elixir TCP endpoint in front of `Sim`.
+* Network capabilities (`0x3A..0x50`) are known to Rust's stack effects but are
+  not exposed as DSL calls: BVM02 does not yet give their argument types.
+* The virtual board's limits (4,096 program bytes, 32 stack values, 8 handles)
+  are fixed when the crate is compiled, because `BoardVmDevice` takes them as
+  const generics. It offers GPIO and time only.
+* `PING` with a four-byte nonce can be answered by the virtual board but not
+  sent: the Rust host builds only the empty form.
 * No hardware is touched by the package tests.
 * `SUBSCRIBE`, `EVENT` and `LOG` are not implemented, here or in the Rust
   device, and BVM01 does not define their payloads yet. Until they exist a
   board cannot send a process a message, so the API cannot offer
   `handle_info/2`-style pin events. The README lists this with the other
-  places where BVM1 or BVM01 forced a less idiomatic API: no subroutines,
-  eight locals, 32-bit unsigned arithmetic with no division, no compound
-  values on the board, no RUN arguments, results only at the end of a run,
-  and one request in flight.
+  places where BVM1 or BVM01 forced a less idiomatic API.
