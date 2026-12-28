@@ -4,7 +4,7 @@
 format or fuzz target exists yet. The listings below are design sketches in
 Rust-like notation; they are not type-checked and no evidence has been
 generated. This spec is delivery item VOS-003. It resolves
-[VOS-D001](VOS-BACKLOG.md) in specification (section 8); the implementation of
+[VOS-D001](https://github.com/adhithyan15/coding-adventures/blob/5af50bbc46eaa021112e2e1fcdb692915d5af04b/code/specs/VOS-BACKLOG.md) in specification (section 8); the implementation of
 that resolution lands in VOS-005, VOS-006, VOS-008 and VOS-014.
 
 **Layer:** Program, track E. EMU00 sits directly under the umbrella and beside
@@ -1303,7 +1303,7 @@ Each has a recommended answer, which this document assumes until decided.
 ## 15. Findings against VOS00, VOS01 and the brief
 
 Found by reading the code (section 2). Each is logged in
-[the backlog](VOS-BACKLOG.md) under "Discovered work". None changes a decision
+[the backlog](https://github.com/adhithyan15/coding-adventures/blob/5af50bbc46eaa021112e2e1fcdb692915d5af04b/code/specs/VOS-BACKLOG.md) under "Discovered work". None changes a decision
 in section 1; each changes a sentence.
 
 | # | Finding | Where it bites | Backlog |

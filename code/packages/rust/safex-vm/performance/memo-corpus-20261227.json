@@ -1,0 +1,213 @@
+{
+  "kind": "same-corpus diagnostic; unchanged H1 selection/texts/judging",
+  "cpu": 0,
+  "samples": 5,
+  "min_sample_ns": 2000000,
+  "haystack_bytes": 1048576,
+  "corpus_patterns": 200,
+  "re2_version": "20230301-3build1",
+  "runs": [
+    {
+      "label": "memo-corpus-before",
+      "binary_sha256": "3485da404a2ad755e166b5b4e92ddf11b520eaa1a79cb37a53d00757522662c5",
+      "elapsed_seconds": 306.7151266569999,
+      "corpus": {
+        "available": 63343,
+        "failures": [],
+        "measured": 200,
+        "measured_with_prefilter": 102,
+        "not_expressible_by_all": 51,
+        "rows_dropped_as_idle": 50,
+        "rows_dropped_as_scan": 101,
+        "rows_judged": 49,
+        "tried": 251
+      },
+      "ratios": {
+        "all_searches": {
+          "ci_high": 1.5698159982967583,
+          "ci_low": 1.3118049999165975,
+          "covers": "all judged rows",
+          "median": 1.3968284078449038,
+          "n": 67,
+          "patterns": 56,
+          "rows": 67
+        },
+        "all_searches_corpus": {
+          "ci_high": 1.6503235958204199,
+          "ci_low": 1.2060120582791916,
+          "covers": "judged rows of corpus patterns",
+          "median": 1.3966871837835606,
+          "n": 49,
+          "patterns": 49,
+          "rows": 49
+        },
+        "all_searches_workloads": {
+          "ci_high": 1.5650160299175537,
+          "ci_low": 1.3332468507663149,
+          "covers": "judged rows of workloads",
+          "median": 1.444055932936143,
+          "n": 18,
+          "patterns": 7,
+          "rows": 18
+        },
+        "bar": 1.5,
+        "find_all": {
+          "ci_high": 1.5698159982967583,
+          "ci_low": 1.1216631298769086,
+          "covers": "judged find_all rows",
+          "median": 1.394821074937036,
+          "n": 53,
+          "patterns": 53,
+          "rows": 53
+        },
+        "find_dense": {
+          "ci_high": 1.7085522625198444,
+          "ci_low": 1.1961815674762593,
+          "covers": "judged find_dense rows",
+          "median": 1.4522691859805814,
+          "n": 7,
+          "patterns": 7,
+          "rows": 7
+        },
+        "is_match_dense": {
+          "ci_high": 1.8015634199749166,
+          "ci_low": 1.354061415091744,
+          "covers": "judged is_match_dense rows",
+          "median": 1.57612731863191,
+          "n": 7,
+          "patterns": 7,
+          "rows": 7
+        },
+        "unjudged_idle": {
+          "ci_high": 2.80942783189984,
+          "ci_low": 2.6327472630899402,
+          "covers": "unjudged rows where the PikeVM gives up early",
+          "median": 2.7032813917222733,
+          "n": 142,
+          "patterns": 50,
+          "rows": 142
+        },
+        "unjudged_scan": {
+          "ci_high": 3.5068885739567186,
+          "ci_low": 2.0696529157179984,
+          "covers": "unjudged rows where the PikeVM scans",
+          "median": 2.8989736636400987,
+          "n": 327,
+          "patterns": 108,
+          "rows": 327
+        },
+        "unjudged_sparse_vm": {
+          "ci_high": 1.522620665512654,
+          "ci_low": 1.2589167227402895,
+          "covers": "sparse-text rows where the PikeVM runs its VM, unjudged",
+          "median": 1.4292411179485924,
+          "n": 114,
+          "patterns": 57,
+          "rows": 114
+        },
+        "within_bar": true
+      }
+    },
+    {
+      "label": "memo-corpus-buffered",
+      "binary_sha256": "26caa750325353b55cf84c5e8ca737de58934a78f8c5c91015b81c6ee5b78e0f",
+      "elapsed_seconds": 298.46577562900166,
+      "corpus": {
+        "available": 63343,
+        "failures": [],
+        "measured": 200,
+        "measured_with_prefilter": 102,
+        "not_expressible_by_all": 51,
+        "rows_dropped_as_idle": 50,
+        "rows_dropped_as_scan": 101,
+        "rows_judged": 49,
+        "tried": 251
+      },
+      "ratios": {
+        "all_searches": {
+          "ci_high": 1.493881665255473,
+          "ci_low": 1.1946428169534085,
+          "covers": "all judged rows",
+          "median": 1.371777538844224,
+          "n": 67,
+          "patterns": 56,
+          "rows": 67
+        },
+        "all_searches_corpus": {
+          "ci_high": 1.4809805790533328,
+          "ci_low": 1.089045770493382,
+          "covers": "judged rows of corpus patterns",
+          "median": 1.3558785497342278,
+          "n": 49,
+          "patterns": 49,
+          "rows": 49
+        },
+        "all_searches_workloads": {
+          "ci_high": 1.5890011166845337,
+          "ci_low": 1.1286535549672516,
+          "covers": "judged rows of workloads",
+          "median": 1.4471451022202317,
+          "n": 18,
+          "patterns": 7,
+          "rows": 18
+        },
+        "bar": 1.5,
+        "find_all": {
+          "ci_high": 1.4776540899062451,
+          "ci_low": 1.089045770493382,
+          "covers": "judged find_all rows",
+          "median": 1.309142658478243,
+          "n": 53,
+          "patterns": 53,
+          "rows": 53
+        },
+        "find_dense": {
+          "ci_high": 1.5565828034772393,
+          "ci_low": 1.3535397263925193,
+          "covers": "judged find_dense rows",
+          "median": 1.410018616709512,
+          "n": 7,
+          "patterns": 7,
+          "rows": 7
+        },
+        "is_match_dense": {
+          "ci_high": 1.7830378325426177,
+          "ci_low": 1.4842715877309514,
+          "covers": "judged is_match_dense rows",
+          "median": 1.5504566605360888,
+          "n": 7,
+          "patterns": 7,
+          "rows": 7
+        },
+        "unjudged_idle": {
+          "ci_high": 2.976864861928891,
+          "ci_low": 2.6089836576215193,
+          "covers": "unjudged rows where the PikeVM gives up early",
+          "median": 2.763730208076322,
+          "n": 142,
+          "patterns": 50,
+          "rows": 142
+        },
+        "unjudged_scan": {
+          "ci_high": 3.8834016260628874,
+          "ci_low": 2.0864781105636947,
+          "covers": "unjudged rows where the PikeVM scans",
+          "median": 2.7678021046103627,
+          "n": 327,
+          "patterns": 108,
+          "rows": 327
+        },
+        "unjudged_sparse_vm": {
+          "ci_high": 1.5729307660437113,
+          "ci_low": 1.3016298558675008,
+          "covers": "sparse-text rows where the PikeVM runs its VM, unjudged",
+          "median": 1.4536493175006906,
+          "n": 114,
+          "patterns": 57,
+          "rows": 114
+        },
+        "within_bar": true
+      }
+    }
+  ]
+}
