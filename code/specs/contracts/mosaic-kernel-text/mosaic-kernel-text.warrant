@@ -13,12 +13,13 @@
 --|   promise Debug shows no content (CWE-532)
 --|
 --| pure op shown_from_host(slot, raw: Str, origin: Origin) -> Result<ShownText, TextError>
---|   promise result.text is raw, cleaned as name_from_host cleans it (CWE-20, CWE-116)
+--|   promise result.text is raw, cleaned by mosaic-text-ingest as name_from_host cleans it
+--|           (label shape: a zero-width space becomes a space) (CWE-20, CWE-116)
 --|   promise result.provenance == origin, never Authored
 --|   promise 1 <= chars(result.text) <= 4096
 --|   promise result.text has a visible character and no control, line break or
 --|           bidirectional override (CWE-451), and at most eight marks in a row (CWE-176)
---|   allocates at most one buffer of at most 65536 bytes plus two copies of at most
+--|   allocates at most one buffer of at most 16384 bytes plus two copies of at most
 --|             16384 bytes; nothing for input over 65536 bytes (CWE-400)
 --|
 --| pure op Kit.text(content: ShownText) -> Node
@@ -31,7 +32,7 @@
 --     EMPTY           nothing is left to show
 --     INVISIBLE       nothing left can be seen
 --     FORBIDDEN       a refused character, or a removal that would join text
---     TOO_LONG        the raw input is over 65536 bytes
+--     TOO_LONG        the raw input is over 65536 bytes; with limit 0, memory was not granted
 --     TOO_MANY_CHARS  over 4096 characters after cleaning
 --     BAD_LEVEL       a heading level other than 1, 2 or 3
 warrant mosaic_kernel_text v1

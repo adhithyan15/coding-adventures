@@ -74,8 +74,8 @@ endcase
 case	Zero-width space
 input	9	pay\u{200b}pal
 node	0	group	-		-	-
-node	1	text	remote	paypal	-	-
-say	paypal
+node	1	text	remote	pay pal	-	-
+say	pay pal
 summary	2	1	0
 endcase
 case	Zero-width non-joiner and joiner

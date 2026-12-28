@@ -5,9 +5,11 @@ edition = "2021"
 description = "The Kit contract that generated Mosaic code is written against (UI96 sections 7.3 and 8)"
 license = "MIT"
 
-# The semantic tree's `Name` is part of the contract. Nothing else.
+# The semantic tree's `Name` is part of the contract, and host text is cleaned
+# by the one ingest crate. Nothing else.
 [dependencies]
 mosaic-semantics = { path = "../mosaic-semantics" }
+mosaic-text-ingest = { path = "../mosaic-text-ingest" }
 
 [dev-dependencies]
 # In-repo property and fuzz harness (no third-party code).

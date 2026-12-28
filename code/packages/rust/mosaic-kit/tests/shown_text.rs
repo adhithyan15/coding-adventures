@@ -5,6 +5,7 @@ use mosaic_kit::{
     name_from_host, name_slot, shown_from_host, Origin, Provenance, TextError, HOST_NAME_MAX_BYTES,
     SHOWN_TEXT_MAX_CHARS,
 };
+use mosaic_semantics::SHOWN_TEXT_MAX_BYTES;
 
 coding_adventures_test_bootstrap::install_counting_allocator!();
 
@@ -15,7 +16,14 @@ fn shown(raw: &str) -> Result<String, TextError> {
 #[test]
 fn bound_text_is_cleaned_as_a_name_is() {
     assert_eq!(shown("Ready\nto encode").as_deref(), Ok("Ready to encode"));
-    assert_eq!(shown("  pay\u{200b}pal\t ").as_deref(), Ok("paypal"));
+    assert_eq!(shown("  pay\u{ad}pal\t ").as_deref(), Ok("paypal"));
+    // A zero-width space separates words, so it may not vanish between them.
+    assert_eq!(shown("new\u{200b}york").as_deref(), Ok("new york"));
+    // A removal that would join two things into a third is refused.
+    assert!(matches!(
+        shown("\u{1f1fa}\u{ad}\u{1f1f8}"),
+        Err(TextError::Forbidden { .. })
+    ));
     assert_eq!(
         shown("<script>alert(1)</script>").as_deref(),
         Ok("<script>alert(1)</script>")
@@ -73,14 +81,15 @@ fn allocated(raw: &str) -> u64 {
 }
 
 /// The fault plan's allocation cap. Past the input cap nothing is allocated;
-/// below it, a refusal costs one buffer no bigger than the input, and an
-/// accepted text that buffer and two copies of what was kept.
+/// below it, ingest takes one buffer of at most `SHOWN_TEXT_MAX_BYTES` however
+/// long the input, and an accepted text adds two copies of what was kept.
 #[test]
 fn what_bound_text_allocates_is_capped() {
     assert_eq!(allocated(&"x".repeat(HOST_NAME_MAX_BYTES + 1)), 0);
     assert_eq!(allocated(&"x".repeat(32 * HOST_NAME_MAX_BYTES)), 0);
     let widest = "x".repeat(HOST_NAME_MAX_BYTES);
-    assert!(allocated(&widest) <= HOST_NAME_MAX_BYTES as u64);
+    assert!(allocated(&widest) <= SHOWN_TEXT_MAX_BYTES as u64);
     let accepted = "x".repeat(SHOWN_TEXT_MAX_CHARS);
-    assert!(allocated(&accepted) <= 3 * SHOWN_TEXT_MAX_CHARS as u64);
+    let most = SHOWN_TEXT_MAX_BYTES + 2 * SHOWN_TEXT_MAX_CHARS;
+    assert!(allocated(&accepted) <= most as u64);
 }

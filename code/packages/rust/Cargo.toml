@@ -258,6 +258,8 @@ members = [
     "mosaic-ios-project",
     "mosaic-semantics",
     "mosaic-kit",
+    # UI97 brick 6: the one path run-time text takes in.
+    "mosaic-text-ingest",
     "mosaic-a11y-check",
     "mosaic-kit-fake",
     "mosaic-kit-dump",

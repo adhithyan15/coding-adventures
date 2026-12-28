@@ -36,7 +36,6 @@ fn each_promised_character_is_removed() {
     for c in [
         '\u{ad}',
         '\u{180e}',
-        '\u{200b}',
         '\u{200e}',
         '\u{200f}',
         '\u{e0000}',
@@ -44,6 +43,42 @@ fn each_promised_character_is_removed() {
         '\u{e007f}',
     ] {
         assert_eq!(clean(&format!("a{c}b{c}")).as_deref(), Ok("ab"), "{c:?}");
+    }
+}
+
+/// A zero-width space separates words, so it may not vanish between them
+/// (issue #23967).
+#[test]
+fn a_zero_width_space_becomes_a_space() {
+    assert_eq!(clean("new\u{200b}york").as_deref(), Ok("new york"));
+}
+
+/// Issue #23967: removing these would join their neighbours into one.
+#[test]
+fn a_removal_that_would_fuse_is_refused() {
+    for raw in [
+        "\u{1f1fa}\u{ad}\u{1f1f8}",
+        "\u{1f44d}\u{ad}\u{1f3fd}",
+        "\u{1100}\u{200e}\u{1161}",
+        "\u{915}\u{94d}\u{ad}\u{937}",
+    ] {
+        assert!(
+            matches!(clean(raw), Err(TextError::Forbidden { .. })),
+            "{raw:?}"
+        );
+    }
+}
+
+/// Honest text in any script may carry a soft hyphen or a direction mark.
+#[test]
+fn a_hint_between_plain_letters_is_removed_in_any_script() {
+    for (raw, want) in [
+        ("ин\u{ad}фор", "инфор"),
+        ("λό\u{ad}γος", "λόγος"),
+        ("مر\u{200f}حبا", "مرحبا"),
+        ("של\u{200e}ום", "שלום"),
+    ] {
+        assert_eq!(clean(raw).as_deref(), Ok(want), "{raw:?}");
     }
 }
 
@@ -79,14 +114,7 @@ fn a_removal_that_would_reattach_is_refused() {
         '\u{180b}',
         '\u{e0100}',
     ] {
-        for removed in [
-            '\u{ad}',
-            '\u{200b}',
-            '\u{200e}',
-            '\u{200f}',
-            '\u{180e}',
-            '\u{e0041}',
-        ] {
+        for removed in ['\u{ad}', '\u{200e}', '\u{200f}', '\u{180e}', '\u{e0041}'] {
             assert_eq!(
                 clean(&format!("a{removed}{attaching}b")),
                 Err(TextError::Forbidden { at: 1 }),
@@ -94,9 +122,15 @@ fn a_removal_that_would_reattach_is_refused() {
             );
         }
     }
+    // A zero-width space becomes a space, and a mark may not move onto that
+    // either.
+    assert_eq!(
+        clean("a\u{200b}\u{301}b"),
+        Err(TextError::Forbidden { at: 2 })
+    );
     // Two removals in a row are no way round it.
     assert_eq!(
-        clean("a\u{ad}\u{200b}\u{301}"),
+        clean("a\u{ad}\u{200e}\u{301}"),
         Err(TextError::Forbidden { at: 1 })
     );
     // The offset is into the cleaned string, pending space included.
@@ -179,7 +213,7 @@ fn text(rng: &mut SplitMix64) -> Result<String, String> {
 }
 
 /// What is left of the input after the helper's own removals, white space
-/// aside. The output must hold exactly these characters in this order.
+/// aside (the zero-width space becomes white space). The output must hold exactly these characters in this order.
 fn kept(raw: &str) -> String {
     raw.chars()
         .filter(|&c| {
