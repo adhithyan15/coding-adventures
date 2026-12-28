@@ -1,4 +1,4 @@
-### Added: Kernel entries for Column, Row and Group (UI97 brick 5)
+### Added - Kernel / Column, Row and Group (UI97 brick 5, #24091)
 
 - Kernel / Column, Kernel / Row and Kernel / Group.
 - The dump reader takes 128 node lines and 128 said lines per case (were 64),
