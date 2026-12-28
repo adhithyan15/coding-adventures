@@ -26,9 +26,7 @@
 //! Once the code generators are migrated to emit the `__gc_*` names directly,
 //! this shim can be deleted.
 
-use crate::stack_scan::{
-    __gc_collect, __gc_collect_incremental_step, anchor_trampoline,
-};
+use crate::stack_scan::{__gc_collect, __gc_collect_incremental_step, anchor_trampoline};
 use crate::{
     __gc_alloc, __gc_alloc_kind, __gc_collection_count, __gc_kind_of, __gc_live_bytes,
     __gc_register_kind, __gc_register_ref_array_kind, __gc_set_auto_minor, __gc_write_barrier,
@@ -180,7 +178,7 @@ pub unsafe extern "C" fn __twig_gc_safepoint() {
 pub unsafe extern "C" fn __twig_gc_collect_precise() -> i64 {
     anchor_trampoline!(
         __twig_gc_collect_precise,
-        crate::stack_scan::collect_precise_from
+        crate::stack_scan::collect_precise_entry_from
     )
 }
 

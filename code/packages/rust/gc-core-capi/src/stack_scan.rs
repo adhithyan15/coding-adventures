@@ -265,7 +265,45 @@ unsafe fn spill_and_sp(buf: *mut usize) -> usize {
 /// section comment above for the per-ABI instruction sequences and why).
 /// `$entry` names the naked function itself; only the Win64 variant uses it, to
 /// open its unwind-info procedure.
-#[cfg(all(target_arch = "x86_64", not(windows)))]
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+macro_rules! anchor_trampoline {
+    ($entry:path, $body:path) => {
+        core::arch::naked_asm!(
+            ".cfi_startproc",
+            "push rbp",
+            ".cfi_def_cfa_offset 16",
+            ".cfi_offset rbp, -16",
+            "mov rbp, rsp",
+            ".cfi_def_cfa_register rbp",
+            // Capture the incoming callee-saved words before a compiled body can
+            // reuse this frame.  The saved caller RBP is in the frame record.
+            "sub rsp, 48",
+            "mov [rsp + 0], rbx",
+            "mov rax, [rbp]",
+            "mov [rsp + 8], rax",
+            "mov [rsp + 16], r12",
+            "mov [rsp + 24], r13",
+            "mov [rsp + 32], r14",
+            "mov [rsp + 40], r15",
+            "mov rdi, rbp",
+            "mov rsi, rsp",
+            "mov edx, 6",
+            "call {body}",
+            "add rsp, 48",
+            "pop rbp",
+            ".cfi_def_cfa rsp, 8",
+            "ret",
+            ".cfi_endproc",
+            body = sym $body,
+        )
+    };
+}
+
+#[cfg(all(
+    target_arch = "x86_64",
+    not(target_os = "linux"),
+    not(target_os = "windows")
+))]
 macro_rules! anchor_trampoline {
     ($entry:path, $body:path) => {
         core::arch::naked_asm!(
@@ -626,7 +664,74 @@ pub(crate) unsafe extern "C" fn safepoint_from(fp: usize) -> i64 {
 #[no_mangle]
 #[unsafe(naked)]
 pub unsafe extern "C" fn __gc_collect_precise() -> i64 {
-    anchor_trampoline!(__gc_collect_precise, collect_precise_from)
+    anchor_trampoline!(__gc_collect_precise, collect_precise_entry_from)
+}
+
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+pub(crate) use collect_precise_from_entry_snapshot as collect_precise_entry_from;
+
+#[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
+pub(crate) use collect_precise_from as collect_precise_entry_from;
+
+/// Linux x86-64's full precise entry body. The naked trampoline captures the
+/// caller's six SysV callee-saved integer words before this compiled frame exists;
+/// scanning this explicit snapshot lets the precise walk start at the stable
+/// trampoline record without conservatively scanning collector scratch space.
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+#[inline(never)]
+pub(crate) unsafe extern "C" fn collect_precise_from_entry_snapshot(
+    anchor: usize,
+    snapshot: *const usize,
+    count: usize,
+) -> i64 {
+    let base = stack_base();
+    let mut slots = Vec::new();
+    let mut regions = Vec::new();
+    if !build_entry_precise_roots(anchor, base, snapshot, count, &mut slots, &mut regions) {
+        return 0;
+    }
+    with_heap(|h| h.collect_mixed(&slots, &regions).freed as i64)
+}
+
+/// Construct a full precise entry's roots only when the anchor, stack bounds,
+/// and pre-prologue register snapshot match the trampoline contract. Validation
+/// happens before any stack or snapshot word is read.
+///
+/// # Safety
+///
+/// After the numeric checks pass, `[anchor, base)` and `[snapshot, snapshot + 48)`
+/// must be readable for the subsequent frame walk and collection. The checks
+/// establish the expected layout and bounds, but cannot prove that arbitrary
+/// caller-supplied addresses are mapped or readable.
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+pub(crate) unsafe fn build_entry_precise_roots(
+    anchor: usize,
+    base: usize,
+    snapshot: *const usize,
+    count: usize,
+    slots: &mut Vec<usize>,
+    regions: &mut Vec<(*const u8, usize)>,
+) -> bool {
+    const SNAPSHOT_WORDS: usize = 6;
+    const SNAPSHOT_BYTES: usize = SNAPSHOT_WORDS * core::mem::size_of::<usize>();
+
+    if count != SNAPSHOT_WORDS
+        || anchor == 0
+        || !anchor.is_multiple_of(core::mem::align_of::<usize>())
+        || snapshot.is_null()
+        || !(snapshot as usize).is_multiple_of(core::mem::align_of::<usize>())
+        || anchor.checked_sub(SNAPSHOT_BYTES) != Some(snapshot as usize)
+        || base <= anchor
+        || anchor.checked_add(16).is_none_or(|end| end > base)
+        || base - anchor > MAX_STACK_SCAN
+    {
+        return false;
+    }
+
+    crate::precise_walk::build_precise_roots(anchor, anchor, base, slots, regions);
+    crate::global_roots::extend_slots(slots);
+    regions.push((snapshot.cast(), SNAPSHOT_BYTES));
+    true
 }
 
 /// The body of [`__gc_collect_precise`]: runs below the frame record its trampoline built
@@ -852,7 +957,10 @@ pub unsafe extern "C" fn __gc_collect_incremental_step(budget: i64) -> i64 {
 #[no_mangle]
 #[unsafe(naked)]
 pub unsafe extern "C" fn __gc_collect_incremental_finish() -> i64 {
-    anchor_trampoline!(__gc_collect_incremental_finish, collect_incremental_finish_from)
+    anchor_trampoline!(
+        __gc_collect_incremental_finish,
+        collect_incremental_finish_from
+    )
 }
 
 #[inline(never)]
@@ -1053,3 +1161,7 @@ mod tests;
 #[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
 #[path = "entry_snapshot_contract_tests.rs"]
 mod entry_snapshot_contract_tests;
+
+#[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
+#[path = "entry_snapshot_roots_tests.rs"]
+mod entry_snapshot_roots_tests;
