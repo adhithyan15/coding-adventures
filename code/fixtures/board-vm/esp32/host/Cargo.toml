@@ -1,0 +1,14 @@
+[package]
+name = "board-vm-esp32-bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+board-vm-bluetooth = { path = "../../../../packages/rust/board-vm-bluetooth" }
+board-vm-client = { path = "../../../../packages/rust/board-vm-client" }
+board-vm-esp32 = { path = "../../../../packages/rust/board-vm-esp32" }
+board-vm-host = { path = "../../../../packages/rust/board-vm-host" }
+board-vm-protocol = { path = "../../../../packages/rust/board-vm-protocol" }
+board-vm-runtime = { path = "../../../../packages/rust/board-vm-runtime" }
+board-vm-serial = { path = "../../../../packages/rust/board-vm-serial" }

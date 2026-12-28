@@ -1,0 +1,19 @@
+[package]
+name = "board-vm-esp32-dual-link-bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+board-vm-device = { path = "../../../packages/rust/board-vm-device" }
+board-vm-esp32 = { path = "../../../packages/rust/board-vm-esp32" }
+board-vm-esp32-firmware = { path = "../../../packages/rust/board-vm-esp32-firmware" }
+board-vm-runtime = { path = "../../../packages/rust/board-vm-runtime" }
+
+[profile.release]
+opt-level = "s"
+panic = "abort"
+lto = true
