@@ -28,8 +28,22 @@
 --     values             256        16384
 --     text bytes         8192       131072    (every string and every member name)
 --
--- The byte cap is judged before anything is parsed, so it also bounds what a parse may build.
--- The same caps are judged when encoding, so a core cannot send what a host could not accept.
+-- Depth, values and text hold on every path.  The byte row holds as follows.
+--
+--     path                              event bytes                   slot bytes
+--     decode_ / encode_ / *_bytes       the bytes themselves          the bytes themselves
+--     start / dispatch (values)         not judged                    not judged
+--     the runtime adapter               compact re-encoding only      encoded slots AND the props
+--                                                                     as serde_json writes them
+--
+-- The adapter cannot measure the request a host sent, because the host bridge parsed it first:
+-- padding and spellings are gone, and only the bridge's own input limit bounds them.  It does
+-- not count the runtime's envelope around the props.  On the byte path the cap is judged before
+-- anything is parsed, so it also bounds what a parse may build.  The same caps are judged when
+-- encoding, so a core cannot send what a host could not accept.
+--
+-- The adapter also differs on numbers: an integer past 64 bits is MALFORMED on the byte path,
+-- but a host bridge's Serde parser hands it on as a float.
 --
 -- ============================================================================================
 -- 3. ERRORS (append only; MSEAM-001 onwards in declaration order)
@@ -64,6 +78,10 @@
 -- Atomicity.   A refused step leaves the app core as it was, whether the core refused the
 --              event or its slots broke a cap.  The seam runs each step on a copy of the core
 --              and keeps the copy only when the whole step succeeds.
+--              OBLIGATION ON THE CORE: cloning it copies ALL of its state.  State shared
+--              between clones, such as an Rc or Arc cell, defeats the rollback.
+-- Panics.      Not caught.  A panicking step leaves the original core unchanged, but the panic
+--              reaches the caller; on wasm that is an abort.
 -- No host.     A core reads no file, clock, network or environment through this seam: it
 --              receives an event and returns slots.
 --
