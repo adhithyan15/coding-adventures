@@ -601,6 +601,7 @@ Every claim here is held to the VER ladder exactly as SAFEX21 §12 describes.
 | Claim | Required evidence (VER rung) | Status |
 |---|---|---|
 | Linking equals hand-inlining | Property tests against an independent inliner; proof | `modelled`: `tests/modules_law.rs`, with broken inliners it must catch; no proof |
+| Independent admission cannot waive joined checks | Explicit join/budget/placement/loader regressions; proof | `modelled`: `tests/composition_joins.rs`; no proof; cross-frontend composition remains not-live |
 | Expansion is rejected before allocation (CWE-400, CWE-770) | Metering tests; fuzzing of snippet graphs; `heap` bound proof | `modelled`: `tests/modules_memory.rs`, fuzz target `parse_modules`; no bound proof |
 | Every snippet and import cycle is rejected, and the check terminates | Unit and property tests; proof | `modelled`: `tests/modules_hostile.rs`; no proof |
 | Hidden equality captures are checked | Oracle with a mutation control; proof | `not-live`: the VM runs no equality step yet. The §4.3 example is refused by `SFX-PRIM-006` |
