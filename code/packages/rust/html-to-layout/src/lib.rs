@@ -1533,6 +1533,8 @@ fn apply_declaration_winners(
             "font-weight" => {
                 if value.first().is_some_and(|value| value == "bold") {
                     style.font = font_bold(style.font.clone());
+                } else if value.first().is_some_and(|value| value == "normal") {
+                    style.font.weight = 400;
                 } else if let Some(weight) = value.first().and_then(|value| value.parse().ok()) {
                     style.font.weight = weight;
                 }
@@ -1543,6 +1545,9 @@ fn apply_declaration_winners(
                     .is_some_and(|value| matches!(value.as_str(), "italic" | "oblique")) =>
             {
                 style.font = font_italic(style.font.clone());
+            }
+            "font-style" if value.first().is_some_and(|value| value == "normal") => {
+                style.font.italic = false;
             }
             "line-height" => {
                 if let Some(line_height) = value.first().and_then(|value| value.parse().ok()) {
@@ -7139,5 +7144,27 @@ mod tests {
                 "{value}"
             );
         }
+    }
+
+    /// CSS Fonts: `normal` is weight 400 and the upright style, and undoes the
+    /// bold or italic an element inherited or got from the UA sheet.
+    #[test]
+    fn normal_resets_weight_and_style() {
+        let layout = render_with(
+            "<h1 style='font-weight: normal'>h</h1><em style='font-style: normal'>e</em>",
+            "",
+        );
+        let fonts: Vec<_> = {
+            fn walk(node: &LayoutNode, out: &mut Vec<(u16, bool)>) {
+                if let Some(Content::Text(text)) = &node.content {
+                    out.push((text.font.weight, text.font.italic));
+                }
+                node.children.iter().for_each(|child| walk(child, out));
+            }
+            let mut out = Vec::new();
+            walk(&layout, &mut out);
+            out
+        };
+        assert_eq!(fonts, [(400, false), (400, false)]);
     }
 }
