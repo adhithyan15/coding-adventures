@@ -1,0 +1,97 @@
+# CI-S24: TypeScript `file:` dependency install order
+
+## Status
+
+Implemented in `code/scripts/check_ts_file_deps.py`, run on every PR and main
+push by the `contracts` job through
+`code/scripts/portfolio_checks.d/ts-file-deps.json`. This is part 1 of
+[#24083](https://github.com/adhithyan15/coding-adventures/issues/24083). Part 2
+(running consumers' BUILDs from a clean tree) is **not implemented**.
+
+## Why
+
+PR CI can pass on build output that another package's BUILD left behind in the
+same workspace. #23913 pointed `directed-graph`'s plain `import` entry at
+`dist/`; its PR was green and 102 consumer BUILDs failed from a clean checkout
+with `ERR_MODULE_NOT_FOUND` (#24070). In-repo consumers link `file:`
+dependencies and do not build them.
+
+A test inside the library would not run when a *consumer* is added, so this is
+a repository-wide metadata check. It runs on every change, because the
+`contracts` job is unconditional; no CI gate entry is needed.
+
+## Scope
+
+Every directory under `code/packages/typescript/` and
+`code/programs/typescript/` that has a `package.json` and a BUILD file. Each
+BUILD file the build tool runs (`BUILD`, `BUILD_linux`, `BUILD_mac`,
+`BUILD_mac_and_linux`, `BUILD_windows`) is judged on its own.
+
+The **closure** of a package is every directory reachable through `file:`
+specifiers in `dependencies` and `devDependencies`, wherever it lives.
+
+## Rules
+
+| Kind | A BUILD file breaks the rule when |
+|------|-----------------------------------|
+| `missing-install` | a closure member is never installed |
+| `late-install` | it is installed only after the package's own first install, build or test step |
+| `install-order` | for an edge `A -> B` inside the closure, `A` is installed before `B` (not reported inside a dependency cycle) |
+| `unbuilt-entry` | a closure member's plain entry is build output and it is not built before the package's own first build or test step |
+| `unresolved-dependency` | a `file:` target has no tracked `package.json` |
+
+**Plain entry** is what `import "name"` resolves to under Node: the `"."` entry
+of `exports`, taking the first key in file order among `node`, `import` and
+`default`; `main` only when there is no `exports`. It is **build output** when
+it lies under `dist/`, `dist-*/`, `build/`, `lib/` or `out/` and is not a
+tracked file.
+
+## What counts as installing and building
+
+BUILD files are parsed as data, one fresh shell per line, starting in the
+package directory. `cd`, `pushd`/`popd`, `--prefix`, `sh -c` and `bash -c` are
+followed. A `( ... )` subshell keeps its `cd` to itself under `sh`; under
+`cmd.exe` (`BUILD_windows`) parentheses only group, so the `cd` persists.
+
+- **Install:** `npm ci`, or `npm install` with no package argument. A package's
+  `prepare` script also builds it, unless `--ignore-scripts` is given.
+- **Build:** `npm run build` or `build:*`, `tsc` without `--noEmit` (by `npx`,
+  `node .../typescript/bin/tsc` or `-p <dir>`), `vite build`.
+- A mention (`echo npm ci`, a comment, a path argument) is neither.
+
+A Starlark BUILD (`ts_library`) installs only its own directory; its `deps`
+order builds and install nothing.
+
+## Ratchet
+
+Violations that predate the gate are in `code/specs/data/ts-file-deps/`, one
+JSON shard per consumer directory:
+
+```json
+{"schema": 1, "consumer": "code/packages/typescript/x",
+ "violations": ["missing-install BUILD code/packages/typescript/y"]}
+```
+
+The set may only shrink. An unlisted violation fails; a listed one that no
+longer happens fails, so a fix deletes its entry in the same change; with
+`--base-ref`, a key absent from that ref's baseline fails. A ref with no
+baseline at all (the change introducing the gate) is not compared.
+`--write-baseline` rewrites the shards; `--base-ref` stops it being used to add
+entries. `--report` prints every violation, listed or not.
+
+## Honest limits
+
+- The parser reads the commands this repository writes. An install hidden in an
+  npm script, a `.sh` file, a shell variable or a loop is not seen, and is
+  reported as missing.
+- Only the `"."` entry is examined. A subpath export into `dist/` is not seen.
+- It cannot tell whether a consumer's test runner actually takes the `import`
+  condition. Vite and Vitest may take `module` or `development` and load
+  source; the rule flags such a consumer anyway, because plain Node would not.
+- Every `install-order` finding is a departure from the repository's
+  leaf-to-root convention; on its own it does not necessarily break a clean
+  checkout.
+- A `file:` dependency of a dependency is required even when only that
+  dependency's `devDependencies` name it.
+- Nothing is executed. The clean-checkout job (#24083 part 2) is the check that
+  observes behaviour.
