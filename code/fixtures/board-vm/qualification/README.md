@@ -32,6 +32,7 @@ From this directory, render the reading copy with Pandoc and XeLaTeX:
 
 ```sh
 pandoc board-vm-manuscript.md --number-sections \
+  --citeproc --bibliography board-vm-references.bib \
   --lua-filter board-vm-manuscript-layout.lua --pdf-engine=xelatex \
   -o board-vm-manuscript.pdf
 ```

@@ -29,6 +29,7 @@
 //! | `drop_delimiter_of_chunk` | board → host | lost 0x00 |
 //! | `trickle` | board → host | slow link, tiny USB packets |
 //! | `endless_garbage` | board → host | wrong baud, floating line |
+//! | `endless_empty_chunks` | board → host | line stuck low (a stream of 0x00) |
 //! | `fail_host_write_at` | host → board | cable pulled, port closed |
 //! | `reset_after_trials` | board | brownout, watchdog mid-run |
 //! | `vanish_on_run_frame` | port list | disconnect mid-exchange |
@@ -81,6 +82,9 @@ pub struct Faults {
     /// Each read returns at most one byte.
     pub trickle: bool,
     pub endless_garbage: bool,
+    /// Every read returns 0x00 bytes (empty chunks), one millisecond of
+    /// board time apart, forever.
+    pub endless_empty_chunks: bool,
     /// The host's write fails after this many bytes in total (once).
     pub fail_host_write_at: Option<usize>,
     /// In "#T n", reboot after sending this many trials (once).
@@ -96,6 +100,9 @@ pub struct Faults {
     /// noise chunk each time the host reads an empty line, one second of
     /// board time apart, forever.
     pub chatty_after_trials: bool,
+    /// From every boot on, send a sealed noise chunk each time the host reads
+    /// an empty line, one second of board time apart, and never answer "#I".
+    pub chatty_from_boot: bool,
 }
 
 type FakeDevice = BoardVmDevice<'static, RecordingHal, 8192, 32, 16>;
@@ -176,6 +183,7 @@ impl State {
         self.at_boundary = true;
         self.live_trials = 0;
         self.device = new_device();
+        self.chatty = self.faults.chatty_from_boot;
         if !self.faults.vanish_after_reset.is_zero() {
             self.vanish(self.faults.vanish_after_reset);
         }
@@ -227,7 +235,7 @@ impl State {
         match line.first() {
             Some(b'I') => {
                 self.info_requests += 1;
-                if self.info_requests > self.faults.ignore_info {
+                if self.info_requests > self.faults.ignore_info && !self.faults.chatty_from_boot {
                     self.boot_chunk();
                 }
             }
@@ -428,6 +436,12 @@ impl ByteLink for FakeLink {
         if s.chatty && s.out.is_empty() {
             s.clock.sleep(Duration::from_secs(1));
             s.push_text("#BVMNOISE\n");
+        }
+        if s.faults.endless_empty_chunks {
+            s.clock.sleep(Duration::from_millis(1));
+            let n = buf.len().min(64);
+            buf[..n].fill(0);
+            return Ok(n);
         }
         if s.faults.endless_garbage {
             buf.fill(0x55);

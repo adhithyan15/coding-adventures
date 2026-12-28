@@ -419,6 +419,15 @@ return_count: uleb128
 returns: Value[return_count]
 ```
 
+`elapsed_ms` is how long the run has taken, in milliseconds on the board's
+clock: from the start of the RUN request that began the run to the moment
+the report is made. A background run's reports all measure from that RUN, so
+they grow from slice to slice. A STOP report gives how long the stopped run
+had been running, or 0 if nothing was running. The clock is a 32-bit
+millisecond counter that wraps, so the device computes the difference with
+wrapping subtraction. It is never the clock reading itself; a host must not
+read it as the board's uptime.
+
 The declared return count is untrusted. Before reserving storage for decoded
 values, a decoder MUST establish that the count is representable as a host
 index and no larger than the number of encoded bytes remaining, since each
@@ -517,7 +526,14 @@ The first MVP should only require `unit`, `bool`, `u8`, `u16`, and `handle`.
 ## Flow Control
 
 The board advertises `max_frame_payload` during `HELLO_ACK`. The host must keep
-encoded payloads at or below that value. For larger bytecode modules, the host
+encoded payloads at or below that value.
+
+The same bound holds for the board's responses. A board whose answer to an
+intact request does not fit its own payload buffer replies `BoardFault` with
+the message "response too large for the board", never `InvalidFrame`: the
+fault is the board's, and `InvalidFrame` would send the host looking at the
+wire. A `CAPS_REPORT` is one frame, so a board must advertise no more
+capabilities than fit one; there is no paging yet. For larger bytecode modules, the host
 uses `PROGRAM_CHUNK`.
 
 If the board is busy running a foreground program, it may return `BoardBusy`.

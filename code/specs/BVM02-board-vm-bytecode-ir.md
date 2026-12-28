@@ -388,8 +388,55 @@ Before execution, the runtime validates:
 - Every `LOCAL_GET` and `LOCAL_SET` index is below `MAX_LOCALS`.
 - Reserved flag bits are zero.
 - Declared `max_stack` is within the board descriptor.
-- Static stack analysis proves no unconditional underflow.
+- Every instruction has one stack depth, the same on every path that reaches
+  it, and no instruction underflows the stack or takes it past `max_stack`
+  (see "Stack depth on every path" below).
 - Capability ids are either advertised by the board or rejected.
+
+### Stack depth on every path
+
+Execution starts at instruction 0 with depth 0, or 1 when the program requests
+persistent handles. Each instruction's `(pops, pushes)` effect is fixed by its
+opcode (and, for `CALL`, its capability id). A conditional jump pops its
+condition before it branches, so both of its successors start from the same
+depth. Validation proves that:
+
+- every instruction is reached with one depth, whichever path reaches it:
+  through the instruction before it (unless that one is `JUMP_S8`, `HALT` or
+  `RETURN_TOP`, which do not fall through), or through any jump that targets it;
+- that depth is at least the instruction's pops, and after the instruction it
+  is at most the declared `max_stack`.
+
+A jump to `code_len` ends the program and joins nothing.
+
+A validator must do this in one forward pass with fixed memory, because it runs
+on boards with a 1 KB stack and no heap. A jump's target is within 128 bytes
+behind or 127 bytes ahead of `next_ip`, so 256 remembered positions are enough:
+
+- At each instruction start, the pass records the depth it reaches it with.
+- A backward jump must arrive with the depth recorded at its target.
+- A forward jump leaves its depth for its target. Every other forward jump to
+  that target must agree with it, and so must the fall-through depth when the
+  pass arrives there.
+- An instruction after a `JUMP_S8`, `HALT` or `RETURN_TOP` takes the depth a
+  forward jump left for it. If no forward jump reaches it, the pass keeps the
+  depth it had, as an assumption. That is sound because every later jump into
+  that code is checked against the depths recorded under the assumption, and
+  code that nothing reaches never runs.
+
+A program that violates any of these is rejected with
+`StackDepthMismatch(target)`, `StackUnderflow(ip)` or `StackOverflow(ip)`.
+The runtime still checks every push and pop. Validation is what lets a board
+refuse a program before it starts, not the runtime's only defence.
+
+**Known gap: the entry depth.** Validation assumes the program starts with
+depth 0 (or 1 with persistent handles). A `RUN` without
+`RUN_FLAG_RESET_VM_BEFORE_RUN` starts on whatever stack the previous run left,
+and the runtime does not yet compare that with the depth the module was
+admitted for. A mismatch cannot corrupt memory, because the runtime's checks
+still apply, but such a run can stop with `StackOverflow` or `StackUnderflow`
+that admission did not predict. Enforcing the entry depth changes what a live
+session may carry from one run to the next, so it is left to its own change.
 
 ### Signed branch target arithmetic
 

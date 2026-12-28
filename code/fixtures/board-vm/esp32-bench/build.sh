@@ -33,7 +33,11 @@ out=$(cd "$out" && pwd)
 # pointed at a source tree by mistake, it refuses instead of deleting src/.
 marker="$out/.bvm-bench-build"
 if [[ ! -e "$marker" ]]; then
-    if [[ -n "$(ls -A "$out")" ]]; then
+    # Assigned on its own line so that set -e stops the script when ls
+    # fails (an unreadable directory): inside [[ ]] a failed substitution
+    # is just empty, and the directory would pass as empty.
+    contents=$(ls -A "$out")
+    if [[ -n "$contents" ]]; then
         echo "$out is not empty and is not a build.sh output directory; refusing to write there" >&2
         exit 2
     fi
@@ -86,6 +90,29 @@ target="${BVM_BENCH_TARGET_DIR:-$out/../target-$board}"
 mkdir -p "$target"
 target=$(cd "$target" && pwd)
 
+# The image must not depend on where things sit on this machine. Rust keeps
+# source paths in panic-location strings, Arduino cores keep the sketch and
+# core paths, and those strings live in flash next to the interpreter's
+# dispatch tables. Measured on the ESP32 (2026-12-28): the same code built
+# from a checkout path 57 characters shorter moved the read-only data by 160
+# bytes and changed the live VM's cost per GPIO write by up to 40% (mix 3,946
+# vs 2,821 cycles), through the flash cache. So every machine-specific prefix
+# is rewritten to a fixed one, and step 4 refuses an image that still holds
+# one. (Paths also name the user; a published image must not.)
+repo=$(cd "$here/../../../.." && pwd)
+remap="--remap-path-prefix=$HOME=/home --remap-path-prefix=$repo=/bvm"
+for toolchain in 1.100.0 bvm-esp; do
+    sysroot=$(rustc "+$toolchain" --print sysroot 2>/dev/null) &&
+        remap="$remap --remap-path-prefix=$sysroot=/rustc/$toolchain"
+done
+export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$remap"
+# __DATE__ and __TIME__ (the ESP32 core prints its compile time) follow the
+# commit, not the clock, so two builds of one commit are byte-identical.
+if [[ -z "${SOURCE_DATE_EPOCH:-}" ]]; then
+    SOURCE_DATE_EPOCH=$(git -C "$repo" log -1 --format=%ct 2>/dev/null) || SOURCE_DATE_EPOCH=0
+fi
+export SOURCE_DATE_EPOCH
+
 # Keep a Rust static library's weak C-library helpers private, so the board
 # SDK's own libc is the one linked (the ESP32 needs its cache-safe copies).
 privatize() { # <nm> <objcopy> <archive> <out-archive>
@@ -95,11 +122,13 @@ privatize() { # <nm> <objcopy> <archive> <out-archive>
     "$2" --redefine-syms="$out/private-symbols.txt" "$3" "$4"
 }
 
-arduino_compile() { # <data-dir> <fqbn> <ldflags>
+arduino_compile() { # <data-dir> <fqbn> <ldflags> [<c/c++ extra flags>]
     ARDUINO_DIRECTORIES_DATA="$1" ARDUINO_DIRECTORIES_DOWNLOADS="$1/../arduino-downloads" \
         ARDUINO_DIRECTORIES_USER="$1/../arduino-user" \
         "$cli" compile --fqbn "$2" --build-path "$out" \
-        --build-property "compiler.libraries.ldflags=$3" "$stage" > "$out/compile.log"
+        --build-property "compiler.libraries.ldflags=$3" \
+        --build-property "compiler.c.extra_flags=${4:-}" \
+        --build-property "compiler.cpp.extra_flags=${4:-}" "$stage" > "$out/compile.log"
 }
 
 case "$board" in
@@ -116,8 +145,10 @@ esp32)
             "$out/libbvm_bench_private.a"
         ldflags="$out/libbvm_bench_private.a"
     fi
+    # GCC 14: rewrite the tools, sketch, build and home prefixes.
     arduino_compile "$tools/arduino-data" \
-        "esp32:esp32:esp32:FlashSize=4M,PartitionScheme=default,CPUFreq=240" "$ldflags"
+        "esp32:esp32:esp32:FlashSize=4M,PartitionScheme=default,CPUFreq=240" "$ldflags" \
+        "-ffile-prefix-map=$tools=/esp32-tools -ffile-prefix-map=$out=/build -ffile-prefix-map=$HOME=/home"
     elf="$out/bvm_bench.ino.elf" image="$out/bvm_bench.ino.bin" size="$bin/xtensa-esp-elf-size"
     nm="$bin/xtensa-esp-elf-nm"
     ;;
@@ -134,7 +165,11 @@ uno_r4)
             "$out/libbvm_bench_private.a"
         ldflags="$out/libbvm_bench_private.a"
     fi
-    arduino_compile "$data" "arduino:renesas_uno:unor4wifi" "$ldflags"
+    # GCC 7.2 has no -ffile-prefix-map. The one path this core puts in the
+    # image is its -DPROJECT_NAME="<build path>/<sketch>", which arduino_main
+    # keeps; the core's recipe applies these flags after it, so redefine it.
+    arduino_compile "$data" "arduino:renesas_uno:unor4wifi" "$ldflags" \
+        '-UPROJECT_NAME "-DPROJECT_NAME=\"/build/bvm_bench\""'
     elf="$out/bvm_bench.ino.elf" image="$out/bvm_bench.ino.bin" size="$bin/arm-none-eabi-size"
     nm="$bin/arm-none-eabi-nm"
     ;;
@@ -152,13 +187,26 @@ pico)
     ;;
 esac
 
+# Refuse an image that still holds a machine-specific path (see the remaps
+# above): its layout, and so its measurements, would depend on this machine.
+for prefix in "$HOME" "$repo" "$out"; do
+    if LC_ALL=C grep -qF -- "$prefix" "$image"; then
+        echo "$image contains the path $prefix; refusing a machine-dependent image" >&2
+        exit 1
+    fi
+done
+
 # 3. Footprint. program_bytes and static_ram_bytes are what each board's own
 #    toolchain reports, so a mode's numbers compare within a board:
 #    - Arduino boards (esp32, uno_r4): the core's "Sketch uses" and "Global
 #      variables" lines. Berkeley data+bss is not RAM on the ESP32, whose
 #      "data" includes read-only data mapped from flash.
-#    - pico: Berkeley text+data (flash) and data+bss (RAM), which on a
-#      Cortex-M image with this linker script are exactly those regions.
+#    - pico: the sections' sizes by address (`size -A`): RAM is every
+#      section placed at 0x20000000 or above (.data, .bss, .uninit); flash is
+#      every section at 0x10000000..0x20000000 plus .data's load image, which
+#      is copied from flash at boot. Berkeley totals are not used: once .data
+#      holds code (the runtime's `hot-path-in-ram` loop), `size -B` counts it
+#      as text, and the RAM it occupies would go unreported.
 #    Berkeley text/data/bss is recorded for every board as well.
 {
     echo "board=$board mode=$mode workload=$workload"
@@ -170,11 +218,26 @@ esac
         awk '/Sketch uses/ {print "program_bytes=" $3} /Global variables use/ {print "static_ram_bytes=" $4}' \
             "$out/compile.log"
     else
-        echo "program_bytes=$((text + data))"
-        echo "static_ram_bytes=$((data + bss))"
+        read -r flash ram <<<"$("$size" -A "$elf" | awk '
+            $3 >= 268435456 && $3 < 536870912 { flash += $2 }
+            $3 >= 536870912 && $3 < 553648128 { ram += $2 }
+            $1 == ".data" { flash += $2 }
+            END { print flash + 0, ram + 0 }')"
+        echo "program_bytes=$flash"
+        echo "static_ram_bytes=$ram"
     fi
     fn=$("$nm" -S "$elf" | awk '$4 == "bench_workload" {print $2}')
     if [[ -n "$fn" ]]; then echo "workload_function_bytes=$((16#$fn))"; fi
+    # The interpreter's dispatch loop, in the live and embedded images. Its
+    # size is a tripwire: a source change that looks harmless can change
+    # the loop's machine code (a clippy-suggested `mem::take` once grew it
+    # by 183 bytes and cost 156 cycles per GPIO write on the ESP32), and a
+    # run whose loop size differs from the profiled build's is a run of
+    # different code. Absent from native and hand-written images.
+    # awk reads all of nm's output (no early `exit`): closing the pipe early
+    # kills nm with SIGPIPE, which pipefail turns into a failed build.
+    loop=$("$nm" -S "$elf" | awk '$4 ~ /run_code_slice_with_const_pool/ && !seen++ {print $2}')
+    if [[ -n "$loop" ]]; then echo "interpreter_loop_bytes=$((16#$loop))"; fi
     if [[ "$mode" == embedded ]]; then
         python3 - "$emit/$workload.bvm" "$image" <<'PY'
 from hashlib import sha256

@@ -199,11 +199,22 @@ impl<'c> Link<'c> {
 
     /// The next text chunk, whether queued while waiting for a frame or
     /// arriving now. Frames here are unexpected and skipped.
+    ///
+    /// Bounded by one timeout overall, not per chunk: a board streaming
+    /// chunks that are not text (empty ones, a stuck line of zeros) would
+    /// otherwise satisfy every per-chunk timeout and never return.
     pub fn next_text(&mut self) -> io::Result<Vec<u8>> {
         if let Some(chunk) = self.text.pop_front() {
             return Ok(chunk);
         }
+        let deadline = self.clock.now() + self.timeout;
         loop {
+            if self.clock.now() >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "no text chunk from board",
+                ));
+            }
             let chunk = self.next_chunk()?;
             if is_text(&chunk) {
                 return Ok(chunk);
@@ -216,8 +227,18 @@ impl<'c> Link<'c> {
     /// converted with, so a damaged one is skipped like noise, never used:
     /// one wrong digit in `cpu_hz` would rescale a whole run. The caller asks
     /// again (`reset_and_sync` repeats "#I").
-    pub fn wait_boot(&mut self) -> io::Result<Vec<u8>> {
+    ///
+    /// `deadline` is on the link's clock. The per-chunk timeout alone cannot
+    /// end the wait: a board that keeps sending other text never lets it
+    /// expire, so the deadline is checked before every chunk.
+    pub fn wait_boot(&mut self, deadline: Duration) -> io::Result<Vec<u8>> {
         loop {
+            if self.clock.now() >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "no intact #BVMBOOT chunk before the deadline",
+                ));
+            }
             let chunk = self.next_text()?;
             if chunk.starts_with(b"#BVMBOOT") && chunk_intact(&chunk) {
                 return Ok(chunk);
@@ -254,7 +275,7 @@ pub fn reset_and_sync<'c>(
                 if link.send_line("#I\n").is_err() {
                     break;
                 }
-                match link.wait_boot() {
+                match link.wait_boot(deadline) {
                     Ok(boot) => {
                         link.timeout = Duration::from_secs(30);
                         return Ok((link, boot));
@@ -284,7 +305,13 @@ impl RawFrameTransport for Link<'_> {
             .write_all(&wire[..n])
             .map_err(|_| TransportError::Io)?;
         self.io.flush().map_err(|_| TransportError::Io)?;
+        // One timeout for the whole exchange, as in `next_text`: empty
+        // chunks would otherwise keep it waiting forever.
+        let deadline = self.clock.now() + self.timeout;
         loop {
+            if self.clock.now() >= deadline {
+                return Err(TransportError::Io);
+            }
             let mut chunk = self.next_chunk().map_err(|_| TransportError::Io)?;
             if is_text(&chunk) {
                 // A restart means no response is coming: fail now rather

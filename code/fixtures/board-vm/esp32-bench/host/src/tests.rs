@@ -269,6 +269,29 @@ fn endless_garbage_is_bounded_not_buffered_forever() {
 }
 
 #[test]
+fn a_line_of_zeros_cannot_hold_a_text_wait_or_a_frame_exchange_forever() {
+    use board_vm_client::RawFrameTransport;
+    let faults = Faults {
+        endless_empty_chunks: true,
+        ..Faults::default()
+    };
+    let (clock, board) = board("live", "toggle", faults);
+    let io = board.open(FAKE_PATH, target().line).unwrap();
+    let mut link = Link::new(io, &*clock);
+    link.timeout = Duration::from_secs(2);
+    let err = link.next_text().unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+    let start = clock.now();
+    let mut out = [0u8; 64];
+    assert!(link.exchange_raw_frame(&[1, 2, 3], &mut out).is_err());
+    assert!(
+        clock.now() - start < Duration::from_secs(5),
+        "{:?}",
+        clock.now()
+    );
+}
+
+#[test]
 fn a_corrupted_response_frame_fails_the_exchange_cleanly_then_recovers() {
     let faults = Faults {
         corrupt_response_frame: true,
@@ -397,6 +420,21 @@ fn a_board_that_never_stops_talking_fails_at_the_deadline() {
     assert!(err.to_string().contains("deadline"), "{err}");
     // 60 s + 10 s per trial, plus the sync before it started.
     assert!(clock.now() < Duration::from_secs(200), "{:?}", clock.now());
+}
+
+#[test]
+fn a_board_that_talks_but_never_boots_fails_at_the_sync_deadline() {
+    let faults = Faults {
+        chatty_from_boot: true,
+        ..Faults::default()
+    };
+    let (clock, board) = board("native", "toggle", faults);
+    let err = collect(&board, &*clock, &target(), FAKE_PATH, "native", "toggle", 1)
+        .err()
+        .unwrap();
+    assert!(err.to_string().contains("did not answer #I"), "{err}");
+    // 1.5 s after the reset, then 20 s to answer, then at most one chunk.
+    assert!(clock.now() < Duration::from_secs(30), "{:?}", clock.now());
 }
 
 #[test]

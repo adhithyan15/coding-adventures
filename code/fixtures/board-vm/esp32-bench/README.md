@@ -81,6 +81,7 @@ a line of board facts. Adding a board means writing those and nothing else.
 | `record_env.sh` | Toolchain versions, board identity and image hashes for a run |
 | `analyze.py` | Checks every trial against the oracle and writes `summary.md` and `summary.json` |
 | `compare.py` | Puts several boards' runs side by side, from their summaries only |
+| `publish_copy.py` | A copy of a run fit to publish: board MAC addresses and unique IDs, USB serial numbers, the host's home directory and name removed, and checked to analyse exactly as the original |
 
 ## Workloads
 
@@ -122,7 +123,11 @@ boot chunk carries the CPU clock that every timing is converted with), it
 ends a collection if a board line starts with `#HOST` (the prefix of its
 own lines in the log), and it gives each collection a deadline and a size
 limit, so a board that never stops sending fails the run instead of
-hanging it.
+hanging it. Waiting for the boot chunk after a reset, waiting for any text
+chunk and waiting for a frame's response each have one deadline for the
+whole wait, checked before every chunk, so a board that streams chunks of
+the wrong kind (a line stuck low sends nothing but empty ones) cannot hold
+the host either.
 
 ## Running it
 
@@ -143,9 +148,18 @@ export BVM_ARDUINO_CLI=/path/to/arduino-cli
 cargo +1.100.0 build --locked --offline --release --manifest-path host/Cargo.toml
 export BVM_BENCH_HOST=$CARGO_TARGET_DIR/release/bvm-bench
 
+# Every hardware-free check (formatting, lints, tests of the host tool and
+# the qualification lab, the C core against the oracle, every firmware
+# mode/board combination). The build tool has no lane for code/fixtures, so
+# this script is how they are checked: run it before a run and before a push.
+./check.sh
 # Simulated stage: no board needed.
 $BVM_BENCH_HOST emit /tmp/bvm-emit
 python3 check_host.py /tmp/bvm-emit
+# The bench core's text protocol on a fake port; with a second argument, the
+# core's output must also equal that core's byte for byte (for example the
+# core at the commit a published run used).
+python3 test_core.py /tmp/bvm-emit
 
 # Device stage, one board at a time. Commit first: the run records the
 # commit and the number of uncommitted files when it starts.
@@ -195,12 +209,18 @@ unattended.
 
 * ESP32: nothing to do.
 * Pico: if it runs other firmware, hold BOOTSEL while plugging it in.
-* Uno R4 WiFi: the first flash depends on what the board runs now. If its
-  firmware drives the RA4M1's own USB (it then shows up as `2341:006d`, not
-  as the bridge), hold RESET while plugging the board in, so the RA4M1 stays
-  in its bootloader and the bridge owns the connector. Asking such firmware
-  for the bootloader with a 1200-baud touch can leave macOS with a disabled
-  port until the board is replugged.
+* Uno R4 WiFi: the first flash depends on what the board runs now. If it
+  shows up as the bridge (`2341:1002`), `flash.sh` works as is. If its
+  sketch drives the RA4M1's own USB (it shows up as `2341:006d`), the sketch
+  owns the connector and the bridge is not there to flash through. Holding
+  RESET hands the connector to the bridge only while the button is held:
+  on release the bootloader waits about half a second and starts the
+  sketch again. A 1200-baud touch resets the RA4M1, but on our Mac the host
+  then never saw the bridge. Run `boards/uno_r4/first_flash.sh <image-dir>`,
+  then hold RESET, plug the board in and release RESET: the script catches
+  the RA4M1 over SWD inside that half-second, holds it in its bootloader and
+  flashes the bench image (on our board after 16 attempts). The bench does
+  not use native USB, so from then on the bridge keeps the connector.
 
 ### How the Uno R4 is reflashed
 
@@ -214,8 +234,11 @@ resets it. Then it waits until bossac sees the SAM-BA bootloader and uploads
 with arduino-cli's touch turned off. Finally it writes the register back to 0
 over SWD and resets the RA4M1 into the new sketch: once in about a dozen
 flashes the value was still set when bossac reset the board, which then
-stayed in its bootloader instead of starting the sketch. One reflash takes
-about 13 seconds.
+stayed in its bootloader instead of starting the sketch. If anything fails
+from the first register write on (the write itself, a silent bootloader, a
+failed upload, the final clear), the same reset to 0 runs on the way out, so a failed flash leaves the board
+running its previous sketch rather than stuck in the bootloader. One reflash
+takes about 13 seconds.
 
 ### The Uno R4's stack
 
@@ -233,6 +256,64 @@ bench_stack_bytes=2048 bench_stack_used=1164
 `stack_overflow_bytes` counts bytes written below the main stack's limit. It
 must be 0. Measured: native 728, embedded 876 and live 1,164 bytes of the
 bench stack.
+
+### Images that do not depend on the machine
+
+The live VM's cost per GPIO write on the ESP32 depends on where its code and
+read-only data sit in flash, because the ESP32 runs code through a flash
+cache shared with read-only data. Measured on 2026-12-28: identical code,
+built from two checkouts whose paths differed by 57 characters, cost
+`mix` 3,946 vs 2,821 cycles per write and `toggle` 2,485 vs 3,052. Absolute
+source paths in panic strings had moved the dispatch tables by 160 bytes.
+
+So `build.sh` rewrites every machine-specific path to a fixed one (Rust's
+`--remap-path-prefix`, GCC's `-ffile-prefix-map`, and the Uno R4 core's
+`PROJECT_NAME`), pins `__DATE__`/`__TIME__` to the commit with
+`SOURCE_DATE_EPOCH`, and refuses an image that still contains `$HOME`, the
+repo path or the output directory. Each footprint records
+`interpreter_loop_bytes`, and `footprint.txt` the image's SHA-256.
+
+Built from two checkouts at different paths, one commit gives:
+
+| Board | Result |
+| --- | --- |
+| Pico | byte-identical images |
+| ESP32 | identical layout; only the app descriptor's ELF hash and the image checksum differ (64 bytes) |
+| Uno R4 | one 28-byte generic instance can be shared or emitted, because Cargo derives each path crate's ID from its location; `.text` can differ by 32 bytes |
+
+A replicator should compare `image_sha256` (Pico), and the section sizes and
+`interpreter_loop_bytes` (ESP32, Uno R4), with the published run's.
+
+## Publishing a run
+
+A run directory identifies the hardware and the host it ran on: the ESP32's
+boot line carries its MAC address and esptool prints it again in the log, the
+Uno R4's boot line carries the RA4M1 unique ID, OpenOCD logs the debug
+bridge's serial number, port names carry USB serial numbers, and logs carry
+the host's paths. Publish a copy made by `publish_copy.py <run> <dest>`, never
+the run itself. It works in layers, so that one missed spelling does not
+leak:
+
+* it copies only an allowlist: board output and iteration timings under
+  `raw/`, `meta.json`, `environment.txt` and the summaries. `bench.log` (tool
+  output) and `build/` (images embed host paths; their hashes are in
+  `environment.txt`) stay private, and an unexpected file under `raw/` stops
+  the copy rather than being dropped;
+* it harvests identifier values from every file, `bench.log` included, and
+  replaces each in every spelling, case-insensitively;
+* it seals the affected chunks again (a boot chunk is used only if its sum
+  verifies);
+* it then checks the copy, its file names and `REDACTIONS.md` for anything
+  *shaped* like an identifier, harvested or not (a separated MAC, a
+  `mac`/`uid`/`serial`/`SN`/`SER` field or USB `iSerial` descriptor not
+  followed by `REDACTED`, a device or home path, an email address, the
+  host name, the Mac's ComputerName and LocalHostName, the user name), and
+  that the copy parses exactly as the original on every trial, event and
+  verdict.
+
+Any failure deletes the copy. `REDACTIONS.md` in the copy lists what
+changed. `test_publish_copy.py` tests each layer with the line shapes the
+real tools print.
 
 ## Evidence class
 
