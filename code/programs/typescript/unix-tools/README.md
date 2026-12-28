@@ -95,7 +95,8 @@ as GNU does, so `-c` can read it back. `-c` escapes control characters in
 everything it prints from a list.
 
 As in GNU, `-c` reads standard input for an entry named `-` (never the file
-`./-`; in a list that came from standard input the line is badly formatted),
+`./-`; in a list that came from standard input, however it is spelt (`-`,
+`/dev/stdin`, a link to it), the line is badly formatted),
 prints `name: FAILED open or read` for a file it cannot read, and ends each
 list with `WARNING:` counts of bad lines, unreadable files and mismatches.
 

@@ -27,8 +27,24 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 /** Stands for the process ending: thrown by the fake `exit`. */
 class Exited extends Error {}
 
+/** A directory, to the fake reader. */
+const DIRECTORY = null;
+
 /**
- * Run a tool on a fake process. Like a pipe, its standard input is used up by
+ * The fake filesystem, keyed by each name's bytes (one character per byte), so
+ * a case names files relatively without moving the test process anywhere. The
+ * same names are written to disk for the real programs.
+ */
+const FILES = new Map<string, string | null>([
+  ["plain", "x\n"],
+  ["./-", "x\n"],
+  ["dir", DIRECTORY],
+  ["caf\xe9", "real\n"],
+  [Buffer.from("caf\uFFFD").toString("latin1"), "x\n"],
+  [Buffer.from("héllo").toString("latin1"), "x\n"],
+]);
+
+/** Run a tool on a fake process. Like a pipe, its standard input is used up by
  * the first read. `stdin` of null is one that cannot be read at all.
  */
 function invoke(
@@ -36,6 +52,7 @@ function invoke(
   args: string[],
   stdin: string | Buffer | null = "",
   platform = "linux",
+  lists: Record<string, string> = {},
 ) {
   let out = "";
   let err = "";
@@ -51,6 +68,15 @@ function invoke(
       rest = Buffer.alloc(0);
       return all;
     },
+    readFile: (name: string | Buffer) => {
+      const key = Buffer.from(name).toString("latin1");
+      const found = key in lists ? lists[key] : FILES.get(key);
+      if (found === undefined) throw Object.assign(new Error("fake"), { code: "ENOENT" });
+      if (found === DIRECTORY) throw Object.assign(new Error("fake"), { code: "EISDIR" });
+      return Buffer.from(found);
+    },
+    // A link to standard input, which only identity can see through.
+    isStandardInput: (name: string) => name === "alias",
     exitCode: 0,
     exit: (status?: number) => {
       host.exitCode = status ?? host.exitCode;
@@ -93,34 +119,34 @@ describe.each([
   const warning = (text: string) => `${tool}: WARNING: ${text}\n`;
   const nothing = `${tool}: 'standard input': no properly formatted checksum lines found\n`;
 
+  const LISTS = { "dash.list": `${sum}  -\n`, "two.list": `${sum}  -\n${sum}  -\n` };
+  const check = (args: string[], stdin: string | Buffer | null = "", platform = "linux") =>
+    invoke(run, args, stdin, platform, LISTS);
+
   let tmp: string;
-  let before: string;
   beforeAll(() => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), "checksum-check-"));
     // nobody (the second test run) must be able to look in here too.
     fs.chmodSync(tmp, 0o755);
-    fs.writeFileSync(path.join(tmp, "plain"), "x\n");
-    fs.mkdirSync(path.join(tmp, "dir"));
-    // The planted file: it matches the list's digest, so reading it in place
-    // of standard input would say OK.
-    fs.writeFileSync(path.join(tmp, "-"), "x\n");
-    fs.writeFileSync(path.join(tmp, "dash.list"), `${sum}  -\n`);
-    fs.writeFileSync(path.join(tmp, "two.list"), `${sum}  -\n${sum}  -\n`);
-    before = process.cwd();
-    process.chdir(tmp);
+    // `./-` is the planted file: it matches the lists' digest, so reading it
+    // in place of standard input would say OK.
+    for (const [name, text] of [...FILES, ...Object.entries(LISTS)]) {
+      const at = Buffer.concat([Buffer.from(`${tmp}/`), Buffer.from(name, "latin1")]);
+      if (text === DIRECTORY) fs.mkdirSync(at);
+      else fs.writeFileSync(at, text);
+    }
   });
   afterAll(() => {
-    process.chdir(before);
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
   describe("an entry named -", () => {
     it("is standard input", () => {
-      expect(invoke(run, ["-c", "dash.list"], "x\n")).toEqual({ code: 0, out: "-: OK\n", err: "" });
+      expect(check(["-c", "dash.list"], "x\n")).toEqual({ code: 0, out: "-: OK\n", err: "" });
     });
 
     it("never takes the file ./- for it", () => {
-      expect(invoke(run, ["-c", "dash.list"], "other\n")).toEqual({
+      expect(check(["-c", "dash.list"], "other\n")).toEqual({
         code: 1,
         out: "-: FAILED\n",
         err: warning("1 computed checksum did NOT match"),
@@ -128,11 +154,11 @@ describe.each([
     });
 
     it("finds nothing left the second time", () => {
-      expect(invoke(run, ["-c", "two.list"], "x\n").out).toBe("-: OK\n-: FAILED\n");
+      expect(check(["-c", "two.list"], "x\n").out).toBe("-: OK\n-: FAILED\n");
     });
 
     it("is unreadable, not ./-, when standard input cannot be read", () => {
-      const got = invoke(run, ["-c", "dash.list"], null);
+      const got = check(["-c", "dash.list"], null);
       expect(got.code).toBe(1);
       expect(got.out).toBe("-: FAILED open or read\n");
       expect(got.err).toBe(
@@ -147,6 +173,43 @@ describe.each([
         out: "plain: OK\n",
         err: warning("1 line is improperly formatted"),
       });
+    });
+
+    // A pipe read as the list is used up, so `-` would hash nothing at all,
+    // and a line holding the digest of nothing would say OK.
+    it.each(["/dev/stdin", "/dev/fd/0", "/proc/self/fd/0", "alias"])(
+      "is a bad line in a list read from standard input as %s",
+      (spelling) => {
+        fs.rmSync(path.join(tmp, "alias"), { force: true });
+        fs.symlinkSync("/dev/stdin", path.join(tmp, "alias"));
+        const tsx = path.join(root, "node_modules", "tsx", "dist", "cli.mjs");
+        const script = path.join(root, "src", `${tool}.ts`);
+        const got = spawn(
+          "sh",
+          ["-c", 'cat | "$0" "$@"', process.execPath, tsx, script, "-c", spelling],
+          tmp,
+          `${digest("")}  -\n`,
+        );
+        expect(got).toEqual({
+          code: 1,
+          out: "",
+          err: `${tool}: ${spelling}: no properly formatted checksum lines found\n`,
+        });
+      },
+    );
+
+    it("is a bad line when only identity shows the list is standard input", () => {
+      expect(invoke(run, ["-c", "alias"], "", "linux", { alias: `${digest("")}  -\n` })).toEqual({
+        code: 1,
+        out: "",
+        err: `${tool}: alias: no properly formatted checksum lines found\n`,
+      });
+    });
+
+    it("has nothing to read in any list after one read from standard input", () => {
+      const got = check(["-c", "-", "dash.list"], `${sum}  plain\n`);
+      expect(got).toMatchObject({ code: 1, out: "plain: OK\n" });
+      expect(got.err).toContain("dash.list: no properly formatted checksum lines found");
     });
 
     it("may still be asked for as ./-", () => {
@@ -221,15 +284,8 @@ describe.each([
     // `caf\xe9` is Latin-1, not UTF-8. Decoded as UTF-8 it turns into
     // `caf<U+FFFD>`, a different and perfectly legal name.
     const latin1 = bytes("caf", 0xe9);
-    const decoy = "caf\uFFFD";
     const line = (name: Buffer | string, hash = sum) =>
       Buffer.concat([Buffer.from(`${hash}  `), Buffer.from(name), Buffer.from("\n")]);
-
-    beforeAll(() => {
-      fs.writeFileSync(Buffer.concat([Buffer.from(`${tmp}/`), latin1]), "real\n");
-      fs.writeFileSync(path.join(tmp, decoy), "x\n");
-      fs.writeFileSync(path.join(tmp, "héllo"), "x\n");
-    });
 
     it("opens the file the bytes name, not the substitute", () => {
       expect(invoke(run, ["-c"], line(latin1, digest("real\n")))).toEqual({
@@ -310,7 +366,7 @@ describe.each([
         })
         .join("");
       const stdin = input || list;
-      expect(invoke(run, args, stdin)).toEqual(spawn(tool, args, tmp, stdin));
+      expect(check(args, stdin)).toEqual(spawn(tool, args, tmp, stdin));
     });
   });
 });

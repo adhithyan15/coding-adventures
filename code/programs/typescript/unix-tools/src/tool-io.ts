@@ -32,9 +32,9 @@ export interface ToolIo {
  * line, the terminal, the environment and the exit status only through this.
  * `node-io.ts` builds the real one; a test passes a fake.
  *
- * Their file and subprocess calls still go straight to `node:fs` and
+ * Most of their file and subprocess calls still go straight to `node:fs` and
  * `node:child_process`. That gap is deliberate for now; it is what remains to
- * be moved behind capabilities.
+ * be moved behind capabilities. `readFile` is the first to move, for `-c`.
  */
 export interface ToolHost {
   argv: string[];
@@ -52,6 +52,13 @@ export interface ToolHost {
   readStdin(): Buffer;
   /** All of `/dev/stdin`, which opens it afresh. */
   readDevStdin(): Buffer;
+  /** All of a file. A path given as bytes is opened by exactly those bytes. */
+  readFile(path: string | Buffer): Buffer;
+  /**
+   * Does `path` reach the same file as descriptor 0, however it is spelt
+   * (`/dev/stdin`, a link to it, the redirected file itself)?
+   */
+  isStandardInput(path: string): boolean;
   getgroups?(): number[];
   on(event: "SIGINT", listener: () => void): unknown;
   /** Call `then` once, `ms` from now. */

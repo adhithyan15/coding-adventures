@@ -38,6 +38,8 @@ function invoke(
     stdout: { write: (chunk: string) => ((out += chunk), true) },
     stderr: { write: (chunk: string) => (err += chunk) },
     readStdin: () => Buffer.from(stdin),
+    readFile: (name: string | Buffer) => fs.readFileSync(name),
+    isStandardInput: () => false,
     exitCode: 0,
     exit: (status?: number) => {
       host.exitCode = status ?? host.exitCode;

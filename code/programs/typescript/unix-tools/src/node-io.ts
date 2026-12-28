@@ -6,7 +6,7 @@
  * @module node-io
  */
 
-import { existsSync, fstatSync, readFileSync, readSync, realpathSync } from "node:fs";
+import { existsSync, fstatSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createNodeFs } from "./node-safe-fs.js";
 import type { SplitIo } from "./split.js";
@@ -129,7 +129,25 @@ export function runAsProgram(
 }
 
 /** The parts of `process` that become a `ToolHost`. */
-export type HostProcess = Omit<ToolHost, "readStdin" | "readDevStdin" | "after" | "every">;
+export type HostProcess = Omit<
+  ToolHost,
+  "readStdin" | "readDevStdin" | "readFile" | "isStandardInput" | "after" | "every"
+>;
+
+/**
+ * Is `path` the file that descriptor 0 has open? Asked of the two files'
+ * identity (device and inode), so no spelling gets past it. A path that
+ * cannot be asked about cannot be read either.
+ */
+function sameAsStdin(path: string): boolean {
+  try {
+    const named = statSync(path, { bigint: true });
+    const input = fstatSync(0, { bigint: true });
+    return named.dev === input.dev && named.ino === input.ino;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * A `ToolHost` over a process. The streams are getters because merely asking
@@ -137,7 +155,8 @@ export type HostProcess = Omit<ToolHost, "readStdin" | "readDevStdin" | "after" 
  */
 export function createToolHost(
   host: HostProcess,
-  read: (path: 0 | "/dev/stdin") => Buffer = (path) => readFileSync(path),
+  read: (path: 0 | string | Buffer) => Buffer = (path) => readFileSync(path),
+  isStandardInput: (path: string) => boolean = sameAsStdin,
 ): ToolHost {
   return Object.freeze({
     get argv() { return host.argv; },
@@ -151,6 +170,8 @@ export function createToolHost(
     cwd: () => host.cwd(),
     readStdin: () => read(0),
     readDevStdin: () => read("/dev/stdin"),
+    readFile: (path: string | Buffer) => read(path),
+    isStandardInput,
     getgroups: host.getgroups && (() => host.getgroups!()),
     on: (event: "SIGINT", listener: () => void) => host.on(event, listener),
     exit: (status?: number) => host.exit(status),

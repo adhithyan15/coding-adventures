@@ -9,6 +9,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { ToolHost } from "../src/tool-io.js";
@@ -113,6 +114,8 @@ function fake(tool: string, args: string[], options: Options = {}) {
     stdin: { isTTY: options.tty },
     readStdin: options.read ?? stdin,
     readDevStdin: stdin,
+    readFile: (name) => fs.readFileSync(name),
+    isStandardInput: () => false,
     getgroups: () => [0],
     on: (_, listener) => seen.signals.push(listener),
     after: (ms, then) => {
@@ -686,6 +689,22 @@ describe("createToolHost and runAsTool", () => {
     expect(() => tool.exit(3)).toThrow(Exited);
     expect(calls).toEqual(["SIGINT", 3]);
     await new Promise<void>((done) => tool.after(0, done));
+  });
+
+  it("reads a file by its path, given as text or bytes", () => {
+    const tool = createToolHost(process_(["node", "x"]).host, (from) => Buffer.from(String(from)));
+    expect([String(tool.readFile("a")), String(tool.readFile(Buffer.from("b")))]).toEqual(["a", "b"]);
+    const real = createToolHost(process_(["node", "x"]).host);
+    const self = fileURLToPath(new URL("yes.ts", src));
+    expect(real.readFile(self)).toEqual(fs.readFileSync(self));
+  });
+
+  // Whatever this process has as descriptor 0, /dev/stdin names it.
+  it.skipIf(!fs.existsSync("/dev/stdin"))("knows standard input by identity, not by name", () => {
+    const tool = createToolHost(process_(["node", "x"]).host);
+    expect(tool.isStandardInput("/dev/stdin")).toBe(true);
+    expect(tool.isStandardInput(fileURLToPath(new URL("yes.ts", src)))).toBe(false);
+    expect(tool.isStandardInput("/no/such/file")).toBe(false);
   });
 
   it("runs the tool only when its module is the program", () => {

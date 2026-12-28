@@ -26,7 +26,9 @@
  * `-` is what hashing standard input writes, so `-c` reads standard input for
  * it. It never opens a file called `-` (which would let a planted `./-` say
  * `-: OK`). When the list itself came from standard input there is nothing
- * else to read, and, as in GNU, such a line is badly formatted.
+ * else to read, and, as in GNU, such a line is badly formatted. That holds
+ * however the list was spelt: GNU knows only `-`, and with `-c /dev/stdin`
+ * hashes the used-up stream, so a line holding the digest of nothing is OK.
  *
  * === What is said ===
  *
@@ -38,12 +40,13 @@
  * | err    | `tool: name: reason` (cannot read)       | never, as in GNU    |
  * | err    | `tool: WARNING: N ...` (three summaries) | --status            |
  *
+ * This module opens nothing itself: the consumer hands it the reader
+ * (`EntrySource.readFile`), so it has no authority it was not given.
+ *
  * @module checksum-check
  */
 
 import { isUtf8 } from "node:buffer";
-import * as fs from "node:fs";
-
 import { reportBytes, shownBytes } from "./checksum-names.js";
 import { printable, type ToolHost } from "./tool-io.js";
 
@@ -66,10 +69,12 @@ export interface CheckOptions {
 
 /** What the files an entry names are read from. */
 export interface EntrySource {
+  /** All of the file with exactly these name bytes, or a thrown error. */
+  readFile: (name: Buffer) => Buffer;
   /**
    * Standard input, for an entry named `-`: null from it means the read
    * failed (and has been reported). Without it, such a line is badly
-   * formatted: the list itself was standard input.
+   * formatted: a list was read from standard input.
    */
   readInput?: () => Buffer | null;
   /** Whether a path's bytes reach the filesystem as they are. */
@@ -77,6 +82,14 @@ export interface EntrySource {
 }
 
 export type CheckIo = Pick<ToolHost, "stdout" | "stderr">;
+
+/**
+ * The usual names of standard input. `ToolHost.isStandardInput` finds any
+ * spelling by identity; these hold even where identity cannot be asked.
+ */
+export function isInputSpelling(path: string): boolean {
+  return /^\/(dev\/stdin|dev\/fd\/0|proc\/self\/fd\/0)$/.test(path);
+}
 
 /** The words for the errors a listed file is likely to give. */
 const REASONS: Record<string, string> = {
@@ -110,7 +123,7 @@ export function checkList(
   options: CheckOptions,
   io: CheckIo,
   listName: string,
-  source: EntrySource = {},
+  source: EntrySource,
 ): boolean {
   const { tool } = kind;
   const { quiet, statusOnly, strict, warn } = options;
@@ -135,7 +148,7 @@ export function checkList(
       reason = "name is not valid UTF-8";
     } else {
       try {
-        return fs.readFileSync(name);
+        return source.readFile(name);
       } catch (err: unknown) {
         const { code, message } = err as NodeJS.ErrnoException;
         reason = REASONS[code ?? ""] ?? printable(message);

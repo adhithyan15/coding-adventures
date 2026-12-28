@@ -51,7 +51,7 @@ import { fileURLToPath } from "node:url";
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import { listName as nameInList, readName } from "./checksum-names.js";
-import { checkList, type CheckIo, type Checksum, type EntrySource } from "./checksum-check.js";
+import { checkList, isInputSpelling, type CheckIo, type Checksum, type EntrySource } from "./checksum-check.js";
 import { asByteString, asBytes, printable, readStandardInput, type ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
@@ -173,8 +173,8 @@ const MD5_LIST: Checksum = {
  * @param strict       - Fail on improperly formatted lines.
  * @param warn         - Warn about improperly formatted lines.
  * @param listName     - What to call the list if it has no checksum in it.
- * @param source       - Where an entry named `-` reads from, and whether
- *                       paths are bytes. The defaults refuse both.
+ * @param source       - How listed files are read, where an entry named `-`
+ *                       reads from, and whether paths are bytes.
  * @returns True if every listed file was read and matched.
  */
 export function verifyChecksums(
@@ -185,7 +185,7 @@ export function verifyChecksums(
   warn: boolean,
   io: CheckIo,
   listName: string = "'standard input'",
-  source: EntrySource = {}
+  source: EntrySource
 ): boolean {
   const options = { quiet, statusOnly, strict, warn };
   return checkList(MD5_LIST, checkContent, options, io, listName, source);
@@ -244,7 +244,13 @@ export function run(host: ToolHost): void {
   if (checkMode) {
     // Verification mode.
     let allOk = true;
+    // Once a list has come from standard input, there is nothing left of it
+    // for an entry named `-`, in that list or a later one.
+    let inputWasList = false;
     for (const file of files) {
+      if (file === "-" || isInputSpelling(file) || host.isStandardInput(file)) {
+        inputWasList = true;
+      }
       let content: string;
       if (file === "-") {
         const input = readStandardInput("md5sum", host, asByteString);
@@ -252,7 +258,7 @@ export function run(host: ToolHost): void {
         content = input;
       } else {
         try {
-          content = fs.readFileSync(file, "latin1");
+          content = asByteString(host.readFile(file));
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : String(err);
           host.stderr.write(`md5sum: ${printable(`${file}: ${message}`)}\n`);
@@ -262,10 +268,11 @@ export function run(host: ToolHost): void {
       }
 
       const name = file === "-" ? undefined : file;
-      // An entry named `-` reads standard input, unless the list did.
+      // An entry named `-` reads standard input, unless a list did.
       const source: EntrySource = {
+        readFile: (entry) => host.readFile(entry),
         readInput:
-          file === "-" ? undefined : () => readStandardInput("md5sum", host, asBytes),
+          inputWasList ? undefined : () => readStandardInput("md5sum", host, asBytes),
         bytePaths: host.platform !== "win32",
       };
       if (!verifyChecksums(content, quiet, statusOnly, strict, warn, host, name, source)) {
