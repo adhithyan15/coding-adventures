@@ -8,7 +8,8 @@ package pilotgate
 //	  1   a marker that does not parse, in either tree
 //	  2   (nothing: the packages to run are the union of both trees' markers)
 //	  3   a state moving more than one step; a marker removed from a state
-//	      other than shadow, or together with changes to its package
+//	      other than shadow, or together with changes to its package; a move
+//	      to retired, which nothing can yet prove safe (see [retireRule])
 //	  4   retired with a BUILD file; any other state without one
 //	  5   a marker whose directory cannot be planned
 //	  6   ci.yml not wiring the pilot's job into "CI gate"
@@ -184,6 +185,7 @@ func Validate(in Input) (Validation, error) {
 				}
 			}
 		}
+		retireRule(&v, p)
 		buildRule(&v, name, dir, effective.State, headFiles)
 		if inBase {
 			// A marker that head removes has no floors there, so a marker
@@ -194,6 +196,21 @@ func Validate(in Input) (Validation, error) {
 		v.Packages = append(v.Packages, p)
 	}
 	return v, nil
+}
+
+// retireRule refuses every move to retired.
+//
+// Section 8.1 allows that move only after 20 consecutive clean comparisons on
+// each host over at least 7 days, checked by a job, `kiln-pilot-history`, that
+// does not exist yet.  Without it the gate has no evidence either way, and a
+// check that cannot run must not read as passed.  The change that adds the
+// job replaces this rule with its verdict.  Because this binary is built from
+// the base commit, that change has to merge before the one that retires a
+// package.  A package already retired at base is not moving, and passes.
+func retireRule(v *Validation, p PackagePlan) {
+	if p.State == Retired && p.PreviousState != Retired {
+		v.fail("retire-unproven", p.Name+" cannot move to retired: nothing here can show the clean comparisons section 8.1 requires")
+	}
 }
 
 // floorRule is rule 10: an evidence floor a marker raised stays raised.  The

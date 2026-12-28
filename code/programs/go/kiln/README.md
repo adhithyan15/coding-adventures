@@ -314,11 +314,17 @@ to the plugin or to the test library therefore does not judge itself.
 `code/kiln/owners/<language>/<name>.json` marks a package:
 
 ```json
-{"schema":"kiln-owner/1","package":"typescript/lz77","state":"shadow",
+{"schema":"kiln-owner/1","package":"typescript/lz77","state":"native",
  "required_actions":["install","install:test-bootstrap","dep:test-bootstrap","build",
   "install:pbt","dep:pbt","install:fuzz","dep:fuzz","property","fuzz","bounds","unit"],
  "removed_actions":[]}
 ```
+
+The states are `shadow` (the build tool decides, Kiln also runs), `native`
+(Kiln decides, `BUILD` still runs beside it) and `retired` (no `BUILD`, Kiln
+only). A change moves one step. For now `validate` refuses every move to
+`retired` (`retire-unproven`): the job that counts the clean comparisons
+section 8.1 requires, `kiln-pilot-history`, is not built yet.
 
 A marker may also list `retired_tests`: declared test names that need no block
 in the package's Warrant contract, for removing a block in two changes (KILN22

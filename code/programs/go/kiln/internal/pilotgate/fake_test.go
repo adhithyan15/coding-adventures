@@ -73,7 +73,7 @@ var loaded tree
 func repository(t testing.TB) tree {
 	t.Helper()
 	if loaded != nil {
-		return loaded.clone()
+		return asShadow(loaded)
 	}
 	out := tree{}
 	for _, root := range []string{lz77, "code/packages/typescript/test-bootstrap", "code/packages/typescript/pbt",
@@ -106,7 +106,27 @@ func repository(t testing.TB) tree {
 		}
 	}
 	loaded = out
-	return loaded.clone()
+	return asShadow(loaded)
+}
+
+// asShadow is a copy whose lz77 marker says shadow, whatever the repository's
+// says today, so that a test of a state move states both ends of it.  The
+// repository's own marker is checked by [TestTheRepositoryValidates].
+func asShadow(files tree) tree {
+	out := files.clone()
+	out[markerAt] = strings.Replace(out[markerAt], `"state":"`+repositoryState+`"`, `"state":"shadow"`, 1)
+	return out
+}
+
+// repositoryState is where lz77 stands on the ladder of section 8.1.
+const repositoryState = Native
+
+// asCommitted is the repository with its own marker.
+func asCommitted(t testing.TB) tree {
+	t.Helper()
+	out := repository(t)
+	out.edit(t, markerAt, `"state":"shadow"`, `"state":"`+repositoryState+`"`)
+	return out
 }
 
 func input(head, base tree, changed ...string) Input {

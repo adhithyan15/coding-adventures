@@ -1,4 +1,4 @@
-{"schema":"kiln-owner/1","package":"typescript/lz77","state":"shadow",
+{"schema":"kiln-owner/1","package":"typescript/lz77","state":"native",
  "required_actions":["install","install:test-bootstrap","dep:test-bootstrap","build",
   "install:pbt","dep:pbt","install:fuzz","dep:fuzz","property","fuzz","bounds","unit"],
  "removed_actions":[]}

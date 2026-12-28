@@ -1108,6 +1108,8 @@ request:
    its own gate does not run, or drop one silently.
 3. States move one step per pull request. Removing a marker is its own change,
    and is refused for a package with a `property` or `fuzz` action (rule 12).
+   A move to `retired` is refused (`retire-unproven`) until the job of §8.1
+   exists (§11, slice 5a).
 4. `retired` with a `BUILD*` file fails. Any other state without one fails.
 5. A marker naming a directory with no `package.json`, or a package with no
    replayable declarations, fails as stale.
@@ -1728,6 +1730,39 @@ tool no longer discovers lz77 and its validators pass.
 fails; a marker for a missing package fails; removing the Kiln job fails;
 `shadow → retired` in one step fails; 19 clean runs, or one unresolved finding,
 fails `kiln-pilot-history`; a release of a retired package is refused.
+
+#### Slice 5a as built
+
+lz77's marker says `native`; `BUILD` stays and the gate compares the two as
+before. The gate needed no change for the state itself (§9.1).
+
+- **Orphan validator.** The build tool's repository scan drops only
+  `ORPHAN_PACKAGE_ROOT_UNLISTED`, and only for a root whose marker is a regular
+  file, names that package and says `retired`, with no repeated field. An empty
+  `BUILD`, any other marker and any read failure stay refused. The shared
+  snapshot contract of
+  [spec 12](12-build-system.md) is unchanged, so its fixtures are too.
+- **`npm_lockfiles.py`.** A package with a marker, whatever it says, needs a
+  lockfile if it has a `package.json`.
+- **`publish.yml`.** `parse-tag` refuses before anything is built. It reads the
+  marker both at the released commit and on `main`: an older commit still has
+  its `BUILD`, and `main` says the package has moved on. It accepts only no
+  marker, `shadow` or `native`. As §5.4 says of the rest of that workflow, the
+  step is content of the tagged commit; reading `main` adds nothing against a
+  commit whose workflow removed the step.
+- **No move to `retired` yet (divergence from §8.1).**
+  `kiln-pilot-history` is not built, so nothing can show the 20 clean
+  comparisons. `kiln pilot validate` refuses every move to `retired`
+  (`retire-unproven`) until it is.
+
+**What 5b therefore owes, in order**, because the validator is built from base:
+
+1. A pull request that adds `kiln-pilot-history` and replaces the
+   `retire-unproven` rule with its verdict.
+2. The retirement: delete `BUILD` and tombstone `@file:BUILD` (lz77 declares
+   it, so deleting it alone fails `declared-file-missing`), move the marker to
+   `retired`, remove the `ci-package-durations.json` entry, and show the build
+   tool's change detection behaves (§8.3).
 
 ### Slice 6: records, then skips
 

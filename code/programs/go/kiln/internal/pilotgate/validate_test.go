@@ -29,17 +29,63 @@ func refused(t *testing.T, v Validation, code, detail string) {
 }
 
 func TestTheRepositoryValidates(t *testing.T) {
-	v := validate(t, repository(t), repository(t))
+	v := validate(t, asCommitted(t), asCommitted(t))
 	if len(v.Failures) != 0 || len(v.Packages) != 1 {
 		t.Fatalf("%+v", v)
 	}
 	p := v.Packages[0]
-	if p.Name != "typescript/lz77" || p.State != Shadow || p.PreviousState != Shadow || len(p.Required) == 0 {
+	if p.Name != "typescript/lz77" || p.State != Native || p.PreviousState != Native || len(p.Required) == 0 {
 		t.Fatalf("%+v", p)
 	}
 	if v.EngineChanged {
 		t.Error("an empty change is not an engine change")
 	}
+}
+
+// The moves that stay open: one step forward to native, and one back.
+func TestTheStepBetweenShadowAndNative(t *testing.T) {
+	for _, c := range []struct {
+		head, base tree
+		from, to   string
+	}{
+		{asCommitted(t), repository(t), Shadow, Native},
+		{repository(t), asCommitted(t), Native, Shadow},
+	} {
+		v := validate(t, c.head, c.base, markerAt)
+		if len(v.Failures) != 0 || v.Packages[0].PreviousState != c.from || v.Packages[0].State != c.to || !v.EngineChanged {
+			t.Fatalf("%s to %s: %+v", c.from, c.to, v)
+		}
+	}
+}
+
+// KILN22 section 11, slice 5: the controls of a native package.
+func TestNativeAndRetiredControls(t *testing.T) {
+	retired := func(tr tree) {
+		tr.edit(t, markerAt, `"state":"native"`, `"state":"retired"`)
+		// BUILD is a declared file, so deleting it also takes a tombstone.
+		delete(tr, lz77+"/BUILD")
+		shard(t, tr, map[string]any{"key": "@file:BUILD", "previous": state(t, tr).Heads["@file:BUILD"], "value": nil})
+	}
+	// native keeps its BUILD file.
+	head := asCommitted(t)
+	delete(head, lz77+"/BUILD")
+	refused(t, validate(t, head, asCommitted(t)), "build-missing", "native")
+	// Without the history job, even the one-step move to retired is refused,
+	// and it is the only thing refused about an otherwise well-formed one.
+	head = asCommitted(t)
+	retired(head)
+	v := validate(t, head, asCommitted(t))
+	if codes(v.Failures) != "retire-unproven" {
+		t.Fatal(v.Failures)
+	}
+	// A package that was already retired at base is not moving.
+	if v := validate(t, head, head.clone()); len(v.Failures) != 0 {
+		t.Fatal(v.Failures)
+	}
+	// shadow to retired in one step.
+	v = validate(t, head, repository(t))
+	refused(t, v, "state-jump", "shadow to retired")
+	refused(t, v, "retire-unproven", "")
 }
 
 // Rule 2: a marker added by the change is planned by the change's own gate.
