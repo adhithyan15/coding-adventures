@@ -6,8 +6,12 @@
 //! Output: /tmp/adhithya_barcode.png
 
 fn main() {
-    let scene = code39::layout_code39("ADHITHYA", &code39::PaintBarcode1DOptions::default())
-        .expect("ADHITHYA should be valid Code 39 input");
+    let scene = code39::layout_code39(
+        "ADHITHYA",
+        &code39::PaintBarcode1DOptions::default(),
+        None,
+    )
+    .expect("ADHITHYA should be valid Code 39 input");
 
     println!("Scene: {}×{} pixels", scene.width, scene.height);
     println!("Instructions: {} paint commands", scene.instructions.len());

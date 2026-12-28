@@ -6,7 +6,7 @@
 // Platform-conditional: the Apple/GPU backend code is inactive on non-Apple targets; allow the resulting dead_code/unused lints only where it does not build in.
 #![cfg_attr(not(target_vendor = "apple"), allow(dead_code, unused_imports))]
 
-pub const VERSION: &str = "0.1.0";
+pub const VERSION: &str = "0.2.0";
 
 use barcode_layout_1d::{
     layout_barcode_1d, Barcode1DRenderConfig, Barcode1DRun, Barcode1DRunColor,
@@ -16,7 +16,8 @@ use paint_instructions::PaintScene;
 pub use barcode_layout_1d::{
     Barcode1DLayout as Layout, Barcode1DRenderConfig as RenderConfig, Barcode1DRun as BarcodeRun,
     Barcode1DRunColor as RunColor, Barcode1DRunRole, Barcode1DSymbolDescriptor,
-    Barcode1DSymbolLayout, Barcode1DSymbolRole, PaintBarcode1DOptions,
+    Barcode1DSymbolLayout, Barcode1DSymbolRole, FontStackLabelShaper, LabelShaper,
+    PaintBarcode1DOptions,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -188,7 +189,16 @@ pub fn expand_code39_runs(data: &str) -> Result<Vec<Barcode1DRun>, String> {
     Ok(runs)
 }
 
-pub fn layout_code39(data: &str, options: &PaintBarcode1DOptions) -> Result<PaintScene, String> {
+/// Lay out the symbol as a paint scene.
+///
+/// `label_shaper` measures the human-readable text and is only consulted when
+/// `options.render_config.include_human_readable_text` is set. There is no
+/// built-in backend: pass `None` for bars only.
+pub fn layout_code39(
+    data: &str,
+    options: &PaintBarcode1DOptions,
+    label_shaper: Option<&dyn LabelShaper>,
+) -> Result<PaintScene, String> {
     let normalized = normalize_code39(data)?;
     let runs = expand_code39_runs(&normalized)?;
     let mut layout_options = options.clone();
@@ -212,17 +222,19 @@ pub fn layout_code39(data: &str, options: &PaintBarcode1DOptions) -> Result<Pain
         .metadata
         .insert("encodedText".to_string(), normalized.clone());
 
-    layout_barcode_1d(&runs, &layout_options)
+    Ok(layout_barcode_1d(&runs, &layout_options, label_shaper)?)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use barcode_layout_1d::{LabelTextError, ShapedLabel};
     use paint_instructions::PaintInstruction;
+    use text_interfaces::{FontResolutionError, Glyph, ShapedRun, ShapedText};
 
     #[test]
     fn version_and_encode() {
-        assert_eq!(VERSION, "0.1.0");
+        assert_eq!(VERSION, "0.2.0");
         let encoded = encode_code39_char("A").unwrap();
         assert_eq!(encoded.pattern, "WNNNNWNNW");
     }
@@ -234,7 +246,7 @@ mod tests {
         assert_eq!(runs[0].role, Barcode1DRunRole::Start);
         assert_eq!(runs[10].role, Barcode1DRunRole::Data);
 
-        let scene = layout_code39("A", &PaintBarcode1DOptions::default()).unwrap();
+        let scene = layout_code39("A", &PaintBarcode1DOptions::default(), None).unwrap();
         assert_eq!(
             scene
                 .metadata
@@ -259,12 +271,53 @@ mod tests {
         assert_eq!(config.bar_height, 120.0);
     }
 
-    #[test]
-    #[cfg(any(target_os = "linux", target_os = "windows", target_vendor = "apple"))]
-    fn human_readable_text_emits_glyph_runs_when_enabled() {
+    /// Stands where the application would inject a native text backend: one
+    /// glyph per character, or a refusal.
+    struct FakeLabelShaper {
+        refuse: bool,
+    }
+
+    impl LabelShaper for FakeLabelShaper {
+        fn shape_label(&self, text: &str, _: f64) -> Result<ShapedLabel, LabelTextError> {
+            if self.refuse {
+                return Err(LabelTextError::FontResolution(
+                    FontResolutionError::NoFamilyFound,
+                ));
+            }
+            Ok(ShapedLabel {
+                ascent: 12.0,
+                line_height: 16.0,
+                text: ShapedText {
+                    runs: vec![ShapedRun {
+                        glyphs: text
+                            .chars()
+                            .map(|ch| Glyph {
+                                glyph_id: ch as u32,
+                                cluster: 0,
+                                x_advance: 10.0,
+                                y_advance: 0.0,
+                                x_offset: 0.0,
+                                y_offset: 0.0,
+                            })
+                            .collect(),
+                        x_advance_total: 10.0 * text.chars().count() as f32,
+                        font_ref: "fake:sans".to_string(),
+                    }],
+                },
+            })
+        }
+    }
+
+    fn text_enabled() -> PaintBarcode1DOptions {
         let mut options = PaintBarcode1DOptions::default();
         options.render_config.include_human_readable_text = true;
-        let scene = layout_code39("OK", &options).unwrap();
+        options
+    }
+
+    #[test]
+    fn human_readable_text_emits_glyph_runs_when_enabled() {
+        let shaper = FakeLabelShaper { refuse: false };
+        let scene = layout_code39("OK", &text_enabled(), Some(&shaper)).unwrap();
         assert!(scene
             .instructions
             .iter()
@@ -278,39 +331,13 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "windows")]
     #[test]
-    fn human_readable_text_renders_to_direct2d_pixels() {
-        let mut options = PaintBarcode1DOptions::default();
-        options.render_config.include_human_readable_text = true;
-        let scene = layout_code39("OK", &options).unwrap();
-        let bar_height = options.render_config.bar_height as usize;
+    fn a_refusing_or_missing_text_backend_is_an_error() {
+        let refusing = FakeLabelShaper { refuse: true };
+        let error = layout_code39("OK", &text_enabled(), Some(&refusing)).unwrap_err();
+        assert!(error.contains("font resolution failed"));
 
-        let pixels = paint_vm_direct2d::render(&scene);
-        let label_dark_pixels = pixels
-            .data
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .enumerate()
-            .filter(|(index, px)| {
-                let y = index / pixels.width as usize;
-                y >= bar_height && px[0] < 64 && px[1] < 64 && px[2] < 64 && px[3] > 0
-            })
-            .count();
-
-        assert!(
-            label_dark_pixels > 20,
-            "expected visible text pixels below the bars"
-        );
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_vendor = "apple")))]
-    #[test]
-    fn human_readable_text_waits_for_platform_text_backend() {
-        let mut options = PaintBarcode1DOptions::default();
-        options.render_config.include_human_readable_text = true;
-        let error = layout_code39("OK", &options).unwrap_err();
-        assert!(error.contains("font resolution failed") || error.contains("LoadFailed"));
+        let error = layout_code39("OK", &text_enabled(), None).unwrap_err();
+        assert!(error.contains("label shaper"));
     }
 }

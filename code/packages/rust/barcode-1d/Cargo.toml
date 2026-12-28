@@ -1,6 +1,6 @@
 [package]
 name = "barcode-1d"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "High-level Rust pipeline for 1D barcodes: symbology -> PaintScene -> native Paint VM -> PNG"
 
@@ -25,3 +25,6 @@ paint-vm-direct2d = { path = "../paint-vm-direct2d" }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies]
 paint-vm-cairo = { path = "../paint-vm-cairo" }
+
+[dev-dependencies]
+text-native = { path = "../text-native" }

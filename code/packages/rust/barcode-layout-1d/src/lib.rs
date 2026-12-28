@@ -15,11 +15,30 @@
 //!   -> PixelContainer
 //!   -> paint-codec-png
 //! ```
+//!
+//! ## Text is injected, never built here
+//!
+//! Drawing the bars is pure arithmetic. Drawing the digits *under* the bars is
+//! not: somebody has to find a font and measure it, and on a desktop that means
+//! CoreText, DirectWrite or Cairo -- host libraries this crate must not reach on
+//! its own (and which do not exist at all on `wasm32-unknown-unknown`).
+//!
+//! So the crate asks for the one thing it needs, a [`LabelShaper`], as a
+//! parameter of [`layout_barcode_1d`]:
+//!
+//! ```text
+//! application boundary                         this crate
+//! --------------------                         ----------
+//! NativeResolver --+
+//! NativeMetrics  --+-> FontStackLabelShaper --> Option<&dyn LabelShaper>
+//! NativeShaper   --+
+//! (or a fake, or a web canvas, or `None` for bars only)
+//! ```
+//!
+//! There is no default. Asking for text while passing `None` is a typed error,
+//! not a quiet fallback.
 
-// Platform-conditional: code for the non-native platform is intentionally inactive; allow the resulting dead_code/unused lints only where it does not compile in.
-#![cfg_attr(not(target_vendor = "apple"), allow(clippy::let_unit_value))]
-
-pub const VERSION: &str = "0.1.0";
+pub const VERSION: &str = "0.2.0";
 
 use paint_instructions::{
     GlyphPosition, PaintBase, PaintGlyphRun, PaintInstruction, PaintRect, PaintScene,
@@ -27,9 +46,8 @@ use paint_instructions::{
 use std::collections::HashMap;
 use text_interfaces::{
     FontMetrics, FontQuery, FontResolutionError, FontResolver, FontStretch, FontStyle, FontWeight,
-    ShapeOptions, TextShaper,
+    ShapeOptions, ShapedText, ShapingError, TextShaper,
 };
-use text_native::{NativeMetrics, NativeResolver, NativeShaper};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Barcode1DRunColor {
@@ -222,6 +240,10 @@ const MAX_METADATA_VALUE_SCALARS: usize = 4_096;
 const MAX_METADATA_UTF8_BYTES: usize = 65_536;
 const MAX_RENDER_DIMENSION: u32 = 8_192;
 const MAX_COLOR_SCALARS: usize = 128;
+/// Upper bound on the glyphs accepted back from an injected shaper for one
+/// label. A label holds at most `MAX_LABEL_SCALARS` characters; four glyphs per
+/// character is generous even for scripts that decompose.
+const MAX_LABEL_GLYPHS: usize = 4 * MAX_LABEL_SCALARS;
 
 fn validate_source_v1(label: &str, source_index: isize) -> Result<(), String> {
     if label.chars().count() > MAX_LABEL_SCALARS
@@ -882,16 +904,166 @@ fn default_text_family() -> &'static str {
     "sans-serif"
 }
 
-fn compute_text_line_height(
-    metrics: &NativeMetrics,
-    handle: &text_native::NativeHandle,
-    size: f64,
-) -> f64 {
-    let upem = metrics.units_per_em(handle).max(1) as f64;
-    let ascent = metrics.ascent(handle) as f64 * size / upem;
-    let descent = metrics.descent(handle) as f64 * size / upem;
-    let gap = metrics.line_gap(handle) as f64 * size / upem;
-    (ascent + descent + gap).max(size)
+// ---------------------------------------------------------------------------
+// The text seam
+// ---------------------------------------------------------------------------
+
+/// Everything this crate needs to know about one shaped label.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShapedLabel {
+    /// Distance from the top of the line down to the baseline, in pixels.
+    pub ascent: f64,
+    /// Full height of the line (ascent + descent + gap), in pixels.
+    pub line_height: f64,
+    /// The positioned glyphs, segmented by the font that produced them.
+    pub text: ShapedText,
+}
+
+/// Why an injected text backend could not produce a label.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LabelTextError {
+    /// No usable font: the resolver refused or failed.
+    FontResolution(FontResolutionError),
+    /// A font was found but the string could not be shaped with it.
+    Shaping(ShapingError),
+}
+
+impl std::fmt::Display for LabelTextError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::FontResolution(error) => {
+                write!(f, "human-readable text font resolution failed: {error}")
+            }
+            Self::Shaping(error) => write!(f, "human-readable text shaping failed: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for LabelTextError {}
+
+/// The one text capability barcode layout asks for: "measure and shape this
+/// short label at this size".
+///
+/// It is deliberately narrower than the `text-interfaces` trio (and free of
+/// their associated `Handle` type), so a symbology crate can pass it along as a
+/// plain `&dyn LabelShaper` without becoming generic over a font backend.
+pub trait LabelShaper {
+    /// Shape `text` at `font_size` pixels, or say why it cannot be done.
+    fn shape_label(&self, text: &str, font_size: f64) -> Result<ShapedLabel, LabelTextError>;
+}
+
+/// Adapts any matching resolver / metrics / shaper triple to [`LabelShaper`].
+///
+/// The three borrowed parts must agree on the font `Handle` type, so the
+/// compiler rejects, say, a CoreText resolver paired with a Cairo shaper. The
+/// application builds the concrete parts and lends them here.
+pub struct FontStackLabelShaper<'a, R, M, S> {
+    resolver: &'a R,
+    metrics: &'a M,
+    shaper: &'a S,
+}
+
+impl<'a, R, M, S> FontStackLabelShaper<'a, R, M, S>
+where
+    R: FontResolver,
+    M: FontMetrics<Handle = R::Handle>,
+    S: TextShaper<Handle = R::Handle>,
+{
+    pub fn new(resolver: &'a R, metrics: &'a M, shaper: &'a S) -> Self {
+        Self {
+            resolver,
+            metrics,
+            shaper,
+        }
+    }
+}
+
+impl<R, M, S> LabelShaper for FontStackLabelShaper<'_, R, M, S>
+where
+    R: FontResolver,
+    M: FontMetrics<Handle = R::Handle>,
+    S: TextShaper<Handle = R::Handle>,
+{
+    fn shape_label(&self, text: &str, font_size: f64) -> Result<ShapedLabel, LabelTextError> {
+        let handle = self
+            .resolver
+            .resolve(&FontQuery {
+                family_names: vec![default_text_family().to_string()],
+                weight: FontWeight::REGULAR,
+                style: FontStyle::Normal,
+                stretch: FontStretch::Normal,
+            })
+            .map_err(LabelTextError::FontResolution)?;
+        let shaped = self
+            .shaper
+            .shape(text, &handle, font_size as f32, &ShapeOptions::default())
+            .map_err(LabelTextError::Shaping)?;
+
+        // Font metrics are in "design units"; one em of them maps to
+        // `font_size` pixels.
+        let upem = self.metrics.units_per_em(&handle).max(1) as f64;
+        let to_px = |units: i32| units as f64 * font_size / upem;
+        let ascent = to_px(self.metrics.ascent(&handle));
+        let line_height =
+            (ascent + to_px(self.metrics.descent(&handle)) + to_px(self.metrics.line_gap(&handle)))
+                .max(font_size);
+
+        Ok(ShapedLabel {
+            ascent,
+            line_height,
+            text: shaped,
+        })
+    }
+}
+
+/// Why [`layout_barcode_1d`] refused.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Barcode1DError {
+    /// The runs, symbols or render configuration are not acceptable.
+    Invalid(String),
+    /// Text was requested but the caller injected no [`LabelShaper`].
+    MissingLabelShaper,
+    /// The label is longer than the bound, so it was never shaped.
+    LabelTooLong,
+    /// The injected text backend refused or failed.
+    Text(LabelTextError),
+    /// The injected text backend answered with unusable numbers or far too
+    /// many glyphs.
+    InvalidTextMeasurement,
+}
+
+impl std::fmt::Display for Barcode1DError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Invalid(message) => f.write_str(message),
+            Self::MissingLabelShaper => {
+                f.write_str("include_human_readable_text requires a label shaper to be provided")
+            }
+            Self::LabelTooLong => write!(
+                f,
+                "human_readable_text must be at most {MAX_LABEL_SCALARS} characters"
+            ),
+            Self::Text(error) => error.fmt(f),
+            Self::InvalidTextMeasurement => {
+                f.write_str("human-readable text measurement was out of bounds")
+            }
+        }
+    }
+}
+
+impl std::error::Error for Barcode1DError {}
+
+impl From<String> for Barcode1DError {
+    fn from(message: String) -> Self {
+        Self::Invalid(message)
+    }
+}
+
+/// The symbology crates report `String` errors; this lets them use `?`.
+impl From<Barcode1DError> for String {
+    fn from(error: Barcode1DError) -> Self {
+        error.to_string()
+    }
 }
 
 fn build_human_readable_text_instructions(
@@ -899,44 +1071,45 @@ fn build_human_readable_text_instructions(
     bar_height: f64,
     text: &str,
     config: &Barcode1DRenderConfig,
-) -> Result<(Vec<PaintInstruction>, f64), String> {
+    label_shaper: Option<&dyn LabelShaper>,
+) -> Result<(Vec<PaintInstruction>, f64), Barcode1DError> {
     let text = text.trim();
     if text.is_empty() {
         return Ok((Vec::new(), 0.0));
     }
+    // The label often comes straight from user input, and shaping cost grows
+    // with length (CWE-400). `nth` stops as soon as the bound is crossed.
+    if text.chars().nth(MAX_LABEL_SCALARS).is_some() {
+        return Err(Barcode1DError::LabelTooLong);
+    }
 
-    let resolver = NativeResolver::new();
-    let metrics = NativeMetrics::new();
-    let shaper = NativeShaper::new();
-    let handle = resolver
-        .resolve(&FontQuery {
-            family_names: vec![default_text_family().to_string()],
-            weight: FontWeight::REGULAR,
-            style: FontStyle::Normal,
-            stretch: FontStretch::Normal,
-        })
-        .map_err(|err| format!("human-readable text font resolution failed: {err}"))?;
-    let shaped = shaper
-        .shape(
-            text,
-            &handle,
-            config.text_font_size as f32,
-            &ShapeOptions::default(),
-        )
-        .map_err(|err| format!("human-readable text shaping failed: {err}"))?;
+    let label = label_shaper
+        .ok_or(Barcode1DError::MissingLabelShaper)?
+        .shape_label(text, config.text_font_size)
+        .map_err(Barcode1DError::Text)?;
 
-    let text_width = shaped.total_advance() as f64;
-    let line_height = compute_text_line_height(&metrics, &handle, config.text_font_size);
-    let ascent = metrics.ascent(&handle) as f64 * config.text_font_size
-        / metrics.units_per_em(&handle).max(1) as f64;
+    // The shaper is injected, so its answer is checked before it becomes
+    // geometry: a bounded glyph count, and only finite coordinates.
+    let glyph_count: usize = label.text.runs.iter().map(|run| run.glyphs.len()).sum();
+    let text_width = label.text.total_advance() as f64;
+    let extra_height = config.text_margin + label.line_height;
+    if glyph_count > MAX_LABEL_GLYPHS
+        || !text_width.is_finite()
+        || !label.ascent.is_finite()
+        || !extra_height.is_finite()
+        || label.line_height < 0.0
+    {
+        return Err(Barcode1DError::InvalidTextMeasurement);
+    }
+
     let baseline_x = ((scene_width - text_width) / 2.0).max(0.0);
-    let baseline_y = bar_height + config.text_margin + ascent;
+    let baseline_y = bar_height + config.text_margin + label.ascent;
 
     let mut instructions = Vec::new();
     let mut line_pen_x = 0.0f64;
     let mut line_pen_y = 0.0f64;
 
-    for run in &shaped.runs {
+    for run in &label.text.runs {
         if run.glyphs.is_empty() {
             continue;
         }
@@ -945,10 +1118,15 @@ fn build_human_readable_text_instructions(
         let mut seg_pen_x = 0.0f64;
         let mut seg_pen_y = 0.0f64;
         for glyph in &run.glyphs {
+            let x = baseline_x + line_pen_x + seg_pen_x + glyph.x_offset as f64;
+            let y = baseline_y + line_pen_y + seg_pen_y + glyph.y_offset as f64;
+            if !x.is_finite() || !y.is_finite() {
+                return Err(Barcode1DError::InvalidTextMeasurement);
+            }
             positions.push(GlyphPosition {
                 glyph_id: glyph.glyph_id,
-                x: baseline_x + line_pen_x + seg_pen_x + glyph.x_offset as f64,
-                y: baseline_y + line_pen_y + seg_pen_y + glyph.y_offset as f64,
+                x,
+                y,
             });
             seg_pen_x += glyph.x_advance as f64;
             seg_pen_y += glyph.y_advance as f64;
@@ -970,13 +1148,19 @@ fn build_human_readable_text_instructions(
             .sum::<f64>();
     }
 
-    Ok((instructions, config.text_margin + line_height))
+    Ok((instructions, extra_height))
 }
 
+/// Lay out a run stream as a paint scene, optionally with its label.
+///
+/// `label_shaper` is consulted only when
+/// `options.render_config.include_human_readable_text` is set and the trimmed
+/// label is not empty. Bars-only callers pass `None`.
 pub fn layout_barcode_1d(
     runs: &[Barcode1DRun],
     options: &PaintBarcode1DOptions,
-) -> Result<PaintScene, String> {
+    label_shaper: Option<&dyn LabelShaper>,
+) -> Result<PaintScene, Barcode1DError> {
     validate_render_config(&options.render_config)?;
 
     let layout = compute_barcode_1d_layout(
@@ -1027,18 +1211,19 @@ pub fn layout_barcode_1d(
                 options.render_config.bar_height,
                 text,
                 &options.render_config,
+                label_shaper,
             )?,
             Barcode1DLayoutTarget::CanvasPaintVm => {
-                return Err(
+                return Err(Barcode1DError::Invalid(
                     "human-readable text for the canvas paint target is not wired yet; choose NativePaintVm or leave include_human_readable_text disabled"
                         .to_string(),
-                )
+                ))
             }
             Barcode1DLayoutTarget::DomPaintVm => {
-                return Err(
+                return Err(Barcode1DError::Invalid(
                     "human-readable text for the DOM paint target is not wired yet; choose NativePaintVm or leave include_human_readable_text disabled"
                         .to_string(),
-                )
+                ))
             }
         };
         instructions.extend(text_instructions);
@@ -1117,7 +1302,7 @@ mod tests {
 
     #[test]
     fn version_exists() {
-        assert_eq!(VERSION, "0.1.0");
+        assert_eq!(VERSION, "0.2.0");
     }
 
     #[test]
@@ -1203,7 +1388,7 @@ mod tests {
             label: Some("Demo barcode".to_string()),
             ..PaintBarcode1DOptions::default()
         };
-        let scene = layout_barcode_1d(&runs, &options).unwrap();
+        let scene = layout_barcode_1d(&runs, &options, None).unwrap();
 
         assert_eq!(scene.background, "#ffffff");
         assert_eq!(scene.instructions.len(), 2);
@@ -1223,10 +1408,121 @@ mod tests {
         );
     }
 
-    #[test]
-    #[cfg(any(target_os = "linux", target_os = "windows", target_vendor = "apple"))]
-    fn human_readable_text_emits_glyph_runs() {
-        let runs = runs_from_binary_pattern(
+    // -- A deterministic text stack -------------------------------------
+    //
+    // The fakes stand where a native backend would be injected. Every glyph is
+    // 10 px wide; the font has 1000 units per em with 800 up, 200 down.
+
+    use std::cell::Cell;
+    use text_interfaces::{Glyph, ShapedRun};
+
+    #[derive(Default)]
+    struct FakeResolver {
+        refuse: bool,
+        calls: Cell<usize>,
+    }
+
+    impl FontResolver for FakeResolver {
+        type Handle = ();
+
+        fn resolve(&self, _query: &FontQuery) -> Result<(), FontResolutionError> {
+            self.calls.set(self.calls.get() + 1);
+            if self.refuse {
+                Err(FontResolutionError::NoFamilyFound)
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    struct FakeMetrics;
+
+    impl FontMetrics for FakeMetrics {
+        type Handle = ();
+
+        fn units_per_em(&self, _: &()) -> u32 {
+            1000
+        }
+        fn ascent(&self, _: &()) -> i32 {
+            800
+        }
+        fn descent(&self, _: &()) -> i32 {
+            200
+        }
+        fn line_gap(&self, _: &()) -> i32 {
+            500
+        }
+        fn x_height(&self, _: &()) -> Option<i32> {
+            None
+        }
+        fn cap_height(&self, _: &()) -> Option<i32> {
+            None
+        }
+        fn family_name(&self, _: &()) -> String {
+            "fake".to_string()
+        }
+    }
+
+    #[derive(Default)]
+    struct FakeShaper {
+        fail: bool,
+        /// Advance of every glyph (0 means the default of 10).
+        advance: f32,
+        /// Vertical offset of every glyph.
+        y_offset: f32,
+        /// Glyphs per input character (0 means 1).
+        fan_out: usize,
+    }
+
+    impl TextShaper for FakeShaper {
+        type Handle = ();
+
+        fn shape(
+            &self,
+            text: &str,
+            _: &(),
+            _: f32,
+            _: &ShapeOptions,
+        ) -> Result<ShapedText, ShapingError> {
+            if self.fail {
+                return Err(ShapingError::ShapingFailed("refused".to_string()));
+            }
+            let advance = if self.advance == 0.0 {
+                10.0
+            } else {
+                self.advance
+            };
+            let glyphs: Vec<Glyph> = text
+                .chars()
+                .flat_map(|ch| std::iter::repeat_n(ch, self.fan_out.max(1)))
+                .map(|ch| Glyph {
+                    glyph_id: ch as u32,
+                    cluster: 0,
+                    x_advance: advance,
+                    y_advance: 0.0,
+                    x_offset: 0.0,
+                    y_offset: self.y_offset,
+                })
+                .collect();
+            let x_advance_total = advance * glyphs.len() as f32;
+            let run = |glyphs, x_advance_total| ShapedRun {
+                glyphs,
+                x_advance_total,
+                font_ref: "fake:sans".to_string(),
+            };
+            Ok(ShapedText {
+                // The empty run checks that glyph-less segments are skipped.
+                runs: vec![run(Vec::new(), 0.0), run(glyphs, x_advance_total)],
+            })
+        }
+
+        fn font_ref(&self, _: &()) -> String {
+            "fake:sans".to_string()
+        }
+    }
+
+    fn demo_runs() -> Vec<Barcode1DRun> {
+        runs_from_binary_pattern(
             "101",
             &RunsFromBinaryPatternOptions {
                 source_label: "demo".to_string(),
@@ -1234,65 +1530,145 @@ mod tests {
                 role: Barcode1DRunRole::Guard,
             },
         )
-        .unwrap();
+        .unwrap()
+    }
 
+    fn text_options(text: &str) -> PaintBarcode1DOptions {
         let mut options = PaintBarcode1DOptions::default();
         options.render_config.include_human_readable_text = true;
-        options.human_readable_text = Some("demo".to_string());
-        let scene = layout_barcode_1d(&runs, &options).unwrap();
-        assert!(scene.height > options.render_config.bar_height);
-        assert!(scene
+        options.human_readable_text = Some(text.to_string());
+        options
+    }
+
+    fn layout_with(
+        resolver: &FakeResolver,
+        shaper: &FakeShaper,
+        text: &str,
+    ) -> Result<PaintScene, Barcode1DError> {
+        let labels = FontStackLabelShaper::new(resolver, &FakeMetrics, shaper);
+        layout_barcode_1d(&demo_runs(), &text_options(text), Some(&labels))
+    }
+
+    #[test]
+    fn injected_shaper_emits_positioned_glyph_runs() {
+        let scene = layout_with(&FakeResolver::default(), &FakeShaper::default(), " ab ").unwrap();
+
+        // 23 modules * 4 px = 92 px wide; "ab" is 20 px, so it starts at 36.
+        // Baseline = 120 (bars) + 8 (margin) + 0.8 * 16 (ascent).
+        // Height = 120 + 8 + 1.5 * 16 (line height).
+        assert_eq!(scene.height, 152.0);
+        let runs: Vec<_> = scene
             .instructions
             .iter()
-            .any(|instruction| matches!(instruction, PaintInstruction::GlyphRun(_))));
+            .filter_map(|instruction| match instruction {
+                PaintInstruction::GlyphRun(run) => Some(run),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].font_ref, "fake:sans");
+        assert_eq!(runs[0].glyphs[0].x, 36.0);
+        assert_eq!(runs[0].glyphs[1].x, 46.0);
+        assert!((runs[0].glyphs[0].y - 140.8).abs() < 1e-9);
+    }
+
+    #[test]
+    fn refusing_resolver_is_a_typed_error() {
+        let resolver = FakeResolver {
+            refuse: true,
+            ..FakeResolver::default()
+        };
+        let error = layout_with(&resolver, &FakeShaper::default(), "demo").unwrap_err();
         assert_eq!(
-            scene
-                .metadata
-                .as_ref()
-                .and_then(|metadata| metadata.get("layoutTarget")),
-            Some(&"native-paint-vm".to_string())
+            error,
+            Barcode1DError::Text(LabelTextError::FontResolution(
+                FontResolutionError::NoFamilyFound
+            ))
         );
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_vendor = "apple")))]
-    #[test]
-    fn human_readable_text_reports_missing_backend() {
-        let runs = runs_from_binary_pattern(
-            "101",
-            &RunsFromBinaryPatternOptions {
-                source_label: "demo".to_string(),
-                source_index: 0,
-                role: Barcode1DRunRole::Guard,
-            },
-        )
-        .unwrap();
-
-        let mut options = PaintBarcode1DOptions::default();
-        options.render_config.include_human_readable_text = true;
-        options.human_readable_text = Some("demo".to_string());
-
-        let error = layout_barcode_1d(&runs, &options).unwrap_err();
-        assert!(error.contains("font resolution failed") || error.contains("LoadFailed"));
+        assert!(String::from(error).contains("font resolution failed"));
     }
 
     #[test]
-    fn canvas_target_rejects_native_glyph_label_path() {
-        let runs = runs_from_binary_pattern(
-            "101",
-            &RunsFromBinaryPatternOptions {
-                source_label: "demo".to_string(),
-                source_index: 0,
-                role: Barcode1DRunRole::Guard,
+    fn failing_shaper_is_a_typed_error() {
+        let shaper = FakeShaper {
+            fail: true,
+            ..FakeShaper::default()
+        };
+        let error = layout_with(&FakeResolver::default(), &shaper, "demo").unwrap_err();
+        assert!(matches!(
+            error,
+            Barcode1DError::Text(LabelTextError::Shaping(ShapingError::ShapingFailed(_)))
+        ));
+        assert!(error.to_string().contains("shaping failed"));
+    }
+
+    #[test]
+    fn requesting_text_without_a_shaper_is_refused_not_skipped() {
+        let error = layout_barcode_1d(&demo_runs(), &text_options("demo"), None).unwrap_err();
+        assert_eq!(error, Barcode1DError::MissingLabelShaper);
+        assert!(error.to_string().contains("label shaper"));
+    }
+
+    #[test]
+    fn blank_label_needs_no_shaper() {
+        let scene = layout_barcode_1d(&demo_runs(), &text_options("   "), None).unwrap();
+        assert_eq!(scene.instructions.len(), 2);
+    }
+
+    #[test]
+    fn over_long_label_is_rejected_before_any_text_work() {
+        let resolver = FakeResolver::default();
+        let shaper = FakeShaper::default();
+        let longest = "a".repeat(MAX_LABEL_SCALARS);
+        assert!(layout_with(&resolver, &shaper, &longest).is_ok());
+        assert_eq!(resolver.calls.get(), 1);
+
+        let error = layout_with(&resolver, &shaper, &format!("{longest}a")).unwrap_err();
+        assert_eq!(error, Barcode1DError::LabelTooLong);
+        assert!(error.to_string().contains("4096"));
+        assert_eq!(resolver.calls.get(), 1);
+    }
+
+    #[test]
+    fn unusable_measurements_are_rejected() {
+        for shaper in [
+            FakeShaper {
+                advance: f32::INFINITY,
+                ..FakeShaper::default()
             },
-        )
-        .unwrap();
+            FakeShaper {
+                y_offset: f32::NAN,
+                ..FakeShaper::default()
+            },
+            FakeShaper {
+                fan_out: MAX_LABEL_GLYPHS + 1,
+                ..FakeShaper::default()
+            },
+        ] {
+            let error = layout_with(&FakeResolver::default(), &shaper, "a").unwrap_err();
+            assert_eq!(error, Barcode1DError::InvalidTextMeasurement);
+            assert!(error.to_string().contains("out of bounds"));
+        }
+    }
 
+    #[test]
+    fn dom_and_canvas_targets_reject_the_glyph_label_path() {
+        for (target, name) in [
+            (Barcode1DLayoutTarget::CanvasPaintVm, "canvas paint target"),
+            (Barcode1DLayoutTarget::DomPaintVm, "DOM paint target"),
+        ] {
+            let mut options = text_options("demo");
+            options.render_config.layout_target = target;
+            let error = layout_barcode_1d(&demo_runs(), &options, None).unwrap_err();
+            assert!(error.to_string().contains(name));
+        }
+    }
+
+    #[test]
+    fn invalid_input_stays_a_readable_message() {
         let mut options = PaintBarcode1DOptions::default();
-        options.render_config.include_human_readable_text = true;
-        options.render_config.layout_target = Barcode1DLayoutTarget::CanvasPaintVm;
-        options.human_readable_text = Some("demo".to_string());
-
-        let error = layout_barcode_1d(&runs, &options).unwrap_err();
-        assert!(error.contains("canvas paint target"));
+        options.render_config.module_width = 0.0;
+        let error = layout_barcode_1d(&demo_runs(), &options, None).unwrap_err();
+        assert_eq!(error.to_string(), "module_width must be a positive number");
     }
 }

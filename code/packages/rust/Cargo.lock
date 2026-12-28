@@ -817,7 +817,7 @@ version = "0.1.0"
 
 [[package]]
 name = "barcode-1d"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "barcode-layout-1d",
  "codabar",
@@ -832,6 +832,7 @@ dependencies = [
  "paint-vm-direct2d",
  "paint-vm-runtime",
  "paint-vm-skia",
+ "text-native",
  "upc-a",
 ]
 
@@ -850,13 +851,12 @@ dependencies = [
 
 [[package]]
 name = "barcode-layout-1d"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "coding_adventures_sha256",
  "paint-instructions",
  "serde_json",
  "text-interfaces",
- "text-native",
 ]
 
 [[package]]
@@ -2871,7 +2871,7 @@ dependencies = [
 
 [[package]]
 name = "codabar"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "barcode-layout-1d",
  "paint-instructions",
@@ -2888,7 +2888,7 @@ dependencies = [
 
 [[package]]
 name = "code128"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "barcode-layout-1d",
  "paint-instructions",
@@ -2896,11 +2896,11 @@ dependencies = [
 
 [[package]]
 name = "code39"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "barcode-layout-1d",
  "paint-instructions",
- "paint-vm-direct2d",
+ "text-interfaces",
 ]
 
 [[package]]
@@ -6788,7 +6788,7 @@ dependencies = [
 
 [[package]]
 name = "ean-13"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "barcode-layout-1d",
  "paint-instructions",
@@ -9440,7 +9440,7 @@ dependencies = [
 
 [[package]]
 name = "itf"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "barcode-layout-1d",
  "coding_adventures_sha256",
@@ -16975,7 +16975,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "upc-a"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "barcode-layout-1d",
  "paint-instructions",

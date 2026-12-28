@@ -2,7 +2,7 @@
 //!
 //! EAN-13 encoder that emits barcode runs and paint scenes.
 
-pub const VERSION: &str = "0.1.0";
+pub const VERSION: &str = "0.2.0";
 
 use barcode_layout_1d::{
     layout_barcode_1d, runs_from_binary_pattern, Barcode1DRun, Barcode1DRunRole,
@@ -13,6 +13,7 @@ use paint_instructions::PaintScene;
 
 pub use barcode_layout_1d::{
     Barcode1DLayout as Layout, Barcode1DRenderConfig as RenderConfig, Barcode1DSymbolLayout,
+    FontStackLabelShaper, LabelShaper,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -253,7 +254,16 @@ pub fn expand_ean13_runs(data: &str) -> Result<Vec<Barcode1DRun>, String> {
     Ok(runs)
 }
 
-pub fn layout_ean13(data: &str, options: &PaintBarcode1DOptions) -> Result<PaintScene, String> {
+/// Lay out the symbol as a paint scene.
+///
+/// `label_shaper` measures the human-readable text and is only consulted when
+/// `options.render_config.include_human_readable_text` is set. There is no
+/// built-in backend: pass `None` for bars only.
+pub fn layout_ean13(
+    data: &str,
+    options: &PaintBarcode1DOptions,
+    label_shaper: Option<&dyn LabelShaper>,
+) -> Result<PaintScene, String> {
     let normalized = normalize_ean13(data)?;
     let encoded_digits = encode_ean13(&normalized)?;
     let mut layout_options = options.clone();
@@ -276,7 +286,11 @@ pub fn layout_ean13(data: &str, options: &PaintBarcode1DOptions) -> Result<Paint
         LEFT_PARITY_PATTERNS[normalized[0..1].parse::<usize>().unwrap()].to_string(),
     );
 
-    layout_barcode_1d(&expand_ean13_runs(&normalized)?, &layout_options)
+    Ok(layout_barcode_1d(
+        &expand_ean13_runs(&normalized)?,
+        &layout_options,
+        label_shaper,
+    )?)
 }
 
 #[cfg(test)]
@@ -288,7 +302,7 @@ mod tests {
         assert_eq!(compute_ean13_check_digit("400638133393").unwrap(), "1");
         assert_eq!(left_parity_pattern("4006381333931").unwrap(), "LGLLGG");
 
-        let scene = layout_ean13("400638133393", &PaintBarcode1DOptions::default()).unwrap();
+        let scene = layout_ean13("400638133393", &PaintBarcode1DOptions::default(), None).unwrap();
         assert_eq!(
             scene
                 .metadata

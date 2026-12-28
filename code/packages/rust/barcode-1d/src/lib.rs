@@ -2,15 +2,15 @@
 //!
 //! High-level Rust pipeline for 1D barcodes.
 
-pub const VERSION: &str = "0.1.0";
+pub const VERSION: &str = "0.2.0";
 
 use barcode_layout_1d::{Barcode1DRenderConfig, PaintBarcode1DOptions};
 use paint_instructions::{PaintScene, PixelContainer};
 use paint_vm_runtime::PaintRenderError;
 
 pub use barcode_layout_1d::{
-    Barcode1DLayoutTarget, Barcode1DRenderConfig as RenderConfig,
-    PaintBarcode1DOptions as PaintOptions,
+    Barcode1DLayoutTarget, Barcode1DRenderConfig as RenderConfig, FontStackLabelShaper,
+    LabelShaper, PaintBarcode1DOptions as PaintOptions,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,7 +118,16 @@ pub fn normalize_symbology(symbology: &str) -> Result<Symbology, String> {
     }
 }
 
-pub fn build_scene(data: &str, options: Option<&Options>) -> Result<PaintScene, String> {
+/// Encode `data` and lay it out as a paint scene.
+///
+/// Every entry point in this crate takes `label_shaper`, the text backend that
+/// measures the human-readable line. It is only consulted when
+/// `include_human_readable_text` is set; the crate builds none itself.
+pub fn build_scene(
+    data: &str,
+    options: Option<&Options>,
+    label_shaper: Option<&dyn LabelShaper>,
+) -> Result<PaintScene, String> {
     let options = options.cloned().unwrap_or_default();
     match options.symbology {
         Symbology::Codabar => codabar::layout_codabar(
@@ -126,12 +135,13 @@ pub fn build_scene(data: &str, options: Option<&Options>) -> Result<PaintScene, 
             options.codabar_start.as_deref(),
             options.codabar_stop.as_deref(),
             &options.paint,
+            label_shaper,
         ),
-        Symbology::Code128 => code128::layout_code128(data, &options.paint),
-        Symbology::Code39 => code39::layout_code39(data, &options.paint),
-        Symbology::Ean13 => ean_13::layout_ean13(data, &options.paint),
-        Symbology::Itf => itf::layout_itf(data, &options.paint),
-        Symbology::UpcA => upc_a::layout_upc_a(data, &options.paint),
+        Symbology::Code128 => code128::layout_code128(data, &options.paint, label_shaper),
+        Symbology::Code39 => code39::layout_code39(data, &options.paint, label_shaper),
+        Symbology::Ean13 => ean_13::layout_ean13(data, &options.paint, label_shaper),
+        Symbology::Itf => itf::layout_itf(data, &options.paint, label_shaper),
+        Symbology::UpcA => upc_a::layout_upc_a(data, &options.paint, label_shaper),
     }
 }
 
@@ -139,14 +149,19 @@ pub fn build_scene_for_symbology(
     symbology: &str,
     data: &str,
     options: Option<&Options>,
+    label_shaper: Option<&dyn LabelShaper>,
 ) -> Result<PaintScene, String> {
     let mut options = options.cloned().unwrap_or_default();
     options.symbology = normalize_symbology(symbology)?;
-    build_scene(data, Some(&options))
+    build_scene(data, Some(&options), label_shaper)
 }
 
-pub fn render_pixels(data: &str, options: Option<&Options>) -> Result<PixelContainer, String> {
-    let scene = build_scene(data, options)?;
+pub fn render_pixels(
+    data: &str,
+    options: Option<&Options>,
+    label_shaper: Option<&dyn LabelShaper>,
+) -> Result<PixelContainer, String> {
+    let scene = build_scene(data, options, label_shaper)?;
     render_scene_to_pixels(&scene)
 }
 
@@ -154,13 +169,18 @@ pub fn render_pixels_for_symbology(
     symbology: &str,
     data: &str,
     options: Option<&Options>,
+    label_shaper: Option<&dyn LabelShaper>,
 ) -> Result<PixelContainer, String> {
-    let scene = build_scene_for_symbology(symbology, data, options)?;
+    let scene = build_scene_for_symbology(symbology, data, options, label_shaper)?;
     render_scene_to_pixels(&scene)
 }
 
-pub fn render_png(data: &str, options: Option<&Options>) -> Result<Vec<u8>, String> {
-    let pixels = render_pixels(data, options)?;
+pub fn render_png(
+    data: &str,
+    options: Option<&Options>,
+    label_shaper: Option<&dyn LabelShaper>,
+) -> Result<Vec<u8>, String> {
+    let pixels = render_pixels(data, options, label_shaper)?;
     Ok(paint_codec_png::encode_png(&pixels))
 }
 
@@ -168,8 +188,9 @@ pub fn render_png_for_symbology(
     symbology: &str,
     data: &str,
     options: Option<&Options>,
+    label_shaper: Option<&dyn LabelShaper>,
 ) -> Result<Vec<u8>, String> {
-    let pixels = render_pixels_for_symbology(symbology, data, options)?;
+    let pixels = render_pixels_for_symbology(symbology, data, options, label_shaper)?;
     Ok(paint_codec_png::encode_png(&pixels))
 }
 
@@ -203,7 +224,12 @@ fn render_scene_to_pixels(scene: &PaintScene) -> Result<PixelContainer, String> 
         return Ok(paint_metal::render(scene));
     }
 
-    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd"
+    ))]
     {
         return paint_vm_cairo::render(scene).map_err(paint_error_to_string);
     }
@@ -230,8 +256,9 @@ pub fn render_with_backend(
     data: &str,
     options: Option<&Options>,
     backend: &str,
+    label_shaper: Option<&dyn LabelShaper>,
 ) -> Result<PixelContainer, String> {
-    let scene = build_scene(data, options)?;
+    let scene = build_scene(data, options, label_shaper)?;
     render_scene_with_backend(&scene, backend)
 }
 
@@ -242,8 +269,9 @@ pub fn render_with_backend_for_symbology(
     data: &str,
     options: Option<&Options>,
     backend: &str,
+    label_shaper: Option<&dyn LabelShaper>,
 ) -> Result<PixelContainer, String> {
-    let scene = build_scene_for_symbology(symbology, data, options)?;
+    let scene = build_scene_for_symbology(symbology, data, options, label_shaper)?;
     render_scene_with_backend(&scene, backend)
 }
 
@@ -254,8 +282,9 @@ pub fn render_png_with_backend(
     data: &str,
     options: Option<&Options>,
     backend: &str,
+    label_shaper: Option<&dyn LabelShaper>,
 ) -> Result<Vec<u8>, String> {
-    let pixels = render_with_backend(data, options, backend)?;
+    let pixels = render_with_backend(data, options, backend, label_shaper)?;
     Ok(paint_codec_png::encode_png(&pixels))
 }
 
@@ -319,7 +348,7 @@ mod tests {
 
     #[test]
     fn version_exists() {
-        assert_eq!(VERSION, "0.1.0");
+        assert_eq!(VERSION, "0.2.0");
     }
 
     #[test]
@@ -332,7 +361,7 @@ mod tests {
 
     #[test]
     fn build_scene_routes_to_code39_by_default() {
-        let scene = build_scene("HELLO-123", None).unwrap();
+        let scene = build_scene("HELLO-123", None, None).unwrap();
         assert_eq!(
             scene
                 .metadata
@@ -350,6 +379,7 @@ mod tests {
                 symbology: Symbology::Ean13,
                 ..Options::default()
             }),
+            None,
         )
         .unwrap();
         assert_eq!(
@@ -371,6 +401,7 @@ mod tests {
                 codabar_stop: Some("C".to_string()),
                 ..Options::default()
             }),
+            None,
         )
         .unwrap();
         assert_eq!(
@@ -398,7 +429,7 @@ mod tests {
 
     #[test]
     fn build_scene_for_symbology_accepts_string_input() {
-        let scene = build_scene_for_symbology("code-128", "HELLO-123", None).unwrap();
+        let scene = build_scene_for_symbology("code-128", "HELLO-123", None, None).unwrap();
         assert_eq!(
             scene
                 .metadata
@@ -408,12 +439,94 @@ mod tests {
         );
     }
 
-    #[cfg(any(target_os = "windows", target_vendor = "apple"))]
+    /// The application boundary in miniature: the only place a native text
+    /// backend is named. `text-native` is a dev-dependency, so no consumer of
+    /// this library inherits it.
+    #[cfg(any(target_os = "linux", target_os = "windows", target_vendor = "apple"))]
+    fn native_text() -> (
+        text_native::NativeResolver,
+        text_native::NativeMetrics,
+        text_native::NativeShaper,
+    ) {
+        (
+            text_native::NativeResolver::new(),
+            text_native::NativeMetrics::new(),
+            text_native::NativeShaper::new(),
+        )
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows", target_vendor = "apple"))]
+    #[test]
+    fn injected_native_backend_emits_glyph_runs_for_every_symbology() {
+        let (resolver, metrics, shaper) = native_text();
+        let labels = FontStackLabelShaper::new(&resolver, &metrics, &shaper);
+        let mut options = Options::default();
+        options.paint.render_config.include_human_readable_text = true;
+        for (symbology, data) in [
+            ("code39", "HELLO-123"),
+            ("code128", "Hello 123"),
+            ("codabar", "40156"),
+            ("ean-13", "4006381333931"),
+            ("itf", "01234565"),
+            ("upc-a", "012345678905"),
+        ] {
+            let scene =
+                build_scene_for_symbology(symbology, data, Some(&options), Some(&labels)).unwrap();
+            assert!(
+                scene.instructions.iter().any(|instruction| matches!(
+                    instruction,
+                    paint_instructions::PaintInstruction::GlyphRun(_)
+                )),
+                "no glyph run for {symbology}"
+            );
+        }
+    }
+
+    #[test]
+    fn text_without_an_injected_backend_is_an_error() {
+        let mut options = Options::default();
+        options.paint.render_config.include_human_readable_text = true;
+        let error = build_scene("HELLO", Some(&options), None).unwrap_err();
+        assert!(error.contains("label shaper"));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn human_readable_text_renders_to_direct2d_pixels() {
+        let (resolver, metrics, shaper) = native_text();
+        let labels = FontStackLabelShaper::new(&resolver, &metrics, &shaper);
+        let mut options = Options::default();
+        options.paint.render_config.include_human_readable_text = true;
+        let bar_height = options.paint.render_config.bar_height as usize;
+        let scene = build_scene("OK", Some(&options), Some(&labels)).unwrap();
+
+        let pixels = paint_vm_direct2d::render(&scene);
+        let label_dark_pixels = pixels
+            .data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .enumerate()
+            .filter(|(index, px)| {
+                let y = index / pixels.width as usize;
+                y >= bar_height && px[0] < 64 && px[1] < 64 && px[2] < 64 && px[3] > 0
+            })
+            .count();
+
+        assert!(
+            label_dark_pixels > 20,
+            "expected visible text pixels below the bars"
+        );
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows", target_vendor = "apple"))]
     #[test]
     fn render_png_returns_bytes() {
         let mut options = Options::default();
         options.paint.render_config.include_human_readable_text = true;
-        let png = render_png("HELLO-123", Some(&options)).unwrap();
+        let (resolver, metrics, shaper) = native_text();
+        let labels = FontStackLabelShaper::new(&resolver, &metrics, &shaper);
+        let png = render_png("HELLO-123", Some(&options), Some(&labels)).unwrap();
         assert!(png.len() > 8);
         assert_eq!(
             &png[0..8],
@@ -421,12 +534,16 @@ mod tests {
         );
     }
 
-    #[cfg(any(target_os = "windows", target_vendor = "apple"))]
+    #[cfg(any(target_os = "linux", target_os = "windows", target_vendor = "apple"))]
     #[test]
     fn render_png_for_symbology_accepts_string_input() {
         let mut options = Options::default();
         options.paint.render_config.include_human_readable_text = true;
-        let png = render_png_for_symbology("ean-13", "4006381333931", Some(&options)).unwrap();
+        let (resolver, metrics, shaper) = native_text();
+        let labels = FontStackLabelShaper::new(&resolver, &metrics, &shaper);
+        let png =
+            render_png_for_symbology("ean-13", "4006381333931", Some(&options), Some(&labels))
+                .unwrap();
         assert!(png.len() > 8);
         assert_eq!(
             &png[0..8],
@@ -447,8 +564,11 @@ mod tests {
             (Symbology::UpcA, "012345678905"),
         ];
         for (symbology, data) in cases {
-            let options = Options { symbology, ..Options::default() };
-            let png = render_with_backend(data, Some(&options), "skia")
+            let options = Options {
+                symbology,
+                ..Options::default()
+            };
+            let png = render_with_backend(data, Some(&options), "skia", None)
                 .map(|pixels| paint_codec_png::encode_png(&pixels))
                 .unwrap_or_else(|e| panic!("Skia render failed for {symbology:?}: {e}"));
             assert!(
@@ -483,8 +603,11 @@ mod tests {
             (Symbology::UpcA, "012345678905"),
         ];
         for (symbology, data) in cases {
-            let options = Options { symbology, ..Options::default() };
-            let png = render_with_backend(data, Some(&options), "cairo")
+            let options = Options {
+                symbology,
+                ..Options::default()
+            };
+            let png = render_with_backend(data, Some(&options), "cairo", None)
                 .map(|pixels| paint_codec_png::encode_png(&pixels))
                 .unwrap_or_else(|e| panic!("Cairo render failed for {symbology:?}: {e}"));
             assert!(
@@ -506,7 +629,7 @@ mod tests {
     /// smoke test for the non-platform-specific check.
     #[test]
     fn primary_backend_renders_png() {
-        let png = render_png("HELLO-123", None).unwrap();
+        let png = render_png("HELLO-123", None, None).unwrap();
         assert!(png.len() > 8);
         assert_eq!(
             &png[0..8],
@@ -517,7 +640,7 @@ mod tests {
     /// Requesting an unknown backend returns a descriptive error and never panics.
     #[test]
     fn unknown_backend_returns_error() {
-        let err = render_with_backend("HELLO-123", None, "phantom").unwrap_err();
+        let err = render_with_backend("HELLO-123", None, "phantom", None).unwrap_err();
         assert!(err.contains("unknown backend"));
         assert!(err.contains("phantom"));
     }

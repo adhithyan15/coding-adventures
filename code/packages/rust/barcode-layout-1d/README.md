@@ -27,5 +27,40 @@ checked integer geometry, canonical string metadata, and fresh owned results.
 
 The portable scene projector is rectangle-only. Both human-readable text
 request forms fail with `human-readable-text-unsupported` before any backend
-work. The legacy `layout_barcode_1d` entry point remains unchanged and still
-uses native font resolution and shaping when text rendering is enabled.
+work.
+
+## Human-readable text is injected
+
+`layout_barcode_1d(runs, options, label_shaper)` is the one entry point that
+measures text. This crate does not depend on any native text stack, so it builds
+for `wasm32-unknown-unknown`; the application lends it a `LabelShaper`.
+
+Bars only:
+
+```rust,ignore
+let scene = layout_barcode_1d(&runs, &options, None)?;
+```
+
+With a native backend, assembled at the application boundary (which is the only
+place that depends on `text-native`):
+
+```rust,ignore
+let (resolver, metrics, shaper) =
+    (NativeResolver::new(), NativeMetrics::new(), NativeShaper::new());
+let labels = FontStackLabelShaper::new(&resolver, &metrics, &shaper);
+let scene = layout_barcode_1d(&runs, &options, Some(&labels))?;
+```
+
+`FontStackLabelShaper` accepts any `text-interfaces` resolver, metrics and shaper
+that share a font handle type. Failures are a `Barcode1DError`:
+
+| Variant | Meaning |
+| --- | --- |
+| `Invalid` | bad runs, symbols or render configuration |
+| `MissingLabelShaper` | text enabled but `None` was passed |
+| `LabelTooLong` | label over 4096 characters; never shaped |
+| `Text` | the resolver or shaper refused or failed |
+| `InvalidTextMeasurement` | non-finite geometry or over 16384 glyphs |
+
+`tests/dependency_scan.rs` fails if a new crate enters the normal dependency
+closure.

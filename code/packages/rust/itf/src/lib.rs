@@ -3,7 +3,7 @@
 //! Interleaved 2 of 5 encoder that emits barcode runs and paint scenes through
 //! `barcode-layout-1d`.
 
-pub const VERSION: &str = "0.1.0";
+pub const VERSION: &str = "0.2.0";
 
 use barcode_layout_1d::{
     layout_barcode_1d, runs_from_binary_pattern, Barcode1DRun, Barcode1DRunRole,
@@ -14,6 +14,7 @@ use paint_instructions::PaintScene;
 
 pub use barcode_layout_1d::{
     Barcode1DLayout as Layout, Barcode1DRenderConfig as RenderConfig, Barcode1DSymbolLayout,
+    FontStackLabelShaper, LabelShaper,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -148,7 +149,16 @@ pub fn expand_itf_runs(data: &str) -> Result<Vec<Barcode1DRun>, String> {
     Ok(runs)
 }
 
-pub fn layout_itf(data: &str, options: &PaintBarcode1DOptions) -> Result<PaintScene, String> {
+/// Lay out the symbol as a paint scene.
+///
+/// `label_shaper` measures the human-readable text and is only consulted when
+/// `options.render_config.include_human_readable_text` is set. There is no
+/// built-in backend: pass `None` for bars only.
+pub fn layout_itf(
+    data: &str,
+    options: &PaintBarcode1DOptions,
+    label_shaper: Option<&dyn LabelShaper>,
+) -> Result<PaintScene, String> {
     let normalized = normalize_itf(data)?;
     let encoded_pairs = encode_itf(&normalized)?;
     let mut layout_options = options.clone();
@@ -167,7 +177,11 @@ pub fn layout_itf(data: &str, options: &PaintBarcode1DOptions) -> Result<PaintSc
         .metadata
         .insert("pairCount".to_string(), encoded_pairs.len().to_string());
 
-    layout_barcode_1d(&expand_itf_runs(&normalized)?, &layout_options)
+    Ok(layout_barcode_1d(
+        &expand_itf_runs(&normalized)?,
+        &layout_options,
+        label_shaper,
+    )?)
 }
 
 #[cfg(test)]
@@ -186,7 +200,7 @@ mod tests {
         assert!(!runs.is_empty());
         assert_eq!(runs[0].role, Barcode1DRunRole::Start);
 
-        let scene = layout_itf("123456", &PaintBarcode1DOptions::default()).unwrap();
+        let scene = layout_itf("123456", &PaintBarcode1DOptions::default(), None).unwrap();
         assert_eq!(
             scene
                 .metadata

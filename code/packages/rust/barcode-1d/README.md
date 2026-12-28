@@ -20,3 +20,15 @@ Backend selection:
 - Windows: `paint-vm-direct2d`
 - macOS / Apple targets: `paint-metal`
 - other hosts: scene construction works, but native pixel rendering is reported as unavailable until a backend is wired
+
+## Human-readable text
+
+This library has no text backend of its own. Every `build_scene*` and
+`render_*` function takes `label_shaper: Option<&dyn LabelShaper>`; pass `None`
+for bars only. To draw the label, the application builds a native stack and
+lends it (see the `barcode-layout-1d` README):
+
+```rust,ignore
+let labels = FontStackLabelShaper::new(&resolver, &metrics, &shaper);
+let png = render_png("HELLO-123", Some(&options), Some(&labels))?;
+```

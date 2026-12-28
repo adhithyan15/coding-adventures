@@ -1,6 +1,6 @@
 [package]
 name = "code39"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Dependency-free Code 39 encoder that emits barcode runs and PaintScene layout"
 
@@ -8,5 +8,5 @@ description = "Dependency-free Code 39 encoder that emits barcode runs and Paint
 barcode-layout-1d = { path = "../barcode-layout-1d" }
 paint-instructions = { path = "../paint-instructions" }
 
-[target.'cfg(target_os = "windows")'.dev-dependencies]
-paint-vm-direct2d = { path = "../paint-vm-direct2d" }
+[dev-dependencies]
+text-interfaces = { path = "../text-interfaces" }

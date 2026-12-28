@@ -3,7 +3,7 @@
 //! Dependency-free Codabar encoder that emits shared barcode runs and paint
 //! scenes through `barcode-layout-1d`.
 
-pub const VERSION: &str = "0.1.0";
+pub const VERSION: &str = "0.2.0";
 
 use barcode_layout_1d::{
     layout_barcode_1d, runs_from_binary_pattern, Barcode1DRun, Barcode1DRunColor, Barcode1DRunRole,
@@ -13,7 +13,7 @@ use paint_instructions::PaintScene;
 
 pub use barcode_layout_1d::{
     Barcode1DLayout as Layout, Barcode1DRenderConfig as RenderConfig, Barcode1DSymbolDescriptor,
-    Barcode1DSymbolLayout, Barcode1DSymbolRole,
+    Barcode1DSymbolLayout, Barcode1DSymbolRole, FontStackLabelShaper, LabelShaper,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -157,11 +157,17 @@ pub fn expand_codabar_runs(
     Ok(runs)
 }
 
+/// Lay out the symbol as a paint scene.
+///
+/// `label_shaper` measures the human-readable text and is only consulted when
+/// `options.render_config.include_human_readable_text` is set. There is no
+/// built-in backend: pass `None` for bars only.
 pub fn layout_codabar(
     data: &str,
     start: Option<&str>,
     stop: Option<&str>,
     options: &PaintBarcode1DOptions,
+    label_shaper: Option<&dyn LabelShaper>,
 ) -> Result<PaintScene, String> {
     let normalized = normalize_codabar(data, start, stop)?;
     let mut layout_options = options.clone();
@@ -184,10 +190,11 @@ pub fn layout_codabar(
         normalized[normalized.len() - 1..].to_string(),
     );
 
-    layout_barcode_1d(
+    Ok(layout_barcode_1d(
         &expand_codabar_runs(&normalized, None, None)?,
         &layout_options,
-    )
+        label_shaper,
+    )?)
 }
 
 #[cfg(test)]
@@ -211,6 +218,7 @@ mod tests {
             Some("B"),
             Some("D"),
             &PaintBarcode1DOptions::default(),
+            None,
         )
         .unwrap();
         assert_eq!(
