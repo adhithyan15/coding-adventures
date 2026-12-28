@@ -1,0 +1,65 @@
+# Scalar K1 execution: qualification scope
+
+This slice implements SAFEX26 §3.1: explicit execution of a prepared,
+capture-free whole-text ASCII literal through a portable scalar routine.
+Compilation and preparation still select reference execution. This is not
+SIMD emission, native AOT, GPU support or a measured speedup.
+
+## Contract and observations
+
+Bulk support comes from the owning private checked plan. Required bulk
+selection cannot authorize another program or a missing executor. Native
+selection remains unavailable. The routine preserves input/result admission,
+the reference workspace model, live-thread admission, decode-before-work
+ordering, end assertion and final Match charges. It avoids allocating the
+interpreter's thread lists; logical budget parity assumes required reference
+allocations succeed and does not claim identical allocator/OOM behavior.
+
+The reported APIs include typed results, usage even after failure and actual
+executor entry. Admission failure reports no entered executor. Bulk scalar-test
+counts are separate from logical usage and interpreter activity. Reports are
+ordinary per-call diagnostic data, without clocks, global counters or host
+observers; they are not CPU traces or native-code certificates. `visited`
+explicitly runs the reference diagnostic regardless of selected matching mode.
+
+## Local evidence
+
+Implementation checkpoint `fc3412d843946a859971d0339448d80c0871af60`, tree
+`811cbcb40344a008bba9c7dd196c0c1024a2c074`, passed source security review.
+The reviewed literal executor blob is
+`014d73be1afead5875ee81b63945e8ee42cfb380`; checked-pattern integration is
+`a7552875a67ae4fb58ada0de7578c8d2466b7507`; execution metadata is
+`a17fce050d2227faa96360915e5221a378ffe27d`. Finishing documentation requires
+its own exact-tree release review.
+
+- Complete `bash -e BUILD` passed: 169 trace-enabled library tests, every
+  integration and documentation test, 168 non-trace library tests and
+  11 bounded non-trace fuzz tests. Ignored long campaigns were not newly run.
+- The finite semantic/event model and differential checks cover 4,606 cases:
+  exhaustive small literals/inputs, work/decode cross-products, live-thread,
+  workspace, input and result-byte bounds. The event model reuses the separately
+  qualified reference workspace value, not an independent memory proof.
+- Negative controls detect reordered decode/work charges despite equal completed
+  totals, an omitted end assertion and an omitted live-thread check.
+- Public tests cover actual entry versus admission refusal, usage after errors,
+  Unicode/prefix cases, required modes, prepared support/proposal combinations,
+  ordinary API parity and separate reference trace diagnostics.
+- Formatting, all-target trace Clippy with warnings denied, frontend compatibility,
+  Cargo dependency policy (71 approved names / 1,888 manifests), CI-S17 build/test
+  policy and lesson-shard validation passed.
+
+These are finite behavioral tests and static review, not a general correctness
+proof, measured line coverage, SIMD execution or instruction-optimality result.
+
+## Capability-analysis limitation
+
+The additional analyzer still exits 1 with 32 existing baseline findings.
+Fresh full-output comparison differs only in the location of the existing
+`vm.rs` `#[path]` redirect warning, from line 1187 to 1199. All diagnostic
+contents and the construct summary otherwise agree: no unsafe code, inline
+assembly, foreign linkage, FFI or unanalysed runtime dependency is reported.
+
+This is not a clean package capability certificate or waiver. Existing build/
+test operations and unanalysed path redirects remain unresolved. No dependency,
+host grant or analyzer relaxation was added, and a required failing gate cannot
+be bypassed using this delta comparison.

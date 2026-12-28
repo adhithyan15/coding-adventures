@@ -169,7 +169,7 @@ branch competition, entry/exit shape, nullable behavior, capture reads/writes,
 input direction, assertions, line semantics, and memo effects. Advancing one
 thread in bulk while another can win is not an admissible shortcut.
 
-### 3.1 First scalar bulk executor and execution receipts
+### 3.1 First scalar bulk executor and per-call reports
 
 M2 first executes the prepared K1 plan with a portable scalar routine. This
 is opt-in: compilation and preparation retain reference execution. After
