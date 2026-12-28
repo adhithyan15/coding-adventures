@@ -67,6 +67,7 @@ fn compare(expression: &Expression, expected: &serde_json::Value) {
                 assert_eq!(serde_json::json!([first, last]), expected["range"]);
             }
         },
+        ExpressionKind::Choice(_) => panic!("legacy syntax must never admit choices"),
         ExpressionKind::RawGroup(children) => {
             fields(expected, &["raw", "span"]);
             let values = expected["raw"].as_array().unwrap();

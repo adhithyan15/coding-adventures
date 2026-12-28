@@ -13,10 +13,18 @@
 mod _grammar;
 #[rustfmt::skip]
 mod _tokens;
+#[rustfmt::skip]
+mod _choice_grammar;
+#[rustfmt::skip]
+mod _choice_tokens;
+pub mod choices;
+pub use choices::{parse_choices, ChoiceLimits, CHOICE_PROFILE};
 
 pub mod cpu;
 pub use cpu::{
-    compile, translate, CompileError, CompiledPattern, Options, Scope, Translation, MATCH_PROFILE,
+    compile, compile_choices, translate, translate_choices, ChoiceCompileError, ChoiceOptions,
+    CompileError, CompiledPattern, Options, Scope, Translation, CHOICE_MATCH_PROFILE,
+    MATCH_PROFILE,
 };
 
 use lexer::grammar_lexer::GrammarLexer;
@@ -52,6 +60,7 @@ pub struct SourceLimits {
     pub max_class_items: usize,
     pub max_ast_nodes: usize,
     /// One unit per visited CST node/token and per decoded ASCII byte.
+    /// The opt-in choice profile additionally admits child edges before storage.
     pub max_conversion_work: usize,
 }
 impl Default for SourceLimits {
@@ -112,6 +121,8 @@ pub enum ExpressionKind {
     Literal(String),
     AsciiClass(AsciiClass),
     RawGroup(Vec<Expression>),
+    /// Opt-in R0d only; legacy parsers never produce this variant.
+    Choice(Vec<Expression>),
 }
 /// A class description is inert. Lists preserve source order; the lowering
 /// boundary separately canonicalizes them for the checked VM's Set node.
@@ -243,12 +254,32 @@ fn has_kind(token: &Token, expected: &str) -> bool {
         Some(name) => name == expected,
         None => matches!(
             (&token.type_, expected),
-            (TokenType::LBrace, "LBRACE") | (TokenType::RBrace, "RBRACE")
+            (TokenType::LBrace, "LBRACE")
+                | (TokenType::RBrace, "RBRACE")
+                | (TokenType::Slash, "SLASH")
         ),
     }
 }
 
-fn parse_under(source: &str, limits: &SourceLimits, _rule: Rule) -> Result<Syntax, Diagnostic> {
+/// Owned in-memory table/guard boundary shared by both syntax profiles.
+#[derive(Clone, Copy)]
+struct SyntaxTables {
+    tokens: fn() -> grammar_tools::token_grammar::TokenGrammar,
+    parser: fn() -> grammar_tools::parser_grammar::ParserGrammar,
+}
+struct Recognized {
+    tokens: Vec<Token>,
+    spans: Vec<Range<usize>>,
+    tree: GrammarASTNode,
+}
+type AdmissionGuard<'a> = dyn Fn(&[Token], &[Range<usize>]) -> Result<(), Diagnostic> + 'a;
+fn recognize(
+    source: &str,
+    limits: &SourceLimits,
+    _rule: Rule,
+    tables: SyntaxTables,
+    extra_guard: &AdmissionGuard<'_>,
+) -> Result<Recognized, Diagnostic> {
     let bound = limits.max_source_bytes.min(MAX_SOURCE_BYTES);
     if source.len() > bound {
         let mut at = bound;
@@ -263,7 +294,7 @@ fn parse_under(source: &str, limits: &SourceLimits, _rule: Rule) -> Result<Synta
             "source byte limit exceeded",
         ));
     }
-    let grammar = _tokens::token_grammar();
+    let grammar = (tables.tokens)();
     let snapshot = GrammarLexer::tokenize_source_with_ranges(
         source,
         &grammar,
@@ -311,7 +342,8 @@ fn parse_under(source: &str, limits: &SourceLimits, _rule: Rule) -> Result<Synta
         spans.remove(spans.len() - 2);
     }
     guard_nesting(&tokens, &spans, limits.max_nesting.min(MAX_NESTING), _rule)?;
-    let tree = GrammarParser::new(tokens.clone(), _grammar::parser_grammar())
+    extra_guard(&tokens, &spans)?;
+    let tree = GrammarParser::new(tokens.clone(), (tables.parser)())
         .with_max_depth(limits.max_parser_depth.min(MAX_PARSER_DEPTH))
         .parse()
         .map_err(|error| {
@@ -349,6 +381,28 @@ fn parse_under(source: &str, limits: &SourceLimits, _rule: Rule) -> Result<Synta
                 )
             }
         })?;
+    Ok(Recognized {
+        tokens,
+        spans,
+        tree,
+    })
+}
+
+fn parse_under(source: &str, limits: &SourceLimits, _rule: Rule) -> Result<Syntax, Diagnostic> {
+    let Recognized {
+        tokens,
+        spans,
+        tree,
+    } = recognize(
+        source,
+        limits,
+        _rule,
+        SyntaxTables {
+            tokens: _tokens::token_grammar,
+            parser: _grammar::parser_grammar,
+        },
+        &|_, _| Ok(()),
+    )?;
     let mut converter = Converter {
         source,
         tokens: &tokens,
