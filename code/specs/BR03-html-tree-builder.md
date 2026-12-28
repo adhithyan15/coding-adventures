@@ -200,14 +200,27 @@ text below each element, into their records. Each projection bounds that:
 | the base URL and target | charged for every reference, head elements and `imagesrcset` candidates included, before anything is resolved | relative URLs stay unresolved |
 | labels, referenced text, form attributes, output lists | 8 MiB budget; each reference may copy 256 bytes uncharged | the copy is left out |
 | fieldsets of a control (those around it with the same form owner) and the control lists of nested fieldsets | the same budget | the lists are empty |
-| a control's id, name and type in each label; an `optgroup` label in each option; a value under each further `itemprop` name | the same budget | a prefix of at most 256 bytes |
+| a control's id, name and type in each label | one shared copy per control | |
+| an `optgroup` label in each option | the same budget | a prefix of at most 256 bytes |
+| a value under each further `itemprop` name | the same budget | left out, never shortened |
+| records derived from a form's controls, which repeat the form's attributes | the same budget | left out; the controls themselves are all kept |
 | a form's submitter ids in each control's validation record | the same budget | the lists are empty |
-| text read a second time, and all text below an element that has element children | eight times the tree's size, then a second 8 MiB budget | a short prefix is kept |
+| the text of an `option`, `textarea` or `output` that holds another of these | a separate 8 MiB budget | empty, with `form-value-unavailable` |
+| other text read a second time, and all other text below an element that has element children | eight times the tree's size, then a second 8 MiB budget | a short prefix is kept |
 
 Every refusal is reported as `projection-copy-limit`. The first read of the
 text of an element with no element children is free: that is the text's own
 copy. The projections take a parsed `Document`, not the options it was parsed
 with, so they use the default sizes whatever `max_copy_bytes` the caller chose.
+
+Form values are never shortened, because a shortened value would be submitted
+as if it were the page's own. The text of an `option`, `textarea` or `output`
+is that element's and is given whole and free, unless another such element is
+inside it. A page that reports `form-value-unavailable` must not have its forms
+submitted: `browser-form-submission` refuses. Where a relative action or a
+target was left unresolved, it resolves them from the page's `<base>` itself.
+Text that is only shown (labels, summaries, headings, accessible names) may be
+a prefix.
 
 The standard's own rules remove some repetition at the source: a `details` is
 summarised by its own `summary` child, a `fieldset` named by its own `legend`
