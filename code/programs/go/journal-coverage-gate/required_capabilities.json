@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/programs/journal-coverage-gate",
+  "capabilities": [
+    {"category":"fs","action":"read","target":"*","justification":"The Draft diagnostic accepts a caller-selected source package and reads its selected Go files and compiler export data through rooted, allowlisted read ports."},
+    {"category":"fs","action":"list","target":"*","justification":"The caller selects a source root; the Linux adapter enumerates the selected package directory and fixture input directory through owned directory handles."},
+    {"category":"fs","action":"create","target":"*","justification":"The caller selects a scratch root; the Linux adapter creates one exclusive per-run directory and fixed generated fixture/output files below its owned handles."},
+    {"category":"fs","action":"write","target":"*","justification":"The selected scratch root receives generated overlay inputs, build caches, and one fixed child snapshot. Runtime adapters restrict artifacts to the owned run handle and fixed leaf names."},
+    {"category":"fs","action":"delete","target":"*","justification":"Test and launcher cleanup removes only uniquely created scratch children after the run; production artifact cleanup is not used as authority."},
+    {"category":"proc","action":"exec","target":"*","justification":"The caller explicitly supplies absolute Go and Git executables. The Linux runner verifies executable identity and narrows child environment and artifact handles before launch."}
+  ],
+  "justification": "This unqualified Draft diagnostic accepts dynamic caller-selected source, scratch, and tool paths. The manifest records that real authority without claiming static per-user paths or a sealed interface. Linux adapters enforce the reviewed rooted and fixed-leaf boundaries where supported; other hosts fail closed. Coverage remains unmeasured."
+}
