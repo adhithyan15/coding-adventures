@@ -126,7 +126,7 @@ fn open_bounded(options: &ReplOptions) -> Result<(String, Bounded), String> {
     let transport = match stream {
         HardwareStream::Serial(port) => Bounded::Serial(
             open_in_step(
-                SerialLine(port),
+                SerialLine::new(port),
                 "",
                 &timing,
                 monotonic_micros(),

@@ -106,33 +106,106 @@ pub(crate) fn fresh_nonces() -> impl FnMut() -> u32 {
 }
 
 /// The operating system's serial port, as start-up sees it.
-pub(crate) struct SerialLine(pub(crate) Box<dyn SerialPort>);
+///
+/// A send is `write_all` followed by `flush`, and the two share one budget:
+/// the send limit. The port underneath must be one from `board_vm_serial`,
+/// whose `write_all` and `flush` stop at the port's timeout; a plain
+/// `serialport` port would wait for ever on a board that stopped reading.
+///
+/// ```text
+///  |<------------------- send limit ------------------->|
+///  | write_all: as long as it takes | flush: what is left |
+/// ```
+///
+/// A send that fails discards what is still queued: the frame is broken or
+/// stale either way, and closing the port must not wait for it to drain.
+pub(crate) struct SerialLine {
+    port: Box<dyn SerialPort>,
+    send_limit: Duration,
+    /// What `write_all` left of the limit, for the `flush` that follows.
+    left: Option<Duration>,
+}
+
+impl SerialLine {
+    /// `port`'s current timeout is the first send limit.
+    pub(crate) fn new(port: Box<dyn SerialPort>) -> Self {
+        let send_limit = port.timeout();
+        Self {
+            port,
+            send_limit,
+            left: None,
+        }
+    }
+
+    /// Run one part of a send under `limit`, then put the read timeout back.
+    fn sending(
+        &mut self,
+        limit: Duration,
+        part: impl FnOnce(&mut Box<dyn SerialPort>) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let read_timeout = self.port.timeout();
+        self.port.set_timeout(limit)?;
+        let sent = part(&mut self.port);
+        if sent.is_err() {
+            // Best effort: the send has already failed.
+            let _ = self.port.clear(ClearBuffer::Output);
+        }
+        let restored = self.port.set_timeout(read_timeout);
+        sent?;
+        Ok(restored?)
+    }
+}
 
 impl Read for SerialLine {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        self.0.read(out)
+        self.port.read(out)
     }
 }
 
 impl Write for SerialLine {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.write(bytes)
+        self.port.write(bytes)
+    }
+
+    fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+        let limit = self.send_limit;
+        let started = Instant::now();
+        self.left = None;
+        self.sending(limit, |port| port.write_all(bytes))?;
+        self.left = Some(limit.saturating_sub(started.elapsed()));
+        Ok(())
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.0.flush()
+        let limit = self.left.take().unwrap_or(self.send_limit);
+        self.sending(limit, |port| port.flush())
     }
 }
 
 impl TimedPort for SerialLine {
     fn set_read_timeout(&mut self, timeout: Duration) -> io::Result<()> {
-        self.0.set_timeout(timeout).map_err(io::Error::from)
+        self.port.set_timeout(timeout).map_err(io::Error::from)
+    }
+
+    fn set_send_timeout(&mut self, timeout: Duration) -> io::Result<()> {
+        self.send_limit = timeout;
+        Ok(())
+    }
+
+    fn discard_output(&mut self) -> io::Result<()> {
+        self.port
+            .clear(ClearBuffer::Output)
+            .map_err(io::Error::from)
     }
 }
 
 /// A transport whose silence limit can be changed between exchanges.
 pub trait LinkTransport: RawFrameTransport {
+    /// Bound the exchanges that follow, sends included.
     fn set_timeout(&mut self, timeout: Duration) -> io::Result<()>;
+
+    /// The transport is about to be dropped by an owner that must not block.
+    fn abandon(&mut self) {}
 }
 
 /// A serial port that is in step, filtered, bounded and quiet-closing.
@@ -177,7 +250,13 @@ impl<P: TimedPort> LinkTransport for SerialLink<P> {
         };
         let filter = self.transport.inner_mut();
         filter.set_exchange_limit_us(timing.exchange_limit_us());
-        filter.stream_mut().set_read_timeout(timeout)
+        let port = filter.stream_mut();
+        port.set_send_timeout(timeout)?;
+        port.set_read_timeout(timeout)
+    }
+
+    fn abandon(&mut self) {
+        self.transport.inner_mut().stream_mut().abandon();
     }
 }
 
@@ -197,6 +276,10 @@ impl RawFrameTransport for OsSerialLink {
 impl LinkTransport for OsSerialLink {
     fn set_timeout(&mut self, timeout: Duration) -> io::Result<()> {
         self.0.set_timeout(timeout)
+    }
+
+    fn abandon(&mut self) {
+        self.0.abandon();
     }
 }
 
@@ -229,7 +312,7 @@ pub fn open_serial_port(options: &SerialOptions) -> Result<OsSerialLink, String>
         baud_rate: options.baud_rate,
     };
     SerialLink::start(
-        SerialLine(port),
+        SerialLine::new(port),
         &options.console_prefix,
         &timing,
         monotonic_micros(),
@@ -323,6 +406,15 @@ impl<T: LinkTransport> WireLink<T> {
 
     pub fn is_open(&self) -> bool {
         self.link.is_connected()
+    }
+
+    /// Close at once, without the quiet wait, throwing away unsent output.
+    /// For a finaliser; everything else should call [`WireLink::close`].
+    pub fn close_now(&mut self) {
+        if let Some(transport) = self.link.current_mut() {
+            transport.abandon();
+        }
+        self.link.drop_connection();
     }
 
     /// Close the port once the line is quiet. Safe to call twice.

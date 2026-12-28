@@ -9,10 +9,17 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::rc::Rc;
+#[cfg(unix)]
+use std::sync::{
+    atomic::{AtomicBool, Ordering::SeqCst},
+    Arc,
+};
 use std::time::Duration;
 
 use board_vm_client::{RawFrameTransport, TransportError};
 use board_vm_protocol::{decode_wire_frame, encode_wire_frame};
+#[cfg(unix)]
+use board_vm_protocol::{encode_frame, Frame, MessageType, FLAG_RESPONSE_REQUIRED};
 use board_vm_session::assembly::{assemble, assemble_declaring};
 use board_vm_session::link::{
     LinkError, LinkTransport, SerialLink, SerialOptions, WireLink, TIMED_OUT,
@@ -506,26 +513,40 @@ fn a_module_may_declare_more_stack_but_never_less() {
     );
 }
 
-/// The operating system's side, with a fake board behind a pseudo-terminal.
+/// A fake board behind a pseudo-terminal, on its own thread.
 #[cfg(unix)]
-#[test]
-fn the_operating_systems_port_opens_exchanges_and_times_out() {
-    use board_vm_serial::SerialPort;
+struct PtyBoard {
+    path: String,
+    stop: Arc<AtomicBool>,
+    /// Read requests but answer none.
+    mute: Arc<AtomicBool>,
+    /// Stop taking bytes off the line altogether.
+    deaf: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
 
-    let (mut board_side, host_side) = serialport::TTYPort::pair().unwrap();
-    let path = host_side.name().unwrap();
-    // The link takes its own lock on the port.
-    drop(host_side);
-    board_side.set_timeout(Duration::from_millis(20)).unwrap();
-    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let mute = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let thread = {
-        let (stop, mute) = (stop.clone(), mute.clone());
-        std::thread::spawn(move || {
+#[cfg(unix)]
+impl PtyBoard {
+    fn new() -> Self {
+        use board_vm_serial::SerialPort;
+
+        let (mut board_side, host_side) = serialport::TTYPort::pair().unwrap();
+        let path = host_side.name().unwrap();
+        // The link takes its own lock on the port.
+        drop(host_side);
+        board_side.set_timeout(Duration::from_millis(20)).unwrap();
+        let [stop, mute, deaf] = std::array::from_fn(|_| Arc::new(AtomicBool::new(false)));
+        let flags = (stop.clone(), mute.clone(), deaf.clone());
+        let thread = std::thread::spawn(move || {
+            let (stop, mute, deaf) = flags;
             let mut board = SimBoard::default();
             let mut chunk = Vec::new();
             let mut byte = [0_u8; 1];
-            while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+            while !stop.load(SeqCst) {
+                if deaf.load(SeqCst) {
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                }
                 if board_side.read(&mut byte).unwrap_or(0) == 0 {
                     continue;
                 }
@@ -534,7 +555,7 @@ fn the_operating_systems_port_opens_exchanges_and_times_out() {
                     continue;
                 }
                 let wire = std::mem::take(&mut chunk);
-                if wire.len() == 1 || mute.load(std::sync::atomic::Ordering::SeqCst) {
+                if wire.len() == 1 || mute.load(SeqCst) {
                     continue;
                 }
                 let (mut raw, mut answer, mut out) = ([0; 1024], [0; 1024], [0; 1100]);
@@ -547,20 +568,104 @@ fn the_operating_systems_port_opens_exchanges_and_times_out() {
                 let length = encode_wire_frame(&answer[..length], &mut out).unwrap();
                 board_side.write_all(&out[..length]).unwrap();
             }
-        })
-    };
-    let mut options = SerialOptions::new(path);
-    options.pseudo_terminal = true;
-    options.settle = Duration::ZERO;
-    options.timeout = Duration::from_millis(500);
-    let mut link = WireLink::serial(options).unwrap();
+        });
+        Self {
+            path,
+            stop,
+            mute,
+            deaf,
+            thread: Some(thread),
+        }
+    }
+
+    fn options(&self, timeout: Duration) -> SerialOptions {
+        let mut options = SerialOptions::new(self.path.clone());
+        options.pseudo_terminal = true;
+        options.settle = Duration::ZERO;
+        options.timeout = timeout;
+        options
+    }
+}
+
+#[cfg(unix)]
+impl Drop for PtyBoard {
+    fn drop(&mut self) {
+        self.stop.store(true, SeqCst);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// The operating system's side, with a fake board behind a pseudo-terminal.
+#[cfg(unix)]
+#[test]
+fn the_operating_systems_port_opens_exchanges_and_times_out() {
+    let board = PtyBoard::new();
+    let mut link = WireLink::serial(board.options(Duration::from_millis(500))).unwrap();
     link.exchange(&hello(1), None).unwrap();
     link.ping(None).unwrap();
-    mute.store(true, std::sync::atomic::Ordering::SeqCst);
+    board.mute.store(true, SeqCst);
     assert_eq!(
         link.exchange(&hello(2), Some(Duration::from_millis(100))),
         Err(LinkError::TimedOut)
     );
-    stop.store(true, std::sync::atomic::Ordering::SeqCst);
-    thread.join().unwrap();
+    link.close_now();
+    assert!(!link.is_open());
+}
+
+/// A request of about a thousand bytes, close to all a pseudo-terminal holds.
+#[cfg(unix)]
+fn large_request() -> Vec<u8> {
+    let payload = [0x55_u8; 1_000];
+    let frame = Frame {
+        flags: FLAG_RESPONSE_REQUIRED,
+        message_type: MessageType::PING,
+        request_id: 7,
+        payload: &payload,
+    };
+    let (mut raw, mut wire) = ([0; 1024], [0; 1100]);
+    let length = encode_frame(&frame, &mut raw).unwrap();
+    let length = encode_wire_frame(&raw[..length], &mut wire).unwrap();
+    assert!(length <= 1024, "{length}");
+    wire[..length].to_vec()
+}
+
+/// Open, optionally stop the far end reading, send the large request, and say
+/// what happened and how long it took. On its own thread, under a watchdog:
+/// the fault this guards against is a send that never returns.
+#[cfg(unix)]
+fn send_large(deaf: bool) -> (Result<Vec<u8>, LinkError>, Duration) {
+    let board = PtyBoard::new();
+    let options = board.options(Duration::from_millis(500));
+    let gate = board.deaf.clone();
+    let (done, outcome) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut link = WireLink::serial(options).unwrap();
+        link.open().unwrap();
+        gate.store(deaf, SeqCst);
+        // Let a read already in progress finish.
+        std::thread::sleep(Duration::from_millis(100));
+        let started = std::time::Instant::now();
+        let result = link.exchange(&large_request(), None);
+        let _ = done.send((result, started.elapsed()));
+    });
+    outcome
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the exchange never returned: the send is not bounded")
+}
+
+#[cfg(unix)]
+#[test]
+fn a_far_end_that_never_reads_cannot_hold_a_request_past_its_deadline() {
+    let (result, took) = send_large(true);
+    assert_eq!(result, Err(LinkError::TimedOut));
+    assert!(took >= Duration::from_millis(500), "{took:?}");
+    // The deadline, plus the quiet close of a silent line. The queued bytes
+    // are thrown away, so closing does not wait for them.
+    assert!(took < Duration::from_millis(1_400), "{took:?}");
+
+    // Control: the same request to a board that reads it is answered.
+    let (result, _) = send_large(false);
+    assert!(result.is_ok(), "{result:?}");
 }

@@ -194,6 +194,14 @@ impl<S: Write> Write for ConsoleFilter<S> {
         self.stream.write(bytes)
     }
 
+    /// Forwarded whole. The default `write_all` calls `write` once per
+    /// partial write, which would restart both this exchange's deadline and
+    /// the stream's own each time a board took one more byte.
+    fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.start_exchange();
+        self.stream.write_all(bytes)
+    }
+
     fn flush(&mut self) -> io::Result<()> {
         self.stream.flush()
     }
