@@ -31,6 +31,8 @@
 package starlarklexer
 
 import (
+	"strings"
+
 	"github.com/adhithyan15/coding-adventures/code/packages/go/lexer"
 )
 
@@ -52,8 +54,14 @@ import (
 //   - Reject tab characters in leading whitespace
 //   - Skip comments (# to end of line)
 //   - Panic on reserved keywords (class, while, import, etc.)
+//   - Decode string literals (see literals.go), panicking on a bad one
+//   - Read CRLF line endings as LF
 func CreateStarlarkLexer(source string) (*lexer.GrammarLexer, error) {
-	return lexer.NewGrammarLexer(source, TokenGrammarData), nil
+	// A CRLF checkout means the same program as an LF one.
+	source = strings.ReplaceAll(source, "\r\n", "\n")
+	l := lexer.NewGrammarLexer(source, TokenGrammarData)
+	l.AddPostTokenize(decodeStrings(source))
+	return l, nil
 }
 
 // TokenizeStarlark is a convenience function that tokenizes Starlark source code
