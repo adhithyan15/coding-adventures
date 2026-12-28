@@ -289,13 +289,15 @@ real event called `"epsilon"` stays distinct from the typed in-memory `None`.
 | event named epsilon  | `on = "epsilon"`     | `"on": "epsilon"`           |
 
 In both formats a transition with no `on` and no `matcher` is also an epsilon
-move; serializers write the explicit form. `epsilon`, when present, must be
+move; serializers write the explicit form. `matcher` is allowed on transducer
+transitions only. `epsilon`, when present, must be
 `true` and excludes `on` and `matcher`.
 
 Earlier `state-machine/v1` TOML wrote an epsilon move as `on = "epsilon"`. A
 reader must not guess: when the alphabet has no `"epsilon"` symbol, it rejects
 that spelling and names `epsilon = true`. When the alphabet declares
-`"epsilon"`, `on = "epsilon"` is that event.
+`"epsilon"`, `on = "epsilon"` is that event. An old document that declared the
+symbol and still meant an epsilon move cannot be told apart (see F08).
 
 ### PDA Example
 

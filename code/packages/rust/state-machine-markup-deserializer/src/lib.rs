@@ -153,6 +153,9 @@ pub enum StateMachineMarkupError {
     LegacyEpsilonSpelling { from: String },
     /// One transition declared both `on` and `matcher`.
     ConflictingTransitionMatchers { from: String },
+    /// A DFA, NFA or PDA transition declared a `matcher`. Only transducers
+    /// match input that way; the others name an event with `on`.
+    MatcherOnNonTransducer { from: String, kind: String },
     /// Transducer transitions must have exactly one target.
     InvalidTransducerTargetCount { from: String },
     /// EOF transitions cannot consume input.
@@ -318,6 +321,11 @@ impl fmt::Display for StateMachineMarkupError {
                 "transition from `{from}` has `on = \"epsilon\"`, which names the event \
                  `epsilon`, and the alphabet has no such event: write `epsilon = true` for \
                  an epsilon move, or add \"epsilon\" to the alphabet if it is a real event"
+            ),
+            Self::MatcherOnNonTransducer { from, kind } => write!(
+                f,
+                "{kind} transition from `{from}` must not declare `matcher`, which is \
+                 only for transducers: name the event with `on`"
             ),
             Self::ConflictingTransitionMatchers { from } => write!(
                 f,
@@ -507,6 +515,15 @@ pub fn validate_definition(definition: &StateMachineDefinition) -> Result<()> {
                     state: target.clone(),
                 });
             }
+        }
+        // Only a transducer runs matchers. A DFA, NFA or PDA reads `on` alone,
+        // so it would take `matcher` without `on` for an epsilon move and
+        // accept input the author asked it to consume.
+        if definition.kind != MachineKind::Transducer && transition.matcher.is_some() {
+            return Err(StateMachineMarkupError::MatcherOnNonTransducer {
+                from: transition.from.clone(),
+                kind: definition.kind.as_str().to_string(),
+            });
         }
         if transition.on.is_some() && transition.matcher.is_some() {
             return Err(StateMachineMarkupError::ConflictingTransitionMatchers {

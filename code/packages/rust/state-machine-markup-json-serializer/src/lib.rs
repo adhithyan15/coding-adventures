@@ -159,23 +159,29 @@ fn json_objects(objects: impl Iterator<Item = Vec<String>>) -> String {
 /// would let the edge accept any input. A label that is not the one derived
 /// from the matcher is a contradiction; it is written too, so that reading the
 /// document fails instead of one of the two being silently chosen.
-fn event_is_redundant(kind: &MachineKind, transition: &TransitionDefinition) -> bool {
+fn event_is_redundant(transition: &TransitionDefinition) -> bool {
     let Some(matcher) = &transition.matcher else {
         return false;
     };
     let Some(on) = &transition.on else {
         return true;
     };
-    *kind == MachineKind::Transducer
-        && match matcher {
-            MatcherDefinition::Literal(value) => on == value,
-            MatcherDefinition::OneOf(_)
-            | MatcherDefinition::Range { .. }
-            | MatcherDefinition::Anything => on == ANY_INPUT,
-            MatcherDefinition::Eof => on == END_INPUT,
-            _ => false,
-        }
+    match matcher {
+        MatcherDefinition::Literal(value) => on == value,
+        MatcherDefinition::OneOf(_)
+        | MatcherDefinition::Range { .. }
+        | MatcherDefinition::Anything => on == ANY_INPUT,
+        MatcherDefinition::Eof => on == END_INPUT,
+        _ => false,
+    }
 }
+
+/// Stands in for the event of a transition no document can express: a DFA, NFA
+/// or PDA edge that carries a `matcher`. Only transducers have matchers, so the
+/// writer emits `on` alone for the other kinds. Leaving the edge without an
+/// event would turn it into an epsilon move, and picking one would be a guess.
+/// No alphabet may hold an empty symbol, so reading the document fails.
+const UNREADABLE_EVENT: &str = "";
 
 /// A matcher as the one-key object the deserializer reads.
 fn json_matcher(matcher: &MatcherDefinition) -> String {
@@ -344,12 +350,20 @@ impl JsonTransition {
             to.sort();
         }
 
+        // Only a transducer may write a matcher (see `UNREADABLE_EVENT`).
+        let unreadable = *kind != MachineKind::Transducer && transition.matcher.is_some();
+        let (on, matcher) = if unreadable {
+            (Some(UNREADABLE_EVENT.to_string()), None)
+        } else {
+            (transition.on.clone(), transition.matcher.clone())
+        };
+
         Self {
             from: transition.from.clone(),
-            on: transition.on.clone(),
+            on,
             on_sort: transition.on.clone().unwrap_or_default(),
-            write_on: !event_is_redundant(kind, transition),
-            matcher: transition.matcher.clone(),
+            write_on: unreadable || !event_is_redundant(transition),
+            matcher,
             to,
             guard: transition.guard.clone(),
             stack_pop: transition.stack_pop.clone(),

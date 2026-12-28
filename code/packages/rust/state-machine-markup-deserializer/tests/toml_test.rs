@@ -1172,3 +1172,53 @@ fn the_epsilon_field_must_be_true_and_stand_alone() {
         ));
     }
 }
+
+/// A recognition machine reads `on` alone, so a `matcher` without it would load
+/// as an epsilon move and accept the empty input. Refuse the document instead.
+#[test]
+fn a_dfa_nfa_or_pda_may_not_use_a_matcher() {
+    for kind in ["dfa", "nfa", "pda"] {
+        for event in ["", "on = \"a\"\n"] {
+            let (root, effects) = if kind == "pda" {
+                (
+                    "stack_alphabet = [\"$\"]\ninitial_stack = \"$\"\n",
+                    "stack_pop = \"$\"\nstack_push = [\"$\"]\n",
+                )
+            } else {
+                ("", "")
+            };
+            let source = format!(
+                "format = \"state-machine/v1\"\nname = \"m\"\nkind = \"{kind}\"\n\
+                 initial = \"s\"\nalphabet = [\"a\"]\n{root}\n\
+                 [[states]]\nid = \"s\"\ninitial = true\n\n\
+                 [[states]]\nid = \"t\"\naccepting = true\n\n\
+                 [[transitions]]\nfrom = \"s\"\n{event}\
+                 matcher = {{ literal = \"a\" }}\nto = \"t\"\n{effects}"
+            );
+
+            assert_eq!(
+                from_states_toml(&source),
+                Err(StateMachineMarkupError::MatcherOnNonTransducer {
+                    from: "s".to_string(),
+                    kind: kind.to_string(),
+                }),
+                "{source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_transducer_still_uses_a_matcher_without_on() {
+    let source = "format = \"state-machine/v1\"\nname = \"m\"\nkind = \"transducer\"\n\
+         initial = \"s\"\n\n[[states]]\nid = \"s\"\ninitial = true\n\n\
+         [[transitions]]\nfrom = \"s\"\nmatcher = { literal = \"a\" }\nto = \"s\"\n";
+
+    let definition = from_states_toml(source).unwrap();
+
+    assert_eq!(definition.transitions[0].on, None);
+    assert_eq!(
+        definition.transitions[0].matcher,
+        Some(MatcherDefinition::Literal("a".to_string()))
+    );
+}

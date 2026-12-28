@@ -724,6 +724,16 @@ transition with neither event nor matcher as `epsilon = true` (F07, "Epsilon
 Moves"), so `on = "epsilon"` means the event of that name. A transducer has no
 epsilon moves and rejects such a transition.
 
+`matcher` belongs to transducers. A DFA, NFA or PDA transition that carries one
+is rejected in both formats, because those machines read `on` alone and would
+take the edge for an epsilon move. Their serializers write `on` only.
+
+One legacy case is accepted, and it is not fail-closed. An old TOML document
+that declares `"epsilon"` in its alphabet and used `on = "epsilon"` to mean an
+epsilon move is now read as the literal event. This cannot be detected. On
+inputs containing the symbol `epsilon`, such a machine can accept strings it
+used to reject. No committed file is affected.
+
 - Generated Rust source for a guarded transducer takes the evaluator as a
   parameter of its constructor function.
 

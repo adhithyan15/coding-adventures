@@ -165,16 +165,20 @@ pub fn to_states_toml(definition: &StateMachineDefinition) -> String {
         lines.push(String::new());
         lines.push("[[transitions]]".to_string());
         lines.push(format!("from = {}", toml_string(&transition.from)));
-        if !event_is_redundant(&definition.kind, &transition) {
-            // An epsilon move gets its own field, so that the event named
-            // "epsilon" keeps `on = "epsilon"` and the two never merge.
-            lines.push(match &transition.on {
-                Some(event) => format!("on = {}", toml_string(event)),
-                None => "epsilon = true".to_string(),
-            });
-        }
-        if let Some(matcher) = &transition.matcher {
-            lines.push(format!("matcher = {}", toml_matcher(matcher)));
+        if definition.kind != MachineKind::Transducer && transition.matcher.is_some() {
+            lines.push(format!("on = {}", toml_string(UNREADABLE_EVENT)));
+        } else {
+            if !event_is_redundant(&transition) {
+                // An epsilon move gets its own field, so that the event named
+                // "epsilon" keeps `on = "epsilon"` and the two never merge.
+                lines.push(match &transition.on {
+                    Some(event) => format!("on = {}", toml_string(event)),
+                    None => "epsilon = true".to_string(),
+                });
+            }
+            if let Some(matcher) = &transition.matcher {
+                lines.push(format!("matcher = {}", toml_matcher(matcher)));
+            }
         }
         if transition.to.len() == 1 {
             lines.push(format!("to = {}", toml_string(&transition.to[0])));
@@ -213,23 +217,29 @@ pub fn to_states_toml(definition: &StateMachineDefinition) -> String {
 /// would let the edge accept any input. A label that is not the one derived
 /// from the matcher is a contradiction; it is written too, so that reading the
 /// document fails instead of one of the two being silently chosen.
-fn event_is_redundant(kind: &MachineKind, transition: &TransitionDefinition) -> bool {
+fn event_is_redundant(transition: &TransitionDefinition) -> bool {
     let Some(matcher) = &transition.matcher else {
         return false;
     };
     let Some(on) = &transition.on else {
         return true;
     };
-    *kind == MachineKind::Transducer
-        && match matcher {
-            MatcherDefinition::Literal(value) => on == value,
-            MatcherDefinition::OneOf(_)
-            | MatcherDefinition::Range { .. }
-            | MatcherDefinition::Anything => on == ANY_INPUT,
-            MatcherDefinition::Eof => on == END_INPUT,
-            _ => false,
-        }
+    match matcher {
+        MatcherDefinition::Literal(value) => on == value,
+        MatcherDefinition::OneOf(_)
+        | MatcherDefinition::Range { .. }
+        | MatcherDefinition::Anything => on == ANY_INPUT,
+        MatcherDefinition::Eof => on == END_INPUT,
+        _ => false,
+    }
 }
+
+/// Stands in for the event of a transition no document can express: a DFA, NFA
+/// or PDA edge that carries a `matcher`. Only transducers have matchers, so the
+/// writer emits `on` alone for the other kinds. Leaving the edge without an
+/// event would turn it into an epsilon move, and picking one would be a guess.
+/// No alphabet may hold an empty symbol, so reading the document fails.
+const UNREADABLE_EVENT: &str = "";
 
 /// A matcher as the one-key inline table the deserializer reads.
 fn toml_matcher(matcher: &MatcherDefinition) -> String {

@@ -725,3 +725,53 @@ fn display_covers_json_error_variants() {
         assert!(!error.to_string().is_empty());
     }
 }
+
+/// A recognition machine reads `on` alone, so a `matcher` without it would load
+/// as an epsilon move and accept the empty input. Refuse the document instead.
+#[test]
+fn a_dfa_nfa_or_pda_may_not_use_a_matcher() {
+    for kind in ["dfa", "nfa", "pda"] {
+        for event in ["", r#""on": null, "#, r#""on": "a", "#] {
+            let (root, effects) = if kind == "pda" {
+                (
+                    r#""stack_alphabet": ["$"], "initial_stack": "$","#,
+                    r#", "stack_pop": "$", "stack_push": ["$"]"#,
+                )
+            } else {
+                ("", "")
+            };
+            let source = format!(
+                r#"{{"format": "state-machine/v1", "name": "m", "kind": "{kind}",
+                "initial": "s", "alphabet": ["a"], {root}
+                "states": [{{"id": "s", "initial": true}}, {{"id": "t", "accepting": true}}],
+                "transitions": [{{"from": "s", {event}"matcher": {{"literal": "a"}}, "to": "t"{effects}}}]}}"#
+            );
+
+            assert_eq!(
+                from_states_json(&source),
+                Err(StateMachineMarkupJsonError::Validation(
+                    StateMachineMarkupError::MatcherOnNonTransducer {
+                        from: "s".to_string(),
+                        kind: kind.to_string(),
+                    }
+                )),
+                "{source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_transducer_still_uses_a_matcher_without_on() {
+    let source = r#"{"format": "state-machine/v1", "name": "m", "kind": "transducer",
+        "initial": "s", "states": [{"id": "s", "initial": true}],
+        "transitions": [{"from": "s", "matcher": {"literal": "a"}, "to": "s"}]}"#;
+
+    let definition = from_states_json(source).unwrap();
+
+    assert_eq!(definition.transitions[0].on, None);
+    assert_eq!(
+        definition.transitions[0].matcher,
+        Some(MatcherDefinition::Literal("a".to_string()))
+    );
+}
