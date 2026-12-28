@@ -1,5 +1,15 @@
 # VER delivery backlog
 
+## Go cycle depth verification (local delivery)
+
+`DS-GRAPH-GO-CYCLE-ITERATIVE-DEPTH` is being checked on the reviewed Go MST
+warehouse stack. Acceptance includes exact-source Go vet/build/race coverage,
+the existing exhaustive loop-inclusive K5 raw DSU oracle, seeded histories,
+3,000 replayable native fuzz executions, a 100,000-node list-path regression,
+and an external module consumer. The bounded receipt is
+[Go cycle iterative depth verification](DS-GRAPH-GO-CYCLE-ITERATIVE-DEPTH-VERIFICATION.md).
+A local gate is not hosted CI or an unbounded stack/memory proof.
+
 ## Go minimum spanning forest current-main restack (READY LOCAL)
 
 The additive Go MSF candidate is ready locally on current main at

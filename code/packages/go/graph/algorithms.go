@@ -314,28 +314,39 @@ func Bridges(g *Graph) []WeightedEdge {
 }
 
 // HasCycle treats a self-loop as a cycle. Parent presence is separate from
-// its label because an empty string is a valid graph node.
+// its label because an empty string is a valid graph node. Each explicit DFS
+// frame retains its neighbor cursor, avoiding recursion on deep paths.
 func HasCycle(g *Graph) bool {
-	visited := map[string]bool{}
-	var dfs func(node, parent string, hasParent bool) bool
-	dfs = func(node, parent string, hasParent bool) bool {
-		visited[node] = true
-		neighbors, _ := g.Neighbors(node)
-		for _, neighbor := range neighbors {
+	type frame struct {
+		node      string
+		parent    string
+		hasParent bool
+		neighbors []string
+		next      int
+	}
+	visited := make(map[string]bool, g.Size())
+	for _, root := range g.Nodes() {
+		if visited[root] {
+			continue
+		}
+		neighbors, _ := g.Neighbors(root)
+		visited[root] = true
+		stack := []frame{{node: root, neighbors: neighbors}}
+		for len(stack) > 0 {
+			top := &stack[len(stack)-1]
+			if top.next == len(top.neighbors) {
+				stack = stack[:len(stack)-1]
+				continue
+			}
+			neighbor := top.neighbors[top.next]
+			top.next++
 			if !visited[neighbor] {
-				if dfs(neighbor, node, true) {
-					return true
-				}
-			} else if !hasParent || neighbor != parent {
+				childNeighbors, _ := g.Neighbors(neighbor)
+				visited[neighbor] = true
+				stack = append(stack, frame{node: neighbor, parent: top.node, hasParent: true, neighbors: childNeighbors})
+			} else if !top.hasParent || neighbor != top.parent {
 				return true
 			}
-		}
-		return false
-	}
-
-	for _, node := range g.Nodes() {
-		if !visited[node] && dfs(node, "", false) {
-			return true
 		}
 	}
 	return false

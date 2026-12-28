@@ -80,7 +80,10 @@ parent label, so an empty-string parent remains a real parent. Both
 representations have the same result. Its raw-edge DSU model exhausts all
 32,768 loop-inclusive five-node topologies for each representation and both
 insertion orders, with seeded histories and bounded native fuzz; this is
-finite evidence, not an unbounded proof.
+finite evidence, not an unbounded proof. The DFS uses explicit frames rather
+than recursive calls. A 100,000-node adjacency-list path is checked with and
+without a closing cycle edge; this bounds the demonstrated depth but is not a
+claim about every graph size or available memory.
 
 `Bridges` returns the undirected edges whose removal increases the number of
 connected components. Endpoints are canonicalized and results are ordered by
