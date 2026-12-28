@@ -236,6 +236,33 @@ prefix is a caller claim, not proof of where values came from. This producer
 does not attest that values came from one run or that metadata authorizes a
 build or dataset provenance.
 
+## Owned development gap preparation v1
+
+`sensor_gap_comparison.prepare_uci374_development_gap_v1` prepares one
+`DevelopmentGapWork` from explicit caller-owned synthetic rows. Its keyword-only
+inputs are `role`, `block`, `start`, `length`, `rows`, `source_id`, and
+`projector`. The role is checked first and must be exactly `train` or
+`validation`, before any row field is read or the projector is inspected.
+
+`block` is an exact integer in `[0, 2]`; `length` is one of `3`, `12`, or `36`;
+`start` is an exact integer at least `36`; and `start + length` is at most
+`10000`. Booleans are not integers for these inputs. `rows` is an immutable
+tuple containing exactly `start + length` exact `SensorRow` records. They form
+one contiguous zero-based series, and the series ID and `source_id` each use
+the task ID grammar `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` and begin with
+`owned-synthetic-`. Extra rows after the requested gap are rejected.
+
+The function constructs the canonical independent assignment for that one
+role: `first_step=0`, `stop_step=start + length`,
+`valid_gap_start_min=36`, and
+`valid_gap_start_max=stop_step - 3`. It then delegates masking, label
+scrubbing, anchor selection, feature projection, and simple baseline
+predictions to the existing `_make_gap` path. The projector must supply
+`project_gap`; no profile, fixture generator, loader, comparison runner, or
+held-out role is used. The role and owned ID prefixes are caller claims. This
+API does not attest that row values were generated synthetically or that any
+source or model provenance is genuine.
+
 ## Whole envelope v1
 
 The whole-envelope API is
