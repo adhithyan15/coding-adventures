@@ -80,9 +80,18 @@ fn large_formatting(count: usize) -> String {
         .collect()
 }
 
+/// One large `<option>`, shown again by every `<selectedcontent>`.
+fn selected_content() -> String {
+    format!(
+        "<select><option selected>{}</option>{}</select>",
+        "<i></i>".repeat(2_000),
+        "<selectedcontent></selectedcontent>".repeat(2_000)
+    )
+}
+
 /// Each way the parser copies an element, made to run once per few bytes of
-/// input: reconstruction after a closed paragraph, and foster parenting of
-/// text around a table.
+/// input: reconstruction after a closed paragraph, foster parenting of text
+/// around a table, and `<selectedcontent>`.
 #[test]
 fn cwe_776_copies_of_large_attributes_do_not_multiply_the_heap() {
     let _turn = ONE_AT_A_TIME
@@ -94,13 +103,13 @@ fn cwe_776_copies_of_large_attributes_do_not_multiply_the_heap() {
         large_formatting(16),
         "x<tr></tr>".repeat(1000)
     );
-    for source in [reconstructed, fostered] {
+    for source in [reconstructed, fostered, selected_content()] {
         let bounded = peak_bytes(&source, HtmlParserLimits::default());
         // The control: the same parse with the budget lifted.
         let unbounded = peak_bytes(
             &source,
             HtmlParserLimits {
-                max_formatting_copy_bytes: usize::MAX,
+                max_copy_bytes: usize::MAX,
                 ..HtmlParserLimits::default()
             },
         );

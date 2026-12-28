@@ -259,9 +259,9 @@ fn cwe_776_formatting_reconstruction_does_not_multiply_elements() {
 /// nothing more is copied, the page's own elements and text are all kept, and
 /// the parser says so once.
 #[test]
-fn cwe_770_the_formatting_copy_budget_is_the_callers_to_set() {
+fn cwe_770_the_copy_budget_is_the_callers_to_set() {
     let options = with_limits(HtmlParserLimits {
-        max_formatting_copy_bytes: 0,
+        max_copy_bytes: 0,
         ..HtmlParserLimits::default()
     });
     let source = "<!DOCTYPE html><p><b class=x>one</p><p>two</p><p>three";
@@ -273,7 +273,7 @@ fn cwe_770_the_formatting_copy_budget_is_the_callers_to_set() {
     let reports = output
         .parser_diagnostics
         .iter()
-        .filter(|diagnostic| diagnostic.code == "formatting-reconstruction-limit")
+        .filter(|diagnostic| diagnostic.code == "copy-limit")
         .count();
     assert_eq!(reports, 1);
 
@@ -284,7 +284,7 @@ fn cwe_770_the_formatting_copy_budget_is_the_callers_to_set() {
     assert!(output
         .parser_diagnostics
         .iter()
-        .all(|diagnostic| diagnostic.code != "formatting-reconstruction-limit"));
+        .all(|diagnostic| diagnostic.code != "copy-limit"));
 }
 
 /// Every repair that copies an element also has to cope with being refused one,
@@ -312,7 +312,7 @@ fn cwe_776_every_repair_survives_a_spent_budget() {
     ];
     for budget in [0, 100, 300, 600, usize::MAX] {
         let options = with_limits(HtmlParserLimits {
-            max_formatting_copy_bytes: budget,
+            max_copy_bytes: budget,
             ..HtmlParserLimits::default()
         });
         for page in pages {

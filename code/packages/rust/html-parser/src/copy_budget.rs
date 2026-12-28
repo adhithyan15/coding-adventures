@@ -1,4 +1,4 @@
-//! # A budget for copying formatting elements
+//! # A budget for copying what the page wrote once
 //!
 //! The HTML standard repairs misnested formatting by *copying* elements. In
 //! `<p><b class=x>one</p><p>two` the second paragraph gets a new `<b>` with
@@ -18,6 +18,10 @@
 //! on the *number* of pending elements does not help: it says nothing about
 //! their size.
 //!
+//! The same arithmetic applies to `<selectedcontent>`, which shows a copy of
+//! the selected `<option>`'s children: one option and many `<selectedcontent>`
+//! elements multiply.
+//!
 //! [`CopyBudget`] is one per parse. Every place that copies an existing
 //! element asks it first and is charged for what the copy will hold: the node
 //! itself, its name, and each attribute. The first request that does not fit
@@ -28,6 +32,7 @@
 //! |---|---|
 //! | a repair that can simply not happen | [`CopyBudget::element`] is `None`; nothing is reopened |
 //! | a node the tree surgery needs in place | [`CopyBudget::attributes`] is empty; a bare element is made |
+//! | the contents of a `<selectedcontent>` | [`CopyBudget::charge`] is `false`; it is left as written |
 
 use std::cell::Cell;
 use std::mem::size_of;
@@ -53,7 +58,7 @@ impl CopyBudget {
     }
 
     /// Charge `bytes`. `false` means the budget is closed.
-    fn charge(&self, bytes: usize) -> bool {
+    pub(crate) fn charge(&self, bytes: usize) -> bool {
         if self.exhausted.get() {
             return false;
         }
@@ -80,6 +85,29 @@ impl CopyBudget {
                 )
             })
             .saturating_mul(copies)
+    }
+
+    /// What one copy of `nodes` and everything under them would hold. A heap
+    /// stack, so that the depth of the tree does not matter.
+    pub(crate) fn subtree_cost(nodes: &[Node]) -> usize {
+        let mut total: usize = 0;
+        let mut stack: Vec<&Node> = nodes.iter().collect();
+        while let Some(node) = stack.pop() {
+            let cost = match node {
+                Node::Element(element) => {
+                    stack.extend(element.children.iter());
+                    Self::cost(&element.name, &element.attributes, 1)
+                }
+                Node::Text(text) => size_of::<Node>() + text.data.len(),
+                Node::Comment(comment) => size_of::<Node>() + comment.data.len(),
+                Node::ProcessingInstruction(instruction) => {
+                    size_of::<Node>() + instruction.target.len() + instruction.data.len()
+                }
+                Node::DocumentType(_) => size_of::<Node>(),
+            };
+            total = total.saturating_add(cost);
+        }
+        total
     }
 
     /// The name and attributes of `element`, to build a copy from later, or

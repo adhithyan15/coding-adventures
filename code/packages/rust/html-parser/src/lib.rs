@@ -24,8 +24,8 @@ mod shell_index;
 mod shell_index_tests;
 
 pub use limits::{
-    HtmlParserLimits, DEFAULT_MAX_DIAGNOSTICS, DEFAULT_MAX_FORMATTING_COPY_BYTES,
-    DEFAULT_MAX_INPUT_BYTES, MAX_TREE_DEPTH,
+    HtmlParserLimits, DEFAULT_MAX_COPY_BYTES, DEFAULT_MAX_DIAGNOSTICS, DEFAULT_MAX_INPUT_BYTES,
+    MAX_TREE_DEPTH,
 };
 
 use coding_adventures_html_lexer::{
@@ -4713,7 +4713,7 @@ impl Default for HtmlParser {
             stack_displaced_formatting_paths: Vec::new(),
             prunable_empty_reconstructed_formatting_paths: Vec::new(),
             diagnostics: Diagnostics::default(),
-            copies: CopyBudget::new(limits::DEFAULT_MAX_FORMATTING_COPY_BYTES),
+            copies: CopyBudget::new(limits::DEFAULT_MAX_COPY_BYTES),
             shell: ShellIndex::default(),
             depth_limit_reported: false,
             options: HtmlParseOptions::default(),
@@ -4752,7 +4752,7 @@ impl HtmlParser {
             options,
             initial_insertion_mode,
             diagnostics: Diagnostics::new(options.limits.max_diagnostics),
-            copies: CopyBudget::new(options.limits.max_formatting_copy_bytes),
+            copies: CopyBudget::new(options.limits.max_copy_bytes),
             shell: ShellIndex::default(),
             ..Self::default()
         }
@@ -4788,7 +4788,7 @@ impl HtmlParser {
             stack_displaced_formatting_paths: Vec::new(),
             prunable_empty_reconstructed_formatting_paths: Vec::new(),
             diagnostics: Diagnostics::new(options.limits.max_diagnostics),
-            copies: CopyBudget::new(options.limits.max_formatting_copy_bytes),
+            copies: CopyBudget::new(options.limits.max_copy_bytes),
             depth_limit_reported: false,
             options,
             is_fragment: true,
@@ -4842,7 +4842,7 @@ impl HtmlParser {
             stack_displaced_formatting_paths: Vec::new(),
             prunable_empty_reconstructed_formatting_paths: Vec::new(),
             diagnostics: Diagnostics::new(options.limits.max_diagnostics),
-            copies: CopyBudget::new(options.limits.max_formatting_copy_bytes),
+            copies: CopyBudget::new(options.limits.max_copy_bytes),
             depth_limit_reported: false,
             options,
             is_fragment: true,
@@ -5042,8 +5042,8 @@ impl HtmlParser {
         if self.copies.take_report() {
             self.diagnostics.push(
                 ParserDiagnostic::new(
-                    "formatting-reconstruction-limit",
-                    "formatting elements past the copy budget were not reconstructed in full",
+                    "copy-limit",
+                    "elements past the copy budget were not copied in full",
                 )
                 .at_emission(self.current_token_emission_position),
             );
@@ -10443,7 +10443,7 @@ impl HtmlParser {
             return;
         };
         if select.namespace.is_none() && select.name == "select" {
-            populate_select_selectedcontent(select);
+            populate_select_selectedcontent(select, &self.copies);
         }
     }
 
@@ -12634,7 +12634,7 @@ fn foo_chain_depth(element: &Element) -> usize {
         .unwrap_or(0)
 }
 
-fn populate_select_selectedcontent(select: &mut Element) {
+fn populate_select_selectedcontent(select: &mut Element, copies: &CopyBudget) {
     if select.attribute("multiple").is_some() {
         return;
     }
@@ -12692,13 +12692,20 @@ fn populate_select_selectedcontent(select: &mut Element) {
         }
     });
     let option_children = option_children.unwrap_or_default();
-    fn populate_enabled_selectedcontent(nodes: &mut [Node], option_children: &[Node]) {
+    fn populate_enabled_selectedcontent(
+        nodes: &mut [Node],
+        option_children: &[Node],
+        cost: usize,
+        copies: &CopyBudget,
+    ) {
         for node in nodes {
             let Node::Element(element) = node else {
                 continue;
             };
             if element.namespace.is_none() && element.name == "selectedcontent" {
-                element.children = option_children.to_vec();
+                if copies.charge(cost) {
+                    element.children = option_children.to_vec();
+                }
                 continue;
             }
             if element.namespace.is_none()
@@ -12706,11 +12713,12 @@ fn populate_select_selectedcontent(select: &mut Element) {
             {
                 continue;
             }
-            populate_enabled_selectedcontent(&mut element.children, option_children);
+            populate_enabled_selectedcontent(&mut element.children, option_children, cost, copies);
         }
     }
 
-    populate_enabled_selectedcontent(&mut select.children, &option_children);
+    let cost = CopyBudget::subtree_cost(&option_children);
+    populate_enabled_selectedcontent(&mut select.children, &option_children, cost, copies);
 }
 
 fn select_display_size(select: &Element) -> usize {
