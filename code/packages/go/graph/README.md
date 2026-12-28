@@ -14,6 +14,7 @@ fmt.Println(properties["weight"]) // 300
 
 path, _ := graph.ShortestPath(g, "London", "Paris")
 bridges := graph.Bridges(g)
+cycle := graph.HasCycle(g)
 trail, hasTrail := graph.EulerianTrail(g)
 mst, _ := graph.MinimumSpanningTree(g)
 forest, _ := graph.MinimumSpanningForest(g)
@@ -82,6 +83,14 @@ uses O(V log V + E log E) time for adjacency lists and O(V² + E log E)
 for adjacency matrices because `Edges` and incidence lists are sorted;
 auxiliary storage is O(V + E).
 
+`HasCycle` treats every self-loop as a cycle, including a self-loop at the
+empty-string node label. DFS tracks parent presence separately from the
+parent label, so an empty-string parent remains a real parent. Both
+representations have the same result. Its raw-edge DSU model exhausts all
+32,768 loop-inclusive five-node topologies for each representation and both
+insertion orders, with seeded histories and bounded native fuzz; this is
+finite evidence, not an unbounded proof.
+
 `Bridges` returns the undirected edges whose removal increases the number of
 connected components. Endpoints are canonicalized and results are ordered by
 left endpoint, then right endpoint; each result retains the edge's weight.
@@ -111,6 +120,7 @@ go test -run=^$ -fuzz=FuzzMinimumSpanningForest -fuzztime=300x -parallel=1 .
 go test -run=^$ -fuzz=FuzzBridgesDeletionOracle -fuzztime=30000x -parallel=1 .
 go test -run=^$ -fuzz=FuzzEdgesCanonicalParity -fuzztime=30000x -parallel=1 .
 go test -run=^$ -fuzz=FuzzEdgesNonfiniteParity -fuzztime=30000x -parallel=1 .
+go test -run=^$ -fuzz=FuzzHasCycleRawDSU -fuzztime=3000x -parallel=1 .
 go test -run=^$ -fuzz=FuzzEulerianTrailRawEdgeModel -fuzztime=3000x -parallel=1 .
 ```
 

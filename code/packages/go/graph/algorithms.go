@@ -313,18 +313,20 @@ func Bridges(g *Graph) []WeightedEdge {
 	return bridges
 }
 
+// HasCycle treats a self-loop as a cycle. Parent presence is separate from
+// its label because an empty string is a valid graph node.
 func HasCycle(g *Graph) bool {
 	visited := map[string]bool{}
-	var dfs func(node, parent string) bool
-	dfs = func(node, parent string) bool {
+	var dfs func(node, parent string, hasParent bool) bool
+	dfs = func(node, parent string, hasParent bool) bool {
 		visited[node] = true
 		neighbors, _ := g.Neighbors(node)
 		for _, neighbor := range neighbors {
 			if !visited[neighbor] {
-				if dfs(neighbor, node) {
+				if dfs(neighbor, node, true) {
 					return true
 				}
-			} else if neighbor != parent {
+			} else if !hasParent || neighbor != parent {
 				return true
 			}
 		}
@@ -332,7 +334,7 @@ func HasCycle(g *Graph) bool {
 	}
 
 	for _, node := range g.Nodes() {
-		if !visited[node] && dfs(node, "") {
+		if !visited[node] && dfs(node, "", false) {
 			return true
 		}
 	}
