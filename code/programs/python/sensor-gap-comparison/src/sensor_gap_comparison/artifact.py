@@ -8,7 +8,7 @@ import json
 import math
 import sys
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeGuard
 
 if TYPE_CHECKING:
     from sensor_gap_baseline import FeatureScaler
@@ -505,7 +505,7 @@ def validate_checkpoint_triplet(
     for slot, expected_step, expected_digest in zip(
         checkpoints, expected_steps, expected_sha256s, strict=True
     ):
-        _require_exact_fields(slot, {"checkpoint", "sha256", "step"}, "slot")
+        slot = _require_exact_fields(slot, {"checkpoint", "sha256", "step"}, "slot")
         slot_step = slot["step"]
         if type(slot_step) is not int or slot_step != expected_step:
             raise ValueError("checkpoint slots must be ordered at steps 0, 128, 256")
@@ -514,9 +514,8 @@ def validate_checkpoint_triplet(
         trusted_digest = _checked_digest(
             expected_digest, "independent expected checkpoint digest"
         )
-        document = slot["checkpoint"]
-        _require_exact_fields(
-            document, {"format", "version", "step", "layers"}, "checkpoint"
+        document = _require_exact_fields(
+            slot["checkpoint"], {"format", "version", "step", "layers"}, "checkpoint"
         )
         if (
             type(document["format"]) is not str
@@ -534,7 +533,9 @@ def validate_checkpoint_triplet(
         for layer, activation, input_width, output_width in zip(
             layers, ("tanh", "linear"), (8, 4), (4, 1), strict=True
         ):
-            _require_exact_fields(layer, {"activation", "biases", "weights"}, "layer")
+            layer = _require_exact_fields(
+                layer, {"activation", "biases", "weights"}, "layer"
+            )
             weights = layer["weights"]
             biases = layer["biases"]
             if (
@@ -569,13 +570,17 @@ def validate_checkpoint_triplet(
     return (records[0], records[1], records[2])
 
 
-def _require_exact_fields(value: object, fields: set[str], name: str) -> None:
+def _require_exact_fields(
+    value: object, fields: set[str], name: str
+) -> dict[str, object]:
     if type(value) is not dict or len(value) != len(fields):
         raise ValueError(f"{name} fields must be exact")
     if any(type(key) is not str for key in value):
         raise ValueError(f"{name} fields must be exact")
     if set(value) != fields:
         raise ValueError(f"{name} fields must be exact")
+    checked: dict[str, object] = value
+    return checked
 
 
 def _checked_digest(value: object, name: str) -> str:
@@ -640,7 +645,7 @@ def _require_optional_number(
         _require_number(value, name, minimum=minimum, maximum=maximum)
 
 
-def _valid_series_id(value: object) -> bool:
+def _valid_series_id(value: object) -> TypeGuard[str]:
     if type(value) is not str or not 1 <= len(value) <= 64:
         return False
     first = value[0]
@@ -671,16 +676,15 @@ def _validate_envelope_document(document: object) -> None:
         "development_example",
         "checkpoints",
     }
-    _require_exact_fields(document, root_fields, "artifact")
+    document = _require_exact_fields(document, root_fields, "artifact")
     if (
         type(document["artifact_version"]) is not int
         or document["artifact_version"] != 1
     ):
         raise ValueError("artifact version is unsupported")
 
-    source = document["source"]
-    _require_exact_fields(
-        source,
+    source = _require_exact_fields(
+        document["source"],
         {
             "comparison_identity",
             "preprocessing_identity",
@@ -698,9 +702,8 @@ def _validate_envelope_document(document: object) -> None:
     _checked_digest(source["source_sha256"], "source digest")
     _checked_digest(source["wheel_sha256"], "wheel digest")
 
-    dataset = document["dataset"]
-    _require_exact_fields(
-        dataset,
+    dataset = _require_exact_fields(
+        document["dataset"],
         {
             "dataset_id",
             "member_name",
@@ -751,16 +754,18 @@ def _validate_envelope_document(document: object) -> None:
     ]:
         raise ValueError("dataset modifications differ from the fixed profile")
 
-    split = document["split"]
-    _require_exact_fields(split, {"training", "selection", "development"}, "split")
+    split = _require_exact_fields(
+        document["split"], {"training", "selection", "development"}, "split"
+    )
     if split != {
         "training": "train",
         "selection": "validation",
         "development": "development",
     }:
         raise ValueError("split roles differ from the fixed comparison")
-    generator = document["generator"]
-    _require_exact_fields(generator, {"identity", "version"}, "generator")
+    generator = _require_exact_fields(
+        document["generator"], {"identity", "version"}, "generator"
+    )
     if (
         type(generator["identity"]) is not str
         or generator["identity"] != "sensor-gap-task/synthetic-v1/panel-v1"
@@ -797,8 +802,7 @@ def _validate_envelope_document(document: object) -> None:
     ]:
         raise ValueError("feature units differ from the projection")
 
-    scaler = document["scaler"]
-    _require_exact_fields(scaler, {"means", "scales"}, "scaler")
+    scaler = _require_exact_fields(document["scaler"], {"means", "scales"}, "scaler")
     means = _require_array(scaler["means"], 8, "scaler means")
     scales = _require_array(scaler["scales"], 8, "scaler scales")
     for index, value in enumerate(means):
@@ -806,17 +810,19 @@ def _validate_envelope_document(document: object) -> None:
     for index, value in enumerate(scales):
         _require_number(value, f"scaler scale {index}", normal_positive=True)
 
-    residual = document["residual"]
-    _require_exact_fields(residual, {"formula", "anchor", "unit"}, "residual")
+    residual = _require_exact_fields(
+        document["residual"], {"formula", "anchor", "unit"}, "residual"
+    )
     if residual != {
         "formula": "T4 - preceding_T4",
         "anchor": "preceding_T4",
         "unit": "degC",
     }:
         raise ValueError("residual definition differs from the fixed target")
-    specimen = document["specimen"]
-    _require_exact_fields(
-        specimen, {"family", "arm", "seed", "widths", "activations"}, "specimen"
+    specimen = _require_exact_fields(
+        document["specimen"],
+        {"family", "arm", "seed", "widths", "activations"},
+        "specimen",
     )
     widths = _require_array(specimen["widths"], 3, "specimen widths")
     activations = _require_array(specimen["activations"], 2, "specimen activations")
@@ -834,16 +840,16 @@ def _validate_envelope_document(document: object) -> None:
     ):
         raise ValueError("specimen identity or topology is invalid")
 
-    comparison = document["comparison"]
-    _require_exact_fields(
-        comparison,
+    comparison = _require_exact_fields(
+        document["comparison"],
         {"specimen_mae_c", "family_mean_mae_c", "strongest_simple_baseline"},
         "comparison",
     )
     _require_number(comparison["specimen_mae_c"], "specimen MAE", minimum=0.0)
     _require_number(comparison["family_mean_mae_c"], "family mean MAE", minimum=0.0)
-    baseline = comparison["strongest_simple_baseline"]
-    _require_exact_fields(baseline, {"family", "mae_c"}, "simple baseline")
+    baseline = _require_exact_fields(
+        comparison["strongest_simple_baseline"], {"family", "mae_c"}, "simple baseline"
+    )
     if type(baseline["family"]) is not str or baseline["family"] not in (
         "carry-forward",
         "neighbor-change",
@@ -852,8 +858,9 @@ def _validate_envelope_document(document: object) -> None:
         raise ValueError("strongest simple baseline family is invalid")
     _require_number(baseline["mae_c"], "simple baseline MAE", minimum=0.0)
 
-    evaluation = document["evaluation"]
-    _require_exact_fields(evaluation, {"identity", "split"}, "evaluation")
+    evaluation = _require_exact_fields(
+        document["evaluation"], {"identity", "split"}, "evaluation"
+    )
     if evaluation != {
         "identity": "owned-synthetic-development-v1",
         "split": "development",
@@ -867,7 +874,7 @@ def _validate_envelope_document(document: object) -> None:
 
 
 def _validate_development_example(example: object, mask: list[Any]) -> None:
-    _require_exact_fields(
+    example = _require_exact_fields(
         example,
         {
             "series_id",
@@ -890,9 +897,8 @@ def _validate_development_example(example: object, mask: list[Any]) -> None:
     if _require_array(example["masked_channels"], 2, "example mask") != mask:
         raise ValueError("development example mask differs from the artifact mask")
 
-    anchor = example["anchor"]
-    _require_exact_fields(
-        anchor,
+    anchor = _require_exact_fields(
+        example["anchor"],
         {"series_id", "step", "temperatures_c", "humidities_percent"},
         "anchor",
     )
@@ -913,8 +919,10 @@ def _validate_development_example(example: object, mask: list[Any]) -> None:
 
     features = _require_array(example["features"], 3, "development features")
     for index, feature in enumerate(features):
-        _require_exact_fields(
-            feature, {"neighbors", "preceding_t4_c", "elapsed_steps"}, "feature input"
+        feature = _require_exact_fields(
+            feature,
+            {"neighbors", "preceding_t4_c", "elapsed_steps"},
+            "feature input",
         )
         neighbors = _require_array(feature["neighbors"], 14, "feature neighbors")
         for neighbor_index, value in enumerate(neighbors):
