@@ -17,9 +17,9 @@
 
 use coding_adventures_lattice_ast_to_css::errors::LatticeError;
 use coding_adventures_lattice_ast_to_css::transformer::{
-    MAX_EXPANSION_DEPTH, MAX_EXPANSION_WORK, MAX_VALUE_BYTES,
+    MAX_EXPANSION_DEPTH, MAX_EXPANSION_WORK, MAX_SCOPE_BYTES, MAX_VALUE_BYTES,
 };
-use coding_adventures_lattice_ast_to_css::{transform_lattice, transform_lattice_minified};
+use coding_adventures_lattice_ast_to_css::{transform_lattice, transform_lattice_minified, Transformer};
 use hostile_input_mutations::{
     delete_each, duplicate_each, locate_spans, nest_in, prefixes, unterminated_variants,
 };
@@ -155,6 +155,7 @@ fn assert_limit(src: String, expected: (&'static str, usize)) {
 const DEPTH: (&str, usize) = ("expansion depth", MAX_EXPANSION_DEPTH);
 const WORK: (&str, usize) = ("expansion work", MAX_EXPANSION_WORK);
 const VALUE: (&str, usize) = ("value length", MAX_VALUE_BYTES);
+const SCOPE: (&str, usize) = ("live scope bytes", MAX_SCOPE_BYTES);
 
 /// Truncated, unbalanced or unlexable text used to panic inside
 /// `parse_lattice`; these are inputs from the sweep above.
@@ -291,4 +292,139 @@ fn ordinary_deep_and_looping_stylesheets_still_compile() {
     on_small_stack(move || transform_lattice(&nested).map(|_| ())).expect("39 nested rules: as deep as the parser accepts");
     let looped = "@for $i from 1 through 2000 { .c { w: $i; h: $i; } }";
     transform_lattice(looped).expect("2000 generated rules");
+}
+
+// ===========================================================================
+// Scopes: shared, not copied
+// ===========================================================================
+//
+// A child scope used to be a deep copy of every scope above it.  Memory and
+// time were then (bytes declared) x (blocks entered), and neither factor was
+// charged.  The two shapes below are the ones that broke it.
+
+/// `count` local variables, each a copy of one `value_len`-byte string,
+/// followed by `depth` nested rules.
+fn large_locals_under_nested_rules(value_len: usize, count: usize, depth: usize) -> String {
+    let mut decls = format!("$a: {};\n", "a".repeat(value_len));
+    for i in 0..count {
+        decls.push_str(&format!("$v{i}: $a;\n"));
+    }
+    let nested = nest_in("", "y {\n", "}\n", depth, "k: v;\n", "");
+    format!("x {{\n{decls}{nested}}}\n")
+}
+
+/// Run the transformer itself, so that its scope-byte peak can be read.
+fn transform_measured(src: &str) -> (Result<(), LatticeError>, usize) {
+    let ast = coding_adventures_lattice_parser::try_parse_lattice(src).expect("parses");
+    let mut transformer = Transformer::new();
+    let result = transformer.transform(ast).map(|_| ());
+    (result, transformer.peak_scope_bytes())
+}
+
+/// 80 KB of source that asked for more than 6 GB and aborted the process.
+#[test]
+fn large_locals_under_nested_blocks_are_refused_with_bounded_memory() {
+    let src = large_locals_under_nested_rules(60_000, 1800, 36);
+    let (result, peak) = on_small_stack(move || transform_measured(&src));
+    match result {
+        Err(LatticeError::LimitExceeded { what, limit }) => {
+            assert_eq!((what, limit), SCOPE);
+        }
+        other => panic!("expected the scope limit, got {other:?}"),
+    }
+    assert!(peak <= MAX_SCOPE_BYTES, "peak {peak}");
+}
+
+/// The same shape small enough to compile: nesting must not multiply the
+/// bytes that are alive.
+#[test]
+fn nesting_does_not_multiply_live_scope_bytes() {
+    let flat = large_locals_under_nested_rules(10_000, 100, 1);
+    let deep = large_locals_under_nested_rules(10_000, 100, 36);
+    let ((flat_result, flat_peak), (deep_result, deep_peak)) =
+        on_small_stack(move || (transform_measured(&flat), transform_measured(&deep)));
+    flat_result.expect("fits");
+    deep_result.expect("fits");
+    assert!(flat_peak > 100 * 10_000, "{flat_peak}");
+    assert_eq!(flat_peak, deep_peak);
+}
+
+/// A binding's bytes come back when its scope ends, or when it is replaced, so
+/// a loop may rebind far more than the limit over its lifetime.
+#[test]
+fn released_bindings_do_not_count_against_the_scope_limit() {
+    let src = format!(
+        "$a: {};\n@for $i from 1 through 1000 {{ .c {{ $b: $a; $b: $a; k: v; }} }}",
+        "a".repeat(30_000)
+    );
+    let (result, peak) = transform_measured(&src);
+    result.expect("1000 short-lived 30 KB bindings are about 60 MB in total");
+    assert!(peak < 200_000, "{peak}");
+}
+
+/// Thousands of globals and a long loop: 43 KB of source that ran for three
+/// minutes, because every iteration copied every global uncharged.  It now
+/// costs what the work budget says it costs.
+#[test]
+fn many_globals_under_a_long_loop_cost_only_the_work_charged() {
+    let mut src = String::new();
+    for i in 0..4000 {
+        src.push_str(&format!("$v{i}: a;\n"));
+    }
+    src.push_str("x { @for $i from 1 through 100000 { k: v; } }\n");
+    match transform_measured(&src).0 {
+        Ok(()) => {}
+        Err(LatticeError::LimitExceeded { what, limit }) => assert_eq!((what, limit), WORK),
+        Err(other) => panic!("unexpected {other:?}"),
+    }
+}
+
+/// The one copy left is writing to a frame that is still shared: `!global`
+/// from inside a function, whose scope holds on to the globals.  It copies an
+/// entry per global, so it must be charged per entry.
+#[test]
+fn repeated_global_writes_from_a_function_are_charged_per_entry() {
+    let mut src = String::new();
+    for i in 0..4000 {
+        src.push_str(&format!("$v{i}: a;\n"));
+    }
+    src.push_str("@function f() { $v0: b !global; @return 1; }\n");
+    src.push_str("x { @for $i from 1 through 100000 { k: f(); } }\n");
+    assert_limit(src, WORK);
+}
+
+/// A value the evaluator looks up is a copy too.
+#[test]
+fn evaluator_lookups_of_large_values_are_charged() {
+    let src = format!(
+        "$a: {};\nx {{ @for $i from 1 through 100000 {{ @if $a == b {{ k: v; }} }} }}",
+        "a".repeat(60_000)
+    );
+    assert_limit(src, WORK);
+}
+
+/// Sharing frames must not change what a name means.
+#[test]
+fn scoping_rules_survive_sharing() {
+    for (src, expected) in [
+        // A local write does not reach the outer scope.
+        ("$c: red; a { $c: blue; x: $c; } b { x: $c; }", "a{x:blue;}b{x:red;}"),
+        // `!default` sees an inherited name and leaves it alone.
+        ("$c: red; a { $c: blue !default; x: $c; }", "a{x:red;}"),
+        // Rules see the globals as they were when expansion began.
+        ("$c: red; a { $c: blue !global; x: $c; } b { x: $c; }", "a{x:red;}b{x:red;}"),
+        // A function called afterwards sees the `!global` write.
+        (
+            "$c: red; @function f() { @return $c; } a { $c: blue !global; x: f(); }",
+            "a{x:blue;}",
+        ),
+        // `@content` sees the scope of the `@include`, not of the mixin.
+        (
+            "@mixin m { $c: green; @content; } a { $c: blue; @include m { x: $c; } }",
+            "a{x:blue;}",
+        ),
+    ] {
+        let css = transform_lattice_minified(src).unwrap_or_else(|e| panic!("{src}: {e}"));
+        assert_eq!(css.trim(), expected, "{src}");
+    }
 }

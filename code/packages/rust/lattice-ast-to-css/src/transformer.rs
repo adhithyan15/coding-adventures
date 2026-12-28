@@ -51,13 +51,14 @@
 //! in the source are evaluated.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 use lexer::token::{Token, TokenType};
 
 use crate::errors::LatticeError;
 use crate::evaluator::{ExpressionEvaluator, get_token_type_name, is_builtin_function, evaluate_builtin};
-use crate::scope::{ScopeChain, ScopeValue};
+use crate::scope::{ScopeChain, ScopeMeter, ScopeValue, BINDING_OVERHEAD_BYTES};
 use crate::values::LatticeValue;
 
 // ===========================================================================
@@ -218,7 +219,7 @@ const MAX_WHILE_ITERATIONS: usize = 1000;
 // ---------------------------------------------------------------------------
 //
 // Expansion turns a small program into a larger one, so the size of the input
-// does not bound the work.  Three limits do.  Each is reported as
+// does not bound the work.  Four limits do.  Each is reported as
 // `LatticeError::LimitExceeded`, because the alternative (stack overflow or
 // out of memory) aborts the process and cannot be caught by any caller.
 //
@@ -227,6 +228,12 @@ const MAX_WHILE_ITERATIONS: usize = 1000;
 // | depth     | unbounded recursion                          | `a` includes `b` includes `c` …  |
 // | work      | unbounded loops and exponential mixin chains | `@for $i from 1 through 1e12`    |
 // | value     | strings that double on every line            | `$a: $a $a;` repeated            |
+// | scope     | many large variables alive at once           | `$v1: $big;` … `$v9999: $big;`   |
+//
+// The work budget is also the *time* bound, so it has one rule: whatever is
+// copied is paid for before the copy is made.  Scopes themselves are shared
+// rather than copied (see [`crate::scope`]); the one copy left, writing to a
+// frame somebody else still holds, is charged per entry.
 
 /// Deepest nesting of node expansions (rule nesting plus mixin, function and
 /// `@content` expansion).
@@ -243,6 +250,80 @@ pub const MAX_EXPANSION_WORK: usize = 2_000_000;
 
 /// Longest CSS text a single variable or computed value may hold.
 pub const MAX_VALUE_BYTES: usize = 64 * 1024;
+
+/// Most bytes of scope bindings (names, values and a fixed overhead each)
+/// that may be alive at once.  One value is capped by [`MAX_VALUE_BYTES`];
+/// this caps how many such values a stylesheet can keep.  Hand-written
+/// stylesheets use a few kilobytes.
+pub const MAX_SCOPE_BYTES: usize = 16 * 1024 * 1024;
+
+/// The units of work it costs to copy `len` bytes of text.
+fn copy_cost(len: usize) -> usize {
+    1 + len / 64
+}
+
+/// The budgets for one transformation.
+///
+/// They sit in their own struct so that the evaluator can borrow just this,
+/// and so that a binding can be made while a scope is borrowed mutably.
+#[derive(Debug, Default)]
+pub(crate) struct Limits {
+    /// Work charged so far, checked against [`MAX_EXPANSION_WORK`]
+    work: AtomicUsize,
+    /// Bytes of live scope bindings, checked against [`MAX_SCOPE_BYTES`]
+    scope_bytes: ScopeMeter,
+}
+
+impl Limits {
+    /// Add `units` to the work budget, failing once it is spent.
+    pub(crate) fn charge(&self, units: usize) -> Result<(), LatticeError> {
+        let total = self.work.load(Ordering::Relaxed).saturating_add(units);
+        self.work.store(total, Ordering::Relaxed);
+        if total > MAX_EXPANSION_WORK {
+            return Err(LatticeError::LimitExceeded {
+                what: "expansion work",
+                limit: MAX_EXPANSION_WORK,
+            });
+        }
+        Ok(())
+    }
+
+    /// Pay for a copy of `len` bytes.  Call *before* copying.
+    pub(crate) fn charge_copy(&self, len: usize) -> Result<(), LatticeError> {
+        self.charge(copy_cost(len))
+    }
+
+    /// Bind `name` to a copy of `value` in `scope`.
+    ///
+    /// This is the only way the transformer writes to a scope.  It pays for the
+    /// value (and for the frame, if writing will copy it) and reserves the
+    /// bytes before allocating anything.
+    fn bind(&self, scope: &mut ScopeChain, name: &str, value: &str) -> Result<(), LatticeError> {
+        let bytes = name.len().saturating_add(value.len());
+        self.charge(scope.pending_copy_len().saturating_add(copy_cost(bytes)))?;
+        let lease = self
+            .scope_bytes
+            .lease(bytes.saturating_add(BINDING_OVERHEAD_BYTES), MAX_SCOPE_BYTES)
+            .ok_or(LatticeError::LimitExceeded {
+                what: "live scope bytes",
+                limit: MAX_SCOPE_BYTES,
+            })?;
+        scope.set_leased(name, ScopeValue::Raw(value.to_string()), lease);
+        Ok(())
+    }
+}
+
+/// The work needed to instantiate a mixin or function: its body, and the
+/// parameter names and default texts that are copied along with it.
+fn definition_weight(
+    params: &[String],
+    defaults: &HashMap<String, String>,
+    body: &GrammarASTNode,
+) -> usize {
+    let names = params.iter().map(|p| copy_cost(p.len()));
+    let texts = defaults.values().map(|d| copy_cost(d.len()));
+    names.chain(texts).fold(node_weight(body), usize::saturating_add)
+}
 
 /// Reject a value longer than [`MAX_VALUE_BYTES`].
 pub(crate) fn check_value_len(len: usize) -> Result<(), LatticeError> {
@@ -289,8 +370,8 @@ pub struct LatticeTransformer {
     current_selector: Option<String>,
     /// Current `expand_node` nesting, checked against [`MAX_EXPANSION_DEPTH`]
     depth: usize,
-    /// Work charged so far, checked against [`MAX_EXPANSION_WORK`]
-    work: usize,
+    /// Work and memory budgets (see [`Limits`])
+    limits: Limits,
 }
 
 impl LatticeTransformer {
@@ -309,8 +390,14 @@ impl LatticeTransformer {
             content_scope_stack: Vec::new(),
             current_selector: None,
             depth: 0,
-            work: 0,
+            limits: Limits::default(),
         }
+    }
+
+    /// The most bytes of scope bindings that were alive at once, as counted
+    /// against [`MAX_SCOPE_BYTES`].  Useful for diagnostics and tests.
+    pub fn peak_scope_bytes(&self) -> usize {
+        self.limits.scope_bytes.peak()
     }
 
     /// Run the three-pass transformation pipeline.
@@ -318,7 +405,7 @@ impl LatticeTransformer {
     /// Returns a CSS-only AST with all Lattice constructs expanded.
     pub fn transform(&mut self, ast: GrammarASTNode) -> Result<GrammarASTNode, LatticeError> {
         self.depth = 0;
-        self.work = 0;
+        *self.limits.work.get_mut() = 0;
 
         // Pass 1: Collect all symbol definitions (variables, mixins, functions)
         let mut ast = self.collect_symbols(ast)?;
@@ -400,7 +487,6 @@ impl LatticeTransformer {
         let mut name: Option<String> = None;
         let mut css_value: Option<String> = None;
         let mut is_default = false;
-        let mut is_global = false;
 
         for child in &node.children {
             match child {
@@ -410,8 +496,6 @@ impl LatticeTransformer {
                         name = Some(tok.value.clone());
                     } else if type_name == "BANG_DEFAULT" || tok.value == "!default" {
                         is_default = true;
-                    } else if type_name == "BANG_GLOBAL" || tok.value == "!global" {
-                        is_global = true;
                     }
                 }
                 ASTNodeOrToken::Node(n) => {
@@ -420,11 +504,8 @@ impl LatticeTransformer {
                     } else if n.rule_name == "variable_flag" {
                         for fc in &n.children {
                             if let ASTNodeOrToken::Token(ft) = fc {
-                                let ft_name = get_token_type_name(ft);
-                                if ft_name == "BANG_DEFAULT" || ft.value == "!default" {
+                                if get_token_type_name(ft) == "BANG_DEFAULT" || ft.value == "!default" {
                                     is_default = true;
-                                } else if ft_name == "BANG_GLOBAL" || ft.value == "!global" {
-                                    is_global = true;
                                 }
                             }
                         }
@@ -434,21 +515,10 @@ impl LatticeTransformer {
         }
 
         if let (Some(n), Some(v)) = (name, css_value) {
-            if is_default && is_global {
-                // Check global scope only — if not defined, set globally
-                if !self.variables.has(&n) {
-                    self.variables.set(n, ScopeValue::Raw(v));
-                }
-            } else if is_default {
-                // Only set if not already defined
-                if !self.variables.has(&n) {
-                    self.variables.set(n, ScopeValue::Raw(v));
-                }
-            } else if is_global {
-                // Always set in global scope
-                self.variables.set(n, ScopeValue::Raw(v));
-            } else {
-                self.variables.set(n, ScopeValue::Raw(v));
+            // In Pass 1 every declaration is global, so `!global` changes
+            // nothing and is not even read; `!default` only fills a gap.
+            if !is_default || !self.variables.has(&n) {
+                self.limits.bind(&mut self.variables, &n, &v)?;
             }
         }
         Ok(())
@@ -536,14 +606,31 @@ impl LatticeTransformer {
 
     /// Add `units` to the work budget, failing once it is spent.
     fn charge(&mut self, units: usize) -> Result<(), LatticeError> {
-        self.work = self.work.saturating_add(units);
-        if self.work > MAX_EXPANSION_WORK {
-            return Err(LatticeError::LimitExceeded {
-                what: "expansion work",
-                limit: MAX_EXPANSION_WORK,
-            });
+        self.limits.charge(units)
+    }
+
+    /// Evaluate an expression, charging the values it looks up.
+    fn evaluate(
+        &self,
+        node: &GrammarASTNode,
+        scope: &ScopeChain,
+    ) -> Result<LatticeValue, LatticeError> {
+        ExpressionEvaluator::with_limits(scope, &self.limits).evaluate_node(node)
+    }
+
+    /// The text of the variable `name`, paid for and then copied.
+    fn copy_variable(
+        &self,
+        scope: &ScopeChain,
+        name: &str,
+    ) -> Result<Option<String>, LatticeError> {
+        match scope.get(name) {
+            Some(value) => {
+                self.limits.charge_copy(value.text_len())?;
+                Ok(Some(value.to_css_text()))
+            }
+            None => Ok(None),
         }
-        Ok(())
     }
 
     /// Charge for the text that the `$variables` under `node` are about to be
@@ -558,7 +645,7 @@ impl LatticeTransformer {
                 ASTNodeOrToken::Node(n) => self.charge_variables(n, scope)?,
                 ASTNodeOrToken::Token(t) => {
                     if let Some(value) = scope.get(&t.value) {
-                        self.charge(1 + value.to_css_text().len() / 64)?;
+                        self.limits.charge_copy(value.text_len())?;
                     }
                 }
             }
@@ -748,9 +835,9 @@ impl LatticeTransformer {
 
         match scope.get(name) {
             Some(scope_val) => {
-                let css_text = scope_val.to_css_text();
-                check_value_len(css_text.len())?;
-                self.charge(1 + css_text.len() / 64)?;
+                check_value_len(scope_val.text_len())?;
+                self.limits.charge_copy(scope_val.text_len())?;
+                let css_text = scope_val.css_text();
                 // Create a synthetic IDENT token with the resolved value
                 let new_token = make_synthetic_token(&css_text, token);
                 Ok(ASTNodeOrToken::Token(new_token))
@@ -809,8 +896,10 @@ impl LatticeTransformer {
         node: GrammarASTNode,
         scope: &ScopeChain,
     ) -> Result<GrammarASTNode, LatticeError> {
-        // Delegate to the vector version and return only the node itself
-        let mut scope_copy = scope.clone();
+        // Delegate to the vector version and return only the node itself.
+        // Declarations made here are discarded, so they go in an empty child:
+        // reads fall through to `scope`, and nothing has to be copied.
+        let mut scope_copy = scope.child();
         let items = self.expand_block_item_to_vec(node.clone(), &mut scope_copy)?;
         if items.is_empty() {
             // Return an empty block_item (will be cleaned up in Pass 3)
@@ -896,10 +985,12 @@ impl LatticeTransformer {
     ) -> Result<Vec<GrammarASTNode>, LatticeError> {
         // @content is replaced with the content block passed to @include.
         // If no content block was passed, produce nothing.
-        if let Some(Some(content_block)) = self.content_block_stack.last().cloned() {
+        if let Some(Some(block)) = self.content_block_stack.last() {
+            self.limits.charge(node_weight(block))?;
+            let content_block = block.clone();
+            // Cloning a scope is one reference count, not a copy.
             let content_scope = self.content_scope_stack.last().cloned()
                 .unwrap_or_else(ScopeChain::new);
-            self.charge(node_weight(&content_block))?;
             let expanded = self.expand_node(content_block, &content_scope)?;
             Ok(extract_block_contents_items(&expanded))
         } else {
@@ -1095,8 +1186,7 @@ impl LatticeTransformer {
                         // This is critical for @while loops: without it,
                         // $i: $i + 1 stores "1 + 1" instead of "2", causing
                         // the loop condition to never change and looping forever.
-                        let evaluator = ExpressionEvaluator::new(scope);
-                        let text = match evaluator.evaluate_node(&expanded) {
+                        let text = match self.evaluate(&expanded, scope) {
                             Ok(evaluated) => evaluated.to_css_string(),
                             // A limit is final; other errors mean "not an
                             // expression", so keep the text as written.
@@ -1122,18 +1212,11 @@ impl LatticeTransformer {
         }
 
         if let (Some(name), Some(value)) = (var_name, value_text) {
-            if is_default && is_global {
-                if !self.variables.has(&name) {
-                    self.variables.set(name, ScopeValue::Raw(value));
-                }
-            } else if is_default {
-                if !scope.has(&name) {
-                    scope.set(name, ScopeValue::Raw(value));
-                }
-            } else if is_global {
-                self.variables.set(name, ScopeValue::Raw(value));
-            } else {
-                scope.set(name, ScopeValue::Raw(value));
+            // `!global` picks the frame to write; `!default` writes only if
+            // the name is not already visible from that frame.
+            let target = if is_global { &mut self.variables } else { scope };
+            if !is_default || !target.has(&name) {
+                self.limits.bind(target, &name, &value)?;
             }
         }
         Ok(())
@@ -1300,7 +1383,8 @@ impl LatticeTransformer {
         }
 
         // The definition is copied and its body expanded: pay for the copy.
-        let weight = node_weight(&self.mixins[&mixin_name].body);
+        let def = &self.mixins[&mixin_name];
+        let weight = definition_weight(&def.params, &def.defaults, &def.body);
         self.charge(weight)?;
         let mixin_def = self.mixins[&mixin_name].clone();
 
@@ -1333,12 +1417,12 @@ impl LatticeTransformer {
         let mut pos_idx = 0usize;
         for param_name in &mixin_def.params {
             if let Some(val) = named.get(param_name) {
-                mixin_scope.set(param_name.clone(), ScopeValue::Raw(val.clone()));
+                self.limits.bind(&mut mixin_scope, param_name, val)?;
             } else if pos_idx < positional.len() {
-                mixin_scope.set(param_name.clone(), ScopeValue::Raw(positional[pos_idx].clone()));
+                self.limits.bind(&mut mixin_scope, param_name, &positional[pos_idx])?;
                 pos_idx += 1;
             } else if let Some(default) = mixin_def.defaults.get(param_name) {
-                mixin_scope.set(param_name.clone(), ScopeValue::Raw(default.clone()));
+                self.limits.bind(&mut mixin_scope, param_name, default)?;
             }
         }
 
@@ -1551,7 +1635,7 @@ impl LatticeTransformer {
                         } else if type_name != "Semicolon" && tok.value != ";" {
                             // Bug #3: expand variable references in the CALLER's scope
                             if type_name == "VARIABLE" {
-                                let expanded = expand_variables_in_text(&tok.value, scope);
+                                let expanded = self.expand_variables_in_text(&tok.value, scope)?;
                                 current_arg.push(expanded);
                             } else {
                                 current_arg.push(tok.value.clone());
@@ -1572,10 +1656,42 @@ impl LatticeTransformer {
             }
 
             // Bug #3: expand any remaining variable references in caller scope
-            positional = args.iter().map(|a| expand_variables_in_text(a, scope)).collect();
+            positional = args
+                .iter()
+                .map(|a| self.expand_variables_in_text(a, scope))
+                .collect::<Result<_, _>>()?;
         }
 
         Ok((positional, named))
+    }
+
+    /// Simple variable substitution in a text string (for arg expansion).
+    fn expand_variables_in_text(
+        &self,
+        text: &str,
+        scope: &ScopeChain,
+    ) -> Result<String, LatticeError> {
+        // Very simple: just return the text as-is if it doesn't contain $
+        if !text.contains('$') {
+            return Ok(text.to_string());
+        }
+        // Look up the entire text as a variable name
+        Ok(self.copy_variable(scope, text.trim())?.unwrap_or_else(|| text.to_string()))
+    }
+
+    /// Resolve a variable reference if the text is a variable name.
+    fn resolve_variable_in_text(
+        &self,
+        text: &str,
+        scope: &ScopeChain,
+    ) -> Result<String, LatticeError> {
+        let trimmed = text.trim();
+        if trimmed.starts_with('$') {
+            if let Some(val) = self.copy_variable(scope, trimmed)? {
+                return Ok(val);
+            }
+        }
+        Ok(trimmed.to_string())
     }
 
     // =========================================================================
@@ -1634,10 +1750,12 @@ impl LatticeTransformer {
         let mut result: Vec<GrammarASTNode> = Vec::new();
         let loop_scope = scope.child();
         let mut iterations = 0;
+        // Both the condition and the body are walked again on every pass.
+        let condition_weight = node_weight(&expr_node);
 
         loop {
-            let evaluator = ExpressionEvaluator::new(&loop_scope);
-            let val = evaluator.evaluate_node(&expr_node)?;
+            self.charge(condition_weight)?;
+            let val = self.evaluate(&expr_node, &loop_scope)?;
             if !val.is_truthy() {
                 break;
             }
@@ -1788,9 +1906,8 @@ impl LatticeTransformer {
             _ => return Ok(vec![]),
         };
 
-        let evaluator = ExpressionEvaluator::new(scope);
-        let from_val = evaluator.evaluate_node(&from_expr)?;
-        let to_val = evaluator.evaluate_node(&to_expr)?;
+        let from_val = self.evaluate(&from_expr, scope)?;
+        let to_val = self.evaluate(&to_expr, scope)?;
 
         let from_num = extract_int_value(&from_val);
         let to_num = extract_int_value(&to_val);
@@ -1812,10 +1929,7 @@ impl LatticeTransformer {
             // The range may hold 2^63 values; the work budget is what stops it.
             self.charge(weight)?;
             let mut loop_scope = scope.child();
-            loop_scope.set(
-                var_name.clone(),
-                ScopeValue::Raw(i_val.to_string()),
-            );
+            self.limits.bind(&mut loop_scope, &var_name, &i_val.to_string())?;
 
             let block_clone = block.clone();
             let expanded = self.expand_node(block_clone, &loop_scope)?;
@@ -1874,7 +1988,7 @@ impl LatticeTransformer {
             self.charge(weight)?;
             let mut loop_scope = scope.child();
             if let Some(var_name) = var_names.first() {
-                loop_scope.set(var_name.clone(), ScopeValue::Raw(item.clone()));
+                self.limits.bind(&mut loop_scope, var_name, item)?;
             }
 
             let block_clone = block.clone();
@@ -1896,11 +2010,12 @@ impl LatticeTransformer {
         node: GrammarASTNode,
         scope: &ScopeChain,
     ) -> Result<GrammarASTNode, LatticeError> {
+        let def = &self.functions[func_name];
+        let weight = definition_weight(&def.params, &def.defaults, &def.body);
+        self.charge(weight)?;
         let func_def = self.functions[func_name].clone();
 
         // Extract arguments
-        self.charge(node_weight(&func_def.body))?;
-        self.charge_variables(&node, scope)?;
         let args = self.parse_function_call_args(&node, scope)?;
 
         // Arity check
@@ -1924,9 +2039,9 @@ impl LatticeTransformer {
         let mut func_scope = self.variables.child();
         for (i, param_name) in func_def.params.iter().enumerate() {
             if i < args.len() {
-                func_scope.set(param_name.clone(), ScopeValue::Raw(args[i].clone()));
+                self.limits.bind(&mut func_scope, param_name, &args[i])?;
             } else if let Some(default) = func_def.defaults.get(param_name) {
-                func_scope.set(param_name.clone(), ScopeValue::Raw(default.clone()));
+                self.limits.bind(&mut func_scope, param_name, default)?;
             }
         }
 
@@ -1970,8 +2085,9 @@ impl LatticeTransformer {
         if let Some(ASTNodeOrToken::Node(inner)) = node.children.first() {
             match inner.rule_name.as_str() {
                 "variable_declaration" => {
-                    // Evaluate and bind in scope (mutable borrow issue — use a clone workaround)
-                    let mut scope_copy = scope.clone();
+                    // Evaluate and bind in a throwaway child: it reads
+                    // everything `scope` does and copies none of it.
+                    let mut scope_copy = scope.child();
                     self.expand_variable_declaration(inner.clone(), &mut scope_copy)?;
                     // Can't update the original scope here, but this is acceptable
                     // for read-only function bodies
@@ -1994,11 +2110,10 @@ impl LatticeTransformer {
         scope: &ScopeChain,
     ) -> Result<(), LatticeError> {
         // return_directive = "@return" lattice_expression SEMICOLON
-        let evaluator = ExpressionEvaluator::new(scope);
         for child in &node.children {
             if let ASTNodeOrToken::Node(n) = child {
                 if n.rule_name == "lattice_expression" {
-                    let value = evaluator.evaluate_node(n)?;
+                    let value = self.evaluate(n, scope)?;
                     return Err(LatticeError::return_signal(value.to_css_string()));
                 }
             }
@@ -2025,7 +2140,6 @@ impl LatticeTransformer {
         node: &GrammarASTNode,
         scope: &ScopeChain,
     ) -> Result<(), LatticeError> {
-        let evaluator = ExpressionEvaluator::new(scope);
         let children = &node.children;
         let mut i = 0;
 
@@ -2036,7 +2150,7 @@ impl LatticeTransformer {
                         get_node_at(children, i + 1),
                         get_node_at(children, i + 2),
                     ) {
-                        let val = evaluator.evaluate_node(expr)?;
+                        let val = self.evaluate(expr, scope)?;
                         if val.is_truthy() {
                             return self.evaluate_function_block(block, scope);
                         }
@@ -2055,7 +2169,7 @@ impl LatticeTransformer {
                             get_node_at(children, i + 2),
                             get_node_at(children, i + 3),
                         ) {
-                            let val = evaluator.evaluate_node(expr)?;
+                            let val = self.evaluate(expr, scope)?;
                             if val.is_truthy() {
                                 return self.evaluate_function_block(block, scope);
                             }
@@ -2096,7 +2210,7 @@ impl LatticeTransformer {
                                                 if keyword_tok == "@return" {
                                                     let expr_text = extract_at_prelude_text(inner);
                                                     return Err(LatticeError::return_signal(
-                                                        resolve_variable_in_text(&expr_text, scope)
+                                                        self.resolve_variable_in_text(&expr_text, scope)?
                                                     ));
                                                 }
                                             }
@@ -2150,8 +2264,7 @@ impl LatticeTransformer {
                         args.push(vec![]);
                     } else {
                         let val = if get_token_type_name(tok) == "VARIABLE" {
-                            scope.get(&tok.value)
-                                .map(|v| v.to_css_text())
+                            self.copy_variable(scope, &tok.value)?
                                 .unwrap_or_else(|| tok.value.clone())
                         } else {
                             tok.value.clone()
@@ -2166,8 +2279,7 @@ impl LatticeTransformer {
                                 args.push(vec![]);
                             } else {
                                 let val = if get_token_type_name(tok) == "VARIABLE" {
-                                    scope.get(&tok.value)
-                                        .map(|v| v.to_css_text())
+                                    self.copy_variable(scope, &tok.value)?
                                         .unwrap_or_else(|| tok.value.clone())
                                 } else {
                                     tok.value.clone()
@@ -2198,7 +2310,6 @@ impl LatticeTransformer {
         scope: &ScopeChain,
     ) -> Result<GrammarASTNode, LatticeError> {
         // Parse arguments and evaluate them as LatticeValues
-        self.charge_variables(&node, scope)?;
         let arg_strings = self.parse_function_call_args(&node, scope)?;
         let mut args: Vec<LatticeValue> = Vec::new();
         for arg_str in &arg_strings {
@@ -2209,13 +2320,13 @@ impl LatticeTransformer {
             } else if trimmed.starts_with('$') {
                 // Variable reference — look up in scope
                 match scope.get(trimmed) {
-                    Some(sv) => match sv.as_lattice_value() {
-                        Some(v) => v.clone(),
-                        None => {
-                            let text = sv.to_css_text();
-                            parse_css_text_to_value(&text)
+                    Some(sv) => {
+                        self.limits.charge_copy(sv.text_len())?;
+                        match sv.as_lattice_value() {
+                            Some(v) => v.clone(),
+                            None => parse_css_text_to_value(&sv.css_text()),
                         }
-                    },
+                    }
                     None => LatticeValue::Ident(trimmed.to_string()),
                 }
             } else if trimmed.ends_with('%') {
@@ -2553,30 +2664,6 @@ fn extract_params(node: &GrammarASTNode) -> (Vec<String>, HashMap<String, String
     }
 
     (params, defaults)
-}
-
-/// Simple variable substitution in a text string (for arg expansion).
-fn expand_variables_in_text(text: &str, scope: &ScopeChain) -> String {
-    // Very simple: just return the text as-is if it doesn't contain $
-    if !text.contains('$') {
-        return text.to_string();
-    }
-    // Look up the entire text as a variable name
-    if let Some(val) = scope.get(text.trim()) {
-        return val.to_css_text();
-    }
-    text.to_string()
-}
-
-/// Resolve a variable reference if the text is a variable name.
-fn resolve_variable_in_text(text: &str, scope: &ScopeChain) -> String {
-    let trimmed = text.trim();
-    if trimmed.starts_with('$') {
-        if let Some(val) = scope.get(trimmed) {
-            return val.to_css_text();
-        }
-    }
-    trimmed.to_string()
 }
 
 /// Parse a CSS text string into a LatticeValue for built-in function args.

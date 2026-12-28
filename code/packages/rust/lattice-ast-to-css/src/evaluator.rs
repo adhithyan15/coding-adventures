@@ -54,6 +54,7 @@ use lexer::token::Token;
 
 use crate::errors::LatticeError;
 use crate::scope::ScopeChain;
+use crate::transformer::Limits;
 use crate::values::{LatticeValue, token_to_value, hex_to_rgba, rgb_to_hsl, hsl_to_rgb, rgba_to_hex};
 
 // ===========================================================================
@@ -80,12 +81,19 @@ use crate::values::{LatticeValue, token_to_value, hex_to_rgba, rgb_to_hsl, hsl_t
 /// ```
 pub struct ExpressionEvaluator<'a> {
     scope: &'a ScopeChain,
+    /// The transformation's budgets, when the evaluator runs inside one.
+    limits: Option<&'a Limits>,
 }
 
 impl<'a> ExpressionEvaluator<'a> {
     /// Create a new evaluator using the given scope for variable lookups.
     pub fn new(scope: &'a ScopeChain) -> Self {
-        ExpressionEvaluator { scope }
+        ExpressionEvaluator { scope, limits: None }
+    }
+
+    /// An evaluator that pays for each variable it copies out of the scope.
+    pub(crate) fn with_limits(scope: &'a ScopeChain, limits: &'a Limits) -> Self {
+        ExpressionEvaluator { scope, limits: Some(limits) }
     }
 
     /// Evaluate an expression AST node, returning its compile-time value.
@@ -635,6 +643,10 @@ impl<'a> ExpressionEvaluator<'a> {
     fn lookup_variable(&self, name: &str, _line: usize, _column: usize) -> Result<LatticeValue, LatticeError> {
         match self.scope.get(name) {
             Some(scope_val) => {
+                // A value may be 64 KiB; pay before copying it.
+                if let Some(limits) = self.limits {
+                    limits.charge_copy(scope_val.text_len())?;
+                }
                 match scope_val.as_lattice_value() {
                     Some(v) => Ok(v.clone()),
                     None => {
