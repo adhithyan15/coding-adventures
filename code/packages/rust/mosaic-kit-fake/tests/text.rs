@@ -16,7 +16,9 @@ use mosaic_host_vectors::schema::{Profile, Vector};
 use mosaic_kit::{
     authored_shown, name_slot, shown_from_host, Heading, HeadingLevel, Kit, Origin, ShownText, Text,
 };
-use mosaic_kit_fake::{InputDriver, Key, KitError, Mounted, RecordedNode, RecordingKit};
+use mosaic_kit_fake::{
+    AgentDriver, InputDriver, Key, KitError, Mounted, RecordedNode, RecordingKit,
+};
 use mosaic_semantics::{Limits, Provenance, TextClasses, TreeError, ViewText};
 
 fn bound(raw: &str) -> Option<ShownText> {
@@ -300,7 +302,7 @@ fn drive(component: &str, props: &str, steps: &str, expect: &str) -> Option<Stat
     let source = format!(
         r#"{{"schema":1,"vector":"text","profiles":["all"],
         "fixture":{{"component":"{component}","props":{props}}},
-        "steps":[{steps}],"expect":{expect},
+        "steps":[{steps}],"expect":{expect},"drive":"input",
         "realizable":true,"origin":"profile"}}"#
     );
     input_status(&parse(source.as_bytes()).unwrap())
@@ -385,4 +387,50 @@ fn a_misspelt_or_hostile_text_fixture_is_never_mounted() {
         let status = drive(component, props, "", expect);
         assert_ne!(status, Some(Status::Pass), "{component} {props}");
     }
+}
+
+// ---- through the agent surface ----------------------------------------------
+
+/// Run a `both` vector with both drivers live, and give each one's status.
+fn drive_both(source: &str) -> (Option<Status>, Option<Status>) {
+    let vector = parse(source.as_bytes()).unwrap();
+    let mut input = InputDriver::new(Clock::default(), Sink::default());
+    let mut agent = AgentDriver::new(
+        Clock::default(),
+        AgentSink::default(),
+        Still,
+        Audit::default(),
+    );
+    let drivers = Drivers {
+        core: None,
+        input: Some(&mut input),
+        agent: Some(&mut agent),
+    };
+    let limits = RunLimits::default();
+    let report = run(&vector, Profile::NativeLinux, drivers, &Stopped, limits);
+    (report.input, report.agent)
+}
+
+/// The agent is shown a heading's role and, only with the grant for it, its
+/// bound name. Nothing can be done to it.
+#[test]
+fn a_heading_vector_runs_through_the_agent_surface() {
+    let vector = |grant: &str, seen: &str| {
+        format!(
+            r#"{{"schema":1,"vector":"text","profiles":["all"],
+            "fixture":{{"component":"Heading","props":{{"content":"Code 39","level":2}}}},
+            "steps":[],{grant}"expect":{{"dispatched":[],"portCalls":[],
+            "transcript":["Code 39, heading, level 2"],
+            "tree":[{{"present":{{"role":"heading","name":"Code 39"}}}}],
+            "snapshot":[{{"role":"group"}},{{"role":"heading",{seen}}}]}},
+            "realizable":true,"origin":"profile"}}"#
+        )
+    };
+    let pass = (Some(Status::Pass), Some(Status::Pass));
+    let remote = r#""grant":{"text":["remote"]},"#;
+    assert_eq!(drive_both(&vector(remote, r#""name":"Code 39""#)), pass);
+    assert_eq!(drive_both(&vector("", r#""withheld":true"#)), pass);
+    // The control: without the grant the name is not served.
+    let (_, agent) = drive_both(&vector("", r#""name":"Code 39""#));
+    assert_ne!(agent, Some(Status::Pass));
 }

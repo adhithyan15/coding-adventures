@@ -103,12 +103,18 @@ fn generate(rng: &mut SplitMix64) -> Result<Case, String> {
                     ("action", text(action.text())),
                 ];
                 members.extend(value.clone().map(|v| ("value", v)));
+                // Left out, it is `done`.
+                let outcome = pick(rng, StepOutcome::ALL);
+                if outcome != StepOutcome::Done || rng.bounded(2) == 0 {
+                    members.push(("outcome", text(outcome.text())));
+                }
                 let json = object(vec![("act", object(members))]);
                 (
                     Step::Act {
                         target,
                         action,
                         value,
+                        outcome,
                     },
                     json,
                 )
@@ -116,6 +122,25 @@ fn generate(rng: &mut SplitMix64) -> Result<Case, String> {
         };
         steps.push(step);
         step_json.push(value);
+    }
+    // The agent runs every case, so each must have it act (INFO-5).
+    if !steps.iter().any(|s| matches!(s, Step::Act { .. })) {
+        let target = Target {
+            role: Role::Button,
+            name: "go".to_string(),
+        };
+        let act = vec![
+            ("role", text("button")),
+            ("name", text("go")),
+            ("action", text("invoke")),
+        ];
+        step_json.push(object(vec![("act", object(act))]));
+        steps.push(Step::Act {
+            target,
+            action: Action::Invoke,
+            value: None,
+            outcome: StepOutcome::Done,
+        });
     }
     let events: Vec<ExpectedEvent> = (0..rng.bounded(4))
         .map(|i| ExpectedEvent {

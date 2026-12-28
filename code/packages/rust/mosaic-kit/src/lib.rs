@@ -10,6 +10,7 @@
 //!                               └── mosaic-kit-<toolkit>   the only importer
 //!                                                          of that toolkit
 //!   user presses ──► host ──► DispatchSink (this crate) ──► app core
+//!                              with an Actor: who caused it
 //! ```
 //!
 //! This is the whole contract, and it is small on purpose: a shipped app links
@@ -70,10 +71,14 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod actor;
+mod eligibility;
 mod event;
 mod host_name;
 mod text;
 
+pub use actor::{Actor, NoAgent};
+pub use eligibility::{eligibility, is_presented, Eligibility, Ineligible};
 pub use event::{DispatchSink, EventName, EventNameError, SinkRefused, EVENT_NAME_MAX_BYTES};
 pub use host_name::{name_from_host, shown_from_host, HOST_NAME_MAX_BYTES};
 /// Re-exported so generated code needs one import for names and text.

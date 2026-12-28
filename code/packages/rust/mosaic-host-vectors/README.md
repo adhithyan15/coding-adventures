@@ -51,12 +51,14 @@ JSON, read by the repository's own bounded parser.
 | `vector` | `[a-z][a-z0-9_]*`, at most 64 |
 | `profiles` | `["all"]`, or names from UI96 section 6.2 |
 | `fixture` | `{app, state}` or `{component, props}` |
-| `steps` | each has one key: `event` {name, payload?}, `act` {role, name, action, value?}, `advance` {millis}, `back` {}, `lifecycle` (a transition name). Environment changes and fault-plan entries are not in the format yet |
+| `steps` | each has one key: `event` {name, payload?}, `act` {role, name, action, value?, outcome?}, `remove` {role, name}, `advance` {millis}, `back` {}, `lifecycle` (a transition name). Environment changes and fault-plan entries are not in the format yet |
 | `expect.dispatched`, `expect.portCalls` | required, exact and in order |
 | `expect.props` | optional, the whole object |
 | `expect.transcript` | optional: the reader transcript (UI96 section 5.7), exact and in order; each line passes the name rule's characters, with its own cap (1024 bytes of name and 96 of role and states) |
-| `expect`, as a whole | needs something positive: `props`, a `present` node, a transcript line, or a dispatched event or port call. `absent` alone is refused, and so is a UI vector whose only positive one is a transcript (`TranscriptOnly`): a line does not prove a role |
+| `expect`, as a whole | needs something positive: `props`, a `present` node, a transcript line, or a dispatched event or port call. `absent` alone is refused, and so is a UI vector whose only positive one is a transcript (`TranscriptOnly`): a line does not prove a role. A UI vector the agent runs also needs an `act` step or `expect.snapshot` (`AgentUnobserved`) |
 | `expect.tree` | optional: `{present: {role, name?, value?, states?}}` (an exact node; an omitted field means the node has none) or `{absent: {role, name?}}` |
+| `expect.snapshot` | optional: what the agent's snapshot holds, exact and in order: {role, name? or withheld: true, states?}. Compared in the agent mode only, so it does not count as something positive |
+| `grant` | optional, the authority the agent asks under: {text?: ["user", "remote"], actions?, maxRisk?, acts?}. Absent means authored text, `invoke` and `focus`, `safe`, 64 acts. Refused (as is `expect.snapshot`) unless the vector asks for an agent |
 | `realizable` | boolean |
 | `drive` | `input`, `agent` or `both` (default). UI vectors only: a core vector may not narrow it |
 | `origin` | `profile` or `escape #<issue>` |
@@ -84,9 +86,18 @@ assert_eq!(report.status, Status::NotLive(NotLive::NoDriver));
 
 Every vector has a **class**, taken from its steps and fixture:
 
+`outcome` is how the step ends: `done` (the default), `refused-disabled`,
+`stale`, `blocked`, `needs-confirmation`, `out-of-grant` or `budget-exceeded`.
+A step that ends otherwise is `Fail(Outcome)`, so a driver cannot turn a
+refusal into silence. A driver is **not told** the expected outcome, and an
+agent run must also report in `Observation::outcomes` the answers the host's
+audit sink recorded, which are compared one for each `act` step. Every vector
+with a refusal also states `expect.snapshot`. `remove` is the application taking an element off the
+screen; an agent that held a reference to it still holds it.
+
 | steps include | class | required modes |
 |---|---|---|
-| `act` or `back` | UI | input and agent (or what `drive` says); `core` is not run |
+| `act`, `remove` or `back` | UI | input and agent (or what `drive` says); `core` is not run |
 | `event` | core | `core` only |
 | neither (only `advance`, `lifecycle`, or none) | UI for a component fixture, core for an app | as above |
 
@@ -109,10 +120,11 @@ apart from "required but did not run" (`NotLive`). `Summary` counts the two
 classes separately.
 
 The three counter vectors are **core** vectors and pass as such
-(`tests/counter.rs`). The three `HostButton` vectors are **UI** vectors: they
-pass in `input` mode against the recording kit (`mosaic-kit-fake`), and their
-`agent` mode is `NotLive(NoDriver)` until the agent surface (UI96 brick 8). So
-none of them passes overall yet.
+(`tests/counter.rs`). The three `HostButton` vectors and the eight agent
+vectors are **UI** vectors, run against the recording kit and the agent
+surface (`mosaic-kit-fake`). Five of the agent vectors ask for both modes;
+three name a refusal only an agent can meet and are listed, with the reason,
+in `corpus::DRIVE_EXCEPTIONS`.
 
 ## Weakness matrix (UI96 rule F13)
 
@@ -147,6 +159,8 @@ none of them passes overall yet.
 | clock stands still or runs backwards | a `Pending` loop still ends at the poll cap; a single late answer is **not** detected, because no time appears to pass |
 | clock panics | unwinds out of `run`: the clock is trusted |
 | driver panics | `Fail(Panicked)`, the other mode still runs |
+| a step ends otherwise than the vector says | `Fail(Outcome)` with the step |
+| an agent's snapshot differs or is missing | `Fail(Snapshot)` |
 | driver panics with a payload that panics on drop or is nested 2,000,000 deep | `Fail(Panicked)` |
 | driver refuses or breaks | `Fail(Refused)` or `Fail(Broke)` with the step |
 | driver mislabels its mode or an actor, or reports too much | `Fail` |
@@ -164,10 +178,9 @@ grow, so match them with a `_` arm. `src/growth.rs` checks this.
 
 ## Known gaps
 
-- **CWE-346 and CWE-290 (forged actor) are not defended.** The actor and the
-  slot's mode are what the driver says they are, so one input implementation
-  can be relabelled as an agent. Brick 8 must read the actor from the host
-  under test.
+- **CWE-346 and CWE-290 (forged actor):** the runner believes what a driver
+  reports. The drivers in `mosaic-kit-fake` read the actor from the host's own
+  record; a new driver must do the same, and nothing here can check that.
 - A clock that stands still or runs backwards hides how long a call took.
 - In a `panic = "abort"` build nothing is caught: a panicking driver ends the
   process.
@@ -194,3 +207,13 @@ this and also refuses stale rows and vector files that are not embedded.
 ```bash
 cargo test -p mosaic-host-vectors
 ```
+
+## What an observation is worth
+
+An `Observation` is **supplied by the driver**. Blinding the expected outcomes
+stops a lazy driver that echoes what it was told; it does not stop a hostile
+one, which can compute or hard-code any answer, including what the audit sink is
+said to have recorded. That is acceptable for a conformance harness, whose
+drivers are reviewed code in this repository. A pass is not a proof about an
+untrusted driver.
+

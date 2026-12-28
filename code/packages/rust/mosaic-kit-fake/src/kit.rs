@@ -6,9 +6,9 @@
 //!   room in the log? ──no──► LogFull      (no record, no action)
 //!   read the clock   ──err─► Clock        (no time, no action)
 //!   find the button  ──err─► Tree / NotPressable
-//!   hidden?          ──yes─► record Ignored(Hidden)
-//!   disabled?        ──yes─► record Ignored(Disabled)
-//!   hand the event to the sink ──err──► record DispatchFailed, return Sink
+//!   eligible?        ──no──► record Ignored(why)   (mosaic_kit::eligibility:
+//!                            hidden, disabled, unnamed, behind a modal)
+//!   hand the event to the sink, stamped Actor::Person ──err──► record DispatchFailed, return Sink
 //!   record Dispatched
 //! ```
 //!
@@ -20,7 +20,17 @@
 //!
 //! [`Mounted::press`] and [`Mounted::key`] are what a pointer and a keyboard
 //! do. A disabled button simply does nothing, as on a real screen. The agent
-//! surface (UI96 brick 8) will have its own path, which refuses with a reason.
+//! surface (`mosaic-agent`) has its own path, which refuses with a reason and
+//! stamps its own actor; a [`Mounted`] is one of its hosts. Both ask
+//! [`mosaic_kit::eligibility`], so they cannot disagree about what may be
+//! operated.
+//!
+//! Each record says **who** the sink was told caused the event
+//! ([`RecordedBy`]), taken from the actor in the very call. A test reads it
+//! there rather than believing whoever did the driving.
+//!
+//! The person's path is generic over the agent stamp `A`, so it has no way to
+//! say anything but [`Actor::Person`].
 //!
 //! A pointer press does **not** move keyboard focus; platforms differ, and no
 //! profile says otherwise yet.
@@ -28,7 +38,11 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use mosaic_kit::{Button, DispatchSink, EventName, Heading, Kit, SinkRefused, Text};
+use mosaic_agent::{AgentHost, AgentStamp, GrantId, HostFault};
+use mosaic_kit::{
+    eligibility, is_presented, Actor, Button, DispatchSink, EventName, Heading,
+    Ineligible as Ignored, Kit, SinkRefused, Text,
+};
 use mosaic_semantics::{
     ActionKind, ContainerRole, Limits, Node, NodeId, SemanticTree, ShownText, States, TreeError,
 };
@@ -79,15 +93,6 @@ impl Kit for RecordingKit {
     }
 }
 
-/// Why a press did nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ignored {
-    /// The button is disabled.
-    Disabled,
-    /// The button, or something around it, is not presented.
-    Hidden,
-}
-
 /// What a press did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
@@ -121,6 +126,18 @@ pub enum RecordKind {
     Ignored(Ignored),
 }
 
+/// Who the sink was told caused an event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordedBy {
+    /// A pointer or a keyboard.
+    Person,
+    /// A person's key after an agent, under this grant, had placed focus.
+    /// `None` when the kit was told so by a caller and saw no grant itself.
+    PersonAtAgentFocus(Option<GrantId>),
+    /// The agent surface, under this grant.
+    Agent(GrantId),
+}
+
 /// One line of the log.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Record {
@@ -130,6 +147,8 @@ pub struct Record {
     pub id: NodeId,
     /// What happened.
     pub kind: RecordKind,
+    /// Who did it.
+    pub by: RecordedBy,
 }
 
 /// Why the recorder refused.
@@ -147,6 +166,8 @@ pub enum KitError {
     NotPressable,
     /// The node is not a `Text` or a `Heading`.
     NotText,
+    /// The node cannot take keyboard focus now.
+    NotFocusable,
 }
 
 impl fmt::Display for KitError {
@@ -158,6 +179,7 @@ impl fmt::Display for KitError {
             KitError::LogFull => f.write_str("the record log is full"),
             KitError::NotPressable => f.write_str("the node cannot be pressed"),
             KitError::NotText => f.write_str("the node shows no text"),
+            KitError::NotFocusable => f.write_str("the node cannot be focused"),
         }
     }
 }
@@ -186,12 +208,18 @@ pub struct Mounted<C, S> {
     drawn: BTreeMap<NodeId, ShownText>,
     on_click: BTreeMap<NodeId, EventName>,
     focused: Option<NodeId>,
+    /// The grant under which an agent last placed focus. Only the person
+    /// placing focus absolutely ([`Mounted::focus_by_person`]) clears it:
+    /// not Tab, which is relative to where the agent left focus, and not an
+    /// activation, which the app may have answered with no more than a
+    /// prompt.
+    agent_focus: Option<GrantId>,
     log: Vec<Record>,
     clock: C,
     sink: S,
 }
 
-impl<C: RecordClock, S: DispatchSink> Mounted<C, S> {
+impl<C: RecordClock, S> Mounted<C, S> {
     /// Mount `nodes` in order inside one unnamed group. Containers are not yet
     /// primitives, so the group belongs to the recorder.
     ///
@@ -245,6 +273,7 @@ impl<C: RecordClock, S: DispatchSink> Mounted<C, S> {
             drawn,
             on_click,
             focused: None,
+            agent_focus: None,
             log: Vec::new(),
             clock,
             sink,
@@ -303,43 +332,40 @@ impl<C: RecordClock, S: DispatchSink> Mounted<C, S> {
             .filter(|&id| {
                 self.tree.get(id).is_ok_and(|node| {
                     node.risk(ActionKind::Focus).is_some() && !node.states().disabled
-                }) && !self.is_hidden(id)
+                }) && is_presented(&self.tree, id) == Ok(true)
             })
             .collect()
     }
 
-    /// Whether `id` or anything around it is hidden. The walk is as long as
-    /// the tree is deep, which the tree's limits bound.
-    fn is_hidden(&self, id: NodeId) -> bool {
-        let mut at = Some(id);
-        while let Some(id) = at {
-            if self.tree.get(id).is_ok_and(|node| node.states().hidden) {
-                return true;
-            }
-            at = self.tree.parent(id).ok().flatten();
-        }
-        false
+    /// Press `id` with a pointer. The person named the target by pointing at
+    /// it, whoever moved focus last.
+    pub fn press<A>(&mut self, id: NodeId) -> Result<Press, KitError>
+    where
+        S: DispatchSink<A>,
+    {
+        self.press_as(id, Actor::Person, RecordedBy::Person)
     }
 
-    /// Press `id` with a pointer.
-    pub fn press(&mut self, id: NodeId) -> Result<Press, KitError> {
+    /// Activate `id` for a person, saying how the target was chosen.
+    fn press_as<A>(
+        &mut self,
+        id: NodeId,
+        actor: Actor<A>,
+        by: RecordedBy,
+    ) -> Result<Press, KitError>
+    where
+        S: DispatchSink<A>,
+    {
         if self.log.len() >= MAX_RECORDS {
             return Err(KitError::LogFull);
         }
         let at_millis = self.clock.now_millis().map_err(KitError::Clock)?;
-        let states = self.tree.get(id)?.states();
+        let eligible = eligibility(&self.tree, id)?;
         let event = self.on_click.get(&id).ok_or(KitError::NotPressable)?;
-        let ignored = if self.is_hidden(id) {
-            Some(Ignored::Hidden)
-        } else if states.disabled {
-            Some(Ignored::Disabled)
-        } else {
-            None
-        };
         let event = event.clone();
-        let (kind, result) = match ignored {
-            Some(why) => (RecordKind::Ignored(why), Ok(Press::Ignored(why))),
-            None => match self.sink.dispatch(&event) {
+        let (kind, result) = match eligible {
+            Err(why) => (RecordKind::Ignored(why), Ok(Press::Ignored(why))),
+            Ok(()) => match self.sink.dispatch(&event, &actor) {
                 Ok(()) => (RecordKind::Dispatched(event), Ok(Press::Dispatched)),
                 Err(refused) => (
                     RecordKind::DispatchFailed(event),
@@ -351,13 +377,20 @@ impl<C: RecordClock, S: DispatchSink> Mounted<C, S> {
             at_millis,
             id,
             kind,
+            by,
         });
         result
     }
 
     /// Press a key. `Enter` and `Space` press the focused button and return
-    /// what that did; with nothing focused they do nothing.
-    pub fn key(&mut self, key: Key) -> Result<Option<Press>, KitError> {
+    /// what that did; with nothing focused they do nothing. Once an agent has
+    /// placed focus, **every** activation says so
+    /// ([`Actor::PersonAtAgentFocus`]) until
+    /// [`Mounted::focus_by_person`].
+    pub fn key<A>(&mut self, key: Key) -> Result<Option<Press>, KitError>
+    where
+        S: DispatchSink<A>,
+    {
         match key {
             Key::Tab | Key::ShiftTab => {
                 let order = self.focus_order();
@@ -374,11 +407,36 @@ impl<C: RecordClock, S: DispatchSink> Mounted<C, S> {
                 self.set_focus(next)?;
                 Ok(None)
             }
-            Key::Enter | Key::Space => match self.focused {
-                Some(id) => self.press(id).map(Some),
-                None => Ok(None),
-            },
+            Key::Enter | Key::Space => {
+                let Some(id) = self.focused else {
+                    return Ok(None);
+                };
+                let (actor, by) = match self.agent_focus {
+                    Some(grant) => (
+                        Actor::PersonAtAgentFocus,
+                        RecordedBy::PersonAtAgentFocus(Some(grant)),
+                    ),
+                    None => (Actor::Person, RecordedBy::Person),
+                };
+                self.press_as(id, actor, by).map(Some)
+            }
         }
+    }
+
+    /// The person places focus **absolutely**: click-to-focus, or a screen
+    /// reader moving its cursor to an element it has read out. The target is
+    /// their own choice, so this, and nothing else, clears the mark an agent
+    /// left. Nothing is activated.
+    ///
+    /// Only for the code that stands for the person's input. An element Tab
+    /// could not reach is refused, and then nothing changes.
+    pub fn focus_by_person(&mut self, id: NodeId) -> Result<(), KitError> {
+        if !self.focus_order().contains(&id) {
+            return Err(KitError::NotFocusable);
+        }
+        self.set_focus(Some(id))?;
+        self.agent_focus = None;
+        Ok(())
     }
 
     /// Move focus, keeping the `focused` state in the tree in step.
@@ -470,6 +528,62 @@ impl<C: RecordClock, S: DispatchSink> Mounted<C, S> {
             self.focused = None;
         }
         Ok(())
+    }
+}
+
+/// The recorder as the screen an agent is let into. The surface has decided by
+/// the time these are called; the recorder keeps its own limits (the log and
+/// the clock) and writes down the actor it was given.
+impl<C: RecordClock, S: DispatchSink<AgentStamp>> AgentHost for Mounted<C, S> {
+    fn tree(&self) -> &SemanticTree {
+        &self.tree
+    }
+
+    fn binding(&self, id: NodeId) -> Option<EventName> {
+        self.on_click.get(&id).cloned()
+    }
+
+    fn focus(&mut self, id: NodeId, actor: &Actor<AgentStamp>) -> Result<(), HostFault> {
+        // Focus that is already there was not placed by this request.
+        if self.focused == Some(id) {
+            return Ok(());
+        }
+        self.set_focus(Some(id)).map_err(|_| HostFault)?;
+        if let Actor::Agent(stamp) = actor {
+            self.agent_focus = Some(stamp.grant());
+        }
+        Ok(())
+    }
+
+    fn dispatch(
+        &mut self,
+        id: NodeId,
+        event: &EventName,
+        actor: &Actor<AgentStamp>,
+    ) -> Result<(), HostFault> {
+        if self.log.len() >= MAX_RECORDS {
+            return Err(HostFault);
+        }
+        let at_millis = self.clock.now_millis().map_err(|_| HostFault)?;
+        let by = match actor {
+            // The surface only ever says `Agent`; the record is faithful to
+            // any other caller all the same.
+            Actor::Person => RecordedBy::Person,
+            Actor::PersonAtAgentFocus => RecordedBy::PersonAtAgentFocus(self.agent_focus),
+            Actor::Agent(stamp) => RecordedBy::Agent(stamp.grant()),
+        };
+        let sent = self.sink.dispatch(event, actor);
+        let kind = match sent {
+            Ok(()) => RecordKind::Dispatched(event.clone()),
+            Err(_) => RecordKind::DispatchFailed(event.clone()),
+        };
+        self.log.push(Record {
+            at_millis,
+            id,
+            kind,
+            by,
+        });
+        sent.map_err(|_| HostFault)
     }
 }
 

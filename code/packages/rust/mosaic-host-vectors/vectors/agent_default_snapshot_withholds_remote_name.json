@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "vector": "agent_default_snapshot_withholds_remote_name",
+  "profiles": ["all"],
+  "fixture": {
+    "component": "HostButton",
+    "props": { "label": "Save", "onClick": "onSave" }
+  },
+  "grant": { "maxRisk": "irreversible" },
+  "steps": [
+    { "act": { "role": "button", "name": "Save", "action": "invoke" } }
+  ],
+  "expect": {
+    "dispatched": [ { "name": "onSave" } ],
+    "portCalls": [],
+    "tree": [ { "present": { "role": "button", "name": "Save" } } ],
+    "snapshot": [ { "role": "group" }, { "role": "button", "withheld": true } ]
+  },
+  "realizable": true,
+  "origin": "profile"
+}

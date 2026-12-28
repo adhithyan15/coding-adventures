@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "vector": "agent_focus",
+  "profiles": ["all"],
+  "fixture": {
+    "component": "HostButton",
+    "props": { "label": "Save", "onClick": "onSave" }
+  },
+  "grant": { "maxRisk": "irreversible" },
+  "steps": [
+    { "act": { "role": "button", "name": "Save", "action": "focus" } }
+  ],
+  "expect": {
+    "dispatched": [],
+    "portCalls": [],
+    "tree": [ { "present": { "role": "button", "name": "Save", "states": ["focused"] } } ],
+    "transcript": [ "Save, button" ]
+  },
+  "realizable": true,
+  "origin": "profile"
+}
