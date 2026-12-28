@@ -15,7 +15,7 @@ import {
   NodeNotFoundError,
   toDot,
   toMermaid,
-} from "@coding-adventures/directed-graph/src/index.js";
+} from "../../../../packages/typescript/directed-graph/src/index.js";
 
 /** The edges, deliberately inserted in reverse alphabetical order. */
 const SCRAMBLED: [string, string][] = [
