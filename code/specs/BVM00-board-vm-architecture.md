@@ -144,6 +144,8 @@ BoardDescriptor:
   capabilities: list[CapabilityDescriptor]
 ```
 
+> Proposed change: see [BVM22](BVM22-static-capability-tables.md), which replaces the reported capability list with a table identity.
+
 The descriptor is the host's source of truth. If a board does not report PWM,
 the host SDK must not offer PWM on that connection except as an unsupported
 operation that fails before upload.

@@ -357,6 +357,8 @@ match the registered handlers.
 
 ### Callable capabilities and admission
 
+> Proposed change: see [BVM22](BVM22-static-capability-tables.md), which replaces the reported capability list with a table identity.
+
 A capability id is **callable** on a board only if both of these hold:
 
 1. the board's `DeviceDescriptor` advertises it, meaning `capabilities` holds a

@@ -329,6 +329,8 @@ flags: u16
 name: string
 ```
 
+> Proposed change: see [BVM22](BVM22-static-capability-tables.md), which replaces the reported capability list with a table identity.
+
 Capability reports include both bytecode-callable operations and protocol-level
 runtime features. The `flags` field identifies which kind a descriptor is:
 
