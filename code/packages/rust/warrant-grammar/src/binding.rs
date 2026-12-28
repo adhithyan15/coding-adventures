@@ -877,9 +877,39 @@ fn plain_relative_path(path: &str) -> bool {
             .all(|c| !c.is_empty() && c != "." && c != ".." && c.chars().all(|ch| !ch.is_control()))
 }
 
+/// The two Warrant documents that belong to the package directory `package`,
+/// in this order: its own `code/specs/<package>.warrant`, and its own contract
+/// `code/specs/contracts/<package>/<package>.warrant`.
+///
+/// ```text
+/// package "lz"   code/specs/lz.warrant                    its own document
+///                code/specs/contracts/lz/lz.warrant       its own contract
+///                code/specs/contracts/lz/other.warrant    not its document
+///                code/specs/contracts/other/lz.warrant    not its document
+/// ```
+pub fn package_spec_paths(package: &str) -> [String; 2] {
+    [
+        format!("code/specs/{package}.warrant"),
+        format!("code/specs/contracts/{package}/{package}.warrant"),
+    ]
+}
+
+/// Is `spec` one of the two documents of `package`?
+///
+/// This is the one rule for that question, shared by the generator
+/// ([`EvidenceBindingFile::validate_paths`]) and the assurance reporter.  The
+/// comparison is byte-for-byte, so traversal, absolute paths, backslashes and a
+/// mismatched `<c>/<c>` name are refused without being special cases, and the
+/// package name itself must pass [`is_package_dir_name`] so it cannot smuggle a
+/// separator into the expected path.
+pub fn is_package_spec_path(package: &str, spec: &str) -> bool {
+    is_package_dir_name(package) && package_spec_paths(package).iter().any(|p| p == spec)
+}
+
 impl EvidenceBindingFile {
     /// Pin the file's `spec` and `output` to the package directory `package`
-    /// (the `<package>` argument): `spec` must be `code/specs/<package>.warrant`
+    /// (the `<package>` argument): `spec` must be `code/specs/<package>.warrant`,
+    /// or the contract `code/specs/contracts/<package>/<package>.warrant`,
     /// and `output` a single `.rs` file directly under
     /// `code/packages/rust/<package>/tests/generated/`.  A bindings file can
     /// therefore not make the generator read some other document or write
@@ -902,9 +932,12 @@ impl EvidenceBindingFile {
                 self.output
             ));
         }
-        let want_spec = format!("code/specs/{package}.warrant");
-        if self.spec != want_spec {
-            return Err(format!("spec `{}` must be `{want_spec}`", self.spec));
+        if !is_package_spec_path(package, &self.spec) {
+            let [want_spec, want_contract] = package_spec_paths(package);
+            return Err(format!(
+                "spec `{}` must be `{want_spec}` or `{want_contract}`",
+                self.spec
+            ));
         }
         let dir = format!("code/packages/rust/{package}/tests/generated/");
         match self.output.strip_prefix(&dir) {

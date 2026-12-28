@@ -95,6 +95,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hnl-flat-check"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hnl-flat",
+]
+
+[[package]]
 name = "hw-proof"
 version = "0.3.0"
 dependencies = [
@@ -104,6 +112,7 @@ dependencies = [
  "drat-check",
  "hnl-aig",
  "hnl-flat",
+ "lrat-check",
 ]
 
 [[package]]
@@ -143,10 +152,12 @@ name = "ingot4-proofs"
 version = "0.6.0"
 dependencies = [
  "coding_adventures_sha256",
+ "gate-netlist-format",
  "hnl-bricks-comb",
  "hnl-bricks-mem",
  "hnl-builder",
  "hnl-flat",
+ "hnl-flat-check",
  "hw-proof",
  "ingot4-isa",
  "ingot4-netlist",
@@ -157,6 +168,10 @@ name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
+name = "lrat-check"
+version = "0.1.0"
 
 [[package]]
 name = "memchr"

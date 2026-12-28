@@ -9,18 +9,21 @@ coverage:
 
 - `direct`: an OS primitive names the exact declared target. Today that is only
   exact-path filesystem rules. Network, process and wildcard grants are
-  brokered on every platform, and `ffi`, `thread` and
+  brokered on every platform, and `ffi` and
   `ui` are unsupported everywhere: they act inside the agent's own process,
   where no kernel primitive can scope them and no broker can perform them,
   so a manifest that declares them cannot launch under a kernel sandbox.
 - `brokered`: a host broker must mediate the operation.
 - `launch_time`: the boundary is applied when the process is spawned.
 - `ambient`: granted to every agent by the base sandbox, declared or not; not
-  enforced per capability (D18S S-P1a). `rand:read`, `time:read` and
-  `time:sleep` are ambient on every platform, because libc and Rust std need
-  the OS random source and the clock. Such a manifest launches, and the rule
-  restricts nothing. **An agent without `rand` or `time` is therefore not
-  deterministic**; do not infer replayability from a manifest or a plan.
+  enforced per capability (D18S S-P1a). `rand:read`, `time:read`,
+  `time:sleep`, `thread:spawn` and `thread:message` are ambient on every
+  platform, because libc and Rust std need the OS random source and the
+  clock, and std and most runtimes need threads. Such a manifest launches,
+  and the rule restricts nothing (a thread role name is not enforced).
+  **An agent without `rand`, `time` or `thread` is therefore not
+  deterministic or single-threaded**; do not infer replayability from a
+  manifest or a plan.
 - `advisory`: the OS primitive narrows the class of behavior but not the exact
   target. Never a grant: no lowering produces it, and a plan containing one
   cannot launch (D18S S-P2).

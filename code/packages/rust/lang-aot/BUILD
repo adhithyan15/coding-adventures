@@ -92,3 +92,8 @@ LANG_MATRIX_JVM_HELPER_CACHE=fixed-temurin21 cargo test -p lang-aot --test lang_
 # both from every `java` child it spawns (runners.rs java_cmd), and an empty
 # inline assignment is not a form cmd /C can run on Windows.
 NIB_CONFORMANCE_REQUIRE_TOOLS=wasm,vm,jit,jvm,clr,beam cargo test -p lang-aot --test nib_conformance -- --nocapture
+# brainfuck-conformance (BF08, #23329): a Brainfuck corpus on all eight engines,
+# compared byte for byte against tests/brainfuck_conformance/ledger.json, which
+# fails on a regression and on an unrecorded fix. Tool rules as for
+# nib-conformance above; off x86-64 Linux only vm, jit and wasm are compared.
+BRAINFUCK_CONFORMANCE_REQUIRE_TOOLS=wasm,vm,jit,jvm,clr,beam cargo test -p lang-aot --test brainfuck_conformance -- --nocapture

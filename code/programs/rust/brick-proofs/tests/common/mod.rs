@@ -97,6 +97,9 @@ impl Dummy {
 }
 
 impl BrickProof for Dummy {
+    fn time_dependent(&self) -> bool {
+        false
+    }
     fn name(&self) -> &str {
         &self.name
     }

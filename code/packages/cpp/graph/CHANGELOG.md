@@ -2,6 +2,17 @@
 
 All notable changes to this package will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- Add `minimum_spanning_forest`, returning a deterministic minimum forest's
+  edges, connected components, and finite total weight. It supports disconnected
+  graphs and isolates, ignores loops, accepts negative finite weights, and
+  reports invalid weights or total overflow with dedicated `ErrorKind` values.
+- Add an exhaustive four-node edge-subset oracle, seeded graph mutation checks,
+  and boundary regressions; preserve the existing connected-only tree API.
+
 ## [0.1.0] - 2026-07-13
 
 ### Added

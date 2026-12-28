@@ -6,6 +6,12 @@
     "outDir": "dist-test",
     "sourceMap": true
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts"],
-  "exclude": []
+  "files": [
+    "src/index.ts",
+    "src/lz77.ts",
+    "tests/hardening.test.ts",
+    "tests/hostile_headers.test.ts",
+    "tests/lz77.test.ts"
+  ],
+  "include": []
 }

@@ -1,18 +1,18 @@
 {
-  "commit": "153ddb14f32e057d6f71bb45a67d33c54ace94c4",
-  "commitDate": "2026-12-22",
-  "commitsOnMain": 19417,
+  "commit": "466d81d8cd033a57afad711bd3c98a837e942e37",
+  "commitDate": "2026-12-28",
+  "commitsOnMain": 19759,
   "counts": {
-    "buildFiles": 6501,
-    "grammarFamilies": 63,
-    "grammarFiles": 306,
+    "buildFiles": 6568,
+    "grammarFamilies": 66,
+    "grammarFiles": 311,
     "languageLanes": 22,
-    "lessonShards": 3151,
-    "packages": 6305,
-    "programs": 244,
-    "requiredCapabilitiesFiles": 4395,
-    "specs": 2974,
-    "tokenFiles": 309
+    "lessonShards": 3402,
+    "packages": 6354,
+    "programs": 256,
+    "requiredCapabilitiesFiles": 4464,
+    "specs": 3083,
+    "tokenFiles": 314
   },
   "growth": [
     {
@@ -143,7 +143,7 @@
     "dart": 239,
     "elixir": 291,
     "fsharp": 209,
-    "go": 627,
+    "go": 628,
     "haskell": 217,
     "java": 154,
     "kotlin": 150,
@@ -151,13 +151,13 @@
     "mosaic": 24,
     "ocaml": 12,
     "perl": 265,
-    "python": 549,
+    "python": 569,
     "ruby": 311,
-    "rust": 1631,
+    "rust": 1657,
     "starlark": 3,
     "swift": 184,
     "twig": 2,
-    "typescript": 527,
+    "typescript": 529,
     "wasm": 77
   },
   "projectLanguageDirs": [
@@ -167,11 +167,11 @@
     "wasm"
   ],
   "rustDependencyLadder": {
-    "crates": 1676,
+    "crates": 1708,
     "unparsableManifests": 0,
-    "withRegistryRuntimeDeps": 242,
-    "withoutRegistryDepsAnyKind": 1357,
-    "withoutRegistryRuntimeDeps": 1434
+    "withRegistryRuntimeDeps": 244,
+    "withoutRegistryDepsAnyKind": 1382,
+    "withoutRegistryRuntimeDeps": 1464
   },
   "schemaVersion": 1
 }

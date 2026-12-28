@@ -303,13 +303,18 @@ that contains a DOM.
 
 Two routes, and they are not exclusive:
 
+*Revised 2026-12-25 (owner decision "BR04 DomPort"):* the `jsdom` replacement
+is neither of these. It is the injected `DomPort` and its fakes,
+[BR04](BR04-repo-owned-dom.md). The first route below remains only as a way to
+run a real-browser tier (VER00 E6); the second is a question about React.
+
 *Drive a real browser over CDP.* Node 22 ships a global `WebSocket` and a
 global `fetch` (both verified present in this environment). The Chrome
 DevTools Protocol is a JSON-over-WebSocket protocol. A headless Chromium
 launched with `--remote-debugging-port` can be driven from `node:child_process`
-plus those two globals with no packages at all. This replaces Playwright *and*
-jsdom, and it tests against a real DOM rather than a simulation of one — which
-is strictly better fidelity. The cost is writing the CDP client, which is a
+plus those two globals with no packages at all. This could replace Playwright
+(it was also proposed for jsdom, see the note above), and it tests against a
+real DOM rather than a simulation of one — which is strictly better fidelity. The cost is writing the CDP client, which is a
 few hundred lines for the subset we need (navigate, evaluate, query, click,
 screenshot), plus the browser binary becoming a tool dependency.
 
@@ -547,8 +552,8 @@ are listed one file per manifest in `code/specs/data/vitest-legacy/` and
 that list may only shrink, so new packages cannot adopt the old tooling while
 migration waves proceed. B06b also adds the host-port rule (no direct
 filesystem, clock, environment or DOM access in reusable code, reached
-through the TypeScript capability lane of D21a) and the requirements the
-simulated DOM must meet to replace `jsdom`.
+through the TypeScript capability lane of D21a; for the DOM, BR04's `DomPort`)
+and the DOM usage that has to be covered to replace `jsdom`.
 
 **Phase 2 — Python, Ruby, Elixir test tooling.** `pytest` → `unittest`;
 `pytest-cov` → `trace`/`sys.monitoring`; `simplecov` → `Coverage`;
@@ -559,8 +564,9 @@ simulated DOM must meet to replace `jsdom`.
 first (small, total), then `toml`, then `serde_json`/`serde` as its own
 project.
 
-**Phase 4 — Browser and UI.** CDP client to replace `jsdom` and Playwright;
-React → mosaic.
+**Phase 4 — Browser and UI.** A real-browser tier without Playwright (a CDP
+client is one option); React → mosaic. Replacing `jsdom` is not part of this
+phase: it is [BR04](BR04-repo-owned-dom.md) (revised 2026-12-25).
 
 **Phase 5 — Tier 3 decisions.** Record the accepted set; revisit nothing
 unless an advisory forces it.
@@ -588,6 +594,81 @@ failure mode to design against.
 
 Once an ecosystem reaches zero, its Dependabot entry should be deleted from
 `.github/dependabot.yml` rather than left configured against nothing.
+
+## Reviewed test-only exceptions
+
+The set may only shrink, with one narrow exception: a dependency that exists to
+check our code and never ships. Today only Cargo accepts these.
+
+**What qualifies.** The repository owner has approved the name, and every use
+of it is test-only. It is recorded in the allowlist file, next to the names:
+
+```json
+"test_only_exceptions": {
+  "regex-syntax": {
+    "reason": "why we need it",
+    "approved_by": "repository owner",
+    "scope": "test-only",
+    "allowed_in": {
+      "code/packages/rust/safex-lang/Cargo.toml": ["dev"]
+    }
+  }
+}
+```
+
+Adding an entry needs the owner's explicit review in the PR. The checker cannot
+know who typed `approved_by`; it makes the claim visible, the review makes it
+true.
+
+**How the checker enforces it** (`third_party_dependency_policy.py`):
+
+- Against `--base-ref`, the allowlist may gain only names that have an entry.
+- An entry has exactly `reason`, `approved_by`, `scope` and `allowed_in`. The
+  first three are non-empty strings, with `scope` equal to `test-only`. Its name must be on the allowlist. Anything
+  else fails, as does an unknown top-level key.
+- An entry may be removed only together with its name. Otherwise a test-only
+  crate would quietly become an ordinary approved one.
+- `allowed_in` maps a crate's manifest path to the tables it may use: `dev`,
+  `normal`, `build`. It must be non-empty and every path must be a tracked
+  crate. A declaration of an excepted name anywhere else, or in a table not
+  granted, fails. Paths, not crate names, because a name can be reused.
+  So does a normal or build path dependency, direct or transitive, on a crate
+  that uses an excepted name outside its tests, unless the dependent has a
+  `normal` or `build` grant of its own.
+  Widening `allowed_in` widens the exception and needs the same owner review
+  as a new entry; the checker does not compare it with the base ref.
+- A grant is necessary, never sufficient. On every run, a declaration of an excepted name must be in
+  `dev-dependencies`, or in a crate that does not ship and that no shipping
+  crate reaches through normal or build path dependencies. A crate ships unless
+  it has a literal `publish = false` and builds no `cdylib`, `dylib` or
+  `staticlib`
+  (our language bindings are unpublished, and very much shipped).
+  Build-dependencies of such an unpublished crate count as allowed, like its
+  normal dependencies. Dev-dependency edges do not count as reaching a crate,
+  because they are not part of what a dependent ships.
+- An excepted name must be a plain crates.io dependency, in every table. Only
+  `version`, `features`, `default-features`, `optional` and `package` may
+  appear; any other key could put other code under an approved name.
+- What would blind that check also fails: any tracked symlink (Cargo and the
+  checker could disagree about where a path leads), an excepted name in
+  `[workspace.dependencies]`, `[patch]` or `[replace]`, a tracked
+  `.cargo/config` that redirects sources (matched without regard to case,
+  because Cargo reads `.cargo/Config.toml` on macOS and Windows), and the
+  legacy `dev_dependencies` / `build_dependencies` spellings.
+- CI runs the checker with `python3 -I`, so a file added next to it (say
+  `code/scripts/json.py`) cannot stand in for a standard-library module.
+
+`publish = false` means "not published to a registry", not "never run by a
+user". A program that ships as a binary can also carry it, which is why
+`allowed_in` names the harnesses one by one.
+
+The exception governs only what our manifests *declare*. A name approved here
+can still be linked into shipping code by another approved crate that depends
+on it: `regex-syntax` and `regex-automata` are both dependencies of the
+already-approved `regex`, so a shipping user of `regex` links them anyway. The
+exception says our code does not reach for them directly outside its tests;
+it says nothing about the transitive graph, which the ordinary allowlist and
+lockfile review cover.
 
 ## Decisions required
 

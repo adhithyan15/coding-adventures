@@ -1,0 +1,21 @@
+# Warrant binding manifest (VER04 section 6) for code/specs/adjudication-audit-trail.warrant.
+#
+# Slice 6 (audit-trail slice 1): ADJ07 schema round-trip only (see the
+# warrant header for the stated gaps). Every op is total over u64
+# (remainder selection), so refinements pin case tables, not panic
+# domains; serialization is infallible, so there is no Result twin
+# and hence no missing-error fault. Byte faults are caught by
+# full-equality claims in /exhaustive/.
+package adjudication_audit_trail
+revision 0.3.0
+spec code/specs/adjudication-audit-trail.warrant
+output code/packages/rust/adjudication-audit-trail/tests/generated/warrant_evidence.rs
+seed 0x41554449545F5452
+property_cases 4096
+fuzz_iterations 5000
+negctl_fuzz_iterations 1000
+
+op schema_version_bytes export=schema_version_bytes args=u64 faults=drop-last-result-byte,flip-result-bit
+op enum_wire_bytes export=enum_wire_bytes args=u64 faults=drop-last-result-byte,flip-result-bit
+op outcome_shape_bytes export=outcome_shape_bytes args=u64 faults=drop-last-result-byte,flip-result-bit
+op trail_roundtrip_bytes export=trail_roundtrip_bytes args=u64 faults=drop-last-result-byte,flip-result-bit
