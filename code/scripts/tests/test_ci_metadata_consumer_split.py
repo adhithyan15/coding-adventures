@@ -470,6 +470,9 @@ class MetadataConsumerSplitTests(unittest.TestCase):
                     CONFORMANCE_RESULT=conformance_result,
                     SOURCE_REGISTRY_REQUIRED="false",
                     SOURCE_REGISTRY_RESULT="skipped",
+                    BUILD_TOOL_JAVA_REQUIRED="false",
+                    BUILD_TOOL_KOTLIN_REQUIRED="false",
+                    BUILD_TOOL_DART_REQUIRED="false",
                 )
                 completed = subprocess.run(
                     [shutil.which("bash"), "--noprofile", "--norc", "-c", script],
@@ -519,6 +522,9 @@ class MetadataConsumerSplitTests(unittest.TestCase):
                     CONFORMANCE_RESULT="success" if conformance_required == "true" else "skipped",
                     SOURCE_REGISTRY_REQUIRED=registry_required,
                     SOURCE_REGISTRY_RESULT=registry_result,
+                    BUILD_TOOL_JAVA_REQUIRED="false",
+                    BUILD_TOOL_KOTLIN_REQUIRED="false",
+                    BUILD_TOOL_DART_REQUIRED="false",
                 )
                 completed = subprocess.run(
                     [shutil.which("bash"), "--noprofile", "--norc", "-c", script],
