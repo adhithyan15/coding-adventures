@@ -134,6 +134,11 @@ impl FaultyStream {
             .sum()
     }
 
+    /// Read outcomes still scripted, errors and ends of stream included.
+    pub fn pending_steps(&self) -> usize {
+        self.reads.len()
+    }
+
     fn deliver_frames(&mut self) {
         let Some(peer) = self.peer.as_mut() else {
             return;
@@ -268,6 +273,7 @@ mod tests {
         let mut stream = FaultyStream::with_read(&[1, 2, 3]).max_read(1);
         let mut out = [0; 8];
         assert_eq!(stream.pending_bytes(), 3);
+        assert_eq!(stream.pending_steps(), 1);
         assert_eq!(stream.read(&mut out).unwrap(), 1);
         assert_eq!(stream.pending_bytes(), 2);
         let mut stuck = FaultyStream::default();
