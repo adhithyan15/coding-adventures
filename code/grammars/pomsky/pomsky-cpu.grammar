@@ -1,0 +1,6 @@
+# P0c: flat CPU atoms. No implicit groups, operators, names or repetition.
+source = atom { atom } ;
+atom = literal | ascii_set ;
+literal = RAW_TEXT | COOKED_TEXT ;
+ascii_set = LBRACKET set_item { set_item } RBRACKET ;
+set_item = literal [ MINUS literal ] ;

@@ -59,11 +59,12 @@
 //! | [`TRAP_OVERFLOW`] | `"Trap.Overflow"` | `i64_div_floor` of `MIN / -1` (LANG83 PR1b); the `i64_*_ovf` family (PR4) |
 //! | [`TRAP_USER`] | `"Trap.User"` | a frontend's explicit abort (`die`, a bare `raise`, …) via `trap` |
 //! | [`TRAP_UNBOUND`] | `"Trap.Unbound"` | reading a name that is not bound yet, or at all (JavaScript's `ReferenceError`, LANG84 6e) |
+//! | [`TRAP_TYPE`] | `"Trap.Type"` | a runtime operand has the wrong kind (LANG83 A2) |
 //!
 //! # The closed trap-kind table (LANG83)
 //!
 //! The `trap kind` operation (LANG83) may only name a kind from a **closed**
-//! table: exactly the seven built-in `Trap.*` leaves above. Each kind has a
+//! table: the built-in `Trap.*` leaves listed above. Each kind has a
 //! **stable integer id** ([`trap_kind_id`]) — what a native backend passes to
 //! its runtime (`mov edi, id; call __twig_trap`) and what a runtime maps back
 //! to a name for the stderr report. Ids are append-only and never renumbered:
@@ -146,6 +147,9 @@ pub const TRAP_USER: &str = "Trap.User";
 /// language neutrality; the id did not change.
 pub const TRAP_UNBOUND: &str = "Trap.Unbound";
 
+/// An operand has the wrong runtime kind (LANG83 A2), stable id 8.
+pub const TRAP_TYPE: &str = "Trap.Type";
+
 /// The built-in trap kinds — the whole closed table. The first four are in
 /// the order §6 of the T2 spec lists them; LANG83 appended `Trap.Overflow`
 /// and `Trap.User`, and LANG84 phase 6e `Trap.Unbound` (then called
@@ -159,6 +163,7 @@ pub const ALL_TRAP_KINDS: &[&str] = &[
     TRAP_OVERFLOW,
     TRAP_USER,
     TRAP_UNBOUND,
+    TRAP_TYPE,
 ];
 
 /// Catch-anything sentinel — the spec's "all-ones mask" (§4.1). Matches every
@@ -324,7 +329,8 @@ mod tests {
         assert!(!kind_matches(TRAP_OVERFLOW, TRAP_DIV_ZERO));
         assert!(is_trap_kind(TRAP_UNBOUND));
         assert!(kind_matches(TRAP_KIND, TRAP_UNBOUND));
-        assert_eq!(ALL_TRAP_KINDS.len(), 7);
+        assert!(kind_matches(TRAP_KIND, TRAP_TYPE));
+        assert_eq!(ALL_TRAP_KINDS.len(), 8);
     }
 
     #[test]
@@ -338,13 +344,14 @@ mod tests {
             (TRAP_OVERFLOW, 5),
             (TRAP_USER, 6),
             (TRAP_UNBOUND, 7),
+            (TRAP_TYPE, 8),
         ];
         for (kind, id) in pinned {
             assert_eq!(trap_kind_id(kind), Some(id), "{kind}");
             assert_eq!(trap_kind_name(id), Some(kind));
         }
         assert_eq!(trap_kind_name(0), None);
-        assert_eq!(trap_kind_name(8), None);
+        assert_eq!(trap_kind_name(9), None);
         assert_eq!(trap_kind_name(1000), None);
         assert_eq!(trap_kind_id(TRAP_KIND), None);
         assert_eq!(trap_kind_id(CATCH_ANY), None);
@@ -360,7 +367,7 @@ mod tests {
     }
 
     /// LANG83 PR7d retired the language-kind table: a language's exception
-    /// class is never a trap kind, and no id outside `1..=7` names one.
+    /// class is never a trap kind, and language-specific IDs remain retired.
     #[test]
     fn language_namespaced_kinds_are_refused() {
         for kind in ["Ruby.ZeroDivisionError", "JavaScript.ReferenceError", "Python.NameError"] {

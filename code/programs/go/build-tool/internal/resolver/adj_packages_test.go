@@ -13,7 +13,12 @@ import (
 func TestAdjBuildToolDepsReachRustCratesAndAdjPackages(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/adj-lang-cli", Path: t.TempDir(), Language: "rust"},
-		{Name: "adj/facts/mathematics", Path: t.TempDir(), Language: "adj"},
+		{
+			Name:         "adj/facts/mathematics",
+			Path:         t.TempDir(),
+			Language:     "adj",
+			BuildContent: "# build-tool: deps=rust/adj-lang-cli\n",
+		},
 		{
 			Name:     "adj/facts/anatomy",
 			Path:     t.TempDir(),

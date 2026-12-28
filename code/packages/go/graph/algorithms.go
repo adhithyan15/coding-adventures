@@ -94,6 +94,148 @@ func ConnectedComponents(g *Graph) [][]string {
 	return components
 }
 
+// ArticulationPoints returns the graph's cut vertices in lexical order. A
+// vertex is an articulation point when removing it (and its incident edges)
+// increases the number of connected components. Isolated vertices and
+// self-loops do not change the result. Traversal uses Tarjan's low-link
+// algorithm: O(V+E+A log A) for adjacency lists and O(V²+A log A) for
+// adjacency matrices, including the sort of A returned points. For adjacency
+// lists, map iteration order may vary, but it cannot affect the returned set.
+func ArticulationPoints(g *Graph) []string {
+	var nodes []string
+	if g.repr == AdjacencyList {
+		nodes = make([]string, 0, len(g.adj))
+		for node := range g.adj {
+			nodes = append(nodes, node)
+		}
+	} else {
+		nodes = g.nodeList
+	}
+	discovery := make(map[string]int, len(nodes))
+	low := make(map[string]int, len(nodes))
+	parent := make(map[string]string, len(nodes))
+	children := make(map[string]int, len(nodes))
+	points := make(map[string]bool)
+	time := 0
+
+	var visit func(string)
+	visit = func(node string) {
+		time++
+		discovery[node] = time
+		low[node] = time
+
+		var neighbors []string
+		if g.repr == AdjacencyList {
+			neighbors = make([]string, 0, len(g.adj[node]))
+			for neighbor := range g.adj[node] {
+				neighbors = append(neighbors, neighbor)
+			}
+		} else {
+			index := g.nodeIndex[node]
+			neighbors = make([]string, 0)
+			for col, weight := range g.matrix[index] {
+				if weight != 0 {
+					neighbors = append(neighbors, g.nodeList[col])
+				}
+			}
+		}
+
+		for _, neighbor := range neighbors {
+			if _, seen := discovery[neighbor]; !seen {
+				parent[neighbor] = node
+				children[node]++
+				visit(neighbor)
+				if low[neighbor] < low[node] {
+					low[node] = low[neighbor]
+				}
+				if _, hasParent := parent[node]; hasParent && low[neighbor] >= discovery[node] {
+					points[node] = true
+				}
+			} else if p, hasParent := parent[node]; !hasParent || neighbor != p {
+				if discovery[neighbor] < low[node] {
+					low[node] = discovery[neighbor]
+				}
+			}
+		}
+	}
+
+	for _, node := range nodes {
+		if _, seen := discovery[node]; seen {
+			continue
+		}
+		visit(node)
+		if children[node] > 1 {
+			points[node] = true
+		}
+	}
+
+	result := make([]string, 0, len(points))
+	for node := range points {
+		result = append(result, node)
+	}
+	sort.Strings(result)
+	return result
+}
+
+// Bridges returns the undirected edges whose removal increases the number of
+// connected components. The result is ordered lexicographically by Left, then
+// Right, and each edge retains its stored weight. The graph representations
+// store at most one edge per endpoint pair, so parallel edges cannot be
+// distinguished by this query.
+//
+// Tarjan's low-link traversal takes O(V+E) time before deterministic ordering.
+// The package's sorted node and neighbor views and the final bridge ordering
+// add sorting costs. A DFS tree edge (u,v) is a bridge exactly when no
+// descendant of v can reach u or an ancestor of u without using that tree
+// edge. A self-loop is never a tree edge and therefore is never a bridge.
+func Bridges(g *Graph) []WeightedEdge {
+	nodes := g.Nodes()
+	discovery := make(map[string]int, len(nodes))
+	low := make(map[string]int, len(nodes))
+	bridges := make([]WeightedEdge, 0)
+	time := 0
+
+	var visit func(node, parent string)
+	visit = func(node, parent string) {
+		time++
+		discovery[node] = time
+		low[node] = time
+		neighbors, _ := g.Neighbors(node)
+		for _, neighbor := range neighbors {
+			if neighbor == parent {
+				continue
+			}
+			if discovery[neighbor] == 0 {
+				visit(neighbor, node)
+				if low[neighbor] < low[node] {
+					low[node] = low[neighbor]
+				}
+				if low[neighbor] > discovery[node] {
+					weight, _ := g.EdgeWeight(node, neighbor)
+					left, right := canonicalEndpoints(node, neighbor)
+					bridges = append(bridges, WeightedEdge{Left: left, Right: right, Weight: weight})
+				}
+			} else if discovery[neighbor] < low[node] {
+				low[node] = discovery[neighbor]
+			}
+		}
+	}
+
+	for _, node := range nodes {
+		if discovery[node] == 0 {
+			visit(node, "")
+		}
+	}
+	sort.Slice(bridges, func(i, j int) bool {
+		if bridges[i].Left != bridges[j].Left {
+			return bridges[i].Left < bridges[j].Left
+		}
+		return bridges[i].Right < bridges[j].Right
+	})
+	return bridges
+}
+
+
 func HasCycle(g *Graph) bool {
 	visited := map[string]bool{}
 	var dfs func(node, parent string) bool
@@ -327,5 +469,85 @@ func MinimumSpanningTree(g *Graph) ([]WeightedEdge, error) {
 		}
 	}
 
+	return result, nil
+}
+
+// MinimumSpanningForestResult contains a deterministic minimum spanning forest.
+// Components includes every graph node, including isolated nodes.
+type MinimumSpanningForestResult struct {
+	Edges       []WeightedEdge
+	Components  [][]string
+	TotalWeight float64
+}
+
+// ErrForestWeightOverflow is returned when adding selected finite edge weights
+// in deterministic edge order produces a non-finite float64 intermediate total.
+var ErrForestWeightOverflow = errors.New("minimum spanning forest total weight exceeds float64 range")
+
+// MinimumSpanningForest computes a deterministic minimum spanning forest.
+// Unlike MinimumSpanningTree, disconnected and empty graphs are valid inputs.
+// Finite negative weights are supported; stored non-finite weights are rejected.
+// The total uses float64 addition in selected-edge order and errors if any
+// intermediate total is non-finite, even if later cancellation could recover.
+func MinimumSpanningForest(g *Graph) (MinimumSpanningForestResult, error) {
+	nodes := g.Nodes()
+	result := MinimumSpanningForestResult{Edges: []WeightedEdge{}, Components: [][]string{}}
+	if g.repr == AdjacencyList {
+		for left, neighbors := range g.adj {
+			for right, weight := range neighbors {
+				if math.IsNaN(weight) || math.IsInf(weight, 0) {
+					return MinimumSpanningForestResult{}, fmt.Errorf("minimum spanning forest requires finite edge weights; edge %q-%q has weight %v", left, right, weight)
+				}
+			}
+		}
+	} else {
+		for row, weights := range g.matrix {
+			for col, weight := range weights {
+				if weight != 0 && (math.IsNaN(weight) || math.IsInf(weight, 0)) {
+					return MinimumSpanningForestResult{}, fmt.Errorf("minimum spanning forest requires finite edge weights; edge %q-%q has weight %v", g.nodeList[row], g.nodeList[col], weight)
+				}
+			}
+		}
+	}
+
+	edges := g.Edges()
+	// Graph.Edges preserves representation-specific endpoint orientation. Canonicalize
+	// here so equal-weight choices stay identical across adjacency list and matrix.
+	for i := range edges {
+		if edges[i].Right < edges[i].Left {
+			edges[i].Left, edges[i].Right = edges[i].Right, edges[i].Left
+		}
+	}
+	sort.Slice(edges, func(i, j int) bool {
+		if edges[i].Weight != edges[j].Weight {
+			return edges[i].Weight < edges[j].Weight
+		}
+		if edges[i].Left != edges[j].Left {
+			return edges[i].Left < edges[j].Left
+		}
+		return edges[i].Right < edges[j].Right
+	})
+	ds := newDisjointSet(nodes)
+	for _, edge := range edges {
+		if edge.Left == edge.Right || ds.find(edge.Left) == ds.find(edge.Right) {
+			continue
+		}
+		nextTotal := result.TotalWeight + edge.Weight
+		if math.IsNaN(nextTotal) || math.IsInf(nextTotal, 0) {
+			return MinimumSpanningForestResult{}, ErrForestWeightOverflow
+		}
+		ds.union(edge.Left, edge.Right)
+		result.Edges = append(result.Edges, edge)
+		result.TotalWeight = nextTotal
+	}
+	componentsByRoot := make(map[string][]string)
+	for _, node := range nodes {
+		root := ds.find(node)
+		componentsByRoot[root] = append(componentsByRoot[root], node)
+	}
+	for _, component := range componentsByRoot {
+		result.Components = append(result.Components, component)
+	}
+	sort.Slice(result.Components, func(i, j int) bool { return result.Components[i][0] < result.Components[j][0] })
 	return result, nil
 }
