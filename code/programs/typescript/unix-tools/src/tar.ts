@@ -192,32 +192,93 @@ export interface TarHeader {
  * Tar headers store numeric values as ASCII octal strings, padded
  * with leading zeros and terminated with a space or null.
  *
- *     writeOctal(buf, 100, 8, 0o755)
+ *     writeOctal(buf, 100, 8, 0o755, "mode")
  *     => writes "0000755\0" at offset 100
+ *
+ * A value that does not fit is an error. Cutting its digits would record a
+ * different number, and a wrong size would move every header after it. So a
+ * time before 1970, or an ID past 2097151, cannot be archived by this tool.
  *
  * @param buf     The buffer to write into.
  * @param offset  Starting position in the buffer.
  * @param length  Total field length in bytes.
  * @param value   The numeric value to write.
+ * @param what    The field and entry, for the message.
  */
-function writeOctal(buf: Buffer, offset: number, length: number, value: number): void {
+function writeOctal(
+  buf: Buffer,
+  offset: number,
+  length: number,
+  value: number,
+  what: string,
+): void {
+  if (!Number.isInteger(value) || value < 0 || value >= 8 ** (length - 1)) {
+    throw new Error(`refusing a value that does not fit a header: ${what} ${value}`);
+  }
   const str = value.toString(8).padStart(length - 1, "0");
   buf.write(str, offset, length - 1, "ascii");
   buf[offset + length - 1] = 0; // null terminator
 }
 
+// ---------------------------------------------------------------------------
+// Business Logic: Read numbers, and check that a header is whole.
+// ---------------------------------------------------------------------------
+//
+// A numeric field is normally octal text. A value too large or too low for
+// that, GNU tar writes in binary, "base-256", and marks by setting the top bit
+// of the first byte:
+//
+//     80 00 00 00 00 2d c6 c0     uid 3000000
+//     ^marker       big-endian, two's complement: ff ... fc 18 is -1000
+//
+// A number read wrongly is worse than none: a wrong size moves every header
+// after it, so that members appear or vanish (#24047). So a field is read
+// exactly or the archive is refused.
+
+/** An octal field: blanks, digits, then nothing but blanks and NULs. */
+const OCTAL = /^ *[0-7]*[ \0]*$/;
+
 /**
- * Read an octal ASCII value from a buffer.
+ * Read one numeric field.
  *
- * @param buf     The buffer to read from.
- * @param offset  Starting position.
- * @param length  Field length.
- * @returns       The parsed numeric value.
+ * @param what  The field's name, for the message.
+ * @returns     A value from 0 to `Number.MAX_SAFE_INTEGER`.
+ * @throws      If the field is not such a number.
  */
-function readOctal(buf: Buffer, offset: number, length: number): number {
-  const str = buf.subarray(offset, offset + length).toString("ascii").replace(/\0/g, "").trim();
-  if (str.length === 0) return 0;
-  return parseInt(str, 8);
+function readNumber(buf: Buffer, offset: number, length: number, what: string): number {
+  const field = buf.subarray(offset, offset + length);
+  if ((field[0] & 0x80) === 0) {
+    const text = field.toString("latin1");
+    if (!OCTAL.test(text)) throw new Error(`not a number: its ${what} field`);
+    // At most 12 octal digits, far inside the safe integers.
+    return parseInt(text.replace(/\0/g, "").trim() || "0", 8);
+  }
+  // Drop the marker bit; the bit below it is then the sign.
+  let value = BigInt(field[0] & 0x7f);
+  for (const byte of field.subarray(1)) value = (value << 8n) | BigInt(byte);
+  value = BigInt.asIntN(8 * length - 1, value);
+  if (value < 0n) throw new Error(`a negative ${what}`);
+  if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error(`too large a ${what}`);
+  return Number(value);
+}
+
+/**
+ * Does the header add up to its checksum? That is the sum of its bytes with
+ * the checksum field itself taken as spaces. Some old programs summed the
+ * bytes as signed, and GNU tar still accepts that, so both are accepted.
+ */
+function checksumHolds(buf: Buffer): boolean {
+  const text = buf.toString("latin1", 148, 156);
+  if (!OCTAL.test(text) || !/[0-7]/.test(text)) return false;
+  const stored = parseInt(text.replace(/\0/g, "").trim(), 8);
+  let unsigned = 0;
+  let signed = 0;
+  for (let i = 0; i < BLOCK_SIZE; i++) {
+    const byte = i >= 148 && i < 156 ? 0x20 : buf[i];
+    unsigned += byte;
+    signed += byte > 127 ? byte - 256 : byte;
+  }
+  return stored === unsigned || stored === signed;
 }
 
 /**
@@ -270,25 +331,27 @@ function readString(buf: Buffer, offset: number, length: number): string {
 export function createHeaderBlock(header: TarHeader): Buffer {
   const buf = Buffer.alloc(BLOCK_SIZE, 0);
 
+  const named = (field: string): string => `the ${field} of ${JSON.stringify(header.name)}:`;
+
   // --- Write the header fields -----------------------------------------
 
   // Name (0-99, 100 bytes).
   buf.write(header.name, 0, Math.min(header.name.length, 100), "ascii");
 
   // Mode (100-107, 8 bytes).
-  writeOctal(buf, 100, 8, header.mode);
+  writeOctal(buf, 100, 8, header.mode, named("mode"));
 
   // UID (108-115, 8 bytes).
-  writeOctal(buf, 108, 8, header.uid);
+  writeOctal(buf, 108, 8, header.uid, named("uid"));
 
   // GID (116-123, 8 bytes).
-  writeOctal(buf, 116, 8, header.gid);
+  writeOctal(buf, 116, 8, header.gid, named("gid"));
 
   // Size (124-135, 12 bytes).
-  writeOctal(buf, 124, 12, header.size);
+  writeOctal(buf, 124, 12, header.size, named("size"));
 
   // Mtime (136-147, 12 bytes).
-  writeOctal(buf, 136, 12, header.mtime);
+  writeOctal(buf, 136, 12, header.mtime, named("mtime"));
 
   // Leave checksum as spaces for now (148-155, 8 bytes).
   buf.fill(0x20, 148, 156); // spaces
@@ -333,7 +396,8 @@ export function createHeaderBlock(header: TarHeader): Buffer {
 /**
  * Parse a 512-byte tar header block into a TarHeader structure.
  *
- * Returns null if the block is all zeros (end-of-archive marker).
+ * Returns null if the block is all zeros (end-of-archive marker). Otherwise
+ * the checksum is verified before any field is used.
  *
  * === Long names ===
  *
@@ -350,6 +414,7 @@ export function createHeaderBlock(header: TarHeader): Buffer {
  *
  * @param buf  A 512-byte buffer containing the header.
  * @returns    The parsed header, or null for end-of-archive.
+ * @throws     If the checksum is wrong or a numeric field cannot be read.
  */
 export function parseHeaderBlock(buf: Buffer): TarHeader | null {
   // Check for end-of-archive (all zeros).
@@ -361,6 +426,14 @@ export function parseHeaderBlock(buf: Buffer): TarHeader | null {
     }
   }
   if (allZeros) return null;
+  if (!checksumHolds(buf)) throw new Error("the checksum does not match");
+
+  // Device numbers are not used, but a ustar header with junk for one is not
+  // a header to trust either.
+  if (buf.toString("latin1", 257, 262) === USTAR_MAGIC) {
+    readNumber(buf, 329, 8, "devmajor");
+    readNumber(buf, 337, 8, "devminor");
+  }
 
   // Each field is decoded by itself: a character cut in two by a dishonest
   // split comes out as U+FFFD, and is refused.
@@ -377,11 +450,11 @@ export function parseHeaderBlock(buf: Buffer): TarHeader | null {
   return {
     name,
     ...(problem === undefined ? {} : { problem }),
-    mode: readOctal(buf, 100, 8),
-    uid: readOctal(buf, 108, 8),
-    gid: readOctal(buf, 116, 8),
-    size: readOctal(buf, 124, 12),
-    mtime: readOctal(buf, 136, 12),
+    mode: readNumber(buf, 100, 8, "mode"),
+    uid: readNumber(buf, 108, 8, "uid"),
+    gid: readNumber(buf, 116, 8, "gid"),
+    size: readNumber(buf, 124, 12, "size"),
+    mtime: readNumber(buf, 136, 12, "mtime"),
     typeflag: readString(buf, 156, 1) || "0",
     linkname: readString(buf, 157, 100),
   };
@@ -539,6 +612,59 @@ export function createArchive(
 }
 
 // ---------------------------------------------------------------------------
+// Business Logic: Walk an archive, header by header.
+// ---------------------------------------------------------------------------
+
+/** Entry types after which no data is stored, whatever the size field says. */
+const NO_DATA_TYPES = new Set(["1", "2", "3", "4", "5", "6"]);
+
+const nonZero = (bytes: Buffer): boolean => bytes.some((byte) => byte !== 0);
+
+/**
+ * Each entry's header and data, in order. Listing and extraction both walk
+ * the archive with this, so they agree on where the headers are.
+ *
+ * An archive ends with two zero blocks, after which anything may follow. It
+ * may also just stop between entries. A single zero block with something
+ * other than zeros after it is not an end.
+ *
+ * @throws  At the first thing that does not add up, before yielding it.
+ */
+function* members(archiveData: Buffer): Generator<{ header: TarHeader; data: Buffer }> {
+  let offset = 0;
+  while (offset < archiveData.length) {
+    const block = archiveData.subarray(offset, offset + BLOCK_SIZE);
+    const at = `header at byte ${offset}`;
+    if (block.length < BLOCK_SIZE) {
+      if (nonZero(block)) throw new Error(`${at}: the archive ends inside a header`);
+      return;
+    }
+    let header: TarHeader | null;
+    try {
+      header = parseHeaderBlock(block);
+    } catch (err: unknown) {
+      throw new Error(`${at}: ${(err as Error).message}`);
+    }
+    offset += BLOCK_SIZE;
+    if (header === null) {
+      if (nonZero(archiveData.subarray(offset, offset + BLOCK_SIZE))) {
+        throw new Error(`${at}: a lone zero block is followed by more data`);
+      }
+      return;
+    }
+    const { size, typeflag } = header;
+    if (size > 0 && NO_DATA_TYPES.has(typeflag)) {
+      throw new Error(`${at}: a size on an entry of type "${typeflag}", which has no data`);
+    }
+    if (size > archiveData.length - offset) {
+      throw new Error(`${at}: the size, ${size}, is larger than what is left of the archive`);
+    }
+    yield { header, data: archiveData.subarray(offset, offset + size) };
+    offset += Math.ceil(size / BLOCK_SIZE) * BLOCK_SIZE;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Extension headers.
 // ---------------------------------------------------------------------------
 //
@@ -586,37 +712,32 @@ const EXTENSION_TYPES = new Set(["L", "K", "x", "X", "g"]);
  */
 export function listArchive(archiveData: Buffer): TarHeader[] {
   const entries: TarHeader[] = [];
-  let offset = 0;
   /** An extension header replaces the name of the next entry. */
   let replaced = false;
 
-  while (offset + BLOCK_SIZE <= archiveData.length) {
-    const headerBuf = archiveData.subarray(offset, offset + BLOCK_SIZE);
-    const header = parseHeaderBlock(headerBuf);
+  try {
+    for (const { header } of members(archiveData)) {
+      entries.push(header);
 
-    if (!header) break; // End-of-archive.
-
-    entries.push(header);
-    offset += BLOCK_SIZE;
-
-    if (EXTENSION_TYPES.has(header.typeflag)) {
-      const type = JSON.stringify(header.typeflag);
-      if (header.typeflag !== "L" && header.typeflag !== "K") {
-        header.problem = `pax headers are not supported (${type}); the rest of the listing is not shown`;
-        break;
+      if (EXTENSION_TYPES.has(header.typeflag)) {
+        const type = JSON.stringify(header.typeflag);
+        if (header.typeflag !== "L" && header.typeflag !== "K") {
+          header.problem = `pax headers are not supported (${type}); the rest of the listing is not shown`;
+          break;
+        }
+        header.problem = `unsupported extension header ${type}; the entry after it is not listed`;
+        replaced = true;
+      } else if (replaced) {
+        header.problem = "not listing an entry whose name is in an unsupported header";
+        replaced = false;
       }
-      header.problem = `unsupported extension header ${type}; the entry after it is not listed`;
-      replaced = true;
-    } else if (replaced) {
-      header.problem = "not listing an entry whose name is in an unsupported header";
-      replaced = false;
     }
-
-    // Skip over data blocks.
-    if (header.size > 0) {
-      const dataBlocks = Math.ceil(header.size / BLOCK_SIZE);
-      offset += dataBlocks * BLOCK_SIZE;
-    }
+  } catch (err: unknown) {
+    // Stands for the header that could not be taken: it has no fields.
+    entries.push({
+      name: "", mode: 0, uid: 0, gid: 0, size: 0, mtime: 0, typeflag: "", linkname: "",
+      problem: `${(err as Error).message}; the listing stops here`,
+    });
   }
 
   return entries;
@@ -769,23 +890,10 @@ export function extractArchive(
     ? outputDir
     : joinPath(faithfulName(fs.realpathSync.native(".")), outputDir);
   const root = resolveAllowingMissing(absolute, "strict");
-  let offset = 0;
 
-  while (offset + BLOCK_SIZE <= archiveData.length) {
-    const headerBuf = archiveData.subarray(offset, offset + BLOCK_SIZE);
-    const header = parseHeaderBlock(headerBuf);
-
-    if (!header) break; // End-of-archive.
-
-    offset += BLOCK_SIZE;
-
-    // Read data blocks.
-    let data: Buffer | null = null;
-    if (header.size > 0) {
-      data = archiveData.subarray(offset, offset + header.size);
-      const dataBlocks = Math.ceil(header.size / BLOCK_SIZE);
-      offset += dataBlocks * BLOCK_SIZE;
-    }
+  // A header that cannot be taken throws here, so nothing has been written.
+  for (const { header, data: stored } of members(archiveData)) {
+    const data = header.size > 0 ? stored : null;
 
     // A name that did not decode would be written as some other name. Like
     // the type, it is checked for every entry, selected or not (#24028).

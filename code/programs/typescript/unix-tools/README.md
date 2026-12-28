@@ -132,6 +132,27 @@ with exit status 2: `-r`, `-u`, `-z`, `-j`, `-J`, `-h`/`--dereference`,
 
 New files get the archive's `0777` permission bits, less your umask.
 
+### Headers that do not add up
+
+`-t` and `-x` believe a header only if its checksum holds (the unsigned sum, or
+the old signed one) and every number in it reads exactly: octal, or GNU's
+base-256 for values octal cannot hold, from 0 to 2^53 - 1. They also refuse
+
+- a size larger than what is left of the archive;
+- a size on a hard link, symbolic link, device, directory or FIFO, after which
+  no data is stored (GNU ignores such a size; believing it would skip members);
+- a single zero block followed by anything but zeros (two end the archive);
+- an archive that ends part way through a header.
+
+`-x` then writes nothing. `-t` lists what comes before, says why it stopped and
+exits 2. This is stricter than GNU tar, which skips ahead to the next good
+header. In particular a modification time before 1970, which GNU stores as a
+negative number, is refused. `-c` likewise refuses (exit 2, no archive) a
+value that does not fit its field in octal: such a time, or a user or group ID
+above 2097151.
+
+### What `-x` refuses
+
 An archive is untrusted input, so `-x` checks it before writing anything, and
 rejects the whole archive (exit status 2, nothing written) if:
 

@@ -32,6 +32,7 @@ import type { ToolHost } from "../src/tool-io.js";
 import { lossyEnvironment } from "../src/unix-parser.js";
 import { getUserInfo, run as id } from "../src/id.js";
 import { systemId } from "../src/system-id.js";
+import { checksummed } from "./fixtures/tar-checksum.js";
 
 const at = (name: string) => fileURLToPath(new URL(`../${name}`, import.meta.url));
 const BAD = "caf\uFFFD";
@@ -63,6 +64,7 @@ function archive(name: Buffer, body: string): Buffer {
     name: "x", mode: 0o644, uid: 0, gid: 0, size: body.length, mtime: 0, typeflag: "0", linkname: "",
   });
   name.copy(header, 0);
+  checksummed(header);
   const data = Buffer.alloc(512);
   data.write(body);
   return Buffer.concat([header, data, Buffer.alloc(1024)]);

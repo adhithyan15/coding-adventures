@@ -16,6 +16,8 @@ npx vitest run tests/sort-check.test.ts
 npx vitest run tests/tar.test.ts tests/tar-security.test.ts
 # Long names are read whole or not at all (#24043).
 npx vitest run tests/tar-prefix.test.ts
+# A header's checksum and numbers must hold, or nothing is believed (#24047).
+npx vitest run tests/tar-header.test.ts
 # Every tool, in-process, with a fake host.
 npx vitest run tests/tool-run.test.ts
 # No option is accepted and then ignored (#23990).

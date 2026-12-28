@@ -18,6 +18,7 @@ import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createArchive, createHeaderBlock, extractArchive, listArchive, run } from "../src/tar.js";
 import type { ToolHost } from "../src/tool-io.js";
+import { checksummed } from "./fixtures/tar-checksum.js";
 import { archive } from "./fixtures/tar-long-names.js";
 
 const [A, B, F] = ["a".repeat(60), "b".repeat(60), "f".repeat(50)];
@@ -128,6 +129,7 @@ function made(prefix: string | Buffer, name: string, magic = "ustar\x0000"): Buf
   });
   header.write(magic, 257, "latin1");
   Buffer.from(prefix).copy(header, 345);
+  checksummed(header);
   const data = Buffer.alloc(512);
   data.write("x\n");
   return Buffer.concat([header, data, Buffer.alloc(1024)]);
