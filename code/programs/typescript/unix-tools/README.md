@@ -136,7 +136,9 @@ New files get the archive's `0777` permission bits, less your umask.
 
 `-t` and `-x` believe a header only if its checksum holds (the unsigned sum, or
 the old signed one) and every number in it reads exactly: octal, or GNU's
-base-256 for values octal cannot hold, from 0 to 2^53 - 1. They also refuse
+base-256 for values octal cannot hold, from 0 to 2^53 - 1. A modification time
+may be negative (a file from before 1970), down to -(2^53 - 1); `-x` does not
+apply times. They also refuse
 
 - a size larger than what is left of the archive;
 - a size on a hard link, symbolic link, device, directory or FIFO, after which
@@ -146,10 +148,11 @@ base-256 for values octal cannot hold, from 0 to 2^53 - 1. They also refuse
 
 `-x` then writes nothing. `-t` lists what comes before, says why it stopped and
 exits 2. This is stricter than GNU tar, which skips ahead to the next good
-header. In particular a modification time before 1970, which GNU stores as a
-negative number, is refused. `-c` likewise refuses (exit 2, no archive) a
-value that does not fit its field in octal: such a time, or a user or group ID
-above 2097151.
+header.
+
+`-c` writes octal only, so it refuses (exit 2, no archive) a value that does
+not fit its field: a time before 1970, which `-t` and `-x` accept from other
+programs' archives, or a user or group ID above 2097151.
 
 ### What `-x` refuses
 

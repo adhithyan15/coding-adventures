@@ -148,11 +148,15 @@ describe("the real CLI", () => {
     expect([result.status, result.stdout]).toEqual([0, "0644 3000000/0       3 f\n"]);
   }, 40_000);
 
-  it("-x refuses GNU's negative, pre-1970 time", () => {
+  it("-t lists a file from before 1970, whose time GNU wrote as negative", () => {
+    const result = tar(archive("before-1970"), "-t");
+    expect([result.status, result.stdout, result.stderr]).toEqual([0, "f\n", ""]);
+  }, 40_000);
+
+  it("-x extracts it", () => {
     const result = tar(archive("before-1970"), "-x", "-C", "out");
-    expect(result.status).toBe(2);
-    expect(result.stderr).toContain("negative mtime");
-    expect(fs.readdirSync(`${dir}/out`)).toEqual([]);
+    expect([result.status, result.stderr]).toEqual([0, ""]);
+    expect(fs.readFileSync(`${dir}/out/f`, "utf-8")).toBe("HI\n");
   }, 40_000);
 
   it("-c refuses a time it cannot write, and writes no archive", () => {
@@ -204,6 +208,22 @@ describe("checksums", () => {
 describe("numbers", () => {
   const MAX = BigInt(Number.MAX_SAFE_INTEGER);
 
+  it("reads a time before 1970, as far back as a safe integer goes", () => {
+    const read = (value: bigint) =>
+      parseHeaderBlock(header("a", { fields: { mtime: base256(value, 12) } }))!.mtime;
+    expect(read(-1n)).toBe(-1);
+    expect(read(-1000n)).toBe(-1000);
+    expect(read(-MAX)).toBe(-Number.MAX_SAFE_INTEGER);
+    expect(() => read(-MAX - 1n)).toThrow("too low a mtime");
+    expect(parseHeaderBlock(archive("before-1970").subarray(0, 512))!.mtime).toBe(-1000);
+  });
+
+  it.each(["devmajor", "devminor"])("refuses a negative %s", (field) => {
+    const block = header("a");
+    base256(-1n, 8).copy(block, field === "devmajor" ? 329 : 337);
+    expect(() => parseHeaderBlock(checksummed(block))).toThrow(`negative ${field}`);
+  });
+
   it.each<[Field]>([["mode"], ["uid"], ["gid"], ["size"], ["mtime"]])("reads and bounds %s", (field) => {
     const length = FIELDS[field][1];
     const read = (bytes: Buffer | string) =>
@@ -213,7 +233,9 @@ describe("numbers", () => {
     expect(read("  17 \0")).toBe(15);
     expect(read("17")).toBe(15);
     expect(read("")).toBe(0);
-    expect(() => read(base256(-1n, length))).toThrow(`negative ${field}`);
+    if (field !== "mtime") {
+      expect(() => read(base256(-1n, length))).toThrow(`negative ${field}`);
+    }
     for (const bad of ["12x", "8", "-1", "1 2", "\x001", "\t7"]) {
       expect(() => read(bad), JSON.stringify(bad)).toThrow(`not a number: its ${field}`);
     }

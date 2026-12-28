@@ -169,7 +169,7 @@ export interface TarHeader {
   gid: number;
   /** File size in bytes. */
   size: number;
-  /** Modification time (Unix timestamp). */
+  /** Modification time (Unix timestamp); negative before 1970. */
   mtime: number;
   /** Type: '0' for file, '5' for directory. */
   typeflag: string;
@@ -242,10 +242,17 @@ const OCTAL = /^ *[0-7]*[ \0]*$/;
  * Read one numeric field.
  *
  * @param what  The field's name, for the message.
- * @returns     A value from 0 to `Number.MAX_SAFE_INTEGER`.
- * @throws      If the field is not such a number.
+ * @param least  The lowest value allowed: 0 for all but a time.
+ * @returns      A value from `least` to `Number.MAX_SAFE_INTEGER`.
+ * @throws       If the field is not such a number.
  */
-function readNumber(buf: Buffer, offset: number, length: number, what: string): number {
+function readNumber(
+  buf: Buffer,
+  offset: number,
+  length: number,
+  what: string,
+  least: number = 0,
+): number {
   const field = buf.subarray(offset, offset + length);
   if ((field[0] & 0x80) === 0) {
     const text = field.toString("latin1");
@@ -257,7 +264,9 @@ function readNumber(buf: Buffer, offset: number, length: number, what: string): 
   let value = BigInt(field[0] & 0x7f);
   for (const byte of field.subarray(1)) value = (value << 8n) | BigInt(byte);
   value = BigInt.asIntN(8 * length - 1, value);
-  if (value < 0n) throw new Error(`a negative ${what}`);
+  if (value < BigInt(least)) {
+    throw new Error(least === 0 ? `a negative ${what}` : `too low a ${what}`);
+  }
   if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error(`too large a ${what}`);
   return Number(value);
 }
@@ -454,7 +463,8 @@ export function parseHeaderBlock(buf: Buffer): TarHeader | null {
     uid: readNumber(buf, 108, 8, "uid"),
     gid: readNumber(buf, 116, 8, "gid"),
     size: readNumber(buf, 124, 12, "size"),
-    mtime: readNumber(buf, 136, 12, "mtime"),
+    // Only a time may be negative: a file from before 1970.
+    mtime: readNumber(buf, 136, 12, "mtime", -Number.MAX_SAFE_INTEGER),
     typeflag: readString(buf, 156, 1) || "0",
     linkname: readString(buf, 157, 100),
   };
