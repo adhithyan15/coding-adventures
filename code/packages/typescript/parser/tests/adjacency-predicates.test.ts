@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { parseParserGrammar, parseTokenGrammar } from "@coding-adventures/grammar-tools";
-import { GrammarLexer } from "@coding-adventures/lexer";
+import { GrammarLexer, TOKEN_PRECEDED_BY_SPACE } from "@coding-adventures/lexer";
 
 import { collectTokens, GrammarParser } from "../src/index.js";
 
@@ -53,5 +53,14 @@ describe("F11 token-adjacency parser", () => {
       expect(collectTokens(parse("a b", "program = NAME " + repeated + " NAME ;"))
         .map((token) => token.value)).toEqual(["a", "b"]);
     }
+  });
+
+  it("uses the terminal token when a custom token array supplies EOF gap flags", () => {
+    const input = [
+      { type: "NAME", value: "a", line: 1, column: 1 },
+      { type: "EOF", value: "", line: 1, column: 3, flags: TOKEN_PRECEDED_BY_SPACE },
+    ];
+    const grammar = parseParserGrammar("program = NAME @space_after_next ;");
+    expect(collectTokens(new GrammarParser(input, grammar).parse()).map((token) => token.value)).toEqual(["a"]);
   });
 });

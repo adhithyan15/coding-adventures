@@ -1356,6 +1356,11 @@ export class GrammarParser {
       if (this.source !== null) this.charge(1);
       token = this.hasToken(index) ? this.tokenAt(index) : undefined;
     }
+    // Token sources already return their terminal EOF past the end. An
+    // array can do the same if it actually contains an EOF token.
+    if (token === undefined && this.tokens[this.tokens.length - 1]?.type === "EOF") {
+      token = this.tokenAt(index);
+    }
     return { index, flags: flags | (token?.flags ?? 0) };
   }
 
