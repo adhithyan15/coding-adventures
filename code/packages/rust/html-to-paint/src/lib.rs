@@ -1298,7 +1298,9 @@ fn image_map_shape(
 
 fn parse_image_map_coords(value: &str) -> Vec<f64> {
     value
-        .split(|character: char| character == ',' || character.is_ascii_whitespace())
+        // HTML "rules for parsing a list of floating-point numbers" separate
+        // entries with ASCII whitespace, commas or semicolons.
+        .split(|character: char| matches!(character, ',' | ';') || character.is_ascii_whitespace())
         .filter(|part| !part.is_empty())
         .filter_map(|part| part.parse::<f64>().ok().filter(|value| value.is_finite()))
         .collect()
@@ -4081,5 +4083,14 @@ mod tests {
         );
         // A circle that is degenerate stays a circle: no rectangle fallback.
         assert!(map_links(vec![shaped("circle", "10,20,0,40")]).is_empty());
+    }
+
+    /// HTML list-of-floating-point-numbers parsing treats `;` as a separator,
+    /// exactly like a comma.
+    #[test]
+    fn semicolons_separate_image_map_coordinates() {
+        let links = map_links(vec![shaped("rect", "10;20; 30;40")]);
+        assert_eq!(links.len(), 1);
+        assert_eq!((links[0].width, links[0].height), (20.0, 20.0));
     }
 }

@@ -24,7 +24,8 @@ when present, otherwise its laid-out size. `html-to-paint` scales `rect`,
 `circle`, `poly`, and `default` areas into the image box, composes the same
 affine transform and ancestor clips used by paint, and emits ordinary shared
 link regions. Invalid or degenerate coordinates do not produce a hit target. As in HTML, an
-unrecognized `shape` keyword means `rect`.
+unrecognized `shape` keyword means `rect`. Coordinates may be separated by
+commas, semicolons or ASCII whitespace.
 
 When areas overlap, document order wins. Area target, download, opener, and
 referrer metadata enters the existing shared link activation planner, so image
