@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import React from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { transpileLatticeInBrowser } from "@coding-adventures/lattice-transpiler/src/browser.js";
 import { AsyncTypeScriptMatrixBackend } from "@coding-adventures/neural-graph-vm";
 import { activate } from "./activation.js";
 import { AttentionWorkbench } from "./AttentionWorkbench.js";
@@ -104,7 +103,8 @@ import { TrainingStabilizersWorkbench } from "./TrainingStabilizersWorkbench.js"
 import { traceTrainingStabilizers } from "./training-stabilizers-lab.js";
 import { TensorBroadcastingWorkbench } from "./TensorBroadcastingWorkbench.js";
 import { traceBroadcastAdd, traceTensorBroadcasting } from "./tensor-broadcasting-lab.js";
-import latticeSource from "./styles/app.lattice?raw";
+// The CSS the page ships: compiled by the same plugin the build uses.
+import productionCss from "./styles/app.lattice";
 import { forwardLayered } from "./layered-network.js";
 import {
   CELSIUS_DATASET,
@@ -182,8 +182,6 @@ import {
   multiHeadAttentionRow,
   traceMultiHeadAttention,
 } from "./multi-head-attention-lab.js";
-
-const productionCss = transpileLatticeInBrowser(latticeSource);
 
 describe("training helpers", () => {
   it("reduces MSE loss for a small learning rate", () => {

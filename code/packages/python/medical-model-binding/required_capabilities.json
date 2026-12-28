@@ -1,0 +1,1 @@
+{"version":1,"package":"python/medical-model-binding","capabilities":[],"justification":"Pure bounded JSON and byte identity comparisons. No providers, host I/O, clocks, randomness, numerical dependencies or native adapters; runtime/history/numerical authority remains independently admitted upstream."}

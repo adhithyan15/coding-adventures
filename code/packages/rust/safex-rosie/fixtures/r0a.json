@@ -1,0 +1,204 @@
+{
+  "schema_version": 1,
+  "profile": "rosie-v1.4.1-r0a-syntax",
+  "upstream_commit": "24dd25e12e650595bb9d37e2d4d12eb45408487a",
+  "provenance": "independently authored syntax observations; no Rosie executable run",
+  "source_evidence": [
+    {
+      "path": "rpl/rosie/rpl_1_3.rpl",
+      "url": "https://gitlab.com/rosie-pattern-language/rosie/-/raw/24dd25e12e650595bb9d37e2d4d12eb45408487a/rpl/rosie/rpl_1_3.rpl",
+      "sha256": "222d99f6d8e6c0de220d21adc78da75840b9e9d29b6a0a856a1e2ba55ab59caa",
+      "bytes": 9285
+    },
+    {
+      "path": "src/lua/ast.lua",
+      "url": "https://gitlab.com/rosie-pattern-language/rosie/-/raw/24dd25e12e650595bb9d37e2d4d12eb45408487a/src/lua/ast.lua",
+      "sha256": "a91c9f927e45035b2d8b2f0d033b8504bb06720e27b586cbb6a3a6de87e77dd1",
+      "bytes": 38488
+    },
+    {
+      "path": "src/lua/expand.lua",
+      "url": "https://gitlab.com/rosie-pattern-language/rosie/-/raw/24dd25e12e650595bb9d37e2d4d12eb45408487a/src/lua/expand.lua",
+      "sha256": "128659b5b84f9db76a0a3e4ef95a60421c71eb545425c12846fd1f84abf9198e",
+      "bytes": 25316
+    },
+    {
+      "path": "src/lua/compile.lua",
+      "url": "https://gitlab.com/rosie-pattern-language/rosie/-/raw/24dd25e12e650595bb9d37e2d4d12eb45408487a/src/lua/compile.lua",
+      "sha256": "94b1b24670fb05d6446551b4afe5547b07057acf0d6d38d2d02fd7abd110fff0",
+      "bytes": 31175
+    },
+    {
+      "path": "src/lua/ustring.lua",
+      "url": "https://gitlab.com/rosie-pattern-language/rosie/-/raw/24dd25e12e650595bb9d37e2d4d12eb45408487a/src/lua/ustring.lua",
+      "sha256": "049e68e38a5759b9fffbad2b919b4890afd0752e4925c0ddf3bd1b1161e1fc10",
+      "bytes": 10478
+    },
+    {
+      "path": "LICENSE",
+      "url": "https://gitlab.com/rosie-pattern-language/rosie/-/raw/24dd25e12e650595bb9d37e2d4d12eb45408487a/LICENSE",
+      "sha256": "d71c6f381ca9a379ae4b35ca5c66e9d1ecc2036635efcc5fa0e3959b296cc211",
+      "bytes": 1128
+    }
+  ],
+  "grammars": [
+    {
+      "path": "code/grammars/rosie/rosie.tokens",
+      "sha256": "030312fc5fab2eefc2256f8275cebb0e65ceb951f926261cb12fb37d1f1abb69"
+    },
+    {
+      "path": "code/grammars/rosie/rosie.grammar",
+      "sha256": "68aa4cb9d3fcedbfe0b3ff78064248a067baa8d02de15818e064e9b54519ccbe"
+    }
+  ],
+  "cases": [
+    {
+      "id": "solitary",
+      "source": "\"ab\"",
+      "tree": {
+        "value": "ab",
+        "span": [
+          0,
+          4
+        ]
+      }
+    },
+    {
+      "id": "raw-sequence",
+      "source": "{\"a\" \"b\"}",
+      "tree": {
+        "raw": [
+          {
+            "value": "a",
+            "span": [
+              1,
+              4
+            ]
+          },
+          {
+            "value": "b",
+            "span": [
+              5,
+              8
+            ]
+          }
+        ],
+        "span": [
+          0,
+          9
+        ]
+      }
+    },
+    {
+      "id": "nested-raw",
+      "source": "{\"a\" {\"b\"}} ",
+      "tree": {
+        "raw": [
+          {
+            "value": "a",
+            "span": [
+              1,
+              4
+            ]
+          },
+          {
+            "raw": [
+              {
+                "value": "b",
+                "span": [
+                  6,
+                  9
+                ]
+              }
+            ],
+            "span": [
+              5,
+              10
+            ]
+          }
+        ],
+        "span": [
+          0,
+          11
+        ]
+      }
+    },
+    {
+      "id": "quoted-space",
+      "source": "\"a b\"",
+      "tree": {
+        "value": "a b",
+        "span": [
+          0,
+          5
+        ]
+      }
+    },
+    {
+      "id": "escaped-quote-backslash",
+      "source": "\"\\\"\\\\\"",
+      "tree": {
+        "value": "\"\\",
+        "span": [
+          0,
+          6
+        ]
+      }
+    },
+    {
+      "id": "ambient-sequence",
+      "source": "\"a\" \"b\"",
+      "error": "SFX-ROS-003"
+    },
+    {
+      "id": "cooked",
+      "source": "(\"a\")",
+      "error": "SFX-ROS-003"
+    },
+    {
+      "id": "nested-cooked",
+      "source": "{(\"a\")}",
+      "error": "SFX-ROS-003"
+    },
+    {
+      "id": "empty-group",
+      "source": "{}",
+      "error": "SFX-ROS-005"
+    },
+    {
+      "id": "empty-literal",
+      "source": "\"\"",
+      "error": "SFX-ROS-004"
+    },
+    {
+      "id": "unicode-data",
+      "source": "\"é\"",
+      "error": "SFX-ROS-004"
+    },
+    {
+      "id": "unicode-trivia",
+      "source": "\"a\"",
+      "error": "SFX-ROS-003"
+    },
+    {
+      "id": "unoffered-escape",
+      "source": "\"\\n\"",
+      "error": "SFX-ROS-004"
+    },
+    {
+      "id": "comment",
+      "source": "--comment\n\"a\"",
+      "error": "SFX-ROS-003"
+    },
+    {
+      "id": "trailing",
+      "source": "{\"a\"}x",
+      "error": "SFX-ROS-003"
+    },
+    {
+      "id": "unterminated",
+      "source": "\"abc",
+      "error": "SFX-ROS-005"
+    }
+  ]
+}
