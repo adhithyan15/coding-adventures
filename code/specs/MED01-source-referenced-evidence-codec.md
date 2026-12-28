@@ -26,7 +26,9 @@ source/epoch/wire hashes, source ordinal, per-arm route selection/probabilities,
 cache counters, every accepted unfiltered neural span and all seven attributes,
 and every withheld span/reason/confidence. Attribute indices use an exact mixed
 radix. Confidence preserves float64 bits and integer0/1 distinction. Accepted and
-withheld intervals must be disjoint original UTF-8 spans. Both arms are stored
+withheld intervals must be disjoint original UTF-8 spans. Decode checks both
+endpoints and the joint accepted/withheld union in BOTH arms before any replay
+callback, including malformed records with self-consistent wire headers. Both arms are stored
 independently, with no duplicated-inference equality assumption.
 
 Decoding invokes the explicit CPU replay callback, not a neural model. Encoding

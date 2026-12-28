@@ -268,6 +268,57 @@ class Roundtrip(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "eligible local source"):
             codec.decode(bad)
 
+    def test_joint_span_and_utf8_guards_precede_all_replay(self):
+        f = Fixture()
+        second = {**{a: "label" for a in ATTRIBUTES}, "quote": "a", "occurrence": 0}
+        for expert in EXPERTS:
+            frames, scores, omitted = f.traces[0, expert]
+            frames.append(second)
+            scores.append(0.7)
+            for j, item in enumerate(omitted):
+                item.update(start=3 + j, end=4 + j)
+        raw = wire(f.record())
+        encoded = f.codec().encode(raw, f.note)
+        arm_bytes = 33 + 19 + 2 * (4 + 24 + 60)
+        for arm in ("parent", "candidate"):
+            base = HEADER.size + (arm_bytes if arm == "candidate" else 0) + 33 + 19 + 4
+            for family, relative, bounds in (
+                ("accepted/accepted", 12, (0, 2)),
+                ("accepted/withheld", 24, (0, 2)),
+                ("withheld/withheld", 36, (3, 4)),
+                ("withheld/startUTF8", 24, (1, 2)),
+                ("withheld/endUTF8", 24, (0, 1)),
+                ("accepted/startUTF8", 12, (1, 2)),
+                ("accepted/endUTF8", 12, (0, 1)),
+            ):
+                bad = encoded[: base + relative] + bytes(bounds) + encoded[base + relative + 2 :]
+                if "/" in family and "UTF8" not in family:
+                    altered = deepcopy(f.traces)
+                    frames, scores, omitted = altered[0, EXPERTS[0]]
+                    if family == "accepted/accepted":
+                        frames[1] = dict(frames[0])
+                    else:
+                        which = 1 if family == "withheld/withheld" else 0
+                        omitted[which].update(start=bounds[0], end=bounds[1])
+                    record = f.record()
+                    record[arm] = replay(f.note, f.metadata, altered)
+                    expected = wire(record)
+                    header = list(HEADER.unpack(bad[: HEADER.size]))
+                    header[2], header[4] = sha256(expected).digest(), len(expected)
+                    bad = HEADER.pack(*header) + bad[HEADER.size :]
+                calls = []
+
+                def guarded(note, metadata, traces):
+                    calls.append(1)
+                    return replay(note, metadata, traces)
+
+                with (
+                    self.subTest(arm=arm, family=family),
+                    self.assertRaises((ValueError, UnicodeError)),
+                ):
+                    f.codec(rebuild=guarded).decode(bad)
+                self.assertEqual(calls, [])
+
     def test_original_validation_failures(self):
         mutations = [
             lambda x: x["parent"]["cache"].pop("resident"),

@@ -45,7 +45,9 @@ Mixed-radix labels preserve exact vocabulary choices. Confidence preserves binar
 float64 (including negative zero) and integer0/1 distinction. All five closed
 withholding reasons, route probabilities, selected experts and cache counters
 survive. Unexpected replay fields, changed dependencies, overlaps, invalid labels,
-nonfinite values, truncation and trailing bytes fail without fallback.
+nonfinite values, truncation and trailing bytes fail without fallback. Decode
+validates the joint accepted/withheld span population and both UTF-8 endpoints
+in both arms before invoking any CPU replay callback.
 
 Keep raw-wire and stored-frame receipts separate. This package provides no atomic
 publisher, native source factory, model, dataset, clinical reasoning, resource

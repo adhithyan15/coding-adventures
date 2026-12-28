@@ -328,7 +328,7 @@ class Codec:
             raise ValueError("packed epoch/header differs")
         note = self._note(index, row_digest)
         source = note.record()["text"].encode()
-        arms = {}
+        pending_arms = {}
         for arm in ("parent", "candidate"):
             *counters, resident = cursor.unpack(">4QB")
             if resident > 2:
@@ -360,11 +360,14 @@ class Codec:
                     nf, nw = cursor.unpack(">HH")
                     if nf + nw > len(local.decode()):
                         raise ValueError("packed character-count bound")
-                    frames, confidences, withheld = [], [], []
+                    frames, confidences, withheld, spans = [], [], [], []
                     for _ in range(nf):
                         left, right = cursor.unpack(">BB")
                         if not 0 <= left < right <= len(local):
                             raise ValueError("packed frame span differs")
+                        local[:left].decode()
+                        local[:right].decode()
+                        spans.append((left, right))
                         quote = local[left:right].decode()
                         occurrence = sum(
                             local[i : i + right - left] == local[left:right] for i in range(left)
@@ -381,6 +384,9 @@ class Codec:
                         left, right, reason = cursor.unpack(">BBB")
                         if not 0 <= left < right <= len(local) or reason >= len(REASONS):
                             raise ValueError("packed withheld span/reason differs")
+                        local[:left].decode()
+                        local[:right].decode()
+                        spans.append((left, right))
                         withheld.append(
                             dict(
                                 start=left,
@@ -389,10 +395,19 @@ class Codec:
                                 confidence=cursor.score(),
                             )
                         )
+                    previous = 0
+                    for left, right in sorted(spans):
+                        if left < previous:
+                            raise ValueError("packed joint BIO spans overlap")
+                        previous = right
                     traces[position, expert] = frames, confidences, withheld
-            arms[arm] = self.rebuild(note, dict(routes=routes, cache=cache), traces)
+            pending_arms[arm] = dict(routes=routes, cache=cache), traces
         if cursor.at != len(packed):
             raise ValueError("trailing packed evidence")
+        arms = {
+            arm: self.rebuild(note, metadata, traces)
+            for arm, (metadata, traces) in pending_arms.items()
+        }
         result = wire(dict(role=note.role, id=note.id, **arms))
         if len(result) != size or sha256(result).digest() != digest:
             raise ValueError("entire canonical audit wire differs")
