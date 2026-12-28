@@ -4,8 +4,9 @@
 
 The reference-only selection interface in §2.1, checked literal-plan preparation
 in §2.2 and bounded VM instruction inspection in §7.1 are implemented as initial
-M1 slices. The execution-plan
-optimizer, bulk executors and native compiler remain proposed; no new general
+M1 slices. The initial scalar K1 bulk executor and per-call reports in §3.1 are
+implemented; general optimization, vector execution and native compilation
+remain proposed. No new general
 safety or performance claim is live.
 It extends [SAFEX21](SAFEX21-pattern-vm.md), preserving its checked-construction
 boundary, matching policies, operations, and evidence distinctions. The
@@ -140,7 +141,7 @@ Typed failures use `SFX-PLAN-001` through `SFX-PLAN-007`, respectively for the
 instruction cap, unsupported shape, literal cap, declined builder, mismatched
 proposal, refused storage and invalid storage. Every refusal preserves any
 previous plan and execution selection. Success exposes only a `BulkPlanInfo`
-snapshot; `BulkRequired` remains unavailable until an executor is implemented.
+snapshot; §3.1 separately enables explicit bulk selection once its executor exists.
 Preparation does not change matching, captures, logical usage or budget failures.
 Tests must demonstrate shape/extent/Unicode/capture refusals, equivalent lowered
 forms, exact/one-under limits, malformed proposals, every storage fault, callback

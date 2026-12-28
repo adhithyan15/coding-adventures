@@ -82,13 +82,10 @@ fn equivalent_lowered_forms_get_identical_target_independent_plans() {
     assert_eq!(pattern.bulk_plan_info(), Some(info));
     assert_eq!(pattern.execution_info(), selected);
     assert_eq!(pattern.find_with_usage("ab"), expected);
-    assert_eq!(
-        pattern
-            .set_execution_mode(safex_vm::ExecutionMode::BulkRequired)
-            .unwrap_err()
-            .code(),
-        "SFX-EXEC-001"
-    );
+    pattern
+        .set_execution_mode(safex_vm::ExecutionMode::BulkRequired)
+        .unwrap();
+    assert_eq!(pattern.find_with_usage("ab"), expected);
 }
 
 #[test]
