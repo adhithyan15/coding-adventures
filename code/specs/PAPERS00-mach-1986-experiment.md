@@ -99,10 +99,11 @@ The strict modeled win condition is
     > N * extra_mapping_cost + S * split_cost
 ```
 
-The experiment reports the formula and each row's copy-byte saving. If an
-illustrative unit-cost assignment is included, label its coefficients as
-synthetic assumptions, not measurements. Dense writes tie on payload bytes
-and cannot win when either overhead is positive; a result is not described as
+The experiment reports the formula and each row's copy-byte saving. The fixed
+illustrative scenario uses one synthetic cost unit per payload byte, one per
+initially shared page mapping, and one per split page. These are explicitly
+synthetic assumptions, not measurements. Dense writes tie on payload bytes and
+cannot win when either overhead is positive; a result is not described as
 universally faster. No timers, machine-specific values, kernel calls, or
 real-storage/network operations are permitted.
 
