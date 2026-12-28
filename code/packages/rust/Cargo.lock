@@ -1277,6 +1277,7 @@ name = "board-vm-stream"
 version = "0.1.0"
 dependencies = [
  "board-vm-client",
+ "board-vm-link-faults",
  "board-vm-loopback",
  "board-vm-protocol",
 ]
