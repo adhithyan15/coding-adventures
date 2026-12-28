@@ -38,8 +38,6 @@
 package starlarkparser
 
 import (
-	"errors"
-
 	"github.com/adhithyan15/coding-adventures/code/packages/go/lexer"
 	"github.com/adhithyan15/coding-adventures/code/packages/go/parser"
 	starlarklexer "github.com/adhithyan15/coding-adventures/code/packages/go/starlark-lexer"
@@ -60,11 +58,10 @@ func (e *LexError) Unwrap() error { return e.Err }
 // tokenize wraps a refusal of the lexer. A panic is not caught here.
 func tokenize(source string) ([]lexer.Token, error) {
 	tokens, err := starlarklexer.TokenizeStarlarkChecked(source)
-	var refused *lexer.LexError
-	if errors.As(err, &refused) {
+	if err != nil {
 		return nil, &LexError{Message: err.Error(), Err: err}
 	}
-	return tokens, err
+	return tokens, nil
 }
 
 // CreateStarlarkParser tokenizes the source code using the Starlark lexer,

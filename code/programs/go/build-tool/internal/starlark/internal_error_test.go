@@ -35,3 +35,17 @@ func TestAFrontEndPanicStopsTheBuild(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+// A panic that no layer below catches is still a stop, not a crash.
+func TestAPanicOutOfTheInterpreterIsAPanicError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "BUILD")
+	if err := os.WriteFile(path, []byte("x = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	broken := interpreter.WithCompiler(func(string) (vm.CodeObject, error) { panic("boom") })
+	_, err := evaluateBuildFile(path, filepath.Dir(path), nil, broken)
+	var stop *PanicError
+	if !errors.As(err, &stop) || stop.Value != "boom" {
+		t.Errorf("got %v", err)
+	}
+}
