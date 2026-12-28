@@ -104,3 +104,20 @@ these questions. The paper must not claim demonstrated readability, fewer human
 mistakes, universal regex compatibility, an unmeasured 90% coverage, or universal
 SIMD speedups. Research questions can change based on results, with the changes
 and exploratory/confirmatory distinction reported.
+
+## 6. Issue-based tracking
+
+The implementation umbrella is [#23864](https://github.com/adhithyan15/coding-adventures/issues/23864).
+Its child issues own mutable progress and link back to the pinned specifications:
+
+- M0 baseline and claim obligations: [#23865](https://github.com/adhithyan15/coding-adventures/issues/23865).
+- M1 checked plans: [#23866](https://github.com/adhithyan15/coding-adventures/issues/23866).
+- M2/M3 scalar and vector bulk: [#23867](https://github.com/adhithyan15/coding-adventures/issues/23867).
+- M4 Pomsky: [#23868](https://github.com/adhithyan15/coding-adventures/issues/23868).
+- M5 Rosie: [#23869](https://github.com/adhithyan15/coding-adventures/issues/23869).
+- M6 AOT SIMD emission: [#23870](https://github.com/adhithyan15/coding-adventures/issues/23870).
+- M7/M8 corpus collection: [#23871](https://github.com/adhithyan15/coding-adventures/issues/23871).
+- M9 confirmatory evidence/artifact: [#23872](https://github.com/adhithyan15/coding-adventures/issues/23872).
+
+These links identify work items; this specification carries no duplicate status
+or completion checklist.
