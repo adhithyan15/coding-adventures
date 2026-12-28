@@ -342,3 +342,39 @@ fn effectful_machine_allows_controlled_runtime_state_hops() {
     let error = machine.set_current_state("missing").unwrap_err();
     assert!(error.contains("Unknown state"));
 }
+
+/// Turning the trace off changes what is kept, never what a step does, and the
+/// choice outlives `reset` and `clone` (CWE-770, #23015).
+#[test]
+fn a_machine_without_trace_retains_no_steps_and_behaves_the_same() {
+    let machine = || {
+        EffectfulStateMachine::new(
+            std::collections::HashSet::from(["s".to_string()]),
+            std::collections::HashSet::new(),
+            vec![EffectfulTransition::new("s", EffectfulMatcher::Any, "s").with_effects(&["e"])],
+            "s".to_string(),
+            std::collections::HashSet::new(),
+        )
+        .unwrap()
+    };
+    let mut recording = machine();
+    recording.process(EffectfulInput::event("a")).unwrap();
+    // Opting out also drops what was already recorded.
+    let mut quiet = recording.clone().without_trace();
+    assert!(quiet.trace().is_empty());
+
+    for _ in 0..10 {
+        assert_eq!(
+            quiet.process(EffectfulInput::event("a")),
+            recording.process(EffectfulInput::event("a")),
+        );
+    }
+    assert!(quiet.trace().is_empty());
+    assert_eq!(recording.trace().len(), 11);
+
+    quiet.reset();
+    let mut copy = quiet.clone();
+    quiet.process(EffectfulInput::event("a")).unwrap();
+    copy.process(EffectfulInput::event("a")).unwrap();
+    assert!(quiet.trace().is_empty() && copy.trace().is_empty());
+}

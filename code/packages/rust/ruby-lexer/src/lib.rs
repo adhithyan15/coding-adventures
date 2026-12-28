@@ -233,12 +233,6 @@ pub struct RubyLexer {
     /// #18814 — source bytes accepted by [`RubyLexer::push`] so far, held
     /// against [`MAX_SOURCE_BYTES`] across every call.
     bytes_pushed: usize,
-    /// #18814 — engine steps the trace may hold before
-    /// [`RubyLexer::forget_engine_trace`] drops it.  Always
-    /// [`ENGINE_TRACE_LIMIT`] in production; the tests lower it to 1 (drop
-    /// after every step) and raise it to `usize::MAX` (never drop) to prove
-    /// dropping it never changes a token.
-    engine_trace_limit: usize,
 }
 
 /// Phase 3c — a heredoc opener whose body we still owe.
@@ -300,8 +294,12 @@ impl RubyLexer {
         oracle: Box<dyn ParserOracle>,
     ) -> Result<Self, String> {
         let definition = machine::definition_for_version(version)?;
+        // #18814 / #23015: the engine takes one step per character and this
+        // lexer never reads its trace, so it is built not to keep one. A
+        // recorded trace once took ~600 MB for 1 MiB of source.
         let machine = EffectfulStateMachine::from_definition(&definition)
-            .map_err(|e| format!("failed to build ruby lexer state machine: {e}"))?;
+            .map_err(|e| format!("failed to build ruby lexer state machine: {e}"))?
+            .without_trace();
         let canonical_era = if version.is_empty() { "1.8" } else { version };
         Ok(Self {
             machine,
@@ -326,7 +324,6 @@ impl RubyLexer {
             whitespace_pending: false,
             suppress_regex_open: false,
             bytes_pushed: 0,
-            engine_trace_limit: ENGINE_TRACE_LIMIT,
         })
     }
 
@@ -388,36 +385,12 @@ impl RubyLexer {
             self.suppress_regex_open = ch == '/' && chars.get(i + 1) == Some(&'=');
             self.step_char(ch)?;
             self.suppress_regex_open = false;
-            self.forget_engine_trace()?;
             i += 1;
             if ch == '\n' && !self.pending_heredocs.is_empty() {
                 i = self.capture_heredoc_bodies(&chars, i)?;
             }
         }
         Ok(())
-    }
-
-    /// #18814 — keep the engine's step trace from growing with the input.
-    ///
-    /// `EffectfulStateMachine::process` appends a copy of every step it
-    /// takes (state names, input, effects) to a trace that only `reset`
-    /// clears.  This lexer never reads it, but it grew by one entry per
-    /// character: lexing the 1 MiB [`MAX_SOURCE_BYTES`] budget peaked near
-    /// 600 MB, almost all of it trace.  So every [`ENGINE_TRACE_LIMIT`]
-    /// steps the trace is dropped: `reset` clears it (and rewinds the
-    /// engine to its initial state), and `set_current_state` puts the
-    /// engine straight back where it was.  The engine keeps no other state
-    /// between steps, so lexing is unchanged; the cost is one state-name
-    /// copy per few thousand characters.
-    fn forget_engine_trace(&mut self) -> Result<(), String> {
-        if self.machine.trace().len() < self.engine_trace_limit {
-            return Ok(());
-        }
-        let current = self.machine.current_state().to_string();
-        self.machine.reset();
-        self.machine
-            .set_current_state(current)
-            .map_err(|e| format!("ruby lexer: failed to restore the engine state after dropping its trace: {e}"))
     }
 
     /// Phase FC — true iff `chars[i..]` is exactly the program-terminator
@@ -2381,12 +2354,6 @@ pub const NUMBERED_BLOCK_PARAM_FLAG: u32 = 1 << 8;
 /// Allocated at bit 9 (`1 << 9`) above the common `lexer::token` bit range
 /// (bits 0..7) to avoid colliding with common lexer flags.
 pub const ENDLESS_RANGE_FLAG: u32 = 1 << 9;
-
-/// #18814 — how many engine steps [`RubyLexer::push`] lets the state
-/// machine's trace hold before dropping it (see
-/// `RubyLexer::forget_engine_trace`).  Small enough that the trace stays a
-/// few hundred KB, large enough that dropping it costs nothing measurable.
-const ENGINE_TRACE_LIMIT: usize = 4096;
 
 /// #18814 — what a fusion pass does after folding tokens into the one
 /// before them; see [`RubyLexer::fuse_adjacent`].
