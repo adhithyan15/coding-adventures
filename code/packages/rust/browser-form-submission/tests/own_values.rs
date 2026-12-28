@@ -35,6 +35,23 @@ fn an_unrendered_control_keeps_its_own_value() {
     );
 }
 
+/// What an unrendered control was written with follows the usual rules:
+/// checkedness, the `on` default, disabled options and multiple selection.
+#[test]
+fn an_unrendered_control_submits_what_it_was_written_with() {
+    let sent = submit(
+        "<form><input hidden type=checkbox name=c checked>\
+         <select hidden multiple name=m><option selected>a<option>b\
+         <option selected disabled>c<option selected>d</select>\
+         <select hidden multiple name=none><option>a</select>\
+         <select hidden name=s><option disabled>x<option>y</select></form>",
+    );
+    assert_eq!(
+        sent.entries,
+        entries(&[("c", "on"), ("m", "a"), ("m", "d"), ("s", "y")])
+    );
+}
+
 /// The same holds when the unrendered control comes after, has an `id`, or
 /// shares it, and an edit to a rendered control stays its own.
 #[test]
@@ -63,6 +80,7 @@ fn choosing_a_radio_unchecks_an_unrendered_member_of_its_group() {
     let page = "<form><input hidden type=radio name=g value=a checked>\
          <input hidden type=radio name=h value=kept checked>\
          <input hidden type=radio value=nameless checked>\
+         <input type=checkbox name=g value=box checked>\
          <input id=b type=radio name=g value=b></form>\
          <input type=radio name=h value=elsewhere checked>";
     let send = |model: &browser_form_controls::BrowserControlModel, document| {
@@ -75,12 +93,12 @@ fn choosing_a_radio_unchecks_an_unrendered_member_of_its_group() {
     let (mut model, document) = load(page);
     assert_eq!(
         send(&model, &document),
-        entries(&[("g", "a"), ("h", "kept")])
+        entries(&[("g", "a"), ("h", "kept"), ("g", "box")])
     );
     let chosen = key(&model, "b");
     model.pointer_activate(&chosen);
     assert_eq!(
         send(&model, &document),
-        entries(&[("h", "kept"), ("g", "b")])
+        entries(&[("h", "kept"), ("g", "box"), ("g", "b")])
     );
 }
