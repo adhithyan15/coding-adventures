@@ -132,3 +132,18 @@ def test_forward_slant_pairs_and_regenerates_with_independent_affine_oracle() ->
             )
             got = bytes(actual.data[(y * 24 + x) * 4 : (y * 24 + x) * 4 + 4])
             assert got == expected
+
+
+def test_families_03_and_04_have_complete_distinct_original_designs() -> None:
+    from procedural_digits_v1.geometry import family_centerlines, geometry_fingerprint
+
+    family_ids = ("geometry-family-03", "geometry-family-04")
+    designs = {
+        (family_id, digit): _independent_signature(family_centerlines(family_id, digit))
+        for family_id in family_ids
+        for digit in range(10)
+    }
+    assert len(set(designs.values())) == 20
+    assert len({geometry_fingerprint(family_id) for family_id in family_ids}) == 2
+    assert designs[("geometry-family-03", 0)][0][0] == (5, 4)
+    assert designs[("geometry-family-04", 0)][0][0] == (12, 2)
