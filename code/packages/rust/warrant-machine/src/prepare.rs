@@ -202,10 +202,16 @@ pub fn with_prepared<R>(
     // The synthetic names borrow this vector, which outlives the copy of the document.
     let names: Vec<String> = split
         .iter()
-        .map(|(_, m, j, _)| format!("{}__conjunct{j}", m.name))
+        // The role is part of the name: one model may be both the boundary and the invariant.
+        .map(|(is_inv, m, j, _)| {
+            let role = if *is_inv { "inv" } else { "boundary" };
+            format!("{}__{role}_conjunct{j}", m.name)
+        })
         .collect();
     if names.iter().any(|n| all.contains_key(n.as_str())) {
-        return Err(engine("a document model has a reserved `__conjunct` name"));
+        return Err(engine(
+            "a document model has a reserved `__boundary_conjunct` or `__inv_conjunct` name",
+        ));
     }
     let mut copy: WarrantFile<'_> = file.clone();
     let mut boundary = Vec::new();

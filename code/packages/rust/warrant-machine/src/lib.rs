@@ -32,5 +32,5 @@ pub mod value;
 pub mod witness;
 
 pub use diag::Diagnostic;
-pub use discharge::{discharge, ClaimReport};
+pub use discharge::{discharge_document, ClaimReport};
 pub use limits::DischargeLimits;

@@ -17,11 +17,20 @@
 //! ## Sabotage (VER04y 7.4)
 //!
 //! Each row needs one broken copy of the system that makes its obligation satisfiable. The
-//! candidates, in order:
+//! candidates of a row, in order:
 //!
-//! 1. the thirteen [`Mutant`] backends, each re-lowering the machine with one wrong primitive;
-//! 2. edits of the graph itself, for machines that are pure wiring: `I.init` freed, each
-//!    next-state bit inverted, each output bit inverted.
+//! 1. the thirteen [`Mutant`] backends, each re-lowering the machine with one wrong primitive
+//!    (always thirteen places: a mutant the blaster refuses is the unbroken machine, which
+//!    survives);
+//! 2. edits of the graph itself, for machines that are pure wiring, each offered only to the
+//!    rows it can affect:
+//!
+//! ```text
+//!   edit                        init  inv/base  inv/step  refine
+//!   I.init freed                 x       x
+//!   next-state bit k inverted                       x        x
+//!   output bit k inverted                                    x
+//! ```
 //!
 //! A sabotaged system has no second replay engine: it is replayed on its own graph.
 
@@ -32,8 +41,8 @@ use bit_blaster::bv::BitVec;
 use coding_adventures_warrant_grammar::checker::FlatLeaf;
 use hnl_aig::Port;
 use hw_proof::{
-    Control, ControlScope, Failure, Replay, SystemDescription, SystemIdentity, SystemRules,
-    Transition, TransitionParts, TransitionSystem,
+    Control, ControlScope, Failure, Form, Replay, RowKind, SystemDescription, SystemIdentity,
+    SystemRules, Transition, TransitionParts, TransitionSystem,
 };
 use std::rc::Rc;
 use warrant_bitblast::sabotage::{Mutant, Sabotaged};
@@ -163,13 +172,30 @@ impl TransitionSystem for Broken {
     }
 }
 
+/// One sabotaged copy.
+struct Candidate {
+    /// The stable id: what the candidate is, not where it stands.
+    id: String,
+    what: String,
+    /// The rows it is offered to.
+    forms: &'static [Form],
+    built: Rc<Built>,
+}
+
+const ALL_FORMS: &[Form] = &[
+    Form::Refine,
+    Form::ResetSecondForm,
+    Form::Init,
+    Form::InvBase,
+    Form::InvStep,
+];
+
 /// The implementation machine as a [`TransitionSystem`].
 pub struct WarrantSystem<'r> {
     t: Transition,
     identity: SystemIdentity,
     description: SystemDescription,
-    /// Candidate sabotages: id, what it does, the broken graph.
-    broken: Vec<(String, String, Rc<Built>)>,
+    broken: Vec<Candidate>,
     /// The second engine (the evaluator).
     replay: &'r dyn Replay,
 }
@@ -189,30 +215,39 @@ impl<'r> WarrantSystem<'r> {
             .map_err(|e| Diagnostic::new("W0821", format!("the engine cannot run: {e}")))?;
         let mut broken = Vec::new();
         for m in Mutant::ALL {
-            // A mutant the blaster itself refuses (a broken precondition) is no candidate.
-            if let Ok(b) = build(p, limits, Some(m)) {
-                broken.push((
-                    format!("M-warrant-{}", m.name()),
-                    format!("lowering with the `{}` backend mutant", m.name()),
-                    Rc::new(b),
-                ));
-            }
+            // A mutant the blaster itself refuses (a broken precondition) keeps its place,
+            // as the unbroken machine, so that the others do not move.
+            let built = build(p, limits, Some(m)).unwrap_or(real.clone());
+            broken.push(Candidate {
+                id: format!("M-warrant-{}", m.name()),
+                what: format!("lowering with the `{}` backend mutant", m.name()),
+                forms: ALL_FORMS,
+                built: Rc::new(built),
+            });
         }
-        let mut edit = |id: String, what: String, f: &dyn Fn(&mut Built)| {
-            let mut b = real.clone();
-            f(&mut b);
-            broken.push((id, what, Rc::new(b)));
-        };
+        let mut edit =
+            |id: String, what: String, forms: &'static [Form], f: &dyn Fn(&mut Built)| {
+                let mut b = real.clone();
+                f(&mut b);
+                broken.push(Candidate {
+                    id,
+                    what,
+                    forms,
+                    built: Rc::new(b),
+                });
+            };
         // `TRUE` is the negation of the constant false edge.
         edit(
             "M-warrant-init-freed".to_string(),
             "I.init replaced by true".to_string(),
+            &[Form::Init, Form::InvBase],
             &|b| b.init = !Edge::FALSE,
         );
         for k in 0..real.d.len().min(MAX_EDITED_BITS) {
             edit(
                 format!("M-warrant-next-inverted-{k}"),
                 format!("next-state bit {k} inverted"),
+                &[Form::InvStep, Form::Refine],
                 &|b| b.d[k] = !b.d[k],
             );
         }
@@ -220,6 +255,7 @@ impl<'r> WarrantSystem<'r> {
             edit(
                 format!("M-warrant-out-inverted-{k}"),
                 format!("output bit {k} inverted"),
+                &[Form::Refine],
                 &|b| b.o[k] = !b.o[k],
             );
         }
@@ -230,6 +266,26 @@ impl<'r> WarrantSystem<'r> {
             broken,
             replay,
         })
+    }
+
+    /// The candidates of one form, in order.
+    fn candidates(&self, form: Form) -> impl Iterator<Item = &Candidate> {
+        self.broken.iter().filter(move |c| c.forms.contains(&form))
+    }
+
+    /// The id of the candidate at `index` of the list a row of `kind` was offered, or empty
+    /// for a row with no such control.
+    pub fn control_id(&self, kind: Option<RowKind>, index: Option<usize>) -> String {
+        let form = match kind {
+            Some(RowKind::Init) => Form::Init,
+            Some(RowKind::InvariantBase) => Form::InvBase,
+            Some(RowKind::InvariantStep) => Form::InvStep,
+            _ => Form::Refine,
+        };
+        index
+            .and_then(|i| self.candidates(form).nth(i))
+            .map(|c| c.id.clone())
+            .unwrap_or_default()
     }
 }
 
@@ -262,15 +318,14 @@ impl TransitionSystem for WarrantSystem<'_> {
         Some(self.replay)
     }
     fn controls<'s>(&'s self, scope: &ControlScope<'_>) -> Vec<Control<'s>> {
-        self.broken
-            .iter()
+        self.candidates(scope.form)
             .take(scope.max_candidates)
-            .map(|(id, what, built)| {
-                let built = Rc::clone(built);
+            .map(|c| {
+                let built = Rc::clone(&c.built);
                 let identity = self.identity.clone();
                 Control {
-                    id: id.clone(),
-                    description: what.clone(),
+                    id: c.id.clone(),
+                    description: c.what.clone(),
                     reset_network: false,
                     make: Box::new(move || {
                         Ok(Box::new(Broken {
@@ -290,6 +345,63 @@ mod tests {
 
     /// hw-proof asks a sabotaged copy for nothing but its transition; what it would answer is
     /// still what a system with no reset pin must answer.
+    /// The lists are part of the evidence: thirteen backend mutants in fixed places for every
+    /// form, then only the graph edits that can affect the form.
+    #[test]
+    fn each_form_is_offered_the_mutants_and_the_edits_that_can_affect_it() {
+        let source = include_str!(
+            "../../../../specs/fixtures/warrant-profile-machine-check-v1/pos-refines-two-clock.warrant"
+        );
+        let limits = crate::limits::DischargeLimits::default();
+        crate::load::with_document(source.as_bytes(), |file, checked| {
+            crate::prepare::with_prepared(file, checked, "acc_two_clock", &limits, |p| {
+                let judge = crate::witness::Judge::new(p);
+                let identity = SystemIdentity {
+                    netlist: "n".to_string(),
+                    module: "m".to_string(),
+                    module_sha: "n".to_string(),
+                };
+                let description = SystemDescription {
+                    impl_machine: "a".to_string(),
+                    spec_machine: "b".to_string(),
+                    layout: "l".to_string(),
+                    shared: Vec::new(),
+                };
+                let system = WarrantSystem::new(p, limits.blast, identity, description, &judge)?;
+                // 11 state bits and 5 output bits.
+                for (form, edits, freed) in [
+                    (Form::Init, 0, true),
+                    (Form::InvBase, 0, true),
+                    (Form::InvStep, 11, false),
+                    (Form::Refine, 11 + 5, false),
+                    (Form::ResetSecondForm, 0, false),
+                ] {
+                    let ids: Vec<String> = system
+                        .controls(&ControlScope {
+                            form,
+                            observed: &[],
+                            dont_care: &[],
+                            k: 1,
+                            max_candidates: 256,
+                        })
+                        .into_iter()
+                        .map(|c| c.id)
+                        .collect();
+                    let mutants: Vec<String> = Mutant::ALL
+                        .iter()
+                        .map(|m| format!("M-warrant-{}", m.name()))
+                        .collect();
+                    assert_eq!(ids[..13], mutants[..]);
+                    assert_eq!(ids.len(), 13 + edits + usize::from(freed), "{form:?}");
+                    assert_eq!(ids.contains(&"M-warrant-init-freed".to_string()), freed);
+                }
+                Ok(())
+            })
+        })
+        .unwrap()
+        .unwrap();
+    }
+
     #[test]
     fn a_sabotaged_copy_is_a_system_with_no_reset_pin_and_no_controls() {
         let mut aig = Aig::new();

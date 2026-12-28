@@ -18,10 +18,11 @@
 //! (A receipt stores no certificate, so there is nothing stored to re-check.)
 
 use crate::diag::Diagnostic;
-use crate::discharge::{discharge, ClaimReport, ASSUMPTIONS};
+use crate::discharge::{discharge_checked, ClaimReport, ASSUMPTIONS};
 use crate::limits::DischargeLimits;
 use crate::load::with_document;
 use coding_adventures_sha256::sha256_hex;
+use hw_proof::Rung;
 
 /// The first line of a receipt.
 pub const HEADER: &str = "warrant-machine-receipt 1";
@@ -64,9 +65,33 @@ pub fn generate(
         checked
             .refinements
             .keys()
-            .map(|name| discharge(file, checked, name, &sha, limits).map(|r| (name.clone(), r)))
+            .map(|name| {
+                discharge_checked(file, checked, name, &sha, limits, None)
+                    .map(|r| (name.clone(), r))
+            })
             .collect::<Result<Vec<_>, _>>()
     })??;
+    let text = render(stem, &sha, limits, &claims)?;
+    Ok(Generated { text, claims })
+}
+
+/// The receipt text of discharged `claims`. A receipt says `checked`: any claim at a weaker
+/// rung, and no claim at all, means no receipt.
+fn render(
+    stem: &str,
+    sha: &str,
+    limits: &DischargeLimits,
+    claims: &[(String, ClaimReport)],
+) -> Result<String, Diagnostic> {
+    if let Some((name, report)) = claims.iter().find(|(_, r)| r.rung != Rung::Checked) {
+        return Err(Diagnostic::new(
+            "receipt",
+            format!(
+                "claim `{name}` reached only the rung {}, not checked: there is no receipt for it",
+                format!("{:?}", report.rung).to_lowercase()
+            ),
+        ));
+    }
     if claims.is_empty() {
         return Err(Diagnostic::new(
             "receipt",
@@ -80,7 +105,7 @@ pub fn generate(
         limits.hw.max_refine_ands,
         ASSUMPTIONS.join(" ")
     );
-    for (_, report) in &claims {
+    for (_, report) in claims {
         for row in &report.rows {
             let line = row
                 .render()
@@ -89,7 +114,7 @@ pub fn generate(
             text.push('\n');
         }
     }
-    Ok(Generated { text, claims })
+    Ok(text)
 }
 
 /// Recompute the receipt of `bytes` and compare it with `committed`, byte for byte.
@@ -118,4 +143,32 @@ pub fn verify_receipt(
         "receipt",
         format!("the committed receipt does not match: line {line} {what}"),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_checked_claims_make_a_receipt() {
+        let limits = DischargeLimits::default();
+        let report = |rung| ClaimReport {
+            rows: Vec::new(),
+            controls: Vec::new(),
+            rung,
+            label: String::new(),
+            assumptions: Vec::new(),
+        };
+        let claim = |name: &str, rung| (name.to_string(), report(rung));
+        for weaker in [Rung::Tested, Rung::Bounded(4), Rung::Exhaustive] {
+            let claims = [claim("a", Rung::Checked), claim("b", weaker)];
+            let d = render("x", "0", &limits, &claims).unwrap_err();
+            assert_eq!(d.code, "receipt");
+            assert!(d.detail.contains("claim `b` reached only the rung"), "{d}");
+            assert_eq!(hw_proof::labels::forbidden_word_in(&d.to_string()), None);
+        }
+        assert!(render("x", "0", &limits, &[]).is_err());
+        let text = render("x", "0", &limits, &[claim("a", Rung::Checked)]).unwrap();
+        assert!(text.starts_with(HEADER));
+    }
 }

@@ -19,6 +19,8 @@ use crate::prepare::{layout_digest, shared_models, with_prepared, Prepared};
 use crate::spec::SpecMachine;
 use crate::system::{blast_diagnostic, WarrantSystem};
 use crate::witness::Judge;
+use bit_blaster::aig::Edge;
+use bit_blaster::bv::BitVec;
 use coding_adventures_sha256::sha256_hex;
 use coding_adventures_warrant_grammar::checker::{CheckedWarrantModule, FlatLeaf};
 use coding_adventures_warrant_grammar::parser::WarrantFile;
@@ -26,6 +28,7 @@ use hw_proof::{
     prove_system, rungs, AbsMap, Claim, Code, Counterexample, Failure, Refinement, Replay, Row,
     Rung, SystemDescription, SystemIdentity,
 };
+use warrant_bitblast::{lower_flat, AigBackend};
 
 /// The assumption ids a `checked` result of this path rests on (VER04y 7.6).
 pub const ASSUMPTIONS: [&str; 6] = [
@@ -43,6 +46,9 @@ pub struct ClaimReport {
     /// The evidence rows: `inv/base`, `inv/step` (when there is an invariant), `init`,
     /// `refine`.
     pub rows: Vec<Row>,
+    /// For each row, the id of the sabotaged candidate that fired as its control. The ids
+    /// are stable; the row's `control-index` is a position in the list of its own form.
+    pub controls: Vec<String>,
     /// The weakest rung of the rows.
     pub rung: Rung,
     /// The exact label of the `refine` row (VER04y 7.5).
@@ -57,22 +63,37 @@ pub struct ClaimReport {
 /// witnesses, never about an UNSAT answer.
 pub type WitnessHook = dyn for<'x> Fn(&'x dyn Replay) -> Box<dyn Replay + 'x>;
 
-/// Discharge `claim` of the checked document `file`. `document_sha` is the SHA-256 (64 hex
-/// digits) of the document bytes, which the rows name.
+/// Parse, check and discharge one claim of the document `bytes`.
 ///
-/// (VER04y 7.1 sketched this without `document_sha`; a parsed file does not carry its bytes.)
-pub fn discharge(
-    file: &WarrantFile<'_>,
-    checked: &CheckedWarrantModule,
+/// This is the only way in: the rows name the document by a SHA-256 that is computed here,
+/// from the same bytes that are parsed, so no caller can name one document and prove another.
+///
+/// (VER04y 7.1 sketched a `discharge(file, checked, claim, limits)`; a parsed file does not
+/// carry its bytes.)
+pub fn discharge_document(
+    bytes: &[u8],
     claim: &str,
-    document_sha: &str,
     limits: &DischargeLimits,
 ) -> Result<ClaimReport, Diagnostic> {
-    discharge_with(file, checked, claim, document_sha, limits, None)
+    discharge_document_with(bytes, claim, limits, None)
 }
 
-/// [`discharge`] with the evaluator wrapped by `hook`.
-pub fn discharge_with(
+/// [`discharge_document`] with the evaluator wrapped by `hook`.
+pub fn discharge_document_with(
+    bytes: &[u8],
+    claim: &str,
+    limits: &DischargeLimits,
+    hook: Option<&WitnessHook>,
+) -> Result<ClaimReport, Diagnostic> {
+    let sha = sha256_hex(bytes);
+    with_document(bytes, |file, checked| {
+        discharge_checked(file, checked, claim, &sha, limits, hook)
+    })?
+}
+
+/// One claim of an already checked document. `document_sha` must be the digest of the bytes
+/// `file` was parsed from, which is why only this crate can call it.
+pub(crate) fn discharge_checked(
     file: &WarrantFile<'_>,
     checked: &CheckedWarrantModule,
     claim: &str,
@@ -83,18 +104,6 @@ pub fn discharge_with(
     with_prepared(file, checked, claim, limits, |p| {
         run(p, document_sha, limits, hook)
     })
-}
-
-/// Parse, check and discharge one claim of the document `bytes`.
-pub fn discharge_document(
-    bytes: &[u8],
-    claim: &str,
-    limits: &DischargeLimits,
-) -> Result<ClaimReport, Diagnostic> {
-    let sha = sha256_hex(bytes);
-    with_document(bytes, |file, checked| {
-        discharge(file, checked, claim, &sha, limits)
-    })?
 }
 
 /// Lower every model of the claim once, so that a model outside the fragment or over a
@@ -144,6 +153,96 @@ fn dry_run(p: &Prepared<'_, '_>, limits: &DischargeLimits) -> Result<(), Diagnos
     Ok(())
 }
 
+/// `model` lowered over one fresh variable for each leaf of `layout`: the variables' edges
+/// in layout order, and the result's edges.
+fn blast_over(
+    p: &Prepared<'_, '_>,
+    limits: &DischargeLimits,
+    layout: &[FlatLeaf],
+    model: &str,
+) -> Result<(Vec<Edge>, Vec<Edge>), Diagnostic> {
+    let mut b = AigBackend::new(limits.blast.max_ands);
+    let vars: Vec<_> = layout.iter().map(|l| b.input(l.width)).collect();
+    let lowering = limits.blast.lowering();
+    let out =
+        lower_flat(&mut b, p.file, p.checked, model, &vars, lowering).map_err(blast_diagnostic)?;
+    let flat = |v: &[BitVec]| v.iter().flat_map(|x| x.bits.iter().copied()).collect();
+    Ok((flat(&vars), flat(&out)))
+}
+
+/// The driver is handed the checker's wire map, and the miters are built from it, not from
+/// the `abs` model. So lower `abs` here and require each bit of its result to be exactly the
+/// state bit the map names (VER04y 5.3: `abs` is wiring).
+fn check_wiring(p: &Prepared<'_, '_>, limits: &DischargeLimits) -> Result<(), Diagnostic> {
+    let layout = &p.impl_m.state_layout;
+    let (state, image) = blast_over(p, limits, layout, &p.claim.abs)?;
+    let wired: Vec<Option<Edge>> = p
+        .claim
+        .abs_map
+        .iter()
+        .map(|&b| state.get(b as usize).copied())
+        .collect();
+    if wired == image.into_iter().map(Some).collect::<Vec<_>>() {
+        Ok(())
+    } else {
+        Err(Diagnostic::new(
+            "W0821",
+            format!(
+                "{DISAGREES}: the checker's wire map is not what `{}` lowers to",
+                p.claim.abs
+            ),
+        ))
+    }
+}
+
+/// Whether the 1-bit `model` over `layout` lowers to the constant true.
+fn always_true(
+    p: &Prepared<'_, '_>,
+    limits: &DischargeLimits,
+    layout: &[FlatLeaf],
+    model: &str,
+) -> Result<bool, Diagnostic> {
+    let (_, out) = blast_over(p, limits, layout, model)?;
+    // `TRUE` is the negation of the constant false edge.
+    Ok(out == [!Edge::FALSE])
+}
+
+/// Refuse premises and conclusions that say nothing (VER04y 7.4), before the driver runs.
+///
+/// * A `boundary` or `inv` conjunct that is the constant true: no state can violate it, so
+///   its flipped control would "pass" without showing anything. Only what the lowering folds
+///   is seen here; a tautology it does not fold is a weaker premise, not an unsound one.
+/// * An `init` row with nothing to conclude: no boundary, the specification's `init` true
+///   everywhere, and no `A.inv` that could be false.
+fn check_vacuity(p: &Prepared<'_, '_>, limits: &DischargeLimits) -> Result<(), Diagnostic> {
+    let vacuous = |what: String| Diagnostic::new("W0820", format!("vacuous claim: {what}"));
+    let boundary = p
+        .boundary
+        .iter()
+        .map(|(n, m)| (format!("boundary {n}"), *m));
+    let inv = p.inv.iter().enumerate();
+    let inv = inv.map(|(j, m)| (format!("inv conjunct {j}"), *m));
+    for (name, model) in boundary.chain(inv) {
+        if always_true(p, limits, &p.impl_m.state_layout, model)? {
+            return Err(vacuous(format!(
+                "{name} is true in every state: it constrains nothing"
+            )));
+        }
+    }
+    let spec = &p.spec_m.state_layout;
+    let inv_says = match &p.spec_m.inv {
+        Some(m) => !always_true(p, limits, spec, m)?,
+        None => false,
+    };
+    if p.boundary.is_empty() && !inv_says && always_true(p, limits, spec, &p.spec_m.init)? {
+        return Err(vacuous(
+            "the `init` row has nothing to check: the specification's `init` is true in every state, it has no `inv` that could fail, and the claim has no boundary"
+                .to_string(),
+        ));
+    }
+    Ok(())
+}
+
 fn run(
     p: &Prepared<'_, '_>,
     document_sha: &str,
@@ -171,6 +270,8 @@ fn run(
     };
     let system = WarrantSystem::new(p, limits.blast, identity, description, witness)?;
     dry_run(p, limits)?;
+    check_wiring(p, limits)?;
+    check_vacuity(p, limits)?;
 
     // The wire map: each spec field takes the impl state bits that `abs` wires to it.
     let mut abs = AbsMap::new();
@@ -199,7 +300,7 @@ fn run(
 
     let lowering = limits.blast.lowering();
     let spec = SpecMachine { p, lowering };
-    let conjunct = |model| Conjunct { p, model, lowering };
+    let conjunct = |model| Conjunct::new(p, model, lowering);
     let boundary: Vec<(&str, Conjunct<'_, '_, '_>)> = p
         .boundary
         .iter()
@@ -219,12 +320,30 @@ fn run(
         r = r.observe(&crate::spec::leaf_id("o", j, leaf));
     }
     let claim = Claim::refine_of_system(&p.claim.name, &r);
-    let report = prove_system(&claim, &system, &limits.hw).map_err(|f| diagnose(&judge, p, f))?;
+    let report = prove_system(&claim, &system, &limits.hw);
+    // `Pred::eval` cannot return an error, so ask each conjunct whether it could be built.
+    if let Some(c) = boundary
+        .iter()
+        .map(|(_, c)| c)
+        .chain(&inv)
+        .find(|c| c.failed())
+    {
+        return Err(engine(format!(
+            "the conjunct `{}` did not lower inside the driver",
+            c.model()
+        )));
+    }
+    let report = report.map_err(|f| diagnose(&judge, p, f))?;
     let rows = report.rows;
+    let controls = rows
+        .iter()
+        .map(|r| system.control_id(r.kind, r.control_index))
+        .collect();
     let rung = rungs(&rows).into_iter().min().unwrap_or(Rung::Tested);
     let label = rows.last().map(|r| r.label.clone()).unwrap_or_default();
     Ok(ClaimReport {
         rows,
+        controls,
         rung,
         label,
         assumptions: ASSUMPTIONS.iter().map(|s| s.to_string()).collect(),
@@ -304,20 +423,15 @@ fn diagnose<'p, 'a, 'f>(
 
 /// The code of a driver failure that is not a counterexample.
 fn classify(f: Failure) -> Diagnostic {
-    // Each of these says two readings of one obligation differ. (The last one: a control's
-    // model also fails the unsabotaged obligation, which was just shown to have no model.)
-    let disagreement = |m: &str| {
-        m.contains("does not replay")
-            || m.contains("disagree")
-            || m.contains("unmutated obligation also fails")
-    };
     match f {
+        // Two readings of one obligation differ.
+        Failure::Disagreement { message, .. } => {
+            Diagnostic::new("W0821", format!("{DISAGREES}: {message}"))
+        }
         Failure::Finding { code, message } => match code {
             Code::Hw01 | Code::Hw05 => Diagnostic::new("W0819", format!("no verdict: {message}")),
-            Code::Hw06 if disagreement(&message) => {
-                Diagnostic::new("W0821", format!("{DISAGREES}: {message}"))
-            }
             Code::Hw06 => Diagnostic::new("W0820", format!("{UNREACHABLE_CONJUNCT}: {message}")),
+            // (Both are W0820; the message only chooses the words.)
             Code::Hw07 if message.contains("is never selected") => {
                 Diagnostic::new("W0820", format!("{UNREACHABLE_CLOCK}: {message}"))
             }
@@ -325,9 +439,6 @@ fn classify(f: Failure) -> Diagnostic {
             Code::Hw04 => Diagnostic::new("W0821", format!("certificate rejected: {message}")),
             _ => Diagnostic::new("W0821", format!("the engine cannot run: {message}")),
         },
-        Failure::Internal(m) if disagreement(&m) => {
-            Diagnostic::new("W0821", format!("{DISAGREES}: {m}"))
-        }
         other => Diagnostic::new("W0821", format!("the engine cannot run: {other}")),
     }
 }
@@ -355,9 +466,18 @@ mod tests {
                 UNREACHABLE_CONJUNCT,
             ),
             (
-                finding(Code::Hw06, "the model does not replay"),
+                Failure::Disagreement {
+                    code: Some(Code::Hw06),
+                    message: "a control".to_string(),
+                },
                 "W0821",
                 DISAGREES,
+            ),
+            // The kind decides, not the words.
+            (
+                finding(Code::Hw06, "the model does not replay"),
+                "W0820",
+                UNREACHABLE_CONJUNCT,
             ),
             (
                 finding(Code::Hw07, "clock count 2 is never selected"),
@@ -377,7 +497,10 @@ mod tests {
             ),
             (finding(Code::Hw10, "bad"), "W0821", "the engine cannot run"),
             (
-                Failure::Internal("the sides disagree".to_string()),
+                Failure::Disagreement {
+                    code: None,
+                    message: "the sides".to_string(),
+                },
                 "W0821",
                 DISAGREES,
             ),
@@ -504,4 +627,28 @@ mod tests {
     abs wire
     steps 1
 "#;
+
+    /// The miters take the wire map from the checker, so a map that is not what `abs` lowers
+    /// to would compare the specification with the wrong state bits.
+    #[test]
+    fn a_wire_map_that_is_not_the_abstraction_is_w0821() {
+        let source = include_str!(
+            "../../../../specs/fixtures/warrant-profile-machine-check-v1/pos-refines-two-clock.warrant"
+        );
+        let limits = DischargeLimits::default();
+        with_document(source.as_bytes(), |file, checked| {
+            // Two bits exchanged; a map that is short; a map that points outside the state.
+            let spoil: [fn(&mut Vec<u32>); 3] =
+                [|m| m.swap(0, 1), |m| m.truncate(4), |m| m[0] = 99];
+            for f in spoil {
+                let mut bad = checked.clone();
+                f(&mut bad.refinements.get_mut("acc_two_clock").unwrap().abs_map);
+                let d =
+                    discharge_checked(file, &bad, "acc_two_clock", "0", &limits, None).unwrap_err();
+                assert_eq!(d.code, "W0821", "{d}");
+                assert!(d.detail.contains("wire map"), "{d}");
+            }
+        })
+        .unwrap();
+    }
 }

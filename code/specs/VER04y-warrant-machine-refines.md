@@ -979,6 +979,15 @@ checks, each as its own bounded solve (VER18 6.4):
    ("unreachable clock count");
 3. `I.init` is satisfiable.
 
+Two claims that say nothing are refused (**W0820**, "vacuous claim") before any solve:
+
+* a `boundary` or `inv` conjunct that lowers to the **constant true** (for example `true`, or
+  `s.n == s.n`): no state violates it, so no control could show that it is compared. Only what
+  the lowering folds is seen; a tautology it does not fold is a weaker premise, never an unsound
+  one;
+* an `init` row with no conclusion that can fail: no boundary, `A.init` constant true, and no
+  `A.inv` other than a constant true one.
+
 **Controls** (VER18 7), matched to the driver's own per-conjunct controls
 (`refine_prove.rs:57-70`). A **conjunct** is a top-level `and` operand of the
 body of a boundary, invariant or `init` model. Every conjunct of every obligation
@@ -995,7 +1004,7 @@ The list:
    (c) per leaf of the spec state       (every abs leaf)
    (d) per leaf of out, per k           (every out leaf)
    (e)                                  one, if the spec has an inv
-   init: per Boundary conjunct, per A.init conjunct, per A.inv conjunct
+   init: per Boundary conjunct, one for A.init, one for A.inv
    inv/base, inv/step: per Inv conjunct
 ```
 
@@ -1004,12 +1013,32 @@ unreachable conjunct"; the HW06 of the Rust driver; for example (b') on a machin
 whose every instruction takes one clock says `K` is larger than it needs). These
 controls are, as VER18 14.4 says of the invariant controls, **a self-check that
 the builder reads each conjunct and that its guard is reachable**, not
-independent evidence. **In addition** the sabotage mutants of VER04w 13.3
-(`Sabotaged<B: Backend>`, one primitive wrong per instance) are run through the
-same lowering path; each row needs at least one that flips it from UNSAT to SAT
-and replays, or W0820. VER04w 13.3 declares `Sabotaged` **test-only**, so using
-it inside `discharge` needs an amendment (section 16). Controls use the same
-lowering as the claim (`tcb.hw-proof.control-faithful`).
+independent evidence.
+
+`A.init` and `A.inv` are flipped **whole**, not conjunct by conjunct, and nothing is lost by it.
+Once the real `init` row is UNSAT, every state of `I.init` satisfies every conjunct of both
+predicates, so the flip of the whole predicate is SAT exactly when `I.init` is satisfiable, and
+so is the flip of each of its conjuncts.
+
+**In addition** each row needs one **sabotaged copy** of the implementation that flips it from
+UNSAT to SAT and replays, or W0820. The candidates are, first, the mutants of VER04w 13.3
+(`Sabotaged<B: Backend>`, one primitive wrong per instance) run through the same lowering path,
+and then, as fallbacks, **edits of the blasted graph**, each offered only to the rows it can
+affect:
+
+```text
+   edit                           init   inv/base   inv/step   refine
+   I.init replaced by true         x        x
+   next-state bit k inverted                            x         x
+   output bit k inverted                                          x
+```
+
+The fallbacks exist because a machine that is only wiring, or an `inv/base` row whose `init`
+uses no mutable primitive, has no backend mutant that can change it; without them every such
+claim would be W0820. A row's control is therefore not always a `Sabotaged` one; each candidate
+has a stable id, and `ClaimReport` names the one that fired. VER04w 13.3 declares `Sabotaged`
+**test-only**, so using it inside `discharge` needs an amendment (section 16). Controls use the
+same lowering as the claim (`tcb.hw-proof.control-faithful`).
 
 ### 7.5 The rung and the words
 
@@ -1039,9 +1068,10 @@ may *also* be enumerated against the evaluator (VER04w 13); that result is
 **As built (slice 6b, `warrant-machine`).** Where this differs from 7.1 to 7.5 and 9, this note
 is what the code does.
 
-1. **Signature.** `discharge(file, checked, claim, document_sha, limits)`: a parsed file does not
-   carry its bytes, and the rows name their digest. `discharge_document(bytes, claim, limits)` does
-   both. `DischargeLimits` is `{ hw, blast, max_free_bits }`.
+1. **Signature.** The only public entry is `discharge_document(bytes, claim, limits)`: a parsed
+   file does not carry its bytes, and the rows name their digest, so the digest is computed from
+   the bytes that are parsed and no caller supplies it. `DischargeLimits` is
+   `{ hw, blast, max_free_bits }`.
 2. **Receipt.** A header (`warrant-machine-receipt 1`, `chip <stem>`, `document warrant:<sha>`, the
    budgets, `assumes <ids>`), then the rows of every claim in claim-name order. No certificate is
    stored, so `check` re-derives each one and runs `drat-check` on it. The `iface` parts are
@@ -1052,25 +1082,31 @@ is what the code does.
 4. **Which part failed.** The first conjunct that fails alone is reported, in the order (a), (b),
    (b'), (c), (d), (e). The counterexample is the solver's: for the dropped-carry edit of 6.4 it
    need not be `acc = 3, b = 1, cy = 0`.
-5. **Controls.** The `Sabotaged` backends (moved into `warrant_bitblast::sabotage`) are tried first.
-   Then **graph edits**, which 7.4 does not name: `I.init` freed, each next-state bit inverted, each
-   output bit inverted (at most 64 of each). Without them a wiring-only machine, or an `inv/base`
-   row whose `init` uses no mutable primitive, has no control and every such claim would be W0820.
-   A row's control is therefore not always a `Sabotaged` one. The per-conjunct flips of `A.init` and
-   `A.inv` are not run one by one: the flip of the whole predicate being SAT implies each conjunct
-   is reachable. A conjunct that is a tautology of the `inv` leaves no candidate and is W0820.
-6. **Codes.** `HW01`, `HW05` are W0819; `HW06`, `HW07` are W0820, except a control whose model does
-   not replay, or also fails unsabotaged, which is a disagreement and W0821; `HW04` and engine
-   faults are W0821. W0812 and W0813 pass through from the blaster and name the model.
+5. **Controls.** As in 7.4. The `Sabotaged` backends moved into `warrant_bitblast::sabotage`; a
+   mutant the blaster refuses keeps its place as the unbroken machine; at most 64 next-state and
+   64 output bits are edited. Every candidate copy is built before the first solve. That should be
+   made lazy before Ingot-4, whose machines are much larger.
+6. **Codes.** `HW01`, `HW05` are W0819; `HW06`, `HW07` are W0820; `HW04` and engine faults are
+   W0821. A model on which the graph, the concrete predicates and the engines differ is a kind of
+   its own, `hw_proof::Failure::Disagreement`, and is W0821: the code follows the kind, not the
+   words of a message. W0812 and W0813 pass through from the blaster and name the model. The
+   checker's wire map, which the miters are built from, is compared with the lowering of the `abs`
+   model; a difference is W0821.
 7. **Sizes.** One step's input bits (each machine) and `state + K x inputs` are checked before any
    lowering; over either is W0813. The defaults of section 9 apply, `K <= 4` unless raised.
    The 1024-leaf ceiling covers intermediates: a `step` that builds a larger aggregate from a
    legal state is **W0812**, naming the model.
 8. **Second witness.** The evaluator is `hw-proof`'s replay engine, and a confirmed counterexample
-   is then re-evaluated from the document's models alone. `discharge_with` takes a wrapper for that
-   engine, so a test can offer a disagreeing one; a wrapper can only make a discharge fail.
+   is then re-evaluated from the document's models alone. `discharge_document_with` takes a wrapper
+   for that engine, so a test can offer a disagreeing one; a wrapper can only make a discharge fail.
 9. **Not built.** The optional exhaustive enumeration of 7.5 is not reported. The `DocumentStore`
    interface is written by hand, not generated from `required_capabilities.json`.
+10. **A receipt is only of `checked` claims.** A claim at any weaker rung means no receipt.
+11. **Known limits.** A row whose obligation folded away, or fell to unit propagation, says so in
+    its `collapsed` field and keeps the same label. The failing part named for a refutation is
+    found by solving the parts one at a time and falls back to the whole obligation's model if a
+    part cannot be decided alone. `shared` lists the models that both `step`s reach, and not those
+    shared only by `init`, `inv` or other rows.
 
 ### 7.6 What is trusted
 

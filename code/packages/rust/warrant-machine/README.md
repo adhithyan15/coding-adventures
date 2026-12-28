@@ -47,7 +47,7 @@ about no netlist. The evidence ladder is `tested < bounded < exhaustive < checke
 | W0813 | a bit-blast budget, including the input bits of one step and the free bits of the obligation |
 | W0818 | refuted, confirmed by the evaluator; the state and inputs are printed leaf by leaf |
 | W0819 | a budget ran out: no verdict |
-| W0820 | a vacuous claim, or a control that did not fire |
+| W0820 | a vacuous claim (including a conjunct that is true everywhere), or a control that did not fire |
 | W0821 | a rejected certificate, a lowering the evaluator disagrees with, or an engine fault |
 
 A counterexample state need not be reachable; strengthen `inv`.
@@ -55,10 +55,20 @@ A counterexample state need not be reachable; strengthen `inv`.
 ## Capabilities
 
 The library reaches no host service. The binary implements `cli::DocumentStore` over the
-filesystem (`src/host.rs`): regular files only, never through a symlink, written by rename.
-`required_capabilities.json` declares what the binary does. Generation gap: the narrow
-interface is written by hand, not generated from that file, and its grants are not scoped to
-the one named document.
+filesystem (`src/host.rs`): regular files only, not through a symlink at the last path
+component, the opened file checked to be the one that was examined, and written through
+`.<stem>.receipt.tmp` and a rename. `required_capabilities.json` declares what the binary does.
+
+Gaps that remain:
+
+- The targets in `required_capabilities.json` are patterns (`**/*.warrant`, `**/*.receipt`), not
+  the one document named on the command line, and the analyzer checks only the category and
+  action. Nothing at run time enforces them. The interface is written by hand, not generated.
+- Symlinks in the parent directories of a path are followed.
+- A file swapped for a FIFO between the check and the open blocks the run.
+- Outside Unix the opened file cannot be compared with the examined one.
+- A `gen` that is killed can leave `.<stem>.receipt.tmp`; later runs refuse until it is removed.
+- `proc:exec` is declared only for `std::process::ExitCode`; no process is spawned.
 
 ## Limits
 
