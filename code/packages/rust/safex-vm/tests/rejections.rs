@@ -415,6 +415,16 @@ fn deep_trees_need_no_stack() {
                 max_compile_steps: 10_000_000,
                 ..Limits::default()
             };
+            // Singleton-view recognition reserves original subtree depth for
+            // each candidate arm. This deliberately conservative price can
+            // exceed the old lowering-only allowance on this artificial tree.
+            assert_eq!(id_with(&p, limits), "SFX-LIM-004");
+            // This test checks traversal and drop stack use, not compile-work
+            // admission. Exact conservative prices have separate small tests.
+            let limits = Limits {
+                max_compile_steps: u64::MAX,
+                ..limits
+            };
             let checked = CheckedPattern::compile(&p, limits).expect("valid, only deep");
             assert_eq!(checked.is_match("a"), Ok(true));
         })
