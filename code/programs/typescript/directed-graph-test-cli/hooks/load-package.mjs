@@ -7,4 +7,4 @@
  * entry point pulls in every module the package exports, so an untested one is
  * counted against the threshold instead of silently ignored.
  */
-import "@coding-adventures/directed-graph/src/index.js";
+import "../../../../packages/typescript/directed-graph/src/index.js";
