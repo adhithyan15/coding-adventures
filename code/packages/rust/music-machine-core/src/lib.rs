@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 
 pub mod error;
+pub mod host;
 pub mod io;
 pub mod json;
 pub mod limits;
@@ -28,7 +29,7 @@ pub mod types;
 pub use error::MusicMachineError;
 pub use io::{
     parse_portable_score_file, parse_score_file, render_portable_score_to_wav_file,
-    render_score_to_wav_file,
+    render_score_to_wav_file, ScoreSource,
 };
 pub use json::{escape_json_string, format_json_float, parse_json, JsonValue};
 pub use limits::{

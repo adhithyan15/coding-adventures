@@ -9,7 +9,8 @@
 - **Deterministic JSON Serialization**: Bit-for-bit lossless round-trip serialization and deserialization conforming to `canonical_score.json` without any third-party dependencies.
 - **Timbre & Percussion Integration**: Native additive harmonics, ADSR envelope shaping, naive presets (`flute_naive`, `piano_naive`, `synth_lead_naive`, etc.) via `musical-instruments`, and standard drum kit synthesis with 15 ms hi-hat choke dynamics via `percussion-kit`.
 - **Saturating Polyphonic Mixer**: Overflow-safe PCM mixing with saturation clamping to $[-32768, 32767]$ and exact clipped-sample accounting.
-- **WAV File Integration**: Direct export and import of standard RIFF/WAVE files via `wav-sink`.
+- **WAV Export**: RIFF/WAVE rendering into an injected `wav-sink` byte sink.
+- **Injected I/O**: scores come from a `ScoreSource`; the library never opens a file. Programs use `music_machine_core::host::ScoreFileSource` (read one file) and `wav_sink::host::WavFileSink` (write one file).
 
 ## Security & Verification Guarantees
 
@@ -46,4 +47,17 @@ event bassline 0 960 note C3 velocity=0.7
 let score = parse_portable_score(score_text).expect("score parses");
 let rendered = render_portable_score_to_pcm(&score, DEFAULT_MAX_SAMPLE_COUNT).expect("renders to PCM");
 assert_eq!(rendered.clipped_sample_count, 0);
+```
+
+## Files, from a program
+
+```rust,no_run
+use music_machine_core::host::ScoreFileSource;
+use music_machine_core::{parse_score_file, render_score_to_wav_file, DEFAULT_MAX_SAMPLE_COUNT};
+use wav_sink::host::WavFileSink;
+
+let score = parse_score_file(&mut ScoreFileSource::new("song.score")?)?;
+let mut sink = WavFileSink::new("song.wav", None)?;
+render_score_to_wav_file(&score, &mut sink, DEFAULT_MAX_SAMPLE_COUNT)?;
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```

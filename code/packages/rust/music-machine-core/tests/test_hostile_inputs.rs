@@ -1,8 +1,9 @@
 //! Hostile input and resource exhaustion tests (CWE-400, CWE-190, CWE-20, CWE-674, CWE-1333).
 
+use music_machine_core::host::ScoreFileSource;
 use music_machine_core::{
-    parse_portable_score, parse_portable_score_file, parse_portable_score_json, parse_score,
-    parse_score_file, validate_finite, validate_identifier, validate_meter,
+    parse_portable_score, parse_portable_score_json, parse_score,
+    validate_finite, validate_identifier, validate_meter,
     validate_unit_float, MusicMachineError, PortableScoreEvent, ScoreEventKind,
     MAX_EVENTS, MAX_INSTRUMENTS, MAX_JSON_DEPTH, MAX_LINES, MAX_LINE_LENGTH, MAX_PARTIALS,
     MAX_SCORE_BYTES, MAX_TRACKS,
@@ -230,13 +231,14 @@ event mel 18446744073709551615 1 note C4
 #[test]
 fn test_path_traversal_rejection_cwe_22() {
     // Parent directory traversal
-    let err1 = parse_score_file("../test.score").expect_err("should reject parent directory traversal");
+    let err1 = ScoreFileSource::new("../test.score")
+        .expect_err("should reject parent directory traversal");
     assert!(matches!(err1, MusicMachineError::InvalidArgument(_)));
 
-    let err2 = parse_portable_score_file("foo/../bar.score").expect_err("should reject .. component");
+    let err2 = ScoreFileSource::new("foo/../bar.score").expect_err("should reject .. component");
     assert!(matches!(err2, MusicMachineError::InvalidArgument(_)));
 
     // Empty path
-    let err3 = parse_score_file("").expect_err("should reject empty path");
+    let err3 = ScoreFileSource::new("").expect_err("should reject empty path");
     assert!(matches!(err3, MusicMachineError::InvalidArgument(_)));
 }

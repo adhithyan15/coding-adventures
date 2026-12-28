@@ -7,14 +7,14 @@
       "category": "fs",
       "action": "read",
       "target": "caller-provided WAV input path",
-      "justification": "read_wav reads WAV audio files from caller-provided paths."
+      "justification": "Only the wav_sink::host adapter: WavFileSource reads the one file a program names. The library takes a WavByteSource."
     },
     {
       "category": "fs",
       "action": "write",
       "target": "caller-provided WAV output path",
-      "justification": "write_wav writes WAV audio files to caller-provided paths."
+      "justification": "Only the wav_sink::host adapter: WavFileSink writes the one file a program names. The library takes a WavByteSink."
     }
   ],
-  "justification": "File system access for reading and writing WAV audio files."
+  "justification": "Pure WAV serialization over injected sinks and sources; file access is confined to the wav_sink::host adapter that programs use."
 }

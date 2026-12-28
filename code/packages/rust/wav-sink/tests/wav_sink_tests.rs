@@ -4,10 +4,111 @@ use std::path::{Path, PathBuf};
 use coding_adventures_test_bootstrap::prng::SplitMix64;
 use oscillator::{SineOscillator, UniformSampler};
 use pcm_audio::{PcmAudio, PcmError, PcmFormat};
+use wav_sink::host::{validate_wav_path, WavFileSink, WavFileSource};
 use wav_sink::{
-    from_wav_bytes, read_wav, to_wav_bytes, validate_wav_path, write_wav, WavSinkError,
+    from_wav_bytes, read_wav, to_wav_bytes, write_wav, WavByteSink, WavByteSource, WavSinkError,
     MAX_WAV_BYTES,
 };
+
+/// Grant one file for writing and write `audio` into it.
+fn write_file(
+    path: impl AsRef<Path>,
+    audio: &PcmAudio,
+    base_dir: Option<&Path>,
+) -> Result<PathBuf, WavSinkError> {
+    let mut sink = WavFileSink::new(path, base_dir)?;
+    write_wav(&mut sink, audio)?;
+    Ok(sink.path().to_path_buf())
+}
+
+/// Grant one file for reading and decode it.
+fn read_file(path: impl AsRef<Path>, base_dir: Option<&Path>) -> Result<PcmAudio, WavSinkError> {
+    read_wav(&mut WavFileSource::new(path, base_dir)?)
+}
+
+/// An in-memory sink and source, with an optional injected fault.
+#[derive(Default)]
+struct Memory {
+    content: Vec<u8>,
+    writes: usize,
+    limits: Vec<usize>,
+    fail: bool,
+}
+
+impl Memory {
+    fn fault(&self, operation: &'static str) -> Result<(), WavSinkError> {
+        if self.fail {
+            return Err(WavSinkError::Io {
+                operation,
+                kind: std::io::ErrorKind::Other,
+                message: "injected".into(),
+            });
+        }
+        Ok(())
+    }
+}
+
+impl WavByteSink for Memory {
+    fn write_bytes(&mut self, bytes: &[u8]) -> Result<(), WavSinkError> {
+        self.fault("write")?;
+        self.writes += 1;
+        self.content = bytes.to_vec();
+        Ok(())
+    }
+}
+
+impl WavByteSource for Memory {
+    fn read_bytes(&mut self, limit: usize) -> Result<Vec<u8>, WavSinkError> {
+        self.fault("read")?;
+        self.limits.push(limit);
+        Ok(self.content.clone())
+    }
+}
+
+#[test]
+fn injected_sink_and_source_need_no_filesystem() {
+    let audio = tone();
+    let mut store = Memory::default();
+    let written = write_wav(&mut store, &audio).unwrap();
+    assert_eq!((store.writes, store.content.len()), (1, written));
+    assert_eq!(read_wav(&mut store).unwrap().samples(), audio.samples());
+    assert_eq!(store.limits, vec![MAX_WAV_BYTES + 1]);
+    // Trait objects work too.
+    let sink: &mut dyn WavByteSink = &mut store;
+    write_wav(sink, &audio).unwrap();
+}
+
+#[test]
+fn injected_faults_propagate_and_hostile_sources_are_bounded() {
+    let mut broken = Memory {
+        fail: true,
+        ..Memory::default()
+    };
+    assert!(matches!(
+        write_wav(&mut broken, &tone()),
+        Err(WavSinkError::Io { operation: "write", .. })
+    ));
+    assert!(matches!(
+        read_wav(&mut broken),
+        Err(WavSinkError::Io { operation: "read", .. })
+    ));
+    let mut greedy = Memory {
+        content: vec![0; MAX_WAV_BYTES + 1],
+        ..Memory::default()
+    };
+    assert!(matches!(
+        read_wav(&mut greedy),
+        Err(WavSinkError::OversizedWav { .. })
+    ));
+}
+
+#[test]
+fn the_crate_root_reaches_no_host_service() {
+    let library = include_str!("../src/lib.rs");
+    for banned in ["std::fs", "std::env", "std::path", "std::process", "std::net", "File::"] {
+        assert!(!library.contains(banned), "lib.rs mentions {banned}");
+    }
+}
 
 /// Self-cleaning scratch directory under the OS temp dir.
 struct Scratch(PathBuf);
@@ -72,17 +173,17 @@ fn try_symlink(_t: &Path, _l: &Path, _d: bool) -> bool {
 fn round_trip_with_base_dir() {
     let scratch = Scratch::new("roundtrip");
     let audio = tone();
-    let written = write_wav("tone.wav", &audio, Some(scratch.path())).unwrap();
+    let written = write_file("tone.wav", &audio, Some(scratch.path())).unwrap();
     assert_eq!(written, scratch.path().join("tone.wav"));
-    let decoded = read_wav("tone.wav", Some(scratch.path())).unwrap();
+    let decoded = read_file("tone.wav", Some(scratch.path())).unwrap();
     assert_eq!(decoded.samples(), audio.samples());
     assert_eq!(decoded.format().sample_rate_hz(), 8000.0);
     // Overwrite is allowed and fully replaces content.
     let short = PcmAudio::from_i16(vec![1, 2, 3], PcmFormat::mono_16bit(8000.0).unwrap(), 0.0)
         .unwrap();
-    write_wav(&written, &short, Some(scratch.path())).unwrap();
+    write_file(&written, &short, Some(scratch.path())).unwrap();
     assert_eq!(
-        read_wav(&written, Some(scratch.path())).unwrap().samples(),
+        read_file(&written, Some(scratch.path())).unwrap().samples(),
         &[1, 2, 3]
     );
 }
@@ -97,8 +198,8 @@ fn round_trip_without_base_dir_and_uppercase_extension() {
     if validate_wav_path(&target, None).is_err() {
         return;
     }
-    write_wav(&target, &audio, None).unwrap();
-    assert_eq!(read_wav(&target, None).unwrap().samples(), audio.samples());
+    write_file(&target, &audio, None).unwrap();
+    assert_eq!(read_file(&target, None).unwrap().samples(), audio.samples());
 }
 
 #[test]
@@ -133,9 +234,9 @@ fn rejects_empty_nul_dotdot_and_bad_extension() {
 fn write_and_read_reject_hostile_paths() {
     let scratch = Scratch::new("hostile-io");
     let audio = tone();
-    assert!(is_invalid_path(write_wav("a\0.wav", &audio, Some(scratch.path()))));
-    assert!(is_invalid_path(write_wav("../escape.wav", &audio, Some(scratch.path()))));
-    assert!(is_invalid_path(read_wav("../escape.wav", Some(scratch.path()))));
+    assert!(is_invalid_path(write_file("a\0.wav", &audio, Some(scratch.path()))));
+    assert!(is_invalid_path(write_file("../escape.wav", &audio, Some(scratch.path()))));
+    assert!(is_invalid_path(read_file("../escape.wav", Some(scratch.path()))));
     assert!(!scratch.path().parent().unwrap().join("escape.wav").exists());
 }
 
@@ -145,7 +246,7 @@ fn base_dir_containment_is_enforced() {
     let outside = Scratch::new("outside");
     let target = outside.path().join("x.wav");
     assert!(is_invalid_path(validate_wav_path(&target, Some(scratch.path()))));
-    assert!(is_invalid_path(write_wav(&target, &tone(), Some(scratch.path()))));
+    assert!(is_invalid_path(write_file(&target, &tone(), Some(scratch.path()))));
     assert!(!target.exists());
     // Sibling directory sharing a string prefix must not count as inside.
     let sibling = PathBuf::from(format!("{}-evil", scratch.path().display()));
@@ -178,24 +279,24 @@ fn directory_target_is_rejected() {
         Path::new("dir.wav"),
         Some(scratch.path())
     )));
-    assert!(write_wav("dir.wav", &tone(), Some(scratch.path())).is_err());
-    assert!(read_wav("dir.wav", Some(scratch.path())).is_err());
+    assert!(write_file("dir.wav", &tone(), Some(scratch.path())).is_err());
+    assert!(read_file("dir.wav", Some(scratch.path())).is_err());
 }
 
 #[test]
 fn symlink_target_is_rejected() {
     let scratch = Scratch::new("symtarget");
     let real = scratch.path().join("real.wav");
-    write_wav("real.wav", &tone(), Some(scratch.path())).unwrap();
+    write_file("real.wav", &tone(), Some(scratch.path())).unwrap();
     let link = scratch.path().join("link.wav");
     if !try_symlink(&real, &link, false) {
         eprintln!("skipping: cannot create symlinks here");
         return;
     }
     assert!(is_invalid_path(validate_wav_path(&link, Some(scratch.path()))));
-    assert!(is_invalid_path(read_wav("link.wav", Some(scratch.path()))));
+    assert!(is_invalid_path(read_file("link.wav", Some(scratch.path()))));
     let before = fs::read(&real).unwrap();
-    assert!(is_invalid_path(write_wav(
+    assert!(is_invalid_path(write_file(
         "link.wav",
         &PcmAudio::from_i16(vec![], PcmFormat::default(), 0.0).unwrap(),
         Some(scratch.path())
@@ -212,7 +313,7 @@ fn symlinked_ancestor_is_rejected() {
         eprintln!("skipping: cannot create symlinks here");
         return;
     }
-    assert!(is_invalid_path(write_wav(
+    assert!(is_invalid_path(write_file(
         "linkdir/x.wav",
         &tone(),
         Some(scratch.path())
@@ -251,7 +352,7 @@ fn corrupt_wav_files_are_errors_not_panics() {
     for (i, bytes) in cases.iter().enumerate() {
         let name = format!("c{i}.wav");
         fs::write(scratch.path().join(&name), bytes).unwrap();
-        let result = read_wav(&name, Some(scratch.path()));
+        let result = read_file(&name, Some(scratch.path()));
         assert!(
             matches!(result, Err(WavSinkError::Pcm(_))),
             "case {i}: {result:?}"
@@ -267,7 +368,7 @@ fn oversized_file_is_rejected_before_parsing() {
     let file = fs::File::create(&path).unwrap();
     file.set_len(MAX_WAV_BYTES as u64 + 1).unwrap();
     drop(file);
-    let result = read_wav("big.wav", Some(scratch.path()));
+    let result = read_file("big.wav", Some(scratch.path()));
     assert!(
         matches!(result, Err(WavSinkError::OversizedWav { max, .. }) if max == MAX_WAV_BYTES),
         "{result:?}"
@@ -303,8 +404,8 @@ fn pbt_round_trip_random_audio() {
         let audio =
             PcmAudio::from_i16(samples.clone(), PcmFormat::mono_16bit(rate).unwrap(), 0.0).unwrap();
         let name = format!("rt{i}.wav");
-        write_wav(&name, &audio, Some(scratch.path())).unwrap();
-        let back = read_wav(&name, Some(scratch.path())).unwrap();
+        write_file(&name, &audio, Some(scratch.path())).unwrap();
+        let back = read_file(&name, Some(scratch.path())).unwrap();
         assert_eq!(back.samples(), samples.as_slice());
         assert_eq!(back.format().sample_rate_hz(), rate);
     }
@@ -335,7 +436,7 @@ fn pbt_random_bytes_never_panic() {
         }
         let name = format!("f{i}.wav");
         fs::write(scratch.path().join(&name), &bytes).unwrap();
-        let _ = read_wav(&name, Some(scratch.path()));
+        let _ = read_file(&name, Some(scratch.path()));
         let _ = from_wav_bytes(&bytes);
     }
 }
@@ -359,4 +460,57 @@ fn pbt_random_paths_never_panic_and_never_escape() {
         }
         let _ = validate_wav_path(Path::new(&s), None);
     }
+}
+
+#[test]
+fn relative_grants_are_pinned_and_one_directional() {
+    // Tests run with the crate directory as the working directory; `target/`
+    // may be elsewhere, so use a uniquely named file here and remove it.
+    let name = PathBuf::from(format!("relative-grant-{}.wav", std::process::id()));
+    let mut sink = WavFileSink::new(&name, None).unwrap();
+    assert!(sink.path().is_absolute());
+    write_wav(&mut sink, &tone()).unwrap();
+    let mut source = WavFileSource::new(&name, None).unwrap();
+    assert!(source.path().is_absolute());
+    assert!(read_wav(&mut source).is_ok());
+    // A source that is too small for the file refuses it.
+    assert!(matches!(
+        source.read_bytes(8),
+        Err(WavSinkError::OversizedWav { max: 7, .. })
+    ));
+    fs::remove_file(&name).unwrap();
+
+    // A relative base_dir is resolved against the working directory.
+    let relative = validate_wav_path(Path::new("x.wav"), Some(Path::new("src"))).unwrap();
+    assert!(relative.is_absolute() && relative.ends_with("src/x.wav"));
+}
+
+#[test]
+fn io_errors_display_their_operation() {
+    let scratch = Scratch::new("io-display");
+    let mut source = WavFileSource::new("gone.wav", Some(scratch.path())).unwrap();
+    let error = read_wav(&mut source).unwrap_err();
+    assert!(error.to_string().contains("I/O error during open"), "{error}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_directory_swapped_in_after_the_grant_is_refused() {
+    let scratch = Scratch::new("swap");
+    let mut sink = WavFileSink::new("swap.wav", Some(scratch.path())).unwrap();
+    let mut source = WavFileSource::new("swap.wav", Some(scratch.path())).unwrap();
+    fs::create_dir(scratch.path().join("swap.wav")).unwrap();
+    assert!(is_invalid_path(write_wav(&mut sink, &tone())));
+    assert!(is_invalid_path(read_wav(&mut source)));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_path_through_a_regular_file_is_an_io_error() {
+    let scratch = Scratch::new("enotdir");
+    fs::write(scratch.path().join("plain"), b"x").unwrap();
+    assert!(matches!(
+        validate_wav_path(Path::new("plain/x.wav"), Some(scratch.path())),
+        Err(WavSinkError::Io { .. })
+    ));
 }

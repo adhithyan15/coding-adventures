@@ -7,14 +7,8 @@
       "category": "fs",
       "action": "read",
       "target": "caller-provided score input path",
-      "justification": "Reads score files from caller-provided paths via parse_score_file and parse_portable_score_file."
-    },
-    {
-      "category": "fs",
-      "action": "write",
-      "target": "caller-provided WAV output path",
-      "justification": "Writes WAV audio files to caller-provided paths via render_score_to_wav_file and render_portable_score_to_wav_file."
+      "justification": "Only the music_machine_core::host adapter: ScoreFileSource reads the one file a program names. The library takes a ScoreSource."
     }
   ],
-  "justification": "Provides text score and portable multi-track score parsing, deterministic JSON interchange, additive instrument modeling, percussion kit rendering, PCM synthesis, and WAV file export."
+  "justification": "Provides text score and portable multi-track score parsing, deterministic JSON interchange, additive instrument modeling, percussion kit rendering, PCM synthesis, and WAV export into an injected sink. Score files are read only by the host adapter."
 }
