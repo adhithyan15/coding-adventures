@@ -116,8 +116,21 @@ Its functions are the only way the package reaches Rust:
 | `decode_module(module)` | dirty CPU | `parse_module`, `decode_next` |
 | `stack_effect(instruction)` | normal | `stack_effect` |
 | `encode_request(next_request_id, request)` | normal | `build_*_wire_frame`; `HostSession::ping_frame` / `reset_vm_frame` + `encode_wire_frame` |
-| `decode_response(wire)` | normal | `decode_wire_response` |
-| `sim_new(opts)`, `sim_exchange(sim, wire)`, `sim_poll(sim, budget)`, `sim_set_input(sim, pin, level)`, `sim_events(sim)` | dirty CPU (the ones that run a program) | `BoardVmDevice<SimHal, 4096, 32, 8>` |
+| `decode_response(wire)` | normal | `decode_wire_frame` + `decode_frame` (header and payload), then `decode_raw_response` (body) |
+| `encode_frame(flags, message_type, request_id, payload)` | normal | `encode_raw_frame` + `encode_wire_frame` |
+| `sim_new(opts)` | normal | `BoardVmDevice<SimHal, 4096, 32, 8>` + `DeviceStreamEndpoint` |
+| `sim_exchange(sim, bytes)`, `sim_poll(sim, budget)`, `sim_set_input(sim, pin, level)` | dirty CPU | the device, behind a `Mutex` |
+| `panic_probe()`, `sim_poison_probe(sim)` | normal | none: test probes that panic on purpose (§7) |
+
+That is 13 functions: six dirty (`assemble`, `validate`, `decode_module`,
+`sim_exchange`, `sim_poll`, `sim_set_input`) and seven normal.
+`sim_set_input` runs on a dirty scheduler because it takes the board's
+lock, which a long `sim_exchange` may hold.
+
+The probes exist because a panic cannot be injected from outside without
+patching Rust, which CI-S16 rules out. They panic inside the same
+`catch_unwind` guard as every other entry point. `sim_poison_probe` panics
+while holding a board's lock, to prove the poisoned-lock path.
 
 ### Safety rules (a NIF must never take the BEAM down)
 
@@ -220,16 +233,39 @@ where `request` is one of:
 | {:program_end, program_id} | {:run, program_id, flags, instruction_budget, time_budget_ms}
 ```
 
-It returns `%{request_id:, wire:, next_request_id:, expect:}`. `expect` is the
-body a correct echo must decode to (for example the `PROGRAM_BEGIN` echo with
-the CRC-32 Rust computed), or `nil`. Elixir therefore compares decoded terms and
-never computes a CRC.
+It returns `%{request_id:, wire:, next_request_id:, expect:, payload_len:}`.
+`expect` is the body a correct echo must decode to (for example the
+`PROGRAM_BEGIN` echo with the CRC-32 Rust computed), or `nil`. Elixir therefore
+compares decoded terms and never computes a CRC. `payload_len` is the frame's
+payload length as Rust measured it.
+
+`Session.request/2` wraps the NIF and returns `{:error, {:bad_request,
+request}}` where the NIF raises `badarg`, so a malformed request is a value.
+
+**Sizing upload chunks.** Elixir does not know the `PROGRAM_CHUNK` payload
+layout, so `Session.program_chunk/5` finds the largest chunk that fits a
+board's `max_frame_payload` by measurement. It starts at
+`min(remaining, max)` bytes, asks Rust for the `payload_len`, and grows or
+shrinks the chunk until it settles, in at most eight tries. A test checks
+that the result is maximal for every frame size from 0 to 20,000 at several
+offsets. A board too small for a one-byte chunk is `{:error,
+{:frame_payload_too_small, max}}`.
+
+`Native.encode_frame/4` builds a frame of any type, flags and payload (at
+most 65,535 bytes). The typed builders are what a host sends; this one is
+for vendor message types and for tests that need a frame no host would
+build.
 
 `Native.decode_response(wire)` returns `%{request_id:, message_type:, flags:,
-is_response:, is_error:, body:}`. `body` is `{:hello_ack, map}`,
-`{:caps_report, map}`, `{:program_begin | :program_chunk | :program_end, map}`,
-`{:run_report, map}` (with `returns` as `[{kind, value}]`), `{:error, map}` or
-`{:raw, payload_len}`.
+response_required:, is_response:, is_error:, body:, payload:}`.
+`message_type` is an atom for the types BVM01 names and an integer
+otherwise. `body` is `{:hello_ack, map}`, `{:caps_report, map}`,
+`{:program_begin | :program_chunk | :program_end, map}`, `{:run_report, map}`
+(with `returns` as `[{kind, value}]`), `{:error, map}`, `{:raw,
+payload_len}`, or `{:malformed, reason}`. A malformed body keeps the header
+fields, so admission still checks the id and type first, as BVM01 orders
+them; `Session.admit/3` then reports `{:malformed_response, reason}`.
+`payload` is the raw payload bytes.
 
 `Session.admit/3` applies BVM01's session rules to that decoded map. This is
 the one piece of protocol logic kept in Elixir. Rust has it only inside
@@ -276,9 +312,12 @@ the NIF to the listed fields.
 * **`Transport.Fake`**: talks to a `Fake.Link` process that owns a virtual
   board (`Sim`) and a fault plan. Faults are consumed one per request:
   `:pass`, `:drop`, `{:corrupt, index}`, `:reset`, `{:garbage, bytes}`,
-  `:duplicate`, `{:reply, wire}`. `{:corrupt, index}` XORs one wire byte that
-  is not the delimiter; the reply then fails COBS or CRC inside the NIF. The
-  link records every request for assertions.
+  `:duplicate`, `{:reply, wire}`. `{:corrupt, index}` changes one COBS data
+  byte (never a code byte or the delimiter), so the frame stays well formed
+  and the reply fails its CRC inside the NIF (`{:malformed_response,
+  :bad_crc}`). There is no Elixir COBS encoder to re-frame a damaged frame
+  with. The link records every request's wire bytes, and `Link.events/1`
+  returns what the virtual board's programs did.
 * **`StreamDecoder`** splits a byte stream at BVM01's `0x00` delimiter and
   buffers at most `max_wire_bytes` (default 1024) before one. It is kept in
   Elixir because it is I/O buffering, not decoding. It never looks inside a
@@ -313,7 +352,9 @@ run. It is a recording `BoardHal`:
 
 - `gpio_open` hands out tokens and remembers each token's pin;
 - `gpio_write` and `gpio_close` record the pin;
-- `gpio_read` returns the level set with `Sim.set_input/3` (default low);
+- `gpio_read` returns the level set with `Sim.set_input/3`; an unset pin
+  reads high if it was opened `:input_pullup` and low otherwise, so the
+  BVM20 mix workload matches the Rust traces;
 - `sleep_ms` advances a virtual clock and takes no time;
 - every other capability is the trait's default `Unsupported`.
 
@@ -330,7 +371,21 @@ open, `{2, pin, level}` write, `{3, pin, level}` read, `{4, pin, 0}` close,
 
 `BoardVm.simulate/2` runs a module on a fresh `Sim` through the real protocol:
 HELLO, upload and RUN. It returns `%{status:, returns:, events:, trace:,
-executed:, events_dropped:}`.
+executed:, fault:}`. Options are `:budget` and `:inputs` (`%{pin =>
+high?}`). The earlier `read_level` callback is gone, because a NIF cannot
+call back into the BEAM in the middle of a run. A module the board would not
+load raises `ArgumentError`.
+
+`Sim.exchange/2` returns `%{reply:, events:, events_dropped:, refused:,
+stream_errors:, pending:}`. A RUN above the budget cap gets no reply and is
+listed in `refused`. `Sim.poll/2` gives a background run one slice. Its
+`report` is `:idle`, a run report, or `{:error, why}`, where `why` is
+`:invalid_program`, `:invalid_bytecode` or `{:runtime, kind, ip}`. The
+background path keeps the runtime's fault kind. The device's ERROR frame for
+a foreground fault does not: it sends INVALID_PROGRAM, "runtime rejected
+program", for every kind. Background return values use the same encoding as
+a RUN_REPORT, so the two paths agree, and a test runs every value kind and
+several faults both ways.
 
 ### Board process
 
@@ -356,8 +411,12 @@ process unlinked, for IEx, scripts and Erlang shells.
 | `reset_vm/1` | `RESET_VM` |
 | `load_and_run/3` | local validation (Rust) against the board's advertised callable capabilities and stack limit, then upload and run |
 
-Caller input is checked before anything is sent: a bad option is
-`{:error, {:bad_option, key, value}}`, and the board process stays up.
+Caller input is checked before anything is sent. A bad option is
+`{:error, {:bad_option, key, value}}`; an option the call does not take is
+`{:error, {:unknown_option, key}}`, so a misspelling is not silently
+ignored. The board process stays up. A `:nonce` function that returns a
+value outside `u32` stops `init/1` with `{:bad_option, :nonce, value}`
+before any link opens.
 
 **Failure policy.** A correlated board `ERROR` to `CAPS_QUERY`, `RUN`, `STOP`,
 `PING` or `RESET_VM` is returned as `{:error, {:board, error}}`, and the process
@@ -475,14 +534,14 @@ return values and executed-instruction counts must equal the Rust VM traces
 | --- | --- |
 | Unit | every instruction form through `assemble`/`disassemble`, every request through `encode_request`/the virtual board/`decode_response`, every session rule, every board call |
 | Golden | BVM20 module bytes and Rust VM traces; `response-exchanges.tsv`, `ping-session.tsv`, accepted response rows of `frames.tsv` |
-| Property (`test_bootstrap` PBT) | random instruction lists round-trip through `assemble` and `disassemble`; the computed stack need agrees with Rust's validator; random DSL arithmetic agrees with direct evaluation modulo 2³² on the virtual board; any single-byte corruption of a reply is refused by `decode_response` or by `Session.admit` |
+| Property (`test_bootstrap` PBT) | what `assemble` accepts disassembles to exactly what went in; frames round-trip through `encode_frame` and `decode_response`, and one flipped bit is never accepted unchanged; `program_chunk` sends the largest chunk that fits at any offset and frame size; a module the validator accepts never faults on bytecode or capabilities on the virtual board (run-time stack and type faults are allowed: the validator is one linear pass); random DSL arithmetic agrees with direct evaluation modulo 2³² on the virtual board |
 | Fuzz (`test_bootstrap` fuzz) | random bytes into `decode_response`, `decode_module`, `validate`, and the virtual board's wire endpoint; random terms of every shape (deep, improper, huge, wrong-typed) into every NIF. Each returns a tagged result or raises `ArgumentError`. The VM never crashes and no NIF returns `:native_panic`. Negative controls (a planted crash, a false property) confirm that both engines fail closed |
 | Fault injection, from above | compile errors for typos, missing capabilities, type errors, too many locals, long branches; refused uploads of invalid modules; bad options refused before any frame is built |
 | Fault injection, from below | fake link drops, corrupted bytes, resets, garbage, duplicates, wrong ids and oversized frames: the board process crashes and the supervisor restarts it into a working session. Hostile peers: a TCP peer that never reads (with a negative control without the send timeout), a board advertising almost no frame room, a RUN asking for `0xFFFFFFFF` instructions (refused by the virtual board's admission, with a negative control at the limit) |
-| NIF boundary | a dirty-scheduler check (a long virtual-board RUN does not stall a normal scheduler's ping); concurrent `sim_exchange` from many processes on one resource; resources collected after their last reference |
+| NIF boundary | a junk-term matrix (pids, references, funs, improper lists, oversized binaries, integers one past each range) in every argument of every NIF must raise `ArgumentError` and nothing else, judged by a classifier tested on negative controls; panics injected through `panic_probe` and, under a board's lock, `sim_poison_probe`; scheduler time measured with `:erlang.statistics(:scheduler_wall_time)`, a long run landing on dirty schedulers and an Elixir loop of the same length on normal ones (negative control); a ticker process keeps its schedule during a 60-million-instruction run; 64 concurrent callers on one resource; 5,000 resources collected after their last reference; foreground and background runs agree on every return kind and several faults |
 | README | the README's leading examples are compiled and run by a test |
 | Interop | an Erlang module assembles a program and drives a board through the public API |
-| Coverage | `mix test --cover` threshold 95% over the Elixir library; test helpers are excluded; the Rust crate has its own `cargo test` for `SimHal` and term conversion helpers that need no BEAM |
+| Coverage | `mix test --cover` threshold 95% over the Elixir library; test helpers and `Native` (whose bodies are stubs the NIF replaces at load) are excluded. The Rust NIF crate is measured by building it with `-C instrument-coverage` and running the same suite against it; its own lines are reported separately. It has no `cargo test` of its own: every function in it takes or returns BEAM terms |
 
 No test replaces a module, function or global at runtime (CI-S16): the
 transport, the nonce source and the simulated input levels are all injected.
@@ -499,7 +558,12 @@ transport, the nonce source and the simulated input levels are all injected.
   are fixed when the crate is compiled, because `BoardVmDevice` takes them as
   const generics. It offers GPIO and time only.
 * `PING` with a four-byte nonce can be answered by the virtual board but not
-  sent: the Rust host builds only the empty form.
+  sent: the Rust host builds only the empty form. `Board.ping/2` refuses a
+  `nonce:` option as unknown.
+* The device reports every runtime fault in the foreground as
+  INVALID_PROGRAM ("runtime rejected program") with the offset, not as the
+  fault's own BVM01 code. The background poll keeps the kind. This is a
+  finding about `board-vm-device`, not something this package can change.
 * No hardware is touched by the package tests.
 * `SUBSCRIBE`, `EVENT` and `LOG` are not implemented, here or in the Rust
   device, and BVM01 does not define their payloads yet. Until they exist a
