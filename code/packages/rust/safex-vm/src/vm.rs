@@ -74,6 +74,7 @@
 
 use crate::class::{self, AsciiSet};
 use crate::error::{MatchError, MatchResource};
+use crate::execution::ExecutionReport;
 use crate::ir::MatchPolicy;
 use crate::limits::Limits;
 use crate::memo::{Memo, Rule};
@@ -123,6 +124,14 @@ pub(crate) struct Found {
 }
 
 impl Found {
+    /// A capture-free result, only after its computation has been checked.
+    pub(crate) fn uncaptured(start: usize, end: usize) -> Self {
+        Self {
+            start,
+            end,
+            slots: None,
+        }
+    }
     /// The offsets of capture `index`, if it took part.
     pub(crate) fn capture(&self, index: usize) -> Option<(usize, usize)> {
         let slots = self.slots.as_ref()?;
@@ -140,7 +149,8 @@ pub struct Usage {
     pub decode_steps: u64,
     /// Most threads in a list at once.
     pub peak_threads: usize,
-    /// Conservative workspace bytes reserved for a search.
+    /// Conservative charged workspace under the reference model. Actual backend
+    /// allocations can differ; this is not a process-memory measurement.
     pub workspace_bytes: u64,
     /// The most bytes an iteration's memo of dead states held at once, on top
     /// of `workspace_bytes`; the two together stay within
@@ -163,6 +173,7 @@ struct Scanner {
 /// The call-wide counters.
 pub(crate) struct Meters {
     pub usage: Usage,
+    pub(crate) execution: ExecutionReport,
     /// Of `usage.steps`, those spent reading ahead for `text up to`.
     scan_steps: u64,
     step_resource: MatchResource,
@@ -191,6 +202,7 @@ impl Meters {
         };
         Self {
             usage: Usage::default(),
+            execution: ExecutionReport::default(),
             scan_steps: 0,
             step_resource,
             step_limit,
