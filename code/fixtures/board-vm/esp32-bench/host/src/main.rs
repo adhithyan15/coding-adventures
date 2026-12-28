@@ -169,6 +169,15 @@ fn main() -> Fallible<()> {
             rawrepl::put_files(&mut *link, &clock, &files, Duration::from_secs(10))?;
             Ok(())
         }
+        // BVM21: reboot a MicroPython board into its ROM loader to flash it
+        // (MicroPython's Pico build ignores the 1200-baud touch).
+        Some("mpy-bootloader") if args.len() == 3 => {
+            let target = target(&args[1])?;
+            let path = resolve(&ports, &clock, &args[2], Duration::from_secs(5))?;
+            let mut link = ports.open(&path, target.line)?;
+            rawrepl::enter_bootloader(&mut *link, &clock, Duration::from_secs(10))?;
+            Ok(())
+        }
         Some("touch") if args.len() == 2 => {
             let path = resolve(&ports, &clock, &args[1], Duration::from_secs(5))?;
             drop(ports.open(
@@ -192,7 +201,8 @@ fn main() -> Fallible<()> {
         _ => Err("usage: bvm-bench emit <dir> [wl...] \
                   | collect <board> <port> <mode> <wl> <trials> <out> \
                   | live-iterate <board> <port> <edits> <out> \
-                  | mpy-put <board>-mpy <port> <name>=<file>... | touch <port> \
+                  | mpy-put <board>-mpy <port> <name>=<file>... \
+                  | mpy-bootloader <board>-mpy <port> | touch <port> \
                   | resolve <port> [seconds]"
             .into()),
     }

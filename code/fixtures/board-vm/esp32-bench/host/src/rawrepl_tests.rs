@@ -15,6 +15,9 @@
 //! | `endless_output` | a board printing forever                   |
 //! | `deaf_for`       | a board still booting after the port reset |
 //! | `serving`        | main.py's serve() holds the console        |
+//!
+//! `machine.bootloader()` makes the fake answer "OK" and then go silent, as
+//! a board does when it reboots into its ROM loader.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -24,7 +27,9 @@ use std::time::Duration;
 
 use crate::fake::FakeClock;
 use crate::link::{ByteLink, Clock};
-use crate::rawrepl::{put_files, valid_name, write_source, PROMPT, RAW_BANNER};
+use crate::rawrepl::{
+    enter_bootloader, put_files, valid_name, write_source, BOOTLOADER_SOURCE, PROMPT, RAW_BANNER,
+};
 
 #[derive(Default, Clone)]
 struct Faults {
@@ -46,6 +51,8 @@ struct State {
     files: BTreeMap<String, Vec<u8>>,
     open: Option<String>,
     soft_resets: u32,
+    /// The source of the run that rebooted the board into its loader.
+    bootloader: Option<String>,
     serving: bool,
     line: Vec<u8>,
     faults: Faults,
@@ -72,6 +79,13 @@ impl State {
     fn run(&mut self) -> Result<(), String> {
         let source = String::from_utf8(std::mem::take(&mut self.source)).map_err(|_| "utf8")?;
         for line in source.lines() {
+            if line == "import machine" {
+                continue;
+            }
+            if line == "machine.bootloader()" {
+                self.bootloader = Some(source.clone());
+                return Ok(());
+            }
             if let Some(rest) = line.strip_prefix("f=open('") {
                 let (name, mode) = rest.split_once("','").ok_or("SyntaxError")?;
                 let mode = mode.strip_suffix("')").ok_or("SyntaxError")?;
@@ -113,7 +127,9 @@ impl ByteLink for FakeRepl {
     fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
         let mut s = self.0.borrow_mut();
         let now = s.clock.as_ref().map_or(Duration::ZERO, |c| c.now());
-        if now < s.faults.deaf_for {
+        // Rebooted into the loader: what was queued before ("OK") can still
+        // be read, but nothing sent now reaches an interpreter.
+        if now < s.faults.deaf_for || s.bootloader.is_some() {
             return Ok(());
         }
         for &b in bytes {
@@ -148,6 +164,9 @@ impl ByteLink for FakeRepl {
                     }
                     s.out.extend_from_slice(b"OK");
                     let result = s.run();
+                    if s.bootloader.is_some() {
+                        continue;
+                    }
                     let err = result.err().unwrap_or_default();
                     s.out.extend_from_slice(b"\x04");
                     s.out.extend_from_slice(err.as_bytes());
@@ -321,4 +340,42 @@ fn file_bytes_cannot_escape_the_literal() {
         .split("\\x")
         .skip(1)
         .all(|h| h.len() == 2 && h.chars().all(|c| c.is_ascii_hexdigit())));
+}
+
+#[test]
+fn bootloader_sends_only_its_fixed_source_and_needs_ok() {
+    let (repl, clock) = setup(Faults {
+        serving: true,
+        ..Faults::default()
+    });
+    let mut link = repl.clone();
+    enter_bootloader(&mut link, &*clock, TIMEOUT).unwrap();
+    let s = repl.0.borrow();
+    assert_eq!(s.bootloader.as_deref(), Some(BOOTLOADER_SOURCE));
+    assert!(s.files.is_empty(), "no file is left on the board");
+    assert_eq!(s.soft_resets, 0);
+}
+
+#[test]
+fn bootloader_fails_when_the_source_is_not_accepted() {
+    for faults in [
+        Faults {
+            no_ok: true,
+            ..Faults::default()
+        },
+        Faults {
+            no_raw_repl: true,
+            ..Faults::default()
+        },
+        Faults {
+            deaf_for: Duration::from_secs(3600),
+            ..Faults::default()
+        },
+    ] {
+        let (repl, clock) = setup(faults);
+        let mut link = repl.clone();
+        let err = enter_bootloader(&mut link, &*clock, TIMEOUT).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+        assert!(repl.0.borrow().bootloader.is_none());
+    }
 }

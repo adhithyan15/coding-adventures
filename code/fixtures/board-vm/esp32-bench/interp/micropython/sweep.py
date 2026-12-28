@@ -58,7 +58,9 @@ def boot_cpu_hz(path: Path) -> int | None:
         if line.startswith(b"#BVMBOOT "):
             for field in line.split():
                 if field.startswith(b"cpu_hz="):
-                    return int(field[7:])
+                    # Board-sent text: a malformed clock fails the cell.
+                    value = field[7:]
+                    return int(value) if value.isdigit() else None
     return None
 
 

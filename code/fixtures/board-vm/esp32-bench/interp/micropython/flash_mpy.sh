@@ -39,7 +39,13 @@ esp32)
     ;;
 pico)
     if ! picotool info >/dev/null 2>&1; then
+        # The BVM20 firmware reboots into BOOTSEL on a 1200-baud touch;
+        # MicroPython's Pico build does not, but reboots there when asked
+        # (machine.bootloader()). Try both; picotool decides below.
         "$host" touch "$port" >&2 || true
+        sleep 1
+        picotool info >/dev/null 2>&1 \
+            || "$host" mpy-bootloader pico-mpy "$port" >&2 || true
         for _ in $(seq 1 50); do
             picotool info >/dev/null 2>&1 && break
             sleep 0.2

@@ -12,6 +12,11 @@
 //! | Ctrl-B                | leaves the raw REPL                             |
 //! | Ctrl-D at the prompt  | soft reset: `main.py` runs again                |
 //!
+//! `enter_bootloader` sends one fixed source instead, `machine.bootloader()`,
+//! which reboots the board into its ROM loader (the RP2040's BOOTSEL) so a
+//! new image can be flashed. It leaves no file behind, unlike a `main.py`
+//! that would send the board back to the loader on every boot.
+//!
 //! Before any of that the host sends `#X`, which ends the bench's `serve()`
 //! and returns the console to the REPL. At the REPL `#X` is only a comment.
 //!
@@ -174,20 +179,8 @@ fn reply_parts(got: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
     Some((&got[..ok], &after[..first], &after[first + 1..second]))
 }
 
-/// Stop the bench, write each `(name, bytes)` file, and soft-reset the board
-/// so its `main.py` starts again.
-pub fn put_files(
-    link: &mut dyn ByteLink,
-    clock: &dyn Clock,
-    files: &[(&str, &[u8])],
-    timeout: Duration,
-) -> io::Result<()> {
-    for (name, _) in files {
-        if !valid_name(name) {
-            return Err(invalid(&format!("file name {name:?} is not [A-Za-z0-9_.]")));
-        }
-    }
-    // Leave serve(), then interrupt anything else, until the prompt shows.
+/// Leave serve(), interrupt anything else, and enter the raw REPL.
+fn enter_raw(link: &mut dyn ByteLink, clock: &dyn Clock, timeout: Duration) -> io::Result<()> {
     // Opening the port can reset the board (on the ESP32 DevKit, DTR/RTS
     // drive EN), and a board still booting drops what it is sent, then
     // starts serve() again from main.py, where Ctrl-C is off. So both the
@@ -207,7 +200,23 @@ pub fn put_files(
     link.write_all(&[CTRL_A])?;
     link.flush()?;
     read_until(link, clock, RAW_BANNER, clock.now() + timeout)?;
+    Ok(())
+}
 
+/// Stop the bench, write each `(name, bytes)` file, and soft-reset the board
+/// so its `main.py` starts again.
+pub fn put_files(
+    link: &mut dyn ByteLink,
+    clock: &dyn Clock,
+    files: &[(&str, &[u8])],
+    timeout: Duration,
+) -> io::Result<()> {
+    for (name, _) in files {
+        if !valid_name(name) {
+            return Err(invalid(&format!("file name {name:?} is not [A-Za-z0-9_.]")));
+        }
+    }
+    enter_raw(link, clock, timeout)?;
     for (name, bytes) in files {
         let mut first = true;
         for chunk in bytes.chunks(CHUNK) {
@@ -221,4 +230,32 @@ pub fn put_files(
     // Leave the raw REPL and soft-reset: main.py runs serve() again.
     link.write_all(&[CTRL_B, CTRL_D])?;
     link.flush()
+}
+
+/// The source `enter_bootloader` runs; nothing else is ever sent with it.
+pub const BOOTLOADER_SOURCE: &str = "import machine\nmachine.bootloader()\n";
+
+/// Stop the bench and reboot the board into its ROM loader. Success means
+/// the raw REPL accepted the source (it answered "OK" and nothing but
+/// whitespace before it); the board then resets without answering further,
+/// so whether it reached the loader is for the caller to check (on the
+/// RP2040, `picotool info`).
+pub fn enter_bootloader(
+    link: &mut dyn ByteLink,
+    clock: &dyn Clock,
+    timeout: Duration,
+) -> io::Result<()> {
+    enter_raw(link, clock, timeout)?;
+    link.write_all(BOOTLOADER_SOURCE.as_bytes())?;
+    link.write_all(&[CTRL_D])?;
+    link.flush()?;
+    let reply = read_until(link, clock, b"OK", clock.now() + timeout)?;
+    let ok = reply
+        .windows(2)
+        .position(|w| w == b"OK")
+        .expect("checked by read_until");
+    if reply[..ok].iter().any(|b| !b.is_ascii_whitespace()) {
+        return Err(invalid("raw REPL did not accept the source"));
+    }
+    Ok(())
 }
