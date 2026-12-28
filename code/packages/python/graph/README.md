@@ -92,12 +92,9 @@ precedence over those query outcomes.
 This validation is read-only. It adds a full graph scan even for a same-node
 query: O(V + E) time and O(V) temporary space for an adjacency list, or O(V²)
 time and O(V) temporary space for an adjacency matrix. Path-sum arithmetic is
-still binary64 and can overflow even when each edge weight is finite. The
-adjacency-matrix representation also uses zero to mean “no edge,” so it cannot
-currently represent zero-weight edges; the adjacency-list representation can.
-Matrix `Graph.edges()` also currently omits diagonal self-loops. The
-shortest-path preflight reads each node's adjacency so it still rejects an
-invalid self-loop; `edges()` parity remains a separate representation gap.
+still binary64 and can overflow even when each edge weight is finite. The adjacency-matrix representation stores edge presence separately from
+weights, so zero-weight edges work in either representation. Matrix edge
+enumeration includes each self-loop once, matching the adjacency-list view.
 
 ## Where it fits
 
