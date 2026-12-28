@@ -127,3 +127,9 @@ Geometry family 05 adds another complete, original ten-digit TRAIN centerline
 table. It is registered before renderer use, has a unique family fingerprint
 and literal coordinate anchors, and does not change the split or renderer.
 Families 06–19 remain reserved.
+
+The `narrow` paired style uses the upright source geometry and nuisance stream,
+then pads three opaque background columns on both sides and applies IMG04
+nearest affine inverse `[[1.25, 0, 0.125], [0, 1, 0]]` to a 24×24 output.
+Its six-character style ID and 64-character item ID are distinct, and its
+source payload carries a style marker without changing any existing style.
