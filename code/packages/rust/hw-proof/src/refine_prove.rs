@@ -1029,6 +1029,12 @@ fn viol<D: BvDomain>(d: &mut D, holds: &D::V, flipped: bool) -> D::V {
     }
 }
 
+/// The value of a conjunct that is not there (a malformed list): violated in the obligation,
+/// and never satisfied in a flipped control, so it fails closed both ways.
+fn violated_unless<D: BvDomain>(d: &mut D, flipped: bool) -> D::V {
+    d.constant(1, u128::from(!flipped))
+}
+
 /// `mid[k]` = `NOT done_1 and ... and NOT done_k` (`mid[0]` = true), and `ceq[k - 1]` =
 /// `c = k` = `done_k and mid[k - 1]`.
 struct Guards<V> {
@@ -1099,10 +1105,10 @@ fn refine_conj_bad<D: BvDomain>(
         // states the claim assumes, and holds or not whatever `c` is.
         Conj::SpecInv => match &f.spec_inv {
             Some(v) => return viol(d, &v.clone(), flipped),
-            None => return d.constant(1, 1),
+            None => return violated_unless(d, flipped),
         },
         // Not a conjunct of a refine obligation: a malformed list fails closed.
-        Conj::Init => return d.constant(1, 1),
+        Conj::Init => return violated_unless(d, flipped),
     }
     or_all(d, &terms)
 }
@@ -1123,14 +1129,14 @@ fn state_conj_bad<D: BvDomain>(
         Conj::Inv(j) => viol(d, &f.inv[at][j].clone(), flipped),
         Conj::Init => match &f.init {
             Some(i) => viol(d, &i.clone(), flipped),
-            None => d.constant(1, 1),
+            None => violated_unless(d, flipped),
         },
         Conj::SpecInv => match &f.spec_inv {
             Some(i) => viol(d, &i.clone(), flipped),
-            None => d.constant(1, 1),
+            None => violated_unless(d, flipped),
         },
         // Not a conjunct of this obligation: a malformed list fails closed.
-        _ => d.constant(1, 1),
+        _ => violated_unless(d, flipped),
     }
 }
 
@@ -3516,11 +3522,21 @@ mod tests {
             spec_inv: None,
         };
         let g = guards(&mut d, &[]);
-        let violated = d.constant(1, 1);
         for flipped in [false, true] {
+            // Violated in the obligation; never "holds" in a flipped control.
+            let violated = d.constant(1, u128::from(!flipped));
             let v = refine_conj_bad(&mut d, &empty, &g, Conj::Init, flipped);
             assert_eq!(v, violated);
-            for c in [Conj::Done, Conj::Mid, Conj::Field(0), Conj::Port(0)] {
+            let v = refine_conj_bad(&mut d, &empty, &g, Conj::SpecInv, flipped);
+            assert_eq!(v, violated);
+            for c in [
+                Conj::Done,
+                Conj::Mid,
+                Conj::Field(0),
+                Conj::Port(0),
+                Conj::Init,
+                Conj::SpecInv,
+            ] {
                 let v = state_conj_bad(&mut d, &empty, 0, c, flipped);
                 assert_eq!(v, violated);
             }
