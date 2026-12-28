@@ -1260,3 +1260,7 @@ mod entry_snapshot_live_tests;
 #[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
 #[path = "safepoint_snapshot_live_tests.rs"]
 mod safepoint_snapshot_live_tests;
+
+#[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
+#[path = "compacting_entry_snapshot_tests.rs"]
+mod compacting_entry_snapshot_tests;
