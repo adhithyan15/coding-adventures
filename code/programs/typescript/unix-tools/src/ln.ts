@@ -150,7 +150,7 @@ export function run(host: ToolHost, ops: LnOps = nodeLnOps): void {
     // One-argument form: create a link with the same basename in cwd.
     const target = targets[0];
     const linkName = path.basename(target);
-    createLink(host, ops, target, linkName, symbolic, force, verbose, noDereference);
+    createLink(host, ops, target, linkName, symbolic, force, verbose);
   } else if (targets.length === 2) {
     // Check if the last argument is an existing directory.
     const last = targets[targets.length - 1];
@@ -163,10 +163,10 @@ export function run(host: ToolHost, ops: LnOps = nodeLnOps): void {
       const target = targets[0];
       // Joined as text: `path.join` would rewrite `l/..` (#24031).
       const linkName = joinPath(last, path.basename(target));
-      createLink(host, ops, target, linkName, symbolic, force, verbose, noDereference);
+      createLink(host, ops, target, linkName, symbolic, force, verbose);
     } else {
       // Two-argument form: target and link name.
-      createLink(host, ops, targets[0], targets[1], symbolic, force, verbose, noDereference);
+      createLink(host, ops, targets[0], targets[1], symbolic, force, verbose);
     }
   } else {
     // Multiple targets: last must be a directory.
@@ -180,7 +180,7 @@ export function run(host: ToolHost, ops: LnOps = nodeLnOps): void {
     for (let i = 0; i < targets.length - 1; i++) {
       const target = targets[i];
       const linkName = joinPath(dir, path.basename(target));
-      createLink(host, ops, target, linkName, symbolic, force, verbose, noDereference);
+      createLink(host, ops, target, linkName, symbolic, force, verbose);
     }
   }
 }
@@ -322,10 +322,16 @@ function removeTemporary(host: ToolHost, ops: LnOps, temporary: string): void {
  * If `force` is true, the new link is renamed over whatever is there.
  * If `symbolic` is true, we create a symbolic link; otherwise a hard link.
  *
- * The `noDereference` flag affects how we treat existing symlinks at the
- * destination: if the destination is a symlink to a directory, normally
- * ln would create the link inside that directory. With -n, it treats the
- * symlink as a regular file and replaces it.
+ * `linkName` is the name of the link itself. `run` has already turned a
+ * directory operand into `DIR/NAME`, once, and it is never entered again:
+ *
+ *     ln -sf x d     d/x is        then
+ *                    -----------   ------------------------------------
+ *                    a directory   "cannot overwrite directory"
+ *                    a link to     the link itself is replaced, with or
+ *                    a directory   without -n
+ *
+ * Without -f, either one is simply taken (EEXIST). This is GNU's behaviour.
  */
 function createLink(
   host: ToolHost,
@@ -334,18 +340,14 @@ function createLink(
   linkName: string,
   symbolic: boolean,
   force: boolean,
-  verbose: boolean,
-  noDereference: boolean
+  verbose: boolean
 ): void {
-  // Handle the case where linkName is a directory (or symlink to directory).
-  let finalLinkName = linkName;
-  if (look(ops, linkName, !noDereference)?.isDirectory()) {
-    finalLinkName = joinPath(linkName, path.basename(target));
-  }
-
   // `-f` replaces what is there, once it is safe to.
   if (force) {
-    const refusal = whyNotReplace(ops, target, finalLinkName, symbolic);
+    // `lstat`: a link to a directory is a link, and may be replaced.
+    const refusal = look(ops, linkName, false)?.isDirectory()
+      ? `${linkName}: cannot overwrite directory`
+      : whyNotReplace(ops, target, linkName, symbolic);
     if (refusal !== null) {
       host.stderr.write(`ln: ${refusal}\n`);
       host.exitCode = 1;
@@ -357,17 +359,17 @@ function createLink(
     symbolic ? ops.symlinkSync(target, name) : ops.linkSync(target, name);
 
   try {
-    if (force) replaceWith(host, ops, make, finalLinkName);
-    else make(finalLinkName);
+    if (force) replaceWith(host, ops, make, linkName);
+    else make(linkName);
 
     if (verbose) {
       const arrow = symbolic ? " -> " : " => ";
-      host.stdout.write(`'${finalLinkName}'${arrow}'${target}'\n`);
+      host.stdout.write(`'${linkName}'${arrow}'${target}'\n`);
     }
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     // The kernel's message may name the temporary file, so say what was asked.
-    const what = force ? `cannot replace '${finalLinkName}': ` : "";
+    const what = force ? `cannot replace '${linkName}': ` : "";
     host.stderr.write(`ln: ${what}${message}\n`);
     host.exitCode = 1;
   }

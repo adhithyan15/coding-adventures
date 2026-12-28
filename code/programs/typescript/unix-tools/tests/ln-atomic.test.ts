@@ -207,6 +207,84 @@ describe.skipIf(process.platform === "win32")("ln -n with several operands", () 
   });
 });
 
+// ---------------------------------------------------------------------------
+// A directory operand is entered once (#24039). `d/NAME` is then the link's
+// name, whatever is there. Expected behaviour is GNU 9.4's.
+// ---------------------------------------------------------------------------
+
+/** `d/x`: a directory, or a link to the directory `other`. */
+function entry(kind: "directory" | "link"): void {
+  fs.mkdirSync(at("d"));
+  fs.mkdirSync(at("other"));
+  if (kind === "directory") fs.mkdirSync(at("d/x"));
+  else fs.symlinkSync("../other", at("d/x"));
+  fs.writeFileSync(at("x"), "x\n");
+}
+
+describe.skipIf(process.platform === "win32")("ln enters a directory operand only once", () => {
+  it.each([["-f"], ["-sf"], ["-sfn"]])("%s does not overwrite the directory d/x", (flags) => {
+    entry("directory");
+    const result = ln([flags, at("x"), at("d")]);
+    expect(result.err).toBe(`ln: ${at("d/x")}: cannot overwrite directory\n`);
+    expect(result.status).toBe(1);
+    expect(fs.readdirSync(at("d/x"))).toEqual([]);
+    expect(fs.readdirSync(at("d"))).toEqual(["x"]);
+  });
+
+  it.each([["-s"], ["-sn"], ["-v"]])("%s without -f finds d/x taken", (flags) => {
+    entry("directory");
+    const result = ln([flags, at("x"), at("d")]);
+    expect([result.err.includes("EEXIST"), result.status]).toEqual([true, 1]);
+    expect(fs.readdirSync(at("d/x"))).toEqual([]);
+  });
+
+  it.each([["-sf"], ["-sfn"]])("%s replaces the link d/x, not what is beyond it", (flags) => {
+    entry("link");
+    expect(ln([flags, at("x"), at("d")])).toMatchObject({ err: "", status: 0 });
+    expect(fs.readlinkSync(at("d/x"))).toBe(at("x"));
+    expect(fs.readdirSync(at("other"))).toEqual([]);
+  });
+
+  it("-f replaces the link d/x with a hard link", () => {
+    entry("link");
+    expect(ln(["-f", at("x"), at("d")])).toMatchObject({ err: "", status: 0 });
+    expect(fs.lstatSync(at("d/x")).ino).toBe(fs.lstatSync(at("x")).ino);
+    expect(fs.readdirSync(at("other"))).toEqual([]);
+  });
+
+  // GNU would make `d/x -> x`, a loop. The same-file check (#24031) refuses.
+  it("-sf refuses to turn the link d/x into a link to itself", () => {
+    entry("link");
+    const result = ln(["-sf", "x", at("d")]);
+    expect([result.err, result.status]).toEqual([`ln: 'x' and '${at("d/x")}' are the same file\n`, 1]);
+    expect(fs.readlinkSync(at("d/x"))).toBe("../other");
+    expect(fs.readdirSync(at("other"))).toEqual([]);
+  });
+
+  it("-s without -f leaves the link d/x, and puts nothing beyond it", () => {
+    entry("link");
+    expect(ln(["-s", at("x"), at("d")]).status).toBe(1);
+    expect(fs.readlinkSync(at("d/x"))).toBe("../other");
+    expect(fs.readdirSync(at("other"))).toEqual([]);
+  });
+
+  it("goes on to the other operands after a refusal", () => {
+    entry("directory");
+    const result = ln(["-sf", at("x"), at("src"), at("d")]);
+    expect(result.status).toBe(1);
+    expect(fs.readdirSync(at("d")).sort()).toEqual(["src", "x"]);
+    expect(fs.readdirSync(at("d/x"))).toEqual([]);
+  });
+
+  it("looks at the destination without making any link", () => {
+    entry("directory");
+    const made: string[] = [];
+    const record = (_: string, name: string) => void made.push(name);
+    expect(ln(["-sf", at("x"), at("d")], { symlinkSync: record, linkSync: record }).status).toBe(1);
+    expect(made).toEqual([]);
+  });
+});
+
 describe.skipIf(process.platform === "win32")("the real CLI", () => {
   const real = (...words: string[]) =>
     spawnSync(process.execPath, ["--import", TSX, SCRIPT, ...words], {
@@ -230,6 +308,30 @@ describe.skipIf(process.platform === "win32")("the real CLI", () => {
     expect([result.stderr, result.status]).toEqual(["ln: target 'cur' is not a directory\n", 1]);
     expect(fs.readlinkSync(at("cur"))).toBe("v1");
     expect(fs.readdirSync(at("v1"))).toEqual([]);
+  }, 40_000);
+
+  it("ln -sf x d refuses to go into the directory d/x", () => {
+    entry("directory");
+    const result = real("-sf", "x", "d");
+    expect([result.stderr, result.status]).toEqual(["ln: d/x: cannot overwrite directory\n", 1]);
+    expect(fs.readdirSync(at("d/x"))).toEqual([]);
+  }, 40_000);
+
+  it("ln -sf ../x d replaces the link d/x", () => {
+    entry("link");
+    const result = real("-sf", "../x", "d");
+    expect([result.stderr, result.status]).toEqual(["", 0]);
+    expect(fs.readlinkSync(at("d/x"))).toBe("../x");
+    expect(fs.readdirSync(at("other"))).toEqual([]);
+  }, 40_000);
+
+  it("ln -sf sub/x refuses to go into the directory x", () => {
+    fs.mkdirSync(at("sub"));
+    fs.writeFileSync(at("sub/x"), "x\n");
+    fs.mkdirSync(at("x"));
+    const result = real("-sf", "sub/x");
+    expect([result.stderr, result.status]).toEqual(["ln: x: cannot overwrite directory\n", 1]);
+    expect(fs.readdirSync(at("x"))).toEqual([]);
   }, 40_000);
 
   it("ln -f src dest replaces an ordinary file", () => {

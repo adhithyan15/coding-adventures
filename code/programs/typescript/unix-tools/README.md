@@ -59,6 +59,14 @@ failure (another device, a full disk, no permission) leaves the old entry as it
 was. A process killed in between leaves the temporary link behind. With `-n`,
 a destination that is a link to a directory is itself replaced.
 
+A directory operand is entered once: `ln -sf x d` makes `d/x`. If `d/x` is
+already a directory, `-f` fails with "cannot overwrite directory"; if it is a
+link to a directory, the link itself is replaced, with or without `-n`. The
+one-operand form (`ln -sf sub/x`) treats `./x` the same way. All as GNU does,
+except that the self-link check below still applies: `ln -sf x d` with `d/x`
+present is refused, since `d/x -> x` would point at itself. Give the target as
+it is read from `d` (`ln -sf ../x d`).
+
 `-f` also never replaces what the link is made from: `ln -f d/g d` and
 `ln -sf d/g d/.` fail with "are the same file" and change nothing.
 
