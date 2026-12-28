@@ -25,3 +25,8 @@ diagnostic.
 The UCI comparison covers one building with artificial masks and is
 exploratory. Host timing and memory are unmeasured. See the [command
 specification](../../../specs/NN-sensor-gap-bench.md) for boundary details.
+
+The local measurement slice adds an injectable paired timing collector.
+`sensor-gap-bench measure uci374 --member FILE` reports that its worker is
+unavailable until a launcher is bound. Installed Linux timing and peak RSS
+remain pending. [Measurement specification](../../../specs/NN-sensor-gap-cost.md)

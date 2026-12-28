@@ -16,6 +16,8 @@ _MAX_INPUT = 16 * 1024 * 1024
 _MAX_OUTPUT = 256 * 1024
 _CHUNK = 64 * 1024
 _USAGE = "sensor-gap-bench: expected synthetic or uci374 --member FILE\n"
+_MEASURE_USAGE = "sensor-gap-bench: expected measure uci374 --member FILE\n"
+_MEASURE_UNAVAILABLE = "sensor-gap-bench: measurement worker unavailable\n"
 _INPUT_ERROR = "sensor-gap-bench: unable to read member\n"
 _COMPARISON_ERROR = "sensor-gap-bench: comparison failed\n"
 _OUTPUT_ERROR = "sensor-gap-bench: unable to write report\n"
@@ -71,9 +73,18 @@ def run(
     write_error: Callable[[str], object],
     synthetic_runner: Callable[[], dict] = run_synthetic,
     uci_runner: Callable[[bytes], dict] = run_uci,
+    measure_runner: Callable[[bytes], dict] | None = None,
 ) -> int:
     """Run one command using only the injected host boundaries."""
     args = tuple(argv)
+    if args[:1] == ("measure",):
+        if len(args) != 4 or args[1:3] != ("uci374", "--member") or not args[3]:
+            return _error(write_error, _MEASURE_USAGE, 2)
+        if measure_runner is None:
+            return _error(write_error, _MEASURE_UNAVAILABLE, 1)
+        args = args[1:]
+        uci_runner = measure_runner
+
     if args == ("synthetic",):
         comparison = synthetic_runner
     elif len(args) == 3 and args[:2] == ("uci374", "--member") and args[2]:

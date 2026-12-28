@@ -16,3 +16,49 @@ def test_measure_without_worker_fails_before_acquiring_member():
     )
     assert status == 1
     assert messages == ["sensor-gap-bench: measurement worker unavailable\n"]
+
+
+def test_measure_with_injected_worker_reads_one_member_and_calls_it_once():
+    from contextlib import contextmanager
+    from io import BytesIO
+
+    input_paths, received, stdout, stderr = [], [], [], []
+
+    @contextmanager
+    def open_member(path):
+        input_paths.append(path)
+        yield BytesIO(b"owned fixture")
+
+    def measure(member):
+        received.append(member)
+        return {"kind": "scripted"}
+
+    status = run(
+        ["measure", "uci374", "--member", "chosen-member"],
+        open_member=open_member,
+        write_json=stdout.append,
+        write_error=stderr.append,
+        measure_runner=measure,
+    )
+    assert status == 0
+    assert input_paths == ["chosen-member"]
+    assert received == [b"owned fixture"]
+    assert stdout == [b'{"kind":"scripted"}\n']
+    assert not stderr
+
+
+def test_incomplete_measure_arguments_fail_before_acquiring_input():
+    def unexpected(_):
+        raise AssertionError("invalid measure command touched input/output")
+
+    stderr = []
+    assert (
+        run(
+            ["measure", "uci374", "--member", ""],
+            open_member=unexpected,
+            write_json=unexpected,
+            write_error=stderr.append,
+        )
+        == 2
+    )
+    assert stderr == ["sensor-gap-bench: expected measure uci374 --member FILE\n"]
