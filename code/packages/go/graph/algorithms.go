@@ -65,6 +65,84 @@ func DFS(g *Graph, start string) ([]string, error) {
 	return result, nil
 }
 
+// EulerianTrail returns a walk that consumes each undirected edge once.
+// The boolean distinguishes an edge-free successful empty walk from failure.
+// A loop has two degree incidences but only one traversable edge identity.
+func EulerianTrail(g *Graph) ([]string, bool) {
+	edges := g.Edges()
+	if len(edges) == 0 {
+		return []string{}, true
+	}
+	incidence := make(map[string][]string, g.Size())
+	degree := make(map[string]int, g.Size())
+	for _, edge := range edges {
+		left, right := canonicalEndpoints(edge.Left, edge.Right)
+		incidence[left] = append(incidence[left], right)
+		if left == right {
+			degree[left] += 2
+		} else {
+			incidence[right] = append(incidence[right], left)
+			degree[left]++
+			degree[right]++
+		}
+	}
+	// Compare every non-isolated start, sort odd candidates, and sort each
+	// incidence list: matrix Nodes preserves insertion order, but the chosen
+	// start and next edge must not depend on it or on edge-weight ordering.
+	nodes := g.Nodes()
+	start := ""
+	haveStart := false
+	odds := make([]string, 0, 2)
+	for _, node := range nodes {
+		if degree[node] == 0 {
+			continue
+		}
+		if !haveStart || node < start {
+			start = node
+			haveStart = true
+		}
+		if degree[node]%2 != 0 {
+			odds = append(odds, node)
+		}
+		sort.Strings(incidence[node])
+	}
+	sort.Strings(odds)
+	if len(odds) != 0 && len(odds) != 2 {
+		return nil, false
+	}
+	if len(odds) == 2 {
+		start = odds[0]
+	}
+	used := make(map[edgeIdentity]bool, len(edges))
+	cursor := make(map[string]int, len(incidence))
+	stack := []string{start}
+	reverse := make([]string, 0, len(edges)+1)
+	for len(stack) > 0 {
+		node := stack[len(stack)-1]
+		neighbors := incidence[node]
+		for cursor[node] < len(neighbors) && used[edgeKey(node, neighbors[cursor[node]])] {
+			cursor[node]++
+		}
+		if cursor[node] == len(neighbors) {
+			reverse = append(reverse, node)
+			stack = stack[:len(stack)-1]
+			continue
+		}
+		next := neighbors[cursor[node]]
+		cursor[node]++
+		used[edgeKey(node, next)] = true
+		stack = append(stack, next)
+	}
+	// An Eulerian component can coexist with an edge-bearing component.
+	if len(reverse) != len(edges)+1 {
+		return nil, false
+	}
+	for i, j := 0, len(reverse)-1; i < j; i, j = i+1, j-1 {
+		reverse[i], reverse[j] = reverse[j], reverse[i]
+	}
+	return reverse, true
+}
+
 func IsConnected(g *Graph) bool {
 	nodes := g.Nodes()
 	if len(nodes) == 0 {
@@ -234,7 +312,6 @@ func Bridges(g *Graph) []WeightedEdge {
 	})
 	return bridges
 }
-
 
 func HasCycle(g *Graph) bool {
 	visited := map[string]bool{}
