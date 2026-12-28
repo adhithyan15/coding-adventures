@@ -2664,6 +2664,22 @@ Readings taken where VER04y 7 is silent, all the conservative choice:
 * The VER04y 7.1 `iface` line and the Warrant labels of 7.5 belong to slice 6b; this slice adds only
   the labels `LABEL_REFINE_SYSTEM` and `LABEL_INIT_SYSTEM`, and `warrant:<hex64>` system ids.
 
+**As built (slice 6b, #21622).** This replaces the statements above that a reset-free claim with
+`Inv` conjuncts is refused, and that the Warrant labels are not yet present.
+
+* A reset-free claim with `Inv` conjuncts has rows `<id>/inv/base` (for all `s` with `I.init(s)`,
+  `Inv(s)`) and `<id>/inv/step` (for all `s, i` with `Inv(s)`, `Inv(step(s, i))`), method
+  `induction`, `k 1`, label `LABEL_INDUCTION_SYSTEM`. The `refine` row cites `init`, `inv/base`,
+  `inv/step`, in that order; the audit binds all of them to it. A claim with no `Inv` writes
+  `inv=none` in `iface`. The premise is still never assumed without its rows. Netlist claims and
+  every committed receipt are unchanged (their invariants are still `induct`'s).
+* `TransitionSystem::description` adds `impl=`, `spec=`, `layout=`, `shared=` (names joined by `+`)
+  to `iface`, and the `refine` row then carries `label_warrant` (VER04y 7.5).
+* A refuted obligation of a reset-free system is narrowed to the first conjunct that fails alone,
+  in the order (a), (b), (b'), (c), (d), (e). Netlist counterexamples are unchanged.
+* Still open: the `init` kind (and the reset-free invariant rows) in `ca-assurance-report` and
+  `ingot4-proofs`. No Warrant receipt is read by either yet, so this is not part of #21622.
+
 ### 14.8 The flattener output check (slice A4, #22227)
 
 `tcb.hnl.from-netlist-correct` stays assumed. Slice A4 adds evidence at rung **tested** and one external vote.

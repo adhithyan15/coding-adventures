@@ -1036,6 +1036,42 @@ extends to these strings). A small machine whose total input is at most 16 bits
 may *also* be enumerated against the evaluator (VER04w 13); that result is
 `exhaustive` and is reported next to, never instead of, the SAT row.
 
+**As built (slice 6b, `warrant-machine`).** Where this differs from 7.1 to 7.5 and 9, this note
+is what the code does.
+
+1. **Signature.** `discharge(file, checked, claim, document_sha, limits)`: a parsed file does not
+   carry its bytes, and the rows name their digest. `discharge_document(bytes, claim, limits)` does
+   both. `DischargeLimits` is `{ hw, blast, max_free_bits }`.
+2. **Receipt.** A header (`warrant-machine-receipt 1`, `chip <stem>`, `document warrant:<sha>`, the
+   budgets, `assumes <ids>`), then the rows of every claim in claim-name order. No certificate is
+   stored, so `check` re-derives each one and runs `drat-check` on it. The `iface` parts are
+   `hw-proof`'s (`K=`, `boundary=`, `bonly=`, `inv=`, `abs=`, ... `impl=`, `spec=`, `layout=`,
+   `shared=`), with `shared` names joined by `+`; labels are written with `_` for spaces, as every
+   `hw-proof` row is.
+3. **Invariant rows** come from `hw-proof` itself (VER18 14.7, "As built (slice 6b)").
+4. **Which part failed.** The first conjunct that fails alone is reported, in the order (a), (b),
+   (b'), (c), (d), (e). The counterexample is the solver's: for the dropped-carry edit of 6.4 it
+   need not be `acc = 3, b = 1, cy = 0`.
+5. **Controls.** The `Sabotaged` backends (moved into `warrant_bitblast::sabotage`) are tried first.
+   Then **graph edits**, which 7.4 does not name: `I.init` freed, each next-state bit inverted, each
+   output bit inverted (at most 64 of each). Without them a wiring-only machine, or an `inv/base`
+   row whose `init` uses no mutable primitive, has no control and every such claim would be W0820.
+   A row's control is therefore not always a `Sabotaged` one. The per-conjunct flips of `A.init` and
+   `A.inv` are not run one by one: the flip of the whole predicate being SAT implies each conjunct
+   is reachable. A conjunct that is a tautology of the `inv` leaves no candidate and is W0820.
+6. **Codes.** `HW01`, `HW05` are W0819; `HW06`, `HW07` are W0820, except a control whose model does
+   not replay, or also fails unsabotaged, which is a disagreement and W0821; `HW04` and engine
+   faults are W0821. W0812 and W0813 pass through from the blaster and name the model.
+7. **Sizes.** One step's input bits (each machine) and `state + K x inputs` are checked before any
+   lowering; over either is W0813. The defaults of section 9 apply, `K <= 4` unless raised.
+   The 1024-leaf ceiling covers intermediates: a `step` that builds a larger aggregate from a
+   legal state is **W0812**, naming the model.
+8. **Second witness.** The evaluator is `hw-proof`'s replay engine, and a confirmed counterexample
+   is then re-evaluated from the document's models alone. `discharge_with` takes a wrapper for that
+   engine, so a test can offer a disagreeing one; a wrapper can only make a discharge fail.
+9. **Not built.** The optional exhaustive enumeration of 7.5 is not reported. The `DocumentStore`
+   interface is written by hand, not generated from `required_capabilities.json`.
+
 ### 7.6 What is trusted
 
 `checked` rests on, and the receipt lists, these assumption ids (VER18 9):
