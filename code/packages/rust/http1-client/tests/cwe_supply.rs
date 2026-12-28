@@ -168,15 +168,11 @@ fn shipped(manifest: &str) -> BTreeMap<String, Option<String>> {
 }
 
 /// `base` followed by the `path =` of a manifest, with `.` and `..` resolved.
-///
-/// A manifest may be written with `/` or, on Windows, with `\`. Both are read
-/// as separators here, so that one manifest names one directory on every host.
-/// (In a `"` string TOML doubles the backslash; `..\\low` becomes `..//low`,
-/// and a repeated separator means nothing to `Path`.) An absolute `path`
-/// replaces `base`, as it does for Cargo.
+/// An absolute `path` replaces `base`, as it does for Cargo. `path` is never
+/// one that holds a backslash: `closure` reports those instead.
 fn join(base: &Path, path: &str) -> PathBuf {
     let mut out = base.to_path_buf();
-    for part in Path::new(&path.replace('\\', "/")).components() {
+    for part in Path::new(path).components() {
         match part {
             Component::CurDir => {}
             Component::ParentDir => {
@@ -204,6 +200,19 @@ const UNREAD: &str = "(Cargo.toml not read)";
 ///
 /// A manifest that cannot be read hides whatever it depends on, so it is
 /// reported beside the foreign dependencies and the answer cannot pass.
+///
+/// So is a `path =` with a backslash anywhere in its text, which is not
+/// followed. The walker would have to guess what it names, and a wrong guess
+/// walks one directory while Cargo builds another:
+///
+/// | written       | Cargo on Unix reads          | Cargo on Windows reads |
+/// |---------------|------------------------------|------------------------|
+/// | `'..\low'`    | a directory named `..\low`   | `../low`               |
+/// | `"..\\low"`   | the same (`\\` is one `\`)    | `../low`               |
+/// | `".\u002e/x"` | `../x` (`\u002e` is a `.`)    | `../x`                 |
+///
+/// The walker does not decode TOML escapes, and every escape begins with a
+/// backslash, so one rule covers both hazards. `/` means the same everywhere.
 fn closure(root: &Path, read: &dyn Fn(&Path) -> io::Result<String>) -> Closure {
     let mut seen = BTreeSet::new();
     let mut foreign = Vec::new();
@@ -223,6 +232,11 @@ fn closure(root: &Path, read: &dyn Fn(&Path) -> io::Result<String>) -> Closure {
         };
         for (name, path) in shipped(&manifest) {
             match path {
+                // `path` is the manifest's own text, quotes removed.
+                Some(path) if path.contains('\\') => {
+                    let finding = format!("(path with a backslash: {name})");
+                    foreign.push((directory.clone(), finding));
+                }
                 Some(path) => next.push(join(&directory, &path)),
                 None => foreign.push((directory.clone(), name)),
             }
@@ -375,20 +389,44 @@ fn cwe_1104_crlf_manifests_read_like_lf_ones() {
     assert_eq!(names(&found.seen), ["low", "top"]);
 }
 
-/// `path = "..\\low"` and `path = '..\low'` are the directory `../low`.
+/// A `path =` with a backslash is a finding in every table form, and is not
+/// followed, even when a crate sits where one reading of it leads.
 #[test]
-fn cwe_1104_backslash_separators_name_the_same_directory() {
-    const LOW: &str = "[dependencies]\nlibc = \"0.2\"\n";
+fn cwe_1104_control_a_path_with_a_backslash_is_reported() {
+    const LOW: &str = "[dependencies]\nleaf = { path = \"../leaf\" }\n";
+    for path in [r#""..\\low""#, r"'..\low'", r#"".\\..\\low""#] {
+        for form in [
+            format!("[dependencies]\nlow = {{ path = {path} }}\n"),
+            format!("[dependencies.low]\npath = {path}\n"),
+            format!("[dependencies]\nlow.path = {path}\n"),
+        ] {
+            let found = fixture(&[("top", &form), ("low", LOW), ("leaf", "")]);
+            assert_eq!(
+                found.foreign,
+                only("top", "(path with a backslash: low)"),
+                "{form}"
+            );
+            assert_eq!(names(&found.seen), ["top"], "{form}");
+        }
+    }
+}
+
+/// A TOML escape can spell a directory the raw text does not: `".\u002e/low"`
+/// is `../low` to Cargo. It is reported, not read as written.
+#[test]
+fn cwe_1104_control_an_escaped_path_is_reported() {
     for path in [
-        r#""../low""#,
-        r#""..\\low""#,
-        r"'..\low'",
-        r#"".\\..\\low""#,
+        r#"".\u002e/low""#,
+        r#""..\u002Flow""#,
+        r#"".\U0000002e/low""#,
     ] {
         let top = format!("[dependencies]\nlow = {{ path = {path} }}\n");
-        let found = fixture(&[("top", &top), ("low", LOW)]);
-        assert_eq!(found.foreign, only("low", "libc"), "{path}");
-        assert_eq!(names(&found.seen), ["low", "top"], "{path}");
+        let found = fixture(&[("top", &top), ("low", "")]);
+        assert_eq!(
+            found.foreign,
+            only("top", "(path with a backslash: low)"),
+            "{path}"
+        );
     }
 }
 

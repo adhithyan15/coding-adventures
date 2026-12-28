@@ -15,9 +15,15 @@ the same messages.
 The real failure was a path cut at `/`, which on Windows removes the whole of
 `CARGO_MANIFEST_DIR` at the first `..`.
 
+The first repair also read a `\` in a manifest's `path =` as `/`. That is true
+of Cargo only on Windows. On Unix `..\low` names a directory, so the guard
+walked `../low` while Cargo built something else, and passed.
+
 ### What to do differently
 
 - Read the `test <name> ... ok|FAILED` line and the `failures:` list before
   treating a `panicked at` line as a failure.
 - Before explaining a CI-only failure, run the same command locally and compare
   the output.
+- Do not normalise input in a security check unless the tool it models does the
+  same on every platform. Refuse what you cannot read the way that tool does.
