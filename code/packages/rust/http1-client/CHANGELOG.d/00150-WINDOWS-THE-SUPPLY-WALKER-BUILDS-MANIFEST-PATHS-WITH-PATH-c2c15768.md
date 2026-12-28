@@ -14,6 +14,8 @@
     `build_dependencies` covering for `build-dependencies`.
   - A `path` beside `workspace = true` was followed, though Cargo ignores it
     and takes the workspace root's definition. It is now reported.
+  - `patch` and `replace` tables were skipped, though either can redirect a
+    `path` that is followed. They are now reported.
   - A manifest the walker cannot read was a panic. It is now a finding that
     names the directory, so the test still fails.
 

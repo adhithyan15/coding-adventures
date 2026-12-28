@@ -32,6 +32,7 @@ walked `../low` while Cargo built something else, and passed.
   skipping unrecognised lines were each a guess, and each let the check pass
   over a dependency. Compare with `cargo metadata` on the awkward spelling.
   Ask too which keys make Cargo ignore another: `workspace = true` overrides
-  a `path` beside it.
+  a `path` beside it, and which other tables redirect one: `[patch]` and
+  `[replace]` are not dependency tables, so the reader skipped them.
 - A guard's control must be caught by that guard alone. The multi-line-string
   fixtures also tripped other refusals, so removing the guard failed nothing.

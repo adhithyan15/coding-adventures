@@ -22,7 +22,9 @@
 //! * a `path` with no `git` or `workspace` beside it. With `workspace = true`
 //!   Cargo takes the definition from the workspace root, which may name a
 //!   registry, and ignores the `path`. Such a `path` is not followed, and the
-//!   dependency is reported.
+//!   dependency is reported;
+//! * no `patch` or `replace` table. Either can send a `path`, followed here,
+//!   somewhere else, so it is reported.
 //!
 //! TOML escapes are not decoded anywhere a name or a path is read, which is why
 //! a backslash is refused there. Values the walk does not use (descriptions,
@@ -31,8 +33,9 @@
 //! In places the reader is looser than TOML: `trim` takes any Unicode space,
 //! and a bare CR, control characters and duplicate keys pass. It relies on
 //! Cargo rejecting those manifests, so that the build fails before this test
-//! can pass. Outside the model altogether are what `.cargo/config.toml` can
-//! change (`paths`, `[source]` replacement) and `path-bases`.
+//! can pass. Outside the model altogether: the workspace root manifest, which
+//! is never read; what `.cargo/config.toml` can change (`[patch]`, `paths`,
+//! `[source]` replacement); and `path-bases`.
 //!
 //! A shipped dependency it cannot place on disk is reported. The walker is
 //! handed the way to read a manifest, so that its own controls run on
@@ -206,6 +209,12 @@ fn entries(manifest: &str) -> Vec<(Vec<String>, String)> {
 fn shipped(manifest: &str) -> Vec<(String, Option<String>)> {
     let mut found: BTreeMap<(Vec<String>, String), (Option<String>, bool)> = BTreeMap::new();
     for (full, value) in entries(manifest) {
+        // `[patch."file:///.."]` can redirect a `path` dependency.
+        if let Some(table @ ("patch" | "replace")) = full.first().map(String::as_str) {
+            let finding = format!("({table} table)");
+            found.entry((Vec::new(), finding)).or_default();
+            continue;
+        }
         let targeted = full.first().is_some_and(|part| part == "target");
         // `target = { .. }`, and the like, would hide whole tables.
         if targeted && full.len() < 3 && !value.is_empty() {
@@ -682,5 +691,53 @@ fn cwe_1104_control_a_path_beside_workspace_is_not_followed() {
         let found = walk_top(top);
         assert_eq!(found.foreign, only("top", "low"), "{top}");
         assert_eq!(names(&found.seen), ["top"], "{top}");
+    }
+}
+
+/// A `patch` or `replace` table can swap the directory the walk follows for
+/// one it never looks at. Here Cargo, with `top` as its own workspace root,
+/// builds `real` where the dependency table says `decoy`.
+#[test]
+fn cwe_1104_control_a_patch_or_replace_table_is_reported() {
+    const TOP: &str = "[package]\nname = \"top\"\n\n\
+                       [dependencies]\nlow = { path = \"../decoy\" }\n";
+    const PATCH: &str = "(patch table)";
+    for (table, finding) in [
+        (
+            "[patch.\"file:///w/decoy\"]\nlow = { path = \"../real\" }\n",
+            PATCH,
+        ),
+        ("[patch.crates-io.low]\npath = \"../real\"\n", PATCH),
+        (
+            "[replace]\n\"low:0.1.0\" = { path = \"../real\" }\n",
+            "(replace table)",
+        ),
+        (
+            "[replace.\"low:0.1.0\"]\npath = \"../real\"\n",
+            "(replace table)",
+        ),
+    ] {
+        let top = format!("{TOP}{table}");
+        let found = fixture(&[("top", &top), ("decoy", "")]);
+        assert_eq!(found.foreign, only("top", finding), "{table}");
+    }
+    // Dotted and inline spellings stand before the first table.
+    for (first, finding) in [
+        (
+            "patch.\"file:///w/decoy\".low = { path = \"../real\" }\n",
+            PATCH,
+        ),
+        (
+            "patch = { crates-io = { low = { path = \"../real\" } } }\n",
+            PATCH,
+        ),
+        (
+            "replace.\"low:0.1.0\".path = \"../real\"\n",
+            "(replace table)",
+        ),
+    ] {
+        let top = format!("{first}{TOP}");
+        let found = fixture(&[("top", &top), ("decoy", "")]);
+        assert_eq!(found.foreign, only("top", finding), "{first}");
     }
 }
