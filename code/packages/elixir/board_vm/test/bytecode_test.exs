@@ -182,6 +182,14 @@ defmodule CodingAdventures.BoardVm.BytecodeTest do
       assert check(<<0x21, 0x00>>, flags: 0b100) == :ok
     end
 
+    test "stack depth on every path, not in text order" do
+      # PUSH_TRUE; JUMP -3: each lap would push one more, though the text
+      # never goes deeper than one.
+      assert check(<<0x11, 0x30, 0xFD>>, max_stack: 1) == {:error, {:stack_depth_mismatch, 0}}
+      # JUMP +1 over PUSH_TRUE to a DROP that would pop an empty stack.
+      assert check(<<0x30, 0x01, 0x11, 0x21>>) == {:error, {:stack_depth_mismatch, 3}}
+    end
+
     test "locals, capabilities and the constant pool" do
       assert check(<<0x24, 8>>) == {:error, {:local_out_of_range, 0}}
       # 0x20 is a network capability: known to Rust, not on this board.

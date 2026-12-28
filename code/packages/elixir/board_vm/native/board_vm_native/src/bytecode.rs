@@ -236,6 +236,10 @@ pub unsafe fn validate_error_term(env: ErlNifEnv, error: ValidateError) -> ERL_N
         ValidateError::ByteBufferTooLarge(ip) => at("byte_buffer_too_large", ip),
         ValidateError::UnsupportedCapability(id) => at("unsupported_capability", id as usize),
         ValidateError::LocalOutOfRange(ip) => at("local_out_of_range", ip),
+        // Two paths reach this instruction with different stack depths
+        // (BVM02, "Stack depth on every path"): a loop that grows the stack
+        // each lap, or a jump over a push.
+        ValidateError::StackDepthMismatch(ip) => at("stack_depth_mismatch", ip),
     }
 }
 

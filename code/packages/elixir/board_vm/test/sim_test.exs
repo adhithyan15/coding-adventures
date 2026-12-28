@@ -136,15 +136,26 @@ defmodule CodingAdventures.BoardVm.SimTest do
     end
 
     test "a background run that faults reports the fault at the next poll" do
-      # Validates (one pass, straight line) but underflows on the second
-      # trip round the loop: push, drop, jump back to the drop.
-      code = <<0x12, 116, 0x21, 0x30, 0xFD>>
-      module = <<"BVM1", 1, 0, 3, 0, byte_size(code)>> <> code <> <<0>>
+      # Admitted (the stack depth agrees on every path) but adds a boolean
+      # to a number: a fault only running finds. The one-instruction first
+      # slice leaves the fault for poll/2.
+      {:ok, module} = Asm.assemble([{:push_u8, 1}, :push_true, :add_u32, :halt], max_stack: 2)
       sim = Sim.new()
       s = upload(sim, module)
       {{:ok, %{status: :running}}, _, _} = talk(sim, s, {:run, 1, 0x05, 1, 0}, :run_report)
-      # The runtime's own fault kind and the offset of the DROP.
-      assert poll_until_done(sim) == {:error, {:runtime, :stack_underflow, 2}}
+      # The runtime's own fault kind and the offset of the ADD.
+      assert poll_until_done(sim) == {:error, {:runtime, :type_mismatch, 3}}
+    end
+
+    test "a program whose stack depth differs between paths is refused before it runs" do
+      # Each lap pushes one more; before admission checked every path, this
+      # was a runtime stack overflow.
+      assert Asm.assemble([{:label, :top}, {:push_u8, 1}, {:jump, :top}], max_stack: 32) ==
+               {:error, {:validate, {:stack_depth_mismatch, 0}}}
+
+      # The second lap drops from an empty stack; before, a runtime underflow.
+      assert Asm.assemble([{:push_u8, 1}, {:label, :l}, :drop, {:jump, :l}], max_stack: 32) ==
+               {:error, {:validate, {:stack_depth_mismatch, 2}}}
     end
 
     # Foreground (RUN_REPORT or ERROR frame) and background (poll) are two
@@ -162,11 +173,9 @@ defmodule CodingAdventures.BoardVm.SimTest do
       {[{:push_u8, 2}, {:push_u8, 1}, {:call_u8, 0x01}, :return_top], {:returns, [handle: 256]}},
       {[:halt], {:returns, []}},
       {[:push_true, {:push_u8, 1}, :add_u32, :halt], {:fault, :type_mismatch}},
-      {[{:label, :top}, {:push_u8, 1}, {:jump, :top}], {:fault, :stack_overflow}},
       {[{:push_u8, 9}, :push_true, {:call_u8, 0x02}, :halt], {:fault, :type_mismatch}},
       # 9 is not a GPIO mode: the runtime sees the wrong type, not a mode.
-      {[{:push_u8, 2}, {:push_u8, 9}, {:call_u8, 0x01}, :halt], {:fault, :type_mismatch}},
-      {[{:push_u8, 1}, {:label, :l}, :drop, {:jump, :l}], {:fault, :stack_underflow}}
+      {[{:push_u8, 2}, {:push_u8, 9}, {:call_u8, 0x01}, :halt], {:fault, :type_mismatch}}
     ]
 
     test "foreground and background runs agree on returns and fault offsets" do

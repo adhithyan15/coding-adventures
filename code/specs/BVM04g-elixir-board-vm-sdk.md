@@ -220,6 +220,7 @@ returns has passed the checks a board applies before running it.
 `Asm.validate/3` and `Asm.disassemble/1` expose `validate` and `decode_module`.
 Validation errors are tagged tuples named after the Rust variants
 (`:max_stack_is_zero`, `{:stack_underflow, ip}`,
+`{:stack_depth_mismatch, ip}` (two paths reach `ip` at different depths),
 `{:unsupported_capability, id}`, `{:decode, {:unknown_opcode, b}}`, …). Module
 parse errors are `{:module, reason}` (`:bad_magic`, `:trailing_bytes`, …).
 
