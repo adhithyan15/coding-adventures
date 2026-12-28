@@ -63,9 +63,10 @@ border pixels symmetrically.
 
 ### Colour-correct blending
 
-Bilinear and bicubic sampling decode sRGB bytes to linear light before
-blending, then re-encode.  This avoids the darkening artifact that occurs when
-averaging gamma-compressed values directly.
+Bilinear and bicubic sampling blend premultiplied linear-light color and
+alpha, then return straight RGBA8. Fully transparent source colors contribute
+no coverage. A blended result whose alpha rounds to zero is transparent
+black. Nearest sampling copies the selected RGBA bytes.
 
 ## Enums
 
