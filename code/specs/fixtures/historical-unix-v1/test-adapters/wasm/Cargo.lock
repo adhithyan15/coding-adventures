@@ -16,7 +16,7 @@ version = "0.2.0"
 
 [[package]]
 name = "wasm-module-encoder"
-version = "0.2.13"
+version = "0.2.14"
 dependencies = [
  "wasm-leb128",
  "wasm-types",
@@ -47,7 +47,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-wast-parser"
-version = "0.1.109"
+version = "0.1.110"
 dependencies = [
  "wasm-leb128",
  "wasm-module-parser",

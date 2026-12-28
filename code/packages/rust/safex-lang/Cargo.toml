@@ -1,0 +1,29 @@
+[package]
+name = "safex-lang"
+version = "0.1.0"
+edition = "2021"
+description = "SafeX source front end (SAFEX20): the readable pattern language, parsed by the shared grammar toolchain, checked, lowered to the safex-vm IR and explained in plain English. No host I/O."
+license = "MIT"
+repository = "https://github.com/adhithyan15/coding-adventures"
+readme = "README.md"
+keywords = ["safex", "regex", "pattern", "parser", "redos"]
+categories = ["parsing", "text-processing"]
+
+[dependencies]
+grammar-tools = { path = "../grammar-tools" }
+lexer = { path = "../lexer" }
+parser = { path = "../parser" }
+safex-vm = { path = "../safex-vm" }
+coding_adventures_sha256 = { path = "../sha256" }
+
+[features]
+# `observe` reports what the front end did with a source, for the fuzz tests.
+# Only the crate's own dev-dependency on itself turns it on, so it is on for
+# the tests and the examples.
+observe = []
+
+[dev-dependencies]
+safex-lang = { path = ".", features = ["observe"] }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+regex-syntax = "0.8"
+serde_json = "1.0"

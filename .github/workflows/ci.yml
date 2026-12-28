@@ -202,6 +202,9 @@ jobs:
       run_unicode17_dart_conformance: ${{ steps.detect.outputs.run_unicode17_dart_conformance }}
       run_contracts_adj_stdlib: ${{ steps.detect.outputs.run_contracts_adj_stdlib }}
       run_contracts_build_tool_conformance: ${{ steps.detect.outputs.run_contracts_build_tool_conformance }}
+      run_contracts_build_tool_java_conformance: ${{ steps.detect.outputs.run_contracts_build_tool_java_conformance }}
+      run_contracts_build_tool_kotlin_conformance: ${{ steps.detect.outputs.run_contracts_build_tool_kotlin_conformance }}
+      run_contracts_build_tool_dart_conformance: ${{ steps.detect.outputs.run_contracts_build_tool_dart_conformance }}
       run_contracts_build_tool_source_registry: ${{ steps.detect.outputs.run_contracts_build_tool_source_registry }}
       run_contracts_capability_cage: ${{ steps.detect.outputs.run_contracts_capability_cage }}
       run_ocaml_capability_gate: ${{ steps.detect.outputs.run_ocaml_capability_gate }}
@@ -533,6 +536,9 @@ jobs:
           GO_BUILD_TOOL_NATIVE_RESOLVER_OUTPUT: ${{ steps.detect.outputs.run_go_build_tool_native_resolver }}
           TORCH_EMBEDDING_WARRANT_MODEL_OUTPUT: ${{ steps.detect.outputs.run_torch_embedding_warrant_model }}
           SAFEX_RUST_QUALIFICATION_OUTPUT: ${{ steps.detect.outputs.run_safex_rust_qualification }}
+          BUILD_TOOL_JAVA_OUTPUT: ${{ steps.detect.outputs.run_contracts_build_tool_java_conformance }}
+          BUILD_TOOL_KOTLIN_OUTPUT: ${{ steps.detect.outputs.run_contracts_build_tool_kotlin_conformance }}
+          BUILD_TOOL_DART_OUTPUT: ${{ steps.detect.outputs.run_contracts_build_tool_dart_conformance }}
         run: |
           python3 - <<'PY'
           import json
@@ -596,6 +602,17 @@ jobs:
               f"ci_jobs verdict ({safex_emitted!r} != {safex_expected_output!r})"
             )
             sys.exit(1)
+
+          for gate, variable in (
+            ("contracts-build-tool-java-conformance", "BUILD_TOOL_JAVA_OUTPUT"),
+            ("contracts-build-tool-kotlin-conformance", "BUILD_TOOL_KOTLIN_OUTPUT"),
+            ("contracts-build-tool-dart-conformance", "BUILD_TOOL_DART_OUTPUT"),
+          ):
+            verdict = verdicts.get(gate)
+            emitted = os.environ.get(variable, "")
+            if type(verdict) is not bool or emitted != str(verdict).lower():
+              print(f"::error::build-tool port output {variable} does not match the validated {gate} verdict")
+              sys.exit(1)
 
           required = sorted(gate for gate, needed in verdicts.items() if needed)
           print(f"{len(required)}/{len(expected)} CI gates required by this change.")
@@ -1103,7 +1120,7 @@ jobs:
   consumer-validation:
     name: ADJ and build-tool consumers
     needs: detect
-    if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_build_tool_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_source_registry == 'true'
+    if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_build_tool_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_java_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_kotlin_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_dart_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_source_registry == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -1151,20 +1168,20 @@ jobs:
           toolchain: "1.100.0"
 
       - name: Set up JDK 21 for build-tool conformance
-        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
+        if: needs.detect.outputs.run_contracts_build_tool_java_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_kotlin_conformance == 'true'
         uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: '21'
 
       - name: Set up Gradle for build-tool conformance
-        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
+        if: needs.detect.outputs.run_contracts_build_tool_java_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_kotlin_conformance == 'true'
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: true
 
       - name: Set up Dart for build-tool conformance
-        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
+        if: needs.detect.outputs.run_contracts_build_tool_dart_conformance == 'true'
         uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           sdk: '3.12.2'
@@ -1232,9 +1249,22 @@ jobs:
           python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_linux_oci.py'
           python3 code/scripts/build_tool_conformance.py validate-corpus
           python3 code/scripts/build_tool_conformance_execution.py validate-contract
-          gradle --no-daemon --no-build-cache --max-workers=1 -p code/programs/java/build-tool clean check
-          gradle --no-daemon --no-build-cache --max-workers=1 -Dkotlin.compiler.execution.strategy=in-process -Dkotlin.incremental=false -p code/programs/kotlin/build-tool clean check
-          (cd code/programs/dart/build-tool && dart pub get && dart analyze --fatal-infos && dart test)
+          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_ci_selection.py' -v
+
+      - name: Verify Java build-tool port
+        id: build-tool-java-conformance
+        if: needs.detect.outputs.run_contracts_build_tool_java_conformance == 'true'
+        run: gradle --no-daemon --no-build-cache --max-workers=1 -p code/programs/java/build-tool clean check
+
+      - name: Verify Kotlin build-tool port
+        id: build-tool-kotlin-conformance
+        if: needs.detect.outputs.run_contracts_build_tool_kotlin_conformance == 'true'
+        run: gradle --no-daemon --no-build-cache --max-workers=1 -Dkotlin.compiler.execution.strategy=in-process -Dkotlin.incremental=false -p code/programs/kotlin/build-tool clean check
+
+      - name: Verify Dart build-tool port
+        id: build-tool-dart-conformance
+        if: needs.detect.outputs.run_contracts_build_tool_dart_conformance == 'true'
+        run: (cd code/programs/dart/build-tool && dart pub get && dart analyze --fatal-infos && dart test)
 
       # Content-only PRs (a blog post, a product page) never select the full
       # conformance step above, yet the registry enumerates those files one by
@@ -1262,6 +1292,12 @@ jobs:
           ADJ_RESULT: ${{ steps.adj-stdlib.outcome }}
           CONFORMANCE_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_conformance }}
           CONFORMANCE_RESULT: ${{ steps.build-tool-conformance.outcome }}
+          JAVA_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_java_conformance }}
+          JAVA_RESULT: ${{ steps.build-tool-java-conformance.outcome }}
+          KOTLIN_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_kotlin_conformance }}
+          KOTLIN_RESULT: ${{ steps.build-tool-kotlin-conformance.outcome }}
+          DART_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_dart_conformance }}
+          DART_RESULT: ${{ steps.build-tool-dart-conformance.outcome }}
           SOURCE_REGISTRY_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_source_registry }}
           SOURCE_REGISTRY_RESULT: ${{ steps.build-tool-source-registry.outcome }}
         run: |
@@ -1274,6 +1310,16 @@ jobs:
             true:success|false:skipped) ;;
             *) echo "::error::build-tool conformance outcome does not match its selector (required: $CONFORMANCE_REQUIRED, result: $CONFORMANCE_RESULT)"; exit 1 ;;
           esac
+          for lane in JAVA KOTLIN DART; do
+            required_var="${lane}_REQUIRED"
+            result_var="${lane}_RESULT"
+            required="${!required_var}"
+            result="${!result_var}"
+            case "$required:$result" in
+              true:success|false:skipped) ;;
+              *) echo "::error::${lane,,} build-tool port outcome does not match its selector (required: $required, result: $result)"; exit 1 ;;
+            esac
+          done
           # The registry-only step is skipped when the full conformance step
           # already covers it, so success is required only when it alone ran.
           case "$SOURCE_REGISTRY_REQUIRED:$CONFORMANCE_REQUIRED:$SOURCE_REGISTRY_RESULT" in
@@ -1334,25 +1380,6 @@ jobs:
           go-version: '1.26.1'
           cache-dependency-path: 'code/**/go.sum'
 
-      - name: Set up JDK 21 for native build-tool contract consumers
-        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
-        uses: actions/setup-java@v6
-        with:
-          distribution: 'temurin'
-          java-version: '21'
-
-      - name: Set up Gradle for native build-tool contract consumers
-        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-
-      - name: Set up Dart for native build-tool contract consumers
-        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
-        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
-        with:
-          sdk: '3.12.2'
-
-      # Rust is needed only by the two gated cargo clusters below. Installing it
-      # unconditionally would re-add a chunk of what this split removed.
       - name: Set up Rust for ADJ and capability-cage contracts
         if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_capability_cage == 'true'
         uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
@@ -1526,40 +1553,40 @@ jobs:
           # B06 Phase 0: every tracked Cargo manifest contributes to one exact,
           # monotone inventory. New names fail, and removed names must leave the
           # allowlist in the same change so an old crate cannot silently return.
-          python3 code/scripts/third_party_dependency_policy.py check --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --base-ref origin/main
           # The npm lane applies the same contract to dependencies,
           # devDependencies, peerDependencies and optionalDependencies. Only
           # path edges resolving to tracked in-repository manifests are local.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem npm --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem npm --base-ref origin/main
           # Executable npm acquisition in workflows, build scripts, shell
           # entrypoints and package scripts has its own exact monotone set.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem npm-tools --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem npm-tools --base-ref origin/main
           # Python build, runtime, optional and dependency-group declarations
           # are normalized by distribution name. Only explicit tracked uv
           # path/workspace sources are local.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem python --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem python --base-ref origin/main
           # Ad-hoc pip, pipx and uv tool acquisition in automation and package
           # scripts has a separate exact monotone package-name set.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem python-tools --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem python-tools --base-ref origin/main
           # Ruby Gemfiles and gemspecs are parsed as data, never executed. Only
           # literal path edges whose target gemspec declares the same name are
           # local; every remaining gem name belongs to the monotone inventory.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem ruby --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem ruby --base-ref origin/main
           # Go requirements are local only through a tracked replacement whose
           # target module declares the same path. Executable Go acquisition in
           # automation and go:generate directives is frozen separately.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem go --base-ref origin/main
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem go-tools --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem go --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem go-tools --base-ref origin/main
           # Mix dependencies are local only through tracked path targets with
           # matching app identities. Ad-hoc Mix installers are frozen in their
           # own currently-empty monotone inventory.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem elixir --base-ref origin/main
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem elixir-tools --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem elixir --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem elixir-tools --base-ref origin/main
           # Gradle scripts and version catalogs are parsed as data, never run.
           # Only literal group:name coordinates and plugin ids are accepted;
           # in-repository com.codingadventures coordinates and includeBuild
           # edges are local. B06a: the name set may only shrink.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem maven --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem maven --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_third_party_dependency_policy.py'
           # B06b: the per-manifest ratchet for legacy JavaScript test tooling
           # (vitest, jsdom, @testing-library/*, jest). One shard per manifest
@@ -1595,6 +1622,10 @@ jobs:
           # the pre-disable base (54742e1e276) and justify each interim entry.
           # python3 code/scripts/monkey_patch_policy.py check --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_monkey_patch_policy.py'
+          # No app may ship the Lattice compiler to the browser; stylesheets are
+          # compiled at build time by vite-plugin-lattice.
+          python3 code/scripts/browser_lattice_policy.py --base-ref origin/main
+          python3 -m unittest discover -s code/scripts/tests -p 'test_browser_lattice_policy.py'
           # LANG106 phase 0: Route A (compiler-IR) is frozen. No package may
           # gain a dependency on compiler-ir, ir-optimizer, ir-to-* or a
           # Route-A *-ir-compiler; stale allowlist entries fail; and the
@@ -4803,6 +4834,59 @@ jobs:
             throw 'Tracked root Cargo config identity changed after checkout.'
           }
 
+      # ── D174 lease admission: protect the checkout's .git (Windows) ──
+      #
+      # The D174 package lease (code/scripts/warrant_lease_windows.py, used by
+      # rust/vos-sched-fp-bitmap's BUILD_windows) creates its lock directory
+      # inside the Git common directory, which is this checkout's .git, not the
+      # checkout's parent. Before that it refuses a .git whose DACL lets anyone
+      # but the current user, SYSTEM or Administrators delete, rename or rewrite
+      # things in it. Some windows-2025 runners hand the checkout such a grant
+      # by inheritance and others do not, so the build failed by host (#21681).
+      #
+      # So prepare the throwaway runner before the guard runs, on the .git
+      # directory itself and nothing below it:
+      #   - inherited ACEs are removed from .git. The icacls call has no /T, so
+      #     it is not recursive: existing children keep their ACLs, and the lease
+      #     checks only the top directory.
+      #   - explicit full control is set for the three trusted SIDs (the current
+      #     user, SYSTEM and Administrators), replacing any explicit entries those
+      #     three already had.
+      #   - no other principal gains access. Explicit entries held by anyone else
+      #     are left in place, and the lease policy is unchanged and still checks
+      #     the result, so an explicit grant to anyone else is still refused.
+      #
+      # lessons.d/windows-security-fixtures-must-create-metadata-parents-with-
+      # the-required-acl.md (VOS-D196) forbids repairing inherited permissions
+      # after creation. That rule is for test fixtures, which must create their
+      # own directory correctly. Here actions/checkout creates .git, and this
+      # configures the CI host; no test or product code repairs its own ACL.
+      #
+      # The "before" listing is the evidence for which principal held the grant.
+      - name: Protect the Git directory ACL for the D174 lease (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $git = Join-Path $env:GITHUB_WORKSPACE '.git'
+          if (Test-Path -LiteralPath $git -PathType Leaf) {
+            # A linked worktree: .git is a pointer file, so ask Git where the common directory is.
+            $common = [string](& git -C $env:GITHUB_WORKSPACE rev-parse --git-common-dir)
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the Git common directory.' }
+            $git = [IO.Path]::GetFullPath($common, $env:GITHUB_WORKSPACE)
+          }
+          if (-not (Test-Path -LiteralPath $git -PathType Container)) {
+            throw "The Git common directory is not a directory: $git"
+          }
+          $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          Write-Host 'icacls before:'
+          & icacls $git
+          if ($LASTEXITCODE -ne 0) { throw "icacls could not read $git" }
+          & icacls $git /inheritance:r /grant:r "*${sid}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"
+          if ($LASTEXITCODE -ne 0) { throw "icacls could not protect $git" }
+          Write-Host 'icacls after:'
+          & icacls $git
+          if ($LASTEXITCODE -ne 0) { throw "icacls could not read $git" }
+
       # ── Language toolchains (conditional) ───────────────────────
       #
       # Go is always installed — the build tool is written in Go.
@@ -7925,6 +8009,9 @@ jobs:
           CONTRACTS_RESULT: ${{ needs.contracts.result }}
           ADJ_CONSUMER_REQUIRED: ${{ needs.detect.outputs.run_contracts_adj_stdlib }}
           BUILD_TOOL_CONFORMANCE_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_conformance }}
+          BUILD_TOOL_JAVA_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_java_conformance }}
+          BUILD_TOOL_KOTLIN_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_kotlin_conformance }}
+          BUILD_TOOL_DART_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_dart_conformance }}
           BUILD_TOOL_SOURCE_REGISTRY_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_source_registry }}
           CONSUMER_VALIDATION_RESULT: ${{ needs['consumer-validation'].result }}
           NEURAL_FRAMEWORK_REQUIRED: ${{ needs.detect.outputs.run_neural_framework_conformance }}
@@ -8054,13 +8141,31 @@ jobs:
               fail=1
             fi
           fi
-          case "$BUILD_TOOL_SOURCE_REGISTRY_REQUIRED" in
-            true|false) ;;
-            *) echo "::error::source-input registry selector is missing or malformed ($BUILD_TOOL_SOURCE_REGISTRY_REQUIRED)"; fail=1 ;;
-          esac
-          case "$ADJ_CONSUMER_REQUIRED:$BUILD_TOOL_CONFORMANCE_REQUIRED:$BUILD_TOOL_SOURCE_REGISTRY_REQUIRED:$CONSUMER_VALIDATION_RESULT" in
-            true:true:*:success|true:false:*:success|false:true:*:success|false:false:true:success|false:false:false:skipped) ;;
-            *) echo "::error::metadata consumer validation did not match its selectors (ADJ: $ADJ_CONSUMER_REQUIRED, build-tool conformance: $BUILD_TOOL_CONFORMANCE_REQUIRED, source registry: $BUILD_TOOL_SOURCE_REGISTRY_REQUIRED, result: $CONSUMER_VALIDATION_RESULT)"; fail=1 ;;
+          for selector in \
+            "$ADJ_CONSUMER_REQUIRED" \
+            "$BUILD_TOOL_CONFORMANCE_REQUIRED" \
+            "$BUILD_TOOL_JAVA_REQUIRED" \
+            "$BUILD_TOOL_KOTLIN_REQUIRED" \
+            "$BUILD_TOOL_DART_REQUIRED" \
+            "$BUILD_TOOL_SOURCE_REGISTRY_REQUIRED"; do
+            case "$selector" in
+              true|false) ;;
+              *) echo "::error::metadata consumer selector is missing or malformed ($selector)"; fail=1 ;;
+            esac
+          done
+          case "$ADJ_CONSUMER_REQUIRED:$BUILD_TOOL_CONFORMANCE_REQUIRED:$BUILD_TOOL_JAVA_REQUIRED:$BUILD_TOOL_KOTLIN_REQUIRED:$BUILD_TOOL_DART_REQUIRED:$BUILD_TOOL_SOURCE_REGISTRY_REQUIRED" in
+            *true*)
+              if [ "$CONSUMER_VALIDATION_RESULT" != success ]; then
+                echo "::error::metadata consumer validation was selected but did not succeed (result: $CONSUMER_VALIDATION_RESULT)"
+                fail=1
+              fi
+              ;;
+            *)
+              if [ "$CONSUMER_VALIDATION_RESULT" != skipped ]; then
+                echo "::error::metadata consumer validation ran without a selected consumer (result: $CONSUMER_VALIDATION_RESULT)"
+                fail=1
+              fi
+              ;;
           esac
           case "$GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED:$GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT" in
             true:success|false:skipped) ;;

@@ -21,7 +21,8 @@ while still letting us package the same renderer as a desktop app later.
 Creates a browser-first Vite + React app with:
 
 - `src/App.tsx`, `src/main.tsx`, and baseline Lattice styles
-- `src/styles/installLatticeStyles.ts` to transpile `.lattice` in the browser
+- a `vite.config.ts` that compiles `.lattice` to CSS at build time with
+  `vite-plugin-lattice`, so no Lattice compiler reaches the browser
 - `vite.config.ts` with the correct GitHub Pages base path
 - `src/content.ts` (pure page data) with `tests/content.test.ts`, run by Node's
   built-in test runner through `@coding-adventures/test-bootstrap`
