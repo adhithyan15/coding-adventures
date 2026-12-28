@@ -34,17 +34,20 @@ use adj_constraint_solver::{
     check, optimize, solve, FeasibilityOutcome, OptimizeOutcome, SolveOutcome,
 };
 use adj_lang::{
-    compile_with_imports, decide, run_state_machine, FormulaAbstention, ImportLimits,
-    LoweredRangeLookup, LoweredStateMachine, StateMachineOutcome, StateMachineRun, YieldValue,
+    compile_with_imports, run_state_machine, FormulaAbstention, ImportLimits, LoweredRangeLookup,
+    LoweredStateMachine, StateMachineOutcome, StateMachineRun, YieldValue,
 };
-use adj_lang_cli::{contains_var, esc, payload, query_echo, sensitive_input, FsProvider};
+use adj_lang_cli::trace_json::{
+    derivation_tree_json, exact_operand_json, jnum, prov, UNRESOLVED_PROV,
+};
+use adj_lang_cli::{esc, payload, query_echo, query_uses_recall, sensitive_input, FsProvider};
 use logic_core::{atom, compound, var, LogicVar, Term};
 use logic_engine::govern::Standing;
 use logic_engine::{
-    enumerate_all, enumerate_governing, enumerate_governing_within, numeric_exact_magnitude,
-    ContextOrder, DerivationOrigin,
-    DifferentialDecision, Fact, GovernStatus, GovernedResult, KnowledgeBase, LRAggregateResult,
-    LrAggregateWarning, Proof, Provenance, SearchBudget, TrustTier,
+    differential, enumerate_all, enumerate_governing, enumerate_governing_within,
+    numeric_exact_magnitude, ContextOrder, DerivationOrigin, DifferentialDecision, Fact,
+    GovernStatus, GovernedResult, KnowledgeBase, LRAggregateResult, LrAggregateWarning, Proof,
+    SearchBudget,
 };
 
 mod explain;
@@ -61,27 +64,6 @@ const SPEC: &str = r#"{
     {"id": "explain", "long": "explain", "description": "Render a deterministic, human-readable explanation of the reasoning instead of the JSON trail (ADJ-REASON-MATH §E.8). Projection-only: no engine re-run.", "type": "boolean"}
   ]
 }"#;
-
-/// Emit an f64 as a JSON number, or `null` for non-finite (e.g. an infinite
-/// single-hypothesis margin) — JSON has no Infinity.
-fn jnum(x: f64) -> String {
-    if x.is_finite() {
-        format!("{}", x)
-    } else {
-        "null".to_string()
-    }
-}
-
-fn exact_operand_json(name: &str, exact: &Option<logic_engine::compute::ExactRational>) -> String {
-    exact.as_ref().map_or_else(String::new, |value| {
-        format!(
-            ",\"{}_exact\":{{\"num\":\"{}\",\"den\":\"{}\"}}",
-            name,
-            value.numerator(),
-            value.denominator()
-        )
-    })
-}
 
 /// Render a derived value's `"value"` field, **exact-first** (ADJ-EXACT-NUMBERS NX-4).
 ///
@@ -103,198 +85,6 @@ fn value_json(d: &logic_engine::compute::Derived) -> String {
         }
     }
     jnum(d.value)
-}
-
-/// Render a compute derivation tree — **how** a `let`/formula value was
-/// actually calculated, step by arithmetic step.
-///
-/// # Why this matters more than it looks
-///
-/// The engine has always built this tree. It builds one for *every* `let` and
-/// every formula application, and until now it was **discarded at the JSON
-/// boundary**: the CLI printed the final number and its dimension, and the
-/// record of how that number came to be was dropped on the floor. So a reader
-/// could see `bmi = 22.86` and its citation, but could not see that it was
-/// `70 / (1.75 ^ 2)`, nor which observed facts supplied the 70 and the 1.75.
-///
-/// The leaves are the important part. A `Leaf` carries a real `FactId`, so it
-/// resolves to that fact's `source`/`locator`/`trust` — which means **an
-/// arithmetic result is traceable all the way down to bytes**, one operand at a
-/// time. That bridge already existed in the engine; this function is what
-/// finally lets anyone outside the process walk across it.
-///
-/// Node kinds, and what each asserts:
-/// - `leaf`   — asserts a fact (an observed magnitude), so it **quotes**.
-/// - `ref`    — points at another named derived value; its own tree explains it.
-/// - `lit`    — a constant written in the formula; asserts nothing new.
-/// - `op`     — arithmetic over operands; asserts nothing new, and is honest
-///   because its operands are (§E.3: a step that computes over already-cited
-///   inputs quotes nothing — its justification is its operands').
-fn derivation_tree_json(
-    node: &logic_engine::compute::DerivationNode,
-    kb: &KnowledgeBase,
-) -> String {
-    use logic_engine::compute::DerivationNode as D;
-    match node {
-        D::Leaf {
-            slot,
-            value,
-            fact_id,
-        } => {
-            let pv = kb
-                .fact(*fact_id)
-                .map(|f| prov(&f.provenance))
-                .unwrap_or_else(|| UNRESOLVED_PROV.to_string());
-            format!(
-                "{{\"node\":\"leaf\",\"slot\":\"{}\",\"value\":{},{}}}",
-                esc(slot),
-                jnum(*value),
-                pv
-            )
-        }
-        D::DerivedRef { name, value } => format!(
-            "{{\"node\":\"ref\",\"name\":\"{}\",\"value\":{}}}",
-            esc(name),
-            jnum(*value)
-        ),
-        D::Lit { value } => format!("{{\"node\":\"lit\",\"value\":{}}}", jnum(*value)),
-        D::Op {
-            op,
-            operands,
-            result,
-            real,
-        } => {
-            let kids: Vec<String> = operands
-                .iter()
-                .map(|o| derivation_tree_json(o, kb))
-                .collect();
-            // NUM-7: an additive audit companion, present only for a square root of an exact
-            // base. Absent for every other op, including a sqrt whose base had no exact sidecar.
-            let real_json = match real {
-                Some(rc) => format!(
-                    ",\"real\":{{\"precision_bits\":{},\"mode\":\"{}\",\"value\":\"{}\"}}",
-                    rc.value.precision_bits(),
-                    rounding_mode_name(rc.mode),
-                    esc(&rc
-                        .value
-                        .to_decimal_string()
-                        .unwrap_or_else(|| rc.value.to_f64().to_string())),
-                ),
-                None => String::new(),
-            };
-            format!(
-                "{{\"node\":\"op\",\"op\":\"{}\",\"value\":{},\"operands\":[{}]{}}}",
-                esc(op.symbol()),
-                jnum(*result),
-                kids.join(","),
-                real_json
-            )
-        }
-        // A `round_to(x, n)` narrowing (NUM-6a): the audit exposes the precision,
-        // the rounding mode, the rounded `value`, and the operand subtree it
-        // narrowed — so a checker can re-round the operand's exact value under the
-        // recorded mode and confirm the rendering (ADJ-NUMERIC-SUBSTRATE §4.3).
-        D::Round {
-            spec,
-            mode,
-            operand,
-            operand_exact: _,
-            result,
-        } => {
-            // The precision field names the KIND of narrowing: `places` for
-            // `round_to` (decimal places), `sig_figures` for `round_sig`.
-            let precision = match spec {
-                logic_engine::compute::RoundSpec::Places(p) => format!("\"places\":{p}"),
-                logic_engine::compute::RoundSpec::SigFigures(n) => {
-                    format!("\"sig_figures\":{n}")
-                }
-            };
-            format!(
-                "{{\"node\":\"round\",{},\"mode\":\"{}\",\"value\":{},\"operand\":{}}}",
-                precision,
-                rounding_mode_name(*mode),
-                jnum(*result),
-                derivation_tree_json(operand, kb)
-            )
-        }
-        // A `to_scientific(x, figures)` rendering (NUM-6c): the audit exposes the
-        // significant-figure count, the rounding mode, the `rendered` boundary string,
-        // the narrowed numeric `value`, and the operand subtree it narrowed — so a
-        // checker can re-narrow the operand's exact value to `figures` significant
-        // figures and confirm the rendered form (ADJ-NUMERIC-SUBSTRATE §4.3).
-        D::ToScientific {
-            figures,
-            mode,
-            rendered,
-            operand,
-            operand_exact: _,
-            result,
-        } => format!(
-            "{{\"node\":\"to_scientific\",\"figures\":{},\"mode\":\"{}\",\"rendered\":\"{}\",\"value\":{},\"operand\":{}}}",
-            figures,
-            rounding_mode_name(*mode),
-            esc(rendered),
-            jnum(*result),
-            derivation_tree_json(operand, kb)
-        ),
-        // A `to_percent(x, places)` rendering (NUM-6c): the audit exposes the decimal-place
-        // count, the rounding mode, the `rendered` `d.dd%` string, the narrowed numeric
-        // `value` (the fraction the percentage denotes), and the operand subtree — so a
-        // checker can re-scale and re-round the operand's exact value and confirm the
-        // rendered form (ADJ-NUMERIC-SUBSTRATE §4.3).
-        D::ToPercent {
-            places,
-            mode,
-            rendered,
-            operand,
-            operand_exact: _,
-            result,
-        } => format!(
-            "{{\"node\":\"to_percent\",\"places\":{},\"mode\":\"{}\",\"rendered\":\"{}\",\"value\":{},\"operand\":{}}}",
-            places,
-            rounding_mode_name(*mode),
-            esc(rendered),
-            jnum(*result),
-            derivation_tree_json(operand, kb)
-        ),
-        // A `to_currency(x, code, places)` rendering (NUM-6c): the audit exposes the currency
-        // code, the decimal-place count, the rounding mode, the `rendered` `CODE d.dd` string,
-        // the narrowed numeric `value` (the rounded amount), and the operand subtree — so a
-        // checker can re-round the operand's exact value and confirm the rendered form
-        // (ADJ-NUMERIC-SUBSTRATE §4.3).
-        D::ToCurrency {
-            code,
-            places,
-            mode,
-            rendered,
-            operand,
-            operand_exact: _,
-            result,
-        } => format!(
-            "{{\"node\":\"to_currency\",\"code\":\"{}\",\"places\":{},\"mode\":\"{}\",\"rendered\":\"{}\",\"value\":{},\"operand\":{}}}",
-            esc(code),
-            places,
-            rounding_mode_name(*mode),
-            esc(rendered),
-            jnum(*result),
-            derivation_tree_json(operand, kb)
-        ),
-    }
-}
-
-/// The stable JSON spelling of a rounding mode for the audit trail — a checker
-/// keys off these, so they are fixed identifiers, not `Debug`.
-fn rounding_mode_name(mode: logic_engine::RoundingMode) -> &'static str {
-    use logic_engine::RoundingMode as M;
-    match mode {
-        M::Down => "down",
-        M::Up => "up",
-        M::Floor => "floor",
-        M::Ceiling => "ceiling",
-        M::HalfUp => "half_up",
-        M::HalfDown => "half_down",
-        M::HalfEven => "half_even",
-    }
 }
 
 /// Render the `let`-bound derived values as a JSON array, one object per
@@ -356,7 +146,10 @@ fn derived_json(kb: &KnowledgeBase) -> String {
             // value. Previously computed and then dropped here — emitting it is
             // what turns "the engine says 22.86" into "here is the arithmetic,
             // and here is the observed fact behind each operand."
-            let derivation = format!(",\"derivation\":{}", derivation_tree_json(&d.tree, kb));
+            let derivation = format!(
+                ",\"derivation\":{}",
+                derivation_tree_json(&d.tree, Some(kb))
+            );
             format!(
                 "{{\"name\":\"{}\",\"value\":{},\"dim\":\"{}\"{}{}{}{}}}",
                 esc(&d.name),
@@ -436,67 +229,6 @@ fn formula_input_citations_json(ids: &[logic_engine::FactId], kb: &KnowledgeBase
         .collect::<Vec<_>>();
     format!("[{}]", inputs.join(","))
 }
-
-fn trust(t: &TrustTier) -> &'static str {
-    match t {
-        TrustTier::Consensus => "consensus",
-        TrustTier::Authoritative => "authoritative",
-        TrustTier::Empirical => "empirical",
-        TrustTier::Inferred => "inferred",
-        TrustTier::Unattributed => "unattributed",
-    }
-}
-
-/// The `"source"/"locator"/"trust"/"corroborations"` fields of a clause's
-/// provenance. `corroborations` (ADJ-A9) is an array of co-equal citations for
-/// the same fact — empty in the common single-citation case.
-fn prov(p: &Provenance) -> String {
-    let loc = match &p.locator {
-        Some(l) => format!("\"{}\"", esc(l)),
-        None => "null".to_string(),
-    };
-    let corro = p
-        .corroborations
-        .iter()
-        .map(|c| {
-            format!(
-                "{{\"source\":\"{}\",\"locator\":\"{}\"}}",
-                esc(&c.source),
-                esc(&c.locator)
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(",");
-    // #14979: the pinned verbatim span rides with its citation — omitted
-    // entirely when the clause carries none, so quoteless output stays
-    // byte-for-byte unchanged.
-    let quote = match (p.quote.text(), p.quote.byte_offset()) {
-        (Some(text), Some(at)) => {
-            format!(
-                ",\"quote\":{{\"text\":\"{}\",\"byte_offset\":{at}}}",
-                esc(text)
-            )
-        }
-        (Some(text), None) => format!(",\"quote\":{{\"text\":\"{}\"}}", esc(text)),
-        (None, _) => String::new(),
-    };
-    let snapshot = match &p.snapshot {
-        Some(h) => format!(",\"snapshot\":\"{}\"", h.as_hex()),
-        None => String::new(),
-    };
-    format!(
-        "\"source\":\"{}\",\"locator\":{},\"trust\":\"{}\",\"corroborations\":[{corro}]{quote}{snapshot}",
-        esc(&p.source),
-        loc,
-        trust(&p.trust_tier),
-    )
-}
-
-/// The provenance rendered for a step whose clause could not be resolved in the
-/// KB. This should not happen — a step names a clause the engine just used —
-/// but if it ever does, the trail must say "unattributed", never invent one.
-const UNRESOLVED_PROV: &str =
-    "\"source\":\"\",\"locator\":null,\"trust\":\"unattributed\",\"corroborations\":[]";
 
 /// Render one proof as an **ordered, addressed, self-contained** list of
 /// reasoning steps — the `ReasoningTrace` of `ADJ-REASON-MATH.md` §E.
@@ -657,7 +389,7 @@ fn trace_steps_json(proof: &Proof, kb: &KnowledgeBase) -> String {
             "\"step\":{},\"depth\":{},\"goal\":\"{}\"",
             i,
             st.depth,
-            esc(&format!("{}", st.goal))
+            query_echo(&format!("{}", st.goal))
         );
         let body = match &st.origin {
             // ---- Deduction -------------------------------------------------
@@ -683,7 +415,7 @@ fn trace_steps_json(proof: &Proof, kb: &KnowledgeBase) -> String {
             DerivationOrigin::FromNegation { goal } => {
                 format!(
                     "\"kind\":\"negation\",{head},\"absent_goal\":\"{}\",\"justification\":\"no proof exists for the negated goal\"",
-                    esc(&format!("{goal}"))
+                    query_echo(&format!("{goal}"))
                 )
             }
             // ---- Probability (likelihood-ratio aggregation) ----------------
@@ -1066,35 +798,34 @@ fn main() -> ExitCode {
     ) {
         Ok(l) => l,
         Err(e) => {
-            println!("{{\"error\":\"{}\"}}", esc(&format!("{:?}", e)));
+            println!("{{\"error\":\"{}\"}}", query_echo(&format!("{e:?}")));
             return ExitCode::from(1);
         }
     };
 
-    // Partition the queries (MYCIN-2026 REL-3). A query containing a `$variable`
-    // is a RELATIONAL RECALL binding query — resolved by SLD enumeration to a
-    // `"recall"` section (bindings + the citing edge's provenance). A ground
-    // hypothesis query flows to the differential as before. We snapshot all query
-    // strings first (so the `"queries"` echo lists every query), then route the
-    // binding queries out of `lowered.queries` so `decide` only sees hypotheses.
+    // Keep every query in its source order for the echo. A dictionary relation
+    // can ask for a proof of fixed arguments as well as bindings for variables.
     let all_query_strs: Vec<String> = lowered
         .queries
         .iter()
         .map(|q| format!("\"{}\"", esc(&format!("{}", q))))
         .collect();
-    let binding_queries: Vec<Term> = lowered
-        .queries
-        .iter()
-        .filter(|q| contains_var(q))
-        .cloned()
-        .collect();
-    lowered.queries.retain(|q| !contains_var(q));
+    let mut recall_queries = Vec::new();
+    let mut hypotheses = Vec::new();
+    for (index, query) in lowered.queries.iter().enumerate() {
+        let target = if query_uses_recall(&lowered, index) {
+            &mut recall_queries
+        } else {
+            &mut hypotheses
+        };
+        target.push(query.clone());
+    }
 
     // ---- Constraint engine FIRST, so its verdict can feed the differential
     // (ADJ constraints E2 — feed-a-verdict). The constraint outcomes are
     // computed up front; each maps to a STATUS atom (`feasible` / `infeasible`
     // / `solved` / `optimal` / `unbounded`) that we inject as an observed fact
-    // into the KB *before* `decide` runs. An existing
+    // into the KB before the differential runs. An existing
     // `contributes <lr> from <status> to <verdict>` clause then fires in the
     // differential — composing solver result → verdict through the ordinary
     // contribution machinery, no new engine logic.
@@ -1115,7 +846,7 @@ fn main() -> ExitCode {
         lowered.kb.add_fact(Fact::certain(atom(*status)));
     }
 
-    let mut diff = decide(&lowered);
+    let mut diff = differential(&hypotheses, &lowered.kb);
 
     // A ground query whose search gave up: its evidence, or the query itself,
     // was read as "not there" when nobody finished looking. No decision that
@@ -1244,7 +975,7 @@ fn main() -> ExitCode {
     // Relational recall: each binding query resolves to its bindings + the citing
     // edge's provenance (or abstains with an empty answer set). 0 answer-time
     // model calls — pure SLD over the grounded knowledge graph.
-    let recall: Vec<String> = binding_queries
+    let recall: Vec<String> = recall_queries
         .iter()
         .map(|q| recall_json(q, &lowered.kb))
         .collect();
@@ -1258,7 +989,7 @@ fn main() -> ExitCode {
     // tagged governing / defeated(by) / conflict_peer. For non-functional predicates this
     // mirrors `recall` (all governing); for a functional predicate with `priority:` tiers it
     // shows the override chain. 0 answer-time model calls.
-    let governing: Vec<String> = binding_queries
+    let governing: Vec<String> = recall_queries
         .iter()
         .map(|q| governing_json(q, &lowered.kb))
         .collect();
@@ -1359,7 +1090,7 @@ fn main() -> ExitCode {
         // `governing` JSON section reports — a rebutted conclusion tagged
         // `Defeated`/its rival `Governing`. The `GovernedResult` carries both the
         // proof DAG (the chains ADR-6 renders) and the per-answer status.
-        let mut argument_chains: Vec<(Term, GovernedResult)> = binding_queries
+        let mut argument_chains: Vec<(Term, GovernedResult)> = recall_queries
             .iter()
             .map(|q| (q.clone(), enumerate_governing(q, &lowered.kb)))
             .collect();
@@ -1382,7 +1113,7 @@ fn main() -> ExitCode {
             max_term_nodes: PROBE_TERM_NODES,
         };
         let mut order = ContextOrder::default();
-        for q in &lowered.queries {
+        for q in &hypotheses {
             // A repeated query has the same chain.
             if !searched.insert(format!("{q:?}")) {
                 continue;
@@ -1710,7 +1441,7 @@ fn yield_json(y: &YieldValue, kb: &KnowledgeBase) -> String {
         YieldValue::Numeric(d) => format!(
             "{{\"kind\":\"numeric\",\"value\":{},\"derivation\":{}}}",
             value_json(d),
-            derivation_tree_json(&d.tree, kb)
+            derivation_tree_json(&d.tree, Some(kb))
         ),
         YieldValue::Symbol(s) => {
             format!("{{\"kind\":\"symbol\",\"symbol\":\"{}\"}}", esc(s))
@@ -1736,9 +1467,27 @@ fn collect_vars(t: &Term, out: &mut Vec<LogicVar>) {
     }
 }
 
-/// Resolve a relational recall binding query against the grounded knowledge graph
-/// and render it as JSON: every answer (the variable bindings) plus the citing
-/// edge's provenance — the proof. An empty answer set is honest **abstention**
+/// Keep the number and order of bindings when their names and values are
+/// sensitive. Distinct placeholders avoid duplicate JSON object keys.
+fn recall_bindings(vars: &[LogicVar], proof: &Proof) -> Vec<String> {
+    vars.iter()
+        .enumerate()
+        .map(|(index, var)| {
+            if sensitive_input() {
+                format!("\"binding_{}\":\"[redacted]\"", index + 1)
+            } else {
+                format!(
+                    "\"{}\":\"{}\"",
+                    esc(var.display_name.as_deref().unwrap_or_default()),
+                    esc(&format!("{}", proof.bindings.walk_var(var)))
+                )
+            }
+        })
+        .collect()
+}
+
+/// Resolve a relational goal against the grounded knowledge graph and render
+/// every answer's bindings and proof as JSON. An empty answer set is **abstention**
 /// (`"abstained": true`): no grounded edge supports an answer, so none is
 /// fabricated. 0 answer-time model calls — pure SLD over the CAS-grounded facts.
 fn recall_json(query: &Term, kb: &KnowledgeBase) -> String {
@@ -1747,17 +1496,7 @@ fn recall_json(query: &Term, kb: &KnowledgeBase) -> String {
     collect_vars(query, &mut vars);
     let mut answers: Vec<String> = Vec::new();
     for proof in &dag.proofs {
-        let binds: Vec<String> = vars
-            .iter()
-            .map(|v| {
-                let name = v.display_name.clone().unwrap_or_default();
-                format!(
-                    "\"{}\":\"{}\"",
-                    esc(&name),
-                    esc(&format!("{}", proof.bindings.walk_var(v)))
-                )
-            })
-            .collect();
+        let binds = recall_bindings(&vars, proof);
         // The citing edge(s): each fact this proof relied on, with its provenance.
         let cites: Vec<String> = proof
             .via_facts
@@ -2372,25 +2111,14 @@ fn governing_json(query: &Term, kb: &KnowledgeBase) -> String {
             let binds: Vec<String> = a
                 .proof_indices
                 .first()
-                .map(|&i| {
-                    let proof = &res.dag.proofs[i];
-                    vars.iter()
-                        .map(|v| {
-                            format!(
-                                "\"{}\":\"{}\"",
-                                esc(&v.display_name.clone().unwrap_or_default()),
-                                esc(&format!("{}", proof.bindings.walk_var(v)))
-                            )
-                        })
-                        .collect()
-                })
+                .map(|&i| recall_bindings(&vars, &res.dag.proofs[i]))
                 .unwrap_or_default();
             let (status, defeated_by) = match &a.status {
                 GovernStatus::Governing => ("governing", String::new()),
                 GovernStatus::ConflictPeer => ("conflict_peer", String::new()),
                 GovernStatus::Defeated { by } => (
                     "defeated",
-                    format!(",\"defeated_by\":\"{}\"", esc(&format!("{}", by))),
+                    format!(",\"defeated_by\":\"{}\"", query_echo(&format!("{by}"))),
                 ),
             };
             let standing = match a.priority {
@@ -2402,12 +2130,12 @@ fn governing_json(query: &Term, kb: &KnowledgeBase) -> String {
             // governed (federal vs state, ninth_circuit vs district_court) — not just that one
             // term beat another. Omitted for a context-free derivation.
             let context = match &a.context {
-                Some(c) => format!(",\"context\":\"{}\"", esc(c)),
+                Some(c) => format!(",\"context\":\"{}\"", query_echo(c)),
                 None => String::new(),
             };
             format!(
                 "{{\"term\":\"{}\",\"bindings\":{{{}}},\"status\":\"{}\",\"standing\":\"{}\"{}{}}}",
-                esc(&format!("{}", a.term)),
+                query_echo(&format!("{}", a.term)),
                 binds.join(","),
                 status,
                 standing,

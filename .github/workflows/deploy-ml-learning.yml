@@ -58,6 +58,7 @@ on:
       - "code/packages/typescript/lattice-parser/**"
       - "code/packages/typescript/lattice-ast-to-css/**"
       - "code/packages/typescript/lattice-transpiler/**"
+      - "code/packages/typescript/vite-plugin-lattice/**"
       - "code/packages/typescript/matrix/**"
       - "code/packages/typescript/matrix-rust-napi/**"
       - "code/packages/typescript/multi-directed-graph/**"
@@ -147,6 +148,8 @@ jobs:
           cd ../lattice-parser && npm install --omit=dev --ignore-scripts
           cd ../lattice-ast-to-css && npm install --omit=dev --ignore-scripts
           cd ../lattice-transpiler && npm install --omit=dev --ignore-scripts
+          # Build-time Lattice compiler; it keeps its dev dependency on vite.
+          cd ../vite-plugin-lattice && npm install --ignore-scripts
           cd ../matrix-rust-napi && npm install --omit=dev --ignore-scripts
           cd ../matrix && npm install --omit=dev --ignore-scripts
           cd ../multi-directed-graph && npm install --omit=dev --ignore-scripts
