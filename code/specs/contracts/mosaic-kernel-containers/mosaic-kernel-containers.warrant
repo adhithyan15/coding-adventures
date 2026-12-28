@@ -1,0 +1,101 @@
+-- mosaic-kernel-containers (UI97 brick 5): the kernel primitives Column, Row and Group.
+--
+-- Each holds children in the order given, and that order is the reading order.  Column and
+-- Row are layout only.  A Group may have an accessible name.  None is operated: no state,
+-- no action, no focus.
+--
+-- HOW TO READ THIS FILE.  The `--|` lines are the interface, in PROPOSED SYNTAX THAT NO
+-- WARRANT CHECKER READS YET (VER38 section 3).  The rest parses and type-checks today.  No
+-- evidence harness is bound to it: the crates' own tests carry the evidence.
+--
+--| opaque type Children<N>
+--|   constructed only by Children.new(items)
+--|   promise as_slice() == items, same order (WCAG 1.3.2)
+--|   promise length <= 1024, levels <= 63, nodes <= 9999; otherwise a typed error and no value
+--|   promise takes at most 1025 items from its source (CWE-400, CWE-674, CWE-770)
+--|
+--| pure op Kit.column(children: Children<Node>) -> Node
+--| pure op Kit.row(children: Children<Node>) -> Node
+--|   promise no name, no action; silent to a screen reader
+--| pure op Kit.group(name: Option<Name>, children: Children<Node>) -> Node
+--|   promise a named group is announced at its start and its end; an unnamed one is silent
+--|   promise the name is an authored literal or host text cleaned by name_from_host
+--|   promise every agent action on it is OutOfGrant (CWE-862)
+--|
+-- ERRORS.  Numbers only; never any input (CWE-209).
+--     TOO_MANY_CHILDREN  more than 1024 children of one container
+--     TOO_DEEP           more than 63 levels, a leaf being one
+--     TOO_MANY_NODES     more than 9999 nodes in one value
+warrant mosaic_kernel_containers v1
+  error KernelContainerError = TOO_MANY_CHILDREN | TOO_DEEP | TOO_MANY_NODES
+
+  variant Container = Column | Row | Unnamed_group | Named_group
+
+  model max_children() -> Nat = 1024
+  model max_levels() -> Nat = 63
+  model max_nodes() -> Nat = 9999
+
+  model children_fit(n: U32) -> Bool = n <= 1024u32
+  model levels_fit(n: U32) -> Bool = n >= 1u32 and n <= 63u32
+  model nodes_fit(n: U32) -> Bool = n >= 1u32 and n <= 9999u32
+
+  -- A container is one level above its deepest child.  Unbounded integers, so no wrap.
+  model fits_above(deepest_child: U32) -> Bool = to_int(deepest_child) + 1 <= 63
+
+  -- The host mounts under one root of its own, inside the tree's caps of 64 and 10,000.
+  model levels_mounted(n: U32) -> Bool = to_int(n) + 1 <= 64
+  model nodes_mounted(n: U32) -> Bool = to_int(n) + 1 <= 10000
+
+  -- Only a named group says anything of its own.
+  model speaks(c: Container) -> Bool = (match c with Column -> false | Row -> false | Unnamed_group -> false | Named_group -> true)
+
+  example the_child_cap_fits:
+    children_fit(1024u32)
+  example one_more_child_does_not:
+    not children_fit(1025u32)
+  example the_level_cap_fits:
+    levels_fit(63u32)
+  example one_more_level_does_not:
+    not levels_fit(64u32)
+  example a_container_over_a_62_level_child_fits:
+    fits_above(62u32)
+  example a_container_over_a_63_level_child_does_not:
+    not fits_above(63u32)
+  example layout_is_silent:
+    not speaks(Column) and not speaks(Row) and not speaks(Unnamed_group)
+  example a_named_group_speaks:
+    speaks(Named_group)
+
+  claim whatever_fits_can_be_mounted:
+    forall n: U32. if levels_fit(n) then levels_mounted(n) else true
+
+  claim whatever_fits_in_nodes_can_be_mounted:
+    forall n: U32. if nodes_fit(n) then nodes_mounted(n) else true
+
+  -- Stand-ins: `Bytes` for the list of children and for the built node.
+  op column(children: Bytes) -> Result<Bytes, KernelContainerError>
+  op row(children: Bytes) -> Result<Bytes, KernelContainerError>
+  op group(children: Bytes) -> Result<Bytes, KernelContainerError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+  labels column:
+    children public
+  labels row:
+    children public
+  labels group:
+    children public
+  input column.children:
+    hostile
+    rejects len(children) > 1024 with KernelContainerError.TOO_MANY_CHILDREN
+    ensures no_panic, terminates
+  input row.children:
+    hostile
+    rejects len(children) > 1024 with KernelContainerError.TOO_MANY_CHILDREN
+    ensures no_panic, terminates
+  input group.children:
+    hostile
+    rejects len(children) > 1024 with KernelContainerError.TOO_MANY_CHILDREN
+    ensures no_panic, terminates

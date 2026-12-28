@@ -786,3 +786,8 @@ kit (UI96). Nothing is drawn.
   level), empty, 4,096 characters, hostile. A heading's `node` line has a
   seventh field, its level; the field and line caps are 16,480 bytes and
   64 KiB so that the longest text fits.
+- **Column, Row and Group (UI97 brick 5).** Column: a column of text, one child
+  and 100, empty, a nest at the depth cap and one over it, and one child too
+  many. Row: text and a button, empty. Group: named, unnamed, nested, empty,
+  hostile name. The reader's node and line caps are 128 so that 100 children
+  fit; the depth cap stays 64.
