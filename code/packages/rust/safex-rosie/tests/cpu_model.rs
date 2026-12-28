@@ -1,6 +1,6 @@
 //! Independent expected values, finite standard-string semantics and separately
 //! built VM IR. No official Rosie executable or frontend-derived expected text.
-use safex_rosie::{compile, translate, Options, Scope, MATCH_PROFILE, UPSTREAM_COMMIT};
+use safex_rosie::{compile, translate, Options, Scope, UPSTREAM_COMMIT};
 use safex_vm::ir::{
     AmbiguityPolicy, CaseMode, MatchPolicy, Node, Policies, ScopePolicy, Span, IR_VERSION,
 };
@@ -65,7 +65,9 @@ fn closed_independent_ledger_values_and_spans_match_in_all_scopes() {
         ],
     );
     assert_eq!(ledger["schema_version"], 1);
-    assert_eq!(ledger["profile"], MATCH_PROFILE);
+    // Keep the earlier observations' profile identity; the R0c frontend also
+    // reruns these exact immutable literal cases without relabeling the data.
+    assert_eq!(ledger["profile"], "rosie-v1.4.1-r0b-raw-literal-cpu");
     assert_eq!(ledger["upstream_commit"], UPSTREAM_COMMIT);
     assert_eq!(ledger["provenance"], "synthetic independently authored literal values and IR spans; not an upstream executable oracle");
     let cases = ledger["cases"].as_array().unwrap();

@@ -16,12 +16,33 @@ interface_document = "v2" "profile" "interface" NEWLINE { NEWLINE } interface_de
 interface_declaration = interface_port | interface_error_declaration | interface_record | interface_variant
     | interface_refinement_declaration ;
 
-interface_port = "port" NAME NEWLINE INDENT interface_operation { interface_operation | NEWLINE } DEDENT ;
+interface_port = "port" NAME NEWLINE INDENT { interface_promise | NEWLINE } interface_operation
+    { interface_operation | interface_promise | NEWLINE } DEDENT ;
 interface_operation = "op" NAME LPAREN [ interface_parameters ] RPAREN ARROW interface_type [ "async" ] NEWLINE
-    [ INDENT interface_operation_errors DEDENT ] ;
+    [ INDENT interface_operation_rows DEDENT ] ;
 interface_parameters = interface_parameter { COMMA interface_parameter } ;
 interface_parameter = interface_typed_field [ PIPE expression ] ;
+
+# An operation lists its errors at most once. Promise rows can go on
+# either side of that list, and a promise-only block is also legal.
+interface_operation_rows = interface_operation_errors { interface_promise | NEWLINE }
+    | interface_promise { interface_promise | NEWLINE } [ interface_operation_errors { interface_promise | NEWLINE } ] ;
 interface_operation_errors = "errors" NAME { COMMA NAME } NEWLINE ;
+
+# VER37 3.3 and 5.3: promise dimensions and values match by spelling.
+# The checker owns which parameters, order keys and vectors are declared.
+interface_promise = "promise" interface_promise_form NEWLINE ;
+interface_promise_form = "order" COLON ( "ordered_by" NAME | "insertion" | "stable" )
+    | "timing" COLON ( "completes_in_call_order" | "resolves_before_next_call" )
+    | "concurrency" COLON ( "linearizable" | "serialised" | "single_caller" )
+    | "result" COLON ( "fresh" | "shared_readonly" )
+    | "input" NAME COLON ( "copied_at_call" | "borrowed_until_settled" )
+    | "errors" COLON "first_in_listed_order"
+    | "partial" COLON ( "all_or_nothing" | "prefix" )
+    | "tolerance" COLON "exact"
+    | "deterministic"
+    | "extensibility" COLON "closed"
+    | "display" ;
 
 # Each row can declare multiple numbered codes. An optional payload lists
 # typed fields. The interface checker checks their types and the listed codes.

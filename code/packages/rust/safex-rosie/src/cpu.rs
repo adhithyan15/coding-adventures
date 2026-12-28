@@ -2,8 +2,8 @@
 //! raw group keeps its own sequence node and source span. Candidate IR remains
 //! inert until the checked VM constructor independently admits it.
 use crate::{
-    diagnostic, parse, Category, Diagnostic, Expression, ExpressionKind, Phase, SourceLimits,
-    MAX_PIECES,
+    diagnostic, parse, AsciiClass, Category, Diagnostic, Expression, ExpressionKind, Phase,
+    SourceLimits, MAX_PIECES,
 };
 use safex_vm::ir::{
     AmbiguityPolicy, CaseMode, MatchPolicy, Node, Policies, ScopePolicy, Span, IR_VERSION,
@@ -11,7 +11,7 @@ use safex_vm::ir::{
 use safex_vm::{CheckedPattern, Extent, Limits, MatchError, NodeId, NodeKind, Pattern};
 use std::ops::Range;
 
-pub const MATCH_PROFILE: &str = "rosie-v1.4.1-r0b-raw-literal-cpu";
+pub const MATCH_PROFILE: &str = "rosie-v1.4.1-r0c-ascii-class-cpu";
 pub const MAX_LOWERING_WORK: usize = 4 * MAX_PIECES;
 
 /// Rosie starts at the beginning of its input. Other scopes are explicit host
@@ -37,7 +37,7 @@ pub struct Options {
     pub vm: Limits,
     pub scope: Scope,
     pub max_ir_nodes: usize,
-    /// One unit per AST node and child edge in each of two walks.
+    /// One unit per AST node, child edge and class item in each of two walks.
     pub max_lowering_work: usize,
 }
 impl Default for Options {
@@ -184,6 +184,12 @@ enum Rule {
     RefuseNodes,
     #[cfg(test)]
     RefuseLinks,
+    #[cfg(test)]
+    WrongClass,
+    #[cfg(test)]
+    NoncanonicalClass,
+    #[cfg(test)]
+    RefuseClassStorage,
 }
 struct Work {
     spent: usize,
@@ -230,6 +236,9 @@ fn size(
             "IR node limit exceeded",
         ));
     }
+    if let ExpressionKind::AsciiClass(class) = &expression.kind {
+        work.charge(class.item_count(), expression.span.clone())?;
+    }
     if let ExpressionKind::RawGroup(children) = &expression.kind {
         for child in children {
             work.charge(1, child.span.clone())?;
@@ -261,9 +270,10 @@ fn translate_under(
     if count == 0 {
         return Err(storage(0..source.len()));
     }
-    // A tree has N-1 edges. Admit the entire second walk before any candidate
-    // node/child vector reservation. The literal String values are moved.
-    work.charge(2 * count - 1, ast.root.span.clone())?;
+    // The sizing cost includes all nodes/edges/class items. Admit its matching
+    // emission cost before reserving any candidate node/link/class storage.
+    // Literals move; classes never expand into a node per possible codepoint.
+    work.charge(work.spent, ast.root.span.clone())?;
     let reserve = count;
     #[cfg(test)]
     let reserve = if _rule == Rule::RefuseNodes {
@@ -323,6 +333,50 @@ fn emit(
                 text,
                 case: CaseMode::Exact,
             }
+        }
+        ExpressionKind::AsciiClass(class) => {
+            let reserve = match &class {
+                AsciiClass::List(items) => items.len(),
+                AsciiClass::Range { .. } => 1,
+            };
+            #[cfg(test)]
+            let reserve = if _rule == Rule::RefuseClassStorage {
+                usize::MAX
+            } else {
+                reserve
+            };
+            let mut ranges: Vec<(u32, u32)> = Vec::new();
+            ranges
+                .try_reserve_exact(reserve)
+                .map_err(|_| storage(span.start..span.end))?;
+            match class {
+                AsciiClass::Range { first, last } => {
+                    ranges.push((u32::from(first), u32::from(last)))
+                }
+                AsciiClass::List(mut items) => {
+                    // At most 63 distinct ASCII alphanumeric/underscore values.
+                    // In-place ordering is bounded; coalescing makes the public
+                    // candidate canonical before the core independently checks it.
+                    items.sort_unstable();
+                    for item in items {
+                        let point = u32::from(item);
+                        if let Some(last) = ranges.last_mut().filter(|last| last.1 + 1 == point) {
+                            last.1 = point;
+                        } else {
+                            ranges.push((point, point));
+                        }
+                    }
+                }
+            }
+            #[cfg(test)]
+            if _rule == Rule::WrongClass {
+                ranges[0].0 += 1;
+            }
+            #[cfg(test)]
+            if _rule == Rule::NoncanonicalClass {
+                ranges.reverse();
+            }
+            NodeKind::Set { ranges }
         }
         ExpressionKind::RawGroup(children) => {
             let reserve = children.len();

@@ -10,7 +10,7 @@ then tiny reusable implementations in later pieces.
 |---|------|-------|-------|
 | 1 | 1936 | Turing, On Computable Numbers | [noted](./1936-01-turing-computable-numbers.md) |
 | 2 | 1965 | Corbató and Vyssotsky, Multics overview | [reading and sources](./1965-01-multics.md) |
-| 3 | 1973 | Hewitt et al., Actor formalism | queued |
+| 3 | 1973 | Hewitt et al., Actor formalism | [read and experiment](./1973-01-actor.md) |
 | 4 | 1984 | Birrell and Nelson, Implementing RPCs | queued |
 | 5 | 1986 | Accetta et al., Mach | queued |
 | 6 | 1987 | Ungar and Smith, Self | queued |

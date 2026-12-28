@@ -283,3 +283,61 @@ fn carriage_return_emission_is_local_to_each_foreign_literal_and_preserves_sourc
         "SFX-POM-008"
     );
 }
+
+#[test]
+fn class_candidates_never_bypass_the_whole_checked_ir_boundary() {
+    let options = Options::default();
+    let error = compile_rule("['a'] ['b']", &options, Rule::BadChild).unwrap_err();
+    assert!(matches!(error,CompileError::Core(ref e) if e.id==DiagnosticId::MalformedIr));
+    let mut proposed = translate("['a'-'z']", &options).unwrap().pattern;
+    let NodeKind::Set { ranges } = &mut proposed.nodes[0].kind else {
+        panic!("set expected")
+    };
+    ranges.push((97, 100));
+    assert!(CheckedPattern::compile(&proposed, options.vm).is_err());
+    let source = "['a'] ['b']";
+    // Conversion and lowering have one monotone work allowance. Locate its
+    // public acceptance threshold without sharing a cost formula with it.
+    let mut low = 0;
+    let mut high = 2000;
+    assert!(translate(
+        source,
+        &Options {
+            max_translation_work: high,
+            ..options
+        }
+    )
+    .is_ok());
+    while low + 1 < high {
+        let middle = (low + high) / 2;
+        if translate(
+            source,
+            &Options {
+                max_translation_work: middle,
+                ..options
+            },
+        )
+        .is_ok()
+        {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    assert!(translate(
+        source,
+        &Options {
+            max_translation_work: high,
+            ..options
+        }
+    )
+    .is_ok());
+    assert!(translate(
+        source,
+        &Options {
+            max_translation_work: low,
+            ..options
+        }
+    )
+    .is_err());
+}

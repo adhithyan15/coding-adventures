@@ -1,0 +1,265 @@
+{
+  "lib": {
+    "function_instantiations": 35,
+    "source_extent_groups": 35,
+    "group_line_sum": 455,
+    "group_covered_line_sum": 443,
+    "union_lines": 442,
+    "union_covered_lines": 435,
+    "annotated_unique_lines": 442,
+    "annotated_covered_lines": 435,
+    "overlaps": [
+      {
+        "line": 277,
+        "group_count": 2,
+        "covered": [
+          true,
+          true
+        ]
+      },
+      {
+        "line": 281,
+        "group_count": 2,
+        "covered": [
+          false,
+          false
+        ]
+      },
+      {
+        "line": 293,
+        "group_count": 2,
+        "covered": [
+          true,
+          true
+        ]
+      },
+      {
+        "line": 303,
+        "group_count": 2,
+        "covered": [
+          false,
+          false
+        ]
+      },
+      {
+        "line": 351,
+        "group_count": 2,
+        "covered": [
+          true,
+          true
+        ]
+      },
+      {
+        "line": 443,
+        "group_count": 2,
+        "covered": [
+          true,
+          true
+        ]
+      },
+      {
+        "line": 506,
+        "group_count": 2,
+        "covered": [
+          false,
+          false
+        ]
+      },
+      {
+        "line": 539,
+        "group_count": 2,
+        "covered": [
+          false,
+          false
+        ]
+      },
+      {
+        "line": 543,
+        "group_count": 2,
+        "covered": [
+          false,
+          false
+        ]
+      },
+      {
+        "line": 610,
+        "group_count": 2,
+        "covered": [
+          true,
+          true
+        ]
+      },
+      {
+        "line": 623,
+        "group_count": 2,
+        "covered": [
+          true,
+          true
+        ]
+      },
+      {
+        "line": 626,
+        "group_count": 2,
+        "covered": [
+          true,
+          true
+        ]
+      },
+      {
+        "line": 672,
+        "group_count": 2,
+        "covered": [
+          true,
+          true
+        ]
+      }
+    ],
+    "llvm_summary": {
+      "lines": {
+        "count": 455,
+        "covered": 443,
+        "percent": 97.36263736263736
+      },
+      "functions": {
+        "count": 35,
+        "covered": 30,
+        "percent": 85.71428571428571
+      },
+      "instantiations": {
+        "count": 35,
+        "covered": 30,
+        "percent": 85.71428571428571
+      },
+      "regions": {
+        "count": 481,
+        "covered": 448,
+        "notcovered": 33,
+        "percent": 93.13929313929314
+      },
+      "branches": {
+        "count": 0,
+        "covered": 0,
+        "notcovered": 0,
+        "percent": 0
+      },
+      "mcdc": {
+        "count": 0,
+        "covered": 0,
+        "notcovered": 0,
+        "percent": 0
+      }
+    }
+  },
+  "cpu": {
+    "function_instantiations": 28,
+    "source_extent_groups": 28,
+    "group_line_sum": 257,
+    "group_covered_line_sum": 254,
+    "union_lines": 248,
+    "union_covered_lines": 245,
+    "annotated_unique_lines": 248,
+    "annotated_covered_lines": 245,
+    "overlaps": [
+      {
+        "line": 78,
+        "group_count": 2,
+        "covered": [
+          true,
+          true
+        ]
+      },
+      {
+        "line": 124,
+        "group_count": 3,
+        "covered": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "line": 153,
+        "group_count": 2,
+        "covered": [
+          true,
+          true
+        ]
+      },
+      {
+        "line": 159,
+        "group_count": 2,
+        "covered": [
+          true,
+          true
+        ]
+      },
+      {
+        "line": 287,
+        "group_count": 2,
+        "covered": [
+          true,
+          true
+        ]
+      },
+      {
+        "line": 351,
+        "group_count": 2,
+        "covered": [
+          true,
+          true
+        ]
+      },
+      {
+        "line": 363,
+        "group_count": 2,
+        "covered": [
+          true,
+          true
+        ]
+      },
+      {
+        "line": 392,
+        "group_count": 2,
+        "covered": [
+          true,
+          true
+        ]
+      }
+    ],
+    "llvm_summary": {
+      "lines": {
+        "count": 257,
+        "covered": 254,
+        "percent": 98.83268482490273
+      },
+      "functions": {
+        "count": 28,
+        "covered": 28,
+        "percent": 100
+      },
+      "instantiations": {
+        "count": 28,
+        "covered": 28,
+        "percent": 100
+      },
+      "regions": {
+        "count": 248,
+        "covered": 241,
+        "notcovered": 7,
+        "percent": 97.17741935483872
+      },
+      "branches": {
+        "count": 0,
+        "covered": 0,
+        "notcovered": 0,
+        "percent": 0
+      },
+      "mcdc": {
+        "count": 0,
+        "covered": 0,
+        "notcovered": 0,
+        "percent": 0
+      }
+    }
+  }
+}

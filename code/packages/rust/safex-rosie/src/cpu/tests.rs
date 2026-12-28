@@ -40,6 +40,92 @@ fn defaults_and_raw_node_spans_are_explicit() {
 }
 
 #[test]
+fn classes_lower_to_canonical_set_ir_with_bounded_work_and_owned_faults() {
+    let source = "{[ab] {[c-d]}}";
+    let exact = Options {
+        max_ir_nodes: 4,
+        max_lowering_work: 22,
+        ..Options::default()
+    };
+    let value = translate(source, &exact).unwrap();
+    assert_eq!(value.profile, "rosie-v1.4.1-r0c-ascii-class-cpu");
+    assert_eq!(
+        value
+            .pattern
+            .nodes
+            .iter()
+            .map(|n| n.span.start..n.span.end)
+            .collect::<Vec<_>>(),
+        [1..5, 7..12, 6..13, 0..14]
+    );
+    assert!(matches!(&value.pattern.nodes[0].kind,NodeKind::Set { ranges } if ranges==&[(97,98)]));
+    assert!(matches!(&value.pattern.nodes[1].kind,NodeKind::Set { ranges } if ranges==&[(99,100)]));
+    let ordered = translate("[zca_Ab]", &Options::default()).unwrap();
+    assert!(
+        matches!(&ordered.pattern.nodes[0].kind,NodeKind::Set { ranges } if ranges==&[(65,65),(95,95),(97,99),(122,122)])
+    );
+    let low = Options {
+        max_lowering_work: 21,
+        ..exact
+    };
+    assert_eq!(translate(source, &low).unwrap_err().code(), "SFX-ROS-012");
+    assert_eq!(
+        translate_under(source, &low, Rule::RefuseClassStorage)
+            .unwrap_err()
+            .code(),
+        "SFX-ROS-012"
+    );
+    assert!(translate_under(source, &low, Rule::OmitWorkBudget).is_ok());
+    assert_eq!(
+        translate(
+            "[a]",
+            &Options {
+                max_lowering_work: 3,
+                ..Options::default()
+            }
+        )
+        .unwrap_err()
+        .code(),
+        "SFX-ROS-012"
+    );
+    assert!(translate(
+        "[a]",
+        &Options {
+            max_lowering_work: 4,
+            ..Options::default()
+        }
+    )
+    .is_ok());
+    let sound = compile("[a-z]", &Options::default()).unwrap();
+    let bad = compile_under("[a-z]", &Options::default(), Rule::WrongClass).unwrap();
+    assert_eq!(sound.find("a"), Ok(Some(0..1)));
+    assert_eq!(bad.find("a"), Ok(None));
+    assert!(matches!(
+        compile_under("[az]", &Options::default(), Rule::NoncanonicalClass),
+        Err(CompileError::Core(_))
+    ));
+    assert_eq!(
+        translate_under("[ab]", &Options::default(), Rule::RefuseClassStorage)
+            .unwrap_err()
+            .code(),
+        "SFX-ROS-013"
+    );
+    assert!(matches!(
+        compile(
+            "[az]",
+            &Options {
+                vm: Limits {
+                    max_class_ranges: 1,
+                    ..Limits::default()
+                },
+                ..Options::default()
+            }
+        ),
+        Err(CompileError::Core(_))
+    ));
+}
+
+#[test]
 fn node_and_two_walk_work_limits_admit_before_ir_reservation() {
     // Raw group + two literals = three nodes and two edges, visited twice.
     let source = "{\"a\" \"b\"}";
