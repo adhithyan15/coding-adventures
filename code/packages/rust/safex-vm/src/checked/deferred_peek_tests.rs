@@ -34,7 +34,7 @@ fn observe(checked: &CheckedPattern, call: Call, text: &str) -> (Observed, usize
         meters.trace = vec![0; checked.program.insts.len()];
     }
     let result = checked.probe_into(call, text, &mut meters);
-    let trace = {
+    let trace: Vec<u8> = {
         #[cfg(feature = "trace")]
         {
             meters.trace.clone()
@@ -242,7 +242,7 @@ fn deferred_peek_visitor_failure_keeps_error_usage_receipt_and_trace() {
         });
         assert_eq!(visits, 1);
         assert_eq!(result, Err(MatchError::Invariant));
-        let trace = {
+        let trace: Vec<u8> = {
             #[cfg(feature = "trace")]
             {
                 meters.trace.clone()
