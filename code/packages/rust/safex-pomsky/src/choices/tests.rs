@@ -114,6 +114,22 @@ fn hand_priced_single_literal_storage_nodes_and_work_are_exact() {
 }
 
 #[test]
+fn insufficient_whole_emission_work_precedes_owned_ir_and_edge_storage_refusal() {
+    for stage in [Storage::Ir,Storage::Edge] {
+        let mut options=ChoiceOptions::default();options.cpu.max_translation_work=15;
+        let error=compile_rule("'a'",&options,Fault::RefuseStorage(stage)).unwrap_err();
+        let ChoiceCompileError::Frontend(d)=error else{panic!("frontend work admission")};
+        assert_eq!(d.category,Category::AnalysisLimit,"work must refuse before any candidate allocation");
+        assert_eq!(d.code,"SFX-POM-015");
+        options.cpu.max_translation_work=16;
+        let error=compile_rule("'a'",&options,Fault::RefuseStorage(stage)).unwrap_err();
+        let ChoiceCompileError::Frontend(d)=error else{panic!("owned storage refusal")};
+        assert_eq!(d.category,Category::CoreRefusal);
+        assert_eq!(d.code,"SFX-POM-016");
+    }
+}
+
+#[test]
 fn every_source_and_class_ledger_remains_global_and_typed() {
     let source = "(['a'] | 'b') (['c'] | 'd')";
     for kind in 0..7 {
