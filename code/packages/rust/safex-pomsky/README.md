@@ -1,11 +1,12 @@
 # safex-pomsky
 
-The first syntax-only Pomsky frontend slice in [SAFEX27](../../../specs/SAFEX27-pomsky-frontend.md).
-It uses generated native tables from canonical token/parser grammars and shared
-`GrammarLexer`/`GrammarParser`. It recognizes quoted-literal sequences from pinned
-Pomsky v0.12.0. Direct checked IR lowering, upstream executable conformance and
-larger P0 syntax are subsequent slices. No matcher, backend selection or external
-fallback is exposed.
+A grammar-driven Pomsky frontend with a syntax profile (P0a) and a first checked
+CPU profile (P0b), specified in [SAFEX27](../../../specs/SAFEX27-pomsky-frontend.md).
+P0b supports nonempty quoted literals and sequence, Unicode data, and explicit
+whole-text/start/search scope. It constructs target-independent IR and always
+uses the VM's checked constructor. Broader P0 syntax, captures and general
+Pomsky compatibility remain separate work. No external compiler runs in this
+library, and it has no fallback or backend-specific instructions.
 
 ```rust
 use safex_pomsky::{parse, SourceLimits, PROFILE};
@@ -59,3 +60,45 @@ crates; their transitive dependencies retain existing policy treatment. No new
 dependency exception is granted. This slice does not establish full Pomsky support.
 
 See [qualification scope](QUALIFICATION.md) for executed checks and measured coverage limitations.
+
+## First checked CPU profile
+
+```rust
+use safex_pomsky::{compile, Options, Scope};
+let pattern = compile("'hello' '🙂'", &Options {
+    scope: Scope::Search,
+    ..Options::default()
+}).unwrap();
+assert_eq!(pattern.find("xhello🙂!"), Ok(Some(1..10)));
+```
+
+`translate` returns inert public Pattern IR with source spans. `compile` always
+calls `CheckedPattern::compile`; malformed IR, core budgets and runtime refusals
+retain typed errors. P0b qualifies Boolean and selected-span outputs. Its read-only
+`checked()` accessor has the generic VM contract; additional operations are not
+claimed to reproduce a Pomsky dialect API. Compilation selects reference CPU
+execution; source lowering contains no SIMD/GPU selection.
+
+`Options` supplies independent source, IR-node and VM budgets, plus explicit
+`Scope::{WholeText, AtStart, Search}`. The IR-node default is 4,096, hard ceiling
+65,536. Scope constrains matching in IR, rather than filtering a completed first
+match. Foreign leftmost-first/report-only ambiguity policies stay local to this
+frontend; the SafeX language's stricter composition checks are unchanged. Empty
+literals and all syntax beyond the admitted sequence profile are refused.
+
+P0a describes decoded syntax; P0b additionally reproduces the pinned compiler's
+per-literal emission behavior. CR emits LF and consumes the next scalar, dropping
+it only if LF. Consecutive CRs therefore emit LF then CR; state resets at each
+literal boundary. This is not whole-source normalization: bare CR does not end a
+comment. Original source spans survive, and the bounded in-place transformation
+never grows decoded storage. The VM and SafeX literals retain their own semantics.
+
+Parity tests consume 148 immutable official Rust-flavor compiler outputs plus
+five supplementary NUL/CR/comment/boundary observations. Rust regex 1.13.1 and an
+independent finite literal model compare spans/Booleans under all three scopes.
+The official CLI's own test engine is a different recorded version; its build is
+not reproduced. Source/raw-response hashes are checked; observed regex output is
+never used by the shipping translator. These fixtures are authored conformance
+cases, not an estimate of regex task coverage. CPU resource-prefix tests separately
+compare an independently built IR literal, and owned faults exercise scope/order,
+budgets, invalid IR, storage refusal and emission mistakes.
