@@ -1,0 +1,251 @@
+defmodule CodingAdventures.BoardVm.SerialNativeTest do
+  # The Rust port code, through the NIF, on a pseudo-terminal the test makes
+  # itself. No serial or USB device is opened. Unix only (Windows has no
+  # pseudo-terminals).
+  use ExUnit.Case, async: true
+  @moduletag :capture_log
+  if match?({:win32, _}, :os.type()), do: @moduletag(:skip)
+
+  alias CodingAdventures.BoardVm.{Board, Native, Sim, Workloads}
+  alias CodingAdventures.BoardVm.Test.PtyPeer
+  alias CodingAdventures.BoardVm.Transport.Serial
+  alias CodingAdventures.BoardVm.Transport.Serial.NativePort
+
+  # NativePort at the pseudo-terminal's line speed: Transport.Serial rightly
+  # refuses the 0 that macOS needs here.
+  defmodule PtyBackend do
+    @behaviour CodingAdventures.BoardVm.Transport.Serial.Port
+    def open(baud, path, _), do: NativePort.open(nil, path, baud)
+    defdelegate clear_input(port), to: NativePort
+    defdelegate write(port, bytes, timeout), to: NativePort
+    defdelegate read(port, max, timeout), to: NativePort
+    defdelegate close(port), to: NativePort
+  end
+
+  defp open(path), do: NativePort.open(nil, path, PtyPeer.baud())
+
+  defp receive_bytes(peer, count, acc \\ <<>>) do
+    if byte_size(acc) >= count do
+      acc
+    else
+      receive do
+        {^peer, {:data, bytes}} -> receive_bytes(peer, count, acc <> bytes)
+      after
+        5_000 -> flunk("got only #{inspect(acc)}")
+      end
+    end
+  end
+
+  defp read_until(port, count, acc \\ <<>>, tries \\ 100) do
+    cond do
+      byte_size(acc) >= count ->
+        acc
+
+      tries == 0 ->
+        flunk("read only #{inspect(acc)}")
+
+      true ->
+        {:ok, bytes} = NativePort.read(port, 64, 100)
+        read_until(port, count, acc <> bytes, tries - 1)
+    end
+  end
+
+  test "write, read, timeout, clear and close" do
+    {peer, path} = PtyPeer.start()
+    assert {:ok, port} = open(path)
+
+    assert NativePort.write(port, <<1, 2, 0>>, 1_000) == {:ok, 3}
+    assert receive_bytes(peer, 3) == <<1, 2, 0>>
+
+    PtyPeer.send_bytes(peer, "hello")
+    assert read_until(port, 5) == "hello"
+    assert NativePort.read(port, 64, 20) == {:ok, <<>>}
+    assert NativePort.read(port, 64, 0) == {:ok, <<>>}
+
+    PtyPeer.send_bytes(peer, "stale")
+    Process.sleep(200)
+    assert NativePort.clear_input(port) == :ok
+    assert NativePort.read(port, 64, 20) == {:ok, <<>>}
+
+    # Held: a second open is refused until this one is closed.
+    assert {:error, {kind, message}} = open(path)
+    assert is_atom(kind) and is_binary(message)
+
+    assert NativePort.close(port) == :ok
+    assert NativePort.close(port) == :ok
+    assert NativePort.clear_input(port) == {:error, :closed}
+    assert NativePort.write(port, "x", 10) == {:error, :closed}
+    assert NativePort.read(port, 1, 10) == {:error, :closed}
+
+    assert {:ok, again} = open(path)
+    assert NativePort.close(again) == :ok
+  end
+
+  test "a port dropped without close is released" do
+    {_peer, path} = PtyPeer.start()
+    test = self()
+
+    {pid, monitor} =
+      spawn_monitor(fn ->
+        {:ok, _port} = open(path)
+        send(test, :opened)
+
+        receive do
+          :done -> :ok
+        end
+      end)
+
+    # Control: while its owner lives, the port is held.
+    assert_receive :opened, 5_000
+    assert {:error, _} = probe(path)
+    send(pid, :done)
+    assert_receive {:DOWN, ^monitor, _, _, :normal}
+    wait_until(fn -> probe(path) == :ok end)
+  end
+
+  defp probe(path) do
+    with {:ok, port} <- open(path), do: NativePort.close(port)
+  end
+
+  defp wait_until(fun, tries \\ 500) do
+    cond do
+      fun.() -> :ok
+      tries == 0 -> flunk("condition never held")
+      true -> Process.sleep(10) && wait_until(fun, tries - 1)
+    end
+  end
+
+  test "a device that goes away is an error, not a hang or a spin" do
+    {peer, path} = PtyPeer.start()
+    assert {:ok, port} = open(path)
+    PtyPeer.stop(peer)
+
+    wait_until(fn -> match?({:error, _}, NativePort.read(port, 16, 10)) end)
+    assert NativePort.close(port) == :ok
+  end
+
+  test "a path that is no serial port is a typed open error" do
+    assert {:error, {kind, message}} = Native.serial_open("/nonexistent/port", 115_200)
+    assert is_atom(kind) and is_binary(message)
+    assert {:error, {_, _}} = Native.serial_open("/dev/null", 115_200)
+  end
+
+  test "arguments are bounded before Rust opens anything" do
+    for args <- [["", 1], ["a\0", 1], [<<255>>, 1], ["x", -1], ["x", 4_000_001]] do
+      assert_raise ArgumentError, fn -> apply(Native, :serial_open, args) end
+    end
+
+    for call <- [
+          fn -> Native.serial_read(make_ref(), 1, 1) end,
+          fn -> Native.serial_write(Sim.new().ref, "", 1) end,
+          fn -> Native.serial_clear_input(:port) end,
+          fn -> Native.serial_close(nil) end
+        ] do
+      assert_raise ArgumentError, call
+    end
+
+    {_peer, path} = PtyPeer.start()
+    {:ok, port} = open(path)
+    assert_raise ArgumentError, fn -> Native.serial_read(port, 0, 1) end
+    assert_raise ArgumentError, fn -> Native.serial_read(port, 65_537, 1) end
+    assert_raise ArgumentError, fn -> Native.serial_read(port, 1, 60_001) end
+    assert_raise ArgumentError, fn -> Native.serial_write(port, "x", 0) end
+
+    assert_raise ArgumentError, fn ->
+      Native.serial_write(port, :binary.copy("x", 70_001), 1)
+    end
+
+    NativePort.close(port)
+  end
+
+  test "Board, Transport.Serial, the NIF and a virtual board, end to end" do
+    test = self()
+
+    # The far end owns the pseudo-terminal and answers with the virtual board.
+    board_end =
+      spawn_link(fn ->
+        {peer, path} = PtyPeer.start()
+        send(test, {:path, path})
+        serve(peer, Sim.new(), <<>>)
+      end)
+
+    assert_receive {:path, path}, 10_000
+
+    assert {:ok, board} =
+             Board.start_link(
+               transport:
+                 {Serial,
+                  path: path,
+                  backend: {PtyBackend, PtyPeer.baud()},
+                  settle_ms: 10,
+                  console_prefix: "#BVM"}
+             )
+
+    assert Board.ping(board) == :ok
+    assert {:ok, %{returns: [u32: 991_168_396]}} = Board.load_and_run(board, Workloads.mix())
+    GenServer.stop(board)
+    Process.unlink(board_end)
+    Process.exit(board_end, :kill)
+  end
+
+  defp serve(peer, sim, buffer) do
+    receive do
+      {^peer, {:data, bytes}} ->
+        case :binary.split(buffer <> bytes, <<0>>) do
+          [partial] ->
+            serve(peer, sim, partial)
+
+          [frame, rest] ->
+            {:ok, %{reply: reply}} = Sim.exchange(sim, frame <> <<0>>)
+            PtyPeer.send_bytes(peer, "#BVM working\0" <> reply)
+            serve(peer, sim, rest)
+        end
+    end
+  end
+end
+
+defmodule CodingAdventures.BoardVm.SerialSchedulerTest do
+  # A read that waits must wait on a dirty I/O scheduler. Alone (async:
+  # false), so other tests do not add to the figures.
+  use ExUnit.Case, async: false
+  if match?({:win32, _}, :os.type()), do: @moduletag(:skip)
+
+  alias CodingAdventures.BoardVm.Test.PtyPeer
+  alias CodingAdventures.BoardVm.Transport.Serial.NativePort
+
+  # Milliseconds of activity on {normal, dirty I/O} schedulers during `fun`.
+  defp active(fun) do
+    before = Enum.sort(:erlang.statistics(:scheduler_wall_time_all))
+    fun.()
+    later = Enum.sort(:erlang.statistics(:scheduler_wall_time_all))
+    normal = :erlang.system_info(:schedulers)
+    io = normal + :erlang.system_info(:dirty_cpu_schedulers)
+
+    Enum.zip_reduce(before, later, {0, 0}, fn {id, a0, _}, {id, a1, _}, {n, d} ->
+      ms = System.convert_time_unit(a1 - a0, :native, :millisecond)
+
+      cond do
+        id <= normal -> {n + ms, d}
+        id > io -> {n, d + ms}
+        true -> {n, d}
+      end
+    end)
+  end
+
+  test "a waiting read occupies a dirty I/O scheduler, not a normal one" do
+    was = :erlang.system_flag(:scheduler_wall_time, true)
+    {_peer, path} = PtyPeer.start()
+    {:ok, port} = NativePort.open(nil, path, PtyPeer.baud())
+
+    {normal, io} = active(fn -> {:ok, <<>>} = NativePort.read(port, 1, 600) end)
+    assert io >= 500, "normal #{normal} ms, dirty I/O #{io} ms"
+    assert normal < 300, "normal #{normal} ms, dirty I/O #{io} ms"
+
+    # Control: an ordinary sleep shows on neither.
+    {_, idle} = active(fn -> Process.sleep(600) end)
+    assert idle < 300, "dirty I/O #{idle} ms"
+
+    NativePort.close(port)
+    :erlang.system_flag(:scheduler_wall_time, was)
+  end
+end
