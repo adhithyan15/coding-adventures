@@ -11,3 +11,7 @@
   `STREAM-TRIE-PRICE-QUALIFICATION.md`, including the uncovered defensive
   overflow return and unresolved baseline analysis. Allocation removal alone
   makes no latency or broad engine-parity claim.
+
+- Integrate the merged deferred-peek main while retaining both README additions.
+  Fresh affected checks cover the combined source; original full-BUILD and
+  coverage observations retain their separate bindings and analysis gaps.

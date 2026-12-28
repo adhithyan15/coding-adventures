@@ -80,3 +80,25 @@ full-BUILD and coverage figures above remain observations of their original
 source tree. No new combined coverage percentage or single final full-BUILD
 run is inferred. The incoming change's own evidence is recorded separately in
 [the window-map qualification](WINDOW-MAP-QUALIFICATION.md).
+
+
+## Deferred-peek main integration
+
+After integrating public main `0bf9b36164f53e6a44bf97c06e97b29a2b24db89`,
+the trie and validator source blobs above remain unchanged. The combined VM
+source subtree is `d3b18ec315cff5b853ee9d5122323d682a58fd3c`. Incoming code is
+exactly main; both independent README additions and incoming wording remain.
+Fresh affected checks passed 188 trace unit tests, 214 trace integration and
+documentation cases, 187 nontrace unit tests and 11 nontrace fuzz cases.
+The same two unchanged brute-force checker cases were filtered in each unit
+mode; there were 14 ignored occurrences. Pomsky and Rosie passed 57 and 48
+cases. Formatting, all-target trace Clippy and all five shipping libraries
+passed. Required dependency, CI-S17, scoped monkey-patching and lesson policies
+passed; dependency inventory covered 71 approved names across 1,899 manifests.
+
+Both frontend checks retain four G-1 dependency-analysis gaps each. Additional
+lexical analysis returned FAIL32 on actual main and this combined source, with
+findings equal after source-coordinate normalization. No waiver or clean
+capability certificate is inferred. These are affected integration observations;
+the earlier complete BUILD and coverage remain bound to their original source.
+No new combined LLVM run, performance result or broader parity claim is made.
