@@ -1,4 +1,4 @@
-# build-tool: deps=python/sensor-gap-comparison,python/neural-framework,python/matrix,python/sensor-gap-baseline,python/sensor-gap-task,python/csv-parser,python/rank-statistics,python/test-bootstrap
+# build-tool: deps=python/programs/sensor-gap-comparison,python/neural-framework,python/matrix,python/sensor-gap-baseline,python/sensor-gap-task,python/csv-parser,python/rank-statistics,python/test-bootstrap
 # needs-toolchain: python
 uv venv --quiet --clear --python 3.12
 uv pip install --python .venv/bin/python pytest pytest-cov ruff --quiet
