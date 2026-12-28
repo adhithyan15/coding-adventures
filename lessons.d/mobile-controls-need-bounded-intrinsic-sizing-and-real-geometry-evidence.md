@@ -1,5 +1,5 @@
 ---
-category: Web UI
+category: Testing & coverage
 ---
 
 # Mobile controls need bounded intrinsic sizing and real geometry evidence
