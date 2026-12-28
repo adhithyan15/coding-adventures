@@ -62,12 +62,17 @@ describe("posix adapter", function()
     end)
 
     it("reports each way starting can fail, and still tidies up", function()
-        for _, options in ipairs({ { fail = "mkdir" }, { fail = "mkfifo" },
+        for _, options in ipairs({ { fail = "mkfifo" },
             { no_popen = true }, { no_open = true } }) do
             local launch, log = host(options)
             assert.are.equal("closed", fake.failure(launch, { "p" }).kind)
-            assert.are.equal(3, #log.removed)
+            assert.are.same({ "/tmp/x.d/responses", "/tmp/x.d", "/tmp/x" }, log.removed)
         end
+        -- mkdir failed: /tmp/x.d may be someone else's link, so only the
+        -- reserved file is removed, never a path through /tmp/x.d.
+        local launch, log = host({ fail = "mkdir" })
+        assert.are.equal("closed", fake.failure(launch, { "p" }).kind)
+        assert.are.same({ "/tmp/x" }, log.removed)
         local launch = host({ write_fails = true })
         local ok, reason = launch({ "p" }):write_line("ping")
         assert.is_nil(ok)

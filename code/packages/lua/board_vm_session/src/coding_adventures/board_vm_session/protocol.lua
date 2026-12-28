@@ -23,6 +23,14 @@ function protocol.decode(text)
     end))
 end
 
+--- `decode`, for text meant to be shown: a message, a board or capability
+--- name. A board is untrusted, and a control character in such text (an
+--- escape sequence, a newline) would act on the terminal or forge a log
+--- line, so each becomes `?`. Returned `string:` values stay as sent.
+function protocol.display(text)
+    return (protocol.decode(text):gsub("[%c\127]", "?"))
+end
+
 --- Parse one response line into `{ ok = bool, verb = str, fields = {..} }`.
 function protocol.parse(line)
     if #line > protocol.MAX_RESPONSE_BYTES then

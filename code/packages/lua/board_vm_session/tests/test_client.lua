@@ -103,6 +103,23 @@ describe("client", function()
         assert.are.equal("closed", fake.failure(board.ping, board).kind)
     end)
 
+    it("shows a board's text without its control characters", function()
+        -- ESC ] 0 ; ... BEL would retitle a terminal; a newline would forge
+        -- a second log line. Returned strings keep every byte.
+        local board = open(
+            "ok hello board=x%1B%5D0%3Bpwn%07y runtime=r%0Aforged protocol=1 max_frame_payload=256",
+            "err ping kind=board code=1024 message=bad%1B%5B2Jthing",
+            "ok ping")
+        local hello = board:hello()
+        assert.are.equal("x?]0;pwn?y", hello.board)
+        assert.are.equal("r?forged", hello.runtime)
+        local failure = fake.failure(board.ping, board)
+        assert.are.equal("bad?[2Jthing", failure.message)
+        assert.is_true(board:ping())
+        assert.are.same({ type = "string", value = "a\27b" },
+            require("coding_adventures.board_vm_session.protocol").value("string:a%1Bb"))
+    end)
+
     it("raises what the program refused, and carries on", function()
         local board = open(
             "err run kind=board code=512 events=sleep:1 message=invalid%20program",

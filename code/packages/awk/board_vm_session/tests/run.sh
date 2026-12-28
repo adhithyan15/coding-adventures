@@ -20,6 +20,7 @@
 #   extra lines not drained ................ protocol: "chatty goodbye"
 #   watchdog ignores a dead AWK ............ killed: something left behind
 #   watchdog sends TERM but never KILL ..... killed-stuck: session outlives
+#   close's cleanup runs after a failed cd .. lost-dir: the victim is killed
 #   workload count off by one .............. workloads: modules differ
 #   iterate writes trace_ok=false .......... iterate: rows
 # and in board-vm-session (cargo test):
@@ -192,6 +193,37 @@ limit 60 "$AWK" -v fake="$here/fake_session.sh" -v tmp="$work/tmp" -v script="$w
     -f "$library" -f "$work/stuck.awk" 2>/dev/null
 [ $? -ne 0 ] || fail "the stuck program was meant to be killed"
 leftovers "$work/tmp" || fail "a stuck session outlived its killed program"
+
+# Its private directory vanishes before close (a tmp cleaner): close must not
+# read `pid` and `watchdog` files from the caller's directory and kill what
+# they name. The victim stands for an unrelated process of the same user.
+ran=$((ran + 1))
+echo "case lost-dir"
+mkdir "$work/caller"
+sleep 60 &
+victim=$!
+echo "$victim" >"$work/caller/pid"
+echo "$victim" >"$work/caller/watchdog"
+cat >"$work/lost.awk" <<'AWK'
+BEGIN {
+    config["command"] = fake
+    config["tmpdir"] = tmp
+    config["board"] = script
+    bvm_check(bvm_open(config))
+    # A reply that matches no request loses the session; a lost session's
+    # close skips the exchange and goes straight to the shell cleanup.
+    if (bvm_ping() || BVM_ERROR_KIND != "bad_response") exit 3
+    system("rm -rf " bvm__quote(BVM__DIR))
+    bvm_close()
+}
+AWK
+printf '%s\n%s\n' 'ok session version=1 connection=f board=f runtime=f max_frame_payload=1' 'garbage' >"$work/lost.script"
+(cd "$work/caller" && limit 60 "$AWK" -v fake="$here/fake_session.sh" -v tmp="$work/tmp" \
+    -v script="$work/lost.script" -f "$library" -f "$work/lost.awk" >/dev/null 2>&1)
+[ $? -ne 3 ] || fail "lost-dir: the garbage reply did not lose the session"
+kill -0 "$victim" 2>/dev/null || fail "close killed a process named in the caller's directory"
+kill "$victim" 2>/dev/null
+wait "$victim" 2>/dev/null
 
 # The experiment, against the simulator.
 ran=$((ran + 1))

@@ -81,7 +81,7 @@ local function receive(connection, verb)
     end
     if not reply.ok then
         local events, dropped = event_info(fields)
-        errors.raise(fields.kind, protocol.decode(fields.message or ""), {
+        errors.raise(fields.kind, protocol.display(fields.message or ""), {
             verb = verb,
             code = tonumber(fields.code),
             events = events,
@@ -127,7 +127,7 @@ end
 local function board_info(fields)
     local info = {}
     for key, value in pairs(fields) do
-        info[key] = protocol.decode(value)
+        info[key] = protocol.display(value)
     end
     return info
 end
@@ -153,12 +153,12 @@ function Board:caps()
         capabilities[#capabilities + 1] = {
             id = tonumber(id),
             version = tonumber(version),
-            name = protocol.decode(name),
+            name = protocol.display(name),
         }
     end
     return {
-        board = protocol.decode(fields.board or ""),
-        runtime = protocol.decode(fields.runtime or ""),
+        board = protocol.display(fields.board or ""),
+        runtime = protocol.display(fields.runtime or ""),
         max_program_bytes = number(self, fields, "max_program_bytes", "caps"),
         max_stack = number(self, fields, "max_stack", "caps"),
         max_handles = number(self, fields, "max_handles", "caps"),

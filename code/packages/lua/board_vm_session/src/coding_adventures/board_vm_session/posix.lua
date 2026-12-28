@@ -89,14 +89,20 @@ function posix.launcher(io_library, os_library)
         local reserved = os_library.tmpname()
         local directory = reserved .. ".d"
         local fifo = directory .. "/responses"
+        -- If mkdir fails, `directory` is not ours: someone may have put a
+        -- link to one of the user's directories there first. Then only the
+        -- reserved file, which is ours, is removed; nothing inside or under
+        -- `directory` is touched.
+        if not os_library.execute("mkdir -m 700 " .. posix.quote(directory)) then
+            os_library.remove(reserved)
+            errors.raise("closed", "could not create a private directory with mkdir")
+        end
         local function tidy()
             os_library.remove(fifo)
             os_library.remove(directory)
             os_library.remove(reserved)
         end
-        local made = os_library.execute("mkdir -m 700 " .. posix.quote(directory))
-            and os_library.execute("mkfifo -m 600 " .. posix.quote(fifo))
-        if not made then
+        if not os_library.execute("mkfifo -m 600 " .. posix.quote(fifo)) then
             tidy()
             errors.raise("closed", "could not create a FIFO with mkfifo")
         end
