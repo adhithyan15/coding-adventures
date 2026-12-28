@@ -1,5 +1,12 @@
 # Checked literal-plan preparation: qualification scope
 
+The initial checkpoint below did not test auxiliary header state. A subsequent
+regression found a valid zero-repeated scan with literal-only opcodes but extra
+reference workspace. Admission has been narrowed to the complete reviewed ISA-1
+header; the new header/ISA regression checks pass. Complete requalification of
+this correction is pending and the old Ready record must not be used to release
+the corrected branch.
+
 This note qualifies SAFEX26 §2.2's target-independent K1 preparation slice.
 It does not qualify a bulk executor, native code generation, GPU support or a
 speedup. Preparing a plan does not enable an execution backend.

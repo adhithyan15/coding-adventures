@@ -109,6 +109,11 @@ immutable metadata from the validated VM program. Different frontend trees
 that lower to the same reference shape receive the same eligibility. The plan
 has no CPU vector width or GPU instructions and does not enable execution.
 
+Admission also requires the reviewed VM ISA 1 header: no auxiliary class,
+switch, scan or look tables, and no history/obligation flags. Dead constructs
+can leave header state even when their instructions disappear; those patterns
+remain valid reference computations and are refused by this initial profile.
+
 ```rust
 use safex_vm::{CheckedPattern, Extent, Ir, Limits, PlanLimits};
 let mut ir = Ir::new();
