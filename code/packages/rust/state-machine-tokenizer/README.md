@@ -207,3 +207,9 @@ cargo test --release -p state-machine-tokenizer --test explore -- --from 1000 --
 ```bash
 bash BUILD
 ```
+
+## Guards
+
+The tokenizer compiles the machine into a dispatch table that cannot call a
+guard evaluator. For a machine with any guarded transition, `push` and `finish`
+return `TokenizerError::UnsupportedGuard` and process nothing.

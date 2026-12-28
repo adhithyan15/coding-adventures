@@ -136,6 +136,56 @@ grows with its input. A wrapper that never reads the trace, or that handles
 untrusted input, should build the machine with `.without_trace()`; `process`
 still returns each step.
 
+## Guards
+
+A transition can name a guard: a condition the machine cannot check itself,
+such as something a lexer has collected so far. You inject whatever can check
+it. With no evaluator, a guarded machine is refused rather than built.
+
+```rust
+use std::collections::HashSet;
+use std::sync::Arc;
+use state_machine::{
+    EffectfulError, EffectfulInput, EffectfulMatcher, EffectfulStateMachine,
+    EffectfulTransition, GuardContext, GuardError, GuardEvaluator,
+};
+
+struct AtEnd;
+impl GuardEvaluator for AtEnd {
+    fn evaluate(&self, guard: &str, context: &GuardContext<'_>) -> Result<bool, GuardError> {
+        match guard {
+            "at_end" => Ok(context.input == EffectfulInput::End),
+            other => Err(GuardError::new(format!("unknown guard {other}"))),
+        }
+    }
+}
+
+let states = HashSet::from(["s".to_string()]);
+let edges = vec![EffectfulTransition::new("s", EffectfulMatcher::Any, "s").guarded_by("at_end")];
+
+let refused = EffectfulStateMachine::new(
+    states.clone(), HashSet::new(), edges.clone(), "s".into(), HashSet::new(),
+);
+assert!(matches!(refused, Err(EffectfulError::UnevaluatedGuard { .. })));
+
+let mut machine = EffectfulStateMachine::new_with_guards(
+    states, HashSet::new(), edges, "s".into(), HashSet::new(), Arc::new(AtEnd),
+)?;
+assert!(machine.process(EffectfulInput::event("x")).is_err()); // guard says no
+# Ok::<(), EffectfulError>(())
+```
+
+`from_definition_with_guards` does the same for typed definitions.
+
+| evaluator says | what happens                                         |
+|----------------|------------------------------------------------------|
+| `Ok(true)`     | the transition fires                                 |
+| `Ok(false)`    | it does not; the next matching transition is tried   |
+| `Err(_)`       | the step fails; no later transition is tried         |
+
+Matchers that can never match (a reversed range such as `'9'..='0'`, or an
+empty one-of set) are rejected too. See spec F08.
+
 ## Building and testing
 
 ```bash

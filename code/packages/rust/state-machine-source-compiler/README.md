@@ -26,6 +26,11 @@ let source = to_rust_source(&definition)?;
 assert!(source.contains("pub fn turnstile_definition()"));
 ```
 
+A transducer with guarded transitions gets a constructor that takes the guard
+evaluator, `<machine>_transducer(guards: Arc<dyn GuardEvaluator>)`, because the
+runtime refuses to build a guarded machine without one. A guarded DFA, NFA or
+PDA definition is emitted, but its constructor returns an error.
+
 The generated source contains table data and constructors only. It does not
 perform file IO, dynamic evaluation, network access, or format parsing.
 
