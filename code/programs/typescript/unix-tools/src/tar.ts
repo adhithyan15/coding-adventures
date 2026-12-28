@@ -678,9 +678,12 @@ export function extractArchive(
   }> = [];
   // Resolve links in the output directory itself once; every entry is then
   // judged against the real location.
-  const root = fs.existsSync(outputDir) ? fs.realpathSync(outputDir) : path.resolve(outputDir);
-  // A link in `outputDir` may lead to a name that is not UTF-8, which
-  // `realpathSync` decodes into the name of another directory (#24007).
+  const absolute = path.resolve(outputDir);
+  // `.native` has libc follow the links, on the names' own bytes, and decodes
+  // once at the end. Plain `realpathSync` decodes each link target and walks
+  // on from there, which can end in another directory with no U+FFFD to see.
+  const root = fs.existsSync(outputDir) ? fs.realpathSync.native(absolute) : absolute;
+  // A link may lead to a name that is not UTF-8 (#24007).
   if (isLossy(root)) {
     throw new Error(`unsupported file name (not UTF-8): '${shownLossy(root)}'`);
   }

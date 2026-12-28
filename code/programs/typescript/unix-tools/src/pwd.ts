@@ -110,8 +110,8 @@ function getLogicalPwd(env: ToolHost["env"]): string {
     // It could be stale if the directory was moved/deleted, or if
     // the process changed directories without updating $PWD.
     try {
-      const envReal = fs.realpathSync(envPwd);
-      const cwdReal = fs.realpathSync(".");
+      const envReal = fs.realpathSync.native(envPwd);
+      const cwdReal = fs.realpathSync.native(".");
       if (envReal === cwdReal) {
         return envPwd;
       }
@@ -123,18 +123,18 @@ function getLogicalPwd(env: ToolHost["env"]): string {
 
   // Fallback: resolve the physical path.
   // If $PWD was unset or stale, this is the safest option.
-  return fs.realpathSync(".");
+  return fs.realpathSync.native(".");
 }
 
 /**
  * Return the physical working directory with all symlinks resolved.
  *
- * This calls `fs.realpathSync(".")`, which follows every symlink in the
+ * This calls `fs.realpathSync.native(".")`, which follows every symlink in the
  * path to produce the canonical filesystem path. This is equivalent to
  * Python's `Path.cwd().resolve()` or the C function `realpath(".", ...)`.
  */
 function getPhysicalPwd(): string {
-  return fs.realpathSync(".");
+  return fs.realpathSync.native(".");
 }
 
 // ---------------------------------------------------------------------------
@@ -217,8 +217,8 @@ export function run(host: ToolHost): void {
 
   // A directory whose name is not UTF-8 cannot be printed as it is, and what
   // would be printed names some other directory. A script may well act on it,
-  // so refuse instead (#24007). The check comes first: `realpathSync(".")`
-  // itself builds its path on the decoded name.
+  // so refuse instead (#24007). The check comes first: `realpathSync`
+  // would otherwise answer with a decoded name.
   try {
     workingDirectory(host.cwd);
     const found = flags["physical"] ? getPhysicalPwd() : getLogicalPwd(host.env);

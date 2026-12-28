@@ -282,6 +282,11 @@ from it leads into a look-alike `caf<U+FFFD>.d`. So:
 that is not UTF-8. The other tools hand relative paths to the kernel, which
 resolves them in the right directory.
 
+Those three follow links with `fs.realpathSync.native`, which works on the
+names' bytes and decodes once. Plain `realpathSync` decodes each link target
+and walks on, so a link inside a look-alike could lead it to a path with no
+U+FFFD left to see.
+
 It does not cover names that arrive as data, not as arguments, such as those
 `xargs` reads from standard input or `-a FILE`, `tar` finds in a directory or an
 archive, or the environment values `env` passes on. Recovering the raw argument bytes, so that

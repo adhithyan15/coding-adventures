@@ -15,3 +15,6 @@
   refuse unless `-C` is absolute; `realpath` refuses relative paths, and `pwd`
   refuses. `realpath`, `pwd` and `tar -x` also refuse a symbolic link that leads
   to such a name.
+- `tar -x`, `realpath` and `pwd` follow links with `realpathSync.native`. Plain
+  `realpathSync` walked on from a decoded link target, so a link inside a
+  look-alike directory could lead `tar -C` to write there undetected.

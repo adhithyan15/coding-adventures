@@ -340,4 +340,27 @@ describe.skipIf(process.platform !== "linux")("the real CLI in a directory named
     expect(fs.readFileSync(meant("x"), "utf-8")).toBe("meant\n");
     decoyIsUntouched();
   }, 40_000);
+
+  // Two hops. Resolving in JavaScript decodes `hop`'s target, walks on into
+  // the look-alike, and follows *its* link to a path with no U+FFFD left.
+  it.each<[string, string, string[]]>([
+    ["tar -C", "tar", ["-xf", "in.tar", "-C", "hop"]],
+    ["realpath", "realpath", ["hop/f"]],
+  ])("%s is not led on by a link inside the look-alike", (_case, tool, words) => {
+    const victim = path.join(dir, "victim");
+    fs.mkdirSync(victim);
+    fs.writeFileSync(path.join(victim, "f"), "victim\n");
+    fs.mkdirSync(meant("inner"));
+    fs.writeFileSync(meant("inner/f"), "meant\n");
+    fs.symlinkSync("../victim", path.join(decoy, "inner"));
+    fs.symlinkSync(Buffer.from("caf\xe9.d/inner", "latin1"), path.join(dir, "hop"));
+
+    const result = real(tool, words, false);
+
+    expect(result.status).toBeGreaterThan(0);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain(SHOWN);
+    expect(fs.readdirSync(victim)).toEqual(["f"]);
+    expect(fs.readFileSync(path.join(victim, "f"), "utf-8")).toBe("victim\n");
+  }, 40_000);
 });

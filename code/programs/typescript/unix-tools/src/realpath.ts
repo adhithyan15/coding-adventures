@@ -87,10 +87,14 @@ function resolvePath(
 ): string {
   // Made absolute here, on a working directory that has been checked: with a
   // relative path `resolve` and `realpathSync` would use it unchecked (#24007).
+  // `..` is removed from the text first, as `fs.realpathSync` does.
   const filePath = path.isAbsolute(operand)
-    ? operand
+    ? path.resolve(operand)
     : path.resolve(workingDirectory(cwd), operand);
-  // A link may still lead to a name that is not UTF-8.
+  // A link may still lead to a name that is not UTF-8. Links are followed by
+  // libc (`realpathSync.native`), on the names' own bytes, and the answer is
+  // decoded once. Plain `realpathSync` decodes each link target and walks on
+  // from there, which can end elsewhere with no U+FFFD left to see.
   const faithful = (result: string): string => {
     if (isLossy(result)) {
       throw new Error(`unsupported file name (not UTF-8): '${shownLossy(result)}'`);
@@ -108,7 +112,7 @@ function resolvePath(
     // We try realpathSync first; if it fails, fall back to path.resolve.
     let found: string;
     try {
-      found = fs.realpathSync(filePath);
+      found = fs.realpathSync.native(filePath);
     } catch {
       found = path.resolve(filePath);
     }
@@ -117,7 +121,7 @@ function resolvePath(
 
   // Default and -e: all components must exist.
   // fs.realpathSync throws if any component is missing.
-  return faithful(fs.realpathSync(filePath));
+  return faithful(fs.realpathSync.native(filePath));
 }
 
 // ---------------------------------------------------------------------------
