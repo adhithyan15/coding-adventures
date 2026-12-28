@@ -209,3 +209,25 @@ def test_path_filters(pattern, path, expected):
 def test_a_pathological_path_pattern_is_unresolved():
     with pytest.raises(Unresolved):
         path_matches("*" * 501, "x")
+
+
+@pytest.mark.parametrize(
+    "triggers",
+    [
+        "on: push\ntrue: {workflow_dispatch: null}",
+        "on: push\nyes: {workflow_dispatch: null}",
+        "yes: push\non: {workflow_dispatch: null}",
+        '"on": push\non: {workflow_dispatch: null}',
+        "on: push\n<<: {on: {workflow_dispatch: null}}",
+    ],
+)
+def test_two_spellings_of_one_key_are_refused(triggers):
+    text = f"{triggers}\njobs:\n  a: {{steps: [{{run: a}}]}}\n"
+    with pytest.raises(WorkflowError, match="duplicate key|merge keys"):
+        load_workflow(text)
+
+
+@pytest.mark.parametrize("key", ["[a, b]", "{a: b}"])
+def test_an_unhashable_key_is_refused(key):
+    with pytest.raises(WorkflowError, match="plain value"):
+        load_workflow(f"? {key}\n: x\n")

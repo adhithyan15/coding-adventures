@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import posixpath
 import re
+from collections.abc import Hashable
 from dataclasses import dataclass
 
 import yaml
@@ -163,12 +164,25 @@ class _StrictLoader(yaml.SafeLoader):
         return super().compose_node(parent, index)
 
     def construct_mapping(self, node, deep=False):
-        seen = set()
-        for key, _ in node.value:
-            if isinstance(key, yaml.ScalarNode):
-                if key.value in seen:
-                    raise WorkflowError(f"duplicate key {key.value!r}")
-                seen.add(key.value)
+        """Refuse two spellings of one key.
+
+        The *text* of a key is not its identity.  In YAML 1.1 ``on``, ``yes``
+        and ``true`` all construct the boolean ``True``, so what is compared is
+        the constructed value.  :func:`_build` reads ``True`` as ``"on"``, so
+        those two are one key as well.  Merge keys (``<<``) are refused: they
+        are a second, quieter way to have one key override another.
+        """
+        seen: set = set()
+        for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                raise WorkflowError("YAML merge keys are not allowed")
+            key = self.construct_object(key_node, deep=True)
+            if not isinstance(key, Hashable):
+                raise WorkflowError("a mapping key must be a plain value")
+            names = {True, "on"} if key is True or key == "on" else {key}
+            if seen & names:
+                raise WorkflowError(f"duplicate key {key!r}")
+            seen |= names
         return super().construct_mapping(node, deep=deep)
 
 
@@ -483,9 +497,7 @@ def _job(job_id: str, raw: object, notes: list[str], inherited: bool) -> Job:
     if len(needs) > MAX_JOBS:
         raise WorkflowError(f"{job_id}: too many `needs`")
     inherited = inherited or _changes_scripts(mapping.get("defaults"))
-    parsed = tuple(
-        _step(s, i, job_id, notes, inherited) for i, s in enumerate(steps)
-    )
+    parsed = tuple(_step(s, i, job_id, notes, inherited) for i, s in enumerate(steps))
     notes += [f"{job_id}: {problem}" for problem in _unchecked_output(parsed)]
     return Job(
         id=job_id,
