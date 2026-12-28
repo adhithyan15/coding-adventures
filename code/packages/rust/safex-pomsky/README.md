@@ -39,7 +39,9 @@ separate from the twelve-family Dart/Swift migration fixture corpus. Tests compa
 native projections to canonical grammar-tool output, all ASCII literals and
 representative Unicode, upstream whitespace, comments/multiline text, limits and
 EOF. Owned negative controls corrupt raw decoding, byte ranges or trailing-input
-handling; tests must detect each. These are finite syntax checks, not official
+handling; tests must detect each. Further owned controls inject invalid
+ordinal/range/token projections and refused literal reservation to test fail-closed
+stage handling. They do not replace the shared provider or process allocator. These are finite syntax checks, not official
 executable differential matching, task coverage or readability data.
 
 Regenerate with the existing `grammar-tools` application, from the repository
@@ -55,3 +57,5 @@ Grammar changes update ledger digests. Tests never rewrite expected output or
 invoke upstream processes. Runtime dependencies are existing repository language
 crates; their transitive dependencies retain existing policy treatment. No new
 dependency exception is granted. This slice does not establish full Pomsky support.
+
+See [qualification scope](QUALIFICATION.md) for executed checks and measured coverage limitations.
