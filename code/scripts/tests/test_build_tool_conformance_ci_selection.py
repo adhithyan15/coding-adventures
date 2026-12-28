@@ -15,7 +15,7 @@ PORTS = {
     "kotlin": "contracts-build-tool-kotlin-conformance",
     "dart": "contracts-build-tool-dart-conformance",
 }
-SHARED_PATHS = {
+SHARED_INPUTS = {
     "code/specs/fixtures/build-tool-v1/**",
     "code/specs/schemas/build-plan-v1.schema.json",
     "code/specs/build-plan-v1.md",
@@ -43,14 +43,14 @@ class BuildToolConformanceCISelectionTests(unittest.TestCase):
         cls.registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))["gates"]
         cls.workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
 
-    def test_shared_contract_inputs_select_neutral_and_all_available_ports(self) -> None:
+    def test_shared_contract_inputs_select_only_neutral_gate(self) -> None:
         for path in (
             "code/specs/fixtures/build-tool-v1/cases/graph-empty.json",
             "code/scripts/build_tool_conformance.py",
         ):
             with self.subTest(path=path):
                 got = selected(self.registry, set(), [path])
-                self.assertEqual(got.intersection({NEUTRAL, *PORTS.values()}), {NEUTRAL, *PORTS.values()})
+                self.assertEqual(got.intersection({NEUTRAL, *PORTS.values()}), {NEUTRAL})
 
     def test_port_source_changes_select_only_the_changed_port(self) -> None:
         for language, gate_id in PORTS.items():
@@ -83,7 +83,7 @@ class BuildToolConformanceCISelectionTests(unittest.TestCase):
         for language, gate_id in PORTS.items():
             gate = self.registry[gate_id]
             self.assertEqual(set(gate["packages"]), {f"{language}/programs/build-tool"})
-            self.assertTrue(SHARED_PATHS.issubset(gate["paths"]))
+            self.assertTrue(set(gate["paths"]).isdisjoint(SHARED_INPUTS))
             self.assertIn(f"code/programs/{language}/build-tool/**", gate["paths"])
 
     def test_workflow_runs_and_verifies_each_lane_from_its_own_output(self) -> None:

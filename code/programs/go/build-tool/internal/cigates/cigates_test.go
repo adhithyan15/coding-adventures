@@ -924,8 +924,8 @@ func jobGates(reg *Registry) []string {
 }
 
 // Native optional build-tool lanes must stay independent from the neutral
-// corpus selector. A change to one port runs only that port; shared contract
-// inputs run the neutral validator and all three native adapters.
+// corpus selector. A change to one port runs only that port; shared corpus
+// inputs run the neutral validator without waking every optional adapter.
 func TestBuildToolPortConformanceSelectorsStayIndependent(t *testing.T) {
 	reg := loadRealRegistry(t)
 	const neutral = "contracts-build-tool-conformance"
@@ -957,8 +957,8 @@ func TestBuildToolPortConformanceSelectorsStayIndependent(t *testing.T) {
 	assertSelection("Kotlin package", map[string]bool{"kotlin/programs/build-tool": true}, []string{"code/programs/kotlin/build-tool/src/Main.kt"}, false, ports[1])
 	assertSelection("Dart package", map[string]bool{"dart/programs/build-tool": true}, []string{"code/programs/dart/build-tool/lib/build_tool.dart"}, false, ports[2])
 	assertSelection("Go remains the primary builder", map[string]bool{"go/programs/build-tool": true}, []string{"code/programs/go/build-tool/internal/plan/plan.go"}, true)
-	assertSelection("shared fixture", map[string]bool{}, []string{"code/specs/fixtures/build-tool-v1/cases/graph-empty.json"}, true, ports...)
-	assertSelection("shared runner", map[string]bool{}, []string{"code/scripts/build_tool_conformance.py"}, true, ports...)
+	assertSelection("shared fixture", map[string]bool{}, []string{"code/specs/fixtures/build-tool-v1/cases/graph-empty.json"}, true)
+	assertSelection("shared runner", map[string]bool{}, []string{"code/scripts/build_tool_conformance.py"}, true)
 	assertSelection("near path", map[string]bool{}, []string{"code/programs/java/build-tooling/src/Main.java"}, false)
 }
 

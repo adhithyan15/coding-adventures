@@ -779,12 +779,6 @@
         "java/programs/build-tool"
       ],
       "paths": [
-        "code/specs/fixtures/build-tool-v1/**",
-        "code/specs/schemas/build-plan-v1.schema.json",
-        "code/specs/build-plan-v1.md",
-        "code/scripts/build_tool_conformance.py",
-        "code/scripts/build_tool_conformance_execution.py",
-        "code/scripts/tests/test_build_tool_conformance_*.py",
         "code/programs/java/build-tool/**"
       ]
     },
@@ -795,12 +789,6 @@
         "kotlin/programs/build-tool"
       ],
       "paths": [
-        "code/specs/fixtures/build-tool-v1/**",
-        "code/specs/schemas/build-plan-v1.schema.json",
-        "code/specs/build-plan-v1.md",
-        "code/scripts/build_tool_conformance.py",
-        "code/scripts/build_tool_conformance_execution.py",
-        "code/scripts/tests/test_build_tool_conformance_*.py",
         "code/programs/kotlin/build-tool/**"
       ]
     },
@@ -811,12 +799,6 @@
         "dart/programs/build-tool"
       ],
       "paths": [
-        "code/specs/fixtures/build-tool-v1/**",
-        "code/specs/schemas/build-plan-v1.schema.json",
-        "code/specs/build-plan-v1.md",
-        "code/scripts/build_tool_conformance.py",
-        "code/scripts/build_tool_conformance_execution.py",
-        "code/scripts/tests/test_build_tool_conformance_*.py",
         "code/programs/dart/build-tool/**"
       ]
     }
