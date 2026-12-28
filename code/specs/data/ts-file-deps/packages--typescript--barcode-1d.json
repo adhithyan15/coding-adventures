@@ -1,8 +1,0 @@
-{
-  "schema": 1,
-  "consumer": "code/packages/typescript/barcode-1d",
-  "violations": [
-    "unbuilt-entry BUILD code/packages/typescript/ean-13",
-    "unbuilt-entry BUILD_windows code/packages/typescript/ean-13"
-  ]
-}
