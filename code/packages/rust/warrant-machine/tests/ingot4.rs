@@ -6,47 +6,51 @@
 //!   Ingot4Uarch  (one ROM byte per clock)  refines  Ingot4Isa  (one instruction per step)
 //! ```
 //!
-//! This file checks four things about that document.
+//! This file checks these things about that document.
 //!
 //! | test | says | word |
 //! |---|---|---|
 //! | the committed receipt | the claim discharges and `check` reproduces the bytes | `checked` |
 //! | lowering depth | every next-state model and both `step`s stay at or under 48 of 64 | `tested` |
 //! | lock-step | `Ingot4Isa` equals the Rust `ingot4_isa` step on every case class | `tested` |
-//! | mutants | a wrongly rotated stack is refuted | `tested` |
+//! | footprints | the same, on all inputs of ADD, SUB, the `F` row, JCN and FIM listed below | `exhaustive` |
+//! | length | `two_byte`, `done1` and `obs1`/`obs2` agree with the Rust model | `tested` |
+//! | mutants | broken stack wiring and broken micro-architecture helpers are refused | `tested` |
 //!
-//! The lock-step run matters more than usual here: both machines call the same helpers
-//! (`add5`, `reg_read`, ...), so the claim says nothing about what those helpers compute.
+//! The lock-step run matters more than usual here: the one-byte arms of the two machines are
+//! the same text, so the claim says nothing about what they compute.
 
 use coding_adventures_warrant_grammar::checker::FlatLeaf;
 use coding_adventures_warrant_grammar::codegen::{CodegenLimits, EvalValue, Evaluator};
 use cpu_lockstep::ArchState;
 use hw_proof::labels::label_warrant;
 use hw_proof::Rung;
-use ingot4_isa::concrete::{step_cases, Case};
+use ingot4_isa::concrete::{fetch_addresses_scalar, step_cases, step_outcomes, Case};
 use ingot4_isa::{Defect, Isa};
 use warrant_bitblast::{lower_flat, AigBackend, BlastLimits, LowerLimits};
 use warrant_machine::discharge::discharge_document;
 use warrant_machine::load::with_document;
+use warrant_machine::prepare::with_prepared;
 use warrant_machine::receipt::verify_receipt;
 use warrant_machine::value::{encode, flat};
+use warrant_machine::witness::Judge;
 use warrant_machine::DischargeLimits;
 
 const DOC: &str = include_str!("../../../../specs/hardware/ingot4-isa.warrant");
 const RECEIPT: &str = include_str!("../../../../specs/hardware/ingot4-isa.receipt");
 
 /// The models both machines' `step` call: the label names them.
-const SHARED: [&str; 9] = [
-    "add5",
-    "carry_bit",
-    "hi",
-    "jcn_any",
-    "jcn_taken",
-    "lo",
-    "reg_read",
-    "sub5",
-    "two_byte",
-];
+const SHARED: [&str; 6] = ["add5", "carry_bit", "hi", "jcn_any", "lo", "two_byte"];
+
+/// `DOC` with every `(from, to)` edit made; each `from` must occur exactly once.
+fn edited(edits: &[(&str, &str)]) -> String {
+    let mut doc = DOC.to_string();
+    for (from, to) in edits {
+        assert_eq!(doc.matches(from).count(), 1, "not one {from:?}");
+        doc = doc.replace(from, to);
+    }
+    doc
+}
 
 // ------------------------------------------------------------------ the claim --
 
@@ -89,6 +93,41 @@ fn a_wrongly_rotated_stack_is_refuted_and_a_slot_read_twice_is_refused() {
     assert_eq!(d.code, "W0816", "{d}");
 }
 
+/// Each helper the micro-architecture writes for itself is checked against the ISA's by the
+/// refinement: one broken point in either text is refuted.
+#[test]
+fn a_broken_helper_on_either_side_is_refuted() {
+    for (from, to) in [
+        // The micro-architecture's register tree with two leaves exchanged.
+        (
+            "(if bit(n, 0) then r3 else r2)",
+            "(if bit(n, 0) then r2 else r3)",
+        ),
+        // Its adder form of SUB without the borrow.
+        (
+            "zext<5>(bit_xor(rn, bits<4>(15))) + zext<5>(carry_bit(not cy))",
+            "zext<5>(bit_xor(rn, bits<4>(15))) + bits<5>(1)",
+        ),
+        // Its JCN condition with the invert bit read the wrong way round.
+        (
+            "bit(c, 3) != jcn_any(c, acc, cy, test))",
+            "bit(c, 3) == jcn_any(c, acc, cy, test))",
+        ),
+        // The ISA's register ladder, arithmetic SUB and JCN condition.
+        ("if n == bits<4>(9) then r9", "if n == bits<4>(9) then r8"),
+        ("bits<5>(16) + zext<5>(acc)", "bits<5>(17) + zext<5>(acc)"),
+        (
+            "then not jcn_any(c, acc, cy, test) else",
+            "then jcn_any(c, acc, cy, test) else",
+        ),
+    ] {
+        let doc = edited(&[(from, to)]);
+        let d =
+            discharge_document(doc.as_bytes(), "step", &DischargeLimits::default()).expect_err(to);
+        assert_eq!(d.code, "W0818", "{to}: {d}");
+    }
+}
+
 // ------------------------------------------------------------ lowering depth --
 
 /// The most a model may nest (the ceiling is 64, VER04y 13 slice 7).
@@ -96,7 +135,7 @@ const DEPTH_BOUND: u32 = 48;
 
 /// The recorded maxima (README and VER04y 13, as built).
 const ISA_STEP_DEPTH: u32 = 32;
-const UARCH_STEP_DEPTH: u32 = 32;
+const UARCH_STEP_DEPTH: u32 = 25;
 
 /// The least `max_depth` at which `model` lowers: the depth it reaches. The search also
 /// shows that one less is refused, so the number is not merely an upper bound.
@@ -143,27 +182,19 @@ fn step_widths(name: &str) -> Vec<u32> {
 
 #[test]
 fn every_next_state_model_and_both_steps_lower_within_48_levels() {
-    let regs = (0..16).map(|i| format!("r{i}"));
-    let isa: Vec<String> = [
-        "pc", "acc", "cy", "sp", "halted", "stack0", "stack1", "stack2",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .chain(regs.clone())
-    .map(|f| format!("isa_{f}"))
-    .collect();
-    let uarch: Vec<String> = [
-        "pc", "acc", "cy", "sp", "halted", "e0", "e1", "e2", "phase", "ir",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .chain(regs)
-    .map(|f| format!("u_{f}"))
-    .collect();
-    for (machine, step, fields, recorded) in [
-        ("Ingot4Isa", "isa_step", isa, ISA_STEP_DEPTH),
-        ("Ingot4Uarch", "u_step", uarch, UARCH_STEP_DEPTH),
+    for (machine, step, prefix, recorded) in [
+        ("Ingot4Isa", "isa_step", "isa", ISA_STEP_DEPTH),
+        ("Ingot4Uarch", "u_step", "u", UARCH_STEP_DEPTH),
     ] {
+        // One model per field of the machine's state, named after it.
+        let fields: Vec<String> = with_document(DOC.as_bytes(), |_, checked| {
+            let layout = &checked.machines[machine].state_layout;
+            layout
+                .iter()
+                .map(|l| format!("{prefix}_{}", l.path))
+                .collect()
+        })
+        .unwrap_or_else(|d| panic!("{d}"));
         let args = step_widths(machine);
         for model in &fields {
             let d = lowering_depth(model, &args);
@@ -229,7 +260,55 @@ fn case(shape: Shape, byte0: u8, byte1: u8, test: bool, rng: &mut Rng) -> Case {
     }
 }
 
-/// Every case class.
+/// The footprints run in full. In each, the listed values take every combination; the rest of
+/// the state is drawn from `rng`, and the machine is running.
+///
+/// ```text
+///   ADD, SUB   n (16) x acc (16) x R[n] (16) x cy      8,192 each
+///   F row      low nibble (16) x acc (16) x cy            512
+///   JCN        condition (16) x acc (16) x cy x test    1,024
+///   FIM        pair (8) x second byte (256)             2,048
+/// ```
+fn footprints(rng: &mut Rng) -> Vec<Case> {
+    let mut out = Vec::new();
+    let running = |acc: u8, cy: bool, rng: &mut Rng| Shape {
+        sp: (rng.next() % 3) as u8,
+        halted: false,
+        acc,
+        cy,
+        pc: (rng.next() & 0xFFF) as u16,
+    };
+    for acc in 0..16u8 {
+        for cy in [false, true] {
+            for n in 0..16u8 {
+                for rn in 0..16u8 {
+                    for row in [0x80u8, 0x90] {
+                        let shape = running(acc, cy, rng);
+                        let mut c = case(shape, row | n, 0, false, rng);
+                        c.state.regs[usize::from(n)] = rn;
+                        out.push(c);
+                    }
+                }
+                let shape = running(acc, cy, rng);
+                out.push(case(shape, 0xF0 | n, 0, false, rng));
+                for test in [false, true] {
+                    let shape = running(acc, cy, rng);
+                    let offset = rng.next() as u8;
+                    out.push(case(shape, 0x10 | n, offset, test, rng));
+                }
+            }
+        }
+    }
+    for pair in 0..8u8 {
+        for byte1 in 0..=255u8 {
+            let shape = running((rng.next() & 15) as u8, rng.next() & 1 == 1, rng);
+            out.push(case(shape, 0x20 | (pair << 1), byte1, false, rng));
+        }
+    }
+    out
+}
+
+/// Every case class: the footprints first, then
 ///
 /// ```text
 ///   part A   sp 0..3 x halted x acc {0, 15, other} x cy    x b1 (all 256) x b2 (3) x test
@@ -268,7 +347,7 @@ fn corpus() -> Vec<Case> {
             });
         }
     }
-    let mut out = Vec::new();
+    let mut out = footprints(&mut rng);
     for shape in shapes {
         for byte0 in 0..=255u8 {
             for byte1 in SECOND_BYTES {
@@ -313,9 +392,10 @@ fn bits(s: &ArchState) -> Vec<bool> {
     out
 }
 
-/// Run `f` with the Warrant ISA step: a case to the flat bits of the next state.
-fn with_warrant_step<R>(f: impl FnOnce(&mut dyn FnMut(&Case) -> Vec<bool>) -> R) -> R {
-    with_document(DOC.as_bytes(), |file, checked| {
+/// Run `f` with the ISA step of the Warrant document `doc`: a case to the flat bits of the next
+/// state.
+fn with_warrant_step<R>(doc: &str, f: impl FnOnce(&mut dyn FnMut(&Case) -> Vec<bool>) -> R) -> R {
+    with_document(doc.as_bytes(), |file, checked| {
         let m = &checked.machines["Ingot4Isa"];
         let mut eval = Evaluator::new_hardware(file, CodegenLimits::default());
         let mut step = |c: &Case| {
@@ -341,11 +421,12 @@ fn with_warrant_step<R>(f: impl FnOnce(&mut dyn FnMut(&Case) -> Vec<bool>) -> R)
     .unwrap_or_else(|d| panic!("{d}"))
 }
 
-/// The first case on which the Warrant machine and the Rust model (with `defect`) differ.
-fn first_difference(cases: &[Case], defect: Option<Defect>) -> Option<Case> {
+/// The first case on which the Warrant machine of `doc` and the Rust model (with `defect`)
+/// differ.
+fn first_difference(doc: &str, cases: &[Case], defect: Option<Defect>) -> Option<Case> {
     let isa = Isa::new(12).expect("W = 12");
     let want = step_cases(&isa, cases, defect).expect("the Rust model");
-    with_warrant_step(|step| {
+    with_warrant_step(doc, |step| {
         cases
             .iter()
             .zip(&want)
@@ -362,14 +443,14 @@ fn the_warrant_isa_machine_is_lock_step_with_the_rust_model() {
         assert!(cases.iter().any(|c| c.byte0 == byte0 && !c.state.halted));
         assert!(cases.iter().any(|c| c.byte0 == byte0 && c.state.halted));
     }
-    assert_eq!(first_difference(&cases, None), None);
+    assert_eq!(first_difference(DOC, &cases, None), None);
 }
 
 #[test]
 fn a_halted_warrant_machine_holds_every_field() {
     let cases: Vec<Case> = corpus().into_iter().filter(|c| c.state.halted).collect();
     assert!(!cases.is_empty());
-    with_warrant_step(|step| {
+    with_warrant_step(DOC, |step| {
         for c in &cases {
             assert_eq!(step(c), bits(&c.state), "{c:?}");
         }
@@ -388,8 +469,129 @@ fn the_lock_step_run_notices_a_broken_rule() {
         Defect::BblPopsNextWriteSlot,
     ] {
         assert!(
-            first_difference(&cases, Some(defect)).is_some(),
+            first_difference(DOC, &cases, Some(defect)).is_some(),
             "{defect:?} was not noticed"
         );
     }
+}
+
+/// The footprints catch a rule wrong at a single point, including the points the refinement
+/// cannot see because both machines read the same text.
+#[test]
+fn a_single_wrong_footprint_is_caught_by_the_lock_step_run() {
+    let cases = corpus();
+    // ADD: the shared adder, wrong at acc = 1, Rn = 0, cy = 1.
+    let add = [(
+        "zext<5>(acc) + zext<5>(rn) + zext<5>(carry_bit(cy)))",
+        "if acc == bits<4>(1) and rn == bits<4>(0) and cy then bits<5>(21) \
+         else zext<5>(acc) + zext<5>(rn) + zext<5>(carry_bit(cy)))",
+    )];
+    // SUB: the same point in the ISA's own text.
+    let sub = [(
+        "bits<5>(16) + zext<5>(acc) - zext<5>(rn) - zext<5>(carry_bit(cy)))",
+        "if acc == bits<4>(1) and rn == bits<4>(0) and cy then bits<5>(21) \
+         else bits<5>(16) + zext<5>(acc) - zext<5>(rn) - zext<5>(carry_bit(cy)))",
+    )];
+    // RAL: wrong at acc = 3, cy = 1, in both machines alike.
+    let arm = "hi(B) == bits<4>(15) and lo(B) == bits<4>(5) \
+               then concat(extract<2,0>(s.acc), carry_bit(s.cy))";
+    let wrong = "hi(B) == bits<4>(15) and lo(B) == bits<4>(5) \
+                 then (if s.acc == bits<4>(3) and s.cy then bits<4>(0) \
+                 else concat(extract<2,0>(s.acc), carry_bit(s.cy)))";
+    let [isa_from, isa_to, u_from, u_to] = [
+        arm.replace('B', "e.b1"),
+        wrong.replace('B', "e.b1"),
+        arm.replace('B', "e.rom"),
+        wrong.replace('B', "e.rom"),
+    ];
+    let ral = [(&isa_from[..], &isa_to[..]), (&u_from[..], &u_to[..])];
+
+    for (name, edits, refinement_passes) in [
+        ("add", &add[..], true),
+        ("sub", &sub[..], false),
+        ("ral", &ral[..], true),
+    ] {
+        let doc = edited(edits);
+        let claim = discharge_document(doc.as_bytes(), "step", &DischargeLimits::default());
+        assert_eq!(claim.is_ok(), refinement_passes, "{name}: {claim:?}");
+        let found = first_difference(&doc, &cases, None);
+        assert!(found.is_some(), "{name} was not noticed");
+    }
+}
+
+// ---------------------------------------------------------- length and fetch --
+
+/// `two_byte`, `done1`, `obs1` and `obs2` are not part of `isa_step`, so the run above does
+/// not reach them. Compare them with the Rust model's clock count and fetch addresses.
+#[test]
+fn length_done_and_fetch_address_models_agree_with_the_rust_model() {
+    let isa = Isa::new(12).expect("W = 12");
+    let mut rng = Rng(0x0DDB_1A5E_5BAD_5EED);
+    let mut cases = Vec::new();
+    for pc in PCS {
+        for halted in [false, true] {
+            for byte0 in 0..=255u8 {
+                let shape = Shape {
+                    sp: 1,
+                    halted,
+                    acc: 0,
+                    cy: true,
+                    pc,
+                };
+                cases.push(case(shape, byte0, 0, false, &mut rng));
+            }
+        }
+    }
+    let outcomes = step_outcomes(&isa, &cases, None).expect("the Rust model");
+    with_document(DOC.as_bytes(), |file, checked| {
+        let limits = DischargeLimits::default();
+        with_prepared(file, checked, "step", &limits, |p| {
+            let judge = Judge::new(p);
+            let m = p.spec_m;
+            for (c, outcome) in cases.iter().zip(&outcomes) {
+                let state_bits = bits(&c.state);
+                let mut rest = &state_bits[..];
+                let state = encode(&m.records, &m.state, &mut rest).expect("a state");
+                let byte = EvalValue::Bits {
+                    width: 8,
+                    value: c.byte0.into(),
+                };
+                let uin = EvalValue::Con {
+                    ty: "UIn".into(),
+                    index: 0,
+                    ctor: "UIn".into(),
+                    record: true,
+                    fields: vec![byte.clone(), EvalValue::Bool(c.test)],
+                };
+                let call = |name: &str, args: &[EvalValue]| {
+                    flat(&judge.call(name, args).expect(name)).expect(name)
+                };
+                let two = call("two_byte", std::slice::from_ref(&byte))[0];
+                if !c.state.halted {
+                    assert_eq!(two, outcome.consumed == 2, "{c:?}");
+                }
+                let done = call("done1", &[state.clone(), uin.clone()])[0];
+                assert_eq!(done, outcome.clocks != 2, "{c:?}");
+
+                // UOut is rom_addr (12), cy, halted, phase.
+                let want = |addr: u16, phase: bool| {
+                    let mut v: Vec<bool> = (0..12).map(|i| (addr >> i) & 1 == 1).collect();
+                    v.extend([c.state.carry, c.state.halted, phase]);
+                    v
+                };
+                let (first, second) = fetch_addresses_scalar(&isa, &c.state).expect("addresses");
+                assert_eq!(
+                    call("obs1", std::slice::from_ref(&state)),
+                    want(first, false),
+                    "{c:?}"
+                );
+                if !done {
+                    assert_eq!(call("obs2", &[state, uin]), want(second, true), "{c:?}");
+                }
+            }
+            Ok(())
+        })
+    })
+    .and_then(|r| r)
+    .unwrap_or_else(|d| panic!("{d}"));
 }

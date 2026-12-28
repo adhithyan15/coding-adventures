@@ -44,12 +44,14 @@ the Ingot-4 ISA at `W = 12`. Its receipt sits beside it and BUILD re-derives it:
 warrant-machine check ../../../specs/hardware/ingot4-isa.warrant
 ```
 
-The rows are `checked`. That is a statement about two Warrant machines, not about a netlist,
-and both machines call the same helpers (`add5`, `reg_read`, ...), whose meaning is only
-`tested`, by the lock-step run against `ingot4_isa` in `tests/ingot4.rs`.
+The rows are `checked`. That is a statement about two Warrant machines, not about a netlist.
+It covers sequencing, the instruction latch, the stack and the fetch addresses. It says
+nothing about what a one-byte instruction computes, because the two machines write that with
+the same text. That rests on the lock-step run against `ingot4_isa` in `tests/ingot4.rs`
+(`tested`, and `exhaustive` on the footprints listed in VER04y 11.4).
 
-Measured lowering depth (limit 64, the test fails above 48): each whole `step` is 32; the
-deepest next-state model is `acc` at 29. The full table is in VER04y 11.4.
+Measured lowering depth (limit 64, the test fails above 48): the ISA `step` is 32 and the
+micro-architecture's is 25; the deepest next-state model is `isa_acc` at 29.
 
 ## What a result says
 

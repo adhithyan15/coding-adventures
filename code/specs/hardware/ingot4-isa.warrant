@@ -10,8 +10,12 @@ warrant ingot4_isa v1 profile machine
   --   one instruction of the first, under the wiring `uarch_abs`.
   --
   -- The claim is about these two machines only; it says nothing about any netlist.
-  -- W = 12. The helpers in the first section are called by both `step`s, so the label of
-  -- the claim says that their meaning rests on the lock-step test (tested), not on it.
+  -- W = 12. What the claim establishes: phase sequencing, IR latching, the PC advancing by one
+  -- per byte, the JCN page, TEST sampled at clock 2, push, pop and the stack rotation, the
+  -- fetch-address outputs and the halted hold. It establishes nothing about what a one-byte
+  -- instruction does to ACC, CY or the registers: those arms of the two machines are the same
+  -- text, and both call hi, lo, carry_bit, add5, jcn_any and two_byte. Their meaning rests
+  -- on the lock-step test, not on the claim.
 
   model Pc = Bits<12>
   model Nib = Bits<4>
@@ -70,19 +74,20 @@ warrant ingot4_isa v1 profile machine
   model add5(acc: Nib, rn: Nib, cy: Bool) -> Bits<5> = (
     zext<5>(acc) + zext<5>(rn) + zext<5>(carry_bit(cy)))
 
-  -- {CY, ACC} <- ACC + ~Rn + ~CY; CY = 1 afterwards means "no borrow"
-  model sub5(acc: Nib, rn: Nib, cy: Bool) -> Bits<5> = (
-    zext<5>(acc) + zext<5>(bit_xor(rn, bits<4>(15))) + zext<5>(carry_bit(not cy)))
-
   -- JCN c: OR of the selected tests (c2: ACC = 0, c1: CY, c0: TEST), inverted when c3
   model jcn_any(c: Nib, acc: Nib, cy: Bool, test: Bool) -> Bool = (
     (bit(c, 2) and acc == bits<4>(0)) or (bit(c, 1) and cy) or (bit(c, 0) and test))
 
-  model jcn_taken(c: Nib, acc: Nib, cy: Bool, test: Bool) -> Bool = (
-    if bit(c, 3) then not jcn_any(c, acc, cy, test) else jcn_any(c, acc, cy, test))
-
   -- ----------------------------------------------------------------- the ISA machine --
   -- One model per next-state field. A halted machine holds every field.
+
+  -- {CY, ACC} of SUB, as arithmetic: 16 + ACC - Rn - CY. It lies in 0 to 31, and bit 4 is set
+  -- exactly when there was no borrow.
+  model sub5(acc: Nib, rn: Nib, cy: Bool) -> Bits<5> = (
+    bits<5>(16) + zext<5>(acc) - zext<5>(rn) - zext<5>(carry_bit(cy)))
+
+  model jcn_taken(c: Nib, acc: Nib, cy: Bool, test: Bool) -> Bool = (
+    if bit(c, 3) then not jcn_any(c, acc, cy, test) else jcn_any(c, acc, cy, test))
 
   -- the return address BBL pops: `sp` is the next-write slot, and sp = 3 behaves as 2
   model isa_top(s: IsaState) -> Pc = (
@@ -265,10 +270,33 @@ warrant ingot4_isa v1 profile machine
   --     0    two bytes            IR <- rom; phase <- 1; PC + 1
   --     1    (byte 2)             execute IR with rom as the operand; phase <- 0
   --
-  -- A halted machine holds every field (PF46d section 5). The netlist keeps its stack
+  -- A halted machine holds every field but `phase`, which it clears: the netlist gates
+  -- `next_phase` with `run` (PF46d section 4.2). The netlist keeps its stack
   -- pointer on the top entry: a push increments it and then writes e[sp], a pop reads e[sp].
 
-  model cur(s: UState, e: UIn) -> Bits<8> = if s.phase then s.ir else e.rom
+  -- R[n] as the netlist reads it: four levels of two-way multiplexers on the bits of n
+  model u_read4(r0: Nib, r1: Nib, r2: Nib, r3: Nib, n: Nib) -> Nib = (
+    if bit(n, 1) then (if bit(n, 0) then r3 else r2) else (if bit(n, 0) then r1 else r0))
+
+  model u_read8(r0: Nib, r1: Nib, r2: Nib, r3: Nib, r4: Nib, r5: Nib, r6: Nib, r7: Nib,
+                n: Nib) -> Nib = (
+    if bit(n, 2) then u_read4(r4, r5, r6, r7, n) else u_read4(r0, r1, r2, r3, n))
+
+  model u_reg_read(r0: Nib, r1: Nib, r2: Nib, r3: Nib, r4: Nib, r5: Nib, r6: Nib, r7: Nib,
+                   r8: Nib, r9: Nib, r10: Nib, r11: Nib, r12: Nib, r13: Nib, r14: Nib,
+                   r15: Nib, n: Nib) -> Nib = (
+    if bit(n, 3)
+    then u_read8(r8, r9, r10, r11, r12, r13, r14, r15, n)
+    else u_read8(r0, r1, r2, r3, r4, r5, r6, r7, n))
+
+  -- SUB as the adder does it: ACC + ~Rn + ~CY; CY = 1 afterwards means "no borrow"
+  model u_sub5(acc: Nib, rn: Nib, cy: Bool) -> Bits<5> = (
+    zext<5>(acc) + zext<5>(bit_xor(rn, bits<4>(15))) + zext<5>(carry_bit(not cy)))
+
+  -- JCN as PF46d 4.3 builds it: the selected tests, XORed with the invert bit c3
+  model u_jcn_taken(c: Nib, acc: Nib, cy: Bool, test: Bool) -> Bool = (
+    bit(c, 3) != jcn_any(c, acc, cy, test))
+
   -- a clock that only fetches the first byte of a two-byte instruction
   model fetch_only(s: UState, e: UIn) -> Bool = not s.phase and two_byte(e.rom)
 
@@ -277,7 +305,7 @@ warrant ingot4_isa v1 profile machine
 
   model u_pc(s: UState, e: UIn) -> Pc = (
     if s.halted then s.pc
-    else if s.phase and hi(s.ir) == bits<4>(1) and jcn_taken(lo(s.ir), s.acc, s.cy, e.test) then concat(extract<11,8>(s.pc + bits<12>(1)), e.rom)
+    else if s.phase and hi(s.ir) == bits<4>(1) and u_jcn_taken(lo(s.ir), s.acc, s.cy, e.test) then concat(extract<11,8>(s.pc + bits<12>(1)), e.rom)
     else if s.phase and (hi(s.ir) == bits<4>(4) or hi(s.ir) == bits<4>(5)) then concat(lo(s.ir), e.rom)
     else if not s.phase and hi(e.rom) == bits<4>(12) then u_top(s)
     else s.pc + bits<12>(1))
@@ -285,10 +313,10 @@ warrant ingot4_isa v1 profile machine
   model u_acc(s: UState, e: UIn) -> Nib = (
     if s.halted or s.phase then s.acc
     else if hi(e.rom) == bits<4>(13) then lo(e.rom)
-    else if hi(e.rom) == bits<4>(10) then reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.rom))
-    else if hi(e.rom) == bits<4>(11) then reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.rom))
-    else if hi(e.rom) == bits<4>(8) then extract<3,0>(add5(s.acc, reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.rom)), s.cy))
-    else if hi(e.rom) == bits<4>(9) then extract<3,0>(sub5(s.acc, reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.rom)), s.cy))
+    else if hi(e.rom) == bits<4>(10) then u_reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.rom))
+    else if hi(e.rom) == bits<4>(11) then u_reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.rom))
+    else if hi(e.rom) == bits<4>(8) then extract<3,0>(add5(s.acc, u_reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.rom)), s.cy))
+    else if hi(e.rom) == bits<4>(9) then extract<3,0>(u_sub5(s.acc, u_reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.rom)), s.cy))
     else if hi(e.rom) == bits<4>(12) then lo(e.rom)
     else if hi(e.rom) == bits<4>(15) and lo(e.rom) == bits<4>(2) then s.acc + bits<4>(1)
     else if hi(e.rom) == bits<4>(15) and lo(e.rom) == bits<4>(0) then bits<4>(0)
@@ -301,8 +329,8 @@ warrant ingot4_isa v1 profile machine
 
   model u_cy(s: UState, e: UIn) -> Bool = (
     if s.halted or s.phase then s.cy
-    else if hi(e.rom) == bits<4>(8) then bit(add5(s.acc, reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.rom)), s.cy), 4)
-    else if hi(e.rom) == bits<4>(9) then bit(sub5(s.acc, reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.rom)), s.cy), 4)
+    else if hi(e.rom) == bits<4>(8) then bit(add5(s.acc, u_reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.rom)), s.cy), 4)
+    else if hi(e.rom) == bits<4>(9) then bit(u_sub5(s.acc, u_reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.rom)), s.cy), 4)
     else if hi(e.rom) == bits<4>(15) and lo(e.rom) == bits<4>(2) then s.acc == bits<4>(15)
     else if hi(e.rom) == bits<4>(15) and lo(e.rom) == bits<4>(3) then not s.cy
     else if hi(e.rom) == bits<4>(15) and lo(e.rom) == bits<4>(5) then bit(s.acc, 3)
@@ -417,7 +445,7 @@ warrant ingot4_isa v1 profile machine
     else s.sp)
 
   model u_halted(s: UState, e: UIn) -> Bool = s.halted or (not s.phase and e.rom == bits<8>(1))
-  model u_phase(s: UState, e: UIn) -> Bool = if s.halted then s.phase else fetch_only(s, e)
+  model u_phase(s: UState, e: UIn) -> Bool = not s.halted and fetch_only(s, e)
   model u_ir(s: UState, e: UIn) -> Bits<8> = if not s.halted and fetch_only(s, e) then e.rom else s.ir
 
   model u_step(s: UState, e: UIn) -> UState = (
