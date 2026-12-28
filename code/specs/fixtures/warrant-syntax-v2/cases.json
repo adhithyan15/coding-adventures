@@ -1,0 +1,97 @@
+{
+  "format": "warrant-syntax-v2",
+  "cases": [
+    {
+      "id": "interface/minimal-port",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\n\nport Counter\n  op current() -> Nat\n",
+      "accept": true,
+      "witnesses": [
+        "interface_port=port Counter op current ( ) -> Nat",
+        "interface_operation=op current ( ) -> Nat"
+      ]
+    },
+    {
+      "id": "interface/async-and-factory",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\n\nport Counter\n  op current() -> Nat\n  op add(amount: Nat) -> Result<Nat, Error> async\n\nport CounterFactory\n  op create() -> Counter\n",
+      "accept": true,
+      "witnesses": [
+        "interface_operation=op add ( amount : Nat ) -> Result < Nat , Error > async",
+        "interface_port=port CounterFactory op create ( ) -> Counter"
+      ]
+    },
+    {
+      "id": "compatibility/contextual-words",
+      "feature": "lexical",
+      "source": "warrant port v1\n  example interface:\n    async(v2) == v2\n",
+      "accept": true,
+      "witnesses": [
+        "example=example interface : async ( v2 ) == v2"
+      ]
+    },
+    {
+      "id": "interface/v1-port",
+      "feature": "declarations",
+      "source": "warrant tally v1 profile interface\nport Counter\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/unknown-version",
+      "feature": "declarations",
+      "source": "warrant tally v3 profile interface\nport Counter\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/missing-profile",
+      "feature": "declarations",
+      "source": "warrant tally v2\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/wrong-profile",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile algorithm\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/empty-port",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\nport Counter\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/unindented-operation",
+      "feature": "layout",
+      "source": "warrant tally v2 profile interface\nport Counter\nop current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/indented-port",
+      "feature": "layout",
+      "source": "warrant tally v2 profile interface\n  port Counter\n    op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/missing-result-type",
+      "feature": "types",
+      "source": "warrant tally v2 profile interface\nport Counter\n  op current() ->\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/trailing-declaration",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\nport Counter\n  op current() -> Nat\nop unbound() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    }
+  ]
+}
