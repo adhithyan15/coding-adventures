@@ -1,0 +1,15 @@
+[package]
+name = "mosaic-kit-dump"
+version = "0.1.0"
+edition = "2021"
+description = "Dumps each kernel primitive, rendered through the recording kit, for MosaicBook's Kernel section (UI97 brick 3)"
+license = "MIT"
+# A developer tool. It is never part of a shipped app.
+publish = false
+
+[dependencies]
+mosaic-kit = { path = "../mosaic-kit" }
+# Test support, used here by a test-support tool and by nothing that ships.
+mosaic-kit-fake = { path = "../mosaic-kit-fake" }
+mosaic-semantics = { path = "../mosaic-semantics" }
+mosaic-a11y-check = { path = "../mosaic-a11y-check" }

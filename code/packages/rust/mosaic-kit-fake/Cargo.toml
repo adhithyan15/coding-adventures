@@ -4,7 +4,8 @@ version = "0.1.0"
 edition = "2021"
 description = "Test-only recording Kit for Mosaic, with the input driver for the shared host vectors (UI96 brick 7)"
 license = "MIT"
-# Test support. It must appear only in other crates' dev-dependencies.
+# Test support. It must appear only in other crates' dev-dependencies, or in a
+# developer tool that ships in no app (mosaic-kit-dump).
 publish = false
 
 [dependencies]

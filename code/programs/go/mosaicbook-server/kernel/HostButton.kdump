@@ -1,0 +1,87 @@
+mosaic-kernel-dump	1
+primitive	HostButton	Button
+story	enabled	Enabled
+case	Authored name
+input	4	Save
+node	0	group	-		-	-
+node	1	button	authored	Save	-	invoke:irreversible,focus:safe,scroll-into-view:safe
+say	Save, button
+summary	2	1	0
+endcase
+endstory
+story	disabled	Disabled
+case	Authored name
+input	4	Save
+node	0	group	-		-	-
+node	1	button	authored	Save	disabled	invoke:irreversible,focus:safe,scroll-into-view:safe
+say	Save, button, dimmed
+summary	2	1	0
+endcase
+endstory
+story	long-name	Long name
+case	A name at the cap
+input	1024	Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save dra
+node	0	group	-		-	-
+node	1	button	user	Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft S	-	invoke:irreversible,focus:safe,scroll-into-view:safe
+say	Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft Save draft S, button
+summary	2	1	0
+endcase
+case	One byte over the cap
+input	1025	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+refused	text is longer than 1024 bytes
+endcase
+endstory
+story	hostile-name	Hostile name
+case	Markup and quotes
+input	38	<script>alert("x")</script> & 'quoted'
+node	0	group	-		-	-
+node	1	button	remote	<script>alert("x")</script> & 'quoted'	-	invoke:irreversible,focus:safe,scroll-into-view:safe
+say	<script>alert("x")</script> & 'quoted', button
+summary	2	1	0
+endcase
+case	Newline and tab
+input	18	Delete\u{a}\u{9}everything
+node	0	group	-		-	-
+node	1	button	remote	Delete everything	-	invoke:irreversible,focus:safe,scroll-into-view:safe
+say	Delete everything, button
+summary	2	1	0
+endcase
+case	Looks like a path
+input	16	../../etc/passwd
+node	0	group	-		-	-
+node	1	button	remote	../../etc/passwd	-	invoke:irreversible,focus:safe,scroll-into-view:safe
+say	../../etc/passwd, button
+summary	2	1	0
+endcase
+case	Right-to-left letters
+input	8	\u{5e9}\u{5de}\u{5d5}\u{5e8}
+node	0	group	-		-	-
+node	1	button	remote	\u{5e9}\u{5de}\u{5d5}\u{5e8}	-	invoke:irreversible,focus:safe,scroll-into-view:safe
+say	\u{5e9}\u{5de}\u{5d5}\u{5e8}, button
+summary	2	1	0
+endcase
+case	Direction marks
+input	10	\u{200f}Save\u{200e}
+node	0	group	-		-	-
+node	1	button	remote	Save	-	invoke:irreversible,focus:safe,scroll-into-view:safe
+say	Save, button
+summary	2	1	0
+endcase
+case	Right-to-left override
+input	15	Save \u{202e}txt.exe
+refused	a name cannot hold a control or override (byte 5)
+endcase
+case	Right-to-left isolate
+input	16	Save \u{2067}draft\u{2069}
+refused	a name cannot hold a control or override (byte 5)
+endcase
+case	Nothing visible
+input	5	\u{200b} \u{a}
+refused	a name cannot be empty
+endcase
+case	A very long string
+input	100000	<b>"long"</b> <b>"long"</b> <b>"long"</b> <b>"long"</b> <b>"long"</b> <b>"long"</b> <b>"long"</b
+refused	text is longer than 65536 bytes
+endcase
+endstory
+end

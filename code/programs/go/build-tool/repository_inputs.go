@@ -313,6 +313,10 @@ var (
 		"code/specs/data/toolchain-pins.json",
 		".github/workflows/ci.yml",
 	}
+	// mosaicKernelDumpPaths are the committed kernel dumps MosaicBook shows.
+	// rust/mosaic-kit-dump's drift test compares them with what the tool writes
+	// (tests/committed.rs), so a hand edit there must run that test.
+	mosaicKernelDumpPaths = []string{"code/programs/go/mosaicbook-server/kernel"}
 	// landingPortfolioStatsPaths is the generated statistics file the landing
 	// page's Forme render stage reads at build time (PF-012). It lives in
 	// code/sites/data/, outside the site's package root, so without a row a
@@ -2811,6 +2815,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    kilnToolchainPinPaths,
 	},
 	{
+		name:     "rust/mosaic-kit-dump",
+		language: "rust",
+		inputs:   "the committed MosaicBook kernel dumps its drift test compares",
+		matches:  isMosaicKernelDump,
+		paths:    mosaicKernelDumpPaths,
+	},
+	{
 		name:     "unknown/landing-page",
 		language: "unknown",
 		inputs:   "the generated portfolio-stats.json its evidence strip is rendered from",
@@ -4952,6 +4963,12 @@ func isKilnToolchainPinInput(changed string) bool {
 		return true
 	}
 	return false
+}
+
+// isMosaicKernelDump reports whether a changed path is inside the committed
+// kernel dump directory.
+func isMosaicKernelDump(changed string) bool {
+	return strings.HasPrefix(changed, "code/programs/go/mosaicbook-server/kernel/")
 }
 
 // isLandingPortfolioStats reports whether a changed path is the statistics

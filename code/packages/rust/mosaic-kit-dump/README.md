@@ -1,0 +1,63 @@
+# mosaic-kit-dump
+
+Writes down what each Mosaic **kernel primitive** means, so MosaicBook can show
+it (UI97 brick 3).
+
+A kernel primitive such as `HostButton` has no `.mil` package, so MosaicBook
+cannot compile a preview of it. This tool renders the primitive through the
+recording kit and records three things for each story:
+
+- the **outline**: the semantic tree, node by node;
+- the **reader transcript**: what a screen reader would say;
+- the **findings** of `mosaic-a11y-check`.
+
+```text
+ Primitive::ALL ──► stories ──► mosaic-kit-fake ──► SemanticTree ──► mosaic-a11y-check
+                                                        │
+                                                        ▼
+                       mosaicbook-server/kernel/{roster.kroster, HostButton.kdump}
+```
+
+## Usage
+
+From `code/packages/rust`, to regenerate the committed files:
+
+```bash
+cargo run --locked -p mosaic-kit-dump -- ../../programs/go/mosaicbook-server/kernel
+```
+
+`tests/committed.rs` fails when the committed files differ from what the tool
+writes, when one is missing and when an extra file is there. The build tool
+runs it when those files change.
+
+## The stories
+
+| Story | What it holds |
+|---|---|
+| Enabled | an authored name |
+| Disabled | the same button, disabled: said as "dimmed" |
+| Long name | a name at the 1,024-byte cap, and one byte over it |
+| Hostile name | markup, quotes, newlines, a path, right-to-left text, direction marks, a bidirectional override and isolate, invisible text, and a 100,000-byte string |
+
+Run-time names go through `name_from_host`, so each case shows what a kit does
+today: the text is cleaned, or refused with its reason.
+
+Adding a primitive to `Primitive::ALL` stops this crate compiling until the
+primitive has stories (the `match` in `catalogue` is exhaustive).
+
+## The format
+
+Version 1, documented at the top of `src/lib.rs`: lines of TAB-separated
+fields in pure ASCII, with every other character written as `\u{hex}`. It holds
+no path. It is bounded: 256 KiB and 4,096 lines a file, 8 KiB a line, 1,280
+bytes a field.
+
+## What it does not claim
+
+The checker is version 0. No finding means version 0 found nothing, not that
+the primitive is accessible. Nothing is drawn and no platform is involved.
+
+## Capabilities
+
+The library takes a writer and has no host access. The binary reads its one
+argument and writes into that directory (`required_capabilities.json`).

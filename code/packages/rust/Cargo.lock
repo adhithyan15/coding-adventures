@@ -11005,6 +11005,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic-kit-dump"
+version = "0.1.0"
+dependencies = [
+ "mosaic-a11y-check",
+ "mosaic-kit",
+ "mosaic-kit-fake",
+ "mosaic-semantics",
+]
+
+[[package]]
 name = "mosaic-kit-fake"
 version = "0.1.0"
 dependencies = [

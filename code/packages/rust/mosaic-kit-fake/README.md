@@ -2,7 +2,8 @@
 
 The recording kit, and the input driver for the shared host vectors
 ([UI96](../../../specs/UI96-fake-platforms-and-host-ports.md) sections 6.1 and
-10, brick 7). **Test support only**: depend on it from `dev-dependencies`.
+10, brick 7). **Test support only**: depend on it from `dev-dependencies`. The one exception
+is `mosaic-kit-dump`, a developer tool that ships in no app.
 
 ## Where it fits
 

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/mosaic-kit-dump",
+  "capabilities": [
+    {
+      "category": "env",
+      "action": "read",
+      "target": "*",
+      "justification": "The binary reads its command line (the output directory). No environment variable is read."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "*",
+      "justification": "The binary (src/main.rs) writes the dump files into the one directory its caller names. The library (src/lib.rs) takes a writer and has no host access."
+    }
+  ],
+  "justification": "A developer tool. No filesystem reads, network, clock, randomness, process, thread or FFI access, and no unsafe code."
+}
