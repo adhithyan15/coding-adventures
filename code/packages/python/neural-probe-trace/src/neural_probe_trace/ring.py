@@ -163,8 +163,19 @@ class ProbeRing:
         return self._wire_size
 
 
-def decode(data: bytes | bytearray | memoryview) -> ProbeRing:
-    """Validate and load one exact canonical v1 wire image."""
+def decode(
+    data: bytes | bytearray | memoryview, *, max_budget_bytes: int | None = None
+) -> ProbeRing:
+    """Validate and load one exact canonical v1 wire image.
+
+    ``max_budget_bytes`` optionally limits the declared logical ring budget
+    accepted from the image. It is independent of the serialized wire length.
+    """
+    max_budget = (
+        None
+        if max_budget_bytes is None
+        else _strict_int(max_budget_bytes, "max_budget_bytes", 0, _MAX_U32)
+    )
     try:
         view = memoryview(data)
     except TypeError as error:
@@ -188,6 +199,8 @@ def decode(data: bytes | bytearray | memoryview) -> ProbeRing:
     ) = fields
     if magic != _MAGIC or version != _VERSION or flags != 0 or reserved != 0:
         raise ValueError("invalid magic, version, or reserved header field")
+    if max_budget is not None and budget > max_budget:
+        raise ValueError("declared budget_bytes exceeds max_budget_bytes")
     if not 1 <= probes <= _MAX_PROBES or not 1 <= capacity <= _MAX_CAPACITY:
         raise ValueError("probe_count or capacity is out of range")
     expected_capacity = _capacity(budget, probes)

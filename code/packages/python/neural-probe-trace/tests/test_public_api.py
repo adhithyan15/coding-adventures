@@ -206,6 +206,12 @@ class DecodeBudgetCeilingTests(unittest.TestCase):
         # Omitting the independent reader ceiling keeps legacy decode behavior.
         self.assertEqual(neural_probe_trace.decode(over_wire).budget_bytes, 123)
 
+    def test_reader_ceiling_requires_a_strict_u32_integer(self) -> None:
+        wire = reference_encode(122, 1, b"r" * 16, b"p" * 16, [])
+        for ceiling in (True, False, -1, 1 << 32, 122.0, "122"):
+            with self.subTest(ceiling=ceiling), self.assertRaises(ValueError):
+                neural_probe_trace.decode(wire, max_budget_bytes=ceiling)
+
 
 if __name__ == "__main__":
     unittest.main()
