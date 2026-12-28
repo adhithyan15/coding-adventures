@@ -1,0 +1,5 @@
+# R0a keeps raw braces; cooked parentheses and ambient sequences are refused.
+source = literal | raw_group ;
+literal = TEXT ;
+raw_group = LBRACE item { item } RBRACE ;
+item = literal | raw_group ;

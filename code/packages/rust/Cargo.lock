@@ -13199,6 +13199,8 @@ dependencies = [
  "grammar-tools",
  "lexer",
  "parser",
+ "regex",
+ "safex-vm",
  "serde_json",
 ]
 
@@ -13209,6 +13211,17 @@ dependencies = [
  "coding_adventures_test_bootstrap",
  "regex",
  "safex-vm",
+]
+
+[[package]]
+name = "safex-rosie"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "grammar-tools",
+ "lexer",
+ "parser",
+ "serde_json",
 ]
 
 [[package]]
