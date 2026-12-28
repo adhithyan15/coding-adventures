@@ -882,6 +882,10 @@ The Graph class is the root of the DT hierarchy. All specializations build on it
 - is_bipartite: include empty and isolated graphs, self-loops, odd/even cycles,
   disconnected components, weights that do not alter the result, exhaustive
   small color assignments, and an independent parity-constraint oracle.
+- eulerian_trail: return an engaged empty sequence for edge-free graphs; otherwise
+  ignore isolates, require one edge-bearing component and zero or two odd-degree
+  vertices, count loops twice for degree and once for edge use, and validate that
+  the deterministic returned route consumes each simple undirected edge exactly once.
 - has_cycle: triangle → True; path → False; single node → False.
 - shortest_path: unweighted (BFS) and weighted (Dijkstra), including no-path case.
 - minimum_spanning_tree: verify result has exactly V-1 edges, all nodes covered,

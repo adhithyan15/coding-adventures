@@ -33,6 +33,7 @@ Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 #include "bridges.hpp"
 #include "articulation_points.hpp"
 #include "bipartite.hpp"
+#include "eulerian_trail.hpp"
 namespace g = ca::graph;
 
 g::Graph gr(g::Repr::AdjacencyList);
@@ -46,6 +47,7 @@ auto forest = g::minimum_spanning_forest(gr);
 auto bridge_edges = g::bridges(gr); // sorted vector<pair<string, string>>
 auto cut_vertices = g::articulation_points(gr); // sorted node IDs
 bool bipartite = g::is_bipartite(gr);
+auto trail = g::eulerian_trail(gr); // optional<vector<string>>
 
 for (const std::string& node : g::bfs_range(gr, "London")) {
     // Nodes arrive in the same deterministic order as g::bfs.
@@ -93,6 +95,18 @@ two-coloring traversal. Empty graphs and isolated vertices return `true`; any
 self-loop returns `false`. Weights are ignored. Map lookups cost O(log V):
 adjacency-list time is O((V+E) log V), while matrix row scans give O(V² log V)
 worst-case time; the color map and traversal queue use O(V) auxiliary storage.
+
+`eulerian_trail(gr)` returns a deterministic node sequence that consumes every
+undirected edge exactly once, or `std::nullopt` if no trail exists. An edge-free
+graph returns an engaged empty sequence, including when it has isolated nodes.
+For graphs with edges, isolated nodes do not affect connectivity; all edge-bearing
+nodes must lie in one component and there must be zero or two odd-degree nodes.
+Loops have degree two but are traversed once. Edge weights are ignored, and the
+`Graph` representation does not support parallel edges. Canonically sorted edge
+IDs and neighbor incidences determine the output. The iterative Hierholzer walk
+uses O(V+E) auxiliary state after `Graph::edges()`; endpoint indexing uses
+`std::map` and incidence sorting adds O(E log E) worst-case work. Matrix edge
+enumeration itself scans O(V²) cells.
 
 ## Building
 
