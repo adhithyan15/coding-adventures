@@ -1,0 +1,13 @@
+{
+  "source_epoch": "pool-of-experts-improvement-v4",
+  "files": [
+    {
+      "name": "retention.py",
+      "sha256": "25fd8aff213de0b2e0f28af9a70a6a6d417d2eaf54f7d5c3756dd77293d9b086"
+    }
+  ],
+  "port_scope": "portable stdlib core, not an exact running optimizer/checkpoint epoch",
+  "issues": [
+    23823
+  ]
+}

@@ -1,0 +1,28 @@
+Inference for bacterial_meningitis:
+  prior on bacterial_meningitis = logit -3.259135499153901 [source "Unconfirmed archived MYCIN lib/bacterial-arm.adj" trust inferred quote "prior 0.037 for bacterial_meningitis" @1629]
+  bacterial_meningitis contributes logit 4.442651256490317 via [source "Unconfirmed archived MYCIN lib/bacterial-arm.adj" trust inferred quote "contributes 85 from csf_gram_stain(positive) to bacterial_meningitis" @1862] [evidence: [source "Interpreted local source, unconfirmed" trust inferred quote "CSF GS pos" @7]]
+  bacterial_meningitis contributes logit 2.8622008809294686 via [source "Unconfirmed archived MYCIN lib/bacterial-arm.adj" trust inferred quote "contributes 17.5 from csf_glucose(low) to bacterial_meningitis" @3402] [evidence: [source "Interpreted local source, unconfirmed" trust inferred quote "CSF gluc low" @19]]
+Inference for viral_meningitis:
+  prior on viral_meningitis = logit 3.2591354991539 [source "Unconfirmed archived MYCIN lib/viral-arm.adj" trust inferred quote "prior 0.963 for viral_meningitis" @1035]
+
+Decision:
+  bacterial_meningitis — posterior 0.9828037249667413 (logit 4.045716638265884)
+  viral_meningitis — posterior 0.9630000000000001 (logit 3.2591354991539)
+    warning: no contributions active for viral_meningitis (posterior equals the prior)
+  => bacterial_meningitis (determinate; posterior 0.9828037249667413, margin 0.01980372496674121; trust inferred)
+
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  premise finding(patient, mycin_observation, obs_age_band_adult, affirmed, certain, current)  [source "local medical note" trust inferred quote "adult" @0]
+  premise finding(patient, mycin_observation, obs_csf_gram_stain_positive, affirmed, certain, current)  [source "local medical note" trust inferred quote "CSF GS pos" @7]
+  premise finding(patient, mycin_observation, obs_csf_glucose_low, affirmed, certain, current)  [source "local medical note" trust inferred quote "CSF gluc low" @19]
+  premise finding(patient, mycin_observation, obs_csf_gram_morphology_gram_positive_diplococci, affirmed, certain, current)  [source "local medical note" trust inferred quote "CSF GPC pairs" @33]
+Argument for asked(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for uninterpreted(Fragment):
+  abstained: no grounded chain derives this
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  abstained: no grounded chain derives this
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  abstained: no grounded chain derives this
