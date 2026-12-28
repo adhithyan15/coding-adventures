@@ -103,3 +103,11 @@ The bounded shard APIs accept only the built-in string `upright` style ID
 have canonical length 65; regeneration validates exact built-in string type and
 length before splitting or numeric conversion. Invalid lengths raise
 `ValueError("invalid-shard-item-id-length")`.
+
+The `forward-slant` pair renders the same family/label/variant as `upright`
+using the same source geometry, translation, and effective width. It pads the
+24×24 upright RGBA image with three opaque background columns on both sides,
+then calls repository IMG04 `affine` with inverse matrix `((1, 0.25, 0.125),
+(0, 1, 0))`, nearest interpolation, and opaque background to return 24×24.
+Slant IDs and source payloads include the style; upright IDs and bytes remain
+unchanged. Style iteration accepts `upright` and `forward-slant` only.
