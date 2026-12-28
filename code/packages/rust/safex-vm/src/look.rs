@@ -56,10 +56,15 @@ impl Scratch {
     }
 
     pub(crate) fn new(program: &Program) -> Result<Self, MatchError> {
-        let mut scratch = Self::default();
         if program.looks.is_empty() {
-            return Ok(scratch);
+            return Ok(Self::default());
         }
+        Self::for_windows(program)
+    }
+
+    // Keep the fallible reservations together on the path that uses them.
+    fn for_windows(program: &Program) -> Result<Self, MatchError> {
+        let mut scratch = Self::default();
         let code = program.longest_look();
         let failed = |_| MatchError::AllocationFailed;
         scratch
