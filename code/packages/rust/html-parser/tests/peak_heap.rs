@@ -18,6 +18,8 @@ struct Counting;
 
 static LIVE: AtomicUsize = AtomicUsize::new(0);
 static PEAK: AtomicUsize = AtomicUsize::new(0);
+/// Every byte ever asked for: what was copied, even if it was dropped at once.
+static REQUESTED: AtomicUsize = AtomicUsize::new(0);
 
 /// Held by a test while it measures.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -27,6 +29,7 @@ unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let live = LIVE.fetch_add(layout.size(), Ordering::Relaxed) + layout.size();
         PEAK.fetch_max(live, Ordering::Relaxed);
+        REQUESTED.fetch_add(layout.size(), Ordering::Relaxed);
         // SAFETY: the caller's contract is `System`'s.
         unsafe { System.alloc(layout) }
     }
@@ -300,4 +303,40 @@ fn cwe_400_document_facts_do_not_multiply_forms_tables_and_groups() {
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// A copy that the budget refuses must not be made and then thrown away. The
+/// peak does not show such a copy, so this counts every byte asked for.
+#[test]
+fn cwe_407_a_refused_copy_is_never_made() {
+    let _turn = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let long = "w".repeat(64_000);
+    let names: String = (0..1000).map(|i| format!("n{i} ")).collect();
+    let cells = "<td>x".repeat(1000);
+    let pages = [
+        (
+            "table id",
+            format!("<table id={long}><tr>{cells}</table>"),
+        ),
+        (
+            "table caption",
+            format!("<table><caption>{long}</caption><tr>{cells}</table>"),
+        ),
+        (
+            "item property names",
+            format!("<div itemscope><a itemprop=\"{names}\" href={long}>x</a></div>"),
+        ),
+    ];
+    for (name, source) in pages {
+        let document = parse_html(&source).expect("parses");
+        let before = REQUESTED.load(Ordering::Relaxed);
+        let facts = extract_browser_document(&document);
+        let requested = REQUESTED.load(Ordering::Relaxed) - before;
+        println!("{name}: {} input, {requested} requested", source.len());
+        drop(facts);
+        // A thousand copies of the long string would be 64 MB.
+        assert!(requested <= 24 << 20, "{name}: {requested} bytes requested");
+    }
 }

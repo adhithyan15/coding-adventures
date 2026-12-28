@@ -25924,34 +25924,34 @@ fn collect_browser_structured_property(
     properties: &mut Vec<BrowserStructuredProperty>,
     texts: &ProjectionBudget,
 ) {
-    let itemprop = browser_itemprop(element);
-    if itemprop.is_empty() {
+    let mut names = browser_itemprop(element).into_iter();
+    let Some(first_name) = names.next() else {
         return;
-    }
+    };
 
     let value_url = browser_item_value_url(element);
-    let property = BrowserStructuredProperty {
-        name: String::new(),
+    let first = properties.len();
+    // The first name keeps the value.
+    properties.push(BrowserStructuredProperty {
+        name: first_name,
         value: browser_item_value(element, texts),
         resolved_value_url: value_url
             .as_deref()
             .and_then(|url| resolve_browser_url(url, base_href)),
         value_url,
-    };
-    for (position, name) in itemprop.into_iter().enumerate() {
-        // The first name keeps the value. Each further name repeats it, so
-        // `itemprop="a b c"` on a long URL is charged for the repeats.
-        let mut repeat = property.clone();
-        if position > 0 {
-            for field in [
-                &mut repeat.value,
-                &mut repeat.value_url,
-                &mut repeat.resolved_value_url,
-            ] {
-                *field = field.take().and_then(|value| texts.whole(&value));
-            }
-        }
-        repeat.name = name;
+    });
+    // Each further name repeats it, so `itemprop="a b c"` on a long URL is
+    // charged for the repeats, and each field is copied only if the charge is
+    // accepted.
+    for name in names {
+        let kept = &properties[first];
+        let copy = |field: &Option<String>| field.as_deref().and_then(|value| texts.whole(value));
+        let repeat = BrowserStructuredProperty {
+            name,
+            value: copy(&kept.value),
+            value_url: copy(&kept.value_url),
+            resolved_value_url: copy(&kept.resolved_value_url),
+        };
         properties.push(repeat);
     }
 }
@@ -28990,8 +28990,9 @@ fn browser_table_cells(
             let repeats = id_texts.budget().copy(repeated);
             cells.push(BrowserTableCell {
                 table_index,
-                table_id: table_id.clone().filter(|_| repeats),
-                table_caption: table_caption.clone().filter(|_| repeats),
+                // Copied only once the budget has agreed.
+                table_id: repeats.then(|| table_id.clone()).flatten(),
+                table_caption: repeats.then(|| table_caption.clone()).flatten(),
                 section_kind: section_kind.clone(),
                 row_index: row_index + 1,
                 column_index: column_index.saturating_add(1),
