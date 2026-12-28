@@ -1282,6 +1282,7 @@ def actual_controller(
     artifact_reference=None,
     *,
     source_revision=None,
+    probe_observer=None,
     context_provider_factory=None,
     context_identity_observer=None,
     source_root=None,
@@ -1293,11 +1294,18 @@ def actual_controller(
     precleanup_witness=None,
     corrupt_returned_observation=False,
 ):
-    if profile is not None:
-        return installed_controller(profile, artifact_reference)
-    revision = source_revision if source_revision is not None else os.environ.get("NN59_LOCAL_SOURCE_REVISION")
+    revision = source_revision
+    if revision is None:
+        revision = os.environ.get("NN59_LOCAL_SOURCE_REVISION")
     if revision is None:
         raise AssertionError("controller must supply exact local source revision")
+    if profile is not None:
+        return installed_controller(
+            profile,
+            artifact_reference,
+            source_revision=revision,
+            probe_observer=probe_observer,
+        )
     selected_root = Path(source_root if source_root is not None else ROOT)
     bound_head, bound_tree, bound, observer, bound_root_id = _bind_current_sources(
         selected_root, revision, git_observer
@@ -1528,14 +1536,21 @@ def actual_controller(
     return plan, capture, captured
 
 
-def installed_controller(profile, artifact_reference):
+def installed_controller(
+    profile, artifact_reference, *, source_revision=None, probe_observer=None
+):
     """Observe final physical records and reuse all three existing oracle bodies.
 
     Artifact references name external byte qualification, not core ZIP checks.
     The independently selected profile/bindings exist before callback execution.
     """
-    revision = os.environ["NN59_LOCAL_SOURCE_REVISION"]
-    runtime = _probe_selected_interpreter(profile.executable, profile.cwd)
+    revision = source_revision
+    if revision is None:
+        revision = os.environ.get("NN59_LOCAL_SOURCE_REVISION")
+    if type(revision) is not str or not revision or profile.source_revision != revision:
+        raise ValueError("installed profile source revision differs from runner revision")
+    probe = _probe_selected_interpreter if probe_observer is None else probe_observer
+    runtime = probe(profile.executable, profile.cwd)
     runtime_label = "Python " + runtime["version"]
     if runtime_label != profile.runtime:
         raise ValueError("selected executable runtime does not match profile expectation")

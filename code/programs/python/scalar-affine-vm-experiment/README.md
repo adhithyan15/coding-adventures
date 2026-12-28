@@ -437,6 +437,9 @@ E null. No generated enforcement, source/SAT/general CWE/native/public claim
 is added. Existing19+4 Warrant projections do not model this installed profile.
 The installed test controller requires explicit `NN59_INSTALLED_PROFILE` JSON
 and receives the same verified Git revision binding from the test runner.
+An explicit runner revision takes precedence over the environment. The
+installed profile must match that revision before runtime observation or
+setup. The scoped tests exercise this order with an inert recorder.
 The installed controller refuses before starting a subprocess on non-Linux
 hosts, matching the installed profile's Linux pin; pure plan preflight remains
 available on every host.
