@@ -73,6 +73,27 @@ describe("positional operands take effect", { timeout: 60_000 }, () => {
     expect(run("uniq", [], {}, "a\nb\nb\n")).toMatchObject({ code: 0, out: "a\nb\n" });
   });
 
+  // `rev < somedir`: the shell opens a directory happily; reading it fails.
+  it.skipIf(process.platform === "win32").each(["rev", "uniq"])(
+    "%s fails when standard input cannot be read",
+    (tool) => {
+      const script = fileURLToPath(new URL(`../src/${tool}.ts`, import.meta.url));
+      const directory = fs.openSync(tmp, "r");
+      try {
+        const child = spawnSync(process.execPath, ["--import", TSX, script], {
+          cwd: tmp,
+          stdio: [directory, "pipe", "pipe"],
+          encoding: "utf-8",
+          timeout: 30_000,
+        });
+        expect(child).toMatchObject({ status: 1, stdout: "" });
+        expect(child.stderr).toMatch(new RegExp(`^${tool}: -: EISDIR`));
+      } finally {
+        fs.closeSync(directory);
+      }
+    },
+  );
+
   it("basename NAME SUFFIX strips the suffix", () => {
     expect(run("basename", ["include/stdio.h", ".h"])).toMatchObject({ code: 0, out: "stdio\n" });
   });

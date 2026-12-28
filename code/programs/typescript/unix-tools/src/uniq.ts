@@ -55,7 +55,7 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
-import type { ToolHost } from "./tool-io.js";
+import { printable, type ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -206,10 +206,15 @@ export function run(host: ToolHost): void {
   let content: string;
 
   if (!inputFile || inputFile === "-") {
+    // Both the read and the decode can fail (`uniq < somedir`, or input
+    // longer than a string can be). Saying nothing would let a pipeline take
+    // the loss for empty input.
     try {
       content = host.readStdin().toString("utf-8");
-    } catch {
-      return;
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      host.stderr.write(`uniq: -: ${printable(message)}\n`);
+      host.exit(1);
     }
   } else {
     try {

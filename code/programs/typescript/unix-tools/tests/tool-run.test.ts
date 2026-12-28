@@ -210,7 +210,7 @@ const CASES: Case[] = [
   ["uniq", ["-w", "9", "@/dups"], { out: "a\nb\nc\n" }],
   ["uniq", ["-c", "-d", "-w", "9", "@/dups"], { out: "      2 a\n      2 c\n" }],
   ["uniq", ["-u", "-w", "9"], { out: "b\n" }, { stdin: "a\na\nb\n" }],
-  ["uniq", [], { code: 0, out: "" }, { noStdin: true }],
+  ["uniq", [], { code: 1, out: "", err: "uniq: -: no standard input\n" }, { noStdin: true }],
   ["uniq", ["@/missing"], { code: 1, err: /uniq: / }],
   ["uniq", ["@/dups", "@/no/such/dir"], { code: 1, err: /uniq: / }],
   ["comm", ["@/sorted", "@/other"], { out: /b\n/ }],
@@ -257,7 +257,10 @@ const CASES: Case[] = [
   ["rev", [], { out: "ba\ndc\n" }, { stdin: "ab\ncd\n" }],
   ["rev", [], { out: "" }, { stdin: "" }],
   ["rev", ["@/missing"], { code: 1, err: /rev: / }],
-  ["rev", ["-"], { out: "" }, { noStdin: true }],
+  ["rev", ["-"], { code: 1, out: "", err: "rev: -: no standard input\n" }, { noStdin: true }],
+  ["rev", [], { code: 1, out: "", err: "rev: -: no standard input\n" }, { noStdin: true }],
+  // The files that can be read are still reversed.
+  ["rev", ["-", "@/k1"], { code: 1, out: /^eno 1\n/, err: /^rev: -: / }, { noStdin: true }],
   ["tr", ["a-c", "x-z"], { out: "xyz" }, { stdin: "abc" }],
   ["tr", ["-d", "a"], { out: "bc" }, { stdin: "abc" }],
   ["tr", ["-s", "a"], { out: "ab" }, { stdin: "aab" }],
@@ -416,6 +419,26 @@ describe("df -T", () => {
   it("is refused, not ignored, where the type cannot be had", async () => {
     const result = await invoke("df", ["-T", "/"], { platform: "darwin" });
     expect(result).toMatchObject({ code: 1, out: "", err: expect.stringContaining("not supported") });
+  });
+});
+
+describe("standard input that cannot be had", () => {
+  // Reading may work and decoding still fail: input longer than the longest
+  // string Node can make. The message is escaped before it reaches a terminal.
+  it.each(["rev", "uniq"])("%s reports a failed decode", async (tool) => {
+    const { host, result } = fake(tool, []);
+    host.readStdin = () =>
+      ({
+        toString: () => {
+          throw new RangeError("too long\x1b[2J");
+        },
+      }) as unknown as Buffer;
+    try {
+      await runs[tool](host);
+    } catch (err) {
+      if (!(err instanceof Exited)) throw err;
+    }
+    expect(result()).toEqual({ code: 1, out: "", err: `${tool}: -: too long\\x1b[2J\n` });
   });
 });
 
