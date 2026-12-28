@@ -2,7 +2,9 @@ use graph::{
     bfs as core_bfs, connected_components as core_connected_components, dfs as core_dfs,
     has_cycle as core_has_cycle, is_connected as core_is_connected,
     minimum_spanning_tree as core_minimum_spanning_tree, shortest_path as core_shortest_path,
-    Graph, GraphError, GraphPropertyBag, GraphPropertyValue, GraphRepr,
+    try_shortest_path as core_try_shortest_path,
+    try_shortest_path_with_overflow as core_try_shortest_path_with_overflow, Graph, GraphError,
+    GraphPropertyBag, GraphPropertyValue, GraphRepr,
 };
 use serde_json::{Map, Value};
 use wasm_bindgen::prelude::*;
@@ -295,6 +297,26 @@ impl WasmGraph {
         core_shortest_path(&self.inner, start, end)
     }
 
+    /// Existing checked API: invalid weights become JavaScript errors; a
+    /// connected route whose f64 sum overflows keeps the historical empty path.
+    #[wasm_bindgen(js_name = "tryShortestPath")]
+    pub fn try_shortest_path(&self, start: &str, end: &str) -> Result<Vec<String>, JsValue> {
+        core_try_shortest_path(&self.inner, start, end)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    /// Checked query that distinguishes connected distance overflow from
+    /// disconnection. See `tryShortestPath` for the compatibility result.
+    #[wasm_bindgen(js_name = "tryShortestPathWithOverflow")]
+    pub fn try_shortest_path_with_overflow(
+        &self,
+        start: &str,
+        end: &str,
+    ) -> Result<Vec<String>, JsValue> {
+        core_try_shortest_path_with_overflow(&self.inner, start, end)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
     #[wasm_bindgen(js_name = "minimumSpanningTreeJson")]
     pub fn minimum_spanning_tree_json(&self) -> Result<String, JsValue> {
         let mst = core_minimum_spanning_tree(&self.inner).map_err(to_js_error)?;
@@ -348,6 +370,17 @@ mod tests {
             graph.add_node("C");
             assert!(graph.shortest_path("A", "A").is_empty());
             assert!(graph.shortest_path("A", "C").is_empty());
+        }
+    }
+
+    #[test]
+    fn overflow_keeps_the_legacy_empty_array_shape() {
+        for repr in ["adjacency_list", "adjacency_matrix"] {
+            let mut graph = WasmGraph::with_representation(repr).unwrap();
+            graph.add_edge("A", "B", f64::MAX);
+            graph.add_edge("B", "C", f64::MAX);
+            assert!(graph.shortest_path("A", "C").is_empty());
+            assert_eq!(graph.shortest_path("A", "A"), vec!["A"]);
         }
     }
 

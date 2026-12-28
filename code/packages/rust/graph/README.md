@@ -45,25 +45,35 @@ property `weight` is kept in sync with `edge_weight` and weighted algorithms.
 
 Stored weights must be finite and nonnegative for Dijkstra. The legacy
 `shortest_path` function keeps its `Vec<String>` signature and returns an empty
-vector if a stored edge violates that precondition. Call `try_shortest_path` to
-receive `InvalidPathWeight` and distinguish invalid graph weights from a missing
-or unreachable route:
+vector if a stored edge violates that precondition or if every route's computed
+distance overflows. The existing `try_shortest_path` keeps its
+`Result<Vec<String>, InvalidPathWeight>` signature: it reports invalid weights
+and preserves the historical empty-vector result for overflow or disconnection.
+Use the additive `try_shortest_path_with_overflow` API to distinguish
+`InvalidPathWeight`, `DistanceOverflow`, and a missing or unreachable route:
 
 ```rust
-use graph::{try_shortest_path, Graph, GraphRepr, InvalidPathWeight};
+use graph::{try_shortest_path_with_overflow, Graph, GraphRepr, ShortestPathError};
 
-fn main() -> Result<(), InvalidPathWeight> {
+fn main() -> Result<(), ShortestPathError> {
     let mut graph = Graph::new(GraphRepr::AdjacencyList);
     graph.add_edge("A", "B", 1.0);
-    let _path = try_shortest_path(&graph, "A", "B")?;
+    let _path = try_shortest_path_with_overflow(&graph, "A", "B")?;
     Ok(())
 }
 ```
 
 The query checks all stored edges before endpoint shortcuts. It does not reject
 weights during mutation; the infallible add APIs remain source compatible.
-Minimum spanning trees continue to accept negative finite weights. Sums of large
-finite edge weights can still overflow; that behavior is a separate follow-up.
+Minimum spanning trees continue to accept negative finite weights. Dijkstra
+skips candidate sums that become infinite, then uses topology-only reachability
+to distinguish overflow from an unreachable destination. A finite alternate
+route is returned. The new checked function's error type distinguishes invalid
+weights from overflow; the legacy vector-returning function keeps returning an
+empty vector for either. WASM `shortestPath` and existing checked
+`tryShortestPath` preserve their result behavior, including an empty array for
+overflow. The additive WASM `tryShortestPathWithOverflow` reports the distinct
+overflow error.
 
 The verification suite uses the repository's seeded property engine and
 byte-replayable fuzz engine. Property seed `0xD70010012026` generates 512

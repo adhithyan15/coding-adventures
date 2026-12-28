@@ -1,6 +1,6 @@
 use graph::{
     minimum_spanning_tree, shortest_path, try_shortest_path, Graph, GraphPropertyBag,
-    GraphPropertyValue, GraphRepr,
+    GraphPropertyValue, GraphRepr, InvalidPathWeight,
 };
 
 fn representations() -> [GraphRepr; 2] {
@@ -19,8 +19,14 @@ fn stored_invalid_weights_are_rejected_before_query_shortcuts() {
             let before = graph.edge_weight("X", "Y").unwrap();
             let error = try_shortest_path(&graph, "A", "B").unwrap_err();
             assert_eq!((error.left.as_str(), error.right.as_str()), ("X", "Y"));
-            assert!(try_shortest_path(&graph, "A", "A").is_err());
-            assert!(try_shortest_path(&graph, "missing", "missing").is_err());
+            assert!(matches!(
+                try_shortest_path(&graph, "A", "A"),
+                Err(InvalidPathWeight { .. })
+            ));
+            assert!(matches!(
+                try_shortest_path(&graph, "missing", "missing"),
+                Err(InvalidPathWeight { .. })
+            ));
             assert!(shortest_path(&graph, "A", "B").is_empty());
             assert_eq!(
                 graph.edge_weight("X", "Y").unwrap().to_bits(),
