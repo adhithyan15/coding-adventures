@@ -1,0 +1,211 @@
+"""Independent byte and cost oracles for the synthetic Mach page model."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import tempfile
+from pathlib import Path
+
+from coding_adventures_test_bootstrap import PASS, Suite, raises, run_main
+from mach_1986_experiment import (
+    EAGER,
+    PAGE_SIZES,
+    REPORT_DIR,
+    WRITE_SCHEDULES,
+    build_report,
+    render_report,
+    simulate_policy,
+    write_report,
+)
+from mach_1986_experiment_adj import render_from
+
+MESSAGE_BYTES = 16_384
+EXPECTED_PAGE_SIZES = (1_024, 4_096, 16_384)
+EXPECTED_SCHEDULES = (
+    ("empty", (), ()),
+    ("a-first-byte", (0,), ()),
+    ("b-first-byte", (), (0,)),
+    ("repeated-page", (0, 0), (0,)),
+    ("page-boundary", (4_095,), (4_096,)),
+    ("dense-b", (), tuple(range(0, MESSAGE_BYTES, 1_024))),
+)
+
+
+def _tag(owner: str, index: int) -> int:
+    return (0xA0 if owner == "A" else 0xC0) + index
+
+
+def _flat_oracle(a_offsets: tuple[int, ...], b_offsets: tuple[int, ...]):
+    sender = bytearray(index % 251 for index in range(MESSAGE_BYTES))
+    frozen = bytes(sender)
+    receiver = bytearray(frozen)
+    states = [{"event": "post", "sender": bytes(sender), "message": frozen}]
+    for index, offset in enumerate(a_offsets):
+        sender[offset] = _tag("A", index)
+        states.append(
+            {
+                "event": f"a-write-{index}",
+                "sender": bytes(sender),
+                "message": frozen,
+            }
+        )
+    states.append(
+        {"event": "deliver", "sender": bytes(sender), "message": bytes(receiver)}
+    )
+    for index, offset in enumerate(b_offsets):
+        receiver[offset] = _tag("B", index)
+        states.append(
+            {
+                "event": f"b-write-{index}",
+                "sender": bytes(sender),
+                "message": bytes(receiver),
+            }
+        )
+    return states
+
+
+def _expected_split_count(page_size: int, a_offsets: tuple[int, ...], b_offsets: tuple[int, ...]) -> int:
+    return len({offset // page_size for offset in (*a_offsets, *b_offsets)})
+
+
+def _matrix_matches_independent_bytes_and_counts(_ctx):
+    assert PAGE_SIZES == EXPECTED_PAGE_SIZES
+    assert WRITE_SCHEDULES == EXPECTED_SCHEDULES
+    case_count = 0
+    total_splits = total_eager_bytes = total_cow_bytes = 0
+    for page_size in EXPECTED_PAGE_SIZES:
+        pages = MESSAGE_BYTES // page_size
+        for _, a_offsets, b_offsets in EXPECTED_SCHEDULES:
+            split_count = _expected_split_count(page_size, a_offsets, b_offsets)
+            expected_states = _flat_oracle(a_offsets, b_offsets)
+            eager = simulate_policy(page_size, a_offsets, b_offsets, EAGER)
+            cow = simulate_policy(page_size, a_offsets, b_offsets, "copy_on_write")
+            for actual, policy in ((eager, "eager"), (cow, "copy_on_write")):
+                assert actual["policy"] == policy
+                assert actual["event_states"] == expected_states
+            assert eager["payload_bytes_copied"] == MESSAGE_BYTES
+            assert eager["peak_live_payload_frames"] == 2 * pages
+            assert cow["split_pages"] == split_count
+            assert cow["payload_bytes_copied"] == split_count * page_size
+            assert cow["peak_live_payload_frames"] == pages + split_count
+            case_count += 1
+            total_splits += split_count
+            total_eager_bytes += eager["payload_bytes_copied"]
+            total_cow_bytes += cow["payload_bytes_copied"]
+    assert case_count == 18
+    assert (total_splits, total_eager_bytes, total_cow_bytes) == (35, 294_912, 140_288)
+    return PASS
+
+
+def _serialized_matrix_has_independent_cost_and_counterexamples(_ctx):
+    report = json.loads(render_report().decode("utf-8"))
+    assert report["format"] == "mach-message-copy-experiment/v1"
+    assert report["case_count"] == 18
+    assert len(report["cases"]) == 18
+    ids = [row["case_id"] for row in report["cases"]]
+    expected_ids = [
+        f"p{page_size}-{schedule}"
+        for page_size in EXPECTED_PAGE_SIZES
+        for schedule, _, _ in EXPECTED_SCHEDULES
+    ]
+    assert ids == expected_ids
+    assert len(set(ids)) == 18
+    assert report["totals"] == {
+        "cases": 18,
+        "initial_shared_pages": 126,
+        "split_pages": 35,
+        "eager_payload_bytes_copied": 294_912,
+        "cow_payload_bytes_copied": 140_288,
+        "copy_bytes_saved": 154_624,
+    }
+
+    boundary = next(
+        row for row in report["cases"]
+        if row["page_size"] == 4_096 and row["schedule"] == "page-boundary"
+    )
+    assert boundary["initial_shared_pages"] == 4
+    assert boundary["split_pages"] == 2
+    assert boundary["eager"]["payload_bytes_copied"] == 16_384
+    assert boundary["copy_on_write"]["payload_bytes_copied"] == 8_192
+    assert boundary["copy_bytes_saved"] == 8_192
+
+    dense_rows = [row for row in report["cases"] if row["schedule"] == "dense-b"]
+    assert len(dense_rows) == 3
+    for row in dense_rows:
+        expected_splits = MESSAGE_BYTES // row["page_size"]
+        assert row["split_pages"] == expected_splits
+        assert row["copy_bytes_saved"] == 0
+        assert row["eager"]["payload_bytes_copied"] == row["copy_on_write"]["payload_bytes_copied"] == MESSAGE_BYTES
+
+    for row in report["cases"]:
+        p = row["page_size"]
+        n = MESSAGE_BYTES // p
+        expected_s = _expected_split_count(p, tuple(row["writes_a"]), tuple(row["writes_b"]))
+        assert row["initial_shared_pages"] == n
+        assert row["split_pages"] == expected_s
+        saved = MESSAGE_BYTES - expected_s * p
+        assert row["copy_bytes_saved"] == saved
+        cost = row["unit_cost_scenario"]
+        lhs = saved * cost["cost_per_byte"]
+        rhs = n * cost["extra_mapping_cost"] + expected_s * cost["split_cost"]
+        assert cost["strict_win"] is (lhs > rhs)
+        assert cost["eager_cost"] == MESSAGE_BYTES * cost["cost_per_byte"]
+        assert cost["cow_cost"] == expected_s * p * cost["cost_per_byte"] + rhs
+    return PASS
+
+
+def _report_and_snapshot_are_byte_stable(_ctx):
+    first = render_report()
+    second = render_report()
+    assert first == second
+    assert hashlib.sha256(first).hexdigest() in render_from(first)[2]
+    with tempfile.TemporaryDirectory() as left, tempfile.TemporaryDirectory() as right:
+        left_report, left_snapshot, left_digest = write_report(Path(left))
+        right_report, right_snapshot, right_digest = write_report(Path(right))
+        assert left_report.read_bytes() == right_report.read_bytes() == first
+        assert left_snapshot.read_bytes() == right_snapshot.read_bytes() == first
+        assert left_digest == right_digest == hashlib.sha256(first).hexdigest()
+        assert left_snapshot.name == right_snapshot.name == left_digest
+        assert left.encode() not in first and right.encode() not in first
+    return PASS
+
+
+def _citation_and_adj_inputs_use_synthetic_bytes_only(_ctx):
+    citation_path = REPORT_DIR.parents[1] / "citations" / "1986-mach.json"
+    citation = json.loads(citation_path.read_text(encoding="utf-8"))
+    assert citation["paper_id"] == "paper_mach_1986"
+    assert citation["claims"] == []
+    assert citation["rights_status"] == "citation-only; no redistribution clearance"
+    assert citation["full_text_included"] is False
+
+    report_bytes = render_report()
+    dictionary, rulebook, query = render_from(report_bytes)
+    digest = hashlib.sha256(report_bytes).hexdigest()
+    for output in (dictionary, rulebook, query):
+        assert digest in output
+        assert "A New Kernel Foundation" not in output
+    assert "boundary_4k_saved_bytes" in query
+    assert "cow_saves_in_every_case" in query
+    assert "dense" in rulebook
+
+    document = json.loads(report_bytes.decode("utf-8"))
+    changed = json.loads(json.dumps(document))
+    boundary = next(
+        row for row in changed["cases"]
+        if row["page_size"] == 4_096 and row["schedule"] == "page-boundary"
+    )
+    boundary["copy_on_write"]["payload_bytes_copied"] = 16_384
+    mutated = (json.dumps(changed, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode()
+    with raises(ValueError):
+        render_from(mutated)
+    return PASS
+
+
+if __name__ == "__main__":
+    suite = Suite()
+    suite.add("mach/matrix-byte-oracle-and-counts", _matrix_matches_independent_bytes_and_counts)
+    suite.add("mach/serialized-matrix-cost-and-dense-control", _serialized_matrix_has_independent_cost_and_counterexamples)
+    suite.add("mach/report-snapshot-reproducibility", _report_and_snapshot_are_byte_stable)
+    suite.add("mach/citation-rights-and-adj-scope", _citation_and_adj_inputs_use_synthetic_bytes_only)
+    raise SystemExit(run_main(suite))
