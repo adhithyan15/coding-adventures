@@ -69,9 +69,22 @@ fn implicit_and_explicit_maps_give_the_same_sizes_program_and_sites() {
                 assert_eq!(actual.tables, old.tables);
                 assert_eq!(actual.looks, old.looks);
                 assert_eq!(actual.validate(&limits), Ok(()));
-                assert_eq!(format!("{actual:?}"), format!("{old:?}"));
+                assert_eq!(actual.version, old.version);
+                assert_eq!(actual.extent, old.extent);
+                assert_eq!(actual.policies, old.policies);
+                assert_eq!(actual.classes, old.classes);
+                assert_eq!(actual.scans, old.scans);
+                assert_eq!(actual.obliging, old.obliging);
+                assert_eq!(actual.slot_count, old.slot_count);
+                assert_eq!(actual.history, old.history);
                 assert_eq!(layout.origin, sites.origin);
-                assert_eq!(format!("{layout:?}"), format!("{sites:?}"));
+                assert_eq!(layout.sites.len(), sites.sites.len());
+                for (left, right) in layout.sites.iter().zip(&sites.sites) {
+                    assert_eq!(left.node, right.node);
+                    assert_eq!(left.start, right.start);
+                    assert_eq!(left.end, right.end);
+                    assert_eq!(left.entries, right.entries);
+                }
                 if form == Form::Check {
                     let exact = expected[pattern.root.0] + 3;
                     for input in [&facts, &forced] {
@@ -88,7 +101,7 @@ fn implicit_and_explicit_maps_give_the_same_sizes_program_and_sites() {
 fn hiding_a_real_window_breaks_both_choice_rules() {
     let pattern = mixed(Some(true));
     let mut facts = validate(&pattern, &Limits::default()).unwrap();
-    let run = |facts, sharing| lower(&pattern, facts, sharing).unwrap();
+    let run = |facts: &Validated, sharing| lower(&pattern, facts, sharing).unwrap();
     let (good, _) = run(&facts, Sharing::Trie);
     let (_, layout) = run(&facts, Sharing::Off);
     assert_eq!(layout.sites.len(), 1);
@@ -119,7 +132,9 @@ fn compile_boundaries_and_nested_window_refusal_still_precede_execution() {
         let mut explicit = validate(&pattern, &Limits::default()).unwrap();
         explicit.has_context = true;
         let old = lower(&pattern, &explicit, Sharing::Trie).unwrap().0;
+        let unshared = lower(&pattern, &explicit, Sharing::Off).unwrap().0;
         let exact = Limits {
+            max_program_bytes: old.bytes().max(unshared.bytes()),
             max_compile_steps: if guarded { 17 } else { 13 },
             max_instructions: facts.size[root.0] + 3,
             max_vm_workspace_bytes: crate::vm::workspace_bytes(&old).unwrap(),
@@ -150,6 +165,17 @@ fn compile_boundaries_and_nested_window_refusal_still_precede_execution() {
                 error
             );
         }
+        // The emitted program may need more than the IR estimate (a
+        // switch table or Look metadata). Its byte check still runs first.
+        let bytes = Limits {
+            max_program_bytes: exact.max_program_bytes - 1,
+            max_vm_workspace_bytes: 0,
+            ..exact
+        };
+        assert_eq!(
+            CheckedPattern::compile(&pattern, bytes).unwrap_err().id,
+            DiagnosticId::CompileLimit
+        );
         let below = Limits {
             max_vm_workspace_bytes: exact.max_vm_workspace_bytes - 1,
             ..exact
