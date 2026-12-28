@@ -1833,7 +1833,7 @@ an hour; over that the check fails and is re-run later.
 which has no `actions: read`. It accepts a move to `retired` only when head's
 `ci.yml` wires the history job exactly, and "CI gate" then needs both. In the
 history job the same rule is decided by the evidence itself. Without either,
-it refuses. `gate` removal rules cover the history command's source.
+it refuses. The `gate-removed` rule covers the history command's source.
 
 **Not held by this.** The report is written on a machine that has run `main`'s
 package code, which can alter it (§5.4). Someone with write access can delete
