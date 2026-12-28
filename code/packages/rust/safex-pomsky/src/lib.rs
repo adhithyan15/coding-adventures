@@ -139,6 +139,37 @@ enum Rule {
     ShiftSpan,
     #[cfg(test)]
     DropTrailing,
+    #[cfg(test)]
+    BadOrdinal,
+    #[cfg(test)]
+    BadRange,
+    #[cfg(test)]
+    BadKind,
+    #[cfg(test)]
+    RefuseStorage,
+}
+
+/// A narrow pure boundary for typed shared-provider failures. Its messages do
+/// not inherit arbitrary provider strings, which could contain raw source.
+fn lexical_diagnostic(error: LexicalError, source_bytes: usize) -> Diagnostic {
+    let (code, category, message) = match error {
+        LexicalError::Limit(_) => (
+            "SFX-POM-002",
+            Category::AnalysisLimit,
+            "lexical piece, descriptor or coordinate budget exceeded",
+        ),
+        LexicalError::Lex(_) => (
+            "SFX-POM-005",
+            Category::Syntax,
+            "source could not be tokenized in P0a",
+        ),
+        _ => (
+            "SFX-POM-008",
+            Category::CoreRefusal,
+            "shared lexer refused capture",
+        ),
+    };
+    diagnostic(code, category, Phase::Lexing, 0..source_bytes, message)
 }
 
 fn parse_rule(
@@ -167,33 +198,20 @@ fn parse_rule(
         max_retained_bytes: limits.max_descriptor_bytes.min(16 * 1024 * 1024),
         max_work: limits.max_coordinate_work.min(8 * 1024 * 1024),
     };
-    let snapshot =
-        GrammarLexer::tokenize_source_with_ranges(source, &grammar, lexical).map_err(|error| {
-            let (code, category, message) = match error {
-                LexicalError::Limit(_) => (
-                    "SFX-POM-002",
-                    Category::AnalysisLimit,
-                    "lexical piece, descriptor or coordinate budget exceeded",
-                ),
-                LexicalError::Lex(_) => (
-                    "SFX-POM-005",
-                    Category::Syntax,
-                    "source could not be tokenized in P0a",
-                ),
-                _ => (
-                    "SFX-POM-008",
-                    Category::CoreRefusal,
-                    "shared lexer refused capture",
-                ),
-            };
-            diagnostic(code, category, Phase::Lexing, 0..source.len(), message)
-        })?;
+    let snapshot = GrammarLexer::tokenize_source_with_ranges(source, &grammar, lexical)
+        .map_err(|error| lexical_diagnostic(error, source.len()))?;
     // The snapshot's private constructor binds intervals to this exact source.
     // Keep one range per original token ordinal; do not infer it from value,
     // line/column, or a reconstructed string (escapes/newlines change those).
     let mut spans = vec![0..0; snapshot.tokens().len()];
     for piece in snapshot.pieces() {
         if let LexicalPieceKind::Token(index) | LexicalPieceKind::Eof(index) = piece.kind {
+            #[cfg(test)]
+            let index = if _rule == Rule::BadOrdinal {
+                usize::MAX
+            } else {
+                index
+            };
             let span = spans.get_mut(index).ok_or_else(|| {
                 diagnostic(
                     "SFX-POM-008",
@@ -257,6 +275,10 @@ fn parse_rule(
         if token.type_ == TokenType::Eof {
             continue;
         }
+        #[cfg(test)]
+        if _rule == Rule::BadRange {
+            span = usize::MAX..usize::MAX;
+        }
         let raw = source.get(span.clone()).ok_or_else(|| {
             diagnostic(
                 "SFX-POM-008",
@@ -266,7 +288,14 @@ fn parse_rule(
                 "literal range is inconsistent with source",
             )
         })?;
-        let cooked = match token.type_name.as_deref() {
+        let kind = token.type_name.as_deref();
+        #[cfg(test)]
+        let kind = if _rule == Rule::BadKind {
+            Some("OTHER")
+        } else {
+            kind
+        };
+        let cooked = match kind {
             Some("RAW_TEXT") => false,
             Some("COOKED_TEXT") => true,
             _ => {
@@ -287,6 +316,7 @@ fn parse_rule(
             &mut total,
             limits.max_literal_bytes.min(MAX_SOURCE_BYTES),
             &span,
+            _rule,
         )?;
         #[cfg(test)]
         if _rule == Rule::ShiftSpan {
@@ -306,6 +336,7 @@ fn decode(
     total: &mut usize,
     bound: usize,
     span: &Range<usize>,
+    _rule: Rule,
 ) -> Result<String, Diagnostic> {
     let inner = raw.get(1..raw.len().saturating_sub(1)).ok_or_else(|| {
         diagnostic(
@@ -347,7 +378,16 @@ fn decode(
                     "decoded literal byte limit exceeded",
                 )
             })?;
-        value.try_reserve(c.len_utf8()).map_err(|_| {
+        let reserve = c.len_utf8();
+        // An owned capacity-overflow refusal exercises error handling without
+        // changing the process allocator or attempting a huge allocation.
+        #[cfg(test)]
+        let reserve = if _rule == Rule::RefuseStorage {
+            usize::MAX
+        } else {
+            reserve
+        };
+        value.try_reserve(reserve).map_err(|_| {
             diagnostic(
                 "SFX-POM-008",
                 Category::CoreRefusal,
@@ -589,6 +629,49 @@ mod tests {
         assert_eq!(parse(&source, &limits).unwrap_err().code, "SFX-POM-001");
         let source = "''".repeat(MAX_PIECES);
         assert_eq!(parse(&source, &limits).unwrap_err().code, "SFX-POM-002");
+    }
+
+    #[test]
+    fn refusing_or_corrupted_stage_outputs_fail_closed_with_static_diagnostics() {
+        let limits = SourceLimits::default();
+        for fault in [
+            Rule::BadOrdinal,
+            Rule::BadRange,
+            Rule::BadKind,
+            Rule::RefuseStorage,
+        ] {
+            let error = parse_rule("'a'", &limits, fault).unwrap_err();
+            assert_eq!(error.category, Category::CoreRefusal);
+            assert_eq!(error.code, "SFX-POM-008");
+            assert_eq!(error.profile, PROFILE);
+            assert!(error.span.start <= error.span.end && error.span.end <= 3);
+        }
+        let mut total = 0;
+        assert_eq!(
+            decode("", false, &mut total, 8, &(0..0), Rule::Sound)
+                .unwrap_err()
+                .category,
+            Category::CoreRefusal
+        );
+        assert_eq!(total, 0);
+        let private = "private-source-never-echoed";
+        for error in [
+            LexicalError::Limit(private),
+            LexicalError::Unsupported(private),
+            LexicalError::Invalid(private),
+            LexicalError::Allocation,
+            LexicalError::Lex(lexer::token::LexerError {
+                message: private.to_owned(),
+                line: 1,
+                column: 1,
+            }),
+        ] {
+            let diagnostic = lexical_diagnostic(error, 3);
+            assert_eq!(diagnostic.phase, Phase::Lexing);
+            assert_eq!(diagnostic.span, 0..3);
+            assert!(!diagnostic.to_string().contains(private));
+            assert!(diagnostic.to_string().contains(diagnostic.code));
+        }
     }
 
     #[test]
