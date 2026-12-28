@@ -3229,6 +3229,16 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		treePaths: warrantBitblastHardwarePaths,
 	},
 	{
+		// warrant-machine's BUILD and tests re-derive the Ingot-4 receipt from its document.
+		// The bitblast row above does not reach it: an input consumer is selected without its
+		// dependents, so it needs a row of its own.
+		name:     "rust/warrant-machine",
+		language: "rust",
+		inputs:   "the Ingot-4 claim document and receipt its BUILD and tests check",
+		matches:  isWarrantMachineIngot4Input,
+		paths:    warrantMachineIngot4Paths,
+	},
+	{
 		name:      "rust/ca-assurance-report",
 		language:  "rust",
 		inputs:    "the VER13 catalogue and proposal, ingot4 hardware manifest and receipts, adopter evidence, Warrant lanes, fixed-point evidence and compiled weakness registry its tests read",
@@ -4485,6 +4495,18 @@ var warrantBitblastHardwarePaths = []string{"code/specs/hardware"}
 // beneath it. Raw Git paths only: a backslash or lookalike directory must not select it.
 func isWarrantBitblastHardwareInput(changed string) bool {
 	return isUnderExactInputTree(changed, warrantBitblastHardwarePaths[0])
+}
+
+// warrantMachineIngot4Paths are the two files rust/warrant-machine reads from outside its
+// package directory to re-derive the Ingot-4 claim.
+var warrantMachineIngot4Paths = []string{
+	"code/specs/hardware/ingot4-isa.receipt",
+	"code/specs/hardware/ingot4-isa.warrant",
+}
+
+// isWarrantMachineIngot4Input reports whether a changed path is one of those two files.
+func isWarrantMachineIngot4Input(changed string) bool {
+	return slices.Contains(warrantMachineIngot4Paths, changed)
 }
 
 // isWarrantDocument reports whether a changed path is a Warrant document, in

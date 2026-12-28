@@ -375,3 +375,28 @@ func TestHardwareWarrantEditSelectsBitblast(t *testing.T) {
 		t.Errorf("python-only run selected bitblast: %v", got)
 	}
 }
+
+// warrant-machine re-derives the Ingot-4 receipt, so a change to either file alone must select
+// it; an input consumer of its dependency warrant-bitblast does not pull it in.
+func TestIngot4ClaimEditSelectsWarrantMachine(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "rust/warrant-bitblast", Language: "rust"},
+		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/warrant-machine", Language: "rust"},
+	}
+	for _, f := range []string{"code/specs/hardware/ingot4-isa.warrant", "code/specs/hardware/ingot4-isa.receipt"} {
+		got, err := repositoryInputConsumersForChange([]string{f}, packages, "all")
+		if err != nil || !got["rust/warrant-machine"] {
+			t.Errorf("%s selected %v, want warrant-machine (err %v)", f, got, err)
+		}
+		if got, _ := repositoryInputConsumersForChange([]string{f}, packages, "python"); got["rust/warrant-machine"] {
+			t.Errorf("python-only run selected warrant-machine for %s", f)
+		}
+	}
+	for _, f := range []string{"code/specs/hardware/nibble-alu.warrant", "code/specs/hardware/ingot4-isa.warrant.bak", "code/specs/hardware2/ingot4-isa.warrant"} {
+		got, err := repositoryInputConsumersForChange([]string{f}, packages, "all")
+		if err != nil || got["rust/warrant-machine"] {
+			t.Errorf("%s selected %v (err %v)", f, got, err)
+		}
+	}
+}
