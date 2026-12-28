@@ -1,0 +1,137 @@
+-- The Serde-free app core seam (UI97 brick 27): events in, slots out, as bounded JSON.
+--
+-- An app core is checked against THIS file through `mosaic-app-core` (the Rust seam).
+-- README.md beside this file says what is checked today and by what.
+--
+-- ============================================================================================
+-- 1. THE IDEA
+-- ============================================================================================
+--
+--      host bytes --> decode_event --> Event --> app core --> Slots --> encode_slots --> host bytes
+--                     (caps, shape)                                    (caps, shape)
+--
+-- Two wire documents, both strict RFC 8259 JSON in UTF-8:
+--
+--      event:  {"name": <name>, "payload": <any value>}      exactly these two members
+--      slots:  {<name>: <any value>, ...}                    the values a screen renders
+--
+-- A <name> is 1..64 bytes, a letter first, then letters, digits, "-" or "_".  So "__proto__"
+-- is not a name (CWE-20).
+--
+-- ============================================================================================
+-- 2. CAPS (CWE-400, CWE-770)
+-- ============================================================================================
+--
+--                        event      slots
+--     bytes on the wire  16384      262144
+--     nesting depth      8          16        (the root container is depth 0)
+--     values             256        16384
+--     text bytes         8192       131072    (every string and every member name)
+--
+-- The byte cap is judged before anything is parsed, so it also bounds what a parse may build.
+-- The same caps are judged when encoding, so a core cannot send what a host could not accept.
+--
+-- ============================================================================================
+-- 3. ERRORS (append only; MSEAM-001 onwards in declaration order)
+-- ============================================================================================
+--
+--     MSEAM-001  TOO_LARGE         the document is over its byte cap
+--     MSEAM-002  NOT_UTF8          the bytes are not UTF-8
+--     MSEAM-003  TRUNCATED         the document ends before its value does
+--     MSEAM-004  MALFORMED         not JSON, or a number JSON cannot hold, or bytes after it
+--     MSEAM-005  TOO_DEEP          arrays and objects nested past the depth cap
+--     MSEAM-006  TOO_MANY_VALUES   more values than the cap
+--     MSEAM-007  TOO_MUCH_TEXT     more string and member-name bytes than a cap
+--     MSEAM-008  DUPLICATE_KEY     one object holds a member name twice (CWE-20)
+--     MSEAM-009  NOT_AN_OBJECT     a place that needs an object holds something else
+--     MSEAM-010  MISSING_MEMBER    a required member is absent
+--     MSEAM-011  UNKNOWN_MEMBER    a member that is not part of the shape
+--     MSEAM-012  WRONG_TYPE        a member of the wrong JSON type
+--     MSEAM-013  BAD_NAME          an event or slot name outside the name rule
+--     MSEAM-014  BAD_NUMBER        a value built in memory with no canonical JSON form
+--     MSEAM-015  UNKNOWN_EVENT     the app core has no event of this name
+--     MSEAM-016  REJECTED          the app core refused the event, with a fixed reason
+--     MSEAM-017  UNSUPPORTED       an operation the seam does not offer (restore)
+--
+-- An error carries NO byte, name, value, offset or length taken from the input (CWE-209).
+-- The only text an app core may attach (REJECTED) is a constant of its program.
+--
+-- ============================================================================================
+-- 4. PROMISES THE TYPES CANNOT CARRY
+-- ============================================================================================
+--
+-- Round trip.  For every event and every slot map within the caps, decode(encode(x)) = x.
+-- Atomicity.   A refused step leaves the app core as it was, whether the core refused the
+--              event or its slots broke a cap.  The seam runs each step on a copy of the core
+--              and keeps the copy only when the whole step succeeds.
+-- No host.     A core reads no file, clock, network or environment through this seam: it
+--              receives an event and returns slots.
+--
+-- ============================================================================================
+-- 5. CWE MAP
+-- ============================================================================================
+--     cwe: <id> | <what addresses it> | <what is NOT covered>
+-- cwe: CWE-20  | strict shapes; name rule; DUPLICATE_KEY | a runtime host parses duplicates before the seam sees them
+-- cwe: CWE-209 | the error enum has no input payload | the host runtime's own parse errors are outside this seam
+-- cwe: CWE-400 | the caps of section 2 | declared and tested, not proved
+-- cwe: CWE-502 | decoding builds only JSON values, never a chosen type or behaviour | a core may still misread a value
+-- cwe: CWE-674 | the depth cap, judged while parsing | declared and tested, not proved
+-- cwe: CWE-770 | the byte, value and text caps | a host may send many events
+warrant mosaic_app_seam v1
+  error SeamError = TOO_LARGE | NOT_UTF8 | TRUNCATED | MALFORMED | TOO_DEEP | TOO_MANY_VALUES | TOO_MUCH_TEXT | DUPLICATE_KEY | NOT_AN_OBJECT | MISSING_MEMBER | UNKNOWN_MEMBER | WRONG_TYPE | BAD_NAME | BAD_NUMBER | UNKNOWN_EVENT | REJECTED | UNSUPPORTED
+
+  model max_name_bytes() -> Nat = 64
+  model max_event_bytes() -> Nat = 16384
+  model max_event_depth() -> Nat = 8
+  model max_slots_bytes() -> Nat = 262144
+  model max_slots_depth() -> Nat = 16
+
+  model is_name_first_byte(b: U8) -> Bool = (b >= 65u8 and b <= 90u8) or (b >= 97u8 and b <= 122u8)
+  model is_name_byte(b: U8) -> Bool = (b >= 65u8 and b <= 90u8) or (b >= 97u8 and b <= 122u8) or (b >= 48u8 and b <= 57u8) or b == 45u8 or b == 95u8
+
+  example underscore_may_not_start_a_name:
+    not is_name_first_byte(95u8)
+  example digit_may_not_start_a_name:
+    not is_name_first_byte(48u8)
+  example hyphen_may_continue_a_name:
+    is_name_byte(45u8)
+  example quote_is_never_a_name_byte:
+    not is_name_byte(34u8)
+  claim every_first_byte_is_a_name_byte:
+    forall b: U8. if is_name_first_byte(b) then is_name_byte(b) else true
+  claim no_control_byte_is_a_name_byte:
+    forall b: U8. if b < 32u8 then not is_name_byte(b) else true
+
+  -- Stand-ins: `Bytes` for a document, an Event and a slot map.
+  op decode_event(bytes: Bytes) -> Result<Bytes, SeamError>
+  op encode_event(event: Bytes) -> Result<Bytes, SeamError>
+  op decode_slots(bytes: Bytes) -> Result<Bytes, SeamError>
+  op encode_slots(slots: Bytes) -> Result<Bytes, SeamError>
+  op dispatch_bytes(event: Bytes) -> Result<Bytes, SeamError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+  labels decode_event:
+    bytes public
+  labels encode_event:
+    event public
+  labels encode_slots:
+    slots public
+  labels decode_slots:
+    bytes public
+  labels dispatch_bytes:
+    event public
+  input decode_event.bytes:
+    hostile
+    rejects len(bytes) > 16384 with SeamError.TOO_LARGE
+    ensures no_panic, terminates
+  input decode_slots.bytes:
+    hostile
+    rejects len(bytes) > 262144 with SeamError.TOO_LARGE
+    ensures no_panic, terminates
+  input dispatch_bytes.event:
+    hostile
+    rejects len(event) > 16384 with SeamError.TOO_LARGE
+    ensures no_panic, terminates
