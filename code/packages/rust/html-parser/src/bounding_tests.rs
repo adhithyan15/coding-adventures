@@ -323,7 +323,7 @@ fn a_refused_text_is_a_prefix_cut_between_characters() {
     ));
     let budget = ProjectionBudget::new(0);
     let outer = element(&source, "d");
-    let text = budget.visible_text(&outer.children);
+    let text = budget.visible_text(outer);
     assert!(!text.is_empty() && text.len() <= FREE_BYTES);
     assert!(long.starts_with(&text));
     let raw = budget.element_text(outer);
@@ -332,8 +332,8 @@ fn a_refused_text_is_a_prefix_cut_between_characters() {
     // The first read of an element's own text is its own copy, and is free.
     // Every later one is a repeat, and is charged like any other.
     let leaf = element(&source, "leaf");
-    assert_eq!(budget.visible_text(&leaf.children), long);
-    for repeat in [budget.visible_text(&leaf.children), budget.raw_text(leaf)] {
+    assert_eq!(budget.visible_text(leaf), long);
+    for repeat in [budget.visible_text(leaf), budget.raw_text(leaf)] {
         assert!(repeat.len() <= FREE_BYTES && long.starts_with(&repeat));
     }
 }
@@ -423,6 +423,25 @@ fn tree_bytes<T: std::fmt::Debug>(
     total
 }
 
+/// Take the shared label fields out of `facts` and count each allocation once.
+/// `Debug` would count it for every label that holds a handle to it; a copy
+/// made instead of a handle is a new allocation, and is counted again.
+fn take_shared_label_bytes(facts: &mut BrowserDocument) -> usize {
+    let mut seen = std::collections::HashMap::new();
+    for label in facts.forms.iter_mut().flat_map(|form| &mut form.labels) {
+        for field in [
+            &mut label.control_id,
+            &mut label.control_name,
+            &mut label.control_type,
+        ] {
+            if let Some(text) = field.take() {
+                seen.insert(text.as_ptr(), text);
+            }
+        }
+    }
+    seen.values().map(|text| text.len()).sum()
+}
+
 /// The most string bytes any one projection of `source` holds.
 ///
 /// Both copy budgets are zero. They are constants, so they cannot make anything
@@ -439,10 +458,11 @@ fn projected_bytes(source: &str) -> usize {
         ..HtmlParseOptions::default()
     };
     let document = parse_html_with_options(source, options).expect("parses");
-    let facts = BrowserDocument::from_document_within(&document, 0);
+    let mut facts = BrowserDocument::from_document_within(&document, 0);
     let content = BrowserContentTree::from_document_within(&document, 0);
     let render = BrowserRenderTree::from_content_tree(&content);
-    string_bytes(&facts)
+    let shared = take_shared_label_bytes(&mut facts);
+    (shared + string_bytes(&facts))
         .max(tree_bytes(content.children, |node| &mut node.children))
         .max(tree_bytes(render.children, |node| &mut node.children))
 }
@@ -722,7 +742,7 @@ fn a_select_inside_another_keeps_its_own_options() {
 }
 
 #[test]
-fn labels_do_not_each_repeat_their_controls_attributes() {
+fn labels_share_their_controls_attributes_and_never_shorten_them() {
     let long = "v".repeat(4000);
     let source = "<form>".to_string()
         + &"<label>l".repeat(100)
@@ -730,21 +750,20 @@ fn labels_do_not_each_repeat_their_controls_attributes() {
     let (facts, _) = unbudgeted(&source);
     let labels = &facts.forms[0].labels;
     assert_eq!(labels.len(), 100);
-    let held = |field: fn(&BrowserFormLabel) -> &Option<String>| -> usize {
-        let fields = labels.iter().filter_map(|label| field(label).as_ref());
-        fields.map(String::len).sum()
-    };
-    let cut = 100 * FREE_BYTES;
-    assert_eq!(held(|label| &label.control_id), cut, "a prefix each");
-    assert_eq!(held(|label| &label.control_name), cut);
-    assert_eq!(held(|label| &label.control_type), cut);
-    assert!(refused(&facts.diagnostics));
-    // With a budget, an ordinary long name is copied whole.
-    let facts = self::facts(&format!("<form><label>l<input name={long}>"));
-    assert_eq!(
-        facts.forms[0].labels[0].control_name.as_deref(),
-        Some(long.as_str())
-    );
+    type Field = fn(&BrowserFormLabel) -> &Option<std::sync::Arc<str>>;
+    let fields: [Field; 3] = [
+        |label| &label.control_id,
+        |label| &label.control_name,
+        |label| &label.control_type,
+    ];
+    for field in fields {
+        let first = field(&labels[0]).as_ref().expect("given");
+        assert_eq!(&**first, long);
+        for label in labels {
+            let handle = field(label).as_ref().expect("given");
+            assert!(std::sync::Arc::ptr_eq(first, handle), "one allocation");
+        }
+    }
 }
 
 #[test]
@@ -768,12 +787,11 @@ fn a_groups_label_and_a_properties_value_are_not_free_to_repeat() {
     ));
     let properties = &facts.structured_items[0].properties;
     assert_eq!(properties[0].value_url.as_deref(), Some(long.as_str()));
-    let repeated: usize = properties[1..]
+    // A further name has the whole URL or none: a shortened URL is another one.
+    assert!(properties[1..]
         .iter()
-        .filter_map(|property| property.value_url.as_deref())
-        .map(str::len)
-        .sum();
-    assert_eq!(repeated, 99 * FREE_BYTES);
+        .all(|property| property.value_url.is_none()));
+    assert!(refused(&facts.diagnostics));
 }
 
 #[test]
@@ -799,4 +817,80 @@ fn a_reference_is_cut_between_characters() {
     assert!(cut.len() <= FREE_BYTES && cut.len() > FREE_BYTES - 2);
     assert!(long.starts_with(&cut));
     assert_eq!(budget.string("short"), "short");
+}
+
+// ---- Form values are whole or declared missing ---------------------------
+
+fn value_lost(diagnostics: &[ParserDiagnostic]) -> bool {
+    diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code == FORM_VALUE_UNAVAILABLE)
+}
+
+#[test]
+fn form_values_are_whole_with_nothing_left_in_the_budget() {
+    let long = "w".repeat(4000);
+    // Markup inside an option or output does not make its text anyone else's.
+    let source = "<form>".to_string()
+        + &"<fieldset><label>l".repeat(50)
+        + &format!(
+            "<textarea name=t>{long}</textarea>\
+             <select name=s><option><b>{long}</b></select>\
+             <output name=o><i>{long}</i></output>\
+             <input name=i value={long}>"
+        );
+    let (facts, content) = unbudgeted(&source);
+    assert!(!value_lost(&facts.diagnostics));
+    assert!(!value_lost(&content.diagnostics));
+    let controls = &facts.forms[0].controls;
+    let value = |name: &str| {
+        let control = controls.iter().find(|c| c.name.as_deref() == Some(name));
+        control.expect("the control is there").value.as_deref()
+    };
+    for name in ["t", "s", "o", "i"] {
+        assert_eq!(value(name), Some(long.as_str()), "{name}");
+    }
+    let option = &controls[1].option_items[0];
+    assert_eq!((&option.value, &option.text), (&long, &long));
+    assert_eq!(controls[0].submission_values, [long.as_str()]);
+    assert_eq!(controls[1].submission_values, [long.as_str()]);
+    for node in content_nodes(&content) {
+        if matches!(node.name.as_deref(), Some("textarea" | "option" | "output")) {
+            assert_eq!(node.value.as_deref(), Some(long.as_str()));
+        }
+    }
+}
+
+#[test]
+fn a_value_that_cannot_be_given_whole_is_empty_and_says_so() {
+    let long = "w".repeat(4000);
+    // The outer option's text holds the inner one's.
+    let source = format!(
+        "<form><select name=s><option label=other><object>\
+         <select><option>{long}</select></object></select>"
+    );
+    let (facts, content) = unbudgeted(&source);
+    assert!(value_lost(&facts.diagnostics));
+    assert!(value_lost(&content.diagnostics));
+    assert!(refused(&facts.diagnostics));
+    let outer = &facts.forms[0].controls[0];
+    // Neither a prefix nor the label in its place.
+    assert_eq!(outer.option_items[0].value, "");
+    assert_eq!(outer.option_items[0].text, "");
+    assert_eq!(facts.forms[0].controls[1].option_items[0].value, long);
+}
+
+#[test]
+fn a_forms_controls_are_all_kept_however_long_its_action() {
+    let long = "a".repeat(4000);
+    let source = format!(
+        "<form action={long}>{}",
+        "<input name=q value=v>".repeat(100)
+    );
+    let (facts, _) = unbudgeted(&source);
+    assert_eq!(facts.forms[0].controls.len(), 100);
+    assert!(facts.forms[0].controls.iter().all(|c| c.successful));
+    // What repeats the action is what gives way.
+    assert!(facts.form_submission_descriptors.is_empty());
+    assert!(refused(&facts.diagnostics));
 }

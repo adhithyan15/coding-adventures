@@ -579,6 +579,7 @@ fn no_fieldsets() -> ControlFieldsets {
     ControlFieldsets {
         form: std::ptr::null(),
         controls: Vec::new(),
+        described: 0,
     }
 }
 

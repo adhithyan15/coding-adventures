@@ -17875,9 +17875,9 @@ impl ExpectedFormLabel {
             id: self.id,
             for_control: self.for_control,
             text: self.text,
-            control_id: self.control_id,
-            control_name: self.control_name,
-            control_type: self.control_type,
+            control_id: self.control_id.map(Into::into),
+            control_name: self.control_name.map(Into::into),
+            control_type: self.control_type.map(Into::into),
             association: self.association,
         }
     }
