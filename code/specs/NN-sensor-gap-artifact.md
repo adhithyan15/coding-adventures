@@ -319,6 +319,35 @@ hand-computed oracle and the original in-memory specimen on the same ordered
 evaluation keys, within absolute error `1e-8` degrees Celsius. Replay must not
 require the source archive, a network, or a fit.
 
+## Pure replay API v1
+
+This slice exposes
+`replay_artifact(data: bytes, *, expected_sha256: str) -> ArtifactReplayResult`.
+It first calls `read_validated_artifact` with the independently supplied outer
+digest. It reconstructs one temporary label-unavailable `MaskedExample` only
+from the returned envelope's explicit owned `development_example`: the three
+stored `ModelFeatures`, gap length 3, mask `("T4", "RH_4")`, split
+`validation`, and targets `(None, None, None)` with availability
+`(False, False, False)`. It reconstructs the stored immutable `SensorRow`
+anchor and derives a canonical validation-compatible `SplitAssignment` with
+`first_step=0`, `stop_step=gap_start_step + 3`, purge minimum `36`, and
+eligible maximum `gap_start_step`. The series ID remains the owned synthetic
+ID in the envelope. It then calls existing `project_gap` and `transform` with
+the frozen selected-arm scaler, restores only the validated step-256
+checkpoint using `DenseNetwork.from_checkpoint`, predicts the three scaled
+rows, and adds the preceding T4 anchor to each finite predicted residual.
+This represents the separately owned development example as a validation
+compatible projection call; it never selects or reads any real test role.
+
+`ArtifactReplayResult` is frozen and has exactly `keys`, `residuals_c`, and
+`temperatures_c`. `keys` is the immutable ordered three-tuple
+`((series_id, gap_start_step, 0), (series_id, gap_start_step, 1),
+(series_id, gap_start_step, 2))`; each numeric tuple has three finite floats.
+Replay requires no report, source archive, ambient state, network, training,
+refitting, or scoring. The implementation returns only the ordered model
+outputs and does not claim an actual-source, installed-wheel, or host replay
+qualification.
+
 ## Testable first slice
 
 The first implementation slice is the pure artifact module and focused tests
