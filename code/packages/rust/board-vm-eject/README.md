@@ -21,3 +21,13 @@ slot, boot policy, BVM module metadata, CRC, required-capability count, and byte
 length. CLI reports and board-specific firmware crates should use that
 Rust-owned summary instead of reparsing generated constants or reassembling the
 metadata contract themselves.
+
+## Native GPIO admission
+
+`admit_native_gpio_write` accepts the exact canonical BVM1 encoding of a single
+GPIO output write and returns a typed logical pin and level. It validates the
+module, decodes the effect and byte-checks the canonical form. The accepted
+instruction sequence opens the output, performs one write, closes the VM handle
+and reaches the end of the module. The receiving target still checks whether
+the pin is available and supports output before generating a native image.
+This capability implements the first admission slice of [BVM19](../../../specs/BVM19-native-ejection-first-slice.md).
