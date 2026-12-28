@@ -109,6 +109,92 @@ This slice fixes the checkpoint record contract only. Artifact-wide field
 schema, specimen selection, provenance, source and wheel bindings, example
 projection, and replay remain separate work.
 
+## Whole envelope v1
+
+The whole-envelope API is
+`read_validated_artifact(data: bytes, *, expected_sha256: str)`. It first
+passes the outer bytes and independently supplied digest to `read_artifact`,
+then validates the exact schema below, then validates the checkpoint triplet.
+The slot expected-digest tuple comes from the envelope only after its outer
+digest passes; no second out-of-band artifact identity is required. Return an
+immutable `ValidatedArtifactEnvelope` carrying the exact canonical envelope
+bytes as `document_json`, its verified `sha256`, and the immutable typed
+checkpoint triplet as `checkpoints`.
+
+The canonical JSON root has exactly these fields:
+
+| Field | Type and fixed contract |
+|---|---|
+| `artifact_version` | JSON integer `1`. |
+| `source` | Exact object `{comparison_identity, preprocessing_identity, source_sha256, wheel_sha256}`. Identities are the fixed v1 comparison and preprocessing strings. Both hashes are lowercase 64-character SHA-256 hex. |
+| `dataset` | Exact source/provenance object described below. |
+| `split` | Exact object `{training, selection, development}` with values `train`, `validation`, and `development`, respectively. |
+| `generator` | Exact object `{identity, version}` with identity `sensor-gap-task/synthetic-v1/panel-v1` and JSON integer version `1`. |
+| `masked_channels` | Exact ordered array `["T4", "RH_4"]`. |
+| `feature_order` | Exact eight-name array listed below. |
+| `feature_units` | Exact eight-unit array aligned by index with `feature_order`. |
+| `scaler` | Exact object `{means, scales}`; each is an eight-number array. Means are finite. Scales are finite positive normal binary64 values. |
+| `residual` | Exact object `{formula, anchor, unit}` with values `T4 - preceding_T4`, `preceding_T4`, and `degC`. |
+| `specimen` | Exact object `{family, arm, seed, widths, activations}` with `tanh4`, arm `real`, `synthetic`, or `mixed`, JSON integer seed `7`, widths `[8, 4, 1]`, and activations `[tanh, linear]`. |
+| `comparison` | Exact object `{specimen_mae_c, family_mean_mae_c, strongest_simple_baseline}`. The first two are finite numbers. The baseline is exact `{family, mae_c}`, with family `carry-forward`, `neighbor-change`, or `linear`, and finite `mae_c`. These three values remain separately named. |
+| `evaluation` | Exact object `{identity, split}` with identity `owned-synthetic-development-v1` and split `development`. |
+| `development_example` | One owned, label-free projection input described below. Its series ID must start with `owned-synthetic-`; this explicit development input is supplied separately and never copied from `UciComparisonReport.example`. |
+| `checkpoints` | The validated step-0/128/256 checkpoint triplet defined above. |
+
+The dataset object has exactly `dataset_id`, `member_name`, `member_bytes`,
+`member_sha256`, `archive_sha256`, `citation`, `article_doi`, `source_uri`,
+`license_uri`, `timezone`, and `modifications`. Bind dataset ID `374`, member
+`energydata_complete.csv`, member byte count `11979363`, citation
+`Candanedo (2017), UCI DOI 10.24432/C5VC8G`, article DOI
+`10.1016/j.enbuild.2017.01.083`, UCI dataset source URI
+`https://archive.ics.uci.edu/dataset/374/appliances+energy+prediction`, and
+CC BY 4.0 URI `https://creativecommons.org/licenses/by/4.0/`. The member and
+archive hashes are exactly
+`2820bf712ad0275cb18b85a05250926100d8e65ebb9f4d2d016ca91ea152a25d` and
+`2fccf354445d886e7917620b0195db1f3e3e34d5a067a93b844694a4c561255a`,
+respectively. `timezone` is exactly `UNKNOWN`. `modifications` is the exact
+ordered string array:
+
+1. `Canonical CSV member bytes verified before parsing.`
+2. `Loaded source rows [0, 8640) in original order without rounding.`
+3. `Excluded outdoor T6 and RH_6 from indoor sensor rows.`
+4. `Excluded weather, appliance and lights columns from task features.`
+5. `Source timestamps are naive text; timezone is unknown.`
+
+`feature_order` is exactly `preceding_T4`, `elapsed_steps`,
+`median_temperature_change`, `median_humidity_change`, `T5_change`,
+`T3_change`, `RH_5_change`, `temperature_change_mad`. `feature_units` is
+exactly `degC`, `steps`, `degC`, `percent`, `degC`, `degC`, `percent`, `degC`.
+Numeric arrays reject booleans. Scales are at least the smallest normal
+positive binary64 value.
+
+The development example object has exactly `series_id`, `gap_start_step`,
+`gap_steps`, `masked_channels`, `anchor`, and `features`. `gap_start_step` is
+a nonnegative JSON integer, `gap_steps` is integer `3`, masked channels equal
+the root mask, and `features` has exactly three entries. `anchor` is exact
+`{series_id, step, temperatures_c, humidities_percent}`; both IDs match,
+`step` is a nonnegative JSON integer less than `gap_start_step`, and the two
+channel arrays each have nine finite-number-or-null entries in T1-through-T9
+and RH1-through-RH9 order. Anchor T4 at temperature index 3 is finite.
+
+Each feature entry is exact `{neighbors, preceding_t4_c, elapsed_steps}`.
+`neighbors` is a 14-entry finite-number-or-null array ordered T1, T2, T3, T5,
+T7, T8, T9, RH1, RH2, RH3, RH5, RH7, RH8, RH9. `preceding_t4_c` is finite;
+`elapsed_steps` is a positive JSON integer. Each feature's preceding T4 equals
+anchor temperature index 3, and its elapsed distance is
+`gap_start_step - anchor.step + feature_index`. No T4 gap label or serialized
+target is allowed. These inputs retain the observed neighbors, preceding T4,
+elapsed distance, and anchor channels required to reconstruct the masked
+development `MaskedExample` and its anchor for a later projection/replay
+slice, without embedding a public or held-out example.
+
+All objects in the root schema and its nested records have exact field sets;
+arrays have the stated fixed counts and order. Compare container counts and
+key types before constructing key sets. Reject unknown fields, wrong types,
+nonfinite values, wrong identities, wrong units, nonpositive scales, changed
+order, changed model shape, and malformed checkpoint slots. Keep the
+32-KiB/canonical-byte cap from the wire contract.
+
 ## Export contract
 
 Export is a pure operation over the completed comparison result plus explicit
