@@ -156,6 +156,8 @@ defmodule CodingAdventures.BoardVm.BoardTest do
             {[reset_vm: nil], {:reset_vm, nil}},
             {[background: "yes"], {:background, "yes"}},
             {[flags: 256], {:flags, 256}},
+            {[flags: 0x08], {:flags, 0x08}},
+            {[reset_vm: true, reset_vm: :x], {:reset_vm, :x}},
             {[instruction_budget: -1], {:instruction_budget, -1}},
             {[time_budget_ms: 1.5], {:time_budget_ms, 1.5}},
             {[program_id: 0x1_0000], {:program_id, 0x1_0000}}
@@ -166,6 +168,19 @@ defmodule CodingAdventures.BoardVm.BoardTest do
                  {:error, {:bad_option, key, value}}
 
         assert Board.run(board, 1, opts) == {:error, {:bad_option, key, value}}
+      end
+
+      odd = [{:flags, 1, :x}]
+      assert Board.run(board, 1, odd) == {:error, {:bad_option, :opts, odd}}
+
+      assert Board.load_and_run(board, Workloads.pulse(), odd) ==
+               {:error, {:bad_option, :opts, odd}}
+
+      for id <- [-1, 0x1_0000, "x"] do
+        assert Board.run(board, id) == {:error, {:bad_option, :program_id, id}}
+
+        assert Board.upload(board, id, Workloads.pulse()) ==
+                 {:error, {:bad_option, :program_id, id}}
       end
 
       assert length(Link.requests(link)) == before

@@ -114,8 +114,10 @@ defmodule CodingAdventures.BoardVm.Board do
   Upload a module as `program_id`, in chunks sized to the board's
   `max_frame_payload`. Returns `{:ok, begin_echo}`.
   """
-  def upload(board, program_id, module, opts \\ []),
-    do: call(board, {:upload, program_id, module}, opts)
+  def upload(board, program_id, module, opts \\ []) do
+    with :ok <- check_program_id(program_id),
+         do: call(board, {:upload, program_id, module}, opts)
+  end
 
   @doc """
   `RUN` an uploaded program. Returns `{:ok, run_report}`.
@@ -132,7 +134,9 @@ defmodule CodingAdventures.BoardVm.Board do
   * `:flags` — the raw BVM01 flag byte, which replaces the three booleans.
   """
   def run(board, program_id, opts \\ []) do
-    with :ok <- check_run_opts(opts), do: call(board, {:run, program_id, opts}, opts)
+    with :ok <- check_program_id(program_id),
+         :ok <- check_run_opts(opts),
+         do: call(board, {:run, program_id, opts}, opts)
   end
 
   @doc "`STOP` the running program. Returns `{:ok, run_report}`."
@@ -153,9 +157,25 @@ defmodule CodingAdventures.BoardVm.Board do
   # comes back as `{:error, {:bad_option, key, value}}` instead of crashing
   # the board process (and, for load_and_run, after an upload).
   @run_bool_opts [:reset_vm, :keep_handles, :background]
-  @run_ranges [flags: 0..0xFF, instruction_budget: 0..0xFFFF_FFFF, time_budget_ms: 0..0xFFFF_FFFF]
+  # Only bits 0..2 of the RUN flag byte are defined; the encoder refuses the rest.
+  @run_ranges [
+    flags: 0..0b111,
+    instruction_budget: 0..0xFFFF_FFFF,
+    time_budget_ms: 0..0xFFFF_FFFF
+  ]
 
+  defp check_program_id(id) when is_integer(id) and id in 0..0xFFFF, do: :ok
+  defp check_program_id(id), do: {:error, {:bad_option, :program_id, id}}
+
+  # Options must be a keyword list: Keyword.get would also find a key in a
+  # longer tuple such as {:flags, 1, :x}, which the checks below never see.
   defp check_run_opts(opts) do
+    if Keyword.keyword?(opts),
+      do: check_run_values(opts),
+      else: {:error, {:bad_option, :opts, opts}}
+  end
+
+  defp check_run_values(opts) do
     Enum.find_value(opts, :ok, fn
       {key, value} when key in @run_bool_opts and not is_boolean(value) ->
         {:error, {:bad_option, key, value}}
