@@ -23,7 +23,7 @@ Sibling of `nib-formatter`, `basic-formatter`, and
 
 ## Public API
 
-- `format(source) -> Result<String, FormatError>` — common case.
+- `format(source) -> Result<String, FormatError>` — common case.  A lexical error (stray `$`, NUL byte) is returned as `FormatError::Lex`, never a panic.
 - `format_tokens(tokens) -> String` — when callers have a token stream.
 - `format_tokens_with_config(tokens, config) -> String` — custom config.
 

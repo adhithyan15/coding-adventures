@@ -215,6 +215,7 @@ export class FlagValidator {
    * Determine if a flag is "present" in parsedFlags.
    *
    * - Boolean flags: present if value === true
+   * - Count flags: present if the count is above 0
    * - Repeatable flags: present if value is an array with length > 0
    * - Other flags: present if value is not null and not undefined
    */
@@ -225,17 +226,21 @@ export class FlagValidator {
     const flag = this._flagById.get(flagId);
     if (!flag) return false;
 
+    // `hasOwn`, because `parsedFlags` is a plain object: without it an id like
+    // "constructor" would read the value inherited from Object.prototype.
+    if (!Object.hasOwn(parsedFlags, flagId)) return false;
     const val = parsedFlags[flagId];
 
+    // v1.1: Count flags are "present" when their value is > 0. This is asked
+    // before `repeatable`, because a count is one number even when repeatable.
+    if (flag.type === "count") {
+      return typeof val === "number" && val > 0;
+    }
     if (flag.repeatable) {
       return Array.isArray(val) && val.length > 0;
     }
     if (flag.type === "boolean") {
       return val === true;
-    }
-    // v1.1: Count flags are "present" when their value is > 0.
-    if (flag.type === "count") {
-      return typeof val === "number" && val > 0;
     }
     return val !== null && val !== undefined;
   }

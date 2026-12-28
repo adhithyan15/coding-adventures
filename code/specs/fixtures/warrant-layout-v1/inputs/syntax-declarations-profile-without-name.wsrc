@@ -1,0 +1,2 @@
+warrant m v1 profile
+  model f(a: Int) -> Int = a

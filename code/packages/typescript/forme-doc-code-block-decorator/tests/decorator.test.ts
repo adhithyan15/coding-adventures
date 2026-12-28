@@ -2,7 +2,7 @@
  * decorator.test.ts — AST walker integration tests.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { decorateCodeBlocks } from "../src/index.js";
 import type {
   DocumentNode,

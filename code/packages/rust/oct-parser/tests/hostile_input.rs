@@ -221,3 +221,41 @@ fn flat_additive_chain_does_not_crash() {
 fn flat_logical_chain_does_not_crash() {
     flat_chain("&&");
 }
+
+// ---------------------------------------------------------------------------
+// `try_create_oct_parser` (issue #21901): the fallible twin of the panicking
+// `create_oct_parser`.  Every hostile variant must come back as `Ok`/`Err`;
+// when the parser is built it must also run to an `Ok`/`Err` without panic.
+// ---------------------------------------------------------------------------
+
+fn try_create_sweep(src: &str) {
+    if let Ok(mut parser) = coding_adventures_oct_parser::try_create_oct_parser(src) {
+        let _ = parser.parse();
+    }
+}
+
+#[test]
+fn try_create_oct_parser_never_panics_on_hostile_text() {
+    for src in FIXTURES {
+        for p in prefixes(src, stride_for(src)) {
+            try_create_sweep(p);
+        }
+        for v in unterminated_variants(src, &[('(', ')'), ('{', '}')]) {
+            try_create_sweep(&v);
+        }
+        for (i, _) in src.char_indices() {
+            for h in ["$", "\0"] {
+                try_create_sweep(&format!("{}{}{}", &src[..i], h, &src[i..]));
+            }
+        }
+    }
+}
+
+#[test]
+fn try_create_oct_parser_reports_lexical_error() {
+    let err = coding_adventures_oct_parser::try_create_oct_parser("fn main() { $ }")
+        .err()
+        .expect("stray `$` is a lexical error");
+    assert_eq!((err.line, err.column), (1, 13));
+    assert!(coding_adventures_oct_parser::try_create_oct_parser("fn main() { }").is_ok());
+}

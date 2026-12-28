@@ -1,0 +1,1 @@
+- Select the Rust Device and Loopback endpoint tests and include their shared PING session fixture in Kiln exports and fallback cache keys.

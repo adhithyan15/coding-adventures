@@ -1,7 +1,9 @@
 package typescriptlexer
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/adhithyan15/coding-adventures/code/packages/go/lexer"
 )
@@ -163,5 +165,55 @@ func TestTokenizeTypescriptUnknownVersion(t *testing.T) {
 	_, err := TokenizeTypescript("let x = 1;", "ts99.0")
 	if err == nil {
 		t.Fatal("Expected error for unknown version, got nil")
+	}
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Unterminated template substitutions (ts5.8 lexer modes)
+//
+// In ts5.8, `${` (TEMPLATE_HEAD) switches the lexer into the `template` mode,
+// where a `}` is first tried as TEMPLATE_MIDDLE or TEMPLATE_TAIL. Those
+// patterns scan forward for a backtick or another `${`. Here neither exists,
+// so each attempt fails only after reading to the end of the input, and the
+// `}` falls back to RBRACE.
+//
+// The grammar answers that bare RBRACE with `set-mode div`, leaving the
+// template modes. Without that transition the lexer would stay in `template`
+// and retry the forward scan at every later `}`: n braces would cost O(n²)
+// work. With it, only the first `}` pays for a scan.
+//
+//	input:  `${ } } } ... }        (n closing braces)
+//	tokens: TEMPLATE_HEAD, RBRACE × n, EOF
+// ─────────────────────────────────────────────────────────────────────────────
+
+// TestTokenizeTypescriptTs58UnterminatedSubstitutionIsLinear lexes `${
+// followed by 20000 braces and requires it to finish in linear time.
+func TestTokenizeTypescriptTs58UnterminatedSubstitutionIsLinear(t *testing.T) {
+	const n = 20_000
+	start := time.Now()
+	tokens, err := TokenizeTypescript("`${"+strings.Repeat("}", n), "ts5.8")
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("Failed to tokenize: %v", err)
+	}
+
+	if len(tokens) != n+2 {
+		t.Fatalf("Expected %d tokens (TEMPLATE_HEAD, %d RBRACE, EOF), got %d", n+2, n, len(tokens))
+	}
+	if got := tokens[0].EffectiveTypeName(); got != "TEMPLATE_HEAD" || tokens[0].Value != "`${" {
+		t.Errorf("Expected TEMPLATE_HEAD \"`${\", got %s %q", got, tokens[0].Value)
+	}
+	for i := 1; i <= n; i++ {
+		if got := tokens[i].EffectiveTypeName(); got != "RBRACE" {
+			t.Fatalf("Expected RBRACE at token %d, got %s %q", i, got, tokens[i].Value)
+		}
+	}
+	if tokens[n+1].Type != lexer.TokenEOF {
+		t.Errorf("Expected EOF last, got %v", tokens[n+1].Type)
+	}
+	// Linear lexing takes a few milliseconds; the quadratic retry took about
+	// 28 s at this size. 5 s is a generous bound for slow CI machines.
+	if elapsed > 5*time.Second {
+		t.Errorf("Tokenizing took %v; want under 5s (quadratic template retry?)", elapsed)
 	}
 }

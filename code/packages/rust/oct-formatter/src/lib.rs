@@ -17,7 +17,7 @@
 
 use std::fmt;
 
-use coding_adventures_oct_lexer::tokenize_oct;
+use coding_adventures_oct_lexer::try_tokenize_oct;
 use lexer::token::{Token, TokenType};
 
 // ===========================================================================
@@ -29,6 +29,23 @@ pub const DEFAULT_PRINT_WIDTH: usize = 100;
 
 /// Default indent width — 2 spaces.
 pub const DEFAULT_INDENT_WIDTH: usize = 2;
+
+/// Deepest brace level whose indentation is actually printed.
+///
+/// Why a cap?  The formatter runs on whatever text sits in an editor buffer,
+/// which may be hostile.  Without a cap, `N` opening braces put line `k` at
+/// `k * indent_width` spaces, so the output grows as `N² / 2` — 100,000 `{`
+/// would ask for gigabytes (security review of issue #21901).  Lines nested
+/// deeper than this are printed at this level; the brace-depth counter itself
+/// is not capped, so closing braces still line up once nesting comes back
+/// under the cap.  No real Oct program nests 64 blocks deep.
+///
+/// | nesting depth `d` | spaces printed (width 2) |
+/// |-------------------|--------------------------|
+/// | 3                 | 6                        |
+/// | 64                | 128                      |
+/// | 100,000           | 128 (capped)             |
+pub const MAX_PRINTED_INDENT_LEVELS: usize = 64;
 
 /// Layout configuration.
 #[derive(Debug, Clone, Copy)]
@@ -52,11 +69,13 @@ impl Default for Config {
 // Errors
 // ===========================================================================
 
-/// Errors raised by [`format`].  Reserved for future variants.
+/// Errors raised by [`format`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FormatError {
-    /// Reserved.
+    /// The source contained a lexical error (a stray `$`, a NUL byte, an
+    /// unterminated token).  Holds the lexer's message, which includes the
+    /// line and column.
     Lex(String),
 }
 
@@ -75,8 +94,13 @@ impl std::error::Error for FormatError {}
 // ===========================================================================
 
 /// Tokenise `source` and return canonically-formatted Oct text.
+///
+/// A lexical error is returned as [`FormatError::Lex`], **never a panic**
+/// (hostile-input sweep, issue #21901): a formatter runs on whatever is in the
+/// editor buffer, which is often half-typed.  Callers that want "leave the
+/// text alone if it does not lex" can simply keep the original on `Err`.
 pub fn format(source: &str) -> Result<String, FormatError> {
-    let tokens = tokenize_oct(source);
+    let tokens = try_tokenize_oct(source).map_err(|e| FormatError::Lex(e.to_string()))?;
     Ok(format_tokens(&tokens))
 }
 
@@ -113,7 +137,12 @@ pub fn format_tokens_with_config(tokens: &[Token], config: &Config) -> String {
         }
 
         if at_line_start {
-            for _ in 0..(depth * config.indent_width) {
+            // Capped level × width; `saturating_mul` keeps an absurd
+            // caller-supplied `indent_width` from overflowing.
+            let spaces = depth
+                .min(MAX_PRINTED_INDENT_LEVELS)
+                .saturating_mul(config.indent_width);
+            for _ in 0..spaces {
                 out.push(' ');
             }
             at_line_start = false;

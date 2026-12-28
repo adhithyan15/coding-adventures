@@ -1,0 +1,6 @@
+{
+  "description": "VER35ec original-ELF mapping prefixes: unchanged reference admission, canonical bounded virtual-file/symbolic expression plans, CWD exclusion, in-range uint32 counter/expression words, all aggregate ledgers before tables and opaque region tails; no graph/region/source/effect/origin/eligibility proof.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_mapping_prefixes.py"]
+  ]
+}

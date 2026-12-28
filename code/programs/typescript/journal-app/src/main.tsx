@@ -48,6 +48,8 @@ async function init() {
   // interface. The app works identically, just loses persistence on reload.
   let storage: KVStorage;
   try {
+    // Application boundary: the browser's IndexedDB factory is injected
+    // here (second argument) rather than read as a global by the library.
     const idbStorage = new IndexedDBStorage({
       dbName: "journal-app",
       version: 1,
@@ -58,7 +60,7 @@ async function init() {
           indexes: [{ name: "createdAt", keyPath: "createdAt" }],
         },
       ],
-    });
+    }, globalThis.indexedDB);
     await idbStorage.open();
     storage = idbStorage;
   } catch {

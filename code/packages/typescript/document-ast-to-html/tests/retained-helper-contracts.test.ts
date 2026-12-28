@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "@coding-adventures/test-bootstrap";
 import { Scanner, isAsciiPunctuation, isUnicodePunctuation, isAsciiWhitespace, isUnicodeWhitespace, isDigit, normalizeLinkLabel, normalizeUrl } from "../src/scanner.js";
 import { decodeEntity, decodeEntities, escapeHtml } from "../src/entities.js";
 it("retains scanner cursor and failure-position contracts", () => {

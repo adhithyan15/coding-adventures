@@ -100,6 +100,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "adj-provenance-graph"
+version = "0.1.0"
+dependencies = [
+ "adjudication-ir",
+ "coding_adventures_bounded_json",
+ "coding_adventures_sha256",
+]
+
+[[package]]
 name = "adjudication-adversarial"
 version = "0.1.1"
 dependencies = [
@@ -114,6 +123,8 @@ dependencies = [
 name = "adjudication-audit-trail"
 version = "0.3.0"
 dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "serde",
  "serde_json",
 ]
@@ -1462,6 +1473,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "brick-models"
+version = "0.1.0"
+dependencies = [
+ "hw-proof",
+]
+
+[[package]]
 name = "brotli"
 version = "0.1.0"
 dependencies = [
@@ -1861,6 +1879,7 @@ name = "cdcl-sat"
 version = "0.3.2"
 dependencies = [
  "drat-check",
+ "lrat-check",
 ]
 
 [[package]]
@@ -2286,6 +2305,7 @@ name = "chief-of-staff-daemon-credential"
 version = "0.1.0"
 dependencies = [
  "chief-of-staff-daemon-policy",
+ "chief-of-staff-daemon-secret-file",
  "coding_adventures_zeroize",
  "libc",
  "windows-sys 0.52.0",
@@ -2303,6 +2323,7 @@ name = "chief-of-staff-daemon-keyring"
 version = "0.1.0"
 dependencies = [
  "chief-of-staff-daemon-config",
+ "chief-of-staff-daemon-secret-file",
  "chief-of-staff-host-runtime",
  "chief-of-staff-tool-api",
  "coding_adventures_ed25519",
@@ -2474,12 +2495,15 @@ name = "chief-of-staff-net-fetch"
 version = "0.1.0"
 dependencies = [
  "chief-of-staff-agent-manifest",
+ "chief-of-staff-host-control-protocol",
  "chief-of-staff-tool-api",
+ "coding-adventures-json-serializer",
  "coding-adventures-json-value",
  "coding_adventures_zeroize",
  "http-core",
  "http1",
  "operation-primitives",
+ "serde_json",
  "tls-platform",
 ]
 
@@ -4109,7 +4133,7 @@ dependencies = [
 
 [[package]]
 name = "coding-adventures-oct-parser"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "coding-adventures-oct-lexer",
  "grammar-tools",
@@ -5580,6 +5604,7 @@ version = "0.1.0"
 name = "coding_adventures_vault_sealed_store"
 version = "0.1.0"
 dependencies = [
+ "chief-of-staff-daemon-secret-file",
  "coding_adventures_argon2id",
  "coding_adventures_bounded_json",
  "coding_adventures_chacha20_poly1305",
@@ -5636,7 +5661,7 @@ dependencies = [
 
 [[package]]
 name = "coding_adventures_warrant_grammar"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "coding_adventures_ct_compare",
  "coding_adventures_sha256",
@@ -6553,6 +6578,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dialogue-quest-vm"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7269,7 +7303,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "gallery-corpus"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+]
+
+[[package]]
 name = "game-anim-tick"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
+name = "game-asset-pack"
 version = "0.1.0"
 dependencies = [
  "capability-runtime-conformance",
@@ -7409,6 +7459,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-render-list"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "game-replay-checkpoint"
 version = "0.1.0"
 dependencies = [
@@ -7417,6 +7476,17 @@ dependencies = [
  "coding_adventures_test_bootstrap",
  "game-clock",
  "game-input-frame",
+]
+
+[[package]]
+name = "game-rollback-net"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "game-input-frame",
+ "game-replay-checkpoint",
 ]
 
 [[package]]
@@ -7456,6 +7526,66 @@ name = "gc-core-capi"
 version = "0.25.0"
 dependencies = [
  "gc-core",
+ "gc-core-capi-testkit",
+ "gc-native-abi-aarch64",
+ "gc-native-abi-x86-64-sysv",
+ "gc-native-abi-x86-64-win64",
+ "gc-native-contracts",
+ "gc-native-os-linux",
+ "gc-native-os-macos",
+ "gc-native-os-windows",
+]
+
+[[package]]
+name = "gc-core-capi-testkit"
+version = "0.1.0"
+
+[[package]]
+name = "gc-native-abi-aarch64"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
+]
+
+[[package]]
+name = "gc-native-abi-x86-64-sysv"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
+]
+
+[[package]]
+name = "gc-native-abi-x86-64-win64"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
+]
+
+[[package]]
+name = "gc-native-contracts"
+version = "0.1.0"
+
+[[package]]
+name = "gc-native-os-linux"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
+ "libc",
+]
+
+[[package]]
+name = "gc-native-os-macos"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
+ "libc",
+]
+
+[[package]]
+name = "gc-native-os-windows"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
 ]
 
 [[package]]
@@ -7926,6 +8056,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hnl-bricks-io"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-bricks-comb",
+ "hnl-builder",
+]
+
+[[package]]
 name = "hnl-bricks-mem"
 version = "0.1.1"
 dependencies = [
@@ -7954,6 +8094,14 @@ dependencies = [
  "hardware-vm",
  "hnl-bricks-mem",
  "hnl-builder",
+]
+
+[[package]]
+name = "hnl-flat-check"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hnl-flat",
 ]
 
 [[package]]
@@ -8233,6 +8381,7 @@ dependencies = [
  "hnl-aig",
  "hnl-builder",
  "hnl-flat",
+ "lrat-check",
 ]
 
 [[package]]
@@ -8637,6 +8786,9 @@ dependencies = [
 name = "image-codec-gif"
 version = "0.1.0"
 dependencies = [
+ "bit-blaster",
+ "cdcl-sat",
+ "drat-check",
  "paint-instructions",
  "pixel-container",
 ]
@@ -8758,6 +8910,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "image-oracle"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "gallery-corpus",
+ "pixel-container",
+]
+
+[[package]]
+name = "image-oracle-process"
+version = "0.1.0"
+dependencies = [
+ "gallery-corpus",
+ "image-oracle",
+ "pixel-container",
+]
+
+[[package]]
 name = "image-point-ops"
 version = "0.2.0"
 dependencies = [
@@ -8865,6 +9035,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingot8-isa-table-check"
+version = "0.1.0"
+dependencies = [
+ "coding-adventures-intel8008-gatelevel",
+ "coding-adventures-intel8008-simulator",
+ "coding_adventures_sha256",
+ "intel-8008-assembler",
+ "intel8008-encoder",
+]
+
+[[package]]
 name = "ingot8-oracle-ledger"
 version = "0.1.0"
 dependencies = [
@@ -8888,6 +9069,7 @@ dependencies = [
  "gate-netlist-format",
  "hardware-vm",
  "hnl-bricks-comb",
+ "hnl-bricks-io",
  "hnl-bricks-mem",
  "hnl-builder",
  "hw-proof",
@@ -9246,6 +9428,13 @@ version = "0.1.0"
 dependencies = [
  "irc-net-reactor",
  "jni-bridge",
+]
+
+[[package]]
+name = "isolated-run"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]
@@ -9822,6 +10011,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lighting2d-visibility"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "linux-job-backend-systemd-files"
 version = "0.1.0"
 dependencies = [
@@ -9938,6 +10136,7 @@ version = "0.56.0"
 dependencies = [
  "bignum-core",
  "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "logic-core",
 ]
 
@@ -9961,6 +10160,10 @@ dependencies = [
 
 [[package]]
 name = "loss-functions"
+version = "0.1.0"
+
+[[package]]
+name = "lrat-check"
 version = "0.1.0"
 
 [[package]]
@@ -10793,6 +10996,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic-host-vectors"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_bounded_json",
+ "coding_adventures_test_bootstrap",
+ "mosaic-app-conformance",
+ "mosaic-app-runtime",
+]
+
+[[package]]
 name = "mosaic-ios-project"
 version = "0.1.0"
 
@@ -10833,6 +11046,7 @@ dependencies = [
 name = "mosaic-package-manifest"
 version = "0.1.0"
 dependencies = [
+ "coding_adventures_test_bootstrap",
  "mosaic-app-runtime",
  "regex",
  "regex-engine",
@@ -10861,6 +11075,14 @@ dependencies = [
  "mosaic-lexer",
  "parser",
  "state-machine",
+]
+
+[[package]]
+name = "mosaic-semantics"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "unicode-normalize",
 ]
 
 [[package]]
@@ -10921,6 +11143,7 @@ dependencies = [
  "directed-graph",
  "grammar-tools",
  "lexer",
+ "moslayout-compiler",
  "parser",
  "serde",
  "serde_json",
@@ -11444,10 +11667,11 @@ dependencies = [
 
 [[package]]
 name = "oct-formatter"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "coding-adventures-oct-lexer",
  "format-doc",
+ "hostile-input-mutations",
  "lexer",
 ]
 
@@ -11480,9 +11704,10 @@ dependencies = [
 
 [[package]]
 name = "oct-semantic-tokens"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "coding-adventures-oct-lexer",
+ "hostile-input-mutations",
  "lexer",
 ]
 
@@ -11861,6 +12086,15 @@ version = "0.4.5"
 dependencies = [
  "grammar-tools",
  "lexer",
+]
+
+[[package]]
+name = "particles2d-pool"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]
@@ -12528,6 +12762,10 @@ dependencies = [
 name = "regex-engine"
 version = "0.6.0"
 dependencies = [
+ "bit-blaster",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "coding_adventures_warrant_ir",
  "regex",
  "serde",
  "serde_json",
@@ -12959,6 +13197,46 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "safex-lang"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "grammar-tools",
+ "lexer",
+ "parser",
+ "regex-syntax",
+ "safex-lang",
+ "safex-vm",
+ "serde_json",
+]
+
+[[package]]
+name = "safex-regex"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "regex",
+ "safex-vm",
+]
+
+[[package]]
+name = "safex-std"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "safex-lang",
+]
+
+[[package]]
+name = "safex-vm"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "regex",
+]
 
 [[package]]
 name = "scilab-to-semantic-ir"
@@ -16320,6 +16598,7 @@ dependencies = [
  "iir-refinement-pass",
  "interpreter-ir",
  "jit-core",
+ "jit-loader-macos",
  "libc",
  "tempfile",
  "twig-ir-compiler",
@@ -16526,6 +16805,7 @@ dependencies = [
 name = "twig-type-checker"
 version = "0.10.0"
 dependencies = [
+ "coding_adventures_warrant_grammar",
  "grammar-type-checker",
  "lang-refined-types",
  "lang-refinement-protocol",
@@ -16603,6 +16883,16 @@ dependencies = [
 [[package]]
 name = "udp-client"
 version = "0.1.0"
+
+[[package]]
+name = "ui2d-hud-layout"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "game-render-list",
+]
 
 [[package]]
 name = "unescaper"
@@ -17152,7 +17442,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-execution"
-version = "0.9.102"
+version = "0.9.103"
 dependencies = [
  "gc-core",
  "virtual-machine",
@@ -17174,7 +17464,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-module-encoder"
-version = "0.2.13"
+version = "0.2.14"
 dependencies = [
  "wasm-leb128",
  "wasm-module-parser",
@@ -17224,7 +17514,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-validator"
-version = "0.2.95"
+version = "0.2.96"
 dependencies = [
  "virtual-machine",
  "wasm-execution",
@@ -17237,7 +17527,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-wast-parser"
-version = "0.1.109"
+version = "0.1.110"
 dependencies = [
  "wasm-leb128",
  "wasm-module-parser",

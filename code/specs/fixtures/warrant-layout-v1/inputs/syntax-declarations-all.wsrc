@@ -1,0 +1,9 @@
+warrant corpus
+  assume platform:
+    none
+  assume environment:
+    none
+  error E = A | B
+  model Word = U64
+  model same(a: Bytes, b: Bytes) -> Bool = a == b
+  op eq(a: Bytes, b: Bytes) -> Bool

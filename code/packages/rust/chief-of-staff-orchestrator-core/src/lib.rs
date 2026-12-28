@@ -17,26 +17,29 @@ use chief_of_staff_pipeline_bindings::{
     HostPipelineBinding, LoadedHostPipelineBinding, PipelineBindingError, PipelineBindingStore,
 };
 use chief_of_staff_process_supervisor::{
-    ChannelBrokers, HostLaunchBindingProvider, MonotonicClock, ProcessHostSupervisor,
+    ChannelBrokers, HostLaunchBindingProvider, MonotonicClock, Pacer, ProcessHostSupervisor,
     ProcessSupervisorConfig, SessionIdSource,
 };
 use chief_of_staff_service_reconciler::{
-    HostSupervisor, ReconcileConfig, ReconcileError, ReconcileReport, ServiceReconciler,
-    SupervisorObservation, SupervisorPhase,
+    FailureBackoff, HostSupervisor, ReconcileConfig, ReconcileError, ReconcileReport,
+    ServiceReconciler, SupervisorObservation, SupervisorPhase,
 };
 use chief_of_staff_service_registry::{
-    DesiredState, HostEntry, HostName, HostRegistration, LoadedHost, RegistryError, ServiceRegistry,
+    DesiredState, HostEntry, HostName, HostRegistration, LoadedHost, RegistryError,
+    RegistryListEntry, Revision, ServiceRegistry,
 };
 use chief_of_staff_tool_api::PrivilegeTier;
 use chief_of_staff_trust_checker::{
-    ApprovalProvider, TrustChecker, TrustCheckerError, TrustRequestContext, TrustRequestError,
-    TrustResource,
+    ApprovalProvider, TrustChecker, TrustCheckerError, TrustRequestError, TrustResource,
 };
 use coding_adventures_sha256::sha256_hex;
 use coding_adventures_x3dh::IdentityKeyPair;
 use core::fmt::{self, Display, Formatter};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use storage_core::StorageBackend;
+
+/// Named by the wiring-authorizer traits, so whoever implements one can name it.
+pub use chief_of_staff_trust_checker::TrustRequestContext;
 
 /// Exact channel-topology mutation presented to a trust-checking adapter.
 #[derive(Clone, Copy, Debug)]
@@ -555,6 +558,9 @@ pub struct OrchestratorCore<S, A> {
     authorizer: A,
     clock: Arc<dyn MonotonicClock>,
     last_reconcile_ns: Option<u64>,
+    /// Which hosts keep failing (D18R R2c). Behind a lock only because some
+    /// operator actions, which must clear it, take `&self`.
+    backoff: Mutex<FailureBackoff>,
 }
 
 impl<S, A> OrchestratorCore<S, A> {
@@ -573,7 +579,14 @@ impl<S, A> OrchestratorCore<S, A> {
             authorizer,
             clock,
             last_reconcile_ns: None,
+            backoff: Mutex::new(FailureBackoff::default()),
         }
+    }
+
+    /// The backoff state. A poisoned lock is recovered: the worst a
+    /// half-updated map can do is attempt a host sooner or later than planned.
+    fn backoff(&self) -> std::sync::MutexGuard<'_, FailureBackoff> {
+        self.backoff.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Return the time of the last successful reconciliation tick.
@@ -598,6 +611,8 @@ where
         registration: HostRegistration,
         desired_state: DesiredState,
     ) -> Result<LoadedHost, OrchestratorCoreError<S::Error, A::Error>> {
+        // An operator touching a host asks for it to be looked at now.
+        self.backoff().forget(registration.host_name());
         ServiceRegistry::new(self.backend.as_ref())
             .register(&HostEntry::registered(registration, desired_state))
             .map_err(OrchestratorCoreError::Registry)
@@ -620,12 +635,26 @@ where
             .map_err(OrchestratorCoreError::Registry)
     }
 
+    /// List every record in stable key order, corrupt ones included, so the
+    /// operator can see what needs repair (D18R R2d). [`Self::list_hosts`]
+    /// stays strict.
+    pub fn list_host_entries(
+        &self,
+    ) -> Result<Vec<RegistryListEntry>, OrchestratorCoreError<S::Error, A::Error>> {
+        ServiceRegistry::new(self.backend.as_ref())
+            .list_entries()
+            .map_err(OrchestratorCoreError::Registry)
+    }
+
     /// CAS-update only the desired lifecycle state of an existing registration.
     pub fn set_desired_state(
         &self,
         host_name: &HostName,
         desired_state: DesiredState,
     ) -> Result<LoadedHost, OrchestratorCoreError<S::Error, A::Error>> {
+        // Before the early return: re-asserting the current state is still an
+        // operator asking for it to happen.
+        self.backoff().forget(host_name);
         let registry = ServiceRegistry::new(self.backend.as_ref());
         let loaded = registry
             .load(host_name)
@@ -654,6 +683,7 @@ where
         desired_state: DesiredState,
     ) -> Result<LoadedHost, OrchestratorCoreError<S::Error, A::Error>> {
         let host_name = registration.host_name().clone();
+        self.backoff().forget(&host_name);
         let registry = ServiceRegistry::new(self.backend.as_ref());
         let loaded = registry
             .load(&host_name)
@@ -688,9 +718,52 @@ where
             .map_err(OrchestratorCoreError::Registry)
     }
 
+    /// Replace the corrupt record at `revision` with a fresh registration
+    /// (D18R R2d).
+    ///
+    /// An explicit operation rather than a lenient `register_host`: the caller
+    /// states which unreadable bytes it means to discard, so a registration can
+    /// never clobber a record that is valid, or that changed since it was
+    /// listed. Like `reload_host`, it never overlaps old and new processes.
+    pub fn replace_corrupt_host(
+        &mut self,
+        registration: HostRegistration,
+        desired_state: DesiredState,
+        revision: &Revision,
+    ) -> Result<LoadedHost, OrchestratorCoreError<S::Error, A::Error>> {
+        let host_name = registration.host_name().clone();
+        self.backoff().forget(&host_name);
+        self.stop_for_repair(&host_name, revision)?;
+        ServiceRegistry::new(self.backend.as_ref())
+            .replace_corrupt(
+                &HostEntry::registered(registration, desired_state),
+                revision,
+            )
+            .map_err(OrchestratorCoreError::Registry)
+    }
+
     /// Sample time once and perform one stable-order bounded reconciliation tick.
+    ///
+    /// This is the operator's tick: it attempts every host, and forgets what
+    /// backoff had learned.
     pub fn reconcile_once(
         &mut self,
+    ) -> Result<ReconcileReport, OrchestratorCoreError<S::Error, A::Error>> {
+        self.backoff().clear();
+        self.tick(false)
+    }
+
+    /// The daemon scheduler's tick: like [`Self::reconcile_once`], but a host
+    /// that keeps failing is backed off (D18R R2c).
+    pub fn reconcile_scheduled(
+        &mut self,
+    ) -> Result<ReconcileReport, OrchestratorCoreError<S::Error, A::Error>> {
+        self.tick(true)
+    }
+
+    fn tick(
+        &mut self,
+        scheduled: bool,
     ) -> Result<ReconcileReport, OrchestratorCoreError<S::Error, A::Error>> {
         let now_ns = self.clock.now_ns();
         if self
@@ -699,11 +772,20 @@ where
         {
             return Err(OrchestratorCoreError::ClockRegressed);
         }
-        let report = ServiceReconciler::new(
+        let reconciler = ServiceReconciler::new(
             ServiceRegistry::new(self.backend.as_ref()),
             self.reconcile_config,
-        )
-        .reconcile_all(&mut self.supervisor, now_ns)
+        );
+        // Borrow the field, not `self`: the walk also needs the supervisor.
+        let backoff = self
+            .backoff
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        let report = if scheduled {
+            reconciler.reconcile_due(&mut self.supervisor, now_ns, backoff)
+        } else {
+            reconciler.reconcile_all(&mut self.supervisor, now_ns)
+        }
         .map_err(OrchestratorCoreError::Reconciliation)?;
         self.last_reconcile_ns = Some(now_ns);
         Ok(report)
@@ -733,11 +815,58 @@ where
         })
     }
 
+    /// Remove the corrupt record at `revision`, stopping any process supervised
+    /// under its name first (D18R R2d).
+    pub fn deregister_corrupt_host(
+        &mut self,
+        host_name: &HostName,
+        revision: &Revision,
+    ) -> Result<(), OrchestratorCoreError<S::Error, A::Error>> {
+        self.backoff().forget(host_name);
+        self.stop_for_repair(host_name, revision)?;
+        ServiceRegistry::new(self.backend.as_ref())
+            .deregister_corrupt(host_name, revision)
+            .map_err(OrchestratorCoreError::Registry)
+    }
+
+    /// Make sure nothing runs under a corrupt record's name before repairing it.
+    ///
+    /// The order matters. The record is checked first, so a request that will
+    /// be refused (valid record, stale revision) never stops a healthy host.
+    /// Then the host is asked to stop, and unless it has already been reaped
+    /// the repair fails with `HostStillActive`, leaving the record in place.
+    /// The operator repeats the command; the repeat is also what reaps the exit
+    /// or enforces the stop timeout, since the reconciler never inspects a
+    /// corrupt host. There is no desired state to require here: it is part of
+    /// what cannot be read.
+    fn stop_for_repair(
+        &mut self,
+        host_name: &HostName,
+        revision: &Revision,
+    ) -> Result<(), OrchestratorCoreError<S::Error, A::Error>> {
+        ServiceRegistry::new(self.backend.as_ref())
+            .load_corrupt(host_name, revision)
+            .map_err(OrchestratorCoreError::Registry)?;
+        let active = self
+            .supervisor
+            .stop(host_name)
+            .and_then(|()| self.supervisor.is_active(host_name))
+            .map_err(|source| OrchestratorCoreError::Supervisor {
+                host_name: host_name.clone(),
+                source,
+            })?;
+        if active {
+            return Err(OrchestratorCoreError::HostStillActive(host_name.clone()));
+        }
+        Ok(())
+    }
+
     /// Delete stopped intent only after process authority is absent or reaped.
     pub fn deregister_host(
         &mut self,
         host_name: &HostName,
     ) -> Result<(), OrchestratorCoreError<S::Error, A::Error>> {
+        self.backoff().forget(host_name);
         let registry = ServiceRegistry::new(self.backend.as_ref());
         let loaded = registry
             .load(host_name)
@@ -827,6 +956,7 @@ where
         self.authorizer
             .authorize_pipeline(context, PipelineWiringRequest::Wire(binding))
             .map_err(OrchestratorCoreError::PipelineAuthorization)?;
+        self.backoff().forget(binding.registration().host_name());
         PipelineBindingStore::new(self.backend.as_ref())
             .wire(binding)
             .map_err(OrchestratorCoreError::Pipeline)
@@ -850,6 +980,7 @@ where
         context: &TrustRequestContext,
         host_name: &HostName,
     ) -> Result<Option<HostPipelineBinding>, OrchestratorCoreError<S::Error, A::Error>> {
+        self.backoff().forget(host_name);
         let store = PipelineBindingStore::new(self.backend.as_ref());
         let Some(loaded) = store
             .load(host_name)
@@ -871,7 +1002,8 @@ where
 pub type ProcessOrchestratorCore<A> = OrchestratorCore<ProcessHostSupervisor, A>;
 
 impl<A> OrchestratorCore<ProcessHostSupervisor, A> {
-    /// Compose package trust, X3DH identity, process authority, storage, and time.
+    /// Compose package trust, X3DH identity, process authority, storage, time,
+    /// and the pacer that makes a host's pump wait.
     #[allow(clippy::too_many_arguments)]
     pub fn with_process_supervisor(
         backend: Arc<dyn StorageBackend>,
@@ -882,6 +1014,7 @@ impl<A> OrchestratorCore<ProcessHostSupervisor, A> {
         channel_brokers: Option<ChannelBrokers>,
         identity: Arc<IdentityKeyPair>,
         clock: Arc<dyn MonotonicClock>,
+        pacer: Arc<dyn Pacer>,
         sessions: Box<dyn SessionIdSource>,
         reconcile_config: ReconcileConfig,
         authorizer: A,
@@ -892,6 +1025,7 @@ impl<A> OrchestratorCore<ProcessHostSupervisor, A> {
             launch_bindings,
             identity,
             Arc::clone(&clock),
+            pacer,
             sessions,
         )
         .with_data_plane_dispatcher(data_plane_dispatcher)
@@ -921,9 +1055,10 @@ mod tests {
     use chief_of_staff_host_data_plane::UnavailableHostDataPlaneDispatcher;
     use chief_of_staff_pipeline_bindings::PipelineId;
     use chief_of_staff_process_supervisor::{
-        DenyHostLaunchBindings, HostProgram, UuidV7SessionIdSource,
+        DenyHostLaunchBindings, HostProgram, ThreadPacer, UuidV7SessionIdSource,
     };
     use chief_of_staff_service_reconciler::ReconcileAction;
+    use chief_of_staff_service_registry::host_record_key;
     use chief_of_staff_service_registry::{PackagePath, RestartPolicy};
     use chief_of_staff_tool_api::ApprovalAssurance;
     use chief_of_staff_trust_checker::{ApprovalOutcome, ApprovalPrompt, TrustRequest};
@@ -932,7 +1067,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
     use std::time::Duration;
-    use storage_core::InMemoryStorageBackend;
+    use storage_core::{InMemoryStorageBackend, StorageBackend, StoragePutInput};
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     struct FakeError(&'static str);
@@ -952,6 +1087,9 @@ mod tests {
         stops: Vec<String>,
         fail_inspect: bool,
         fail_start: bool,
+        fail_stop: bool,
+        /// Something else that happens while the supervisor is stopping a host.
+        during_stop: Option<Box<dyn FnOnce() + Send>>,
     }
 
     #[derive(Clone, Default)]
@@ -986,12 +1124,24 @@ mod tests {
             Ok(())
         }
 
+        fn is_active(&mut self, host_name: &HostName) -> Result<bool, Self::Error> {
+            let state = self.0.lock().expect("supervisor mutex poisoned");
+            Ok(matches!(
+                state.observations.get(host_name.as_str()),
+                Some(SupervisorObservation::Instance(instance))
+                    if !matches!(instance.phase(), SupervisorPhase::Exited { .. })
+            ))
+        }
+
         fn stop(&mut self, host_name: &HostName) -> Result<(), Self::Error> {
-            self.0
-                .lock()
-                .expect("supervisor mutex poisoned")
-                .stops
-                .push(host_name.as_str().to_string());
+            let mut state = self.0.lock().expect("supervisor mutex poisoned");
+            if state.fail_stop {
+                return Err(FakeError("stop failed"));
+            }
+            state.stops.push(host_name.as_str().to_string());
+            if let Some(effect) = state.during_stop.take() {
+                effect();
+            }
             Ok(())
         }
     }
@@ -1511,6 +1661,73 @@ mod tests {
         );
     }
 
+    /// A core whose one registered host always fails to inspect, already driven
+    /// far enough that the next scheduled tick skips it.
+    fn backed_off_core() -> (
+        OrchestratorCore<FakeSupervisor, FakeAuthorizer>,
+        Arc<Mutex<SupervisorState>>,
+    ) {
+        backed_off_core_over(Arc::new(InMemoryStorageBackend::new()))
+    }
+
+    /// [`backed_off_core`] over a backend the test can also reach.
+    fn backed_off_core_over(
+        backend: Arc<InMemoryStorageBackend>,
+    ) -> (
+        OrchestratorCore<FakeSupervisor, FakeAuthorizer>,
+        Arc<Mutex<SupervisorState>>,
+    ) {
+        let supervisor = FakeSupervisor::default();
+        let state = Arc::clone(&supervisor.0);
+        state
+            .lock()
+            .expect("supervisor mutex poisoned")
+            .fail_inspect = true;
+        let mut core = core(
+            backend,
+            supervisor,
+            FakeAuthorizer::allowing(Arc::new(Mutex::new(Vec::new()))),
+            Arc::new(TestClock::new(1_000..1_100)),
+        );
+        core.register_host(registration("agent-host", 1), DesiredState::Running)
+            .expect("register host");
+        for _ in 0..3 {
+            let report = core.reconcile_scheduled().expect("failing tick");
+            assert_eq!(report.outcomes()[0].action(), ReconcileAction::Failed);
+        }
+        (core, state)
+    }
+
+    #[test]
+    fn scheduled_reconciliation_backs_off_a_failing_host() {
+        let (mut core, _state) = backed_off_core();
+        let report = core.reconcile_scheduled().expect("backed-off tick");
+        assert!(report.outcomes().is_empty());
+        assert_eq!(report.backed_off(), [name("agent-host")]);
+    }
+
+    #[test]
+    fn an_operator_desired_state_change_is_not_delayed_by_backoff() {
+        for desired in [DesiredState::Stopped, DesiredState::Running] {
+            let (mut core, _state) = backed_off_core();
+            core.set_desired_state(&name("agent-host"), desired)
+                .expect("operator action");
+            let report = core.reconcile_scheduled().expect("tick after action");
+            assert!(report.backed_off().is_empty());
+            assert_eq!(report.outcomes().len(), 1);
+        }
+    }
+
+    #[test]
+    fn an_operator_reconcile_attempts_every_host_and_forgets_backoff() {
+        let (mut core, _state) = backed_off_core();
+        let report = core.reconcile_once().expect("operator tick");
+        assert_eq!(report.outcomes().len(), 1);
+        assert!(report.backed_off().is_empty());
+        let report = core.reconcile_scheduled().expect("next scheduled tick");
+        assert!(report.backed_off().is_empty());
+    }
+
     #[test]
     fn reconciliation_samples_time_once_and_survives_a_broken_host() {
         let backend = Arc::new(InMemoryStorageBackend::new());
@@ -1762,6 +1979,275 @@ mod tests {
                 RegistryError::HostNotFound(_)
             ))
         ));
+    }
+
+    /// Overwrite a host's record with bytes the codec refuses, the way bit rot
+    /// or a restored backup would.
+    fn corrupt_record(backend: &InMemoryStorageBackend, host: &str) {
+        let record = backend
+            .get("chief-service-registry", &host_record_key(&name(host)))
+            .expect("read record")
+            .expect("record exists");
+        backend
+            .put(
+                StoragePutInput::new(
+                    record.namespace,
+                    record.key,
+                    record.content_type,
+                    record.metadata,
+                    b"SECRET-not-a-record".to_vec(),
+                )
+                .expect("valid storage input"),
+            )
+            .expect("raw record is storable");
+    }
+
+    // ----- Repairing a corrupt record (D18R R2d) ------------------------------
+
+    /// One registered host whose record has since rotted.
+    struct Rotten {
+        backend: Arc<InMemoryStorageBackend>,
+        supervisor: Arc<Mutex<SupervisorState>>,
+        core: OrchestratorCore<FakeSupervisor, FakeAuthorizer>,
+        /// What the operator would be shown.
+        revision: Revision,
+    }
+
+    fn rotten() -> Rotten {
+        let backend = Arc::new(InMemoryStorageBackend::new());
+        let fake = FakeSupervisor::default();
+        let supervisor = Arc::clone(&fake.0);
+        let core = core(
+            Arc::clone(&backend),
+            fake,
+            FakeAuthorizer::allowing(Arc::new(Mutex::new(Vec::new()))),
+            Arc::new(TestClock::new(1_000..1_100)),
+        );
+        core.register_host(registration("agent-host", 1), DesiredState::Running)
+            .expect("register host");
+        corrupt_record(&backend, "agent-host");
+        let revision = stored_revision(&backend);
+        Rotten {
+            backend,
+            supervisor,
+            core,
+            revision,
+        }
+    }
+
+    fn stored_revision(backend: &InMemoryStorageBackend) -> Revision {
+        backend
+            .get(
+                "chief-service-registry",
+                &host_record_key(&name("agent-host")),
+            )
+            .expect("read record")
+            .expect("record exists")
+            .revision
+    }
+
+    fn set_live(supervisor: &Arc<Mutex<SupervisorState>>, exited: bool) {
+        let observation = if exited {
+            SupervisorObservation::exited([1; 32], Some(0), Some(1), Some(2))
+        } else {
+            SupervisorObservation::starting([1; 32], 7, 1, None, None)
+        }
+        .expect("valid observation");
+        supervisor
+            .lock()
+            .expect("supervisor mutex poisoned")
+            .observations
+            .insert("agent-host".to_string(), observation);
+    }
+
+    fn stops(supervisor: &Arc<Mutex<SupervisorState>>) -> usize {
+        supervisor
+            .lock()
+            .expect("supervisor mutex poisoned")
+            .stops
+            .len()
+    }
+
+    type RepairError = OrchestratorCoreError<FakeError, FakeError>;
+
+    /// Run one of the two repairs.
+    fn repair(rotten: &mut Rotten, replace: bool, revision: &Revision) -> Result<(), RepairError> {
+        if replace {
+            rotten
+                .core
+                .replace_corrupt_host(
+                    registration("agent-host", 2),
+                    DesiredState::Stopped,
+                    revision,
+                )
+                .map(|_| ())
+        } else {
+            rotten
+                .core
+                .deregister_corrupt_host(&name("agent-host"), revision)
+        }
+    }
+
+    fn assert_repaired(rotten: &Rotten, replace: bool) {
+        let loaded = rotten.core.load_host(&name("agent-host")).expect("load");
+        assert_eq!(
+            loaded.map(|host| host.entry().registration().clone()),
+            replace.then(|| registration("agent-host", 2))
+        );
+    }
+
+    #[test]
+    fn corrupt_records_are_listed_beside_the_revision_a_repair_needs() {
+        let rotten = rotten();
+        let entries = rotten.core.list_host_entries().expect("list entries");
+        let [RegistryListEntry::Corrupt(corrupt)] = entries.as_slice() else {
+            panic!("expected one corrupt entry, got {entries:?}");
+        };
+        assert_eq!(corrupt.host_name(), Some(&name("agent-host")));
+        assert_eq!(corrupt.revision(), &rotten.revision);
+        assert!(!corrupt.diagnostic().contains("SECRET"));
+    }
+
+    #[test]
+    fn a_corrupt_record_is_repaired_by_either_operation() {
+        for replace in [false, true] {
+            let mut rotten = rotten();
+            let revision = rotten.revision.clone();
+            repair(&mut rotten, replace, &revision).expect("repair");
+            assert_repaired(&rotten, replace);
+        }
+    }
+
+    #[test]
+    fn a_corrupt_repair_waits_for_a_running_instance_to_exit() {
+        for replace in [false, true] {
+            let mut rotten = rotten();
+            let revision = rotten.revision.clone();
+            set_live(&rotten.supervisor, false);
+            let error = repair(&mut rotten, replace, &revision).expect_err("still running");
+            assert!(
+                matches!(error, OrchestratorCoreError::HostStillActive(_)),
+                "{error:?}"
+            );
+            assert_eq!(stops(&rotten.supervisor), 1, "asked to stop");
+            assert_eq!(stored_revision(&rotten.backend), revision, "record kept");
+
+            set_live(&rotten.supervisor, true);
+            repair(&mut rotten, replace, &revision).expect("repair once exited");
+            assert_repaired(&rotten, replace);
+        }
+    }
+
+    #[test]
+    fn a_corrupt_repair_keeps_the_record_when_the_stop_fails() {
+        for replace in [false, true] {
+            let mut rotten = rotten();
+            let revision = rotten.revision.clone();
+            rotten
+                .supervisor
+                .lock()
+                .expect("supervisor mutex poisoned")
+                .fail_stop = true;
+            let error = repair(&mut rotten, replace, &revision).expect_err("stop failed");
+            assert!(
+                matches!(error, OrchestratorCoreError::Supervisor { .. }),
+                "{error:?}"
+            );
+            assert_eq!(stored_revision(&rotten.backend), revision);
+        }
+    }
+
+    #[test]
+    fn a_corrupt_repair_is_refused_when_the_record_changed_underneath() {
+        for replace in [false, true] {
+            // Changed before the request: nothing is even stopped.
+            let mut rotten = rotten();
+            let stale = rotten.revision.clone();
+            corrupt_record(&rotten.backend, "agent-host");
+            let error = repair(&mut rotten, replace, &stale).expect_err("stale revision");
+            assert!(
+                matches!(
+                    error,
+                    OrchestratorCoreError::Registry(RegistryError::ConcurrentUpdate(_))
+                ),
+                "{error:?}"
+            );
+            assert_eq!(stops(&rotten.supervisor), 0);
+
+            // Changed while the host was stopping.
+            let revision = stored_revision(&rotten.backend);
+            let backend = Arc::clone(&rotten.backend);
+            rotten
+                .supervisor
+                .lock()
+                .expect("supervisor mutex poisoned")
+                .during_stop = Some(Box::new(move || corrupt_record(&backend, "agent-host")));
+            let error = repair(&mut rotten, replace, &revision).expect_err("rewritten");
+            assert!(
+                matches!(
+                    error,
+                    OrchestratorCoreError::Registry(RegistryError::ConcurrentUpdate(_))
+                ),
+                "{error:?}"
+            );
+            assert_ne!(stored_revision(&rotten.backend), revision, "newer kept");
+        }
+    }
+
+    #[test]
+    fn a_corrupt_repair_never_touches_a_valid_record_or_its_process() {
+        for replace in [false, true] {
+            let mut rotten = rotten();
+            let revision = rotten.revision.clone();
+            repair(&mut rotten, true, &revision).expect("make the record valid");
+            let valid = stored_revision(&rotten.backend);
+            let stopped_before = stops(&rotten.supervisor);
+            set_live(&rotten.supervisor, false);
+
+            let error = repair(&mut rotten, replace, &valid).expect_err("record is valid");
+            assert!(
+                matches!(
+                    error,
+                    OrchestratorCoreError::Registry(RegistryError::NotCorrupt(_))
+                ),
+                "{error:?}"
+            );
+            assert_eq!(stops(&rotten.supervisor), stopped_before);
+            assert_eq!(stored_revision(&rotten.backend), valid);
+        }
+    }
+
+    #[test]
+    fn repairing_a_host_forgets_its_backoff() {
+        for replace in [false, true] {
+            let backend = Arc::new(InMemoryStorageBackend::new());
+            let (mut core, _state) = backed_off_core_over(Arc::clone(&backend));
+            // The record rots while the host is backed off, and no scheduled
+            // tick runs before the operator repairs it.
+            corrupt_record(&backend, "agent-host");
+            let revision = stored_revision(&backend);
+            // The same registration afterwards, so only `forget` can reset it.
+            if replace {
+                core.replace_corrupt_host(
+                    registration("agent-host", 1),
+                    DesiredState::Running,
+                    &revision,
+                )
+                .expect("replace");
+            } else {
+                core.deregister_corrupt_host(&name("agent-host"), &revision)
+                    .expect("deregister");
+                ServiceRegistry::new(backend.as_ref())
+                    .register(&HostEntry::registered(
+                        registration("agent-host", 1),
+                        DesiredState::Running,
+                    ))
+                    .expect("restored outside the core");
+            }
+            let report = core.reconcile_scheduled().expect("tick after repair");
+            assert!(report.backed_off().is_empty());
+            assert_eq!(report.outcomes().len(), 1);
+        }
     }
 
     #[test]
@@ -2234,6 +2720,7 @@ mod tests {
             None,
             identity,
             clock,
+            Arc::new(ThreadPacer),
             Box::<UuidV7SessionIdSource>::default(),
             ReconcileConfig::new(1, 100).expect("reconcile config"),
             FakeAuthorizer::allowing(events),

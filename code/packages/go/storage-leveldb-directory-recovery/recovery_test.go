@@ -3,8 +3,10 @@ package storageleveldbdirectoryrecovery
 import (
 	"encoding/binary"
 	"errors"
+	"io"
 	"io/fs"
 	"reflect"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,6 +14,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	storageboundeddirectorylisting "github.com/adhithyan15/coding-adventures/code/packages/go/storage-bounded-directory-listing"
 	storageleveldbheldversionrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-held-version-recovery"
 	storageleveldbinternalkey "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-internal-key"
 	storageleveldblogfragment "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-fragment"
@@ -71,6 +74,35 @@ func (entry listedEntry) Info() (fs.FileInfo, error) {
 type listedInfo struct {
 	name string
 	mode fs.FileMode
+}
+
+type boundedStream struct {
+	entries  []fs.DirEntry
+	index    int
+	closed   int
+	closeErr error
+}
+
+type nilMapFS map[string]fs.File
+
+func (nilMapFS) Open(string) (fs.File, error) { panic("typed-nil filesystem was opened") }
+
+func (stream *boundedStream) ReadDir(n int) ([]fs.DirEntry, error) {
+	if stream.index == len(stream.entries) {
+		return nil, io.EOF
+	}
+	end := stream.index + n
+	if end > len(stream.entries) {
+		end = len(stream.entries)
+	}
+	batch := stream.entries[stream.index:end]
+	stream.index = end
+	return batch, nil
+}
+
+func (stream *boundedStream) Close() error {
+	stream.closed++
+	return stream.closeErr
 }
 
 func (info listedInfo) Name() string       { return info.name }
@@ -153,6 +185,133 @@ func TestDiscoverReturnsDetachedCatalogWithoutWALReads(t *testing.T) {
 	if !reflect.DeepEqual(directory.events, wantPrefix) {
 		t.Fatalf("events=%q, want exact discovery prefix %q", directory.events, wantPrefix)
 	}
+}
+
+func TestDiscoverBoundedUsesOneSortedSnapshotAfterManifestRecovery(t *testing.T) {
+	directory := testDirectory(t)
+	stream := &boundedStream{entries: []fs.DirEntry{
+		listedEntry{name: "notes.txt"}, listedEntry{name: "000003.log"},
+		listedEntry{name: "MANIFEST-7"}, listedEntry{name: "CURRENT"},
+	}}
+	opened := false
+	open := func() (storageboundeddirectorylisting.Stream, error) {
+		if !reflect.DeepEqual(directory.events, []string{"open:CURRENT", "open:MANIFEST-7"}) {
+			t.Fatalf("opener called before manifest recovery completed: %q", directory.events)
+		}
+		opened = true
+		directory.events = append(directory.events, "stream-open")
+		return stream, nil
+	}
+	got, names, err := DiscoverBounded(directory, "leveldb.BytewiseComparator", testLimits().Manifest, open, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantNames := []string{"000003.log", "CURRENT", "MANIFEST-7", "notes.txt"}
+	if !opened || !reflect.DeepEqual(names, wantNames) || stream.closed != 1 {
+		t.Fatalf("opened=%v names=%q closed=%d", opened, names, stream.closed)
+	}
+	if got.Manifest.Pointer.Name != "MANIFEST-7" || len(got.Logs) != 1 || got.Logs[0].Name != "000003.log" {
+		t.Fatalf("discovery=%+v", got)
+	}
+	// Returned names are detached from the source entries and future results.
+	names[0] = "changed"
+	if stream.entries[1].Name() != "000003.log" {
+		t.Fatal("mutating returned names changed the stream entry")
+	}
+}
+
+func TestDiscoverBoundedPreservesFailureOrderAndClosesOwnedStream(t *testing.T) {
+	var nilDirectory nilMapFS
+	openCalled := false
+	got, names, err := DiscoverBounded(nilDirectory, "leveldb.BytewiseComparator", testLimits().Manifest, func() (storageboundeddirectorylisting.Stream, error) {
+		openCalled = true
+		return &boundedStream{}, nil
+	}, 1)
+	if err != ErrNilDirectory || openCalled || names != nil || !reflect.DeepEqual(got, Discovery{}) {
+		t.Fatalf("typed nil filesystem yielded (%+v,%q,%v), opened=%v", got, names, err, openCalled)
+	}
+
+	manifestRefusal := testDirectory(t)
+	manifestRefusal.MapFS["CURRENT"].Data = []byte("broken\n")
+	openCalled = false
+	got, names, err = DiscoverBounded(manifestRefusal, "leveldb.BytewiseComparator", testLimits().Manifest, func() (storageboundeddirectorylisting.Stream, error) {
+		openCalled = true
+		return &boundedStream{}, nil
+	}, 1)
+	if err == nil || openCalled || names != nil || manifestRefusal.listingCalls != 0 {
+		t.Fatalf("manifest refusal err=%v opened=%v names=%q listings=%d", err, openCalled, names, manifestRefusal.listingCalls)
+	}
+
+	t.Run("overflow precedes malformed basename and closes", func(t *testing.T) {
+		directory := testDirectory(t)
+		stream := &boundedStream{entries: []fs.DirEntry{listedEntry{name: "bad/name"}}}
+		got, names, err := DiscoverBounded(directory, "leveldb.BytewiseComparator", testLimits().Manifest, func() (storageboundeddirectorylisting.Stream, error) { return stream, nil }, 0)
+		if err != storageboundeddirectorylisting.ErrEntryLimit || !reflect.DeepEqual(got, Discovery{}) || names != nil || stream.closed != 1 {
+			t.Fatalf("DiscoverBounded=(%+v,%q,%v), closed=%d", got, names, err, stream.closed)
+		}
+	})
+	t.Run("invalid basename after collection", func(t *testing.T) {
+		directory := testDirectory(t)
+		stream := &boundedStream{entries: []fs.DirEntry{listedEntry{name: "bad/name"}}}
+		got, names, err := DiscoverBounded(directory, "leveldb.BytewiseComparator", testLimits().Manifest, func() (storageboundeddirectorylisting.Stream, error) { return stream, nil }, 1)
+		if err != ErrInvalidEntryBasename || !reflect.DeepEqual(got, Discovery{}) || names != nil || stream.closed != 1 {
+			t.Fatalf("DiscoverBounded=(%+v,%q,%v), closed=%d", got, names, err, stream.closed)
+		}
+	})
+	t.Run("close error withholds snapshot", func(t *testing.T) {
+		directory := testDirectory(t)
+		closeErr := errors.New("close refused")
+		stream := &boundedStream{entries: []fs.DirEntry{listedEntry{name: "CURRENT"}}, closeErr: closeErr}
+		got, names, err := DiscoverBounded(directory, "leveldb.BytewiseComparator", testLimits().Manifest, func() (storageboundeddirectorylisting.Stream, error) { return stream, nil }, 1)
+		if err != closeErr || !reflect.DeepEqual(got, Discovery{}) || names != nil || stream.closed != 1 {
+			t.Fatalf("DiscoverBounded=(%+v,%q,%v), closed=%d", got, names, err, stream.closed)
+		}
+	})
+}
+
+func FuzzDiscoverBoundedNameSnapshot(f *testing.F) {
+	for _, name := range []string{"notes.txt", "000003.log", "", ".", "..", "bad/name", "bad\x00name", `back\slash`} {
+		f.Add(name)
+	}
+	f.Fuzz(func(t *testing.T, extra string) {
+		if len(extra) > 4096 {
+			t.Skip()
+		}
+		directory := testDirectory(t)
+		stream := &boundedStream{entries: []fs.DirEntry{
+			listedEntry{name: "CURRENT"}, listedEntry{name: "MANIFEST-7"},
+			listedEntry{name: "000003.log"}, listedEntry{name: extra},
+		}}
+		got, names, err := DiscoverBounded(directory, "leveldb.BytewiseComparator", testLimits().Manifest, func() (storageboundeddirectorylisting.Stream, error) { return stream, nil }, 4)
+		if stream.closed != 1 {
+			t.Fatalf("stream close count=%d", stream.closed)
+		}
+		invalid := extra == "" || extra == "." || extra == ".." || strings.ContainsAny(extra, "/\x00")
+		if invalid {
+			if err != ErrInvalidEntryBasename || names != nil || !reflect.DeepEqual(got, Discovery{}) {
+				t.Fatalf("invalid name %q yielded (%+v,%q,%v)", extra, got, names, err)
+			}
+			return
+		}
+		if err != nil {
+			legacyDirectory := testDirectory(t)
+			legacyDirectory.entries = []fs.DirEntry{listedEntry{name: "000003.log"}, listedEntry{name: "CURRENT"}, listedEntry{name: "MANIFEST-7"}, listedEntry{name: extra}}
+			legacy, legacyErr := Discover(legacyDirectory, "leveldb.BytewiseComparator", testLimits().Manifest)
+			if err != legacyErr || !reflect.DeepEqual(got, legacy) || names != nil {
+				t.Fatalf("bounded=(%+v,%q,%v), legacy=(%+v,%v) for %q", got, names, err, legacy, legacyErr, extra)
+			}
+			return
+		}
+		if !sort.StringsAreSorted(names) || len(names) != 4 {
+			t.Fatalf("snapshot=%q", names)
+		}
+		legacyDirectory := testDirectory(t)
+		legacyDirectory.entries = []fs.DirEntry{listedEntry{name: "000003.log"}, listedEntry{name: "CURRENT"}, listedEntry{name: "MANIFEST-7"}, listedEntry{name: extra}}
+		legacy, legacyErr := Discover(legacyDirectory, "leveldb.BytewiseComparator", testLimits().Manifest)
+		if legacyErr != nil || !reflect.DeepEqual(got, legacy) {
+			t.Fatalf("bounded=(%+v,%v), legacy=(%+v,%v) for %q", got, err, legacy, legacyErr, extra)
+		}
+	})
 }
 
 func TestRecoverManifestRefusalStopsBeforeListing(t *testing.T) {

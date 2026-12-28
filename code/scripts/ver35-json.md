@@ -23,3 +23,9 @@ parser does not authenticate input or grant capability/release authority.
 No evidence store or compiler consumer is migrated in this extraction.
 F13 remains unavailable; no package is qualified or published. See
 [VER35ay](../specs/VER35ay-bounded-json-infrastructure.md) and #21269.
+
+[VER35el](../specs/VER35el-direct-json-use-module-controls.md): Direct controls preserve the generic receiver's legitimate explicit bounded
+max_bytes/max_depth/max_nodes API and all old grammar/type/cap assertions.
+They reject non-byte callback objects and unsupported provider/parser/host
+hooks without imported host replacement. These input outcomes do not prove
+cold-import, ambient-host or kernel isolation. Production behavior is unchanged.

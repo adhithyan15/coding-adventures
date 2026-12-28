@@ -1,0 +1,1 @@
+- `SealedStore` facade wrapping any `storage_core::StorageBackend`.

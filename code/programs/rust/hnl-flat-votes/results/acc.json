@@ -1,0 +1,29 @@
+{
+  "schema": "hnl-flat-votes 1",
+  "name": "acc",
+  "role": "an Ingot-4 netlist the committed proofs cite",
+  "hnlf_sha256": "d985e50c9e9e919b4f221aa1a60503e754449ffc35ca112d0d32bbb4f1acbebe",
+  "hier_verilog_sha256": "0ca64838e55b48429666e324f7e46c85739625ab39578b3732b61fbe932cba2e",
+  "flat_verilog_sha256": "8f3ca0244c56434ffbb7609e4e55db510b07ea71d3a6c0f4e3ce014f772a6cb4",
+  "script_sha256": "ce6f577f3164bbad18c158f5e0f7618cd5722d4bd7d513b710845291aa7a549c",
+  "mutants": "crossed_net swapped_binding dropped_cell crossed_flop_d flop_kind",
+  "equiv_cells": "10",
+  "structural_check": "5 cells, 5 flops, 0 constants, 30 pins bound",
+  "mut_crossed_net_verilog_sha256": "c1f6bf929f912cadc4f616e1826e93c9826a05916a9d30ae839c7e620e09a81d",
+  "mut_crossed_net_script_sha256": "353ea9d4264f34317d87394eae6a60186a962c53701bc9dc48c9ba084e612902",
+  "mut_swapped_binding_verilog_sha256": "f37d230165b8f3906e0c8b218409ebb38ff872f91a7398cdf54d995e40e10018",
+  "mut_swapped_binding_script_sha256": "0a33bc37e3fd1922b394b1a20f44e18df3539572fe3e2c7b741dfa326f673bd6",
+  "mut_dropped_cell_verilog_sha256": "d8607891f4c9bb5bdfd487906ccdfe18bc15d1f2b73bcdc155bfb5601a45d728",
+  "mut_dropped_cell_script_sha256": "08abdaa491e6aa61f2dd788c6bd6c1e810e3b85886a8f8f8b06da39eb2dfbe3a",
+  "mut_crossed_flop_d_verilog_sha256": "04f4b294d725a96fef210916b8500cb01a04db746ba43b389220761d261af87b",
+  "mut_crossed_flop_d_script_sha256": "7b7fe45850b81d179e368d30329d21c825dadd155d47c7cdd101a8ffdccab81c",
+  "mut_flop_kind_verilog_sha256": "3dbca35e4bb8d5873a2a6cb95a32db2c484fb9c8ebcfd12626a1dcff551e9b75",
+  "mut_flop_kind_script_sha256": "013a3e0c7d1347bae22eeb6b843c06399431b61b66bf3d4569f7759344830d4e",
+  "tools": {
+    "yosys": "Yosys 0.33 (git sha1 2584903a060)"
+  },
+  "votes": {
+    "yosys_equiv": {"outcome": "pass", "detail": "all 10 matched pairs (output bits and 5 flip-flop states) reported equivalent by induction from a free initial state"},
+    "yosys_mutants": {"outcome": "pass", "detail": "5 of 5 mutants rejected by the same script: crossed_net swapped_binding dropped_cell crossed_flop_d flop_kind"}
+  }
+}

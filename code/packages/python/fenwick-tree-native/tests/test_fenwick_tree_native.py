@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import pytest
+from coding_adventures_test_bootstrap import Suite, raises, register_namespace, run_main
 
 from fenwick_tree_native import (
     EmptyTreeError,
@@ -34,11 +34,22 @@ def test_find_kth_examples() -> None:
 
 def test_error_mapping() -> None:
     tree = FenwickTree.from_list([1, 2, 3])
-    with pytest.raises(IndexOutOfRangeError):
+    with raises(IndexOutOfRangeError):
         tree.prefix_sum(4)
-    with pytest.raises(FenwickError):
+    with raises(FenwickError):
         tree.range_sum(3, 1)
-    with pytest.raises(FenwickError):
+    with raises(FenwickError):
         tree.find_kth(0)
-    with pytest.raises(EmptyTreeError):
+    with raises(EmptyTreeError):
         FenwickTree(0).find_kth(1)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every test in this module into ``suite``."""
+    register_namespace(suite, "fenwick-tree-native", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

@@ -161,8 +161,8 @@ attach listeners without parsing Mosaic source files:
 
 HTML has no runtime conditional or loop construct. The pipeline emitter
 lowers `If` and `For` to **machine-readable HTML comment markers**
-carrying the original `when:` / `each:` / `as:` / `index:` source text
-verbatim. A downstream template engine (Handlebars, Mustache, Jinja
+carrying the original `when:` / `each:` / `as:` / `index:` source text,
+entity-escaped like any attribute value. A downstream template engine (Handlebars, Mustache, Jinja
 with minor config, the host's own renderer, …) walks the fragment and
 resolves them at render time.
 
@@ -171,6 +171,30 @@ conditional at compile time: just the chosen branch lands in the
 output, no markers. A future "Mosaic HTML runtime" PR could replace
 the marker format with a small JS shim that expands them client-side;
 the marker format is neutral about what resolves it.
+
+### What authored text can and cannot do (#22266)
+
+Every string an author writes, and every story fixture, ends up as text. It
+can never become markup, an attribute, a marker comment, or a runtime
+placeholder:
+
+- String literals pass through `escape_html_text` or `escape_html_attr`.
+  Both escape `& < > " '` and also `{ }`, the runtime template's own syntax.
+  The literal `"{{{title}}}"` is shown as those braces and is never
+  substituted.
+- In `--emit-project` mode, `main.js` gets its template from the emitter as a
+  JSON string. It does not read `root.innerHTML` back: the browser would
+  decode `&#123;` to `{` there and undo the escaping.
+- `when:` / `each:` marker values are entity-escaped like any attribute
+  value. The runtime decodes them before evaluating, and evaluation only
+  reads values; it never runs code.
+- Where an attribute needs a runtime binding (`Path` coordinates, drag
+  keys), an expression must be a plain data path such as `row.x` or
+  `col[1]`. Anything else is refused at compile time.
+
+`tests/hostile_literals.rs` enforces this through the public entry point
+with a CWE-mapped payload corpus. See its module documentation for the
+oracles and their negative controls.
 
 ## Use cases
 

@@ -92,7 +92,8 @@
 % lungs' structural organization is similar, though asymmetrical.", which
 % names no lobe. Every row overrides it, so it is the table's framing and no
 % answer's warrant. Measured 2026-09-15: both lung sentences and the envelope
-% occur exactly once on the page, in one <p> with no inline markup.
+% occur exactly once in the page's tag-stripped text, in one <p> with no
+% inline markup.
 %
 % The source is a primary U.S. government NIH / National Library of Medicine
 % reference (ncbi.nlm.nih.gov), the same source `lung-lobes.adj` already cites

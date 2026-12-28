@@ -5,7 +5,7 @@
  * values and that the operator-to-opcode mapping tables are complete.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   Op,
   BINARY_OP_MAP,

@@ -25,16 +25,16 @@ reusable package, so you can pick up just the part you need.
 <!-- readme-stats:begin -->
 | Measure | Count |
 |---|---:|
-| Commits on `main` | 19,140 |
-| Packages | 6,281 |
+| Commits on `main` | 19,417 |
+| Packages | 6,305 |
 | Host language lanes | 18 |
-| Programs and apps | 238 |
-| Specifications | 2,874 |
-| Lesson files (one per recorded mistake) | 2,934 |
-| Packages with a capability manifest | 4,317 |
+| Programs and apps | 244 |
+| Specifications | 2,974 |
+| Lesson files (one per recorded mistake) | 3,151 |
+| Packages with a capability manifest | 4,395 |
 | Grammar families | 63 |
 
-As of `54041a5d0b55` (2026-12-16).
+As of `153ddb14f32e` (2026-12-22).
 <!-- readme-stats:end -->
 
 Agent platforms are recorded in git: of the merged pull requests, 8,872 came
@@ -76,12 +76,18 @@ rigor varies by lane.
 | **Languages and compilers** | grammar engine, Lattice, Twig, Nib, language platform (IIR, AOT, JIT) |
 | **Interfaces and apps** | Mosaic, Trestle, Engram, Journal, Venture browser |
 | **Systems and data** | database from NAND cells up, mini-sqlite, conduit, compression, board VM |
-| **Machines** | build-a-computer, gate-level vintage CPUs, silicon stack, SPICE, neural lab |
+| **Machines** | build-a-computer, Ingot, gate-level vintage CPUs, silicon stack, SPICE, neural lab |
 | [**Learn**](https://adhithyan15.github.io/coding-adventures/#paths) | human-language curriculum, books, visualizers |
 
-Thirty-four Rust packages model processors at gate level, from the Manchester
+Forty-four Rust packages model processors at gate level, from the Manchester
 Baby and the PDP-8 through the Z80, 6502 and IBM System/360 to ARMv7, AArch64
-and x86-64. Scope notes: the JavaScript work is a test262 parse-level gate, not
+and x86-64. [Ingot](./code/specs/ING00-ingot-cpu-family.md) is a CPU family of
+our own, wired from our own gates: Ingot-4 runs Nib programs as a netlist and is
+machine-checked against its instruction-set model (`checked`, not proved), while
+[Ingot-8](./code/specs/ING07-ingot-8.md) and a [brick kit](./code/specs/ING05-ingot-brick-kit-v1.md)
+of reusable hardware blocks are in progress; nothing has been fabricated.
+
+Scope notes: the JavaScript work is a test262 parse-level gate, not
 an engine; the TLS and X.509 packages are a Web PKI foundation and explicitly
 not an endpoint; nothing here is published to a package registry; the 18 host
 languages are tested ports and mirrors, not 18 independently proved
@@ -207,8 +213,9 @@ its Pages workflow builds on pull requests and publishes after merge to `main`.
   `go build -o ../../../../build-tool .` in that directory (commands, toolchains
   and Windows steps are in the [build-tool README](./code/programs/go/build-tool/README.md)).
 - CI runs the same planner on pull requests and pushes, plus a forced sharded
-  full build every six hours; the [CI workflow](./.github/workflows/ci.yml)
-  are summarised there.
+  full build every six hours (the daily run also covers macOS and Windows); the
+  [CI workflow](./.github/workflows/ci.yml)
+  holds the details.
 - Before changing anything, read [`CLAUDE.md`](./CLAUDE.md) and
   [`lessons.d/`](./lessons.d/_meta.md): specs first, feature branches, tests
   alongside code, a changelog entry and a README per package.

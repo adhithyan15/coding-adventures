@@ -1,0 +1,1 @@
+- Add stable local API labels for MQTT-broker and custom-HTTP-domain commands.

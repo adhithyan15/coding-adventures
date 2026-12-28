@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Migrate test suite from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and native `node --test --experimental-transform-types --experimental-test-coverage` (80% line threshold) with `tests/resolve-ts.mjs`; BUILD and BUILD_windows install and build test-bootstrap first, then run `npm run build` and `npm test`. Test count unchanged (78).
 - Build large GitHub Pages candidate trees in sequential requests bounded to
   100 entries and 64 KiB of UTF-8 JSON, preserving base-tree inheritance,
   explicit deletions and atomic publication through one final ref update.

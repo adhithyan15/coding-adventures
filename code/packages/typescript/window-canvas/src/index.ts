@@ -1,24 +1,26 @@
 import {
-  BrowserCanvasRenderTarget,
   defaultModifiersState,
   ElementState,
-  Key,
   LogicalSize,
+  PhysicalSize,
+  PointerButtons,
+  SurfacePreference,
+  WindowError,
+  WindowId,
+  validateWindowAttributes,
+} from "@coding-adventures/window-core";
+import type {
+  BrowserCanvasRenderTarget,
+  Key,
   ModifiersState,
   MountTarget,
   NamedKey,
-  PhysicalSize,
   PointerButton,
-  PointerButtons,
   RenderTarget,
-  SurfacePreference,
   WindowAttributes,
   WindowBackend,
-  WindowError,
   WindowEvent,
   WindowHandle,
-  WindowId,
-  validateWindowAttributes,
 } from "@coding-adventures/window-core";
 
 export const VERSION = "0.1.0";

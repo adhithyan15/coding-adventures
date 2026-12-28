@@ -8,13 +8,13 @@
 // vs. anything the simplifier picks tomorrow) is accepted as long as the
 // symbolic antiderivative evaluates to the correct numeric value.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   COS,
   DIV,
   EXP,
   INTEGRATE,
-  IRNode,
+  type IRNode,
   LOG,
   MUL,
   POW,

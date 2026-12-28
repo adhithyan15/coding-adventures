@@ -18,8 +18,8 @@
    - Ruby require ordering: dependencies must be required before own modules
    - TypeScript: chain-install transitive `file:` deps in BUILD files
    - Go: run `go mod tidy` in ALL transitively dependent packages after adding a new module
-   - Every package needs BUILD and README.md in every language, plus either a
-     CHANGELOG.md or a sharded CHANGELOG.d/_meta.md entry point
+   - Every package needs BUILD and README.md in every language, plus a
+     sharded CHANGELOG.d/ with a _meta.md entry point (see rule 12)
 8. **Document mistakes** — If a mistake is made or a CI failure occurs, record
    it immediately with
    `python3 code/scripts/lessons.py new "<the claim>" --category <category>`,
@@ -40,9 +40,16 @@
 9. **Specs must stay in sync** — After implementing a package, review the spec. If implementation diverged from the spec, update the spec and explicitly call out what changed and why in the commit message.
 10. **Publishable packages** — Every package must have a proper pyproject.toml with src layout, ready for PyPI/RubyGems/npm.
 11. **>80% test coverage** — Every package must have extensive unit tests. Coverage must WELL exceed 80%. Target 95%+ for libraries, 80%+ for programs.
-12. **Changelogs required** — Every package must have a CHANGELOG.md, or a
-    sharded CHANGELOG.d/ with a _meta.md entry point, updated before pushing
-    with detailed accounting of changes.
+12. **Changelogs required, and sharded** — Every package must have a sharded
+    CHANGELOG.d/ with a _meta.md entry point, updated before pushing with
+    detailed accounting of changes. Each change adds its own shard file; never
+    append to a shared CHANGELOG.md, because a single append point makes every
+    concurrent PR conflict. New packages start sharded. Before adding an entry
+    to a package that still has a monolithic CHANGELOG.md, shard it first with
+    the repository's `doc-shard-cli` (byte-exact, its own commit), and do not
+    commit the rendered CHANGELOG.md view. Pick a shard's rank at push time
+    and check for repeated ranks after a rebase. See the
+    [changelog sharding lesson](lessons.d/a-package-changelog-must-be-sharded-into-changelog-d-before-you-add.md).
 13. **Package READMEs** — Every package must have its own README.md describing what it does, how it fits in the stack, and usage examples.
 14. **Literate programming** — All code must use Knuth-style literate programming. Explanations, truth tables, diagrams, analogies, and examples belong inline with the code. Someone new to programming should be able to learn from reading the source.
 15. **Linting required** — All Python code must pass ruff. All Ruby code must pass standardrb. All Go code must pass go vet.
@@ -84,6 +91,20 @@
     safety claim. Roll out gates incrementally without calling missing checks
     passed. See [Spec 13](code/specs/13-capability-security.md) and
     [VER00 §8](code/specs/VER00-verified-shipping-program.md).
+20. **No monkey patching, in any language** — Code never changes, at
+    runtime, a module, class, prototype, global, built-in or another
+    package's state that it did not define: no `X.prototype.y =` on an
+    imported class, no `vi.mock`/`mock.patch`/`monkeypatch`/`:meck`/
+    `mockStatic`, no glob or `CORE::GLOBAL::` overrides, no reopening core
+    classes, no `string.x =` in Lua, no tests flipping another module's
+    variables or the process environment, no preload injection. Inject the
+    collaborator through a parameter and pass a fake or an `fn()` spy;
+    make test-only choices options with production defaults; add a missing
+    matcher to the framework that owns it or write a standalone helper.
+    Owners freeze or seal what they export. `monkey_patch_policy.py`
+    enforces this with a shrink-only count ratchet: a fix lowers its entry
+    in the same change. See
+    [CI-S16](code/specs/CI-S16-no-monkey-patching.md).
 
 ## Workflow
 
@@ -93,9 +114,10 @@
 - After implementation, verify: tests pass, coverage high, README exists, CHANGELOG updated, spec still accurate
 - If implementation diverged from spec, update spec and note divergence in commit message
 - Push early and often — create PRs as soon as a branch has meaningful work, keep pushing commits into the same PR as work progresses
+- **CI is scarce, so never wait on it: use the warehouse pattern.** Commit everything a PR needs, push early to branches with no PR (which runs no CI), stack on top, and open PRs oldest-base-first only when the queue gate allows. This governs when "create PRs as soon as" above applies. See [CI-S19](code/specs/CI-S19-warehouse-pattern.md).
 - Keep the todo list updated — check off items as they're completed, add new items as they're discovered
-- **Before pushing code, always run `/security-review` to have a sub-agent perform a security code review. Do not push until the review passes.**
-- **For changes that touch `twig-vm` or its deps**, also run `code/scripts/miri-twig-vm.sh` locally before pushing.  Per-PR CI runs Miri on `lang-runtime-core` + `dynval-runtime` (where the unsafe lives) as a blocking check; twig-vm Miri is informational on PRs and runs nightly, so the local script is the canonical verification.  Wallclock ~30-90 min; run in a separate terminal during code review.
+- **Before opening a PR or pushing to a PR branch, always run `/security-review` to have a sub-agent perform a security code review. Do not push until the review passes.** A warehouse branch (no open PR) needs only the secret scan in [CI-S19](code/specs/CI-S19-warehouse-pattern.md): the owner, 2026-12-26, "You can always push branches up to Github. You just don't have to open PRs." Once a branch has an open PR it takes only reviewed pushes, and reopening a PR is a release.
+- **For changes that touch `twig-vm` or its deps**, also run `code/scripts/miri-twig-vm.sh` locally before releasing (opening or pushing to a PR).  Per-PR CI runs Miri on `lang-runtime-core` + `dynval-runtime` (where the unsafe lives) as a blocking check; twig-vm Miri is informational on PRs and runs nightly, so the local script is the canonical verification.  Wallclock ~30-90 min; run in a separate terminal during code review.
 - **After creating or pushing to a PR, always run `/babysit-pr` to monitor CI status and merge conflicts until the PR is green**
 - **Clean up your worktree once its PR merges (or is closed).** A worktree plus its build output is 1-20 GB, and unreaped worktrees have repeatedly filled the disk. Removing the worktree is the last step of finishing a PR, not an optional extra:
   1. Confirm nothing is lost: `git status --porcelain` is empty and every commit is on a remote branch. Commit-and-push or deliberately discard anything left over first.

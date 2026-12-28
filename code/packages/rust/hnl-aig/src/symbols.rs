@@ -46,10 +46,97 @@
 //!   (usually length-1) run by full compare: `O(log N)`.
 //!
 //! Counts and name lengths are checked before the sort.
+//!
+//! ## Metering the work
+//!
+//! The bounds above are claims about *how much work* building a view does, so
+//! they can be checked by counting that work, not by timing it (a stopwatch on
+//! a shared machine measures the machine). [`StateSymbols::new_metered`] takes
+//! a [`SymbolMeter`] and reports every unit as it is spent:
+//!
+//! | unit | where it is spent | bound for `N` symbols with `B` name bytes |
+//! |---|---|---|
+//! | name bytes read | the grammar scan and the fingerprint, one read each | exactly `2 B` |
+//! | key comparisons | the fingerprint sort, then the scan for equal runs | `N - 1` for the scan plus the sort's `O(N log N)` |
+//! | full-name comparisons | sorting and duplicate-checking equal-fingerprint runs only | `0` while no two fingerprints collide |
+//!
+//! [`StateSymbols::new`] passes `()`, whose methods are empty: the calls are
+//! inlined away (valgrind counts the same instructions for the view with the
+//! meter calls in place and with them deleted). A test passes a
+//! [`SymbolCost`] and asserts the bounds; the numbers are the same on every
+//! machine and every run, because the sort is deterministic and the library
+//! reads no clock.
 
 use crate::error::ImportError;
 use crate::limits::ImportLimits;
 use hnl_flat::{escape_token, FlatNetlist};
+
+/// Where [`StateSymbols::new_metered`] reports the work it does, unit by
+/// unit (see "Metering the work" in the module documentation).
+///
+/// Every method has an empty default body, so a meter overrides only what
+/// it wants to count, and `()` (what [`StateSymbols::new`] passes) counts
+/// nothing at no cost: the compiler sees an empty call and removes it.
+///
+/// The meter only observes. It cannot change the result, refuse a symbol or
+/// stop the build of the view.
+pub trait SymbolMeter {
+    /// `bytes` name bytes were read (by the grammar scan or by the
+    /// fingerprint).
+    fn name_bytes(&mut self, bytes: u64) {
+        let _ = bytes;
+    }
+    /// Two `(fingerprint, index)` keys were compared: a step of the sort, or
+    /// of the scan for runs of equal fingerprints.
+    fn key_compare(&mut self) {}
+    /// Two symbols were compared by their full `(name, bit)`: only inside a
+    /// run of equal fingerprints.
+    fn name_compare(&mut self) {}
+}
+
+/// Counts nothing: what [`StateSymbols::new`] uses.
+impl SymbolMeter for () {}
+
+/// A [`SymbolMeter`] that adds every unit up. Plain counters, no clock.
+///
+/// ```
+/// use hnl_aig::{ImportLimits, StateSymbols, SymbolCost};
+/// use hnl_flat::{FlatNetlist, Flop, FlopKind, InputPort, Symbol};
+///
+/// let net = FlatNetlist {
+///     top: "t".into(),
+///     inputs: vec![InputPort { name: "clk".into(), width: 1 }],
+///     flops: vec![Flop { kind: FlopKind::Dff, d: 3, clk: 2, r: None, s: None }],
+///     symbols: vec![Symbol { id: 3, name: "acc".into(), bit: 0 }],
+///     ..FlatNetlist::default()
+/// };
+/// let mut cost = SymbolCost::default();
+/// let view = StateSymbols::new_metered(&net, &ImportLimits::default(), &mut cost).unwrap();
+/// assert_eq!(view.get("acc", 0), Ok(0));
+/// // "acc" read twice (grammar, fingerprint); one symbol needs no comparison
+/// assert_eq!(cost, SymbolCost { name_bytes: 6, key_compares: 0, name_compares: 0 });
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SymbolCost {
+    /// Name bytes read.
+    pub name_bytes: u64,
+    /// Fingerprint-key comparisons.
+    pub key_compares: u64,
+    /// Full `(name, bit)` comparisons.
+    pub name_compares: u64,
+}
+
+impl SymbolMeter for SymbolCost {
+    fn name_bytes(&mut self, bytes: u64) {
+        self.name_bytes += bytes;
+    }
+    fn key_compare(&mut self) {
+        self.key_compares += 1;
+    }
+    fn name_compare(&mut self) {
+        self.name_compares += 1;
+    }
+}
 
 /// A checked, borrowed view of the symbols of one netlist. Build it once,
 /// look up many times.
@@ -76,10 +163,22 @@ const REST_OK: [bool; 256] = {
 };
 
 /// Is `name` a legal HNLF name, `[A-Za-z_][A-Za-z0-9_.$]*` (not empty)? One
-/// scan of at most `name.len()` bytes; callers check the length first.
+/// scan of exactly `name.len()` bytes; callers check the length first.
+///
+/// The scan has no early exit: every byte is looked up and the answers are
+/// ANDed. An early exit (`all`) saves nothing on a legal name, which is
+/// read to its end either way, and its loop needs a branch per byte whose
+/// machine code depended on where the function was inlined: with the table
+/// address kept in a register it was 5 instructions a byte, with it reloaded
+/// 6. Without the branch the compiler unrolls the loop, and building the
+/// symbol view takes about a third fewer instructions than with `all`
+/// (valgrind, 200,000 names of 256 bytes: 427 million down to 291 million).
 pub(crate) fn legal_name(name: &[u8]) -> bool {
     let first = matches!(name.first(), Some(b) if b.is_ascii_alphabetic() || *b == b'_');
-    first && name[1..].iter().all(|&b| REST_OK[b as usize])
+    first
+        && name[1..]
+            .iter()
+            .fold(true, |ok, &b| ok & REST_OK[b as usize])
 }
 
 /// A 64-bit fingerprint of `(name, bit)`, eight bytes per step. It is a sort
@@ -106,48 +205,29 @@ fn fingerprint(name: &[u8], bit: u32) -> u64 {
 impl<'a> StateSymbols<'a> {
     /// Check every symbol of `net` against HNLF 1.7 and `limits`.
     pub fn new(net: &'a FlatNetlist, limits: &ImportLimits) -> Result<Self, ImportError> {
-        limits.validate()?;
-        let too = |what: &'static str, got: u64, max: u64| ImportError::TooLarge { what, got, max };
-        let (pi, n) = (net.inputs.len() as u64, net.symbols.len() as u64);
-        if pi > limits.max_ports {
-            return Err(too("input ports", pi, limits.max_ports));
-        }
-        if n > limits.max_symbols {
-            return Err(too("symbols", n, limits.max_symbols));
-        }
-        // Widths are u32 and there are at most `max_ports` ports: no overflow.
-        let q0 = net.first_flop_id();
-        let c0 = net.first_cell_id();
-        let t = net.id_count();
-        let mut prev: Option<u32> = None;
-        // Allocated once, when the first symbol has passed every check.
-        let mut order: Vec<(u64, u32)> = Vec::new();
-        for (k, sym) in net.symbols.iter().enumerate() {
-            if u64::from(sym.id) < q0 || u64::from(sym.id) >= t {
-                return Err(ImportError::SymbolIdOutOfRange { id: sym.id });
-            }
-            if prev.is_some_and(|p| sym.id <= p) {
-                return Err(ImportError::SymbolOrder { id: sym.id });
-            }
-            prev = Some(sym.id);
-            if sym.name.len() as u64 > limits.max_name_len {
-                return Err(ImportError::SymbolNameTooLong { id: sym.id });
-            }
-            if !legal_name(sym.name.as_bytes()) {
-                return Err(ImportError::BadSymbolName { id: sym.id });
-            }
-            if u64::from(sym.bit) >= limits.max_port_width {
-                return Err(ImportError::SymbolBitOutOfRange {
-                    id: sym.id,
-                    bit: sym.bit,
-                });
-            }
-            if order.is_empty() {
-                order.reserve_exact(net.symbols.len());
-            }
-            order.push((fingerprint(sym.name.as_bytes(), sym.bit), k as u32));
-        }
-        order.sort_unstable();
+        Self::new_metered(net, limits, &mut ())
+    }
+
+    /// [`new`](Self::new), reporting the work it does to `meter` (see
+    /// [`SymbolMeter`]). Same checks, same result, same order of refusals.
+    pub fn new_metered<M: SymbolMeter + ?Sized>(
+        net: &'a FlatNetlist,
+        limits: &ImportLimits,
+        meter: &mut M,
+    ) -> Result<Self, ImportError> {
+        let (mut order, name_bytes) = checked_fingerprints(net, limits)?;
+        // Every accepted name was read twice, to its end: by the grammar
+        // scan and by the fingerprint. (Reported as totals, so that the
+        // per-symbol loop stays out of the generic code: one copy of it,
+        // whatever the meter.)
+        meter.name_bytes(name_bytes);
+        meter.name_bytes(name_bytes);
+        // The same algorithm as `sort_unstable()` (which compares with `<`
+        // too), with each comparison counted.
+        order.sort_unstable_by(|a, b| {
+            meter.key_compare();
+            a.cmp(b)
+        });
         // Equal fingerprints: order the run by the real bytes, then look for
         // equal neighbours. (Equal symbols always share a run.)
         let key = |k: u32| {
@@ -157,15 +237,21 @@ impl<'a> StateSymbols<'a> {
         let mut start = 0;
         while start < order.len() {
             let mut end = start + 1;
-            while end < order.len() && order[end].0 == order[start].0 {
+            while end < order.len() && {
+                meter.key_compare();
+                order[end].0 == order[start].0
+            } {
                 end += 1;
             }
             if end - start > 1 {
-                order[start..end].sort_by(|a, b| key(a.1).cmp(&key(b.1)));
-                if let Some(w) = order[start..end]
-                    .windows(2)
-                    .find(|w| key(w[0].1) == key(w[1].1))
-                {
+                order[start..end].sort_by(|a, b| {
+                    meter.name_compare();
+                    key(a.1).cmp(&key(b.1))
+                });
+                if let Some(w) = order[start..end].windows(2).find(|w| {
+                    meter.name_compare();
+                    key(w[0].1) == key(w[1].1)
+                }) {
                     let s = &net.symbols[w[0].1 as usize];
                     return Err(ImportError::DuplicateSymbol {
                         name: escape_token(s.name.as_bytes()),
@@ -175,6 +261,8 @@ impl<'a> StateSymbols<'a> {
             }
             start = end;
         }
+        // `checked_fingerprints` has bounded the ports: no overflow here.
+        let (q0, c0) = (net.first_flop_id(), net.first_cell_id());
         Ok(StateSymbols { net, order, q0, c0 })
     }
 
@@ -206,6 +294,59 @@ impl<'a> StateSymbols<'a> {
         }
         Ok((u64::from(id) - self.q0) as usize)
     }
+}
+
+/// Every check of HNLF 1.7 that needs no sort, in symbol order, and the
+/// unsorted `(fingerprint, index)` keys of the symbols that pass them, with
+/// the total bytes of their names. Not generic: the meter only sees the
+/// total (see [`StateSymbols::new_metered`]).
+fn checked_fingerprints(
+    net: &FlatNetlist,
+    limits: &ImportLimits,
+) -> Result<(Vec<(u64, u32)>, u64), ImportError> {
+    limits.validate()?;
+    let too = |what: &'static str, got: u64, max: u64| ImportError::TooLarge { what, got, max };
+    let (pi, n) = (net.inputs.len() as u64, net.symbols.len() as u64);
+    if pi > limits.max_ports {
+        return Err(too("input ports", pi, limits.max_ports));
+    }
+    if n > limits.max_symbols {
+        return Err(too("symbols", n, limits.max_symbols));
+    }
+    // Widths are u32 and there are at most `max_ports` ports: no overflow.
+    let q0 = net.first_flop_id();
+    let t = net.id_count();
+    let mut prev: Option<u32> = None;
+    let mut name_bytes = 0u64;
+    // Allocated once, when the first symbol has passed every check.
+    let mut order: Vec<(u64, u32)> = Vec::new();
+    for (k, sym) in net.symbols.iter().enumerate() {
+        if u64::from(sym.id) < q0 || u64::from(sym.id) >= t {
+            return Err(ImportError::SymbolIdOutOfRange { id: sym.id });
+        }
+        if prev.is_some_and(|p| sym.id <= p) {
+            return Err(ImportError::SymbolOrder { id: sym.id });
+        }
+        prev = Some(sym.id);
+        if sym.name.len() as u64 > limits.max_name_len {
+            return Err(ImportError::SymbolNameTooLong { id: sym.id });
+        }
+        if !legal_name(sym.name.as_bytes()) {
+            return Err(ImportError::BadSymbolName { id: sym.id });
+        }
+        if u64::from(sym.bit) >= limits.max_port_width {
+            return Err(ImportError::SymbolBitOutOfRange {
+                id: sym.id,
+                bit: sym.bit,
+            });
+        }
+        if order.is_empty() {
+            order.reserve_exact(net.symbols.len());
+        }
+        order.push((fingerprint(sym.name.as_bytes(), sym.bit), k as u32));
+        name_bytes += sym.name.len() as u64;
+    }
+    Ok((order, name_bytes))
 }
 
 /// One-shot lookup with the default limits: [`StateSymbols::new`] then

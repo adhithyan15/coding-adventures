@@ -1,0 +1,6 @@
+{
+  "manifest": "code/programs/mosaic/venture-browser/host/web/package.json",
+  "legacy_names": [
+    "jsdom"
+  ]
+}

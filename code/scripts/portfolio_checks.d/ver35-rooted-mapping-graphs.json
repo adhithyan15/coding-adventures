@@ -1,0 +1,6 @@
+{
+  "description": "VER35eg original-ELF rooted PARTIAL data: all original definitions/unknowns retained, full DAG/all observed-operator agreement, explicit serialized-root closure, unchanged strict disposition, sparse IDs and deep/combined controls; no evaluator, qualification or strict-API replacement.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_rooted_mapping_graphs.py"]
+  ]
+}

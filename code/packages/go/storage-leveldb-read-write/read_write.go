@@ -11,11 +11,10 @@ import (
 	"os"
 	"sync"
 
-	storageleveldbbootstraplinuxdirectory "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-linux-directory"
+	storageboundeddirectorylisting "github.com/adhithyan15/coding-adventures/code/packages/go/storage-bounded-directory-listing"
 	storageleveldbbootstrapplan "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-plan"
 	storageleveldbbootstrappublish "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-publish"
 	storageleveldbbootstrapretryexecute "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-retry-execute"
-	storageleveldbdirectorylock "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-lock"
 	storageleveldbdirectoryrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-recovery"
 	storageleveldbdurabletablewrite "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-durable-table-write"
 	storageleveldbfilenumberreservation "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-number-reservation"
@@ -27,7 +26,6 @@ import (
 	storageleveldbretaineddirectory "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-retained-directory"
 	storageleveldbwalcatalogrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-catalog-recovery"
 	storageleveldbwalfilerecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-file-recovery"
-	storageleveldbwallinuxdirectory "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-linux-directory"
 	storageleveldbwalpoint "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-point"
 	storageleveldbwaltailrestore "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-tail-restore"
 	storageleveldbwritablewalopen "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-writable-wal-open"
@@ -115,6 +113,12 @@ func openDirectory(directory storageleveldbdirectoryrecovery.Directory, open sto
 	if err != nil {
 		return DB{}, storageleveldbwaltailrestore.Receipt{}, err
 	}
+	return openDiscoveredDirectory(directory, open, limits, budget, discovery, names)
+}
+
+// openDiscoveredDirectory admits tables and recovers the writable WAL from
+// exactly the names used to construct both catalogs and the file cursor.
+func openDiscoveredDirectory(directory fs.FS, open storageleveldbwritablewalopen.OpenFileFunc, limits storageleveldbdirectoryrecovery.Limits, budget *storageleveldbwalcatalogrecovery.Budget, discovery storageleveldbdirectoryrecovery.Discovery, names []string) (DB, storageleveldbwaltailrestore.Receipt, error) {
 	cursor, cursorErr := recoveredFileCursor(discovery.Manifest.Snapshot.Counters.NextFileNumber, names)
 	tables, err := storageleveldblivetableset.Open(directory, discovery.Tables)
 	if err != nil {
@@ -187,28 +191,81 @@ func OpenLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits
 }
 
 func openLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits, budget *storageleveldbwalcatalogrecovery.Budget) (DB, storageleveldbwaltailrestore.Receipt, error) {
-	lease, err := storageleveldbdirectorylock.Acquire(root)
+	return openLockedRootWithDiscovery(root, func() (DB, storageleveldbwaltailrestore.Receipt, error) {
+		return openRoot(root, limits, budget)
+	})
+}
+
+// openLockedRootWithDiscovery owns the common lease and adapter lifecycle for
+// every locked existing-directory open. The callback runs only after the
+// lease and legacy rotation adapter have been established.
+func openLockedRootWithDiscovery(root *os.Root, open func() (DB, storageleveldbwaltailrestore.Receipt, error)) (DB, storageleveldbwaltailrestore.Receipt, error) {
+	db, receipt, err := openLockedRootWithDiscoveryReceipt(root, open, productionLockedOpenLifecycle())
+	return db, receipt.Recovery, err
+}
+
+func openLockedRootWithDiscoveryReceipt(root *os.Root, open func() (DB, storageleveldbwaltailrestore.Receipt, error), lifecycle lockedOpenLifecycle) (DB, LockedOpenReceipt, error) {
+	lease, err := lifecycle.acquireLease(root)
 	if err != nil {
-		return DB{}, storageleveldbwaltailrestore.Receipt{}, err
+		return DB{}, LockedOpenReceipt{}, err
 	}
-	rotationDir, rotationErr := storageleveldbwallinuxdirectory.Open(root)
-	db, receipt, err := openRoot(root, limits, budget)
+	if nilCloser(lease) {
+		return DB{}, LockedOpenReceipt{}, errLockedOpenLeaseMissing
+	}
+	receipt := LockedOpenReceipt{DirectoryLease: LockedOpenResourceReceipt{Acquired: true}}
+	rotationDir, rotationErr := lifecycle.openRotation(root)
+	if rotationDir != nil {
+		receipt.RotationAdapter.Acquired = true
+	}
+	db, recoveryReceipt, err := open()
+	receipt.Recovery = recoveryReceipt
 	if err != nil {
 		if rotationDir != nil {
-			_ = rotationDir.Close()
+			receipt.RotationAdapter.CloseAttempted = true
+			receipt.RotationAdapter.CloseError = rotationDir.Close()
 		}
-		_ = lease.Close()
+		receipt.DirectoryLease.CloseAttempted = true
+		receipt.DirectoryLease.CloseError = lease.Close()
 		return DB{}, receipt, err
 	}
 	db.state.directoryLease = lease
 	db.state.rotationDir = rotationDir
 	db.state.rotationErr = rotationErr
+	receipt.DirectoryLease.Transferred = true
+	receipt.RotationAdapter.Transferred = rotationDir != nil
 	if ownedRoot, rootErr := root.OpenRoot("."); rootErr != nil {
 		db.state.flushUnavailable = rootErr
 	} else {
 		db.state.flushRoot = ownedRoot
 	}
 	return db, receipt, nil
+}
+
+// OpenLockedRootWithRecoveryBudget opens an existing database while holding
+// LOCK and bounds the one sorted directory snapshot used for discovery,
+// cursor allocation, and WAL selection. LOCK itself counts toward the cap.
+// The root is borrowed during this call; a successful DB owns the lease.
+func OpenLockedRootWithRecoveryBudget(root *os.Root, limits storageleveldbdirectoryrecovery.Limits, maxDirectoryEntries uint64, budget storageleveldbwalcatalogrecovery.Budget) (DB, storageleveldbwaltailrestore.Receipt, error) {
+	db, receipt, err := OpenLockedRootWithRecoveryBudgetReceipt(root, limits, maxDirectoryEntries, budget)
+	return db, receipt.Recovery, err
+}
+
+// OpenLockedRootWithRecoveryBudgetReceipt is OpenLockedRootWithRecoveryBudget
+// with additive evidence for helper-owned rotation-adapter and directory-lease
+// cleanup when discovery or recovery refuses. Close errors remain separate
+// from the returned primary error.
+func OpenLockedRootWithRecoveryBudgetReceipt(root *os.Root, limits storageleveldbdirectoryrecovery.Limits, maxDirectoryEntries uint64, budget storageleveldbwalcatalogrecovery.Budget) (DB, LockedOpenReceipt, error) {
+	return openLockedRootWithDiscoveryReceipt(root, func() (DB, storageleveldbwaltailrestore.Receipt, error) {
+		directory := rootDirectory{root: root}
+		discovery, names, err := storageleveldbdirectoryrecovery.DiscoverBounded(directory, "leveldb.BytewiseComparator", limits.Manifest, func() (storageboundeddirectorylisting.Stream, error) {
+			return root.Open(".")
+		}, maxDirectoryEntries)
+		if err != nil {
+			return DB{}, storageleveldbwaltailrestore.Receipt{}, err
+		}
+		openWAL := func(name string) (fs.File, error) { return root.OpenFile(name, os.O_RDWR, 0) }
+		return openDiscoveredDirectory(directory, openWAL, limits, &budget, discovery, names)
+	}, productionLockedOpenLifecycle())
 }
 
 // OpenLockedRootWithWALBudget acquires the existing kernel LOCK before
@@ -242,53 +299,12 @@ type RetryReceipt struct {
 // root is borrowed only during this call. Linux is supported; other platforms
 // return the directory-lock package's ErrUnsupported.
 func CreateLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits) (DB, CreateReceipt, error) {
-	if root == nil {
-		return DB{}, CreateReceipt{}, ErrNilDirectory
+	db, detailed, err := CreateLockedRootWithReceipt(root, limits)
+	receipt := CreateReceipt{Bootstrap: detailed.Bootstrap}
+	if err == nil {
+		receipt.Recovery = detailed.Recovery
 	}
-	lease, err := storageleveldbdirectorylock.Acquire(root)
-	if err != nil {
-		return DB{}, CreateReceipt{}, err
-	}
-	err = checkFreshCreateDirectory(root)
-	if err != nil {
-		_ = lease.Close()
-		return DB{}, CreateReceipt{}, err
-	}
-	adapter, err := storageleveldbbootstraplinuxdirectory.Open(root)
-	if err != nil {
-		_ = lease.Close()
-		return DB{}, CreateReceipt{}, err
-	}
-	bootstrapReceipt, publishErr := storageleveldbbootstrappublish.Publish(adapter, limits.Manifest.MaxRecordBytes, limits.Manifest.MaxFieldBytes)
-	closeErr := adapter.Close()
-	receipt := CreateReceipt{Bootstrap: bootstrapReceipt}
-	if publishErr != nil {
-		_ = lease.Close()
-		return DB{}, receipt, publishErr
-	}
-	if closeErr != nil {
-		_ = lease.Close()
-		return DB{}, receipt, closeErr
-	}
-	rotationDir, rotationErr := storageleveldbwallinuxdirectory.Open(root)
-	db, recoveryReceipt, err := OpenRoot(root, limits)
-	if err != nil {
-		if rotationDir != nil {
-			_ = rotationDir.Close()
-		}
-		_ = lease.Close()
-		return DB{}, receipt, err
-	}
-	receipt.Recovery = recoveryReceipt
-	db.state.directoryLease = lease
-	db.state.rotationDir = rotationDir
-	db.state.rotationErr = rotationErr
-	if ownedRoot, rootErr := root.OpenRoot("."); rootErr != nil {
-		db.state.flushUnavailable = rootErr
-	} else {
-		db.state.flushRoot = ownedRoot
-	}
-	return db, receipt, nil
+	return db, receipt, err
 }
 
 func checkFreshCreateDirectory(root *os.Root) error {
@@ -297,14 +313,43 @@ func checkFreshCreateDirectory(root *os.Root) error {
 		return err
 	}
 	for _, entry := range entries {
-		switch entry.Name() {
-		case "LOCK", storageleveldbbootstrapplan.CurrentName, storageleveldbbootstrapplan.ManifestName, storageleveldbbootstrapplan.WALName, storageleveldbbootstrappublish.CurrentTempName:
-			continue
-		default:
-			return &ExistingDirectoryEntryError{Name: entry.Name()}
+		if err := checkFreshCreateName(entry.Name()); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+func checkFreshCreateDirectoryBounded(root *os.Root, maxEntries uint64) error {
+	return checkFreshCreateDirectoryBoundedWithOpen(func() (storageboundeddirectorylisting.Stream, error) {
+		stream, err := root.Open(".")
+		if stream == nil {
+			return nil, err
+		}
+		return stream, err
+	}, maxEntries)
+}
+
+func checkFreshCreateDirectoryBoundedWithOpen(open storageboundeddirectorylisting.OpenFunc, maxEntries uint64) error {
+	names, err := storageboundeddirectorylisting.Collect(open, maxEntries)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if err := checkFreshCreateName(name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkFreshCreateName(name string) error {
+	switch name {
+	case "LOCK", storageleveldbbootstrapplan.CurrentName, storageleveldbbootstrapplan.ManifestName, storageleveldbbootstrapplan.WALName, storageleveldbbootstrappublish.CurrentTempName:
+		return nil
+	default:
+		return &ExistingDirectoryEntryError{Name: name}
+	}
 }
 
 // Get returns the newest visible value or tombstone for user.

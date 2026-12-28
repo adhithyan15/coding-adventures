@@ -38,6 +38,11 @@ RECEIPT_ROOT = Path(
 )
 RESPONSE_EXCHANGE_FIXTURE = "code/fixtures/board-vm/protocol/v1/response-exchanges.tsv"
 EXTERNAL_COMPILE_INPUTS = (RESPONSE_EXCHANGE_FIXTURE,)
+CONTROLLER_READSET = (
+    "code/scripts/board_vm_client_reset_controls.py",
+    "code/scripts/board_vm_client_reset_metadata.py",
+)
+METADATA_MODULE_PATH = CONTROLLER_READSET[1]
 # Lock the selected Cargo package identities and their real workspace
 # directories. The IR and protocol evidence tests add three local crates.
 LOCAL_CLOSURE = {
@@ -87,6 +92,7 @@ run_command = None
 GIT_EXECUTABLE: str | None = None
 GIT_TOOL_METADATA: dict[str, str] = {}
 SUPERVISOR_SHA256 = ""
+METADATA_MODULE = None
 SOURCE_COMMIT = ""
 
 
@@ -216,11 +222,11 @@ def git_command(args: list[str], timeout: int = 30) -> bytes:
     return result.stdout
 
 
-def verified_module_from_source(committed: bytes, current: bytes, source_path: Path) -> tuple[types.ModuleType, str]:
+def verified_module_from_source(committed: bytes, current: bytes, source_path: Path, *, module_name: str = "warrant_negctl_verified", required_callable: str = "run_command") -> tuple[types.ModuleType, str]:
     digest = sha256(committed)
     if sha256(current) != digest:
         raise RuntimeError("RESET control supervisor differs from its committed Git blob")
-    name = "warrant_negctl_verified"
+    name = module_name
     module = types.ModuleType(name)
     module.__file__ = str(source_path)
     registered = name in sys.modules
@@ -234,8 +240,10 @@ def verified_module_from_source(committed: bytes, current: bytes, source_path: P
             sys.modules[name] = previous
         else:
             sys.modules.pop(name, None)
-    if not callable(getattr(module, "run_command", None)):
-        raise TypeError("verified RESET control supervisor does not expose run_command")
+    if not callable(getattr(module, required_callable, None)):
+        if module_name == "warrant_negctl_verified" and required_callable == "run_command":
+            raise TypeError("verified RESET control supervisor does not expose run_command")
+        raise TypeError(f"verified RESET source does not expose {required_callable}")
     return module, digest
 
 
@@ -250,6 +258,49 @@ def load_verified_supervisor() -> tuple[object, str]:
     current = supervisor_path.read_bytes()
     module, digest = verified_module_from_source(committed, current, supervisor_path)
     return module.run_command, digest
+
+
+def load_verified_metadata_module():
+    """Load the pure metadata helper only after pinned-blob and worktree checks."""
+    global SOURCE_COMMIT, METADATA_MODULE
+    if not SOURCE_COMMIT:
+        SOURCE_COMMIT = git_command(["rev-parse", "HEAD"]).decode("ascii").strip()
+    committed = git_command(["show", f"{SOURCE_COMMIT}:{METADATA_MODULE_PATH}"])
+    current_path = REPOSITORY_ROOT / METADATA_MODULE_PATH
+    current = current_path.read_bytes()
+    module, _digest = verified_module_from_source(
+        committed, current, current_path,
+        module_name="board_vm_client_reset_metadata_verified",
+        required_callable="build_projection",
+    )
+    for required in ("file_identity", "validate_file_identity", "validate_projection", "projection_sha256"):
+        if not callable(getattr(module, required, None)):
+            raise TypeError(f"verified RESET metadata module does not expose {required}")
+    METADATA_MODULE = module
+    return module
+
+
+def committed_file_identity(relative: str) -> dict:
+    """Bind the pure identity record to the pinned Git tree mode and blob."""
+    if not SOURCE_COMMIT:
+        raise RuntimeError("RESET source commit was not pinned before identity verification")
+    entries = git_command(["ls-tree", "-z", SOURCE_COMMIT, "--", relative]).split(b"\0")
+    entries = [entry for entry in entries if entry]
+    if len(entries) != 1:
+        raise RuntimeError(f"expected one committed file identity: {relative}")
+    metadata, separator, path = entries[0].partition(b"\t")
+    fields = metadata.split()
+    if not separator or path.decode("utf-8", errors="strict") != relative or len(fields) != 3 or fields[1] != b"blob":
+        raise RuntimeError(f"committed source identity is malformed: {relative}")
+    mode, oid = fields[0].decode("ascii"), fields[2].decode("ascii")
+    content = committed_file_bytes(relative)
+    record = load_verified_metadata_module().file_identity(relative, mode, content)
+    record = load_verified_metadata_module().validate_file_identity(
+        record, expected_path=relative, expected_mode=mode, content=content
+    )
+    if record["git_blob_oid"] != oid:
+        raise RuntimeError(f"Git blob identity differs from committed tree: {relative}")
+    return record
 
 
 def committed_file_bytes(relative: str) -> bytes:
@@ -291,7 +342,8 @@ def committed_package_files(package_name: str) -> list[dict[str, str]]:
 
 
 def copy_committed_package(package_name: str, destination: Path) -> list[dict[str, str]]:
-    prefix = f"code/packages/rust/{package_name}/"
+    relative_root = f"code/packages/rust/{package_name}"
+    prefix = relative_root + "/"
     copied: list[dict[str, str]] = []
     for committed_file in committed_package_files(package_name):
         relative = committed_file["path"]
@@ -301,13 +353,17 @@ def copy_committed_package(package_name: str, destination: Path) -> list[dict[st
         target = destination / package_relative
         target.parent.mkdir(parents=True, exist_ok=True)
         committed_bytes = git_command(["cat-file", "blob", committed_file["git_blob_oid"]])
+        source_path = f"{relative_root}/{package_relative.as_posix()}"
+        identity = load_verified_metadata_module().file_identity(source_path, committed_file["mode"], committed_bytes)
+        if identity["git_blob_oid"] != committed_file["git_blob_oid"]:
+            raise RuntimeError(f"copied package blob identity differs from Git tree: {source_path}")
         target.write_bytes(committed_bytes)
         target.chmod(0o755 if committed_file["mode"] == "100755" else 0o644)
         copied.append({
             "path": package_relative.as_posix(),
             "mode": committed_file["mode"],
-            "git_blob_oid": committed_file["git_blob_oid"],
-            "sha256": sha256(committed_bytes),
+            "git_blob_oid": identity["git_blob_oid"],
+            "sha256": identity["sha256"],
         })
     actual = sorted(path.relative_to(destination).as_posix() for path in destination.rglob("*") if path.is_file())
     expected = sorted(item["path"] for item in copied)
@@ -617,9 +673,16 @@ def _dependency_tables(package_doc: dict) -> list[tuple[str, str | None, dict]]:
 
 def selected_manifest_projection() -> tuple[str, list[tuple[str, str]], list[tuple[str, str, str | None]], list[dict], dict[str, list[str]], dict]:
     """Derive the RESET client's bounded local dependency graph from real manifests and Cargo.lock."""
-    workspace_manifest_bytes = committed_file_bytes("code/packages/rust/Cargo.toml")
-    lock_bytes = committed_file_bytes("code/packages/rust/Cargo.lock")
-    cargo_config_bytes = committed_file_bytes("code/packages/rust/.cargo/config.toml")
+    metadata = load_verified_metadata_module()
+    workspace_manifest_path = "code/packages/rust/Cargo.toml"
+    lock_path = "code/packages/rust/Cargo.lock"
+    cargo_config_path = "code/packages/rust/.cargo/config.toml"
+    workspace_identity = committed_file_identity(workspace_manifest_path)
+    lock_identity = committed_file_identity(lock_path)
+    cargo_config_identity = committed_file_identity(cargo_config_path)
+    workspace_manifest_bytes = committed_file_bytes(workspace_manifest_path)
+    lock_bytes = committed_file_bytes(lock_path)
+    committed_file_bytes(cargo_config_path)
     workspace_doc = tomllib.loads(workspace_manifest_bytes.decode("utf-8"))
     resolver = workspace_doc["workspace"].get("resolver")
     if resolver not in {"1", "2", "3"}:
@@ -633,16 +696,20 @@ def selected_manifest_projection() -> tuple[str, list[tuple[str, str]], list[tup
         lock_entries[identity] = package
 
     root_manifest = RUST_SOURCE / "board-vm-client/Cargo.toml"
-    root_bytes = committed_file_bytes("code/packages/rust/board-vm-client/Cargo.toml")
+    root_manifest_path = "code/packages/rust/board-vm-client/Cargo.toml"
+    committed_file_identity(root_manifest_path)
+    root_bytes = committed_file_bytes(root_manifest_path)
     root_doc = tomllib.loads(root_bytes.decode("utf-8"))
     if root_doc["package"]["name"] != "board-vm-client":
         raise RuntimeError("selected RESET package manifest has an unexpected package identity")
     pending = [root_manifest]
     visited: dict[str, tuple[Path, dict, bytes]] = {}
+    visited_identities: dict[str, dict] = {}
     edges: list[dict] = []
     while pending:
         manifest = pending.pop()
         relative_manifest = manifest.relative_to(REPOSITORY_ROOT).as_posix()
+        manifest_identity = committed_file_identity(relative_manifest)
         manifest_bytes = committed_file_bytes(relative_manifest)
         package_doc = tomllib.loads(manifest_bytes.decode("utf-8"))
         package_name = package_doc["package"]["name"]
@@ -653,6 +720,7 @@ def selected_manifest_projection() -> tuple[str, list[tuple[str, str]], list[tup
                 raise RuntimeError("selected path graph has an ambiguous package identity")
             continue
         visited[package_name] = (manifest, package_doc, manifest_bytes)
+        visited_identities[package_name] = manifest_identity
         if package_doc.get("features"):
             raise RuntimeError("bounded RESET gate requires selected crates to declare no Cargo features")
         for kind, target, table in _dependency_tables(package_doc):
@@ -672,6 +740,7 @@ def selected_manifest_projection() -> tuple[str, list[tuple[str, str]], list[tup
             if not dependency_manifest.is_file():
                 raise RuntimeError("selected path dependency manifest is missing")
             dependency_relative = dependency_manifest.relative_to(REPOSITORY_ROOT).as_posix()
+            committed_file_identity(dependency_relative)
             dependency_bytes = committed_file_bytes(dependency_relative)
             dependency_doc = tomllib.loads(dependency_bytes.decode("utf-8"))
             dependency_name = dependency_doc["package"]["name"]
@@ -716,26 +785,37 @@ def selected_manifest_projection() -> tuple[str, list[tuple[str, str]], list[tup
         if manifest_targets != lock_targets:
             raise RuntimeError(f"canonical lock edges differ from manifests for {name}")
     expected_features = {name: [] for name, _ in local}
-    projection = {
-        "root_package": root_doc["package"]["name"],
-        "root_version": root_doc["package"]["version"],
-        "resolver": resolver,
-        "workspace_manifest_sha256": sha256(workspace_manifest_bytes),
-        "lockfile_sha256": sha256(lock_bytes),
-        "cargo_config_path": "code/packages/rust/.cargo/config.toml",
-        "cargo_config_sha256": sha256(cargo_config_bytes),
-        "packages": [
-            {
-                "name": name,
-                "version": version,
-                "manifest_sha256": sha256(visited[name][2]),
-                "features": expected_features[name],
-            }
-            for name, version in local
-        ],
-        "edges": sorted(edges, key=lambda edge: (edge["from"], edge["to"], edge["kind"], edge["target"] or "")),
-    }
+    package_rows = [
+        {
+            "name": name,
+            "version": version,
+            "manifest_sha256": visited_identities[name]["sha256"],
+            "features": expected_features[name],
+        }
+        for name, version in local
+    ]
+    ordered_edges = sorted(edges, key=lambda edge: (edge["from"], edge["to"], edge["kind"], edge["target"] or ""))
+    projection = metadata.build_projection(
+        root_package=root_doc["package"]["name"],
+        root_version=root_doc["package"]["version"],
+        resolver=resolver,
+        workspace_manifest_sha256=workspace_identity["sha256"],
+        lockfile_sha256=lock_identity["sha256"],
+        cargo_config_path=cargo_config_path,
+        cargo_config_sha256=cargo_config_identity["sha256"],
+        packages=package_rows,
+        edges=ordered_edges,
+        expected_packages=expected_local,
+        expected_manifest_sha256={name: visited_identities[name]["sha256"] for name, _version in expected_local},
+        expected_cargo_config_path=cargo_config_path,
+    )
     return resolver, local, resolved, projection["edges"], expected_features, projection
+
+
+def record_selected_projection_receipt(receipt_data: dict, projection: dict) -> None:
+    """Append the stable canonical projection fields to the existing receipt."""
+    receipt_data["canonical_selected_projection"] = projection
+    receipt_data["canonical_selected_projection_sha256"] = load_verified_metadata_module().projection_sha256(projection)
 
 
 def validate_cargo_config_context(cwd: Path, manifest_dir: Path, approved_config: Path, cargo_home: Path, home: Path) -> list[str]:
@@ -1121,6 +1201,9 @@ def main() -> int:
     global TOOL_PATHS, run_command, SUPERVISOR_SHA256, SOURCE_COMMIT
     SOURCE_COMMIT = git_command(["rev-parse", "HEAD"]).decode("ascii").strip()
     run_command, SUPERVISOR_SHA256 = load_verified_supervisor()
+    for source_path in CONTROLLER_READSET:
+        committed_file_bytes(source_path)
+    load_verified_metadata_module()
     TOOL_PATHS = tool_paths_metadata()
     source_revision = SOURCE_COMMIT
     invocation_cwd = Path.cwd().resolve()
@@ -1167,8 +1250,7 @@ def main() -> int:
         resolver, expected_local, expected_resolved, expected_edges, expected_features, projection = selected_manifest_projection()
         (receipt / "canonical-Cargo.lock").write_bytes(committed_file_bytes("code/packages/rust/Cargo.lock"))
         (receipt / "canonical-Cargo.toml").write_bytes(committed_file_bytes("code/packages/rust/Cargo.toml"))
-        receipt_data["canonical_selected_projection"] = projection
-        receipt_data["canonical_selected_projection_sha256"] = sha256(json.dumps(projection, sort_keys=True).encode())
+        record_selected_projection_receipt(receipt_data, projection)
         receipt_data["canonical_resolver"] = resolver
         receipt_data["expected_local_closure"] = expected_local
         receipt_data["expected_resolved_graph"] = expected_resolved

@@ -4,10 +4,18 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 
 from der_tlv import (
     DerCursor,
@@ -106,9 +114,7 @@ def run_cursor(
     }
 
 
-@pytest.mark.parametrize("case", corpus()["cases"], ids=lambda case: case["id"])
-def test_portable_conformance(case: dict[str, Any]) -> None:
-    document = corpus()
+def check_portable_case(document: dict[str, Any], case: dict[str, Any]) -> None:
     data = materialize(case["input"])
     configured = limits(document, case)
     actual = (
@@ -129,7 +135,44 @@ def test_views_share_the_callers_mutable_buffer() -> None:
 
 
 def test_negative_limits_and_wide_tag_limit_are_rejected() -> None:
-    with pytest.raises(ValueError):
-        DerLimits(max_elements=-1)
-    with pytest.raises(ValueError):
-        DerLimits(max_tag_number=0x1_0000_0000)
+    expect(lambda: DerLimits(max_elements=-1)).to_raise(ValueError)
+    expect(lambda: DerLimits(max_tag_number=0x1_0000_0000)).to_raise(ValueError)
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Register all DER TLV tests into a deterministic TAP v14 Suite."""
+    suite = Suite()
+    document = corpus()
+    for case in document["cases"]:
+        case_id = str(case["id"])
+
+        def _make_case(
+            doc: dict[str, Any] = document, c: dict[str, Any] = case
+        ) -> Callable[[], None]:
+            return lambda: check_portable_case(doc, c)
+
+        suite.add(f"portable/{case_id}", _wrap(_make_case()))
+    suite.add(
+        "api/test_views_share_the_callers_mutable_buffer",
+        _wrap(test_views_share_the_callers_mutable_buffer),
+    )
+    suite.add(
+        "api/test_negative_limits_and_wide_tag_limit_are_rejected",
+        _wrap(test_negative_limits_and_wide_tag_limit_are_rejected),
+    )
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

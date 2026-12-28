@@ -28,3 +28,8 @@ Consistent invented or missing-table data can decode without authority;
 capability and release eligibility stay unevaluated. F13 is unavailable.
 
 See [VER35bi](../specs/VER35bi-resolver-module-data.md) and #21289.
+
+[VER35el](../specs/VER35el-direct-json-use-module-controls.md): Direct controls preserve both supported profiles and every original module,
+reexport, ambiguity, missing-table and frozen/private assertion. Closed provider/
+budget hooks and non-byte callback objects refuse without replacing imported
+host functions. These outcomes do not prove cold-import or host/kernel isolation.

@@ -7,14 +7,14 @@
 // central-difference around several sample values and require agreement
 // with the original integrand to a tight tolerance.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ADD,
   ATAN,
   COS,
   DIV,
   INTEGRATE,
-  IRNode,
+  type IRNode,
   LOG,
   MUL,
   NEG,

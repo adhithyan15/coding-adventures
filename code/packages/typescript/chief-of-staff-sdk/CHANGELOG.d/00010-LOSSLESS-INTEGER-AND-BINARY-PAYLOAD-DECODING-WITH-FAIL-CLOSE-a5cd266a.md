@@ -1,0 +1,1 @@
+- Lossless integer and binary-payload decoding with fail-closed validation.
