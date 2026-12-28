@@ -58,6 +58,7 @@ that share a font handle type. Failures are a `Barcode1DError`:
 | --- | --- |
 | `Invalid` | bad runs, symbols or render configuration |
 | `MissingLabelShaper` | text enabled but `None` was passed |
+| `ModuleCountOverflow` | run, symbol or quiet-zone widths exceed `u32` |
 | `LabelTooLong` | label over 4096 characters; never shaped |
 | `Text` | the resolver or shaper refused or failed |
 | `InvalidTextMeasurement` | non-finite geometry or over 16384 glyphs |

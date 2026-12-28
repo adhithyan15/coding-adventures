@@ -700,13 +700,38 @@ pub fn compute_barcode_1d_layout(
     quiet_zone_modules: u32,
     symbols: Option<&[Barcode1DSymbolDescriptor]>,
 ) -> Result<Barcode1DLayout, String> {
+    Ok(layout_modules(runs, quiet_zone_modules, symbols)?)
+}
+
+/// `a + b` in module units, refusing instead of wrapping or panicking.
+fn add_modules(a: u32, b: u32) -> Result<u32, Barcode1DError> {
+    a.checked_add(b).ok_or(Barcode1DError::ModuleCountOverflow)
+}
+
+/// The body of [`compute_barcode_1d_layout`], with its error still typed.
+///
+/// Every module position it returns is at most `total_modules`, and that sum is
+/// checked, so callers may add run widths along the same stream freely.
+fn layout_modules(
+    runs: &[Barcode1DRun],
+    quiet_zone_modules: u32,
+    symbols: Option<&[Barcode1DSymbolDescriptor]>,
+) -> Result<Barcode1DLayout, Barcode1DError> {
     validate_runs(runs)?;
 
     if quiet_zone_modules == 0 {
-        return Err("quiet_zone_modules must be greater than zero".to_string());
+        return Err("quiet_zone_modules must be greater than zero"
+            .to_string()
+            .into());
     }
 
-    let content_modules = total_modules(runs);
+    let content_modules = runs
+        .iter()
+        .try_fold(0, |sum, run| add_modules(sum, run.modules))?;
+    let total_modules = add_modules(
+        add_modules(quiet_zone_modules, content_modules)?,
+        quiet_zone_modules,
+    )?;
     let mut symbol_layouts = Vec::new();
 
     if let Some(symbols) = symbols {
@@ -717,23 +742,26 @@ pub fn compute_barcode_1d_layout(
                 return Err(format!(
                     "symbol \"{}\" modules must be greater than zero",
                     symbol.label
-                ));
+                )
+                .into());
             }
 
+            let end = add_modules(cursor, symbol.modules)?;
             symbol_layouts.push(Barcode1DSymbolLayout {
                 label: symbol.label.clone(),
                 start_module: cursor,
-                end_module: cursor + symbol.modules,
+                end_module: end,
                 source_index: symbol.source_index,
                 role: symbol.role.clone(),
             });
-            cursor += symbol.modules;
+            cursor = end;
         }
 
         if cursor != content_modules {
             return Err(
                 "symbol descriptors must add up to the same total width as the run stream"
-                    .to_string(),
+                    .to_string()
+                    .into(),
             );
         }
     } else {
@@ -768,7 +796,7 @@ pub fn compute_barcode_1d_layout(
                 }
             }
 
-            cursor += run.modules;
+            cursor = add_modules(cursor, run.modules)?;
         }
 
         if let (Some(label), Some(role)) = (current_label.as_ref(), current_role.as_ref()) {
@@ -786,7 +814,7 @@ pub fn compute_barcode_1d_layout(
         left_quiet_zone_modules: quiet_zone_modules,
         right_quiet_zone_modules: quiet_zone_modules,
         content_modules,
-        total_modules: quiet_zone_modules + content_modules + quiet_zone_modules,
+        total_modules,
         symbol_layouts,
     })
 }
@@ -1023,6 +1051,9 @@ pub enum Barcode1DError {
     Invalid(String),
     /// Text was requested but the caller injected no [`LabelShaper`].
     MissingLabelShaper,
+    /// The run, symbol or quiet-zone widths do not fit in a `u32` count of
+    /// modules.
+    ModuleCountOverflow,
     /// The label is longer than the bound, so it was never shaped.
     LabelTooLong,
     /// The injected text backend refused or failed.
@@ -1039,6 +1070,7 @@ impl std::fmt::Display for Barcode1DError {
             Self::MissingLabelShaper => {
                 f.write_str("include_human_readable_text requires a label shaper to be provided")
             }
+            Self::ModuleCountOverflow => f.write_str("module count overflows"),
             Self::LabelTooLong => write!(
                 f,
                 "human_readable_text must be at most {MAX_LABEL_SCALARS} characters"
@@ -1163,7 +1195,7 @@ pub fn layout_barcode_1d(
 ) -> Result<PaintScene, Barcode1DError> {
     validate_render_config(&options.render_config)?;
 
-    let layout = compute_barcode_1d_layout(
+    let layout = layout_modules(
         runs,
         options.render_config.quiet_zone_modules,
         options.symbols.as_deref(),
@@ -1670,5 +1702,47 @@ mod tests {
         options.render_config.module_width = 0.0;
         let error = layout_barcode_1d(&demo_runs(), &options, None).unwrap_err();
         assert_eq!(error.to_string(), "module_width must be a positive number");
+    }
+
+    #[test]
+    fn module_count_overflow_is_an_error_not_a_panic() {
+        let run = |color, modules| Barcode1DRun {
+            color,
+            modules,
+            source_label: "a".to_string(),
+            source_index: 0,
+            role: Barcode1DRunRole::Data,
+        };
+        let symbol = |modules| Barcode1DSymbolDescriptor {
+            label: "a".to_string(),
+            modules,
+            source_index: 0,
+            role: Barcode1DSymbolRole::Data,
+        };
+        let one = vec![run(Barcode1DRunColor::Bar, 1)];
+        let wide_runs = vec![
+            run(Barcode1DRunColor::Bar, u32::MAX),
+            run(Barcode1DRunColor::Space, 1),
+        ];
+
+        let mut wide_quiet_zone = PaintBarcode1DOptions::default();
+        wide_quiet_zone.render_config.quiet_zone_modules = u32::MAX;
+        let wide_symbols = PaintBarcode1DOptions {
+            symbols: Some(vec![symbol(u32::MAX), symbol(1)]),
+            ..PaintBarcode1DOptions::default()
+        };
+
+        for (runs, options) in [
+            (&wide_runs, PaintBarcode1DOptions::default()),
+            (&one, wide_quiet_zone),
+            (&one, wide_symbols),
+        ] {
+            let error = layout_barcode_1d(runs, &options, None).unwrap_err();
+            assert_eq!(error, Barcode1DError::ModuleCountOverflow);
+        }
+        assert_eq!(
+            compute_barcode_1d_layout(&wide_runs, 10, None).unwrap_err(),
+            "module count overflows"
+        );
     }
 }
