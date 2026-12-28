@@ -54,8 +54,8 @@ impl BlockingUart for UnoR4WifiSerialUart {
 
     fn read_byte(&mut self) -> Result<u8, Self::Error> {
         #[cfg(target_arch = "arm")]
-        unsafe {
-            return registers::read_byte();
+        {
+            return sci_read_byte(&mut registers::Sci9);
         }
 
         #[cfg(not(target_arch = "arm"))]
@@ -67,9 +67,7 @@ impl BlockingUart for UnoR4WifiSerialUart {
     fn write_byte(&mut self, byte: u8) -> Result<(), Self::Error> {
         #[cfg(target_arch = "arm")]
         {
-            unsafe {
-                registers::write_byte(byte);
-            }
+            sci_write_byte(&mut registers::Sci9, byte);
             Ok(())
         }
 
@@ -83,9 +81,7 @@ impl BlockingUart for UnoR4WifiSerialUart {
     fn flush(&mut self) -> Result<(), Self::Error> {
         #[cfg(target_arch = "arm")]
         {
-            unsafe {
-                registers::flush();
-            }
+            sci_flush(&mut registers::Sci9);
             Ok(())
         }
 
@@ -93,6 +89,69 @@ impl BlockingUart for UnoR4WifiSerialUart {
         {
             Err(UnoR4UartError::UnsupportedTarget)
         }
+    }
+}
+
+/// Serial status register bits (RA4M1 SCI, asynchronous mode).
+pub const SSR_TEND: u8 = 1 << 2;
+pub const SSR_PER: u8 = 1 << 3;
+pub const SSR_FER: u8 = 1 << 4;
+pub const SSR_ORER: u8 = 1 << 5;
+pub const SSR_RDRF: u8 = 1 << 6;
+pub const SSR_TDRE: u8 = 1 << 7;
+
+/// The four register accesses the driver's loops make. The board implements
+/// them with volatile loads and stores; a test implements them with a script,
+/// so overruns and framing errors can be produced on demand.
+pub trait SciRegisters {
+    /// Read the status register.
+    fn status(&mut self) -> u8;
+    /// Write the status register (used to clear error flags).
+    fn set_status(&mut self, value: u8);
+    /// Read the receive data register.
+    fn receive_data(&mut self) -> u8;
+    /// Write the transmit data register.
+    fn transmit_data(&mut self, byte: u8);
+}
+
+/// Wait for one received byte. An error flag wins over received data, is
+/// cleared, and is reported; overrun is checked first, then framing, then
+/// parity. Blocks for as long as the line is silent.
+pub fn sci_read_byte<R: SciRegisters>(registers: &mut R) -> Result<u8, UnoR4UartError> {
+    loop {
+        let status = registers.status();
+        let error = if status & SSR_ORER != 0 {
+            Some(UnoR4UartError::Overrun)
+        } else if status & SSR_FER != 0 {
+            Some(UnoR4UartError::Framing)
+        } else if status & SSR_PER != 0 {
+            Some(UnoR4UartError::Parity)
+        } else {
+            None
+        };
+        if let Some(error) = error {
+            registers.set_status(status & !(SSR_PER | SSR_FER | SSR_ORER));
+            return Err(error);
+        }
+        if status & SSR_RDRF != 0 {
+            return Ok(registers.receive_data());
+        }
+        core::hint::spin_loop();
+    }
+}
+
+/// Wait until the transmit register is empty, then fill it.
+pub fn sci_write_byte<R: SciRegisters>(registers: &mut R, byte: u8) {
+    while registers.status() & SSR_TDRE == 0 {
+        core::hint::spin_loop();
+    }
+    registers.transmit_data(byte);
+}
+
+/// Wait until the last byte has left the shift register.
+pub fn sci_flush<R: SciRegisters>(registers: &mut R) {
+    while registers.status() & SSR_TEND == 0 {
+        core::hint::spin_loop();
     }
 }
 
@@ -107,7 +166,7 @@ pub const fn is_supported_config(config: UartConfig) -> bool {
 mod registers {
     use core::ptr::{read_volatile, write_volatile};
 
-    use super::UnoR4UartError;
+    use super::{SciRegisters, SSR_FER, SSR_ORER, SSR_PER};
 
     const MSTPCRB: *mut u32 = 0x4004_7000 as *mut u32;
     const SCI9_BASE: usize = 0x4007_0120;
@@ -134,13 +193,6 @@ mod registers {
 
     const SCMR_RESET_ASYNC: u8 = 0xF2;
     const SCR_TE_RE: u8 = (1 << 5) | (1 << 4);
-    const SSR_PER: u8 = 1 << 3;
-    const SSR_FER: u8 = 1 << 4;
-    const SSR_ORER: u8 = 1 << 5;
-    const SSR_RDRF: u8 = 1 << 6;
-    const SSR_TDRE: u8 = 1 << 7;
-    const SSR_TEND: u8 = 1 << 2;
-
     pub unsafe fn configure_sci9_115200_8n1() {
         let mstpcrb = read_volatile(MSTPCRB);
         write_volatile(MSTPCRB, mstpcrb & !MSTPB22_SCI9_STOP);
@@ -164,43 +216,26 @@ mod registers {
         write_volatile(SCI9_SCR, SCR_TE_RE);
     }
 
-    pub unsafe fn read_byte() -> Result<u8, UnoR4UartError> {
-        loop {
-            let status = read_volatile(SCI9_SSR);
-            if status & SSR_ORER != 0 {
-                clear_errors(status);
-                return Err(UnoR4UartError::Overrun);
-            }
-            if status & SSR_FER != 0 {
-                clear_errors(status);
-                return Err(UnoR4UartError::Framing);
-            }
-            if status & SSR_PER != 0 {
-                clear_errors(status);
-                return Err(UnoR4UartError::Parity);
-            }
-            if status & SSR_RDRF != 0 {
-                return Ok(read_volatile(SCI9_RDR));
-            }
-            core::hint::spin_loop();
-        }
-    }
+    /// SCI9's memory-mapped registers. Only reachable once
+    /// `configure_sci9_115200_8n1` has powered the peripheral.
+    pub struct Sci9;
 
-    pub unsafe fn write_byte(byte: u8) {
-        while read_volatile(SCI9_SSR) & SSR_TDRE == 0 {
-            core::hint::spin_loop();
+    impl SciRegisters for Sci9 {
+        fn status(&mut self) -> u8 {
+            unsafe { read_volatile(SCI9_SSR) }
         }
-        write_volatile(SCI9_TDR, byte);
-    }
 
-    pub unsafe fn flush() {
-        while read_volatile(SCI9_SSR) & SSR_TEND == 0 {
-            core::hint::spin_loop();
+        fn set_status(&mut self, value: u8) {
+            unsafe { write_volatile(SCI9_SSR, value) }
         }
-    }
 
-    unsafe fn clear_errors(status: u8) {
-        write_volatile(SCI9_SSR, status & !(SSR_PER | SSR_FER | SSR_ORER));
+        fn receive_data(&mut self) -> u8 {
+            unsafe { read_volatile(SCI9_RDR) }
+        }
+
+        fn transmit_data(&mut self, byte: u8) {
+            unsafe { write_volatile(SCI9_TDR, byte) }
+        }
     }
 
     unsafe fn enable_pfs_writes() {

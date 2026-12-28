@@ -1179,6 +1179,8 @@ name = "board-vm-fixed-stream"
 version = "0.1.0"
 dependencies = [
  "board-vm-device",
+ "board-vm-link-faults",
+ "board-vm-loopback",
 ]
 
 [[package]]
@@ -1322,6 +1324,8 @@ name = "board-vm-uart"
 version = "0.1.0"
 dependencies = [
  "board-vm-device",
+ "board-vm-link-faults",
+ "board-vm-loopback",
 ]
 
 [[package]]
@@ -1361,6 +1365,7 @@ dependencies = [
 name = "board-vm-uno-r4-uart"
 version = "0.1.0"
 dependencies = [
+ "board-vm-link-faults",
  "board-vm-uart",
 ]
 
@@ -1369,6 +1374,7 @@ name = "board-vm-uno-r4-usb-cdc"
 version = "0.1.0"
 dependencies = [
  "board-vm-device",
+ "board-vm-link-faults",
  "board-vm-usb-cdc",
 ]
 
@@ -1377,6 +1383,9 @@ name = "board-vm-usb-cdc"
 version = "0.1.0"
 dependencies = [
  "board-vm-device",
+ "board-vm-link-faults",
+ "board-vm-loopback",
+ "board-vm-protocol",
 ]
 
 [[package]]
