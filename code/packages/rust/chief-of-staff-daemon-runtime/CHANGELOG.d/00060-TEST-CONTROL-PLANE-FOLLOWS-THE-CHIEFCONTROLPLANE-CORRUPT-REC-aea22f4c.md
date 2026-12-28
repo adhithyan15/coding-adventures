@@ -1,0 +1,1 @@
+- Test control plane follows the `ChiefControlPlane` corrupt-record additions (D18R R2d, #12138).

@@ -2,7 +2,7 @@
 
 Usage: python3 code/specs/data/papers/verify_claims.py
 Checks: source blob sha256 matches the registry; every quote resolves
-verbatim (first hit); every resolved span re-hashes. Prints ledger rows.
+verbatim at a unique byte offset. Prints ledger rows with span hashes.
 Exit nonzero on any failure. Stdlib only.
 """
 
@@ -18,6 +18,25 @@ def sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def read_verified_blob(path: Path, sha256: str, size: int) -> bytes:
+    blob = path.read_bytes()
+    if sha256_hex(blob) != sha256 or len(blob) != size:
+        raise ValueError(f"{path.name}: hash/size mismatch")
+    return blob
+
+
+def unique_quote_offset(blob: bytes, quote: str) -> int:
+    if not quote.strip():
+        raise ValueError("quote is empty or whitespace only")
+    needle = quote.encode("utf-8")
+    start = blob.find(needle)
+    if start == -1:
+        raise ValueError(f"quote not found: {quote!r}")
+    if blob.find(needle, start + 1) != -1:
+        raise ValueError(f"quote is ambiguous: {quote!r}")
+    return start
+
+
 def main() -> int:
     registry = json.loads((ROOT / "cas" / "registry.json").read_text())
     failures = 0
@@ -25,22 +44,24 @@ def main() -> int:
     for claims_path in sorted((ROOT / "claims").glob("*.json")):
         claims = json.loads(claims_path.read_text())
         src = registry["sources"][claims["source"]]
-        blob = (ROOT / src["local_path"]).read_bytes()
-        want = src["sha256"]
-        if sha256_hex(blob) != want or len(blob) != src["bytes"]:
-            print(f"FAIL blob {claims['source']}: hash/size mismatch")
+        try:
+            blob = read_verified_blob(
+                ROOT / src["local_path"], src["sha256"], src["bytes"]
+            )
+        except (OSError, ValueError) as error:
+            print(f"FAIL blob {claims['source']}: {error}")
             return 1
         print(f"blob {claims['source']}: sha256 OK ({len(blob)} bytes)")
         for claim in claims["claims"]:
             ok = 0
             for quote in claim["quotes"]:
-                needle = quote.encode("utf-8")
-                start = blob.find(needle)
-                if start < 0:
-                    print(f"  FAIL {claim['id']}: quote not found: {quote!r}")
+                try:
+                    start = unique_quote_offset(blob, quote)
+                except ValueError as error:
+                    print(f"  FAIL {claim['id']}: {error}")
                     failures += 1
                     continue
-                end = start + len(needle)
+                end = start + len(quote.encode("utf-8"))
                 span_hash = sha256_hex(blob[start:end])
                 total_spans += 1
                 ok += 1
