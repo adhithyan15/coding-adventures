@@ -26,9 +26,10 @@ There is no serialized IR and no parser yet.
 ## Execution selection and fault injection
 
 [SAFEX26](../../../specs/SAFEX26-execution-plans-and-simd-compilation.md) starts
-with an explicit selection interface. Today the reference interpreter is the
-only implemented backend. `Auto` selects it, `Reference` requires it, and
-`BulkRequired` / `NativeRequired` return a typed configuration error.
+with an explicit selection interface. Compilation selects the reference
+interpreter. `Reference` requires it; after preparing an eligible K1 plan,
+explicit `BulkRequired` or `Auto` selects portable bulk execution. Bulk without
+a plan and all `NativeRequired` requests return typed configuration errors.
 
 ```rust
 use safex_vm::{CheckedPattern, ExecutionBackend, ExecutionMode, Extent, Ir, Limits};
@@ -56,8 +57,8 @@ and panics are the caller's responsibility, outside match budgets.
 `ExecutionInfo` reports configuration, not kernel entry or inspected machine
 instructions. Reference execution includes the existing qualified helpers;
 their compiler-generated vector instructions do not make this a per-pattern
-native backend. No accelerated executor or native compiler is added by this
-selection interface. Results, captures, logical `Usage`, and budget failures
+native backend. The K1 bulk executor is described below; native compilation
+remains future work. Results, captures, logical `Usage`, and budget failures
 retain their reference behavior.
 
 ## Bounded instruction inspection
@@ -136,6 +137,38 @@ Default preparation caps inspection and retained literal capacity at 65,536
 each. Host provider work, allocations and panics remain outside match budgets;
 the capacity bound excludes allocator metadata and arbitrary provider peak memory.
 Preparation adds no matching speedup or native execution claim.
+
+## Scalar bulk execution and actual-entry reports
+
+The first K1 executor uses a portable scalar routine. Compilation and plan
+preparation leave reference execution selected; opt in explicitly:
+
+```rust
+use safex_vm::{CheckedPattern, ExecutionBackend, ExecutionMode, Extent, Ir, Limits, PlanLimits};
+let mut ir = Ir::new();
+let root = ir.literal("hello");
+let mut pattern = CheckedPattern::compile(
+    &ir.finish(root, Extent::WholeText), Limits::default()
+).unwrap();
+pattern.prepare_bulk_plan(PlanLimits::default()).unwrap();
+pattern.set_execution_mode(ExecutionMode::BulkRequired).unwrap();
+let run = pattern.find_reported("hello");
+assert_eq!(run.execution.backend(), Some(ExecutionBackend::Bulk));
+assert_eq!(run.execution.bulk_scalar_tests(), 5);
+assert_eq!(run.result.unwrap().unwrap().span, 0..5);
+```
+
+`find_reported` and `is_match_reported` include logical usage after failure and
+actual executor entry. Admission refusal reports no entered backend. The bulk
+scalar-test count is separate from VM logical usage and hardware instructions;
+it does not count reference interpreter work. `visited` explicitly runs the
+reference instruction diagnostic regardless of selected matching backend.
+
+K1 retains input/result limits, the reference workspace model, live-thread
+admission and ordered decode/work failures. Actual thread allocations are
+avoided; this does not promise identical allocator/OOM outcomes. Execution
+reports are ordinary per-call diagnostic data, not native code certificates.
+This scalar slice makes no SIMD or measured speedup claim.
 
 ## `text up to`
 
