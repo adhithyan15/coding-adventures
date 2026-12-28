@@ -2,9 +2,20 @@
 
 ## Status
 
-Target behavior; not yet implemented consistently by the build-tool ports. The
-Go reference has partial Starlark evaluation and a structured-command renderer,
-but `_ctx` propagation and production structured-command use remain work.
+Target behavior; **not yet implemented** by the build tools. The Go reference
+(the tool CI runs) evaluates Starlark `BUILD` files but ignores a target's
+`commands` and hardcodes commands per rule; `_ctx` is not injected. The ports
+disagree with each other. Issue
+[#24106](https://github.com/adhithyan15/coding-adventures/issues/24106) tracks
+the work in slices:
+
+| Slice | Content | State |
+|-------|---------|-------|
+| 1 | This amendment; the `ts_binary` rule; the Go quoting package `internal/cmdrender` (not yet called by the build tool); conformance cases | done |
+| 2 | Go Starlark interpreter defects: comprehensions, `list.append`, `format`, `dict.get`, unsupported constructs ([#24128](https://github.com/adhithyan15/coding-adventures/issues/24128)) | remaining; blocks slice 3 |
+| 3 | Go wiring: inject `_ctx`, render `commands` through `cmdrender`, make the errors below fatal | remaining |
+| 4 | Ports: Python, then TypeScript, Rust, Elixir, Perl and Swift; check Ruby and C# for parity | remaining |
+
 Conformance is defined by
 [`build-tool-conformance.md`](build-tool-conformance.md).
 
@@ -27,7 +38,7 @@ Make Starlark BUILD rules inherently OS-aware:
 1. The build tool **injects a `_ctx` dict** into every Starlark scope via a proper VM-level global injection mechanism.
 2. A `cmd.star` library provides `cmd()`, `cmd_windows()`, `cmd_linux()`, `cmd_macos()`, `cmd_unix()` functions that read `_ctx["os"]`.
 3. Rules compose platform-specific and universal commands. Platform-irrelevant commands return `None` and are filtered out.
-4. The build tool reads the final `commands` list from `_targets` and renders each structured command to a shell string.
+4. The build tool reads the final `commands` list from `_targets` and renders each structured command to a shell string. That list is **authoritative**: it, and nothing else about the target, decides what runs.
 
 BUILD file authors write a single Starlark BUILD file. No BUILD_windows, no BUILD_mac, no BUILD_linux.
 
@@ -175,9 +186,108 @@ def filter_commands(cmds):
     return result
 ```
 
+### Command Selection
+
+For each target in `_targets`:
+
+| Target dict | Result |
+|-------------|--------|
+| has no `commands` key | legacy per-language generator (the only fallback) |
+| `commands` is a list that keeps at least one command after `None` entries are removed, all of them valid | those commands, rendered, in order |
+| `commands` is not a list (including `None`) | fatal build error |
+| the list is empty, or holds only `None` | fatal build error |
+| any other entry is not a valid command | fatal build error |
+
+A **valid command** is a dict with exactly the keys `type`, `program` and
+`args`, where `type` is the string `"cmd"`, `program` is a string matching
+`^[A-Za-z0-9._+-]+$`, and `args` is a list whose every item is a string.
+Nothing is converted: an integer argument is an error, not its decimal text.
+
+A parse, load or evaluation error is also fatal. After a file has been
+identified as Starlark, a build tool MUST NOT run its raw lines as shell, skip
+the package, or use the legacy generator because evaluation failed. A rule with
+nothing to do on some platform must still emit a command; an empty list is never
+a successful build.
+
+### `deps` installs nothing
+
+`deps` is **metadata only**. It informs dependency resolution and change
+detection. No rendered or generated command is derived from it, and it installs
+nothing. A rule that needs dependencies installed must say so in `commands`.
+In particular, transitive `file:` installs for TypeScript are not provided by
+`deps`; that is
+[#24104](https://github.com/adhithyan15/coding-adventures/issues/24104).
+
 ### Command Rendering
 
-The build tool converts structured command dicts to shell strings by joining `program` and `args` with proper quoting. Since platform-specific filtering already happened in Starlark, the renderer is platform-agnostic — it just joins strings.
+The executor runs each rendered line through a shell (`sh -c <line>`, or
+`cmd /C <line>` on Windows), so rendering MUST make every argument inert: the
+program receives exactly the strings in `args`, and the shell performs no
+command substitution (`$(...)`, backticks), variable expansion, globbing, word
+splitting, or command separation or redirection (`;`, `&`, `|`, `<`, `>`,
+newline). The renderer is chosen by the target shell. It takes the operating
+system as an explicit parameter; it does not read it from the host.
+
+For both shells the renderer first applies the validity rules above, and it
+rejects any argument that contains a NUL byte or is not valid UTF-8. Every
+rejection is a fatal build error that names the command and argument index.
+
+#### POSIX `sh` (every OS except `windows`)
+
+1. For `program` and then each argument, emit `'`, then the string with each
+   `'` replaced by the four characters `'\''`, then `'`.
+2. Join the results with one ASCII space.
+
+Every token is quoted, always; there is no "safe" unquoted form. An empty
+argument is `''`. Inside single quotes `sh` gives no byte a special meaning, so
+newlines, carriage returns and all metacharacters are literal. Quoting
+`program` also stops it being read as a reserved word or alias.
+
+```text
+program echo, args ["a b", "$(id)", "it's"]
+'echo' 'a b' '$(id)' 'it'\''s'
+```
+
+#### Windows `cmd.exe`
+
+`cmd.exe` cannot be given every byte inertly: it expands `%NAME%` even inside
+double quotes (and `!NAME!` when delayed expansion is enabled), a line break
+ends the command, and it does not understand the C runtime's `\"` escape, so an
+embedded quote flips its quoting state and exposes what follows. The renderer
+therefore **rejects instead of escaping**:
+
+1. Reject any argument containing `"`, `%`, `!`, or a control character
+   (U+0000 to U+001F, or U+007F) other than tab.
+2. Emit `program` bare. The validity pattern already excludes every
+   metacharacter, and a line that does not begin with `"` is not subject to
+   `cmd /C`'s removal of the first and last quote.
+3. For each argument, count its trailing backslashes, then emit `"`, the
+   argument, that many additional backslashes, and `"`. Without the doubling,
+   the C runtime would read a final `\` plus `"` as a literal quote.
+4. Join with one ASCII space.
+
+Inside double quotes `& | < > ^ ( )` and spaces are literal to `cmd.exe`.
+
+The line MUST reach `cmd.exe` verbatim. Re-escaping it as an argv element (for
+example when an exec wrapper is launched with standard C runtime quoting)
+breaks the guarantee; slice 3 must cover that path.
+
+If the Windows executor moves to PowerShell (see
+[`B05-build-windows-executor.md`](B05-build-windows-executor.md)), these rules
+do not carry over. A PowerShell algorithm MUST be specified here before that
+change.
+
+#### What quoting does not cover
+
+Quoting protects the shell that launches `program`. It cannot control how the
+program reads its own arguments: `sh -c`, `eval`, `cmd /C`, an option parser, a
+Windows batch file that re-expands `%~1`, or a Windows program whose ANSI code
+page maps a look-alike character to `"`. Choosing such a program is a decision
+of the rule author, and values from outside the rule must not be passed to it
+as code.
+
+The conformance field `rendered_commands` is a separate, process-free
+**display** form. It is never passed to a shell.
 
 ---
 
@@ -208,8 +318,10 @@ def py_library(name, srcs=[], deps=[], test_runner="pytest"):
 
 ### Backward Compatibility
 
-- Targets WITH `"commands"` → build tool uses the command renderer.
-- Targets WITHOUT `"commands"` → build tool falls back to `GenerateCommands()`.
+- Targets WITH a `commands` key → build tool uses the command renderer, and an
+  unusable value is fatal (see [Command Selection](#command-selection)).
+- Targets WITHOUT a `commands` key → build tool falls back to
+  `GenerateCommands()`.
 - Shell BUILD files → completely unchanged.
 
 ---

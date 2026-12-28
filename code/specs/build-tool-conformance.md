@@ -1737,8 +1737,12 @@ Once a selected canonical `BUILD` is identified as Starlark, parse, load,
 evaluation, target-shape, and structured-command errors are fatal. An
 implementation MUST NOT reinterpret that source as legacy shell commands or
 retain raw `BUILD` lines after an evaluation error. The declared legacy
-fallback applies only after successful evaluation of a valid target that does
-not expose structured commands.
+fallback applies only after successful evaluation of a valid target that has no
+`commands` key. A `commands` value that is not a list, that is empty once `None`
+entries are removed, or that holds an invalid entry is a structured-command
+error, never a reason to fall back. A target's `deps` produces no command and
+installs nothing. Execution rendering follows the quoting algorithm in
+`15-os-aware-build-rules.md`.
 
 Starlark evaluation MUST NOT read undeclared host files, environment variables,
 network resources, clocks, random sources, or process APIs.
