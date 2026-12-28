@@ -20,7 +20,7 @@ dependencies = [
 
 [[package]]
 name = "coding_adventures_test_bootstrap"
-version = "0.5.2"
+version = "0.5.3"
 
 [[package]]
 name = "coding_adventures_warrant_grammar"
