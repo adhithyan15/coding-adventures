@@ -23,7 +23,8 @@ source-qualification responsibilities; missing annotations never imply negatives
 
 `paired_f1(parent,candidate,labels,*,draw)` accepts matched nonempty tuples, at
 most20000 rows; every row is exactly (TP,FP,FN), finite integer0..4096 excluding
-booleans; labels are exact64-character lowercase SHA256 strings. `draw(count,
+booleans; each paired row must have identical gold count TP+FN before any draw;
+labels are exact64-character lowercase SHA256 strings. `draw(count,
 round_index)` is an explicitly supplied narrow function returning a tuple of
 exactly `count` integer cluster indices0..count-1 for each of2000 rounds. No RNG,
 clock, filesystem, environment, SDK or native adapter is acquired by the core.
