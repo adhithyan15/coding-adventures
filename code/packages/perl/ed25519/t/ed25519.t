@@ -191,4 +191,22 @@ subtest 'signature is 64 bytes' => sub {
     is(length($sig), 64, "signature is 64 bytes");
 };
 
+# The stored public-key half must not reach the challenge hash. If it did,
+# swapping it would keep R but change S, and the two signatures together would
+# reveal the private scalar.
+subtest 'sign ignores a substituted public-key half' => sub {
+    my ($pub, $sk) = CodingAdventures::Ed25519::generate_keypair("\x01" x 32);
+    my ($other_pub) = CodingAdventures::Ed25519::generate_keypair("\x02" x 32);
+    my $substituted = substr($sk, 0, 32) . $other_pub;
+
+    my $message = "one message, one nonce";
+    my $genuine = CodingAdventures::Ed25519::sign($message, $sk);
+    my $tampered = CodingAdventures::Ed25519::sign($message, $substituted);
+
+    is(CodingAdventures::Ed25519::to_hex($tampered),
+        CodingAdventures::Ed25519::to_hex($genuine), "signatures are identical");
+    ok(CodingAdventures::Ed25519::verify($message, $tampered, $pub), "verifies under derived key");
+    ok(!CodingAdventures::Ed25519::verify($message, $tampered, $other_pub), "not under substitute");
+};
+
 done_testing;

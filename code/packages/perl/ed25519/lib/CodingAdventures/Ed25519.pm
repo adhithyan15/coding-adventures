@@ -392,7 +392,6 @@ sub sign {
     die "secret_key must be 64 bytes" unless length($secret_key) == 64;
 
     my $seed = substr($secret_key, 0, 32);
-    my $public_key = substr($secret_key, 32, 32);
 
     # Re-derive the scalar and prefix from the seed
     my $h = _sha512($seed);
@@ -407,6 +406,15 @@ sub sign {
 
     # prefix = last 32 bytes of SHA-512(seed)
     my $prefix = pack("C*", @h_bytes[32..63]);
+
+    # The seed is the ONLY source of truth. The public key A = a*B is derived
+    # from it here, and bytes 32..64 of the secret key are deliberately ignored.
+    # The nonce r depends only on the seed and the message, while the challenge
+    # k also hashes A. If A came from the caller, two calls with one seed and
+    # message but different stored halves would share R with different k, and
+    # so different S: then a = (S1 - S2) / (k1 - k2) mod L, which is the private
+    # scalar. Deriving A costs one more scalar multiplication and closes that.
+    my $public_key = _point_encode(_scalar_mult($a, $B));
 
     # r = SHA-512(prefix || message) mod L
     my $r_hash = _sha512_to_bigint($prefix . $message);
