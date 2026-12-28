@@ -29,19 +29,16 @@ Build/test tools such as Busted and LuaRocks run in a CLI with captured output.
 
 ## Current selection
 
-**MB02-TS-RANK: TypeScript rank-statistics foundation.** The checked C++17
-heap and installable package merged as #20203 at
-`c306485de4cda14b07bae49c2d3a8a7a535e6374` (source `16b3c8da9f0d32b18cc16e99fe4afbcf59019693`). Go heap #20121,
-Python heap #20126, Rust heap core #20150, graph weights #20140, and TypeScript
-heap #20195 are merged; TypeScript merged at
-`900b065ee1134e758321660f741afb673a17fe2d`. The Rust paired benchmark remains
-separate and incomplete until its shared Rust collector work is delivered.
-This selected microbenchmark item is only the pure TypeScript rank-statistics
-package, exact validation, fixture input registration, and external tarball
-consumer. It adds no collector, clock, Warrant integration, or benchmark timing
-claim. A merged source package is not evidence of registry publication. The
-next heap lane is not selected by this microbenchmark item; reprioritize after
-it is complete.
+**DS-TS-SEPARATE-CHAINING-HASH-TABLE: mutable TypeScript hash table.**
+Restacked from local candidate `ca89b6c8a681b4671dd4f99aaa675fa6211de7bd`
+on exact live main `6b6203e1d578881d50059bdc34cea3c3a6e306ea`. Complete the
+existing separate-chaining implementation inside `@coding-adventures/hash-map`
+while preserving its immutable `HashMap` API. Enforce callback non-reentrancy,
+check collisions/resizing/custom equality, model all short histories and a
+2,048-action replay against native `Map`, reject a faulty adapter, and provide
+strict packed-consumer evidence plus an opt-in correctness-checked benchmark.
+Keep this branch separate from open addressing; no PR until parent/CI queue is
+ready.
 
 Each lane below is a separate future work item and ready PR. Reconsider the
 order after each merge; a correctness failure in the active item takes priority.
@@ -116,6 +113,7 @@ Audit existing packages before adding replacements. Each structure includes:
 | DS-GRAPH-PY-MSF | P1 correctness — local dependent stack restacked onto exact merged main `e75046b7c5bcb1495150580b219af3fc37c83d26`; deterministic minimum spanning forest results preserve the connected-only MST API. Exact-source gates passed on Python 3.13.17 and independent Luna review passed. PR #23922 is open; hosted workflows are queued and no hosted result or merge is claimed. See [verification receipt](DS-GRAPH-PY-MINIMUM-SPANNING-FOREST-VERIFICATION.md). |
 | DS-GRAPH-PATH-SUM-RANGE | P2 numeric | TypeScript candidate specifies `RangeError` when endpoints are present, a topological route exists, and every route sum overflows to `Infinity`; a finite alternative still wins, while disconnected/missing endpoints return `[]` and same-node returns `[node]`. Tests exercise both graph representations and exhaustively model all 27 three-node assignments from `{absent, 1, Number.MAX_VALUE}`. The independent oracle builds its own adjacency maps directly from each assignment, enumerates simple routes, and computes expected reachability and costs without graph neighbor APIs. Finite binary64 rounding remains in scope. An exact bounded SAT/SMT encoding is feasible with IEEE-754 binary64 floating-point theory, but no Z3/CVC5 solver is installed here; the small model is exhaustively enumerated instead, so no SAT/global-proof claim is made. |
 | DS-GRAPH-LANGUAGE-PARITY | P2 profile | DT00 now names the Python compatibility exception to the portable finite/nonnegative domain. Audit each language's actual Graph/MST behavior before harmonizing domains; this Python-only change does not establish cross-language parity. |
+| DS-TS-SEPARATE-CHAINING-HASH-TABLE | P1 foundation | Complete mutable separate chaining in the existing TypeScript hash-map package without changing immutable `HashMap`. Define stable uint32 hash/equality and enforced non-reentrancy behavior; cover forced collisions, deletion, growth/custom equality, every prefix history through four actions at capacities 2 and 4 (5,602 histories), distinct-object custom-equality histories (259), a replayable 2,048-action native-Map corpus, faulty-adapter negative control, strict packed NodeNext consumer, and opt-in correctness-checked Map benchmark. Restacked from ca89b6c8 onto main 6b6203e1; exact package, benchmark, consumer and metadata gates pass, pending independent review. See [verification receipt](DT18b-typescript-separate-chaining-hash-table-VERIFICATION.md). Keep open-addressing branch `ba663543` separate and unmodified. |
 | DS-PUBLISH | P1 per lane | Inventory package manifests, dependency/version policy, registry availability and installed consumers; publication is separate from source presence and PR merge. |
 | DS-GRAPH-RUST-WEIGHTS | P1 local verification | Rust profile in [DT00-rust-shortest-path-profile.md](DT00-rust-shortest-path-profile.md) specifies checked query-time invalid-weight handling without changing `GraphError`, `shortest_path` or WASM signatures; implement after the spec commit with both-representation tests, replayable property/fuzz evidence, and a bounded SAT feasibility review. Preserve negative finite MST behavior. Keep this Rust lane independent from active Go graph work; overflow and mutation-time rejection remain separate. |
 | DS-TRACE | P2 dependency | Define truthful operation/state/work-count traces for interactive GitHub Pages, then ship one accessible heap visualization. |
