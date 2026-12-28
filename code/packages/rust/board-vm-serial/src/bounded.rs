@@ -26,17 +26,42 @@
 //! 2. Do the waiting here, against a single deadline per operation.
 //! 3. Replace `tcdrain` with "watch the output queue length until it is zero".
 //!
-//! | operation   | bound                                                  |
-//! |-------------|--------------------------------------------------------|
-//! | `read`      | returns data, or `TimedOut` after `timeout`            |
-//! | `write`     | returns a partial count, or `TimedOut` after `timeout` |
-//! | `write_all` | one `timeout` for the *whole* buffer                   |
-//! | `flush`     | `timeout` for the queue to drain                       |
-//! | drop        | `timeout` to drain, then the queue is discarded        |
+//! | operation    | bound                                                    |
+//! |--------------|----------------------------------------------------------|
+//! | `read`       | returns data, or `TimedOut` after `timeout`              |
+//! | `read_exact` | one `timeout` for the *whole* buffer                     |
+//! | `write`      | returns a partial count, or `TimedOut` after `timeout`   |
+//! | `write_all`  | one `timeout` for the *whole* buffer                     |
+//! | `flush`      | `timeout` for the queue to drain                         |
+//! | `set_break`  | `timeout` to drain, else an error and no break           |
+//! | drop         | last handle only: drain (1 s to 5 s), then discard       |
 //!
 //! One deadline for the whole of `write_all` matters: a per-call timeout would
 //! let a board that accepts one byte every `timeout - 1ms` hold a 64 KiB write
 //! for hours.
+//!
+//! # Clones share one output queue
+//!
+//! `try_clone` makes a second handle on the *same* device, not a second queue.
+//! Discarding output (`tcflush`, or `PurgeComm`, which also cancels writes in
+//! flight) through any handle discards everybody's. So only the drop of the
+//! last handle may drain and discard, and it waits at least
+//! `DROP_DRAIN_FLOOR` however short that handle's own timeout is: a zero I/O
+//! timeout means "do not wait for the board", not "throw away bytes that were
+//! already reported as written".
+//!
+//! # What a send error means
+//!
+//! `TimedOut` on a send is not "nothing was delivered". A `write_all` that ran
+//! out of time may have sent the front of a frame, and after a timed-out
+//! `flush` the whole frame may still be queued and arrive later. Callers must
+//! resynchronise before retrying.
+//!
+//! # Linux caveat
+//!
+//! `close(2)` on a tty may itself wait up to the port's `closing_wait` (30 s by
+//! default) whatever `O_NONBLOCK` says, and the `cdc-acm` driver may keep
+//! transfers in flight after `tcflush`. Neither can be bounded from here.
 //!
 //! # Windows
 //!
@@ -47,9 +72,15 @@
 //! timeout to every partial write, and a constant of `0` (any timeout under a
 //! millisecond) means *no timeout at all*, so the value handed to the driver
 //! is never below 1 ms. `FlushFileBuffers` is unbounded and is not called.
+//!
+//! `try_clone` uses `DuplicateHandle`, so clones share one set of
+//! `COMMTIMEOUTS`. If two clones do I/O at the same time, each sets the
+//! timeouts before its own call, and one call can run under the other's value:
+//! its bound stretches to the longer of the two.
 
 use std::fmt;
 use std::io::{self, Read, Write};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serialport::{
@@ -62,6 +93,13 @@ const RETRY_PAUSE: Duration = Duration::from_millis(1);
 /// The smallest timeout ever handed to the driver. Zero means "forever" to the
 /// Windows write timeout.
 const MIN_DRIVER_TIMEOUT: Duration = Duration::from_millis(1);
+
+/// The least time the last drop gives queued output to leave.
+const DROP_DRAIN_FLOOR: Duration = Duration::from_millis(crate::DEFAULT_TIMEOUT_MS);
+
+/// The most time the last drop waits, even if the port's timeout is
+/// `Duration::MAX`.
+const DROP_DRAIN_CAP: Duration = Duration::from_secs(5);
 
 /// The payload of the `TimedOut` error returned by a `write_all` that ran out
 /// of time, so a caller can tell how far it got.
@@ -100,6 +138,10 @@ trait TimedIo: Read + Write {
     fn set_wait(&mut self, wait: Duration) -> io::Result<()>;
     /// Bytes accepted by the driver but not yet sent.
     fn queued(&self) -> io::Result<u32>;
+    /// Throw away everything queued, for every handle on the device.
+    fn discard_output(&mut self) -> io::Result<()>;
+    /// Start a break condition. May block while output is queued.
+    fn start_break(&self) -> io::Result<()>;
 }
 
 impl TimedIo for Box<dyn SerialPort> {
@@ -109,6 +151,14 @@ impl TimedIo for Box<dyn SerialPort> {
 
     fn queued(&self) -> io::Result<u32> {
         Ok(self.bytes_to_write()?)
+    }
+
+    fn discard_output(&mut self) -> io::Result<()> {
+        Ok(self.clear(ClearBuffer::Output)?)
+    }
+
+    fn start_break(&self) -> io::Result<()> {
+        Ok(self.set_break()?)
     }
 }
 
@@ -210,12 +260,13 @@ fn write_all_within<P: TimedIo + ?Sized>(
     Ok(())
 }
 
-fn read_within<P: TimedIo + ?Sized>(
+/// Read at least one byte, or fail once `deadline` passes. Always makes one
+/// attempt. `Ok(0)` is passed on: it means the other end has gone.
+fn read_some<P: TimedIo + ?Sized>(
     port: &mut P,
     buf: &mut [u8],
-    timeout: Duration,
+    deadline: &Deadline,
 ) -> io::Result<usize> {
-    let deadline = Deadline::after(timeout);
     loop {
         port.set_wait(deadline.remaining())?;
         match port.read(buf) {
@@ -225,8 +276,30 @@ fn read_within<P: TimedIo + ?Sized>(
         if deadline.expired() {
             return Err(timed_out("serial read timed out"));
         }
-        pause(&deadline);
+        pause(deadline);
     }
+}
+
+/// Fill `buf` under a single deadline. The standard `read_exact` calls `read`
+/// repeatedly, which would give a board that trickles bytes a fresh timeout
+/// for each one.
+fn read_exact_within<P: TimedIo + ?Sized>(
+    port: &mut P,
+    buf: &mut [u8],
+    timeout: Duration,
+) -> io::Result<()> {
+    let deadline = Deadline::after(timeout);
+    let mut filled = 0;
+    while filled < buf.len() {
+        if filled > 0 && deadline.expired() {
+            return Err(timed_out("serial read timed out"));
+        }
+        match read_some(port, &mut buf[filled..], &deadline)? {
+            0 => return Err(io::ErrorKind::UnexpectedEof.into()),
+            count => filled += count,
+        }
+    }
+    Ok(())
 }
 
 /// The bounded replacement for `tcdrain`.
@@ -244,12 +317,46 @@ fn drain_within<P: TimedIo + ?Sized>(port: &P, timeout: Duration) -> io::Result<
 /// A serial port whose every blocking operation is bounded by `timeout`.
 ///
 /// It is itself a `SerialPort`, so callers keep the `Box<dyn SerialPort>` they
-/// always had.
-struct BoundedPort {
-    inner: Box<dyn SerialPort>,
+/// always had. The type parameter exists so that tests can drop one around a
+/// scripted fake.
+struct BoundedPort<P: TimedIo = Box<dyn SerialPort>> {
+    inner: P,
     /// The caller's timeout. `inner`'s own timeout is scratch space that the
     /// deadline loops overwrite with whatever time is left.
     timeout: Duration,
+    /// One reference per live handle on this device; see the module notes.
+    handles: Arc<()>,
+}
+
+impl<P: TimedIo> BoundedPort<P> {
+    fn new(inner: P, timeout: Duration) -> Self {
+        Self {
+            inner,
+            timeout,
+            handles: Arc::new(()),
+        }
+    }
+
+    /// Another handle on the same device as `self`.
+    fn sibling(&self, inner: P) -> Self {
+        Self {
+            inner,
+            timeout: self.timeout,
+            handles: Arc::clone(&self.handles),
+        }
+    }
+
+    /// Linux waits, with no limit, for output to leave before it starts a
+    /// break, so wait here (with a limit) and give up if it does not leave.
+    fn break_within(&self) -> io::Result<()> {
+        drain_within(&self.inner, self.timeout)?;
+        self.inner.start_break()
+    }
+}
+
+/// How long the last handle's drop waits for queued output.
+fn drop_drain_time(timeout: Duration) -> Duration {
+    timeout.clamp(DROP_DRAIN_FLOOR, DROP_DRAIN_CAP)
 }
 
 /// Open `builder`'s device as a bounded port.
@@ -257,10 +364,7 @@ pub(crate) fn open(
     builder: SerialPortBuilder,
     timeout: Duration,
 ) -> serialport::Result<Box<dyn SerialPort>> {
-    Ok(Box::new(BoundedPort {
-        inner: open_inner(builder)?,
-        timeout,
-    }))
+    Ok(Box::new(BoundedPort::new(open_inner(builder)?, timeout)))
 }
 
 #[cfg(unix)]
@@ -294,25 +398,36 @@ fn set_nonblocking(fd: std::os::unix::io::RawFd) -> io::Result<()> {
     Ok(())
 }
 
-impl Drop for BoundedPort {
-    /// Closing a tty can itself wait for queued output. Give the queue one
-    /// timeout to empty, then throw it away so that `close` has nothing to
-    /// wait for.
+impl<P: TimedIo> Drop for BoundedPort<P> {
+    /// Closing a tty can itself wait for queued output. The last handle gives
+    /// the queue a while to empty, then throws it away so that `close` has as
+    /// little as possible to wait for. Other handles touch nothing.
     fn drop(&mut self) {
-        if drain_within(&self.inner, self.timeout).is_err() {
+        // `into_inner` answers `Some` to exactly one of the droppers, even if
+        // several clones are dropped at the same moment on different threads.
+        let mine = std::mem::replace(&mut self.handles, Arc::new(()));
+        if Arc::into_inner(mine).is_none() {
+            return;
+        }
+        if drain_within(&self.inner, drop_drain_time(self.timeout)).is_err() {
             // Best effort: the port is going away and there is nobody to tell.
-            let _ = self.inner.clear(ClearBuffer::Output);
+            let _ = self.inner.discard_output();
         }
     }
 }
 
-impl Read for BoundedPort {
+impl<P: TimedIo> Read for BoundedPort<P> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        read_within(&mut self.inner, buf, self.timeout)
+        read_some(&mut self.inner, buf, &Deadline::after(self.timeout))
+    }
+
+    /// Overridden: one deadline for the whole buffer.
+    fn read_exact(&mut self, buf: &mut [u8]) -> io::Result<()> {
+        read_exact_within(&mut self.inner, buf, self.timeout)
     }
 }
 
-impl Write for BoundedPort {
+impl<P: TimedIo> Write for BoundedPort<P> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         write_some(&mut self.inner, buf, &Deadline::after(self.timeout))
     }
@@ -430,14 +545,11 @@ impl SerialPort for BoundedPort {
 
     /// A clone must be bounded too, or it would be a way round the fix.
     fn try_clone(&self) -> serialport::Result<Box<dyn SerialPort>> {
-        Ok(Box::new(BoundedPort {
-            inner: self.inner.try_clone()?,
-            timeout: self.timeout,
-        }))
+        Ok(Box::new(self.sibling(self.inner.try_clone()?)))
     }
 
     fn set_break(&self) -> serialport::Result<()> {
-        self.inner.set_break()
+        Ok(self.break_within()?)
     }
 
     fn clear_break(&self) -> serialport::Result<()> {

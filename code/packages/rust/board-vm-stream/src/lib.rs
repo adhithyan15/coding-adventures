@@ -45,6 +45,11 @@ impl<S, const WIRE_BYTES: usize> StreamTransport<S, WIRE_BYTES> {
         &mut self.stream
     }
 
+    /// Encode `raw_frame` and write it to the stream.
+    ///
+    /// `Err(Io)` does **not** mean the frame was not delivered: a partial
+    /// write leaves a truncated frame on the wire, and a flush that failed may
+    /// leave the whole frame queued. Resynchronise before retrying.
     pub fn send_raw_frame(&mut self, raw_frame: &[u8]) -> Result<usize, StreamTransportError>
     where
         S: Write,

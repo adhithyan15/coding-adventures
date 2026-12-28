@@ -4,6 +4,7 @@
 
 use super::*;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// One scripted answer to a `read` or `write` call.
 #[derive(Clone, Copy)]
@@ -19,6 +20,11 @@ struct FakePort {
     delay: Duration,
     queued: u32,
     taken: usize,
+    /// How many more looks at the queue before it is seen to be empty.
+    drains_after: Option<std::cell::Cell<u32>>,
+    /// Shared so that it can still be read after the port is dropped.
+    discards: Arc<AtomicUsize>,
+    breaks: Arc<AtomicUsize>,
 }
 
 impl FakePort {
@@ -29,6 +35,9 @@ impl FakePort {
             delay: Duration::ZERO,
             queued: 0,
             taken: 0,
+            drains_after: None,
+            discards: Arc::default(),
+            breaks: Arc::default(),
         }
     }
 
@@ -68,7 +77,23 @@ impl TimedIo for FakePort {
     }
 
     fn queued(&self) -> io::Result<u32> {
+        if let Some(looks) = &self.drains_after {
+            if looks.get() == 0 {
+                return Ok(0);
+            }
+            looks.set(looks.get() - 1);
+        }
         Ok(self.queued)
+    }
+
+    fn discard_output(&mut self) -> io::Result<()> {
+        self.discards.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn start_break(&self) -> io::Result<()> {
+        self.breaks.fetch_add(1, Ordering::SeqCst);
+        Ok(())
     }
 }
 
@@ -136,7 +161,9 @@ fn hard_errors_are_not_retried() {
         gone
     );
     assert_eq!(
-        read_within(&mut port, &mut byte, LONG).unwrap_err().kind(),
+        read_some(&mut port, &mut byte, &Deadline::after(LONG))
+            .unwrap_err()
+            .kind(),
         gone
     );
 }
@@ -151,7 +178,7 @@ fn a_zero_timeout_still_makes_one_attempt() {
 #[test]
 fn read_turns_would_block_into_a_timeout() {
     let mut port = FakePort::new(&[], Step::Fail(io::ErrorKind::WouldBlock));
-    let error = read_within(&mut port, &mut [0; 8], SHORT).unwrap_err();
+    let error = read_some(&mut port, &mut [0; 8], &Deadline::after(SHORT)).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::TimedOut);
 }
 
@@ -162,4 +189,105 @@ fn flush_gives_up_on_a_queue_that_never_drains() {
     port.queued = 1;
     let error = drain_within(&port, SHORT).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+}
+
+/// Two handles on one device whose queue never drains: the shared discard
+/// counter and the two ports.
+fn stuck_pair(timeout: Duration) -> (Arc<AtomicUsize>, [BoundedPort<FakePort>; 2]) {
+    let mut first = FakePort::new(&[], Step::Accept(0));
+    first.queued = 600;
+    let discards = Arc::clone(&first.discards);
+    let mut second = FakePort::new(&[], Step::Accept(0));
+    second.queued = 600;
+    second.discards = Arc::clone(&discards);
+    let first = BoundedPort::new(first, timeout);
+    let second = first.sibling(second);
+    (discards, [first, second])
+}
+
+#[test]
+fn only_the_last_handle_discards_whichever_order_they_drop_in() {
+    for clone_goes_first in [true, false] {
+        let (discards, [primary, clone]) = stuck_pair(Duration::ZERO);
+        let (early, late) = if clone_goes_first {
+            (clone, primary)
+        } else {
+            (primary, clone)
+        };
+        let started = Instant::now();
+        drop(early);
+        assert_eq!(discards.load(Ordering::SeqCst), 0);
+        assert!(started.elapsed() < DROP_DRAIN_FLOOR, "no drain either");
+        drop(late);
+        assert_eq!(discards.load(Ordering::SeqCst), 1);
+        assert!(started.elapsed() >= DROP_DRAIN_FLOOR);
+    }
+}
+
+#[test]
+fn a_zero_timeout_drop_lets_queued_output_leave() {
+    let mut fake = FakePort::new(&[], Step::Accept(0));
+    fake.queued = 600;
+    fake.drains_after = Some(std::cell::Cell::new(20));
+    let discards = Arc::clone(&fake.discards);
+    drop(BoundedPort::new(fake, Duration::ZERO));
+    assert_eq!(discards.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn the_drop_wait_has_a_floor_and_a_cap() {
+    assert_eq!(drop_drain_time(Duration::ZERO), DROP_DRAIN_FLOOR);
+    assert_eq!(drop_drain_time(SHORT), DROP_DRAIN_FLOOR);
+    assert_eq!(
+        drop_drain_time(Duration::from_secs(2)),
+        Duration::from_secs(2)
+    );
+    assert_eq!(drop_drain_time(Duration::MAX), DROP_DRAIN_CAP);
+}
+
+#[test]
+fn an_endless_timeout_does_not_make_drop_wait_for_ever() {
+    let (discards, [primary, clone]) = stuck_pair(Duration::MAX);
+    let started = Instant::now();
+    let (done, finished) = std::sync::mpsc::channel();
+    // Both drops are on the watched thread: a regression may block either.
+    std::thread::spawn(move || {
+        drop(clone);
+        drop(primary);
+        let _ = done.send(());
+    });
+    finished
+        .recv_timeout(DROP_DRAIN_CAP + Duration::from_secs(5))
+        .expect("drop is capped");
+    assert!(started.elapsed() >= DROP_DRAIN_CAP);
+    assert_eq!(discards.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_break_is_not_started_while_output_is_stuck() {
+    let mut fake = FakePort::new(&[], Step::Accept(0));
+    let breaks = Arc::clone(&fake.breaks);
+    fake.queued = 1;
+    let mut port = BoundedPort::new(fake, SHORT);
+    let error = port.break_within().unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    assert_eq!(breaks.load(Ordering::SeqCst), 0);
+
+    port.inner.queued = 0;
+    port.break_within().unwrap();
+    assert_eq!(breaks.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn read_exact_has_one_deadline_for_the_whole_buffer() {
+    let mut port = FakePort::new(&[], Step::Accept(1));
+    port.delay = Duration::from_millis(5);
+    let error = read_exact_within(&mut port, &mut [0; 1000], SHORT).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    assert!(port.taken < 100);
+
+    let mut port = FakePort::new(&[Step::Accept(2), Step::Accept(2)], Step::Accept(0));
+    read_exact_within(&mut port, &mut [0; 4], LONG).unwrap();
+    let error = read_exact_within(&mut port, &mut [0; 4], LONG).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
 }

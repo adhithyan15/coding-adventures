@@ -1,3 +1,13 @@
+//! Serial-port transport for Board VM host clients.
+//!
+//! Ports opened with [`BoardSerialTransport::open`] honour their timeout even
+//! when the board has stopped reading.
+//!
+//! An error from a send does **not** mean the request was not delivered. A
+//! partial write leaves a truncated frame on the wire, and a timed-out flush
+//! may leave a whole frame queued. Resynchronise (for a Board VM session,
+//! `HELLO` with a fresh nonce) instead of retrying blindly.
+
 use std::io::{Read, Write};
 use std::time::Duration;
 

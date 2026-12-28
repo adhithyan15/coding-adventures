@@ -78,8 +78,13 @@ fn a_stalled_board_cannot_block_write_all_flush_or_drop() {
             if let Err(error) = port.flush() {
                 assert_eq!(error.kind(), ErrorKind::TimedOut);
             }
+            // (Linux ptys can report an empty queue, hence the gate.)
+            if cfg!(target_os = "macos") {
+                let error = port.set_break().expect_err("output is stuck");
+                assert_eq!(error.kind(), serialport::ErrorKind::Io(ErrorKind::TimedOut));
+            }
             drop(port);
-            assert!(started.elapsed() < Duration::from_secs(2));
+            assert!(started.elapsed() < Duration::from_secs(4));
         }
     });
 }
@@ -164,5 +169,48 @@ fn a_silent_board_makes_reads_time_out_and_a_late_reply_arrives() {
         port.read_exact(&mut byte).expect("late reply");
         assert_eq!(&byte, b"k");
         let _board = reply.join().unwrap();
+    });
+}
+
+/// The reviewer's probe: bytes reported written must survive the drop of a
+/// clone, even one with a zero timeout.
+#[test]
+fn dropping_a_clone_keeps_the_primarys_queued_output() {
+    within(Duration::from_secs(30), || {
+        let (mut board, mut port) = pty(Duration::from_secs(5));
+        let sent = [0x5a; 600];
+        port.write_all(&sent).expect("600 bytes fit");
+        let mut clone = port.try_clone().expect("clone");
+        clone.set_timeout(Duration::ZERO).unwrap();
+        let queued = port.bytes_to_write().unwrap();
+        if cfg!(target_os = "macos") {
+            assert!(queued > 0, "nothing queued, so nothing is being tested");
+        }
+        drop(clone);
+        assert_eq!(port.bytes_to_write().unwrap(), queued, "output discarded");
+
+        board.set_timeout(Duration::from_secs(5)).unwrap();
+        let mut received = [0; 600];
+        board.read_exact(&mut received).expect("all 600 arrive");
+        assert_eq!(received, sent);
+    });
+}
+
+#[test]
+fn a_trickling_board_cannot_stretch_read_exact() {
+    within(Duration::from_secs(30), || {
+        let (mut board, mut port) = pty(Duration::from_millis(300));
+        let trickle = std::thread::spawn(move || {
+            for _ in 0..30 {
+                std::thread::sleep(Duration::from_millis(100));
+                board.write_all(b".").expect("board write");
+            }
+            board
+        });
+        let started = Instant::now();
+        let error = port.read_exact(&mut [0; 30]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::TimedOut);
+        assert!(started.elapsed() < Duration::from_secs(2));
+        let _board = trickle.join().unwrap();
     });
 }

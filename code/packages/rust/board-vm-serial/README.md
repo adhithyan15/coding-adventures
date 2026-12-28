@@ -27,19 +27,44 @@ bytes before a fresh protocol session.
 
 ## What the timeout bounds
 
-`SerialConfig::timeout` (or a later `set_timeout` on the port) limits every
-operation that can wait on the board, so a hung board or a USB-CDC device that
+`SerialConfig::timeout` (or a later `set_timeout` on the port) limits the
+operations that wait on the board, so a hung board or a USB-CDC device that
 only NAKs produces an error instead of a stuck program.
 
-| operation   | bound                                                      |
-|-------------|------------------------------------------------------------|
-| `read`      | returns data, or `TimedOut` after `timeout`                |
-| `write`     | returns a partial count, or `TimedOut` after `timeout`     |
-| `write_all` | one `timeout` for the whole buffer                         |
-| `flush`     | `timeout` for the driver's output queue to empty           |
-| drop        | `timeout` to drain, then unsent output is discarded        |
+| operation    | bound                                                    |
+|--------------|----------------------------------------------------------|
+| `read`       | each call returns data, or `TimedOut` after `timeout`    |
+| `read_exact` | one `timeout` for the whole buffer                       |
+| `write`      | returns a partial count, or `TimedOut` after `timeout`   |
+| `write_all`  | one `timeout` for the whole buffer                       |
+| `flush`      | `timeout` for the driver's output queue to empty         |
+| `set_break`  | `timeout` to drain, else `TimedOut` and no break         |
+| drop         | last handle: drain, then discard (see below)             |
 
-Things to know:
+`read_to_end`, `read_to_string` and other loops over `read` are bounded per
+call only: a board that keeps sending keeps them going.
+
+## A send error does not mean "not delivered"
+
+A `write_all` that times out may have sent the front of a frame, leaving it
+truncated on the wire. A timed-out `flush` may leave the whole frame queued, to
+arrive later. Do not blindly retry: resynchronise first (for a Board VM
+session, send `HELLO` with a fresh nonce).
+
+## Dropping and cloning
+
+Clones made with `try_clone` share the device's one output queue, so dropping a
+clone neither waits nor discards. The last handle to be dropped waits for the
+queue to empty for its `timeout`, but never less than 1 s and never more than
+5 s, and only then discards what is left.
+
+On Linux that is not the whole story: `close(2)` on a tty may wait up to
+`closing_wait` (30 s by default) regardless of `O_NONBLOCK`, and `cdc-acm` may
+keep transfers in flight after `tcflush`. Dropping a port to a NAKing board may
+therefore take about 35 s. This, and the behaviour of `set_break`, has not yet
+been verified on Linux hardware.
+
+## Other things to know
 
 - Sending a frame is a `write_all` followed by a `flush`, so it can take up to
   twice the timeout. Receiving reads byte by byte, so each byte of a response
@@ -54,6 +79,8 @@ Things to know:
 - Windows: `serialport`'s `COMMTIMEOUTS` already bound each `WriteFile`; this
   crate adds the single deadline for `write_all`, never passes the driver a
   zero timeout (which would mean "no timeout"), and does not call the unbounded
-  `FlushFileBuffers`.
+  `FlushFileBuffers`. Clones share one set of `COMMTIMEOUTS`, so clones used
+  concurrently can run under each other's timeout and stretch a bound to the
+  longer of the two.
 - A stream you pass to `BoardSerialTransport::from_stream` keeps whatever
   behaviour it already had; only ports opened with `open` are covered.
