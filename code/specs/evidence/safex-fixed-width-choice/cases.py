@@ -30,6 +30,8 @@ def source(node, frontend):
     This does not derive semantics from an upstream parser or generated regex.
     Native acceptance and matching are still separate measured obligations.
     """
+    if frontend not in ("rosie", "pomsky"):
+        raise Refusal("unknown frontend")
     kind, value = next(iter(node.items()))
     if kind == "literal":
         if not value or any(not 32 <= ord(c) < 127 or c in '"\\' for c in value):
@@ -96,6 +98,8 @@ def authored():
 
 
 def build(frontend):
+    if frontend not in ("rosie", "pomsky"):
+        raise Refusal("unknown frontend")
     limits = Limits()
     patterns = []
     for identity, tree in authored():

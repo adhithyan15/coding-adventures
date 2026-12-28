@@ -169,7 +169,12 @@ def expected(root, text, work, limits=Limits()):
     Callers validate the immutable tree once before invoking this function.
     Every positive fixture must make the two interpreters agree at every start.
     """
-    data = text.encode("utf8")
+    if type(text) is not str or len(text) > limits.text_bytes:
+        raise Refusal("text type or character bound")
+    try:
+        data = text.encode("utf8")
+    except UnicodeError as error:
+        raise Refusal("invalid Unicode text") from error
     if len(data) > limits.text_bytes:
         raise Refusal("text byte bound")
     boundaries = [0]

@@ -140,6 +140,19 @@ class ModelTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(Refusal):
                 replace(Limits(), **{field: value})
 
+    def test_malformed_and_oversized_text_is_a_typed_refusal(self):
+        for text in (None, b"a", "\ud800", "a" * 4097):
+            with self.subTest(text=repr(text)), self.assertRaises(Refusal):
+                expected(literal("a"), text, Work(100))
+
+    def test_unknown_frontend_is_not_an_implicit_fallback(self):
+        from cases import build, source
+
+        with self.assertRaisesRegex(Refusal, "unknown frontend"):
+            build("unknown")
+        with self.assertRaisesRegex(Refusal, "unknown frontend"):
+            source(literal("a"), "unknown")
+
     def test_fixture_model_budgets_and_rendered_sources(self):
         from cases import build
 
