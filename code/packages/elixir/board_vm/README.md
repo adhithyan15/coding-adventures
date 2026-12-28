@@ -279,14 +279,22 @@ limit without knowing the payload layout.
    virtual board that panicked while locked answers `{:error,
    :sim_poisoned}` from then on; other boards are unaffected.
 3. **Long calls run on dirty schedulers.** Assembling, validating,
-   decoding, and every virtual-board exchange run on dirty CPU schedulers.
+   decoding modules, building requests (a `PROGRAM_BEGIN` checksums the
+   whole module), and every call that takes a virtual board's lock run on
+   dirty CPU schedulers.
    The tests measure this with `:erlang.statistics(:scheduler_wall_time)`.
    A 4-million-instruction run spends 98.6% of its time on dirty
    schedulers, and an Elixir loop of the same length serves as a negative
    control.
 
 Each virtual board is a NIF resource, freed when nothing holds it. One
-board serves concurrent callers behind a mutex.
+board serves concurrent callers behind a mutex. Its work per call is
+bounded: at most 100,000,000 instructions per RUN, fewer than twice the
+board's RUN cap per `Sim.exchange/2`, and at most 1,000,000 recorded events.
+
+`Transport.Tcp` is plain TCP. BVM01 has no authentication (the HELLO nonce
+correlates, it does not authenticate), so use it on a trusted network or
+through a tunnel you trust.
 
 ## What the native route changed
 
@@ -415,14 +423,14 @@ cp target/release/libboard_vm_native.dylib ../../priv/board_vm_native.so   # .so
 cd ../.. && mix deps.get && mix test --cover
 ```
 
-`BUILD` and `BUILD_windows` do the same. The suite has 266 tests and 7
+`BUILD` and `BUILD_windows` do the same. The suite has 272 tests and 7
 doctests.
 
 - **Coverage.** The Elixir library is at 96.7% of its lines. `Native` is
   left out because its function bodies are stubs that the NIF replaces when
   the module loads, so no test can run them. To cover the Rust behind it,
   the NIF crate is built with `-C instrument-coverage` and the same suite
-  runs against it. The crate's own lines (1,175, in `src/`) are 95.5%
+  runs against it. The crate's own lines (1,183, in `src/`) are 95.5%
   covered. What is missed is mostly exhaustive error-mapping arms that no
   entry point can reach: errors from encoders given buffers that are always
   large enough, and the load-failure path.

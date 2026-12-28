@@ -255,7 +255,9 @@ static FUNCS: Funcs = Funcs([
     func!("validate", 3, nif_validate, DIRTY),
     func!("decode_module", 1, nif_decode_module, DIRTY),
     func!("stack_effect", 1, nif_stack_effect, 0),
-    func!("encode_request", 2, nif_encode_request, 0),
+    // Dirty: a PROGRAM_BEGIN request computes a CRC-32 over the whole
+    // module (up to 1 MiB), more than a normal scheduler should spend.
+    func!("encode_request", 2, nif_encode_request, DIRTY),
     func!("decode_response", 1, nif_decode_response, 0),
     func!("encode_frame", 4, nif_encode_frame, 0),
     func!("sim_new", 1, nif_sim_new, 0),
@@ -263,7 +265,8 @@ static FUNCS: Funcs = Funcs([
     func!("sim_poll", 2, nif_sim_poll, DIRTY),
     func!("sim_set_input", 3, nif_sim_set_input, DIRTY),
     func!("panic_probe", 0, nif_panic_probe, 0),
-    func!("sim_poison_probe", 1, nif_sim_poison_probe, 0),
+    // Dirty: it takes a board's lock, which a long exchange may hold.
+    func!("sim_poison_probe", 1, nif_sim_poison_probe, DIRTY),
 ]);
 
 struct EntryHolder(ErlNifEntry);

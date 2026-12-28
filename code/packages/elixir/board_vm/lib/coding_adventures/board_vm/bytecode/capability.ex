@@ -203,8 +203,24 @@ defmodule CodingAdventures.BoardVm.Capability do
   `"time.sleep_ms"` → `:sleep_ms`, `"time.now_ms"` → `:now_ms`.
   Network capabilities have no DSL name (`nil`).
   """
+  #
+  # The names are computed once, at compile time, from the table above, so
+  # this never creates an atom at run time: a capability name a board
+  # reports (peer data) that the table does not know gets `nil`, and cannot
+  # grow the atom table.
+  @dsl_names Map.new(@table, fn
+               {_id, name, _family, nil, _returns} ->
+                 {name, nil}
+
+               {_id, "time." <> rest, _family, _args, _returns} ->
+                 {"time." <> rest, String.to_atom(rest)}
+
+               {_id, name, _family, _args, _returns} ->
+                 {name, name |> String.replace(".", "_") |> String.to_atom()}
+             end)
+
   @spec dsl_name(map()) :: atom() | nil
   def dsl_name(%{args: nil}), do: nil
-  def dsl_name(%{name: "time." <> rest}), do: String.to_atom(rest)
-  def dsl_name(%{name: name}), do: name |> String.replace(".", "_") |> String.to_atom()
+  def dsl_name(%{name: name}) when is_binary(name), do: Map.get(@dsl_names, name)
+  def dsl_name(_), do: nil
 end

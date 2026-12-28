@@ -308,6 +308,42 @@ defmodule CodingAdventures.BoardVm.BoardTest do
       assert Board.ping(board) == :ok
     end
 
+    test "start options are checked before connecting: typos are not ignored" do
+      link = link()
+      t = {Fake, link: link}
+
+      for {opts, expected} <- [
+            {[transport: t, respnse_timeout_ms: 1], {:unknown_option, :respnse_timeout_ms}},
+            {[transport: t, response_timeout_ms: "x"], {:bad_option, :response_timeout_ms, "x"}},
+            {[transport: t, response_timeout_ms: 0], {:bad_option, :response_timeout_ms, 0}},
+            {[transport: t, min_frame_payload: nil], {:bad_option, :min_frame_payload, nil}},
+            {[transport: t, nonce: 5], {:bad_option, :nonce, 5}},
+            {[transport: :nope], {:bad_option, :transport, :nope}},
+            {[], {:bad_option, :transport, nil}},
+            {[:x], {:bad_option, :opts, [:x]}}
+          ] do
+        assert Board.start(opts) == {:error, expected}, inspect(opts)
+      end
+
+      assert Link.connections(link) == 0
+    end
+
+    test "a module larger than the NIF takes is refused in the caller; the board lives" do
+      link = link()
+      board = board(link)
+      before = length(Link.requests(link))
+      big = :binary.copy(<<0>>, 1_048_577)
+
+      assert Board.upload(board, 1, big) ==
+               {:error, {:bad_option, :module, {:too_large, 1_048_577}}}
+
+      assert Board.load_and_run(board, big) ==
+               {:error, {:bad_option, :module, {:too_large, 1_048_577}}}
+
+      assert length(Link.requests(link)) == before
+      assert Board.ping(board) == :ok
+    end
+
     test "a nonce function that returns a non-u32 stops init before connecting" do
       link = link()
 

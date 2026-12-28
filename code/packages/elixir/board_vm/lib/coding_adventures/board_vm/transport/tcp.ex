@@ -17,8 +17,18 @@ defmodule CodingAdventures.BoardVm.Transport.Tcp do
   * `:send_timeout_ms` — how long one send may block on a peer that is not
     reading, default 5,000; on timeout the socket is closed and the send
     fails, which the board process treats as a broken link;
-  * `:max_wire_bytes` — frame bound for the `StreamDecoder`, default 1024
-    (the Rust TCP server's `MAX_WIRE_BYTES`).
+  * `:max_wire_bytes` — frame bound for the `StreamDecoder`, 1..70,000,
+    default 1024 (the Rust TCP server's `MAX_WIRE_BYTES`).
+
+  `connect/1` refuses an unknown key with `{:error, {:unknown_option,
+  key}}` and a bad value with `{:error, {:bad_option, key, value}}`, before
+  any socket opens, so a misspelt `send_timeout_ms` is not silently
+  replaced by the default.
+
+  **Plain TCP, no authentication.** BVM01 has no authentication: the HELLO
+  nonce correlates replies, it does not authenticate them, and request ids
+  start at 1. Anyone on the network path can read the traffic and forge
+  replies. Use it on a trusted network or inside a tunnel you trust.
 
   The deadline for a reply covers the whole frame, not each `recv`: a peer
   that trickles one byte per second cannot hold the board process forever.
@@ -32,8 +42,14 @@ defmodule CodingAdventures.BoardVm.Transport.Tcp do
   @impl true
   def connect(opts) do
     opts = Map.new(opts)
-    host = opts |> Map.fetch!(:host) |> host()
-    port = Map.fetch!(opts, :port)
+
+    with :ok <- check_options(opts) do
+      open(opts)
+    end
+  end
+
+  defp open(opts) do
+    host = host(opts.host)
     timeout = Map.get(opts, :connect_timeout_ms, 5_000)
 
     # A send needs a deadline as much as a receive does: a peer that stops
@@ -49,7 +65,7 @@ defmodule CodingAdventures.BoardVm.Transport.Tcp do
       send_timeout_close: true
     ]
 
-    case :gen_tcp.connect(host, port, socket_opts, timeout) do
+    case :gen_tcp.connect(host, opts.port, socket_opts, timeout) do
       {:ok, socket} ->
         {:ok,
          %{
@@ -62,6 +78,44 @@ defmodule CodingAdventures.BoardVm.Transport.Tcp do
         {:error, {:connect_failed, reason}}
     end
   end
+
+  # Checked before any socket opens, as values a Board's init reports:
+  # {:unknown_option, key} or {:bad_option, key, value}.
+  @ranges %{
+    port: 1..65_535,
+    connect_timeout_ms: 1..3_600_000,
+    send_timeout_ms: 1..3_600_000,
+    max_wire_bytes: 1..70_000
+  }
+
+  defp check_options(opts) do
+    with :ok <- check_known(opts),
+         :ok <- check_host(opts) do
+      Enum.find_value(@ranges, :ok, fn {key, range} -> check_range(opts, key, range) end)
+    end
+  end
+
+  defp check_known(opts) do
+    case Map.keys(opts) -- [:host | Map.keys(@ranges)] do
+      [] -> :ok
+      [key | _] -> {:error, {:unknown_option, key}}
+    end
+  end
+
+  defp check_host(%{host: host}) when is_binary(host) or is_list(host) or is_tuple(host), do: :ok
+  defp check_host(opts), do: {:error, {:bad_option, :host, Map.get(opts, :host)}}
+
+  # :port is required; the rest are optional.
+  defp check_range(opts, key, range) do
+    case Map.fetch(opts, key) do
+      {:ok, value} when is_integer(value) -> if value in range, do: nil, else: bad(key, value)
+      {:ok, value} -> bad(key, value)
+      :error when key == :port -> bad(:port, nil)
+      :error -> nil
+    end
+  end
+
+  defp bad(key, value), do: {:error, {:bad_option, key, value}}
 
   defp host(host) when is_binary(host), do: String.to_charlist(host)
   defp host(host), do: host

@@ -227,6 +227,22 @@ defmodule CodingAdventures.BoardVm.SimTest do
   end
 
   describe "limits" do
+    test "one exchange stops serving once its admitted RUN budgets reach the cap" do
+      sim = Sim.new(max_instruction_budget: 100)
+      s = upload(sim, blink())
+      {:ok, a, s} = Session.request(s, {:run, 1, 0x01, 60, 0})
+      {:ok, b, s} = Session.request(s, {:run, 1, 0x01, 60, 0})
+      {:ok, c, _} = Session.request(s, {:run, 1, 0x01, 60, 0})
+
+      # 60 admitted: under the cap, so b is served too; 120 is past it, so
+      # c waits for the next call.
+      assert {:ok, first} = Sim.exchange(sim, [a.wire, b.wire, c.wire])
+      assert first.pending == byte_size(c.wire)
+      assert {:ok, second} = Sim.exchange(sim, "")
+      assert second.pending == 0
+      assert second.reply != ""
+    end
+
     test "a RUN above the budget cap is refused: no reply, no state change" do
       sim = Sim.new(max_instruction_budget: 100)
       s = upload(sim, blink())
@@ -300,9 +316,12 @@ defmodule CodingAdventures.BoardVm.SimTest do
     test "options are checked" do
       assert_raise ArgumentError, ~r/unknown Sim options/, fn -> Sim.new(max_budget: 5) end
       assert_raise ArgumentError, fn -> Sim.new(max_events: -1) end
-      assert_raise ArgumentError, fn -> Sim.new(max_events: 10_000_001) end
+      assert_raise ArgumentError, fn -> Sim.new(max_events: 1_000_001) end
       assert_raise ArgumentError, fn -> Sim.new(board_nonce: 1 <<< 32) end
       assert_raise ArgumentError, fn -> Sim.new(max_instruction_budget: :lots) end
+      # A u32 budget would hold a dirty scheduler and the lock for minutes.
+      assert_raise ArgumentError, fn -> Sim.new(max_instruction_budget: 100_000_001) end
+      assert %Sim{} = Sim.new(max_instruction_budget: 100_000_000)
       assert %Sim{} = Sim.new(%{max_events: 0})
     end
   end
@@ -340,6 +359,12 @@ defmodule CodingAdventures.BoardVm.SimTest do
 
       assert {:ok, %{status: :budget_exceeded, instructions_executed: 0}} =
                Sim.run(Workloads.pulse(), budget: 0)
+    end
+
+    test "unknown simulate options raise instead of being ignored" do
+      assert_raise ArgumentError, ~r/unknown simulate options: \[:input\]/, fn ->
+        BoardVm.simulate(Workloads.pulse(), input: %{4 => true})
+      end
     end
 
     test "modules the board would not load raise" do

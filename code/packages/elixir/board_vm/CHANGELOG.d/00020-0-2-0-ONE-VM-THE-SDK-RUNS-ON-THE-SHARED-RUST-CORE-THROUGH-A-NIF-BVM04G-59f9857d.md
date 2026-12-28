@@ -52,6 +52,31 @@ typo-safe errors.
 - `required_capabilities.json` declares `ffi` load and call of
   `board_vm_native`.
 
+### Security
+
+Two review rounds over the native route. One finding was MEDIUM, and the
+rest were LOW and INFO. All are fixed here, each with a regression test:
+
+- A module over the NIF's 1 MiB bound crashed the `Board` process (MEDIUM).
+  `upload/4` and `load_and_run/3` now refuse it in the caller with
+  `{:bad_option, :module, {:too_large, n}}`, naming the size and not the
+  bytes.
+- `Capability.dsl_name/1` no longer creates atoms at run time. Names are
+  computed from the table at compile time, and an unknown name is `nil`.
+- `Board` start options and `Transport.Tcp` options are allow-listed and
+  range-checked before any link opens. `simulate/2` raises on unknown
+  options.
+- `Session.decode/1` reports a frame over 70,000 bytes as
+  `{:malformed_response, :frame_too_large}`, and `max_wire_bytes` is capped
+  at 70,000.
+- `Asm.assemble/2` raises the documented `ArgumentError` for an improper
+  list.
+- The virtual board caps `max_instruction_budget` at 100,000,000 and
+  `max_events` at 1,000,000. An exchange stops serving once the RUN budgets
+  it admitted reach the cap.
+- `encode_request` and `sim_poison_probe` run on dirty schedulers.
+- The NIF crate builds with `--locked`.
+
 ### Removed
 
 - `Op`, `Bvm1`, `Validator`, `Cobs`, `Crc`, `Frame`, `Payload`, `Uleb128`

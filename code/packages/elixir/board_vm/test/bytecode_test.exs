@@ -274,6 +274,10 @@ defmodule CodingAdventures.BoardVm.BytecodeTest do
       # that bound also keeps every label number in range.
       many = for(i <- 0..65_535, do: {:label, i}) ++ [{:jump, :last}, {:label, :last}, :halt]
       assert_raise ArgumentError, fn -> Asm.assemble(many, max_stack: 1) end
+
+      # An improper list is the documented ArgumentError, not a
+      # FunctionClauseError from the label pass.
+      assert_raise ArgumentError, fn -> Asm.assemble([:halt | :oops], max_stack: 1) end
     end
 
     test "assemble validates against the target" do
@@ -339,6 +343,14 @@ defmodule CodingAdventures.BoardVm.BytecodeTest do
       assert Capability.dsl_name(Capability.fetch(0x10)) == :sleep_ms
       assert Capability.dsl_name(Capability.fetch(0x01)) == :gpio_open
       assert Capability.dsl_name(%{args: nil, name: "network.tcp_connect"}) == nil
+
+      # A name a board reports that the table does not know: nil, and no
+      # atom is created (peer data must not grow the atom table).
+      atoms = :erlang.system_info(:atom_count)
+      name = "vendor.never_seen_#{System.unique_integer([:positive])}"
+      assert Capability.dsl_name(%{name: name, id: 0x7FFF, bytecode_callable: true}) == nil
+      assert Capability.dsl_name(%{}) == nil
+      assert :erlang.system_info(:atom_count) == atoms
     end
   end
 end

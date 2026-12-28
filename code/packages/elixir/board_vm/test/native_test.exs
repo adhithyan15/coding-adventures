@@ -230,7 +230,7 @@ defmodule CodingAdventures.BoardVm.NativeTest do
 
     test "while a board runs, other processes keep being scheduled" do
       {:ok, spin} = Asm.assemble([{:label, :top}, :nop, {:jump, :top}], max_stack: 1, flags: 1)
-      sim = Sim.new(max_instruction_budget: 0xFFFF_FFFF)
+      sim = Sim.new(max_instruction_budget: 100_000_000)
       s = Session.new()
       {:ok, begin, s} = Session.request(s, {:program_begin, 1, spin})
       {:ok, chunk, _, s} = Session.program_chunk(s, 1, spin, 0, 256)

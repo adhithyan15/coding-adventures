@@ -58,8 +58,8 @@ defmodule CodingAdventures.BoardVm.Sim do
   @doc """
   A fresh virtual board.
 
-  Options (keyword list or map): `:max_instruction_budget` (`u32`),
-  `:max_events` (0..10,000,000) and `:board_nonce` (`u32`, the nonce its
+  Options (keyword list or map): `:max_instruction_budget` (0..100,000,000),
+  `:max_events` (0..1,000,000) and `:board_nonce` (`u32`, the nonce its
   `HELLO_ACK` reports). Unknown keys raise, so a typo is not ignored.
   """
   @spec new(keyword() | map()) :: t()
@@ -136,10 +136,16 @@ defmodule CodingAdventures.BoardVm.Sim do
   speaks real BVM01 to the board, frame by frame.
 
   Options: `:budget` (default 1,000,000 instructions) and `:inputs`
-  (`%{pin => high?}`, the levels `gpio_read` sees).
+  (`%{pin => high?}`, the levels `gpio_read` sees). Unknown keys raise
+  `ArgumentError`, so `input:` for `inputs:` is not silently ignored.
   """
   @spec run(binary(), keyword()) :: {:ok, map()} | {:error, term()}
   def run(module, opts \\ []) when is_binary(module) do
+    case Keyword.keys(opts) -- [:budget, :inputs] do
+      [] -> :ok
+      unknown -> raise ArgumentError, "unknown simulate options: #{inspect(unknown)}"
+    end
+
     budget = Keyword.get(opts, :budget, 1_000_000)
     sim = new(max_instruction_budget: budget, max_events: 1_000_000)
 

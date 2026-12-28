@@ -35,8 +35,11 @@
 //!   device's own admission hook (`DeviceRequestAdmission::admit_run`). A
 //!   refused request is consumed, gets no reply, and changes no state, just as
 //!   a board with a stricter policy would behave.
-//! * One `sim_exchange` serves at most `MAX_FRAMES_PER_CALL` frames. Any
-//!   further bytes wait in the queue for the next call.
+//!   `max_instruction_budget` itself is at most `MAX_MAX_BUDGET`.
+//! * One `sim_exchange` serves at most `MAX_FRAMES_PER_CALL` frames, and stops
+//!   serving once the RUN budgets it admitted reach `max_instruction_budget`:
+//!   one call runs fewer than twice that many instructions. Any further
+//!   bytes wait in the queue for the next call.
 //! * The input queue holds at most `MAX_QUEUED_BYTES`.
 //! * The HAL records at most `max_events` events and counts the rest.
 
@@ -68,8 +71,13 @@ const BOARD_ID: &str = "beam-sim";
 const DEFAULT_NONCE: u32 = 0x5EED_0001;
 const DEFAULT_MAX_BUDGET: u32 = 1_000_000;
 const DEFAULT_MAX_EVENTS: usize = 100_000;
-/// Ceiling on `max_events`, so one board cannot be told to keep a billion.
-const MAX_MAX_EVENTS: usize = 10_000_000;
+/// Ceiling on `max_events`, so one board cannot be told to keep a billion
+/// (each event becomes a term; a million is tens of megabytes).
+const MAX_MAX_EVENTS: usize = 1_000_000;
+/// Ceiling on `max_instruction_budget`. A hundred million instructions is a
+/// fraction of a second here; a u32 budget would hold a dirty scheduler and
+/// the board's lock for minutes.
+const MAX_MAX_BUDGET: u32 = 100_000_000;
 const MAX_FRAMES_PER_CALL: usize = 32;
 const MAX_QUEUED_BYTES: usize = 1 << 20;
 /// Tokens and input levels the HAL will remember. A program can hold at most
@@ -241,9 +249,12 @@ impl DeviceByteStream for SimStream {
 // -- admission ----------------------------------------------------------------
 
 /// The virtual board's policy: no RUN may ask for more than `max_budget`
-/// instructions. Everything else is admitted.
+/// instructions. Everything else is admitted. `admitted` sums the budgets
+/// admitted during one `exchange`, which stops serving once it reaches
+/// `max_budget`.
 struct BudgetCap {
     max_budget: u32,
+    admitted: u64,
 }
 
 impl DeviceRequestAdmission for BudgetCap {
@@ -257,6 +268,7 @@ impl DeviceRequestAdmission for BudgetCap {
         if run.instruction_budget > self.max_budget {
             Err(run.instruction_budget)
         } else {
+            self.admitted = self.admitted.saturating_add(u64::from(run.instruction_budget));
             Ok(())
         }
     }
@@ -292,7 +304,10 @@ impl SimBoard {
         Self {
             device,
             endpoint: Box::new(DeviceStreamEndpoint::new(SimStream::default())),
-            admission: BudgetCap { max_budget },
+            admission: BudgetCap {
+                max_budget,
+                admitted: 0,
+            },
         }
     }
 
@@ -312,9 +327,17 @@ impl SimBoard {
         let mut refused = Vec::new();
         let mut stream_errors = 0u32;
         let mut frames = 0;
+        self.admission.admitted = 0;
         // Each pass consumes at least one byte or serves a frame, so the
-        // loop ends; the frame cap bounds the work it can buy.
-        while frames < MAX_FRAMES_PER_CALL && !self.endpoint.inner().input.is_empty() {
+        // loop ends; the frame cap and the admitted-budget cap bound the work
+        // it can buy (each admitted RUN is at most max_budget, so a call runs
+        // fewer than 2 * max_budget instructions). The floor of 1 keeps a
+        // zero-budget board serving: its RUNs execute nothing.
+        let call_cap = u64::from(self.admission.max_budget).max(1);
+        while frames < MAX_FRAMES_PER_CALL
+            && self.admission.admitted < call_cap
+            && !self.endpoint.inner().input.is_empty()
+        {
             match self
                 .endpoint
                 .serve_available_with_admission(&mut self.device, &mut self.admission)
@@ -411,7 +434,7 @@ pub unsafe fn outcome_term(env: ErlNifEnv, outcome: &Outcome) -> ERL_NIF_TERM {
 /// The board's options, read from an Elixir map (missing keys take defaults).
 pub unsafe fn read_options(env: ErlNifEnv, opts: ERL_NIF_TERM) -> TermResult<(u32, usize, u32)> {
     let budget = match map_option(env, opts, "max_instruction_budget")? {
-        Some(term) => get_u32(env, term)?,
+        Some(term) => get_int_in(env, term, 0, MAX_MAX_BUDGET as i64)? as u32,
         None => DEFAULT_MAX_BUDGET,
     };
     let events = match map_option(env, opts, "max_events")? {

@@ -92,6 +92,9 @@ defmodule CodingAdventures.BoardVm.Asm do
   """
   @spec assemble([term()], keyword() | map()) :: {:ok, binary()} | {:error, term()}
   def assemble(items, opts) when is_list(items) do
+    # length/1 raises ArgumentError for an improper list, as documented,
+    # before the label pass walks it.
+    _ = length(items)
     opts = Map.new(opts)
     max_stack = Map.fetch!(opts, :max_stack)
     flags = Map.get(opts, :flags, 0)

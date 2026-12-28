@@ -79,6 +79,13 @@ defmodule CodingAdventures.BoardVm.Session do
   @host_name "board-vm-beam"
   @protocol_version 1
 
+  # The NIF's bound on one wire frame: a u16 payload plus header, CRC and
+  # COBS overhead fits well inside it.
+  @max_wire_bytes 70_000
+
+  @doc "The largest wire frame `decode/1` passes to Rust (70,000 bytes)."
+  def max_wire_bytes, do: @max_wire_bytes
+
   @doc "A fresh session whose first request id is 1."
   @spec new() :: t()
   def new, do: %__MODULE__{}
@@ -197,12 +204,17 @@ defmodule CodingAdventures.BoardVm.Session do
   length is wrong is `{:error, {:malformed_response, reason}}`.
   """
   @spec decode(binary()) :: {:ok, map()} | {:error, term()}
-  def decode(wire) when is_binary(wire) do
+  def decode(wire) when is_binary(wire) and byte_size(wire) <= @max_wire_bytes do
     case Native.decode_response(wire) do
       {:ok, response} -> {:ok, response}
       {:error, reason} -> {:error, {:malformed_response, reason}}
     end
   end
+
+  # Longer than any BVM01 frame can be (the NIF's bound); a transport
+  # configured with a larger max_wire_bytes must not turn a peer's long
+  # frame into a NIF badarg that crashes the board process.
+  def decode(wire) when is_binary(wire), do: {:error, {:malformed_response, :frame_too_large}}
 
   # BVM01's error codes as atoms, so a caller can match
   # `{:error, {:board, %{reason: :handle_not_found}}}` instead of 0x0102.

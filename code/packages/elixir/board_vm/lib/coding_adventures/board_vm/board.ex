@@ -108,14 +108,18 @@ defmodule CodingAdventures.BoardVm.Board do
 
   @doc "Start a board process linked to the caller. See the moduledoc for options."
   def start_link(opts) do
-    {gen_opts, opts} = Keyword.split(opts, [:name])
-    GenServer.start_link(__MODULE__, opts, gen_opts)
+    with :ok <- check_keyword(opts) do
+      {gen_opts, opts} = Keyword.split(opts, [:name])
+      GenServer.start_link(__MODULE__, opts, gen_opts)
+    end
   end
 
   @doc "Start a board process without linking (for IEx and scripts; see \"Linking\")."
   def start(opts) do
-    {gen_opts, opts} = Keyword.split(opts, [:name])
-    GenServer.start(__MODULE__, opts, gen_opts)
+    with :ok <- check_keyword(opts) do
+      {gen_opts, opts} = Keyword.split(opts, [:name])
+      GenServer.start(__MODULE__, opts, gen_opts)
+    end
   end
 
   @doc false
@@ -189,7 +193,8 @@ defmodule CodingAdventures.BoardVm.Board do
   Options as for `run/3`, plus `:program_id` (default 1).
   """
   def load_and_run(board, module, opts \\ []) do
-    with :ok <- check_run_opts(opts, [:program_id | @run_opts]),
+    with :ok <- check_module_size(module),
+         :ok <- check_run_opts(opts, [:program_id | @run_opts]),
          do: call(board, {:load_and_run, module, opts}, opts)
   end
 
@@ -201,8 +206,24 @@ defmodule CodingAdventures.BoardVm.Board do
     time_budget_ms: 0..0xFFFF_FFFF
   ]
 
-  defp check_module(module) when is_binary(module), do: :ok
+  # The NIF takes modules of at most 1 MiB and raises past that; refusing
+  # here keeps a caller's oversized module from crashing the board process
+  # (and, repeated, from exhausting its supervisor). The error names the
+  # size, not the bytes.
+  @max_module_bytes 1_048_576
+
+  defp check_module(module) when is_binary(module) and byte_size(module) <= @max_module_bytes,
+    do: :ok
+
+  defp check_module(module) when is_binary(module),
+    do: {:error, {:bad_option, :module, {:too_large, byte_size(module)}}}
+
   defp check_module(module), do: {:error, {:bad_option, :module, module}}
+
+  # load_and_run reports a non-binary as an invalid program (below), so
+  # only the size is checked in the caller.
+  defp check_module_size(module) when is_binary(module), do: check_module(module)
+  defp check_module_size(_module), do: :ok
 
   defp check_keyword(opts) do
     if Keyword.keyword?(opts), do: :ok, else: {:error, {:bad_option, :opts, opts}}
@@ -256,18 +277,16 @@ defmodule CodingAdventures.BoardVm.Board do
 
   @impl true
   def init(opts) do
-    {transport, transport_opts} = Keyword.fetch!(opts, :transport)
-    timeout = Keyword.get(opts, :response_timeout_ms, @default_timeout)
-    nonce_fun = Keyword.get(opts, :nonce, &default_nonce/0)
-
-    with {:ok, nonce} <- check_nonce(nonce_fun.()),
+    with {:ok, opts} <- check_start_opts(opts),
+         {transport, transport_opts} = opts.transport,
+         {:ok, nonce} <- check_nonce(opts.nonce.()),
          {:ok, link} <- transport.connect(transport_opts),
          state = %{
            transport: transport,
            link: link,
            session: Session.new(),
-           timeout: timeout,
-           min_frame_payload: Keyword.get(opts, :min_frame_payload, @default_min_frame_payload),
+           timeout: opts.response_timeout_ms,
+           min_frame_payload: opts.min_frame_payload,
            hello: nil,
            caps: nil,
            callable: MapSet.new()
@@ -282,6 +301,9 @@ defmodule CodingAdventures.BoardVm.Board do
       {:error, {:bad_option, _, _} = reason} ->
         {:stop, reason}
 
+      {:error, {:unknown_option, _} = reason} ->
+        {:stop, reason}
+
       {:error, reason} ->
         {:stop, {:board_link_failed, reason}}
     end
@@ -289,7 +311,35 @@ defmodule CodingAdventures.BoardVm.Board do
 
   defp reason(code), do: Session.error_reason(code)
 
-  defp default_nonce, do: Bitwise.band(:erlang.unique_integer([:positive]), 0xFFFF_FFFF)
+  @doc false
+  def default_nonce, do: Bitwise.band(:erlang.unique_integer([:positive]), 0xFFFF_FFFF)
+
+  # Start options are checked before connecting, so a typo opens no link
+  # and is not silently ignored: an unknown key is {:unknown_option, key},
+  # a bad value {:bad_option, key, value}.
+  # :transport is required; its nil default is reported as a bad option.
+  @start_defaults %{
+    transport: nil,
+    response_timeout_ms: @default_timeout,
+    nonce: &__MODULE__.default_nonce/0,
+    min_frame_payload: @default_min_frame_payload
+  }
+
+  defp check_start_opts(opts) do
+    with :ok <- check_keyword(opts),
+         :ok <- check_known(opts, Map.keys(@start_defaults)) do
+      opts = Map.merge(@start_defaults, Map.new(opts))
+      Enum.find_value(opts, {:ok, opts}, &bad_start_opt/1)
+    end
+  end
+
+  defp bad_start_opt({:transport, {module, _}}) when is_atom(module) and not is_nil(module),
+    do: nil
+
+  defp bad_start_opt({:response_timeout_ms, t}) when is_integer(t) and t in 1..3_600_000, do: nil
+  defp bad_start_opt({:nonce, f}) when is_function(f, 0), do: nil
+  defp bad_start_opt({:min_frame_payload, n}) when is_integer(n) and n in 0..0xFFFF, do: nil
+  defp bad_start_opt({key, value}), do: {:error, {:bad_option, key, value}}
 
   # Checked before connecting, so a bad nonce function opens no link.
   defp check_nonce(n) when is_integer(n) and n in 0..0xFFFF_FFFF, do: {:ok, n}
@@ -388,8 +438,12 @@ defmodule CodingAdventures.BoardVm.Board do
   # upload (fatal: the link is mid-upload) into a clean local error. It is
   # the board's own check: Rust's validator, against the ids the board
   # advertised and its stack limit.
-  defp check_program(state, module) when is_binary(module),
-    do: Asm.validate(module, state.callable, state.caps.max_stack_values)
+  defp check_program(state, module) when is_binary(module) do
+    case check_module(module) do
+      :ok -> Asm.validate(module, state.callable, state.caps.max_stack_values)
+      {:error, {:bad_option, :module, too_large}} -> {:error, too_large}
+    end
+  end
 
   defp check_program(_state, other), do: {:error, {:not_a_module, other}}
 

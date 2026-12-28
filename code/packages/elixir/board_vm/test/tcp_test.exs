@@ -24,6 +24,24 @@ defmodule CodingAdventures.BoardVm.TcpTest do
     GenServer.stop(board)
   end
 
+  test "options are checked before any socket opens" do
+    for {opts, expected} <- [
+          {[host: "127.0.0.1", port: 1, send_timout_ms: 5], {:unknown_option, :send_timout_ms}},
+          {[host: "127.0.0.1", port: 1, max_wire_bytes: 70_001],
+           {:bad_option, :max_wire_bytes, 70_001}},
+          {[host: "127.0.0.1", port: 1, send_timeout_ms: :infinity],
+           {:bad_option, :send_timeout_ms, :infinity}},
+          {[host: "127.0.0.1", port: 0], {:bad_option, :port, 0}},
+          {[host: "127.0.0.1"], {:bad_option, :port, nil}},
+          {[port: 1], {:bad_option, :host, nil}}
+        ] do
+      assert Tcp.connect(opts) == {:error, expected}, inspect(opts)
+    end
+
+    assert Board.start(transport: {Tcp, host: "127.0.0.1", port: 1, x: 1}) ==
+             {:error, {:unknown_option, :x}}
+  end
+
   test "host may be a charlist or an address tuple" do
     {_server, port} = LoopbackServer.start()
     assert {:ok, link} = Tcp.connect(host: ~c"127.0.0.1", port: port)

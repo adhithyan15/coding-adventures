@@ -3,8 +3,11 @@
 # A cdylib that `:erlang.load_nif/2` loads at run time. It binds the shared
 # Rust Board VM crates — the one implementation of BVM1 bytecode, the BVM01
 # protocol and the VM — through the repository's zero-dependency
-# erl-nif-bridge (no Rustler, no OTP headers). Every dependency is an
-# in-repo path dependency; nothing comes from crates.io.
+# erl-nif-bridge (no Rustler, no OTP headers). Every direct dependency is
+# an in-repo path dependency. Some come from crates.io transitively:
+# board-vm-language-core depends on board-vm-esp-rom, which pulls in
+# serialport and its platform crates (libc, nix, mach2, ...). No NIF here
+# calls them. Cargo.lock pins them, and BUILD builds with --locked.
 [workspace]
 
 [package]

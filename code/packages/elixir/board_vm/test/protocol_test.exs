@@ -163,6 +163,16 @@ defmodule CodingAdventures.BoardVm.ProtocolTest do
       assert Session.check_empty(4) == {:error, {:malformed_response, {:unexpected_payload, 4}}}
     end
 
+    test "a frame longer than any BVM01 frame is malformed, not a NIF badarg" do
+      # A transport configured with a larger frame bound must not let a
+      # peer's long frame crash the board process.
+      assert Session.decode(:binary.copy(<<1>>, 70_001)) ==
+               {:error, {:malformed_response, :frame_too_large}}
+
+      assert {:error, {:malformed_response, _}} = Session.decode(:binary.copy(<<1>>, 70_000))
+      assert Session.max_wire_bytes() == 70_000
+    end
+
     test "a broken frame is a malformed response" do
       {:ok, wire} = Native.encode_frame(0x02, 0x15, 1, "abcd")
       {at, 4} = :binary.match(wire, "abcd")

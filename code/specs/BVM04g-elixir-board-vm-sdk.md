@@ -115,17 +115,21 @@ Its functions are the only way the package reaches Rust:
 | `validate(module, callable_ids, board_max_stack)` | dirty CPU | `parse_module`, `validate`, `collect_required_capabilities` |
 | `decode_module(module)` | dirty CPU | `parse_module`, `decode_next` |
 | `stack_effect(instruction)` | normal | `stack_effect` |
-| `encode_request(next_request_id, request)` | normal | `build_*_wire_frame`; `HostSession::ping_frame` / `reset_vm_frame` + `encode_wire_frame` |
+| `encode_request(next_request_id, request)` | dirty CPU | `build_*_wire_frame`; `HostSession::ping_frame` / `reset_vm_frame` + `encode_wire_frame` |
 | `decode_response(wire)` | normal | `decode_wire_frame` + `decode_frame` (header and payload), then `decode_raw_response` (body) |
 | `encode_frame(flags, message_type, request_id, payload)` | normal | `encode_raw_frame` + `encode_wire_frame` |
 | `sim_new(opts)` | normal | `BoardVmDevice<SimHal, 4096, 32, 8>` + `DeviceStreamEndpoint` |
 | `sim_exchange(sim, bytes)`, `sim_poll(sim, budget)`, `sim_set_input(sim, pin, level)` | dirty CPU | the device, behind a `Mutex` |
-| `panic_probe()`, `sim_poison_probe(sim)` | normal | none: test probes that panic on purpose (§7) |
+| `panic_probe()` | normal | none: a test probe that panics on purpose (§7) |
+| `sim_poison_probe(sim)` | dirty CPU | none: a test probe that panics while holding a board's lock (§7) |
 
-That is 13 functions: six dirty (`assemble`, `validate`, `decode_module`,
-`sim_exchange`, `sim_poll`, `sim_set_input`) and seven normal.
-`sim_set_input` runs on a dirty scheduler because it takes the board's
-lock, which a long `sim_exchange` may hold.
+That is 13 functions: eight dirty (`assemble`, `validate`, `decode_module`,
+`encode_request`, `sim_exchange`, `sim_poll`, `sim_set_input`,
+`sim_poison_probe`) and five normal. `encode_request` is dirty because a
+`PROGRAM_BEGIN` computes a CRC-32 over a module of up to 1 MiB.
+`sim_set_input` and `sim_poison_probe` are dirty because they take the
+board's lock, which a long `sim_exchange` may hold. (Security review,
+2026-12-28: both were first registered normal.)
 
 The probes exist because a panic cannot be injected from outside without
 patching Rust, which CI-S16 rules out. They panic inside the same
@@ -152,11 +156,15 @@ while holding a board's lock, to prove the poisoned-lock path.
    `ERL_NIF_DIRTY_JOB_CPU_BOUND`, so it cannot stall a normal scheduler. The
    rest do a bounded amount of work on at most 70,000 bytes.
 5. **Bounded work per call.** The virtual board refuses a RUN whose
-   `instruction_budget` exceeds `max_instruction_budget` (default 1,000,000).
-   The refusal goes through `board-vm-device`'s own admission hook
-   (`DeviceRequestAdmission::admit_run`), so the device's state is not touched.
-   A background slice is bounded by the device itself. The HAL records at most
-   `max_events` events (default 100,000) and counts the rest as dropped.
+   `instruction_budget` exceeds `max_instruction_budget` (default 1,000,000,
+   at most 100,000,000). The refusal goes through `board-vm-device`'s own
+   admission hook (`DeviceRequestAdmission::admit_run`), so the device's
+   state is not touched. One `sim_exchange` serves at most 32 frames and
+   stops once the RUN budgets it admitted reach `max_instruction_budget`, so
+   it runs fewer than twice that many instructions; the remaining frames
+   wait. A background slice is bounded by the device itself. The HAL records
+   at most `max_events` events (default 100,000, at most 1,000,000) and
+   counts the rest as dropped.
 
 These rules are tested from Elixir (§7), including a fuzzer that sends random
 terms of every shape to every NIF and requires a tagged result or an
