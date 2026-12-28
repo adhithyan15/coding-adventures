@@ -582,6 +582,88 @@ keyword at every position.)
 **Keyword tries.** Building them is priced before lowering, per word and per
 byte, against `max_compile_steps` (`SFX-LIM-004`).
 
+**Singleton sequence views for keyword literals.** A separate compiler slice
+may recognize a choice arm consisting only of one or more `Seq([child])`
+wrappers ending at a nonempty exact `Literal`. It borrows that literal; it does
+not rewrite public IR, concatenate multiple children or erase original nodes or
+source spans. Capture, assertion/context/window, repeat, empty sequence,
+multi-child sequence, class and other node kinds stay opaque. Original empty
+Literal nodes are malformed and cannot be rescued by this view. The existing
+leftmost-first all-literal/no-prefix gate and reverse-window exclusion remain.
+
+Original header, tree, no-shared-subtree, depth, node, policy, unshared size,
+compile-work and program-byte validation runs first. In particular, a smaller
+optimized program cannot admit an original over-depth, malformed or oversized
+arena. The checker still uses `Sharing::Off` and its original `Layout` for
+ambiguity sites and diagnostics. Explicit Off compilation requests a direct
+literal view and preserves its original pricing and program. A normal shared
+compilation may select a private prepaid singleton view after those checks.
+No public capability, frontend rewrite, new executor or SIMD mode is introduced.
+
+The same deterministic borrowed view must feed the three former partition
+gates: construction pricing, shared sizing and emission. Emission may use an
+expanded view only for a trie already selected by sizing; other branches emit
+the original children. Off/check lowering never follows singleton wrappers.
+The helper is iterative, uses checked indices and has an original-node-count
+walk cap. No new recognition map or persistent cache is retained.
+
+The additional logical compile price is explicit and conservative. Let `B` be
+the complete original compile total (lowering work `W`, direct-literal trie
+construction `Told` and scan construction). If no Choice has an immediate
+singleton-Seq arm, keep direct recognition and its original price exactly.
+Otherwise, with `N` original nodes, reserve `A = 4*N` units before two
+allocation-free administrative passes over the arena and its tree edges.
+The first pass computes `r(choice)` as the sum of original `depth(arm)` for
+its immediate singleton-Seq arms and zero elsewhere. Let `R` sum those local
+bounds. Propagate `E` through the original tree: Seq/Choice sum their children's
+values plus local `r`; Capture/Context forward their child's value; Repeat
+multiplies by its maximum copy count, or `min+1` when unbounded; other leaves
+are zero. The completed original work buffer is reused for this propagation;
+no extra vector is allocated and the original depth buffer remains available.
+
+Require `B + A + 2*R + E <= max_compile_steps` before any new wrapper follow.
+The second pass walks the allocation-free view, counts words and bytes and
+computes `Tnew` with the existing construction-cost formula. Direct words are
+retained, so `Tnew >= Told`; checked subtraction gives `delta = Tnew - Told`,
+never a refund of an original charge. Require
+`B + A + 2*R + E + delta <= max_compile_steps` before allocating any expanded
+word/other vector, sort or trie. The two `R` payments cover the estimator and
+one shared sizing pass; `E` covers copied emission views. Every arithmetic
+operation is checked; overflow or excess is global `SFX-LIM-004` with no source
+span before lowering. An opaque singleton arm may still incur conservative
+probe cost. Newly probed shapes can therefore have stricter near-limit compile
+admission; this is not transparent resource equivalence. Direct-only legacy
+pricing stays unchanged.
+
+For the seven-node grouped `a|b` shape with two singleton arm wrappers and two
+outer singleton wrappers, `B=9`, `A=28`, `R=4`, `E=4`, `delta=8`: the price is
+57, with 56 refused. The direct three-node choice keeps its old price 13;
+explicit Off compilation retains the grouped legacy price. These are logical
+model units, not CPU instruction counts or elapsed-time bounds.
+
+Additional retained compiler storage is one private view-mode value in
+`Validated`; borrowed views and price counters are constant-size values.
+Original IR, public source ranges and the frozen runtime workspace header stay
+unchanged. Original ambiguity/policy analysis remains mandatory and never reads
+the optimized program as a substitute for its original unshared Layout. A
+resulting `CheckedPattern` is returned only after that analysis and all ordinary
+checks succeed, following the existing constructor ordering.
+
+Runtime Usage is charged against the actual validated program, as for existing
+trie sharing, and may differ when Switch replaces branches. Workspace is still
+recomputed and compared before allocation; live threads, ordered work/decode,
+end/Match and result limits remain active with typed failures. No receipt
+specialization, cache, decoder/length shortcut or host authority belongs here.
+
+Acceptance extends the existing shared/unshared/oracle comparisons across
+operations, policies and extents with wrapped arms, prefixes/duplicates,
+Unicode/NUL, source spans/captures, opaque nodes, original malformed/depth/node
+refusals and exact/one-under compile prices. Owned work-omission, wrong-order
+and cross-Capture controls must expose broken decisions. Keep linked-snippet
+safety regressions and affected frontend checks. Source, coverage and native
+artifacts require separate qualification; opcode or Usage reductions establish
+no native speedup or release acceptance.
+
 **What makes deduplication exact.** Merging two threads is correct if their
 futures are identical, or if neither has one. A thread's future depends on
 its instruction, the position and, inside an `EqualText`, how far it has
