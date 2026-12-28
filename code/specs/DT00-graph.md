@@ -890,6 +890,10 @@ The Graph class is the root of the DT hierarchy. All specializations build on it
   a component iff they are connected originally and remain connected after every
   single-edge deletion. Include isolates as singletons, loops as non-connecting,
   disconnected graphs, and exact simple-graph edge semantics.
+- biconnected_components: return sorted vertex sets of vertex-biconnected edge
+  blocks. Articulation vertices may appear in multiple blocks; bridges are
+  two-vertex blocks; vertices with no non-loop edges are singleton blocks.
+  Ignore loops for block formation and state that parallel edges are unsupported.
 - has_cycle: triangle → True; path → False; single node → False.
 - shortest_path: unweighted (BFS) and weighted (Dijkstra), including no-path case.
 - minimum_spanning_tree: verify result has exactly V-1 edges, all nodes covered,

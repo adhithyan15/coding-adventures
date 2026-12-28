@@ -11,6 +11,8 @@ All notable changes to this package will be documented in this file.
   Verify existence against bounded edge-sequence and degree/connectivity oracles.
 - Add `two_edge_connected_components(const Graph&)`, returning sorted node
   partitions after all bridges are removed, with isolates and loops covered.
+- Add iterative `biconnected_components(const Graph&)` vertex-block partitioning
+  with an edge stack; articulation vertices may occur in multiple blocks.
 - Add `minimum_spanning_forest`, returning a deterministic minimum forest's
   edges, connected components, and finite total weight. It supports disconnected
   graphs and isolates, ignores loops, accepts negative finite weights, and
