@@ -46,6 +46,49 @@ def encode_workload(document: dict) -> bytes:
     return encoded
 
 
+def _exchange(
+    sink: BinaryIO,
+    sample_peak_kib: Callable[[], int],
+    *,
+    run_workload: Callable[[], dict] | None = None,
+) -> None:
+    """Flush readiness before consuming the single deferred workload."""
+    emit_ready(sample_peak_kib(), sink.write)
+    sink.flush()
+    if run_workload is not None:
+        report = run_workload()
+        report["peak_rss_kib"] = sample_peak_kib()
+        result = encode_workload(report)
+        if sink.write(result) != len(result):
+            raise OSError("incomplete worker measurement write")
+        sink.flush()
+
+
+def _run_worker(
+    *,
+    workload: bool,
+    source: Callable[[], BinaryIO],
+    sink: BinaryIO,
+    sample_peak_kib: Callable[[], int],
+    clock: Callable[[], int],
+    workload_runner: Callable[..., dict] | None,
+) -> None:
+    run_workload: Callable[[], dict] | None = None
+    if workload:
+        from sensor_gap_bench.cli import _read_member
+
+        if workload_runner is None:
+            from sensor_gap_bench.workload import measure_workload
+
+            workload_runner = measure_workload
+        measure = workload_runner
+
+        def run_workload() -> dict:
+            return measure(_read_member(source()), clock=clock)
+
+    _exchange(sink, sample_peak_kib, run_workload=run_workload)
+
+
 def main(
     argv: Sequence[str] = (),
     *,
@@ -59,36 +102,21 @@ def main(
         return 1
 
     import resource
+    from time import monotonic_ns
 
     # Import the native CPU stack before the measured ready event.
     from sensor_gap_bench.panel import _BACKEND
 
     if _BACKEND != "neural-framework/DenseNetwork/matrix/native":
         return 1
-    measure = None
-    if args:
-        from time import monotonic_ns
-
-        from sensor_gap_bench.cli import _read_member
-
-        if workload_runner is None:
-            from sensor_gap_bench.workload import measure_workload
-
-            workload_runner = measure_workload
-        measure = workload_runner
-
-    if sink is None:
-        sink = sys.stdout.buffer
-    emit_ready(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, sink.write)
-    sink.flush()
-    if measure is not None:
-        stream = sys.stdin.buffer if source is None else source
-        report = measure(_read_member(stream), clock=monotonic_ns)
-        report["peak_rss_kib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        result = encode_workload(report)
-        if sink.write(result) != len(result):
-            raise OSError("incomplete worker measurement write")
-        sink.flush()
+    _run_worker(
+        workload=bool(args),
+        source=lambda: sys.stdin.buffer if source is None else source,
+        sink=sys.stdout.buffer if sink is None else sink,
+        sample_peak_kib=lambda: resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+        clock=monotonic_ns,
+        workload_runner=workload_runner,
+    )
     return 0
 
 

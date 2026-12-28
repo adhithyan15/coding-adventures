@@ -36,4 +36,5 @@ fit and restore, first predictions, and 40 paired warm runs each for
 preprocessing, prediction, and end-to-end work. It records median and
 rank 38 of 40, distinct payload sizes, and the observed direct-child RSS.
 Elapsed measurements describe the current Linux host and installed build.
+The measurement commands fail before starting a worker on other hosts.
 [Measurement specification](../../../specs/NN-sensor-gap-cost.md) · [#23807](https://github.com/adhithyan15/coding-adventures/issues/23807)

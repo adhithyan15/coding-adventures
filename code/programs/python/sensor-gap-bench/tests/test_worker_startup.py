@@ -14,6 +14,7 @@ from sensor_gap_bench.worker import READY_BYTES, emit_ready, read_ready, ready_r
 from sensor_gap_bench.worker_host import (
     _launch_linux_worker,
     _parse_linux_rss,
+    _startup_report,
     installed_startup_probe,
     observe_startup,
 )
@@ -125,6 +126,33 @@ def test_budget_and_clock_inputs_validate_before_launch():
     with pytest.raises(ValueError, match="invalid startup clock"):
         observe_startup(worker.launch, clock=lambda: -1)
     assert worker.launches == 0
+
+
+def test_startup_report_uses_host_observation_only_after_worker_exit():
+    worker = ScriptedWorker([ready_record(128), b""])
+
+    def architecture():
+        assert worker.closed == 1
+        return "owned-cpu"
+
+    tick = itertools.count(1)
+    report = _startup_report(
+        worker.launch, clock=lambda: next(tick), architecture=architecture
+    )
+    assert report["peak_rss_bytes"] == 128 * 1024
+    assert report["observed_host"]["architecture"] == "owned-cpu"
+    assert report["observed_host"]["build_identity"] == "unavailable"
+
+    expired = ScriptedWorker(
+        [ready_record(128), b""], status=subprocess.TimeoutExpired("worker", 1)
+    )
+    with pytest.raises(TimeoutError, match="exit deadline"):
+        _startup_report(
+            expired.launch,
+            clock=lambda: next(tick),
+            architecture=lambda: pytest.fail("timed-out worker gave a host report"),
+        )
+    assert expired.closed == 1
 
 
 def test_wire_encoding_and_linux_kernel_units():

@@ -7,7 +7,7 @@ import math
 import pytest
 from test_bootstrap import shuffled
 
-from sensor_gap_bench.measure import GapLane, paired_gap_latency
+from sensor_gap_bench.measure import GapLane, _checked, paired_gap_latency
 
 
 def test_pair_summary_uses_each_lanes_output_and_sorted_rank_38():
@@ -64,3 +64,12 @@ def test_drift_and_invalid_expected_values_produce_no_report():
         paired_gap_latency(
             valid, GapLane(lambda: (math.nan,), (math.nan,)), clock=lambda: 0
         )
+
+
+def test_lane_rejects_batch_larger_than_one_gap_before_work():
+    def unexpected():
+        pytest.fail("lane invoked for multiple gaps")
+
+    run = _checked(GapLane(unexpected, (1.0,)))
+    with pytest.raises(ValueError, match="requires one whole gap"):
+        run(2)

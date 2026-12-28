@@ -8,12 +8,14 @@ import sys
 import time
 from collections import deque
 from contextlib import contextmanager
+from importlib.metadata import PackageNotFoundError
 
 import pytest
 
 from sensor_gap_bench.worker import WORKLOAD_RESULT_BYTES, encode_workload, ready_record
 from sensor_gap_bench.worker_host import (
     _launch_linux_worker,
+    _workload_report,
     installed_workload_probe,
     observe_workload,
 )
@@ -302,6 +304,31 @@ def test_installed_adapter_transfers_input_and_reaps_real_fixed_child():
     assert report["observed_host"]["os"] == "linux"
     assert children[0].returncode == 0
     assert children[0].stdin.closed and children[0].stdout.closed
+
+
+@pytest.mark.parametrize("has_metadata", [True, False])
+def test_workload_report_binds_observed_metadata_after_exchange(has_metadata):
+    wire = _Wire([ready_record(256), encode_workload(_payload()), b""], rss=None)
+
+    def version(distribution):
+        assert distribution == "coding-adventures-sensor-gap-bench"
+        assert wire.trace[-1] == "cleanup"
+        if not has_metadata:
+            raise PackageNotFoundError(distribution)
+        return "0.1.0"
+
+    report = _workload_report(
+        b"owned fixture",
+        wire.launch,
+        clock=_clock(),
+        architecture=lambda: "owned-cpu",
+        installed_version=version,
+    )
+    assert report["fit_ns"] == 100
+    assert report["observed_host"]["architecture"] == "owned-cpu"
+    assert report["observed_host"]["distribution_version"] == (
+        "0.1.0" if has_metadata else "unavailable"
+    )
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux worker kernel RSS")

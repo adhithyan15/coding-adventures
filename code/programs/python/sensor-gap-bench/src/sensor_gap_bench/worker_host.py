@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
-from typing import Protocol
+from typing import BinaryIO, Protocol
 
 from sensor_gap_bench.measure import validate_workload_lanes
 from sensor_gap_bench.worker import (
@@ -151,39 +151,57 @@ def _parse_linux_rss(data: bytes) -> int | None:
     return int(amount)
 
 
+@contextmanager
+def _watch_linux_pipe(
+    stream: BinaryIO,
+    events: int,
+    *,
+    selector_factory: Callable[[], selectors.BaseSelector] = selectors.DefaultSelector,
+    set_blocking: Callable[[int, bool], None] = os.set_blocking,
+) -> Iterator[Callable[[float], bool]]:
+    fd = stream.fileno()
+    set_blocking(fd, False)
+    with selector_factory() as selector:
+        selector.register(fd, events)
+        yield lambda timeout: bool(selector.select(timeout))
+
+
+def _read_linux_status(pid: int, limit: int) -> bytes:
+    with open(f"/proc/{pid}/status", "rb", buffering=0) as src:
+        return src.read(limit)
+
+
 @dataclass(slots=True)
 class _LinuxWorker:
     process: subprocess.Popen[bytes]
-    selector: selectors.BaseSelector
-    fd: int
-    input_selector: selectors.BaseSelector | None = None
+    output: BinaryIO
+    output_ready: Callable[[float], bool]
+    read_status: Callable[[int, int], bytes]
+    input_ready: Callable[[float], bool] | None = None
 
     def receive(self, size: int, timeout_s: float) -> bytes | None:
-        if self.selector.select(timeout_s):
+        if self.output_ready(timeout_s):
             with suppress(BlockingIOError):
-                return os.read(self.fd, size)
+                return self.output.read(size)
         return None
 
     def rss_kib(self) -> int | None:
         # The PID is from this unreaped child, never from command arguments.
         # Request one sentinel byte beyond the bounded kernel status record.
-        with (
-            suppress(FileNotFoundError),
-            open(f"/proc/{self.process.pid}/status", "rb", buffering=0) as src,
-        ):
-            return _parse_linux_rss(src.read(_STATUS_CAP + 1))
+        with suppress(FileNotFoundError):
+            return _parse_linux_rss(self.read_status(self.process.pid, _STATUS_CAP + 1))
         return None
 
     def wait(self, timeout_s: float) -> int:
         return self.process.wait(timeout=timeout_s)
 
     def send(self, data: memoryview, timeout_s: float) -> int | None:
-        stream, selector = self.process.stdin, self.input_selector
-        if stream is None or selector is None:
+        stream, ready = self.process.stdin, self.input_ready
+        if stream is None or ready is None:
             raise RuntimeError("worker input pipe unavailable")
-        if selector.select(timeout_s):
+        if ready(timeout_s):
             with suppress(BlockingIOError):
-                return os.write(stream.fileno(), data)
+                return stream.write(data)
         return None
 
     def close_input(self) -> None:
@@ -196,6 +214,10 @@ def _launch_linux_worker(
     start: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen,
     *,
     workload: bool = False,
+    watch: Callable[
+        [BinaryIO, int], AbstractContextManager[Callable[[float], bool]]
+    ] = _watch_linux_pipe,
+    read_status: Callable[[int, int], bytes] = _read_linux_status,
 ) -> Iterator[_LinuxWorker]:
     executable = sys.executable
     if not os.path.isabs(executable):
@@ -218,20 +240,16 @@ def _launch_linux_worker(
             process.stdin.close()
         if stream is None:
             raise RuntimeError("worker output pipe unavailable")
-        fd = stream.fileno()
-        os.set_blocking(fd, False)
-        with selectors.DefaultSelector() as selector:
-            selector.register(fd, selectors.EVENT_READ)
+        with watch(stream, selectors.EVENT_READ) as output_ready:
             if workload:
                 if process.stdin is None:
                     raise RuntimeError("worker input pipe unavailable")
-                input_fd = process.stdin.fileno()
-                os.set_blocking(input_fd, False)
-                with selectors.DefaultSelector() as input_selector:
-                    input_selector.register(input_fd, selectors.EVENT_WRITE)
-                    yield _LinuxWorker(process, selector, fd, input_selector)
+                with watch(process.stdin, selectors.EVENT_WRITE) as input_ready:
+                    yield _LinuxWorker(
+                        process, stream, output_ready, read_status, input_ready
+                    )
             else:
-                yield _LinuxWorker(process, selector, fd)
+                yield _LinuxWorker(process, stream, output_ready, read_status)
     finally:
         try:
             with suppress(ProcessLookupError):
@@ -500,6 +518,34 @@ def _launch_linux_workload() -> AbstractContextManager[_WorkloadWorker]:
     return _launch_linux_worker(workload=True)
 
 
+def _linux_identity(
+    architecture: str,
+    python_version: tuple[int, ...],
+    *,
+    build_version: str | None = None,
+) -> dict[str, str]:
+    """Project the measured Linux host's already observed identity."""
+    identity = {
+        "os": "linux",
+        "architecture": architecture,
+        "python_version": ".".join(str(part) for part in python_version),
+        "cpu_fallback": "unmeasured",
+    }
+    if build_version is None:
+        identity.update(
+            scope="local OS and interpreter observation",
+            native_backend_import="neural-framework/DenseNetwork/matrix/native",
+            build_identity="unavailable",
+        )
+    else:
+        identity.update(
+            scope="local OS, interpreter, and installed distribution metadata",
+            native_backend="neural-framework/DenseNetwork/matrix/native",
+            distribution_version=build_version,
+        )
+    return identity
+
+
 def installed_workload_probe(
     member: bytes,
     *,
@@ -511,20 +557,31 @@ def installed_workload_probe(
     """Bind the fixed installed launcher and Linux observation at the host edge."""
     if sys.platform != "linux":
         raise ValueError("unsupported workload measurement host")
+    return _workload_report(
+        member,
+        launch,
+        clock=clock,
+        architecture=lambda: os.uname().machine,
+        installed_version=version,
+    )
+
+
+def _workload_report(
+    member: bytes,
+    launch: Callable[[], AbstractContextManager[_WorkloadWorker]],
+    *,
+    clock: Callable[[], int],
+    architecture: Callable[[], str],
+    installed_version: Callable[[str], str],
+) -> dict:
     result = observe_workload(member, launch, clock=clock)
     try:
-        build_version = version("coding-adventures-sensor-gap-bench")
+        build_version = installed_version("coding-adventures-sensor-gap-bench")
     except PackageNotFoundError:
         build_version = "unavailable"
-    result["observed_host"] = {
-        "os": "linux",
-        "architecture": os.uname().machine,
-        "python_version": ".".join(str(part) for part in sys.version_info[:3]),
-        "distribution_version": build_version,
-        "scope": "local OS, interpreter, and installed distribution metadata",
-        "native_backend": "neural-framework/DenseNetwork/matrix/native",
-        "cpu_fallback": "unmeasured",
-    }
+    result["observed_host"] = _linux_identity(
+        architecture(), sys.version_info[:3], build_version=build_version
+    )
     return result
 
 
@@ -536,17 +593,18 @@ def installed_startup_probe(
     """Bind the process, clock and worker observation only on Linux."""
     if sys.platform != "linux":
         raise ValueError("unsupported startup measurement host")
+    return _startup_report(launch, clock=clock, architecture=lambda: os.uname().machine)
+
+
+def _startup_report(
+    launch: Callable[[], AbstractContextManager[_Worker]],
+    *,
+    clock: Callable[[], int],
+    architecture: Callable[[], str],
+) -> dict:
     try:
         result = observe_startup(launch, clock=clock)
     except subprocess.TimeoutExpired as error:
         raise TimeoutError("worker exit deadline expired") from error
-    result["observed_host"] = {
-        "os": "linux",
-        "architecture": os.uname().machine,
-        "python_version": ".".join(str(part) for part in sys.version_info[:3]),
-        "scope": "local OS and interpreter observation",
-        "native_backend_import": "neural-framework/DenseNetwork/matrix/native",
-        "cpu_fallback": "unmeasured",
-        "build_identity": "unavailable",
-    }
+    result["observed_host"] = _linux_identity(architecture(), sys.version_info[:3])
     return result
