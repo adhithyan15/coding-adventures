@@ -126,6 +126,21 @@ export function shellName(name: string): string {
   return shellQuote(characters(name), false, false);
 }
 
+/**
+ * A name on standard output. A terminal would obey whatever is in it, so there
+ * it is quoted, as `ls` quotes it. A pipe or a file gets the name's own bytes,
+ * which is what the next program needs.
+ *
+ * `terminal` is the stream's `isTTY`; `form` is how a terminal is to see it.
+ */
+export function onTerminal(
+  name: string,
+  terminal: boolean | undefined,
+  form: (name: string) => string = shellName,
+): string {
+  return terminal === true ? form(name) : name;
+}
+
 /** `quotef` for a name that is not UTF-8: each byte outside ASCII is escaped. */
 export function quotefBytes(name: Buffer): string {
   const bytes = [...name].map((byte) => {

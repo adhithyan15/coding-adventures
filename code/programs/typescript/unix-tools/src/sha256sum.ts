@@ -58,7 +58,7 @@ import {
   type EntrySource,
 } from "./checksum-check.js";
 import { asByteString, asBytes, readStandardInput, type StdinAnswer, type ToolHost } from "./tool-io.js";
-import { quotef, reason } from "./quote.js";
+import { quotef, reason, onTerminal } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -105,16 +105,22 @@ export function computeSha256(data: Buffer): string {
  * @param filename - The file path.
  * @param binary   - Whether binary mode is active.
  * @param zero     - Whether the line will end with NUL (`-z`).
+ * @param terminal - Whether the line is for a terminal to show. The name is
+ *                   then quoted, `-z` or not, and needs no `\\` mark.
  * @returns The formatted checksum line (without newline).
  */
 export function formatChecksum(
   hash: string,
   filename: string,
   binary: boolean,
-  zero: boolean = false
+  zero: boolean = false,
+  terminal?: boolean
 ): string {
   const separator = binary ? " *" : "  ";
-  const { prefix, name } = zero ? { prefix: "", name: filename } : nameInList(filename);
+  const { prefix, name } =
+    terminal === true || zero
+      ? { prefix: "", name: onTerminal(filename, terminal) }
+      : nameInList(filename);
   return prefix + hash + separator + name;
 }
 
@@ -302,7 +308,8 @@ export function run(host: ToolHost): void {
       }
 
       const hash = computeSha256(data);
-      host.stdout.write(formatChecksum(hash, displayName, binary, zeroTerminated) + lineEnd);
+      const terminal = host.stdout.isTTY;
+      host.stdout.write(formatChecksum(hash, displayName, binary, zeroTerminated, terminal) + lineEnd);
     }
   }
 }

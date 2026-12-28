@@ -3,7 +3,9 @@
  *
  * Messages are always escaped. A listing is escaped where GNU escapes it:
  * `ls` on a terminal, `tar -t`, `xargs -t`, a `diff` header, `wc` for a name
- * holding a newline. Elsewhere it is written as it is, as GNU writes it.
+ * holding a newline. `du`, `realpath`, `grep`, `head`, `tail`, `md5sum` and
+ * `sha256sum` go further than GNU and quote for a terminal too. A pipe always
+ * gets what GNU would write.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -19,7 +21,13 @@ import { run as cat } from "../src/cat.js";
 import { formatDfTable } from "../src/df.js";
 import { run as diff } from "../src/diff.js";
 import { run as env } from "../src/env.js";
+import { run as du } from "../src/du.js";
 import { run as grep } from "../src/grep.js";
+import { run as head } from "../src/head.js";
+import { run as md5sum } from "../src/md5sum.js";
+import { run as realpath } from "../src/realpath.js";
+import { run as sha256sum } from "../src/sha256sum.js";
+import { run as tail } from "../src/tail.js";
 import { run as ls } from "../src/ls.js";
 import { run as mkdir } from "../src/mkdir.js";
 import { run as rm } from "../src/rm.js";
@@ -353,6 +361,67 @@ describe.skipIf(!posix)("listings", () => {
       warn: (message) => void (said += message),
     });
     expect(said).toBe(`/bin/true ${QUOTED} 'a b' a:b\n`);
+  });
+
+  // GNU writes these raw even to a terminal; here only a pipe gets that.
+  describe("for a terminal only", () => {
+    const named = () => `${dir}/names/${HOSTILE}`;
+    const shown = () => `'${dir}/names/a'${QUOTED.slice(3)}`;
+    // The name as it is, and as a terminal sees it, in each tool's output.
+    const both = (run: (host: ToolHost) => unknown, words: () => string[]) => [
+      invoke(run, words(), true).out,
+      invoke(run, words()).out,
+    ];
+
+    it("du", () => {
+      const [tty, pipe] = both(du, () => ["du", "-a", `${dir}/names`]);
+      expect(tty).toContain(`\t${shown()}\n`);
+      expect(pipe).toContain(`\t${named()}\n`);
+    });
+
+    it("realpath, with and without -z", () => {
+      expect(both(realpath, () => ["realpath", "-s", named()])).toEqual([`${shown()}\n`, `${named()}\n`]);
+      expect(both(realpath, () => ["realpath", "-s", "-z", named()])).toEqual([`${shown()}\0`, `${named()}\0`]);
+    });
+
+    it("grep before a match, with -c, -l and -L", () => {
+      const words = (...flags: string[]) => () => ["grep", ...flags, "one", named(), `${dir}/file`];
+      expect(both(grep, words())).toEqual([`${shown()}:one\n`, `${named()}:one\n`]);
+      const [tty, pipe] = both(grep, words("-c"));
+      expect(tty.startsWith(`${shown()}:1\n`)).toBe(true);
+      expect(pipe.startsWith(`${named()}:1\n`)).toBe(true);
+      expect(both(grep, words("-l"))).toEqual([`${shown()}\n`, `${named()}\n`]);
+      expect(both(grep, () => ["grep", "-L", "two", named()])).toEqual([`${shown()}\n`, `${named()}\n`]);
+    });
+
+    it.each([
+      ["head", head],
+      ["tail", tail],
+    ])("%s headers", (tool, run) => {
+      expect(both(run, () => [tool, "-v", named()])).toEqual([
+        `==> ${shown()} <==\none\n`,
+        `==> ${named()} <==\none\n`,
+      ]);
+    });
+
+    it.each([
+      ["md5sum", md5sum, 32],
+      ["sha256sum", sha256sum, 64],
+    ])("%s name column", (tool, run, width) => {
+      const [tty, pipe] = both(run, () => [tool, named()]);
+      expect(tty.slice(width)).toBe(`  ${shown()}\n`);
+      // To a pipe, GNU's own form: a leading backslash, and the newline as \n.
+      expect(pipe[0]).toBe("\\");
+      expect(pipe.slice(width + 1)).toBe(`  ${named().replace("\n", "\\n")}\n`);
+      const [zeroTty, zeroPipe] = both(run, () => [tool, "-z", named()]);
+      expect(zeroTty.slice(width)).toBe(`  ${shown()}\0`);
+      expect(zeroPipe.slice(width)).toBe(`  ${named()}\0`);
+    });
+
+    it("leaves a plain name alone on a terminal", () => {
+      const [tty, pipe] = both(md5sum, () => ["md5sum", `${dir}/file`]);
+      expect(tty).toBe(pipe);
+    });
   });
 
   it("df shows controls in a mount point as ?", () => {

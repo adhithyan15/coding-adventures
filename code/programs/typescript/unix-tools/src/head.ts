@@ -48,7 +48,7 @@ import { fileURLToPath } from "node:url";
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import { asText, readStandardInput, type ToolHost } from "./tool-io.js";
-import { quotef, reason } from "./quote.js";
+import { quotef, reason, onTerminal } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -177,7 +177,7 @@ export function run(host: ToolHost): void {
     // Print header if appropriate.
     if (showHeaders) {
       if (i > 0) host.stdout.write("\n");
-      const label = file === "-" ? "standard input" : file;
+      const label = file === "-" ? "standard input" : onTerminal(file, host.stdout.isTTY);
       host.stdout.write(`==> ${label} <==\n`);
     }
 

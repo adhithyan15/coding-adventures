@@ -342,8 +342,12 @@ A file name may hold escape sequences, newlines or bidirectional controls.
   `cat: 'a'$'\033''b': No such file or directory`.
 - **Listings** follow GNU: `ls` quotes only for a terminal; `tar -t`/`-v`,
   `xargs -t`, `diff` headers, `wc` (names with a newline) and `-v` messages
-  always do; `df` writes `?`. `du`, `realpath`, `grep`, `head`, `tail`,
-  `env` and `printenv` write names as they are.
+  always do; `df` writes `?`. `env` and `printenv` write what they are given.
+- **Terminal only, unlike GNU:** `du`, `realpath`, `grep` (the file name
+  before a match, and `-l`/`-L`), `head` and `tail` (`==> name <==`) and the
+  name column of `md5sum` and `sha256sum` quote names when standard output is
+  a terminal, `-z`/`-0` included. GNU writes them raw there too. A pipe or a
+  file gets exactly the bytes GNU would write.
 - **File contents** are never touched.
 
 Unlike GNU in a UTF-8 locale, the bidirectional controls are escaped too.

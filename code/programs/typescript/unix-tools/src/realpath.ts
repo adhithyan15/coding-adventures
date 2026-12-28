@@ -56,7 +56,7 @@ import {
 } from "./physical-path.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
-import { quotef, reason } from "./quote.js";
+import { quotef, reason, onTerminal } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -212,7 +212,7 @@ export function run(host: ToolHost): void {
         // Otherwise, keep the absolute path.
       }
 
-      host.stdout.write(resolved + delimiter);
+      host.stdout.write(onTerminal(resolved, host.stdout.isTTY) + delimiter);
     } catch (err: unknown) {
       if (!quiet) report(file, err);
       host.exitCode = 1;

@@ -10,6 +10,9 @@
   `-tv` escape them always; `xargs -t` quotes each word; `diff` headers are
   C-quoted; `wc` quotes a name holding a newline; `df` shows controls as `?`.
   Other listings and all file contents are written as they are.
+- Unlike GNU, `du`, `realpath`, `grep` file names, `head`/`tail` headers and
+  the `md5sum`/`sha256sum` name column are quoted when standard output is a
+  terminal. What goes to a pipe or a file is unchanged.
 
 #### Fixed
 

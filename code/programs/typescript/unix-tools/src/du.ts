@@ -45,7 +45,7 @@ import { Parser, isLossy, operands, refuseName } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import { joinPath } from "./physical-path.js";
 import type { ToolHost } from "./tool-io.js";
-import { quoteaf, reason } from "./quote.js";
+import { quoteaf, reason, onTerminal } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -371,7 +371,8 @@ export function run(host: ToolHost): void {
 
     for (const entry of entries) {
       const size = formatDuSize(entry.sizeBytes, opts.humanReadable, opts.si);
-      host.stdout.write(`${size}\t${entry.path}${lineEnd}`);
+      const name = onTerminal(entry.path, host.stdout.isTTY);
+      host.stdout.write(`${size}\t${name}${lineEnd}`);
     }
   }
 

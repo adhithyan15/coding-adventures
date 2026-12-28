@@ -59,7 +59,7 @@ import { fileURLToPath } from "node:url";
 import { Parser, flagValues, givenFlags, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
-import { printable, quotef, reason } from "./quote.js";
+import { printable, quotef, reason, onTerminal } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -331,7 +331,7 @@ export function grepFile(
  * count, and files-with-matches.
  *
  * @param matches   Array of GrepMatch objects.
- * @param filePath  The file path (for multi-file output).
+ * @param filePath  The file's name as it is to be shown (for multi-file output).
  * @param opts      Grep options.
  * @param showFile  Whether to prefix output with the filename.
  * @returns         Array of formatted output lines.
@@ -431,20 +431,25 @@ export function run(host: ToolHost): void {
     const showFile = files.length > 1;
     let anyMatch = false;
 
+    const terminal = host.stdout.isTTY;
+
     for (const filePath of files) {
       const matches = grepFile(filePath, pattern, opts);
+      // A name by itself, and a name in front of the colon of a match.
+      const listed = onTerminal(filePath, terminal);
+      const prefixed = onTerminal(filePath, terminal, quotef);
 
       if (opts.filesWithMatches) {
         if (matches.length > 0) {
-          host.stdout.write(filePath + "\n");
+          host.stdout.write(listed + "\n");
           anyMatch = true;
         }
       } else if (opts.filesWithoutMatch) {
         if (matches.length === 0) {
-          host.stdout.write(filePath + "\n");
+          host.stdout.write(listed + "\n");
         }
       } else {
-        const output = formatMatches(matches, filePath, opts, showFile);
+        const output = formatMatches(matches, prefixed, opts, showFile);
         for (const line of output) {
           host.stdout.write(line + "\n");
         }
