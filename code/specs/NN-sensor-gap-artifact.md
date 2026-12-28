@@ -136,6 +136,48 @@ provenance authority. A sink failure propagates without a retry. This is an
 application-edge composition seam; an approved production authorizer and
 scoped storage capability remain separate work.
 
+## Pre-held-out run snapshot projection
+
+`sensor_gap_comparison.artifact_snapshot.snapshot_export_state` projects an
+already computed, immutable development/validation snapshot into the input
+shape accepted by `export_artifact`. Its keyword-only inputs are:
+
+* `attempts`: a tuple of exactly 18 `UciCandidateAttempt` values, covering
+  arms `real`, `synthetic`, and `mixed`, families `linear` and `tanh4`, and
+  seeds `7`, `17`, and `27` exactly once;
+* `validation_scores`: a tuple of at most 24 `UciScoreRecord` values;
+* `arm_reports`: exactly three `UciArmReport` values in canonical arm order;
+* `development_example`: an explicit `ArtifactDevelopmentExample`;
+* `metadata`: explicit `ArtifactExportMetadata`.
+
+The score tuple is role-screened before reading any other score field. Every
+entry must be the exact score record type and have split `validation`; any
+other split tag is rejected before family, arm, seed, summary, tail, or metric
+fields are inspected. No held-out role is accepted. After that preflight,
+score records must be from the two shared simple controls or the fixed linear
+and tanh4 families, with fixed arm and seed names and 153-row finite,
+nonnegative summary metrics. The fixed attempts and scores must agree on
+successful model arm/family/seed identities. The snapshot function only
+projects bounded records; it does not train, refit, run a model, make a
+prediction, or compute a score.
+
+The strongest simple validation lock and its MAE are built using the existing
+UCI `_pooled`, `_family_eligible`, and `_lock_validation` helpers, preserving
+their three-seed mean, family eligibility, parameter-count, and ASCII tie
+ordering. This API does not implement a second lock rule. The returned
+`ArtifactExportState` contains the original tanh4 attempt and validation
+record objects in canonical arm/seed order, the three original typed scalers,
+the derived `ArtifactBaselineLock`, and the exact caller-supplied example and
+metadata. It does not inspect comparison-report fields, read a loader or
+report example, or use test-role values.
+
+This is a projection of explicitly supplied typed values, not proof that the
+attempts, scalers, scores, baseline lock, example, or provenance metadata came
+from the same run. The caller remains responsible for assembling a coherent
+snapshot and for separately authorizing any artifact export. Owned synthetic
+fixtures are sufficient to test the projection and its no-eligible-family
+fallback.
+
 ## Whole envelope v1
 
 The whole-envelope API is
