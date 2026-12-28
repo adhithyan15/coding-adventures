@@ -723,6 +723,7 @@ members = [
     "mosaic-app-bindings",
     "mosaic-app-conformance",
     "mosaic-app-core",
+    "mosaic-app-core-adapter",
     "mosaic-app-runtime",
     "mosaic-app-wasm",
     "mosaic-analyzer",

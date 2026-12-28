@@ -10831,6 +10831,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic-app-core-adapter"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "mosaic-app-core",
+ "mosaic-app-runtime",
+ "mosaic-app-wasm",
+ "serde_json",
+]
+
+[[package]]
 name = "mosaic-app-runtime"
 version = "0.1.0"
 dependencies = [

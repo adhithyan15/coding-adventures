@@ -1,0 +1,16 @@
+[package]
+name = "mosaic-app-core-adapter"
+version = "0.1.0"
+edition = "2021"
+description = "Runs a Serde-free mosaic-app-core AppCore inside today's Mosaic runtime."
+license = "MIT"
+
+[dependencies]
+mosaic-app-core = { path = "../mosaic-app-core" }
+mosaic-app-runtime = { path = "../mosaic-app-runtime" }
+serde_json = "1"
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+# For the end-to-end test over the real JSON wire.
+mosaic-app-wasm = { path = "../mosaic-app-wasm" }
