@@ -18,3 +18,5 @@ board-vm-ir = { path = "../../../packages/rust/board-vm-ir" }
 board-vm-esp32 = { path = "../../../packages/rust/board-vm-esp32" }
 board-vm-esp32-firmware = { path = "../../../packages/rust/board-vm-esp32-firmware" }
 board-vm-serial = { path = "../../../packages/rust/board-vm-serial" }
+board-vm-pico = { path = "../../../packages/rust/board-vm-pico" }
+board-vm-uno-r4 = { path = "../../../packages/rust/board-vm-uno-r4" }

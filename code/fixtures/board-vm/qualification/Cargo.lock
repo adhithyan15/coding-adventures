@@ -81,6 +81,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-pico"
+version = "0.1.0"
+dependencies = [
+ "board-vm-device",
+ "board-vm-ir",
+ "board-vm-runtime",
+]
+
+[[package]]
 name = "board-vm-protocol"
 version = "0.1.0"
 
@@ -96,9 +105,11 @@ dependencies = [
  "board-vm-host",
  "board-vm-ir",
  "board-vm-loopback",
+ "board-vm-pico",
  "board-vm-protocol",
  "board-vm-runtime",
  "board-vm-serial",
+ "board-vm-uno-r4",
 ]
 
 [[package]]
@@ -123,6 +134,15 @@ version = "0.1.0"
 dependencies = [
  "board-vm-client",
  "board-vm-protocol",
+]
+
+[[package]]
+name = "board-vm-uno-r4"
+version = "0.1.0"
+dependencies = [
+ "board-vm-device",
+ "board-vm-ir",
+ "board-vm-runtime",
 ]
 
 [[package]]

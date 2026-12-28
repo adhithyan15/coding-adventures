@@ -57,8 +57,17 @@ impl<H: BoardHal, const PROGRAM: usize, const STACK: usize, const HANDLES: usize
     FakeBoard<H, PROGRAM, STACK, HANDLES>
 {
     pub fn new(descriptor: DeviceDescriptor<'static>, hal: H, window: usize) -> Self {
+        Self::from_device(BoardVmDevice::new(descriptor, hal), window)
+    }
+
+    /// Preserve the descriptor and limits chosen by a real board adapter.
+    pub fn from_device(
+        device: BoardVmDevice<'static, H, PROGRAM, STACK, HANDLES>,
+        window: usize,
+    ) -> Self {
+        assert!(window > 0);
         Self {
-            device: BoardVmDevice::new(descriptor, hal),
+            device,
             endpoint: DeviceStreamEndpoint::new(MemoryWire::default()),
             window,
             fault: None,
