@@ -95,12 +95,7 @@ fn selectedness_follows_the_standard() {
     );
     assert_eq!(
         sent.entries,
-        entries(&[
-            ("last", "b"),
-            ("one", "a"),
-            ("marked", "b"),
-            ("hlast", "b"),
-        ])
+        entries(&[("last", "b"), ("one", "a"), ("marked", "b"), ("hlast", "b"),])
     );
 }
 
