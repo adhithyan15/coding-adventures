@@ -1,0 +1,21 @@
+[package]
+name = "warrant-machine"
+version = "0.1.0"
+edition = "2021"
+description = "VER04y slice 6b: discharge a `refines` claim between two Warrant machines with hw-proof, and write and check its receipt"
+license = "MIT"
+readme = "README.md"
+
+# VER04y 7.2: this is the one crate that sees both the Warrant front end and the refinement
+# driver. `warrant-bitblast` must not depend on `hw-proof` (VER04w 8.2), and `hw-proof` has no
+# language names, so the glue lives here.
+[dependencies]
+bit-blaster = { path = "../bit-blaster" }
+coding_adventures_sha256 = { path = "../sha256" }
+coding_adventures_warrant_grammar = { path = "../warrant-grammar" }
+hnl-aig = { path = "../hnl-aig" }
+hw-proof = { path = "../hw-proof" }
+warrant-bitblast = { path = "../warrant-bitblast" }
+
+[dev-dependencies]
+cdcl-sat = { path = "../cdcl-sat" }

@@ -17346,6 +17346,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "warrant-machine"
+version = "0.1.0"
+dependencies = [
+ "bit-blaster",
+ "cdcl-sat",
+ "coding_adventures_sha256",
+ "coding_adventures_warrant_grammar",
+ "hnl-aig",
+ "hw-proof",
+ "warrant-bitblast",
+]
+
+[[package]]
 name = "wasi"
 version = "0.11.1+wasi-snapshot-preview1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

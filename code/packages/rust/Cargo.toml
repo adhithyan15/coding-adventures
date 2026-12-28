@@ -894,6 +894,7 @@ members = [
     "ct-compare",
     "test-bootstrap",
     "warrant-bitblast",
+    "warrant-machine",
     "warrant-corpus-gen",
     "warrant-grammar",
     "warrant-ir",

@@ -1,0 +1,56 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/warrant-machine",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "The binary (src/host.rs) reads the .warrant document named on the command line and the .receipt beside it: regular files only, never a symlink, at most 4 MiB."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "*",
+      "justification": "gen replaces exactly <stem>.receipt beside the document, through a temporary file and a rename, and never through a symlink."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "*",
+      "justification": "symlink_metadata on the document and receipt paths, to refuse a symlink; its tests list a temporary directory."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "*",
+      "justification": "Removes the temporary file when a gen cannot rename it into place; its tests remove their temporary directories."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "*",
+      "justification": "gen creates a new temporary file beside the receipt (create_new); its tests create temporary directories."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "*",
+      "justification": "The binary reads its command-line arguments."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "The binary prints the report to standard output and a diagnostic to standard error."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "*",
+      "justification": "Reported by the analyzer for std::process::ExitCode and std::process::id; the program spawns no process."
+    }
+  ],
+  "justification": "The library is pure computation and reaches files only through the DocumentStore trait the binary implements."
+}

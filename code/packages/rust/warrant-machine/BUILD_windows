@@ -1,0 +1,3 @@
+cargo test --locked -p warrant-machine
+cargo test --locked --release -p warrant-machine
+cargo clippy --locked -p warrant-machine --all-targets -- -D warnings
