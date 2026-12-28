@@ -841,3 +841,52 @@ result types, and `array.new_data`/`array.new_elem`/`array.copy`/
 `array.fill`/`array.init_data`/`array.init_elem` — remain open, entirely
 unrelated to canonical equivalence, exactly as this document's own fourth
 slice already scoped them; W34 never claimed either.
+
+## Addendum (2026-12-26): struct opcode numbering corrected to the GC spec
+
+The fourth slice's text-format encoder (`wasm-wast-parser`
+`encode_gc_struct_array_instr`) numbered `struct.get_u` `0xFB 0x05` and
+kept `struct.set` at `0xFB 0x04`, the reverse of the GC proposal's binary
+grammar. It did so on purpose, to keep the `struct.set = 0x04` that
+`wasm-module-encoder` and `wasm-execution` already used for LANG77's cons
+cells, and it argued the swap was safe because these bytes never left the
+repository. That argument was wrong. `lang-aot` emits `.wasm` files for other
+engines to run. When every Wasm module from the `lang_matrix` Wasm column
+was run through Node 22's `WebAssembly.validate`, 36 of 1513 were rejected,
+all with `struct.get_u: ... has non-packed type anyref`, because V8 read each
+emitted `struct.set` as `struct.get_u`. Renumbering that byte to `0x05` made
+every one of them validate.
+
+Every in-repo encoder and decoder agreed with each other, so every in-repo
+round trip passed. This is the failure that the lesson "an encoder and decoder
+written together can share a bug that every round trip hides" describes.
+
+What changed:
+
+| sub | instruction | before | now (spec) |
+|-----|-------------|--------|------------|
+| `0x04` | `struct.get_u` | `struct.set` | `struct.get_u` |
+| `0x05` | `struct.set` | `struct.get_u` | `struct.set` |
+
+- `wasm-module-encoder`: `GcInstruction::StructSet` emits `0xFB 0x05`. A new
+  test, `tests/v8_gc_opcodes.rs`, compares a whole cons-cell module with bytes
+  that Node 22 / V8 12.4 accepts and runs. Its negative control (the same bytes
+  with `0x04`) is recorded as rejected.
+- `wasm-execution`: `decode_function_body` and the `0xFB` handler read `0x04`
+  as `struct.get_u` and `0x05` as `struct.set`.
+- `wasm-validator`: same renumbering. It also now enforces the spec rule that
+  `struct.get_s`/`struct.get_u` require a packed (`i8`/`i16`) field and plain
+  `struct.get` requires a non-packed one. That is the check V8 used to catch
+  the swap, so the in-repo validator now rejects a mis-numbered `struct.set`
+  of a reference field as well.
+- `wasm-wast-parser`: `encode_gc_struct_array_instr` emits the spec's numbers.
+  Its doc comment no longer describes a deliberate deviation.
+- `iir-to-wasm`: no source change (it calls `GcInstruction::StructSet`). Its
+  tests now expect `0xFB 0x05` and check that `0xFB 0x04` is absent.
+
+No other language port encodes GC struct instructions, so none needed this
+change. The rest of the `wasm-wast-parser` `0xFB` table was checked against
+the spec and already matched: arrays `0x06`-`0x13`, `ref.test`/`ref.cast`
+`0x14`-`0x17`, `br_on_cast`/`br_on_cast_fail` `0x18`/`0x19`,
+`any.convert_extern`/`extern.convert_any` `0x1A`/`0x1B` and the `i31`
+instructions `0x1C`-`0x1E`.

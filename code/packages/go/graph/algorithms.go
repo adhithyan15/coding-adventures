@@ -94,6 +94,64 @@ func ConnectedComponents(g *Graph) [][]string {
 	return components
 }
 
+// Bridges returns the undirected edges whose removal increases the number of
+// connected components. The result is ordered lexicographically by Left, then
+// Right, and each edge retains its stored weight. The graph representations
+// store at most one edge per endpoint pair, so parallel edges cannot be
+// distinguished by this query.
+//
+// Tarjan's low-link traversal takes O(V+E) time before deterministic ordering.
+// The package's sorted node and neighbor views and the final bridge ordering
+// add sorting costs. A DFS tree edge (u,v) is a bridge exactly when no
+// descendant of v can reach u or an ancestor of u without using that tree
+// edge. A self-loop is never a tree edge and therefore is never a bridge.
+func Bridges(g *Graph) []WeightedEdge {
+	nodes := g.Nodes()
+	discovery := make(map[string]int, len(nodes))
+	low := make(map[string]int, len(nodes))
+	bridges := make([]WeightedEdge, 0)
+	time := 0
+
+	var visit func(node, parent string)
+	visit = func(node, parent string) {
+		time++
+		discovery[node] = time
+		low[node] = time
+		neighbors, _ := g.Neighbors(node)
+		for _, neighbor := range neighbors {
+			if neighbor == parent {
+				continue
+			}
+			if discovery[neighbor] == 0 {
+				visit(neighbor, node)
+				if low[neighbor] < low[node] {
+					low[node] = low[neighbor]
+				}
+				if low[neighbor] > discovery[node] {
+					weight, _ := g.EdgeWeight(node, neighbor)
+					left, right := canonicalEndpoints(node, neighbor)
+					bridges = append(bridges, WeightedEdge{Left: left, Right: right, Weight: weight})
+				}
+			} else if discovery[neighbor] < low[node] {
+				low[node] = discovery[neighbor]
+			}
+		}
+	}
+
+	for _, node := range nodes {
+		if discovery[node] == 0 {
+			visit(node, "")
+		}
+	}
+	sort.Slice(bridges, func(i, j int) bool {
+		if bridges[i].Left != bridges[j].Left {
+			return bridges[i].Left < bridges[j].Left
+		}
+		return bridges[i].Right < bridges[j].Right
+	})
+	return bridges
+}
+
 func HasCycle(g *Graph) bool {
 	visited := map[string]bool{}
 	var dfs func(node, parent string) bool
