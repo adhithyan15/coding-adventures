@@ -1170,3 +1170,142 @@ _FAMILY_11: Family = (
 )
 
 _FAMILIES["geometry-family-11"] = _FAMILY_11
+
+
+# Family 12 uses broad shoulders that narrow into compact joins. Separate
+# flag, stem, and foot strokes give the 1 a distinct silhouette. The split
+# oval in the 8 keeps a smaller upper bowl and a wider lower bowl.
+_FAMILY_12: Family = (
+    # 0: bowed shoulders with an angled base.
+    (
+        (
+            (13, 3),
+            (9, 4),
+            (6, 7),
+            (6, 12),
+            (7, 17),
+            (10, 20),
+            (14, 19),
+            (17, 16),
+            (18, 11),
+            (17, 6),
+            (15, 4),
+            (13, 3),
+        ),
+    ),
+    # 1: a rising flag, a nearly upright stem and a stepped foot.
+    (
+        ((7, 8), (10, 6), (13, 4)),
+        ((13, 4), (12, 10), (12, 15), (11, 19)),
+        ((7, 19), (11, 19), (16, 18)),
+    ),
+    # 2: a rounded hook and an upturned baseline.
+    (
+        (
+            (6, 7),
+            (9, 4),
+            (13, 3),
+            (16, 5),
+            (17, 8),
+            (15, 11),
+            (10, 15),
+            (7, 18),
+            (8, 19),
+            (13, 19),
+            (18, 17),
+        ),
+    ),
+    # 3: a compact upper shoulder over a broader return.
+    (
+        (
+            (7, 5),
+            (11, 4),
+            (15, 5),
+            (17, 8),
+            (14, 10),
+            (10, 11),
+            (14, 11),
+            (17, 14),
+            (16, 17),
+            (13, 20),
+            (9, 19),
+            (6, 17),
+        ),
+    ),
+    # 4: an open top and a protruding crossbar.
+    (
+        ((9, 4), (8, 7), (6, 11), (6, 13), (13, 13), (18, 12)),
+        ((15, 5), (14, 10), (14, 16), (15, 20)),
+    ),
+    # 5: a flat shoulder, tucked stem and rounded lower bowl.
+    (
+        (
+            (17, 4),
+            (12, 4),
+            (7, 5),
+            (7, 9),
+            (6, 11),
+            (10, 10),
+            (14, 11),
+            (17, 14),
+            (16, 17),
+            (12, 20),
+            (8, 19),
+            (6, 17),
+        ),
+    ),
+    # 6: an upper hook that meets the lower bowl on the left.
+    (
+        (
+            (16, 5),
+            (13, 4),
+            (9, 6),
+            (7, 9),
+            (6, 14),
+            (7, 17),
+            (10, 20),
+            (14, 19),
+            (17, 16),
+            (17, 13),
+            (14, 11),
+            (10, 11),
+            (6, 14),
+        ),
+    ),
+    # 7: a cap bent at the shoulder and a hooked descent.
+    (((6, 5), (11, 5), (17, 4), (18, 5), (15, 9), (12, 14), (11, 19), (9, 20)),),
+    # 8: two unequal loops meet at the narrow waist.
+    (
+        ((11, 11), (8, 9), (8, 6), (11, 4), (15, 5), (16, 8), (14, 10), (11, 11)),
+        (
+            (11, 11),
+            (7, 13),
+            (6, 16),
+            (9, 19),
+            (13, 20),
+            (17, 17),
+            (17, 14),
+            (14, 12),
+            (11, 11),
+        ),
+    ),
+    # 9: a pitched oval and a stem returning under the bowl.
+    (
+        (
+            (17, 9),
+            (15, 5),
+            (11, 3),
+            (7, 5),
+            (6, 8),
+            (8, 11),
+            (11, 12),
+            (14, 11),
+            (17, 9),
+            (17, 14),
+            (15, 18),
+            (12, 20),
+            (9, 19),
+        ),
+    ),
+)
+_FAMILIES["geometry-family-12"] = _FAMILY_12
