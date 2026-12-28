@@ -90,4 +90,7 @@ AUTHORED_GEOMETRY_FAMILY_IDS: tuple[str, ...] = (
 )
 
 
-AUTHORED_DEVELOPMENT_GEOMETRY_FAMILY_IDS: tuple[str, ...] = ("geometry-family-14",)
+AUTHORED_DEVELOPMENT_GEOMETRY_FAMILY_IDS: tuple[str, ...] = (
+    "geometry-family-14",
+    "geometry-family-15",
+)

@@ -75,11 +75,11 @@ All fourteen TRAIN family IDs (`geometry-family-00` through
 `geometry-family-13`) bind to complete, newly authored integer centerline tables
 for labels 0–9. The geometry API returns immutable nested tuples and can return
 a canonical family fingerprint. It emits source geometry only; it does not
-expand styles or add records to the 100-row smoke API. Development family 14
-has a separate authored binding. Families 15–19 remain reserved until their
-full ten-label tables and independent geometry uniqueness checks are present. Distinct family topology is required; simple
-translation, reflection, scaling, or other affine copies do not create a new
-family.
+expand styles or add records to the 100-row smoke API. Development families 14
+and 15 have separate authored bindings. Families 16–19 remain reserved
+until their ten-label tables and geometry uniqueness checks are present.
+Simple translation, reflection, scaling, or other affine copies do not
+create a distinct family.
 
 Family lookup APIs require the canonical family ID length (18 characters)
 before scanning the registry or hashing geometry. A wrong-length built-in
@@ -252,8 +252,8 @@ disjoint from the 7,000 retained TRAIN rasters. Check source distinctness and
 bind this increment separately from the earlier rotation and perspective
 experimental fixtures assigned to development slots 14–16. Those fixtures
 already exposed those development roles. This production increment does not
-establish a fresh blind assessment. Families 15–19 stay reserved, and no
-test geometry or rasters are generated or read.
+establish a fresh blind assessment. Families 15–19 were reserved when this
+first development family was added.
 
 ## Development family 15 geometry
 
