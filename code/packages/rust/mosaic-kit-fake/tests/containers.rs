@@ -11,9 +11,10 @@ use coding_adventures_test_bootstrap::pbt::{check_property, gen_bytes_slice, Pbt
 use coding_adventures_test_bootstrap::Verdict;
 use common::*;
 use mosaic_a11y_check::{check, lines, Problem};
+use mosaic_host_vectors::json::JsonValue;
 use mosaic_host_vectors::parse::parse;
-use mosaic_host_vectors::run::{run, Drivers, RunLimits, Status};
-use mosaic_host_vectors::schema::Profile;
+use mosaic_host_vectors::run::{run, DriveError, Driver, Drivers, Progress, RunLimits, Status};
+use mosaic_host_vectors::schema::{Fixture, Profile, StepOutcome, VectorGrant};
 use mosaic_kit::{
     authored_name, authored_shown, name_slot, shown_from_host, Button, Children, Column,
     ContainerError, Group, Heading, Kit, Name, Origin, Row, Text, CONTAINER_MAX_CHILDREN,
@@ -600,4 +601,79 @@ fn a_bad_container_fixture_is_never_mounted() {
             "{component} {props}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// A hand-built fixture may be as deep as it likes; the parser never saw it
+// ---------------------------------------------------------------------------
+
+/// The props of the outermost of `levels` nested columns, the innermost empty.
+/// Built from the inside out, so building it takes no stack however deep it is.
+fn nested_columns(levels: u32) -> JsonValue {
+    let column =
+        |children| JsonValue::Object(vec![("children".into(), JsonValue::Array(children))]);
+    let mut props = column(Vec::new());
+    for _ in 1..levels {
+        let child = JsonValue::Object(vec![
+            ("component".into(), JsonValue::String("Column".into())),
+            ("props".into(), props),
+        ]);
+        props = column(vec![child]);
+    }
+    props
+}
+
+/// Take a value apart on the heap. The compiler's own drop of a nested value
+/// recurses once per level, so simply dropping a very deep fixture would
+/// overflow the test's stack, whatever the driver did with it. Each value's
+/// children are moved onto a list first, so nothing dropped has any left.
+fn dismantle(value: JsonValue) {
+    let mut pending = vec![value];
+    while let Some(value) = pending.pop() {
+        match value {
+            JsonValue::Array(items) => pending.extend(items),
+            JsonValue::Object(members) => pending.extend(members.into_iter().map(|(_, v)| v)),
+            _ => {}
+        }
+    }
+}
+
+/// Mount `levels` nested columns with both drivers, on the test's own stack.
+fn start_nested(levels: u32) -> [Result<Progress, DriveError>; 2] {
+    let fixture = Fixture::Component {
+        component: "Column".into(),
+        props: nested_columns(levels),
+    };
+    let grant = VectorGrant::default();
+    let mut input = InputDriver::new(Clock::default(), Sink::default());
+    let mut agent = AgentDriver::new(
+        Clock::default(),
+        AgentSink::default(),
+        Still,
+        Audit::default(),
+    );
+    let started = [
+        input.start(&fixture, Profile::Macos, &grant),
+        agent.start(&fixture, Profile::Macos, &grant),
+    ];
+    // Before the caller asserts anything: a failed assertion would otherwise
+    // drop the fixture the ordinary way while unwinding.
+    if let Fixture::Component { props, .. } = fixture {
+        dismantle(props);
+    }
+    started
+}
+
+#[test]
+fn a_fixture_is_driven_up_to_the_depth_cap_and_refused_above_it() {
+    assert_eq!(
+        start_nested(NODE_MAX_LEVELS),
+        [Ok(Progress::Done(StepOutcome::Done)); 2]
+    );
+    assert_eq!(
+        start_nested(NODE_MAX_LEVELS + 1),
+        [Err(DriveError::Failed); 2]
+    );
+    // Far past any stack: the driver stops at the cap instead of going down.
+    assert_eq!(start_nested(100_000), [Err(DriveError::Failed); 2]);
 }

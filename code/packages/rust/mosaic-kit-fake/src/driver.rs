@@ -42,7 +42,7 @@ use mosaic_host_vectors::JsonNumber;
 use mosaic_kit::{
     eligibility, name_from_host, name_slot, shown_from_host, Button, Children, Column,
     DispatchSink, EventName, Group, Heading, HeadingLevel, Ineligible as Ignored, Kit, NoAgent,
-    Origin, Row, ShownText, Text,
+    Origin, Row, ShownText, Text, NODE_MAX_LEVELS,
 };
 use mosaic_semantics::{Checked, Limits, NodeId, Role, SemanticTree, States};
 
@@ -92,7 +92,7 @@ pub(crate) fn mount<C: RecordClock, S>(
     let Fixture::Component { component, props } = fixture else {
         return Err(DriveError::Unsupported);
     };
-    let node = node_from(component, props)?;
+    let node = node_from(component, props, 1)?;
     Mounted::new(tree_tag, Limits::default(), [node], clock, sink).map_err(|_| DriveError::Failed)
 }
 
@@ -180,10 +180,10 @@ fn heading_from(props: &JsonValue) -> Option<Heading> {
 }
 
 /// The `children` of a container fixture: a list of
-/// `{"component": ..., "props": ...}`. The vector parser limits how deep the
-/// JSON goes, which bounds this recursion, and [`Children::new`] applies the
-/// kit's own bounds.
-fn children_from(value: &JsonValue) -> Result<Children<RecordedNode>, DriveError> {
+/// `{"component": ..., "props": ...}`. `level` is the level of the container
+/// that holds them, the fixture's own component being level 1.
+/// [`Children::new`] applies the kit's own bounds.
+fn children_from(value: &JsonValue, level: u32) -> Result<Children<RecordedNode>, DriveError> {
     let JsonValue::Array(items) = value else {
         return Err(DriveError::Failed);
     };
@@ -198,13 +198,17 @@ fn children_from(value: &JsonValue) -> Result<Children<RecordedNode>, DriveError
         if first != "component" || second != "props" {
             return Err(DriveError::Failed);
         }
-        children.push(node_from(component, props)?);
+        children.push(node_from(component, props, level + 1)?);
     }
     Children::new(children).map_err(|_| DriveError::Failed)
 }
 
 /// A `Column`, `Row` or `Group` fixture. Only a group takes a `name`.
-fn container_from(component: &str, props: &JsonValue) -> Result<RecordedNode, DriveError> {
+fn container_from(
+    component: &str,
+    props: &JsonValue,
+    level: u32,
+) -> Result<RecordedNode, DriveError> {
     let JsonValue::Object(members) = props else {
         return Err(DriveError::Failed);
     };
@@ -216,7 +220,7 @@ fn container_from(component: &str, props: &JsonValue) -> Result<RecordedNode, Dr
                 name.replace(cleaned.map_err(|_| DriveError::Failed)?)
                     .is_some()
             }
-            ("children", _) => children.replace(children_from(value)?).is_some(),
+            ("children", _) => children.replace(children_from(value, level)?).is_some(),
             _ => return Err(DriveError::Failed),
         };
         if repeated {
@@ -231,13 +235,24 @@ fn container_from(component: &str, props: &JsonValue) -> Result<RecordedNode, Dr
     })
 }
 
-/// What a component fixture builds.
-fn node_from(component: &str, props: &JsonValue) -> Result<RecordedNode, DriveError> {
+/// What a component fixture builds, at `level` levels down (the fixture's own
+/// component is level 1).
+///
+/// A container recurses into its children, and a [`Fixture`] can be built by
+/// hand with any depth at all: only the vector *parser* limits it. So the level
+/// is checked here, before going further down, against the most levels the kit
+/// accepts ([`NODE_MAX_LEVELS`]). Without this, a deep enough fixture would
+/// overflow the stack and abort the process (CWE-674) before
+/// [`Children::new`] ever got to refuse it.
+fn node_from(component: &str, props: &JsonValue, level: u32) -> Result<RecordedNode, DriveError> {
+    if level > NODE_MAX_LEVELS {
+        return Err(DriveError::Failed);
+    }
     let node = match component {
         "HostButton" => button_from(props).map(|b| RecordingKit.button(b)),
         "Text" => text_from(props).map(|t| RecordingKit.text(t)),
         "Heading" => heading_from(props).map(|h| RecordingKit.heading(h)),
-        "Column" | "Row" | "Group" => return container_from(component, props),
+        "Column" | "Row" | "Group" => return container_from(component, props, level),
         _ => return Err(DriveError::Unsupported),
     };
     node.ok_or(DriveError::Failed)
