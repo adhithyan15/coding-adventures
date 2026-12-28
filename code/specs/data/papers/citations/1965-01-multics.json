@@ -1,0 +1,65 @@
+{
+  "paper": "multics-1965",
+  "title": "Introduction and Overview of the Multics System",
+  "authors": ["F. J. Corbató", "V. A. Vyssotsky"],
+  "venue": "1965 Fall Joint Computer Conference, AFIPS Conference Proceedings 27, part I, pp. 185–196",
+  "doi": "10.1145/1463891.1463912",
+  "source_url": "https://www.multicians.org/fjcc1.html",
+  "format": "Multicians HTML transcription with glossary links, UTF-8, unpaginated",
+  "access": "Publicly readable",
+  "rights": "Redistribution permission unverified. Citation only. No source text in CAS.",
+  "bytes": 60951,
+  "sha256": "70a065c0ca2ed9a2455e182e80ea2eb2d93cf91c5b6fa45fd406ebf6864f9de0",
+  "ranges": "Zero-based [start, end) bytes of the HTML response body, including markup",
+  "claims": [
+    {
+      "id": "m65-utility",
+      "section": "Opening summary, first paragraph",
+      "statement": "The design targets a continuously available computing utility on a GE 645.",
+      "range": [4823, 6195],
+      "span_sha256": "f01acfca57b31cd9140eb0fc44c3bed757066ec1abed548a40486f61b2c0931e"
+    },
+    {
+      "id": "m65-sharing",
+      "section": "System Requirements, fifth consideration, on user-developed facilities",
+      "statement": "Sharing programs and data across a community is a broader goal than sharing processor time.",
+      "range": [18551, 19614],
+      "span_sha256": "e7639479c09298455af5c430b53ac839f61b26261d54da29dfe28982d8205c88"
+    },
+    {
+      "id": "m65-segments",
+      "section": "Design Features Of The Hardware, GE 645 addressing paragraph",
+      "statement": "Programs can name segments while the supervisor manages their pages.",
+      "range": [25568, 27023],
+      "span_sha256": "ccda36faa353501ef63b97f536c2928015dc7cf5b85aaf25d0d3f099ce92735d"
+    },
+    {
+      "id": "m65-one-copy",
+      "section": "Design Features Of The Hardware, reasons for segments, item 4",
+      "statement": "Several users could run one resident copy of a procedure that leaves its code unchanged.",
+      "range": [28624, 29298],
+      "span_sha256": "8b9b26cd266f3f627c913448d3c66fddef2537fe65c53d6c3bc45b7453dd2901"
+    },
+    {
+      "id": "m65-demand",
+      "section": "Design Features Of The Hardware, advantages of pages, item 2",
+      "statement": "A program can run with part of its image resident if the supervisor fetches missing pages and resumes it.",
+      "range": [29720, 30129],
+      "span_sha256": "eb9bc19b2cecab439b0937e50cf82c610554d0ee641fb398a05e7c60c0203fb5"
+    },
+    {
+      "id": "m65-binding",
+      "section": "Design Features Of The Software, linkage conventions, item 1",
+      "statement": "The proposed linkage mechanism resolves a symbolic reference to another segment on demand.",
+      "range": [33466, 33771],
+      "span_sha256": "0ccb9a8f5ec69b2db5a2bcea8750755f549c6e588048e732fc317259f65eb7f5"
+    },
+    {
+      "id": "m65-capacity",
+      "section": "General Considerations, final paragraph",
+      "statement": "The concurrency estimate assumes a workload like Project MAC's and depends on service demand.",
+      "range": [49084, 50885],
+      "span_sha256": "8ad2b2d2c62faec8660201fb85f811e8b61a814c7ba6f707d8d1a7e64a6134ad"
+    }
+  ]
+}
