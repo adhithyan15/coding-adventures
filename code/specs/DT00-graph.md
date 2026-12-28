@@ -379,6 +379,26 @@ API naming may follow each language's style (`addNode`, `AddNode`, `add_node`,
 All algorithms are pure functions — they take a `Graph` as input and return a result.
 They never mutate the graph and never live as methods on the class.
 
+### Go `EulerianTrail(graph) → (List[string], bool)`
+
+For an undirected simple graph, the returned node walk must consume every
+stored edge exactly once. A self-loop contributes two to degree and one
+edge traversal. Isolated vertices do not affect an edge-bearing trail.
+An edge-free graph succeeds with an empty walk; failure returns `false` and
+an empty walk. Success on a nonempty graph returns `E+1` nodes. The necessary
+and sufficient existence conditions are connected non-isolated support and
+zero or two odd-degree vertices. Choose the lexically smallest odd node when
+there are two, otherwise the lexically smallest non-isolated node. At each
+Hierholzer step choose the lexically smallest unused neighbor. Ignore weights
+and properties; never mutate the graph. Sorting edge incidence lists makes
+output independent of insertion order. The implementation uses an iterative
+stack, avoiding recursion depth limits.
+
+Verify existence with an independent degree/support theorem over all `2^15`
+loop-inclusive five-node topologies, and independently validate every
+successful route's exact edge multiset. This finite model is not a proof for
+arbitrary graph sizes.
+
 ### `bfs(graph, start) → List[T]`
 
 **Breadth-First Search** — explore nodes level by level, starting from `start`.
