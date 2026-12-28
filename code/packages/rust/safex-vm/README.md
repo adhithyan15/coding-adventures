@@ -557,3 +557,12 @@ in visit order. Only committed dead states can prune subsequent searches.
 
 The [memo bookkeeping profile](performance/memo-staging-20261227.md) records
 focused repeated measurements, broader diagnostics and accounting comparisons.
+
+The [scalar accounting and receipt investigation](evidence/accounting-receipts-main-v1/REPORT.md)
+retains two separate paired development probes, including complete rows,
+functional observations, exact patches and native-code inspection. Caching
+workspace sizing has mixed results; receipt specialization is promising but
+also shifts timings on reporting-enabled controls and has a slower tiny-input
+case. Both remain
+experimental. No runtime default, required resource accounting or safety check
+was changed by that evidence-only slice.

@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "pinned_base": "49609ddb118dcbf307b43a9433c5b88abe2f2fb7",
+  "outer_archive_sha256": "484a2562ad64d1583e6216c1a70a480bb754f1bf706ec23183d5b12f81733705",
+  "archive_members": 89,
+  "retained_files": [
+    {
+      "path": "REPORT.md",
+      "bytes": 7968,
+      "sha256": "a4d5ce427280601d7fefdc6c30372611c251468a6006223aeb7c901b8ec538ef"
+    },
+    {
+      "path": "BUNDLE-README.md",
+      "bytes": 2216,
+      "sha256": "9ee6008b02aef3ec37a9dfaa4f2364695acede57ea8f3ba9aa4e65c591a6d196"
+    },
+    {
+      "path": "accounting-receipts-20261228-evidence.tar.gz",
+      "bytes": 324172,
+      "sha256": "484a2562ad64d1583e6216c1a70a480bb754f1bf706ec23183d5b12f81733705"
+    },
+    {
+      "path": "accounting-receipts-20261228-evidence.tar.gz.sha256",
+      "bytes": 111,
+      "sha256": "7ee02ba96ec0a39b17615b9f0a12eec4dbab7a7a5654b2eb92569c833b919a37"
+    },
+    {
+      "path": "bundle-files.json",
+      "bytes": 4995,
+      "sha256": "060085d248e0b0652423875e60c74ac6d25aa78ec9cc0f7c2443cdd399c4ef48"
+    }
+  ],
+  "scope": "Inert finite development evidence. No runtime code/default/dependency/capability change; experimental candidates are not recommended for release."
+}
