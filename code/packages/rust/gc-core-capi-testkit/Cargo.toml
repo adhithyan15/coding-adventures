@@ -1,0 +1,7 @@
+[package]
+name = "gc-core-capi-testkit"
+version = "0.1.0"
+edition = "2021"
+description = "Deterministic fault plans for the native GC adapter tests"
+license = "MIT"
+publish = false

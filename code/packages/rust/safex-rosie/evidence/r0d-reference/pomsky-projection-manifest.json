@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "profile": "pomsky-fixed-width-choice-reference-initial",
+  "path": "pomsky-parity.json",
+  "bytes": 267282,
+  "sha256": "12ec71465269abc21de71c77b066b7ba1e5f4e107af0ed61218f8a8e2166153f",
+  "patterns": 21,
+  "scope_cells": 9546,
+  "native_prefix_queries": 0,
+  "originals": {
+    "initial": {
+      "path": "pomsky-initial.json.gz",
+      "compressed_sha256": "d403db4da8d07f27887ee5121561f03ef1e0da5d37ab5fd0166232f7c1def29f",
+      "original_sha256": "c2fcbd02af668decc738229ed22de9f87ea7b1743b29f1c68d8917cc0895a472",
+      "expanded_bytes": 597235
+    },
+    "observed": {
+      "path": "pomsky-observed.json.gz",
+      "compressed_sha256": "2a32d3c056e4e3b243691641e73be7d74813453e93eb799026a824f436a9bb44",
+      "original_sha256": "1a13609980dfb205cba9d584a06f3789f51c2721a06cf164f7b1a94f71c35603",
+      "expanded_bytes": 611225
+    }
+  },
+  "raw_frames": {
+    "path": "pomsky-raw-frames.json.gz",
+    "bytes": 8867,
+    "expanded_bytes": 101784,
+    "sha256": "9c638473b24819d5165f568f859f3ee10cc9b029467037bdcb2b05307067fc5c",
+    "files": 126
+  }
+}

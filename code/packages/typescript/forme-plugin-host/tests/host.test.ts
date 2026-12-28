@@ -722,11 +722,16 @@ describe("plugin host cross-process contract", () => {
         return processFactory(false, launches === 1 ? ["--ignore-init"] : []).launch(request);
       },
     };
+    // The deadline applies to every request on this host, the relaunched
+    // plugin's `announce` and `run` included, so it must fit a fresh Node
+    // child on a loaded runner. At 30 ms the relaunch itself timed out on
+    // `windows-2025`. The file's usual 1000 ms still ends the ignored `init`
+    // quickly.
     const host = await createPluginHost({
       roots: [fixtureRoot],
       grants: { "@example/echo": ["storage:read"] },
       processFactory: factory,
-      requestTimeoutMs: 30,
+      requestTimeoutMs: 1_000,
       disposeGracePeriodMs: 30,
       killGracePeriodMs: 30,
     });

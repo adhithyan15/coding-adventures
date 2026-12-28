@@ -176,8 +176,9 @@ feature: a clear rejection at sign time instead of an opaque `EPERM` at runtime.
 
 Every agent is launched with no network, no filesystem, no subprocess
 execution, no FFI or dynamic loading, and no environment inheritance, except
-what S-I6 grants explicitly. The deny-all does **not** cover randomness or the
-clock: every agent has both, whatever its manifest says (S-P1a).
+what S-I6 grants explicitly. The deny-all does **not** cover randomness, the
+clock or threads: every agent has all three, whatever its manifest says
+(S-P1a).
 
 The design makes this cheap: because capabilities are exercised by asking the
 broker, the sandbox never has to express "allow reading this path" in OS terms.
@@ -503,8 +504,8 @@ anywhere without these preconditions.
 ### S-I6 — capabilities are brokered by default; direct grants are opt-in and bounded
 
 A declared capability defaults to **brokered**: denied at the OS level,
-available only by asking. (`rand` and `time` are the recorded exception: they
-are **ambient**, S-P1a.) A capability may be promoted to a **direct grant**
+available only by asking. (`rand`, `time` and `thread` are the recorded
+exception: they are **ambient**, S-P1a.) A capability may be promoted to a **direct grant**
 only where the OS can enforce it narrowly and a measurement justifies it —
 brokering per-read over a large data directory is the motivating case.
 
@@ -936,7 +937,7 @@ rounded up.
 |---|---|---|---|
 | **OpenBSD** | `pledge`, `unveil`, `fd_inheritance` | none | 5.9 / 6.4 |
 | **FreeBSD** | Capsicum `capability_mode`, `cap_rights`, `fd_rights`; jail `rctl`, `vnet_firewall` | none | **11+** |
-| **Linux** | `seccomp` (process, brokered resolver; clock and entropy are ambient, S-P1a), `landlock.path_beneath`, `fd_table` | none | 3.5 seccomp; Landlock ABI-negotiated |
+| **Linux** | `seccomp` (process, brokered resolver; clock, entropy and threads are ambient, S-P1a), `landlock.path_beneath`, `fd_table` | none | 3.5 seccomp; Landlock ABI-negotiated |
 | **Linux, privileged mode only** | `mount_namespace`, `cgroup_bpf.sock_addr` | `CAP_BPF`/`CAP_NET_ADMIN`, cgroup delegation | — |
 | **macOS** | `seatbelt.profile`, `posix_spawn.file_actions`, env allowlist | none | 10.5+ |
 | **Windows** | AppContainer ACL and network capability, `restricted_token`, `job_object`, `process_mitigation.dll_policy`, `handle_inheritance` | none for AppContainer | 8+ |
@@ -1021,19 +1022,20 @@ CAPABILITIES`, `EOPNOTSUPP` from `landlock_create_ruleset`, and `EINVAL` from
 `seccomp` are launch failures under S-P3, never warnings. An unchecked return
 leaves the process entirely unsandboxed while the plan reports success.
 
-### S-P1a — randomness and the clock are ambient in the base sandbox
+### S-P1a — randomness, the clock and threads are ambient in the base sandbox
 
-**Recorded exception (#22161).** `rand:read`, `time:read` and `time:sleep` are
-not enforced per capability. They are lowered to `ambient` on every platform,
-Portable included, under the primitives `<os>.base.ambient_entropy` and
-`<os>.base.ambient_clock`. Every agent has them, with or without the
-capability:
+**Recorded exception (#22161, #22549).** `rand:read`, `time:read`,
+`time:sleep`, `thread:spawn` and `thread:message` are not enforced per
+capability. They are lowered to `ambient` on every platform, Portable
+included, under the primitives `<os>.base.ambient_entropy`,
+`<os>.base.ambient_clock` and `<os>.base.ambient_threads`. Every agent has
+them, with or without the capability:
 
 | Platform | What the base grants every agent |
 |---|---|
-| Linux | seccomp allows `getrandom`, `clock_gettime`, `clock_getres`, `gettimeofday`, `nanosleep`, `clock_nanosleep`; Landlock grants read of `/dev/urandom` |
-| macOS | Seatbelt allows reading `/dev/urandom` and `/dev/random`; it does not mediate the clock or `getentropy` |
-| Windows, FreeBSD, OpenBSD | AppContainer, Capsicum capability mode and `pledge("stdio")` all leave randomness and the clock available |
+| Linux | seccomp allows `getrandom`, `clock_gettime`, `clock_getres`, `gettimeofday`, `nanosleep`, `clock_nanosleep`, `clone` with `CLONE_THREAD` and `futex` (`clone3` answers `ENOSYS`, so libc falls back to `clone`); Landlock grants read of `/dev/urandom` |
+| macOS | Seatbelt allows reading `/dev/urandom` and `/dev/random`; it does not mediate the clock, `getentropy` or thread creation |
+| Windows, FreeBSD, OpenBSD | AppContainer (and a job that limits processes, not threads), Capsicum capability mode and `pledge("stdio")` all leave randomness, the clock and threads available |
 
 An earlier draft of the lowering labelled these `brokered` ("the broker serves
 entropy", "the broker answers them"). That was false: no applier denied them,
@@ -1049,25 +1051,35 @@ so no broker was ever in the path.
   CPU instructions such as `rdtsc` and `rdrand` are outside any syscall
   filter.
 
-**What the label means.** A manifest that declares `rand:read` or `time:*`
-is accurate, and it launches: `launch_preconditions` accepts an `ambient`
+- Rust std and most language runtimes create threads, so withholding thread
+  creation from agents that declare none is not practical. No primitive could
+  scope a thread to a declared role either: a role is a name inside the
+  agent's own address space.
+
+Threads were first lowered to `unsupported`. Since the Linux base allowed
+`clone(CLONE_THREAD)` to every agent regardless, that refused only the
+manifest that *declared* a thread role, and left one that declared none no
+more confined (#22549).
+
+**What the label means.** A manifest that declares `rand:read`, `time:*` or
+`thread:*` is accurate, and it launches: `launch_preconditions` accepts an `ambient`
 rule. The rule restricts nothing and grants nothing the agent did not already
 have. A summary counts it in `ambient_rules`, never as brokered or native
 enforcement.
 
-**The D21 consequence.** D21 gives `rand` and `time` capabilities so that a
+**The D21 consequence.** D21 gives `rand`, `time` and `thread` capabilities so that a
 simulated host can control every source of nondeterminism. The kernel sandbox
-does not deliver that. **The absence of a `rand` or `time` capability does not
-make an agent deterministic or replayable**, and no consumer may infer it from
+does not deliver that. **The absence of a `rand`, `time` or `thread`
+capability does not make an agent deterministic, replayable or
+single-threaded**, and no consumer may infer it from
 a manifest or from a sandbox plan. If determinism is ever required it needs a
 separate mechanism: for example, code reaching clocks and entropy only through
 its generated capability interface, with brokered implementations behind it
 (#22142), backed by build-time checks against direct use.
 
-The same caution applies to scheduling: the Linux base allows
-`clone(CLONE_THREAD)` to every agent. `thread:*` is still `unsupported`, so a
-manifest that *declares* a thread role cannot launch, but an agent that
-declares none is not thereby single-threaded.
+`ambient` here describes the D18S agent sandbox only. A stricter boundary may
+still enforce one of these classes: the VER08b runtime gate denies `clone`
+unless a thread role is declared and its caller accepts the coarse mapping.
 
 **The rule that keeps this honest.** A capability class other than `fs` may be
 labelled `brokered` only if the base filter gives every agent no syscall and no
@@ -1075,8 +1087,11 @@ file path that performs it. `fs` is the exception: the base already lets every
 agent read the runtime library trees and a few fixed device files
 (`LIBRARY_DIRECTORIES` and `BASE_FILES` on Linux), so an `fs:read` grant inside
 those paths adds nothing beyond the base. On Linux and macOS a test pins the
-base grants of entropy and clock to the classes labelled `ambient`. The
-Windows applier has no such test yet.
+base grants to the classes labelled `ambient` (Linux: entropy, clock and
+threads, by running the seccomp program; macOS: by reading the profile). For
+Windows, FreeBSD and OpenBSD a test pins the modelled `BasePolicy` primitive
+list and the labels, and on Windows that the applier accepts an ambient rule;
+none of those tests observes what the OS itself permits.
 
 ### S-P2 — advisory coverage is not a grant
 
@@ -1234,6 +1249,8 @@ through S-I3 before two weeks are spent on Windows.
      - `rand` and `time` grants are `ambient`: the base grants them to every
        agent, so no rule restricts them (S-P1a, #22161). P2.1 first labelled
        them brokered, which no applier made true.
+     - `thread` grants are `ambient` for the same reason (S-P1a, #22549).
+       They were first `unsupported`, while the Linux base allowed threads.
    - What stays `Direct` is exact-path filesystem rules: Landlock, Seatbelt
      literals, AppContainer ACLs, Capsicum and unveil. The Linux applier must
      probe the Landlock ABI and refuse the launch when the kernel cannot
@@ -1590,6 +1607,13 @@ through S-I3 before two weeks are spent on Windows.
          host's hello and its Ready (issue 22138).
      - Length bounds already exist on every frame and field, and are
        unchanged.
+     - The request budget does not bound the CPU a host can cost: heartbeats
+       are not requests, and a refusal is still a decryption and an
+       encryption. Since issue 22506 every frame is also charged to a frame
+       budget (256 at once, 128 a second), and the host's pump waits, rather
+       than refusing, until it has a token. D18R (**Frame budget**) describes
+       it. It supersedes the 64-records-per-`refresh` bound above, which went
+       when the pump took over from `refresh`.
    - **P2.6c, beneath-resolution (S-K5).** It lives in
      `chief-of-staff-broker-roots`. No brokered `fs:*` operation exists
      yet; when one does, it must go through this crate.
@@ -2207,6 +2231,51 @@ through S-I3 before two weeks are spent on Windows.
         holds the supervisor: another host's requests and heartbeats are
         served meanwhile (tested with a dispatcher that blocks until
         released).
+
+        **Tool deadlines (#22545).** A tool handler is synchronous and
+        cannot be stopped from outside, so a hung one used to hold its
+        host's dispatch worker for ever. The daemon, the application
+        boundary that may own threads, enforces each tool's timeout:
+        - **Deadline.** Every model-tool call, smart-home and agent tools
+          alike, carries `deadline_at = requested_at + timeout_seconds *
+          1000` (saturating, Unix ms). A definition with no
+          `timeout_seconds` gets 60 s, which is above every timeout declared
+          by a tool the daemon offers (the longest is `net.fetch`'s 45 s).
+          Handlers see it as `ToolExecutionContext::deadline_at`, and
+          `net.fetch` takes the earlier of it and its own 45 s (D18V V-R5).
+        - **Bounded pool.** The call runs on one of a fixed number of tool
+          workers, shared by all hosts: `[data_plane] tool_workers`, 16 by
+          default, 1 to 256. The dispatch worker waits for it no longer than
+          the timeout.
+        - **Abandoned results.** A call still running at its deadline is
+          answered `ToolTimeout` (`details.reason = "deadline_exceeded"`).
+          The handler keeps running and what it returns is dropped, never
+          delivered. Its worker rejoins the pool when it returns.
+        - **Refusal when full.** With every worker busy, a new call is
+          refused at once and never run: `ToolConflict`
+          (`details.reason = "tool_workers_busy"`), the kind already used
+          when a bounded resource such as the lease table is full. Not
+          `ToolTimeout`, which would leave open whether the call happened.
+          Nothing is queued and no thread is added.
+        - **Panics.** A handler that panics gives the host an internal
+          failure for that call, and the worker survives. (The host is no
+          longer ended for it: the panic is no longer on its dispatch
+          worker.)
+
+        **Residuals, recorded.**
+        - `ToolTimeout` does not mean nothing happened. A call with side
+          effects may complete after it, and records its handler writes
+          itself (the smart-home authorization audit) then show the late
+          outcome.
+        - `CancellationToken` is a plain copied flag that nothing outside
+          the handler can set, so a timed-out handler is not asked to stop.
+        - The system DNS lookup in `net.fetch` cannot be interrupted. The
+          caller gets its answer on time, but a hung resolver keeps one tool
+          worker occupied until the operating system gives up.
+        - The pool has no per-host share. One host whose calls hang can fill
+          it, after which every host's tool calls are refused until a
+          handler returns. The same holds for handlers queued on one lock,
+          such as the smart-home controller's.
 7. **macOS Seatbelt** (Tier A). macOS has none of the three things the
    Linux applier (steps 4 and 5) is built on:
    - there is no `execveat`, so every exec is by path;

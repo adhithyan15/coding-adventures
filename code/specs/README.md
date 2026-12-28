@@ -104,7 +104,7 @@ Specs are numbered **top-down** — from the user-facing language down to silico
 | [VOS10](VOS10-scheduler-contract.md) | Scheduler contract and its policy and safety obligations |
 | [VOS12](VOS12-thread-table-contract.md) | T = 2 thread-table interface contract; semantic model laws are separate from implementation evidence |
 | [VOS20](VOS20-thread-lifecycle-profile.md) | Accepted T = 2 reduced model and feasibility decision; kernel, implementation, spine, and shipped configuration remain incomplete |
-| [VOS backlog](VOS-BACKLOG.md) | VOS delivery order and discovered work |
+| [VOS epic](https://github.com/adhithyan15/coding-adventures/issues/23434) | VOS delivery order and discovered work (GitHub Issues; [delivery rules](VOS-BACKLOG.md)) |
 
 ## Composable print stack
 

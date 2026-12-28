@@ -1,5 +1,37 @@
 # Changelog — `cdcl-sat`
 
+## Unreleased
+
+### Fixed (independent soundness review, round 1)
+
+- `tests/lrat.rs`: sabotage case (a) (a corrupted hint) no longer claims a
+  semantic check it cannot make (only hints change, so its "implied" oracle was
+  vacuous); the oracle is kept where lemma literals are damaged (case b).
+  The positive corpus now asserts the producer writes the empty clause once
+  and last, so `lrat-check`'s rule that nothing may follow it is covered.
+
+### Added
+
+- **LRAT certificates (VER11 section 8, slice 1 of #22225).**
+  `Solver::enable_lrat` records an in-memory `LratProof` (no file I/O, like
+  `DratProof`): for each learned clause, the ids of the clauses conflict
+  analysis used (conflict clause, reasons of resolved and minimised-away
+  literals, level-0 units), sorted into trail order, plus deletion lines for
+  database reduction. Level-0 units are not stored clauses, so a unit lemma is
+  derived on first use. `LratProof::to_lrat_text` numbers the formula's
+  clauses by `add_clause` call order (the DIMACS numbering, tautologies and
+  satisfied clauses included) and the lemmas after them.
+  `Solver::from_cnf_with_certificates` turns on DRAT and LRAT together.
+  Recording is passive: the search, and so the DRAT proof, is byte-identical
+  with it on or off (tested).
+- `ClauseId`, `LratProof`, `LratStep` exports.
+- Tests (`tests/lrat.rs`): every UNSAT formula of the corpus is accepted by
+  both `drat-check` and `lrat-check`; numbering edge cases; sabotaged hints,
+  clauses and deletions are rejected (accepted-but-damaged proofs are
+  confirmed sound by brute force); real proofs do not certify satisfiable
+  weakenings.
+- Dev-dependency on `lrat-check` (never a runtime dependency).
+
 ## 0.3.2 — 2026-11-09
 
 ### Fixed

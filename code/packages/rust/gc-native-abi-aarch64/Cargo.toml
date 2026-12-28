@@ -1,0 +1,9 @@
+[package]
+name = "gc-native-abi-aarch64"
+version = "0.1.0"
+edition = "2021"
+description = "Register capture and frame decoding for AArch64 native GC"
+license = "MIT"
+
+[dependencies]
+gc-native-contracts = { path = "../gc-native-contracts" }
