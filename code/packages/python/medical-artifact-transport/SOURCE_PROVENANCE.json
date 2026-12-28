@@ -1,0 +1,25 @@
+{
+  "origin": "User requested disk-independent interfaces and future object-store streaming",
+  "source_sha256": "8c77124cd22fcfab9c1532290c130c3d861e83ed40cf01c5b23cea23b5c21c47",
+  "portable_tests": {
+    "site_free": true,
+    "count": 5,
+    "line_and_branch_coverage": 100
+  },
+  "retained_expert_stream_control": {
+    "status": "passed",
+    "scope": "retained accepted expert weights/manifest streamed through scoped chunk interface and bounded NumPy-byte decoder; no cloud SDK/network or new model inference",
+    "transport_source_sha256": "8c77124cd22fcfab9c1532290c130c3d861e83ed40cf01c5b23cea23b5c21c47",
+    "weights_sha256": "9b80505ca176c2994d883641b5ac6988eb7d57a5e0194b0bbcaae6ab5600f202",
+    "manifest_sha256": "3ef706fa50ecb97b1a555ecac6b47713932aba2ef9613a0361899992a6c48be0",
+    "parameter_count": 38910,
+    "chunk_bytes": 8192,
+    "closed_read_contexts": 2,
+    "native_paths_in_transport": false,
+    "new_training_or_TEST": false,
+    "model_promoted": false,
+    "object_store_backend_implemented": false,
+    "codec_scope": "explicit separately qualified numerical application; no model-loader authority in transport core"
+  },
+  "limits": "No S3 SDK/network service implemented; actual retained model bytes were supplied through an explicit remote-like memory provider. No new model inference/training/TEST or performance claim."
+}

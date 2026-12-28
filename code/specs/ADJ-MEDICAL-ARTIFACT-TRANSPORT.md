@@ -7,10 +7,11 @@ checkpoint parts. It does not implement a cloud SDK or choose a native backend.
 
 ## Consumer interfaces
 
-- `Reader.chunks(part)` returns nonempty bytes chunks for exactly one granted
+- `Reader.open(part)` scopes an iterator of nonempty bytes chunks for exactly one granted
   immutable part, identified by logical name, SHA256 and declared byte length.
 - `Publisher.stage(artifact, expected_version)` opens an unpublished transaction
-  on an already scoped logical destination. The returned context supports
+  on an already scoped logical destination. Reader and staging contexts release
+  their resources even on integrity or transfer failure. The returned context supports
   `write(part_name, chunk)` and `commit() -> Snapshot`.
 - A snapshot combines the exact immutable artifact descriptor with an opaque
   publication version. Publication must compare-and-swap the expected version;
