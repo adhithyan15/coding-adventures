@@ -1119,7 +1119,7 @@ is what the code does.
 | `tcb.bitblast.encoding-correct` | the AIG and Tseitin encoding preserves meaning | existing, open; **here narrowed** by the differential of VER04w 13 |
 | `tcb.hw-proof.control-faithful` | the control uses the real pipeline | existing |
 | `tcb.warrant.lowering-agrees` | the lowering of this document (aggregates, wiring, `DomainBackend`) computes what the evaluator computes | **proposed** (agreement argument of VER04w 8.3, extended to aggregates by the differential of section 14) |
-| `gate.isa-model.warrant-matches-rust` | the Warrant ISA machine equals the Rust `ingot4_isa` model on the lock-step corpus | **proposed** |
+| `gate.isa-model.warrant-matches-rust` | the Warrant ISA machine equals the Rust `ingot4_isa` model on the lock-step corpus | tested (`warrant-machine/tests/ingot4.rs`, 11.4) |
 | `gate.isa-model.matches-oracles` | the ISA model agrees with `intel4004-simulator` and `intel4004-gatelevel` | existing |
 
 **`gate.isa-model.rust-not-warrant` (VER18:1329) is not retired by this
@@ -1343,8 +1343,9 @@ and calling the shared helpers above:
     else if hi(cur(s, e)) == bits<4>(8)
       then extract<3,0>(add5(s.acc, reg_read(s.r0, ..., s.r15, lo(cur(s, e))), s.cy))
     else s.acc
-  model u_phase(s: UState, e: UIn) -> Bool = (not s.phase) and (not s.halted) and two_byte(e.rom)
-  model u_ir(s: UState, e: UIn) -> Bits<8> = if (not s.phase) and two_byte(e.rom) then e.rom else s.ir
+  model fetch_only(s: UState, e: UIn) -> Bool = not s.phase and two_byte(e.rom)
+  model u_phase(s: UState, e: UIn) -> Bool = if s.halted then s.phase else fetch_only(s, e)
+  model u_ir(s: UState, e: UIn) -> Bits<8> = if not s.halted and fetch_only(s, e) then e.rom else s.ir
   -- ... one model per field; u_step assembles UState(...)
 
   model uarch_init(s: UState) -> Bool = uarch_abs(s) == isa_reset() and (not s.phase)
@@ -1429,6 +1430,46 @@ plants today. The wiring check also refuses `s.e0` read twice (W0816).
 **The label** is that of 7.5 with the `shared` suffix: the claim covers sequencing,
 latching and stack rotation; the semantics of `add5`, `reg_read`, `hi`, `lo` rest on
 the lock-step test (tested), and the `out` is the micro-architecture's own.
+
+### 11.4 As built (slice 7)
+
+The document is `code/specs/hardware/ingot4-isa.warrant`; its receipt is
+`code/specs/hardware/ingot4-isa.receipt`, written by `warrant-machine gen` and re-derived by
+`warrant-machine check` (in `warrant-machine`'s BUILD) and by
+`warrant-machine/tests/ingot4.rs`. The four rows `step/inv/base`, `step/inv/step`,
+`step/init` and `step/refine` are `checked` under the default budgets of section 9 (the
+`refine` miter has 5,676 AND nodes of 8,192; `gen` takes about 1 s in a release build).
+
+Where this differs from the sketch above:
+
+1. **Shared text.** The label names nine models: `add5`, `carry_bit`, `hi`, `jcn_any`,
+   `jcn_taken`, `lo`, `reg_read`, `sub5`, `two_byte`. Their meaning rests on the lock-step
+   test (tested), not on the claim.
+2. **A halted micro-architecture holds `phase` and `ir`**, as PF46d section 5 says; the
+   sketch cleared `phase` and could load `ir`. The snippet of 11.3 is updated.
+3. **The tests live in `warrant-machine`**, with `ingot4-isa` as a development dependency,
+   not in `ingot4-proofs`.
+4. **The lazy construction of controls** that note 5 of 7.5 asked for before Ingot-4 was not
+   needed at these sizes and is not built.
+
+**Lowering depth**, measured as the least `max_depth` at which each model lowers (limit 64,
+bound of slice 7: 48):
+
+| model | ISA | micro-architecture |
+|---|---|---|
+| `pc` | 17 | 17 |
+| `acc` | 29 | 29 |
+| `cy` | 26 | 26 |
+| `r0` to `r15`, each | 10 | 11 |
+| the three stack slots, each | 8 | 8 |
+| `sp` | 9 | 9 |
+| `halted` | 4 | 6 |
+| `phase`, `ir` | none | 12, 13 |
+| **the whole `step`** | **32** | **32** |
+
+**Lock-step** (tested): all 256 first bytes, second bytes `00`, `FF` and `5A`, both `TEST`
+values, over every `sp` (3 included), halted or not, three classes of `acc`, both `CY` and
+six `pc` edges, plus 20,000 seeded random cases. The two models agree on all of them.
 
 ## 12. Scope boundaries: VER29, #20812, VER18, VER33b
 
@@ -1541,8 +1582,8 @@ What remains open, for the slices and not for the owner:
 2. **Shared-model detection** (7.5, `shared=`) is by the call graph of the two
    `step` models; whether `ext`, `done`, `obs` and `abs` helpers count is slice 6b's
    to decide, and the safe default is that they do not.
-3. **The lowering depth of the Ingot-4 `step`** is estimated, not measured
-   (section 9); slice 7's acceptance measures it, and a miss reopens decision 16.
+3. ~~The lowering depth of the Ingot-4 `step` is estimated, not measured.~~ Measured in
+   slice 7: 32 of 64 for both `step`s (11.4). Decision 16 stands.
 
 ## 16. Amendments to other specifications
 
