@@ -329,6 +329,40 @@ fn an_ill_typed_aggregate_tree_is_w0812() {
     }
 }
 
+/// The remaining refusals: each tree is one the checker would not produce, reached
+/// through the twin-document route, and each names what is wrong.
+#[test]
+fn further_aggregate_refusals_are_w0812() {
+    let with = |body: &str| {
+        doc(&[
+            "record P(x: Bits<4>, y: Bool)",
+            "record N(n: Nat)",
+            &format!("model f(a: Bits<9>, b: Bool) -> Bool = {body}"),
+        ])
+    };
+    let twin = with("b");
+    for (body, word) in [
+        ("N(a).n == N(a).n", "Nat"),
+        ("concat(a, a) == a", "concat"),
+        ("bits<w>(0) == a", "literal"),
+        ("P<4>(a, b).y", "static"),
+        ("shl(a, 1u8) == shl(a, b)", "shift count"),
+        ("m.n", "qualified"),
+        ("b.y<4>", "qualified"),
+    ] {
+        let e = with_checked(&twin, |_, checked| {
+            with_parsed(&with(body), |file| {
+                let mut be = AigBackend::new(1 << 16);
+                let args = [be.input(9), be.input(1)];
+                lower(&mut be, file, checked, "f", &args, LowerLimits::default())
+                    .expect_err(body)
+            })
+        });
+        assert_eq!(e.code, BlastCode::W0812, "{body}: {e}");
+        assert!(e.to_string().contains(word), "{body}: {e}");
+    }
+}
+
 // =================================================================== budgets ====
 
 const REC: &str = "record P(a: Bits<16>, b: Bits<16>, c: Bits<16>)";

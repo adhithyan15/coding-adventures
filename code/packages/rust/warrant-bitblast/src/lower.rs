@@ -254,10 +254,7 @@ pub fn lower<'a, B: Backend>(
     let out = lower_flat(b, file, checked, model, args, limits)?;
     match <[B::V; 1]>::try_from(out) {
         Ok([only]) => Ok(only),
-        Err(_) => Err(BlastError::bad_arguments(
-            model,
-            "the result has more than one leaf; use lower_flat",
-        )),
+        Err(_) => Err(BlastError::bad_arguments(model, "the result has more than one leaf; use lower_flat")),
     }
 }
 
@@ -290,22 +287,12 @@ pub fn lower_flat<'a, B: Backend>(
     let sig = signature(&mut types, checked, decl)?;
     let leaves = sig.input_leaves(model)?;
     if args.len() != leaves.len() {
-        return Err(BlastError::bad_arguments(
-            model,
-            format!("expected {} arguments, got {}", leaves.len(), args.len()),
-        ));
+        return Err(BlastError::bad_arguments(model, format!("expected {} arguments, got {}", leaves.len(), args.len())));
     }
     for (value, leaf) in args.iter().zip(&leaves) {
         if b.width(value) != leaf.width {
-            return Err(BlastError::bad_arguments(
-                model,
-                format!(
-                    "argument `{}` has width {}, the leaf has {} bits",
-                    leaf.name,
-                    b.width(value),
-                    leaf.width
-                ),
-            ));
+            let got = b.width(value);
+            return Err(BlastError::bad_arguments(model, format!("argument `{}` has width {got}, the leaf has {} bits", leaf.name, leaf.width)));
         }
     }
     let mut env = HashMap::new();
@@ -327,21 +314,10 @@ pub fn lower_flat<'a, B: Backend>(
         depth: 0,
         stack: vec![decl.name],
     };
-    let body = decl
-        .body
-        .as_ref()
-        .ok_or_else(|| BlastError::unknown_model(model))?;
+    let body = decl.body.as_ref().ok_or_else(|| BlastError::unknown_model(model))?;
     let out = lowerer.expr(body, &env)?;
     if out.ty != sig.result {
-        return Err(BlastError::ill_typed(
-            model,
-            format!(
-                "the body has type {}, the model declares {}",
-                out.ty.name(),
-                sig.result.name()
-            ),
-            (0, 0),
-        ));
+        return Err(BlastError::ill_typed(model, format!("the body has type {}, the model declares {}", out.ty.name(), sig.result.name()), (0, 0)));
     }
     let mut flat = Vec::new();
     flatten(&out.v, &mut flat);
@@ -536,60 +512,31 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
     ) -> Result<Typed<B::V>, BlastError> {
         match e {
             Expression::Grouped { inner, .. } => self.expr(inner, env),
-            Expression::Literal {
-                lit: Literal::Bool(v),
-                ..
-            } => Ok(Typed::leaf(self.b.constant(1, u32::from(*v)), Ty::Bool)),
-            Expression::Literal { .. } => {
-                Err(self.not_blastable("an integer or byte literal outside a static position", span))
-            }
-            Expression::Reference {
-                name, widths, args, ..
-            } => self.reference(&name.segments, widths, args.as_deref(), env, span),
-            Expression::Unary {
-                op: UnaryOp::Not,
-                operand,
-                ..
-            } => {
+            Expression::Literal { lit: Literal::Bool(v), .. } => Ok(Typed::leaf(self.b.constant(1, u32::from(*v)), Ty::Bool)),
+            Expression::Literal { .. } => Err(self.not_blastable("an integer or byte literal outside a static position", span)),
+            Expression::Reference { name, widths, args, .. } => self.reference(&name.segments, widths, args.as_deref(), env, span),
+            Expression::Unary { op: UnaryOp::Not, operand, .. } => {
                 let a = self.expr(operand, env)?;
                 let a = self.need_bool(&a, "not", span)?;
                 Ok(Typed::leaf(self.b.not(&a), Ty::Bool))
             }
-            Expression::Unary {
-                op: UnaryOp::Neg, ..
-            } => Err(self.not_blastable("negation", span)),
-            Expression::Binary {
-                op: BinaryOp::Mul, ..
-            } => {
+            Expression::Unary { op: UnaryOp::Neg, .. } => Err(self.not_blastable("negation", span)),
+            Expression::Binary { op: BinaryOp::Mul, .. } => {
                 // Named before either operand is lowered, so the message says why.
                 Err(self.not_blastable("multiplication", span))
             }
-            Expression::Binary {
-                op, left, right, ..
-            } => {
+            Expression::Binary { op, left, right, .. } => {
                 let l = self.expr(left, env)?;
                 let r = self.expr(right, env)?;
                 self.binary(*op, l, r, span)
             }
-            Expression::Conditional {
-                condition,
-                then_branch,
-                else_branch,
-                ..
-            } => {
+            Expression::Conditional { condition, then_branch, else_branch, .. } => {
                 let c = self.expr(condition, env)?;
                 let c = self.need_bool(&c, "if", span)?;
                 let t = self.expr(then_branch, env)?;
                 let f = self.expr(else_branch, env)?;
                 if t.ty != f.ty {
-                    return Err(self.ill_typed(
-                        format!(
-                            "the arms of `if` have types {} and {}",
-                            t.ty.name(),
-                            f.ty.name()
-                        ),
-                        span,
-                    ));
+                    return Err(self.ill_typed(format!("the arms of `if` have types {} and {}", t.ty.name(), f.ty.name()), span));
                 }
                 let v = self.mux_leaves(&c, &t.v, &f.v, span)?;
                 Ok(Typed { v, ty: t.ty })
@@ -740,14 +687,7 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
             (Ty::Bits(a), Val::Leaf(x), Ty::Bits(b), Val::Leaf(y)) if a == b => {
                 Ok((*a, x.clone(), y.clone()))
             }
-            _ => Err(self.ill_typed(
-                format!(
-                    "`{what}` needs two Bits of one width, found {} and {}",
-                    l.ty.name(),
-                    r.ty.name()
-                ),
-                span,
-            )),
+            _ => Err(self.ill_typed(format!("`{what}` needs two Bits of one width, found {} and {}", l.ty.name(), r.ty.name()), span)),
         }
     }
 
@@ -772,14 +712,7 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
             BinaryOp::Eq | BinaryOp::NotEq => {
                 // `Bool == Bool` is XNOR, which is `eq` on 1-bit values.
                 if l.ty != r.ty {
-                    return Err(self.ill_typed(
-                        format!(
-                            "`==` needs one type, found {} and {}",
-                            l.ty.name(),
-                            r.ty.name()
-                        ),
-                        span,
-                    ));
+                    return Err(self.ill_typed(format!("`==` needs one type, found {} and {}", l.ty.name(), r.ty.name()), span));
                 }
                 let eq = op == BinaryOp::Eq;
                 match (&l.v, &r.v) {
@@ -849,10 +782,7 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
             // A bare name is a binder (a parameter); a name with static arguments but
             // no call is nothing the fragment has.
             if !widths.is_empty() {
-                return Err(self.not_blastable(
-                    format!("`{name}` with static arguments and no call"),
-                    span,
-                ));
+                return Err(self.not_blastable(format!("`{name}` with static arguments and no call"), span));
             }
             return env
                 .get(name)
@@ -896,14 +826,7 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
         for (arg, (field, want)) in args.iter().zip(&a.fields) {
             let value = self.expr(arg, env)?;
             if value.ty != *want {
-                return Err(self.ill_typed(
-                    format!(
-                        "field `{field}` of `{name}` has type {}, given {}",
-                        want.name(),
-                        value.ty.name()
-                    ),
-                    span,
-                ));
+                return Err(self.ill_typed(format!("field `{field}` of `{name}` has type {}, given {}", want.name(), value.ty.name()), span));
             }
             children.push(value.v);
         }
@@ -930,10 +853,7 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
         let (a, i) = self.position(&base.ty, key, span)?;
         let mismatch = a.fields.get(i).is_none_or(|(_, ty)| *ty != value.ty);
         if mismatch {
-            return Err(self.ill_typed(
-                format!("`set` given {} for a field of another type", value.ty.name()),
-                span,
-            ));
+            return Err(self.ill_typed(format!("`set` given {} for a field of another type", value.ty.name()), span));
         }
         let Val::Agg(children) = &base.v else {
             return Err(self.ill_typed("a value that does not match its type", span));
@@ -1057,10 +977,7 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
     ) -> Result<(u32, B::V), BlastError> {
         match (&a.ty, &a.v) {
             (Ty::Bits(n), Val::Leaf(v)) => Ok((*n, v.clone())),
-            _ => Err(self.ill_typed(
-                format!("`{name}` needs a Bits operand, found {}", a.ty.name()),
-                span,
-            )),
+            _ => Err(self.ill_typed(format!("`{name}` needs a Bits operand, found {}", a.ty.name()), span)),
         }
     }
 
