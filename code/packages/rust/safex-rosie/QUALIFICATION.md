@@ -51,13 +51,25 @@ Scoped monkey-patch policy passed with zero findings; no allowlist grew.
 
 A fresh instrumented run at `0c379496dd34909ce282399fba41a73469bedc5e` passed
 9 unit and 2 integration tests. LLVM coverage for `src/lib.rs` reports 348/356
-lines (97.75%), 353/376 regions (93.88%) and 25/28 functions (89.29%). Private
+lines (97.75%), 353/376 regions (93.88%) and 25/28 functions (89.29%). This is
+LLVM's reported file-summary metric. Counting unique numeric source rows in the
+annotated report instead gives 341/346 (98.55%): ten parent-function/closure
+line overlaps explain the difference (+7 covered and +10 total occurrences).
+The committed raw final export/report and source-region reconciliation make
+both measures independently inspectable. Private
 `cfg(test)` fault logic is included; generated tables, dependencies and the
 separate test module/integration files are excluded. This is not branch coverage
 or a pure-production-build metric. Source/binary/compiler identities, exact
 commands, full summary and compressed annotated lines are retained in
 `evidence/r0a-coverage/`; native binaries/profiles remain local. The finishing
 documentation commit does not change those compiled source files.
+
+A reporting-only follow-up retained the actual final LLVM export, report and
+profile/tool hashes. The earlier generic scratch export belonged to the first
+run; the final raw export was initially used in memory rather than saved. The
+rerun used the frozen profile and hash-verified binaries and exactly reproduced
+the committed LLVM summary, with no builds or test execution. See the coverage
+directory's README for the metric distinction and reproduction procedure.
 
 Allocations in shared parsing/token/tree handling are not a
 recoverable-OOM guarantee. Finite tests and fault controls do not prove provider

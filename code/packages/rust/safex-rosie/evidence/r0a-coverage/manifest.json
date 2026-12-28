@@ -98,7 +98,78 @@
     {
       "path": "lib-lines.txt.gz",
       "sha256": "b11a673c81f67fdaf955fa5fee608818d665b0c3e221601474cd1bfcd21ee5ce"
+    },
+    {
+      "path": "final-export-summary.json",
+      "sha256": "3b5ebc96d2f0e8bc1cc2758d27733a9e61e2f62fe36994aa032249fef47f3a26"
+    },
+    {
+      "path": "final-report.txt",
+      "sha256": "e459500010e167c9a0e02b4d49de5040a78ba0ffc58c67cd905f4c9a4e3a849c"
+    },
+    {
+      "path": "final-source-regions.json.gz",
+      "sha256": "e26cbe623ffde62aa4d8bf412daa1adc1a02d6b6b1629439bdcda38ed196a446"
+    },
+    {
+      "path": "reconciliation.json",
+      "sha256": "53e8403ad5fcedbf38055d815f45c3617c12136e6a04c69bbe5258210c2229e5"
+    },
+    {
+      "path": "reconcile.py",
+      "sha256": "feff10ef03f56030b5c0eaf636f5c773cf4431a2eba9c4b160388560211c4a9e"
+    },
+    {
+      "path": "README.md",
+      "sha256": "352dc95e157a9d563a29708accd599840051d1c6bf8580b2ecc1df8187783c02"
     }
   ],
-  "uncompressed_report_sha256": "f9004225c4afaeb64f02221efcb28b6b7fb2f398fdd783ab98a96fe4eafe0716"
+  "uncompressed_report_sha256": "f9004225c4afaeb64f02221efcb28b6b7fb2f398fdd783ab98a96fe4eafe0716",
+  "final_export_verification": {
+    "profile": {
+      "path": "/workspace/safex-work/rosie-syntax-coverage/final.profdata",
+      "sha256": "2c064c22a43ba38fa9a64d9e4a0e4018ec8d5c5f5348b314eddb5743ecd75b90"
+    },
+    "tool": {
+      "path": "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+      "sha256": "2ae5513ef078b9f600ca1f7746e8e83569b2a80aadf270beef1a04b62798a946",
+      "version": "LLVM (http://llvm.org/):\n  LLVM version 23.1.5-rust-1.100.0-stable\n  Optimized build.\n"
+    },
+    "full_export_local": {
+      "path": "/workspace/safex-work/rosie-syntax-coverage/final-export-full.json",
+      "sha256": "1237865fead9a1667c640c81cbed5e7725e803b15f776a6f1608a1e76f74094b"
+    },
+    "commands": {
+      "final-export-summary.json": [
+        "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+        "export",
+        "--summary-only",
+        "/workspace/safex-work/target-rosie-syntax/debug/build/safex-rosie/b95f1ed25e0e6be6/out/grammar-b95f1ed25e0e6be6",
+        "-object",
+        "/workspace/safex-work/target-rosie-syntax/debug/build/safex-rosie/c4ccc33d112ffd8d/out/safex_rosie-c4ccc33d112ffd8d",
+        "-instr-profile=/workspace/safex-work/rosie-syntax-coverage/final.profdata",
+        "/workspace/coding-adventures/.codex/worktrees/safex-rosie-syntax/code/packages/rust/safex-rosie/src/lib.rs"
+      ],
+      "final-export-full.json": [
+        "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+        "export",
+        "/workspace/safex-work/target-rosie-syntax/debug/build/safex-rosie/b95f1ed25e0e6be6/out/grammar-b95f1ed25e0e6be6",
+        "-object",
+        "/workspace/safex-work/target-rosie-syntax/debug/build/safex-rosie/c4ccc33d112ffd8d/out/safex_rosie-c4ccc33d112ffd8d",
+        "-instr-profile=/workspace/safex-work/rosie-syntax-coverage/final.profdata",
+        "/workspace/coding-adventures/.codex/worktrees/safex-rosie-syntax/code/packages/rust/safex-rosie/src/lib.rs"
+      ],
+      "final-report.txt": [
+        "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+        "report",
+        "/workspace/safex-work/target-rosie-syntax/debug/build/safex-rosie/b95f1ed25e0e6be6/out/grammar-b95f1ed25e0e6be6",
+        "-object",
+        "/workspace/safex-work/target-rosie-syntax/debug/build/safex-rosie/c4ccc33d112ffd8d/out/safex_rosie-c4ccc33d112ffd8d",
+        "-instr-profile=/workspace/safex-work/rosie-syntax-coverage/final.profdata",
+        "/workspace/coding-adventures/.codex/worktrees/safex-rosie-syntax/code/packages/rust/safex-rosie/src/lib.rs"
+      ]
+    },
+    "method": "Reporting-only rerun of llvm-cov export/report; source and binaries verified against existing hashes. No builds or tests. Source-only function selection and pure reconciliation retained.",
+    "counts": "LLVM group-line sum 348/356; annotated source-line union 341/346. Ten parent/closure line overlaps explain +7 covered and +10 total."
+  }
 }
