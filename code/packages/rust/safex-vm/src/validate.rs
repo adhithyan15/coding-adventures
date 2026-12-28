@@ -747,8 +747,9 @@ mod tests {
     use super::*;
     use crate::ir::{Extent, Ir};
 
-    /// Independent small prices: leaf work is scalar count plus one, each
-    /// sequence/choice adds one, and only two or more *direct* literal arms
+    /// Independent small prices: literal work is scalar count plus one, a
+    /// set pays one, each sequence/choice adds one, and only two or more direct
+    /// literal arms
     /// add the legacy byte/count trie fee. Opaque arms still cost ordinary
     /// lowering work but cannot turn their children into keyword words.
     #[test]
@@ -758,7 +759,7 @@ mod tests {
             (&["é", "😀"], 0, 17),
             (&["a", "a"], 0, 13),
             (&["a"], 0, 3),
-            (&["a", "b"], 1, 15),
+            (&["a", "b"], 1, 14),
             (&["b"], 2, 6),
             (&[], 2, 4),
         ];
