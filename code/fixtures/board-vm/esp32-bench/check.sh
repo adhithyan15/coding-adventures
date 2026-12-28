@@ -18,6 +18,7 @@ here=$(cd "$(dirname "$0")" && pwd)
   cargo run --locked -q -- emit target/bvm-emit
   python3 ../test_core.py target/bvm-emit
   python3 ../test_compare_interp.py
+  python3 ../interp/micropython/test_workloads.py
   python3 ../test_publish_copy.py
 )
 # The firmware crate is no_std; only the release profile aborts on panic as the

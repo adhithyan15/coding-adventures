@@ -20,6 +20,7 @@ for the protocol and why it is built this way.
 | `workloads/*.py` | each workload as `workload_bytecode`, `workload_native`, `workload_viper` |
 | `workloads/main_template.py` | the board's `main.py`: sets the BVM20 clock, then `serve()` |
 | `test_workloads.py` | runs all nine variants under CPython against `oracle.py` (`python3 test_workloads.py`) |
+| `disassemble.py` | lists the bytecode MicroPython's compiler makes of each `workload_bytecode` |
 
 ## Running it
 
@@ -65,6 +66,21 @@ a smaller GC heap (12,800 bytes, because the bench's 528-event trace buffer
 takes 6.3 KB). The interpreter's configuration (EXTRA_FEATURES level,
 computed goto, the Thumb emitter for `@native` and `@viper`) is as on the
 other boards.
+
+### The bytecode each workload runs
+
+```sh
+make -C "$BVM_MPY_DIR/mpy-cross"
+python3 disassemble.py "$BVM_MPY_DIR" toggle
+```
+
+This compiles `workload_bytecode` alone with the tree's `mpy-cross` and
+prints `tools/mpy-tool.py -d`'s listing of it. It is how the paper counts the
+instructions each interpreter runs per pin write: 17 bytecodes in
+MicroPython's `toggle` loop, against 14 BVM1 instructions in Board VM's. The
+compiler turns `for n in range(500, 0, -1)` into an inline counter, so the
+loop has no iterator calls. `native` and `viper` functions compile to machine
+code and have no bytecode to list. Nothing here touches a board.
 
 ## Notes
 

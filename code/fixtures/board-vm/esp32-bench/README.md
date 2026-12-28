@@ -209,12 +209,18 @@ unattended.
 
 * ESP32: nothing to do.
 * Pico: if it runs other firmware, hold BOOTSEL while plugging it in.
-* Uno R4 WiFi: the first flash depends on what the board runs now. If its
-  firmware drives the RA4M1's own USB (it then shows up as `2341:006d`, not
-  as the bridge), hold RESET while plugging the board in, so the RA4M1 stays
-  in its bootloader and the bridge owns the connector. Asking such firmware
-  for the bootloader with a 1200-baud touch can leave macOS with a disabled
-  port until the board is replugged.
+* Uno R4 WiFi: the first flash depends on what the board runs now. If it
+  shows up as the bridge (`2341:1002`), `flash.sh` works as is. If its
+  sketch drives the RA4M1's own USB (it shows up as `2341:006d`), the sketch
+  owns the connector and the bridge is not there to flash through. Holding
+  RESET hands the connector to the bridge only while the button is held:
+  on release the bootloader waits about half a second and starts the
+  sketch again. A 1200-baud touch resets the RA4M1, but on our Mac the host
+  then never saw the bridge. Run `boards/uno_r4/first_flash.sh <image-dir>`,
+  then hold RESET, plug the board in and release RESET: the script catches
+  the RA4M1 over SWD inside that half-second, holds it in its bootloader and
+  flashes the bench image (on our board after 16 attempts). The bench does
+  not use native USB, so from then on the bridge keeps the connector.
 
 ### How the Uno R4 is reflashed
 
