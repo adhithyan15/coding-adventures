@@ -165,6 +165,17 @@ describe("entryProblems", () => {
     ["a static conversion field", `class A { static valueOf = () => run(); }\n${GUARD}`],
     ["a disposer called on load", `using x = run;\n${GUARD}`],
     ["an async disposer called on load", `await using x = run;\n${GUARD}`],
+    // The guard's arguments are syntax, not names: a string is not one.
+    ["a string in place of import.meta.url", 'runAsTool("import.meta.url", run);\n'],
+    ["a string in place of run", 'runAsTool(import.meta.url, "run");\n'],
+    ["a string posing as import.meta", 'runAsTool("import.meta".url, run);\n'],
+    ["a member of a string posing as import.meta", `const a = "import.meta".url;\n${GUARD}`],
+    // A wrapper around a function does not stop a helper calling it.
+    ["a parenthesised arrow as a method", `const m = new Set([{ next: (() => run()) }]);\n${GUARD}`],
+    ["a cast arrow as a method", `const a = fileURLToPath({ codePointAt: (() => run()) as never });\n${GUARD}`],
+    ["a conditional arrow as a method", `const m = new Set([{ next: flag ? () => run() : 0 }]);\n${GUARD}`],
+    ["a satisfies arrow as a method", `const m = new Set([{ next: (() => run()) satisfies unknown }]);\n${GUARD}`],
+    ["a wrapped function expression as a method", `const m = new Set([{ next: (function () { run(); }) }]);\n${GUARD}`],
   ])("rejects %s", (_, body) => {
     expect(entryProblems(HEAD + body)).not.toEqual([]);
   });

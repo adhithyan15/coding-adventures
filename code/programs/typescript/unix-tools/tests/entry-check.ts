@@ -92,14 +92,29 @@ export function entryProblems(text: string): string[] {
    * parser has already turned `p\u0061th` into `path` in an identifier's
    * `text`, and in a quoted member name's. A dotted chain is read the same
    * way, link by link; anything else is left as written, and matches nothing.
+   * A string is unquoted only where it names a member or a declaration:
+   * elsewhere `"run"` is a value, not the function `run`.
    */
   const spelled = (node: ts.Node): string => {
-    if (ts.isIdentifier(node) || ts.isStringLiteral(node)) return node.text;
+    if (ts.isIdentifier(node)) return node.text;
+    if (ts.isStringLiteral(node) && (node.parent as { name?: ts.Node }).name === node) {
+      return node.text;
+    }
     if (ts.isPropertyAccessExpression(node) && !node.questionDotToken) {
       return `${spelled(node.expression)}.${node.name.text}`;
     }
     return node.getText(source);
   };
+
+  /**
+   * Whether a function is written anywhere in an expression. Parentheses, a
+   * cast, `satisfies` or a conditional hand on the function they wrap, so
+   * looking only at the outermost node would miss it.
+   */
+  const holdsFunction = (node: ts.Node): boolean =>
+    ts.isArrowFunction(node) ||
+    ts.isFunctionExpression(node) ||
+    (ts.forEachChild(node, (child) => holdsFunction(child) || undefined) ?? false);
 
   /**
    * Whether a member is one an allowed helper may run. A helper only computes
@@ -130,7 +145,7 @@ export function entryProblems(text: string): string[] {
     }
     if (ts.isMethodDeclaration(node)) return true;
     const value = ts.isShorthandPropertyAssignment(node) ? undefined : node.initializer;
-    return !!value && (ts.isArrowFunction(value) || ts.isFunctionExpression(value));
+    return !!value && holdsFunction(value);
   };
 
   /** What runs while `node` is evaluated; function bodies wait to be called. */
@@ -161,7 +176,7 @@ export function entryProblems(text: string): string[] {
       else return node.arguments?.forEach(onLoad);
     }
     if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
-      if (spelled(node) !== "import.meta.url") report(node, "reads a member on load");
+      if (node.getText(source) !== "import.meta.url") report(node, "reads a member on load");
       return;
     }
     if (ts.isObjectBindingPattern(node) || ts.isArrayBindingPattern(node)) {
@@ -229,7 +244,7 @@ export function entryProblems(text: string): string[] {
         ts.isIdentifier(call.expression) &&
         GUARDS.includes(call.expression.text) &&
         imported.has(call.expression.text) &&
-        call.arguments.map(spelled).join(",") === "import.meta.url,run";
+        call.arguments.map((a) => a.getText(source)).join(",") === "import.meta.url,run";
       if (!exact) report(statement, "a top-level statement other than the guard");
       else if (index !== source.statements.length - 1) report(statement, "the guard is not last");
       else guards++;
