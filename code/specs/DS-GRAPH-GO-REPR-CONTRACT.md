@@ -17,10 +17,11 @@ fallback, not a recommended way to request matrix storage. It can cause
 introduced for this case.
 
 `NewChecked(repr) (*Graph, error)` accepts the first three rows (including the
-empty alias) and rejects all others with an error wrapping
-`ErrInvalidGraphRepr`. On failure it returns a nil graph and creates no
-observable state. A successful graph reports one of the two constants and
-uses its named storage. Existing `New` and `NewConcurrentGraph` behavior is
+empty alias) and rejects all others with the fixed `ErrInvalidGraphRepr`
+sentinel. The error does not echo arbitrary input, so its size stays bounded.
+On failure it returns a nil graph and creates no observable state. A
+successful graph reports one of the two constants and uses its named
+storage. Existing `New` and `NewConcurrentGraph` behavior is
 unchanged. A checked concurrent constructor is deferred as a separate API
 item; callers can validate the representation before using the legacy
 concurrent constructor.

@@ -1,12 +1,17 @@
 package graph
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"sort"
 )
 
 type GraphRepr string
+
+// ErrInvalidGraphRepr is returned by NewChecked for unsupported representations.
+// Invalid input is not echoed into the error, so error size is bounded.
+var ErrInvalidGraphRepr = errors.New("invalid graph representation")
 
 const (
 	AdjacencyList   GraphRepr = "adjacency_list"
@@ -40,6 +45,9 @@ type Graph struct {
 	edgeProperties  map[edgeIdentity]PropertyBag
 }
 
+// New creates a graph. Empty repr selects AdjacencyList. For compatibility,
+// other non-list values use matrix storage while Repr reports the input value.
+// Prefer NewChecked when a caller must reject unsupported values.
 func New(repr GraphRepr) *Graph {
 	if repr == "" {
 		repr = AdjacencyList
@@ -54,6 +62,15 @@ func New(repr GraphRepr) *Graph {
 		nodeProperties:  make(map[string]PropertyBag),
 		edgeProperties:  make(map[edgeIdentity]PropertyBag),
 	}
+}
+
+// NewChecked creates a graph only for the two supported representations.
+// Empty repr retains New's adjacency-list default.
+func NewChecked(repr GraphRepr) (*Graph, error) {
+	if repr != "" && repr != AdjacencyList && repr != AdjacencyMatrix {
+		return nil, ErrInvalidGraphRepr
+	}
+	return New(repr), nil
 }
 
 func (g *Graph) Repr() GraphRepr {
