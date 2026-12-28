@@ -1443,7 +1443,17 @@ local function expand_trailing_optional(s)
     return { before .. inner, before }
 end
 
---- Expand each top-level `(?:A)?` into "with A" and "without A".
+--- The only optional groups that are expanded: the two halves of a number.
+--
+-- Expanding every `(?:A)?` changes how many other patterns compile, and not
+-- always for the better: the rest of pcre_to_lua() approximates, and two
+-- approximations tried in turn can stop earlier than one did.
+local NUMBER_GROUPS = {
+    ["[0-9]*\\."] = true,   -- (?:[0-9]*\.)?[0-9]+
+    ["\\.[0-9]*"] = true,   -- [0-9]+(?:\.[0-9]*)?
+}
+
+--- Expand a top-level optional number group into "with it" and "without".
 --
 -- Lua patterns cannot make a group optional. A number is written
 --
@@ -1454,13 +1464,12 @@ end
 --
 --     [0-9]*\.[0-9]+      then      [0-9]+
 --
--- Groups nested in another group, or with an alternation inside, are left
--- for pcre_to_lua().
+-- Every other group is left for pcre_to_lua().
 --
 -- @param s string  PCRE pattern string (a single alternative).
 -- @return table    Array of PCRE pattern strings, most specific first.
 local function expand_optional_groups(s)
-    local depth, in_class, open_pos, has_alt = 0, false, nil, false
+    local depth, in_class, open_pos = 0, false, nil
     local i = 1
     while i <= #s do
         local c = s:sub(i, i)
@@ -1474,17 +1483,13 @@ local function expand_optional_groups(s)
             if s:sub(i + 1, i + 1) == "]" then i = i + 1 end
         elseif c == "(" then
             if depth == 0 then
-                open_pos, has_alt = nil, false
-                if s:sub(i + 1, i + 2) == "?:" then open_pos = i end
+                open_pos = s:sub(i + 1, i + 2) == "?:" and i or nil
             end
             depth = depth + 1
-        elseif c == "|" and depth == 1 then
-            has_alt = true
         elseif c == ")" then
             depth = depth - 1
-            if depth == 0 and open_pos and not has_alt
-                    and s:sub(i + 1, i + 1) == "?"
-                    and s:sub(i + 2, i + 2) ~= "?" then
+            if depth == 0 and open_pos and s:sub(i + 1, i + 1) == "?"
+                    and NUMBER_GROUPS[s:sub(open_pos + 3, i - 1)] then
                 local before = s:sub(1, open_pos - 1)
                 local inner = s:sub(open_pos + 3, i - 1)
                 local after = s:sub(i + 2)
