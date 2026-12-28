@@ -1,0 +1,23 @@
+{
+  "parent_pr": 23982,
+  "parent_head": "436322b452b90de31dd6b2986a87673e4eb88622",
+  "squash": "56ca5cb462cc0b6088956e8dd073dc5eb340ac0d",
+  "squash_parent": "3e964fd4eb727cf94ed1d4bf3698eadf4aca18c5",
+  "pinned_main": "56ca5cb462cc0b6088956e8dd073dc5eb340ac0d",
+  "squash_application_tree": "eefaf8cfad8592dd21c3ce7629218261549588a6",
+  "original_child": "3321e975329efafe1deb0c60ad3884a18171c974",
+  "original_p0c": "5621a6ba9f124fba47bc88ed97d2c09702489691",
+  "parent_verified_merged": {
+    "headRefOid": "436322b452b90de31dd6b2986a87673e4eb88622",
+    "mergeCommit": {
+      "oid": "56ca5cb462cc0b6088956e8dd073dc5eb340ac0d"
+    },
+    "mergedAt": "2026-12-28T12:01:45Z",
+    "state": "MERGED"
+  },
+  "before_sha256": "d3da455e86e21b28390c0289a66535f65a597930d6bb557ed3458f94744a11be",
+  "restacked_head": "b380d23c41ce5d731ce4d3d217e387784ac7ad37",
+  "restacked_tree": "b9abab9c5535b965baa48039bb377eabface7b22",
+  "after_sha256": "931304b318d1e3ccaa72855f00da5d03e155e9ba6f68a952641f4726c76ce0b2",
+  "normalized_own_patch_identical": true
+}

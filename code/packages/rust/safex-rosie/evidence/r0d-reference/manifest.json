@@ -1,0 +1,185 @@
+{
+  "scope": "Inert bounded reference collection and independent audit. Native tools/archives/rlibs are not included. Both frontend originals retained because the shared collector uses paired frozen input; only Rosie21/9546 cells qualify this frontend. Tool build/driver source is separately inherited in r0b-reference. No loader/authenticity/sandbox/coverage/performance/general-language claim. Scripts are text and never linked/invoked by this library.",
+  "files": [
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/cases-manifest.json",
+      "path": "cases-manifest.json",
+      "sha256": "d2af24f576d7c27952816e33cea9148d8209841ea8064ef01e2af3b901dcb844",
+      "bytes": 725
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/collection-source-manifest.json",
+      "path": "collection-source-manifest.json",
+      "sha256": "e0c7cbfcdbc692cf2c1ac30fe4f6d899785a614a3086edf4da535a6955b2bf66",
+      "bytes": 1423
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/reference-identities.json",
+      "path": "reference-identities.json",
+      "sha256": "dbcebf88a0cb90a41a92db92354f2e0d6ba7e27094c9986c4a032156fe8bea50",
+      "bytes": 1460
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/collector-independent-source-review.json",
+      "path": "collector-independent-source-review.json",
+      "sha256": "82bcf62cfd7e99045460cd330079039f2d16e426d38ca03573de169c1c096b57",
+      "bytes": 1400
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/postflight.json",
+      "path": "postflight.json",
+      "sha256": "9a129ca25163e3a2ff1d6d31a7c1bf046efbfeb603ff516d17499e50b5a4cb1a",
+      "bytes": 767
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/collection-handoff.json",
+      "path": "collection-handoff.json",
+      "sha256": "7c693539496d047736713dea08a2520f721052985342986df2161ab53f8169cf",
+      "bytes": 2459
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/rosie-projection-manifest.json",
+      "path": "rosie-projection-manifest.json",
+      "sha256": "74f015b680041adec8973b8ca6ff631c7d978254e91d729fdcf4890e20a619fc",
+      "bytes": 1088
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/rosie-initial.json.gz",
+      "path": "rosie-initial.json.gz",
+      "sha256": "68140e2e28f03b5fa9e5384447547ac2ef046c8b41adffd3a52e7cd1a12d2a97",
+      "bytes": 8906
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/rosie-observed.json.gz",
+      "path": "rosie-observed.json.gz",
+      "sha256": "e7b6b356830da0ade6c0c06e6d983887ad76326a2a79ab82a0ec7987c10ccfcc",
+      "bytes": 51202
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/rosie-raw-frames.json.gz",
+      "path": "rosie-raw-frames.json.gz",
+      "sha256": "1eca3f6cf6df60a6710042d131428c2f243e4cb769fee625c89a715df02a2cf9",
+      "bytes": 22127
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/pomsky-projection-manifest.json",
+      "path": "pomsky-projection-manifest.json",
+      "sha256": "76046e22002e6b7bb8f6b3b895c85e3efe41cd35da7044c61aef48e3d8846665",
+      "bytes": 1089
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/pomsky-initial.json.gz",
+      "path": "pomsky-initial.json.gz",
+      "sha256": "d403db4da8d07f27887ee5121561f03ef1e0da5d37ab5fd0166232f7c1def29f",
+      "bytes": 8932
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/pomsky-observed.json.gz",
+      "path": "pomsky-observed.json.gz",
+      "sha256": "2a32d3c056e4e3b243691641e73be7d74813453e93eb799026a824f436a9bb44",
+      "bytes": 13626
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/pomsky-raw-frames.json.gz",
+      "path": "pomsky-raw-frames.json.gz",
+      "sha256": "9c638473b24819d5165f568f859f3ee10cc9b029467037bdcb2b05307067fc5c",
+      "bytes": 8867
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/matcher-identity.json",
+      "path": "matcher-identity.json",
+      "sha256": "1bbd661daf49d718bf026e2a0aa5044ed86ed9217c78f4bfa40fa0c85fc48ff8",
+      "bytes": 2317
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/collection.stdout.log",
+      "path": "collection.stdout.log",
+      "sha256": "e52dcc61ce46e8fbca86fe1ade6b984902e74aed708199e2663cbaab8423a3ed",
+      "bytes": 1386
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/collection.stderr.log",
+      "path": "collection.stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/preflight.json",
+      "path": "preflight.json",
+      "sha256": "7eaec22093768d23330d493c0d991d91ec894ed239a3d76ab54aed19da44f784",
+      "bytes": 358
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/collect_choice.py",
+      "path": "collect_choice.py.txt",
+      "sha256": "6677e0fc46eb46474e4aae52d699afa00f8b09eccf5fcc7fe29e05cc23b56867",
+      "bytes": 23380
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/host.py",
+      "path": "host.py.txt",
+      "sha256": "fa6cadef1b462fd3484332d487705d98f84303f40c0a133859ec0c8357ec481a",
+      "bytes": 3337
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/cases.py",
+      "path": "cases.py.txt",
+      "sha256": "4c6926493a67dd2ee3b363d4748e5239c5c921f966dbfd49cf1f9eef158249f6",
+      "bytes": 7047
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/model.py",
+      "path": "model.py.txt",
+      "sha256": "fad45537ece8fb1377537cfedbb7f7d11601742cc502063e7e5c42f45c73a4fa",
+      "bytes": 7546
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/test_model.py",
+      "path": "test_model.py.txt",
+      "sha256": "fe9e7e013e36aef623ab1999261c01c370b0b4309de0523484690804824a7ed3",
+      "bytes": 6876
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/project_choice.py",
+      "path": "project_choice.py.txt",
+      "sha256": "98de7ea5c86eae6f42ba626eb70f9c83623f6f7511b1188800629164db27ee55",
+      "bytes": 7265
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/matcher.rs",
+      "path": "matcher.rs.txt",
+      "sha256": "5f822bd9dced786de7b92a55af247d9fccf189262f2e30e4a331a6cd04975160",
+      "bytes": 2489
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-independent-audit/raw-audit.json",
+      "path": "independent-raw-audit.json",
+      "sha256": "880bda338ff7ade3f8328a0c18d1824f581632ff969d370f5d488122bcee295a",
+      "bytes": 23112
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-independent-audit/audit.py",
+      "path": "independent-audit.py.txt",
+      "sha256": "c8661257b6f8657236ace6a89fa1c0ab47c5270a78a7e7b5a8159c9ce82d50a8",
+      "bytes": 13430
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/rosie-parity.json",
+      "path": "rosie-parity.json",
+      "sha256": "c1386fa4bc3e4a10d4ed54d0b2c1a414231d5542ff1e38391f43b68ed8d58834",
+      "bytes": 267190
+    },
+    {
+      "original": "/workspace/safex-research/fixed-width-choice-parity/pomsky-parity.json",
+      "path": "pomsky-parity.json",
+      "sha256": "12ec71465269abc21de71c77b066b7ba1e5f4e107af0ed61218f8a8e2166153f",
+      "bytes": 267282
+    },
+    {
+      "original": "Owned retained-bundle explanation",
+      "path": "README.md",
+      "sha256": "43e697a31314891c701b61903308586bb0dbe37f2d614408f8d27b2ddd602826",
+      "bytes": 2397
+    }
+  ]
+}
