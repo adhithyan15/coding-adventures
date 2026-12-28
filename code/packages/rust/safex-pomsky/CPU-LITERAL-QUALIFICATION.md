@@ -78,3 +78,34 @@ evidence/p0b-coverage. Full profiles/export and native executables remain local.
 These finite executions and scoped static checks are not a proof, full-language
 compatibility, readability result, usage percentage, runtime speedup or GPU/SIMD
 execution evidence. No numeric performance target is imposed.
+
+
+## Final parent-first restack qualification
+
+Parent PR #23982 merged at reviewed head
+`436322b452b90de31dd6b2986a87673e4eb88622`, squash
+`56ca5cb462cc0b6088956e8dd073dc5eb340ac0d`; both required gates passed.
+The final parent head was already contained by qualified P0b. Before creating
+an ancestry bridge, `S^ + P` was proven tree-identical to S, S was proven on
+pinned main, and final P was contained by the child. Parent-first restack
+checkpoint `b380d23c41ce5d731ce4d3d217e387784ac7ad37`, tree
+`b9abab9c5535b965baa48039bb377eabface7b22`, preserves the entire frontend
+package tree and exact own patch apart from index/hunk offsets. No conflict
+resolution or frontend source/dependency-declaration/capability-grant change was
+needed.
+
+Against that pinned merged main, complete BUILD again passed 12 unit,
+5 integration and 2 doctests. Formatting, all-target Clippy with warnings denied,
+shipping-library check, Cargo inventory, CI-S17, package monkey policy and lessons
+passed. Direct capability analysis passed 5 files/46,335 bytes with four explicit
+G-1 dependency warnings, without whole-graph certification. Held repository
+profile files and frozen P0c coverage/native evidence remain unchanged.
+
+The historical native coverage report remains tied to its original source/run;
+all its relocated native executable hashes were checked, and the CPU blob is
+unchanged. Fresh contract executions exercise the inherited updated VM closure;
+old coverage is not relabeled as a new transitive coverage or performance run.
+Exact source/ancestry/patch receipts and check logs are in
+[evidence/p0b-restack](evidence/p0b-restack/README.md). The original parent-merge
+obligation is now fulfilled; final independent tree review and a fresh release
+queue gate remain separate requirements before publication.

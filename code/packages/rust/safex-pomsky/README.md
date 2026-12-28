@@ -153,6 +153,8 @@ and separately constructed checked-IR tests also cover UTF-8 spans, runtime
 budget results and typed aggregate refusals; owned controls expose wrong unions,
 range endpoints, CR rewriting, storage/stage faults and omitted shared limits.
 Qualification and evidence bindings are in [ASCII-SET-QUALIFICATION.md](ASCII-SET-QUALIFICATION.md).
+The later [merged-parent check record](P0C-RESTACK-QUALIFICATION.md) binds the
+unchanged source and historical coverage to its fresh affected-package checks.
 
 ## Explicit fixed-width choices (P0d)
 
