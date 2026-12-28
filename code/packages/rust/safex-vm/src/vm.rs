@@ -145,8 +145,8 @@ impl Found {
 pub struct Usage {
     /// Weighted VM steps.
     pub steps: u64,
-    /// Reference scalar-decode charges. Bulk code may inspect an admitted byte
-    /// block while reconstructing this exact logical count.
+    /// Reference scalar-decode charges. Bulk byte comparisons reconstruct this
+    /// logical count; it is not a physical Unicode-decoder instruction count.
     pub decode_steps: u64,
     /// Reference-model peak threads. Bulk code preserves this logical count
     /// independently of its actual thread-list allocations.

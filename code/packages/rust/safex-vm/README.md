@@ -170,6 +170,14 @@ avoided; this does not promise identical allocator/OOM outcomes. Execution
 reports are ordinary per-call diagnostic data, not native code certificates.
 This scalar slice makes no SIMD or measured speedup claim.
 
+For the checked ASCII profile, a scalar comparison needs only one input byte.
+After an equal ASCII prefix, a non-ASCII leading byte cannot equal the literal;
+the routine charges the same decode/work events and returns without advancing
+into that scalar. EOF is checked first, and both fuel charges precede the byte
+load. Full Unicode decoding is unnecessary for this admitted comparison.
+Logical usage and output conversion remain unchanged.
+
+
 ## Opt-in CPU block execution
 
 `CpuBulkOptions` configures the CPU backend separately from the pattern IR and
