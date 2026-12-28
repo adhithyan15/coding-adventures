@@ -94,10 +94,14 @@ Admission stages remain independent and ordered:
    parser construction; longer token streams are outside this profile. This is
    an admission ceiling, not a replacement recognizer: every accepted source
    must still pass the shared GrammarParser and terminal EOF check.
-   Whitespace eligibility is checked as part of this charged token
-   visit. Count tokens have an independent digit bound at most three; quoted
+   Whitespace eligibility relies on the fixed canonical SPACE skip rule and
+   shared coordinator partition contract, rather than a second unpriced trivia
+   byte scan. Unknown whitespace remains a visible OTHER token. Count tokens have an independent digit bound at most three; quoted
    digit/brace contents are not punctuation/count tokens. Decimal accumulation
-   is checked and bounded. A very long digit token is refused before integer,
+   is checked and bounded. Before GrammarParser, the same pre-CST ledger also
+   prepays one further visit per count byte for later bounded source/CST count
+   correlation. That correlation consumes its credit without another charge;
+   it does not rescan or re-accumulate the numeric value. A very long digit token is refused before integer,
    AST or diagnostic allocation; errors use bounded static text and exact
    admitted spans. Parser recursion/depth retains its independent hard limit.
 3. CST-to-AST conversion validates each expected rule, ordinal, kind and exact
