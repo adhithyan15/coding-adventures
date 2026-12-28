@@ -16,7 +16,9 @@ _MAX_INPUT = 16 * 1024 * 1024
 _MAX_OUTPUT = 256 * 1024
 _CHUNK = 64 * 1024
 _USAGE = "sensor-gap-bench: expected synthetic or uci374 --member FILE\n"
-_MEASURE_USAGE = "sensor-gap-bench: expected measure uci374 --member FILE\n"
+_MEASURE_USAGE = (
+    "sensor-gap-bench: expected measure startup or measure uci374 --member FILE\n"
+)
 _MEASURE_UNAVAILABLE = "sensor-gap-bench: measurement worker unavailable\n"
 _INPUT_ERROR = "sensor-gap-bench: unable to read member\n"
 _COMPARISON_ERROR = "sensor-gap-bench: comparison failed\n"
@@ -152,15 +154,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Bind concrete host adapters at the installed entrypoint."""
     args = tuple(sys.argv[1:] if argv is None else argv)
     startup = None
-    if args == ("measure", "startup") and sys.platform == "linux":
-        from sensor_gap_bench.worker_host import installed_startup_probe
+    measure = None
+    if args[:1] == ("measure",) and sys.platform == "linux":
+        from sensor_gap_bench.worker_host import (
+            installed_startup_probe,
+            installed_workload_probe,
+        )
 
         startup = installed_startup_probe
+        measure = installed_workload_probe
     return run(
         args,
         open_member=_open_member,
         write_json=_write_stdout,
         write_error=sys.stderr.write,
+        measure_runner=measure,
         startup_runner=startup,
     )
 

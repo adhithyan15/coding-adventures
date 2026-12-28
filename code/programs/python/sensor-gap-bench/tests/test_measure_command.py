@@ -61,7 +61,9 @@ def test_incomplete_measure_arguments_fail_before_acquiring_input():
         )
         == 2
     )
-    assert stderr == ["sensor-gap-bench: expected measure uci374 --member FILE\n"]
+    assert stderr == [
+        "sensor-gap-bench: expected measure startup or measure uci374 --member FILE\n"
+    ]
 
 
 def test_startup_without_binding_fails_without_touching_member():

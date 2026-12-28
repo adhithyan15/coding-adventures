@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import selectors
 import subprocess
@@ -10,9 +11,15 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass
+from importlib.metadata import PackageNotFoundError, version
 from typing import Protocol
 
-from sensor_gap_bench.worker import READY_BYTES, read_ready
+from sensor_gap_bench.worker import (
+    READY_BYTES,
+    WORKLOAD_RESULT_BYTES,
+    encode_workload,
+    read_ready,
+)
 
 _NS_PER_SECOND = 1_000_000_000
 _SAMPLE_NS = 50_000_000
@@ -28,6 +35,13 @@ class _Worker(Protocol):
     def receive(self, size: int, timeout_s: float) -> bytes | None: ...
     def rss_kib(self) -> int | None: ...
     def wait(self, timeout_s: float) -> int: ...
+
+
+class _WorkloadWorker(_Worker, Protocol):
+    """Two pipes belonging to the fixed direct child."""
+
+    def send(self, data: memoryview, timeout_s: float) -> int | None: ...
+    def close_input(self) -> None: ...
 
 
 def _timestamp(clock: Callable[[], int], previous: int, deadline: int) -> int:
@@ -140,6 +154,7 @@ class _LinuxWorker:
     process: subprocess.Popen[bytes]
     selector: selectors.BaseSelector
     fd: int
+    input_selector: selectors.BaseSelector | None = None
 
     def receive(self, size: int, timeout_s: float) -> bytes | None:
         if self.selector.select(timeout_s):
@@ -160,16 +175,34 @@ class _LinuxWorker:
     def wait(self, timeout_s: float) -> int:
         return self.process.wait(timeout=timeout_s)
 
+    def send(self, data: memoryview, timeout_s: float) -> int | None:
+        stream, selector = self.process.stdin, self.input_selector
+        if stream is None or selector is None:
+            raise RuntimeError("worker input pipe unavailable")
+        if selector.select(timeout_s):
+            with suppress(BlockingIOError):
+                return os.write(stream.fileno(), data)
+        return None
+
+    def close_input(self) -> None:
+        if self.process.stdin is not None:
+            self.process.stdin.close()
+
 
 @contextmanager
 def _launch_linux_worker(
     start: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen,
+    *,
+    workload: bool = False,
 ) -> Iterator[_LinuxWorker]:
     executable = sys.executable
     if not os.path.isabs(executable):
         raise ValueError("absolute current Python executable required")
+    args = [executable, "-I", "-m", "sensor_gap_bench.worker"]
+    if workload:
+        args.append("--uci374")
     process = start(
-        [executable, "-I", "-m", "sensor_gap_bench.worker"],
+        args,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -179,7 +212,7 @@ def _launch_linux_worker(
     )
     stream = process.stdout
     try:
-        if process.stdin is not None:
+        if not workload and process.stdin is not None:
             process.stdin.close()
         if stream is None:
             raise RuntimeError("worker output pipe unavailable")
@@ -187,7 +220,16 @@ def _launch_linux_worker(
         os.set_blocking(fd, False)
         with selectors.DefaultSelector() as selector:
             selector.register(fd, selectors.EVENT_READ)
-            yield _LinuxWorker(process, selector, fd)
+            if workload:
+                if process.stdin is None:
+                    raise RuntimeError("worker input pipe unavailable")
+                input_fd = process.stdin.fileno()
+                os.set_blocking(input_fd, False)
+                with selectors.DefaultSelector() as input_selector:
+                    input_selector.register(input_fd, selectors.EVENT_WRITE)
+                    yield _LinuxWorker(process, selector, fd, input_selector)
+            else:
+                yield _LinuxWorker(process, selector, fd)
     finally:
         try:
             with suppress(ProcessLookupError):
@@ -195,8 +237,198 @@ def _launch_linux_worker(
                     process.kill()
             process.wait(timeout=_REAP_SECONDS)
         finally:
-            if stream is not None:
-                stream.close()
+            try:
+                if process.stdin is not None:
+                    process.stdin.close()
+            finally:
+                if stream is not None:
+                    stream.close()
+
+
+@dataclass(slots=True)
+class _WorkloadBudget:
+    """Share one deadline across ready, input, report and process exit."""
+
+    clock: Callable[[], int]
+    current: int
+    deadline: int
+    cap_bytes: int
+    idle_polls: int
+
+    def tick(self, worker: _WorkloadWorker) -> float:
+        self.current = _timestamp(self.clock, self.current, self.deadline)
+        sampled_kib = worker.rss_kib()
+        if sampled_kib is not None:
+            _guard_rss(sampled_kib, self.cap_bytes)
+        return min(_SAMPLE_NS, self.deadline - self.current) / _NS_PER_SECOND
+
+    def check_idle(self) -> None:
+        self.idle_polls -= 1
+        if self.idle_polls == 0:
+            raise TimeoutError("workload idle poll limit exhausted")
+
+
+def _receive_frame(
+    worker: _WorkloadWorker, budget: _WorkloadBudget, limit: int, *, ready: bool = False
+) -> bytes:
+    frame = bytearray()
+    while True:
+        if ready and len(frame) == limit:
+            return bytes(frame)
+        extent = limit - len(frame) + (not ready)
+        chunk = worker.receive(extent, budget.tick(worker))
+        if chunk is None:
+            budget.check_idle()
+            continue
+        if type(chunk) is not bytes or len(chunk) > extent:
+            raise ValueError("invalid worker receive result")
+        if not chunk:
+            return bytes(frame)
+        frame.extend(chunk)
+        if len(frame) > limit:
+            raise ValueError("oversized worker measurement")
+
+
+def _send_member(
+    worker: _WorkloadWorker, budget: _WorkloadBudget, member: bytes
+) -> None:
+    from sensor_gap_bench.cli import _CHUNK
+
+    remaining = memoryview(member)
+    while remaining:
+        chunk = remaining[:_CHUNK]
+        sent = worker.send(chunk, budget.tick(worker))
+        if sent is None:
+            budget.check_idle()
+            continue
+        if type(sent) is not int or not 0 < sent <= len(chunk):
+            raise ValueError("invalid worker send result")
+        remaining = remaining[sent:]
+    worker.close_input()
+
+
+def _wait_for_workload_exit(worker: _WorkloadWorker, budget: _WorkloadBudget) -> None:
+    while True:
+        timeout = budget.tick(worker)
+        try:
+            status = worker.wait(timeout)
+        except subprocess.TimeoutExpired:
+            budget.check_idle()
+            continue
+        if status != 0:
+            raise ValueError("worker exited unsuccessfully")
+        budget.tick(worker)
+        return
+
+
+def _decode_workload(raw: bytes, ready_kib: int, cap_bytes: int) -> tuple[dict, int]:
+    document = json.loads(raw)
+    if encode_workload(document) != raw:
+        raise ValueError("worker measurement must use canonical JSON")
+    peak_kib = document.pop("peak_rss_kib", None)
+    peak_bytes = _guard_rss(peak_kib, cap_bytes)
+    if peak_kib < ready_kib:
+        raise ValueError("worker peak RSS regressed after ready")
+    for stage in ("fit_ns", "first_inference_ns"):
+        duration = document.get(stage)
+        if type(duration) is not int or duration <= 0:
+            raise ValueError("worker measurement duration is missing or invalid")
+    lanes = document.get("warm_lanes")
+    if type(lanes) is not dict or lanes.keys() != {
+        "preprocessing",
+        "prediction",
+        "end_to_end",
+    }:
+        raise ValueError("worker measurement warm lanes are incomplete")
+    return document, peak_bytes
+
+
+def observe_workload(
+    member: bytes,
+    launch: Callable[[], AbstractContextManager[_WorkloadWorker]],
+    *,
+    clock: Callable[[], int],
+    timeout_ns: int = _DEADLINE_NS,
+    rss_cap_bytes: int = _RSS_CAP,
+) -> dict:
+    """Measure one isolated child, waiting for ready before transmitting input."""
+    from sensor_gap_bench.cli import _MAX_INPUT
+
+    if type(member) is not bytes or not 0 < len(member) <= _MAX_INPUT:
+        raise ValueError("workload member is outside the input bound")
+    if type(timeout_ns) is not int or not 0 < timeout_ns <= _DEADLINE_NS:
+        raise ValueError("workload deadline must be positive")
+    if type(rss_cap_bytes) is not int or not 0 < rss_cap_bytes <= _RSS_CAP:
+        raise ValueError("worker RSS budget must be positive")
+    started = clock()
+    if type(started) is not int or started < 0:
+        raise ValueError("invalid workload clock")
+    budget = _WorkloadBudget(
+        clock,
+        started,
+        started + timeout_ns,
+        rss_cap_bytes,
+        (timeout_ns + _SAMPLE_NS - 1) // _SAMPLE_NS,
+    )
+    with launch() as worker:
+        ready_kib = read_ready(_receive_frame(worker, budget, READY_BYTES, ready=True))
+        _guard_rss(ready_kib, rss_cap_bytes)
+        budget.tick(worker)
+        startup_ns = budget.current - started
+        if startup_ns <= 0:
+            raise ValueError("workload startup duration must be positive")
+        _send_member(worker, budget, member)
+        raw = _receive_frame(worker, budget, WORKLOAD_RESULT_BYTES)
+        _wait_for_workload_exit(worker, budget)
+        result, peak_bytes = _decode_workload(raw, ready_kib, rss_cap_bytes)
+    result.update(
+        schema_version=1,
+        command="measure uci374",
+        startup_ns=startup_ns,
+        startup_scope="launch to complete ready record, before member transfer",
+        peak_rss_bytes=peak_bytes,
+        peak_rss_scope="direct child through completion of workload measurements",
+        peak_rss_source="Linux getrusage(RUSAGE_SELF).ru_maxrss, KiB times 1024",
+        watchdog={
+            "timeout_ns": timeout_ns,
+            "rss_cap_bytes": rss_cap_bytes,
+            "read_poll_limit_ns": _SAMPLE_NS,
+            "rss_sample_source": "direct child /proc status VmRSS, Linux KiB",
+        },
+    )
+    return result
+
+
+def _launch_linux_workload() -> AbstractContextManager[_WorkloadWorker]:
+    return _launch_linux_worker(workload=True)
+
+
+def installed_workload_probe(
+    member: bytes,
+    *,
+    launch: Callable[
+        [], AbstractContextManager[_WorkloadWorker]
+    ] = _launch_linux_workload,
+    clock: Callable[[], int] = time.monotonic_ns,
+) -> dict:
+    """Bind the fixed installed launcher and Linux observation at the host edge."""
+    if sys.platform != "linux":
+        raise ValueError("unsupported workload measurement host")
+    result = observe_workload(member, launch, clock=clock)
+    try:
+        build_version = version("coding-adventures-sensor-gap-bench")
+    except PackageNotFoundError:
+        build_version = "unavailable"
+    result["observed_host"] = {
+        "os": "linux",
+        "architecture": os.uname().machine,
+        "python_version": ".".join(str(part) for part in sys.version_info[:3]),
+        "distribution_version": build_version,
+        "scope": "local OS, interpreter, and installed distribution metadata",
+        "native_backend": "neural-framework/DenseNetwork/matrix/native",
+        "cpu_fallback": "unmeasured",
+    }
+    return result
 
 
 def installed_startup_probe(

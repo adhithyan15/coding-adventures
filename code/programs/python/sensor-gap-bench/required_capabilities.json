@@ -19,26 +19,38 @@
       "category": "proc",
       "action": "exec",
       "target": "current-python-isolated-sensor-gap-worker",
-      "justification": "Only measure startup launches the fixed installed worker module with the current Python interpreter."
+      "justification": "Linux startup and UCI measurement launch the fixed installed worker module with the current Python interpreter."
     },
     {
       "category": "proc",
       "action": "signal",
       "target": "direct-sensor-gap-worker",
-      "justification": "The startup watchdog kills only the direct child it owns."
+      "justification": "The measurement watchdog kills only the direct child it owns."
     },
     {
       "category": "fs",
       "action": "read",
       "target": "/proc/<direct-sensor-gap-worker-pid>/status",
-      "justification": "The startup watchdog reads a bounded Linux status record for only its unreaped child."
+      "justification": "The measurement watchdog reads a bounded Linux status record for only its unreaped child."
+    },
+    {
+      "category": "stdin",
+      "action": "read",
+      "target": "*",
+      "justification": "The fixed UCI worker reads bounded member bytes only from the pipe connected to its parent."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "installed-sensor-gap-bench-distribution-metadata",
+      "justification": "The host records the installed benchmark distribution version in the UCI measurement report."
     },
     {
       "category": "time",
       "action": "read",
       "target": "*",
-      "justification": "The startup coordinator measures one child with its injected monotonic clock."
+      "justification": "The coordinator and worker measure separate phases with monotonic clocks."
     }
   ],
-  "justification": "The application edge reads one selected member and writes bounded reports. Linux measure startup launches one fixed isolated child and watches only that child with an injected monotonic clock."
+  "justification": "The application edge reads one selected member and writes bounded reports. Linux measurement uses fixed child arguments, scoped pipes, direct-child RSS and monotonic clocks."
 }
