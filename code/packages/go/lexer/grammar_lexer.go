@@ -1149,6 +1149,9 @@ func (l *GrammarLexer) standardStep(override *ruleTable, tokens []Token) ([]Toke
 func (l *GrammarLexer) tokenizeIndentation() ([]Token, error) {
 	tokens := make([]Token, 0, tokenCapacityHint(len(l.source)))
 	atLineStart := true
+	// continued is set while a logical line runs over a newline inside
+	// brackets.
+	continued := false
 
 	for l.pos < len(l.source) {
 		// Process line start
@@ -1179,11 +1182,12 @@ func (l *GrammarLexer) tokenizeIndentation() ([]Token, error) {
 			// would make the closing bracket's own line be processed as a new
 			// line, swallowing the NEWLINE that ends the statement (#24128).
 			atLineStart = l.bracketDepth == 0
+			continued = l.bracketDepth > 0
 			continue
 		}
 
-		// Inside brackets: skip whitespace
-		if l.bracketDepth > 0 && (char == ' ' || char == '\t' || char == '\r') {
+		// Inside brackets, and after them on a continued line: skip whitespace
+		if (l.bracketDepth > 0 || continued) && (char == ' ' || char == '\t' || char == '\r') {
 			l.advance()
 			continue
 		}

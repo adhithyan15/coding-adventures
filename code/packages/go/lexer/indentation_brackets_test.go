@@ -49,3 +49,28 @@ func TestIndentationNewlinesAroundBrackets(t *testing.T) {
 		}
 	}
 }
+
+// The rest of a line that a closing bracket is on still belongs to the logical
+// line: its spaces are skipped even in a grammar with no whitespace skip (most
+// of the Python grammars), as they are inside the brackets.
+func TestSpacesAfterAContinuedLineClosesItsBracket(t *testing.T) {
+	grammar, err := grammartools.ParseTokenGrammar(strings.Replace(indentationBracketGrammar, "  WHITESPACE = /[ \\t]+/\n", "", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	compiled, err := Compile(grammar)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokens, err := compiled.Tokenize("(1\n)  -2 \t# c\n(3\n)\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tok := range tokens {
+		names = append(names, tok.TypeName)
+	}
+	if got := strings.Join(names, " "); got != "LPAREN INT RPAREN MINUS INT NEWLINE LPAREN INT RPAREN NEWLINE EOF" {
+		t.Errorf("got %s", got)
+	}
+}

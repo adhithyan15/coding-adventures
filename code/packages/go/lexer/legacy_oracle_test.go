@@ -753,6 +753,9 @@ func (l *oracleLexer) tokenizeStandard() []Token {
 func (l *oracleLexer) tokenizeIndentation() []Token {
 	var tokens []Token
 	atLineStart := true
+	// continued is set while a logical line runs over a newline inside
+	// brackets.
+	continued := false
 
 	for l.pos < len(l.source) {
 		// Process line start
@@ -778,11 +781,12 @@ func (l *oracleLexer) tokenizeIndentation() []Token {
 			l.advance()
 			// Deliberate change (#24128): inside brackets the line continues.
 			atLineStart = l.bracketDepth == 0
+			continued = l.bracketDepth > 0
 			continue
 		}
 
-		// Inside brackets: skip whitespace
-		if l.bracketDepth > 0 && (char == ' ' || char == '\t' || char == '\r') {
+		// Inside brackets, and after them on a continued line: skip whitespace
+		if (l.bracketDepth > 0 || continued) && (char == ' ' || char == '\t' || char == '\r') {
 			l.advance()
 			continue
 		}
