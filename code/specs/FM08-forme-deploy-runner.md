@@ -482,10 +482,10 @@ write for an exact regular unlinked tree, and otherwise holds an exclusive
 per-root lock until finalize or rollback. The host must obtain project-storage
 or explicit external-filesystem authority before passing the selected root.
 
-#### Publisher-side path policy (proposed, CI-S19)
+#### Publisher-side path policy (proposed, CI-S23)
 
 The checked publisher for this repository's own sites
-([CI-S19](CI-S19-forme-checked-publisher.md)) limits, on top of ownership
+([CI-S23](CI-S23-forme-checked-publisher.md)) limits, on top of ownership
 records, which paths each deployment owner may write. The table is a frozen
 constant in the publisher, not an input, and is not read from the deploy input
 or from the commit being deployed. It is policy of that publisher, not of this

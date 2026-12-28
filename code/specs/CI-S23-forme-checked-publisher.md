@@ -1,4 +1,4 @@
-# CI-S19: A checked publisher for the Forme sites
+# CI-S23: A checked publisher for the Forme sites
 
 ## Status
 
@@ -38,7 +38,7 @@ lines in `.github/CODEOWNERS`:
 /code/scripts/portfolio_checks.py @adhithyan15
 /code/scripts/portfolio_checks.d/ @adhithyan15
 /code/scripts/tests/forme_publish/ @adhithyan15
-/code/specs/CI-S19-forme-checked-publisher.md @adhithyan15
+/code/specs/CI-S23-forme-checked-publisher.md @adhithyan15
 /code/scripts/tests/test_deploy_workflows_drop_checkout_credentials.py @adhithyan15
 /code/scripts/tests/test_deploy_workflow_simulation.py @adhithyan15
 /code/scripts/portfolio_checks.d/deploy-workflow-simulation.json @adhithyan15
