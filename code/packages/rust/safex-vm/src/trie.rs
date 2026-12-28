@@ -273,6 +273,68 @@ mod tests {
         assert_eq!(construction_cost(&["car", "cat", "do", "dog"]), Some(27));
     }
 
+    /// The retained model first owns a partition, as validation did before
+    /// streaming. Its small finite inputs cannot overflow; this is independent
+    /// of the production iterator and checked-arithmetic implementation.
+    fn allocated_choice_price(words: &[&str]) -> u64 {
+        let partition: Vec<&str> = words.to_vec();
+        if partition.len() < 2 {
+            return 0;
+        }
+        let count = partition.len() as u64;
+        let bytes: u64 = partition.iter().map(|word| word.len() as u64).sum();
+        bytes + count * (1 + u64::from(u64::BITS - count.leading_zeros()))
+    }
+
+    #[test]
+    fn streamed_prices_keep_empty_duplicate_and_utf8_word_costs() {
+        let alphabet = ["", "a", "aa", "\0", "é", "😀"];
+        // All 1,555 ordered lists of length zero through four. Repeated
+        // indices deliberately retain duplicates and source order.
+        let mut cases = 0;
+        for length in 0..=4_u32 {
+            for mut index in 0..alphabet.len().pow(length) {
+                let mut words = Vec::new();
+                for _ in 0..length {
+                    words.push(alphabet[index % alphabet.len()]);
+                    index /= alphabet.len();
+                }
+                let mut visits = 0;
+                let stream = words.iter().copied().inspect(|_| visits += 1);
+                assert_eq!(construction_cost(stream), Some(allocated_choice_price(&words)));
+                assert_eq!(visits, words.len());
+                cases += 1;
+            }
+        }
+        assert_eq!(cases, 1_555);
+    }
+
+    #[test]
+    fn owned_wrong_price_models_are_detected_by_small_witnesses() {
+        let duplicates = ["a", "a"];
+        let mut deduplicated = duplicates.to_vec();
+        deduplicated.sort_unstable();
+        deduplicated.dedup();
+        assert_ne!(allocated_choice_price(&duplicates), allocated_choice_price(&deduplicated));
+        let empty_words = ["", ""];
+        let filtered: Vec<_> = empty_words.iter().copied().filter(|w| !w.is_empty()).collect();
+        assert_ne!(allocated_choice_price(&empty_words), allocated_choice_price(&filtered));
+        let unicode = ["é", "😀"];
+        let wrong_scalar_price = unicode.iter().map(|w| w.chars().count() as u64).sum::<u64>() + 6;
+        assert_ne!(allocated_choice_price(&unicode), wrong_scalar_price);
+    }
+
+    #[test]
+    fn counted_price_checks_overflow_without_giant_allocations() {
+        // Two words pay six administrative/sort steps. The last admissible
+        // total is representable; the next byte and a huge word count are not.
+        assert_eq!(cost_from_counts(2, u64::MAX - 6), Some(u64::MAX));
+        assert_eq!(cost_from_counts(2, u64::MAX - 5), None);
+        assert_eq!(cost_from_counts(u64::MAX, 0), None);
+        assert_eq!(cost_from_counts(0, 0), Some(0));
+        assert_eq!(cost_from_counts(1, 7), Some(0));
+    }
+
     #[test]
     fn order_free_needs_only_words_none_a_prefix_of_another() {
         let none: &[NodeId] = &[];
