@@ -56,6 +56,23 @@ establish performance on other buildings, real sensor failures, field
 readiness, causal effects, novelty, or release rights for model weights. Reuse
 of these test periods is exploratory.
 
+## Paired development diagnostic
+
+`sensor_gap_comparison.cases.diagnose_development` accepts precomputed signed
+errors from owned fixtures or a trusted admission step. Each
+`DevelopmentError(role, seed, key, error_c)` ties prediction minus target
+to an exact v1 development key. Pass the separately ordered candidate and
+simple tuples with the locked simple method, its arm for linear, and any
+failed candidate seeds. The diagnostic reports coverage, signed bias, MAE,
+nearest-rank p95 and paired absolute-error excess separately by role and
+horizon. Complete validation horizons are ranked by excess, then by shorter
+horizon. Missing inputs, failed seeds and nonpositive excess remain valid
+outcomes with no selected horizon.
+
+This path operates on admitted errors only. Trusted loading, step-256
+checkpoint replay, synthetic fixture recipes and model training are subsequent
+steps. The v1 held-out profile is outside the diagnostic input contract.
+
 ## Calling with explicit collaborators
 
 The caller assembles adapters and supplies verified bytes. This example keeps

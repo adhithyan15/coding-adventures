@@ -115,18 +115,18 @@ def test_independent_scalar_oracle_for_same_seed_linear_errors():
         for role, gaps in _STARTS.items()
         for start, horizon in gaps
     }
+
+    def for_horizon(records, role, steps):
+        return [
+            Fraction(row.error_c)
+            for row in records
+            if row.role == role and key_horizons[row.role, row.key[1]] == steps
+        ]
+
     ranked = []
     for result in actual.horizons:
-
-        def for_horizon(records):
-            return [
-                Fraction(row.error_c)
-                for row in records
-                if row.role == result.role
-                and key_horizons[row.role, row.key[1]] == result.horizon_steps
-            ]
-
-        a, b = for_horizon(candidate), for_horizon(simple)
+        a = for_horizon(candidate, result.role, result.horizon_steps)
+        b = for_horizon(simple, result.role, result.horizon_steps)
         count = len(a)
         rank = (19 * count + 19) // 20 - 1
         metrics = result.metrics
