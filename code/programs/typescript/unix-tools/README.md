@@ -49,9 +49,22 @@ npx tsx src/sort.ts -o data data              # in place
 
 ### ln
 
-`-f` never removes what the link is made from: `ln -f d/g d` and
-`ln -sf d/g d/.` fail with "are the same file" and change nothing. This is
-stricter than GNU, which lets `-f` replace another hard link to the source.
+```bash
+npx tsx src/ln.ts -sfn v2 current   # retargets the link "current"
+```
+
+`-f` never removes the destination first. It makes the new link under a
+temporary name beside it (`.NAME.ln-RANDOM`) and renames that over it, so a
+failure (another device, a full disk, no permission) leaves the old entry as it
+was. A process killed in between leaves the temporary link behind. With `-n`,
+a destination that is a link to a directory is itself replaced.
+
+`-f` also never replaces what the link is made from: `ln -f d/g d` and
+`ln -sf d/g d/.` fail with "are the same file" and change nothing.
+
+**Deliberate divergence from GNU:** `ln -f` refuses a destination that is
+another hard link to the source. GNU allows it and loses no data; this tool
+compares device and inode only, and fails closed.
 
 ### realpath
 

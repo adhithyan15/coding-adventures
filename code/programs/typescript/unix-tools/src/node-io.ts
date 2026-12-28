@@ -16,6 +16,7 @@ import {
   fchownSync,
   fstatSync,
   fsyncSync,
+  linkSync,
   lstatSync,
   openSync,
   readFileSync,
@@ -23,6 +24,7 @@ import {
   realpathSync,
   renameSync,
   statSync,
+  symlinkSync,
   type Stats,
   unlinkSync,
   writeFileSync,
@@ -30,6 +32,7 @@ import {
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createNodeFs } from "./node-safe-fs.js";
+import type { LnOps } from "./ln.js";
 import type { SortFiles } from "./sort.js";
 import type { SplitIo } from "./split.js";
 import type { Exit, OpenFs, StdinAnswer, ToolHost } from "./tool-io.js";
@@ -83,6 +86,17 @@ export function createNodeIo(host: Process, stdin: Stdin = realStdin): SplitIo {
     },
   });
 }
+
+/** The host calls behind `ln`. */
+export const nodeLnOps: LnOps = Object.freeze({
+  statSync: (file: string) => statSync(file, { bigint: true }),
+  lstatSync: (file: string) => lstatSync(file, { bigint: true }),
+  linkSync,
+  symlinkSync,
+  renameSync,
+  unlinkSync,
+  randomName: () => randomBytes(12).toString("hex"),
+});
 
 /** The host calls behind `sort`'s files. A test hands in ones that fail. */
 export interface SortOps {

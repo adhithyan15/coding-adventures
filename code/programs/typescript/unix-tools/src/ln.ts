@@ -32,10 +32,22 @@
  * Multiple targets with directory:
  *     ln TARGET... DIRECTORY   =>   create links in DIRECTORY for each TARGET
  *
+ * === Replacing With -f ===
+ *
+ * The destination is never removed first. If the link could then not be made
+ * (another device, a full disk, no permission), both would be gone. Instead:
+ *
+ *     make the link as DIR/.NAME.ln-RANDOM  --fails--> destination untouched
+ *     rename it over DIR/NAME               --fails--> remove the temporary
+ *
+ * A rename within one directory is atomic: a reader sees the old entry or the
+ * new one, never neither. `ln -sfn v2 cur` relies on that to retarget a link
+ * that is in use.
+ *
  * @module ln
  */
 
-import * as fs from "node:fs";
+import type { BigIntStats } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -44,7 +56,7 @@ import { fileURLToPath } from "node:url";
 // ---------------------------------------------------------------------------
 
 import { Parser, operands } from "./unix-parser.js";
-import { runAsTool } from "./node-io.js";
+import { nodeLnOps, runAsTool } from "./node-io.js";
 import { joinPath } from "./physical-path.js";
 import type { ToolHost } from "./tool-io.js";
 
@@ -57,10 +69,27 @@ const __dirname = path.dirname(__filename);
 const SPEC_FILE = path.resolve(__dirname, "..", "ln.json");
 
 // ---------------------------------------------------------------------------
+// The host calls `ln` needs. A test hands in ones that fail.
+// ---------------------------------------------------------------------------
+
+export interface LnOps {
+  statSync(path: string): BigIntStats;
+  lstatSync(path: string): BigIntStats;
+  /** Fails with EEXIST if `path` is taken, without following it. */
+  linkSync(target: string, path: string): void;
+  /** Fails with EEXIST if `path` is taken, without following it. */
+  symlinkSync(target: string, path: string): void;
+  renameSync(from: string, to: string): void;
+  unlinkSync(path: string): void;
+  /** Something nobody can guess, for the temporary link's name. */
+  randomName(): string;
+}
+
+// ---------------------------------------------------------------------------
 // Main: parse args via CLI Builder, then create links.
 // ---------------------------------------------------------------------------
 
-export function run(host: ToolHost): void {
+export function run(host: ToolHost, ops: LnOps = nodeLnOps): void {
   // --- Step 1: Parse arguments ---------------------------------------------
 
   let result;
@@ -120,38 +149,28 @@ export function run(host: ToolHost): void {
     // One-argument form: create a link with the same basename in cwd.
     const target = targets[0];
     const linkName = path.basename(target);
-    createLink(host, target, linkName, symbolic, force, verbose, noDereference);
+    createLink(host, ops, target, linkName, symbolic, force, verbose, noDereference);
   } else if (targets.length === 2) {
     // Check if the last argument is an existing directory.
     const last = targets[targets.length - 1];
-    let isDir = false;
-    try {
-      isDir = fs.statSync(last).isDirectory();
-    } catch {
-      // Not a directory or doesn't exist.
-    }
+    // With `-n`, a link to a directory is a link, to be replaced, not a
+    // directory to put the new one in: `ln -sfn v2 cur`.
+    const isDir = !!look(ops, last, !noDereference)?.isDirectory();
 
     if (isDir) {
       // Create link inside the directory.
       const target = targets[0];
       // Joined as text: `path.join` would rewrite `l/..` (#24031).
       const linkName = joinPath(last, path.basename(target));
-      createLink(host, target, linkName, symbolic, force, verbose, noDereference);
+      createLink(host, ops, target, linkName, symbolic, force, verbose, noDereference);
     } else {
       // Two-argument form: target and link name.
-      createLink(host, targets[0], targets[1], symbolic, force, verbose, noDereference);
+      createLink(host, ops, targets[0], targets[1], symbolic, force, verbose, noDereference);
     }
   } else {
     // Multiple targets: last must be a directory.
     const dir = targets[targets.length - 1];
-    let isDir = false;
-    try {
-      isDir = fs.statSync(dir).isDirectory();
-    } catch {
-      // Not a directory.
-    }
-
-    if (!isDir) {
+    if (!look(ops, dir, true)?.isDirectory()) {
       host.stderr.write(`ln: target '${dir}' is not a directory\n`);
       host.exit(1);
     }
@@ -159,7 +178,7 @@ export function run(host: ToolHost): void {
     for (let i = 0; i < targets.length - 1; i++) {
       const target = targets[i];
       const linkName = joinPath(dir, path.basename(target));
-      createLink(host, target, linkName, symbolic, force, verbose, noDereference);
+      createLink(host, ops, target, linkName, symbolic, force, verbose, noDereference);
     }
   }
 }
@@ -169,19 +188,19 @@ export function run(host: ToolHost): void {
 // ---------------------------------------------------------------------------
 
 /** What is at `file`, or null if it cannot be looked at. */
-function look(file: string, follow: boolean): fs.BigIntStats | null {
+function look(ops: LnOps, file: string, follow: boolean): BigIntStats | null {
   try {
-    return (follow ? fs.statSync : fs.lstatSync)(file, { bigint: true });
+    return follow ? ops.statSync(file) : ops.lstatSync(file);
   } catch {
     return null;
   }
 }
 
 /**
- * `-f` removes the destination and then makes the link. If the destination is
- * what the link is made *from*, the removal destroys it:
+ * `-f` puts the link where the destination was. If the destination is what
+ * the link is made *from*, that destroys it:
  *
- *     ln -f  d/g d       unlink d/g, then link d/g: nothing left to link
+ *     ln -f  d/g d       d/g replaced by itself: nothing to gain
  *     ln -sf d/g d/.     d/g becomes a link to a name that leads nowhere
  *     ln -sf g d/g       d/g becomes a link to itself
  *
@@ -204,27 +223,81 @@ function look(file: string, follow: boolean): fs.BigIntStats | null {
  *
  * @returns the message to print, or null if the destination may be removed.
  */
-function whyNotReplace(target: string, linkName: string, symbolic: boolean): string | null {
-  const destination = look(linkName, false);
+function whyNotReplace(
+  ops: LnOps,
+  target: string,
+  linkName: string,
+  symbolic: boolean
+): string | null {
+  const destination = look(ops, linkName, false);
   if (destination === null) return null; // Nothing there to lose.
 
   const sources = [target];
   if (symbolic) sources.push(joinPath(path.dirname(linkName), target));
   const same = sources.some((source) =>
-    [look(source, false), look(source, true)].some(
+    [look(ops, source, false), look(ops, source, true)].some(
       (found) => found?.dev === destination.dev && found.ino === destination.ino
     )
   );
   if (same) return `'${target}' and '${linkName}' are the same file`;
 
-  // A hard link needs a source that can be linked. Find out now, not after the
-  // destination has gone.
+  // A hard link needs a source that can be linked. Say so in those words,
+  // rather than in the kernel's.
   if (!symbolic) {
-    const source = look(target, false);
+    const source = look(ops, target, false);
     if (source === null) return `failed to access '${target}'`;
     if (source.isDirectory()) return `'${target}': hard link not allowed for directory`;
   }
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// Business Logic: Replace a destination without ever being without one.
+// ---------------------------------------------------------------------------
+
+/** How many taken names to pass over before giving up. */
+const TEMPORARY_TRIES = 100;
+
+/**
+ * Make a link under a new name beside `linkName`, and return that name.
+ *
+ * Only a part of `linkName`'s own name goes into it, so that a name already as
+ * long as the filesystem allows still leaves room for the rest.
+ */
+function linkBeside(ops: LnOps, make: (name: string) => void, linkName: string): string {
+  const base = Array.from(path.basename(linkName)).slice(0, 32).join("");
+  for (let tries = 1; ; tries++) {
+    // Joined as text: `path.join` would rewrite any `..` in the directory.
+    const temporary = joinPath(path.dirname(linkName), `.${base}.ln-${ops.randomName()}`);
+    try {
+      make(temporary);
+      return temporary;
+    } catch (err: unknown) {
+      const taken = (err as NodeJS.ErrnoException).code === "EEXIST";
+      if (!taken || tries === TEMPORARY_TRIES) throw err;
+    }
+  }
+}
+
+/** Put the link `make` makes at `linkName`, whatever non-directory is there. */
+function replaceWith(
+  host: ToolHost,
+  ops: LnOps,
+  make: (name: string) => void,
+  linkName: string
+): void {
+  // If this throws, no name is ours, and there is nothing to remove.
+  const temporary = linkBeside(ops, make, linkName);
+  try {
+    ops.renameSync(temporary, linkName);
+  } catch (err: unknown) {
+    try {
+      ops.unlinkSync(temporary);
+    } catch {
+      host.stderr.write(`ln: could not remove temporary '${temporary}'\n`);
+    }
+    throw err; // The first failure is the one to report.
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -234,7 +307,7 @@ function whyNotReplace(target: string, linkName: string, symbolic: boolean): str
 /**
  * Create a single link (hard or symbolic).
  *
- * If `force` is true, we remove the destination first if it exists.
+ * If `force` is true, the new link is renamed over whatever is there.
  * If `symbolic` is true, we create a symbolic link; otherwise a hard link.
  *
  * The `noDereference` flag affects how we treat existing symlinks at the
@@ -244,6 +317,7 @@ function whyNotReplace(target: string, linkName: string, symbolic: boolean): str
  */
 function createLink(
   host: ToolHost,
+  ops: LnOps,
   target: string,
   linkName: string,
   symbolic: boolean,
@@ -253,39 +327,26 @@ function createLink(
 ): void {
   // Handle the case where linkName is a directory (or symlink to directory).
   let finalLinkName = linkName;
-  try {
-    const stat = noDereference
-      ? fs.lstatSync(linkName)
-      : fs.statSync(linkName);
-    if (stat.isDirectory()) {
-      finalLinkName = joinPath(linkName, path.basename(target));
-    }
-  } catch {
-    // Doesn't exist -- that's fine.
+  if (look(ops, linkName, !noDereference)?.isDirectory()) {
+    finalLinkName = joinPath(linkName, path.basename(target));
   }
 
-  // Remove existing file if force is set, once it is safe to.
+  // `-f` replaces what is there, once it is safe to.
   if (force) {
-    const refusal = whyNotReplace(target, finalLinkName, symbolic);
+    const refusal = whyNotReplace(ops, target, finalLinkName, symbolic);
     if (refusal !== null) {
       host.stderr.write(`ln: ${refusal}\n`);
       host.exitCode = 1;
       return;
     }
-
-    try {
-      fs.unlinkSync(finalLinkName);
-    } catch {
-      // Ignore errors -- file might not exist.
-    }
   }
 
+  const make = (name: string): void =>
+    symbolic ? ops.symlinkSync(target, name) : ops.linkSync(target, name);
+
   try {
-    if (symbolic) {
-      fs.symlinkSync(target, finalLinkName);
-    } else {
-      fs.linkSync(target, finalLinkName);
-    }
+    if (force) replaceWith(host, ops, make, finalLinkName);
+    else make(finalLinkName);
 
     if (verbose) {
       const arrow = symbolic ? " -> " : " => ";
@@ -293,7 +354,9 @@ function createLink(
     }
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
-    host.stderr.write(`ln: ${message}\n`);
+    // The kernel's message may name the temporary file, so say what was asked.
+    const what = force ? `cannot replace '${finalLinkName}': ` : "";
+    host.stderr.write(`ln: ${what}${message}\n`);
     host.exitCode = 1;
   }
 }

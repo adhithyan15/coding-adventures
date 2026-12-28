@@ -28,6 +28,8 @@ npx vitest run tests/entry.test.ts
 npx vitest run tests/argv-names.test.ts
 # `..` after a symbolic link means what the kernel says it means (#24031).
 npx vitest run tests/physical-dotdot.test.ts
+# `ln -f` renames over the destination, never removes it first (#24034).
+npx vitest run tests/ln-atomic.test.ts
 # The sources must type-check.
 npx tsc --noEmit
 npx tsx src/pwd.ts
