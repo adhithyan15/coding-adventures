@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "scope": "Finite independent P0c functional reference evidence; inert host recipes and observations, no shipping authority.",
+  "projection": {
+    "path": "../../fixtures/p0c-parity.json",
+    "sha256": "8d3d2428ae8f72c21aefdaf8d8ad927a43fa8b411e1ba03cb55a0a5605019432"
+  },
+  "source_checkpoint": "0c8395c935cf160d565a52d3ba7be06d9330d3d2",
+  "files": [
+    {
+      "path": "LICENSE-APACHE",
+      "bytes": 10741,
+      "sha256": "811f4d4d7ae8f88090dcd14cddf1982ca75cc30b5604e6ebb636693d9b885788"
+    },
+    {
+      "path": "LICENSE-MIT",
+      "bytes": 1058,
+      "sha256": "9550eb3b48280b3f408c54c57002c0c08b6292267bb7b44051c1ce84465a5a9f"
+    },
+    {
+      "path": "README.md",
+      "bytes": 3063,
+      "sha256": "40d28641667c036f6c879244f923d633ad8447f01a265e8797eb161442841462"
+    },
+    {
+      "path": "cases-manifest.json",
+      "bytes": 544,
+      "sha256": "85b15269f89792895e896b67f22ca4039d76e819a16adcf0cd21bd1f0ed86766"
+    },
+    {
+      "path": "cases.py.txt",
+      "bytes": 6978,
+      "sha256": "a136156e4b71ea6af9e89e133129e346b880ecc94778db010b0e9367f5d67bed"
+    },
+    {
+      "path": "collect.py.txt",
+      "bytes": 11183,
+      "sha256": "ab0eb542d59afac8fb05d4834adf776b501a1c1214036714faeb3d482b9bcd1a"
+    },
+    {
+      "path": "collection.log",
+      "bytes": 537,
+      "sha256": "aa3893154d801c920f97bec190b8ab24b6f250f5adf1adfa7053f9c87c1c97a9"
+    },
+    {
+      "path": "compiler-acquisition.json",
+      "bytes": 1638,
+      "sha256": "e10ebd0e2b1f27599d91f9ccffacb2dae0df422b281aabbc37c689ea3cc41abd"
+    },
+    {
+      "path": "host.py.txt",
+      "bytes": 3337,
+      "sha256": "fa6cadef1b462fd3484332d487705d98f84303f40c0a133859ec0c8357ec481a"
+    },
+    {
+      "path": "matcher-identity.json",
+      "bytes": 2317,
+      "sha256": "1bbd661daf49d718bf026e2a0aa5044ed86ed9217c78f4bfa40fa0c85fc48ff8"
+    },
+    {
+      "path": "matcher.rs.txt",
+      "bytes": 2489,
+      "sha256": "5f822bd9dced786de7b92a55af247d9fccf189262f2e30e4a331a6cd04975160"
+    },
+    {
+      "path": "pinned-source/pomsky-lib/src/exprs/char_class/char_set_item.rs.txt",
+      "bytes": 5665,
+      "sha256": "d21506e4bd68b690254d4241cefe9e0e03a19154581f0eb37936dec9fa2acf03"
+    },
+    {
+      "path": "pinned-source/pomsky-lib/src/exprs/char_class/mod.rs.txt",
+      "bytes": 18491,
+      "sha256": "632b5d96a0fa701eb3ba0eae2c6913135d88159c539dae63ff25ea864e9fbf6d"
+    },
+    {
+      "path": "pinned-source/pomsky-lib/src/unicode_set.rs.txt",
+      "bytes": 6352,
+      "sha256": "c323a63b4f021c5baeee132568cec25922e2386877980c05039e74859e1a679b"
+    },
+    {
+      "path": "pinned-source/pomsky-syntax/src/exprs/char_class/char_group.rs.txt",
+      "bytes": 7222,
+      "sha256": "bbca5a012da13f76e2584817b387c5db5a81c1540970f8d75e7f45503830c7b1"
+    },
+    {
+      "path": "pinned-source-manifest.json",
+      "bytes": 1266,
+      "sha256": "ede8d76666adb927871384e46a15942f8abb53a731243cfac783588663904c35"
+    },
+    {
+      "path": "pomsky-initial.json.gz",
+      "bytes": 55581,
+      "sha256": "f7a81be2175f570381e5893426088d10e57718b20acdc0de0b659ea4c8ebec74"
+    },
+    {
+      "path": "pomsky-observed.json.gz",
+      "bytes": 87677,
+      "sha256": "f5033b7b5b542b8a058524bfc4299be24e3bb9fef386eeb7a0dcf0d94ee65401"
+    },
+    {
+      "path": "pomsky-projection-manifest.json",
+      "bytes": 1089,
+      "sha256": "ac9328384d640481075ca57170686bad53622b71a32afa598d56fe6e6b3491fc"
+    },
+    {
+      "path": "pomsky-raw-frames.json.gz",
+      "bytes": 51658,
+      "sha256": "16167dfb5c0762064580accb68046699a6d3c74d6baabeabdfad615856898625"
+    },
+    {
+      "path": "pomsky-refusal-raw-frames.json.gz",
+      "bytes": 2533,
+      "sha256": "d5b72c4b02fd6dbf1d6815fc4abc3278315eec4212a924853128c28273e2a7b3"
+    },
+    {
+      "path": "project.py.txt",
+      "bytes": 3803,
+      "sha256": "dd98b5df18afc34aa6bb7993513b8d1911884e540c60d29d74ee92e233ed2c76"
+    },
+    {
+      "path": "projection.log",
+      "bytes": 1944,
+      "sha256": "5ddb66cbbdb0846707892bdd7f06a501cf9044c425e2aa271358052400aedd27"
+    },
+    {
+      "path": "refusal-inputs.json",
+      "bytes": 1775,
+      "sha256": "5543ed5f7ecfb92a766a904593aeb93196331e5a607c6989d79bcef321b0914a"
+    },
+    {
+      "path": "refusal-observations.json",
+      "bytes": 20875,
+      "sha256": "fc1f714051189cb1fe82fb9bb293e328fa5245ecccf00c99fc521a001853d6ff"
+    },
+    {
+      "path": "refusal-raw-manifest.json",
+      "bytes": 624,
+      "sha256": "d63cc09949b82a9d8c8b53556952e626777170620b23a66d6e773e8ee5230283"
+    },
+    {
+      "path": "refusals.py.txt",
+      "bytes": 3448,
+      "sha256": "eab72c9f95b1eb6f0511bc9106d3d56ec8b74854c15cfe211915d3c2463bd037"
+    },
+    {
+      "path": "rosie-refusal-raw-frames.json.gz",
+      "bytes": 1808,
+      "sha256": "a3d1f533ab07a5cf43f061e61f47f75594ddbbb11094005eebcc17ea9362aafe"
+    }
+  ],
+  "qualification_source_checkpoint": "386a356fb6d4cd3df671d19c0677f0fc552f3d13"
+}

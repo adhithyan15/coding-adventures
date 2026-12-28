@@ -1,9 +1,9 @@
 # P0c positive ASCII set CPU qualification
 
-This record is being completed on a child of the qualified P0b warehouse head.
-No final Ready/release claim is made at this source checkpoint. P0a/P0b parents
-must merge before this child can open a PR. The public P0a parse grammar stays
-unchanged; the CPU profile is a deliberately finite ASCII-set extension.
+This finite CPU profile is qualified locally on an independent child of the
+qualified P0b warehouse head. P0a/P0b parents must merge before this child can
+open a PR. Public P0a parse grammar stays unchanged; P0c is a deliberately
+bounded positive ASCII-set extension, not general Pomsky compatibility.
 
 ## Independent reference observations
 
@@ -37,15 +37,51 @@ Pomsky binary is an acquired official distribution, not a reproduced source
 build; it uses the separately identified Rust regex 1.13.1 matcher rather than
 claiming to execute the CLI's upstream test engine.
 
-## Pending source-bound local checks
+## Source-bound local qualification
 
-Initial focused tests pass. Full BUILD, formatting/Clippy, capability/policy,
-source-bound coverage and independent security review will be recorded against
-an immutable source checkpoint. Existing capability dependency analysis gaps
-remain explicit; no dependency or ambient-authority grant is added.
+Source checkpoint `386a356fb6d4cd3df671d19c0677f0fc552f3d13`, tree
+`a6dfd1a650af86e9f8474236e1c6834db57489f7`, passed the complete package BUILD:
+direct capability analysis, 21 unit tests, 4 independent set/model tests,
+1 full class-reference test, 3 earlier literal parity tests, 3 grammar/ledger
+tests and 2 doctests (34 tests total). Formatting and all-target Clippy with
+warnings denied passed. The Cargo inventory bound to main
+`40bd392b4f67fb31944404b062a1cf8d62d88a33` passed with 71 approved names across
+1,897 manifests, CI-S17 passed with its seven unchanged native exceptions
+materialized, package monkey-patch policy found zero findings and lessons passed.
+No third-party name, dependency exception or capability grant was added.
 
-Semantic Atom/range buffers are built under source, item, range, decoded-byte
-and work admission before the final IR-node count is checked. That node count
-precedes allocation of the final Node arena and sequence links; it alone does
-not bound earlier semantic allocations. The complete checked constructor remains
-an independent global recheck after those frontend admission steps.
+Capability analysis passed this package's 9 source files/78,349 bytes, reporting
+no unsafe/assembly/foreign-linkage/FFI. It explicitly leaves grammar-tools,
+lexer, parser and safex-vm dependencies unanalyzed (G-1); this is not a whole-graph
+certificate or waiver. Local builds use one job, no incremental compilation and
+no debug information, retaining test opt-level 2/debug assertions/overflow checks.
+Windows BUILD was not locally executed.
+
+Clean isolated unit LLVM coverage is classes.rs at 307/319 lines (96.24%), 19/21
+functions, 344/374 regions; cpu.rs at 244/247 lines (98.79%), 24/25 functions, 221/226
+regions; lib.rs at 497/497 lines, 25/25 functions, 462/462 regions. Unique source-row
+unions are 302/312, 234/236 and 486/486 respectively. All LLVM stderr is empty.
+The report includes owned private fault logic; lib.rs also includes inline P0a
+unit-test bodies. It excludes separate test files, generated tables and dependency
+coverage and measures no branches. It is not a pure-production score or proof.
+[Coverage artifacts](evidence/p0c-coverage/README.md) retain exact summaries,
+regions/annotations, source/native/tool/profile bindings, a hash-frozen local
+executable identity and check logs. The earlier multi-object development metric
+is separately described rather than conflated with the isolated report.
+
+Production source is byte-identical to independently reviewed checkpoint
+`0c8395c935`; later source changes only add/move owned tests. Semantic Atom/range
+buffers are built under source, item, range, decoded-byte and work admission
+before the final IR-node count. That node count precedes final Node arena and
+sequence-link allocation; it alone does not bound earlier semantic buffers.
+The complete checked constructor remains an independent global recheck.
+
+The separate compile-only supplement retains 22 controls across both frontends,
+including 10 Pomsky sources with 30 raw compiler frames. Equal/reversed/wide
+endpoints and empty class/member forms refuse upstream; negation, named/Unicode
+classes, grouping and repetition compile upstream but remain outside P0c. No
+text matching query was issued for these controls, and no refusal becomes a
+negative match. They do not alter the original positive corpus or its 924 frames.
+Complete provenance and inert host recipes are in
+[reference evidence](evidence/p0c-reference/README.md). Independent final security
+review and parent-first release ordering remain separate gates.
