@@ -1,0 +1,35 @@
+{
+  "scope": "Prior pinned native tools reused, no new acquisition/build. Metadata, driver, build recipe and matcher source identities; runtime files/executables/dependencies checked separately from original identity objects. Not exhaustive loader/authenticity audit.",
+  "files": [
+    {
+      "path": "/workspace/safex-research/rosie-official-v1.4.1/build-identity.json",
+      "bytes": 20189,
+      "sha256": "a9d99774bc210a10ad7950ae0b7109d5c62464ff114a6aaff4650d970b7e13e0"
+    },
+    {
+      "path": "/workspace/safex-research/rosie-official-v1.4.1/driver.c",
+      "bytes": 3427,
+      "sha256": "d514f39683210b698d66c0437032e0414ea5ac4d6da10405764482d178232ba2"
+    },
+    {
+      "path": "/workspace/safex-research/rosie-build-review/build.sh",
+      "bytes": 2210,
+      "sha256": "1b48b84f461ea2262f1e042fafb4560bd8a8a78e3c0438776191aa5144b8de7f"
+    },
+    {
+      "path": "/workspace/safex-research/pomsky-official-v0.12.0/acquisition.json",
+      "bytes": 1638,
+      "sha256": "e10ebd0e2b1f27599d91f9ccffacb2dae0df422b281aabbc37c689ea3cc41abd"
+    },
+    {
+      "path": "/workspace/safex-research/nonliteral-parity/matcher-identity.json",
+      "bytes": 2317,
+      "sha256": "1bbd661daf49d718bf026e2a0aa5044ed86ed9217c78f4bfa40fa0c85fc48ff8"
+    },
+    {
+      "path": "/workspace/safex-research/nonliteral-parity/matcher.rs",
+      "bytes": 2489,
+      "sha256": "5f822bd9dced786de7b92a55af247d9fccf189262f2e30e4a331a6cd04975160"
+    }
+  ]
+}

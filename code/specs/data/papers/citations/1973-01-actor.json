@@ -1,0 +1,29 @@
+{
+  "paper": "actor-formalism-1973",
+  "title": "A Universal Modular ACTOR Formalism for Artificial Intelligence",
+  "printed_byline": ["Carl Hewitt", "Peter Bishop", "Richard Steiger"],
+  "catalog_authors": ["Carl Hewitt", "Peter Boehler Bishop", "Richard Steiger"],
+  "venue": "Proceedings of the Third International Joint Conference on Artificial Intelligence",
+  "location": "Stanford, California",
+  "date": "1973-08-20/1973-08-23",
+  "publisher": "International Joint Conferences on Artificial Intelligence",
+  "section": "Formalisms for A.I.",
+  "pages": {
+    "article_printed": [235, 244],
+    "pdf_leaf_numbers": [235, 245],
+    "leaf_245": "continuation of acknowledgments and bibliography"
+  },
+  "source_urls": {
+    "proceedings_entry": "https://ijcai.org/proceedings/1973/31",
+    "publisher_metadata": "https://ijcai.org/proceedings/1973/31.json",
+    "publisher_pdf": "https://ijcai.org/proceedings/1973/0031.pdf"
+  },
+  "access": "Publicly readable publisher proceedings entry and PDF.",
+  "rights": "Publisher metadata states IJCAI copyright. Redistribution permission unverified. Citation metadata only; no PDF, OCR, excerpt, or historical claim bytes stored.",
+  "publisher_pdf_identity": {
+    "bytes": 6897844,
+    "sha256": "5be6f82a767a047beb1a390394734137c8bd8fe7cfa007d4ebe4a0ef54584fd8"
+  },
+  "locator_policy": "Printed page and PDF leaf are navigation locators. The compressed PDF has no byte-addressable page text; OCR offsets are not byte anchors.",
+  "claims": []
+}
