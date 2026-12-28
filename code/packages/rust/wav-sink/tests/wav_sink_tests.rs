@@ -514,3 +514,17 @@ fn a_path_through_a_regular_file_is_an_io_error() {
         Err(WavSinkError::Io { .. })
     ));
 }
+
+#[test]
+fn a_grant_in_a_missing_directory_fails_at_write_and_creates_nothing() {
+    let scratch = Scratch::new("missing-dir");
+    let mut sink = WavFileSink::new("absent/x.wav", Some(scratch.path())).unwrap();
+    assert!(matches!(
+        write_wav(&mut sink, &tone()),
+        Err(WavSinkError::Io { operation: "open", .. })
+    ));
+    assert!(!scratch.path().join("absent").exists());
+    // A path the validator rejects is never granted, in either direction.
+    assert!(is_invalid_path(WavFileSink::new("x.txt", Some(scratch.path()))));
+    assert!(is_invalid_path(WavFileSource::new("x.txt", Some(scratch.path()))));
+}
