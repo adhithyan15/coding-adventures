@@ -1,0 +1,1 @@
+{"status": "PREFLIGHT_ONLY_NO_NATIVE_PROCESS", "source_manifest_sha256": "e0c7cbfcdbc692cf2c1ac30fe4f6d899785a614a3086edf4da535a6955b2bf66", "inputs": {"rosie": "d6ad3b739bfd7fa7871638604bd43902cb135e2bb28539ab8166acdc6f88fad4", "pomsky": "c2fcbd02af668decc738229ed22de9f87ea7b1743b29f1c68d8917cc0895a472"}, "patterns": 21, "scope_cells_per_frontend": 9546}

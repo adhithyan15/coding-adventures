@@ -1,0 +1,39 @@
+[package]
+name = "image-oracle-process"
+version = "0.1.0"
+edition = "2021"
+description = "IC19: a reference decoder that asks djpeg or gif2rgb through an injected process runner"
+
+[dependencies]
+gallery-corpus = { path = "../gallery-corpus" }
+image-oracle = { path = "../image-oracle" }
+pixel-container = { path = "../pixel-container" }
+
+# BR10 section 3.9: no panics and no silent numeric surprises in library code.
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+todo = "deny"
+unimplemented = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+get_unwrap = "deny"
+unwrap_in_result = "deny"
+panic_in_result_fn = "deny"
+exit = "deny"
+let_underscore_must_use = "deny"
+mem_forget = "deny"
+arithmetic_side_effects = "deny"
+as_conversions = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+cast_precision_loss = "deny"
+float_cmp = "deny"
+integer_division_remainder_used = "deny"
