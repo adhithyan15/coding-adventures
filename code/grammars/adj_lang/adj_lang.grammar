@@ -291,7 +291,7 @@ optimize_decl  = ( "minimize" | "maximize" ) expr ;
 # Dictionary + define (MYCIN-2026 — the controlled vocabulary as a
 # first-class, named grammar construct). A `dictionary <name> { … }` groups
 # `define` clauses into a named, reusable vocabulary; a rulebook `use`s it (M2)
-# and the compiler rejects any clause naming a term not defined here. `define`
+# to check vocabulary references. `define`
 # may also appear bare at top level. Like the other structural keywords
 # (`solve`/`check`/`symbol`/`minimize`), `dictionary`/`define`/`hypothesis`/
 # `finding`/`values`/`surface` are IDENT-matched literals — no lexer keywords.
@@ -316,8 +316,8 @@ surface_clause = "surface" STRING { COMMA STRING } ;
 # adjudicatable knowledge under one name, so it can be written once,
 # checked in as code, and imported (M3). A `use <dictionary>` inside a
 # rulebook (or at top level) BINDS the controlled vocabulary the rulebook's
-# clauses are checked against: every term the rulebook names must be
-# `define`d in the `use`d dictionary, else a clean compile error. A rulebook
+# clauses are checked against. When that dictionary declares relations, each
+# `relate` fact must name one of those relations. A rulebook
 # with no `use` is unchecked (backward-compatible, like a program with no
 # dictionary). `rulebook`/`use` are IDENT-matched literals — no lexer
 # keywords. The body is `{ statement }` so a rulebook may also carry its own
