@@ -1,4 +1,5 @@
 use super::*;
+use crate::{compile, SourceLimits};
 
 fn ranges(source: &str, rule: Rule) -> Vec<(u32, u32)> {
     let (atoms, _) = parse_rule(source, &Options::default(), rule).unwrap();
@@ -195,5 +196,92 @@ fn malformed_owned_set_items_endpoints_and_delimiters_fail_closed() {
             }
             assert_eq!(converter.set(&set).err().unwrap().code, "SFX-POM-008");
         });
+    }
+}
+
+#[test]
+fn cpu_parser_admission_limits_and_invalid_cooked_data_fail_before_lowering() {
+    let default = Options::default();
+    for (source, source_limits, code) in [
+        (
+            "'é'",
+            SourceLimits {
+                max_source_bytes: 2,
+                ..default.source
+            },
+            "SFX-POM-001",
+        ),
+        (
+            "['a']",
+            SourceLimits {
+                max_pieces: 1,
+                ..default.source
+            },
+            "SFX-POM-002",
+        ),
+        (
+            "['a']",
+            SourceLimits {
+                max_descriptor_bytes: 0,
+                ..default.source
+            },
+            "SFX-POM-002",
+        ),
+        (
+            "['a']",
+            SourceLimits {
+                max_coordinate_work: 0,
+                ..default.source
+            },
+            "SFX-POM-002",
+        ),
+        (
+            "['a']",
+            SourceLimits {
+                max_parser_depth: 0,
+                ..default.source
+            },
+            "SFX-POM-007",
+        ),
+        (
+            "['a']",
+            SourceLimits {
+                max_literal_bytes: 0,
+                ..default.source
+            },
+            "SFX-POM-006",
+        ),
+        (r#"["\n"]"#, default.source, "SFX-POM-004"),
+    ] {
+        let error = compile(
+            source,
+            &Options {
+                source: source_limits,
+                ..default
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), code, "{source:?}");
+        assert!(
+            source.is_char_boundary(error.span().start)
+                && source.is_char_boundary(error.span().end)
+        );
+    }
+}
+
+#[test]
+fn quoted_class_data_and_range_endpoint_constraints_are_checked_locally() {
+    for source in [
+        "['']",
+        "['é']",
+        "['a'-'a']",
+        "['z'-'a']",
+        "['aa'-'z']",
+        "['a'-'zz']",
+        "['a'-'é']",
+    ] {
+        let error = parse(source, &Options::default()).err().unwrap();
+        assert_eq!(error.code, "SFX-POM-011", "{source:?}");
+        assert_eq!(error.category, Category::UnsupportedSemantics);
     }
 }
