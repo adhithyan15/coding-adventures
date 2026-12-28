@@ -1,5 +1,16 @@
 # VER delivery backlog
 
+## Go cycle iterative-depth verification (local restack)
+
+`DS-GRAPH-GO-CYCLE-ITERATIVE-DEPTH` is restacked on the durable Go MST and
+edge-order chain. Acceptance retains the independent loop-inclusive K5 raw
+DSU oracle, seeded histories, replayable native fuzz, a 100,000-node
+adjacency-list path, exact Go package vet/build/race coverage and an external
+module consumer. See the bounded
+[verification receipt](DS-GRAPH-GO-CYCLE-DEPTH-EDGE-ORDER-RESTACK-VERIFICATION.md).
+A local gate does not establish hosted CI, registry publication or an
+unbounded resource guarantee.
+
 ## Go minimum spanning forest current-main restack (MERGED)
 
 The additive Go MSF work merged in #23935 at `a0cc54b5`; the earlier
@@ -12,9 +23,11 @@ the bounded oracle covers 729 four-node states in both representations, with
 staged external module consumer passed. Independent Luna review: PASS. See the
 [verification receipt](DS-GRAPH-GO-MINIMUM-SPANNING-FOREST-VERIFICATION.md).
 
-Separate follow-up: general `Graph.Edges()` still exposes representation-specific
-endpoint orientation for equal-weight matrix edges when node insertion order
-differs. MSF canonicalizes its own copy; general edge parity remains open.
+Separate follow-up: general finite `Graph.Edges()` endpoint parity is on
+durable `warehouse/go-graph-edges-parity-restack@a90592ce`; bitwise
+nonfinite ordering is on durable `warehouse/go-graph-nonfinite-edge-order-restack@d0a67313`.
+Neither branch is merged into main; the historical MSF candidate had
+canonicalized only its private edge copy.
 The historical local receipt made no SAT/SMT, hosted CI, push, PR, or
 publication claim. The merge is source delivery, not registry publication.
 
