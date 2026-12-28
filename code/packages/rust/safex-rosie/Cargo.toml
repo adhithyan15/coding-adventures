@@ -1,0 +1,18 @@
+[package]
+name = "safex-rosie"
+version = "0.1.0"
+edition = "2021"
+description = "Bounded grammar-driven Rosie R0a raw syntax frontend; no matcher or fallback"
+license = "MIT"
+repository = "https://github.com/adhithyan15/coding-adventures"
+readme = "README.md"
+
+[dependencies]
+grammar-tools = { path = "../grammar-tools" }
+lexer = { path = "../lexer" }
+parser = { path = "../parser" }
+safex-vm = { path = "../safex-vm" }
+
+[dev-dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
+serde_json = "1.0"

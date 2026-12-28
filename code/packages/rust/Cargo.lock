@@ -104,6 +104,7 @@ name = "adj-provenance-graph"
 version = "0.1.0"
 dependencies = [
  "adjudication-ir",
+ "cli-builder",
  "coding_adventures_bounded_json",
  "coding_adventures_sha256",
 ]
@@ -13190,12 +13191,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "safex-pomsky"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "grammar-tools",
+ "lexer",
+ "parser",
+ "regex",
+ "safex-vm",
+ "serde_json",
+]
+
+[[package]]
 name = "safex-regex"
 version = "0.1.0"
 dependencies = [
  "coding_adventures_test_bootstrap",
  "regex",
  "safex-vm",
+]
+
+[[package]]
+name = "safex-rosie"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "grammar-tools",
+ "lexer",
+ "parser",
+ "safex-vm",
+ "serde_json",
 ]
 
 [[package]]

@@ -193,8 +193,8 @@ fn the_canonical_grammar_accepts_every_form_from_both_artifacts() {
 #[test]
 fn the_canonical_token_and_grammar_files_match_the_reviewed_revision() {
     // VER04k left the canonical grammar unchanged. ADL-001a moved the pins
-    // for the profile header. VER37 W1 adds the v2 interface port branch
-    // and keeps the tokenizer pin from ADL-001a.
+    // for the profile header. VER37 W1 adds v2 interface productions and
+    // keeps the tokenizer pin from ADL-001a.
     let tokens = include_str!("../../../../grammars/warrant/warrant.tokens");
     let grammar = include_str!("../../../../grammars/warrant/warrant.grammar");
     assert_eq!(
@@ -203,6 +203,6 @@ fn the_canonical_token_and_grammar_files_match_the_reviewed_revision() {
     );
     assert_eq!(
         sha256_hex(grammar.as_bytes()),
-        "5249caeaa71ab0119759ca5fbb8dec32cc72c8fcf44cda2489fa94d5bcac5c49"
+        "4751b3134aef64c765a8880d93d0324d079b825976f7ae23e28dc54a01de2381"
     );
 }
