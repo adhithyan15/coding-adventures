@@ -595,6 +595,29 @@ yields the stored value unchanged.
 All four are portable (LANG108 §6.5). `gc_alloc`, `gc_field_load` and
 `gc_field_store` are lowered-only; `gc_alloc`'s byte count is a column matter.
 
+#### Native cell access (#22994)
+
+The native runtime identifies cells by live allocation metadata. The two-word
+pair path and the size-explicit cell path both identify their allocations as
+cells. Each keeps its existing reference tracing layout. A cell's identity
+travels with the allocation when the collector moves it.
+
+A field operation first checks for the native null value, then resolves the
+handle to the exact payload base of a live cell. A nonzero handle that fails
+this lookup raises `Trap.Type`. A cell access raises `Trap.Bounds` unless the
+index is nonnegative and the full slot fits in the payload. The runtime
+checks the index against the number of whole slots before computing a byte
+offset. A failed access leaves the heap and remembered set intact.
+
+The heap remains locked from lookup through the load or store. A successful
+store applies the collector's write barrier before unlocking. A successful
+load can return any word, so the native ABI carries the trap status separately
+from the loaded value. The runtime flushes prior output before raising a trap.
+
+Compiler-generated string length reads use the native string runtime path.
+They are distinct from the portable cell operations and retain the string
+representation's length and output behavior.
+
 ### Arrays
 
 An array has a fixed length and one element type `T`, taken from the
