@@ -19,11 +19,11 @@ Every attempt uses a fresh output directory. Failed/partial attempts remain.
 Raw batches, commands, stdout/stderr and wall/child CPU counters are retained.
 The runner links no new dependency and never restores or reads credentials.
 
-Pure model/encoding/audit/summary tests: 18 passed. The initial audit test import failed
+Pure model/encoding/audit/summary and child-process tests: 24 passed. The initial audit test import failed
 before implementation (red log retained). Mutation controls reject truncation,
 duplication, wrong fixtures, invalid iterations/durations/APIs/backends and wrong
 UTF-8 byte spans. Those synthetic protocol rows are not native observations.
-Ruff check passed on all six new Python sources. The formatted audit and summary tests have
+Ruff check passed on all seven new Python sources. The formatted audit and summary tests have
 an identical Python AST to the tests-first snapshot.
 
 Instruction listings include only public PC/opcode/logical charges. They do not
@@ -32,5 +32,5 @@ Different compiled programs may have different Usage. Rust regex is compared
 only on ordinary Boolean/span operations, with no claimed receipt semantics.
 These finite diagnostic cases establish no corpus coverage or universal speed.
 
-Independent protocol review is pending. These scripts are inert .txt evidence;
+Initial independent review exposed numeric, child-process and provenance gaps before native execution. Failing controls and repaired sources are retained. Child-process tests run small Python helpers; no benchmark executable ran. Final re-review is pending. These scripts are inert .txt evidence;
 this directory is not a package or an automatically executed benchmark suite.

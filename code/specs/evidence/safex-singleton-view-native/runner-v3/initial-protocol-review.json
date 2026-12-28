@@ -1,0 +1,47 @@
+{
+  "status": "DRAFT PROTOCOL REVIEW REQUIRES CORRECTIONS BEFORE EXECUTION; production VM unaffected.",
+  "scope": "Read-only source review plus pure owned synthetic-row controls, no build/native/timing. Exact frozen harness/model remain previously passed.",
+  "prepare_scope": "Extraction/build separation, missing qualification gate, identical compile commands, source/dependency/harness inventories and no benchmark invocation are sound; actual qualification still required.",
+  "findings": [
+    {
+      "scope": "audit_rows.py:96,146",
+      "issue": "Float spans compare equal to integer model spans; unbounded integer elapsed values accepted.",
+      "observed_modeled_controls": [
+        "[4.0,6.0] admitted for expected[4,6]",
+        "elapsed_ns10**300 admitted and normalized1.25e299"
+      ],
+      "remedy": "Strict coordinate ints/shape, bounded Rust-u128 elapsed, finite derived means and negative controls."
+    },
+    {
+      "scope": "run_pair_v3.py:119 and quiet call sites",
+      "issue": "Timed child timeout not bounded by remaining quiet lease; lease can expire during live process.",
+      "remedy": "Absolute supervised deadline=min(command bound, lease expiry), stop/reap and preserve partial attempt."
+    },
+    {
+      "scope": "run_pair_v3.py:147-156",
+      "issue": "Output cap checked after unrestricted file read; no live output enforcement. Missing-file open failures can be masked by unconditional hashing in finally.",
+      "remedy": "Live or enforced stdout/stderr byte caps plus pre-read stat, kill/reap and nullable/existence failure records."
+    },
+    {
+      "scope": "summarize_pair_v3.py:compare and main",
+      "issue": "Nonfinite/bool samples pass positivity check; reader does not cross-bind process variant/mode/CPU and attempt/build identities.",
+      "remedy": "Finite real positive values; exact order/variant/mode/commonCPU/attempt+complete+build provenance checks and owned wrong-binding controls."
+    }
+  ],
+  "no_remote_or_repo_edits_by_reviewer": true,
+  "record_time_hashes_not_reviewed_as_replacement": {
+    "prepare_pair_v3.py": "f1b9478c9db6e15c6f782ff341503cbf85feaf33d2bb3b1c9809c60aafd723ef",
+    "audit_rows.py": "2f229dbedffb11c37925563ecd852b749392077e023619e6e3369b05fb5e81b8",
+    "run_pair_v3.py": "c27621f492287b9eb64d8097f8d1c6e72894db4948203d060e0895633b69cc54",
+    "test_audit_rows.py": "4fd3af5dd16000c36d404391f32778cdda3cc13847f01a3eb36cd18eead0306c",
+    "summarize_pair_v3.py": "2684d008d46ee1693af9bfe349594d165ab202b5154b5ecb2da9d0e1121a025a",
+    "test_summarize_pair_v3.py": "077ce70151641e9fc1bacb2b1f5ebf150b06e1cb546baadf4c840661d71b7e08"
+  },
+  "reviewed_behavior_hashes": {
+    "prepare_pair_v3.py": "f1b9478c9db6e15c6f782ff341503cbf85feaf33d2bb3b1c9809c60aafd723ef",
+    "audit_rows.py": "a503a63d8bb3ebadbf56bd021bc1426a8cd4eef1640b98db511f85bb727e13f6",
+    "run_pair_v3.py": "c27621f492287b9eb64d8097f8d1c6e72894db4948203d060e0895633b69cc54",
+    "summarize_pair_v3.py": "56ff13bb075ade8ab349f404071986516f007842032dab6c1080bc337aff6952"
+  },
+  "binding_note": "Author began fixing audit/summary after findings while this report was retained. Findings and modeled controls bind only the original reviewed_behavior_hashes; record-time replacement hashes are not new review conclusions. Await final refreeze before re-review."
+}

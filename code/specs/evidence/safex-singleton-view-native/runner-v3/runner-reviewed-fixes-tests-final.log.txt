@@ -1,0 +1,29 @@
+test_ascii_classes_do_not_consume_unicode (test_model.ModelTests.test_ascii_classes_do_not_consume_unicode) ... ok
+test_fixture_covers_all_prespecified_controls (test_model.ModelTests.test_fixture_covers_all_prespecified_controls) ... ok
+test_grouping_preserves_endpoints_and_original_count (test_model.ModelTests.test_grouping_preserves_endpoints_and_original_count) ... ok
+test_limits_and_closed_schema_refuse (test_model.ModelTests.test_limits_and_closed_schema_refuse) ... ok
+test_regular_retry_differs_from_committed_choice (test_model.ModelTests.test_regular_retry_differs_from_committed_choice) ... ok
+test_utf8_spans_are_bytes_without_normalization (test_model.ModelTests.test_utf8_spans_are_bytes_without_normalization) ... ok
+test_whole_text_constraint_precedes_selection (test_model.ModelTests.test_whole_text_constraint_precedes_selection) ... ok
+test_exact_frozen_matrix_is_baked_with_its_fixture_identity (test_emit_harness.EncodingTests.test_exact_frozen_matrix_is_baked_with_its_fixture_identity) ... ok
+test_flatten_keeps_order_and_distinct_literal_identity (test_emit_harness.EncodingTests.test_flatten_keeps_order_and_distinct_literal_identity) ... ok
+test_rust_strings_escape_control_data_without_json_surrogates (test_emit_harness.EncodingTests.test_rust_strings_escape_control_data_without_json_surrogates) ... ok
+test_complete_valid_protocol_and_per_call_units (test_audit_rows.AuditTests.test_complete_valid_protocol_and_per_call_units) ... ok
+test_sample_identity_includes_text_and_has_no_compile_text (test_audit_rows.AuditTests.test_sample_identity_includes_text_and_has_no_compile_text) ... ok
+test_semantic_and_instruction_faults_are_refused (test_audit_rows.AuditTests.test_semantic_and_instruction_faults_are_refused) ... ok
+test_truncation_duplicate_and_wrong_envelope_are_refused (test_audit_rows.AuditTests.test_truncation_duplicate_and_wrong_envelope_are_refused) ... ok
+test_unknown_backend_api_case_and_numeric_faults_are_refused (test_audit_rows.AuditTests.test_unknown_backend_api_case_and_numeric_faults_are_refused) ... ok
+test_all_samples_and_repeat_drift_survive (test_summarize_pair_v3.SummaryTests.test_all_samples_and_repeat_drift_survive) ... ok
+test_compile_and_receipt_rows_have_no_fabricated_regex (test_summarize_pair_v3.SummaryTests.test_compile_and_receipt_rows_have_no_fabricated_regex) ... ok
+test_incomplete_process_set_and_operation_sets_refuse (test_summarize_pair_v3.SummaryTests.test_incomplete_process_set_and_operation_sets_refuse) ... ok
+test_mislabeled_process_receipts_refuse (test_summarize_pair_v3.SummaryTests.test_mislabeled_process_receipts_refuse) ... ok
+test_nonfinite_and_boolean_timings_refuse (test_summarize_pair_v3.SummaryTests.test_nonfinite_and_boolean_timings_refuse) ... ok
+test_deadline_is_clamped_and_expired_lease_refuses (test_capture_process.CaptureTests.test_deadline_is_clamped_and_expired_lease_refuses) ... ok
+test_kernel_output_bound_retains_partial_failure (test_capture_process.CaptureTests.test_kernel_output_bound_retains_partial_failure) ... ok
+test_output_open_failure_is_not_masked_by_hashing_missing_file (test_capture_process.CaptureTests.test_output_open_failure_is_not_masked_by_hashing_missing_file) ... ok
+test_timeout_kills_and_reaps_child_retaining_raw_output (test_capture_process.CaptureTests.test_timeout_kills_and_reaps_child_retaining_raw_output) ... ok
+
+----------------------------------------------------------------------
+Ran 24 tests in 0.484s
+
+OK

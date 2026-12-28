@@ -133,8 +133,12 @@ class AuditTests(unittest.TestCase):
                 audit_timed(rows, FIXTURE, DIGEST)
 
     def test_semantic_and_instruction_faults_are_refused(self):
-        for field, bad in (("span", [1, 2]), ("span", [4.0, 6.0]),
-                           ("span", [True, 6]), ("text", "unknown")):
+        for field, bad in (
+            ("span", [1, 2]),
+            ("span", [4.0, 6.0]),
+            ("span", [True, 6]),
+            ("text", "unknown"),
+        ):
             rows = preflight_rows()
             rows[2][field] = bad
             with self.assertRaises(ValueError):

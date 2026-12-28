@@ -1,17 +1,21 @@
 {
-  "scope": "Unexecuted v3 source-preparation/runner evidence; no performance result",
+  "scope": "Unexecuted native v3 runner evidence",
   "members": {
     "README.md": {
-      "bytes": 2348,
-      "sha256": "3e2a747fc4011249cff371e40cfc92415d673ee112c5fabd5d1f6edc3be05bfe"
+      "bytes": 2586,
+      "sha256": "3bdc55b5ecd770651c0fec13289723101739eac4f7a1f323761bb93b89baf3ce"
     },
     "audit-tests-red.log.txt": {
       "bytes": 943,
       "sha256": "113db611cc04eccc12053300028e7f6b31797ac03fa77ff5a4dcaaada26d6bda"
     },
     "audit_rows.py.txt": {
-      "bytes": 6056,
-      "sha256": "a503a63d8bb3ebadbf56bd021bc1426a8cd4eef1640b98db511f85bb727e13f6"
+      "bytes": 6721,
+      "sha256": "b28ad65484d1d0b79fa3e5f09826e94abddaf0e3665ec25d0eddd9629f005afe"
+    },
+    "initial-protocol-review.json": {
+      "bytes": 3328,
+      "sha256": "845d6c215843cd4cfdf10607ffd4f26c14d4112e0954e261578b3b206267ca82"
     },
     "prepare_pair_v3.py.txt": {
       "bytes": 9021,
@@ -21,33 +25,53 @@
       "bytes": 56218,
       "sha256": "628dd2340a290d91df4986a40d10bb7d1eae4db9d8ffb5e655d9a455da6630b8"
     },
+    "review-audit-negative-red.log.txt": {
+      "bytes": 2069,
+      "sha256": "5f7393f3953c55c64bc508e7cd7e3f7d86463bca234f7b3ab1dcb82f6369af38"
+    },
+    "review-capture-tests-red.log.txt": {
+      "bytes": 1074,
+      "sha256": "059812bd2eaa2776715d9c1bb1649048b344da6c19b61907d4d39f279cd0a8df"
+    },
+    "review-summary-negative-red.log.txt": {
+      "bytes": 2097,
+      "sha256": "8046648a6b88f286146d177b3fbb3ebc3d3f4b7239595e133c6de8cf5a3f3a40"
+    },
     "run_pair_v3.py.txt": {
-      "bytes": 9066,
-      "sha256": "c27621f492287b9eb64d8097f8d1c6e72894db4948203d060e0895633b69cc54"
+      "bytes": 11383,
+      "sha256": "caa5b61098c3b6e9d6bbb796932bafa3bbe3498f258d82aac7bd1be3b20f63e6"
     },
     "runner-and-summary-tests-final.log.txt": {
       "bytes": 2600,
       "sha256": "0e40a5e66d7bd53a7f5dbc91062aac82210fe371dc6104f9ab390958a80878fd"
+    },
+    "runner-reviewed-fixes-tests-final.log.txt": {
+      "bytes": 3464,
+      "sha256": "8363494afdb57c9cfeb92f28bea85cbba3f5c78cbd54960d3044cde51308dc37"
     },
     "runner-tests-final.log.txt": {
       "bytes": 2163,
       "sha256": "220fd4b956e1a07d199137d177ab818fb1476035fd5fd9f8e20bca6fe2c3533e"
     },
     "summarize_pair_v3.py.txt": {
-      "bytes": 4219,
-      "sha256": "56ff13bb075ade8ab349f404071986516f007842032dab6c1080bc337aff6952"
+      "bytes": 6253,
+      "sha256": "502ef884abbf74433199bbb6e14ddbfcaf915a99f36d3493d062cf3dc814a4c2"
     },
     "summary-tests-red.log.txt": {
       "bytes": 966,
       "sha256": "b0d012f3117a5a4545c7d00a935d2f61cdd018a6d4a03a31c2a44cba43ce0cc1"
     },
     "test_audit_rows.py.txt": {
-      "bytes": 5822,
-      "sha256": "fa88edda64bd09f831bc374391907a339f7654f9d56db011bd196eb9b0e11f26"
+      "bytes": 5961,
+      "sha256": "3af5eb91aea5eacbbd0e3899dfb7f66af5e62bffc3a97bb41cc265468ef45769"
+    },
+    "test_capture_process.py.txt": {
+      "bytes": 2277,
+      "sha256": "6e43086c735556734f6770cb278ffb4fee829ecf25b93cc0645018934839819a"
     },
     "test_summarize_pair_v3.py.txt": {
-      "bytes": 1754,
-      "sha256": "b2d01f957e57ec628345613890382c303081ab20ce2a97f8e3a74e32b4dcca9c"
+      "bytes": 2997,
+      "sha256": "ed9e3003d2e797812b9629fa1bdcb293ce7dc6f309e37965879c3838b33bb5bd"
     }
   }
 }

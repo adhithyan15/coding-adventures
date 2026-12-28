@@ -31,9 +31,14 @@ def envelope(rows, fixture, digest, mode):
     require(header.get("kind") == "header", "missing first header")
     require(header.get("mode") == mode, "wrong mode")
     require(header.get("fixture_sha256") == digest, "wrong frozen fixture")
-    require(header.get("patterns") == fixture["pattern_count"], "wrong pattern count")
     require(
-        header.get("scope_text_cells") == fixture["scope_text_cells"],
+        integer(header.get("patterns"), 1)
+        and header["patterns"] == fixture["pattern_count"],
+        "wrong pattern count",
+    )
+    require(
+        integer(header.get("scope_text_cells"), 1)
+        and header["scope_text_cells"] == fixture["scope_text_cells"],
         "wrong cell count",
     )
     require(complete == {"kind": "complete", "mode": mode}, "missing completion")
@@ -59,7 +64,9 @@ def audit_preflight(rows, fixture, digest):
             require(name not in seen_patterns, "duplicate inspection")
             seen_patterns.add(name)
             require(
-                row.get("ir_nodes") == patterns[name]["nodes"], "wrong original IR size"
+                integer(row.get("ir_nodes"), 1)
+                and row["ir_nodes"] == patterns[name]["nodes"],
+                "wrong original IR size",
             )
             require(integer(row.get("isa"), 1), "invalid ISA")
             require(integer(row.get("instructions"), 1), "invalid instruction count")
@@ -93,6 +100,20 @@ def audit_preflight(rows, fixture, digest):
             key = name, row.get("text")
             require(key in expected and key not in seen_cells, "unknown/duplicate cell")
             seen_cells.add(key)
+            span = row.get("span")
+            require(
+                "span" in row
+                and (
+                    span is None
+                    or (
+                        type(span) is list
+                        and len(span) == 2
+                        and all(integer(v) for v in span)
+                        and span[0] <= span[1]
+                    )
+                ),
+                "invalid byte span shape/types",
+            )
             require(row.get("span") == expected[key], "wrong independent span")
             for api in ("find", "is_match"):
                 require(
@@ -143,7 +164,7 @@ def audit_timed(rows, fixture, digest):
         require(index not in measured[key], "duplicate sample")
         n, elapsed = row.get("iterations"), row.get("elapsed_ns")
         require(integer(n, 1, 100_000), "invalid batch count")
-        require(integer(elapsed, 1), "invalid elapsed duration")
+        require(integer(elapsed, 1, 2**128 - 1), "invalid Rust-u128 elapsed duration")
         measured[key][index] = elapsed / n
     require(set(measured) == expected, "missing measured operation")
     require(

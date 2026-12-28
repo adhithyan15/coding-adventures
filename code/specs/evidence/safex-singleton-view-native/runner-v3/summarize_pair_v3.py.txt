@@ -8,6 +8,7 @@ Units are nanoseconds/call. These are finite synthetic mechanism diagnostics.
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path
 from statistics import median
 
@@ -21,7 +22,16 @@ def compare(runs):
     for key in sorted(runs[0], key=repr):
         phase, case, text, backend, api = key
         samples = [r[key] for r in runs]
-        if any(len(s) != 7 or any(v <= 0 for v in s) for s in samples):
+        if any(
+            len(s) != 7
+            or any(
+                type(v) not in (int, float)
+                or not 0 < v <= 2**128 - 1
+                or not math.isfinite(v)
+                for v in s
+            )
+            for s in samples
+        ):
             raise ValueError("need every positive batch sample")
         control = median(samples[0] + samples[3])
         candidate = median(samples[1] + samples[2])
@@ -52,11 +62,42 @@ def compare(runs):
     return rows
 
 
+def validate_windows(attempt, complete, windows):
+    order = ["control", "candidate", "candidate", "control"]
+    if (
+        attempt.get("mode") != "timed"
+        or complete.get("mode") != "timed"
+        or attempt.get("order") != order
+        or [r.get("variant") for r in complete.get("runs", [])] != order
+        or len(windows) != 4
+        or type(attempt.get("cpu")) is not int
+        or attempt["cpu"] < 0
+        or attempt.get("build_manifest_sha256") != complete.get("build_manifest_sha256")
+    ):
+        raise ValueError("wrong paired attempt identities")
+    for variant, process in zip(order, windows, strict=True):
+        if (
+            process.get("variant") != variant
+            or process.get("mode") != "timed"
+            or type(process.get("cpu")) is not int
+            or process["cpu"] != attempt["cpu"]
+            or process.get("returncode") != 0
+            or process.get("failure") is not None
+        ):
+            raise ValueError("mislabeled/failed process window")
+
+
 def main(args):
     fixture_bytes = args.fixture.read_bytes()
     fixture = json.loads(fixture_bytes)
     digest = hashlib.sha256(fixture_bytes).hexdigest()
     complete = json.loads((args.attempt / "complete.json").read_text())
+    attempt_raw = (args.attempt / "attempt.json").read_bytes()
+    attempt = json.loads(attempt_raw)
+    assert (
+        attempt["build_manifest_sha256"]
+        == hashlib.sha256(args.build_manifest.read_bytes()).hexdigest()
+    )
     assert complete["mode"] == "timed"
     assert [r["variant"] for r in complete["runs"]] == [
         "control",
@@ -80,6 +121,7 @@ def main(args):
                 digest,
             )
         )
+    validate_windows(attempt, complete, manifests)
     patterns = {p["id"]: p for p in fixture["patterns"]}
     rows = compare(runs)
     for row in rows:
@@ -87,6 +129,13 @@ def main(args):
         row.update({name: p[name] for name in ("family", "wrappers", "scope")})
     summary = {
         "fixture_sha256": digest,
+        "attempt_sha256": hashlib.sha256(attempt_raw).hexdigest(),
+        "complete_sha256": hashlib.sha256(
+            (args.attempt / "complete.json").read_bytes()
+        ).hexdigest(),
+        "build_manifest_sha256": attempt["build_manifest_sha256"],
+        "runner_sha256": attempt["runner_sha256"],
+        "audit_sha256": attempt["audit_sha256"],
         "process_windows": manifests,
         "rows": rows,
         "scope": "All audited finite diagnostic cells. Median of14 raw per-call batch means pervariant; process medians/drift and allsamples retained. No scheduler/frequency correction, corpus weighting, receipt-bearing regex, SIMD/GPU or universal speed claim.",
@@ -102,5 +151,10 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument(
         "--fixture", type=Path, default=Path(__file__).resolve().parent / "cases.json"
+    )
+    parser.add_argument(
+        "--build-manifest",
+        type=Path,
+        default=Path(__file__).resolve().parent / "native-pair-v3/build-manifest.json",
     )
     main(parser.parse_args())

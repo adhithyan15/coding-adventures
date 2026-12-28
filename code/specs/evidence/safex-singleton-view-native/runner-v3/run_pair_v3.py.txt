@@ -11,7 +11,9 @@ import json
 import os
 import resource
 import shutil
+import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -96,17 +98,24 @@ def quiet(lease_path):
     return snapshot
 
 
-def child(out, variant, mode, cpu, timeout):
-    before = processes()
-    (out / "processes-before.txt").write_text(before)
-    args = [
-        shutil.which("taskset"),
-        "-c",
-        str(cpu),
-        str(PAIR / variant / "benchmark"),
-        mode,
-    ]
-    assert args[0]
+def lease_timeout(requested, expires_ns, now_ns):
+    remaining = (expires_ns - now_ns) / 10**9
+    if remaining <= 0:
+        raise ValueError("quiet lease already expired")
+    return min(requested, remaining)
+
+
+def capture_process(args, out, timeout, file_limit_bytes=64 * 1024**2):
+    """Own one child session; the kernel limits each inherited output file.
+
+    Timeout kills the owned process group and reaps its leader. Coordination is
+    best effort on a shared host: record actual end time and reject an expired
+    window even when scheduling delayed termination. No silent retry occurs.
+    """
+    assert timeout > 0 and 0 < file_limit_bytes <= 64 * 1024**2
+    limiter = shutil.which("prlimit")
+    assert limiter
+    command = [limiter, f"--fsize={file_limit_bytes}:{file_limit_bytes}", "--", *args]
     start_cpu = resource.getrusage(resource.RUSAGE_CHILDREN)
     start_wall, start_epoch = time.perf_counter_ns(), time.time_ns()
     failure = None
@@ -116,42 +125,70 @@ def child(out, variant, mode, cpu, timeout):
             (out / "stdout.jsonl").open("xb") as stdout,
             (out / "stderr.txt").open("xb") as stderr,
         ):
-            result = subprocess.run(
-                args, stdout=stdout, stderr=stderr, timeout=timeout, check=False
+            process = subprocess.Popen(
+                command, stdout=stdout, stderr=stderr, start_new_session=True
             )
-        returncode = result.returncode
-        if returncode:
-            failure = "nonzero child exit"
-    except subprocess.TimeoutExpired:
-        failure = "child timeout; partial output retained"
+            try:
+                returncode = process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                failure = "child timeout; killed/reaped, partial output retained"
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass  # It exited at the deadline; still reap the leader.
+                finally:
+                    returncode = process.wait()
+            if returncode and failure is None:
+                failure = "nonzero child exit (including enforced output-limit refusal)"
     except OSError as error:
-        failure = f"child could not start: {error}"
+        failure = f"child setup or execution failed: {error}"
     finally:
         end_wall, end_epoch = time.perf_counter_ns(), time.time_ns()
         end_cpu = resource.getrusage(resource.RUSAGE_CHILDREN)
-        (out / "processes-after.txt").write_text(processes())
-        save(
-            out / "process.json",
-            {
-                "command": args,
-                "variant": variant,
-                "mode": mode,
-                "cpu": cpu,
-                "returncode": returncode,
-                "failure": failure,
-                "start_unix_ns": start_epoch,
-                "end_unix_ns": end_epoch,
-                "wall_ns": end_wall - start_wall,
-                "child_user_seconds": end_cpu.ru_utime - start_cpu.ru_utime,
-                "child_system_seconds": end_cpu.ru_stime - start_cpu.ru_stime,
-                "stdout_sha256": sha(out / "stdout.jsonl"),
-                "stderr_sha256": sha(out / "stderr.txt"),
-            },
-        )
-    if failure:
-        raise RuntimeError(failure)
+    files = {
+        name: sha(out / name) if (out / name).is_file() else None
+        for name in ("stdout.jsonl", "stderr.txt")
+    }
+    return {
+        "command": command,
+        "returncode": returncode,
+        "failure": failure,
+        "start_unix_ns": start_epoch,
+        "end_unix_ns": end_epoch,
+        "wall_ns": end_wall - start_wall,
+        "child_user_seconds": end_cpu.ru_utime - start_cpu.ru_utime,
+        "child_system_seconds": end_cpu.ru_stime - start_cpu.ru_stime,
+        "effective_timeout_seconds": timeout,
+        "output_limit_per_file_bytes": file_limit_bytes,
+        "stdout_sha256": files["stdout.jsonl"],
+        "stderr_sha256": files["stderr.txt"],
+    }
+
+
+def child(out, variant, mode, cpu, timeout, lease_expires_ns=None):
+    (out / "processes-before.txt").write_text(processes())
+    taskset = shutil.which("taskset")
+    assert taskset
+    if lease_expires_ns is not None:
+        timeout = lease_timeout(timeout, lease_expires_ns, time.time_ns())
+    args = [taskset, "-c", str(cpu), str(PAIR / variant / "benchmark"), mode]
+    result = capture_process(args, out, timeout)
+    result.update(
+        {
+            "variant": variant,
+            "mode": mode,
+            "cpu": cpu,
+            "quiet_lease_expires_ns": lease_expires_ns,
+        }
+    )
+    if lease_expires_ns is not None and result["end_unix_ns"] >= lease_expires_ns:
+        result["failure"] = result["failure"] or "child exceeded quiet-window deadline"
+    save(out / "process.json", result)
+    (out / "processes-after.txt").write_text(processes())
+    if result["failure"]:
+        raise RuntimeError(result["failure"])
+    assert (out / "stdout.jsonl").stat().st_size <= 64 * 1024**2
     raw = (out / "stdout.jsonl").read_bytes()
-    assert len(raw) <= 64 * 1024**2
     rows = [json.loads(line) for line in raw.decode().splitlines()]
     assert len(rows) <= 30_000
     fixture = load(ROOT / "cases.json")
@@ -204,6 +241,14 @@ def run(args):
             "runner_sha256": sha(Path(__file__)),
             "audit_sha256": sha(ROOT / "audit_rows.py"),
             "fixture_sha256": prepared["fixture_sha256"],
+            "python_version": sys.version,
+            "host_tools": {
+                name: {
+                    "path": shutil.which(name),
+                    "sha256": sha(Path(shutil.which(name))),
+                }
+                for name in ("taskset", "prlimit")
+            },
             "quiet_lease": str(args.quiet_lease) if args.quiet_lease else None,
             "quiet_lease_sha256": sha(args.quiet_lease) if args.quiet_lease else None,
             "order": list(ORDER) if args.mode == "timed" else ["control", "candidate"],
@@ -217,7 +262,11 @@ def run(args):
             quiet(args.quiet_lease)
         folder = args.output / f"{index:02d}-{variant}"
         folder.mkdir()
-        runs.append(child(folder, variant, args.mode, args.cpu, args.timeout))
+        assert shutil.disk_usage(folder).free > 1024**3 + 128 * 1024**2
+        expires = (
+            load(args.quiet_lease)["expires_unix_ns"] if args.quiet_lease else None
+        )
+        runs.append(child(folder, variant, args.mode, args.cpu, args.timeout, expires))
         if args.mode == "timed":
             quiet(args.quiet_lease)
         verify_pair()
