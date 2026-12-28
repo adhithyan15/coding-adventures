@@ -1,7 +1,7 @@
 //! IC19 P0 acceptance, against the decoders as they are on main today.
 //!
-//! The check is **red**: the decoders get 4:2:0, restart markers, greyscale,
-//! truncated files and GIF code widths wrong. `known.tsv` lists exactly those
+//! The check is **red**: the JPEG decoder gets 4:2:0, restart markers,
+//! greyscale and truncated files wrong. `known.tsv` lists exactly those
 //! failures, so CI is green now and turns red the moment one is added or one
 //! is fixed without removing its row.
 
@@ -76,14 +76,12 @@ fn main_is_red_exactly_where_known_tsv_says() {
         ("jpeg-444-rmcu-33x29", CheckKind::Restart, Verdict::Mismatch),
         ("jpeg-grey-r0-9x7", CheckKind::Pixels, Verdict::FalseRefusal),
         ("jpeg-444-r0-33x29", CheckKind::Prefix, Verdict::FalseAccept),
-        (
-            "gif-noise-256c-100x100",
-            CheckKind::Pixels,
-            Verdict::FalseRefusal,
-        ),
     ] {
         assert!(failed.contains(&expected), "{expected:?}");
     }
+    // The GIF code-width bugs are fixed (pull request 23304): no GIF case
+    // fails, listed or not.
+    assert!(!failed.iter().any(|&(case, _, _)| case.starts_with("gif-")));
     // 4:4:4 without restarts is what main gets right.
     assert!(!failed.contains(&("jpeg-444-r0-33x29", CheckKind::Pixels, Verdict::Mismatch)));
 }

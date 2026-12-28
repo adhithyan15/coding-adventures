@@ -140,13 +140,3 @@ jpeg-grey-rrow-1x1	pixels	false-refusal	JPEG: expected 3 components, got 1	https
 jpeg-grey-rrow-9x7	pixels	false-refusal	JPEG: expected 3 components, got 1	https://github.com/adhithyan15/coding-adventures/pull/23315
 jpeg-grey-rrow-17x16	pixels	false-refusal	JPEG: expected 3 components, got 1	https://github.com/adhithyan15/coding-adventures/pull/23315
 jpeg-grey-rrow-33x29	pixels	false-refusal	JPEG: expected 3 components, got 1	https://github.com/adhithyan15/coding-adventures/pull/23315
-gif-noise-2c-9x7	pixels	false-refusal	GIF: LZW error: GIF LZW: invalid code 9 (next_code = 7)	https://github.com/adhithyan15/coding-adventures/pull/23304
-gif-noise-4c-4x16	pixels	false-refusal	GIF: LZW error: GIF LZW: invalid code 9 (next_code = 8)	https://github.com/adhithyan15/coding-adventures/pull/23304
-gif-noise-4c-4x100	pixels	false-refusal	GIF: LZW error: GIF LZW: invalid code 9 (next_code = 8)	https://github.com/adhithyan15/coding-adventures/pull/23304
-gif-noise-4c-4x200	pixels	false-refusal	GIF: LZW error: GIF LZW: invalid code 9 (next_code = 8)	https://github.com/adhithyan15/coding-adventures/pull/23304
-gif-noise-4c-64x100	pixels	false-refusal	GIF: LZW error: GIF LZW: invalid code 9 (next_code = 8)	https://github.com/adhithyan15/coding-adventures/pull/23304
-gif-ramp-16c-16x16	pixels	false-refusal	GIF: LZW error: GIF LZW: invalid code 46 (next_code = 31)	https://github.com/adhithyan15/coding-adventures/pull/23304
-gif-noise-256c-32x32	pixels	false-refusal	GIF: LZW error: GIF LZW: invalid code 544 (next_code = 512)	https://github.com/adhithyan15/coding-adventures/pull/23304
-gif-noise-256c-48x48	pixels	false-refusal	GIF: LZW error: GIF LZW: invalid code 596 (next_code = 511)	https://github.com/adhithyan15/coding-adventures/pull/23304
-gif-noise-256c-100x100	pixels	false-refusal	GIF: LZW error: GIF LZW: invalid code 544 (next_code = 515)	https://github.com/adhithyan15/coding-adventures/pull/23304
-gif-solid-4c-64x64	pixels	false-refusal	GIF: LZW error: GIF LZW: invalid code 12 (next_code = 8)	https://github.com/adhithyan15/coding-adventures/pull/23304
