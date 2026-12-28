@@ -18,9 +18,38 @@ seed 23807, one gap per batch and calibration target 1 ns. Summarize each
 lane using the shared median and sorted rank 38 of 40. Clock regression,
 zero duration and output drift produce no measurements.
 
-Installed process launch, bounded worker IPC, separate cold stage events,
-RSS and observed target/build provenance remain open. No Linux measurements
-or hardware claims result from the local coordinator and scripted clock.
-The completed measurement path will bind an installed worker explicitly
-and report both available and unavailable warm lanes without changing the
-comparison digest.
+## Linux worker startup
+
+`sensor-gap-bench measure startup` launches one fresh worker of the fixed
+module `sensor_gap_bench.worker` with the running Python interpreter in
+isolated mode. It takes no member, executable, environment or worker
+arguments. The child imports the comparison and native backend, writes its
+ready record, and exits. No fits or predictions run in this probe.
+
+The ready wire record is exactly 12 bytes. ASCII `RDY1` precedes an unsigned
+64-bit big-endian worker peak RSS in Linux KiB, measured with
+`getrusage(RUSAGE_SELF).ru_maxrss` after imports. Accept one record only,
+with EOF and successful worker exit. Read at most one sentinel byte beyond
+the record; extra, truncated and invalid messages fail closed. The parent
+measures elapsed nanoseconds from immediately before launch to receipt of the
+complete record using a nonnegative monotonic clock.
+
+The parent checks a 900-second deadline and samples only the direct child's
+Linux `/proc` resident size while waiting, with at most 50 ms between
+read waits. The proposed 1 GiB RSS ceiling is checked against each live
+sample and the final peak record using 1024 bytes per KiB. Exact
+kernel memory confinement is outside this scope. The worker runs without
+stdin or stderr capture. The parent closes its stdout and kills and reaps
+the direct child on error.
+
+Report startup duration, worker peak bytes, and observed Linux runtime/arch
+identity with explicit measurement provenance. Report fitting, inference,
+and warm comparisons as unavailable. Unsupported hosts fail before launch.
+The ordinary comparison commands and digests stay unchanged.
+
+## Open workload qualification
+
+Real UCI worker execution, separate fit and inference stage events, distinct
+size accounting, and paired warm lanes on a fixed masked validation gap
+remain open. The startup probe measures only process launch/import and the
+worker's reported peak through its ready signal.
