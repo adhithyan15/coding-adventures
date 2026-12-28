@@ -24,6 +24,7 @@ use adj_lang::{ImportProvider, LoweredProgram};
 use logic_core::Term;
 
 pub mod formula_audit;
+pub mod trace_json;
 
 /// Test whether a variable occurs anywhere in a goal.
 pub fn contains_var(term: &Term) -> bool {

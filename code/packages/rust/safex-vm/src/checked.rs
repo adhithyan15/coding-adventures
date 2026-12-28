@@ -37,6 +37,9 @@
 use crate::ambiguity::{self, AmbiguityAnalysis};
 use crate::class::{self, AsciiSet};
 use crate::error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation};
+use crate::execution::{
+    self, BackendSelector, DefaultBackendSelector, ExecutionError, ExecutionInfo, ExecutionMode,
+};
 use crate::ir::MatchPolicy;
 use crate::ir::{AmbiguityPolicy, CapturePath, Extent, Pattern, Policies};
 use crate::limits::Limits;
@@ -146,6 +149,8 @@ fn append(to: &mut String, more: &str) -> Result<(), MatchError> {
 #[derive(Debug)]
 pub struct CheckedPattern {
     program: Program,
+    /// Configuration only: no selector or executable plan is retained.
+    execution: ExecutionInfo,
     capture_names: Vec<CapturePath>,
     limits: Limits,
     allowed: AllowedOperations,
@@ -266,9 +271,47 @@ impl CheckedPattern {
                 AllowedOperations::for_extent(program.extent)
             },
             program,
+            execution: ExecutionInfo::AUTO_REFERENCE,
             capture_names: facts.capture_names,
             limits,
         })
+    }
+
+    /// Read the selected backend and its reason, without running the pattern.
+    ///
+    /// This snapshot is not an instruction trace or evidence of SIMD execution.
+    pub fn execution_info(&self) -> ExecutionInfo {
+        self.execution
+    }
+
+    /// Select an execution mode with the default policy.
+    ///
+    /// Only reference execution exists today. `Auto` and `Reference` succeed;
+    /// required bulk/native modes are refused without changing this pattern.
+    ///
+    /// # Errors
+    /// Returns an [`ExecutionError`] when the requested backend is unavailable.
+    pub fn set_execution_mode(&mut self, mode: ExecutionMode) -> Result<(), ExecutionError> {
+        self.set_execution_mode_with(mode, &DefaultBackendSelector)
+    }
+
+    /// Inject a selection policy, then independently check its proposal.
+    ///
+    /// The callback receives no pattern or input, is called once here, and is
+    /// not retained. Its work/panics are outside matching budgets. Matching
+    /// never calls it. A refused proposal leaves the prior selection intact.
+    ///
+    /// # Errors
+    /// Returns an [`ExecutionError`] for declined, unavailable, or incompatible
+    /// proposals. A policy cannot provide an executor or bypass IR validation.
+    pub fn set_execution_mode_with(
+        &mut self,
+        mode: ExecutionMode,
+        selector: &dyn BackendSelector,
+    ) -> Result<(), ExecutionError> {
+        let selected = execution::select(mode, selector)?;
+        self.execution = selected;
+        Ok(())
     }
 
     /// The same checked program under other run budgets, for tests.
@@ -276,6 +319,7 @@ impl CheckedPattern {
     pub(crate) fn with_limits(&self, limits: Limits) -> Self {
         Self {
             program: self.program.clone(),
+            execution: self.execution,
             capture_names: self.capture_names.clone(),
             limits,
             allowed: self.allowed,

@@ -23,6 +23,43 @@ formula is **modelled**. Do not describe it as verified.
 
 There is no serialized IR and no parser yet.
 
+## Execution selection and fault injection
+
+[SAFEX26](../../../specs/SAFEX26-execution-plans-and-simd-compilation.md) starts
+with an explicit selection interface. Today the reference interpreter is the
+only implemented backend. `Auto` selects it, `Reference` requires it, and
+`BulkRequired` / `NativeRequired` return a typed configuration error.
+
+```rust
+use safex_vm::{CheckedPattern, ExecutionBackend, ExecutionMode, Extent, Ir, Limits};
+
+let mut ir = Ir::new();
+let root = ir.literal("hello");
+let mut pattern = CheckedPattern::compile(
+    &ir.finish(root, Extent::WholeText), Limits::default()
+).unwrap();
+pattern.set_execution_mode(ExecutionMode::Reference).unwrap();
+assert_eq!(pattern.execution_info().backend(), ExecutionBackend::Reference);
+let error = pattern.set_execution_mode(ExecutionMode::NativeRequired).unwrap_err();
+assert_eq!(error.code(), "SFX-EXEC-001");
+assert_eq!(pattern.execution_info().requested(), ExecutionMode::Reference);
+assert!(pattern.is_match("hello").unwrap());
+```
+
+Implement `BackendSelector` and call `set_execution_mode_with` to inject a
+selection policy or a deliberately faulty proposal. The engine independently
+checks implemented support and the requested mode before updating configuration.
+A refusal leaves the previous selection intact. The callback receives no source
+or input, is not retained, and does not run in the matching loop. Its own work
+and panics are the caller's responsibility, outside match budgets.
+
+`ExecutionInfo` reports configuration, not kernel entry or inspected machine
+instructions. Reference execution includes the existing qualified helpers;
+their compiler-generated vector instructions do not make this a per-pattern
+native backend. No accelerated executor or native compiler is added by this
+selection interface. Results, captures, logical `Usage`, and budget failures
+retain their reference behavior.
+
 ## `text up to`
 
 `ir.scan_up_to(&["-->"], include)` consumes up to the first position where a

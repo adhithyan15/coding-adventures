@@ -1364,47 +1364,31 @@ fn emit_instr(
 
     // ── LANG-FULL E5 — bounds-checked arrays (static, length-prefixed) ─────────
     //
-    // An array is a single `__twig_alloc_bytes` block laid out as `[i64 length]
+    // An array is a single GC block laid out as `[i64 length]
     // [elem 0][elem 1]…`; the IIR *handle* is the block base. The native target
     // has no managed runtime, so `array_get`/`array_set` emit an EXPLICIT
     // unsigned bounds compare and trap with `ud2` — the x86_64 twin of the LLVM
     // `icmp uge`+`llvm.trap` and WASM `i64.ge_u`+`unreachable` lowerings.
 
-    // `alloc_array <count> -> <dest>` — allocate `8 + count*8` bytes, store the
-    // length header, return base.  (The AOT specialiser collapses the `array<T>`
-    // result type to `any`, so the element width is not on `instr.ty` here; the
-    // native backend only supports 8-byte elements, so the stride is a fixed 8 —
-    // `array_get`/`array_set` validate the element width per access.)
-    //   rdi = count ; shl rdi,3 ; add rdi,8 ; call __twig_alloc_bytes ; [rax]=count
-    //
-    // `alloc_ref_array` is the same block for an array whose elements are GC
-    // references (BASIC `DIM A$(n)`: each element a string handle). It calls
-    // `__twig_alloc_ref_array_bytes`, whose heap kind traces every word past the
-    // 8-byte length header, so a string reachable only through the array is marked
-    // (and, under compaction, moved with the element rewritten). `__twig_alloc_bytes`
-    // is a no-reference blob kind: through it such a string was invisible to every
-    // collection and freed while the array still held its handle. twig-aot picks the
-    // op from the IIR element type, which the specialiser erases before this point.
+    // The runtime checks the signed count, allocates the full block, and writes
+    // the header. Native elements are all 8 bytes wide. twig-aot selects
+    // `alloc_ref_array` before type erasure when the element words need tracing.
     if op == "alloc_array" || op == "alloc_ref_array" {
         let dest = require_dest(instr)?;
         let count_src = instr.srcs.first().ok_or_else(|| {
             BackendError::MalformedInstr(format!("{op}: needs srcs[0]=count"))
         })?;
+        let args = abi.arg_regs();
+        load_operand(asm, alloc, args[0], count_src);
         let allocator = if op == "alloc_ref_array" {
-            "__twig_alloc_ref_array_bytes"
+            "__twig_alloc_ref_array"
         } else {
-            "__twig_alloc_bytes"
+            asm.mov_r64_imm32(args[1], 8);
+            "__twig_alloc_array"
         };
-        let arg0_reg = abi.arg_regs()[0];
-        load_operand(asm, alloc, arg0_reg, count_src);
-        asm.shl_imm8(arg0_reg, 3); // count*8
-        asm.add_imm32(arg0_reg, 8); // + 8-byte length header
         asm.call_rel32(allocator, ExternalRelocKind::PltRel32);
-        // dest = base (rax); then write [base+0] = count.
         let slot = alloc.slot_of(dest);
         asm.mov_mem_r64(Reg::Rbp, RegAlloc::rbp_offset(slot), Reg::Rax);
-        load_operand(asm, alloc, Reg::Rcx, count_src); // reload (call clobbered regs)
-        asm.mov_mem_r64(Reg::Rax, 0, Reg::Rcx);
         return Ok(());
     }
 
@@ -2428,7 +2412,7 @@ mod tests {
         FunctionContext { name, params, return_type }
     }
 
-    // LANG-FULL E5 — bounds-checked arrays lower to a `__twig_alloc_bytes` call,
+    // LANG-FULL E5 — bounds-checked arrays lower to a `__twig_alloc_array` call,
     // an explicit `cmp`+`jb`+`ud2` bounds trap, and base+idx*8 loads/stores.
     #[test]
     fn array_ops_lower_with_bounds_trap() {
@@ -4263,10 +4247,7 @@ mod tests {
         assert_eq!(plt.len(), 1);
     }
 
-    /// `alloc_ref_array` (an array of GC references, e.g. BASIC `A$`) calls the
-    /// reference-tracing `__twig_alloc_ref_array_bytes`; `alloc_array` keeps the
-    /// no-reference `__twig_alloc_bytes`. The code is otherwise byte-identical (the
-    /// callee differs only in a relocation).
+    /// Both array operations call the checked runtime with separate tracing kinds.
     #[test]
     fn alloc_ref_array_uses_the_reference_tracing_allocator() {
         let ctx = fn_ctx("a", &[], "u64");
@@ -4276,14 +4257,13 @@ mod tests {
             instr("ret_u64", None, vec![Op::Var("n".into())]),
         ];
         for abi in [X86_64Abi::SysV, X86_64Abi::MsX64] {
-            let (plain, plain_relocs) =
+            let (_plain, plain_relocs) =
                 compile_function_with_relocs(&ctx, &build("alloc_array"), abi).unwrap();
-            let (refs, ref_relocs) =
+            let (_refs, ref_relocs) =
                 compile_function_with_relocs(&ctx, &build("alloc_ref_array"), abi).unwrap();
             let syms = |r: &[ExternalReloc]| r.iter().map(|x| x.symbol.clone()).collect::<Vec<_>>();
-            assert_eq!(syms(&plain_relocs), ["__twig_alloc_bytes"], "{abi:?}");
-            assert_eq!(syms(&ref_relocs), ["__twig_alloc_ref_array_bytes"], "{abi:?}");
-            assert_eq!(plain, refs, "{abi:?}: identical bytes; only the call target differs");
+            assert_eq!(syms(&plain_relocs), ["__twig_alloc_array"], "{abi:?}");
+            assert_eq!(syms(&ref_relocs), ["__twig_alloc_ref_array"], "{abi:?}");
         }
     }
 
