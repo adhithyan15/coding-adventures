@@ -146,6 +146,14 @@ family qualifies. It performs no training, refitting, projection, model
 execution, or scoring; successful output passes the same whole-envelope
 readback API.
 
+`artifact_snapshot.snapshot_export_state` projects caller-held development
+and validation values into that export state. It screens every score split
+before reading metric fields, rejects non-validation roles, and reuses the
+existing three-seed pooling and lock helpers for the simple baseline. It keeps
+the original tanh4 attempt, score, scaler, example, and metadata objects. This
+projection does not attest that the supplied values came from the same run;
+it does no training, refitting, model execution, prediction, or scoring.
+
 The pure exporter does not consume `UciComparisonReport` and does not attest
 source or wheel hashes. `replay_artifact` verifies the independent envelope
 digest, reconstructs only the stored owned label-free example, projects and
