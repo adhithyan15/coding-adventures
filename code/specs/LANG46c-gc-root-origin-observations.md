@@ -64,3 +64,50 @@ Keep the existing 13-byte assertion, collector code, caller-register spill and
 conservative fallbacks intact. This diagnostic does not repair GC, establish
 complete coverage, qualify another build profile or platform, or prove a
 complete root set for arbitrary code.
+
+## Observed collector-frame retention
+
+Two fresh debugger-owned executions of the retained LANG46b images, emitted from
+source revision `cb3c27b`, used Linux x86-64, Rust 1.100.0 and the explicitly
+unoptimized profile recorded in LANG46b. Each stopped before the first
+instruction of `collect_mixed`, with all three string buffers still allocated.
+Payload lengths and bytes identified the 10-byte `AB`, 11-byte `CDE` and 13-byte
+`ABCDE` buffers, including each eight-byte length prefix.
+
+Here `A` is the naked entry trampoline's frame-chain anchor. Ranges exclude their
+upper endpoint. All observed candidates below were raw, exact payload bases.
+
+| Root input | Helper, returned 34 live bytes | Helper after 32-word stack reuse, returned 13 |
+|---|---|---|
+| Exact slots | `A+56` names `ABCDE` | `A+72` names `ABCDE` |
+| Collector span `[A-288,A)` | `A-88` names `CDE`; `A-24` names `AB` | No candidate naming any of the three buffers |
+| Explicit register spill `[A-232,A-88)` | No candidate naming any of the three buffers | No candidate naming any of the three buffers |
+| Remaining indexed conservative span | No candidate naming any of the three buffers | No candidate naming any of the three buffers |
+
+Whole-function disassembly identifies the two helper-case locations more
+closely. The collector body establishes `bodyRBP=A-16` and reserves 256 bytes.
+`A-88` is its `bodyRBP-0x48` collection-result slot: on the valid-stack normal
+path it is written only after the collection call returns. `A-24` is
+`bodyRBP-8`, an exception-cleanup discriminator written on cleanup edges, with
+no normal-path write before collection. Neither location is a saved caller
+register or part of the explicitly initialized register-spill buffer.
+
+Thus these traced invocations locate a concrete excess-retention mechanism:
+the conservative collector-frame scan admits pre-existing contents of its own
+not-yet-written scratch slots as roots. The stack-reuse comparison has no such
+literal candidates and returns 13. This identifies current retaining locations;
+it does not identify which earlier instruction produced their old contents or
+prove behavior for every invocation or profile.
+
+The owned launch control returned 42 with no GC snapshot. Wrong whole-image
+hashes were refused before launch; comparing that saved control result against
+43 was rejected without another execution. Each traced image had the same
+whole-file hash before and after execution, one collected owning wait, empty
+output and no observer errors. Debugger stops did not call into the managed
+process or alter its root values.
+
+The collector and original 13-byte assertion remain unchanged. A future repair
+must preserve incoming live caller-register values before excluding collector
+scratch storage; simply advancing the scan start past compiled collector frames
+could discard values a compiler prologue saved there. These observations are not
+that repair or a coverage, platform, or release qualification.

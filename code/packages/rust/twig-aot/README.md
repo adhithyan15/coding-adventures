@@ -242,3 +242,13 @@ These finite interventions show stack-layout-sensitive retention and show that
 collection can free the two literal buffers in that profile. They do not identify
 the retaining region or justify removing conservative roots. The original
 13-byte regression and collector source remain unchanged.
+
+A subsequent external-debugger observation located the helper case's two literal
+handles in the collector's own conservative frame span, outside its explicit
+register-spill buffer. Disassembly identifies the matching locations as a result
+slot and exception-cleanup scratch with no normal-path write before collection.
+The precise slot named only the concatenated string. In the 32-word stack-reuse
+comparison, the literal candidates were absent and the process returned 13.
+See [LANG46c](../../../specs/LANG46c-gc-root-origin-observations.md) for relative
+locations, controls and limits. This locates a retention mechanism in those
+traced invocations; the collector and original assertion are still unchanged.
