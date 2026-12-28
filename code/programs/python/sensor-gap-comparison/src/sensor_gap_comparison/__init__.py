@@ -8,10 +8,17 @@ from typing import Literal
 from neural_framework import DenseNetwork
 
 from sensor_gap_comparison.artifact import (
+    ArtifactBaselineLock,
+    ArtifactDatasetProvenance,
+    ArtifactDevelopmentExample,
+    ArtifactExportMetadata,
+    ArtifactExportResult,
+    ArtifactExportState,
     MAX_ARTIFACT_BYTES,
     ValidatedArtifactEnvelope,
     ValidatedCheckpoint,
     encode_artifact,
+    export_artifact,
     read_artifact,
     read_validated_artifact,
     validate_checkpoint_triplet,
@@ -294,6 +301,12 @@ def run_panel(
 
 
 __all__ = [
+    "ArtifactBaselineLock",
+    "ArtifactDatasetProvenance",
+    "ArtifactDevelopmentExample",
+    "ArtifactExportMetadata",
+    "ArtifactExportResult",
+    "ArtifactExportState",
     "MAX_ARTIFACT_BYTES",
     "CandidateAttempt",
     "CandidatePlan",
@@ -314,6 +327,7 @@ __all__ = [
     "UciScoreRecord",
     "create_native_candidate",
     "encode_artifact",
+    "export_artifact",
     "read_artifact",
     "read_validated_artifact",
     "run_panel",

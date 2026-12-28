@@ -8,7 +8,12 @@ import json
 import math
 import sys
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
+
+if TYPE_CHECKING:
+    from sensor_gap_baseline import FeatureScaler
+    from sensor_gap_comparison import UciCandidateAttempt, UciScoreRecord
+    from sensor_gap_task import ModelFeatures, SensorRow
 
 MAX_ARTIFACT_BYTES = 32 * 1024
 MAX_NESTING_DEPTH = 16
@@ -32,6 +37,66 @@ class ValidatedArtifactEnvelope:
     document_json: bytes
     sha256: str
     checkpoints: tuple[ValidatedCheckpoint, ValidatedCheckpoint, ValidatedCheckpoint]
+
+
+@dataclass(frozen=True, slots=True)
+class ArtifactBaselineLock:
+    family: str
+    mae_c: float
+
+
+@dataclass(frozen=True, slots=True)
+class ArtifactDatasetProvenance:
+    dataset_id: int
+    member_name: str
+    member_bytes: int
+    member_sha256: str
+    archive_sha256: str
+    citation: str
+    article_doi: str
+    source_uri: str
+    license_uri: str
+    timezone: str
+    modifications: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ArtifactExportMetadata:
+    source_sha256: str
+    wheel_sha256: str
+    dataset: ArtifactDatasetProvenance
+
+
+@dataclass(frozen=True, slots=True)
+class ArtifactDevelopmentExample:
+    series_id: str
+    gap_start_step: int
+    anchor: SensorRow
+    features: tuple[ModelFeatures, ModelFeatures, ModelFeatures]
+
+
+@dataclass(frozen=True, slots=True)
+class ArtifactExportState:
+    attempts: tuple[UciCandidateAttempt, ...]
+    validation_scores: tuple[UciScoreRecord, ...]
+    arm_scalers: tuple[tuple[str, FeatureScaler], ...]
+    baseline_lock: ArtifactBaselineLock
+    development_example: ArtifactDevelopmentExample
+    metadata: ArtifactExportMetadata
+
+
+@dataclass(frozen=True, slots=True)
+class ArtifactExportResult:
+    status: Literal["exported", "benchmark-only"]
+    artifact: ValidatedArtifactEnvelope | None
+    selected_arm: str | None
+    specimen_mae_c: float | None
+    family_mean_mae_c: float | None
+
+
+def export_artifact(state: ArtifactExportState) -> ArtifactExportResult:
+    """Export one selected validation specimen without running a model."""
+    raise NotImplementedError
 
 
 def read_validated_artifact(

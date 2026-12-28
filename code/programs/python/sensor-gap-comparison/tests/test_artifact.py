@@ -8,6 +8,21 @@ from copy import deepcopy
 
 import pytest
 
+from sensor_gap_baseline import FeatureScaler
+from sensor_gap_comparison import (
+    ArtifactBaselineLock,
+    ArtifactDatasetProvenance,
+    ArtifactDevelopmentExample,
+    ArtifactExportMetadata,
+    ArtifactExportResult,
+    ArtifactExportState,
+    CandidateAttempt,
+    CheckpointSlot,
+    ScoreSummary,
+    UciCandidateAttempt,
+    UciScoreRecord,
+    export_artifact,
+)
 from sensor_gap_comparison.artifact import (
     MAX_ARTIFACT_BYTES,
     ValidatedArtifactEnvelope,
@@ -17,6 +32,7 @@ from sensor_gap_comparison.artifact import (
     read_validated_artifact,
     validate_checkpoint_triplet,
 )
+from sensor_gap_task import ModelFeatures, SensorRow
 
 _OWNED_CHECKPOINT_DIGESTS = (
     "9dbc8b5a6d7a60331ac9d03114d0d20aa7a4e8a277a4b8846af0a308bbe735a0",
@@ -672,3 +688,162 @@ def test_read_validated_artifact_rejects_invalid_checkpoint_records(mutation, me
 
     with pytest.raises(ValueError, match=message):
         read_validated_artifact(encoded, expected_sha256=digest)
+
+
+def _owned_export_state(
+    *, failed: tuple[tuple[str, int], ...] = ()
+) -> ArtifactExportState:
+    """Build typed run records and a separate owned, label-free dev input."""
+    arms = ("real", "synthetic", "mixed")
+    seeds = (7, 17, 27)
+    per_arm_scores = {
+        "real": (0.9, 0.6, 0.75),
+        "synthetic": (0.2, 1.1, 1.1),
+        "mixed": (0.9, 0.6, 0.75),
+    }
+    attempts = []
+    scores = []
+    for arm in arms:
+        for seed_index, seed in enumerate(seeds):
+            if (arm, seed) in failed:
+                attempt = CandidateAttempt(
+                    "tanh4", seed, "failed", 0, 0, 0, 0, 328, (), None, (0, 128, 256)
+                )
+            else:
+                slots = []
+                for step, digest in zip(
+                    (0, 128, 256), _OWNED_CHECKPOINT_DIGESTS, strict=True
+                ):
+                    document = _owned_checkpoint_document(step)
+                    document_json = json.dumps(
+                        document,
+                        ensure_ascii=False,
+                        allow_nan=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    ).encode("utf-8")
+                    slots.append(
+                        CheckpointSlot(
+                            step, document_json, digest, "pass", len(document_json)
+                        )
+                    )
+                attempt = CandidateAttempt(
+                    "tanh4",
+                    seed,
+                    "success",
+                    256,
+                    256,
+                    1,
+                    1,
+                    328,
+                    tuple(slots),
+                    None,
+                    (),
+                )
+                scores.append(
+                    UciScoreRecord(
+                        "validation",
+                        "tanh4",
+                        arm,
+                        seed,
+                        ScoreSummary(153, per_arm_scores[arm][seed_index], 1.25),
+                        ((3, 1.0), (12, 1.1), (36, 1.2)),
+                        ((0, 1.0), (1, 1.1), (2, 1.2)),
+                        (1.0, 1.2),
+                    )
+                )
+            attempts.append(UciCandidateAttempt(arm, attempt))
+
+    series_id = "owned-synthetic-development-0"
+    anchor = SensorRow(
+        series_id,
+        47,
+        (20.0, 21.0, 22.0, 19.5, 23.0, 24.0, 25.0, 26.0, 27.0),
+        (30.0, 31.0, 32.0, 33.0, 34.0, 35.0, 36.0, 37.0, 38.0),
+    )
+    neighbors = (
+        20.0,
+        21.0,
+        22.0,
+        23.0,
+        24.0,
+        25.0,
+        26.0,
+        30.0,
+        31.0,
+        32.0,
+        33.0,
+        34.0,
+        35.0,
+        36.0,
+    )
+    development = ArtifactDevelopmentExample(
+        series_id,
+        48,
+        anchor,
+        tuple(ModelFeatures(neighbors, 19.5, step) for step in (1, 2, 3)),
+    )
+    dataset = ArtifactDatasetProvenance(
+        374,
+        "energydata_complete.csv",
+        11_979_363,
+        "2820bf712ad0275cb18b85a05250926100d8e65ebb9f4d2d016ca91ea152a25d",
+        "2fccf354445d886e7917620b0195db1f3e3e34d5a067a93b844694a4c561255a",
+        "Candanedo (2017), UCI DOI 10.24432/C5VC8G",
+        "10.1016/j.enbuild.2017.01.083",
+        "https://archive.ics.uci.edu/dataset/374/appliances+energy+prediction",
+        "https://creativecommons.org/licenses/by/4.0/",
+        "UNKNOWN",
+        (
+            "Canonical CSV member bytes verified before parsing.",
+            "Loaded source rows [0, 8640) in original order without rounding.",
+            "Excluded outdoor T6 and RH_6 from indoor sensor rows.",
+            "Excluded weather, appliance and lights columns from task features.",
+            "Source timestamps are naive text; timezone is unknown.",
+        ),
+    )
+    return ArtifactExportState(
+        tuple(attempts),
+        tuple(scores),
+        tuple((arm, FeatureScaler((0.0,) * 8, (1.0,) * 8)) for arm in arms),
+        ArtifactBaselineLock("neighbor-change", 0.5),
+        development,
+        ArtifactExportMetadata("a" * 64, "b" * 64, dataset),
+    )
+
+
+def test_export_artifact_selects_by_family_and_preserves_losing_seed_separately():
+    result = export_artifact(_owned_export_state())
+
+    assert type(result) is ArtifactExportResult
+    assert result.status == "exported"
+    assert result.selected_arm == "mixed"
+    assert result.specimen_mae_c == 0.9
+    assert result.family_mean_mae_c == 0.75
+    assert result.artifact is not None
+    document = read_artifact(
+        result.artifact.document_json, expected_sha256=result.artifact.sha256
+    )
+    assert document["specimen"]["arm"] == "mixed"
+    assert document["comparison"] == {
+        "specimen_mae_c": 0.9,
+        "family_mean_mae_c": 0.75,
+        "strongest_simple_baseline": {
+            "family": "neighbor-change",
+            "mae_c": 0.5,
+        },
+    }
+
+
+def test_export_artifact_returns_benchmark_only_when_no_arm_qualifies():
+    state = _owned_export_state(
+        failed=tuple(
+            (arm, seed)
+            for arm in ("real", "synthetic", "mixed")
+            for seed in (7, 17, 27)
+        )
+    )
+
+    result = export_artifact(state)
+
+    assert result == ArtifactExportResult("benchmark-only", None, None, None, None)
