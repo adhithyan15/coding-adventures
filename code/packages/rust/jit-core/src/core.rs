@@ -237,7 +237,9 @@ impl JITCore {
     /// # Returns
     ///
     /// - `Ok(true)` — compiled successfully.
-    /// - `Ok(false)` — function not found, or the backend returned `None`.
+    /// - `Ok(false)` — function not found, the backend returned `None`, or
+    ///   `vm` is in `u8_wrap` mode and the backend cannot honour it
+    ///   ([`Backend::supports_u8_wrap`]).
     ///
     /// # Errors
     ///
@@ -270,7 +272,10 @@ impl JITCore {
         fn_name: &str,
         args: &[Value],
     ) -> Result<Option<Value>, VMError> {
-        if let Some(entry) = self.cache.get(fn_name) {
+        // Code compiled earlier (for another VM, or before the flag was set)
+        // is not run for a wrapping VM the backend cannot honour.
+        let usable = self.matches_vm_mode(vm);
+        if let Some(entry) = self.cache.get(fn_name).filter(|_| usable) {
             let binary = entry.binary.clone();
             let fn_name_owned = entry.fn_name.clone();
             // SECURITY (TOCTOU fix): Snapshot the Arc<AtomicU64> counters
@@ -390,6 +395,11 @@ impl JITCore {
     // Internal helpers
     // ------------------------------------------------------------------
 
+    /// Whether the backend's compiled code computes what `vm` would.
+    fn matches_vm_mode(&self, vm: &VMCore) -> bool {
+        !vm.u8_wrap || self.backend.supports_u8_wrap()
+    }
+
     /// Compile any function that has crossed its tier threshold.
     fn promote_hot_functions(&mut self, vm: &mut VMCore, module: &mut IIRModule) {
         let counts = vm.fn_call_counts().clone();
@@ -422,6 +432,12 @@ impl JITCore {
     /// Returns `true` on success, `false` on any failure.
     fn compile_fn(&mut self, vm: &mut VMCore, fn_: &IIRFunction) -> bool {
         let t0 = Instant::now();
+
+        // A wrapping VM and a backend that ignores the flag would disagree
+        // (200 + 100 is 44 interpreted, 300 compiled), so stay interpreted.
+        if !self.matches_vm_mode(vm) {
+            return false;
+        }
 
         // LANG83 PR5b (security review L2): a raw-byte literal is a string
         // value, and the JIT compiles no string op until PR5d. In any other

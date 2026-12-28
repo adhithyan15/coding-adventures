@@ -59,6 +59,7 @@
 //! assert!(guard.is_type_guard());
 //! ```
 
+use vm_core::int_ops::{self, IntOp, IntRule};
 use std::fmt;
 
 // ---------------------------------------------------------------------------
@@ -217,6 +218,36 @@ pub struct CIRInstr {
     pub deopt_to: Option<usize>,
 }
 
+/// The type suffixes a CIR mnemonic may carry (`add_u8`, `neg_i64`, …).
+const TYPE_SUFFIXES: &[&str] = &[
+    "u4", "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "bool", "f32", "f64", "str",
+    "any", "void",
+];
+
+/// Split a typed mnemonic into its base and type suffix: `"add_u8"` →
+/// `("add", "u8")`, `"cmp_lt_i64"` → `("cmp_lt", "i64")`. A mnemonic with no
+/// type suffix (`"label"`, `"f64_add"`, `"i64_add_ovf"`) is all base.
+pub(crate) fn split_type_suffix(op: &str) -> (&str, &str) {
+    match op.rsplit_once('_') {
+        Some((base, suffix)) if TYPE_SUFFIXES.contains(&suffix) => (base, suffix),
+        _ => (op, ""),
+    }
+}
+
+/// The two-operand integer op a base mnemonic names, if it names one.
+pub(crate) fn int_op_of(base: &str) -> Option<IntOp> {
+    Some(match base {
+        "add" => IntOp::Add,
+        "sub" => IntOp::Sub,
+        "mul" => IntOp::Mul,
+        "div" => IntOp::Div,
+        "mod" => IntOp::Mod,
+        "shl" => IntOp::Shl,
+        "shr" => IntOp::Shr,
+        _ => return None,
+    })
+}
+
 impl CIRInstr {
     /// Build a simple CIR instruction without a deopt anchor.
     ///
@@ -293,6 +324,66 @@ impl CIRInstr {
         self.op == "call_runtime"
     }
 
+    /// Return `true` if executing this instruction could end the program with
+    /// a trap, as far as the instruction itself can show (LANG108 OP12).
+    ///
+    /// | op | traps when | provably safe when |
+    /// |----|------------|--------------------|
+    /// | `add` `sub` `mul` `neg` `shl` `shr` at a checked width | overflow | every operand is a literal and the result fits |
+    /// | `div` `mod` (any integer width) | zero divisor, `MIN / -1` | the same |
+    /// | the unsigned narrow `add` `sub` `mul` `neg` `shl` `shr` | never (they wrap) | |
+    /// | any `_f32` / `_f64` form | never (IEEE) | |
+    /// | registry ops with a `may_trap` set (`real_to_int_*`, `str_*`, `array_get`, …) | their trap | |
+    /// | `alloc_array`, `alloc_bytes`, byte and field accesses | bad length or index, heap limit | |
+    pub fn may_trap(&self) -> bool {
+        let (base, suffix) = split_type_suffix(&self.op);
+        if matches!(base, "add" | "sub" | "mul" | "neg" | "div" | "mod" | "shl" | "shr") {
+            if matches!(suffix, "f32" | "f64") {
+                return false;
+            }
+            return !self.proven_in_range(base, int_ops::int_rule(suffix));
+        }
+        interpreter_ir::opcodes::may_trap(&self.op)
+            || matches!(
+                self.op.as_str(),
+                "alloc_array" | "alloc_bytes" | "load_byte" | "store_byte" | "array_len"
+                    | "field_load" | "field_store" | "gc_field_load" | "gc_field_store"
+            )
+    }
+
+    /// Does the integer op `base` under `rule` provably produce a value?
+    /// The wrap rule cannot overflow, so only a divisor can fault there.
+    fn proven_in_range(&self, base: &str, rule: IntRule) -> bool {
+        if matches!(rule, IntRule::Wrap { .. }) && !matches!(base, "div" | "mod") {
+            return true;
+        }
+        let literal = |i: usize| match self.srcs.get(i) {
+            Some(CIROperand::Int(v)) => Some(*v),
+            _ => None,
+        };
+        match (int_op_of(base), literal(0), literal(1)) {
+            (Some(op), Some(a), Some(b)) => int_ops::apply(op, rule, a, b).is_ok(),
+            (None, Some(a), _) if base == "neg" => int_ops::neg(rule, a).is_ok(),
+            _ => false,
+        }
+    }
+
+    /// Is this integer arithmetic on literal operands that `int_ops` shows
+    /// produces a value?  With no register to hold a wrong type, and no
+    /// trap, there is nothing left that can fail.
+    fn is_safe_literal_arithmetic(&self) -> bool {
+        let (base, suffix) = split_type_suffix(&self.op);
+        let arity = match base {
+            "neg" => 1,
+            _ if int_op_of(base).is_some() => 2,
+            _ => return false,
+        };
+        !matches!(suffix, "f32" | "f64")
+            && self.srcs.len() == arity
+            && self.srcs.iter().all(|s| matches!(s, CIROperand::Int(_)))
+            && self.proven_in_range(base, int_ops::int_rule(suffix))
+    }
+
     /// Return `true` if this instruction has no observable side effects
     /// (i.e. it is safe to remove if the result is unused).
     ///
@@ -311,8 +402,11 @@ impl CIRInstr {
     /// |------|--------------------|
     /// | `const`, `const_*`, `mov`, `mov_*` | copies a value |
     /// | `cmp_eq*`, `cmp_ne*` | any two values compare |
-    /// | `shl*`, `shr*` | a non-integer operand reads as 0, the shift is clamped |
     /// | `cast` | a non-integer source reads as 0 |
+    /// | `add` `sub` `mul` `neg` `div` `mod` `shl` `shr` on integer literals only | `int_ops` computes the value here |
+    ///
+    /// Nothing [`CIRInstr::may_trap`] accepts is pure.  The reverse does not
+    /// hold: an op that cannot trap may still raise on a wrong type.
     ///
     /// Everything else can fail, for example:
     ///
@@ -323,17 +417,18 @@ impl CIRInstr {
     /// | `alloc*`, `str_concat` | `Trap.Bounds`, `Trap.Overflow`, heap limit |
     /// | `div`, `mod`, `i64_div_floor`, `i64_*_ovf` | division by zero, overflow |
     /// | `int_to_real`, `real_to_int_*`, `f64_*` | wrong type, `Trap.ConvRange` |
-    /// | `add`, `sub`, `mul`, `neg`, `and`, `or`, `xor`, `not`, `cmp_lt` … `cmp_ge` | wrong type |
+    /// | `add`, `sub`, `mul`, `neg`, `shl`, `shr`, `and`, `or`, `xor`, `not`, `cmp_lt` … `cmp_ge` on registers | wrong type |
     ///
     /// The one failure the pure ops share with every instruction, reading a
     /// register that was never written, only happens in a malformed function
     /// and is not preserved.
     pub fn is_pure(&self) -> bool {
         let op = self.op.as_str();
-        matches!(op, "const" | "mov" | "cast" | "shl" | "shr" | "cmp_eq" | "cmp_ne")
-            || ["const_", "mov_", "shl_", "shr_", "cmp_eq_", "cmp_ne_"]
+        matches!(op, "const" | "mov" | "cast" | "cmp_eq" | "cmp_ne")
+            || ["const_", "mov_", "cmp_eq_", "cmp_ne_"]
                 .iter()
                 .any(|prefix| op.starts_with(prefix))
+            || self.is_safe_literal_arithmetic()
     }
 }
 
@@ -403,8 +498,7 @@ mod tests {
 
     #[test]
     fn is_pure_ops_that_cannot_fail() {
-        for op in &["const", "const_u8", "mov", "mov_i64", "cast", "shl_u4", "shr_i64",
-                    "cmp_eq_i64", "cmp_ne_bool"] {
+        for op in &["const", "const_u8", "mov", "mov_i64", "cast", "cmp_eq_i64", "cmp_ne_bool"] {
             let i = CIRInstr::new(*op, Some("v0"), vec![], "i64");
             assert!(i.is_pure(), "expected pure: {op}");
         }
@@ -416,12 +510,50 @@ mod tests {
                     "field_load", "gc_field_load", "str_len", "str_eq", "str_cmp",
                     "alloc", "alloc_bytes", "alloc_array", "unbox",
                     "div_i64", "mod_i64", "add_u8", "sub_i64", "mul_i64", "neg_i64",
+                    "shl_u4", "shr_i64",
                     "and_i64", "or_i64", "xor_i64", "not_i64", "cmp_lt_i64",
                     "int_to_real", "real_to_int_trunc", "real_to_int_floor",
                     "f64_add", "f64_sqrt", "br_true_bool", "ret_i64",
                     "an_op_added_later"] {
             let i = CIRInstr::new(*op, Some("v0"), vec![], "i64");
             assert!(!i.is_pure(), "expected impure: {op}");
+        }
+    }
+
+    #[test]
+    fn is_pure_arithmetic() {
+        // On registers, even the unsigned narrow forms, which cannot trap,
+        // raise on a non-integer operand, so they are not pure.
+        let regs = vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())];
+        let add = CIRInstr::new("add_u8", Some("v0"), regs, "u8");
+        assert!(!add.may_trap());
+        assert!(!add.is_pure());
+        // On integer literals that fit, nothing is left to fail.
+        let lits = vec![CIROperand::Int(200), CIROperand::Int(100)];
+        assert!(CIRInstr::new("add_u8", Some("v0"), lits.clone(), "u8").is_pure());
+        assert!(CIRInstr::new("add_i64", Some("v0"), lits, "i64").is_pure());
+        let bad = vec![CIROperand::Int(1), CIROperand::Int(0)];
+        assert!(!CIRInstr::new("div_u8", Some("v0"), bad, "u8").is_pure());
+    }
+
+    /// The two predicates must agree: nothing that may trap is pure.
+    #[test]
+    fn nothing_that_may_trap_is_pure() {
+        let operands = [
+            vec![],
+            vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+            vec![CIROperand::Int(i64::MIN), CIROperand::Int(-1)],
+            vec![CIROperand::Int(1), CIROperand::Int(0)],
+            vec![CIROperand::Int(127), CIROperand::Int(1)],
+        ];
+        for op in &["add_i64", "add_i8", "sub_i64", "mul_i64", "neg_i64", "div_u8", "mod_i64",
+                    "shl_i64", "shr_i64", "add_u8", "add_f64", "cast", "mov", "const_i64",
+                    "cmp_eq_i64", "cmp_ne_i64", "array_get", "alloc_array", "load_byte",
+                    "real_to_int_floor", "str_index", "trap"] {
+            for srcs in &operands {
+                let i = CIRInstr::new(*op, Some("v0"), srcs.clone(), "i64");
+                assert!(!(i.may_trap() && i.is_pure()), "{op} {srcs:?}");
+            }
         }
     }
 

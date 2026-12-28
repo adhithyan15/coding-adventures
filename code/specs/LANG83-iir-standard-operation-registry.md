@@ -173,8 +173,8 @@ already depend on some of those behaviours:
 | JVM | `ArithmeticException` | `MIN` |
 | CLR | `DivideByZeroException` | `OverflowException` |
 | BEAM | `badarith` | bignum `2^63` |
-| vm-core | `VMError::DivisionByZero` | wraps to `MIN` (`mod`: `0`); a Rust panic before PR1b |
-| GenericCirJit | `VMError::DivisionByZero` (via the error slot; was fail-open before the PR1b security review) | `wrapping_div` |
+| vm-core | `VMError::DivisionByZero` | `Trap.Overflow` since A1 (`mod`: `0`); wrapped before, and was a Rust panic before PR1b |
+| GenericCirJit | `VMError::DivisionByZero` (via the error slot; was fail-open before the PR1b security review) | `Trap.Overflow` since A1 (`wrapping_div` before) |
 
 Rather than silently change those programs, LANG83 adds new ops whose edges are
 *defined* and identical everywhere. `i64_div_trunc` (Later) is the defined twin
@@ -426,8 +426,18 @@ fail. This was checked by mutation.
 instead of wrapping, and a new `int_*_wrap` family is registered. This
 supersedes the wrapping rows of "Families", the `div`/`mod` behaviour of
 "Legacy edge behaviour" and the narrow-width wrap rule of LANG-FULL E2 for
-`add`, `sub`, `mul`, `neg` and `shl`. No code has landed for it: the table
-in "Legacy edge behaviour" still describes what the back ends do.
+`add`, `sub`, `mul`, `neg` and `shl`.
+
+**Landed so far** (#22826, #22868): `vm-core` and `jit-core` trap for the plain
+ops at `i64`, `any`, `u64`, `i8`, `i16` and `i32` (including `div` `MIN / -1`
+and `shl`/`shr` amounts), the dynamic `+ - *` builtins trap, and the CIR
+optimizer neither folds nor deletes a trapping op. **Not yet:** the `int_*_wrap`
+and `i64_*_overflows` families; the registry `may_trap` sets; trapping at `u4`,
+`u8`, `u16` and `u32`, which still wrap in `vm-core` and `jit-core` until the
+front ends that rely on it can emit `int_*_wrap`; `cast` to `u8`, `u16` or
+`u32`, which still masks an out-of-range value silently (#23312, unsigned
+narrow wrap); and every compiled back end,
+for which the table in "Legacy edge behaviour" still applies.
 
 The pipeline rules around this amendment are in
 [LANG107](LANG107-iir-pipeline-validation.md) §3.5.
@@ -982,8 +992,9 @@ Supporting changes:
 - `lang_aot::concretize_scalar_any_for_jvm` keeps a module that uses
   `write_i64`, `i64_div_floor` or `i64_mod_floor` on the wide i64 model. These
   ops are defined on i64.
-- vm-core's legacy `div`/`mod` wrap on `MIN / -1` instead of panicking the
-  host.
+- vm-core's legacy `div`/`mod` no longer panic the host on `MIN / -1`. PR1b
+  made them wrap; since amendment A1 `div` traps `Trap.Overflow` and `mod` is
+  still `0`.
 - The binary CLR path, `lower_iir_to_cil` for the 32-bit simulator, does not
   lower the PR1b ops. It returns a typed `UnsupportedOp`. `op_support`
   describes the textual path (§2).

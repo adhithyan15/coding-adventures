@@ -110,6 +110,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use interpreter_ir::exception_kind::TRAP_BOUNDS;
+use vm_core::int_ops::{self, IntFault, IntOp, IntRule};
 use vm_core::errors::VMError;
 use vm_core::value::Value;
 
@@ -124,11 +125,27 @@ use crate::cir::{CIRInstr, CIROperand};
 pub(crate) mod opcode {
     pub const CONST_I64:    u8 = 0x01;
     pub const MOV:          u8 = 0x02;
+    /// The integer arithmetic opcodes **trap**: a result outside i64 is
+    /// `trap: Trap.Overflow` (LANG83 A1). The `*_WRAP_I64` forms below are
+    /// for the widths that still wrap.
     pub const ADD_I64:      u8 = 0x10;
     pub const SUB_I64:      u8 = 0x11;
     pub const MUL_I64:      u8 = 0x12;
     pub const DIV_I64:      u8 = 0x13;
     pub const NEG_I64:      u8 = 0x14;
+    /// `ADD_WRAP_I64 <dst> <a> <b>` and its siblings: two's-complement wrap,
+    /// always followed by `MASK_WIDTH`. Emitted only for the unsigned narrow
+    /// widths (`u4`/`u8`/`u16`/`u32`; see `vm_core::int_ops`).
+    pub const ADD_WRAP_I64: u8 = 0x66;
+    pub const SUB_WRAP_I64: u8 = 0x67;
+    pub const MUL_WRAP_I64: u8 = 0x68;
+    pub const DIV_WRAP_I64: u8 = 0x69;
+    pub const NEG_WRAP_I64: u8 = 0x6A;
+    /// `CHECK_SIGNED <reg> <bits>` — trap `Trap.Overflow` unless `regs[reg]`
+    /// fits the signed `bits`-wide type. Follows a trapping op at `i8`, `i16`
+    /// or `i32`: the i64 op cannot have wrapped, so the register holds the
+    /// exact result.
+    pub const CHECK_SIGNED: u8 = 0x6B;
     /// `MASK_WIDTH <reg> <bits>` — mask `regs[reg]` to its low `bits` bits
     /// (`& ((1<<bits)-1)`).  Emitted right after a narrow-width arithmetic op
     /// (`add_u8`, `mul_u4`, …) so the compiled tier wraps mod-2ⁿ the same way
@@ -285,6 +302,15 @@ pub fn error_from_message(msg: String) -> VMError {
         return VMError::DivisionByZero;
     }
     VMError::Custom(format!("generic-cir-jit: {msg}"))
+}
+
+/// The error-slot text for an integer op that produced no value, so that
+/// [`error_from_message`] rebuilds the interpreter's `VMError`.
+fn fault_message(fault: IntFault) -> String {
+    match fault {
+        IntFault::Overflow => trap_message(interpreter_ir::exception_kind::TRAP_OVERFLOW),
+        IntFault::DivByZero => DIV_BY_ZERO_MESSAGE.to_string(),
+    }
 }
 
 /// Floor quotient and remainder with LANG83's defined edges; `Err` is the trap
@@ -512,6 +538,12 @@ impl Backend for GenericCirJit {
         "generic-cir-jit"
     }
 
+    /// The opcodes follow each instruction's type (`i64` adds trap, `i8`
+    /// is range-checked); none reduces modulo 256 for a wrapping VM.
+    fn supports_u8_wrap(&self) -> bool {
+        false
+    }
+
     fn compile(&self, ir: &[CIRInstr]) -> Option<Vec<u8>> {
         // Resolve builtins used by this function to indices.  Only the
         // names that appear in `call_builtin` srcs get assigned indices,
@@ -660,8 +692,12 @@ impl Backend for GenericCirJit {
                     regs[code[pc] as usize] = regs[code[pc + 1] as usize];
                     pc += 2;
                 }
-                opcode::ADD_I64 | opcode::SUB_I64
-                | opcode::MUL_I64 | opcode::DIV_I64 => {
+                // The integer family, through `vm_core::int_ops` so this tier
+                // cannot disagree with the interpreter. A fault fails closed:
+                // the message goes to the error slot and nothing else runs.
+                opcode::ADD_I64 | opcode::SUB_I64 | opcode::MUL_I64 | opcode::DIV_I64
+                | opcode::ADD_WRAP_I64 | opcode::SUB_WRAP_I64 | opcode::MUL_WRAP_I64
+                | opcode::DIV_WRAP_I64 => {
                     if pc + 3 > code.len() {
                         self.set_error("malformed bytecode: truncated arith");
                         return Value::Null;
@@ -670,20 +706,45 @@ impl Backend for GenericCirJit {
                     let a = regs[code[pc + 1] as usize];
                     let b = regs[code[pc + 2] as usize];
                     pc += 3;
-                    let r = match op {
-                        opcode::ADD_I64 => a.wrapping_add(b),
-                        opcode::SUB_I64 => a.wrapping_sub(b),
-                        opcode::MUL_I64 => a.wrapping_mul(b),
-                        opcode::DIV_I64 => {
-                            if b == 0 {
-                                self.set_error(DIV_BY_ZERO_MESSAGE);
-                                return Value::Null;
-                            }
-                            a.wrapping_div(b)
-                        }
-                        _ => unreachable!(),
+                    let int_op = match op {
+                        opcode::ADD_I64 | opcode::ADD_WRAP_I64 => IntOp::Add,
+                        opcode::SUB_I64 | opcode::SUB_WRAP_I64 => IntOp::Sub,
+                        opcode::MUL_I64 | opcode::MUL_WRAP_I64 => IntOp::Mul,
+                        _ => IntOp::Div,
                     };
-                    regs[dst] = r;
+                    let rule = match op {
+                        opcode::ADD_I64 | opcode::SUB_I64 | opcode::MUL_I64 | opcode::DIV_I64 => {
+                            IntRule::Checked { bits: 64 }
+                        }
+                        // Every bit kept here; `MASK_WIDTH` narrows next.
+                        _ => IntRule::Wrap { mask: -1 },
+                    };
+                    match int_ops::apply(int_op, rule, a, b) {
+                        Ok(r) => regs[dst] = r,
+                        Err(fault) => {
+                            self.set_error(fault_message(fault));
+                            return Value::Null;
+                        }
+                    }
+                }
+                opcode::CHECK_SIGNED => {
+                    if pc + 2 > code.len() {
+                        self.set_error("malformed bytecode: truncated CHECK_SIGNED");
+                        return Value::Null;
+                    }
+                    let reg = code[pc] as usize;
+                    let bits = u32::from(code[pc + 1]);
+                    pc += 2;
+                    // `run` takes an opaque blob: validate before shifting.
+                    if !(1..=63).contains(&bits) {
+                        self.set_error("malformed bytecode: CHECK_SIGNED bits out of range");
+                        return Value::Null;
+                    }
+                    let bound = 1i64 << (bits - 1).min(62);
+                    if regs[reg] < -bound || regs[reg] >= bound {
+                        self.set_error(trap_message(interpreter_ir::exception_kind::TRAP_OVERFLOW));
+                        return Value::Null;
+                    }
                 }
                 opcode::DIV_FLOOR_I64 | opcode::MOD_FLOOR_I64 => {
                     if pc + 3 > code.len() {
@@ -847,12 +908,23 @@ impl Backend for GenericCirJit {
                     };
                     pc += 2;
                 }
-                opcode::NEG_I64 => {
+                opcode::NEG_I64 | opcode::NEG_WRAP_I64 => {
                     if pc + 2 > code.len() {
                         self.set_error("malformed bytecode: truncated NEG_I64");
                         return Value::Null;
                     }
-                    regs[code[pc] as usize] = regs[code[pc + 1] as usize].wrapping_neg();
+                    let rule = if op == opcode::NEG_I64 {
+                        IntRule::Checked { bits: 64 }
+                    } else {
+                        IntRule::Wrap { mask: -1 }
+                    };
+                    match int_ops::neg(rule, regs[code[pc + 1] as usize]) {
+                        Ok(r) => regs[code[pc] as usize] = r,
+                        Err(fault) => {
+                            self.set_error(fault_message(fault));
+                            return Value::Null;
+                        }
+                    }
                     pc += 2;
                 }
                 opcode::MASK_WIDTH => {
@@ -1196,34 +1268,34 @@ fn resolve_operand(
 /// is walked, so the parameters deterministically occupy registers
 /// `0..params.len()`.  `run` relies on this: it seeds those registers from the
 /// incoming call arguments.  Pass `&[]` for a function that takes no arguments.
-/// If a CIR op's width suffix is a narrow unsigned width the compiled tier can
-/// represent (`_u4`/`_u8`/`_u16`/`_u32`), return the bit-width its result must be
-/// masked to.  `_i64`/`_u64`/`_i32`/bool/… and anything else return `None` (full
-/// machine width). Nib's `u4` operations use four bits even though their
-/// function parameters and returns use the common integer carrier ABI.
-/// Signed narrow types are intentionally not masked (two's-complement wrap needs
-/// sign-extension; the LANG-FULL frontends use the unsigned widths).
-fn narrow_width_bits(op: &str) -> Option<u8> {
-    if op.ends_with("_u4") {
-        Some(4)
-    } else if op.ends_with("_u8") {
-        Some(8)
-    } else if op.ends_with("_u16") {
-        Some(16)
-    } else if op.ends_with("_u32") {
-        Some(32)
-    } else {
-        None
-    }
+/// The integer rule of a typed CIR mnemonic, from its width suffix: the same
+/// table vm-core applies to the instruction's `type_hint`
+/// ([`int_ops::int_rule`]).
+fn op_rule(op: &str) -> IntRule {
+    int_ops::int_rule(op.rsplit_once('_').map_or("", |(_, ty)| ty))
 }
 
-/// Emit a `MASK_WIDTH <reg> <bits>` after a narrow-width arithmetic op so the
-/// compiled tier wraps mod-2ⁿ, mirroring vm-core's `mask_result`.
-fn emit_width_mask(code: &mut Vec<u8>, reg: u8, op: &str) {
-    if let Some(bits) = narrow_width_bits(op) {
-        code.push(opcode::MASK_WIDTH);
-        code.push(reg);
-        code.push(bits);
+/// Emit the narrowing that follows an arithmetic op into `reg`:
+///
+/// | rule | emitted after the op |
+/// |------|----------------------|
+/// | wrap (`_u4` … `_u32`) | `MASK_WIDTH reg bits` |
+/// | checked, narrower than 64 (`_i8` `_i16` `_i32`) | `CHECK_SIGNED reg bits` |
+/// | checked i64 | nothing: the op itself traps |
+///
+/// `CHECK_SIGNED` runs after the op has already written `reg`, so a narrow
+/// overflow leaves the out-of-range value there. Nothing can see it, because
+/// a trap ends the run. If traps ever become catchable, the op must check
+/// the width before it writes.
+fn emit_narrowing(code: &mut Vec<u8>, reg: u8, rule: IntRule) {
+    match rule {
+        IntRule::Wrap { mask } => {
+            code.extend_from_slice(&[opcode::MASK_WIDTH, reg, mask.count_ones() as u8]);
+        }
+        IntRule::Checked { bits } if bits < 64 => {
+            code.extend_from_slice(&[opcode::CHECK_SIGNED, reg, bits as u8]);
+        }
+        IntRule::Checked { .. } => {}
     }
 }
 
@@ -1570,14 +1642,17 @@ fn compile_to_bytecode(
         if op.starts_with("add_") || op.starts_with("sub_")
             || op.starts_with("mul_") || op.starts_with("div_")
         {
-            let bin_opc = if op.starts_with("add_") {
-                opcode::ADD_I64
-            } else if op.starts_with("sub_") {
-                opcode::SUB_I64
-            } else if op.starts_with("mul_") {
-                opcode::MUL_I64
-            } else {
-                opcode::DIV_I64
+            let rule = op_rule(op);
+            let wraps = matches!(rule, IntRule::Wrap { .. });
+            let bin_opc = match (&op[..3], wraps) {
+                ("add", false) => opcode::ADD_I64,
+                ("sub", false) => opcode::SUB_I64,
+                ("mul", false) => opcode::MUL_I64,
+                (_, false) => opcode::DIV_I64,
+                ("add", true) => opcode::ADD_WRAP_I64,
+                ("sub", true) => opcode::SUB_WRAP_I64,
+                ("mul", true) => opcode::MUL_WRAP_I64,
+                (_, true) => opcode::DIV_WRAP_I64,
             };
             // Refuse float arithmetic — we carry everything as i64.
             if op.ends_with("_f32") || op.ends_with("_f64") {
@@ -1591,7 +1666,7 @@ fn compile_to_bytecode(
             code.push(didx);
             code.push(a);
             code.push(b);
-            emit_width_mask(&mut code, didx, op);
+            emit_narrowing(&mut code, didx, rule);
             continue;
         }
 
@@ -1613,7 +1688,7 @@ fn compile_to_bytecode(
 
         // LANG83 PR4 overflow-checked arithmetic. Like the floor ops, these
         // names reach CIR unchanged and are type-first, so the `add_`/`sub_`/
-        // `mul_`/`neg_` arms (which wrap, and mask narrow widths) can never
+        // `mul_`/`neg_` arms (which wrap the unsigned narrow widths) can never
         // claim them.
         if let Some(opc) = match op {
             "i64_add_ovf" => Some(opcode::ADD_OVF_I64),
@@ -1654,10 +1729,15 @@ fn compile_to_bytecode(
             let dest = instr.dest.as_deref()?;
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
             let s = resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
-            code.push(opcode::NEG_I64);
+            let rule = op_rule(op);
+            code.push(if matches!(rule, IntRule::Wrap { .. }) {
+                opcode::NEG_WRAP_I64
+            } else {
+                opcode::NEG_I64
+            });
             code.push(didx);
             code.push(s);
-            emit_width_mask(&mut code, didx, op);
+            emit_narrowing(&mut code, didx, rule);
             continue;
         }
 

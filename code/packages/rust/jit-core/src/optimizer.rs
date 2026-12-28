@@ -16,6 +16,11 @@
 //! v1 = cmp_lt_u8 2, 10  [bool]   →   v1 = const_bool true  [bool]
 //! ```
 //!
+//! An expression that would **trap** is never folded (LANG108 OP13): integer
+//! folds go through [`vm_core::int_ops`], and when that reports overflow or a
+//! zero divisor the instruction stays, so it traps when it runs. Folding it to
+//! a wrapped value would turn a trapping program into a wrong answer (#22868).
+//!
 //! # Pass 2 — Dead-code elimination (DCE)
 //!
 //! An instruction is **dead** when:
@@ -23,9 +28,12 @@
 //! - that register is never read by any later instruction's `srcs`, AND
 //! - the instruction has no observable side effects (is `pure`).
 //!
-//! Only the ops [`CIRInstr::is_pure`] lists (constants, moves and a few ops
-//! that cannot fail) are ever removed.  Stores, calls, control flow and every
-//! op that can trap or raise are kept, even when their result is unread.
+//! Only the ops [`CIRInstr::is_pure`] lists (constants, moves, a few ops
+//! that cannot fail, and integer arithmetic on literals that provably fits)
+//! are ever removed.  Stores, calls, control flow and every op that can trap
+//! or raise are kept, even when their result is unread.  So is every op that
+//! **may trap** ([`CIRInstr::may_trap`], LANG108 OP12): a trap is observable
+//! even when the result is not.
 //!
 //! # Usage
 //!
@@ -54,7 +62,8 @@
 //! idempotent: running twice produces the same result as running once.
 
 use std::collections::{HashMap, HashSet};
-use crate::cir::{CIRInstr, CIROperand};
+use crate::cir::{int_op_of, split_type_suffix, CIRInstr, CIROperand};
+use vm_core::int_ops;
 
 // ---------------------------------------------------------------------------
 // Foldable operations
@@ -71,19 +80,7 @@ const FOLDABLE_OPS: &[&str] = &[
 ];
 
 fn base_op(op: &str) -> &str {
-    // Strip the last `_type` segment from a typed mnemonic.
-    // E.g. "add_u8" → "add", "cmp_lt_u8" → "cmp_lt", "add_f64" → "add".
-    // Strategy: find the last '_' and check if what follows is a known type.
-    if let Some(pos) = op.rfind('_') {
-        let suffix = &op[pos + 1..];
-        let known_types = [
-            "u4","u8","u16","u32","u64","i8","i16","i32","i64","bool","f32","f64","str","any","void",
-        ];
-        if known_types.contains(&suffix) {
-            return &op[..pos];
-        }
-    }
-    op
+    split_type_suffix(op).0
 }
 
 fn is_foldable(op: &str) -> bool {
@@ -279,27 +276,29 @@ fn try_fold_binary(instr: &CIRInstr) -> Option<CIROperand> {
 
     // Integer × integer folds.
     if let (CIROperand::Int(ai), CIROperand::Int(bi)) = (a, b) {
-        let result: Option<i64> = match base {
-            "add" => Some(ai.wrapping_add(*bi)),
-            "sub" => Some(ai.wrapping_sub(*bi)),
-            "mul" => Some(ai.wrapping_mul(*bi)),
-            "div" => if *bi != 0 { Some(ai.wrapping_div(*bi)) } else { None },
-            "mod" => if *bi != 0 { Some(ai.wrapping_rem(*bi)) } else { None },
+        // Arithmetic and shifts: the folded value is exactly what the compiled
+        // instruction computes, because both ask `int_ops`. The width comes
+        // from the mnemonic's suffix, as it does in `generic_jit`. A fault
+        // (overflow, zero divisor) means "do not fold".
+        if let Some(int_op) = int_op_of(base) {
+            let suffix = split_type_suffix(&instr.op).1;
+            // An f64-typed op over integer literals computes in floating
+            // point; the integer rules do not describe it.
+            if matches!(suffix, "f32" | "f64") {
+                return None;
+            }
+            return int_ops::apply(int_op, int_ops::int_rule(suffix), *ai, *bi)
+                .ok()
+                .map(CIROperand::Int);
+        }
+        let bitwise: Option<i64> = match base {
             "and" => Some(ai & bi),
             "or"  => Some(ai | bi),
             "xor" => Some(ai ^ bi),
-            "shl" => Some(ai.wrapping_shl((*bi as u32).min(63))),
-            "shr" => Some((((*ai) as u64).wrapping_shr((*bi as u32).min(63))) as i64),
             _ => None,
         };
-        if let Some(v) = result {
-            // The fold must produce exactly what the *compiled* instruction
-            // would have produced.  `generic_jit` follows every narrow
-            // `add_u8` / `sub_u8` / `shl_u4` ... with a `MASK_WIDTH`, so the
-            // result is reduced modulo 2^width.  Folding with plain i64
-            // wrapping arithmetic skipped that reduction: `200u8 + 100u8`
-            // became the constant 300 and `0u8 - 1` became -1, silently
-            // diverging from the interpreter (#21512).
+        if let Some(v) = bitwise {
+            // Narrow results are reduced modulo 2^width, as at run time.
             return Some(CIROperand::Int(wrap_to_width(v, ty)));
         }
         // Boolean comparisons over integers.
@@ -374,20 +373,13 @@ fn try_fold_binary(instr: &CIRInstr) -> Option<CIROperand> {
     None
 }
 
-/// Reduce `v` modulo 2^width for the narrow unsigned types the compiled tier
-/// masks (`u4`/`u8`/`u16`/`u32`); every other type keeps full machine width.
-///
-/// This is the constant-folding twin of `narrow_width_bits` + `MASK_WIDTH` in
-/// `generic_jit` and of vm-core's `mask_result`: all three MUST agree, or a
-/// folded constant differs from the value the same instruction computes at run
-/// time.
+/// Reduce a bitwise result modulo 2^width for the narrow unsigned types the
+/// compiled tier masks (`u4`/`u8`/`u16`/`u32`); every other type keeps full
+/// machine width.
 fn wrap_to_width(v: i64, ty: &str) -> i64 {
-    match ty {
-        "u4" => v & 0xF,
-        "u8" => v & 0xFF,
-        "u16" => v & 0xFFFF,
-        "u32" => v & 0xFFFF_FFFF,
-        _ => v,
+    match int_ops::int_rule(ty) {
+        int_ops::IntRule::Wrap { mask } => v & mask,
+        int_ops::IntRule::Checked { .. } => v,
     }
 }
 
@@ -693,5 +685,115 @@ mod tests {
         let opt = CIROptimizer::new().run(cir);
         let ret = opt.iter().find(|i| i.op == "ret_i64").unwrap();
         assert_eq!(ret.srcs[0], CIROperand::Int(42), "6 * 7 should fold to 42");
+    }
+
+    // ── LANG108 OP12 / OP13: trapping ops are neither folded nor deleted ───
+
+    /// `z = op(literals…)` at `ty`, with the result returned or ignored.
+    fn literal_program(op: &str, ty: &str, operands: &[i64], used: bool) -> Vec<CIRInstr> {
+        let ret = if used { vars(&["z"]) } else { ints(&[0]) };
+        vec![
+            CIRInstr::new(format!("{op}_{ty}"), Some("z"), ints(operands), ty),
+            CIRInstr::new(format!("ret_{ty}"), None::<&str>, ret, ty),
+        ]
+    }
+
+    #[test]
+    fn an_expression_that_would_trap_is_not_folded_and_not_deleted() {
+        let (min, max) = (i64::MIN, i64::MAX);
+        let cases: &[(&str, &str, &[i64])] = &[
+            ("add", "i64", &[max, 1]),
+            ("add", "i8", &[127, 1]),
+            ("sub", "i64", &[min, 1]),
+            ("sub", "i16", &[-32768, 1]),
+            ("mul", "i64", &[max, 2]),
+            ("mul", "i32", &[65536, 65536]),
+            ("neg", "i64", &[min]),
+            ("neg", "i8", &[-128]),
+            ("div", "i64", &[min, -1]),
+            ("div", "i64", &[1, 0]),
+            ("div", "u8", &[1, 0]),
+            ("mod", "i64", &[1, 0]),
+            ("shl", "i64", &[1, 63]),
+            ("shl", "i64", &[1, 64]),
+            ("shr", "i64", &[1, -1]),
+        ];
+        for &(op, ty, operands) in cases {
+            for used in [true, false] {
+                let out = CIROptimizer::new().run(literal_program(op, ty, operands, used));
+                assert_eq!(out[0].op, format!("{op}_{ty}"), "{op}_{ty} {operands:?} used={used}");
+                assert_eq!(out.len(), 2, "{op}_{ty} {operands:?} used={used}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_expression_that_cannot_trap_is_still_folded_or_deleted() {
+        for (op, ty, a, b, want) in [
+            ("add", "i64", i64::MAX - 1, 1, i64::MAX),
+            ("div", "i64", i64::MIN, 1, i64::MIN),
+            ("mod", "i64", i64::MIN, -1, 0),
+            ("shl", "i64", -1, 63, i64::MIN),
+            // `shr` is arithmetic, as in the interpreter (it used to fold as
+            // a logical shift).
+            ("shr", "i64", -8, 1, -4),
+        ] {
+            let out = CIROptimizer::new().run(literal_program(op, ty, &[a, b], true));
+            assert_eq!(out.len(), 1, "{op}: folded then dead");
+            assert_eq!(out[0].srcs[0], CIROperand::Int(want), "{op}");
+        }
+        // Unused `neg` of a literal that fits: proven safe, so deleted.
+        let out = CIROptimizer::new().run(literal_program("neg", "i64", &[5], false));
+        assert_eq!(out.len(), 1);
+    }
+
+    #[test]
+    fn an_unused_op_on_variables_is_kept_even_when_it_cannot_trap() {
+        // The wrapping, float and ordered-compare forms cannot trap, but
+        // `vm-core` raises on a wrong operand type, so they stay too.
+        for (op, ty) in [
+            ("add_i64", "i64"),
+            ("sub_i32", "i32"),
+            ("mul_u64", "u64"),
+            ("neg_i64", "i64"),
+            ("div_u8", "u8"),
+            ("mod_i64", "i64"),
+            ("shl_i64", "i64"),
+            ("add_u8", "u8"),
+            ("neg_u32", "u32"),
+            ("add_f64", "f64"),
+            ("div_f64", "f64"),
+            ("cmp_lt_i64", "bool"),
+        ] {
+            let out = CIROptimizer::new().run(vec![
+                CIRInstr::new(op, Some("z"), vars(&["a", "b"]), ty),
+                CIRInstr::new("ret_void", None::<&str>, vec![], "void"),
+            ]);
+            assert_eq!(out.len(), 2, "{op} must not be deleted");
+        }
+    }
+
+    /// #22868: each of these can trap, so an unused one must survive.
+    #[test]
+    fn unused_trapping_memory_and_conversion_ops_are_kept() {
+        for (op, has_dest) in [
+            ("array_get", true),
+            ("array_set", false),
+            ("alloc_array", true),
+            ("alloc_bytes", true),
+            ("load_byte", true),
+            ("store_byte", false),
+            ("real_to_int_trunc", true),
+            ("real_to_int_floor", true),
+            ("array_len", true),
+            ("field_load", true),
+        ] {
+            let dest = has_dest.then_some("z");
+            let out = CIROptimizer::new().run(vec![
+                CIRInstr::new(op, dest, vars(&["a", "i"]), "i64"),
+                CIRInstr::new("ret_void", None::<&str>, vec![], "void"),
+            ]);
+            assert_eq!(out.len(), 2, "{op} must not be deleted");
+        }
     }
 }
