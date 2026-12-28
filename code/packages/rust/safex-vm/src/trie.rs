@@ -128,9 +128,27 @@ pub(crate) fn partition<'p>(
 /// The modelled cost of building the trie of `words`, in compile steps: one
 /// per word and per byte to lay the runs out, and `log2(words)` per word to
 /// sort them. Charged **before** [`Trie::new`] runs.
-pub(crate) fn construction_cost(words: &[&str]) -> Option<u64> {
-    let count = words.len() as u64;
-    let bytes = words.iter().map(|w| w.len() as u64).sum::<u64>();
+/// Borrow the words instead of materializing a partition just to count it.
+/// Duplicate and empty words retain their original conservative price. The
+/// validator rejects empty literals separately, before reaching choice work.
+pub(crate) fn construction_cost<'a>(words: impl IntoIterator<Item = &'a str>) -> Option<u64> {
+    let (count, bytes) = words
+        .into_iter()
+        .try_fold((0_u64, 0_u64), |(count, bytes), word| {
+            Some((
+                count.checked_add(1)?,
+                bytes.checked_add(u64::try_from(word.len()).ok()?)?,
+            ))
+        })?;
+    cost_from_counts(count, bytes)
+}
+
+fn cost_from_counts(count: u64, bytes: u64) -> Option<u64> {
+    // The old partition returned no trie for zero or one literal, so there
+    // was no construction fee. This does not reduce any admitted trie fee.
+    if count < 2 {
+        return Some(0);
+    }
     let log = u64::from(u64::BITS - count.leading_zeros());
     // `None`: past `u64`, so past every limit.
     bytes.checked_add(count.checked_mul(1 + log)?)
@@ -268,9 +286,9 @@ mod tests {
     /// The layout the module comment shows.
     #[test]
     fn construction_is_priced_by_words_and_bytes() {
-        assert_eq!(construction_cost(&[]), Some(0));
+        assert_eq!(construction_cost(std::iter::empty::<&str>()), Some(0));
         // 4 words of 11 bytes: 11 + 4 * (1 + 3).
-        assert_eq!(construction_cost(&["car", "cat", "do", "dog"]), Some(27));
+        assert_eq!(construction_cost(["car", "cat", "do", "dog"]), Some(27));
     }
 
     /// The retained model first owns a partition, as validation did before

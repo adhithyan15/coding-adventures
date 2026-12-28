@@ -41,7 +41,7 @@ use crate::ir::{
 use crate::limits::Limits;
 use crate::program::Inst;
 use crate::scan::{table_cost, StopError, Stops};
-use crate::trie::{construction_cost, partition};
+use crate::trie::construction_cost;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What validation learned, for lowering.
@@ -480,13 +480,20 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                     return fail(Id::MalformedIr, "a choice needs a branch");
                 }
                 let jumps = 2 * (c.len() as u64 - 1);
-                if let Some((words, _)) = partition(pattern, c) {
-                    let cost = construction_cost(&words);
-                    let Some(total) = cost.and_then(|n| trie_steps.checked_add(n)) else {
-                        return fail(Id::CompileLimit, "lowering would take too many steps");
-                    };
-                    trie_steps = total;
-                }
+                // tree_shape already checked every index. Count only the
+                // immediate literal arms, without allocating words/others
+                // vectors or looking through an opaque sequence/capture.
+                let words = c
+                    .iter()
+                    .filter_map(|child| match &pattern.nodes[child.0].kind {
+                        NodeKind::Literal { text, .. } => Some(text.as_str()),
+                        _ => None,
+                    });
+                let Some(total) = construction_cost(words).and_then(|n| trie_steps.checked_add(n))
+                else {
+                    return fail(Id::CompileLimit, "lowering would take too many steps");
+                };
+                trie_steps = total;
                 (sum(&size).and_then(|n| n.checked_add(jumps)), sum(&work))
             }
             NodeKind::Repeat {
