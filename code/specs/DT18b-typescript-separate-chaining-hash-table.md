@@ -64,3 +64,56 @@ with native `Map`. It verifies a small oracle preflight and each final result
 before reporting single-run descriptive timings. This is not a performance
 claim. No SAT or global correctness proof is claimed. Separate open-addressing
 and tombstone behavior is outside this contract.
+
+## Open-addressing sibling contract
+
+`OpenAddressingHashTable<K, V>` is an additive sibling in the same package. It
+uses the same caller-supplied `HashFunction` and `KeyEquality` contract above:
+hashes are uint32 values, equality must return a boolean, equal keys must hash
+equally, and both callbacks must stay deterministic while keys are resident.
+The constructor signature is `(hash, equals, capacity = 8)`. Capacity must be a
+safe integer from 1 through 1,048,576. Invalid capacity throws `RangeError`
+before a table is created. Invalid hash output throws `RangeError`; a
+non-boolean equality result throws `TypeError`. Callback exceptions propagate.
+No mutation occurs unless all callbacks needed by that operation have completed
+successfully. While either callback is running, every public table operation,
+including reads and property getters, throws the exported
+`ReentrantHashTableOperationError`. If that error escapes the callback, the
+outer operation also throws and leaves the table unchanged. A callback may catch
+the error; the attempted nested operation still has no effect, and the outer
+operation proceeds according to the callback result. Callbacks must use their
+own captured data rather than call back into the table.
+
+The table uses linear probing: for hash `h` and capacity `m`, inspect
+`h % m`, then `(h % m + 1) % m`, continuing with wraparound for at most `m`
+slots. Slots are empty, occupied, or tombstones. Lookup stops at an empty slot,
+continues across tombstones, and compares occupied keys only when their cached
+hash matches. Insertion remembers the first tombstone but continues until it
+finds an equal key or an empty slot; this prevents duplicate keys after a
+tombstone. Equal-key `set` replaces only the value and retains the stored key
+and insertion position. Deleting a key makes its slot a tombstone and removes
+it from insertion order; inserting it again appends it at the end.
+
+The maximum live load is 0.70. Before inserting a distinct key, if adding it
+would exceed that live load, capacity doubles (clamping the final growth to the
+maximum) until the load fits. Capacity never exceeds 1,048,576; if the next
+insertion cannot fit within that limit, `set` throws `RangeError` without
+changing the table. Rebuilds use cached uint32 hashes, preserve insertion
+order, clear tombstones, and publish the new slot array only after it is fully
+built. Tombstones are compacted in place by rehashing live entries when
+tombstones are at least one quarter of capacity and exceed the live-entry
+count. Deletion and `clear` do not shrink capacity; `clear` removes all entries
+and tombstones while retaining capacity.
+
+`size`, `capacity`, `has`, `get`, `set`, `delete`, and `clear` match the sibling
+API. `get` returns `undefined` for absence or a stored undefined value, so `has`
+distinguishes them. `set` and `clear` return the table; `delete` returns whether
+a key existed. `entries()`, `keys()`, and `values()` return fresh arrays in
+insertion order, and all iterators including the default iterator snapshot that
+order at iterator creation. Arrays, pairs, and iterators do not expose slots or
+internal storage.
+
+This is an implementation contract, not a proof of equality/hash laws or
+callback stability. Tests compare operation histories to an independent
+ordered reference model, exercise forced collisions and wraparound, and replay
+seeded fuzz histories. No SAT or global correctness claim is made.
