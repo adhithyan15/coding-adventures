@@ -1,0 +1,61 @@
+"""Owned offline protocol tests; no reference process, host or library patched."""
+import hashlib
+import json
+from pathlib import Path
+from collect_v2 import require_compile_refusal
+
+ROOT=Path(__file__).resolve().parent
+valid=b'[{"who":"compiler","formatted":"Compile error","message":"invalid range"}]'
+
+
+def main():
+    sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+    frozen_hashes={
+      'rosie-independent-cases.json':'5bc2cbd8a03ba7a4200dc78a1c06196876b44a02c7f3e33a4e5b14961921729b',
+      'pomsky-independent-cases.json':'6b9cc80027f764f53e7b16a948bc268f335db2b31a727d0f7cb1122308505dc0',
+      'rosie-observations.json':'8760165c6fbafc67138cea993550fd29d89509cdc78ffa265248d2d997ad1498',
+      'pomsky-observations.json':'f14a7e5789cfcf8c4a51e84a0c6246d063368a50c524828f84d94ed3707b7d41',
+      'refusal-observations.json':'fc1f714051189cb1fe82fb9bb293e328fa5245ecccf00c99fc521a001853d6ff',
+    }
+    assert all(sha(ROOT/name)==digest for name,digest in frozen_hashes.items())
+    assert require_compile_refusal(0,0,valid)[0]['who']=='compiler'
+    refused=[]
+    for name,args,error in [
+        ('oom',(-2,0,valid),RuntimeError),
+        ('system-failure',(-3,0,valid),RuntimeError),
+        ('engine-failure',(-4,0,valid),RuntimeError),
+        ('positive-api',(1,0,valid),RuntimeError),
+        ('positive-handle',(0,1,valid),ValueError),
+        ('negative-handle',(0,-1,valid),ValueError),
+        ('no-diagnostics',(0,0,b''),ValueError),
+        ('empty-array',(0,0,b'[]'),ValueError),
+        ('wrong-root',(0,0,b'{}'),ValueError),
+        ('malformed-json',(0,0,b'['),ValueError),
+        ('missing-field',(0,0,b'[{"who":"compiler","message":"x"}]'),ValueError),
+        ('wrong-field',(0,0,b'[{"who":"compiler","formatted":false,"message":"x"}]'),ValueError),
+        ('empty-message',(0,0,b'[{"who":"compiler","formatted":"x","message":""}]'),ValueError),
+        ('duplicate-key',(0,0,b'[{"who":"a","who":"b","formatted":"x","message":"x"}]'),ValueError),
+    ]:
+        try:require_compile_refusal(*args)
+        except error:refused.append(name)
+        else:raise AssertionError(name+' was accepted')
+    frozen=json.loads((ROOT/'refusal-observations.json').read_bytes())
+    replayed=0
+    for case in frozen['cases']:
+        if case['frontend']=='rosie' and not case['compiled']:
+            result=case['result']
+            require_compile_refusal(result['api_status'],result['pattern_handle'],result['messages_utf8'].encode())
+            replayed+=1
+    assert replayed==3
+    assert all(sha(ROOT/name)==digest for name,digest in frozen_hashes.items())
+    report=dict(schema_version=1,status='PASS_OFFLINE_PROTOCOL_CONTROLS',
+                executed_v1_sha256=sha(ROOT/'collect-executed-v1.py'),v2_sha256=sha(ROOT/'collect_v2.py'),
+                check_sha256=sha(Path(__file__)),actual_frozen_refusals_replayed=replayed,
+                invalid_cases_rejected=refused,original_observations_unchanged=True,
+                frozen_artifacts_sha256=frozen_hashes,
+                scope='Owned pure validator controls and replay of existing bytes. No native reference processes run; frozen observations stay bound to executed v1. V2 is forward collector source, not the producer of those observations.')
+    (ROOT/'v2-protocol-check.json').write_text(json.dumps(report,indent=2)+'\n')
+    print(json.dumps(report,indent=2))
+
+
+if __name__=='__main__':main()

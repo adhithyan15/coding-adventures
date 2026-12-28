@@ -25,16 +25,16 @@ reusable package, so you can pick up just the part you need.
 <!-- readme-stats:begin -->
 | Measure | Count |
 |---|---:|
-| Commits on `main` | 19,417 |
-| Packages | 6,305 |
+| Commits on `main` | 19,759 |
+| Packages | 6,354 |
 | Host language lanes | 18 |
-| Programs and apps | 244 |
-| Specifications | 2,974 |
-| Lesson files (one per recorded mistake) | 3,151 |
-| Packages with a capability manifest | 4,395 |
-| Grammar families | 63 |
+| Programs and apps | 256 |
+| Specifications | 3,083 |
+| Lesson files (one per recorded mistake) | 3,402 |
+| Packages with a capability manifest | 4,464 |
+| Grammar families | 66 |
 
-As of `153ddb14f32e` (2026-12-22).
+As of `466d81d8cd03` (2026-12-28).
 <!-- readme-stats:end -->
 
 Agent platforms are recorded in git: of the merged pull requests, 8,872 came
@@ -72,7 +72,7 @@ rigor varies by lane.
 | Line | Flagship products |
 |---|---|
 | **Developer infrastructure** | build tool, Kiln, Forme, CLI Builder, scaffold generator |
-| **Trust and security** | Warrant, proof kernel, capability security, adjudication (research), vault-pm |
+| **Trust and security** | Warrant, proof kernel, capability security, SafeX (building blocks), adjudication (research), vault-pm |
 | **Languages and compilers** | grammar engine, Lattice, Twig, Nib, language platform (IIR, AOT, JIT) |
 | **Interfaces and apps** | Mosaic, Trestle, Engram, Journal, Venture browser |
 | **Systems and data** | database from NAND cells up, mini-sqlite, conduit, compression, board VM |
@@ -86,6 +86,13 @@ our own, wired from our own gates: Ingot-4 runs Nib programs as a netlist and is
 machine-checked against its instruction-set model (`checked`, not proved), while
 [Ingot-8](./code/specs/ING07-ingot-8.md) and a [brick kit](./code/specs/ING05-ingot-brick-kit-v1.md)
 of reusable hardware blocks are in progress; nothing has been fabricated.
+
+[SafeX](./code/specs/SAFEX00-checked-pattern-language.md) is a pattern language
+designed to be safe by construction: front ends (its own readable syntax, a
+bounded regex import, and Pomsky- and Rosie-style subsets) lower to one
+[metered pattern VM](./code/specs/SAFEX21-pattern-vm.md) that never backtracks
+and runs under explicit budgets. It is a track, not a finished engine: its
+safety claims stay `not-live` until their evidence passes.
 
 Scope notes: the JavaScript work is a test262 parse-level gate, not
 an engine; the TLS and X.509 packages are a Web PKI foundation and explicitly

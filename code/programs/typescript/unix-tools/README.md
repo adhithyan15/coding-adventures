@@ -85,6 +85,25 @@ Each tool has a corresponding `.json` spec file (e.g., `pwd.json`) that declarat
 3. Add a script entry in `package.json`.
 4. Update the BUILD file to run the new tool.
 
+### Switched off: chmod, chown, cp, mv, split
+
+These refuse to run (exit 2) until their handling of files is safe; only
+`--help` and `--version` work. See #23066. `xargs` refuses `-p`, `-E`, `-L`,
+`-P`, `-s` and `-x`, and `grep` refuses `-e` and `-f`, rather than ignore them.
+
+`env` and `xargs` start programs directly, without a shell, so on Windows they
+cannot run shell built-ins or `.cmd` files (`xargs` still handles `echo`).
+
+## Reading the command line
+
+A tool takes `Parser` from `src/unix-parser.ts` and reads the result with
+`operands(result)` (positional arguments, by their spec ids) and
+`flagValues(result)`; `givenFlags(result)` says which flags were typed rather
+than defaulted. Do not name the result's fields directly: a misspelled
+one once made twelve tools ignore their file arguments (#23043).
+
+`npx tsc --noEmit` type-checks the sources.
+
 ## Development
 
 ```bash

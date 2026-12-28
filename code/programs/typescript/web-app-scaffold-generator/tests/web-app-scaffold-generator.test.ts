@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   generateElectronWrapper,
@@ -87,13 +88,21 @@ describe("generateVisualizationApp", () => {
 
     expect(packageJson).toContain(`"@coding-adventures/code39": "file:../../../packages/typescript/code39"`);
     expect(packageJson).toContain(`"@coding-adventures/draw-instructions-svg": "file:../../../packages/typescript/draw-instructions-svg"`);
-    expect(packageJson).toContain(`"@coding-adventures/lattice-transpiler": "file:../../../packages/typescript/lattice-transpiler"`);
-    expect(main).toContain(`installLatticeStyles()`);
+    expect(main).toContain(`import "./styles/app.lattice";`);
     expect(lattice).toContain(`@mixin panel-surface`);
-    expect(build).toContain("cd ../../../packages/typescript/lattice-transpiler && npm install");
+    expect(build).toContain("cd ../../../packages/typescript/lattice-transpiler && npm ci");
     expect(build).toContain("cd ../../../packages/typescript/code39 && npm install");
     expect(viteConfig).toContain('base: "/coding-adventures/code39/"');
-    expect(workflow).toContain('destination_dir: code39');
+    expect(workflow).toContain("DESTINATION_DIR: code39");
+    expect(workflow).not.toContain("peaceiris");
+    // Only the publishing job can write, and it neither checks out nor builds.
+    const [buildJob, deployJob] = workflow.split("\n  deploy:\n");
+    expect(workflow).toContain("permissions:\n  contents: read\n");
+    expect(buildJob).not.toContain("contents: write");
+    expect(buildJob).toContain("persist-credentials: false");
+    expect(deployJob).toContain("contents: write");
+    expect(deployJob).not.toContain("actions/checkout");
+    expect(deployJob).not.toContain("npm ");
     expect(workflow).toContain('code/programs/typescript/code39-visualizer/**');
     expect(workflow).toContain('code/packages/typescript/lattice-transpiler/**');
     expect(workflow).toContain('uses: actions/checkout@v7');
@@ -154,6 +163,111 @@ describe("generateVisualizationApp", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Styles are compiled at build time
+// ---------------------------------------------------------------------------
+
+/** Every file under `dir`, as full paths. */
+function walkFiles(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? walkFiles(path.join(dir, entry.name)) : [path.join(dir, entry.name)],
+  );
+}
+
+/** What would put the Lattice compiler back into a page. */
+const RUNTIME_LATTICE = /transpileLattice|lattice-transpiler\/src\/browser|installLatticeStyles|app\.lattice\?raw/;
+
+describe("generated app styles", () => {
+  it("compiles Lattice with the Vite plugin and ships no compiler", async () => {
+    const repoRoot = makeRepoRoot();
+    await generateVisualizationApp({
+      repoRoot,
+      name: "code39-visualizer",
+      description: "x",
+      pagesSlug: "code39",
+      packageDeps: ["code39", "lexer"],
+    });
+
+    const appRoot = path.join(repoRoot, "code", "programs", "typescript", "code39-visualizer");
+    const read = (...parts: string[]): string => fs.readFileSync(path.join(appRoot, ...parts), "utf8");
+    const pkg = JSON.parse(read("package.json"));
+
+    for (const file of walkFiles(appRoot)) {
+      expect(RUNTIME_LATTICE.test(fs.readFileSync(file, "utf8"))).toBe(false);
+    }
+    expect(read("vite.config.ts")).toContain("plugins: [latticePlugin(), react()]");
+    expect(read("src", "main.tsx")).toContain(`import "./styles/app.lattice";`);
+    expect(pkg.devDependencies["@coding-adventures/vite-plugin-lattice"]).toBe(
+      "file:../../../packages/typescript/vite-plugin-lattice",
+    );
+    expect(Object.keys(pkg.dependencies).filter((name) => name.includes("lattice"))).toEqual([]);
+
+    // The build installs the plugin and its compiler leaf to root, each once.
+    const installed = [...read("BUILD").matchAll(/^cd \.\.\/\.\.\/\.\.\/packages\/typescript\/(\S+) &&/gm)]
+      .map((match) => match[1]!);
+    expect(installed).toEqual([
+      "directed-graph",
+      "state-machine",
+      "grammar-tools",
+      "lexer",
+      "parser",
+      "lattice-lexer",
+      "lattice-parser",
+      "lattice-ast-to-css",
+      "lattice-transpiler",
+      "vite-plugin-lattice",
+      "code39",
+    ]);
+  });
+
+  it("keeps each workflow install in its own subshell", async () => {
+    const repoRoot = makeRepoRoot();
+    await generateVisualizationApp({ repoRoot, name: "a", description: "x", packageDeps: ["code39"] });
+    await generateElectronWrapper({
+      repoRoot,
+      name: "a-desktop",
+      description: "x",
+      rendererApp: "a",
+      rendererPackageDeps: [],
+    });
+
+    for (const file of ["deploy-a.yml", "release-a-desktop.yml"]) {
+      const workflow = fs.readFileSync(path.join(repoRoot, ".github", "workflows", file), "utf8");
+      expect(workflow).toContain("(cd code/packages/typescript/vite-plugin-lattice && npm install");
+      // A bare `cd` would leave the shell inside the first package.
+      expect(/^ {10}cd code\/packages\//m.test(workflow)).toBe(false);
+    }
+  });
+
+  it("checks the built app for the compiler, after building it", async () => {
+    const repoRoot = makeRepoRoot();
+    await generateVisualizationApp({ repoRoot, name: "a", description: "x", packageDeps: [] });
+    for (const file of ["BUILD", "BUILD_windows"]) {
+      const build = fs.readFileSync(path.join(repoRoot, "code", "programs", "typescript", "a", file), "utf8");
+      expect(build).toContain(
+        "npm run build\nnode ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist\nnpm test\n",
+      );
+    }
+  });
+
+  it("deploys without a persisted token or dependency install scripts", async () => {
+    const repoRoot = makeRepoRoot();
+    await generateVisualizationApp({ repoRoot, name: "a", description: "x", packageDeps: ["code39"] });
+    const workflow = fs.readFileSync(path.join(repoRoot, ".github", "workflows", "deploy-a.yml"), "utf8");
+
+    expect(workflow).toContain("uses: actions/checkout@v7\n        with:\n          persist-credentials: false\n");
+    const installs = workflow.split("\n").filter((line) => /npm (install|ci)\b/.test(line));
+    expect(installs.length).toBe(12);
+    expect(installs.filter((line) => !line.includes("--ignore-scripts"))).toEqual([]);
+  });
+
+  it("would notice the old runtime installer (negative control)", () => {
+    expect(RUNTIME_LATTICE.test(`import { transpileLatticeInBrowser } from "x";`)).toBe(true);
+    expect(RUNTIME_LATTICE.test(`import latticeSource from "./app.lattice?raw";`)).toBe(true);
+    expect(RUNTIME_LATTICE.test(`import "./styles/app.lattice";`)).toBe(false);
+  });
+});
+
 describe("dependency name validation", () => {
   // Dependency names are spliced into BUILD shell lines, `file:` paths and
   // workflow YAML; anything but kebab-case must be refused before writing.
@@ -210,6 +324,22 @@ describe("generateElectronWrapper", () => {
     const workflow = fs.readFileSync(path.join(repoRoot, ".github", "workflows", "release-code39-desktop.yml"), "utf8");
 
     expect(packageJson).toContain(`"main": "dist-electron/main.js"`);
+    const manifest = JSON.parse(packageJson);
+    expect(manifest.devDependencies.electron).toBe("^43.10.1");
+    expect(manifest.devDependencies["electron-builder"]).toBe("^26.15.3");
+    expect(manifest.overrides).toEqual({
+      "cross-spawn@>=7.0.0 <7.1.2": "^7.1.2",
+      "minimatch@>=7.0.0 <11.0.10": "^11.0.10",
+      "semver@>=7.0.0 <7.8.6": "^7.8.6",
+      tar: "^8.0.4",
+      // The nested override covers the whole subtree, so the two dependencies
+      // that need the minimatch 3 API are pinned back.
+      "@electron/universal": {
+        minimatch: "^11.0.10",
+        "@electron/asar": { minimatch: "^3.1.5" },
+        "dir-compare": { minimatch: "^3.1.5" },
+      },
+    });
     expect(electronMain).toContain(`window.loadFile(path.join(__dirname, "../renderer/index.html"));`);
     expect(workflow).toContain(`code/programs/typescript/code39-visualizer`);
     expect(workflow).toContain(`code/programs/typescript/code39-desktop/release/*.exe`);
@@ -526,5 +656,188 @@ describe("runCli", () => {
     expect(logs).toHaveLength(1);
     expect(logs[0]).toContain("Created electron-wrapper app at ");
     expect(logs[0]).toContain("code/programs/typescript/code39-desktop");
+  });
+});
+
+/**
+ * Run the generated Pages publishing script under bash against a bare
+ * repository on disk.  `rival` is committed by the server's update hook, which
+ * then refuses that one push: the branch moves between our commit and our push.
+ */
+async function pagesServer(rival?: string) {
+  const repoRoot = makeRepoRoot();
+  await generateVisualizationApp({
+    repoRoot,
+    name: "code39-visualizer",
+    description: "x",
+    pagesSlug: "code39",
+    packageDeps: [],
+  });
+  const workflow = fs.readFileSync(path.join(repoRoot, ".github", "workflows", "deploy-code39.yml"), "utf8");
+  const script = runScripts(workflow).at(-1)!;
+  const server = path.join(repoRoot, "server");
+  const bare = path.join(server, "o", "r.git");
+  // An empty file isolates git from the runner's own configuration.  Git for
+  // Windows cannot open os.devNull (\\.\nul), so a real file is used.
+  const gitConfig = path.join(repoRoot, "gitconfig");
+  fs.writeFileSync(gitConfig, "");
+  const env = {
+    PATH: process.env.PATH,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: gitConfig,
+  };
+  const git = (...args: string[]): string => {
+    const result = spawnSync("git", args, { encoding: "utf8", env });
+    expect(result.stderr && result.status !== 0 ? result.stderr : "").toBe("");
+    return result.stdout;
+  };
+  git("init", "--quiet", "--bare", bare);
+  const hookPath = path.join(bare, "hooks", "update");
+  const rivalHook =
+    [
+      "#!/usr/bin/env bash",
+      "set -e",
+      "[ -e rival-pushed ] && exit 0",
+      "touch rival-pushed",
+      'export GIT_INDEX_FILE="$PWD/rival-index" GIT_AUTHOR_NAME=r GIT_AUTHOR_EMAIL=r@x',
+      "export GIT_COMMITTER_NAME=r GIT_COMMITTER_EMAIL=r@x",
+      'git read-tree "$2"',
+      "blob=$(echo rival | git hash-object -w --stdin)",
+      `git update-index --add --cacheinfo "100644,$blob,${rival}"`,
+      'git update-ref "$1" "$(git commit-tree -p "$2" -m rival "$(git write-tree)")"',
+      "exit 1",
+    ].join("\n");
+  let runs = 0;
+  return {
+    // The hook is installed or removed, not chmod-ed: Git for Windows ignores
+    // the executable bit and would run a "disabled" hook.
+    hook: (on: boolean): void => {
+      if (on) fs.writeFileSync(hookPath, rivalHook, { mode: 0o755 });
+      else fs.rmSync(hookPath, { force: true });
+    },
+    publish: (files: Record<string, string>, links: Record<string, string> = {}, standIns = "") => {
+      const work = path.join(repoRoot, `run-${(runs += 1)}`);
+      fs.mkdirSync(path.join(work, "site"), { recursive: true });
+      for (const [name, text] of Object.entries(files)) {
+        fs.mkdirSync(path.dirname(path.join(work, "site", name)), { recursive: true });
+        fs.writeFileSync(path.join(work, "site", name), text);
+      }
+      for (const [name, target] of Object.entries(links)) fs.symlinkSync(target, path.join(work, "site", name));
+      // Run from a file, as Actions does.  Stand-ins are put on PATH inside
+      // bash, because Git for Windows' bash.exe prepends its own directories to
+      // the PATH it inherits.
+      fs.writeFileSync(
+        path.join(work, "publish.sh"),
+        ['if [ -n "$STAND_INS" ]; then PATH="$(cd "$STAND_INS" && pwd):$PATH"; fi', script, ""].join("\n"),
+      );
+      return spawnSync("bash", ["publish.sh"], {
+        cwd: work,
+        encoding: "utf8",
+        env: {
+          ...env,
+          STAND_INS: standIns,
+          GH_TOKEN: "secret-token",
+          DESTINATION_DIR: "code39",
+          GITHUB_SERVER_URL: pathToFileURL(server).href,
+          GITHUB_REPOSITORY: "o/r",
+          GITHUB_ACTOR: "octo",
+          GITHUB_SHA: "a".repeat(40),
+        },
+      });
+    },
+    files: (): string[] => git("-C", bare, "ls-tree", "-r", "--name-only", "gh-pages").trim().split("\n"),
+    log: (): string => git("-C", bare, "log", "-1", "--format=%s|%an", "gh-pages").trim(),
+  };
+}
+
+describe("generated Pages publishing script", () => {
+  it("creates the branch, then keeps what is already there", async () => {
+    const server = await pagesServer();
+
+    expect(server.publish({ "old.js": "1" }).status).toBe(0);
+    expect(server.publish({ "index.html": "2" }).status).toBe(0);
+
+    expect(server.files()).toEqual([".nojekyll", "code39/index.html", "code39/old.js"]);
+    expect(server.log()).toBe(`deploy: ${"a".repeat(40)}|octo`);
+    expect(server.publish({ "index.html": "2" }).stdout).toContain("Nothing new to publish.");
+  });
+
+  it("retries on the new tip when another directory moved the branch", async () => {
+    const server = await pagesServer("other/index.html");
+    server.hook(false);
+    expect(server.publish({ "old.js": "1" }).status).toBe(0);
+    server.hook(true);
+
+    expect(server.publish({ "index.html": "2" }).status).toBe(0);
+    expect(server.files()).toEqual([".nojekyll", "code39/index.html", "code39/old.js", "other/index.html"]);
+  });
+
+  it("fails rather than overwrite a newer build of the same directory", async () => {
+    const server = await pagesServer("code39/index.html");
+    server.hook(false);
+    expect(server.publish({ "old.js": "1" }).status).toBe(0);
+    server.hook(true);
+
+    const run = server.publish({ "index.html": "2" });
+
+    expect(run.status).toBe(1);
+    expect(run.stdout).toContain("another deploy changed code39/");
+    expect(run.stdout + run.stderr).not.toContain("secret-token");
+  });
+
+  it("refuses a symbolic link and publishes nothing", async () => {
+    const server = await pagesServer();
+
+    const run = server.publish({ "index.html": "1" }, { leak: "/etc/hostname" });
+
+    expect(run.status).toBe(1);
+    expect(run.stdout).toContain("symbolic link");
+  });
+
+  it("removes nested .git directories and ignores no file", async () => {
+    const server = await pagesServer();
+
+    const run = server.publish({
+      "sub/.git/HEAD": "ref: refs/heads/main",
+      "sub/page.html": "1",
+      ".gitignore": "*.map",
+      "app.js.map": "{}",
+    });
+
+    expect(run.status).toBe(0);
+    expect(server.files()).toEqual([
+      ".nojekyll",
+      "code39/.gitignore",
+      "code39/app.js.map",
+      "code39/sub/page.html",
+    ]);
+  });
+
+  it("counts a push that landed despite an error as published", async () => {
+    const server = await pagesServer();
+    // A stand-in git: the push happens, then reports failure.
+    const bin = makeRepoRoot();
+    const real = spawnSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    fs.writeFileSync(
+      path.join(bin, "git"),
+      [
+        "#!/usr/bin/env bash",
+        `"${real}" "$@" || exit $?`,
+        '[ "$1" != push ] || { : > "${0%/*}/push-failed"; exit 1; }',
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+
+    const run = server.publish({ "index.html": "1" }, {}, bin);
+
+    expect(fs.existsSync(path.join(bin, "push-failed"))).toBe(true);
+    expect(run.status).toBe(0);
+    expect(run.stdout).not.toContain("another deploy");
+  });
+
+  it("refuses an empty site", async () => {
+    const server = await pagesServer();
+
+    expect(server.publish({}).status).toBe(1);
   });
 });
