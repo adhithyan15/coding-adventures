@@ -86,6 +86,23 @@ target="${BVM_BENCH_TARGET_DIR:-$out/../target-$board}"
 mkdir -p "$target"
 target=$(cd "$target" && pwd)
 
+# The image must not depend on where things sit on this machine. Rust keeps
+# source paths in panic-location strings, Arduino cores keep the sketch and
+# core paths, and those strings live in flash next to the interpreter's
+# dispatch tables. Measured on the ESP32 (2026-12-28): the same code built
+# from a checkout path 57 characters shorter moved the read-only data by 160
+# bytes and changed the live VM's cost per GPIO write by up to 40% (mix 3,946
+# vs 2,821 cycles), through the flash cache. So every machine-specific prefix
+# is rewritten to a fixed one, and step 4 refuses an image that still holds
+# one. (Paths also name the user; a published image must not.)
+repo=$(cd "$here/../../../.." && pwd)
+remap="--remap-path-prefix=$HOME=/home --remap-path-prefix=$repo=/bvm"
+for toolchain in 1.100.0 bvm-esp; do
+    sysroot=$(rustc "+$toolchain" --print sysroot 2>/dev/null) &&
+        remap="$remap --remap-path-prefix=$sysroot=/rustc/$toolchain"
+done
+export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$remap"
+
 # Keep a Rust static library's weak C-library helpers private, so the board
 # SDK's own libc is the one linked (the ESP32 needs its cache-safe copies).
 privatize() { # <nm> <objcopy> <archive> <out-archive>
@@ -95,11 +112,13 @@ privatize() { # <nm> <objcopy> <archive> <out-archive>
     "$2" --redefine-syms="$out/private-symbols.txt" "$3" "$4"
 }
 
-arduino_compile() { # <data-dir> <fqbn> <ldflags>
+arduino_compile() { # <data-dir> <fqbn> <ldflags> [<c/c++ extra flags>]
     ARDUINO_DIRECTORIES_DATA="$1" ARDUINO_DIRECTORIES_DOWNLOADS="$1/../arduino-downloads" \
         ARDUINO_DIRECTORIES_USER="$1/../arduino-user" \
         "$cli" compile --fqbn "$2" --build-path "$out" \
-        --build-property "compiler.libraries.ldflags=$3" "$stage" > "$out/compile.log"
+        --build-property "compiler.libraries.ldflags=$3" \
+        --build-property "compiler.c.extra_flags=${4:-}" \
+        --build-property "compiler.cpp.extra_flags=${4:-}" "$stage" > "$out/compile.log"
 }
 
 case "$board" in
@@ -116,8 +135,10 @@ esp32)
             "$out/libbvm_bench_private.a"
         ldflags="$out/libbvm_bench_private.a"
     fi
+    # GCC 14: rewrite the tools, sketch, build and home prefixes.
     arduino_compile "$tools/arduino-data" \
-        "esp32:esp32:esp32:FlashSize=4M,PartitionScheme=default,CPUFreq=240" "$ldflags"
+        "esp32:esp32:esp32:FlashSize=4M,PartitionScheme=default,CPUFreq=240" "$ldflags" \
+        "-ffile-prefix-map=$tools=/esp32-tools -ffile-prefix-map=$out=/build -ffile-prefix-map=$HOME=/home"
     elf="$out/bvm_bench.ino.elf" image="$out/bvm_bench.ino.bin" size="$bin/xtensa-esp-elf-size"
     nm="$bin/xtensa-esp-elf-nm"
     ;;
@@ -134,7 +155,11 @@ uno_r4)
             "$out/libbvm_bench_private.a"
         ldflags="$out/libbvm_bench_private.a"
     fi
-    arduino_compile "$data" "arduino:renesas_uno:unor4wifi" "$ldflags"
+    # GCC 7.2 has no -ffile-prefix-map. The one path this core puts in the
+    # image is its -DPROJECT_NAME="<build path>/<sketch>", which arduino_main
+    # keeps; the core's recipe applies these flags after it, so redefine it.
+    arduino_compile "$data" "arduino:renesas_uno:unor4wifi" "$ldflags" \
+        '-UPROJECT_NAME "-DPROJECT_NAME=\"/build/bvm_bench\""'
     elf="$out/bvm_bench.ino.elf" image="$out/bvm_bench.ino.bin" size="$bin/arm-none-eabi-size"
     nm="$bin/arm-none-eabi-nm"
     ;;
@@ -151,6 +176,15 @@ pico)
     size="$bin/arm-none-eabi-size" nm="$bin/arm-none-eabi-nm"
     ;;
 esac
+
+# Refuse an image that still holds a machine-specific path (see the remaps
+# above): its layout, and so its measurements, would depend on this machine.
+for prefix in "$HOME" "$repo" "$out"; do
+    if LC_ALL=C grep -qF -- "$prefix" "$image"; then
+        echo "$image contains the path $prefix; refusing a machine-dependent image" >&2
+        exit 1
+    fi
+done
 
 # 3. Footprint. program_bytes and static_ram_bytes are what each board's own
 #    toolchain reports, so a mode's numbers compare within a board:
