@@ -280,3 +280,110 @@ fn owned_provider_and_storage_failures_have_static_typed_diagnostics() {
     let error = lexical_diagnostic(LexicalError::Unsupported("untrusted-provider-data"), 3);
     assert_eq!(error.code, "SFX-ROS-010");
 }
+
+#[test]
+fn typed_conversion_rejects_owned_malformed_stage_outputs() {
+    // Obtain a real shared CST, then corrupt only our owned output copies.
+    // This tests the consumer boundary; no provider state is changed.
+    let limits = SourceLimits::default();
+    let source = "\"a\"";
+    let snapshot = GrammarLexer::tokenize_source_with_ranges(
+        source,
+        &_tokens::token_grammar(),
+        LexicalLimits::default(),
+    )
+    .unwrap();
+    let tokens = snapshot.into_tokens();
+    let spans = vec![0..3, 3..3];
+    let tree = GrammarParser::new(tokens.clone(), _grammar::parser_grammar())
+        .with_max_depth(128)
+        .parse()
+        .unwrap();
+    let fresh = || Converter {
+        source,
+        tokens: &tokens,
+        spans: &spans,
+        at: 0,
+        total: 0,
+        nodes: 0,
+        work: 0,
+        limits: &limits,
+        _rule: Rule::Sound,
+    };
+    let mut wrong_rule = tree.clone();
+    wrong_rule.rule_name = "unexpected".into();
+    assert_eq!(
+        fresh().convert(&wrong_rule).unwrap_err().code,
+        "SFX-ROS-010"
+    );
+    let mut wrong_child = tree.clone();
+    wrong_child.children[0] = ASTNodeOrToken::Token(tokens[0].clone());
+    assert_eq!(
+        fresh().convert(&wrong_child).unwrap_err().code,
+        "SFX-ROS-010"
+    );
+    assert_eq!(
+        fresh()
+            .take(&ASTNodeOrToken::Node(tree), "TEXT")
+            .unwrap_err()
+            .code,
+        "SFX-ROS-010"
+    );
+    let mut missing_ordinal = fresh();
+    missing_ordinal.at = 100;
+    assert_eq!(
+        missing_ordinal
+            .take(&ASTNodeOrToken::Token(tokens[0].clone()), "TEXT")
+            .unwrap_err()
+            .code,
+        "SFX-ROS-010"
+    );
+    assert_eq!(fresh().decode(&(99..100)).unwrap_err().code, "SFX-ROS-010");
+    assert_eq!(fresh().decode(&(0..1)).unwrap_err().code, "SFX-ROS-010");
+
+    let source = "{\"a\"}";
+    let snapshot = GrammarLexer::tokenize_source_with_ranges(
+        source,
+        &_tokens::token_grammar(),
+        LexicalLimits::default(),
+    )
+    .unwrap();
+    let tokens = snapshot.into_tokens();
+    let spans = vec![0..1, 1..4, 4..5, 5..5];
+    let tree = GrammarParser::new(tokens.clone(), _grammar::parser_grammar())
+        .with_max_depth(128)
+        .parse()
+        .unwrap();
+    let fresh = || Converter {
+        source,
+        tokens: &tokens,
+        spans: &spans,
+        at: 0,
+        total: 0,
+        nodes: 0,
+        work: 0,
+        limits: &limits,
+        _rule: Rule::Sound,
+    };
+    let mut token_instead_of_item = tree.clone();
+    let ASTNodeOrToken::Node(raw) = &mut token_instead_of_item.children[0] else {
+        panic!("expected raw CST")
+    };
+    raw.children[1] = ASTNodeOrToken::Token(tokens[1].clone());
+    assert_eq!(
+        fresh().convert(&token_instead_of_item).unwrap_err().code,
+        "SFX-ROS-010"
+    );
+    let mut wrong_item_rule = tree;
+    let ASTNodeOrToken::Node(raw) = &mut wrong_item_rule.children[0] else {
+        panic!("expected raw CST")
+    };
+    let ASTNodeOrToken::Node(item) = &mut raw.children[1] else {
+        panic!("expected item CST")
+    };
+    item.rule_name = "unexpected".into();
+    assert_eq!(
+        fresh().convert(&wrong_item_rule).unwrap_err().code,
+        "SFX-ROS-010"
+    );
+}
