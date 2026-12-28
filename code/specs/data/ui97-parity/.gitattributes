@@ -1,0 +1,2 @@
+# An empty field leaves a tab at the end of its line, and that tab is data.
+code39-parity.tsv whitespace=-trailing-space
