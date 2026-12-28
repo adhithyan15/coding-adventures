@@ -17,6 +17,7 @@ defmodule CodingAdventures.BoardVm.Native do
   | `decode_response/1` | one BVM01 frame, into maps |
   | `encode_frame/4` | one BVM01 frame of any type (vendor messages, tests) |
   | `sim_*` | a virtual board: the firmware's dispatcher and VM, on a recording HAL |
+  | `serial_*` | a serial port, for `Transport.Serial` (the only functions that touch a device) |
 
   Nothing in Elixir builds or checks those bytes a second time.
 
@@ -30,6 +31,7 @@ defmodule CodingAdventures.BoardVm.Native do
     `panic_probe/0` exists so the tests can prove that.
   * Calls whose cost grows with their input, and every call that runs
     bytecode, run on dirty CPU schedulers and cannot stall the normal ones.
+    The `serial_*` calls block on a device and run on dirty I/O schedulers.
 
   Most code should not call this module directly: `Asm`, `Session`,
   `Board`, `Sim` and the DSL wrap it in idiomatic Elixir.
@@ -90,6 +92,24 @@ defmodule CodingAdventures.BoardVm.Native do
 
   @doc "Set the level a virtual board's `gpio_read` reports for a pin."
   def sim_set_input(_sim, _pin, _high), do: :erlang.nif_error(:not_loaded)
+
+  @doc """
+  Open a serial port: 8N1, no flow control, DTR asserted. Dirty I/O, like
+  every `serial_*` function. Programs use `Transport.Serial`, not these.
+  """
+  def serial_open(_path, _baud), do: :erlang.nif_error(:not_loaded)
+
+  @doc "Discard bytes received and not yet read."
+  def serial_clear_input(_port), do: :erlang.nif_error(:not_loaded)
+
+  @doc "One write of at most 70,000 bytes: `{:ok, written}`, possibly short."
+  def serial_write(_port, _bytes, _timeout_ms), do: :erlang.nif_error(:not_loaded)
+
+  @doc "Up to `max` bytes: `{:ok, <<>>}` when the wait runs out."
+  def serial_read(_port, _max, _timeout_ms), do: :erlang.nif_error(:not_loaded)
+
+  @doc "Release the port. Closing a closed port is `:ok`."
+  def serial_close(_port), do: :erlang.nif_error(:not_loaded)
 
   @doc false
   # A deliberate panic inside the library, to test the safety net.

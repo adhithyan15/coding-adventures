@@ -109,7 +109,9 @@ dependencies = [
  "board-vm-language-core",
  "board-vm-protocol",
  "board-vm-runtime",
+ "board-vm-serial",
  "erl-nif-bridge",
+ "serialport",
 ]
 
 [[package]]
@@ -130,6 +132,15 @@ name = "board-vm-runtime"
 version = "0.1.0"
 dependencies = [
  "board-vm-ir",
+]
+
+[[package]]
+name = "board-vm-serial"
+version = "0.1.0"
+dependencies = [
+ "board-vm-client",
+ "board-vm-stream",
+ "serialport",
 ]
 
 [[package]]

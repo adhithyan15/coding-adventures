@@ -85,7 +85,10 @@ defmodule CodingAdventures.BoardVm.NativeTest do
         sim_new: [%{}],
         sim_exchange: [sim, ""],
         sim_poll: [sim, 10],
-        sim_set_input: [sim, 1, true]
+        sim_set_input: [sim, 1, true],
+        # A port that does not exist, so nothing is opened. The other serial
+        # functions need an open port: see serial_native_test.exs.
+        serial_open: ["/nonexistent/port", 115_200]
       }
 
       for {fun, args} <- good, position <- 0..(length(args) - 1), junk <- junk() do

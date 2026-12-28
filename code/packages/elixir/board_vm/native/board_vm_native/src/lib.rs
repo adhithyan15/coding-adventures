@@ -28,11 +28,14 @@
 //! 2. the body runs inside `catch_unwind`; a panic (which would be a bug in
 //!    this crate or a dependency) becomes `{:error, :native_panic}`;
 //! 3. functions whose work grows with their input, and every function that
-//!    runs bytecode, are registered on the dirty CPU scheduler.
+//!    runs bytecode, are registered on the dirty CPU scheduler; the serial
+//!    port functions (`serial`), which block on a device, on the dirty I/O
+//!    scheduler.
 
 #![allow(clippy::missing_safety_doc)]
 
 mod bytecode;
+mod serial;
 mod sim;
 mod terms;
 mod wire;
@@ -48,14 +51,19 @@ use erl_nif_bridge::win_dyn;
 use erl_nif_bridge::{
     badarg, enif_open_resource_type, unwrap_resource, wrap_resource, ErlNifEntry, ErlNifEnv,
     ErlNifFunc, ErlNifResourceFlags, ErlNifResourceType, ERL_NIF_DIRTY_JOB_CPU_BOUND,
-    ERL_NIF_MAJOR_VERSION, ERL_NIF_MINOR_VERSION, ERL_NIF_RT_CREATE, ERL_NIF_TERM,
+    ERL_NIF_DIRTY_JOB_IO_BOUND, ERL_NIF_MAJOR_VERSION, ERL_NIF_MINOR_VERSION, ERL_NIF_RT_CREATE,
+    ERL_NIF_TERM,
 };
 
+use serial::SerialResource;
 use sim::{SimBoard, SimResource};
 use terms::*;
 
 /// The resource type for virtual boards, opened once in `load`.
 static SIM_TYPE: AtomicPtr<ErlNifResourceType> = AtomicPtr::new(ptr::null_mut());
+
+/// The resource type for open serial ports, opened once in `load`.
+static SERIAL_TYPE: AtomicPtr<ErlNifResourceType> = AtomicPtr::new(ptr::null_mut());
 
 /// Run a NIF body with the safety net described in the module docs.
 unsafe fn guarded(
@@ -104,6 +112,11 @@ nif!(nif_sim_new, 1, sim_new);
 nif!(nif_sim_exchange, 2, sim_exchange);
 nif!(nif_sim_poll, 2, sim_poll);
 nif!(nif_sim_set_input, 3, sim_set_input);
+nif!(nif_serial_open, 2, serial_open);
+nif!(nif_serial_clear_input, 1, serial_clear_input);
+nif!(nif_serial_write, 3, serial_write);
+nif!(nif_serial_read, 3, serial_read);
+nif!(nif_serial_close, 1, serial_close);
 nif!(nif_panic_probe, 0, panic_probe);
 nif!(nif_sim_poison_probe, 1, sim_poison_probe);
 
@@ -203,12 +216,35 @@ unsafe fn sim_poison_probe(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<
     }))
 }
 
+// -- serial-port NIFs ------------------------------------------------------------
+//
+// The bodies are in `serial`; these only supply the port resource type.
+
+macro_rules! serial_body {
+    ($name:ident) => {
+        unsafe fn $name(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<ERL_NIF_TERM> {
+            serial::$name(env, argv, SERIAL_TYPE.load(Ordering::SeqCst))
+        }
+    };
+}
+
+serial_body!(serial_open);
+serial_body!(serial_clear_input);
+serial_body!(serial_write);
+serial_body!(serial_read);
+serial_body!(serial_close);
+
 // -- loading ------------------------------------------------------------------------
 
 unsafe extern "C" fn sim_dtor(_env: ErlNifEnv, obj: *mut c_void) {
     // The resource memory holds a `SimResource` written by `wrap_resource`;
     // drop it in place (the BEAM frees the memory itself).
     ptr::drop_in_place(obj as *mut SimResource);
+}
+
+unsafe extern "C" fn serial_dtor(_env: ErlNifEnv, obj: *mut c_void) {
+    // Dropping the resource closes the port, if `serial_close` has not.
+    ptr::drop_in_place(obj as *mut SerialResource);
 }
 
 unsafe extern "C" fn load(
@@ -229,10 +265,24 @@ unsafe extern "C" fn load(
         return 1;
     }
     SIM_TYPE.store(rtype, Ordering::SeqCst);
+    let serial = enif_open_resource_type(
+        env,
+        ptr::null(),
+        c"board_vm_serial".as_ptr(),
+        Some(serial_dtor),
+        ERL_NIF_RT_CREATE,
+        &mut tried,
+    );
+    if serial.is_null() {
+        return 1;
+    }
+    SERIAL_TYPE.store(serial, Ordering::SeqCst);
     0
 }
 
 const DIRTY: c_uint = ERL_NIF_DIRTY_JOB_CPU_BOUND;
+/// For calls that block in the operating system rather than compute.
+const DIRTY_IO: c_uint = ERL_NIF_DIRTY_JOB_IO_BOUND;
 
 macro_rules! func {
     ($name:literal, $arity:literal, $f:ident, $flags:expr) => {
@@ -247,7 +297,7 @@ macro_rules! func {
 
 /// `ErlNifFunc` holds raw pointers, so a static array of them needs a
 /// wrapper that promises it is never mutated.
-struct Funcs([ErlNifFunc; 13]);
+struct Funcs([ErlNifFunc; 18]);
 unsafe impl Sync for Funcs {}
 
 static FUNCS: Funcs = Funcs([
@@ -267,6 +317,12 @@ static FUNCS: Funcs = Funcs([
     func!("sim_exchange", 2, nif_sim_exchange, DIRTY),
     func!("sim_poll", 2, nif_sim_poll, DIRTY),
     func!("sim_set_input", 3, nif_sim_set_input, DIRTY),
+    // Dirty I/O: each blocks in a system call, or waits for one that does.
+    func!("serial_open", 2, nif_serial_open, DIRTY_IO),
+    func!("serial_clear_input", 1, nif_serial_clear_input, DIRTY_IO),
+    func!("serial_write", 3, nif_serial_write, DIRTY_IO),
+    func!("serial_read", 3, nif_serial_read, DIRTY_IO),
+    func!("serial_close", 1, nif_serial_close, DIRTY_IO),
     func!("panic_probe", 0, nif_panic_probe, 0),
     // Dirty: it takes a board's lock, which a long exchange may hold.
     func!("sim_poison_probe", 1, nif_sim_poison_probe, DIRTY),
@@ -279,7 +335,7 @@ static ENTRY: EntryHolder = EntryHolder(ErlNifEntry {
     major: ERL_NIF_MAJOR_VERSION,
     minor: ERL_NIF_MINOR_VERSION,
     name: c"Elixir.CodingAdventures.BoardVm.Native".as_ptr(),
-    num_of_funcs: 13,
+    num_of_funcs: 18,
     funcs: FUNCS.0.as_ptr(),
     load: Some(load),
     reload: None,
