@@ -71,7 +71,7 @@ Fault tests inject one fault at a time and pairwise combinations across process,
 
 Every process test passes a complete injected environment and a scratch-owned `TMPDIR`. It must not call `t.Setenv`, `os.Setenv`, or mutate the parent process environment; it must not inherit `PATH` lookups or write to system `/tmp`. The native CLI adapter is the only boundary permitted to read reviewed host values.
 
-The current scratch prototype has not implemented or validated these host interfaces or their complete fault matrix. Its narrow fixture overlay remains partial, and its latest WIP state has not passed a final rerun. No line or branch percentage from that WIP is release evidence. Any prototype source change still requires exact source/input binding and independent review before it can be called backend acceptance.
+The reviewed Phase R/S candidate passed its finite fixture/fault suite and 32 named controls on exact pinned source, but it has not instrumented the Journal source or measured Journal line/branch coverage. Its inventory, instrumentation, line measurement, and branch measurement flags remain false. It may be included only as the unqualified Draft diagnostic package specified below; its fixture results are not Journal backend acceptance or release evidence.
 
 ## Gate arithmetic and controls
 
@@ -86,11 +86,11 @@ Validate two control classes. First, remove one real reachable line witness and 
 
 ## Package and tool coverage
 
-The production Go statement profile on Journal HEAD `b6777fe8f054bbbf5f7f7e70213b421c528acded` is 86.9% (259/298 statements); its profile SHA256 is `dcf177f258589c3da4a60067a022c2991e4e65f4da522e605e9094b18060e6d2`. This is diagnostic only and establishes neither line nor branch coverage.
+The archived Go statement profile on historical Journal HEAD `b6777fe8f054bbbf5f7f7e70213b421c528acded` is 86.9% (259/298 statements), SHA256 `dcf177f258589c3da4a60067a022c2991e4e65f4da522e605e9094b18060e6d2`. It is historical diagnostic evidence only, is not bound to current PR head `dc17f22258ca5196dcfd63d6442bdbeddc26a3d1` or its integrated tree, and establishes neither line nor branch coverage.
 
 The current statement-profile gaps cluster in `OpenSession` reader construction/geometry/limit paths (approximately lines 170–274), `BeginCreate`/`BeginCleanup` exhaustion paths (298–350), `appendEvent` error/defensive paths (445–521), and `consumeStateWork`/`attachLastObservation` (609–620). Classify every exact zero-count block against existing tests and public lower-API contracts before proposing tests. Do not assume a zero-count block is public-reachable; the unknown-cleanup replay path is already covered. Do not add impossible-state seams, fabricate lower receipts, weaken guards, or delete defenses to raise a percentage. Reachable faults require contract-valid public tests that assert effects/errors; defensive unreachable states remain documented and cannot be excluded from the denominator.
 
-If the measurement tool is committed as production tooling with the release, it is itself a shipping component and must independently pass the same line and branch thresholds. Inventory its own production sources and contexts; do not hide it as test code. Golden data and test-only harnesses are excluded only when they are genuinely test-only. A separate independently checked golden oracle must verify exact expected raw IDs/counts; it cannot use the tool's own percentages as its expected result. An unqualified measurement tool may remain an unpublished prototype but cannot be silently shipped or excluded.
+If the measurement tool is committed as production tooling with the release, it is itself a shipping component and must independently pass the same line and branch thresholds. Inventory its own production sources and contexts; do not hide it as test code. Golden data and test-only harnesses are excluded only when they are genuinely test-only. A separate independently checked golden oracle must verify exact expected raw IDs/counts; it cannot use the tool's own percentages as its expected result. The reviewed Phase R/S source is a bounded fixture implementation, not a Journal measurement. The existing Draft PR may include the unqualified diagnostic package specified below; source publication in the Draft is not release qualification. The tool must not emit qualifying percentages while its completeness, instrumentation, and measurement flags are false. It is production tool source for the final gate and cannot be hidden or excluded.
 
 ## Release phases
 
@@ -144,3 +144,40 @@ Child checks cover missing/closed/wrong-kind descriptor 3 or 4, wrong directory 
 Parent checks cover concurrent status draining, exact 16 KiB boundary and overflow, EOF, missing/partial/duplicate records, wrong provenance, reader timeout, read/close errors, parent writer-close cleanup failure, snapshot open/read/size/hash/stability/close errors, changed content, and leaf swapping. Pairwise and ordered-fault cases include status failure plus process nonzero, timeout plus missing status, parent read failure plus cleanup failure, child snapshot failure plus directory-close failure, and child status failure plus otherwise-zero `m.Run`. Fuzzed operation orders must never accept an invalid artifact or close a resource twice. A compiling mutation that swallows `SnapshotSink.Close` remains separate from sync, export-close, process-cleanup, status-pipe-close, and run-directory-close mutations.
 
 Process tests use a complete explicit environment and scratch-owned `TMPDIR`. They do not call `t.Setenv` or `os.Setenv`, inherit `PATH`, or write under system `/tmp`; executable paths are absolute. Test exit, snapshot status, child descriptor cleanup, status-pipe result, parent process result, and driver result remain separately testable. Fakes validate fixture-test behavior only, never Journal or shipping-package coverage.
+
+## Draft-only measurement tool adoption
+
+The proposed package is `code/programs/go/journal-coverage-gate`, module
+`github.com/adhithyan15/coding-adventures/code/programs/go/journal-coverage-gate`,
+with capability identity `go/programs/journal-coverage-gate`. Its production Go
+source is `main.go`, `instrument.go`, `host.go`, `host_linux.go`,
+`host_unsupported.go`, and generated `gen_capabilities.go`; the child helper
+template in `instrument.go` remains production tool source. The current
+capability-cage generator emits self-contained source using standard-library
+imports, so the tool stays standard-library-only; verify actual output when
+generating. The current capability analyzer is known to reject
+`go/programs/...` identities because its package-identity reader accepts only
+`code/packages/...`; retain that exact nonpassing result and do not spoof the
+manifest identity or modify the analyzer to obtain a pass. The tool's module,
+31 fixture module manifests, and generated-source inputs remain in ordinary
+repository inventory; none is exempted by location.
+
+The exact S140 import baseline and destination mapping are recorded by the
+separately reviewed adoption map. Four generated Journal inventory JSON
+snapshots are not adopted. The first increment reports
+`inventory_complete=false`, `instrumentation_complete=false`,
+`line_measured=false`, `branch_measured=false`, and `coverage_status=unmeasured`;
+it emits no Journal percentages. Linux/amd64 is the only native measurement
+execution context with current fixture evidence. Windows/amd64 and Linux/386
+metadata can be inventoried from Linux, but compile-only or metadata results
+are not runtime evidence. The Journal's supported runtime contexts remain
+Linux/amd64, Windows/amd64, and Linux/386; no context is dropped.
+
+The tool is a separate component for final qualification. Its parser,
+instrumenter, host adapters, CLI, and generated runtime template are in its
+own complete production inventory. The Journal and tool must each pass
+independent raw line and branch ratios of at least 95% in every applicable
+supported context. A fixture pass or ordinary statement-coverage profile is
+not a metric pass. The Draft remains not-ready and automatic merge disabled
+until both components meet the unchanged gate on exact tested heads, all
+required checks pass, and exact-head security review is accepted.
