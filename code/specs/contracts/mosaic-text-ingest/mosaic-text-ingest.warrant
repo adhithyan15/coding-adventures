@@ -1,0 +1,74 @@
+-- mosaic-text-ingest (UI97 brick 6): one bounded, tagged path for run-time text.
+--
+-- A string from a host, a person or an agent goes in as bytes.  What comes out is within the
+-- caller's caps, holds no character that acts without being seen (ZWNJ, ZWJ and variation
+-- selectors excepted), and carries who it came from.
+--
+-- HOW TO READ THIS FILE.  The `--|` lines are the interface, in PROPOSED SYNTAX THAT NO
+-- WARRANT CHECKER READS YET (VER38 section 3).  The rest parses and type-checks today.  No
+-- evidence harness is bound to it: the crate's own tests carry the evidence.
+--
+--| opaque type IngestedText
+--|   constructed only by ingest
+--|   reads as_str, origin, limits, truncated
+--|   promise Debug shows no content (CWE-532)
+--|
+--| pure op ingest(raw: Bytes, origin: Origin, limits: Limits) -> Result<IngestedText, IngestError>
+--|   promise len(result.text) <= limits.max_bytes
+--|   promise chars(result.text) <= limits.max_chars
+--|   promise ingest(result.text, origin, limits).text == result.text
+--|   promise no removal joins its neighbours
+--|   allocates at most once, at most limits.max_bytes, through an injected Memory
+--
+-- ERRORS.  Numbers and closed vocabularies only; never any input (CWE-209).
+--     TING-001  INPUT_TOO_LONG   the raw input is over max_input_bytes; nothing is read
+--     TING-002  TOO_LONG         over max_bytes or max_chars and truncation was not asked for
+--     TING-003  NOT_UTF8         bad UTF-8 and replacement was not asked for
+--     TING-004  FORBIDDEN        a refused character, or a removal that would join text
+--     TING-005  OUT_OF_MEMORY    the injected memory said no
+warrant mosaic_text_ingest v1
+  error IngestError = INPUT_TOO_LONG | TOO_LONG | NOT_UTF8 | FORBIDDEN | OUT_OF_MEMORY
+
+  variant Origin = User | Remote
+  variant Verdict = Keep | Break | Tab | Space | Remove | Control | BidiControl
+
+  model default_max_input_bytes() -> Nat = 65536
+  model default_max_bytes() -> Nat = 16384
+  model default_max_chars() -> Nat = 4096
+
+  -- The length rule.  No sum is formed, so nothing can wrap.
+  model admits(used: U32, add: U32, max: U32) -> Bool = used <= max and add <= max - used
+
+  -- The part of the character table that is plain ranges over ASCII.  The whole table is in
+  -- the crate's policy.rs and README.
+  model ascii_verdict(b: U8) -> Verdict = if b >= 10u8 and b <= 13u8 then Break else (if b == 9u8 then Tab else (if b < 32u8 or b == 127u8 then Control else Keep))
+
+  example at_the_cap_is_admitted:
+    admits(3u32, 1u32, 4u32)
+  example one_past_the_cap_is_not:
+    not admits(4u32, 1u32, 4u32)
+  example a_huge_step_does_not_wrap:
+    not admits(1u32, 4294967295u32, 4u32)
+  example nul_is_a_control:
+    ascii_verdict(0u8) == Control
+  example carriage_return_is_a_break:
+    ascii_verdict(13u8) == Break
+
+  claim an_admitted_step_keeps_the_cap:
+    forall used: U32, add: U32, max: U32. if admits(used, add, max) then used <= max and add <= max - used else true
+
+  -- Stand-in: `Bytes` for IngestedText.
+  op ingest(raw: Bytes, max_input_bytes: U32, max_bytes: U32) -> Result<Bytes, IngestError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+  labels ingest:
+    raw public
+    max_input_bytes public
+    max_bytes public
+  input ingest.raw:
+    hostile
+    rejects len(raw) > 65536 with IngestError.INPUT_TOO_LONG
+    ensures no_panic, terminates
