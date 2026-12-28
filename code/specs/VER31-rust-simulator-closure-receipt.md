@@ -55,8 +55,10 @@ machine-specific values. `--check` compares the current source-derived
 receipt and reports the first differing field or edge, then requires exact
 canonical JSON bytes. Duplicate JSON keys are rejected. The fixed output/read
 path must remain inside the repository and contain no symlinked path
-component; generation writes only that receipt. An unsupported or ambiguous
-edge is an error rather than an omission.
+component at the time of I/O; generation writes only that receipt using an
+atomic same-directory replacement, leaving the old bytes intact if writing
+fails before replacement. An unsupported or ambiguous edge is an error rather
+than an omission.
 
 ## Expected current classification
 
@@ -85,7 +87,9 @@ version drifts, an edge omits role/path/requirement-presence data, or a
 target-specific build dependency appears. A parent lock entry missing a
 resolved direct edge or containing an extra edge must fail, and an undeclared
 shipping node must be rejected. A symlinked output path and duplicate-key
-receipt must also fail safely. A control adding an explicit
+receipt must also fail safely. A write failure before atomic replacement must
+preserve the old receipt, and replacing a hard-linked destination must leave
+the other link's bytes unchanged. A control adding an explicit
 version to a matching path must update only the missing-version finding; the
 live F8 classification remains failing for a shipping edge.
 
