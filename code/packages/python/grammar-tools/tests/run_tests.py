@@ -14,6 +14,7 @@ if str(_TESTS_DIR) not in sys.path:
 import test_cli  # noqa: E402
 import test_compiler  # noqa: E402
 import test_cross_validator  # noqa: E402
+import test_linear_tokens  # noqa: E402
 import test_parser_grammar  # noqa: E402
 import test_relex  # noqa: E402
 import test_round_trip_repo  # noqa: E402
@@ -28,6 +29,7 @@ def build_suite() -> Suite:
         test_cli,
         test_compiler,
         test_cross_validator,
+        test_linear_tokens,
         test_parser_grammar,
         test_relex,
         test_round_trip_repo,
