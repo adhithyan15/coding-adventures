@@ -61,7 +61,7 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
-import type { ToolHost } from "./tool-io.js";
+import { asText, readStandardInput, type ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -324,12 +324,10 @@ export function run(host: ToolHost): void {
     let content: string;
 
     if (file === "-") {
-      // Read from stdin.
-      try {
-        content = host.readStdin().toString("utf-8");
-      } catch {
-        continue;
-      }
+      // Read from stdin. One that cannot be read gets no line of counts.
+      const input = readStandardInput("wc", host, asText);
+      if (input === null) continue;
+      content = input;
       allCounts.push(countContent(content, ""));
     } else {
       try {

@@ -43,7 +43,7 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
-import type { ToolHost } from "./tool-io.js";
+import { asBytes, readStandardInput, type ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -116,13 +116,15 @@ export function run(host: ToolHost): void {
   // --- Step 5: Read stdin and tee to stdout and files ----------------------
   // We read all of stdin at once (synchronous), then write to all targets.
 
-  let input: string;
-  try {
-    input = host.readStdin().toString("utf-8");
-  } catch {
-    // If stdin is not available, exit gracefully.
-    return;
-  }
+  //
+  // tee copies, so it takes bytes and never decodes them: binary data passes
+  // through unchanged, and there is no string length to overflow.
+  //
+  // If reading fails, the error is reported and the status is 1, but we carry
+  // on with what was read, which is nothing. As with GNU tee, each file is
+  // still opened: truncated, or with -a left as it was. A file that cannot be
+  // written is reported as well.
+  const input = readStandardInput("tee", host, asBytes) ?? Buffer.alloc(0);
 
   // Write to stdout.
   host.stdout.write(input);

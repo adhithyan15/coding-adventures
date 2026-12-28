@@ -50,7 +50,7 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
-import type { ToolHost } from "./tool-io.js";
+import { asBytes, asText, readStandardInput, type ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -261,11 +261,9 @@ export function run(host: ToolHost): void {
     for (const file of files) {
       let content: string;
       if (file === "-") {
-        try {
-          content = host.readStdin().toString("utf-8");
-        } catch {
-          continue;
-        }
+        const input = readStandardInput("md5sum", host, asText);
+        if (input === null) continue;
+        content = input;
       } else {
         try {
           content = fs.readFileSync(file, "utf-8");
@@ -292,12 +290,10 @@ export function run(host: ToolHost): void {
       let displayName = file;
 
       if (file === "-") {
-        try {
-          data = host.readStdin();
-          displayName = "-";
-        } catch {
-          continue;
-        }
+        const input = readStandardInput("md5sum", host, asBytes);
+        if (input === null) continue;
+        data = input;
+        displayName = "-";
       } else {
         try {
           data = fs.readFileSync(file);

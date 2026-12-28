@@ -64,6 +64,8 @@ interface Options {
   env?: Record<string, string>;
   /** Standard input cannot be read at all. */
   noStdin?: boolean;
+  /** Stands in for reading standard input, whatever it then does. */
+  read?: () => Buffer;
   tty?: boolean;
   /** What the host says it runs on. */
   platform?: string;
@@ -109,7 +111,7 @@ function fake(tool: string, args: string[], options: Options = {}) {
     },
     stderr: { write: (chunk) => void (gone() || (seen.err += String(chunk))) },
     stdin: { isTTY: options.tty },
-    readStdin: stdin,
+    readStdin: options.read ?? stdin,
     readDevStdin: stdin,
     getgroups: () => [0],
     on: (_, listener) => seen.signals.push(listener),
@@ -155,6 +157,9 @@ describe.each(TOOLS)("%s", (tool) => {
 /** `[tool, arguments, what must come of it, options]`; `@` is the scratch directory. */
 type Case = [string, string[], { code?: number; out?: string | RegExp; err?: string | RegExp }, Options?];
 
+/** What a tool says, and how it leaves, when standard input cannot be had. */
+const unreadable = (tool: string) => ({ code: 1, out: "", err: `${tool}: -: no standard input\n` });
+
 const CASES: Case[] = [
   ["true", [], { code: 0, out: "" }],
   ["false", [], { code: 1, out: "" }],
@@ -178,24 +183,24 @@ const CASES: Case[] = [
   ["cat", ["-n"], { out: "     1\tq\n" }, { stdin: "q\n" }],
   ["cat", ["-A", "-s", "-b", "@/odd"], { out: /\^I\^A/ }],
   ["cat", ["-v", "@/odd"], { out: /two/ }],
-  ["cat", ["-"], { code: 0, out: "" }, { noStdin: true }],
+  ["cat", ["-"], unreadable("cat"), { noStdin: true }],
   ["cat", ["@/missing"], { code: 1, err: /missing/ }],
   ["head", ["-n", "2", "@/abc"], { out: "c\na\n" }],
   ["head", ["-c", "3", "@/abc"], { out: "c\na" }],
   ["head", ["@/abc", "-"], { out: /==> standard input <==\nz/ }, { stdin: "z\n" }],
   ["head", ["-q", "@/abc", "@/missing"], { code: 1, err: /head: / }],
-  ["head", [], { out: "" }, { noStdin: true }],
+  ["head", [], unreadable("head"), { noStdin: true }],
   ["tail", ["-n", "1", "@/abc"], { out: "b\n" }],
   ["tail", ["-n", "+2", "@/abc"], { out: "a\nb\n" }],
   ["tail", ["-c", "2", "@/abc"], { out: "b\n" }],
   ["tail", ["-v", "@/abc", "@/missing"], { code: 1, err: /tail: / }],
   ["tail", [], { out: "z\n" }, { stdin: "z\n" }],
-  ["tail", [], { out: "" }, { noStdin: true }],
+  ["tail", [], unreadable("tail"), { noStdin: true }],
   ["tail", ["-f"], { out: "z\n" }, { stdin: "z\n" }],
   ["sort", ["@/abc"], { out: "a\nb\nc\n" }],
   ["sort", ["-r", "-", "@/abc"], { out: "d\nc\nb\na\n" }, { stdin: "d\n" }],
   ["sort", ["@/missing"], { code: 1, err: /sort: / }],
-  ["sort", [], { out: "" }, { noStdin: true }],
+  ["sort", [], unreadable("sort"), { noStdin: true }],
   // No flags: one line for each run of equal *adjacent* lines.
   ["uniq", [], { out: "a\nb\n" }, { stdin: "a\nb\nb\n" }],
   ["uniq", ["@/dups"], { out: "a\nb\nc\n" }],
@@ -220,7 +225,7 @@ const CASES: Case[] = [
   ["cut", ["-c", "1", "@/k1"], { out: "1\n2\n3\n" }],
   ["cut", ["-d", " ", "-f", "2"], { out: "b\n" }, { stdin: "a b\n" }],
   ["cut", ["-c", "1", "@/missing"], { code: 1, err: /cut: / }],
-  ["cut", ["-c", "1"], { out: "" }, { noStdin: true }],
+  ["cut", ["-c", "1"], unreadable("cut"), { noStdin: true }],
   ["join", ["@/k1", "@/k2"], { out: "1 one uno\n3 three tres\n" }],
   ["join", ["-a", "1", "@/k1", "@/k2"], { out: /2 two/ }],
   ["join", ["-v", "2", "@/k1", "@/k2"], { out: "4 cuatro\n" }],
@@ -228,29 +233,29 @@ const CASES: Case[] = [
   ["paste", ["@/sorted", "@/abc"], { out: "a\tc\nb\ta\nc\tb\n" }],
   ["paste", ["-s", "-d", ",", "-"], { out: "x,y\n" }, { stdin: "x\ny\n" }],
   ["paste", ["@/missing"], { code: 1, err: /paste: / }],
-  ["paste", ["-"], { code: 0, out: "" }, { noStdin: true }],
+  ["paste", ["-"], unreadable("paste"), { noStdin: true }],
   ["wc", ["-l", "@/abc"], { out: "3 " + "@/abc\n" }],
   ["wc", ["@/abc", "@/sorted"], { out: /total/ }],
   ["wc", ["-m", "-L"], { out: /2/ }, { stdin: "ab\n" }],
   ["wc", ["@/missing"], { code: 1, err: /wc: / }],
-  ["wc", [], { out: "" }, { noStdin: true }],
+  ["wc", [], unreadable("wc"), { noStdin: true }],
   ["nl", ["@/abc"], { out: "     1\tc\n     2\ta\n     3\tb\n" }],
   ["nl", ["-h", "a", "-f", "a", "@/sections"], { out: /head[\s\S]*body[\s\S]*foot/ }],
   ["nl", ["-p", "-b", "a"], { out: /1\tq/ }, { stdin: "q" }],
   ["nl", ["@/missing"], { code: 1, err: /nl: / }],
-  ["nl", [], { out: "" }, { noStdin: true }],
+  ["nl", [], unreadable("nl"), { noStdin: true }],
   ["fold", ["-w", "5", "-s", "@/long"], { out: /aaa / }],
   ["fold", ["-w", "2"], { out: "ab\nc" }, { stdin: "abc" }],
   ["fold", ["@/missing"], { code: 1, err: /fold: / }],
-  ["fold", [], { out: "" }, { noStdin: true }],
+  ["fold", [], unreadable("fold"), { noStdin: true }],
   ["expand", ["-t", "4", "@/tabbed"], { out: /^ {4}x {3}y\n/ }],
   ["expand", ["-i"], { out: / {8}a\tb/ }, { stdin: "\ta\tb" }],
   ["expand", ["@/missing"], { code: 1, err: /expand: / }],
-  ["expand", [], { out: "" }, { noStdin: true }],
+  ["expand", [], unreadable("expand"), { noStdin: true }],
   ["unexpand", ["-a", "@/tabbed"], { out: /\tz\n/ }],
   ["unexpand", ["-t", "4"], { out: "\ta" }, { stdin: "    a" }],
   ["unexpand", ["@/missing"], { code: 1, err: /unexpand: / }],
-  ["unexpand", [], { out: "" }, { noStdin: true }],
+  ["unexpand", [], unreadable("unexpand"), { noStdin: true }],
   ["rev", ["@/k1"], { out: /^eno 1\n/ }],
   ["rev", ["-"], { out: "ba\n" }, { stdin: "ab" }],
   // No operand means standard input.
@@ -266,7 +271,7 @@ const CASES: Case[] = [
   ["tr", ["-s", "a"], { out: "ab" }, { stdin: "aab" }],
   ["tr", ["-c", "-d", "a"], { out: "aa" }, { stdin: "aba" }],
   ["tr", ["-t", "abc", "x"], { out: "xbc" }, { stdin: "abc" }],
-  ["tr", ["a", "b"], { code: 0, out: "" }, { noStdin: true }],
+  ["tr", ["a", "b"], unreadable("tr"), { noStdin: true }],
   ["seq", ["3"], { out: "1\n2\n3\n" }],
   ["seq", ["-s", ",", "2", "4"], { out: "2,3,4\n" }],
   ["seq", ["-w", "8", "2", "10"], { out: "08\n10\n" }],
@@ -276,15 +281,15 @@ const CASES: Case[] = [
   ["md5sum", [], { out: "900150983cd24fb0d6963f7d28e17f72  -\n" }, { stdin: "abc" }],
   ["md5sum", ["-b", "-z", "@/abc"], { out: /^[0-9a-f]{32} \*.*\0$/ }],
   ["md5sum", ["@/missing"], { code: 1, err: /md5sum: / }],
-  ["md5sum", [], { out: "" }, { noStdin: true }],
-  ["md5sum", ["-c"], { code: 0, out: "" }, { noStdin: true }],
+  ["md5sum", [], unreadable("md5sum"), { noStdin: true }],
+  ["md5sum", ["-c"], unreadable("md5sum"), { noStdin: true }],
   ["md5sum", ["-c", "@/missing"], { code: 1, err: /md5sum: / }],
   ["md5sum", ["-c", "-w", "--strict"], { code: 1, err: /improperly formatted/ }, { stdin: "junk\n" }],
   ["sha256sum", [], { out: /^ba7816bf.* {2}-\n$/ }, { stdin: "abc" }],
   ["sha256sum", ["-b", "-z", "@/abc"], { out: /^[0-9a-f]{64} \*.*\0$/ }],
   ["sha256sum", ["@/missing"], { code: 1, err: /sha256sum: / }],
-  ["sha256sum", [], { out: "" }, { noStdin: true }],
-  ["sha256sum", ["-c"], { code: 0, out: "" }, { noStdin: true }],
+  ["sha256sum", [], unreadable("sha256sum"), { noStdin: true }],
+  ["sha256sum", ["-c"], unreadable("sha256sum"), { noStdin: true }],
   ["sha256sum", ["-c", "@/missing"], { code: 1, err: /sha256sum: / }],
   ["sha256sum", ["-c", "-w", "--strict"], { code: 1, err: /improperly formatted/ }, { stdin: "junk\n" }],
   ["cmp", ["@/abc", "@/abc"], { code: 0, out: "" }],
@@ -377,7 +382,7 @@ const CASES: Case[] = [
   ["touch", ["@/no/such/file"], { code: 1, err: /touch: / }],
   ["ln", ["a", "b", "@/abc"], { code: 1, err: /not a directory/ }],
   ["ln", ["@/missing", "@/hard"], { code: 1, err: /ln: / }],
-  ["tee", [], { out: "" }, { noStdin: true }],
+  ["tee", [], unreadable("tee"), { noStdin: true }],
   ["tr", ["-d", "-s", "a", "b"], { out: "b" }, { stdin: "abbb" }],
   ["tr", ["-s", "ab", "xy"], { out: "xy" }, { stdin: "aabb" }],
   ["touch", ["-t", "01020304", "@/stamp"], { code: 0 }],
@@ -423,22 +428,103 @@ describe("df -T", () => {
 });
 
 describe("standard input that cannot be had", () => {
+  /** Every tool that goes through the shared reader and decodes what it got. */
+  const DECODERS: Array<[string, string[]]> = [
+    ["cat", []],
+    ["cut", ["-c", "1"]],
+    ["expand", []],
+    ["fold", []],
+    ["head", []],
+    ["md5sum", ["-c"]],
+    ["nl", []],
+    ["paste", ["-"]],
+    ["rev", []],
+    ["sha256sum", ["-c"]],
+    ["sort", []],
+    ["tail", []],
+    ["tr", ["a", "b"]],
+    ["unexpand", []],
+    ["uniq", []],
+    ["wc", []],
+  ];
+
   // Reading may work and decoding still fail: input longer than the longest
   // string Node can make. The message is escaped before it reaches a terminal.
-  it.each(["rev", "uniq"])("%s reports a failed decode", async (tool) => {
-    const { host, result } = fake(tool, []);
-    host.readStdin = () =>
-      ({
-        toString: () => {
-          throw new RangeError("too long\x1b[2J");
-        },
-      }) as unknown as Buffer;
-    try {
-      await runs[tool](host);
-    } catch (err) {
-      if (!(err instanceof Exited)) throw err;
-    }
-    expect(result()).toEqual({ code: 1, out: "", err: `${tool}: -: too long\\x1b[2J\n` });
+  const undecodable = () =>
+    ({
+      toString: () => {
+        throw new RangeError("too long\x1b[2J");
+      },
+    }) as unknown as Buffer;
+
+  it.each(DECODERS)("%s %j reports a failed decode", async (tool, args) => {
+    const got = await invoke(tool, args, { read: undecodable });
+    expect(got).toMatchObject({ code: 1, out: "", err: `${tool}: -: too long\\x1b[2J\n` });
+  });
+
+  // Not everything thrown is an Error; the reason is still given.
+  it("reports a reason that is not an Error", async () => {
+    const read = () => {
+      throw "gone";
+    };
+    expect(await invoke("cat", [], { read })).toMatchObject({ code: 1, err: "cat: -: gone\n" });
+  });
+
+  // One operand is lost; the others are still done, and the status says so.
+  it.each<[string, string[], RegExp | string]>([
+    ["cat", ["-", "@/abc"], "c\na\nb\n"],
+    ["cut", ["-c", "1", "-", "@/abc"], "c\na\nb\n"],
+    ["expand", ["-", "@/abc"], "c\na\nb\n"],
+    ["fold", ["-", "@/abc"], "c\na\nb\n"],
+    ["head", ["-q", "-", "@/abc"], "c\na\nb\n"],
+    ["md5sum", ["-", "@/abc"], /^[0-9a-f]{32} {2}\S*abc\n$/],
+    ["nl", ["-", "@/abc"], "     1\tc\n     2\ta\n     3\tb\n"],
+    ["paste", ["-", "@/abc"], "\tc\n\ta\n\tb\n"],
+    ["rev", ["-", "@/abc"], "c\na\nb\n"],
+    ["sha256sum", ["-", "@/abc"], /^[0-9a-f]{64} {2}\S*abc\n$/],
+    ["sort", ["-", "@/abc"], "a\nb\nc\n"],
+    ["tail", ["-q", "-", "@/abc"], "c\na\nb\n"],
+    ["unexpand", ["-", "@/abc"], "c\na\nb\n"],
+    ["wc", ["-l", "-", "@/abc"], /^3 \S*abc\n$/],
+  ])("%s %j still does the other operands", async (tool, args, out) => {
+    const named = args.map((arg) => arg.replace(/^@\//, `${tmp}/`));
+    const got = await invoke(tool, named, { noStdin: true });
+    expect(got).toMatchObject({ code: 1, err: `${tool}: -: no standard input\n` });
+    if (typeof out === "string") expect(got.out).toBe(out);
+    else expect(got.out).toMatch(out);
+  });
+
+  it.each(["md5sum", "sha256sum"])("%s -c still checks the other lists", async (tool) => {
+    const sums = (await invoke(tool, [at("abc")])).out;
+    write(`${tool}.sums`, sums);
+    const got = await invoke(tool, ["-c", "-", at(`${tool}.sums`)], { noStdin: true });
+    expect(got).toMatchObject({ code: 1, err: `${tool}: -: no standard input\n` });
+    expect(got.out).toMatch(/abc: OK\n$/);
+  });
+
+  // As GNU tee does: the files are still opened, and get what was read, which
+  // here is nothing. `-a` therefore keeps what a file already held.
+  it("tee still writes what it can, and reports", async () => {
+    write("tee-new", "old\n");
+    write("tee-append", "old\n");
+    expect(await invoke("tee", [at("tee-new")], { noStdin: true })).toMatchObject(unreadable("tee"));
+    expect(read("tee-new")).toBe("");
+    expect(await invoke("tee", ["-a", at("tee-append")], { noStdin: true })).toMatchObject(unreadable("tee"));
+    expect(read("tee-append")).toBe("old\n");
+    const both = await invoke("tee", [at("no/such/file")], { noStdin: true });
+    expect(both.code).toBe(1);
+    expect(both.err).toMatch(/^tee: -: no standard input\ntee: .*no\/such\/file: /);
+  });
+
+  // tee has no business decoding: every byte goes through, text or not.
+  it("tee copies bytes, not text", async () => {
+    const bytes = Buffer.from([0x00, 0xff, 0xfe, 0x0a]);
+    const { host } = fake("tee", [at("tee-bytes")], { stdin: bytes });
+    const chunks: Array<string | Uint8Array> = [];
+    host.stdout.write = (chunk) => chunks.push(chunk) > 0;
+    await runs["tee"](host);
+    expect(chunks).toEqual([bytes]);
+    expect(fs.readFileSync(at("tee-bytes"))).toEqual(bytes);
   });
 });
 

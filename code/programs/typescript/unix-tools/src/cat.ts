@@ -55,7 +55,7 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
-import type { ToolHost } from "./tool-io.js";
+import { asText, readStandardInput, type ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -314,13 +314,11 @@ export function run(host: ToolHost): void {
   for (const file of files) {
     if (file === "-") {
       // Read from stdin. In a synchronous context, we read all of stdin
-      // at once using fs.readFileSync on fd 0.
-      try {
-        const content = host.readStdin().toString("utf-8");
+      // at once using fs.readFileSync on fd 0. If that fails the reader has
+      // already said so, and the remaining files are still copied.
+      const content = readStandardInput("cat", host, asText);
+      if (content !== null) {
         lineNum = processContent(content, options, lineNum, host.stdout);
-      } catch {
-        // stdin may not be available (e.g., in certain test environments).
-        // Silently continue to the next file.
       }
     } else {
       // Read from a file.

@@ -85,6 +85,45 @@ export function quoting<T extends ToolIo>(io: T): T {
   };
 }
 
+/** Standard input as UTF-8 text, which is what most tools work on. */
+export const asText = (bytes: Buffer): string => bytes.toString("utf-8");
+
+/** Standard input exactly as it came, for hashing or copying. */
+export const asBytes = (bytes: Buffer): Buffer => bytes;
+
+/**
+ * All of standard input, or null if it cannot be had. It fails closed.
+ *
+ * Two things can go wrong, and both lose the whole of the input:
+ *
+ * | What                     | Example               | Thrown by |
+ * |--------------------------|-----------------------|-----------|
+ * | the descriptor won't read | `cat < somedir`      | the read  |
+ * | the bytes won't decode   | longer than a string  | `decode`  |
+ *
+ * Saying nothing would let a pipeline take the loss for empty input
+ * (CWE-390), so this writes `TOOL: -: reason` to standard error, with control
+ * characters escaped, and sets the exit status to 1 before it returns. The
+ * null is for the caller to deal with: skip the operand, or stop. An empty
+ * string is a different answer, meaning the input really was empty.
+ *
+ * It does not exit, so a tool with more operands can still do them.
+ */
+export function readStandardInput<T extends string | Buffer>(
+  tool: string,
+  host: ToolHost,
+  decode: (bytes: Buffer) => T,
+): T | null {
+  try {
+    return decode(host.readStdin());
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    host.stderr.write(`${tool}: -: ${printable(message)}\n`);
+    host.exitCode = 1;
+    return null;
+  }
+}
+
 /** Record the exit status. The caller returns straight after. */
 export type Exit = (status: number) => void;
 

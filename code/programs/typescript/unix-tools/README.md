@@ -152,6 +152,11 @@ directory, timers and the exit status. `tests/tool-run.test.ts` runs each tool
 with a fake one. Their file and subprocess calls still use `node:fs` and
 `node:child_process` directly.
 
+Tools read standard input with `readStandardInput(tool, host, asText)` (or
+`asBytes`). If it cannot be read or decoded, the reader writes `TOOL: -: reason`,
+sets the status to 1 and returns null, which the tool has to deal with. `cmp`,
+`comm`, `split`, `tar` and `xargs` reach standard input their own way.
+
 The last line of each tool is `runAsTool(import.meta.url, run)` (or
 `runAsProgram` for the five above), which runs it only if it is the program
 named on the command line. Importing a tool does nothing. `tests/entry.test.ts`

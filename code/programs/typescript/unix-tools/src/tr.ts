@@ -48,7 +48,7 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
-import type { ToolHost } from "./tool-io.js";
+import { asText, readStandardInput, type ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -317,12 +317,9 @@ export function run(host: ToolHost): void {
 
   // --- Step 5: Read stdin and transform ------------------------------------
 
-  let input: string;
-  try {
-    input = host.readStdin().toString("utf-8");
-  } catch {
-    return;
-  }
+  // With no input there is nothing to translate; the status is already 1.
+  const input = readStandardInput("tr", host, asText);
+  if (input === null) return;
 
   let output: string;
 

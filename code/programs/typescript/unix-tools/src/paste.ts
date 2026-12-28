@@ -51,7 +51,7 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
-import type { ToolHost } from "./tool-io.js";
+import { asText, readStandardInput, type ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -272,12 +272,13 @@ export function run(host: ToolHost): void {
   for (const file of files) {
     let content: string;
     if (file === "-") {
-      try {
-        content = host.readStdin().toString("utf-8");
-      } catch {
+      const input = readStandardInput("paste", host, asText);
+      if (input === null) {
+        // As for a file that cannot be read: an empty column, and on.
         inputs.push([]);
         continue;
       }
+      content = input;
     } else {
       try {
         content = fs.readFileSync(file, "utf-8");

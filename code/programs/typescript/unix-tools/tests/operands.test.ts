@@ -74,25 +74,46 @@ describe("positional operands take effect", { timeout: 60_000 }, () => {
   });
 
   // `rev < somedir`: the shell opens a directory happily; reading it fails.
-  it.skipIf(process.platform === "win32").each(["rev", "uniq"])(
-    "%s fails when standard input cannot be read",
-    (tool) => {
-      const script = fileURLToPath(new URL(`../src/${tool}.ts`, import.meta.url));
-      const directory = fs.openSync(tmp, "r");
-      try {
-        const child = spawnSync(process.execPath, ["--import", TSX, script], {
-          cwd: tmp,
-          stdio: [directory, "pipe", "pipe"],
-          encoding: "utf-8",
-          timeout: 30_000,
-        });
-        expect(child).toMatchObject({ status: 1, stdout: "" });
-        expect(child.stderr).toMatch(new RegExp(`^${tool}: -: EISDIR`));
-      } finally {
-        fs.closeSync(directory);
-      }
-    },
-  );
+  // cmp and tar reach standard input another way and use their own status.
+  it.skipIf(process.platform === "win32").each<[string, string[], number, string]>([
+    ["cat", [], 1, "cat: -: "],
+    ["cut", ["-c", "1"], 1, "cut: -: "],
+    ["expand", [], 1, "expand: -: "],
+    ["fold", [], 1, "fold: -: "],
+    ["head", [], 1, "head: -: "],
+    ["md5sum", [], 1, "md5sum: -: "],
+    ["md5sum", ["-c"], 1, "md5sum: -: "],
+    ["nl", [], 1, "nl: -: "],
+    ["paste", ["-"], 1, "paste: -: "],
+    ["rev", [], 1, "rev: -: "],
+    ["sha256sum", [], 1, "sha256sum: -: "],
+    ["sha256sum", ["-c"], 1, "sha256sum: -: "],
+    ["sort", [], 1, "sort: -: "],
+    ["tail", [], 1, "tail: -: "],
+    ["tee", [], 1, "tee: -: "],
+    ["tr", ["a", "b"], 1, "tr: -: "],
+    ["unexpand", [], 1, "unexpand: -: "],
+    ["uniq", [], 1, "uniq: -: "],
+    ["wc", [], 1, "wc: -: "],
+    ["cmp", ["empty"], 2, "cmp: "],
+    ["tar", ["-t"], 2, "tar: "],
+  ])("%s %j fails when standard input cannot be read", (tool, args, status, prefix) => {
+    file("empty", "");
+    const script = fileURLToPath(new URL(`../src/${tool}.ts`, import.meta.url));
+    const directory = fs.openSync(tmp, "r");
+    try {
+      const child = spawnSync(process.execPath, ["--import", TSX, script, ...args], {
+        cwd: tmp,
+        stdio: [directory, "pipe", "pipe"],
+        encoding: "utf-8",
+        timeout: 30_000,
+      });
+      expect(child).toMatchObject({ status, stdout: "" });
+      expect(child.stderr.startsWith(`${prefix}EISDIR`), child.stderr).toBe(true);
+    } finally {
+      fs.closeSync(directory);
+    }
+  });
 
   it("basename NAME SUFFIX strips the suffix", () => {
     expect(run("basename", ["include/stdio.h", ".h"])).toMatchObject({ code: 0, out: "stdio\n" });
