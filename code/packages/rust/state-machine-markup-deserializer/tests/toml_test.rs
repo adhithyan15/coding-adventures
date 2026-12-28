@@ -1033,3 +1033,56 @@ kind = "turing"
         }
     );
 }
+
+/// `levels` nested inline tables, one per line so that no line exceeds the line
+/// limit. The innermost table holds `innermost`.
+fn nested_tables(levels: usize, innermost: &str) -> String {
+    let open = "{lookahead=\n".repeat(levels - 1);
+    let close = "}\n".repeat(levels - 1);
+    format!("[[inputs]]\nid = \"deep\"\nmatcher = {open}{{{innermost}}}\n{close}")
+}
+
+#[test]
+fn inline_tables_are_read_up_to_the_nesting_limit_and_no_further() {
+    let document = |levels| {
+        format!(
+            "format = \"state-machine/v1\"\nname = \"deep\"\nkind = \"transducer\"\n\n{}",
+            nested_tables(levels, "literal = \"a\"")
+        )
+    };
+    // At the limit the value is read, so any later failure is not about depth.
+    for levels in [63, 64] {
+        let result = from_states_toml(&document(levels));
+        assert!(
+            !matches!(result, Err(StateMachineMarkupError::NestingTooDeep { .. })),
+            "{levels} levels: {result:?}"
+        );
+    }
+    assert_eq!(
+        from_states_toml(&document(65)).unwrap_err(),
+        StateMachineMarkupError::NestingTooDeep { depth: 65, max: 64 }
+    );
+}
+
+#[test]
+fn very_deep_nesting_is_an_error_on_a_small_stack_not_an_abort() {
+    // 60,000 levels, closed, so that the statement is complete and reaches the
+    // value reader. Without the depth limit this overflows the stack. 512 KiB
+    // holds the 64 levels a debug build may recurse, and nowhere near 60,000.
+    let levels = 60_000;
+    // 2,000 to a line: under both the line limit and the source limit.
+    let lines = levels / 2_000;
+    let open = format!("{}\n", "{a=".repeat(2_000)).repeat(lines);
+    let close = format!("{}\n", "}".repeat(2_000)).repeat(lines);
+    let source = format!("[[inputs]]\nmatcher = {open}{close}");
+    let result = std::thread::Builder::new()
+        .stack_size(512 * 1024)
+        .spawn(move || from_states_toml(&source))
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(
+        result.unwrap_err(),
+        StateMachineMarkupError::NestingTooDeep { depth: 65, max: 64 }
+    );
+}

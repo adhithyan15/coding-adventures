@@ -27,6 +27,11 @@ const MAX_LINE_BYTES: usize = 8 * 1024;
 const MAX_STATES: usize = 4096;
 const MAX_TRANSITIONS: usize = 16384;
 const MAX_ARRAY_ITEMS: usize = 4096;
+// Inline tables nest (`{ lookahead = { lookahead = ... } }`) and are read by
+// recursion, so their depth is bounded. A stack overflow is not an error a
+// caller can catch: it aborts the whole process. The limit and the way depth is
+// counted match the JSON reader's.
+const MAX_NESTING_DEPTH: usize = 64;
 
 /// Errors returned by the strict phase 1 State Machine Markup reader.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +50,8 @@ pub enum StateMachineMarkupError {
         count: usize,
         max: usize,
     },
+    /// Inline tables are nested more deeply than the reader accepts.
+    NestingTooDeep { depth: usize, max: usize },
     /// The TOML-compatible subset parser found malformed syntax.
     Parse {
         line: usize,
@@ -179,6 +186,10 @@ impl fmt::Display for StateMachineMarkupError {
             Self::TooManyArrayItems { line, count, max } => write!(
                 f,
                 "line {line} has {count} array items, which exceeds the {max} item limit"
+            ),
+            Self::NestingTooDeep { depth, max } => write!(
+                f,
+                "TOML nesting depth {depth} exceeds the {max} level limit"
             ),
             Self::Parse {
                 line,
@@ -1196,7 +1207,8 @@ fn parse_document(source: &str) -> Result<RawDocument> {
             });
         }
 
-        let (statement, consumed_until) = collect_statement(&lines, line_index)?;
+        let (statement, consumed_until) =
+            collect_statement(&lines, line_index, &mut StatementScanner::default())?;
         let (key, value_source) =
             statement
                 .split_once('=')
@@ -1319,13 +1331,77 @@ fn field_allowed(section: Section, field: &str) -> bool {
     }
 }
 
-fn collect_statement(lines: &[&str], start_index: usize) -> Result<(String, usize)> {
+/// Tracks, one character at a time, whether a `key = value` statement is
+/// complete.
+///
+/// A value may span lines (`[` ... `]` or `{` ... `}`). The scanner keeps its
+/// quote, escape and bracket state between lines, so each character is looked
+/// at once. Re-reading the whole statement after every new line would make the
+/// cost grow with the square of the number of lines.
+///
+/// | state                  | statement closed? |
+/// |------------------------|-------------------|
+/// | inside a string        | no                |
+/// | `[` or `{` still open  | no                |
+/// | otherwise              | yes               |
+#[derive(Debug, Default)]
+struct StatementScanner {
+    in_string: bool,
+    escaped: bool,
+    bracket_depth: usize,
+    brace_depth: usize,
+    /// How many characters have been examined: the measure of work done.
+    scanned: usize,
+}
+
+impl StatementScanner {
+    fn feed(&mut self, text: &str) {
+        for ch in text.chars() {
+            self.scanned += 1;
+            if self.in_string {
+                if self.escaped {
+                    self.escaped = false;
+                } else if ch == '\\' {
+                    self.escaped = true;
+                } else if ch == '"' {
+                    self.in_string = false;
+                }
+                continue;
+            }
+            match ch {
+                '"' => self.in_string = true,
+                '[' => self.bracket_depth += 1,
+                ']' => self.bracket_depth = self.bracket_depth.saturating_sub(1),
+                '{' => self.brace_depth += 1,
+                '}' => self.brace_depth = self.brace_depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+    }
+
+    fn is_closed(&self) -> bool {
+        !self.in_string && self.bracket_depth == 0 && self.brace_depth == 0
+    }
+}
+
+fn collect_statement(
+    lines: &[&str],
+    start_index: usize,
+    scanner: &mut StatementScanner,
+) -> Result<(String, usize)> {
     let mut statement = strip_comment(lines[start_index].trim_end_matches('\r'))
         .trim()
         .to_string();
     let mut current = start_index;
 
-    while !value_is_closed(&statement) {
+    // A first line without `=` is not a value that can continue; the caller
+    // reports it.
+    let Some((_, value)) = statement.split_once('=') else {
+        return Ok((statement, current));
+    };
+    scanner.feed(value);
+
+    while !scanner.is_closed() {
         current += 1;
         if current >= lines.len() {
             return parse_error(start_index + 1, 1, "value is not closed");
@@ -1341,52 +1417,28 @@ fn collect_statement(lines: &[&str], start_index: usize) -> Result<(String, usiz
         let stripped = strip_comment(raw_line).trim();
         statement.push('\n');
         statement.push_str(stripped);
+        scanner.feed("\n");
+        scanner.feed(stripped);
     }
 
     Ok((statement, current))
 }
 
-fn value_is_closed(statement: &str) -> bool {
-    let Some((_, value)) = statement.split_once('=') else {
-        return true;
-    };
-
-    let mut in_string = false;
-    let mut escaped = false;
-    let mut bracket_depth = 0usize;
-    let mut brace_depth = 0usize;
-
-    for ch in value.trim().chars() {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == '"' {
-                in_string = false;
-            }
-            continue;
-        }
-        match ch {
-            '"' => in_string = true,
-            '[' => bracket_depth += 1,
-            ']' => bracket_depth = bracket_depth.saturating_sub(1),
-            '{' => brace_depth += 1,
-            '}' => brace_depth = brace_depth.saturating_sub(1),
-            _ => {}
-        }
-    }
-
-    !in_string && bracket_depth == 0 && brace_depth == 0
-}
-
 fn parse_value(source: &str, line: usize) -> Result<Value> {
-    let (value, rest) = parse_value_prefix(source, line)?;
+    let (value, rest) = parse_value_prefix(source, line, 0)?;
     require_empty(rest, line)?;
     Ok(value)
 }
 
-fn parse_value_prefix(source: &str, line: usize) -> Result<(Value, &str)> {
+/// Read one value from the front of `source`. `depth` is the number of inline
+/// tables already open around it.
+fn parse_value_prefix(source: &str, line: usize, depth: usize) -> Result<(Value, &str)> {
+    if depth > MAX_NESTING_DEPTH {
+        return Err(StateMachineMarkupError::NestingTooDeep {
+            depth,
+            max: MAX_NESTING_DEPTH,
+        });
+    }
     let source = source.trim_start();
     if source.starts_with('"') {
         let (value, rest) = parse_quoted_string(source, line)?;
@@ -1397,7 +1449,7 @@ fn parse_value_prefix(source: &str, line: usize) -> Result<(Value, &str)> {
         return Ok((Value::Array(values), rest));
     }
     if source.starts_with('{') {
-        let (table, rest) = parse_inline_table_prefix(source, line)?;
+        let (table, rest) = parse_inline_table_prefix(source, line, depth + 1)?;
         return Ok((Value::Table(table), rest));
     }
     if let Some(rest) = source.strip_prefix("true") {
@@ -1463,7 +1515,11 @@ fn parse_array_prefix(source: &str, line: usize) -> Result<(Vec<String>, &str)> 
     }
 }
 
-fn parse_inline_table_prefix(source: &str, line: usize) -> Result<(HashMap<String, Value>, &str)> {
+fn parse_inline_table_prefix(
+    source: &str,
+    line: usize,
+    depth: usize,
+) -> Result<(HashMap<String, Value>, &str)> {
     let mut rest = source
         .strip_prefix('{')
         .ok_or_else(|| StateMachineMarkupError::Parse {
@@ -1497,7 +1553,7 @@ fn parse_inline_table_prefix(source: &str, line: usize) -> Result<(HashMap<Strin
             );
         }
 
-        let (value, after_value) = parse_value_prefix(after_key.trim_start(), line)?;
+        let (value, after_value) = parse_value_prefix(after_key.trim_start(), line, depth)?;
         if fields.insert(key.to_string(), value).is_some() {
             return Err(StateMachineMarkupError::DuplicateKey {
                 table: "inline_table".to_string(),
@@ -1760,4 +1816,30 @@ fn parse_error<T>(line: usize, column: usize, message: &str) -> Result<T> {
         column,
         message: message.to_string(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Collect an array spread over `items` lines and report how many
+    /// characters were examined, with the length of the joined statement.
+    fn work_for(items: usize) -> (usize, usize) {
+        let mut source = vec!["alphabet = ["];
+        source.extend(std::iter::repeat_n(r#""a[\"{",  # ]"#, items));
+        source.push("]");
+        let mut scanner = StatementScanner::default();
+        let (statement, last) = collect_statement(&source, 0, &mut scanner).unwrap();
+        assert_eq!(last, items + 1);
+        (scanner.scanned, statement.len())
+    }
+
+    #[test]
+    fn many_line_statements_examine_each_character_once() {
+        for items in [10, 1_000, 8_000] {
+            let (scanned, len) = work_for(items);
+            // Everything after the `=`, once.
+            assert_eq!(scanned, len - "alphabet =".len());
+        }
+    }
 }
