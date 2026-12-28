@@ -13,6 +13,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -2240,7 +2241,7 @@ func TestFixtureOverlayRejectsUnprobedAssignmentBranches(t *testing.T) {
 	}
 }
 
-func TestFixtureOverlayRejectsImportsWithoutInjectedExportPort(t *testing.T) {
+func TestFixtureOverlayRejectsImportsWithoutExplicitExportCapabilities(t *testing.T) {
 	prototype := scratchTempDir(t, "unsupported-import-")
 	fixtureBase := filepath.Join(prototype, "testdata")
 	root := filepath.Join(fixtureBase, "fixtures", "imports")
@@ -2261,9 +2262,373 @@ func TestFixtureOverlayRejectsImportsWithoutInjectedExportPort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := BuildFixtureOverlay(fixtureBase, root, fs, fixtureModulePath+"/imports", DigestFixtureInputs(inputs)); err == nil || !strings.Contains(err.Error(), "imports are unsupported") {
-		t.Fatalf("unprovided import did not fail closed: %v", err)
+	if overlay, err := buildFixtureOverlay(fixtureBase, root, fs, fixtureModulePath+"/imports", DigestFixtureInputs(inputs), nil); err == nil || !strings.Contains(err.Error(), "require explicit Go, runner, and export-data capabilities") || len(overlay.Overlay) != 0 {
+		t.Fatalf("import without explicit capabilities did not fail closed: overlay=%#v err=%v", overlay, err)
 	}
+}
+
+type importBufferArtifact struct {
+	RunID      string     `json:"run_id"`
+	SourceSHA  string     `json:"source_sha256"`
+	TestStatus int        `json:"test_exit_status"`
+	LineIDs    []LineID   `json:"line_ids"`
+	BranchIDs  []BranchID `json:"branch_ids"`
+	Lines      []uint32   `json:"lines"`
+	Branches   []uint32   `json:"branches"`
+}
+
+type fixtureExportMapRunner struct {
+	base   CommandRunner
+	omit   string
+	called int
+}
+
+type fixtureRecordingRunner struct {
+	base  CommandRunner
+	specs []CommandSpec
+}
+
+func (r *fixtureRecordingRunner) Run(ctx context.Context, spec CommandSpec) CommandResult {
+	spec.Args = append([]string(nil), spec.Args...)
+	spec.Env = append([]string(nil), spec.Env...)
+	r.specs = append(r.specs, spec)
+	return r.base.Run(ctx, spec)
+}
+
+func (r *fixtureExportMapRunner) Run(ctx context.Context, spec CommandSpec) CommandResult {
+	result := r.base.Run(ctx, spec)
+	if len(spec.Args) == 0 || spec.Args[0] != "list" || result.ExitCode != 0 || result.StartErr != nil || r.omit == "" {
+		return result
+	}
+	r.called++
+	decoder := json.NewDecoder(bytes.NewReader(result.Stdout))
+	var filtered bytes.Buffer
+	encoder := json.NewEncoder(&filtered)
+	for {
+		var pkg map[string]any
+		if err := decoder.Decode(&pkg); err == io.EOF {
+			break
+		} else if err != nil {
+			result.ExitCode = 1
+			result.Stderr = []byte(err.Error())
+			return result
+		}
+		if pkg["ImportPath"] == r.omit {
+			continue
+		}
+		if err := encoder.Encode(pkg); err != nil {
+			result.ExitCode = 1
+			result.Stderr = []byte(err.Error())
+			return result
+		}
+	}
+	result.Stdout = filtered.Bytes()
+	return result
+}
+
+type importFaultReader struct {
+	reader   io.ReadCloser
+	closeErr error
+	closes   int
+}
+
+func (r *importFaultReader) Read(p []byte) (int, error) { return r.reader.Read(p) }
+func (r *importFaultReader) Close() error {
+	r.closes++
+	innerErr := r.reader.Close()
+	return errors.Join(innerErr, r.closeErr)
+}
+
+type importFaultOpener struct {
+	base      ExportDataOpener
+	closeErr  error
+	malformed bool
+	opened    int
+	readers   []*importFaultReader
+}
+
+type countingExportOpener struct{ calls int }
+
+func (o *countingExportOpener) OpenExport(string) (io.ReadCloser, error) {
+	o.calls++
+	return nil, errors.New("unexpected export open")
+}
+
+func (o *importFaultOpener) OpenExport(path string) (io.ReadCloser, error) {
+	o.opened++
+	if o.malformed {
+		reader := &importFaultReader{reader: io.NopCloser(strings.NewReader("not export data")), closeErr: o.closeErr}
+		o.readers = append(o.readers, reader)
+		return reader, nil
+	}
+	reader, err := o.base.OpenExport(path)
+	if err != nil {
+		return nil, err
+	}
+	wrapped := &importFaultReader{reader: reader}
+	if o.opened == 1 {
+		wrapped.closeErr = o.closeErr
+	}
+	o.readers = append(o.readers, wrapped)
+	return wrapped, nil
+}
+
+func importBufferRoot(t *testing.T) (string, RootedFixtureFS, string) {
+	t.Helper()
+	root, err := filepath.Abs(filepath.Join("testdata", "fixtures", "import-buffer"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootFS, err := (NativeRootedFixtureFSOpener{}).OpenRoot(root, fixtureInputNames())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs, err := ReadFixtureInputs(rootFS)
+	if err != nil {
+		_ = rootFS.Close()
+		t.Fatal(err)
+	}
+	digest := DigestFixtureInputs(inputs)
+	if digest != "53d9778da712fe52c8c42172fe49e95d817ee5dd1306c3b0a92e7dc06b793e7e" {
+		_ = rootFS.Close()
+		t.Fatalf("import-buffer module digest = %s", digest)
+	}
+	return root, rootFS, digest
+}
+
+func TestFixtureOverlayImportsBytesBuffer(t *testing.T) {
+	root, rootFS, sourceSHA := importBufferRoot(t)
+	defer rootFS.Close()
+	work := scratchTempDir(t, "import-buffer-run-")
+	goBin := testGoBinary(t)
+	env := testChildEnvironment(t, "linux", "amd64", work)
+	runner := &fixtureRecordingRunner{base: NativeCommandRunner{}}
+
+	original := filepath.Join(work, "fixture.original.test")
+	originalCompile := runner.Run(context.Background(), CommandSpec{
+		Path: goBin, Args: []string{"test", "-tags", "import-scope-tag", "-c", "-o", original}, Dir: root, Env: env,
+		Timeout: 3 * time.Minute, OutputLimit: 4 << 20,
+	})
+	if !originalCompile.Started || originalCompile.ExitCode != 0 || originalCompile.StartErr != nil || originalCompile.WaitErr != nil || originalCompile.CleanupErr != nil {
+		t.Fatalf("compile original import fixture: %#v\n%s", originalCompile, originalCompile.Stderr)
+	}
+	for _, testName := range []string{"TestImportedBufferValue", "TestImportedBufferArgumentPanic"} {
+		originalResult := runner.Run(context.Background(), CommandSpec{
+			Path: original, Args: []string{"-test.run=^" + testName + "$", "-test.v"}, Dir: root, Env: env,
+			Timeout: 30 * time.Second, OutputLimit: 4 << 20,
+		})
+		if !originalResult.Started || originalResult.ExitCode != 0 || originalResult.StartErr != nil || originalResult.WaitErr != nil || originalResult.CleanupErr != nil || !bytes.Contains(originalResult.Stdout, []byte("--- PASS: "+testName)) {
+			t.Fatalf("original import fixture test %s: %#v\nstdout=%s\nstderr=%s", testName, originalResult, originalResult.Stdout, originalResult.Stderr)
+		}
+	}
+
+	config := fixtureImportConfig{goBin: goBin, goos: "linux", goarch: "amd64", tags: []string{"import-scope-tag"}, env: env, runner: runner, exports: NativeExportDataOpener{}}
+	overlay, err := buildFixtureOverlay(fixtureDataRootForTest(), root, rootFS, fixtureModulePath+"/import-buffer", sourceSHA, &config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundTaggedList := false
+	for _, spec := range runner.specs {
+		if len(spec.Args) >= 4 && spec.Args[0] == "list" && spec.Args[1] == "-deps" && spec.Args[2] == "-export" {
+			for i := 0; i+1 < len(spec.Args); i++ {
+				if spec.Args[i] == "-tags" && spec.Args[i+1] == "import-scope-tag" {
+					foundTaggedList = true
+				}
+			}
+		}
+	}
+	if !foundTaggedList {
+		t.Fatalf("go list did not receive the injected build tag: %#v", runner.specs)
+	}
+	wantIDs := []LineID{
+		{File: "fixture.go", Line: 6, Role: "return"},
+		{File: "fixture.go", Line: 7, Role: "call-or-conversion-provisional+package-selector-use+typed-ident-runtime-use"},
+		{File: "fixture.go", Line: 11, Role: "assign+call-or-conversion-provisional+typed-ident-runtime-use"},
+		{File: "fixture.go", Line: 12, Role: "call-or-conversion-provisional+return+selector-access+typed-ident-runtime-use"},
+	}
+	if len(overlay.LineIDs) != len(wantIDs) {
+		t.Fatalf("import fixture line IDs: %#v", overlay.LineIDs)
+	}
+	if len(overlay.BranchIDs) != 0 {
+		t.Fatalf("import-buffer fixture unexpectedly contains branch IDs: %#v", overlay.BranchIDs)
+	}
+	for i, want := range wantIDs {
+		if overlay.LineIDs[i] != want {
+			t.Fatalf("import fixture raw ID %d = %#v, want %#v", i, overlay.LineIDs[i], want)
+		}
+	}
+	generated := overlay.Overlay[filepath.Join(root, "fixture.go")]
+	if !strings.Contains(generated, "(func() *raw.Buffer { covLine(") {
+		t.Fatalf("generated wrapper does not preserve the checked alias-qualified result type:\n%s", generated)
+	}
+
+	replacements := make(map[string]string, len(overlay.Overlay))
+	for target, body := range overlay.Overlay {
+		generatedPath := filepath.Join(work, filepath.Base(target)+".generated.go")
+		if err := os.WriteFile(generatedPath, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		replacements[target] = generatedPath
+	}
+	encoded, err := json.Marshal(struct {
+		Replace map[string]string `json:"Replace"`
+	}{Replace: replacements})
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlayPath := filepath.Join(work, "overlay.json")
+	if err := os.WriteFile(overlayPath, encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(work, "fixture.overlay.test")
+	overlayCompile := runner.Run(context.Background(), CommandSpec{
+		Path: goBin, Args: []string{"test", "-tags", "import-scope-tag", "-c", "-overlay", overlayPath, "-o", binary}, Dir: root, Env: env,
+		Timeout: 3 * time.Minute, OutputLimit: 4 << 20,
+	})
+	if !overlayCompile.Started || overlayCompile.ExitCode != 0 || overlayCompile.StartErr != nil || overlayCompile.WaitErr != nil || overlayCompile.CleanupErr != nil {
+		t.Fatalf("compile import overlay: %#v\n%s", overlayCompile, overlayCompile.Stderr)
+	}
+	identity, err := InspectExecutable(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parentRoot, err := (nativeArtifactRunFactory{}).OpenParentRoot(work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parentRoot.Close()
+	for _, runCase := range []struct {
+		testName  string
+		runID     string
+		wantLines []int
+	}{
+		{testName: "TestImportedBufferValue", runID: "import-buffer-value", wantLines: []int{6, 7, 11, 12}},
+		{testName: "TestImportedBufferArgumentPanic", runID: "import-buffer-panic", wantLines: []int{6, 7, 11}},
+	} {
+		run, err := parentRoot.CreateRun(runCase.runID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		binding, err := NewRunArtifactBinding(run, runCase.runID, sourceSHA, "linux/amd64", "go1.26.1", identity)
+		if err != nil {
+			_ = run.Close()
+			t.Fatal(err)
+		}
+		overlayResult := runner.Run(context.Background(), CommandSpec{
+			Path: binary, Args: []string{"-test.run=^" + runCase.testName + "$", "-test.v"}, Dir: root, Env: env,
+			Timeout: 30 * time.Second, OutputLimit: 4 << 20, Artifact: binding,
+		})
+		status, statusErr := ValidateChildArtifactStatus(overlayResult, binding)
+		if statusErr != nil || !bytes.Contains(overlayResult.Stdout, []byte("--- PASS: "+runCase.testName)) {
+			_ = run.Close()
+			t.Fatalf("overlay import fixture run %s: status=%#v err=%v result=%#v\nstdout=%s\nstderr=%s", runCase.testName, status, statusErr, overlayResult, overlayResult.Stdout, overlayResult.Stderr)
+		}
+		read := ReadSnapshot(run.Reader(), "snapshot.json", 1<<20)
+		closeErr := run.Close()
+		if read.Err != nil || closeErr != nil {
+			t.Fatalf("read/close import fixture snapshot %s: read=%v close=%v", runCase.testName, read.Err, closeErr)
+		}
+		var artifact importBufferArtifact
+		if err := json.Unmarshal(read.Bytes, &artifact); err != nil {
+			t.Fatal(err)
+		}
+		if artifact.RunID != runCase.runID || artifact.SourceSHA != sourceSHA || artifact.TestStatus != 0 || !reflect.DeepEqual(artifact.LineIDs, overlay.LineIDs) || !reflect.DeepEqual(artifact.BranchIDs, overlay.BranchIDs) || len(artifact.Lines) != len(overlay.LineIDs) || len(artifact.BranchIDs) != 0 || len(artifact.Branches) != 0 {
+			t.Fatalf("import fixture snapshot provenance %s: %#v", runCase.testName, artifact)
+		}
+		gotHits := map[int]bool{}
+		for i, hit := range artifact.Lines {
+			if hit > 1 {
+				t.Fatalf("nonboolean line hit %d=%d", i, hit)
+			}
+			if hit == 1 {
+				gotHits[artifact.LineIDs[i].Line] = true
+			}
+		}
+		if len(gotHits) != len(runCase.wantLines) {
+			t.Fatalf("import fixture %s line hits %v, want %v", runCase.testName, gotHits, runCase.wantLines)
+		}
+		for _, line := range runCase.wantLines {
+			if !gotHits[line] {
+				t.Fatalf("import fixture %s line %d was not hit: %v", runCase.testName, line, gotHits)
+			}
+		}
+		for _, hit := range artifact.Branches {
+			if hit != 0 {
+				t.Fatalf("import fixture %s unexpectedly has branch hits: %v", runCase.testName, artifact.Branches)
+			}
+		}
+	}
+}
+
+func TestFixtureImportExportFailuresFailClosed(t *testing.T) {
+	root, rootFS, sourceSHA := importBufferRoot(t)
+	defer rootFS.Close()
+	goBin := testGoBinary(t)
+	work := scratchTempDir(t, "import-buffer-faults-")
+	env := testChildEnvironment(t, "linux", "amd64", work)
+
+	t.Run("missing export map entry", func(t *testing.T) {
+		opener := &countingExportOpener{}
+		mapRunner := &fixtureExportMapRunner{base: NativeCommandRunner{}, omit: "bytes"}
+		config := fixtureImportConfig{goBin: goBin, goos: "linux", goarch: "amd64", env: env, runner: mapRunner, exports: opener}
+		overlay, err := buildFixtureOverlay(fixtureDataRootForTest(), root, rootFS, fixtureModulePath+"/import-buffer", sourceSHA, &config)
+		if err == nil || !strings.Contains(err.Error(), "missing export data for import bytes") || len(overlay.LineIDs) != 0 || len(overlay.BranchIDs) != 0 || len(overlay.Overlay) != 0 {
+			t.Fatalf("missing bytes export did not fail closed: overlay=%#v err=%v", overlay, err)
+		}
+		if mapRunner.called != 1 || opener.calls != 0 {
+			t.Fatalf("missing export opened data or skipped metadata: map_calls=%d open_calls=%d", mapRunner.called, opener.calls)
+		}
+	})
+
+	t.Run("direct allowlist refusal", func(t *testing.T) {
+		opener := &countingExportOpener{}
+		tracked, err := NewCloseTrackingExportOpener(opener, 256<<20, map[string]bool{"/allowed/bytes.a": true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tracked.OpenExport("/other/bytes.a"); err == nil || !strings.Contains(err.Error(), "not in the compiler-provided allowlist") {
+			t.Fatalf("unlisted export path was accepted: %v", err)
+		}
+		if opener.calls != 0 {
+			t.Fatalf("refused export reached source opener: calls=%d", opener.calls)
+		}
+	})
+
+	t.Run("successful check retains close failure without primary", func(t *testing.T) {
+		closeSentinel := errors.New("injected export close sentinel")
+		opener := &importFaultOpener{base: NativeExportDataOpener{}, closeErr: closeSentinel}
+		config := fixtureImportConfig{goBin: goBin, goos: "linux", goarch: "amd64", env: env, runner: NativeCommandRunner{}, exports: opener}
+		overlay, err := buildFixtureOverlay(fixtureDataRootForTest(), root, rootFS, fixtureModulePath+"/import-buffer", sourceSHA, &config)
+		if err == nil || !errors.Is(err, closeSentinel) || strings.Contains(err.Error(), "type-check fixture:") || len(overlay.LineIDs) != 0 || len(overlay.BranchIDs) != 0 || len(overlay.Overlay) != 0 {
+			t.Fatalf("successful type check plus close failure was misclassified: overlay=%#v err=%v", overlay, err)
+		}
+		if opener.opened == 0 {
+			t.Fatal("valid export bytes were not opened")
+		}
+		for i, reader := range opener.readers {
+			if reader.closes != 1 {
+				t.Fatalf("valid export reader %d close count = %d", i, reader.closes)
+			}
+		}
+	})
+
+	t.Run("malformed export retains typecheck and close failures", func(t *testing.T) {
+		closeSentinel := errors.New("injected malformed export close sentinel")
+		opener := &importFaultOpener{closeErr: closeSentinel, malformed: true}
+		config := fixtureImportConfig{goBin: goBin, goos: "linux", goarch: "amd64", env: env, runner: NativeCommandRunner{}, exports: opener}
+		overlay, err := buildFixtureOverlay(fixtureDataRootForTest(), root, rootFS, fixtureModulePath+"/import-buffer", sourceSHA, &config)
+		if err == nil || !errors.Is(err, closeSentinel) || !strings.Contains(err.Error(), "type-check fixture:") || len(overlay.LineIDs) != 0 || len(overlay.BranchIDs) != 0 || len(overlay.Overlay) != 0 {
+			t.Fatalf("malformed export plus close failure was misclassified: overlay=%#v err=%v", overlay, err)
+		}
+		if opener.opened == 0 {
+			t.Fatal("malformed export reader was not opened")
+		}
+		for i, reader := range opener.readers {
+			if reader.closes != 1 {
+				t.Fatalf("malformed export reader %d close count = %d", i, reader.closes)
+			}
+		}
+	})
 }
 
 func fixtureInputNames() []string {

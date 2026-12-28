@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"go/ast"
 	"go/constant"
+	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
+	"io"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -41,7 +43,21 @@ type FixtureOverlay struct {
 // module identity, and exact source digest. It does not inspect arbitrary Go
 // package paths and never accepts the Journal or another shipping package.
 
+type fixtureImportConfig struct {
+	goBin   string
+	goos    string
+	goarch  string
+	tags    []string
+	env     []string
+	runner  CommandRunner
+	exports ExportDataOpener
+}
+
 func BuildFixtureOverlay(prototypeRootPath, root string, rootFS RootedFixtureFS, expectedModule, expectedSourceSHA string) (FixtureOverlay, error) {
+	return buildFixtureOverlay(prototypeRootPath, root, rootFS, expectedModule, expectedSourceSHA, nil)
+}
+
+func buildFixtureOverlay(prototypeRootPath, root string, rootFS RootedFixtureFS, expectedModule, expectedSourceSHA string, importConfig *fixtureImportConfig) (FixtureOverlay, error) {
 	if rootFS == nil {
 		return FixtureOverlay{}, errors.New("rooted fixture capability is required")
 	}
@@ -113,12 +129,53 @@ func BuildFixtureOverlay(prototypeRootPath, root string, rootFS RootedFixtureFS,
 		Implicits: make(map[ast.Node]types.Object), Scopes: make(map[ast.Node]*types.Scope),
 		Instances: make(map[*ast.Ident]types.Instance),
 	}
-	if len(file.Imports) != 0 {
-		return FixtureOverlay{}, errors.New("fixture production imports are unsupported until an injected export importer is configured")
+	var checkErr error
+	if len(file.Imports) == 0 {
+		conf := types.Config{}
+		_, checkErr = conf.Check(expectedModule, fset, []*ast.File{file}, info)
+	} else {
+		if importConfig == nil || importConfig.goBin == "" || importConfig.goos == "" || importConfig.goarch == "" || importConfig.runner == nil || importConfig.exports == nil {
+			return FixtureOverlay{}, errors.New("fixture imports require explicit Go, runner, and export-data capabilities")
+		}
+		deps, err := listExports(canonicalRoot, importConfig.goBin, importConfig.tags, importConfig.goos, importConfig.goarch, importConfig.env, importConfig.runner)
+		if err != nil {
+			return FixtureOverlay{}, fmt.Errorf("fixture export metadata: %w", err)
+		}
+		allowed := make(map[string]bool, len(deps))
+		for _, exportPath := range deps {
+			if exportPath != "" {
+				allowed[exportPath] = true
+			}
+		}
+		tracked, err := NewCloseTrackingExportOpener(importConfig.exports, 256<<20, allowed)
+		if err != nil {
+			return FixtureOverlay{}, err
+		}
+		exportImporter := importer.ForCompiler(fset, "gc", func(path string) (io.ReadCloser, error) {
+			exportPath := deps[path]
+			if exportPath == "" {
+				return nil, fmt.Errorf("missing export data for import %s", path)
+			}
+			return tracked.OpenExport(exportPath)
+		})
+		sizes := types.SizesFor("gc", importConfig.goarch)
+		if sizes == nil {
+			closeErr := tracked.CloseAll()
+			return FixtureOverlay{}, errors.Join(fmt.Errorf("unsupported Go architecture %s", importConfig.goarch), closeErr)
+		}
+		conf := types.Config{Importer: exportImporter, Sizes: sizes}
+		_, checkErr = conf.Check(expectedModule, fset, []*ast.File{file}, info)
+		closeErr := tracked.CloseAll()
+		if checkErr != nil || closeErr != nil {
+			var primary error
+			if checkErr != nil {
+				primary = fmt.Errorf("type-check fixture: %w", checkErr)
+			}
+			return FixtureOverlay{}, errors.Join(primary, closeErr)
+		}
 	}
-	conf := types.Config{}
-	if _, err := conf.Check(expectedModule, fset, []*ast.File{file}, info); err != nil {
-		return FixtureOverlay{}, fmt.Errorf("type-check fixture: %w", err)
+	if checkErr != nil {
+		return FixtureOverlay{}, fmt.Errorf("type-check fixture: %w", checkErr)
 	}
 	identifierPool, err := fixtureIdentifierPool(inputs, fset, file, sourcePath)
 	if err != nil {
@@ -601,7 +658,7 @@ func instrumentFixtureSourceWithPool(source []byte, fset *token.FileSet, file *a
 		if hasLineProbeAncestor(expr, parents, lineProbeExprs) {
 			continue
 		}
-		text, err := rewriteLineProbeExpression(source, expr, lineProbeExprs, info, parents, fset)
+		text, err := rewriteLineProbeExpression(source, file, expr, lineProbeExprs, info, parents, fset)
 		if err != nil {
 			return "", err
 		}
@@ -1079,12 +1136,12 @@ func nestedCallInTarget(expr ast.Expr) bool {
 	return found
 }
 
-func rewriteLineProbeExpression(source []byte, expr ast.Expr, probes map[ast.Expr]int, info *types.Info, parents map[ast.Node]ast.Node, fset *token.FileSet) (string, error) {
+func rewriteLineProbeExpression(source []byte, file *ast.File, expr ast.Expr, probes map[ast.Expr]int, info *types.Info, parents map[ast.Node]ast.Node, fset *token.FileSet) (string, error) {
 	text := sourceText(source, expr, fset)
 	children := directExpressionChildren(expr)
 	for i := len(children) - 1; i >= 0; i-- {
 		child := children[i]
-		updated, err := rewriteLineProbeExpression(source, child, probes, info, parents, fset)
+		updated, err := rewriteLineProbeExpression(source, file, child, probes, info, parents, fset)
 		if err != nil {
 			return "", err
 		}
@@ -1100,8 +1157,51 @@ func rewriteLineProbeExpression(source []byte, expr ast.Expr, probes map[ast.Exp
 		if err != nil {
 			return "", err
 		}
-		typeText := types.TypeString(typ, func(*types.Package) string { return "" })
+		typeText, err := fixtureTypeString(file, info, typ)
+		if err != nil {
+			return "", err
+		}
 		text = fmt.Sprintf("(func() %s { covLine(%d); return (%s) })()", typeText, id, text)
+	}
+	return text, nil
+}
+
+func fixtureTypeString(file *ast.File, info *types.Info, typ types.Type) (string, error) {
+	aliases := make(map[string]string)
+	for _, spec := range file.Imports {
+		path, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			return "", fmt.Errorf("decode fixture import path: %w", err)
+		}
+		name := filepath.Base(path)
+		if spec.Name != nil {
+			name = spec.Name.Name
+		}
+		if name == "_" || name == "." || name == "" {
+			return "", errors.New("blank and dot import type spellings are unsupported")
+		}
+		aliases[path] = name
+	}
+	localPackage := ""
+	for _, object := range info.Defs {
+		if object != nil && object.Pkg() != nil {
+			localPackage = object.Pkg().Path()
+			break
+		}
+	}
+	unknown := ""
+	text := types.TypeString(typ, func(pkg *types.Package) string {
+		if pkg == nil || pkg.Path() == localPackage {
+			return ""
+		}
+		if alias, ok := aliases[pkg.Path()]; ok {
+			return alias
+		}
+		unknown = pkg.Path()
+		return ""
+	})
+	if unknown != "" {
+		return "", fmt.Errorf("continued-expression result type uses unimported package %q", unknown)
 	}
 	return text, nil
 }

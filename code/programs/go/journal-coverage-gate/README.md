@@ -37,7 +37,7 @@ Run `sh tools/launch-tests.sh` on POSIX or
 on Windows. Each launcher requires an existing scratch parent (`RUNNER_TEMP`
 or an explicit `JOURNAL_COVERAGE_TEST_SCRATCH_ROOT`), creates a unique owned
 child, resolves Go and Git once, and launches tests with an explicit
-allowlisted environment. The fixture packages under `testdata/fixtures` currently comprise 37 direct-child modules (31 existing modules plus six accumulated L/K/K2 fixtures). They are test inputs and are checked individually because they are nested Go modules; they are not Journal coverage evidence.
+allowlisted environment. The fixture packages under `testdata/fixtures` currently comprise 38 direct-child modules (31 existing modules plus six accumulated L/K/K2 fixtures and one import-buffer fixture). They are test inputs and are checked individually because they are nested Go modules; they are not Journal coverage evidence.
 
 The capability analyzer currently does not recognize `go/programs/...` module
 identities. The Draft records that nonpassing analyzer result without changing
