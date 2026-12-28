@@ -15,7 +15,7 @@ validates it again (CWE-22).
 
 Where a path enters::
 
-    path --validate_wav_path--> absolute Path --open(O_NOFOLLOW)--> descriptor
+    path --validate_wav_path--> absolute Path --openat, O_NOFOLLOW--> descriptor
                                                        |
                                                     fstat: regular file?
 """
@@ -53,6 +53,36 @@ _WINDOWS_RESERVED_DEVICES: frozenset[str] = frozenset(
 # directory swapped in after validation) without changing ``os`` at runtime.
 
 
+def open_without_symlinks(path: Path, flags: int, mode: int = 0o777) -> int:
+    """Open ``path`` without following a symbolic link in *any* component.
+
+    Checking a path and then opening it by name leaves a gap: a parent directory
+    can be swapped for a link in between.  Here each directory is opened
+    relative to the handle of the one above it (``openat``), with
+    ``O_NOFOLLOW``, so there is no name left to re-resolve::
+
+        fd("/") --openat("srv")--> fd --openat("audio")--> fd --openat("a.wav")
+
+    ``O_PATH`` (Linux) needs only search permission on the directories.  Where
+    it is missing they are opened for reading, so a search-only directory is
+    refused rather than followed.  Where Python has no ``dir_fd`` at all
+    (Windows) this is a plain open, and the check-then-open gap remains.
+    """
+    if os.open not in os.supports_dir_fd:
+        return os.open(path, flags, mode)
+    anchor, *names, leaf = Path(os.path.abspath(path)).parts
+    dir_flags = os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_PATH", 0)
+    directory = os.open(anchor, dir_flags)
+    try:
+        for name in names:
+            child = os.open(name, dir_flags, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        return os.open(leaf, flags | os.O_NOFOLLOW, mode, dir_fd=directory)
+    finally:
+        os.close(directory)
+
+
 class WavFileSystem(Protocol):
     """The filesystem operations ``validate_wav_path`` / read / write use."""
 
@@ -84,7 +114,7 @@ class HostWavFileSystem:
         return bool(self._isjunction is not None and self._isjunction(path))
 
     def open(self, path: Path, flags: int, mode: int = 0o777) -> int:
-        return os.open(path, flags, mode)
+        return open_without_symlinks(path, flags, mode)
 
     def fstat(self, fd: int) -> os.stat_result:
         return os.fstat(fd)

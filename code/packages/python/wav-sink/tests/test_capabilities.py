@@ -15,7 +15,7 @@ from _harness import raises
 from pcm_audio import PCMBuffer, PCMFormat
 
 from wav_sink import read_wav, to_wav_bytes, write_wav
-from wav_sink.host import wav_file_sink, wav_file_source
+from wav_sink.host import HostWavFileSystem, wav_file_sink, wav_file_source
 
 
 class _MemorySink:
@@ -122,6 +122,34 @@ def test_cwe22_a_real_symlink_is_refused() -> None:
             return  # Windows without the symlink privilege
         with raises(ValueError, match="symlink"):
             wav_file_sink(link)
+
+
+class _BlindToLinks(HostWavFileSystem):
+    """Answers the link check as it would *before* an attacker's swap."""
+
+    def is_link(self, path: Path) -> bool:
+        return False
+
+
+def test_cwe367_a_parent_swapped_for_a_link_is_not_followed() -> None:
+    if os.open not in os.supports_dir_fd:
+        return  # no openat on this platform
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        root = Path(tmp_dir).resolve()
+        outside = root / "outside"
+        outside.mkdir()
+        (outside / "secret.wav").write_bytes(to_wav_bytes(_pcm()))
+        (root / "swapped").symlink_to(outside, target_is_directory=True)
+        blind = _BlindToLinks()
+        with raises(OSError):
+            write_wav(wav_file_sink(root / "swapped" / "new.wav", fs=blind), _pcm())
+        assert not (outside / "new.wav").exists()
+        with raises(OSError):
+            read_wav(wav_file_source(root / "swapped" / "secret.wav", fs=blind))
+        # The last component is refused the same way.
+        (root / "leaf.wav").symlink_to(outside / "secret.wav")
+        with raises(OSError):
+            read_wav(wav_file_source(root / "leaf.wav", fs=blind))
 
 
 def test_the_library_module_has_no_host_imports() -> None:

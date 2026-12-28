@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import os
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -50,7 +51,11 @@ from music_machine import (
     render_score_to_pcm,
     resolve_instrument_id,
 )
-from music_machine.host import host_play_pcm_buffer, score_file_source
+from music_machine.host import (
+    HostScoreFileSystem,
+    host_play_pcm_buffer,
+    score_file_source,
+)
 
 
 def test_duration_symbols_include_dotted_values() -> None:
@@ -560,6 +565,26 @@ def test_cwe732_a_score_grant_is_read_only_and_pinned() -> None:
             source.read_bytes(0)
         with raises(ValueError, match="exceeds limit of 3 bytes"):
             source.read_bytes(4)
+
+
+class _BlindToLinks(HostScoreFileSystem):
+    """Answers the link check as it would *before* an attacker's swap."""
+
+    def is_link(self, path: Path) -> bool:
+        return False
+
+
+def test_cwe367_a_parent_swapped_for_a_link_is_not_followed() -> None:
+    if os.open not in os.supports_dir_fd:
+        return  # no openat on this platform
+    with TemporaryDirectory() as tmp_dir:
+        root = Path(tmp_dir).resolve()
+        (root / "outside").mkdir()
+        (root / "outside" / "s.txt").write_text("A4/q", encoding="utf-8")
+        (root / "swapped").symlink_to(root / "outside", target_is_directory=True)
+        source = score_file_source(root / "swapped" / "s.txt", fs=_BlindToLinks())
+        with raises(OSError):
+            source.read_bytes(100)
 
 
 def test_the_library_module_has_no_host_imports() -> None:

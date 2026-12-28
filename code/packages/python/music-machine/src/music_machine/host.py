@@ -8,7 +8,7 @@ ones are made.
 file and nothing else.  The path is validated and made absolute when the source
 is built, and validated again at every read (CWE-22)::
 
-    path --validate_score_path--> absolute Path --open(O_NOFOLLOW)--> fstat
+    path --validate_score_path--> absolute Path --openat, O_NOFOLLOW--> fstat
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Protocol
 
 from pcm_audio import PCMBuffer
+from wav_sink.host import open_without_symlinks
 
 from .music_machine import MAX_PATH_LENGTH, _safe_repr
 
@@ -47,6 +48,7 @@ class ScoreFileSystem(Protocol):
     """The filesystem questions ``parse_score_file`` and friends ask."""
 
     def is_link(self, path: Path) -> bool: ...
+    def open(self, path: Path, flags: int) -> int: ...
     def fstat(self, fd: int) -> os.stat_result: ...
 
 
@@ -68,6 +70,9 @@ class HostScoreFileSystem:
         if path.is_symlink():
             return True
         return bool(self._isjunction is not None and self._isjunction(path))
+
+    def open(self, path: Path, flags: int) -> int:
+        return open_without_symlinks(path, flags)
 
     def fstat(self, fd: int) -> os.stat_result:
         return os.fstat(fd)
@@ -154,7 +159,7 @@ class HostScoreFileSource:
             raise ValueError(f"limit must be a positive int, got {_safe_repr(limit)}")
         validate_score_path(self._path, self._fs)
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-        with os.fdopen(os.open(self._path, flags), "rb") as fh:
+        with os.fdopen(self._fs.open(self._path, flags), "rb") as fh:
             st = self._fs.fstat(fh.fileno())
             if not stat.S_ISREG(st.st_mode):
                 raise ValueError("score path is not a regular file")
