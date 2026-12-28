@@ -55,3 +55,25 @@ harness is not yet a portable application. Full disk/launch/corpus adapters and
 the PoE final finisher remain follow-up work in #23828/#23823. These passing tests
 are not full cycle4 qualification. The active frozen U1/BERT runs and champions
 remain unchanged. See SOURCE_PROVENANCE.json for exact source identities.
+
+## Complete byte-bundle journal
+
+`medical_training_loop.journal.BlobJournal(read_latest, publish_complete)` wires
+the controller to a caller-selected byte store. `encode_bundle` returns a closed
+immutable mapping with model.bin, optimizer.bin, rng.bin, metadata.json and
+COMPLETE.json. `decode_bundle` verifies all lengths/hashes and typed controller
+metadata before constructing numerical state; run/backend still check frozen
+policy, counter, identity and numerical schemas. No pickle or archives occur.
+
+Binary parts are individually bounded to64MiB; metadata has an additional8MiB
+limit and the complete receipt4KiB. This codec can reject large histories that
+the controller's independent structural budget permits. JSON duplicate keys,
+nonfinite/malformed/deep metadata, wrong fields, labels and partial stores fail.
+The supplied publisher must atomically commit the entire mapping, preserve earlier
+complete checkpoints and exclude concurrent writers. This bridge does not perform
+or prove those filesystem/process operations, and offers no implicit I/O.
+
+The dependent slice has17 site-free tests including crash/resume through actual
+serialized bytes and failure injection. The optional local six-update numerical
+fixture repeats model/optimizer/RNG parity through those byte bundles. No full
+PoE experiment, fresh TEST evaluation or model promotion follows.
