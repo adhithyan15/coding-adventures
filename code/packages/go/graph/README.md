@@ -23,6 +23,13 @@ property `weight` is kept in sync with `EdgeWeight` and weighted algorithms.
 Edge identity uses the exact unordered pair of endpoint strings, including
 labels with embedded NUL bytes.
 
+`Edges()` orders each stored weight by its binary64 bit pattern: negative NaNs,
+negative infinity, negative finite values, signed zeros, positive finite
+values, positive infinity, then positive NaNs. It breaks equal-bit ties by
+canonical endpoint names and preserves the returned weight bits. Legacy edge
+mutation normalizes either signed zero to weight one, so the zero positions
+describe the comparator rather than presently storable edge weights.
+
 `ShortestPath` validates every stored edge before searching, including for a
 same-node query. It returns an error if any weight is negative, NaN, or infinite.
 `AddEdge` retains its existing zero-means-default behavior and permits finite
