@@ -33,6 +33,13 @@ acquisition, and the broader M0 study obligations do not block this pure-core
 slice. Full plan validation, source mapping and accelerated execution remain
 separate work; implementation progress is recorded in #23866.
 
+SAFEX26 §8 adds a future GPU lowering requirement beneath the same semantic IR.
+GPU SIMT is a separate target, not another CPU SIMD width. Its profile, device
+interfaces, asynchronous lifecycle, per-record accounting and native evidence
+require a later design/implementation work item under the umbrella issue.
+It is not an exit gate for the current CPU milestones and no GPU executor is
+implied by reference selection or VM instruction inspection.
+
 ## 2. Milestones and PR boundaries
 
 | Milestone | Small delivery slices | Exit evidence |
