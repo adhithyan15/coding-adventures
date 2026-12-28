@@ -1165,3 +1165,7 @@ mod entry_snapshot_contract_tests;
 #[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
 #[path = "entry_snapshot_roots_tests.rs"]
 mod entry_snapshot_roots_tests;
+
+#[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
+#[path = "entry_snapshot_live_tests.rs"]
+mod entry_snapshot_live_tests;

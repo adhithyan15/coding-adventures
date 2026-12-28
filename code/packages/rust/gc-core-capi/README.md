@@ -93,6 +93,17 @@ hands `[sp, base)` to `__gc_collect_region`. Supported targets are exactly the
 native-AOT ones: aarch64 (macOS) and x86_64 (Linux, Windows); anything else is a
 hard `compile_error!` rather than a silent unsound fallback.
 
+On Linux x86-64, the full `__gc_collect_precise` and
+`__twig_gc_collect_precise` entries capture incoming RBX, saved caller RBP, and
+R12–R15 in an initialized 48-byte snapshot before entering compiled collector
+code. The walker uses the stable entry frame as its lower mutator boundary and
+scans the snapshot separately. This excludes collector scratch while preserving
+incoming registers, mapped or conservative caller frames, and registered globals.
+Invalid entry bounds refuse the cycle. SysV x86-64 has no callee-saved SIMD
+registers. Other platforms and collection entry families retain their existing
+scan paths; this change does not establish their qualification. See
+[LANG46d](../../../specs/LANG46d-linux-entry-register-snapshots.md).
+
 The archive also exports **twig-compat aliases** — `__twig_gc_alloc` /
 `__twig_gc_collect` / `__twig_gc_safepoint` / `__twig_gc_live_bytes` /
 `__twig_gc_collection_count` (module `twig_compat`) — thin wrappers over the

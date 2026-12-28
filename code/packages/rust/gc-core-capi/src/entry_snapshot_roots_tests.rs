@@ -30,6 +30,7 @@ fn entry_snapshot_and_caller_roots_survive_but_cold_prefix_does_not() {
     stack.0[8] = base;
     stack.0[9] = 0;
     stack.0[12] = caller_live;
+    core::hint::black_box(stack.0[12]);
 
     let mut global_slot = [global_live as i64];
     let _reset = global_roots::ResetOnDrop;
