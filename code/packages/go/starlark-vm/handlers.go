@@ -34,8 +34,9 @@ type frame struct {
 	parent *frame   // the frame a nested function closed over
 }
 
-// unbound marks a slot that has not been assigned yet.
-type unbound struct{}
+// unbound marks a slot that has not been assigned yet. The compiler stores it
+// too, to make a comprehension variable unreadable again.
+type unbound = op.Unbound
 
 func newFrame(names []string, parent *frame) *frame {
 	f := &frame{slots: make([]Value, len(names)), names: names, parent: parent}

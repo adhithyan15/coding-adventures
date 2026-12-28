@@ -175,7 +175,8 @@ type target struct {
 // distinguish targets from values, so "f() = 1" arrives here and is refused.
 func parseTarget(node *parser.ASTNode) target {
 	// Skip the precedence levels that only pass one child through.
-	for len(node.Children) == 1 {
+	// A list_body is kept: "[a] = v" unpacks, it is not "a = v".
+	for len(node.Children) == 1 && node.RuleName != "list_body" {
 		child, ok := node.Children[0].(*parser.ASTNode)
 		if !ok {
 			break

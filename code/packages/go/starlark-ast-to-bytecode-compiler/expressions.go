@@ -256,6 +256,8 @@ func (c *StarlarkCompiler) compileAtom(node *parser.ASTNode) {
 	}
 	t := tokens[0]
 	switch {
+	case t.TypeName == "BYTES":
+		bad(node, "bytes literals are unsupported")
 	case t.TypeName == "STRING":
 		var text strings.Builder
 		for _, part := range tokens {
