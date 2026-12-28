@@ -123,6 +123,54 @@ export function defaultRepoRoot(): string {
  */
 export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   {
+    // Sharded before the LANG108 I/O cutover added an entry.
+    path: "code/packages/rust/cobol-iir-compiler/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Sharded before the LANG108 I/O cutover added an entry.
+    path: "code/packages/rust/dartmouth-basic-iir-compiler/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Sharded before the LANG108 I/O cutover added an entry.
+    path: "code/packages/rust/brainfuck-iir-compiler/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Sharded before the LANG108 I/O cutover added an entry.
+    path: "code/packages/rust/python-iir-compiler/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Sharded before the LANG108 I/O cutover added an entry.
+    path: "code/packages/rust/ruby-iir-compiler/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Sharded before the LANG108 I/O cutover added an entry.
+    path: "code/packages/rust/perl-iir-compiler/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Sharded before the LANG108 I/O cutover added an entry.
+    path: "code/packages/rust/javascript-iir-compiler/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Sharded before the LANG108 I/O cutover added an entry.
+    path: "code/packages/rust/flow-matic-iir-compiler/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     path: "code/packages/rust/aarch64-backend/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
@@ -852,64 +900,7 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       entryShape: "bullet",
     }),
   ),
-  // 4 `##` version sections, sharded on main by the semver fix (#22960). Below
-  // the usual entry floor, see SMALL_DOCUMENT_FLOORS in the tests.
-  {
-    path: "code/programs/typescript/engram-electron/CHANGELOG.md",
-    headingLevel: 2,
-    newestFirst: true,
-  },
-  // LANG83 A3 (host byte ops) and the LANG108 I/O cutover add an entry to each
-  // of these package changelogs, so each is sharded first. All are
-  // newest-first `##` sections.
-  {
-    // Sharded before the LANG108 I/O cutover added an entry.
-    path: "code/packages/rust/cobol-iir-compiler/CHANGELOG.md",
-    headingLevel: 2,
-    newestFirst: true,
-  },
-  {
-    // Sharded before the LANG108 I/O cutover added an entry.
-    path: "code/packages/rust/dartmouth-basic-iir-compiler/CHANGELOG.md",
-    headingLevel: 2,
-    newestFirst: true,
-  },
-  {
-    // Sharded before the LANG108 I/O cutover added an entry.
-    path: "code/packages/rust/brainfuck-iir-compiler/CHANGELOG.md",
-    headingLevel: 2,
-    newestFirst: true,
-  },
-  {
-    // Sharded before the LANG108 I/O cutover added an entry.
-    path: "code/packages/rust/python-iir-compiler/CHANGELOG.md",
-    headingLevel: 2,
-    newestFirst: true,
-  },
-  {
-    // Sharded before the LANG108 I/O cutover added an entry.
-    path: "code/packages/rust/ruby-iir-compiler/CHANGELOG.md",
-    headingLevel: 2,
-    newestFirst: true,
-  },
-  {
-    // Sharded before the LANG108 I/O cutover added an entry.
-    path: "code/packages/rust/perl-iir-compiler/CHANGELOG.md",
-    headingLevel: 2,
-    newestFirst: true,
-  },
-  {
-    // Sharded before the LANG108 I/O cutover added an entry.
-    path: "code/packages/rust/javascript-iir-compiler/CHANGELOG.md",
-    headingLevel: 2,
-    newestFirst: true,
-  },
-  {
-    // Sharded before the LANG108 I/O cutover added an entry.
-    path: "code/packages/rust/flow-matic-iir-compiler/CHANGELOG.md",
-    headingLevel: 2,
-    newestFirst: true,
-  },
+  // The LANG108 core I/O prelude adds an entry to each of these.
   {
     path: "code/packages/rust/iir-builtin-lowering/CHANGELOG.md",
     headingLevel: 2,
@@ -925,6 +916,16 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
   },
+  // 4 `##` version sections, sharded on main by the semver fix (#22960). Below
+  // the usual entry floor, see SMALL_DOCUMENT_FLOORS in the tests.
+  {
+    path: "code/programs/typescript/engram-electron/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  // LANG83 A3 (the host byte ops) adds an entry to each of these Rust package
+  // changelogs, so each is sharded first. Every one is newest-first `##`
+  // sections.
   {
     path: "code/packages/rust/aot-core/CHANGELOG.md",
     headingLevel: 2,

@@ -58,8 +58,9 @@
 //! | [`TRAP_CONV_RANGE`] | `"Trap.ConvRange"` | `real_to_int_trunc`/`real_to_int_floor` on a non-finite or out-of-range value |
 //! | [`TRAP_OVERFLOW`] | `"Trap.Overflow"` | `i64_div_floor` of `MIN / -1` (LANG83 PR1b); the `i64_*_ovf` family (PR4) |
 //! | [`TRAP_USER`] | `"Trap.User"` | a frontend's explicit abort (`die`, a bare `raise`, …) via `trap` |
+//! | [`TRAP_TYPE`] | `"Trap.Type"` | an operand of the wrong kind: `host_write_byte` of a non-integer (LANG83 A3) |
 //! | [`TRAP_UNBOUND`] | `"Trap.Unbound"` | reading a name that is not bound yet, or at all (JavaScript's `ReferenceError`, LANG84 6e) |
-//! | [`TRAP_TYPE`] | `"Trap.Type"` | a runtime operand has the wrong kind, e.g. `host_write_byte` of a non-integer (LANG83 A2, A3) |
+//! | [`TRAP_TYPE`] | `"Trap.Type"` | a runtime operand has the wrong kind (LANG83 A2) |
 //!
 //! # The closed trap-kind table (LANG83)
 //!
@@ -147,9 +148,8 @@ pub const TRAP_USER: &str = "Trap.User";
 /// language neutrality; the id did not change.
 pub const TRAP_UNBOUND: &str = "Trap.Unbound";
 
-/// An operand has the wrong runtime kind (LANG83 amendments A2 and A3):
-/// for example a `host_write_byte` of a value that is not an integer.
-/// Stable id 8.
+/// An operand of the wrong kind (LANG83 amendments A2 and A3): a
+/// `host_write_byte` of a value that is not an integer. Stable id 8.
 pub const TRAP_TYPE: &str = "Trap.Type";
 
 /// The built-in trap kinds — the whole closed table. The first four are in
@@ -369,8 +369,7 @@ mod tests {
     }
 
     /// LANG83 PR7d retired the language-kind table: a language's exception
-    /// class is never a trap kind, language-specific IDs remain retired, and
-    /// no id outside `1..=8` names one.
+    /// class is never a trap kind, and language-specific IDs remain retired.
     #[test]
     fn language_namespaced_kinds_are_refused() {
         for kind in ["Ruby.ZeroDivisionError", "JavaScript.ReferenceError", "Python.NameError"] {

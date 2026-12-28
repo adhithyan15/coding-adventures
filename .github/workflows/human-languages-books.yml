@@ -147,13 +147,6 @@ jobs:
               'code/programs/typescript/language-ladder/CHANGELOG.d/*.md'
               'code/programs/python/scalar-affine-vm-experiment/CHANGELOG.d/*.md'
               'code/packages/rust/lang-aot/CHANGELOG.d/*.md'
-              'code/packages/rust/aarch64-backend/CHANGELOG.d/*.md'
-              'code/packages/rust/gc-core-capi/CHANGELOG.d/*.md'
-              'code/packages/rust/x86-64-gatelevel/CHANGELOG.d/*.md'
-              'code/packages/rust/interpreter-ir/CHANGELOG.d/*.md'
-              'code/packages/rust/iir-to-llvm/CHANGELOG.d/*.md'
-              'code/packages/rust/x86-simulator/CHANGELOG.d/*.md'
-              'code/packages/rust/x86_64-backend/CHANGELOG.d/*.md'
               'code/packages/rust/cobol-iir-compiler/CHANGELOG.d/*.md'
               'code/packages/rust/dartmouth-basic-iir-compiler/CHANGELOG.d/*.md'
               'code/packages/rust/brainfuck-iir-compiler/CHANGELOG.d/*.md'
@@ -162,6 +155,13 @@ jobs:
               'code/packages/rust/perl-iir-compiler/CHANGELOG.d/*.md'
               'code/packages/rust/javascript-iir-compiler/CHANGELOG.d/*.md'
               'code/packages/rust/flow-matic-iir-compiler/CHANGELOG.d/*.md'
+              'code/packages/rust/aarch64-backend/CHANGELOG.d/*.md'
+              'code/packages/rust/gc-core-capi/CHANGELOG.d/*.md'
+              'code/packages/rust/x86-64-gatelevel/CHANGELOG.d/*.md'
+              'code/packages/rust/interpreter-ir/CHANGELOG.d/*.md'
+              'code/packages/rust/iir-to-llvm/CHANGELOG.d/*.md'
+              'code/packages/rust/x86-simulator/CHANGELOG.d/*.md'
+              'code/packages/rust/x86_64-backend/CHANGELOG.d/*.md'
               'code/packages/rust/aot-core/CHANGELOG.d/*.md'
               'code/packages/rust/iir-to-jvm-class-file/CHANGELOG.d/*.md'
               'code/packages/rust/iir-to-cil-bytecode/CHANGELOG.d/*.md'
@@ -388,13 +388,6 @@ jobs:
             code/packages/typescript/script-ductus/CHANGELOG.md \
             code/programs/typescript/language-ladder/CHANGELOG.md \
             code/packages/rust/lang-aot/CHANGELOG.md \
-            code/packages/rust/aarch64-backend/CHANGELOG.md \
-            code/packages/rust/gc-core-capi/CHANGELOG.md \
-            code/packages/rust/x86-64-gatelevel/CHANGELOG.md \
-            code/packages/rust/interpreter-ir/CHANGELOG.md \
-            code/packages/rust/iir-to-llvm/CHANGELOG.md \
-            code/packages/rust/x86-simulator/CHANGELOG.md \
-            code/packages/rust/x86_64-backend/CHANGELOG.md \
             code/packages/rust/cobol-iir-compiler/CHANGELOG.md \
             code/packages/rust/dartmouth-basic-iir-compiler/CHANGELOG.md \
             code/packages/rust/brainfuck-iir-compiler/CHANGELOG.md \
@@ -403,6 +396,13 @@ jobs:
             code/packages/rust/perl-iir-compiler/CHANGELOG.md \
             code/packages/rust/javascript-iir-compiler/CHANGELOG.md \
             code/packages/rust/flow-matic-iir-compiler/CHANGELOG.md \
+            code/packages/rust/aarch64-backend/CHANGELOG.md \
+            code/packages/rust/gc-core-capi/CHANGELOG.md \
+            code/packages/rust/x86-64-gatelevel/CHANGELOG.md \
+            code/packages/rust/interpreter-ir/CHANGELOG.md \
+            code/packages/rust/iir-to-llvm/CHANGELOG.md \
+            code/packages/rust/x86-simulator/CHANGELOG.md \
+            code/packages/rust/x86_64-backend/CHANGELOG.md \
             code/packages/rust/aot-core/CHANGELOG.md \
             code/packages/rust/iir-to-jvm-class-file/CHANGELOG.md \
             code/packages/rust/iir-to-cil-bytecode/CHANGELOG.md \

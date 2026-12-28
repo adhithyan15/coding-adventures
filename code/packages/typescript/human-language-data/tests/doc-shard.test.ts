@@ -152,6 +152,9 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/programs/typescript/web-app-scaffold-generator/CHANGELOG.md": 4,
   // Sharded so concurrent TLS changes stop sharing one append point (#22149).
   "code/packages/rust/tls-platform/CHANGELOG.md": 4,
+  // Sharded with the LANG83 A3 host byte ops, which add an entry to each.
+  "code/packages/rust/aot-core/CHANGELOG.md": 7,
+  "code/packages/rust/riscv-backend/CHANGELOG.md": 5,
   // Three version sections; sharded before the #22843 change.
   "code/packages/rust/jit-loader-macos/CHANGELOG.md": 2,
   // A 0.1.0 and an Unreleased section each; sharded before the #23619 change.
@@ -159,6 +162,8 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/state-machine-tokenizer/CHANGELOG.md": 2,
   // One Unreleased section; sharded before the #23619 change.
   "code/packages/rust/html-tree-builder/CHANGELOG.md": 1,
+  "code/packages/rust/ge225-backend/CHANGELOG.md": 1,
+  "code/packages/rust/cir-to-compiler-ir/CHANGELOG.md": 0,
   "code/sites/landing-page/CHANGELOG.md": 5,
   "code/sites/blog/CHANGELOG.md": 5,
   "code/packages/go/storage-lsm-run-store/CHANGELOG.md": 4,
@@ -223,11 +228,6 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md": 8,
   // Four version sections, minus one, so a lost shard still fails.
   "code/programs/typescript/engram-electron/CHANGELOG.md": 3,
-  // Sharded with the LANG83 A3 host byte ops, which add an entry to each.
-  "code/packages/rust/aot-core/CHANGELOG.md": 7,
-  "code/packages/rust/riscv-backend/CHANGELOG.md": 5,
-  "code/packages/rust/ge225-backend/CHANGELOG.md": 1,
-  "code/packages/rust/cir-to-compiler-ir/CHANGELOG.md": 0,
   // Sharded with the LANG108 I/O cutover; each has only its own short history.
   "code/packages/rust/cobol-iir-compiler/CHANGELOG.md": 8,
   "code/packages/rust/ruby-iir-compiler/CHANGELOG.md": 9,
