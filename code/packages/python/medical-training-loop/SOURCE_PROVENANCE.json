@@ -1,0 +1,21 @@
+{
+  "format": "medical_training_loop_port_v1",
+  "scope": "new portable control flow, not a byte-identical or resume-compatible replacement of active frozen epochs",
+  "research_source_sha256": {
+    "pool-of-experts-improvement-v4/repair4_train.py": "e2e213e8331066b6eb144c3b1c078fad8b967af85c3fd754bf49d0a8e41d40f4",
+    "pool-of-experts-improvement-v4/retention.py": "25fd8aff213de0b2e0f28af9a70a6a6d417d2eaf54f7d5c3756dd77293d9b086",
+    "byte-reader-improvement-program-v1/standalone-uppercase-u1/train.py": "67076c740ce8584ab871816eb53834675efb68ce429e448311a4d8e90dfd1ab4"
+  },
+  "issues": [
+    23828,
+    23823,
+    23847,
+    23856
+  ],
+  "numerical_fixture": "see qualification/NUMERIC_FIXTURE.json; local harness not yet portable",
+  "remaining_application_boundaries": [
+    "complete atomic disk journal and exclusive launch/process identity checks",
+    "hash-checked full corpus/numerical adapters",
+    "full final TEST/raw-grounded/regression/bootstrap/paging/resource finisher"
+  ]
+}

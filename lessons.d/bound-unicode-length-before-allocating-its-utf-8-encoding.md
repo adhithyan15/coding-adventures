@@ -24,3 +24,10 @@ execution: source and expected diagnostic strings were encoded before their
 limits were checked. Review moved the codepoint preflight before encoding and
 added overlong ASCII, multibyte and surrogate controls. A fixed native fixture
 does not excuse an unbounded reusable admission helper.
+
+The SAFEX31 independent choice model repeated it in its text adapter. Source
+review caught encoding before text admission and a raw UnicodeEncodeError for
+surrogate text. The fix checks type and cheap character length first, maps
+encoding failures to its typed Refusal, then enforces exact byte length. Owned
+malformed/oversized and multibyte controls pass without changing any authored
+positive fixture. Offline conformance recipes need the same admission ordering.

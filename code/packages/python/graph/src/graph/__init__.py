@@ -12,11 +12,13 @@ Public API::
 """
 
 from graph.algorithms import (
+    MinimumSpanningForest,
     bfs,
     connected_components,
     dfs,
     has_cycle,
     is_connected,
+    minimum_spanning_forest,
     minimum_spanning_tree,
     shortest_path,
 )
@@ -27,6 +29,7 @@ __version__ = "0.1.0"
 __all__ = [
     "Graph",
     "GraphRepr",
+    "MinimumSpanningForest",
     "PropertyBag",
     "PropertyValue",
     "bfs",
@@ -35,5 +38,6 @@ __all__ = [
     "has_cycle",
     "is_connected",
     "minimum_spanning_tree",
+    "minimum_spanning_forest",
     "shortest_path",
 ]

@@ -1,0 +1,61 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "coding-adventures-sensor-gap-bench"
+version = "0.1.0"
+description = "Installed command for fixed native CPU sensor-gap comparisons"
+requires-python = ">=3.12"
+license = "MIT"
+readme = "README.md"
+dependencies = [
+    "coding-adventures-microbenchmark==0.1.0",
+    "coding-adventures-rank-statistics==0.1.0",
+    "coding-adventures-sensor-gap-baseline==0.1.0",
+    "coding-adventures-sensor-gap-comparison==0.1.0",
+    "coding-adventures-sensor-gap-task==0.1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "coding-adventures-test-bootstrap==0.5.0",
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "ruff>=0.4",
+]
+
+[project.scripts]
+sensor-gap-bench = "sensor_gap_bench.cli:main"
+
+[tool.uv.sources]
+coding-adventures-microbenchmark = { path = "../../../packages/python/microbenchmark", editable = true }
+coding-adventures-rank-statistics = { path = "../../../packages/python/rank-statistics", editable = true }
+coding-adventures-sensor-gap-baseline = { path = "../../../packages/python/sensor-gap-baseline", editable = true }
+coding-adventures-sensor-gap-comparison = { path = "../sensor-gap-comparison", editable = true }
+coding-adventures-sensor-gap-task = { path = "../../../packages/python/sensor-gap-task", editable = true }
+coding-adventures-test-bootstrap = { path = "../../../packages/python/test-bootstrap", editable = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sensor_gap_bench"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "UP", "B", "SIM", "ANN"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*.py" = ["ANN"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+branch = true
+source = ["src/sensor_gap_bench"]
+
+[tool.coverage.report]
+fail_under = 95
+show_missing = true

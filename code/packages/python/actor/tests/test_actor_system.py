@@ -530,6 +530,172 @@ class TestStopDrainsMailboxOnBehaviorStop:
         assert system.dead_letters[0].payload_text == "after_stop"
 
 
+class TestRoundRobinScheduling:
+    """D19 promises per-pass fairness while preserving actor-local FIFO."""
+
+    def test_pass_snapshot_defers_visited_and_created_actors(self) -> None:
+        observed: list[str] = []
+        system = ActorSystem()
+
+        def child(state: tuple[str, ...], message: Message) -> ActorResult:
+            observed.append(f"C:{message.payload_text}")
+            return ActorResult(state + (message.payload_text,))
+
+        def first(state: int, message: Message) -> ActorResult:
+            observed.append(f"A:{message.payload_text}")
+            if message.payload_text == "a0":
+                return ActorResult(
+                    state + 1,
+                    messages_to_send=[("B", Message.text("A", "from-A"))],
+                    actors_to_create=[ActorSpec("C", (), child)],
+                )
+            return ActorResult(state + 1)
+
+        def second(state: tuple[str, ...], message: Message) -> ActorResult:
+            observed.append(f"B:{message.payload_text}")
+            if message.payload_text == "b0":
+                return ActorResult(
+                    state + (message.payload_text,),
+                    messages_to_send=[
+                        ("A", Message.text("B", "from-B")),
+                        ("C", Message.text("B", "from-B")),
+                    ],
+                )
+            return ActorResult(state + (message.payload_text,))
+
+        system.create_actor("A", 0, first)
+        system.create_actor("B", (), second)
+        system.send("A", Message.text("seed", "a0"))
+        system.send("B", Message.text("seed", "b0"))
+
+        stats = system.run_until_idle()
+
+        assert observed == ["A:a0", "B:b0", "A:from-B", "B:from-A", "C:from-B"]
+        assert stats == {"messages_processed": 5, "actors_created": 1}
+        assert system._actors["A"].state == 2
+        assert system._actors["B"].state == ("b0", "from-A")
+        assert system._actors["C"].state == ("from-B",)
+
+    def test_self_sends_yield_to_ready_peer_in_both_orders_and_run_methods(
+        self,
+    ) -> None:
+        expected = {
+            ("A", "B"): [
+                "A:a0",
+                "B:b1",
+                "A:a1",
+                "B:b2",
+                "A:a2",
+                "A:a3",
+            ],
+            ("B", "A"): [
+                "B:b1",
+                "A:a0",
+                "B:b2",
+                "A:a1",
+                "A:a2",
+                "A:a3",
+            ],
+        }
+
+        for run_method in ("run_until_idle", "run_until_done"):
+            for order, expected_turns in expected.items():
+                observed: list[str] = []
+                system = ActorSystem()
+
+                def hot(
+                    state: int,
+                    message: Message,
+                    events: list[str] = observed,
+                ) -> ActorResult:
+                    events.append(f"A:{message.payload_text}")
+                    next_state = state + 1
+                    outgoing = (
+                        [("A", Message.text("A", f"a{next_state}"))]
+                        if next_state < 4
+                        else []
+                    )
+                    return ActorResult(next_state, messages_to_send=outgoing)
+
+                def cold(
+                    state: tuple[str, ...],
+                    message: Message,
+                    events: list[str] = observed,
+                ) -> ActorResult:
+                    events.append(f"B:{message.payload_text}")
+                    return ActorResult(state + (message.payload_text,))
+
+                for actor_id in order:
+                    if actor_id == "A":
+                        system.create_actor("A", 0, hot)
+                    else:
+                        system.create_actor("B", (), cold)
+                system.send("A", Message.text("seed", "a0"))
+                system.send("B", Message.text("seed", "b1"))
+                system.send("B", Message.text("seed", "b2"))
+
+                stats = getattr(system, run_method)()
+
+                assert observed == expected_turns, (run_method, order, observed)
+                assert stats == {"messages_processed": 6, "actors_created": 0}
+                assert system._actors["A"].state == 4
+                assert system._actors["B"].state == ("b1", "b2")
+                assert system.mailbox_size("A") == 0
+                assert system.mailbox_size("B") == 0
+
+    def test_creation_stop_dead_letters_and_stats_share_pass_semantics(self) -> None:
+        for run_method in ("run_until_idle", "run_until_done"):
+            system = ActorSystem()
+
+            def child_behavior(state: tuple[str, ...], message: Message) -> ActorResult:
+                return ActorResult(state + (message.payload_text,))
+
+            def spawner(state: int, message: Message) -> ActorResult:
+                return ActorResult(
+                    state + 1,
+                    actors_to_create=[ActorSpec("child", (), child_behavior)],
+                )
+
+            def notify(state: int, message: Message) -> ActorResult:
+                return ActorResult(
+                    state + 1,
+                    messages_to_send=[
+                        ("child", Message.text("B", "child-1")),
+                        ("child", Message.text("B", "child-2")),
+                        ("stopper", Message.text("B", "late")),
+                    ],
+                )
+
+            def stop_with_mailbox(
+                state: tuple[str, ...], message: Message
+            ) -> ActorResult:
+                return ActorResult(state + (message.payload_text,), stop=True)
+
+            system.create_actor("spawner", 0, spawner)
+            system.create_actor("notifier", 0, notify)
+            system.create_actor("stopper", (), stop_with_mailbox)
+            system.send("spawner", Message.text("seed", "spawn"))
+            system.send("notifier", Message.text("seed", "notify"))
+            system.send("stopper", Message.text("seed", "stop"))
+            system.send("stopper", Message.text("seed", "pending-1"))
+            system.send("stopper", Message.text("seed", "pending-2"))
+
+            stats = getattr(system, run_method)()
+
+            assert stats == {"messages_processed": 5, "actors_created": 1}
+            assert system._actors["spawner"].state == 1
+            assert system._actors["notifier"].state == 1
+            assert system._actors["child"].state == ("child-1", "child-2")
+            assert system.get_actor_status("stopper") == "stopped"
+            assert [message.payload_text for message in system.dead_letters] == [
+                "pending-1",
+                "pending-2",
+                "late",
+            ]
+            assert system.mailbox_size("child") == 0
+            assert system.mailbox_size("stopper") == 0
+
+
 def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
     def _body(_ctx: Ctx) -> HarnessVerdict:
         try:
@@ -557,6 +723,7 @@ _TEST_CLASSES = (
     TestActorSystemRepr,
     TestActorSystemActorIds,
     TestStopDrainsMailboxOnBehaviorStop,
+    TestRoundRobinScheduling,
 )
 
 
