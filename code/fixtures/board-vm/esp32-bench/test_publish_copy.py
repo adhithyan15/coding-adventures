@@ -11,6 +11,7 @@ output file, plus the logs and records a real run has.
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -174,6 +175,98 @@ class PublishCopyTests(unittest.TestCase):
         text = (self.publish(run) / "PROVENANCE.md").read_text()
         self.assertEqual(text.count("REDACTED"), len(lines), text)
         self.assertNotIn("FAKESER", text)
+
+    def test_spellings_from_the_third_review_are_replaced(self):
+        lines = [
+            "ID_SERIAL_SHORT=FAKESER010",
+            "{'serial_number': 'FAKESER011'}",
+            "{'mac': '0200aa000009'}",
+            "usb_sn=FAKESER012",
+            "USB_SER=FAKESER013",
+            "serial-number: FAKESER014",
+            "unique-id: 0011223344556677",
+            "mac-address: 02-00-aa-00-00-0a",
+            '{\\"serial\\": \\"FAKESER015\\"}',
+            "serial number FAKESER016",
+            "mac=0200.aa00.000b",
+        ]
+        run = make_run(
+            self.root, extra_files={"PROVENANCE.md": "\n".join(lines) + "\n"}
+        )
+        text = (self.publish(run) / "PROVENANCE.md").read_text()
+        self.assertEqual(text.count("REDACTED"), len(lines), text)
+        for gone in ("FAKESER", "0011223344556677", "aa00", "aa-00", "aa0000"):
+            self.assertNotIn(gone, text)
+
+    def test_grouped_values_are_replaced_whole(self):
+        lines = [
+            "uid=0123abcd-cafef00d-0badc0de-feedface",
+            "uid: 0123abcd cafef00d 0badc0de feedface",
+            "serial=FAKESER017.TAIL9999",
+        ]
+        run = make_run(
+            self.root, extra_files={"PROVENANCE.md": "\n".join(lines) + "\n"}
+        )
+        text = (self.publish(run) / "PROVENANCE.md").read_text()
+        self.assertEqual(text, "uid=REDACTED\nuid: REDACTED\nserial=REDACTED\n")
+
+    def test_a_value_glued_to_redacted_stops_the_copy(self):
+        for line in (
+            "x=REDACTED-cafef00d",
+            "note REDACTED.TAIL9999",
+            "id REDACTED cafef00d",
+        ):
+            run = make_run(self.root, extra_files={"PROVENANCE.md": line + "\n"})
+            with self.assertRaises(SystemExit, msg=line):
+                self.publish(run)
+            shutil.rmtree(run)
+
+    def test_a_dotted_mac_stops_the_copy(self):
+        run = make_run(
+            self.root, extra_files={"PROVENANCE.md": "station 0200.aa00.000c\n"}
+        )
+        with self.assertRaises(SystemExit):
+            self.publish(run)
+
+    def test_the_bare_serial_of_a_usbmodem_port_is_replaced(self):
+        # macOS appends an interface digit to the USB serial in the port name.
+        run = make_run(
+            self.root,
+            extra_files={
+                "PROVENANCE.md": "bridge FAKEPORT00002\n",
+                "extra.log": "port /dev/cu.usbmodemFAKEPORT000021\n",
+            },
+        )
+        self.assertEqual(
+            (self.publish(run) / "PROVENANCE.md").read_text(), "bridge REDACTED\n"
+        )
+
+    def test_a_windows_home_path_stops_the_copy(self):
+        run = make_run(
+            self.root, extra_files={"PROVENANCE.md": "C:\\Users\\someone\\bench\n"}
+        )
+        with self.assertRaises(SystemExit):
+            self.publish(run)
+
+    def test_a_json_escaped_computer_name_is_replaced(self):
+        name = "Someone\u2019s Bench Mac"
+        run = make_run(
+            self.root,
+            extra_files={"summary.json": '{"host": "Someone\\u2019s Bench Mac"}'},
+        )
+        dest = self.root / "copy"
+        publish_copy.make_copy(run, dest, HOME, HOST, (name,))
+        self.assertEqual((dest / "summary.json").read_text(), '{"host": "LOCAL"}')
+
+    def test_a_failed_copy_leaves_no_staging_directory(self):
+        run = make_run(
+            self.root, extra_files={"PROVENANCE.md": "station 0a:1b:2c:3d:4e:5f\n"}
+        )
+        with self.assertRaises(SystemExit):
+            self.publish(run)
+        self.assertEqual(
+            [p.name for p in self.root.iterdir() if p.name.startswith(".publish")], []
+        )
 
     def test_an_email_address_stops_the_copy(self):
         run = make_run(

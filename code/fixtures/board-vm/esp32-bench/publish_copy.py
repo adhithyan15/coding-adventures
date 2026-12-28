@@ -55,12 +55,14 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import json
 import os
 import re
 import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -94,36 +96,80 @@ def published(rel: Path) -> bool:
 # --- Step 2: harvest --------------------------------------------------------
 
 HEX_PAIR = rb"[0-9A-Fa-f]{2}"
-MAC_VALUE = rb"(" + HEX_PAIR + rb"(?:[:-]?" + HEX_PAIR + rb"){5})(?![0-9A-Fa-f])"
+HEX4 = rb"[0-9A-Fa-f]{4}"
+# A MAC: six hex pairs with ":" or "-" or nothing between them, or Cisco's
+# three dotted groups of four.
+MAC_VALUE = (
+    rb"((?:"
+    + HEX_PAIR
+    + rb"(?:[:-]?"
+    + HEX_PAIR
+    + rb"){5}|"
+    + HEX4
+    + rb"\."
+    + HEX4
+    + rb"\."
+    + HEX4
+    + rb"))(?![0-9A-Fa-f])"
+)
 # Field names that carry an identifier. Shared by the harvest (which needs
 # a value after them) and the shape check (which refuses any value after
-# them that is not REDACTED). Not anchored at the start, so prefixed names
-# (wifi_mac, ra4m1_uid) match too. chip_id is deliberately absent: on these
-# boards it names the chip model, not the unit.
-MAC_NAME = rb"mac(?:[ _]?addr(?:ess)?)?"
-ID_NAME = rb"(?:uid|unique[ _]?id|flash[ _]?id)"
-SERIAL_NAME = rb"(?:serial(?:#|[ _]?(?:number|no))?|\bSN|\bSER)"
-SEP = rb"\"?\s*[=:]\s*\"?"
+# them that is not exactly REDACTED). Not anchored at the start, so prefixed
+# names (wifi_mac, ra4m1_uid, usb_sn) match too, and " ", "_" or "-" may
+# join their words. chip_id is deliberately absent: on these boards it names
+# the chip model, not the unit.
+J = rb"[ _-]?"
+NOT_ALNUM_BEFORE = rb"(?<![A-Za-z0-9])"
+MAC_NAME = rb"mac(?:" + J + rb"addr(?:ess)?)?"
+ID_NAME = rb"(?:uid|unique" + J + rb"id|flash" + J + rb"id)"
+SERIAL_NAME = (
+    rb"(?:serial(?:#|"
+    + J
+    + rb"(?:number|no|short))?|_SN|"
+    + NOT_ALNUM_BEFORE
+    + rb"SN|_SER|"
+    + NOT_ALNUM_BEFORE
+    + rb"SER)"
+)
+# Between a name and its value: "=" or ":", with optional quotes (single,
+# double, or JSON-escaped) on either side.
+QUOTE = rb"""(?:\\?["'])?"""
+SEP = QUOTE + rb"\s*[=:]\s*" + QUOTE
+# A whole value, internal separators included, so "uid=ab12-cd34-ef56" is
+# replaced whole and not only up to the first "-".
+ID_VALUE = rb"([0-9A-Fa-f]{8,}(?:[-.: ][0-9A-Fa-f]{4,})*)"
+SERIAL_VALUE = rb"([0-9A-Za-z](?:[0-9A-Za-z._:-]*[0-9A-Za-z])?)"
 
 HARVEST = [
-    # mac=…, MAC: …, "mac": "…", wifi_mac=…, MAC address: …
+    # mac=…, MAC: …, "mac": "…", 'mac': '…', wifi_mac=…, MAC address: …
     ("mac", re.compile(rb"(?i)" + MAC_NAME + SEP + MAC_VALUE)),
-    # uid=…, "uid": "…", ra4m1_uid=…, unique_id: …, flash_id=…
-    ("id", re.compile(rb"(?i)" + ID_NAME + SEP + rb"([0-9A-Fa-f]{8,})")),
-    # OpenOCD "Serial# = …"; "Serial Number: …"; serial=…; SN=…; SER=…
-    ("id", re.compile(rb"(?i)" + SERIAL_NAME + SEP + rb"([0-9A-Za-z_-]{6,})")),
+    # uid=…, ra4m1_uid=…, unique-id: …, flash_id=…
+    ("id", re.compile(rb"(?i)" + ID_NAME + SEP + ID_VALUE)),
+    # OpenOCD "Serial# = …"; serial_number=…; ID_SERIAL_SHORT=…; SN=…; SER=…
+    ("id", re.compile(rb"(?i)" + SERIAL_NAME + SEP + SERIAL_VALUE)),
+    # "serial number X", with no "=" or ":", when X holds a digit
+    (
+        "id",
+        re.compile(
+            rb"(?i)serial" + J + rb"(?:number|no)\s+((?=\S*\d)[0-9A-Za-z._:-]{4,})"
+        ),
+    ),
     # lsusb -v: "iSerial    3 …"
     ("id", re.compile(rb"(?i)iSerial\s+\d+\s+([0-9A-Za-z_-]{4,})")),
-    # macOS port names carry the USB serial
-    ("id", re.compile(rb"(?i)(?:usbmodem|usbserial-|wchusbserial)([0-9A-Za-z]{6,})")),
+    # macOS port names carry the USB serial (usbmodem adds an interface
+    # digit, which harvest() also strips)
+    ("port", re.compile(rb"(?i)(?:usbmodem|usbserial-|wchusbserial)([0-9A-Za-z]{6,})")),
     # Linux stable names carry vendor, product and serial
     ("id", re.compile(rb"/dev/serial/by-id/(\S+)")),
 ]
+# Values shorter than this are not harvested: too likely to be ordinary
+# data, and replacing them would change the measurements.
+MIN_VALUE = 6
 
 
 def norm(value: bytes) -> bytes:
     """Lower case, no separators: how values are compared."""
-    return re.sub(rb"[:\-_\s]", b"", value.lower())
+    return re.sub(rb"[:.\-_\s]", b"", value.lower())
 
 
 def harvest(run: Path) -> tuple[set[bytes], set[bytes]]:
@@ -137,11 +183,16 @@ def harvest(run: Path) -> tuple[set[bytes], set[bytes]]:
         for kind, pattern in HARVEST:
             for m in pattern.finditer(data):
                 value = m.group(1)
-                if value.upper() == REDACTED:
+                if value.upper().startswith(REDACTED):
                     continue
-                (macs if kind == "mac" else ids).add(
-                    norm(value) if kind == "mac" else value
-                )
+                if kind == "mac":
+                    macs.add(norm(value))
+                    continue
+                if len(value) >= MIN_VALUE:
+                    ids.add(value)
+                # usbmodem<serial><interface digit>: the bare serial too.
+                if kind == "port" and len(value) - 1 >= MIN_VALUE:
+                    ids.add(value[:-1])
     return macs, ids
 
 
@@ -153,7 +204,7 @@ def variants(macs: set[bytes], ids: set[bytes]) -> list[re.Pattern]:
     out = []
     for mac in macs:
         pairs = [re.escape(mac[i : i + 2]) for i in range(0, 12, 2)]
-        out.append(re.compile(b"(?i)" + rb"[:-]?".join(pairs)))
+        out.append(re.compile(b"(?i)" + rb"[:.-]?".join(pairs)))
     for value in sorted(ids, key=len, reverse=True):
         out.append(re.compile(b"(?i)" + re.escape(value)))
     return out
@@ -221,6 +272,10 @@ def reseal(data: bytes, redact) -> tuple[bytes, int]:
 
 # --- Step 5: check ----------------------------------------------------------
 
+# A value that is anything but REDACTED standing alone: any value at all, or
+# REDACTED with more of a value attached ("REDACTED-cafe", "REDACTED.TAIL").
+NOT_EXACTLY_REDACTED = rb"(?!REDACTED(?![-.:_]?[0-9A-Za-z]))[0-9A-Za-z]"
+
 SHAPES = [
     (
         "a MAC address",
@@ -239,10 +294,32 @@ SHAPES = [
             + SERIAL_NAME
             + rb")"
             + SEP
-            + rb"(?!REDACTED)[0-9A-Za-z]"
+            + NOT_EXACTLY_REDACTED
         ),
     ),
-    ("a USB serial descriptor", re.compile(rb"(?i)iSerial\s+\d+\s+(?!REDACTED)\S")),
+    (
+        "a serial number",
+        re.compile(
+            rb"(?i)serial" + J + rb"(?:number|no)\s+(?=\S*\d)" + NOT_EXACTLY_REDACTED
+        ),
+    ),
+    (
+        "a USB serial descriptor",
+        re.compile(rb"(?i)iSerial\s+\d+\s+" + NOT_EXACTLY_REDACTED),
+    ),
+    (
+        "a dotted MAC address",
+        re.compile(
+            rb"(?i)(?<![0-9a-f.])[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}(?![0-9a-f])"
+        ),
+    ),
+    (
+        "a value glued to REDACTED",
+        # Attached ("REDACTED-cafe"), or a space and a hex group that looks
+        # like the rest of a grouped ID ("REDACTED cafef00d"); a space and a
+        # word ("mac=REDACTED uid=...") is ordinary.
+        re.compile(rb"(?i)REDACTED(?:[-.:_]?[0-9A-Za-z]| [0-9A-Fa-f]{8})"),
+    ),
     (
         "an email address",
         re.compile(
@@ -255,7 +332,7 @@ SHAPES = [
             rb"(?i)usbmodem|usbserial|wchusbserial|/dev/serial/|/dev/cu\.|/dev/tty"
         ),
     ),
-    ("a home path", re.compile(rb"/Users/|/home/|C:\\\\Users\\\\", re.IGNORECASE)),
+    ("a home path", re.compile(rb"(?i)/Users/|/home/|[A-Z]:\\{1,2}Users\\{1,2}")),
 ]
 
 
@@ -330,7 +407,11 @@ def make_copy(
                 f"local name {name!r} is too short to redact safely; "
                 "pass --user or --also explicitly"
             )
-    names = [(host.encode(), b"HOST")] + [(n.encode(), b"LOCAL") for n in also]
+    names = []
+    for name, label in [(host, b"HOST")] + [(n, b"LOCAL") for n in also]:
+        # As written, and as JSON writes it ("Someone\u2019s Mac").
+        for form in {name, json.dumps(name)[1:-1]}:
+            names.append((form.encode(), label))
     if run.is_symlink() or not (run / "meta.json").is_file():
         raise SystemExit(f"{run}: not a run directory (no meta.json)")
     if dest.exists() or dest.is_symlink():
@@ -343,7 +424,12 @@ def make_copy(
     macs, ids = harvest(run)
     redact = redactor(variants(macs, ids), home.encode(), names)
 
-    dest.mkdir(parents=True)
+    # Build in a hidden staging directory beside dest and rename it into
+    # place only after every check has passed: a copy interrupted half-way
+    # (a signal, a full disk) never looks like a finished one.
+    final = dest
+    final.parent.mkdir(parents=True, exist_ok=True)
+    dest = Path(tempfile.mkdtemp(prefix=".publish-incomplete-", dir=final.parent))
     try:
         report, collect_files = [], []
         for path in sorted(run.rglob("*")):
@@ -409,8 +495,19 @@ def make_copy(
             if path.is_file():
                 for what in leaks(path.read_bytes(), macs, ids, home.encode(), names):
                     raise SystemExit(f"{rel}: contains {what}")
+        if final.exists() or final.is_symlink():
+            raise SystemExit(f"{final} appeared while copying; refusing to replace it")
+        os.rename(dest, final)
     except BaseException:
-        shutil.rmtree(dest, ignore_errors=True)
+        try:
+            shutil.rmtree(dest)
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            raise SystemExit(
+                f"the copy failed, and its staging directory {dest} could not be "
+                f"removed ({error}); delete it by hand"
+            ) from error
         raise
     return len(collect_files)
 
@@ -428,8 +525,12 @@ def macos_names() -> list[str]:
             text=True,
             check=False,
         )
-        if result.returncode == 0 and result.stdout.strip():
-            names.append(result.stdout.strip())
+        if result.returncode != 0 or not result.stdout.strip():
+            raise SystemExit(
+                f"scutil could not read the {key}; pass the Mac's names with "
+                "--also so they can be removed"
+            )
+        names.append(result.stdout.strip())
     return names
 
 
@@ -444,12 +545,13 @@ def main() -> int:
         "--also",
         action="append",
         default=None,
-        help="another local name to remove (default: macOS ComputerName and "
-        "LocalHostName)",
+        help="another local name to remove, on top of the user name and (on "
+        "macOS) the ComputerName and LocalHostName",
     )
     a = ap.parse_args()
-    also = [a.user] + (a.also if a.also is not None else macos_names())
-    also = tuple(dict.fromkeys(n for n in also if n and n.lower() != a.host.lower()))
+    also = [a.user] + macos_names() + (a.also or [])
+    # An empty or short name is kept here so make_copy refuses it.
+    also = tuple(dict.fromkeys(n for n in also if n.lower() != a.host.lower()))
     n = make_copy(a.run, a.dest, a.home, a.host, also)
     print(f"wrote {a.dest} ({n} board output files checked)")
     return 0
