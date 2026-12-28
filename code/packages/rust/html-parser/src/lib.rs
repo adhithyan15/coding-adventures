@@ -4280,7 +4280,15 @@ impl BrowserDocument {
         let labels = LabelIndex::new(body_children, &budget);
         let id_texts = IdTextIndex::new(body_children, &budget);
         let body_index = BodyIndex::new(body_children, &budget);
-        collect_browser_facts(body_children, &mut summary, &labels, &id_texts, &body_index);
+        let mut form_fieldsets = Vec::new();
+        collect_browser_facts(
+            body_children,
+            &mut summary,
+            &mut form_fieldsets,
+            &labels,
+            &id_texts,
+            &body_index,
+        );
         summary.script_execution_descriptors =
             browser_script_execution_descriptors(&summary.scripts);
         summary.script_storage_access_descriptors =
@@ -4332,9 +4340,9 @@ impl BrowserDocument {
         summary.context_menu_interaction_descriptors =
             browser_context_menu_interaction_descriptors(&summary);
         summary.form_control_descriptors =
-            browser_form_control_descriptors(&summary.forms, &budget);
+            browser_form_control_descriptors(&summary.forms, &form_fieldsets, &budget);
         summary.form_association_descriptors =
-            browser_form_association_descriptors(&summary.forms, &budget);
+            browser_form_association_descriptors(&summary.forms, &form_fieldsets, &budget);
         summary.form_autofill_descriptors = browser_form_autofill_descriptors(&summary.forms);
         summary.form_submission_descriptors = browser_form_submission_descriptors(&summary.forms);
         summary.form_reset_descriptors = browser_form_reset_descriptors(&summary.forms);
@@ -15163,6 +15171,7 @@ fn is_void_element(name: &str) -> bool {
 fn collect_browser_facts(
     nodes: &[Node],
     summary: &mut BrowserDocument,
+    form_fieldsets: &mut Vec<ControlFieldsets>,
     labels: &LabelIndex<'_>,
     id_texts: &IdTextIndex<'_>,
     body: &BodyIndex<'_>,
@@ -15178,6 +15187,7 @@ fn collect_browser_facts(
                     element,
                     pending_picture_sources,
                     summary,
+                    form_fieldsets,
                     labels,
                     id_texts,
                     body,
@@ -15199,6 +15209,7 @@ fn collect_element_browser_facts(
     element: &Element,
     pending_picture_sources: &mut Vec<BrowserImageSource>,
     summary: &mut BrowserDocument,
+    form_fieldsets: &mut Vec<ControlFieldsets>,
     labels: &LabelIndex<'_>,
     id_texts: &IdTextIndex<'_>,
     body: &BodyIndex<'_>,
@@ -15349,7 +15360,7 @@ fn collect_element_browser_facts(
             .stylesheets
             .push(browser_style_element(element, summary.base_href.as_deref())),
         "form" => {
-            let form = browser_form(
+            let (form, around) = browser_form(
                 body,
                 element,
                 labels,
@@ -15361,6 +15372,7 @@ fn collect_element_browser_facts(
                 .form_policy_descriptors
                 .push(browser_form_policy_descriptor(&form));
             summary.forms.push(form);
+            form_fieldsets.push(around);
         }
         "table" => {
             let table_index = summary.tables.len() + 1;
@@ -26532,8 +26544,11 @@ fn browser_render_display(role: &str) -> &'static str {
 struct FormMembers<'d> {
     /// Each control, the text of the `<label>` around it, and whether a
     /// disabled `<fieldset>` disables it.
-    controls: Vec<(&'d Element, Option<Rc<str>>, bool)>,
-    fieldsets: Vec<(&'d Element, bool)>,
+    /// Each control with its wrapping label's text, whether an ancestor
+    /// disables it, and the fieldsets around it.
+    controls: Vec<(&'d Element, Option<Rc<str>>, bool, FieldsetAncestors)>,
+    /// Each fieldset, whether disabled, and whether another is around it.
+    fieldsets: Vec<(&'d Element, bool, bool)>,
     measurements: Vec<(&'d Element, Option<Rc<str>>)>,
     objects: Vec<&'d Element>,
     /// Each `<label>` with text that labels something here.
@@ -26558,12 +26573,33 @@ struct BodyIndex<'d> {
     no_members: FormMembers<'d>,
 }
 
+/// The fieldsets around an element, innermost first. Elements under the same
+/// fieldsets share one chain.
+type FieldsetAncestors = Option<Rc<FieldsetChain>>;
+
+struct FieldsetChain {
+    /// The form that lists this fieldset, and where in its list.
+    form: *const Element,
+    position: usize,
+    /// How many links the chain has from here outwards.
+    length: usize,
+    outer: FieldsetAncestors,
+}
+
+/// The fieldsets around each control of one form, in the order of its
+/// controls.
+struct ControlFieldsets {
+    form: *const Element,
+    controls: Vec<FieldsetAncestors>,
+}
+
 /// What an element's ancestors mean for form association.
 #[derive(Clone, Default)]
 struct FormContext {
     form: Option<*const Element>,
     label_text: Option<Rc<str>>,
     disabled: bool,
+    fieldsets: FieldsetAncestors,
 }
 
 /// A `<label>` waiting for every control to have found its form.
@@ -26675,16 +26711,21 @@ impl<'d> BodyIndex<'d> {
                         element,
                         context.label_text.clone(),
                         context.disabled,
+                        context.fieldsets.clone(),
                     ));
                 }
             }
+            let mut fieldsets = context.fieldsets.clone();
             if element.name == "fieldset" {
                 if let Some(owner) = self.form_of(element, context.form) {
-                    self.forms
-                        .entry(owner)
-                        .or_default()
-                        .fieldsets
-                        .push((element, context.disabled));
+                    let listed = &mut self.forms.entry(owner).or_default().fieldsets;
+                    fieldsets = Some(Rc::new(FieldsetChain {
+                        form: owner,
+                        position: listed.len(),
+                        length: context.fieldsets.as_ref().map_or(0, |chain| chain.length) + 1,
+                        outer: context.fieldsets.clone(),
+                    }));
+                    listed.push((element, context.disabled, context.fieldsets.is_some()));
                 }
             }
             if element.name == "object" {
@@ -26722,6 +26763,7 @@ impl<'d> BodyIndex<'d> {
                         form,
                         label_text: label_text.clone(),
                         disabled: context.disabled || (disables && !in_first_legend),
+                        fieldsets: fieldsets.clone(),
                     },
                 ));
             }
@@ -26792,7 +26834,7 @@ fn browser_form(
     id_texts: &IdTextIndex<'_>,
     base_href: Option<&str>,
     base_target: Option<&str>,
-) -> BrowserForm {
+) -> (BrowserForm, ControlFieldsets) {
     let action = element.attribute("action").map(ToOwned::to_owned);
     let resolved_action = action
         .as_deref()
@@ -26819,7 +26861,11 @@ fn browser_form(
         |total: usize, attribute| total.saturating_add(attribute.value.len()),
     );
     let mut controls = Vec::new();
-    for &(control, ref label_text, disabled) in &members.controls {
+    let mut around = ControlFieldsets {
+        form: element as *const Element,
+        controls: Vec::new(),
+    };
+    for &(control, ref label_text, disabled, ref fieldsets) in &members.controls {
         if !body.budget.copy(form_bytes) {
             break;
         }
@@ -26832,12 +26878,21 @@ fn browser_form(
             disabled,
             body,
         ));
+        around.controls.push(fieldsets.clone());
     }
     let fieldsets = members
         .fieldsets
         .iter()
-        .map(|&(fieldset, disabled)| {
-            browser_form_fieldset(fieldset, element.attribute("id"), disabled)
+        .map(|&(fieldset, disabled, nested)| {
+            let mut record = browser_form_fieldset(fieldset, element.attribute("id"), disabled);
+            // A nested fieldset lists controls that the one around it lists
+            // too, so what it repeats is charged.
+            let repeated = record.control_ids.iter().chain(&record.control_names);
+            if nested && !body.budget.copy(projection::strings_cost(repeated)) {
+                record.control_ids = Vec::new();
+                record.control_names = Vec::new();
+            }
+            record
         })
         .collect();
     let measurements: Vec<_> = members
@@ -26893,7 +26948,7 @@ fn browser_form(
         base_target,
         novalidate,
     );
-    BrowserForm {
+    let form = BrowserForm {
         id: element.attribute("id").map(ToOwned::to_owned),
         action,
         resolved_action,
@@ -26937,7 +26992,8 @@ fn browser_form(
         image_controls,
         controls,
         submitters,
-    }
+    };
+    (form, around)
 }
 
 fn browser_form_policy_descriptor(form: &BrowserForm) -> BrowserFormPolicyDescriptor {
@@ -26990,27 +27046,27 @@ fn browser_form_policy_submitter_descriptor(
 
 fn browser_form_control_descriptors(
     forms: &[BrowserForm],
+    form_fieldsets: &[ControlFieldsets],
     budget: &ProjectionBudget,
 ) -> Vec<BrowserFormControlDescriptor> {
     let mut descriptors = Vec::new();
-    for form in forms {
-        let relations = FormRelations::new(form);
-        descriptors.extend(
-            form.controls
-                .iter()
-                .map(|control| browser_form_control_descriptor(&relations, control, budget)),
-        );
+    for (form, around) in forms.iter().zip(form_fieldsets) {
+        let relations = FormRelations::new(form, around);
+        descriptors.extend(form.controls.iter().enumerate().map(|(index, control)| {
+            browser_form_control_descriptor(&relations, index, control, budget)
+        }));
     }
     descriptors
 }
 
 fn browser_form_control_descriptor(
     relations: &FormRelations<'_>,
+    index: usize,
     control: &BrowserFormControl,
     budget: &ProjectionBudget,
 ) -> BrowserFormControlDescriptor {
     let form = relations.form;
-    let (fieldset_ids, fieldset_legends) = relations.fieldsets(control, budget);
+    let (fieldset_ids, fieldset_legends) = relations.fieldsets(index, budget);
     let control_block_reasons = browser_form_control_block_reasons(control);
 
     BrowserFormControlDescriptor {
@@ -27118,27 +27174,27 @@ fn browser_form_control_descriptor_element(control: &BrowserFormControl) -> Stri
 
 fn browser_form_association_descriptors(
     forms: &[BrowserForm],
+    form_fieldsets: &[ControlFieldsets],
     budget: &ProjectionBudget,
 ) -> Vec<BrowserFormAssociationDescriptor> {
     let mut descriptors = Vec::new();
-    for form in forms {
-        let relations = FormRelations::new(form);
-        descriptors.extend(
-            form.controls
-                .iter()
-                .map(|control| browser_form_association_descriptor(&relations, control, budget)),
-        );
+    for (form, around) in forms.iter().zip(form_fieldsets) {
+        let relations = FormRelations::new(form, around);
+        descriptors.extend(form.controls.iter().enumerate().map(|(index, control)| {
+            browser_form_association_descriptor(&relations, index, control, budget)
+        }));
     }
     descriptors
 }
 
 fn browser_form_association_descriptor(
     relations: &FormRelations<'_>,
+    index: usize,
     control: &BrowserFormControl,
     budget: &ProjectionBudget,
 ) -> BrowserFormAssociationDescriptor {
     let form = relations.form;
-    let (fieldset_ids, fieldset_legends) = relations.fieldsets(control, budget);
+    let (fieldset_ids, fieldset_legends) = relations.fieldsets(index, budget);
     let datalist_option_count = control
         .list
         .as_deref()
@@ -27228,9 +27284,8 @@ fn browser_form_association_explicit_owner(
 struct FormRelations<'f> {
     form: &'f BrowserForm,
     control_ids: HashMap<&'f str, &'f BrowserFormControl>,
-    /// Positions in `form.fieldsets`, by the control id or name they list.
-    fieldsets_by_id: HashMap<&'f str, Vec<usize>>,
-    fieldsets_by_name: HashMap<&'f str, Vec<usize>>,
+    /// The fieldsets around each control.
+    around: &'f ControlFieldsets,
     option_counts: HashMap<&'f str, usize>,
     /// Positions in `form.outputs`, by the control id or name they compute from.
     outputs_by_id: HashMap<&'f str, Vec<usize>>,
@@ -27269,18 +27324,12 @@ fn positions_for(
 }
 
 impl<'f> FormRelations<'f> {
-    fn new(form: &'f BrowserForm) -> Self {
+    fn new(form: &'f BrowserForm, around: &'f ControlFieldsets) -> Self {
         let mut control_ids = HashMap::new();
         for control in &form.controls {
             if let Some(id) = control.id.as_deref() {
                 control_ids.entry(id).or_insert(control);
             }
-        }
-        let mut fieldsets_by_id = HashMap::new();
-        let mut fieldsets_by_name = HashMap::new();
-        for (position, fieldset) in form.fieldsets.iter().enumerate() {
-            index_positions(&mut fieldsets_by_id, &fieldset.control_ids, position);
-            index_positions(&mut fieldsets_by_name, &fieldset.control_names, position);
         }
         let mut option_counts = HashMap::new();
         for datalist in &form.datalists {
@@ -27297,26 +27346,33 @@ impl<'f> FormRelations<'f> {
         Self {
             form,
             control_ids,
-            fieldsets_by_id,
-            fieldsets_by_name,
+            around,
             option_counts,
             outputs_by_id,
             outputs_by_name,
         }
     }
 
-    /// The ids and legends of the fieldsets that hold `control`. Each control
-    /// repeats them, so they are copied only within the budget.
-    fn fieldsets(
-        &self,
-        control: &BrowserFormControl,
-        budget: &ProjectionBudget,
-    ) -> (Vec<String>, Vec<String>) {
-        let fieldsets: Vec<&BrowserFormFieldset> =
-            positions_for(&self.fieldsets_by_id, &self.fieldsets_by_name, control)
-                .into_iter()
-                .map(|position| &self.form.fieldsets[position])
-                .collect();
+    /// The ids and legends of the fieldsets around the control at `index`,
+    /// outermost first. Membership is by ancestry, as for a fieldset's
+    /// `elements`, not by the control's id or name. Each control repeats
+    /// them, so they are copied only within the budget.
+    fn fieldsets(&self, index: usize, budget: &ProjectionBudget) -> (Vec<String>, Vec<String>) {
+        let mut link = self.around.controls.get(index).and_then(Option::as_deref);
+        // The walk and both lists are as long as the chain, so they are paid
+        // for before the walk is made.
+        let length = link.map_or(0, |chain| chain.length);
+        if !budget.copy(length.saturating_mul(2 * std::mem::size_of::<String>())) {
+            return Default::default();
+        }
+        let mut fieldsets: Vec<&BrowserFormFieldset> = Vec::new();
+        while let Some(chain) = link {
+            if std::ptr::eq(chain.form, self.around.form) {
+                fieldsets.extend(self.form.fieldsets.get(chain.position));
+            }
+            link = chain.outer.as_deref();
+        }
+        fieldsets.reverse();
         let ids = fieldsets.iter().filter_map(|fieldset| fieldset.id.as_ref());
         let legends = fieldsets
             .iter()

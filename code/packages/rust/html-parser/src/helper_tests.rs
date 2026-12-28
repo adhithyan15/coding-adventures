@@ -575,6 +575,13 @@ fn handlers_on_the_document_itself_are_described_once_per_interaction() {
     assert!(!facts.fullscreen_interaction_descriptors.is_empty());
 }
 
+fn no_fieldsets() -> ControlFieldsets {
+    ControlFieldsets {
+        form: std::ptr::null(),
+        controls: Vec::new(),
+    }
+}
+
 #[test]
 fn a_projection_past_its_budget_leaves_out_wrapping_and_output_text() {
     let budget = ProjectionBudget::new(0);
@@ -589,7 +596,8 @@ fn a_projection_past_its_budget_leaves_out_wrapping_and_output_text() {
     let form = facts("<form><input id=a name=a><output for=a></output></form>")
         .forms
         .remove(0);
-    let mut relations = FormRelations::new(&form);
+    let around = no_fieldsets();
+    let mut relations = FormRelations::new(&form, &around);
     let budget = ProjectionBudget::new(0);
     // Enough outputs naming one control that listing them is past the free
     // allowance.
@@ -613,7 +621,8 @@ fn a_datalist_without_an_id_counts_for_no_control() {
     let mut datalists = form.datalists.clone();
     datalists[0].id = None;
     form.datalists = datalists;
-    assert!(FormRelations::new(&form).option_counts.is_empty());
+    let around = no_fieldsets();
+    assert!(FormRelations::new(&form, &around).option_counts.is_empty());
 }
 
 #[test]
