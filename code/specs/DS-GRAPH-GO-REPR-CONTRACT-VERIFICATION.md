@@ -59,3 +59,11 @@ constructor-specific model evidence.
 Independent correctness and CI-S19 security review passed for the staged
 source and verification evidence; the finishing commit identifies the final
 reviewed tree.
+
+## Subsequent concurrent extension
+
+The additive `NewConcurrentGraphChecked` restack delegates to this checked
+constructor and preserves its fixed, non-echoing error. Its parallel
+write/snapshot, external consumer and full-gate evidence is recorded in the
+[concurrent verification receipt](DS-GRAPH-GO-CONCURRENT-REPR-VERIFICATION.md).
+The local-gate counts above describe the ordinary checked constructor item.

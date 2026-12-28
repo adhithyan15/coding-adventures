@@ -30,6 +30,11 @@ and the fixed `ErrInvalidGraphRepr` error without echoing the input. This
 additive constructor does not change either legacy API. See the
 [representation contract](../../../specs/DS-GRAPH-GO-REPR-CONTRACT.md).
 
+`NewConcurrentGraphChecked(repr)` applies the same accepted values and
+`ErrInvalidGraphRepr` outcome to a synchronized graph. It delegates to
+`NewChecked` before wrapping the graph, so invalid input creates no usable
+handle. The legacy concurrent constructor still has its documented fallback.
+
 `Edges` returns canonical `(min endpoint, max endpoint)` pairs for finite
 weights in both representations, even if matrix nodes were inserted in reverse
 lexical order. Its output sorts by weight and then endpoint labels. A
