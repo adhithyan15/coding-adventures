@@ -33,7 +33,11 @@ out=$(cd "$out" && pwd)
 # pointed at a source tree by mistake, it refuses instead of deleting src/.
 marker="$out/.bvm-bench-build"
 if [[ ! -e "$marker" ]]; then
-    if [[ -n "$(ls -A "$out")" ]]; then
+    # Assigned on its own line so that set -e stops the script when ls
+    # fails (an unreadable directory): inside [[ ]] a failed substitution
+    # is just empty, and the directory would pass as empty.
+    contents=$(ls -A "$out")
+    if [[ -n "$contents" ]]; then
         echo "$out is not empty and is not a build.sh output directory; refusing to write there" >&2
         exit 2
     fi
