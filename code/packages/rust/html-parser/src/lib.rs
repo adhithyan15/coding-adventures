@@ -25869,8 +25869,9 @@ fn browser_structured_properties(
         let Some(&referenced_element) = body.by_id.get(id.as_str()) else {
             continue;
         };
-        // Every item that names this element repeats its properties.
-        if !body.budget.copy(body.subtree_cost(referenced_element)) {
+        // Every item that names this element repeats its properties: its
+        // own names and value as much as those below it.
+        if !body.budget.copy(body.referenced_cost(referenced_element)) {
             break;
         }
         collect_browser_structured_properties_from_element(
@@ -26298,7 +26299,7 @@ struct BodyIndex<'d> {
     /// By the id each element's `popovertarget=` or `commandfor=` names.
     invokers: HashMap<String, Vec<&'d Element>>,
     forms: HashMap<*const Element, FormMembers<'d>>,
-    subtree_costs: RefCell<HashMap<*const Element, usize>>,
+    referenced_costs: RefCell<HashMap<*const Element, usize>>,
     no_members: FormMembers<'d>,
 }
 
@@ -26364,7 +26365,7 @@ impl<'d> BodyIndex<'d> {
             datalists: DatalistIndex::new(nodes, budget),
             invokers,
             forms: HashMap::new(),
-            subtree_costs: RefCell::default(),
+            referenced_costs: RefCell::default(),
             no_members: FormMembers::default(),
         };
         index.assign_form_members(nodes);
@@ -26377,13 +26378,15 @@ impl<'d> BodyIndex<'d> {
             .unwrap_or(&self.no_members)
     }
 
-    /// What one more copy of everything under `element` would hold.
-    fn subtree_cost(&self, element: &'d Element) -> usize {
+    /// What one more copy of `element` and everything under it would hold.
+    /// The element is counted too: one with no children still has attributes
+    /// that each reference repeats.
+    fn referenced_cost(&self, element: &'d Element) -> usize {
         *self
-            .subtree_costs
+            .referenced_costs
             .borrow_mut()
             .entry(element as *const Element)
-            .or_insert_with(|| CopyBudget::subtree_cost(&element.children))
+            .or_insert_with(|| CopyBudget::element_subtree_cost(element))
     }
 
     /// The form that `element`'s `form=` names, or the one around it.

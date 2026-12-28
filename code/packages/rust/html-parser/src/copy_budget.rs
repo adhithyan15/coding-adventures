@@ -110,6 +110,12 @@ impl CopyBudget {
         total
     }
 
+    /// What one copy of `element` itself and everything under it would hold.
+    pub(crate) fn element_subtree_cost(element: &Element) -> usize {
+        Self::cost(&element.name, &element.attributes, 1)
+            .saturating_add(Self::subtree_cost(&element.children))
+    }
+
     /// The name and attributes of `element`, to build a copy from later, or
     /// `None` when that would not fit.
     pub(crate) fn element(&self, element: &Element) -> Option<(String, Vec<Attribute>)> {

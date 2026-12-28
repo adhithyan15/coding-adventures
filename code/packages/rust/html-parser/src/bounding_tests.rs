@@ -608,6 +608,21 @@ fn cwe_400_no_reference_repeats_an_attribute_without_bound() {
             numbered("p# ")
         ),
         format!("<img usemap=#m src={big}>{}", many("<map name=m></map>")),
+        // Every item that names an element repeats what it says of itself,
+        // whether or not it has anything below it.
+        format!(
+            "<body><link id=a itemprop=p href={big}>{}",
+            many("<div itemscope itemref=a></div>")
+        ),
+        format!(
+            "<body><img id=a itemprop=\"{}\" src={big}>{}",
+            numbered("p# "),
+            many("<div itemscope itemref=a></div>")
+        ),
+        format!(
+            "<body><meta id=a itemprop=p content={big}>{}",
+            many("<div itemscope itemref=a></div>")
+        ),
         format!("<p id=a>{big}</p>{}", many("<input aria-labelledby=a>")),
         format!(
             "<div id=p popover>x</div>{}",
@@ -893,4 +908,24 @@ fn a_forms_controls_are_all_kept_however_long_its_action() {
     // What repeats the action is what gives way.
     assert!(facts.form_submission_descriptors.is_empty());
     assert!(refused(&facts.diagnostics));
+}
+
+#[test]
+fn a_childless_element_named_by_many_items_is_charged_for_its_own_attributes() {
+    let long = "v".repeat(16_000);
+    let source = format!("<body><link id=a itemprop=\"p q\" href={long}>")
+        + &"<div itemscope itemref=a></div>".repeat(2000);
+    let facts = extract_browser_document(&page(&source));
+    assert!(refused(&facts.diagnostics));
+    assert_eq!(facts.structured_items.len(), 2000);
+    let held: usize = facts
+        .structured_items
+        .iter()
+        .flat_map(|item| &item.properties)
+        .filter_map(|property| property.value.as_deref())
+        .map(str::len)
+        .sum();
+    // What the 8 MiB budget allows, not the 64 MB of one copy per item.
+    assert!(held <= 4 << 20, "{held} bytes of values");
+    assert!(held >= long.len(), "the first references still have theirs");
 }
