@@ -1,12 +1,20 @@
 //! VER04h: the evidence generator is data-driven per package.  These tests pin
 //! the `evidence.bindings` reader, the scalar (`U8`-in, `U8`-out) adapter shape
 //! used by gf256, the closed fault registry, and the rules the generator
-//! enforces (budget, refinements, fault applicability).  The gf256 harness is
-//! also regenerated and compared byte for byte, so drift fails `cargo test`
-//! and not only `BUILD`.
+//! enforces (budget, refinements, fault applicability).  The checked-in
+//! harnesses for gf256 and ct-compare also run through the package BUILD's
+//! regeneration check, so both entry points enforce the same drift rules.
+
+#[allow(dead_code)]
+#[path = "../examples/gen_evidence.rs"]
+mod driver;
+
+use std::path::Path;
 
 use coding_adventures_sha256::sha256_hex;
-use coding_adventures_warrant_grammar::binding::{parse_evidence_bindings, EvidenceBindingFile};
+use coding_adventures_warrant_grammar::binding::{
+    is_package_spec_path, package_spec_paths, parse_evidence_bindings, EvidenceBindingFile,
+};
 use coding_adventures_warrant_grammar::codegen::{CodegenErrorKind, DiagnosticCode};
 use coding_adventures_warrant_grammar::evidence::{generate_evidence_harness, EvidenceOptions};
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
@@ -55,6 +63,24 @@ fn gf() -> EvidenceBindingFile {
     parse_evidence_bindings(GF_BINDINGS).expect("gf256 bindings")
 }
 
+fn check_harness(package: &str, bindings_text: &str) {
+    // The generator admits several package-local output paths. Pin the files
+    // these integration tests actually use before invoking the check driver.
+    let bindings = parse_evidence_bindings(bindings_text).expect("valid evidence bindings");
+    assert_eq!(bindings.spec, format!("code/specs/{package}.warrant"));
+    assert_eq!(
+        bindings.output,
+        format!("code/packages/rust/{package}/tests/generated/warrant_evidence.rs")
+    );
+
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(4)
+        .expect("repository root");
+    driver::generate_one(repo_root, package, true)
+        .unwrap_or_else(|err| panic!("{package} evidence harness is stale: {err}"));
+}
+
 #[test]
 fn checked_in_bindings_files_parse() {
     let g = gf();
@@ -85,15 +111,12 @@ fn checked_in_bindings_files_parse() {
 
 #[test]
 fn gf256_harness_is_current() {
-    let b = gf();
-    assert_eq!(generate(GF_SPEC, &b).expect("generates"), GF_CHECKED_IN);
+    check_harness("gf256", GF_BINDINGS);
 }
 
 #[test]
-fn ct_compare_harness_is_byte_identical_through_the_bindings_file() {
-    let b = parse_evidence_bindings(CT_BINDINGS).unwrap();
-    let spec = include_str!("../../../../specs/ct-compare.warrant");
-    assert_eq!(generate(spec, &b).expect("generates"), CT_CHECKED_IN);
+fn ct_compare_harness_is_current() {
+    check_harness("ct-compare", CT_BINDINGS);
 }
 
 #[test]
@@ -292,6 +315,19 @@ fn spec_and_output_are_plain_relative_paths_pinned_to_the_package() {
             "output {bad:?} rejected by the parser"
         );
     }
+    // A contract of the package's own name is the second legal spec path.
+    let contract = with("code/specs/p.warrant", "code/specs/contracts/p/p.warrant")
+        .expect("plain relative path parses");
+    assert!(contract.validate_paths("p").is_ok());
+    for bad in [
+        "code/specs/contracts/other/other.warrant",
+        "code/specs/contracts/p/other.warrant",
+        "code/specs/contracts/p.warrant",
+        "code/specs/contracts/p/sub/p.warrant",
+    ] {
+        let b = with("code/specs/p.warrant", bad).expect("plain relative path parses");
+        assert!(b.validate_paths("p").is_err(), "{bad}");
+    }
     // Plain but not pinned: another package's spec, a deeper or non-.rs output.
     for (from, to) in [
         ("code/specs/p.warrant", "code/specs/other.warrant"),
@@ -324,6 +360,30 @@ fn spec_and_output_are_plain_relative_paths_pinned_to_the_package() {
         .unwrap()
         .validate_paths("ct-compare")
         .unwrap();
+}
+
+#[test]
+fn the_shared_spec_path_rule_accepts_two_shapes_only() {
+    for good in package_spec_paths("p-1") {
+        assert!(is_package_spec_path("p-1", &good), "{good}");
+    }
+    for bad in [
+        "",
+        "/code/specs/p.warrant",
+        "code/specs/../specs/p.warrant",
+        "code\\specs\\p.warrant",
+        "code/specs/q.warrant",
+        "code/specs/contracts/p.warrant",
+        "code/specs/contracts/p/q.warrant",
+        "code/specs/contracts/q/p.warrant",
+        "code/specs/contracts/p/p/p.warrant",
+        "code/specs/contracts/p/../p/p.warrant",
+    ] {
+        assert!(!is_package_spec_path("p", bad), "{bad}");
+    }
+    // A package argument that would put a separator into the expected path.
+    assert!(!is_package_spec_path("a/b", "code/specs/a/b.warrant"));
+    assert!(!is_package_spec_path("..", "code/specs/...warrant"));
 }
 
 #[test]

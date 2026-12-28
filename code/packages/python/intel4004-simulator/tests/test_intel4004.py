@@ -17,7 +17,7 @@ works together — including the 4004's original purpose: BCD arithmetic.
   The 4th call overwrites the oldest return address.
 """
 
-import pytest
+from coding_adventures_test_bootstrap import raises
 
 from intel4004_simulator.simulator import Intel4004Simulator
 
@@ -76,7 +76,7 @@ class TestHLT:
         sim = Intel4004Simulator()
         sim.run(bytes([0x01]))
 
-        with pytest.raises(RuntimeError, match="halted"):
+        with raises(RuntimeError, match="halted"):
             sim.step()
 
 

@@ -11,6 +11,8 @@ import {
   USAGE_EXIT,
   Parser,
   ParseErrors,
+  tapText,
+  reportLine,
 } from "../dist/index.js";
 
 async function main() {
@@ -61,6 +63,12 @@ async function main() {
 
   // If specific files are given and --self-corpus is not forced, execute files
   if (files.length > 0 && !forceSelfCorpus) {
+    // Test files understand only `never-pass` (src/sabotage.ts).  Accepting any
+    // other mode here would run them unsabotaged and report that as a result.
+    if (sabotage !== "none" && sabotage !== "never-pass") {
+      console.error(`usage error: --sabotage ${sabotage} does not apply to test files; use never-pass`);
+      process.exit(USAGE_EXIT);
+    }
     const resolvedFiles = files.map((f) => path.resolve(process.cwd(), f));
     for (const f of resolvedFiles) {
       if (!fs.existsSync(f)) {
@@ -69,8 +77,12 @@ async function main() {
       }
     }
 
+    // `never-pass` reaches test files through this package's preload entry.
+    const preload =
+      sabotage === "never-pass" ? ["--import", new URL("../dist/never-pass.js", import.meta.url).href] : [];
     const nodeArgs = [
       "--experimental-strip-types",
+      ...preload,
       "--test",
       ...resolvedFiles,
     ];
@@ -84,7 +96,6 @@ async function main() {
       env: {
         ...cleanEnv,
         TF_SEED: String(seed),
-        TF_SABOTAGE: sabotage,
       },
     });
 
@@ -97,7 +108,12 @@ async function main() {
     process.exit(child.status ?? (child.signal ? 1 : 0));
   }
 
-  // Otherwise, run self-corpus
+  // Otherwise, run self-corpus.  Its one sabotage mode is `always-pass`; running
+  // it under another name would claim a check that was not made.
+  if (sabotage !== "none" && sabotage !== "always-pass") {
+    console.error("usage error: the self-corpus accepts only --sabotage always-pass");
+    process.exit(USAGE_EXIT);
+  }
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const candidatePaths = [
     process.env.TF_CORPUS,
@@ -119,7 +135,13 @@ async function main() {
 
   const summary = await suite.run({
     seed: BigInt(seed),
-    sabotage: sabotage !== "none",
+    sabotage: sabotage === "always-pass",
+    // The harness owns no output stream; this is where they are wired in.
+    tap: tapText((line) => process.stdout.write(line + "\n")),
+    report: {
+      info: (line) => process.stdout.write(reportLine("info", line) + "\n"),
+      problem: (line) => process.stderr.write(reportLine("problem", line) + "\n"),
+    },
   });
 
   process.exit(summary.exitCode);

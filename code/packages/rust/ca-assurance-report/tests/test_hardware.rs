@@ -801,8 +801,12 @@ fn proposal_with(entry_edit: impl Fn(&str) -> String) -> Result<Proposal, HwErro
 #[test]
 fn the_proposal_is_unsigned_and_never_discharges_anything() {
     let p = proposal();
-    assert_eq!(p.ids.len(), 12);
+    // Twelve ids through ING05 K1b; A5 (#22228) proposed the thirteenth,
+    // `tcb.hw-proof.boundary-check-correct`, the trust id behind receipts/boundary.txt.
+    assert_eq!(p.ids.len(), 13);
     assert!(p.ids.contains_key("gate.isa-model.rust-not-warrant"));
+    assert_eq!(p.ids["tcb.hw-proof.boundary-check-correct"].bucket, "c");
+    assert!(!p.ids["tcb.hw-proof.boundary-check-correct"].floor);
     assert_eq!(p.ids["gate.reset.single-clock"].bucket, "a");
     assert!(p.ids["gate.reset.single-clock"].floor);
     assert_eq!(p.ids["tcb.hw-proof.control-faithful"].bucket, "c");

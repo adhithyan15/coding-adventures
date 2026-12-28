@@ -1,0 +1,74 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/brick-proofs",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "gen/check/conform read the contract, receipt, lock, the brick-models model files (compared byte for byte with what the brick lists), the brick's own source file, the sources of brick-kit and of this crate (scanned for an impl of Spec or Pred), and the Cargo.toml manifests of brick-models, the builder crates and the path dependencies reachable from brick-models; each is a regular file, never a symlink as its last component, at most 4 MiB. A user-supplied path containing .. is refused."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "*",
+      "justification": "conform and index list the two source directories (bricks/ and brick-models/src/models/), at most 4096 entries, refusing any entry that is not a regular file; conform lists the crate roots of brick-models and brick-proofs, their src/ directories and src/bricks/ (to refuse a stray module, build.rs or link); conform lists the packages root (directories only) to find every hnl-bricks-* crate for the manifest scan. The reader also checks that each file is a regular file and not a symlink before the single open."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "*",
+      "justification": "gen and index create the directory that holds the receipt, lock or index (create_dir_all) when it does not exist yet."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "*",
+      "justification": "gen writes the receipt and the versions lock, and index the two generated mod.rs files, into a create_new temporary beside the target and renames it over the target, so a planted link is replaced and never written through; check and conform never write."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "*",
+      "justification": "gen and index remove only their own temporary file (created with create_new in the same call) when a write or the rename fails."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads the command-line arguments (gen, check, conform [--brick, --versions-base, --versions-base-git], conform --chip, index); no environment variable is read."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Prints the per-row report to standard output and findings and usage to standard error."
+    },
+    {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "conform --versions-base-git reads the monotonic clock (Instant::now) only to bound each git run by a fixed 30-second deadline; no timestamp is recorded or printed."
+    },
+    {
+      "category": "time",
+      "action": "sleep",
+      "target": "*",
+      "justification": "While waiting for a git run to finish within that deadline, the waiter sleeps 5 ms between polls (std::thread::sleep)."
+    },
+    {
+      "category": "thread",
+      "action": "spawn",
+      "target": "*",
+      "justification": "conform --versions-base-git spawns one reader thread per git run, which reads the child's standard output up to a fixed cap so the waiter can enforce the deadline; it is joined when it finishes, or left to end with the killed child's pipe."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "*",
+      "justification": "conform --versions-base-git spawns `git` (rev-parse, merge-base, ls-tree, show) with a fixed argument list and no shell, no standard input, to read brick-versions.lock at the merge base; the reference is limited to [A-Za-z0-9_./-], never starts with - and has no .. . The analyzer also reports std::process::ExitCode (sets the exit status) and std::process::id (the number in the temporary file name). No other process is spawned."
+    }
+  ],
+  "justification": "A host gen/check/conform program: runs the hardware-proof engine in process on in-memory netlists and reads or writes the files of one brick; no network; the one subprocess is `git` (rev-parse, merge-base, ls-tree, show) run read-only, with the caller's repository-redirecting environment removed, only for `conform --versions-base-git`."
+}

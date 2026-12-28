@@ -39,7 +39,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser } from "@coding-adventures/cli-builder";
+import { Parser, operands } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -149,7 +149,7 @@ function main(): void {
   // --- Step 3: Extract flags and arguments ---------------------------------
 
   const flags = (result as { flags: Record<string, unknown> }).flags;
-  const args = (result as { arguments: Record<string, unknown> }).arguments;
+  const args = operands(result);
 
   const zero = !!flags["zero"];
   const terminator = zero ? "\0" : "\n";

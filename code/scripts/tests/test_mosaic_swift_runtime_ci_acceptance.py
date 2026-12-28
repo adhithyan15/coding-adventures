@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-
 
 SCRIPT = Path(__file__).resolve().parents[1] / "mosaic_swift_runtime_ci_acceptance.py"
 WORKFLOW = Path(__file__).resolve().parents[3] / ".github" / "workflows" / "ci.yml"
@@ -254,6 +254,86 @@ class MosaicSwiftRuntimeCIAcceptanceTests(unittest.TestCase):
         self.assertLess(block.index('xcrun simctl launch "$ipad" dev.codingadventures.trestle'), block.index(uninstall))
         self.assertLess(block.index(uninstall), block.index(test))
         self.assertLess(block.index(test), block.rindex('xcrun simctl shutdown "$ipad"'))
+
+    def test_trestle_failure_diagnostics_are_scoped_and_preserve_pipeline_status(self) -> None:
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        start = workflow.index("- name: Round-trip Rust engine through standard SwiftUI binding")
+        upload = workflow.index("- name: Upload failed Trestle iPad UI diagnostics", start)
+        step = workflow[start:upload]
+        self.assertIn("id: swift_runtime", step)
+        self.assertIn('-resultBundlePath "$trestle_ui_test_result"', step)
+        self.assertIn("tee \"$trestle_ui_test_log\"", step)
+        self.assertIn("grep -q 'Executed 1 test, with 0 failures'", step)
+        artifact = workflow[upload:workflow.index("\n      - name:", upload)]
+        upload_condition = next(line for line in artifact.splitlines() if line.strip().startswith("if:"))
+        self.assertIn("failure()", upload_condition)
+        self.assertIn("runner.os == 'macOS'", upload_condition)
+        self.assertIn("steps.swift_runtime.outcome == 'failure'", upload_condition)
+        self.assertIn("actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9", artifact)
+        self.assertIn("${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os }}", artifact)
+        self.assertIn("retention-days: 7", artifact)
+        self.assertIn("if-no-files-found: ignore", artifact)
+        self.assertIn("mosaic-trestle-ios-ui-test.xcresult", artifact)
+        self.assertIn("mosaic-trestle-ios-ui-test.log", artifact)
+
+        # Execute the workflow's actual test-and-pass-count shell slice with
+        # fake native commands. This catches changes to the real pipefail,
+        # result path and exact-one-test gate, not a copied approximation.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            ios = root / "generated/swiftui/iOS"
+            ios.mkdir(parents=True)
+            fake = root / "xcodebuild"
+            fake.write_text(
+                "#!/bin/bash\n"
+                "while (($#)); do\n"
+                "  if [[ $1 == -resultBundlePath ]]; then result=$2; shift 2; else shift; fi\n"
+                "done\n"
+                "mkdir -p \"$result\"\n"
+                "printf 'mock result bundle\\n' > \"$result/Info.plist\"\n"
+                "if [[ $PASS_COUNT == 1 ]]; then printf 'Executed 1 test, with 0 failures\\n'; "
+                "else printf 'Executed 1 test, with 1 failure\\n'; fi\n"
+                "exit \"$XCODE_EXIT\"\n",
+                encoding="utf-8",
+            )
+            fake.chmod(0o755)
+            (root / "xcrun").write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
+            (root / "xcrun").chmod(0o755)
+            shell_start = step.index('          trestle_ui_test_log=')
+            gate = "          grep -q 'Executed 1 test, with 0 failures' \"$trestle_ui_test_log\""
+            shell_end = step.index(gate, shell_start) + len(gate)
+            actual_shell = "\n".join(
+                line.removeprefix("          ")
+                for line in step[shell_start:shell_end].splitlines()
+            )
+            cases = ((0, 1, 0), (65, 0, 65), (0, 0, 1))
+            for ordinal, (xcode_exit, pass_count, expected) in enumerate(cases):
+                temp = root / f"runner-temp-{ordinal}"
+                temp.mkdir()
+                result = subprocess.run(
+                    ["bash", "-e", "-o", "pipefail", "-c", actual_shell],
+                    env={
+                        **os.environ,
+                        "PATH": f"{root}:{os.environ['PATH']}",
+                        "RUNNER_TEMP": str(temp),
+                        "ios_linked_output": str(root / "generated"),
+                        "ipad": "mock-ipad",
+                        "XCODE_EXIT": str(xcode_exit),
+                        "PASS_COUNT": str(pass_count),
+                    },
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, expected, result.stderr)
+                bundle = temp / "mosaic-trestle-ios-ui-test.xcresult"
+                log = temp / "mosaic-trestle-ios-ui-test.log"
+                self.assertTrue((bundle / "Info.plist").is_file())
+                self.assertTrue(log.is_file())
+                if pass_count:
+                    self.assertIn("Executed 1 test, with 0 failures", log.read_text(encoding="utf-8"))
+                else:
+                    self.assertIn("Executed 1 test, with 1 failure", log.read_text(encoding="utf-8"))
 
     def test_engram_runs_its_picker_xcuitest_on_the_ipad(self) -> None:
         """UI89 §4.4: Engram's XCUITest goes into its iOS project, selects the

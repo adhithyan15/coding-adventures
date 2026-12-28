@@ -53,7 +53,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser } from "@coding-adventures/cli-builder";
+import { Parser, operands } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -295,7 +295,7 @@ function main(): void {
 
   // --- Step 4: Process files -----------------------------------------------
 
-  const args = (result as { arguments: Record<string, unknown> }).arguments;
+  const args = operands(result);
   let files = args["files"] as string[] | string | undefined;
 
   // Normalize to an array. If no files given, default to stdin.

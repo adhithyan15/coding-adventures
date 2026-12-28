@@ -8,8 +8,14 @@
   "builtin_flags": { "help": true, "version": true },
   "flags": [
     {
-      "id": "unified",
+      "id": "unified_default",
       "short": "u",
+      "description": "Output 3 lines of unified context",
+      "type": "boolean"
+    },
+    {
+      "id": "unified",
+      "short": "U",
       "long": "unified",
       "description": "Output NUM (default 3) lines of unified context",
       "type": "integer",
@@ -17,8 +23,14 @@
       "default": 3
     },
     {
-      "id": "context_format",
+      "id": "context_default",
       "short": "c",
+      "description": "Output 3 lines of copied context",
+      "type": "boolean"
+    },
+    {
+      "id": "context_format",
+      "short": "C",
       "long": "context",
       "description": "Output NUM (default 3) lines of copied context",
       "type": "integer",

@@ -7,10 +7,10 @@
 % `band_secondary_use(band, application)` table names a SECOND everyday use
 % the SAME already-cited NASA "Imagine the Universe!" page states for a band,
 % decoded from text already sitting unused inside `em-spectrum.adj`'s own
-% provenance block — no new WebFetch. That table's `application` column has
-% room for only the FIRST everyday use; the SAME already-quoted NASA
-% sentences also name a second, distinct use for two of the seven bands that
-% never made it into a row:
+% provenance block — copied, not re-checked against the page at authoring. That
+% table's `application` column has room for only the FIRST everyday use; the
+% SAME already-quoted NASA sentences also name a second, distinct use for two
+% of the seven bands that never made it into a row:
 %
 %   microwave → astronomy
 %     "Microwave radiation will cook your popcorn in just a few minutes, but
@@ -44,13 +44,15 @@
 % Provenance: reproduces, byte-for-byte, the SAME microwave span already
 % quoted inside `em-spectrum.adj`'s own provenance block, from the SAME NASA
 % Goddard Space Flight Center "Imagine the Universe!" education page that
-% table already cites — no new WebFetch, only a different schema decoding a
-% part of each already-verified quote. An ADJ `table` carries ONE provenance
-% envelope (per `em-spectrum.adj`'s own convention), so `source`/`locator`/
-% `trust` below hold the microwave span; the x_ray row's own span is listed
-% above for independent auditability. `trust authoritative` — the same tier
-% `em-spectrum.adj` already carries (a primary U.S. government NASA
-% education page).
+% table already cites — copied and not re-checked against the page at
+% authoring; only the schema differs, decoding a part of each already-verified
+% quote. An ADJ `table` has one envelope `source`; further sentences belong in
+% `cites` clauses, and a row may carry its own `{ … }` block (ADJ-TABLES
+% RS-5e). Here (per `em-spectrum.adj`'s own convention),
+% `source`/`locator`/`trust` below hold the microwave span; the
+% x_ray row's own span is listed above for independent auditability. `trust
+% authoritative` — the same tier `em-spectrum.adj` already carries (a primary
+% U.S. government NASA education page).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

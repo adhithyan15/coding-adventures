@@ -27,16 +27,16 @@ import { transpileLattice } from "../src/index.js";
 
 const FIXTURE_PATH = join(import.meta.dirname, "fixtures", "engram.lattice");
 
-describe("Engram app CSS stress test", () => {
-  let source: string;
-  let output: string;
+// Loaded at module top level on purpose. Node 22's `node:test` reports a
+// `describe` callback that throws as `not ok` yet counts `fail 0` and exits 0,
+// so a missing or broken fixture read inside one silently drops its tests. A
+// throw during import fails the whole file instead.
+// (It used to be read here inside a `try` that fell back to "", which hid the
+// real cause behind two dozen unrelated-looking assertion failures.)
+const source = readFileSync(FIXTURE_PATH, "utf8");
 
-  // Read the fixture once for all tests.
-  try {
-    source = readFileSync(FIXTURE_PATH, "utf8");
-  } catch (e) {
-    source = "";
-  }
+describe("Engram app CSS stress test", () => {
+  let output: string;
 
   // ── Core transpilation ──────────────────────────────────────────────────────
 

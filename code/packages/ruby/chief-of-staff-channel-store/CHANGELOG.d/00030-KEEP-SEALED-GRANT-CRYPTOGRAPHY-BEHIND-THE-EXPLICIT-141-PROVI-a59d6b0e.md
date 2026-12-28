@@ -1,0 +1,1 @@
+- Keep sealed-grant cryptography behind the explicit #141 provider boundary.

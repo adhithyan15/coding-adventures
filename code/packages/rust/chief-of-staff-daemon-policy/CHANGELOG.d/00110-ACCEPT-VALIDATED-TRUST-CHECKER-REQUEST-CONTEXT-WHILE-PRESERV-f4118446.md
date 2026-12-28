@@ -1,0 +1,1 @@
+- Accept validated Trust Checker request context while preserving unconditional production denial.

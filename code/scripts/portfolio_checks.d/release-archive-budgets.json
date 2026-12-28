@@ -1,0 +1,14 @@
+{
+  "description": "VER35ev actual archive byte/population/read budgets with original harmless fixtures, no imported-state or limit patches; source identity and remaining host controls stay separately scoped.",
+  "commands": [
+    [
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "code/scripts/tests",
+      "-p",
+      "test_release_archive_budgets.py"
+    ]
+  ]
+}

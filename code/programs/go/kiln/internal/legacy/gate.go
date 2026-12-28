@@ -25,8 +25,6 @@ package legacy
 // for lookup (newTracedOn) comes from a planner BuildPlan already prepared, so
 // it is marked done and never prepares twice.
 
-import "fmt"
-
 // prepare runs the one-time work Gate needs, once.
 func (t *Traced) prepare() error {
 	t.prep.Do(func() {
@@ -56,7 +54,7 @@ func (t *Traced) prepare() error {
 func (t *Traced) Gate(rel string) (string, error) {
 	p, ok := t.pkgAt(rel)
 	if !ok {
-		return "", fmt.Errorf("traced key: no package at %q", short(rel))
+		return "", errNoPackageAt(short(rel))
 	}
 	if err := t.prepare(); err != nil {
 		return "", err
@@ -65,7 +63,7 @@ func (t *Traced) Gate(rel string) (string, error) {
 	members := pl.closure(p)
 	f, err := pl.gateFacts(p, members, pl.unionItems(members))
 	if err != nil {
-		return "", fmt.Errorf("package %s: %w", short(rel), err)
+		return "", errPackage(short(rel), err)
 	}
 	return pl.gateFrom(pl.g.Packages[p].Name, f), nil
 }

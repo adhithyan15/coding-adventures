@@ -18,6 +18,17 @@ overwriting or deleting a newer observation. Package replacement is a separate
 CAS operation limited to stopped durable intent; it resets cached observation,
 and its caller must first prove the old process is absent or exited.
 
+`list` is strict: one undecodable record fails the whole call. `list_entries`
+returns one outcome per record instead, so a caller that must keep running past
+bit rot (the reconciler) sees the corrupt record as data -- its host name when
+the key is a valid one, and a bounded diagnostic that never contains the record
+body or the raw key. Store-wide failures still fail the call.
+
+A corrupt record is repaired only through `load_corrupt`, `deregister_corrupt`
+and `replace_corrupt`, each of which takes the `revision()` the listing showed.
+They refuse a record that changed or that decodes, so none of them can remove or
+overwrite a valid one (D18R R2d).
+
 ## Validation
 
 ```sh

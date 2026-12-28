@@ -1,0 +1,6 @@
+[package]
+name = "gc-native-contracts"
+version = "0.1.0"
+edition = "2021"
+description = "Platform-independent frame decoder and stack-bounds contracts for native GC"
+license = "MIT"

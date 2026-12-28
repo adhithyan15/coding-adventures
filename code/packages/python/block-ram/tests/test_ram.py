@@ -7,7 +7,7 @@ Coverage targets:
 
 from __future__ import annotations
 
-import pytest
+from coding_adventures_test_bootstrap import raises
 
 from block_ram.ram import (
     DualPortRAM,
@@ -131,51 +131,51 @@ class TestSinglePortRAM:
     # ── Validation ────────────────────────────────────────────────
 
     def test_rejects_zero_depth(self) -> None:
-        with pytest.raises(ValueError, match="depth must be >= 1"):
+        with raises(ValueError, match="depth must be >= 1"):
             SinglePortRAM(depth=0, width=8)
 
     def test_rejects_zero_width(self) -> None:
-        with pytest.raises(ValueError, match="width must be >= 1"):
+        with raises(ValueError, match="width must be >= 1"):
             SinglePortRAM(depth=4, width=0)
 
     def test_rejects_out_of_range_address(self) -> None:
         ram = SinglePortRAM(depth=4, width=4)
-        with pytest.raises(ValueError, match="out of range"):
+        with raises(ValueError, match="out of range"):
             ram.tick(1, 4, [0, 0, 0, 0], write_enable=0)
 
     def test_rejects_negative_address(self) -> None:
         ram = SinglePortRAM(depth=4, width=4)
-        with pytest.raises(ValueError, match="out of range"):
+        with raises(ValueError, match="out of range"):
             ram.tick(1, -1, [0, 0, 0, 0], write_enable=0)
 
     def test_rejects_bool_address(self) -> None:
         ram = SinglePortRAM(depth=4, width=4)
-        with pytest.raises(TypeError, match="must be an int"):
+        with raises(TypeError, match="must be an int"):
             ram.tick(1, True, [0, 0, 0, 0], write_enable=0)  # type: ignore[arg-type]
 
     def test_rejects_wrong_data_length(self) -> None:
         ram = SinglePortRAM(depth=4, width=4)
-        with pytest.raises(ValueError, match="does not match width"):
+        with raises(ValueError, match="does not match width"):
             ram.tick(1, 0, [0, 0], write_enable=0)
 
     def test_rejects_non_list_data(self) -> None:
         ram = SinglePortRAM(depth=4, width=4)
-        with pytest.raises(TypeError, match="must be a list"):
+        with raises(TypeError, match="must be a list"):
             ram.tick(1, 0, (0, 0, 0, 0), write_enable=0)  # type: ignore[arg-type]
 
     def test_rejects_invalid_clock(self) -> None:
         ram = SinglePortRAM(depth=4, width=4)
-        with pytest.raises(ValueError, match="must be 0 or 1"):
+        with raises(ValueError, match="must be 0 or 1"):
             ram.tick(2, 0, [0, 0, 0, 0], write_enable=0)
 
     def test_rejects_invalid_write_enable(self) -> None:
         ram = SinglePortRAM(depth=4, width=4)
-        with pytest.raises(ValueError, match="must be 0 or 1"):
+        with raises(ValueError, match="must be 0 or 1"):
             ram.tick(1, 0, [0, 0, 0, 0], write_enable=2)
 
     def test_rejects_invalid_bit_in_data(self) -> None:
         ram = SinglePortRAM(depth=4, width=4)
-        with pytest.raises(ValueError, match="must be 0 or 1"):
+        with raises(ValueError, match="must be 0 or 1"):
             ram.tick(1, 0, [0, 2, 0, 0], write_enable=0)
 
 
@@ -216,7 +216,7 @@ class TestDualPortRAM:
         """Both ports writing to the same address = collision."""
         ram = DualPortRAM(depth=4, width=4)
         ram.tick(0, 0, [1, 0, 0, 0], 1, 0, [0, 1, 0, 0], 1)
-        with pytest.raises(WriteCollisionError, match="address 0"):
+        with raises(WriteCollisionError, match="address 0"):
             ram.tick(1, 0, [1, 0, 0, 0], 1, 0, [0, 1, 0, 0], 1)
 
     def test_write_collision_error_has_address(self) -> None:
@@ -291,63 +291,63 @@ class TestDualPortRAM:
     # ── Validation ────────────────────────────────────────────────
 
     def test_rejects_zero_depth(self) -> None:
-        with pytest.raises(ValueError, match="depth must be >= 1"):
+        with raises(ValueError, match="depth must be >= 1"):
             DualPortRAM(depth=0, width=8)
 
     def test_rejects_zero_width(self) -> None:
-        with pytest.raises(ValueError, match="width must be >= 1"):
+        with raises(ValueError, match="width must be >= 1"):
             DualPortRAM(depth=4, width=0)
 
     def test_rejects_invalid_address_a(self) -> None:
         ram = DualPortRAM(depth=4, width=4)
         zeros = [0] * 4
-        with pytest.raises(ValueError, match="out of range"):
+        with raises(ValueError, match="out of range"):
             ram.tick(1, 4, zeros, 0, 0, zeros, 0)
 
     def test_rejects_invalid_address_b(self) -> None:
         ram = DualPortRAM(depth=4, width=4)
         zeros = [0] * 4
-        with pytest.raises(ValueError, match="out of range"):
+        with raises(ValueError, match="out of range"):
             ram.tick(1, 0, zeros, 0, 4, zeros, 0)
 
     def test_rejects_bool_address(self) -> None:
         ram = DualPortRAM(depth=4, width=4)
         zeros = [0] * 4
-        with pytest.raises(TypeError, match="must be an int"):
+        with raises(TypeError, match="must be an int"):
             ram.tick(1, True, zeros, 0, 0, zeros, 0)  # type: ignore[arg-type]
 
     def test_rejects_wrong_data_length_a(self) -> None:
         ram = DualPortRAM(depth=4, width=4)
         zeros = [0] * 4
-        with pytest.raises(ValueError, match="does not match width"):
+        with raises(ValueError, match="does not match width"):
             ram.tick(1, 0, [0, 0], 0, 0, zeros, 0)
 
     def test_rejects_wrong_data_length_b(self) -> None:
         ram = DualPortRAM(depth=4, width=4)
         zeros = [0] * 4
-        with pytest.raises(ValueError, match="does not match width"):
+        with raises(ValueError, match="does not match width"):
             ram.tick(1, 0, zeros, 0, 0, [0, 0], 0)
 
     def test_rejects_non_list_data(self) -> None:
         ram = DualPortRAM(depth=4, width=4)
         zeros = [0] * 4
-        with pytest.raises(TypeError, match="must be a list"):
+        with raises(TypeError, match="must be a list"):
             ram.tick(1, 0, (0, 0, 0, 0), 0, 0, zeros, 0)  # type: ignore[arg-type]
 
     def test_rejects_invalid_clock(self) -> None:
         ram = DualPortRAM(depth=4, width=4)
         zeros = [0] * 4
-        with pytest.raises(ValueError, match="must be 0 or 1"):
+        with raises(ValueError, match="must be 0 or 1"):
             ram.tick(2, 0, zeros, 0, 0, zeros, 0)
 
     def test_rejects_invalid_write_enable_a(self) -> None:
         ram = DualPortRAM(depth=4, width=4)
         zeros = [0] * 4
-        with pytest.raises(ValueError, match="must be 0 or 1"):
+        with raises(ValueError, match="must be 0 or 1"):
             ram.tick(1, 0, zeros, 2, 0, zeros, 0)
 
     def test_rejects_invalid_write_enable_b(self) -> None:
         ram = DualPortRAM(depth=4, width=4)
         zeros = [0] * 4
-        with pytest.raises(ValueError, match="must be 0 or 1"):
+        with raises(ValueError, match="must be 0 or 1"):
             ram.tick(1, 0, zeros, 0, 0, zeros, 2)

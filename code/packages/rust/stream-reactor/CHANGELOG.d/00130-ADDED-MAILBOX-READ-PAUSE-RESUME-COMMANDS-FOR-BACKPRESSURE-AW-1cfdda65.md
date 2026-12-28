@@ -1,0 +1,1 @@
+- Added mailbox read pause/resume commands for backpressure-aware adapters.

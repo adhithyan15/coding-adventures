@@ -16,6 +16,12 @@ pending append is deliberately abandoned, its sequence remains consumed, so a
 nonce is never reused. The store also provides ordered reads, monotonic
 per-receiver acknowledgements, and idempotent sealed key-grant persistence.
 
+`append` runs all four steps in one call. Its caller never sees the header, so
+a failed commit is settled before returning: the reservation is abandoned if no
+message was stored, and finished (the call succeeds) if one was. If that also
+fails, the error is `ReservationNotReleased`; once storage recovers, call
+`abandon_pending_at` with its sequence.
+
 The package never stores plaintexts, CMKs, receiver private keys, or unwrapped
 grants. Backend choice remains injected by the caller.
 
