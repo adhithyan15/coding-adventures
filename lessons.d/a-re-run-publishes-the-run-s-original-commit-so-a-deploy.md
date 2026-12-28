@@ -16,5 +16,7 @@ Two things to know before adding a step to such a job. A release write job (the
 Books `publish` job) is held to the command allowlist in
 `code/scripts/release_write_jobs.py`: a new git form or an uppercase variable
 inside `run:` fails `check_release_workflow_actions.py`. And a site that
-deploys only on `push` (blog, root, books) cannot be recovered by dispatching;
-the next push that touches its paths publishes it.
+deploys only on `push` (blog, root, books) cannot be recovered by dispatching,
+so the refusal message must not promise that: it says to dispatch from `main`
+where the workflow allows it, or to wait for the next push to `main` that
+touches its paths.

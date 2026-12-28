@@ -567,8 +567,9 @@ existing release. These safeguards do not replace the full-book build or its
 required pull-request gate.
 
 A re-run of the publishing job fails before doing anything once `main` has moved
-past the run's commit, so it cannot retry Pages for an older commit; the next
-push that builds the books publishes them. Publication also happens only from
+past the run's commit: a re-run may only republish `main`'s current commit, so it
+cannot retry Pages for an older one. Dispatching does not publish the books; the
+next push to `main` that touches the books' paths does. Publication also happens only from
 `refs/heads/main`, and every job in the workflow has a time limit.
 
 ## Roadmap Shape

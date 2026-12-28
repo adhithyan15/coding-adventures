@@ -928,7 +928,9 @@ describe("generated Pages workflow guards", () => {
     const stale = run("0".repeat(40));
     expect(stale.status).toBe(1);
     expect(stale.stdout).toContain(
-      "This re-run would publish an older commit than main; dispatch the workflow from main instead.",
+      `This re-run would publish ${"0".repeat(40)}, but main has moved on to ${tip}. ` +
+        "A re-run may only republish main's current commit. The next run from main publishes the current site: " +
+        "dispatch the workflow from main where it allows that, or wait for the next push to main that touches its paths.",
     );
     expect(stale.stdout + stale.stderr).not.toContain("secret-token");
   });

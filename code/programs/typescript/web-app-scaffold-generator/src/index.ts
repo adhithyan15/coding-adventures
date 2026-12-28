@@ -718,7 +718,7 @@ ${installLines}
           tip="$(GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$SERVER_URL/.extraheader" GIT_CONFIG_VALUE_0="$auth" \\
             git ls-remote "$REMOTE_URL" refs/heads/main | cut -f1)"
           if [ "$tip" != "$RUN_SHA" ]; then
-            echo "::error::This re-run would publish an older commit than main; dispatch the workflow from main instead."
+            echo "::error::This re-run would publish \${RUN_SHA}, but main has moved on to \${tip}. A re-run may only republish main's current commit. The next run from main publishes the current site: dispatch the workflow from main where it allows that, or wait for the next push to main that touches its paths."
             exit 1
           fi
 

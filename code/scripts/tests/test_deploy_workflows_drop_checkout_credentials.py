@@ -236,7 +236,7 @@ STALE_RERUN_STEP = """\
           set -euo pipefail
           tip="$(git ls-remote origin refs/heads/main | cut -f1)"
           if [ "$tip" != "$RUN_SHA" ]; then
-            echo "::error::This re-run would publish an older commit than main; dispatch the workflow from main instead."
+            echo "::error::This re-run would publish ${RUN_SHA}, but main has moved on to ${tip}. A re-run may only republish main's current commit. The next run from main publishes the current site: dispatch the workflow from main where it allows that, or wait for the next push to main that touches its paths."
             exit 1
           fi
 """
@@ -416,7 +416,11 @@ class StaleRerunStepRunsTests(unittest.TestCase):
             self.assertEqual(step(tip).returncode, 0)
             stale = step("0" * 40)
             self.assertEqual(stale.returncode, 1)
-            self.assertIn("would publish an older commit than main", stale.stdout)
+            self.assertIn(
+                f"This re-run would publish {'0' * 40}, but main has moved on to {tip}.",
+                stale.stdout,
+            )
+            self.assertIn("wait for the next push to main", stale.stdout)
             # A server that cannot be asked is not a pass.
             git("-C", clone, "remote", "set-url", "origin", os.path.join(root, "no"))
             self.assertNotEqual(step(tip).returncode, 0)
