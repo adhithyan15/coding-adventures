@@ -369,12 +369,17 @@ describe("the process boundary", () => {
     expect(isEntry(url, self.replace(/cp\.ts$/, "mv.js"))).toBe(false);
   });
 
-  it("does not take an existing .js file for the .ts beside it", () => {
+  it("accepts the .jsx name too, which tsx maps the same way", () => {
+    expect(isEntry(url, self.replace(/\.ts$/, ".jsx"))).toBe(true);
+    expect(isEntry(url, self.replace(/cp\.ts$/, "mv.jsx"))).toBe(false);
+  });
+
+  it.each([".js", ".jsx"])("does not take an existing %s file for the .ts beside it", (ext) => {
     write("t.ts", "");
     const entry = pathToFileURL(at("t.ts")).href;
-    expect(isEntry(entry, at("t.js"))).toBe(true);
-    write("t.js", "");
-    expect(isEntry(entry, at("t.js"))).toBe(false);
+    expect(isEntry(entry, at(`t${ext}`))).toBe(true);
+    write(`t${ext}`, "");
+    expect(isEntry(entry, at(`t${ext}`))).toBe(false);
   });
 
   it("wires argv, output and the exit status", () => {

@@ -77,17 +77,19 @@ export function createNodeIo(host: Process, stdin: Stdin = realStdin): SplitIo {
  * | `tsx cp`          | `cp.ts`                | `cp.ts` |
  * | `tsx cp.js`       | `cp.ts` only           | `cp.ts` |
  * | `tsx cp.js`       | `cp.ts` and `cp.js`    | `cp.js` |
+ * | `tsx cp.jsx`      | `cp.ts` only           | `cp.ts` |
+ * | `tsx cp.jsx`      | `cp.ts` and `cp.jsx`   | `cp.jsx`|
  *
- * The last row is why `.js` stands for `.ts` only when there is no such `.js`
- * file: a real one is a different program, even if it imports `cp.ts`.
+ * The "both on disk" rows are why `.js` and `.jsx` stand for `.ts` only when
+ * there is no file of that name: a real one is a different program, even if it imports `cp.ts`.
  * Every candidate is compared by real path, so links resolve as usual.
  */
 export function isEntry(moduleUrl: string, script: string | undefined): boolean {
   if (script === undefined) return false;
   const module = realpathSync(fileURLToPath(moduleUrl));
   const candidates = [script, `${script}.ts`, `${script}.js`];
-  if (script.endsWith(".js") && !existsSync(script)) {
-    candidates.push(script.replace(/\.js$/, ".ts"));
+  if (/\.jsx?$/.test(script) && !existsSync(script)) {
+    candidates.push(script.replace(/\.jsx?$/, ".ts"));
   }
   return candidates.some((candidate) => {
     try {
