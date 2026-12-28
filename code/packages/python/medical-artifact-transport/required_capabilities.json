@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "python/medical-artifact-transport",
+  "capabilities": [],
+  "justification": "Pure bounded integrity orchestration; reader/stager capabilities are explicitly injected by the consumer. No host, network, credential, environment, clock or native backend discovery occurs in this package. Provider effects and scope enforcement remain application obligations."
+}

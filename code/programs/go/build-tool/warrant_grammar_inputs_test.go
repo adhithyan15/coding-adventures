@@ -53,6 +53,7 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 		"code/grammars/warrant/warrant.grammar",
 		"code/specs/fixtures/warrant-syntax-v1/cases.json",
 		"code/specs/fixtures/warrant-syntax-v1/cases.tfv",
+		"code/specs/fixtures/warrant-syntax-v2/cases.json",
 		"code/specs/fixtures/warrant-profile-algorithm-v1/bind-pos-realizes.bindings",
 		"code/specs/fixtures/warrant-vectors-synthetic-v1/digests.tfv",
 		"code/specs/fixtures/warrant-vectors-synthetic-v1/generate.py",
@@ -116,6 +117,7 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 	for _, input := range []string{
 		"code/grammars/warrantish/warrant.tokens", "code/grammars/warrant",
 		"code/specs/fixtures/warrant-syntax-v10/cases.json",
+		"code/specs/fixtures/warrant-syntax-v20/cases.json",
 		"code/specs/fixtures/warrant-profile-algorithm-v10/x.bindings",
 		"code/specs/fixtures/warrant-profile-algorithm-v1",
 		"code/specs/fixtures/warrant-syntax-v1", "docs/code/grammars/warrant/warrant.tokens",
@@ -240,7 +242,7 @@ func TestBoardVMTableInputsSelectAndHashTheCompatibilitySweep(t *testing.T) {
 	}
 }
 
-func TestBoardVMTableInputsChangeProductionWarrantGrammarHash(t *testing.T) {
+func TestFixtureInputsChangeProductionWarrantGrammarHash(t *testing.T) {
 	root := t.TempDir()
 	packageRoot := filepath.Join(root, "code", "packages", "rust", "warrant-grammar")
 	if err := os.MkdirAll(packageRoot, 0o755); err != nil {
@@ -270,6 +272,7 @@ func TestBoardVMTableInputsChangeProductionWarrantGrammarHash(t *testing.T) {
 	}
 	pkg := discovery.Package{Name: "rust/warrant-grammar", Language: "rust", Path: packageRoot}
 	for _, input := range []string{
+		"code/specs/fixtures/warrant-syntax-v2/cases.json",
 		"code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv",
 		"code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv",
 		"code/specs/fixtures/board-vm-ir-v1/call-u8.tfv",
@@ -282,7 +285,10 @@ func TestBoardVMTableInputsChangeProductionWarrantGrammarHash(t *testing.T) {
 			t.Fatalf("production dispatch before editing %s: %v", input, err)
 		}
 		path := filepath.Join(root, filepath.FromSlash(input))
-		if err := os.WriteFile(path, []byte("changed exact table bytes\n"), 0o644); err != nil {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("changed fixture bytes\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		after, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
@@ -290,7 +296,7 @@ func TestBoardVMTableInputsChangeProductionWarrantGrammarHash(t *testing.T) {
 			t.Fatalf("production dispatch after editing %s: %v", input, err)
 		}
 		if before == after {
-			t.Errorf("editing exact table input %s did not change the production Warrant grammar hash", input)
+			t.Errorf("editing fixture input %s did not change the production Warrant grammar hash", input)
 		}
 	}
 }
