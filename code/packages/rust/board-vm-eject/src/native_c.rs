@@ -246,8 +246,8 @@ struct Program {
     /// `leaders[i]` up to `leaders[i + 1]` (or the end of the code).
     leaders: [usize; MAX_NATIVE_BLOCKS],
     block_count: usize,
-    /// Offsets some jump targets, so the emitter only writes labels that
-    /// are used (unused labels are a C compiler warning).
+    /// Offsets some jump targets. Before emission this is narrowed to the
+    /// targets of reachable jumps, so every label written is used.
     is_target: [bool; MAX_NATIVE_CODE + 1],
     code_len: usize,
     open_sites: [usize; MAX_NATIVE_OPEN_SITES],
@@ -665,7 +665,21 @@ fn analyse(
     Ok(entry)
 }
 
+/// Words C reserves. A function called `int` would only be caught later, by
+/// the firmware's compiler, as a baffling syntax error.
+const C_KEYWORDS: &[&str] = &[
+    "auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else",
+    "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long", "register",
+    "restrict", "return", "short", "signed", "sizeof", "static", "struct", "switch", "typedef",
+    "union", "unsigned", "void", "volatile", "while", "_Alignas", "_Alignof", "_Atomic",
+    "_Bool", "_Complex", "_Generic", "_Imaginary", "_Noreturn", "_Static_assert",
+    "_Thread_local",
+];
+
 fn is_c_identifier(name: &str) -> bool {
+    if C_KEYWORDS.contains(&name) {
+        return false;
+    }
     let mut chars = name.chars();
     matches!(chars.next(), Some('a'..='z' | 'A'..='Z' | '_'))
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
@@ -695,12 +709,17 @@ pub fn eject_native_c<W: Write>(
     // The same structural validation the VM performs, against the only
     // capabilities this ejector can lower.
     validate(&module, CapabilitySet::blink_mvp(), max_depth).map_err(NativeEjectError::Validate)?;
-    let program = decode_program(module.code)?;
+    let mut program = decode_program(module.code)?;
     let entry = analyse(&program, target, max_depth)?;
 
     // Gather emission facts from the fixed point before writing anything.
     let mut deepest = 0u8;
     let mut locals_used = 0u8;
+    // A C label that nothing jumps to is a compiler warning, and firmware
+    // builds use `-Werror`. So record only what *reachable* code refers to:
+    // `decode_program` also saw jumps in dead code, which are never emitted.
+    let mut referenced = [false; MAX_NATIVE_CODE + 1];
+    let mut uses_fault = false;
     for insn in program.insns[..program.insn_count].iter().flatten() {
         if let Op::LocalGet(i) | Op::LocalSet(i) = insn.op {
             locals_used |= 1 << i;
@@ -716,11 +735,18 @@ pub fn eject_native_c<W: Write>(
             deepest = deepest.max(state.depth);
             let flow = transfer(&program, &mut state, insn, target, max_depth)?;
             deepest = deepest.max(state.depth);
+            if let Flow::Jump(t) | Flow::Branch(t) = flow {
+                referenced[t] = true;
+            }
+            // Every hook except `now_ms` can report an error.
+            uses_fault |= capability(insn.op).is_some_and(|id| id != CAP_TIME_NOW_MS);
             if !matches!(flow, Flow::Next) {
                 break;
             }
         }
     }
+
+    program.is_target = referenced;
 
     let summary = NativeSummary {
         module_crc32: crc32_ieee(module_bytes),
@@ -738,7 +764,7 @@ pub fn eject_native_c<W: Write>(
         target,
         max_depth,
     };
-    emitter.function(function, &summary, deepest, locals_used)?;
+    emitter.function(function, &summary, deepest, locals_used, uses_fault)?;
     Ok(summary)
 }
 
@@ -757,6 +783,7 @@ impl<W: Write> Emitter<'_, W> {
         summary: &NativeSummary,
         deepest: u8,
         locals_used: u8,
+        uses_fault: bool,
     ) -> Result<(), NativeEjectError> {
         writeln!(
             self.out,
@@ -801,9 +828,11 @@ impl<W: Write> Emitter<'_, W> {
         }
         writeln!(self.out, "  result.status = BVM_NATIVE_HALTED;")?;
         writeln!(self.out, "  return result;")?;
-        writeln!(self.out, "fault:")?;
-        writeln!(self.out, "  result.status = BVM_NATIVE_FAULTED;")?;
-        writeln!(self.out, "  return result;")?;
+        if uses_fault {
+            writeln!(self.out, "fault:")?;
+            writeln!(self.out, "  result.status = BVM_NATIVE_FAULTED;")?;
+            writeln!(self.out, "  return result;")?;
+        }
         writeln!(self.out, "}}")?;
         Ok(())
     }
@@ -911,7 +940,10 @@ impl<W: Write> Emitter<'_, W> {
                     let pin = handle_pin(before.stack[d - 1], insn.ip)?;
                     writeln!(o, "  h = bvm_hook_gpio_read({pin}u);")?;
                     writeln!(o, "  if (h < 0) goto fault;")?;
-                    writeln!(o, "  s{} = (uint32_t)h;", d - 1)?;
+                    // A C driver may report HIGH as any positive number (a
+                    // masked register bit, say). The VM's value is a bool, so
+                    // normalise, or `BOOL_TO_U32` would expose the raw number.
+                    writeln!(o, "  s{} = (uint32_t)(h != 0);", d - 1)?;
                 }
                 CAP_GPIO_CLOSE => {
                     let pin = handle_pin(before.stack[d - 1], insn.ip)?;
@@ -964,6 +996,7 @@ extern \"C\" {\n\
 #define BVM_NATIVE_U32 4u\n\
 typedef struct { uint8_t status; uint8_t kind; uint32_t value; } bvm_native_result_t;\n\
 /* Hooks return a negative value on a hardware error. */\n\
+/* bvm_hook_gpio_read returns 0 for LOW and any positive value for HIGH. */\n\
 int32_t bvm_hook_gpio_open(uint16_t pin, uint8_t mode);\n\
 int32_t bvm_hook_gpio_write(uint16_t pin, uint8_t level);\n\
 int32_t bvm_hook_gpio_read(uint16_t pin);\n\
@@ -1156,7 +1189,7 @@ mod tests {
         assert!(out.is_empty());
         let mut ok = Assembler::new();
         ok.op(Op::Halt);
-        for bad in ["", "1x", "a-b", "a b"] {
+        for bad in ["", "1x", "a-b", "a b", "int", "return", "_Bool"] {
             assert_eq!(
                 eject_native_c(&module(&ok), bad, &NativeTarget::ESP32_BENCH, &mut out),
                 Err(NativeEjectError::InvalidFunctionName)
@@ -1198,6 +1231,40 @@ mod tests {
         sleeps.op(Op::LocalGet(0)).op(Op::PushU8(1)).op(Op::AddU32).op(Op::LocalSet(0));
         sleeps.bind(skip).op(Op::LocalGet(0)).op(SLEEP).op(Op::Halt);
         assert!(matches!(refusal(&sleeps), NativeEjectError::TypeMismatch(_)));
+    }
+
+    /// Regression: `fault:` was written even when nothing could jump to it,
+    /// which fails a `-Werror` firmware build.
+    #[test]
+    fn a_program_without_fallible_hooks_has_no_fault_label() {
+        let mut asm = Assembler::new();
+        asm.op(Op::CallU8(CAP_TIME_NOW_MS as u8)).op(Op::ReturnTop);
+        let c = eject(&module(&asm)).unwrap();
+        assert!(!c.contains("fault:"), "{c}");
+    }
+
+    /// Regression: a jump in dead code still got its target a label, which
+    /// nothing emitted then referred to (`-Wunused-label`).
+    #[test]
+    fn a_jump_only_from_unreachable_code_leaves_no_label() {
+        let mut asm = Assembler::new();
+        let here = asm.label();
+        let after = asm.label();
+        asm.bind(here).op(Op::Nop).jump(after).jump(here).bind(after);
+        let c = eject(&module(&asm)).unwrap();
+        assert!(!c.contains("L0:"), "{c}");
+        assert!(c.contains("L5:") && c.contains("goto L5;"), "{c}");
+    }
+
+    /// Regression: a read hook returning e.g. 0x10 for HIGH made
+    /// `BOOL_TO_U32` yield 16 where the VM yields 1.
+    #[test]
+    fn a_read_level_is_normalised_to_a_boolean() {
+        let mut asm = Assembler::new();
+        asm.op(Op::PushU8(2)).op(Op::PushU8(0)).op(OPEN).op(Op::Dup).op(READ);
+        asm.op(Op::BoolToU32).op(Op::Swap).op(CLOSE).op(Op::ReturnTop);
+        let c = eject(&module(&asm)).unwrap();
+        assert!(c.contains("(uint32_t)(h != 0);"), "{c}");
     }
 
     #[test]

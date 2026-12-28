@@ -14,3 +14,4 @@ path = "src/lib.rs"
 
 [dev-dependencies]
 board-vm-asm = { path = "../board-vm-asm" }
+board-vm-runtime = { path = "../board-vm-runtime" }

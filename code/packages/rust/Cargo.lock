@@ -1143,6 +1143,7 @@ dependencies = [
  "board-vm-host",
  "board-vm-ir",
  "board-vm-protocol",
+ "board-vm-runtime",
 ]
 
 [[package]]
