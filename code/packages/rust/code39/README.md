@@ -31,3 +31,10 @@ shaper at the application boundary (see the `barcode-layout-1d` README).
 The `layout_code39()` convenience function stops at `PaintScene` so Metal,
 Direct2D, GDI, and future native extension bridges can all consume the same
 output.
+
+## Parity with the old web page
+
+`tests/ui97_parity.rs` compares this crate with what the TypeScript Code 39
+Visualizer showed (UI97 §4.1, P1 and P2). The expected values, and one open
+difference (values over 4096 characters), are described in
+`code/specs/data/ui97-parity/README.md`.
