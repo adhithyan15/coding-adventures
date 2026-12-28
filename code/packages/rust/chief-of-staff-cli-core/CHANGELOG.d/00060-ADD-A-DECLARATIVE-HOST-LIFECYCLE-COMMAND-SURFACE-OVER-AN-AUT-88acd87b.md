@@ -1,0 +1,1 @@
+- Add a declarative host-lifecycle command surface over an authenticated Chief daemon client.

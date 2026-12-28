@@ -16,6 +16,7 @@ members = [
     "v8-test262",
     "browser-bookmarks",
     "bounded-json",
+    "isolated-run",
     "bounded-source-file",
     "neural-framework",
     "browser-bookmarks-file",
@@ -160,6 +161,7 @@ members = [
     "constraint-engine",
     "cdcl-sat",
     "drat-check",
+    "lrat-check",
     "bit-blaster",
     "constraint-instructions",
     "constraint-vm",
@@ -219,6 +221,14 @@ members = [
     "garbage-collector",
     "gc-core",
     "gc-core-capi",
+    "gc-core-capi-testkit",
+    "gc-native-abi-aarch64",
+    "gc-native-abi-x86-64-sysv",
+    "gc-native-abi-x86-64-win64",
+    "gc-native-contracts",
+    "gc-native-os-linux",
+    "gc-native-os-macos",
+    "gc-native-os-windows",
     "ge225-simulator",
     "argon2d",
     "argon2i",
@@ -246,6 +256,7 @@ members = [
     "engram-wasm",
     "photo-picker-mosaic-app",
     "mosaic-ios-project",
+    "mosaic-semantics",
     "html-lexer",
     "html-parser",
     "html-tree-builder",
@@ -693,6 +704,9 @@ members = [
     "image-codec-bmp",
     "image-codec-ico",
     "image-codec-jpeg",
+    "gallery-corpus",
+    "image-oracle",
+    "image-oracle-process",
     "image-codec-jxl",
     "image-codec-ppm",
     "image-codec-qoi",
@@ -722,6 +736,7 @@ members = [
     "mosaic-emit-swiftui",
     "mosaic-emit-webcomponent",
     "mosaic-emit-xaml",
+    "mosaic-host-vectors",
     "mosaic-lexer",
     "mosaic-package-artifact-builder",
     "mosaic-package-manifest",
@@ -798,6 +813,10 @@ members = [
     "fsrs",
     "unicode-normalize",
     "regex-engine",
+    "safex-lang",
+    "safex-regex",
+    "safex-std",
+    "safex-vm",
     "python-bridge",
     "python-lexer",
     "python-parser",
@@ -1362,7 +1381,9 @@ members = [
     "hdl-ir",
     "gate-netlist-format",
     "brick-kit",
+    "brick-models",
     "hnl-bricks-comb",
+    "hnl-bricks-io",
     "hnl-bricks-mem",
     "hnl-builder",
     "ingot4-netlist",
@@ -1373,6 +1394,7 @@ members = [
     "ingot8-isa-table-check",
     "ingot8-oracle-ledger",
     "hnl-flat",
+    "hnl-flat-check",
     "hnl-verilog",
     "hnl-aig",
     "hw-proof",
@@ -1639,4 +1661,22 @@ members = [
   "game-render-list",
   "game-asset-pack",
   "lighting2d-visibility",
+  "particles2d-pool",
+  "ui2d-hud-layout",
+  "dialogue-quest-vm",
 ]
+
+# Hashing is optimized in dev and test builds too.
+#
+# Before every broker launch the daemon re-hashes the broker binary (D18S), and
+# that hash counts against the host's bootstrap timeout. Unoptimized, this
+# workspace's SHA-256 manages only a few tens of MB a second, so a debug broker
+# of a few tens of MB spends seconds being hashed and the launch fails with
+# `BrokerLaunch`. Release builds are unaffected. The compression function
+# scrubs its scratch words through `zeroize`, so that crate is on the same hot
+# path and needs the same level.
+[profile.dev.package.coding_adventures_sha256]
+opt-level = 3
+
+[profile.dev.package.coding_adventures_zeroize]
+opt-level = 3

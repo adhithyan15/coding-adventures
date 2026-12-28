@@ -1,0 +1,50 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/hnl-flat-votes",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "record and check read regular files from two directories named on the command line (the work directory written by gen and votes.sh, and the committed results directory). File names are a fixed grammar: a corpus design name ([a-z0-9_]+) plus a fixed suffix, or tools.txt; no file name comes from the command line."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "*",
+      "justification": "gen writes the generated Verilog, Yosys scripts and mutants into the --out directory; record writes results/<design>.json. Same fixed file-name grammar; nothing is written outside those two directories."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "*",
+      "justification": "gen and record create the --out and --results directories (create_dir_all) when they do not exist."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "*",
+      "justification": "check lists the results directory only to refuse a missing or stray record next to the records of the corpus; gen reports symlink_metadata of its output directory to refuse a symlink."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads the command line (std::env::args): the subcommand and the --out, --work and --results directories. No environment variable is read."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Prints one line per design and any error."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "*",
+      "justification": "Reported by the analyzer for std::process::ExitCode, which only sets the exit status; the program spawns no process (votes.sh, which runs Yosys, is a separate POSIX script, not part of this crate)."
+    }
+  ],
+  "justification": "A host gen/record/check program: generates hierarchical and flat Verilog and Yosys scripts for a fixed in-source corpus and checks committed SHA-256 records. No network, no subprocess, no unsafe code."
+}

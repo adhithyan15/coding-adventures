@@ -12070,11 +12070,7 @@ fn drain_parser_tokens(
         let has_new_cdata_diagnostic = matches!(
             &positioned_token.token,
             Token::Comment(comment) if comment.starts_with("[CDATA[")
-        ) && lexer
-            .diagnostics()
-            .iter()
-            .filter(|diagnostic| diagnostic.code == "cdata-in-html-content")
-            .count()
+        ) && lexer.diagnostic_count("cdata-in-html-content")
             > parser.cdata_diagnostic_permissions.len();
         let entered_cdata_section = parser.process_lexer_token(
             positioned_token,
@@ -12900,7 +12896,10 @@ fn normalize_document_shell(document: Document, scripting: HtmlScriptingMode) ->
             Node::Element(mut element) if element.name == "html" => {
                 builder.seen_document_element = true;
                 builder.seen_html_element_node = true;
-                append_missing_attributes(&mut builder.html_attributes, element.attributes);
+                append_missing_attributes(
+                    &mut builder.html_attributes,
+                    std::mem::take(&mut element.attributes),
+                );
                 for child in element.children.drain(..) {
                     builder.push_html_child(child);
                 }
@@ -12969,9 +12968,9 @@ fn body_fragment_nodes(mut document: Document) -> Vec<Node> {
             Node::Element(mut element) if element.name == "html" => {
                 for child in element.children.drain(..) {
                     match child {
-                        Node::Element(body) if body.name == "body" => {
+                        Node::Element(mut body) if body.name == "body" => {
                             fragment.extend(
-                                body.children
+                                std::mem::take(&mut body.children)
                                     .into_iter()
                                     .filter(|node| !matches!(node, Node::DocumentType(_))),
                             );
@@ -13352,7 +13351,10 @@ impl DocumentShellBuilder {
         match node {
             Node::Element(mut element) if element.name == "head" => {
                 self.seen_head_element = true;
-                append_missing_attributes(&mut self.head_attributes, element.attributes);
+                append_missing_attributes(
+                    &mut self.head_attributes,
+                    std::mem::take(&mut element.attributes),
+                );
                 for child in element.children.drain(..) {
                     self.push_head_child(child);
                 }
@@ -13360,7 +13362,10 @@ impl DocumentShellBuilder {
             Node::Element(mut element) if element.name == "body" => {
                 self.seen_body_content = true;
                 self.seen_body_element = true;
-                append_missing_attributes(&mut self.body_attributes, element.attributes);
+                append_missing_attributes(
+                    &mut self.body_attributes,
+                    std::mem::take(&mut element.attributes),
+                );
                 self.body_children.append(&mut element.children);
             }
             Node::Comment(_) | Node::ProcessingInstruction(_)
@@ -13438,7 +13443,10 @@ impl DocumentShellBuilder {
     fn push_head_child(&mut self, node: Node) {
         match node {
             Node::Element(mut element) if element.name == "html" => {
-                append_missing_attributes(&mut self.html_attributes, element.attributes);
+                append_missing_attributes(
+                    &mut self.html_attributes,
+                    std::mem::take(&mut element.attributes),
+                );
                 for child in element.children.drain(..) {
                     self.push_html_child(child);
                 }
@@ -13514,8 +13522,7 @@ fn body_or_frameset_nodes(mut body: Element, scripting: HtmlScriptingMode) -> Ve
             Some(Node::Element(element))
                 if element.namespace.is_none() && element.name == "frameset"
         ) {
-            return body
-                .children
+            return std::mem::take(&mut body.children)
                 .into_iter()
                 .skip(first_non_hidden.unwrap_or_default())
                 .collect();

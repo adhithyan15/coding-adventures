@@ -1,0 +1,13 @@
+-- expect: ok
+-- row: VER04y 3.2 record Pair(lo: Acc, hi: Acc) accepted: 10 leaf bits
+warrant t v1 profile machine
+  record Acc(acc: Bits<4>, cy: Bool)
+  record Pair(lo: Acc, hi: Acc)
+  record I(x: Bits<4>)
+  model s_init(s: Pair) -> Bool = true
+  model s_step(s: Pair, e: I) -> Pair = s
+  machine M:
+    state Pair
+    inputs I
+    init s_init
+    step s_step

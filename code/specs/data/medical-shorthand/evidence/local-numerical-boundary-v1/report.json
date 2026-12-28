@@ -1,0 +1,29 @@
+{
+  "automatic_numerical_installation": false,
+  "clinical_validation": false,
+  "local_numeric_test_commands_preserved": 4,
+  "numerical_packages_added_to_allowlist": 0,
+  "purpose": "post-experiment local numerical dependency boundary; no scientific artifact changes",
+  "python": {
+    "available": {
+      "chex": false,
+      "jax": false,
+      "jaxlib": false,
+      "numpy": false,
+      "optax": false
+    },
+    "executable": "/usr/bin/python3",
+    "no_site": 1
+  },
+  "source_pins": {
+    ".github/workflows/mycin-session.yml": "1e6bd08c58159c4e5d1447079b734d697a47ca5e79dafbe9cd9666dc4dd20291",
+    "code/specs/ADJ-LOCAL-NUMERICAL-TOOLS.md": "8983a60b13231e02953cb33c4f315a1342d4fd30542cf6cf4c2bfa831964ad39",
+    "code/specs/data/medical-shorthand/LOCAL_QUALIFICATION.md": "327cfa61b7594d004729bf6100af7c51a30c2aeab299558cf6218c78af95a011"
+  },
+  "tests": {
+    "count": 64,
+    "passed": true,
+    "scope": "stdlib contracts and native fixture replay; not numerical model qualification",
+    "seconds": 18.807
+  }
+}

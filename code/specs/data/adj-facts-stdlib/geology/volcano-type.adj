@@ -10,10 +10,11 @@
 %     ? volcano_type(shield_volcano, $D)   % built_almost_entirely_of_fluid_lava_flows
 %
 % A native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground relation
-% `volcano_type(type, description)` carrying the source citation, so the
-% lookup above is the ordinary SLD binding query — the engine returns the
-% description WITH its source, on the CPU, with zero model calls, and
-% abstains on a volcano-related term that is not one of these three. The
+% `volcano_type(type, description)` carrying the provenance that row states in
+% its own `{ … }` block, and the envelope's for whatever the row does not
+% state, so the lookup above is the ordinary SLD binding query — the engine
+% returns the description WITH its source, on the CPU, with zero model calls,
+% and abstains on a volcano-related term that is not one of these three. The
 % query also runs BACKWARD — bind a description and recall the type it
 % names:
 %

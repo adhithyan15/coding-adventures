@@ -237,7 +237,6 @@
     "mypy",
     "pillow",
     "pytest",
-    "pytest-asyncio",
     "pytest-cov",
     "requests",
     "ruff",

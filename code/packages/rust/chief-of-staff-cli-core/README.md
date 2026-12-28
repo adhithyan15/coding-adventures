@@ -29,6 +29,12 @@ attests. The parser returns a `VaultPut` that carries everything except the
 secret. The executable adapter reads the secret from stdin, and
 `VaultPut::secret_bytes` strips one trailing newline unless `--raw` is given.
 
+A corrupt host record shows up in `agents` with `"corrupt": true` and a
+revision. Repair it with `deregister HOST --corrupt-revision REV`, or with
+`register HOST PATH HASH --replace-corrupt REV`. If a process is still running
+under the name the command answers `conflict` and asks it to stop; run it again
+once it has exited (D18R R2d).
+
 ## Validation
 
 ```sh

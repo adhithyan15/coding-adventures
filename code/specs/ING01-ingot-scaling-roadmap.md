@@ -85,6 +85,37 @@ the ISA simulator and the chip's netlist in lock-step.
    and `check` programs, input limits sized to need with a measured worst case
    of about 2 s and 256 MB per run (owner decision 2026-12-07).
 
+   **How the envelope is enforced (2026-12-22, issues #22493 and #22497).**
+   The 2 s is a sizing target. It is measured on reference hardware and
+   reported in the crate README and in the worst-case example's output, but a
+   test does not pass or fail on it. A shared CI runner measures its own load:
+   the `hnl-aig` ceiling symbol view failed 11 of 18 scheduled runs, and the
+   `hnl-bricks-mem` shapes 6 of 13. Those failures happened under a
+   wall-clock bar and again under a ratio to a floor timed in the same test,
+   and neither crate had regressed. A hostile-resource test asserts two
+   things instead:
+   - **Work as counts** (VER00 section 7.4.1, `steps <= f(n)` as a concrete
+     inequality). The counts come from a meter the caller injects, or from
+     the library's own deterministic ledgers plus the allocations the run
+     makes. Two examples: name bytes read and key comparisons in `hnl-aig`'s
+     symbol view; and, for `hnl-bricks-mem`'s worst-case shapes,
+     `hnl-builder`'s flat-work and storage ledgers with the allocation count
+     and the bytes allocated. The bound is derived from the algorithm where
+     there is one, or else is a per-shape budget. Its constant comes from
+     measured counts plus a small margin that is written down. The test
+     also runs a negative control, such as a quadratic sort, a sort on the
+     whole key, or the same design built twice, and shows that it breaks the
+     bound. A count is the same on every machine and every run. Where the
+     counted units cannot see a kind of regression (a loop that slows down
+     without allocating, in a library that has no meter yet), the test's
+     documentation says so.
+   - **Heap as bytes**, from a counting allocator or the process `VmHWM`, as
+     before.
+
+   Elapsed seconds stay in the output as information. A library never reads
+   the clock to report its work. The meter is a parameter, and production
+   callers pass one that compiles to nothing.
+
 ---
 
 ## 2. The ladder, revised

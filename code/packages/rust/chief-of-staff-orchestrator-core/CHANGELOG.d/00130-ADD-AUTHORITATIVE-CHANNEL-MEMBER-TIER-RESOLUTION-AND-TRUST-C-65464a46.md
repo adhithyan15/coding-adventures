@@ -1,0 +1,1 @@
+- Add authoritative channel/member tier resolution and Trust Checker composition.

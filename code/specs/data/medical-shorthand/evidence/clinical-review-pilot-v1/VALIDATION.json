@@ -1,0 +1,22 @@
+{
+  "packet_sha256": "c0e6a27c8ff1647ba0926ee6b7496cf84b53b91c28500643a903f6eed4439fed",
+  "articles": 12,
+  "units": 31,
+  "all_unit_article_byte_mappings_verified": true,
+  "source_authority": "installed approved_sources.json plus exact corpus locks",
+  "creator_copyright_licence_metadata_corroborated": 12,
+  "private_patient_records_added": 0,
+  "model_calls": 0,
+  "reviewed_labels": 0,
+  "training_exports": 0,
+  "fresh_test_cases": 0,
+  "tests": {
+    "count": 27,
+    "passed": true,
+    "combined_tests_and_actual_cli_coverage_percent": 92
+  },
+  "security_review": "passed after independent source authority and attribution fixes",
+  "exposure": "legacy train calibration; not blind confirmatory evaluation",
+  "source_bytes_in_units": 28673,
+  "blank_review_export_observed_blocked": true
+}

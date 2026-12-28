@@ -163,7 +163,9 @@ def run(checks: list[Check], repo_root: Path = REPO_ROOT) -> list[str]:
             # unittest discover needs the test directory importable, so it
             # keeps the default path handling.
             isolate = [] if command[0] == "-m" else ["-I"]
-            argv = [sys.executable, *isolate, *command]
+            # A parent's -B is not inherited; isolated children also ignore
+            # PYTHON* variables. Make no-bytecode imports explicit in both modes.
+            argv = [sys.executable, *isolate, "-B", *command]
             print("$ python3 " + " ".join(command), flush=True)
             result = subprocess.run(argv, cwd=repo_root, check=False)
             if result.returncode != 0:

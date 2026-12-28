@@ -15,10 +15,8 @@ and `machine` alike. The runner (`warrant-grammar/tests/profile_machine.rs`) als
 asserts the gate on every accepted `profile machine` document: the ordinary
 `parse_document` refuses it with W0809.
 
-Slice 2 stops at the parser: a document that holds a `machine` or `refines` is
-parsed, and the checker refuses it (fail closed, W0815 / W0816) until slice 3
-implements the rules of VER04y 4.3 and 5.4. Cases that need the checker are
-therefore not in this directory yet.
+Slice 2 stops at the parser. The checker's cases (slice 3) are in the sibling directory
+`../warrant-profile-machine-check-v1/`.
 
 | Files | Expect | What they pin |
 |---|---|---|

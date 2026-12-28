@@ -30,6 +30,7 @@
 use crate::ConfinementError;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::time::{Duration, Instant};
 
 // ---------------------------------------------------------------------------
 // The environment's closed set (S-I4a)
@@ -200,8 +201,12 @@ fn serve(parent_end: OwnedFd) {
             Received::Closed => return,
             Received::Nothing => continue,
             Received::Descriptor(fd, sender) => {
-                if is_listener(&fd) {
-                    continue_first_exec(fd, sender);
+                // One monotonic clock per child: every retry below spends
+                // from the same `EXEC_WAIT` budget.
+                let started = Instant::now();
+                let elapsed = || started.elapsed();
+                if is_listener(&fd, elapsed) {
+                    continue_first_exec(fd, sender, elapsed);
                 }
             }
         }
@@ -281,50 +286,155 @@ fn receive(socket: RawFd) -> Received {
     )
 }
 
+/// Make a system call, and make it again while it reports `Interrupted`
+/// (EINTR) and there is still time.
+///
+/// EINTR is not a verdict on the descriptor: a signal arrived while the call
+/// was waiting, before it did anything, so asking again is safe. What must
+/// not happen is that each retry starts the wait afresh, or a steady stream
+/// of signals would hold the service here for ever. So the caller names one
+/// `budget` and a clock that says how much of it is spent, and each attempt
+/// is told only what is left:
+///
+/// ```text
+///   budget 30 s   |############################################|
+///   poll(30000)   |------ EINTR at 10 s
+///   poll(20000)          |------------ EINTR at 25 s
+///   poll(5000)                         |----- 30 s: give up
+/// ```
+///
+/// Every other outcome, success or failure, is returned at once. Once the
+/// budget is spent the last EINTR is returned.
+///
+/// This runs on the supervisor's `exec-once` thread, never in the forked
+/// child, so reading the clock here is allowed.
+fn retry_interrupted<T>(
+    budget: Duration,
+    mut elapsed: impl FnMut() -> Duration,
+    mut call: impl FnMut(Duration) -> io::Result<T>,
+) -> io::Result<T> {
+    let mut left = budget.saturating_sub(elapsed());
+    loop {
+        match call(left) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+                left = budget.saturating_sub(elapsed());
+                if left.is_zero() {
+                    return Err(error);
+                }
+            }
+            outcome => return outcome,
+        }
+    }
+}
+
+/// The three calls the service makes on a seccomp listener, one attempt
+/// each. The service's decisions are written against this, so a test can
+/// script EINTR, which no test can provoke reliably with a real signal.
+trait Notifications {
+    /// `poll` for up to `timeout_ms`. `Ok(true)` means a notification is
+    /// waiting (POLLIN); `Ok(false)` means the time ran out, or the child
+    /// hung up.
+    fn poll_once(&mut self, timeout_ms: libc::c_int) -> io::Result<bool>;
+    /// `SECCOMP_IOCTL_NOTIF_RECV`: take the waiting notification.
+    fn recv_once(&mut self) -> io::Result<libc::seccomp_notif>;
+    /// `SECCOMP_IOCTL_NOTIF_SEND`: answer it.
+    fn send_once(&mut self, response: &libc::seccomp_notif_resp) -> io::Result<()>;
+}
+
+impl Notifications for &OwnedFd {
+    fn poll_once(&mut self, timeout_ms: libc::c_int) -> io::Result<bool> {
+        let mut poll = libc::pollfd {
+            fd: self.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one valid pollfd. A child that dies before its exec hangs
+        // up the listener, and poll returns with POLLHUP.
+        let ready = unsafe { libc::poll(&mut poll, 1, timeout_ms) };
+        if ready < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(ready == 1 && poll.revents & libc::POLLIN != 0)
+    }
+
+    fn recv_once(&mut self) -> io::Result<libc::seccomp_notif> {
+        // SAFETY: the kernel requires a zeroed buffer for NOTIF_RECV.
+        let mut notification: libc::seccomp_notif = unsafe { std::mem::zeroed() };
+        // SAFETY: a valid listener and a buffer of the size the ioctl names.
+        let received = unsafe {
+            libc::ioctl(
+                self.as_raw_fd(),
+                libc::SECCOMP_IOCTL_NOTIF_RECV,
+                &mut notification,
+            )
+        };
+        if received != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(notification)
+    }
+
+    fn send_once(&mut self, response: &libc::seccomp_notif_resp) -> io::Result<()> {
+        // SAFETY: a valid listener and response.
+        let sent =
+            unsafe { libc::ioctl(self.as_raw_fd(), libc::SECCOMP_IOCTL_NOTIF_SEND, response) };
+        if sent != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}
+
 /// Whether `fd` is a seccomp listener. `NOTIF_ID_VALID` on an id that was
 /// never issued answers ENOENT on a listener, and ENOTTY or EINVAL on
-/// anything else.
-fn is_listener(fd: &OwnedFd) -> bool {
+/// anything else. EINTR answers neither question, so it is asked again.
+fn is_listener(fd: &OwnedFd, elapsed: impl FnMut() -> Duration) -> bool {
     let id: u64 = u64::MAX;
-    // SAFETY: a valid descriptor and a pointer to a u64, as the ioctl takes.
-    let answer = unsafe { libc::ioctl(fd.as_raw_fd(), libc::SECCOMP_IOCTL_NOTIF_ID_VALID, &id) };
-    answer != 0 && io::Error::last_os_error().raw_os_error() == Some(libc::ENOENT)
+    let answer = retry_interrupted(EXEC_WAIT, elapsed, |_| {
+        // SAFETY: a valid descriptor and a pointer to a u64, as the ioctl
+        // takes.
+        let valid = unsafe { libc::ioctl(fd.as_raw_fd(), libc::SECCOMP_IOCTL_NOTIF_ID_VALID, &id) };
+        if valid != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    });
+    answer.is_err_and(|error| error.raw_os_error() == Some(libc::ENOENT))
 }
 
 /// How long the service waits for a child's exec after receiving its
 /// listener. The child sends the listener just before its probes and exec,
 /// so this is generous; when it lapses the listener is dropped and that
 /// child's exec fails with ENOSYS rather than the spawn hanging.
-const EXEC_WAIT_MS: libc::c_int = 30_000;
+const EXEC_WAIT: Duration = Duration::from_secs(30);
 
 /// Answer the first notification on `listener` with CONTINUE, then drop
 /// it. If anything fails, the listener is dropped all the same, and the
 /// child's exec fails with ENOSYS: the spawn errors rather than hangs.
-fn continue_first_exec(listener: OwnedFd, sender: libc::pid_t) {
-    let mut poll = libc::pollfd {
-        fd: listener.as_raw_fd(),
-        events: libc::POLLIN,
-        revents: 0,
+/// A call a signal interrupted has not failed: it is retried within
+/// `EXEC_WAIT`, as measured by `elapsed`.
+fn continue_first_exec(listener: OwnedFd, sender: libc::pid_t, elapsed: impl FnMut() -> Duration) {
+    answer_first_exec(&mut &listener, sender, elapsed);
+}
+
+/// The decisions of `continue_first_exec`, over any [`Notifications`].
+fn answer_first_exec(
+    listener: &mut impl Notifications,
+    sender: libc::pid_t,
+    mut elapsed: impl FnMut() -> Duration,
+) {
+    let waiting = retry_interrupted(EXEC_WAIT, &mut elapsed, |left| {
+        // At most `EXEC_WAIT`, so the milliseconds fit.
+        listener.poll_once(left.as_millis() as libc::c_int)
+    });
+    if !matches!(waiting, Ok(true)) {
+        return;
+    }
+    // ENOENT (the target died) and every other error end the wait here.
+    let Ok(notification) = retry_interrupted(EXEC_WAIT, &mut elapsed, |_| listener.recv_once())
+    else {
+        return;
     };
-    // SAFETY: one valid pollfd. A child that dies before its exec hangs
-    // up the listener, and poll returns with POLLHUP.
-    let ready = unsafe { libc::poll(&mut poll, 1, EXEC_WAIT_MS) };
-    if ready != 1 || poll.revents & libc::POLLIN == 0 {
-        return;
-    }
-    // SAFETY: the kernel requires a zeroed buffer for NOTIF_RECV.
-    let mut notification: libc::seccomp_notif = unsafe { std::mem::zeroed() };
-    // SAFETY: a valid listener and a buffer of the size the ioctl names.
-    if unsafe {
-        libc::ioctl(
-            listener.as_raw_fd(),
-            libc::SECCOMP_IOCTL_NOTIF_RECV,
-            &mut notification,
-        )
-    } != 0
-    {
-        return;
-    }
     // Only the sender's own execveat is let through (review round 5, L1):
     // a listener from anywhere else gets no CONTINUE.
     let exec = notification.data.nr == libc::SYS_execveat as i32
@@ -341,15 +451,9 @@ fn continue_first_exec(listener: OwnedFd, sender: libc::pid_t) {
             0
         },
     };
-    // SAFETY: a valid listener and response. The result does not matter:
-    // the listener closes next either way.
-    unsafe {
-        libc::ioctl(
-            listener.as_raw_fd(),
-            libc::SECCOMP_IOCTL_NOTIF_SEND,
-            &response,
-        )
-    };
+    // An interrupted SEND delivered nothing, so it too is retried. Any
+    // other result does not matter: the listener closes next either way.
+    let _ = retry_interrupted(EXEC_WAIT, &mut elapsed, |_| listener.send_once(&response));
 }
 
 // ---------------------------------------------------------------------------
@@ -631,6 +735,181 @@ mod tests {
                 check_environment([(name.as_bytes(), b"C".as_slice())]).is_ok(),
                 "{name}"
             );
+        }
+    }
+
+    // -- exec once, interrupted -------------------------------------------
+    //
+    // A scripted listener plays back what the kernel might answer, and a
+    // scripted clock says how much of the budget each attempt used.
+
+    use std::cell::Cell;
+    use std::collections::VecDeque;
+
+    const CHILD: libc::pid_t = 4242;
+
+    #[derive(Default)]
+    struct Script<'a> {
+        /// `Ok(ready)`, or an errno.
+        polls: VecDeque<Result<bool, i32>>,
+        /// `Ok(pid)` of an execveat notification, or an errno.
+        receives: VecDeque<Result<libc::pid_t, i32>>,
+        sends: VecDeque<Result<(), i32>>,
+        /// The clock, and how far each poll or recv moves it.
+        clock: Option<&'a Cell<Duration>>,
+        step: Duration,
+        /// What happened: the timeout of every poll, the number of recvs,
+        /// and the `(error, flags)` of every send.
+        timeouts: Vec<libc::c_int>,
+        received: usize,
+        sent: Vec<(i32, u32)>,
+    }
+
+    impl Script<'_> {
+        fn tick(&self) {
+            if let Some(clock) = self.clock {
+                clock.set(clock.get() + self.step);
+            }
+        }
+    }
+
+    fn errno<T>(answer: Result<T, i32>) -> io::Result<T> {
+        answer.map_err(io::Error::from_raw_os_error)
+    }
+
+    impl Notifications for Script<'_> {
+        fn poll_once(&mut self, timeout_ms: libc::c_int) -> io::Result<bool> {
+            self.timeouts.push(timeout_ms);
+            self.tick();
+            errno(self.polls.pop_front().expect("unscripted poll"))
+        }
+
+        fn recv_once(&mut self) -> io::Result<libc::seccomp_notif> {
+            self.received += 1;
+            self.tick();
+            let pid = errno(self.receives.pop_front().expect("unscripted recv"))?;
+            // SAFETY: plain integers; all-zero is a valid value.
+            let mut notification: libc::seccomp_notif = unsafe { std::mem::zeroed() };
+            notification.pid = pid as u32;
+            notification.data.nr = libc::SYS_execveat as i32;
+            Ok(notification)
+        }
+
+        fn send_once(&mut self, response: &libc::seccomp_notif_resp) -> io::Result<()> {
+            self.sent.push((response.error, response.flags));
+            errno(self.sends.pop_front().unwrap_or(Ok(())))
+        }
+    }
+
+    const CONTINUED: (i32, u32) = (0, libc::SECCOMP_USER_NOTIF_FLAG_CONTINUE as u32);
+
+    /// Serve `script` with a clock only the script moves.
+    fn answer(script: &mut Script<'_>) {
+        let clock = script.clock;
+        answer_first_exec(script, CHILD, || clock.map_or(Duration::ZERO, Cell::get));
+    }
+
+    #[test]
+    fn an_interrupted_poll_is_retried_with_the_time_left() {
+        let clock = Cell::new(Duration::ZERO);
+        let mut script = Script {
+            polls: [Err(libc::EINTR), Ok(true)].into(),
+            receives: [Ok(CHILD)].into(),
+            clock: Some(&clock),
+            step: Duration::from_secs(10),
+            ..Script::default()
+        };
+        answer(&mut script);
+        assert_eq!(script.timeouts, [30_000, 20_000]);
+        assert_eq!(script.sent, [CONTINUED]);
+    }
+
+    #[test]
+    fn repeated_interruptions_cannot_outlast_the_budget() {
+        let clock = Cell::new(Duration::ZERO);
+        let mut script = Script {
+            polls: [Err(libc::EINTR); 8].into(),
+            clock: Some(&clock),
+            step: Duration::from_secs(8),
+            ..Script::default()
+        };
+        answer(&mut script);
+        assert_eq!(script.timeouts, [30_000, 22_000, 14_000, 6_000]);
+        assert_eq!(script.received, 0);
+        assert!(script.sent.is_empty());
+    }
+
+    #[test]
+    fn an_interrupted_recv_is_retried() {
+        let mut script = Script {
+            polls: [Ok(true)].into(),
+            receives: [Err(libc::EINTR), Ok(CHILD)].into(),
+            ..Script::default()
+        };
+        answer(&mut script);
+        assert_eq!(script.received, 2);
+        assert_eq!(script.sent, [CONTINUED]);
+    }
+
+    #[test]
+    fn interrupted_recvs_cannot_outlast_the_budget() {
+        let clock = Cell::new(Duration::ZERO);
+        let mut script = Script {
+            polls: [Ok(true)].into(),
+            receives: [Err(libc::EINTR); 8].into(),
+            clock: Some(&clock),
+            step: Duration::from_secs(8),
+            ..Script::default()
+        };
+        answer(&mut script);
+        // The poll used 8 s, and three recvs the other 22 s.
+        assert_eq!(script.received, 3);
+        assert!(script.sent.is_empty());
+    }
+
+    #[test]
+    fn an_interrupted_send_is_retried() {
+        let mut script = Script {
+            polls: [Ok(true)].into(),
+            receives: [Ok(CHILD)].into(),
+            sends: [Err(libc::EINTR), Ok(())].into(),
+            ..Script::default()
+        };
+        answer(&mut script);
+        assert_eq!(script.sent, [CONTINUED, CONTINUED]);
+    }
+
+    #[test]
+    fn another_process_is_refused_even_after_interruptions() {
+        let mut script = Script {
+            polls: [Err(libc::EINTR), Ok(true)].into(),
+            receives: [Err(libc::EINTR), Ok(CHILD + 1)].into(),
+            ..Script::default()
+        };
+        answer(&mut script);
+        assert_eq!(script.sent, [(-libc::EPERM, 0)]);
+    }
+
+    #[test]
+    fn a_dead_target_or_any_other_error_ends_the_wait() {
+        for error in [libc::ENOENT, libc::EINVAL, libc::EBADF] {
+            let mut script = Script {
+                polls: [Ok(true)].into(),
+                receives: [Err(error), Ok(CHILD)].into(),
+                ..Script::default()
+            };
+            answer(&mut script);
+            assert_eq!(script.received, 1, "errno {error}");
+            assert!(script.sent.is_empty(), "errno {error}");
+        }
+        for poll in [Err(libc::ENOMEM), Err(libc::EINVAL), Ok(false)] {
+            let mut script = Script {
+                polls: [poll, Ok(true)].into(),
+                ..Script::default()
+            };
+            answer(&mut script);
+            assert_eq!(script.timeouts.len(), 1, "{poll:?}");
+            assert_eq!(script.received, 0, "{poll:?}");
         }
     }
 }

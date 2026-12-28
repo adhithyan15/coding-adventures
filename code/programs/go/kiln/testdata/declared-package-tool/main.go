@@ -8,7 +8,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -17,6 +16,36 @@ import (
 )
 
 var sdkTools = []string{"asm", "compile", "cover", "link", "vet"}
+
+// The adapter's messages, kept in one place (KILN18 §3.5.1). They stay in
+// main.go rather than a messages.go because kiln-declared-package.yml
+// copies this one file, alone, into its negative-control repository.
+//
+// fmt is not used: KILN18 §3.5.1 bans it from Kiln. A failure is written
+// to stderr as msgProgram + the error's text + "\n", the same bytes
+// fmt.Fprintln(os.Stderr, "declared-package-tool:", err) produced.
+const (
+	msgProgram         = "declared-package-tool: "
+	msgStage           = "stage "
+	msgCauseSeparator  = ": "
+	msgToolTooLarge    = "tool exceeds the native executable limit"
+	msgOneToolDir      = "expected one absolute native tool directory"
+	msgBuildOrTest     = "expected exactly build or test"
+	msgNoTempDirectory = "native temporary directory is unavailable"
+	newline            = "\n"
+)
+
+// stageError says which SDK tool could not be staged, and keeps the cause
+// reachable through errors.Is / errors.As. Its text is
+// "stage <tool>: <cause>".
+type stageError struct {
+	tool string
+	err  error
+}
+
+func (e *stageError) Error() string { return msgStage + e.tool + msgCauseSeparator + e.err.Error() }
+
+func (e *stageError) Unwrap() error { return e.err }
 
 // childEnvironment is deliberately a complete environment rather than an
 // overlay on os.Environ. A developer's GOFLAGS, GOWORK or credentials must
@@ -48,7 +77,7 @@ func copyTool(source, destination string) error {
 	}
 	n, writeErr := io.Copy(out, io.LimitReader(in, 64<<20+1))
 	if n > 64<<20 {
-		writeErr = errors.Join(writeErr, errors.New("tool exceeds the native executable limit"))
+		writeErr = errors.Join(writeErr, errors.New(msgToolTooLarge))
 	}
 	closeErr := out.Close()
 	return errors.Join(writeErr, closeErr)
@@ -56,7 +85,7 @@ func copyTool(source, destination string) error {
 
 func build(root, toolPath, temp string) error {
 	if !filepath.IsAbs(toolPath) || strings.ContainsRune(toolPath, os.PathListSeparator) {
-		return errors.New("expected one absolute native tool directory")
+		return errors.New(msgOneToolDir)
 	}
 	toolDirectory := filepath.Join(root, "sdk", "pkg", "tool", "linux_amd64")
 	if err := os.MkdirAll(toolDirectory, 0o700); err != nil {
@@ -68,7 +97,7 @@ func build(root, toolPath, temp string) error {
 	}
 	for _, name := range sdkTools {
 		if err := copyTool(filepath.Join(toolPath, name), filepath.Join(toolDirectory, name)); err != nil {
-			return fmt.Errorf("stage %s: %w", name, err)
+			return &stageError{tool: name, err: err}
 		}
 	}
 	if err := copyTool(filepath.Join(toolPath, "go"), filepath.Join(bin, "go")); err != nil {
@@ -98,7 +127,7 @@ func test(root, temp string) error {
 
 func run(args []string) error {
 	if len(args) != 1 || (args[0] != "build" && args[0] != "test") {
-		return errors.New("expected exactly build or test")
+		return errors.New(msgBuildOrTest)
 	}
 	root, err := os.Getwd()
 	if err != nil {
@@ -106,7 +135,7 @@ func run(args []string) error {
 	}
 	temp := os.Getenv("TMPDIR")
 	if !filepath.IsAbs(temp) {
-		return errors.New("native temporary directory is unavailable")
+		return errors.New(msgNoTempDirectory)
 	}
 	if args[0] == "build" {
 		return build(root, os.Getenv("PATH"), temp)
@@ -116,7 +145,9 @@ func run(args []string) error {
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "declared-package-tool:", err)
+		// A failed write to stderr is ignored: there is nowhere left to
+		// report it, and the exit status already says the step failed.
+		_, _ = os.Stderr.WriteString(msgProgram + err.Error() + newline)
 		os.Exit(1)
 	}
 }
