@@ -521,7 +521,13 @@ fn translate_with_storage(
             scope: options.scope,
         })
     })();
-    result.map_err(ExactLiteralCompileError::Frontend)
+    result.map_err(|mut error| {
+        // Parsing has already returned successfully. Every later refusal belongs
+        // to this whole candidate's lowering phase, including owned storage.
+        error.phase = Phase::Lowering;
+        error.span = syntax.span();
+        ExactLiteralCompileError::Frontend(error)
+    })
 }
 pub fn compile_exact_literal(
     source: &str,
@@ -602,6 +608,8 @@ mod storage_tests {
                 panic!("wrong stage")
             };
             assert_eq!(error.category, Category::AnalysisLimit);
+            assert_eq!(error.phase, Phase::Lowering);
+            assert_eq!(error.span, 0..7);
             assert_eq!((storage.nodes, storage.texts), (0, 0));
         }
     }
