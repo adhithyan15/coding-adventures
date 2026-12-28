@@ -1,7 +1,7 @@
 # build-tool: deps=typescript/test-bootstrap
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
-cd ../directed-graph && npm ci --quiet
+cd ../directed-graph && npm ci --quiet && npm run build
 cd ../cli-builder && npm ci --quiet
 cd ../grammar-tools && npm ci --quiet
 cd ../lexer && npm ci --quiet
