@@ -1,5 +1,3 @@
-# Changelog
-
 ## Unreleased
 
 - Generated Warrant harnesses now fail with status 1 when a requested manifest cannot be written, after the complete TAP report is flushed.
