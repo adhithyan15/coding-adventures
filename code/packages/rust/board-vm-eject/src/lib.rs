@@ -5,6 +5,8 @@ extern crate std;
 
 use core::fmt::{self, Write};
 
+pub mod native_c;
+
 use board_vm_host::{crc32_ieee, write_blink_module, BlinkProgram, HostError};
 use board_vm_ir::{
     collect_required_capabilities, parse_module, RequiredCapabilitiesError, CAP_GPIO_OPEN,

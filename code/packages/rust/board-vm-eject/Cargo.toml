@@ -11,3 +11,6 @@ board-vm-protocol = { path = "../board-vm-protocol" }
 
 [lib]
 path = "src/lib.rs"
+
+[dev-dependencies]
+board-vm-asm = { path = "../board-vm-asm" }

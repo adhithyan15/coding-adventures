@@ -112,10 +112,15 @@ abstract interpretation over the control-flow graph:
   stack slot and local, and every merge agrees on them;
 * integer operations, conditions and capability arguments receive the types
   the runtime requires, so the VM could not raise `TypeMismatch`;
-* every `gpio.open` takes a constant pin and mode, no `gpio.open` or
-  `gpio.close` lies on a control-flow cycle, each handle is used only while
-  open, one pin is open at most once, and all handles are closed at every
-  `HALT` and `RETURN_TOP`;
+* every `gpio.open` takes a constant pin and mode; the set of open handles
+  is part of the merged state, so a loop may open and close a pin each
+  iteration but cannot leak one; each handle is used only while open, one pin
+  is open at most once, no more handles are open than the VM's handle table
+  holds, and all handles are closed at every `HALT`, `RETURN_TOP` and fall-off
+  end;
+* integer constants that differ between merging paths widen to "some integer
+  of that width", and different widths widen to "some unsigned integer",
+  which arithmetic accepts but a `u16` argument or a typed return refuses;
 * only the capabilities `gpio.open/write/read/close`, `time.sleep_ms` and
   `time.now_ms` are called.
 
