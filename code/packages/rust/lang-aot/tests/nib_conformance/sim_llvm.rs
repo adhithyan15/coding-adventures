@@ -18,14 +18,18 @@
 //! | `Refused(stage)` | `compile-error` at that stage |
 //! | `Panicked` | `crash` at the frontend |
 //! | `Died` | `crash` at `llvm-run` |
+//! | `Crash(limit)` | `crash` at `llvm-run` (LANG110 §7.2) |
 //! | `LoadRejected` | counted apart: `compile-error` at `llvm-clang`, listed exactly |
 //! | `NoVerdict` | counted apart: listed exactly |
 //! | `Ub` | none: `clang` compiles it into something that happens to run |
 //!
+//! A full heap, and only that, is `NoVerdict("no-gc")` (LANG110 SM30). Every
+//! other limit is a `Crash`.
+//!
 //! The ledger records no trap kind for a Nib row, so a death agrees by class
 //! and stage alone.
 
-use llvm_ir_machine::{load, Host, Limits, LoadError, Outcome, UbKind};
+use llvm_ir_machine::{load, Host, Limit, Limits, LoadError, Outcome, UbKind};
 
 use super::corpus::{self, Kind};
 use super::runners::{self, FrontendFailure};
@@ -50,12 +54,28 @@ enum Sim {
     Died(String),
     /// Undefined behaviour or an observed poison value.
     Ub(UbKind),
-    /// Not modelled, or a limit: never agrees with anything.
+    /// A step, frame or non-heap memory limit: the class is `crash`, and the
+    /// string names the limit (§7.2).
+    Crash(String),
+    /// Not modelled, or a full heap: never agrees with anything. A full heap's
+    /// reason is exactly `no-gc` (SM30).
     NoVerdict(String),
 }
 
+/// NIB00 has no heap (every variable is static or a parameter), so the oracle
+/// `nib-semantics` can never end at a heap limit.
+const NIB_ORACLE_ENDS_AT_HEAP_LIMIT: bool = false;
+
+/// The budgets every corpus program runs under.
+const LIMITS: Limits = Limits { steps: 50_000_000, memory: 64 << 20, frames: 10_000 };
+
 /// Load `ll` and run `main`.
 fn sim_text(ll: &str) -> Sim {
+    sim_text_with(ll, LIMITS)
+}
+
+/// [`sim_text`] under other budgets, so a test can reach each limit cheaply.
+fn sim_text_with(ll: &str, limits: Limits) -> Sim {
     let loaded = match load(ll) {
         Ok(loaded) => loaded,
         Err(e @ LoadError::Rejected { .. }) => return Sim::LoadRejected(e.to_string()),
@@ -66,12 +86,23 @@ fn sim_text(ll: &str) -> Sim {
         "main",
         &[],
         Host { stdin: &mut input, stdout: &mut stdout, stderr: &mut stderr },
-        Limits { steps: 50_000_000, memory: 64 << 20, frames: 10_000 },
+        limits,
     );
     match report.outcome {
         Outcome::Returned(v) => Sim::Value(i64::from(v as u8)),
         Outcome::Aborted | Outcome::Trapped => Sim::Died(format!("{:?}", report.outcome)),
         Outcome::Ub(kind) => Sim::Ub(kind),
+        // No line number: the reason is the machine's lack of a collector,
+        // not the instruction that happened to allocate last.
+        Outcome::Limit(Limit::Heap) => match crate::sm30::heap_full(NIB_ORACLE_ENDS_AT_HEAP_LIMIT) {
+            // `heap_full(false)` is always `Err`, and the constant is `false`
+            // because NIB00 has no heap. An agreeing heap ending would also
+            // not be `Pass`, which is a whole row's verdict: a corpus that
+            // gains a heap needs a variant of its own here.
+            Ok(()) => unreachable!("the Nib oracle cannot end at a heap limit: NIB00 has no heap"),
+            Err(why) => Sim::NoVerdict(why.to_string()),
+        },
+        Outcome::Limit(limit) => Sim::Crash(format!("{limit:?}")),
         other => Sim::NoVerdict(format!("{other:?} at line {}", report.line)),
     }
 }
@@ -104,7 +135,7 @@ fn sim_row(want: i64, original: Sim, observers: impl IntoIterator<Item = Sim>) -
             Sim::Value(k) => {
                 wrong.get_or_insert(format!("observer returned {k}"));
             }
-            hard @ (Sim::LoadRejected(_) | Sim::Ub(_) | Sim::NoVerdict(_)) => return hard,
+            hard @ (Sim::LoadRejected(_) | Sim::Ub(_) | Sim::Crash(_) | Sim::NoVerdict(_)) => return hard,
             failed if wrong.is_none() => return failed,
             _ => {}
         }
@@ -120,7 +151,7 @@ fn agrees(sim: &Sim, class: &str, detail: &str) -> bool {
         Sim::WrongResult(_) => class == "wrong-result",
         Sim::Refused(stage) => class == "compile-error" && detail.starts_with(stage),
         Sim::Panicked(_) => class == "crash" && detail.starts_with("stage frontend"),
-        Sim::Died(_) => class == "crash" && detail.starts_with("stage llvm-run"),
+        Sim::Died(_) | Sim::Crash(_) => class == "crash" && detail.starts_with("stage llvm-run"),
         Sim::Value(_) | Sim::LoadRejected(_) | Sim::Ub(_) | Sim::NoVerdict(_) => false,
     }
 }
@@ -260,6 +291,10 @@ fn sim_llvm_agreement_is_by_class() {
     only(Sim::Panicked(why()), "crash", "stage frontend: x");
     assert!(!agrees(&Sim::Died(why()), "crash", "stage frontend: x"));
     assert!(!agrees(&Sim::Refused("stage llvm-emit"), "compile-error", "stage llvm-clang: x"));
+    only(Sim::Crash(why()), "crash", "stage llvm-run: x");
+    // A crash at a limit is never folded into an observer's wrong result.
+    let crash = Sim::Crash(why());
+    assert_eq!(sim_row(1, Sim::Value(2), [crash.clone()]), crash);
     // Undefined behaviour, a rejection and a missing verdict agree with no
     // cell, and no observer folds them away.
     for never in [Sim::Ub(UbKind::NoExitStatus), Sim::LoadRejected(why()), Sim::NoVerdict(why())] {
@@ -279,6 +314,48 @@ fn sim_llvm_agreement_is_by_class() {
     assert!(matches!(sim_text(&main("  call void @abort()\n  unreachable")), Sim::Died(_)));
     assert_eq!(sim_text(&main("  %q = sdiv i64 1, 0\n  ret i64 %q")), Sim::Ub(UbKind::DivideByZero));
     assert_eq!(sim_text(&main("  ret i64 258")), Sim::Value(2));
+}
+
+/// SM30: a program that fills the heap gets the reason `no-gc` and agrees
+/// with no ledger cell, not even a `crash` one.
+#[test]
+fn a_full_heap_on_sim_llvm_is_unmodelled_no_gc() {
+    let triple = crate::sm03a::PINNED_TRIPLE;
+    // One request past the 64 MiB ceiling `sim_text` gives a run.
+    let ll = format!(
+        "target triple = \"{triple}\"\ndeclare i64 @__twig_gc_alloc(i64)\ndefine i64 @main() {{\n  \
+         %p = call i64 @__twig_gc_alloc(i64 134217728)\n  ret i64 0\n}}\n"
+    );
+    let sim = sim_text(&ll);
+    assert_eq!(sim, Sim::NoVerdict("no-gc".to_string()));
+    for class in ["pass", "wrong-result", "compile-error", "crash"] {
+        assert!(!agrees(&sim, class, "stage llvm-run: x"), "{class}");
+    }
+}
+
+/// SM30, the other half: every other limit is a `crash`, never `no-gc`.
+#[test]
+fn any_other_limit_on_sim_llvm_is_a_crash() {
+    let triple = crate::sm03a::PINNED_TRIPLE;
+    let main = |top: &str, body: &str| {
+        format!("target triple = \"{triple}\"\n{top}\ndefine i64 @main() {{\n{body}\n}}\n")
+    };
+    let crash = |limit: &str| Sim::Crash(limit.to_string());
+    // Under the corpus budgets: `alloca` in a loop fills the 64 MiB ceiling.
+    let leak = main("", "  br label %l\nl:\n  %p = alloca [1048576 x i8]\n  br label %l");
+    assert_eq!(sim_text(&leak), crash("Memory"));
+    // A frame (2000 registers) and a global, each past a 32 KiB ceiling.
+    let small = Limits { memory: 32 << 10, ..LIMITS };
+    let values: String = (0..2000).map(|i| format!("  %v{i} = add i64 1, 1\n")).collect();
+    assert_eq!(sim_text_with(&main("", &format!("{values}  ret i64 0")), small), crash("Memory"));
+    let bytes = "a".repeat(20_000);
+    let global = main(&format!("@g = internal global [20000 x i8] c\"{bytes}\""), "  ret i64 0");
+    assert_eq!(sim_text_with(&global, small), crash("Memory"));
+    // Controls: the other two limits are not the heap either.
+    let spin = main("", "  br label %l\nl:\n  br label %l");
+    assert_eq!(sim_text_with(&spin, Limits { steps: 1_000, ..LIMITS }), crash("Steps"));
+    let deep = main("define void @f() {\n  call void @f()\n  ret void\n}", "  call void @f()\n  ret i64 0");
+    assert_eq!(sim_text(&deep), crash("Frames"));
 }
 
 /// SM03a: the text the `llvm` column and `sim/llvm` share names the pinned

@@ -96,7 +96,15 @@ pub struct Host<'h> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Limit {
     Steps,
+    /// The memory ceiling, reached by anything but the program's heap: a
+    /// global, a frame's registers, an `alloca`, the machine's bookkeeping,
+    /// or a size the host cannot provide.
     Memory,
+    /// The memory ceiling, reached by an allocator-shim request. This machine
+    /// never collects (SM30), so it says nothing about a back end that does.
+    /// It names the charge that failed, not what filled the ceiling: a heap
+    /// that leaves no room for the next frame ends in [`Limit::Memory`].
+    Heap,
     Frames,
 }
 

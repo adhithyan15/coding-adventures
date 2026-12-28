@@ -45,9 +45,7 @@ Anything else is `Unmodelled`: other flags (`nsw`, `nuw`, `exact`, fast-math),
 `float`, `undef`, `switch`, attributes, Windows constructors, and the calls
 `llvm.sin/cos/log/exp.f64`, `atan`, `tan`, `pow` (their last bit is the C
 library's) and the collector diagnostics. So is a `printf` format other than
-`%lld`. A program that runs out of the heap this machine never collects ends in
-`Limit(Memory)`, the same as any other use of the whole ceiling; a `Limit` is
-not a pass and not a claim about the back end. Valid LLVM the back end
+`%lld`. Valid LLVM the back end
 does not write, such as `icmp` on `ptr` or an aggregate `load`, is
 `Unmodelled`, not rejected; so is an entry point that returns a pointer or an
 aggregate.
@@ -58,6 +56,22 @@ that also writes numbered names it is `Unmodelled`.
 
 A `void @main` returns no exit status: the machine reports
 `Ub(NoExitStatus)` and does not answer 0 for the register's leftover.
+
+## Limits
+
+A budget that runs out is `Outcome::Limit`, never a pass:
+
+| `Limit` | what ran out |
+|---|---|
+| `Steps` | the step budget |
+| `Frames` | the call depth |
+| `Heap` | the memory ceiling, refusing an allocator-shim request |
+| `Memory` | the memory ceiling otherwise: a global, a frame, an `alloca`, the machine's bookkeeping; also a size the host cannot provide |
+
+This machine never collects, so `Heap` says nothing about a back end that does
+(LANG110 SM30). `Memory` and the others are the program's own doing. The split
+is by the charge that failed, not by what filled the ceiling: a program whose
+heap leaves no room for its next frame ends in `Memory`.
 
 ## Known limits
 

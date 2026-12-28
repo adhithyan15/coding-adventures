@@ -125,6 +125,10 @@ enum RunResult {
     /// The program trapped. `stdout` is every byte written before the trap;
     /// `kind` is the reported trap kind when the column can recover it.
     Trapped { stdout: Vec<u8>, kind: Option<String> },
+    /// The heap filled where the oracle's does too (SM30). No [`Expect`] says
+    /// a case ends this way, so [`assert_outcome`] would fail on it: a case
+    /// that needs it adds the expectation with it.
+    HeapFull,
 }
 
 /// The text form [`Expect::Stdout`] compares: lossy, trimmed, LF newlines.
@@ -2548,24 +2552,33 @@ const SIM_LLVM_PASSES: usize = 129;
 
 /// The `sim/llvm` column (LANG110 SM03, SM03a): the text `clang` gets, for the
 /// one pinned triple, loaded, checked and interpreted by `llvm-ir-machine`.
-/// `Err` is an `unmodelled` cell. A load rejection, undefined behaviour or a
-/// limit is a failure.
+/// `Err` is an `unmodelled` cell. A load rejection or undefined behaviour is a
+/// failure. A full heap is `unmodelled` (`no-gc`, SM30) unless the oracle also
+/// ends at a heap limit; every other limit, any other memory ending included,
+/// is a `crash` and so a failure.
 fn run_llvm_sim(module: IIRModule, case: &Case) -> Result<RunResult, String> {
-    use llvm_ir_machine::{load, Host, Limits, LoadError, Outcome};
-    let ll = llvm_text(module, case);
-    let loaded = match load(&ll) {
+    let limits = llvm_ir_machine::Limits { steps: 50_000_000, memory: 256 << 20, frames: 10_000 };
+    // No `Expect` variant ends at a heap limit, so no case's oracle does.
+    run_llvm_sim_text(&llvm_text(module, case), case.name, limits, false)
+}
+
+/// [`run_llvm_sim`] from the text on, so a test can hand it a program.
+fn run_llvm_sim_text(
+    ll: &str,
+    name: &str,
+    limits: llvm_ir_machine::Limits,
+    oracle_ends_at_heap_limit: bool,
+) -> Result<RunResult, String> {
+    use llvm_ir_machine::{load, Host, Limit, LoadError, Outcome};
+    let loaded = match load(ll) {
         Ok(loaded) => loaded,
         // The reason without its line number, which the exact list pins.
         Err(LoadError::Unmodelled { what, .. }) => return Err(what),
-        Err(e) => panic!("sim/llvm: case `{}` {e}", case.name),
+        Err(e) => panic!("sim/llvm: case `{name}` {e}"),
     };
     let (mut input, mut stdout, mut stderr): (&[u8], Vec<u8>, Vec<u8>) = (b"", Vec::new(), Vec::new());
-    let report = loaded.run(
-        "main",
-        &[],
-        Host { stdin: &mut input, stdout: &mut stdout, stderr: &mut stderr },
-        Limits { steps: 50_000_000, memory: 256 << 20, frames: 10_000 },
-    );
+    let report =
+        loaded.run("main", &[], Host { stdin: &mut input, stdout: &mut stdout, stderr: &mut stderr }, limits);
     match report.outcome {
         // As a process: the low byte of `main`'s result is the exit status.
         Outcome::Returned(status) if status & 0xFF == 0 => Ok(RunResult::Completed { stdout }),
@@ -2577,7 +2590,74 @@ fn run_llvm_sim(module: IIRModule, case: &Case) -> Result<RunResult, String> {
             Ok(RunResult::Trapped { stdout, kind })
         }
         Outcome::Unmodelled(what) => Err(what),
-        other => panic!("sim/llvm: case `{}` failed: {other:?} in {} line {}", case.name, report.function, report.line),
+        Outcome::Limit(Limit::Heap) => match common::sm30::heap_full(oracle_ends_at_heap_limit) {
+            // No case takes this arm today (`run_llvm_sim` passes `false`);
+            // the SM30 test below does, to pin the other half of the rule.
+            Ok(()) => Ok(RunResult::HeapFull),
+            Err(why) => Err(why.to_string()),
+        },
+        Outcome::Limit(limit) => {
+            panic!("sim/llvm: case `{name}` crash: {limit:?} limit in {} line {}", report.function, report.line)
+        }
+        other => panic!("sim/llvm: case `{name}` failed: {other:?} in {} line {}", report.function, report.line),
+    }
+}
+
+/// SM30: a program that fills the heap is `unmodelled` (`no-gc`), and agrees
+/// only with an oracle that runs out of heap too.
+#[test]
+fn a_full_heap_on_sim_llvm_is_unmodelled_no_gc() {
+    let ll = format!(
+        "target triple = \"{PINNED_TRIPLE}\"\ndeclare i64 @__twig_gc_alloc(i64)\ndefine i64 @main() {{\n  \
+         %p = call i64 @__twig_gc_alloc(i64 2097152)\n  ret i64 0\n}}\n"
+    );
+    let limits = llvm_ir_machine::Limits { steps: 10_000_000, memory: 1 << 20, frames: 10 };
+    let cell = run_llvm_sim_text(&ll, "full heap", limits, false);
+    assert_eq!(cell.as_ref().err().map(String::as_str), Some("no-gc"), "{cell:?}");
+    let cell = run_llvm_sim_text(&ll, "full heap", limits, true);
+    assert!(matches!(cell, Ok(RunResult::HeapFull)), "{cell:?}");
+}
+
+/// SM30, the other half: a limit that is not the heap's is a `crash`, so the
+/// column fails on it and never files it under `no-gc`.
+#[test]
+fn any_other_limit_on_sim_llvm_is_a_crash() {
+    let limits = llvm_ir_machine::Limits { steps: 100_000, memory: 1 << 20, frames: 10 };
+    let small = llvm_ir_machine::Limits { memory: 32 << 10, ..limits };
+    let main = |top: &str, body: &str| {
+        format!("target triple = \"{PINNED_TRIPLE}\"\n{top}\ndefine i64 @main() {{\n{body}\n}}\n")
+    };
+    let values: String = (0..2000).map(|i| format!("  %v{i} = add i64 1, 1\n")).collect();
+    let bytes = "a".repeat(20_000);
+    let programs = [
+        ("alloca loop", main("", "  br label %l\nl:\n  %p = alloca [65536 x i8]\n  br label %l"), limits, "Memory"),
+        ("frame", main("", &format!("{values}  ret i64 0")), small, "Memory"),
+        (
+            "global",
+            main(&format!("@g = internal global [20000 x i8] c\"{bytes}\""), "  ret i64 0"),
+            small,
+            "Memory",
+        ),
+        ("steps", main("", "  br label %l\nl:\n  br label %l"), limits, "Steps"),
+        (
+            "frames",
+            main("define void @f() {\n  call void @f()\n  ret void\n}", "  call void @f()\n  ret i64 0"),
+            limits,
+            "Frames",
+        ),
+    ];
+    for (name, ll, limits, limit) in programs {
+        // Even an oracle that runs out of heap does not excuse these.
+        for oracle_ends_at_heap_limit in [false, true] {
+            let ended = std::panic::catch_unwind(|| {
+                run_llvm_sim_text(&ll, name, limits, oracle_ends_at_heap_limit).map(drop)
+            });
+            let why = match ended {
+                Ok(cell) => panic!("{name}: not a crash: {cell:?}"),
+                Err(why) => why.downcast::<String>().expect("a formatted panic"),
+            };
+            assert!(why.contains(&format!("crash: {limit} limit")), "{name}: {why}");
+        }
     }
 }
 

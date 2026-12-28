@@ -111,7 +111,9 @@ pub enum UbKind {
     NoReturnReturned,
     /// `printf` whose arguments do not match its format.
     BadFormat,
-    /// `main` is `void`: the process's exit status is left over in a register
-    /// (C17 5.1.2.2.3 defines none), and nothing may rely on it (SM14).
+    /// `main` is `void`: the process's exit status is left over in a register.
+    /// C17 5.1.2.2.3 calls the status of a `main` with a non-`int` return type
+    /// unspecified, not undefined behaviour. Reporting it here is a deliberate
+    /// choice about the IR: nothing may rely on that value (SM14).
     NoExitStatus,
 }
