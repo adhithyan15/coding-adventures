@@ -29,6 +29,8 @@
   without changing graph behavior or package metadata.
 
 ### Added
+- Opt-in `ConcurrentGraph` with a single-lock owner, copied scalar inputs, and
+  exact backing-state detached snapshots for both representations.
 - Graph, node, and edge property bags with canonical `weight` edge metadata.
 
 ## 0.1.0 — 2026-04-08
