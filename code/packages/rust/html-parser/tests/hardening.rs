@@ -254,3 +254,75 @@ fn cwe_776_formatting_reconstruction_does_not_multiply_elements() {
     let (_, elements) = shape(&document.children);
     assert!(elements <= 300 + 51 * 65 + 3, "{elements}");
 }
+
+/// The budget for copying formatting elements is the caller's to set. Past it
+/// nothing more is copied, the page's own elements and text are all kept, and
+/// the parser says so once.
+#[test]
+fn cwe_770_the_formatting_copy_budget_is_the_callers_to_set() {
+    let options = with_limits(HtmlParserLimits {
+        max_formatting_copy_bytes: 0,
+        ..HtmlParserLimits::default()
+    });
+    let source = "<!DOCTYPE html><p><b class=x>one</p><p>two</p><p>three";
+    let output = parse_html_with_diagnostics_and_options(source, options).expect("parses");
+    // html, head, body, three paragraphs and the one `<b>` the page wrote.
+    assert_eq!(shape(&output.document.children).1, 7);
+    let summary = BrowserDocument::from_document(&output.document);
+    assert!(summary.body_text.contains("three"), "{}", summary.body_text);
+    let reports = output
+        .parser_diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.code == "formatting-reconstruction-limit")
+        .count();
+    assert_eq!(reports, 1);
+
+    // With room, the same page reopens the `<b>` twice and reports nothing.
+    let output = parse_html_with_diagnostics_and_options(source, HtmlParseOptions::default())
+        .expect("parses");
+    assert_eq!(shape(&output.document.children).1, 9);
+    assert!(output
+        .parser_diagnostics
+        .iter()
+        .all(|diagnostic| diagnostic.code != "formatting-reconstruction-limit"));
+}
+
+/// Every repair that copies an element also has to cope with being refused one,
+/// by any amount of budget.
+#[test]
+fn cwe_776_every_repair_survives_a_spent_budget() {
+    let pages = [
+        "<p><b a=1><i></p><p>x",
+        "<b a=1><p></b>x",
+        "<a a=1><div><div></a>x",
+        "<b a=1><em><foo><p></b>x",
+        "<b a=1><cite><div></b>x",
+        "<b a=1><i><div><p></b>x",
+        "<a a=1><ul><li></a>x",
+        "<b a=1><section><article></b>x",
+        "<font a=1><b><em><div></font>x",
+        "<table><b a=1><i>x<tr></tr>y",
+        "<table><i a=1><nobr>x",
+        "<a a=1><table><a b=2>x",
+        "<nobr a=1><div><b><nobr>x",
+        "<b a=1><nobr><div>x",
+        "<h1><b a=1></h1>x",
+        "<p><a a=1>x<p><a b=2>y",
+        "<select><option><b a=1></option>x",
+    ];
+    for budget in [0, 100, 300, 600, usize::MAX] {
+        let options = with_limits(HtmlParserLimits {
+            max_formatting_copy_bytes: budget,
+            ..HtmlParserLimits::default()
+        });
+        for page in pages {
+            let output = parse_html_with_diagnostics_and_options(page, options).expect("parses");
+            let summary = BrowserDocument::from_document(&output.document);
+            assert!(
+                summary.body_text.contains('x') || !page.contains('x'),
+                "{page} at {budget}: {}",
+                summary.body_text
+            );
+        }
+    }
+}

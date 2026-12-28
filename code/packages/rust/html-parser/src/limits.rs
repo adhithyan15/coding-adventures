@@ -11,6 +11,7 @@
 //! | [`HtmlParserLimits::max_input_bytes`] | 64 MiB | [`crate::ParseError::InputTooLarge`], before anything is read |
 //! | [`HtmlParserLimits::max_tree_depth`] | 512 | deeper elements become siblings |
 //! | [`HtmlParserLimits::max_diagnostics`] | 4,096 | further diagnostics are counted, not stored |
+//! | [`HtmlParserLimits::max_formatting_copy_bytes`] | 8 MiB | formatting elements stop being copied, with one diagnostic |
 //!
 //! `max_input_bytes` counts **decoded** UTF-8 bytes, the `source.len()` the
 //! parser is handed. The limit on the raw response body belongs to whoever
@@ -31,6 +32,12 @@ pub const DEFAULT_MAX_INPUT_BYTES: usize = 64 * 1024 * 1024;
 /// The default for [`HtmlParserLimits::max_diagnostics`].
 pub const DEFAULT_MAX_DIAGNOSTICS: usize = 4096;
 
+/// The default for [`HtmlParserLimits::max_formatting_copy_bytes`].
+///
+/// A page that leaves a `<font>` open across twenty thousand paragraphs spends
+/// about 5 MiB of it, so honest tag soup stays inside.
+pub const DEFAULT_MAX_FORMATTING_COPY_BYTES: usize = 8 * 1024 * 1024;
+
 /// The smallest tree depth that still holds a document: `html`, `body`, a
 /// table's implied sections and a cell.
 const MIN_TREE_DEPTH: usize = 8;
@@ -46,6 +53,10 @@ pub struct HtmlParserLimits {
     pub max_tree_depth: usize,
     /// Most diagnostics stored, separately for the lexer's and the parser's.
     pub max_diagnostics: usize,
+    /// Most bytes one parse spends copying formatting elements (their names,
+    /// attributes and nodes) for reconstruction, the adoption agency and table
+    /// foster parenting. The page's own elements are not counted.
+    pub max_formatting_copy_bytes: usize,
 }
 
 impl Default for HtmlParserLimits {
@@ -54,6 +65,7 @@ impl Default for HtmlParserLimits {
             max_input_bytes: DEFAULT_MAX_INPUT_BYTES,
             max_tree_depth: MAX_TREE_DEPTH,
             max_diagnostics: DEFAULT_MAX_DIAGNOSTICS,
+            max_formatting_copy_bytes: DEFAULT_MAX_FORMATTING_COPY_BYTES,
         }
     }
 }

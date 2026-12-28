@@ -120,6 +120,7 @@ Markup is hostile input, so one parse is bounded by `HtmlParseOptions::limits`
 | `max_input_bytes`, decoded UTF-8 | 64 MiB | `ParseError::InputTooLarge` |
 | `max_tree_depth`, at most 512 | 512 | deeper elements become siblings |
 | `max_diagnostics` | 4,096 | counted in `diagnostics_dropped` |
+| `max_formatting_copy_bytes` | 8 MiB | formatting elements are no longer copied, with one diagnostic |
 
 ```rust
 use coding_adventures_html_parser::{

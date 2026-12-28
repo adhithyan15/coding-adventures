@@ -12,6 +12,7 @@
 // so allow the too_many_arguments lint crate-wide.
 #![allow(clippy::too_many_arguments)]
 
+mod copy_budget;
 mod depth;
 mod diagnostics;
 mod limits;
@@ -20,7 +21,8 @@ mod open_stack;
 mod scaling_tests;
 
 pub use limits::{
-    HtmlParserLimits, DEFAULT_MAX_DIAGNOSTICS, DEFAULT_MAX_INPUT_BYTES, MAX_TREE_DEPTH,
+    HtmlParserLimits, DEFAULT_MAX_DIAGNOSTICS, DEFAULT_MAX_FORMATTING_COPY_BYTES,
+    DEFAULT_MAX_INPUT_BYTES, MAX_TREE_DEPTH,
 };
 
 use coding_adventures_html_lexer::{
@@ -29,6 +31,7 @@ use coding_adventures_html_lexer::{
     Token, TokenizerError, TokenizerLimits,
 };
 pub use coding_adventures_html_lexer::{PositionedToken, SourcePosition};
+use copy_budget::CopyBudget;
 use diagnostics::Diagnostics;
 use dom_core::{Attribute, Document, DocumentType, Element, Node};
 use open_stack::OpenElementStack;
@@ -4661,6 +4664,9 @@ pub struct HtmlParser {
     stack_displaced_formatting_paths: Vec<Vec<usize>>,
     prunable_empty_reconstructed_formatting_paths: Vec<Vec<usize>>,
     diagnostics: Diagnostics,
+    /// What may still be spent copying formatting elements. See
+    /// [`copy_budget`].
+    copies: CopyBudget,
     /// Whether the depth limit has been reported.
     depth_limit_reported: bool,
     options: HtmlParseOptions,
@@ -4698,6 +4704,7 @@ impl Default for HtmlParser {
             stack_displaced_formatting_paths: Vec::new(),
             prunable_empty_reconstructed_formatting_paths: Vec::new(),
             diagnostics: Diagnostics::default(),
+            copies: CopyBudget::new(limits::DEFAULT_MAX_FORMATTING_COPY_BYTES),
             depth_limit_reported: false,
             options: HtmlParseOptions::default(),
             is_fragment: false,
@@ -4735,6 +4742,7 @@ impl HtmlParser {
             options,
             initial_insertion_mode,
             diagnostics: Diagnostics::new(options.limits.max_diagnostics),
+            copies: CopyBudget::new(options.limits.max_formatting_copy_bytes),
             ..Self::default()
         }
     }
@@ -4766,6 +4774,7 @@ impl HtmlParser {
             stack_displaced_formatting_paths: Vec::new(),
             prunable_empty_reconstructed_formatting_paths: Vec::new(),
             diagnostics: Diagnostics::new(options.limits.max_diagnostics),
+            copies: CopyBudget::new(options.limits.max_formatting_copy_bytes),
             depth_limit_reported: false,
             options,
             is_fragment: true,
@@ -4816,6 +4825,7 @@ impl HtmlParser {
             stack_displaced_formatting_paths: Vec::new(),
             prunable_empty_reconstructed_formatting_paths: Vec::new(),
             diagnostics: Diagnostics::new(options.limits.max_diagnostics),
+            copies: CopyBudget::new(options.limits.max_formatting_copy_bytes),
             depth_limit_reported: false,
             options,
             is_fragment: true,
@@ -5007,6 +5017,23 @@ impl HtmlParser {
     }
 
     fn process_token(&mut self, token: Token) {
+        self.dispatch_token(token);
+        self.report_copy_limit();
+    }
+
+    fn report_copy_limit(&mut self) {
+        if self.copies.take_report() {
+            self.diagnostics.push(
+                ParserDiagnostic::new(
+                    "formatting-reconstruction-limit",
+                    "formatting elements past the copy budget were not reconstructed in full",
+                )
+                .at_emission(self.current_token_emission_position),
+            );
+        }
+    }
+
+    fn dispatch_token(&mut self, token: Token) {
         self.bound_pending_formatting();
         self.process_initial_insertion_mode(&token);
         if self.process_document_tail_mode(&token) {
@@ -7120,7 +7147,7 @@ impl HtmlParser {
             if !is_formatting_element(&element.name) {
                 break;
             }
-            formatting.push((element.name.clone(), element.attributes.clone()));
+            formatting.extend(self.copies.element(element));
             self.open_elements.pop();
         }
 
@@ -7387,7 +7414,7 @@ impl HtmlParser {
         else {
             return None;
         };
-        if pending_name != "i" {
+        if pending_name != "i" || !self.copies.affords(&self.pending_formatting_reconstruction) {
             return None;
         }
 
@@ -7408,7 +7435,9 @@ impl HtmlParser {
         &mut self,
         node: Node,
     ) -> Option<Vec<Vec<usize>>> {
-        if self.pending_formatting_reconstruction.is_empty() {
+        if self.pending_formatting_reconstruction.is_empty()
+            || !self.copies.affords(&self.pending_formatting_reconstruction)
+        {
             return None;
         }
 
@@ -7513,6 +7542,11 @@ impl HtmlParser {
 
         self.remove_empty_pending_formatting_before_open_table();
 
+        if !self.copies.affords(&self.pending_formatting_reconstruction) {
+            return self
+                .insert_node_before_open_table(Node::text(text))
+                .is_some();
+        }
         let mut subtree = Node::text(text);
         for (name, attributes) in self.pending_formatting_reconstruction.iter().rev() {
             let mut wrapper = Node::element(name.clone(), attributes.clone());
@@ -7526,8 +7560,10 @@ impl HtmlParser {
     }
 
     fn remove_empty_pending_formatting_before_open_table(&mut self) {
+        // Borrowed, not cloned: the entry can be large, and nothing below
+        // needs the list itself to change.
         let Some((pending_name, pending_attributes)) =
-            self.pending_formatting_reconstruction.first().cloned()
+            self.pending_formatting_reconstruction.first()
         else {
             return;
         };
@@ -7572,8 +7608,8 @@ impl HtmlParser {
                 matches!(
                     node,
                     Node::Element(element)
-                        if element.name == pending_name
-                            && element.attributes == pending_attributes
+                        if element.name == *pending_name
+                            && element.attributes == *pending_attributes
                             && element.children.is_empty()
                 )
             }) else {
@@ -7600,8 +7636,8 @@ impl HtmlParser {
         let should_remove = matches!(
             children.get(remove_index),
             Some(Node::Element(element))
-                if element.name == pending_name
-                    && element.attributes == pending_attributes
+                if element.name == *pending_name
+                    && element.attributes == *pending_attributes
                     && element.children.is_empty()
         );
         if should_remove {
@@ -7820,7 +7856,7 @@ impl HtmlParser {
         if b_element.name != "b" {
             return false;
         }
-        let b_attributes = b_element.attributes.clone();
+        let b_attributes = self.copies.attributes(b_element, 1);
         let Some((&b_index, b_parent_path)) = b_path.split_last() else {
             return false;
         };
@@ -7906,7 +7942,7 @@ impl HtmlParser {
                 break;
             }
             if let Some(element) = element_ref_at_path(&self.document, path) {
-                pending_formatting.push((element.name.clone(), element.attributes.clone()));
+                pending_formatting.extend(self.copies.element(element));
             }
             self.open_elements.pop();
         }
@@ -7963,7 +7999,7 @@ impl HtmlParser {
             }
             if let Some(element) = element_ref_at_path(&self.document, path) {
                 if is_formatting_element(&element.name) {
-                    pending_formatting.push((element.name.clone(), element.attributes.clone()));
+                    pending_formatting.extend(self.copies.element(element));
                 }
             }
             self.open_elements.pop();
@@ -9470,7 +9506,7 @@ impl HtmlParser {
             }
             if let Some(element) = element_ref_at_path(&self.document, path) {
                 if is_formatting_element(&element.name) && element.name != name {
-                    pending_formatting.push((element.name.clone(), element.attributes.clone()));
+                    pending_formatting.extend(self.copies.element(element));
                 }
             }
             self.open_elements.pop();
@@ -10147,10 +10183,9 @@ impl HtmlParser {
         let Some(element) = element_ref_at_path(&self.document, &self.open_elements[index]) else {
             return false;
         };
-        let attributes = element.attributes.clone();
+        let anchor = self.copies.element(element);
         self.truncate_open_elements(index);
-        self.pending_formatting_reconstruction =
-            trim_formatting_reconstruction_noah_ark(vec![("a".to_string(), attributes)]);
+        self.pending_formatting_reconstruction = anchor.into_iter().collect();
         true
     }
 
@@ -10242,7 +10277,8 @@ impl HtmlParser {
             .filter_map(|path| {
                 let element = path.element?;
                 is_formatting_element(&element.name)
-                    .then(|| (element.name.clone(), element.attributes.clone()))
+                    .then(|| self.copies.element(element))
+                    .flatten()
             })
             .collect()
     }
@@ -10294,7 +10330,7 @@ impl HtmlParser {
         let Some(b_element) = element_ref_at_path(&self.document, &b_path) else {
             return false;
         };
-        let b_attributes = b_element.attributes.clone();
+        let b_attributes = self.copies.attributes(b_element, 1);
         let Some((cite_index, div_index)) =
             b_element
                 .children
@@ -10560,7 +10596,8 @@ impl HtmlParser {
             .filter_map(|path| {
                 let element = path.element?;
                 is_formatting_element(&element.name)
-                    .then(|| (element.name.clone(), element.attributes.clone()))
+                    .then(|| self.copies.element(element))
+                    .flatten()
             })
             .collect::<Vec<_>>();
 
@@ -10579,7 +10616,8 @@ impl HtmlParser {
             .filter_map(|path| {
                 let element = path.element?;
                 is_adoption_agency_element(&element.name)
-                    .then(|| (element.name.clone(), element.attributes.clone()))
+                    .then(|| self.copies.element(element))
+                    .flatten()
             })
             .collect::<Vec<_>>();
 
@@ -10606,7 +10644,8 @@ impl HtmlParser {
                 }
                 let element = path.element?;
                 is_adoption_agency_element(&element.name)
-                    .then(|| (element.name.clone(), element.attributes.clone()))
+                    .then(|| self.copies.element(element))
+                    .flatten()
             })
             .collect()
     }
@@ -10629,7 +10668,7 @@ impl HtmlParser {
             return None;
         }
         let element = element_ref_at_path(&self.document, &self.open_elements[index])?;
-        Some((element.name.clone(), element.attributes.clone()))
+        self.copies.element(element)
     }
 
     fn is_empty_reconstructed_formatting_element(&self, path: &[usize]) -> bool {
@@ -10666,7 +10705,7 @@ impl HtmlParser {
             return false;
         };
         let formatting_name = formatting_element.name.clone();
-        let formatting_attributes = formatting_element.attributes.clone();
+        let formatting_attributes = self.copies.attributes(formatting_element, 1);
         let pending_formatting_reconstruction = self
             .open_elements
             .resolve(&self.document)
@@ -10675,7 +10714,8 @@ impl HtmlParser {
             .filter_map(|path| {
                 let element = path.element?;
                 (is_formatting_element(&element.name) && element.name != formatting_name)
-                    .then(|| (element.name.clone(), element.attributes.clone()))
+                    .then(|| self.copies.element(element))
+                    .flatten()
             })
             .collect::<Vec<_>>();
 
@@ -10750,7 +10790,7 @@ impl HtmlParser {
             return false;
         };
         let formatting_name = formatting_element.name.clone();
-        let formatting_attributes = formatting_element.attributes.clone();
+        let formatting_attributes = self.copies.attributes(formatting_element, 1);
 
         let Some(paragraph_path) = self
             .open_elements
@@ -10778,7 +10818,10 @@ impl HtmlParser {
             if !is_formatting_element(&element.name) {
                 return false;
             }
-            wrapper_elements.push((element.name.clone(), element.attributes.clone()));
+            let Some(wrapper) = self.copies.element(element) else {
+                return false;
+            };
+            wrapper_elements.push(wrapper);
         }
 
         let Some((&formatting_child_index, formatting_parent_path)) = formatting_path.split_last()
@@ -10838,7 +10881,7 @@ impl HtmlParser {
             return false;
         };
         let formatting_name = formatting_element.name.clone();
-        let formatting_attributes = formatting_element.attributes.clone();
+        let formatting_attributes = self.copies.attributes(formatting_element, 8);
 
         let Some((first_div_index, first_div_path)) = self
             .open_elements
@@ -10865,7 +10908,10 @@ impl HtmlParser {
                 return false;
             };
             if is_adoption_agency_element(&element.name) {
-                formatting_wrappers.push((element.name.clone(), element.attributes.clone()));
+                let Some(wrapper) = self.copies.element(element) else {
+                    return false;
+                };
+                formatting_wrappers.push(wrapper);
             } else {
                 saw_non_formatting_wrapper = true;
             }
@@ -10954,7 +11000,7 @@ impl HtmlParser {
             return false;
         };
         let formatting_name = formatting_element.name.clone();
-        let formatting_attributes = formatting_element.attributes.clone();
+        let formatting_attributes = self.copies.attributes(formatting_element, 8);
         let pending_anchor_reconstruction = if formatting_name == "a" {
             None
         } else {
@@ -10965,7 +11011,7 @@ impl HtmlParser {
                 .rev()
                 .filter_map(|path| path.element)
                 .find(|element| element.name == "a")
-                .map(|element| (element.name.clone(), element.attributes.clone()))
+                .and_then(|element| self.copies.element(element))
         };
         let Some((first_div_index, first_div_path)) = self
             .open_elements
@@ -10991,7 +11037,8 @@ impl HtmlParser {
             .filter_map(|path| {
                 let element = path.element?;
                 (is_adoption_agency_element(&element.name) && element.name != formatting_name)
-                    .then(|| (element.name.clone(), element.attributes.clone()))
+                    .then(|| self.copies.element(element))
+                    .flatten()
             })
             .collect::<Vec<_>>();
 
@@ -11004,7 +11051,10 @@ impl HtmlParser {
             if !is_adoption_agency_element(&element.name) {
                 return false;
             }
-            wrapper_elements.push((element.name.clone(), element.attributes.clone()));
+            let Some(wrapper) = self.copies.element(element) else {
+                return false;
+            };
+            wrapper_elements.push(wrapper);
         }
 
         let furthest_div_path = self
@@ -11140,7 +11190,7 @@ impl HtmlParser {
             return false;
         };
         let formatting_name = formatting_element.name.clone();
-        let formatting_attributes = formatting_element.attributes.clone();
+        let formatting_attributes = self.copies.attributes(formatting_element, 1);
         let clone_intervening_formatting_wrappers =
             formatting_name == "b" && element_has_em_with_foo_chain_depth(formatting_element, 2);
 
@@ -11170,7 +11220,8 @@ impl HtmlParser {
                 .filter_map(|path| {
                     let element = path.element?;
                     is_formatting_element(&element.name)
-                        .then(|| (element.name.clone(), element.attributes.clone()))
+                        .then(|| self.copies.element(element))
+                        .flatten()
                 })
                 .collect::<Vec<_>>()
         } else {
@@ -11237,7 +11288,7 @@ impl HtmlParser {
             return false;
         };
         let formatting_name = formatting_element.name.clone();
-        let formatting_attributes = formatting_element.attributes.clone();
+        let formatting_attributes = self.copies.attributes(formatting_element, 8);
         let is_nested_boundary = |name: &str| {
             (is_paragraph_boundary_element(name) && name != "p")
                 || is_heading_element(name)
@@ -11335,7 +11386,7 @@ impl HtmlParser {
             return false;
         };
         let formatting_name = formatting_element.name.clone();
-        let formatting_attributes = formatting_element.attributes.clone();
+        let formatting_attributes = self.copies.attributes(formatting_element, 8);
 
         let Some((container_index, container_path, container_name)) = self
             .open_elements
@@ -12518,6 +12569,10 @@ fn trim_formatting_reconstruction_noah_ark(
 ) -> Vec<(String, Vec<Attribute>)> {
     let mut retained = Vec::new();
     for entry in formatting.into_iter().rev() {
+        // Only the innermost `MAX_PENDING_FORMATTING` are ever reconstructed.
+        if retained.len() >= MAX_PENDING_FORMATTING {
+            break;
+        }
         let identical_count = retained
             .iter()
             .filter(|candidate| formatting_entries_are_equivalent(candidate, &entry))
@@ -12534,9 +12589,20 @@ fn formatting_entries_are_equivalent(
     left: &(String, Vec<Attribute>),
     right: &(String, Vec<Attribute>),
 ) -> bool {
-    left.0 == right.0
-        && left.1.len() == right.1.len()
-        && left.1.iter().all(|attribute| right.1.contains(attribute))
+    if left.0 != right.0 || left.1.len() != right.1.len() {
+        return false;
+    }
+    // Order does not matter, and names are unique within an element, so sort
+    // both sides: searching one for each of the other is quadratic.
+    fn sorted(attributes: &[Attribute]) -> Vec<(&str, &str)> {
+        let mut pairs: Vec<(&str, &str)> = attributes
+            .iter()
+            .map(|attribute| (attribute.name.as_str(), attribute.value.as_str()))
+            .collect();
+        pairs.sort_unstable();
+        pairs
+    }
+    left.1 == right.1 || sorted(&left.1) == sorted(&right.1)
 }
 
 fn repair_table_cell_fostered_nobr_adoption(
