@@ -359,3 +359,26 @@ describe("Ed25519 round-trip", function()
         assert.are.equal(64, #sig)
     end)
 end)
+
+-- ============================================================================
+-- The stored public-key half is not trusted
+-- ============================================================================
+-- If bytes 33..64 of the secret key fed the challenge hash, swapping them would
+-- keep the nonce (and so R) but change S, and the two signatures together would
+-- reveal the private scalar.
+
+describe("Ed25519 secret key handling", function()
+    it("ignores a substituted public-key half when signing", function()
+        local pub, sk = ed25519.generate_keypair(string.rep("\1", 32))
+        local other_pub = ed25519.generate_keypair(string.rep("\2", 32))
+        local substituted = sk:sub(1, 32) .. other_pub
+
+        local message = "one message, one nonce"
+        local genuine = ed25519.sign(message, sk)
+        local tampered = ed25519.sign(message, substituted)
+
+        assert.are.equal(to_hex(genuine), to_hex(tampered))
+        assert.is_true(ed25519.verify(message, tampered, pub))
+        assert.is_false(ed25519.verify(message, tampered, other_pub))
+    end)
+end)

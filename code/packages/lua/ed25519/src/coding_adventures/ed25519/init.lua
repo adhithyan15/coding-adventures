@@ -874,7 +874,7 @@ end
 --
 -- Steps:
 --   1. Hash the seed (first 32 bytes of secret_key) to get scalar a and
---      prefix (last 32 bytes of the hash).
+--      prefix (last 32 bytes of the hash), and derive A = a * B.
 --   2. r = SHA-512(prefix || message) mod L  -- deterministic nonce
 --   3. R = r * B
 --   4. S = (r + SHA-512(R || A || message) * a) mod L
@@ -884,7 +884,6 @@ function M.sign(message, secret_key)
     assert(#secret_key == 64, "secret_key must be 64 bytes")
 
     local seed = secret_key:sub(1, 32)
-    local public_key = secret_key:sub(33, 64)
 
     -- Re-derive the scalar and prefix from the seed
     local h = sha512_bytes(seed)
@@ -900,6 +899,15 @@ function M.sign(message, secret_key)
     local prefix = {}
     for i = 33, 64 do prefix[#prefix + 1] = h[i] end
     local prefix_str = bytes_to_string(prefix)
+
+    -- The seed is the ONLY source of truth. The public key A = a*B is derived
+    -- from it here, and bytes 32..64 of the secret key are deliberately ignored.
+    -- The nonce r depends only on the seed and the message, while the challenge
+    -- k also hashes A. If A came from the caller, two calls with one seed and
+    -- message but different stored halves would share R with different k, and
+    -- so different S: then a = (S1 - S2) / (k1 - k2) mod L, which is the private
+    -- scalar. Deriving A costs one more scalar multiplication and closes that.
+    local public_key = point_encode(scalar_mult(a, B))
 
     -- r = SHA-512(prefix || message) mod L
     local r_hash = sha512_to_bigint(prefix_str .. message)
