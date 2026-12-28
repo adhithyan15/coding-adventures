@@ -110,6 +110,14 @@ export const ran = (result: Partial<SpawnResult> = {}): SpawnResult => ({
   ...result,
 });
 
+/** What the reporter writes when each of these files ran one test. */
+export const verdictOf = (...files: string[]): Uint8Array =>
+  bytes(
+    [...files.map((file) => ({ file, completed: 1 })), { end: true }]
+      .map((record) => `tf-verdict ${JSON.stringify(record)}\n`)
+      .join(""),
+  );
+
 export function fakeSpawn(result: SpawnResult): { spawn: Spawn; calls: Parameters<Spawn>[] } {
   const calls: Parameters<Spawn>[] = [];
   return {
@@ -135,6 +143,7 @@ export function fakeHost(changes: Partial<NodeHost> = {}): { host: NodeHost; out
     cwd: () => "/work",
     here: "/repo/code/packages/typescript/test-bootstrap-cli/dist",
     neverPass: () => "file:///never-pass.js",
+    reporter: () => "file:///reporter.mjs",
     stdout: sink(out),
     stderr: sink(err),
     spawn: fakeSpawn(ran()).spawn,

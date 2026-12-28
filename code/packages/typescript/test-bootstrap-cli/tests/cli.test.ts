@@ -115,6 +115,7 @@ describe("execute", () => {
       ["TIMED_OUT", ["a.ts"], /took too long/],
       ["OUTPUT_LIMIT_EXCEEDED", ["a.ts"], /wrote too much/],
       ["KILLED", ["a.ts"], /failed: KILLED/],
+      ["NOT_RUN", ["a.ts"], /^no test ran to completion .* in: a\.ts$/],
       ["START_FAILED", ["a.ts"], /failed: START_FAILED/],
     ];
     for (const [code, files, message] of expected) {

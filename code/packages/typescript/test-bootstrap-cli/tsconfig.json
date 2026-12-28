@@ -9,6 +9,7 @@
     "src/cli.host.ts",
     "src/cli.ts",
     "src/cli_spec.ts",
-    "src/host-ports.ts"
+    "src/host-ports.ts",
+    "src/verdict.ts"
   ]
 }

@@ -46,7 +46,7 @@ The CLI is defined declaratively using `CliSpec`:
 | `seed` | `-s` | `--seed` | `integer` | `0` | Deterministic PRNG seed for execution order and generation |
 | `sabotage` | | `--sabotage` | `enum` | `"none"` | Fault-injection sabotage mode (`none`, `always-pass`, `never-pass`, `invert`, `timeout`, `crash`) |
 | `reporter` | `-r` | `--reporter` | `enum` | `"tap"` | Output reporter format (`tap`, `spec`, `summary`) |
-| `filter` | `-f` | `--filter` | `string` | `null` | Regular expression pattern to filter test cases by name |
+| `filter` | `-f` | `--filter` | `string` | `null` | Not supported: any use is a usage error |
 | `bail` | `-b` | `--bail` | `boolean` | `false` | Stop execution immediately on the first test failure |
 | `timeout` | `-t` | `--timeout` | `integer` | `5000` | Per-test execution timeout in milliseconds |
 | `self-corpus` | | `--self-corpus` | `boolean` | `false` | Force execution of canonical `test-bootstrap-v1` self-corpus |
@@ -64,7 +64,8 @@ The CLI is defined declaratively using `CliSpec`:
 1. **Argument Parsing**:
    - `Parser` and `SpecLoader` from `cli-builder`'s core entry read the spec of
      section 2 and the arguments.
-   - Help or version: the text goes to `stdout`, exit `0`.
+   - Help or version, as the only argument: the text goes to `stdout`, exit `0`.
+     Beside anything else it is a usage error, as is any `--filter`.
    - Parse errors: one `problem:` line each on `stderr`, exit `2`.
 
 2. **Target Dispatch**:
@@ -84,13 +85,19 @@ The CLI is defined declaratively using `CliSpec`:
      as a glob.
    - The exit status is the only verdict. Child output is untrusted (terminal
      escapes, `::` commands, forged TAP) and must not be parsed for one.
-   - `--reporter`, `--filter`, `--bail` and `--timeout` are accepted and have no
+   - A status of `0` is believed only if every file completed (passed or failed)
+     at least one test. A second reporter counts the per-file `test:summary`
+     events; a file that is empty, holds only skip or todo tests, or whose
+     process ended early (`process.exit`, `process.reallyExit`) exits `1`. This
+     guards against accident, not against a test that forges its report.
+   - `--reporter`, `--bail` and `--timeout` are accepted and have no
      effect. The seed orders the self-corpus and does not reach test files.
 
 3. **Closed Exit Codes**:
    - `0`: All tests passed.
    - `1`: A test failed, sabotage was caught, or the run could not be made (a
-     missing file, a runner that did not start or was ended by a signal).
+     missing file, a runner that did not start or was ended by a signal, a file
+     that completed no test, or a failed write to `stdout` or `stderr`).
    - `2`: Invalid CLI invocation.
    - A test run that finishes passes the runner's own status through.
 

@@ -63,7 +63,7 @@ export interface TextReader {
 }
 
 // warrant: host-test-run
-// warrant-sha256: 5fdb91fd7a77b2094b14408f38362e1dbb7002e6a8a563fbe9ab85d5ce9a7c9a
+// warrant-sha256: ccd801843317537735eaf8eff2eb51c4c1fd0f357423201ac1a0c3148bdc20e4
 export type Sabotage = "Off" | "NeverPass";
 export interface TestRunResult {
   readonly status: number;
@@ -78,7 +78,8 @@ export type TestRunErrorCode =
   | "TIMED_OUT"
   | "OUTPUT_LIMIT_EXCEEDED"
   | "KILLED"
-  | "RESULT_UNREADABLE";
+  | "RESULT_UNREADABLE"
+  | "NOT_RUN";
 export interface TestRunner {
   run(files: readonly string[], seed: bigint, sabotage: Sabotage): Promise<TestRunResult>;
   narrow(files: readonly string[]): TestRunner;

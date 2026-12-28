@@ -4,5 +4,5 @@
 import "./resolve-ts.mjs";
 import process from "node:process";
 
-const { main } = await import("../dist/cli.host.js");
-process.exitCode = await main();
+const { main, runEntry } = await import("../dist/cli.host.js");
+await runEntry(process, main);

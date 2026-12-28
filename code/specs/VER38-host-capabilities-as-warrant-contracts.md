@@ -192,7 +192,7 @@ checkComments(sources, report.limited(100));
 | `host-tap-out` | `header`, `plan`, `ok`, `not_ok`, `bail` | `stdout.write` | `WRITE_FAILED` |
 | `host-text-read` | `read`, `names`, `narrow` | `fs.read` | `NOT_GRANTED`, `NOT_FOUND`, `NOT_REGULAR_FILE`, `TOO_LARGE`, `NOT_UTF8`, `READ_FAILED` |
 | `host-entry-list` | `list`, `open` | `fs.list` | `NOT_GRANTED`, `NOT_FOUND`, `NOT_A_DIRECTORY`, `INVALID_NAME`, `TOO_MANY_ENTRIES`, `LIST_FAILED` |
-| `host-test-run` | `run`, `narrow` | `proc.exec` of one fixed program, `fs.read` | `NOT_GRANTED`, `NO_FILES`, `NOT_FOUND`, `START_FAILED`, `TIMED_OUT`, `OUTPUT_LIMIT_EXCEEDED`, `KILLED`, `RESULT_UNREADABLE` |
+| `host-test-run` | `run`, `narrow` | `proc.exec` of one fixed program, `fs.read` | `NOT_GRANTED`, `NO_FILES`, `NOT_FOUND`, `START_FAILED`, `TIMED_OUT`, `OUTPUT_LIMIT_EXCEEDED`, `KILLED`, `RESULT_UNREADABLE`, `NOT_RUN` |
 
 Escaping, limits and exact text are stated in each file and its README.
 

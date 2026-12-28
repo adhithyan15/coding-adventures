@@ -23,7 +23,8 @@
  * commands or a forged TAP document, and must not be parsed for a verdict.
  *
  * A test run passes its own status through, so a runner that reports a failure
- * is never turned into success.
+ * is never turned into success.  A status of 0 is believed only when every file
+ * ran a test (verdict.ts).
  */
 
 import { ParseErrors, Parser, SpecLoader } from "@coding-adventures/cli-builder/src/core.js";
@@ -34,7 +35,7 @@ import { PortError } from "./host-ports.js";
 import type { Reporter, Sabotage, TapOut, TestRunErrorCode, TestRunner, TextReader } from "./host-ports.js";
 
 export const USAGE_EXIT = 2;
-const FAILURE_EXIT = 1;
+export const FAILURE_EXIT = 1;
 /** `host-test-run` max_files. */
 export const MAX_TEST_FILES = 1024;
 
@@ -140,6 +141,8 @@ function runProblem(code: TestRunErrorCode, files: readonly string[]): string {
       return "the test run was stopped: it took too long";
     case "OUTPUT_LIMIT_EXCEEDED":
       return "the test run was stopped: it wrote too much";
+    case "NOT_RUN":
+      return `no test ran to completion (empty, only skip or todo, or the process was ended early) in: ${named}`;
     default:
       return `the test run failed: ${code}`;
   }

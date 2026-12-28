@@ -30,15 +30,38 @@ In a script, always put test files after `--`, so that a file named `--version`
 stays a file. `--` with no file after it (an empty variable or glob) is a usage
 error, not a self-corpus run.
 
-Exit status: `0` passed, `1` a test failed or the run could not be made, `2`
-the command line was wrong.
+Exit status:
+
+| status | meaning |
+|--------|---------|
+| `0` | every file ran at least one test and none failed; or `--help` / `--version` |
+| `1` | a test failed; the run could not be made; a file completed no test; or writing the output failed |
+| `2` | the command line was wrong |
+
+A file "completed a test" when at least one test in it passed or failed. An
+empty file, a file of only skip or todo tests, and a file that calls
+`process.exit` or `process.reallyExit` before its tests finish all exit `1`,
+also under `--sabotage never-pass`.
+
+Limits of that check:
+
+- It guards against accident. A test runs with your authority and can forge
+  the report it is judged by.
+- It asks for one completed test per file, not all of them: a test that is
+  skipped beside one that ran does not fail the run. Tests registered after the
+  file's run has finished (from a late timer, say) are not seen.
+- It reads the per-file `test:summary` of `node --test`'s default process
+  isolation.
+
+`--help` and `--version` must be the only argument. `--filter` (`-f`) is
+refused: it filtered nothing and took the next word, so a file could vanish.
 
 **The exit status is the only verdict.** What a test run writes is produced by
 the tests and is untrusted: it may hold terminal escapes, `::` CI commands or a
 forged TAP document. Do not parse it for a verdict.
 
-`--reporter`, `--filter`, `--bail` and `--timeout` are accepted and have no
-effect, as before the command moved here.
+`--reporter`, `--bail` and `--timeout` are accepted and have no effect, as
+before the command moved here.
 
 ## Rules worth knowing
 

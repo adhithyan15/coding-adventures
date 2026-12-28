@@ -16,12 +16,15 @@ import {
   MAX_OUTPUT_BYTES,
   nodeHost,
   plainPath,
+  runEntry,
   testEnvironment,
   testGrant,
 } from "../dist/cli.host.js";
 import type { Runner } from "../dist/cli.host.js";
 import { plan } from "../dist/cli.js";
-import { bytes, errno, fakeHost, fakeReadFs, fakeSpawn, ran } from "./fakes.ts";
+import { readVerdict, verdictLines } from "../dist/verdict.js";
+import type { RunnerEvent } from "../dist/verdict.js";
+import { bytes, errno, fakeHost, fakeReadFs, fakeSpawn, ran, verdictOf } from "./fakes.ts";
 
 const lines = () => {
   const out: string[] = [];
@@ -146,13 +149,14 @@ describe("TextReader adapter", () => {
 
 describe("TestRunner adapter", () => {
   const runner = (changes: Partial<Runner> = {}) => {
-    const spawned = fakeSpawn(ran());
+    const spawned = fakeSpawn(ran({ stderr: verdictOf("/work/a.ts", "/work/b.ts") }));
     const echoed: string[] = [];
     const bound: Runner = {
       program: "/opt/node",
       cwd: "/work",
       platform: "linux",
       neverPass: "file:///lib/never-pass.js",
+      reporter: "file:///lib/reporter.mjs",
       env: {},
       spawn: spawned.spawn,
       isFile: () => true,
@@ -170,7 +174,16 @@ describe("TestRunner adapter", () => {
     assert.deepEqual(result, { status: 0, tap: new Uint8Array(), lcov: null });
     const [program, args, options] = spawned.calls[0]!;
     assert.equal(program, "/opt/node");
-    assert.deepEqual(args, ["--experimental-strip-types", "--test", "/work/a.ts", "/work/b.ts"]);
+    assert.deepEqual(args, [
+      "--experimental-strip-types",
+      "--test",
+      "--test-reporter=tap",
+      "--test-reporter-destination=stdout",
+      "--test-reporter=file:///lib/reporter.mjs",
+      "--test-reporter-destination=stderr",
+      "/work/a.ts",
+      "/work/b.ts",
+    ]);
     assert.deepEqual(options.env, {});
     assert.equal(options.maxBuffer, MAX_OUTPUT_BYTES);
     assert.ok(options.timeout > 0);
@@ -184,6 +197,10 @@ describe("TestRunner adapter", () => {
       "--import",
       "file:///lib/never-pass.js",
       "--test",
+      "--test-reporter=tap",
+      "--test-reporter-destination=stdout",
+      "--test-reporter=file:///lib/reporter.mjs",
+      "--test-reporter-destination=stderr",
       "/work/a.ts",
     ]);
   });
@@ -192,6 +209,28 @@ describe("TestRunner adapter", () => {
     const { bound, echoed } = runner({ spawn: fakeSpawn(ran({ status: 1, stdout: bytes("T"), stderr: bytes("E") })).spawn });
     assert.equal((await bindTestRunner(granted, bound).run(["a"], 0n, "Off")).status, 1);
     assert.deepEqual(echoed, ["out:T", "err:E"]);
+  });
+
+  it("accepts status 0 only when every file ran a test (CWE-754)", async () => {
+    const cases: [Uint8Array | null, string][] = [
+      [null, "RESULT_UNREADABLE"],
+      [bytes('tf-verdict {"file":"/work/a.ts","completed":1}\n'), "RESULT_UNREADABLE"],
+      [verdictOf(), "NOT_RUN"],
+      [verdictOf("/work/a.ts"), "NOT_RUN"],
+      [bytes('tf-verdict {"file":"/work/a.ts","completed":0}\ntf-verdict {"end":true}\n'), "NOT_RUN"],
+    ];
+    for (const [stderr, code] of cases) {
+      const { bound } = runner({ spawn: fakeSpawn(ran({ stderr })).spawn });
+      await assert.rejects(bindTestRunner(granted, bound).run(["a", "b"], 0n, "Off"), { code });
+    }
+  });
+
+  it("keeps its records out of the standard error it copies", async () => {
+    const stderr = Buffer.concat([bytes("warn\n"), verdictOf("/work/a.ts"), new Uint8Array([0xff])]);
+    const copied: Uint8Array[] = [];
+    const { bound } = runner({ spawn: fakeSpawn(ran({ stderr })).spawn, stderr: (chunk) => copied.push(chunk) });
+    await bindTestRunner(granted, bound).run(["a"], 0n, "Off");
+    assert.deepEqual([...Buffer.concat(copied)], [...bytes("warn\n"), 0xff]);
   });
 
   it("never turns a run that did not finish into success (CWE-754)", async () => {
@@ -370,8 +409,71 @@ describe("main", () => {
     const host = nodeHost();
     assert.equal(host.cwd(), process.cwd());
     assert.ok(host.neverPass().endsWith("/never-pass.js"));
+    assert.ok(host.reporter().endsWith("/bin/verdict-reporter.mjs"));
     assert.equal(host.isFile(fileURLToPath(import.meta.url)), true);
     assert.equal(host.isFile("/no/such/file"), false);
     assert.equal(host.isFile(process.cwd()), false);
+  });
+});
+
+describe("the verdict reporter", () => {
+  const lines = async (events: RunnerEvent[]): Promise<string[]> => {
+    async function* stream() {
+      yield* events;
+    }
+    const out: string[] = [];
+    for await (const line of verdictLines(stream())) out.push(line);
+    return out;
+  };
+
+  it("records each file's passed and failed tests, then the end", async () => {
+    const out = await lines([
+      { type: "test:pass", data: { file: "/x" } },
+      { type: "test:summary", data: { file: "/a", counts: { passed: 1, failed: 2 } } },
+      { type: "test:summary", data: { counts: { passed: 9, failed: 0 } } },
+      { type: "test:summary", data: { file: "/b" } },
+      { type: "test:coverage" },
+    ]);
+    assert.deepEqual(out, ['tf-verdict {"file":"/a","completed":3}\n', 'tf-verdict {"end":true}\n']);
+    assert.deepEqual(readVerdict(out), { complete: true, ran: new Set(["/a"]) });
+  });
+
+  it("believes nothing it cannot read", () => {
+    const bad = ["tf-verdict {", "tf-verdict null", 'tf-verdict {"file":"/a","completed":"1"}', 'tf-verdict {"file":1,"completed":1}'];
+    assert.deepEqual(readVerdict(bad), { complete: false, ran: new Set() });
+  });
+});
+
+describe("the entry", () => {
+  const target = () => {
+    const listeners: (() => void)[] = [];
+    const stream = { on: (_event: "error", listener: () => void) => listeners.push(listener) };
+    return { listeners, process: { stdout: stream, stderr: stream, exitCode: undefined as number | undefined } };
+  };
+
+  it("sets the status of the run", async () => {
+    const { listeners, process: fake } = target();
+    await runEntry(fake, async () => 2);
+    assert.equal(fake.exitCode, 2);
+    assert.equal(listeners.length, 2);
+  });
+
+  it("fails when a write fails, during the run or after it", async () => {
+    const during = target();
+    await runEntry(during.process, async () => {
+      during.listeners[0]!();
+      return 0;
+    });
+    assert.equal(during.process.exitCode, 1);
+    const after = target();
+    await runEntry(after.process, async () => 0);
+    after.listeners[1]!();
+    assert.equal(after.process.exitCode, 1);
+  });
+
+  it("fails when the run itself rejects", async () => {
+    const { process: fake } = target();
+    await runEntry(fake, () => Promise.reject(new Error("report failed")));
+    assert.equal(fake.exitCode, 1);
   });
 });

@@ -4,8 +4,8 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -105,6 +105,76 @@ describe("negative controls", () => {
 
   it("--self-corpus with a test file is a usage error (CWE-754)", () => {
     assert.equal(cli(["--self-corpus", fixture("failing.ts")]).status, 2);
+  });
+
+  it("a file that completes no test fails, sabotaged or not (CWE-754)", () => {
+    const scratch = mkdtempSync(join(PACKAGE, "dist", "norun-"));
+    const head = 'import { describe, it, test } from "node:test";\n';
+    const cases: Record<string, string> = {
+      empty: "",
+      "top-exit": "process.exit(0);\n",
+      "top-really-exit": "process.reallyExit(0);\n",
+      "test-exit": `${head}test("a", () => {});\ntest("b", () => process.exit(0));\ntest("c", () => { throw 1; });\n`,
+      "test-really-exit": `${head}test("a", () => process.reallyExit(0));\n`,
+      "skip-todo": `${head}test.skip("a");\ntest.todo("b");\n`,
+      "empty-suite": `${head}describe("s", () => {});\n`,
+    };
+    try {
+      for (const [name, source] of Object.entries(cases)) {
+        const file = join(scratch, `${name}.mjs`);
+        writeFileSync(file, source);
+        for (const flags of [[], ["--sabotage", "never-pass"]]) {
+          // Alone, and beside a file that does run: each file answers for itself.
+          for (const files of [[file], [fixture("passing.ts"), file]]) {
+            const result = cli([...flags, "--", ...files]);
+            assert.equal(result.status, 1, `${name} ${flags.join(" ")}: ${result.stdout}${result.stderr}`);
+            assert.ok(!result.stderr.includes("tf-verdict"), name);
+          }
+        }
+        assert.match(cli(["--", file]).stderr, /^problem: no test ran to completion/m, name);
+      }
+      // The control: one completed test beside a skipped one is enough.
+      const mixed = join(scratch, "mixed.mjs");
+      writeFileSync(mixed, `${head}test("a", () => {});\ntest.skip("b");\n`);
+      const result = cli(["--", mixed, mixed]);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it("--filter, --help and --version cannot hide a failing file (CWE-754)", () => {
+    const file = fixture("failing.ts");
+    for (const args of [["--filter", file], ["-f", file], [file, "--help"], [file, "--version"], ["-bh", file]]) {
+      assert.equal(cli(args).status, 2, args.join(" "));
+    }
+  });
+
+  it("a closed output pipe exits 1 without a stack trace", async () => {
+    const child = spawn(process.execPath, [join(PACKAGE, "bin", "cli.mjs")], { cwd: PACKAGE });
+    child.stdout.destroy();
+    let stderr = "";
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+    const status = await new Promise((done) => child.on("close", done));
+    assert.equal(status, 1);
+    assert.doesNotMatch(stderr, /^\s+at /m);
+  });
+
+  it("a full disk exits 1 without a stack trace", { skip: !existsSync("/dev/full") }, () => {
+    const full = openSync("/dev/full", "w");
+    try {
+      for (const args of [["--version"], ["--help"], [fixture("passing.ts")]]) {
+        const result = spawnSync(process.execPath, [join(PACKAGE, "bin", "cli.mjs"), ...args], {
+          cwd: PACKAGE,
+          encoding: "utf-8",
+          stdio: ["ignore", full, "pipe"],
+        });
+        assert.equal(result.status, 1, args.join(" "));
+        assert.doesNotMatch(result.stderr, /^\s+at /m);
+      }
+    } finally {
+      closeSync(full);
+    }
   });
 
   it("a test sees none of the caller's environment", () => {

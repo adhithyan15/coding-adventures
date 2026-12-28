@@ -13,7 +13,7 @@
 --|   grant tests: exact_files
 --|   op run(files: List<Key<tests>>, seed: U64, sabotage: Sabotage) -> Result<TestRunResult, TestRunError> async
 --|     needs proc.exec(runner)
---|     errors NOT_GRANTED, NO_FILES, NOT_FOUND, START_FAILED, TIMED_OUT, OUTPUT_LIMIT_EXCEEDED, KILLED, RESULT_UNREADABLE
+--|     errors NOT_GRANTED, NO_FILES, NOT_FOUND, START_FAILED, TIMED_OUT, OUTPUT_LIMIT_EXCEEDED, KILLED, RESULT_UNREADABLE, NOT_RUN
 --|   op narrow(files: List<Key<tests>>) -> Result<TestRunner, TestRunError>
 --|     attenuates tests
 --|     errors NOT_GRANTED
@@ -24,8 +24,10 @@
 -- variables.  Platform details are in VER38 section 9.4.
 --
 -- RESULT.  `status` is the runner's exit status.  A failing test is NOT an error: it is a
--- non-zero status with its TAP.  `tap` is the runner's TAP report.  `lcov` is absent when
--- coverage was not asked for at composition.  Neither is trusted: both can hold anything a
+-- non-zero status with its TAP.  A status of 0 is returned only when every file listed has
+-- completed (passed or failed) at least one test; otherwise NOT_RUN.
+-- `tap` is the runner's TAP report.  `lcov` is absent when coverage was not asked for at
+-- composition.  Neither is trusted: both can hold anything a
 -- test printed, so a judge parses them strictly and fails on what it cannot read.
 --
 -- ERRORS.  None carries a key, a path, output or an operating system message (CWE-209).
@@ -38,12 +40,15 @@
 --     HRUN-005  TIMED_OUT              the runner and its children were stopped
 --     HRUN-006  OUTPUT_LIMIT_EXCEEDED  stdout, stderr or a report passed 16 MiB
 --     HRUN-007  KILLED                 the runner ended by a signal
---     HRUN-008  RESULT_UNREADABLE      a report file is missing, a link, or not UTF-8
+--     HRUN-008  RESULT_UNREADABLE      a report file is missing, a link, or not UTF-8, or the
+--                                      record of what ran is incomplete
+--     HRUN-009  NOT_RUN                the runner exited 0 but a listed file completed no test
+--                                      (empty, only skip or todo, or its process ended early)
 --
 -- WHAT THIS DOES NOT LIMIT.  The port narrows the CALLER.  The test code that runs has
 -- whatever authority the composer's process has, unless the composer also sandboxes it.
 warrant host_test_run v1
-  error TestRunError = NOT_GRANTED | NO_FILES | NOT_FOUND | START_FAILED | TIMED_OUT | OUTPUT_LIMIT_EXCEEDED | KILLED | RESULT_UNREADABLE
+  error TestRunError = NOT_GRANTED | NO_FILES | NOT_FOUND | START_FAILED | TIMED_OUT | OUTPUT_LIMIT_EXCEEDED | KILLED | RESULT_UNREADABLE | NOT_RUN
   variant Sabotage = Off | NeverPass
   record TestRunResult(status: U8, tap: Bytes, lcov: Option<Bytes>)
 

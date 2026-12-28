@@ -17,9 +17,10 @@ import { dirname, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { reportLine, tapText } from "@coding-adventures/test-bootstrap/tap-out";
-import { execute, plan, testKey } from "./cli.js";
+import { execute, FAILURE_EXIT, plan, testKey } from "./cli.js";
 import type { Plan } from "./cli.js";
 import { PortError } from "./host-ports.js";
+import { readVerdict, VERDICT_PREFIX } from "./verdict.js";
 import type {
   Reporter,
   ReportErrorCode,
@@ -241,6 +242,8 @@ export interface Runner {
   readonly platform: string;
   /** The `--import` URL that makes every assertion fail. */
   readonly neverPass: string;
+  /** The URL of the reporter that says which files ran a test (verdict.ts). */
+  readonly reporter: string;
   readonly env: Readonly<Record<string, string>>;
   readonly spawn: Spawn;
   readonly isFile: (path: string) => boolean;
@@ -308,6 +311,20 @@ export function testEnvironment(
   return env;
 }
 
+/**
+ * Take the reporter's lines out of the runner's standard error, leaving every
+ * other byte as it was: `latin1` maps each byte to one character and back.
+ */
+function splitVerdict(stderr: Uint8Array): { rest: Uint8Array; lines: string[] } {
+  const lines: string[] = [];
+  const rest: string[] = [];
+  for (const line of Buffer.from(stderr).toString("latin1").split(/(?<=\n)/)) {
+    if (line.startsWith(VERDICT_PREFIX)) lines.push(Buffer.from(line, "latin1").toString("utf-8"));
+    else rest.push(line);
+  }
+  return { rest: Buffer.from(rest.join(""), "latin1"), lines };
+}
+
 const startFailure = (result: SpawnResult): TestRunErrorCode | null => {
   const code = result.error?.code;
   if (code === "ETIMEDOUT") return "TIMED_OUT";
@@ -343,7 +360,18 @@ export function bindTestRunner(granted: ReadonlyMap<string, string>, runner: Run
         const preload = sabotage === "NeverPass" ? ["--import", runner.neverPass] : [];
         const result = runner.spawn(
           runner.program,
-          ["--experimental-strip-types", ...preload, "--test", ...chosen],
+          [
+            "--experimental-strip-types",
+            ...preload,
+            "--test",
+            // TAP as before on stdout; the verdict records on stderr, which
+            // test files cannot write to directly (theirs arrives inside TAP).
+            "--test-reporter=tap",
+            "--test-reporter-destination=stdout",
+            `--test-reporter=${runner.reporter}`,
+            "--test-reporter-destination=stderr",
+            ...chosen,
+          ],
           {
             cwd: runner.cwd,
             env: { ...runner.env },
@@ -354,9 +382,17 @@ export function bindTestRunner(granted: ReadonlyMap<string, string>, runner: Run
         );
         const tap = result.stdout ?? new Uint8Array();
         if (tap.length > 0) runner.stdout(tap);
-        if (result.stderr !== null && result.stderr.length > 0) runner.stderr(result.stderr);
+        const { rest, lines } = splitVerdict(result.stderr ?? new Uint8Array());
+        if (rest.length > 0) runner.stderr(rest);
         const failure = startFailure(result);
         if (failure !== null) throw new PortError<TestRunErrorCode>(failure);
+        // A failing run keeps its own status.  A passing one must also show
+        // that every file ran something.
+        if (result.status === 0) {
+          const verdict = readVerdict(lines);
+          if (!verdict.complete) throw new PortError<TestRunErrorCode>("RESULT_UNREADABLE");
+          if (!chosen.every((path) => verdict.ran.has(path))) throw new PortError<TestRunErrorCode>("NOT_RUN");
+        }
         return Object.freeze({ status: result.status!, tap, lcov: null });
       },
       narrow(files: readonly string[]): TestRunner {
@@ -382,6 +418,7 @@ export interface NodeHost {
   /** The directory of this file, to find the corpus beside an in-repo checkout. */
   readonly here: string;
   readonly neverPass: () => string;
+  readonly reporter: () => string;
   readonly stdout: { write(chunk: string | Uint8Array): unknown };
   readonly stderr: { write(chunk: string | Uint8Array): unknown };
   readonly spawn: Spawn;
@@ -400,6 +437,7 @@ export function nodeHost(): NodeHost {
     // The copy of the library this package resolves; test files in the same
     // checkout resolve the same real file, so one sabotage switch serves both.
     neverPass: () => import.meta.resolve("@coding-adventures/test-bootstrap/never-pass"),
+    reporter: () => new URL("../bin/verdict-reporter.mjs", import.meta.url).href,
     stdout: process.stdout,
     stderr: process.stderr,
     spawn: spawnSync as unknown as Spawn,
@@ -450,6 +488,7 @@ export async function main(host: NodeHost = nodeHost()): Promise<number> {
         platform: host.platform,
         cwd: chosen.kind === "files" ? host.cwd() : host.here,
         neverPass: chosen.kind === "files" && chosen.sabotage === "NeverPass" ? host.neverPass() : "",
+        reporter: host.reporter(),
         env: testEnvironment(host.platform, host.env),
         spawn: host.spawn,
         isFile: host.isFile,
@@ -463,4 +502,46 @@ export async function main(host: NodeHost = nodeHost()): Promise<number> {
     report.problem(`unexpected fatal error: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
     return 1;
   }
+}
+
+// ---------------------------------------------------------------------------
+// The entry: how the status reaches the process
+// ---------------------------------------------------------------------------
+
+/** A stream that can report, later, that a write failed. */
+export interface ErrorSource {
+  on(event: "error", listener: () => void): unknown;
+}
+
+export interface EntryProcess {
+  readonly stdout: ErrorSource;
+  readonly stderr: ErrorSource;
+  exitCode?: number | string | null | undefined;
+}
+
+/**
+ * Run the command and set the exit status.
+ *
+ * A write can fail after `write` has returned (a closed pipe, a full disk).  The
+ * stream then emits `error`, and with no listener Node ends with a stack trace
+ * that holds local paths.  Listening turns it into the same quiet failure as
+ * `WRITE_FAILED`: status 1, and no more is written.  The error may come before
+ * or after the run ends, so it is remembered and also applied at once.
+ */
+export async function runEntry(target: EntryProcess, run: () => Promise<number>): Promise<void> {
+  let writeFailed = false;
+  const fail = (): void => {
+    writeFailed = true;
+    target.exitCode = FAILURE_EXIT;
+  };
+  target.stdout.on("error", fail);
+  target.stderr.on("error", fail);
+  let status: number;
+  try {
+    status = await run();
+  } catch {
+    // `main` catches its own errors; only a failing report of one gets here.
+    status = FAILURE_EXIT;
+  }
+  target.exitCode = writeFailed ? FAILURE_EXIT : status;
 }
