@@ -19,7 +19,7 @@ The final capability analyzer reports PASS over 4 source files (35,193 bytes),
 with no detected direct host/unsafe/FFI operations. G-1 warnings leave
 `grammar-tools`, `lexer` and `parser` unanalyzed; this is not a transitive
 capability certificate. No new dependency exception or allowance was added.
-Cargo dependency inventory matches 71 approved names across 1,896 materialized
+The final base-bound Cargo dependency inventory matches 71 approved names across 1,897 materialized
 manifests. The workspace lockfile adds only this package and its dependencies;
 no resolved versions changed. CI-S17 passed with its seven unchanged allowlist
 entries after the first sparse-checkout pass omitted their native Dart/Wasm
