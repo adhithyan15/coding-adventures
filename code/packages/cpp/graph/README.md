@@ -19,7 +19,8 @@ graph algorithms.
   `connected_components`, `has_cycle`, `shortest_path` (BFS for unit weights,
   else Dijkstra), `minimum_spanning_tree` (Kruskal + union-find), and
   `minimum_spanning_forest` for disconnected graphs and isolated nodes. The
-  separate `vertex_connectivity.hpp` adds a global unit-vertex cut query.
+  separate `vertex_connectivity.hpp` and `edge_connectivity.hpp` headers add
+  global unit-vertex and unit-edge cut queries.
 
 Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 (carrying an `ErrorKind`). Edge sorting uses a faithful `total_cmp` (Rust
@@ -30,6 +31,7 @@ Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 ```cpp
 #include "graph.hpp"
 #include "vertex_connectivity.hpp"
+#include "edge_connectivity.hpp"
 namespace g = ca::graph;
 
 g::Graph gr(g::Repr::AdjacencyList);
@@ -40,6 +42,7 @@ auto path = g::shortest_path(gr, "London", "Berlin");   // {London, Amsterdam, B
 auto mst  = g::minimum_spanning_tree(gr);
 auto forest = g::minimum_spanning_forest(gr);
 auto vertex_cut = g::vertex_connectivity(gr);
+auto edge_cut = g::edge_connectivity(gr);
 // forest.edges, forest.components, forest.total_weight
 ```
 
@@ -60,6 +63,12 @@ singleton, or disconnected graphs; a complete graph returns `V-1` (including
 K2=1). Loops and weights are ignored; this simple Graph has no parallel edges.
 The query uses a node-split unit-capacity flow network for each nonadjacent
 endpoint pair. Worst-case time is O(V³(V+E)²) and network storage O(V²+E).
+
+`edge_connectivity(gr)` returns the smallest number of unit edges crossing a
+nontrivial vertex cut. Deterministic Stoer–Wagner phases break ties by sorted
+node IDs. Empty, singleton, and disconnected graphs return zero; loops and
+weights are ignored, and this Graph has no parallel edges. The capacity matrix
+uses O(V²) storage, and the algorithm runs in O(V³) time.
 
 `minimum_spanning_tree` keeps its connected-only behavior and throws
 `ErrorKind::NotConnected` when the graph is disconnected. The additive forest

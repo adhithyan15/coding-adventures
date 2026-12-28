@@ -6,6 +6,9 @@ All notable changes to this package will be documented in this file.
 
 ### Added
 
+- Add deterministic Stoer–Wagner `edge_connectivity(const Graph&)` for global
+  unit-edge cuts, ignoring loops and weights and returning zero if disconnected.
+
 - Add deterministic node-split max-flow `vertex_connectivity(const Graph&)`
   for global unit-vertex separators, with explicit complete/disconnected cases.
 
