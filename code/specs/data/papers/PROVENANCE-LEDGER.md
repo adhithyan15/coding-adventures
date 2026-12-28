@@ -15,10 +15,10 @@ human-readable source.
 
 | claim | section | status | source | spans |
 |---|---|---|---|---|
-| `t36-computable-def` | 1 | grounded | src:b1ecc7cc245d35ba | [287:313] ✓ |
+| `t36-computable-def` | 1 | grounded | src:b1ecc7cc245d35ba | [238:314] ✓ |
 | `t36-finite-states` | 1 | grounded | src:b1ecc7cc245d35ba | [3179:3219] ✓ |
 | `t36-single-move` | 1 | grounded | src:b1ecc7cc245d35ba | [4461:4514] ✓ [4516:4554] ✓ |
-| `t36-automatic` | 2 | grounded | src:b1ecc7cc245d35ba | [5668:5699] ✓ [5760:5774] ✓ |
+| `t36-automatic` | 2 | grounded | src:b1ecc7cc245d35ba | [5668:5726] ✓ [5760:5774] ✓ |
 | `t36-figures` | 2 | grounded | src:b1ecc7cc245d35ba | [6395:6440] ✓ |
 | `t36-circle-free` | 2 | grounded | src:b1ecc7cc245d35ba | [7375:7441] ✓ [7501:7541] ✓ |
 
@@ -57,5 +57,26 @@ human-readable source.
 | `t36-no-solution` | 11 | grounded | src:b1ecc7cc245d35ba | [60133:60202] ✓ [67601:67626] ✓ |
 | `t36-reduction` | 11 | grounded | src:b1ecc7cc245d35ba | [67312:67375] ✓ [67447:67523] ✓ |
 
-Turing 1936 decomposition complete at 26 claims. Next: a papers dictionary
-plus adj-lang rulebook form over this claim set, then paper 2 (Multics).
+## Query the paper in Adj
+
+The [papers dictionary](dictionary.adj) maps claim identifiers to their
+wording. The [Turing rulebook](turing-1936.rulebook.adj) links each identifier
+to its paper, section and source proof. Adj uses underscores in identifiers.
+For example, `t36_circle_free` is the claim `t36-circle-free` above.
+
+Build `adj-lang-cli` and `adj-verify` from the Rust workspace and add them
+to your `PATH`. Run the commands from the repository root.
+
+```sh
+python3 code/specs/data/papers/render_adj.py --check
+adj-lang-cli code/specs/data/papers/turing-1936.query.adj
+adj-verify --snapshots code/specs/data/papers/cas/objects/sha256 \
+  code/specs/data/papers/turing-1936.query.adj
+```
+
+The query enumerates all 26 claims with their sections. The verifier
+replays the proofs and checks all 38 pins, including every additional
+span required by a multi-span claim. To update the dictionary or rulebook,
+edit the claim records under `claims/` and rerun `render_adj.py` without
+`--check`. Extend an excerpt with relevant context if its text occurs
+more than once in the snapshot.
