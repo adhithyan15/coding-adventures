@@ -2101,7 +2101,9 @@ mod tests {
     #[test]
     fn legacy_div_and_mod_no_longer_panic_on_min_by_minus_one() {
         // Used to abort the host with "attempt to divide with overflow".
-        assert_eq!(run_i64_op("div", i64::MIN, -1).unwrap(), Value::Int(i64::MIN));
+        // LANG83 A1: the quotient 2^63 does not fit, so `div` traps (it used
+        // to wrap to `MIN`); the remainder is exactly 0.
+        assert_eq!(lang83_trap_kind(run_i64_op("div", i64::MIN, -1)), "Trap.Overflow");
         assert_eq!(run_i64_op("mod", i64::MIN, -1).unwrap(), Value::Int(0));
         assert!(matches!(run_i64_op("div", 1, 0), Err(crate::errors::VMError::DivisionByZero)));
     }

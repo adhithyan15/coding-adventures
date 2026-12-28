@@ -29,7 +29,7 @@
 //!
 //! | Name | Accepts | Result |
 //! |------|---------|--------|
-//! | `"+"` `"-"` `"*"` | two `Int`s (wrapping) or two `Float`s | same kind |
+//! | `"+"` `"-"` `"*"` | two `Int`s (trapping on overflow) or two `Float`s | same kind |
 //! | `"<"` `"<="` `">"` `">="` | two `Int`s or two `Float`s | `Bool` |
 //! | `"="` `"equal?"` | any two values | `Bool` (`Value` equality) |
 //! | `"pair?"` | any one value | `Bool`: is it a non-null heap reference? |
@@ -116,9 +116,11 @@ pub struct BuiltinRegistry {
 
 /// The dynamic arithmetic primitive shared by the `+`/`-`/`*` builtins (E6d-2) —
 /// see their registration in [`BuiltinRegistry::new`]. Two same-kind numeric
-/// operands compute a result of that kind: integers wrap on overflow (the i64
-/// tagged-value model the code-gen backends use), floats compute in `f64`. Any
-/// other operand pair is a clean type error, never a panic.
+/// operands compute a result of that kind: integers are i64 and **trap
+/// `Trap.Overflow`** when the exact result does not fit (LANG83 A1, the same
+/// rule as the `add`/`sub`/`mul` ops, which `jit-core` may lower these calls
+/// to), floats compute in `f64`. Any other operand pair is a clean type error,
+/// never a panic.
 fn dyn_arith(sym: &str, args: &[Value]) -> Result<Value, VMError> {
     if args.len() != 2 {
         return Err(VMError::Custom(format!(
@@ -127,12 +129,16 @@ fn dyn_arith(sym: &str, args: &[Value]) -> Result<Value, VMError> {
         )));
     }
     match (&args[0], &args[1]) {
-        (Value::Int(a), Value::Int(b)) => Ok(Value::Int(match sym {
-            "+" => a.wrapping_add(*b),
-            "-" => a.wrapping_sub(*b),
-            "*" => a.wrapping_mul(*b),
+        (Value::Int(a), Value::Int(b)) => match sym {
+            "+" => a.checked_add(*b),
+            "-" => a.checked_sub(*b),
+            "*" => a.checked_mul(*b),
             _ => unreachable!("dyn_arith is only registered for + - *"),
-        })),
+        }
+        .map(Value::Int)
+        .ok_or_else(|| VMError::Trap {
+            kind: interpreter_ir::exception_kind::TRAP_OVERFLOW.to_string(),
+        }),
         (Value::Float(a), Value::Float(b)) => Ok(Value::Float(match sym {
             "+" => a + b,
             "-" => a - b,
@@ -694,13 +700,19 @@ mod tests {
     }
 
     #[test]
-    fn dyn_arith_computes_and_wraps() {
+    fn dyn_arith_computes_and_traps() {
         let reg = BuiltinRegistry::new();
         assert_eq!(reg.call("+", &[Value::Int(20), Value::Int(22)]).unwrap(), Value::Int(42));
         assert_eq!(reg.call("-", &[Value::Int(50), Value::Int(8)]).unwrap(), Value::Int(42));
         assert_eq!(reg.call("*", &[Value::Int(6), Value::Int(7)]).unwrap(), Value::Int(42));
-        // Integer overflow wraps (the i64 tagged-value model), never panics.
-        assert_eq!(reg.call("+", &[Value::Int(i64::MAX), Value::Int(1)]).unwrap(), Value::Int(i64::MIN));
+        // Integer overflow traps (LANG83 A1), never panics or wraps.
+        for (sym, a, b) in [("+", i64::MAX, 1), ("-", i64::MIN, 1), ("*", i64::MAX, 2)] {
+            assert!(
+                matches!(reg.call(sym, &[Value::Int(a), Value::Int(b)]),
+                         Err(VMError::Trap { kind }) if kind == "Trap.Overflow"),
+                "{sym} {a} {b} must trap"
+            );
+        }
         // Floats compute in f64.
         assert_eq!(reg.call("+", &[Value::Float(1.5), Value::Float(2.0)]).unwrap(), Value::Float(3.5));
     }

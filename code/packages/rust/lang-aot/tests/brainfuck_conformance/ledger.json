@@ -154,7 +154,7 @@
     "empty-program": {
       "beam": {"class":"pass"},
       "clr": {"class":"pass"},
-      "jit": {"class":"pass"},
+      "jit": {"class":"interpreted-fallback","issues":["#22950"],"matches":true},
       "jvm": {"class":"pass"},
       "llvm": {"class":"pass"},
       "native": {"class":"pass"},

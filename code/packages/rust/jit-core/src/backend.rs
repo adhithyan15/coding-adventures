@@ -92,6 +92,18 @@ pub trait Backend: Send + Sync {
     /// functions.
     fn run(&self, binary: &[u8], args: &[Value]) -> Value;
 
+    /// Whether compiled code is right for a `VMCore` in `u8_wrap` mode, where
+    /// every arithmetic result is reduced modulo 256.
+    ///
+    /// The CIR carries no trace of that flag, so a backend whose opcodes
+    /// follow the instruction's type alone computes something else there.
+    /// Such a backend returns `false`: `JITCore` then compiles nothing on a
+    /// wrapping VM and the interpreter runs the program. A backend that
+    /// models the wrap itself (Brainfuck's) keeps the default.
+    fn supports_u8_wrap(&self) -> bool {
+        true
+    }
+
     /// Compile with full function context — name, parameters, return type.
     ///
     /// Native backends (e.g. an ARM64 backend) need this richer signature

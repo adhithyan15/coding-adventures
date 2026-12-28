@@ -440,7 +440,14 @@ fn try_specialize_builtin(instr: &IIRInstr, min_obs: u32) -> Option<CIRInstr> {
         // Binary arithmetic
         "+" | "-" | "*" | "/" => {
             if arg_srcs.len() != 2 { return None; }
-            let ty = inferred_ty.clone()?;
+            let mut ty = inferred_ty.clone()?;
+            // The builtin computes on i64 and traps on i64 overflow. A narrow
+            // integer *observed* in the profile (or hinted on the call) says
+            // only how big past values were; lowering to `add_u8` would wrap,
+            // and `add_i32` would trap, where the interpreter does neither.
+            if matches!(ty.as_str(), "u4" | "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32") {
+                ty = "i64".to_string();
+            }
             let cir_op = match op_name {
                 "+" => "add", "-" => "sub", "*" => "mul", "/" => "div",
                 _ => unreachable!(),
