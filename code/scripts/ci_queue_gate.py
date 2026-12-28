@@ -17,7 +17,8 @@ read:
     none of our open PRs (or the coordinator's) has queued  | closed
       checks                                                |
     fewer than 50 pull requests open                        | closed
-    every answer was read and had the expected shape        | closed
+    every answer was read, whole and of the expected shape  | closed
+    the local clock is within 5 minutes of the server's     | closed
 
 A *ghost* is a run queued for more than 24 hours. It holds no runner and will
 never start, so it is not counted.
@@ -30,13 +31,22 @@ of the two, so a gate it calls open is open under both. No option loosens it.
 "Our" pull requests are named by the caller: `--pr-author LOGIN` (every open
 PR by that login) and `--prs 1,2` (those numbers, while open). At least one of
 the two is required, because a condition that was not checked has not passed.
-`--prs ""` states that there are none.
+`--prs ""` states that there are none. An author who matches no open PR closes
+the gate, because that is what a mistyped login looks like; say
+`--allow-no-own-prs` when it is true that there are none.
+
+"Whole": a listing that returns fewer distinct entries than the total GitHub
+states is not believed. The pull request listing carries no total, so the total
+comes from a search for the same pull requests.
+
+"Now" is the server's `Date`, never the local clock: a fast local clock would
+turn live queued runs into ghosts. The local clock is only a cross-check.
 
 Exit status: 0 open, 1 closed, 2 could not tell (which is also closed).
 
 Structure: the decision is a pure function of what two injected collaborators
-report, an `api(path) -> parsed JSON` callable and a `clock() -> epoch seconds`
-callable. Only the block at the bottom of this file touches the host (process,
+report, an `api(path) -> Response` callable (parsed JSON and the server's date)
+and a `clock() -> epoch seconds` callable. Only the block at the bottom of this file touches the host (process,
 clock, argv, stdout). It is a hand-written bridge: to be generated from Warrant
 capability contracts once code/scripts has generated host interfaces. It needs
 to run `gh api` (GET) and `git remote get-url origin`, and nothing else.
@@ -50,11 +60,12 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime
+from email.utils import parsedate_to_datetime
 
-Api = Callable[[str], object]
 Clock = Callable[[], float]
 Line = Callable[[str], None]
 
+MAX_SKEW_SECONDS = 5 * 60
 GHOST_AGE_SECONDS = 24 * 60 * 60
 PAGE_SIZE = 100
 MAX_PAGES = 10  # GitHub serves at most 1000 results of a filtered run listing.
@@ -71,6 +82,7 @@ OPEN, CLOSED, UNKNOWN = 0, 1, 2
 _NAME = r"[A-Za-z0-9_][A-Za-z0-9_.-]*"
 _REPOSITORY = re.compile(rf"{_NAME}/{_NAME}")
 _SHA = re.compile(r"[0-9a-f]{40}")
+_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(\[bot\])?")
 
 
 class GateError(Exception):
@@ -78,9 +90,21 @@ class GateError(Exception):
 
 
 @dataclass(frozen=True)
-class Run:
-    """The one fact about a workflow run that the verdict needs."""
+class Response:
+    """One API answer: its parsed JSON and when the server says it sent it."""
 
+    body: object
+    date: float  # epoch seconds, from the Date header
+
+
+Api = Callable[[str], Response]
+
+
+@dataclass(frozen=True)
+class Run:
+    """The facts about a workflow run that the verdict needs."""
+
+    id: int
     age_seconds: float
 
 
@@ -98,16 +122,21 @@ class Verdict:
     in_progress: int
     oldest_queued_age_min: int
     open_prs: int
+    matched_prs: int
+    unmatched_authors: tuple[str, ...]
     own_prs_queued: tuple[int, ...]
     gate: str
 
     def line(self) -> str:
         own = ",".join(map(str, self.own_prs_queued)) or "none"
+        unmatched = ",".join(self.unmatched_authors)
+        note = f"unmatched_authors={unmatched} " if unmatched else ""
         return (
             f"ghosts_gt24h={self.ghosts_gt24h} queued={self.queued} "
             f"in_progress={self.in_progress} "
             f"oldest_queued_age_min={self.oldest_queued_age_min} "
-            f"open_prs={self.open_prs} own_prs_queued={own} GATE={self.gate}"
+            f"open_prs={self.open_prs} matched_prs={self.matched_prs} "
+            f"own_prs_queued={own} {note}GATE={self.gate}"
         )
 
 
@@ -126,39 +155,57 @@ def parse_repository(remote_url: str) -> str:
     return match.group(1)
 
 
-def _age(run: dict, now: float) -> float:
-    """Seconds since the run (or its latest re-run) entered the queue."""
-    stamp = run.get("run_started_at") or run["created_at"]
+def _age(stamp: str, now: float) -> float:
+    """Seconds from `stamp` to the server's now."""
     try:
         moment = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
     except ValueError as error:
         raise GateError("a run has an unreadable time") from error
     if moment.tzinfo is None:  # a local-time guess could make a ghost
         raise GateError("a run time has no zone")
-    return now - moment.timestamp()
+    age = now - moment.timestamp()
+    if age < -MAX_SKEW_SECONDS:
+        raise GateError("a run is timestamped in the server's future")
+    return age
+
+
+def _identity(item: object, what: str) -> int:
+    """The integer id of a listed entry, used to count distinct entries."""
+    if not isinstance(item, dict) or type(item.get("id")) is not int:
+        raise GateError(f"an entry of {what} has no id")
+    return item["id"]
 
 
 def _read_run(run: object, now: float) -> Run:
     """Check one run's shape."""
-    if not isinstance(run, dict):
-        raise GateError("a run is not an object")
-    started = run.get("run_started_at")
-    if not (
-        isinstance(run.get("created_at"), str)
-        and (started is None or isinstance(started, str))
-    ):
+    number = _identity(run, "workflow_runs")
+    created, started = run.get("created_at"), run.get("run_started_at")
+    if not (isinstance(created, str) and (started is None or isinstance(started, str))):
         raise GateError("a run has a field of the wrong type")
-    return Run(_age(run, now))
+    age = _age(created, now)
+    # A re-run entered the queue at its latest start.
+    return Run(number, _age(started, now) if started else age)
 
 
-def _get(api: Api, path: str, what: str) -> object:
+def _get(api: Api, clock: Clock, path: str, what: str) -> Response:
     """Call the injected API; any surprise at all means "closed"."""
     try:
-        return api(path)
+        response = api(path)
+        if not isinstance(response, Response):
+            raise GateError(f"bad {what}: not a response")
+        skew = abs(clock() - response.date)
     except GateError:
         raise
     except Exception as error:
         raise GateError(f"bad {what}: {type(error).__name__}") from error
+    if not skew <= MAX_SKEW_SECONDS:  # written so that NaN is refused too
+        raise GateError("the local clock and the server differ by over 5 minutes")
+    return response
+
+
+def _whole(read: int, total: int, what: str) -> None:
+    if read < total:
+        raise GateError(f"the {what} listing is truncated: {read} of {total}")
 
 
 def _listing(body: object, key: str) -> tuple[list, int]:
@@ -173,29 +220,30 @@ def _listing(body: object, key: str) -> tuple[list, int]:
     return batch, total
 
 
-def list_runs(
-    api: Api, repository: str, status: str, now: float
-) -> tuple[list[Run], int]:
-    """Read every run with `status`, page by page.
+def list_runs(api: Api, clock: Clock, repository: str, status: str) -> list[Run]:
+    """Read every run with `status`, page by page, or raise.
 
-    Returns the runs read and GitHub's total. All pages matter: the listing is
-    newest first, so ghosts sit at the far end.
+    All pages matter: the listing is newest first, so ghosts sit at the far end.
+    Each run is aged against the `Date` of the page that carried it.
     """
-    runs: list[Run] = []
+    runs: dict[int, Run] = {}
     total = 0
     for page in range(1, MAX_PAGES + 1):
         path = (
             f"repos/{repository}/actions/runs"
             f"?status={status}&per_page={PAGE_SIZE}&page={page}"
         )
-        body = _get(api, path, f"{status} listing")
-        batch, page_total = _listing(body, "workflow_runs")
-        runs += [_read_run(run, now) for run in batch]
+        response = _get(api, clock, path, f"{status} listing")
+        batch, page_total = _listing(response.body, "workflow_runs")
+        for item in batch:
+            run = _read_run(item, response.date)
+            runs[run.id] = run
         total = max(total, page_total)
         # Only a well-formed short page ends the listing.
         if len(batch) < PAGE_SIZE:
             break
-    return runs, total
+    _whole(len(runs), total, status)
+    return list(runs.values())
 
 
 def _read_pull(pull: object) -> PullRequest:
@@ -214,21 +262,37 @@ def _read_pull(pull: object) -> PullRequest:
     return PullRequest(number, login, sha)
 
 
-def list_open_pulls(api: Api, repository: str) -> list[PullRequest]:
-    """Every open pull request. A listing that never ends closes the gate."""
-    pulls: list[PullRequest] = []
+def count_open_pulls(api: Api, clock: Clock, repository: str) -> int:
+    """How many pull requests search says are open."""
+    path = f"search/issues?q=repo:{repository}+is:pr+is:open&per_page=1"
+    body = _get(api, clock, path, "pull request count").body
+    if not (isinstance(body, dict) and body.get("incomplete_results") is False):
+        raise GateError("the pull request count is incomplete")
+    total = body.get("total_count")
+    if type(total) is not int or total < 0:
+        raise GateError("total_count is not a non-negative integer")
+    return total
+
+
+def list_open_pulls(api: Api, clock: Clock, repository: str) -> list[PullRequest]:
+    """Every open pull request. A short or endless listing closes the gate."""
+    total = count_open_pulls(api, clock, repository)
+    pulls: dict[int, PullRequest] = {}
     for page in range(1, MAX_PAGES + 1):
         path = f"repos/{repository}/pulls?state=open&per_page={PAGE_SIZE}&page={page}"
-        batch = _get(api, path, "pull request listing")
+        batch = _get(api, clock, path, "pull request listing").body
         if not isinstance(batch, list):
             raise GateError("the pull request listing is not a list")
-        pulls += [_read_pull(pull) for pull in batch]
+        for item in batch:
+            pull = _read_pull(item)
+            pulls[pull.number] = pull
         if len(batch) < PAGE_SIZE:
-            return pulls
+            _whole(len(pulls), total, "pull request")
+            return list(pulls.values())
     raise GateError("too many open pull requests to read")
 
 
-def has_queued_checks(api: Api, repository: str, sha: str) -> bool:
+def has_queued_checks(api: Api, clock: Clock, repository: str, sha: str) -> bool:
     """Whether any workflow run or check run on `sha` has not started yet.
 
     Both listings are needed: a queued workflow run may have no check runs yet,
@@ -238,18 +302,24 @@ def has_queued_checks(api: Api, repository: str, sha: str) -> bool:
         (f"actions/runs?head_sha={sha}&", "workflow_runs"),
         (f"commits/{sha}/check-runs?", "check_runs"),
     ):
+        seen: set[int] = set()
+        total = 0
         for page in range(1, MAX_PAGES + 1):
             path = f"repos/{repository}/{endpoint}per_page={PAGE_SIZE}&page={page}"
-            batch, _ = _listing(_get(api, path, f"{key} listing"), key)
+            body = _get(api, clock, path, f"{key} listing").body
+            batch, page_total = _listing(body, key)
             for item in batch:
-                if not (isinstance(item, dict) and isinstance(item.get("status"), str)):
+                seen.add(_identity(item, key))
+                if not isinstance(item.get("status"), str):
                     raise GateError(f"an entry of {key} has no status")
                 if item["status"] in WAITING:
-                    return True
+                    return True  # closed whatever the rest of the listing says
+            total = max(total, page_total)
             if len(batch) < PAGE_SIZE:
                 break
         else:
             raise GateError(f"too many {key} to read")
+        _whole(len(seen), total, key)
     return False
 
 
@@ -260,47 +330,49 @@ def evaluate(
     *,
     authors: Sequence[str] = (),
     numbers: Sequence[int] = (),
+    allow_no_own_prs: bool = False,
 ) -> Verdict:
     """Read CI and the open pull requests, and apply the table above."""
-    now = clock()
 
-    def split(status: str) -> tuple[list[Run], int, int]:
-        runs, total = list_runs(api, repository, status, now)
+    def split(status: str) -> tuple[list[Run], int]:
+        runs = list_runs(api, clock, repository, status)
         live = [r for r in runs if r.age_seconds <= GHOST_AGE_SECONDS]
-        return live, total, len(runs) - len(live)
+        return live, len(runs) - len(live)
 
-    waiting, total_queued, ghosts = split("queued")
-    # Queued runs we could not page to are counted as live: err towards closed.
-    queued = max(total_queued - ghosts, len(waiting))
-    # Running runs count only when seen: an unread total cannot open the gate.
-    running, _, _ = split("in_progress")
+    waiting, ghosts = split("queued")
+    running, _ = split("in_progress")
 
-    pulls = list_open_pulls(api, repository)
+    pulls = list_open_pulls(api, clock, repository)
     wanted = {author.casefold() for author in authors}
+    ours = [p for p in pulls if p.number in numbers or p.author.casefold() in wanted]
+    present = {p.author.casefold() for p in pulls}
+    unmatched = (
+        ()
+        if allow_no_own_prs
+        else tuple(sorted(a for a in set(authors) if a.casefold() not in present))
+    )
     own = tuple(
         sorted(
-            {
-                p.number
-                for p in pulls
-                if (p.number in numbers or p.author.casefold() in wanted)
-                and has_queued_checks(api, repository, p.head)
-            }
+            p.number for p in ours if has_queued_checks(api, clock, repository, p.head)
         )
     )
 
     is_open = (
-        queued < QUEUE_LIMIT
+        len(waiting) < QUEUE_LIMIT
         and len(running) >= MIN_IN_PROGRESS
         and not own
+        and not unmatched
         and len(pulls) < OPEN_PR_LIMIT
     )
     oldest = max((r.age_seconds for r in waiting), default=0.0)
     return Verdict(
         ghosts_gt24h=ghosts,
-        queued=queued,
+        queued=len(waiting),
         in_progress=len(running),
         oldest_queued_age_min=int(max(oldest, 0) // 60),
         open_prs=len(pulls),
+        matched_prs=len(ours),
+        unmatched_authors=unmatched,
         own_prs_queued=own,
         gate="open" if is_open else "closed",
     )
@@ -329,6 +401,11 @@ def _arguments(argv: Sequence[str]) -> argparse.Namespace:
         type=_numbers,
         help='your or the coordinator\'s PR numbers, e.g. 12,34; "" for none',
     )
+    parser.add_argument(
+        "--allow-no-own-prs",
+        action="store_true",
+        help="do not close the gate when a --pr-author has no open PR",
+    )
     return parser.parse_args(argv)
 
 
@@ -343,8 +420,10 @@ def main(
     """Print the verdict and return the exit status. Never raises for CI trouble."""
     args = _arguments(argv)
     try:
-        if args.prs is None and not any(args.pr_author):
+        if args.prs is None and not args.pr_author:
             raise GateError("name your PRs with --pr-author or --prs")
+        if not all(_LOGIN.fullmatch(author) for author in args.pr_author):
+            raise GateError("--pr-author is not a GitHub login")
         repository = args.repo or parse_repository(remote_url())
         if not _REPOSITORY.fullmatch(repository):
             raise GateError("--repo must be owner/name")
@@ -354,6 +433,7 @@ def main(
             repository,
             authors=args.pr_author,
             numbers=args.prs or (),
+            allow_no_own_prs=args.allow_no_own_prs,
         )
     except GateError as error:
         failure = {"gate": "closed", "error": str(error)}
@@ -377,15 +457,34 @@ def command_output(run: Callable, argv: list[str]) -> str:
     return done.stdout
 
 
-def gh_api(run: Callable) -> Api:
-    """An `api` that GETs through the GitHub CLI."""
+def parse_response(text: str) -> Response:
+    """Split `gh api -i` output into its JSON body and its `Date`."""
+    head, blank, body = text.replace("\r\n", "\n").partition("\n\n")
+    lines = head.split("\n")
+    if not (blank and re.match(r"HTTP/[0-9.]+ 200\b", lines[0])):
+        raise GateError("gh api did not return a 200 response with headers")
+    dates = [
+        value.strip()
+        for name, _, value in (line.partition(":") for line in lines[1:])
+        if name.strip().casefold() == "date"
+    ]
+    if len(dates) != 1:
+        raise GateError("the response has no single Date header")
+    try:
+        sent = parsedate_to_datetime(dates[0])
+        if sent.tzinfo is None:
+            raise ValueError("no zone")
+        return Response(json.loads(body), sent.timestamp())
+    except (TypeError, ValueError) as error:
+        raise GateError("gh api returned an unreadable date or body") from error
 
-    def get(path: str) -> object:
-        text = command_output(run, ["gh", "api", "--method", "GET", path])
-        try:
-            return json.loads(text)
-        except ValueError as error:
-            raise GateError("gh api returned something that is not JSON") from error
+
+def gh_api(run: Callable) -> Api:
+    """An `api` that GETs through the GitHub CLI, keeping the headers."""
+
+    def get(path: str) -> Response:
+        argv = ["gh", "api", "-i", "--method", "GET", path]
+        return parse_response(command_output(run, argv))
 
     return get
 

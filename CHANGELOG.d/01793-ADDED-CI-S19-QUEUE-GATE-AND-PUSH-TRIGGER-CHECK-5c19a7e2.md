@@ -10,3 +10,9 @@
   branch push: `push` to a branch other than `main`, `create`, `delete`,
   `check_suite`, `check_run`, `status`, or a `workflow_run` chained from one.
 - Neither is a portfolio check or a per-PR CI check.
+- Hardening after security review. The gate refuses truncated listings (open
+  PRs are cross-checked against a search count), takes "now" from the server's
+  `Date` and refuses over 5 minutes of clock skew, and validates `--pr-author`;
+  an author with no open PR closes it unless `--allow-no-own-prs`. The trigger
+  check refuses line terminators other than `\n` or `\r\n`, symlinks and
+  non-regular files, and bounds each read.

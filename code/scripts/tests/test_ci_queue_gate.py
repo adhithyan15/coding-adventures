@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import itertools
 import json
 import sys
 import unittest
@@ -24,9 +25,20 @@ import ci_queue_gate as gate
 NOW = datetime(2030, 1, 2, 12, 0, tzinfo=timezone.utc).timestamp()
 
 
+IDS = itertools.count(1)
+
+
 def run(minutes_old: float) -> dict:
     stamp = datetime.fromtimestamp(NOW - minutes_old * 60, timezone.utc)
-    return {"created_at": stamp.strftime("%Y-%m-%dT%H:%M:%SZ")}
+    return {"id": next(IDS), "created_at": stamp.strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+
+def check(status: str) -> dict:
+    return {"id": next(IDS), "status": status}
+
+
+def reply(body, date=NOW):
+    return gate.Response(body, date)
 
 
 def pull(number: int, author: str = "someone", sha: str | None = None) -> dict:
@@ -41,8 +53,16 @@ class FakeApi:
     """Serves runs, pull requests and checks in pages, like GitHub."""
 
     def __init__(
-        self, queued=(), in_progress=None, pulls=(), totals=None, runs=None, checks=None
+        self,
+        queued=(),
+        in_progress=None,
+        pulls=(),
+        totals=None,
+        runs=None,
+        checks=None,
+        date=NOW,
     ):
+        self.date = date
         self.by_status = {
             "queued": list(queued),
             "in_progress": busy(1) if in_progress is None else list(in_progress),
@@ -55,9 +75,12 @@ class FakeApi:
 
     def __call__(self, path: str):
         self.paths.append(path)
+        return reply(self.body(path), self.date)
+
+    def body(self, path: str):
         parts = urlsplit(path)
         query = parse_qs(parts.query)
-        size, page = int(query["per_page"][0]), int(query["page"][0])
+        size, page = int(query["per_page"][0]), int(query.get("page", ["1"])[0])
 
         def cut(items):
             return items[(page - 1) * size : page * size]
@@ -68,6 +91,9 @@ class FakeApi:
                 key: cut(items),
             }
 
+        if parts.path == "search/issues":
+            total = self.totals.get("pulls", len(self.pulls))
+            return {"total_count": total, "incomplete_results": False}
         if parts.path.endswith("/pulls"):
             return cut(self.pulls)
         if parts.path.endswith("/check-runs"):
@@ -83,10 +109,10 @@ def busy(count: int = 8) -> list[dict]:
     return [run(5) for _ in range(count)]
 
 
-def invoke(argv, api, remote="https://github.com/example/project.git"):
+def invoke(argv, api, remote="https://github.com/example/project.git", now=NOW):
     lines: list[str] = []
     status = gate.main(
-        argv, api=api, clock=lambda: NOW, remote_url=lambda: remote, out=lines.append
+        argv, api=api, clock=lambda: now, remote_url=lambda: remote, out=lines.append
     )
     assert len(lines) == 1
     return status, lines[0]
@@ -108,7 +134,7 @@ class GateTest(unittest.TestCase):
         self.assertEqual(
             line,
             "ghosts_gt24h=0 queued=2 in_progress=8 oldest_queued_age_min=9 "
-            "open_prs=1 own_prs_queued=none GATE=open",
+            "open_prs=1 matched_prs=0 own_prs_queued=none GATE=open",
         )
         self.assertIn("repos/example/project/actions/runs?status=queued", api.paths[0])
 
@@ -125,10 +151,6 @@ class GateTest(unittest.TestCase):
     def test_a_ghost_in_progress_run_is_not_in_progress(self):
         verdict = evaluate(FakeApi(in_progress=[run(48 * 60)]))
         self.assertEqual((verdict.in_progress, verdict.gate), (0, "closed"))
-
-    def test_an_in_progress_total_without_runs_does_not_open(self):
-        api = FakeApi(in_progress=[], totals={"in_progress": 5})
-        self.assertEqual(evaluate(api).gate, "closed")
 
     def test_ghosts_are_excluded_even_on_later_pages(self):
         ghosts = [run(25 * 60) for _ in range(60)]
@@ -152,7 +174,7 @@ class GateTest(unittest.TestCase):
         self.assertEqual(evaluate(api).open_prs, 150)
 
     def test_queued_checks_on_our_pull_requests_close(self):
-        waiting = [{"status": "completed"}, {"status": "queued"}]
+        waiting = [check("completed"), check("queued")]
         for source in ("runs", "checks"):
             for who in (["--prs", "7"], ["--pr-author", "Me"]):
                 with self.subTest(source=source, who=who):
@@ -163,30 +185,23 @@ class GateTest(unittest.TestCase):
 
     def test_every_not_started_state_counts(self):
         for state in sorted(gate.WAITING):
-            api = FakeApi(pulls=[pull(7)], checks={SHA: [{"status": state}]})
+            api = FakeApi(pulls=[pull(7)], checks={SHA: [check(state)]})
             self.assertEqual(evaluate(api, numbers=[7]).gate, "closed", state)
 
     def test_queued_checks_on_the_second_page_are_seen(self):
-        checks = [{"status": "completed"}] * 100 + [{"status": "queued"}]
+        checks = [check("completed") for _ in range(100)] + [check("queued")]
         api = FakeApi(pulls=[pull(7)], checks={SHA: checks})
         self.assertEqual(evaluate(api, numbers=[7]).own_prs_queued, (7,))
 
     def test_running_checks_and_other_peoples_queues_do_not_close(self):
         api = FakeApi(
             pulls=[pull(7, "me"), pull(8, "other")],
-            runs={SHA: [{"status": "in_progress"}]},
-            checks={f"{8:040x}": [{"status": "queued"}]},
+            runs={SHA: [check("in_progress")]},
+            checks={f"{8:040x}": [check("queued")]},
         )
         verdict = evaluate(api, authors=["me"], numbers=[999])
         self.assertEqual((verdict.own_prs_queued, verdict.gate), ((), "open"))
         self.assertFalse(any(f"{8:040x}" in p for p in api.paths))
-
-    def test_runs_beyond_the_page_cap_count_as_live(self):
-        api = FakeApi(busy(1500), totals={"queued": 1500})
-        verdict = evaluate(api)
-        self.assertEqual((verdict.queued, verdict.gate), (1500, "closed"))
-        queued_calls = [p for p in api.paths if "status=queued" in p]
-        self.assertEqual(len(queued_calls), gate.MAX_PAGES)
 
     def test_a_rerun_is_aged_from_its_latest_start(self):
         rerun = run(48 * 60) | {"run_started_at": run(2)["created_at"]}
@@ -199,6 +214,128 @@ class GateTest(unittest.TestCase):
         self.assertEqual(
             (body["gate"], body["queued"], body["own_prs_queued"]), ("open", 2, [])
         )
+
+
+class AuthorTest(unittest.TestCase):
+    def test_matched_pull_requests_are_printed(self):
+        api = FakeApi(pulls=[pull(7, "me"), pull(8, "me"), pull(9)])
+        status, line = invoke(["--pr-author", "me"], api)
+        self.assertEqual(status, gate.OPEN)
+        self.assertIn("matched_prs=2 ", line)
+
+    def test_an_author_with_no_open_pull_request_closes(self):
+        api = FakeApi(pulls=[pull(7, "me")])
+        for argv in (["--pr-author", "mee"], ["--pr-author", "me", "--pr-author", "x"]):
+            with self.subTest(argv=argv):
+                status, line = invoke(argv, api)
+                self.assertEqual(status, gate.CLOSED)
+                self.assertIn("unmatched_authors=", line)
+                self.assertIn("GATE=closed", line)
+
+    def test_it_can_be_declared_that_there_are_none(self):
+        status, line = invoke(["--pr-author", "me", "--allow-no-own-prs"], FakeApi())
+        self.assertEqual(status, gate.OPEN)
+        self.assertIn("matched_prs=0 ", line)
+
+    def test_bot_logins_are_accepted(self):
+        api = FakeApi(pulls=[pull(7, "dependabot[bot]")])
+        self.assertEqual(invoke(["--pr-author", "dependabot[bot]"], api)[0], 0)
+
+    def test_what_is_not_a_login_is_refused_before_any_request(self):
+        api = FakeApi()
+        for bad in ("", "-a", "a b", "a_b", "@me", "me\n", "a" * 40, "x[bot]y"):
+            with self.subTest(bad=bad):
+                status, line = invoke([f"--pr-author={bad}", *NONE], api)
+                self.assertEqual(status, gate.UNKNOWN)
+                self.assertIn("not a GitHub login", line)
+        self.assertEqual(api.paths, [])
+
+
+class ClockTest(unittest.TestCase):
+    def test_a_fast_or_slow_local_clock_closes(self):
+        for skew in (301, -301, 25 * 3600, -25 * 3600):
+            with self.subTest(skew=skew):
+                status, line = invoke(NONE, FakeApi(busy(60)), now=NOW + skew)
+                self.assertEqual(status, gate.UNKNOWN)
+                self.assertIn("differ", line)
+
+    def test_five_minutes_of_skew_is_allowed(self):
+        for skew in (300, -300):
+            self.assertEqual(invoke(NONE, FakeApi(), now=NOW + skew)[0], gate.OPEN)
+
+    def test_ghosts_are_judged_by_the_server_date(self):
+        # 23h58m old by the server; a local clock 4 minutes fast must not matter.
+        api = FakeApi([run(24 * 60 - 2)])
+        _, line = invoke(NONE, api, now=NOW + 240)
+        self.assertIn("ghosts_gt24h=0 queued=1 ", line)
+
+    def test_a_run_from_the_future_closes(self):
+        ahead = run(-6)
+        for entry in (ahead, run(1) | {"run_started_at": ahead["created_at"]}):
+            status, line = invoke(NONE, FakeApi([entry]))
+            self.assertEqual(status, gate.UNKNOWN)
+            self.assertIn("future", line)
+        self.assertEqual(invoke(NONE, FakeApi([run(-4)]))[0], gate.OPEN)
+
+    def test_an_unusable_server_date_closes(self):
+        for date in (float("nan"), None, "today"):
+            with self.subTest(date=date):
+                self.assertEqual(invoke(NONE, FakeApi(date=date))[0], gate.UNKNOWN)
+
+
+class TruncationTest(unittest.TestCase):
+    def assert_truncated(self, argv, api):
+        status, line = invoke(argv, api)
+        self.assertEqual(status, gate.UNKNOWN)
+        self.assertIn("truncated", line)
+
+    def test_run_listings(self):
+        for status in ("queued", "in_progress"):
+            with self.subTest(status):
+                self.assert_truncated(NONE, FakeApi(totals={status: 5}))
+
+    def test_the_page_cap(self):
+        api = FakeApi(busy(1500))
+        self.assert_truncated(NONE, api)
+        calls = [p for p in api.paths if "status=queued" in p]
+        self.assertEqual(len(calls), gate.MAX_PAGES)
+
+    def test_repeated_entries_do_not_fill_the_total(self):
+        same = run(1)
+        self.assert_truncated(NONE, FakeApi([same, same]))
+
+    def test_the_pull_request_listing(self):
+        self.assert_truncated(NONE, FakeApi(totals={"pulls": 3}))
+        api = FakeApi(pulls=[pull(n) for n in range(1, 101)], totals={"pulls": 120})
+        self.assert_truncated(NONE, api)
+
+    def test_the_listings_of_one_commit(self):
+        for marker, key in (
+            ("head_sha=", "workflow_runs"),
+            ("check-runs", "check_runs"),
+        ):
+
+            def cut(path, marker=marker, key=key):
+                if marker in path:
+                    return reply({"total_count": 5, key: []})
+                return FakeApi(pulls=[pull(7)])(path)
+
+            with self.subTest(key):
+                self.assert_truncated(["--prs", "7"], cut)
+
+    def test_an_unusable_pull_request_count(self):
+        for body in (
+            None,
+            {"total_count": 0},
+            {"total_count": 0, "incomplete_results": True},
+            {"total_count": "0", "incomplete_results": False},
+        ):
+
+            def api(path, body=body):
+                return reply(body) if path.startswith("search/") else FakeApi()(path)
+
+            with self.subTest(body=body):
+                self.assertEqual(invoke(NONE, api)[0], gate.UNKNOWN)
 
 
 class FailClosedTest(unittest.TestCase):
@@ -216,6 +353,10 @@ class FailClosedTest(unittest.TestCase):
         self.assertIn("gh failed", self.assert_closed(NONE, broken))
         body = json.loads(self.assert_closed(["--json", *NONE], broken))
         self.assertEqual(body["gate"], "closed")
+
+    def test_an_answer_that_is_not_a_response(self):
+        line = self.assert_closed(NONE, lambda path: {"total_count": 0})
+        self.assertIn("not a response", line)
 
     def test_an_unexpected_exception(self):
         def explode(path):
@@ -251,13 +392,14 @@ class FailClosedTest(unittest.TestCase):
             {"workflow_runs": []},
             listing(1, ["run"]),
             listing(1, [{}]),
+            listing(1, [good | {"id": "1"}]),
             listing(1, [good | {"created_at": 5}]),
             listing(1, [good | {"run_started_at": 0}]),
             listing(1, [good | {"created_at": "yesterday"}]),
             listing(1, [good | {"created_at": "2030-01-02T11:00:00"}]),
         ):
             with self.subTest(body=body):
-                self.assert_closed(NONE, lambda path, body=body: body)
+                self.assert_closed(NONE, lambda path, body=body: reply(body))
 
     def test_wrong_shaped_pull_requests(self):
         good = pull(7)
@@ -272,19 +414,19 @@ class FailClosedTest(unittest.TestCase):
         ):
 
             def api(path, body=body):
-                return body if "/pulls?" in path else FakeApi()(path)
+                return reply(body) if "/pulls?" in path else FakeApi()(path)
 
             with self.subTest(body=body):
                 self.assert_closed(NONE, api)
 
     def test_wrong_shaped_checks(self):
-        for entry in ("x", {}, {"status": None}):
+        for entry in ("x", {}, {"id": 1}, {"id": 1, "status": None}):
             with self.subTest(entry=entry):
                 api = FakeApi(pulls=[pull(7)], checks={SHA: [entry]})
                 self.assert_closed(["--prs", "7"], api)
 
     def test_listings_that_never_end(self):
-        done = [{"status": "completed"}] * (100 * gate.MAX_PAGES)
+        done = [check("completed") for _ in range(100 * gate.MAX_PAGES)]
         api = FakeApi(pulls=[pull(7)], checks={SHA: done})
         self.assertIn("too many", self.assert_closed(["--prs", "7"], api))
         many = [pull(n) for n in range(1, 100 * gate.MAX_PAGES + 1)]
@@ -332,6 +474,10 @@ class RepositoryTest(unittest.TestCase):
         self.assertNotIn("token-value", str(caught.exception))
 
 
+HEADERS = "HTTP/2.0 200 OK\nContent-Type: application/json\r\n"
+DATE = "Date: Wed, 02 Jan 2030 12:00:00 GMT\r\n"
+
+
 class AdapterTest(unittest.TestCase):
     def setUp(self):
         self.calls = []
@@ -345,10 +491,12 @@ class AdapterTest(unittest.TestCase):
 
         return fake
 
-    def test_gh_api_is_a_get_with_an_argument_list(self):
-        self.assertEqual(gate.gh_api(self.runner('{"a": 1}'))("repos/x/y"), {"a": 1})
+    def test_gh_api_is_a_get_that_keeps_the_date(self):
+        out = HEADERS + DATE + '\r\n{"a": 1}'
+        got = gate.gh_api(self.runner(out))("repos/x/y")
+        self.assertEqual(got, gate.Response({"a": 1}, NOW))
         argv, options = self.calls[0]
-        self.assertEqual(argv, ["gh", "api", "--method", "GET", "repos/x/y"])
+        self.assertEqual(argv, ["gh", "api", "-i", "--method", "GET", "repos/x/y"])
         self.assertNotIn("shell", options)
         self.assertTrue(options["check"])
 
@@ -357,10 +505,19 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(self.calls[0][0], ["git", "remote", "get-url", "origin"])
 
     def test_failures_become_gate_errors(self):
-        with self.assertRaises(gate.GateError):
-            gate.gh_api(self.runner(FileNotFoundError()))("p")
-        with self.assertRaises(gate.GateError):
-            gate.gh_api(self.runner("<html>"))("p")
+        for stdout in (
+            FileNotFoundError(),
+            "<html>",
+            '{"a": 1}',
+            "HTTP/2.0 500 Error\n" + DATE + "\n{}",
+            HEADERS + "\n{}",
+            HEADERS + DATE + DATE + "\n{}",
+            HEADERS + "Date: yesterday\n\n{}",
+            HEADERS + "Date: Wed, 02 Jan 2030 12:00:00\n\n{}",
+            HEADERS + DATE + "\n<html>",
+        ):
+            with self.subTest(stdout=stdout), self.assertRaises(gate.GateError):
+                gate.gh_api(self.runner(stdout))("p")
 
 
 if __name__ == "__main__":
