@@ -1,0 +1,111 @@
+{
+  "scope": "Historical original R0b coverage/native/profile/tools passively rehashed during restack. New qualification uses a separate target; no original profiling objects overwritten. Historical percentage not re-labelled as new-run coverage.",
+  "files": [
+    {
+      "path": "/workspace/safex-work/target-rosie-cpu/debug/build/safex-rosie/2889c43043064ef8/out/safex_rosie-2889c43043064ef8",
+      "sha256": "048b0b3ec037411eb655b3682d0ba50f145f0e07c0b7b327104e860d2bee2d05",
+      "bytes": 11373064
+    },
+    {
+      "path": "/workspace/safex-work/target-rosie-cpu/debug/build/safex-rosie/4d69634feb3020c3/out/cpu_model-4d69634feb3020c3",
+      "sha256": "411963ba81731c80dcc3760dd9515623edb3c9a709683dc6aee9a8501897d681",
+      "bytes": 12090256
+    },
+    {
+      "path": "/workspace/safex-work/target-rosie-cpu/debug/build/safex-rosie/6f82ba0d1dfb6721/out/cpu_official-6f82ba0d1dfb6721",
+      "sha256": "17f8b8ea7151a72f1b25bf4da11fce79b09e358cbc5b1bddc2c703a234133d98",
+      "bytes": 14038568
+    },
+    {
+      "path": "/workspace/safex-work/target-rosie-cpu/debug/build/safex-rosie/df51408722ff026e/out/grammar-df51408722ff026e",
+      "sha256": "ec89cb2178af326c95e08506cc231b4904fda944b9f8e0753ca7cfff06b0e8e4",
+      "bytes": 9981248
+    },
+    {
+      "path": "/workspace/safex-work/rosie-cpu-coverage/profiles/13223538861113861180_0-124244.profraw",
+      "sha256": "2eb4d68b81c4d307f90a7bb901fb991e13fcc68cb3ec4ac1fe6674cabc99b639",
+      "bytes": 680
+    },
+    {
+      "path": "/workspace/safex-work/rosie-cpu-coverage/profiles/14218030081873469939_0-125118.profraw",
+      "sha256": "7be4449c79f0c8c293ace94e98af28d7c99ff43f4cdf3c3f7f04af4550fe4035",
+      "bytes": 519536
+    },
+    {
+      "path": "/workspace/safex-work/rosie-cpu-coverage/profiles/15263456928458545195_0-125100.profraw",
+      "sha256": "87940e80a39203f4e26f6a9f6f4e6ab72d27faa54af40c92657c151635b00392",
+      "bytes": 478336
+    },
+    {
+      "path": "/workspace/safex-work/rosie-cpu-coverage/profiles/2387156498065567029_0-124248.profraw",
+      "sha256": "94c9850c501848902e06c81105aec8d0b19b2b1ff851af451d32dbbda304bb3d",
+      "bytes": 632
+    },
+    {
+      "path": "/workspace/safex-work/rosie-cpu-coverage/profiles/2758280605323481742_0-125137.profraw",
+      "sha256": "e6e0ed399a9b03cabd0f899f6d14dfb4e332ed671afa602c3190a6dc45c87ebd",
+      "bytes": 517800
+    },
+    {
+      "path": "/workspace/safex-work/rosie-cpu-coverage/profiles/3054294107341494044_0-125211.profraw",
+      "sha256": "50a7e37f920ace3ae75030042aa4f49270029b9b12474d1cf24ef50128781acf",
+      "bytes": 474160
+    },
+    {
+      "path": "/workspace/safex-work/rosie-cpu-coverage/profiles/5942182598000199038_0-124628.profraw",
+      "sha256": "68bdb7e8f1b7b03f1f1ca3a8f7b828830f2c138e3c1b2e3413c8528ddb1bcd03",
+      "bytes": 416
+    },
+    {
+      "path": "/workspace/safex-work/rosie-cpu-coverage/profiles/8935225694402719047_0-124339.profraw",
+      "sha256": "601bd5e354a390f1d6eb8ddadfc7ee9603d887e5a15b2fc77dfe3a8e581edf6d",
+      "bytes": 384
+    },
+    {
+      "path": "/workspace/safex-work/rosie-cpu-coverage/final.profdata",
+      "sha256": "df3d678979dac5aaf83e42d8272203afaadbce637b52452545089f814526eae0",
+      "bytes": 382312
+    },
+    {
+      "path": "/workspace/safex-work/rosie-cpu-coverage/final-export-full.json",
+      "sha256": "76a739319c4ce03538f71d96d621135d6066a7fc0b28143e0c10f43137d70bca",
+      "bytes": 4972172
+    },
+    {
+      "path": "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov",
+      "sha256": "2ae5513ef078b9f600ca1f7746e8e83569b2a80aadf270beef1a04b62798a946",
+      "bytes": 619728
+    },
+    {
+      "path": "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-profdata",
+      "sha256": "162d90416d74dcb4a346d593f23a87fa0aac9284968e65853223dee6b3c3e638",
+      "bytes": 630592
+    },
+    {
+      "path": "/workspace/coding-adventures/.codex/worktrees/safex-rosie-cpu/code/packages/rust/safex-rosie/evidence/r0a-coverage/reconcile.py",
+      "sha256": "feff10ef03f56030b5c0eaf636f5c773cf4431a2eba9c4b160388560211c4a9e",
+      "bytes": 2849
+    },
+    {
+      "path": "/workspace/safex-work/rosie-cpu-coverage/unit-profiles/15263456928458545195_0-125653.profraw",
+      "sha256": "3a52094d230e50057750492b7eb646d64d4c018d3a32ccc1c5404d92843106f3",
+      "bytes": 478336
+    },
+    {
+      "path": "/workspace/safex-work/rosie-cpu-coverage/unit.profdata",
+      "sha256": "3479a98da6cf70208ee64278ce7aa08c863340ec86278c762a2768c8b5dac831",
+      "bytes": 248096
+    },
+    {
+      "path": "/workspace/safex-work/rosie-cpu-coverage/unit-export-full.json",
+      "sha256": "47938955776840f9ac690bcae915d80493d0049f4f4f4c63e182692b7cdbeacc",
+      "bytes": 4716747
+    },
+    {
+      "path": "/workspace/safex-work/rosie-cpu-coverage/unit-tests.log",
+      "sha256": "d7d2588823f9ea4f0e49875dab4da27c8e811e378bfed784e968a262b9454307",
+      "bytes": 1251
+    }
+  ],
+  "missing": []
+}

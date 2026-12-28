@@ -173,7 +173,17 @@ build_output.txt
 /code/learning/human-languages/urdu/session-map.md
 /code/packages/typescript/human-language-data/CHANGELOG.md
 /code/programs/typescript/language-ladder/CHANGELOG.md
+/code/programs/python/scalar-affine-vm-experiment/CHANGELOG.md
 /code/packages/rust/lang-aot/CHANGELOG.md
+/code/packages/rust/aarch64-backend/CHANGELOG.md
+/code/packages/rust/board-vm-client/CHANGELOG.md
+/code/packages/rust/gc-core-capi/CHANGELOG.md
+/code/packages/rust/gc-core/CHANGELOG.md
+/code/packages/rust/x86-64-gatelevel/CHANGELOG.md
+/code/packages/rust/interpreter-ir/CHANGELOG.md
+/code/packages/rust/iir-to-llvm/CHANGELOG.md
+/code/packages/rust/x86-simulator/CHANGELOG.md
+/code/packages/rust/x86_64-backend/CHANGELOG.md
 /code/packages/rust/algol-iir-compiler/CHANGELOG.md
 /code/packages/rust/vm-core/CHANGELOG.md
 /code/packages/rust/jit-core/CHANGELOG.md
@@ -199,6 +209,11 @@ build_output.txt
 /code/packages/rust/moslayout-compiler/CHANGELOG.md
 /code/packages/rust/html-parser/CHANGELOG.md
 /code/packages/rust/image-codec-gif/CHANGELOG.md
+/code/packages/rust/wasm-execution/CHANGELOG.md
+/code/packages/rust/wasm-validator/CHANGELOG.md
+/code/packages/rust/wasm-wast-parser/CHANGELOG.md
+/code/packages/rust/wasm-module-encoder/CHANGELOG.md
+/code/packages/rust/iir-to-wasm/CHANGELOG.md
 /code/programs/mosaic/engram-app/CHANGELOG.md
 /code/programs/mosaic/journal-app/CHANGELOG.md
 /code/programs/mosaic/venture-browser/CHANGELOG.md
@@ -286,6 +301,7 @@ build_output.txt
 /code/packages/rust/stream-reactor/CHANGELOG.md
 /code/packages/rust/tls-platform/CHANGELOG.md
 /code/packages/rust/transport-platform/CHANGELOG.md
+/code/packages/rust/image-codec-jpeg/CHANGELOG.md
 /code/packages/rust/vault-leases/CHANGELOG.md
 /code/packages/rust/vault-sealed-store/CHANGELOG.md
 /code/packages/typescript/chief-of-staff-channel-crypto/CHANGELOG.md
@@ -293,6 +309,7 @@ build_output.txt
 /code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md
 /code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md
 /code/packages/typescript/forme-plugin-host/CHANGELOG.md
+/code/programs/typescript/engram-electron/CHANGELOG.md
 /code/packages/rust/jit-loader-macos/CHANGELOG.md
 /code/packages/rust/twig-aot/CHANGELOG.md
 /code/packages/rust/html-lexer/CHANGELOG.md

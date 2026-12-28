@@ -1,0 +1,31 @@
+{
+  "result": "SECURITY REVIEW PASSED \u2014 no vulnerabilities found.",
+  "commit": "cee110963abf4d4d0b84d8e00d5fbe3652c64029",
+  "tree": "8c1a2307e09e9c51a75ce92da74ce1ba6f8dca31",
+  "base": "0c0cae58a035b0db6fb5bbad3f6deaee2877de2d",
+  "blobs": {
+    "src/choices.rs": "7ff6b341fa917ff2e8429b93569388b618a0e25c",
+    "src/lib.rs": "0818e6caaf832934bfdd60a6922e67175bf48390",
+    "src/cpu.rs": "8889b92c8c078c10304a3f7676bbfde502456fde",
+    "src/cpu/choice.rs": "1e466748bed36b2f53794fc323958678aefe5ab6",
+    "src/_choice_grammar.rs": "1dbeb6696a5244d8d130611d275b53d01f1760de",
+    "src/_choice_tokens.rs": "976d46be3a82b0249742faa70c41138fbca8a409",
+    "src/choices/tests.rs": "fb2b7f6a87d9aa98ba34e5715a9b88fbbb0a03e0",
+    "src/cpu/choice/tests.rs": "12833e1616ad77c5a6886841ed60b0b61a406bca",
+    "tests/choice_grammar.rs": "b19c3bb76394b0679a79e15ae7babb3c36ee973b",
+    "tests/choice_parity.rs": "223b9f6eb7752d13128c5bf74304b6b3072e759f"
+  },
+  "scope": [
+    "immutable net origin/main diff and per-commit spec/code history",
+    "typed brace/slash pre-CST admission and independent aggregate counters",
+    "CST shape/token/span/EOF validation and fallible conversion storage",
+    "recursive equal positive ASCII byte widths before IR sizing/emission",
+    "ordered Choice/Seq without Cartesian expansion, checked constructor, unchanged legacy grammar/defaults",
+    "private cfg(test) faults and bounded frozen parity integration"
+  ],
+  "limitations": [
+    "Read-only static source review; no builds, tests, native execution or edits.",
+    "No full-language, capture/resource parity, coverage-completeness, performance or release claim.",
+    "Inherited R0a/R0b/R0c implementation reviewed separately; new own delta examined in full."
+  ]
+}

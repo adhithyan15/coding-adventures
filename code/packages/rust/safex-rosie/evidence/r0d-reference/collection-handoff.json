@@ -1,0 +1,34 @@
+{
+  "status": "COMPLETE_REFERENCE_COLLECTION_AWAITING_INDEPENDENT_PROTOCOL_AUDIT",
+  "inputs": {
+    "rosie": "d6ad3b739bfd7fa7871638604bd43902cb135e2bb28539ab8166acdc6f88fad4",
+    "pomsky": "c2fcbd02af668decc738229ed22de9f87ea7b1743b29f1c68d8917cc0895a472"
+  },
+  "files": {
+    "collection-source-manifest.json": "e0c7cbfcdbc692cf2c1ac30fe4f6d899785a614a3086edf4da535a6955b2bf66",
+    "collector-independent-source-review.json": "82bcf62cfd7e99045460cd330079039f2d16e426d38ca03573de169c1c096b57",
+    "collect_choice.py": "6677e0fc46eb46474e4aae52d699afa00f8b09eccf5fcc7fe29e05cc23b56867",
+    "host.py": "fa6cadef1b462fd3484332d487705d98f84303f40c0a133859ec0c8357ec481a",
+    "project_choice.py": "98de7ea5c86eae6f42ba626eb70f9c83623f6f7511b1188800629164db27ee55",
+    "postflight.json": "9a129ca25163e3a2ff1d6d31a7c1bf046efbfeb603ff516d17499e50b5a4cb1a",
+    "rosie-observations.json": "197bbbb854a843dd6e20c5bf806b6e83aa967b30d29930a77fcf605944b316b1",
+    "pomsky-observations.json": "1a13609980dfb205cba9d584a06f3789f51c2721a06cf164f7b1a94f71c35603",
+    "rosie-parity.json": "c1386fa4bc3e4a10d4ed54d0b2c1a414231d5542ff1e38391f43b68ed8d58834",
+    "pomsky-parity.json": "12ec71465269abc21de71c77b066b7ba1e5f4e107af0ed61218f8a8e2166153f",
+    "rosie-projection-manifest.json": "74f015b680041adec8973b8ca6ff631c7d978254e91d729fdcf4890e20a619fc",
+    "pomsky-projection-manifest.json": "76046e22002e6b7bb8f6b3b895c85e3efe41cd35da7044c61aef48e3d8846665",
+    "rosie-raw-frames.json.gz": "1eca3f6cf6df60a6710042d131428c2f243e4cb769fee625c89a715df02a2cf9",
+    "pomsky-raw-frames.json.gz": "9c638473b24819d5165f568f859f3ee10cc9b029467037bdcb2b05307067fc5c",
+    "collection.stdout.log": "e52dcc61ce46e8fbca86fe1ade6b984902e74aed708199e2663cbaab8423a3ed",
+    "collection.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "projection.stdout.log": "d0dbfb6c4de56b53ece003cf7157a16d2fc0ed65c4bedaa542c7290044d449c3",
+    "projection.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "patterns_per_frontend": 21,
+  "cells_per_frontend": 9546,
+  "native_rosie_prefix_queries": 7341,
+  "discrepancies": 0,
+  "compiler_refusals": 0,
+  "raw_files": 189,
+  "scope": "Finite synthetic reference observations only; no production implementation, full-language/capture-tree/coverage/performance claim. Inputs/source/tool identities unchanged at postflight. Independent raw audit still required."
+}
