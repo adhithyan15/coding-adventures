@@ -148,6 +148,11 @@ export BVM_ARDUINO_CLI=/path/to/arduino-cli
 cargo +1.100.0 build --locked --offline --release --manifest-path host/Cargo.toml
 export BVM_BENCH_HOST=$CARGO_TARGET_DIR/release/bvm-bench
 
+# Every hardware-free check (formatting, lints, tests of the host tool and
+# the qualification lab, the C core against the oracle, every firmware
+# mode/board combination). The build tool has no lane for code/fixtures, so
+# this script is how they are checked: run it before a run and before a push.
+./check.sh
 # Simulated stage: no board needed.
 $BVM_BENCH_HOST emit /tmp/bvm-emit
 python3 check_host.py /tmp/bvm-emit

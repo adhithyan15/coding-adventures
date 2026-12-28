@@ -104,3 +104,7 @@ PENDING code/packages/ruby/perceptron  # owned by ruby-activation-matrix-percept
 PENDING code/packages/typescript/activation-functions  # owned by typescript-activation-matrix-perceptron-build-front-coverage
 PENDING code/packages/typescript/matrix  # owned by typescript-activation-matrix-perceptron-build-front-coverage
 PENDING code/packages/typescript/perceptron  # owned by typescript-activation-matrix-perceptron-build-front-coverage
+EXCLUDED code/fixtures/board-vm/esp32-bench/boards/pico  # Pico bench firmware: no_std thumbv6m-none-eabi binary with a linker script (memory.x), cross-built only by code/fixtures/board-vm/esp32-bench/build.sh; its Board VM half is linted by code/fixtures/board-vm/esp32-bench/check.sh
+EXCLUDED code/fixtures/board-vm/esp32-bench/firmware  # bench firmware library, cross-built by code/fixtures/board-vm/esp32-bench/build.sh for each board's toolchain; every mode/board combination is linted on the host by code/fixtures/board-vm/esp32-bench/check.sh
+PENDING code/fixtures/board-vm/esp32-bench/host  # bench host tool (bvm-bench); the build tool has no lane for code/fixtures (HASH_PACKAGE_FAILED "unknown/..."), so fmt, clippy, tests and the C core check run in code/fixtures/board-vm/esp32-bench/check.sh until it has one
+PENDING code/fixtures/board-vm/qualification  # Board VM qualification lab (BVM14), host-only tests; the build tool has no lane for code/fixtures, so fmt, clippy and tests run in code/fixtures/board-vm/esp32-bench/check.sh until it has one
