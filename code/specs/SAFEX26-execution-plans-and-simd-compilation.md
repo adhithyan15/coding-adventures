@@ -299,6 +299,16 @@ allocates no match, so it does not consume result bytes. Hits and equal-length
 inputs keep the current matcher and result-byte conversion. No IR, CPU width,
 provider callback, dependency or host service is added.
 
+The collection requirement is a private per-query policy, separate from pattern
+semantics or CPU options. Ordinary calls do not copy discarded observations.
+Use one query core with statically selected receipt projections for no receipt,
+usage, execution report, or both; these are closed pure implementations, not
+host callbacks in the matching loop. The owning bulk dispatch reuses its
+workspace/start/live admission. A checked remaining N+2 work/N decode bound
+after the start event is equivalent to the complete N+3/N bound above. Keep
+first-failure ordering when the remaining proof fails, and avoid a second
+backend/plan/workspace inspection on the normal equal-length path.
+
 Existing `*_with_usage` and `*_reported` APIs MUST retain their exact logical
 resource counters and first-failure prefixes. Ordinary `find`/`is_match` can use
 the outcome-only strategy while preserving their result and typed errors. The
