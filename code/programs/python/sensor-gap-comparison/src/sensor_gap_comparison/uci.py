@@ -37,6 +37,9 @@ from sensor_gap_task import (
 
 if TYPE_CHECKING:
     from sensor_gap_comparison import (
+        ArtifactDevelopmentExample,
+        ArtifactExportMetadata,
+        ArtifactExportState,
         ScoreSummary,
         UciComparisonReport,
         UciPairedContrast,
@@ -64,8 +67,8 @@ _Key = tuple[str, int, int]
 
 
 @dataclass(frozen=True, slots=True)
-class _GapWork:
-    """One role-keyed masked gap, with labels held separately."""
+class DevelopmentGapWork:
+    """One already projected, role-keyed owned development gap."""
 
     role: str
     series_id: str
@@ -81,6 +84,10 @@ class _GapWork:
     baseline_neighbor: tuple[float, ...]
     fallback_count: int
     source_id: str
+
+
+# Keep all established internal annotations and constructors source-compatible.
+_GapWork = DevelopmentGapWork
 
 
 def _uci_schedule_v1() -> tuple[tuple[str, int, int, int, int, int, int], ...]:
@@ -716,6 +723,21 @@ def run_uci374_comparison_v1(
     # member is rejected before any candidate factory call can happen.
     profile = load_uci374_indoor_v1(csv_bytes)
     return _run_profile(profile, projector, candidate_factory, scorer)
+
+
+def run_uci374_development_artifact_v1(
+    *,
+    real_train_gaps: tuple[DevelopmentGapWork, ...],
+    synthetic_train_gaps: tuple[DevelopmentGapWork, ...],
+    validation_gaps: tuple[DevelopmentGapWork, ...],
+    projector: object,
+    candidate_factory: object,
+    scorer: object,
+    development_example: ArtifactDevelopmentExample,
+    metadata: ArtifactExportMetadata,
+) -> ArtifactExportState:
+    """Produce one artifact state from caller-supplied owned train/validation gaps."""
+    raise NotImplementedError
 
 
 def _validate_collaborators(

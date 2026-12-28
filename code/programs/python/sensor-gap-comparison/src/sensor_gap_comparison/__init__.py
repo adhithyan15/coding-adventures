@@ -25,7 +25,11 @@ from sensor_gap_comparison.artifact import (
     replay_artifact,
     validate_checkpoint_triplet,
 )
-from sensor_gap_comparison.uci import run_uci374_comparison_v1
+from sensor_gap_comparison.uci import (
+    DevelopmentGapWork,
+    run_uci374_comparison_v1,
+    run_uci374_development_artifact_v1,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -314,6 +318,7 @@ __all__ = [
     "CandidateAttempt",
     "CandidatePlan",
     "CheckpointSlot",
+    "DevelopmentGapWork",
     "GapPlan",
     "PanelManifest",
     "PanelReport",
@@ -336,6 +341,7 @@ __all__ = [
     "replay_artifact",
     "run_panel",
     "run_uci374_comparison_v1",
+    "run_uci374_development_artifact_v1",
     "score_errors",
     "train_candidate",
     "validate_checkpoint_triplet",
