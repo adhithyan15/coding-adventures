@@ -9,7 +9,7 @@
  *     inputs all read?   -o FILE                    exit
  *     ----------------   ------------------------   ----
  *     yes                holds the sorted lines        0
- *     no                 not opened, byte-identical    1
+ *     no                 not opened, byte-identical    2
  *
  * Most cases run `runSort(host, files)` in-process: the host and the files are
  * fakes held in memory, which also remember every write that was asked for.
@@ -50,12 +50,12 @@ function sort(args: string[], options: Options = {}) {
     read: (file) => {
       const text = contents.get(file);
       if (text === undefined) throw new Error(`EACCES: permission denied, open '${file}'`);
-      return text;
+      return Buffer.from(text);
     },
-    write: (file, text) => {
+    replaceAtomically: (file, data) => {
       writes.push(file);
       if (options.cannotWrite !== undefined) throw new Error(options.cannotWrite);
-      contents.set(file, text);
+      contents.set(file, Buffer.from(data).toString());
     },
   };
 
@@ -67,7 +67,7 @@ function sort(args: string[], options: Options = {}) {
     platform: "linux",
     env: {},
     cwd: unused,
-    stdout: { write: (chunk) => ((out += String(chunk)), true), on: unused, once: unused },
+    stdout: { write: (chunk) => ((out += Buffer.from(chunk as Uint8Array).toString()), true), on: unused, once: unused },
     stderr: { write: (chunk) => void (err += String(chunk)) },
     stdin: {},
     readStdin: () => {
@@ -101,7 +101,7 @@ describe("sort -o with an input that cannot be read", () => {
     ["a good file beside standard input", ["-o", "f", "f", "-"]],
   ])("leaves FILE alone when standard input fails: %s", (_, args) => {
     const result = sort(args, { stdin: null, files: { f: KEPT } });
-    expect(result).toMatchObject({ code: 1, out: "", writes: [] });
+    expect(result).toMatchObject({ code: 2, out: "", writes: [] });
     expect(result.contents.get("f")).toBe(KEPT);
     expect(result.err).toMatch(/^sort: -: EISDIR/);
   });
@@ -112,26 +112,26 @@ describe("sort -o with an input that cannot be read", () => {
     ["after a good one", ["-o", "f", "f", "locked"]],
   ])("leaves FILE alone when a file operand fails: %s", (_, args) => {
     const result = sort(args, { files: { f: KEPT } });
-    expect(result).toMatchObject({ code: 1, out: "", writes: [] });
+    expect(result).toMatchObject({ code: 2, out: "", writes: [] });
     expect(result.contents.get("f")).toBe(KEPT);
     expect(result.err).toMatch(/^sort: locked: EACCES/);
   });
 
   it("names every input that failed", () => {
     const result = sort(["-o", "f", "one", "-", "two"], { stdin: null });
-    expect(result).toMatchObject({ code: 1, writes: [] });
+    expect(result).toMatchObject({ code: 2, writes: [] });
     expect(result.err).toMatch(/sort: one: [^\n]*\nsort: -: [^\n]*\nsort: two: /);
   });
 
   // Without -o the same rule holds: half a result must not look like one.
   it("prints nothing on standard output either", () => {
     const result = sort(["f", "locked"], { files: { f: KEPT } });
-    expect(result).toMatchObject({ code: 1, out: "", writes: [] });
+    expect(result).toMatchObject({ code: 2, out: "", writes: [] });
   });
 
   it("escapes control characters in the name and the reason", () => {
     const result = sort(["-o", "f", "a\x1b[2J\nb"]);
-    expect(result.code).toBe(1);
+    expect(result.code).toBe(2);
     expect(result.err).toContain("sort: a\\x1b[2J\\x0ab: EACCES");
     expect(result.err.trimEnd()).not.toMatch(/[\x00-\x1f]/);
   });
@@ -161,26 +161,10 @@ describe("sort -o when every input is read", () => {
       files: { in: "a\n" },
       cannotWrite: "ENOENT: no such file or directory, open 'no\x07dir'",
     });
-    expect(result).toMatchObject({ code: 1, out: "" });
+    expect(result).toMatchObject({ code: 2, out: "" });
     expect(result.err).toBe(
       "sort: no\\x07dir: ENOENT: no such file or directory, open 'no\\x07dir'\n",
     );
-  });
-});
-
-/**
- * The check flags. `-c` is accepted but not implemented, and `-C` is not
- * known at all. Neither is changed here; these pin that neither one can now
- * write where it did not before.
- */
-describe("sort -c and -C", () => {
-  it("-c without -o writes no file", () => {
-    expect(sort(["-c", "f"], { files: { f: KEPT } })).toMatchObject({ code: 0, writes: [] });
-  });
-
-  it("-C is refused, and FILE is left alone", () => {
-    const result = sort(["-C", "-o", "f", "f"], { files: { f: KEPT } });
-    expect(result).toMatchObject({ code: 1, out: "", writes: [] });
   });
 });
 
@@ -202,7 +186,7 @@ describe("the real program", () => {
       fs.writeFileSync(file, KEPT);
       // A directory cannot be read as a file, not even by root.
       const failed = start("-o", "data", "data", ".");
-      expect(failed).toMatchObject({ status: 1, stdout: "" });
+      expect(failed).toMatchObject({ status: 2, stdout: "" });
       expect(failed.stderr).toMatch(/^sort: \.: EISDIR/);
       expect(fs.readFileSync(file, "utf-8")).toBe(KEPT);
 

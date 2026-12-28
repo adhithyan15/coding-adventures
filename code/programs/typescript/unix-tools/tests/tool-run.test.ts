@@ -199,8 +199,8 @@ const CASES: Case[] = [
   ["tail", ["-f"], { out: "z\n" }, { stdin: "z\n" }],
   ["sort", ["@/abc"], { out: "a\nb\nc\n" }],
   ["sort", ["-r", "-", "@/abc"], { out: "d\nc\nb\na\n" }, { stdin: "d\n" }],
-  ["sort", ["@/missing"], { code: 1, err: /sort: / }],
-  ["sort", [], unreadable("sort"), { noStdin: true }],
+  ["sort", ["@/missing"], { code: 2, err: /sort: / }],
+  ["sort", [], { ...unreadable("sort"), code: 2 }, { noStdin: true }],
   // No flags: one line for each run of equal *adjacent* lines.
   ["uniq", [], { out: "a\nb\n" }, { stdin: "a\nb\nb\n" }],
   ["uniq", ["@/dups"], { out: "a\nb\nc\n" }],
@@ -459,7 +459,9 @@ describe("standard input that cannot be had", () => {
 
   it.each(DECODERS)("%s %j reports a failed decode", async (tool, args) => {
     const got = await invoke(tool, args, { read: undecodable });
-    expect(got).toMatchObject({ code: 1, out: "", err: `${tool}: -: too long\\x1b[2J\n` });
+    // `sort` keeps 1 for "out of order"; trouble is 2.
+    const code = tool === "sort" ? 2 : 1;
+    expect(got).toMatchObject({ code, out: "", err: `${tool}: -: too long\\x1b[2J\n` });
   });
 
   // Not everything thrown is an Error; the reason is still given.

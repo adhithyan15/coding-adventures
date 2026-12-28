@@ -18,6 +18,29 @@ npx tsx src/pwd.ts -P       # physical path (resolve symlinks)
 npx tsx src/pwd.ts --help   # show usage
 ```
 
+### sort
+
+Sort, check or merge lines.
+
+```bash
+npx tsx src/sort.ts -t : -k3,3n /etc/passwd   # by the third field, as a number
+npx tsx src/sort.ts -c names                  # check the order; -C is silent
+npx tsx src/sort.ts -m a.sorted b.sorted      # merge, without sorting
+npx tsx src/sort.ts -o data data              # in place
+```
+
+- Order is that of the C locale: by byte. Input need not be UTF-8, and every
+  byte comes out as it went in.
+- Exit status is 0, or 1 when `-c` or `-C` finds disorder, or 2 for trouble (a
+  bad command line, an unreadable input, a failed output).
+- `-o FILE` writes a temporary file beside `FILE` and renames it over `FILE`,
+  so a failure leaves `FILE` as it was. It keeps the mode, and the owner and
+  group where permitted, and writes through symbolic links. Unlike GNU, other
+  hard links keep the old contents, ACLs and extended attributes are not
+  copied, and the directory must be writable. Devices, FIFOs and `/dev/stdout`
+  are written in place.
+- `--check=quiet` and the `R` key option are not supported, and are refused.
+
 ### tar
 
 Create, list and extract tar archives.
