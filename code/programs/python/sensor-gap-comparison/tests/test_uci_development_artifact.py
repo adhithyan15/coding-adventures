@@ -6,6 +6,8 @@ from dataclasses import replace
 
 import pytest
 from sensor_gap_baseline import FeatureScaler, ProjectedGap, ScaledGap
+from sensor_gap_task import MaskedExample, ModelFeatures, SensorRow, SplitAssignment
+
 from sensor_gap_comparison import (
     ArtifactDatasetProvenance,
     ArtifactDevelopmentExample,
@@ -14,7 +16,6 @@ from sensor_gap_comparison import (
     export_artifact,
     run_uci374_development_artifact_v1,
 )
-from sensor_gap_task import MaskedExample, ModelFeatures, SensorRow, SplitAssignment
 
 _ARMS = ("real", "synthetic")
 _BLOCKS = (0, 1, 2)
@@ -32,8 +33,8 @@ def _gap(role: str, arm: str, block: int, length: int) -> DevelopmentGapWork:
     labels = tuple(20.0 + offset / 100 for offset in range(length))
     example = MaskedExample(
         features,
-        labels,
-        (True,) * length,
+        (None,) * length,
+        (False,) * length,
         ("T4", "RH_4"),
         role,
         length,
@@ -62,9 +63,7 @@ def _gap(role: str, arm: str, block: int, length: int) -> DevelopmentGapWork:
 
 def _inputs():
     real_train = tuple(
-        _gap("train", "real", block, length)
-        for block in _BLOCKS
-        for length in _LENGTHS
+        _gap("train", "real", block, length) for block in _BLOCKS for length in _LENGTHS
     )
     synthetic_train = tuple(
         _gap("train", "synthetic", block, length)
@@ -144,7 +143,16 @@ class _Scorer:
         return ScoreSummary(153, 0.5, 0.75)
 
 
-def _run(real_train, synthetic_train, validation, example, metadata, projector, factory, scorer):
+def _run(
+    real_train,
+    synthetic_train,
+    validation,
+    example,
+    metadata,
+    projector,
+    factory,
+    scorer,
+):
     return run_uci374_development_artifact_v1(
         real_train_gaps=real_train,
         synthetic_train_gaps=synthetic_train,
@@ -162,14 +170,26 @@ def test_producer_runs_owned_train_validation_phase_once_and_returns_snapshot():
     projector = _Projector()
     factory = _FailingFactory()
     scorer = _Scorer()
-    state = _run(real_train, synthetic_train, validation, example, metadata, projector, factory, scorer)
+    state = _run(
+        real_train,
+        synthetic_train,
+        validation,
+        example,
+        metadata,
+        projector,
+        factory,
+        scorer,
+    )
 
     assert len(projector.fit_inputs) == 3
     assert len(projector.transforms) == 54
     assert len(factory.calls) == 18
     assert len(scorer.requests) == 6
     assert {request.split for request in scorer.requests} == {"validation"}
-    assert {request.family for request in scorer.requests} == {"carry-forward", "neighbor-change"}
+    assert {request.family for request in scorer.requests} == {
+        "carry-forward",
+        "neighbor-change",
+    }
     assert len(state.attempts) == 9
     assert all(item.attempt.status == "failed" for item in state.attempts)
     assert state.validation_scores == ()
@@ -179,13 +199,16 @@ def test_producer_runs_owned_train_validation_phase_once_and_returns_snapshot():
     assert state.metadata is metadata
     assert export_artifact(state).status == "benchmark-only"
 
-    mixed_first_rows = tuple(rows[0][0][0] for rows in projector.fit_inputs)
-    assert mixed_first_rows == (10.0, 20.0, 10.0)
+    mixed = projector.fit_inputs[2]
+    mixed_block_markers = tuple(mixed[index].rows[0][0] for index in (0, 3, 6))
+    assert mixed_block_markers == (10.0, 21.0, 12.0)
 
 
 def test_role_gate_rejects_before_calling_any_collaborator():
     real_train, synthetic_train, validation, example, metadata = _inputs()
-    invalid = replace(real_train[0], role="unknown", series_id=object(), source_id=object())
+    invalid = replace(
+        real_train[0], role="unknown", series_id=object(), source_id=object()
+    )
     projector = _Projector()
     factory = _FailingFactory()
     scorer = _Scorer()

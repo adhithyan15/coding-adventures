@@ -154,6 +154,15 @@ the original tanh4 attempt, score, scaler, example, and metadata objects. This
 projection does not attest that the supplied values came from the same run;
 it does no training, refitting, model execution, prediction, or scoring.
 
+`run_uci374_development_artifact_v1` is a separate development-only producer
+for three caller-supplied owned train/validation gap tuples. It validates the
+fixed nine-gap role and shape contract before collaborators, assembles the
+mixed arm from real block 0, synthetic block 1, and real block 2, then shares
+the existing train/validation phase exactly once. It returns the resulting
+artifact state before any held-out path. Its ownership prefixes are caller
+claims; it does not load a UCI profile, consume a comparison report, or attest
+that the values share provenance.
+
 The pure exporter does not consume `UciComparisonReport` and does not attest
 source or wheel hashes. `replay_artifact` verifies the independent envelope
 digest, reconstructs only the stored owned label-free example, projects and

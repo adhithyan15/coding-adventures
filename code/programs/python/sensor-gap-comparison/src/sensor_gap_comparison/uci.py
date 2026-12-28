@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import struct
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
@@ -88,6 +89,22 @@ class DevelopmentGapWork:
 
 # Keep all established internal annotations and constructors source-compatible.
 _GapWork = DevelopmentGapWork
+
+
+@dataclass(frozen=True, slots=True)
+class _TrainingValidationPhase:
+    """Exact shared results needed by legacy held-out and artifact paths."""
+
+    scalers: dict
+    arm_reports: tuple
+    attempts: tuple
+    restored: dict
+    family_records: dict
+    validation_scores: tuple
+    pooled: tuple
+    locked_simple_family: str
+    locked_simple_arm: str | None
+    locked_tanh4_arm: str | None
 
 
 def _uci_schedule_v1() -> tuple[tuple[str, int, int, int, int, int, int], ...]:
@@ -689,9 +706,7 @@ def _paired_record(
             if gap.block == block
             for offset in range(gap.length)
         )
-        by_block.append(
-            (block, math.fsum(difference(key) for key in keys) / len(keys))
-        )
+        by_block.append((block, math.fsum(difference(key) for key in keys) / len(keys)))
     values = tuple(value for _, value in by_block)
     return UciPairedContrast(
         split,
@@ -737,7 +752,140 @@ def run_uci374_development_artifact_v1(
     metadata: ArtifactExportMetadata,
 ) -> ArtifactExportState:
     """Produce one artifact state from caller-supplied owned train/validation gaps."""
-    raise NotImplementedError
+    from sensor_gap_comparison import (
+        ArtifactDevelopmentExample,
+        ArtifactExportMetadata,
+    )
+    from sensor_gap_comparison.artifact_snapshot import snapshot_export_state
+
+    _validate_owned_gap_roles(real_train_gaps, synthetic_train_gaps, validation_gaps)
+    _validate_owned_gap_payloads(real_train_gaps, "train")
+    _validate_owned_gap_payloads(synthetic_train_gaps, "train")
+    _validate_owned_gap_payloads(validation_gaps, "validation")
+    if type(development_example) is not ArtifactDevelopmentExample:
+        raise TypeError("an explicit owned development example is required")
+    if type(metadata) is not ArtifactExportMetadata:
+        raise TypeError("explicit artifact metadata is required")
+    if (
+        not callable(getattr(projector, "fit_scaler", None))
+        or not callable(getattr(projector, "transform", None))
+        or not callable(getattr(candidate_factory, "create", None))
+        or not callable(getattr(scorer, "score", None))
+    ):
+        raise TypeError("projector, candidate factory, and scorer are required")
+
+    real_by_block = tuple(
+        tuple(gap for gap in real_train_gaps if gap.block == block)
+        for block in range(3)
+    )
+    synthetic_by_block = tuple(
+        tuple(gap for gap in synthetic_train_gaps if gap.block == block)
+        for block in range(3)
+    )
+    arm_gaps = {
+        "real": real_train_gaps,
+        "synthetic": synthetic_train_gaps,
+        "mixed": real_by_block[0] + synthetic_by_block[1] + real_by_block[2],
+    }
+    arm_sources = {
+        arm: tuple(dict.fromkeys(gap.source_id for gap in gaps))
+        for arm, gaps in arm_gaps.items()
+    }
+    phase = _training_validation_phase(
+        arm_gaps,
+        arm_sources,
+        validation_gaps,
+        projector,
+        candidate_factory,
+        scorer,
+    )
+    return snapshot_export_state(
+        attempts=phase.attempts,
+        validation_scores=phase.validation_scores,
+        arm_reports=phase.arm_reports,
+        development_example=development_example,
+        metadata=metadata,
+    )
+
+
+def _validate_owned_gap_roles(
+    real_train_gaps: tuple[DevelopmentGapWork, ...],
+    synthetic_train_gaps: tuple[DevelopmentGapWork, ...],
+    validation_gaps: tuple[DevelopmentGapWork, ...],
+) -> None:
+    groups = (
+        (real_train_gaps, "nine owned train gaps"),
+        (synthetic_train_gaps, "nine owned train gaps"),
+        (validation_gaps, "nine owned validation gaps"),
+    )
+    for gaps, message in groups:
+        if type(gaps) is not tuple or len(gaps) != 9:
+            raise ValueError(f"each input must contain {message}")
+        if any(type(gap) is not DevelopmentGapWork for gap in gaps):
+            raise TypeError("owned gap inputs must be DevelopmentGapWork records")
+    for gaps, expected_role in (
+        (real_train_gaps, "train"),
+        (synthetic_train_gaps, "train"),
+        (validation_gaps, "validation"),
+    ):
+        if any(type(gap.role) is not str or gap.role != expected_role for gap in gaps):
+            raise ValueError(f"owned gap roles must be {expected_role}")
+
+
+def _validate_owned_gap_payloads(
+    gaps: tuple[DevelopmentGapWork, ...], role: str
+) -> None:
+    expected = tuple((block, length) for block in range(3) for length in (3, 12, 36))
+    seen_keys = set()
+    for gap, (block, length) in zip(gaps, expected, strict=True):
+        if (
+            type(gap.series_id) is not str
+            or not gap.series_id.startswith("owned-synthetic-")
+            or type(gap.source_id) is not str
+            or not gap.source_id.startswith("owned-synthetic-")
+            or type(gap.block) is not int
+            or gap.block != block
+            or type(gap.length) is not int
+            or gap.length != length
+            or type(gap.start) is not int
+            or gap.start < 36
+            or gap.start + gap.length > 10000
+            or type(gap.assignment) is not SplitAssignment
+            or type(gap.example) is not MaskedExample
+            or type(gap.projected) is not ProjectedGap
+            or gap.projected.split != role
+            or len(gap.projected.rows) != length
+            or any(row is None for row in gap.projected.rows)
+            or len(gap.labels) != length
+            or len(gap.baseline_carry) != length
+            or len(gap.baseline_neighbor) != length
+            or type(gap.fallback_count) is not int
+            or gap.fallback_count < 0
+        ):
+            raise ValueError("owned development gap has invalid fixed shape")
+        key = (gap.series_id, gap.start, gap.length)
+        if key in seen_keys:
+            raise ValueError("owned development gap keys must be unique")
+        seen_keys.add(key)
+        if (
+            type(gap.example.targets) is not tuple
+            or any(value is not None for value in gap.example.targets)
+            or type(gap.example.label_available) is not tuple
+            or any(value is not False for value in gap.example.label_available)
+            or len(gap.example.features) != length
+            or gap.example.split != role
+            or gap.example.gap_steps != length
+            or gap.assignment.series_id != gap.series_id
+            or gap.assignment.group != role
+            or gap.assignment.first_step != 0
+            or gap.assignment.stop_step != gap.start + length
+            or not gap.assignment.valid_gap_start_min
+            <= gap.start
+            <= gap.assignment.valid_gap_start_max
+        ):
+            raise ValueError("owned development gap assignment or labels are invalid")
+        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", gap.series_id) is None:
+            raise ValueError("owned development series identity is malformed")
 
 
 def _validate_collaborators(
@@ -753,49 +901,21 @@ def _validate_collaborators(
         raise TypeError("projector, candidate factory, and scorer are required")
 
 
-def _run_profile(
-    profile: object,
+def _training_validation_phase(
+    arm_gaps: dict[str, tuple[DevelopmentGapWork, ...]],
+    arm_sources: dict[str, tuple[str, ...]],
+    validation: tuple[DevelopmentGapWork, ...],
     projector: object,
     candidate_factory: object,
     scorer: object,
-) -> UciComparisonReport:
-    """Private scheduling/evaluation path exercised with owned rows offline."""
+) -> _TrainingValidationPhase:
+    """Run the established train and validation phase exactly once."""
     from sensor_gap_comparison import (
         CandidatePlan,
         UciArmReport,
         UciCandidateAttempt,
-        UciComparisonReport,
-        UciExampleTrace,
         train_candidate,
     )
-
-    _validate_collaborators(projector, candidate_factory, scorer)
-    assignments = _profile_assignments(profile)
-    schedule = _uci_schedule_v1()
-    if len(schedule) != 27:
-        raise ValueError("fixed role schedule must contain 27 gaps")
-
-    real_train = _real_work(profile, "train", assignments, projector)
-    validation = _real_work(profile, "validation", assignments, projector)
-    synthetic_fixtures, synthetic_assignments = _synthetic_fixtures()
-    synthetic = _synthetic_work(synthetic_fixtures, synthetic_assignments, projector)
-    if len(real_train) != 9 or len(validation) != 9 or len(synthetic) != 9:
-        raise ValueError("fixed role and arm work must each contain nine gaps")
-    real_by_block = tuple(
-        tuple(gap for gap in real_train if gap.block == block) for block in range(3)
-    )
-    synthetic_by_block = tuple(
-        tuple(gap for gap in synthetic if gap.block == block) for block in range(3)
-    )
-    arm_gaps = {
-        "real": tuple(gap for block in real_by_block for gap in block),
-        "synthetic": tuple(gap for block in synthetic_by_block for gap in block),
-        "mixed": real_by_block[0] + synthetic_by_block[1] + real_by_block[2],
-    }
-    arm_sources = {
-        arm: tuple(dict.fromkeys(gap.source_id for gap in gaps))
-        for arm, gaps in arm_gaps.items()
-    }
 
     scalers = {}
     scaled_train = {}
@@ -924,6 +1044,73 @@ def _run_profile(
     locked_simple_family, locked_simple_arm, locked_tanh4_arm = _lock_validation(
         tuple(pooled)
     )
+    return _TrainingValidationPhase(
+        scalers,
+        tuple(arm_reports),
+        tuple(attempts),
+        restored,
+        family_records,
+        tuple(score_records),
+        tuple(pooled),
+        locked_simple_family,
+        locked_simple_arm,
+        locked_tanh4_arm,
+    )
+
+
+def _run_profile(
+    profile: object,
+    projector: object,
+    candidate_factory: object,
+    scorer: object,
+) -> UciComparisonReport:
+    """Private scheduling/evaluation path exercised with owned rows offline."""
+    from sensor_gap_comparison import (
+        UciComparisonReport,
+        UciExampleTrace,
+    )
+
+    _validate_collaborators(projector, candidate_factory, scorer)
+    assignments = _profile_assignments(profile)
+    schedule = _uci_schedule_v1()
+    if len(schedule) != 27:
+        raise ValueError("fixed role schedule must contain 27 gaps")
+
+    real_train = _real_work(profile, "train", assignments, projector)
+    validation = _real_work(profile, "validation", assignments, projector)
+    synthetic_fixtures, synthetic_assignments = _synthetic_fixtures()
+    synthetic = _synthetic_work(synthetic_fixtures, synthetic_assignments, projector)
+    if len(real_train) != 9 or len(validation) != 9 or len(synthetic) != 9:
+        raise ValueError("fixed role and arm work must each contain nine gaps")
+    real_by_block = tuple(
+        tuple(gap for gap in real_train if gap.block == block) for block in range(3)
+    )
+    synthetic_by_block = tuple(
+        tuple(gap for gap in synthetic if gap.block == block) for block in range(3)
+    )
+    arm_gaps = {
+        "real": tuple(gap for block in real_by_block for gap in block),
+        "synthetic": tuple(gap for block in synthetic_by_block for gap in block),
+        "mixed": real_by_block[0] + synthetic_by_block[1] + real_by_block[2],
+    }
+    arm_sources = {
+        arm: tuple(dict.fromkeys(gap.source_id for gap in gaps))
+        for arm, gaps in arm_gaps.items()
+    }
+
+    phase = _training_validation_phase(
+        arm_gaps, arm_sources, validation, projector, candidate_factory, scorer
+    )
+    scalers = phase.scalers
+    arm_reports = phase.arm_reports
+    attempts = phase.attempts
+    restored = phase.restored
+    family_records = phase.family_records
+    score_records = list(phase.validation_scores)
+    pooled = list(phase.pooled)
+    locked_simple_family = phase.locked_simple_family
+    locked_simple_arm = phase.locked_simple_arm
+    locked_tanh4_arm = phase.locked_tanh4_arm
     # Freeze the complete test roster before calling _real_work for role=test.
     test_roster = ((locked_simple_family, locked_simple_arm),) + tuple(
         ("tanh4", arm) for arm in _ARMS if (arm, "tanh4") in family_records
