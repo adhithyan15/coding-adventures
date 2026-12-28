@@ -193,6 +193,9 @@ fn end_to_end_lang76_heap_byte_io_writes_hi() {
     );
 }
 
+#[path = "common/byte_buffers.rs"]
+mod byte_buffers;
+
 fn build_heap_byte_io_module() -> interpreter_ir::module::IIRModule {
     use interpreter_ir::function::IIRFunction;
     use interpreter_ir::instr::{IIRInstr, Operand};

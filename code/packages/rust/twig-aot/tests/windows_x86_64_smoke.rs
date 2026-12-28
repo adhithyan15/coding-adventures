@@ -556,3 +556,6 @@ fn gc_recursive_frame_live_bytes_differential_on_windows() {
          conservative={conservative})",
     );
 }
+
+#[path = "common/byte_buffers.rs"]
+mod byte_buffers;

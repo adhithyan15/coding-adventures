@@ -163,9 +163,11 @@ export class Graph<T> {
     weight = 1.0,
     properties: GraphPropertyBag = {}
   ): void {
+    // Validate before creating endpoints: a rejected edge insertion must not
+    // leave nodes behind in either representation.
+    this.validateWeight(weight);
     this.addNode(left);
     this.addNode(right);
-    this.validateWeight(weight);
 
     if (this._repr === GraphRepr.ADJACENCY_LIST) {
       this._adj.get(left)!.set(right, weight);
@@ -440,6 +442,9 @@ export class Graph<T> {
   private validateWeight(weight: number): void {
     if (typeof weight !== "number" || Number.isNaN(weight)) {
       throw new Error("Edge weight must be a number");
+    }
+    if (!Number.isFinite(weight) || weight < 0) {
+      throw new Error("Edge weight must be finite and nonnegative");
     }
   }
 

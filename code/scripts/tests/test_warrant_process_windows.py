@@ -73,13 +73,75 @@ class Kernel:
         self.killed = []
         self.signaled = False
         self.exit_code = 259
+        # The console host that CreatePseudoConsole starts as our child.
+        self.hosts = []
+        self.host_exits = True
+        self.host_running = False
+        self.host_waits = []
+        self.events = []
+        self._rows = iter(())
+        self.opened = False
+        self.closed_snapshots = []
+        self.lock_states = []  # Was the launch lock held at each identity step?
+        self.error = 122
 
     def check(self, success, operation):
         if not success:
             raise OSError(operation)
 
     def last_error(self):
-        return 122
+        return self.error
+
+    def CreateToolhelp32Snapshot(self, flags, pid):
+        assert flags == wp._TH32CS_SNAPPROCESS and pid == 0
+        if self.fail == "snapshot":
+            return wp._INVALID_HANDLE_VALUE
+        self.lock_states.append(wp._CONSOLE_HOST_LOCK.locked())
+        # An unrelated process's console host must never be chosen.
+        parent = os.getpid()
+        if self.fail == "stale" and self.opened:
+            parent = 1  # The PID now belongs to somebody else's process.
+        self._rows = iter(
+            [(7, 1, "conhost.exe")]
+            + [(host, parent, "Conhost.exe") for host in self.hosts]
+        )
+        return 90
+
+    def Process32FirstW(self, snapshot, entry):
+        return self.Process32NextW(snapshot, entry)
+
+    def Process32NextW(self, snapshot, entry):
+        assert snapshot == 90
+        row = next(self._rows, None)
+        if row is None:
+            self.error = 5 if self.fail == "walk" else wp._ERROR_NO_MORE_FILES
+            return False
+        record = entry._obj
+        record.th32ProcessID, record.th32ParentProcessID, record.szExeFile = row
+        return True
+
+    def OpenProcess(self, access, inherit, pid):
+        assert access == wp._SYNCHRONIZE | wp._PROCESS_QUERY_LIMITED_INFORMATION
+        assert not inherit and pid == 71
+        self.lock_states.append(wp._CONSOLE_HOST_LOCK.locked())
+        self.opened = True
+        return None if self.fail == "openhost" else 80
+
+    def GetSystemDirectoryW(self, buffer, size):
+        if self.fail == "systemdir":
+            return 0
+        buffer.value = r"C:\Windows\system32"
+        return len(buffer.value)
+
+    def QueryFullProcessImageNameW(self, handle, flags, buffer, length):
+        assert handle == 80 and flags == 0
+        self.lock_states.append(wp._CONSOLE_HOST_LOCK.locked())
+        if self.fail == "imagequery":
+            return False
+        folder = r"C:\Temp" if self.fail == "wrongimage" else r"C:\WINDOWS\System32"
+        buffer.value = folder + r"\conhost.exe"
+        length._obj.value = len(buffer.value)
+        return True
 
     def GetHandleInformation(self, handle, flags):
         assert handle == 900
@@ -107,16 +169,22 @@ class Kernel:
         assert h_input == 60 and h_output == 62 and flags == 0
         if self.fail == "pseudoconsole":
             return -2147467259  # E_FAIL
+        self.lock_states.append(wp._CONSOLE_HOST_LOCK.locked())
         pseudo_console._obj.value = 70
+        if self.fail != "nohost":
+            self.hosts = [71]
+            self.host_running = True
         return 0
 
     def ClosePseudoConsole(self, pseudo_console):
         self.closed_pseudo_consoles.append(pseudo_console)
+        self.events.append("close_pseudo_console")
 
     def InitializeProcThreadAttributeList(self, storage, count, flags, size):
         assert count == 3 and flags == 0
         size._obj.value = 128
         if storage is None:
+            self.error = 122  # ERROR_INSUFFICIENT_BUFFER from the size probe.
             return self.fail == "probe"
         return self.fail != "initialize"
 
@@ -169,10 +237,23 @@ class Kernel:
         return True
 
     def CloseHandle(self, handle):
+        # Snapshot handles are recorded apart, so that the launch-handle order
+        # stays readable in the ownership contracts.
+        if handle == 90:
+            self.closed_snapshots.append(handle)
+            return self.fail != "closesnapshot"
         self.closed.append(handle)
         return True
 
     def WaitForSingleObject(self, handle, milliseconds):
+        if handle == 80:
+            assert milliseconds == wp._CONSOLE_HOST_EXIT_MS
+            self.host_waits.append(milliseconds)
+            self.events.append("wait_console_host")
+            if not self.host_exits:
+                return 258
+            self.host_running = False
+            return 0
         assert handle == 40
         return 0 if self.signaled else 258
 
@@ -228,8 +309,11 @@ class CreationContract(unittest.TestCase):
         process.close()
         process.close()
         self.assertTrue(process.stdout.closed and process.stderr.closed)
-        self.assertEqual(kernel.closed, [62, 60, 30, 40, 61])
+        self.assertEqual(kernel.closed, [62, 60, 30, 40, 61, 80])
         self.assertEqual(kernel.closed_pseudo_consoles, [70])
+        self.assertEqual(
+            kernel.events, ["close_pseudo_console", "wait_console_host"]
+        )
         self.assertEqual(process.poll(), 259)
 
     def test_signalled_process_handle_release_keeps_pipe_readers_alive(self):
@@ -251,7 +335,7 @@ class CreationContract(unittest.TestCase):
         self.assertEqual(kernel.closed_pseudo_consoles, [])
         process.close()
         self.assertTrue(process.stdout.closed and process.stderr.closed)
-        self.assertEqual(kernel.closed, [62, 60, 30, 40, 61])
+        self.assertEqual(kernel.closed, [62, 60, 30, 40, 61, 80])
         self.assertEqual(kernel.closed_pseudo_consoles, [70])
 
     def test_signalled_process_handle_close_failure_preserves_ownership(self):
@@ -274,7 +358,7 @@ class CreationContract(unittest.TestCase):
         self.assertFalse(process.stderr.closed)
         kernel.CloseHandle = close
         process.close()
-        self.assertEqual(kernel.closed, [62, 60, 30, 40, 61])
+        self.assertEqual(kernel.closed, [62, 60, 30, 40, 61, 80])
         self.assertEqual(kernel.closed_pseudo_consoles, [70])
 
     def test_missing_job_or_attribute_support_refuses_before_launch(self):
@@ -283,13 +367,17 @@ class CreationContract(unittest.TestCase):
             "inheritable": [],
             "pipe": [],
             "nul": [60, 61],
+            "snapshot": [62, 60, 61],
+            "walk": [62, 60, 61],
             "pseudoconsole": [62, 60, 61],
-            "probe": [62, 60, 61],
-            "initialize": [62, 60, 61],
-            wp._JOB_LIST: [62, 60, 61],
-            wp._HANDLE_LIST: [62, 60, 61],
-            wp._PSEUDOCONSOLE: [62, 60, 61],
-            "create": [62, 60, 61],
+            "nohost": [62, 60, 61],
+            "openhost": [62, 60, 61],
+            "probe": [62, 60, 61, 80],
+            "initialize": [62, 60, 61, 80],
+            wp._JOB_LIST: [62, 60, 61, 80],
+            wp._HANDLE_LIST: [62, 60, 61, 80],
+            wp._PSEUDOCONSOLE: [62, 60, 61, 80],
+            "create": [62, 60, 61, 80],
         }
         for stage in expected_closed:
             with self.subTest(stage=stage):
@@ -303,6 +391,8 @@ class CreationContract(unittest.TestCase):
                     [70]
                     if stage
                     in (
+                        "nohost",
+                        "openhost",
                         "probe",
                         "initialize",
                         wp._JOB_LIST,
@@ -319,6 +409,52 @@ class CreationContract(unittest.TestCase):
                         in (wp._JOB_LIST, wp._HANDLE_LIST, wp._PSEUDOCONSOLE, "create")
                     ),
                 )
+
+    def test_console_host_that_never_exits_is_a_bounded_refusal(self):
+        kernel = Kernel()
+        kernel.host_exits = False
+        process = self.launch(kernel)
+        with self.assertRaisesRegex(
+            wp.ConsoleHostError, "did not exit within 5000 ms"
+        ):
+            process.close()
+        self.assertEqual(kernel.host_waits, [5000])  # one bounded wait, no retry
+        self.assertEqual(kernel.closed, [62, 60, 30, 40, 61, 80])
+        self.assertTrue(process.stdout.closed and process.stderr.closed)
+
+    def test_unverified_console_host_is_refused_and_its_handle_closed(self):
+        for stage, message in (
+            ("stale", "no longer names our conhost.exe child"),
+            ("wrongimage", "not the system conhost.exe"),
+            ("imagequery", "QueryFullProcessImageNameW"),
+            ("systemdir", "GetSystemDirectoryW"),
+        ):
+            with self.subTest(stage=stage):
+                kernel = Kernel(stage)
+                with self.assertRaisesRegex(OSError, message):
+                    self.launch(kernel)
+                self.assertEqual(kernel.launches, [])
+                # Host handle first, then the ConPTY's own setup endpoints.
+                self.assertEqual(kernel.closed, [80, 62, 60, 61])
+                self.assertEqual(kernel.closed_pseudo_consoles, [70])
+                self.assertEqual(kernel.host_waits, [])
+                self.assertFalse(wp._CONSOLE_HOST_LOCK.locked())
+
+    def test_launch_lock_spans_the_snapshot_to_checked_handle_window(self):
+        kernel = Kernel()
+        self.launch(kernel)
+        # before-snapshot, create, after-snapshot, open, re-check, image query
+        self.assertEqual(kernel.lock_states, [True] * 6)
+        self.assertFalse(wp._CONSOLE_HOST_LOCK.locked())
+
+    def test_process_snapshot_close_failure_is_surfaced(self):
+        kernel = Kernel("closesnapshot")
+        with self.assertRaisesRegex(OSError, r"CloseHandle\(process snapshot\)"):
+            self.launch(kernel)
+        self.assertEqual(kernel.closed_snapshots, [90])
+        self.assertEqual(kernel.launches, [])
+        self.assertEqual(kernel.closed, [62, 60, 61])
+        self.assertFalse(wp._CONSOLE_HOST_LOCK.locked())
 
     def test_respects_native_env_order_and_utf16_limit(self):
         block = lambda env: wp._environment_block(env, compare_ascii)
@@ -825,6 +961,21 @@ time.sleep(90)
         self.assertNotEqual(child_win, 0)
         if parent_win:
             self.assertNotEqual(child_win, parent_win)
+
+    def test_console_host_has_exited_when_supervision_returns(self):
+        import warrant_prebuilt as d174
+
+        api = wp._Win32()
+        before = wp._console_host_children(api)
+        _code, _stdout, _stderr, error, timed_out, overflow, clean = d174._run_windows(
+            [sys.executable, "-I", "-S", "-c", "pass"],
+            cwd=Path.cwd(),
+            env={"SystemRoot": os.environ["SystemRoot"]},
+            deadline=time.monotonic() + 15.0,
+        )
+        self.assertEqual((error, timed_out, overflow, clean), (None, False, False, True))
+        # No snapshot retry: the host must already be gone on return.
+        self.assertEqual(wp._console_host_children(api) - before, set())
 
     def test_escaped_background_child_is_still_refused(self):
         import warrant_prebuilt as d174

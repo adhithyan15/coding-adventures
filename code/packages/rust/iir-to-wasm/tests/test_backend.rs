@@ -1208,7 +1208,7 @@ fn gc_field_load_cdr_emits_struct_get() {
     assert!(code.contains(&0x01), "field index 1 should be present; code: {:?}", code);
 }
 
-// Test 11.4 — field_store emits struct.set prefix (0xFB 0x04)
+// Test 11.4 — field_store emits struct.set prefix (0xFB 0x05, the GC spec's number)
 #[test]
 fn gc_field_store_emits_struct_set() {
     let m = module_one("set_car", vec![("p", "ref<LispyPair>"), ("v", "ref<LispyPair>")], "void", vec![
@@ -1222,9 +1222,12 @@ fn gc_field_store_emits_struct_set() {
     ]);
     let wm = lower_iir_to_wasm(&m, &IIRWasmConfig::default()).unwrap();
     let code = &wm.code[0].code;
-    // struct.set prefix = 0xFB 0x04
-    assert!(code.windows(2).any(|w| w == [0xFB, 0x04]),
-        "field_store should emit struct.set (0xFB 0x04); code: {:?}", code);
+    // struct.set prefix = 0xFB 0x05. 0xFB 0x04 is struct.get_u, which V8
+    // rejects on this anyref field, so it must not appear.
+    assert!(code.windows(2).any(|w| w == [0xFB, 0x05]),
+        "field_store should emit struct.set (0xFB 0x05); code: {:?}", code);
+    assert!(!code.windows(2).any(|w| w == [0xFB, 0x04]),
+        "field_store must not emit struct.get_u (0xFB 0x04); code: {:?}", code);
 }
 
 // Test 11.5 — is_null emits ref.is_null (0xD1)
@@ -1354,9 +1357,9 @@ fn gc_field_load_and_store_in_same_function() {
     assert!(result.is_ok(), "field_load + field_store should succeed; err: {:?}", result);
     let wm = result.unwrap();
     let code = &wm.code[0].code;
-    // Both struct.get (0xFB 0x02) and struct.set (0xFB 0x04) should appear.
+    // Both struct.get (0xFB 0x02) and struct.set (0xFB 0x05) should appear.
     assert!(code.windows(2).any(|w| w == [0xFB, 0x02]), "struct.get not found");
-    assert!(code.windows(2).any(|w| w == [0xFB, 0x04]), "struct.set not found");
+    assert!(code.windows(2).any(|w| w == [0xFB, 0x05]), "struct.set not found");
 }
 
 // Test 11.12 — full GC pipeline encodes to valid WASM bytes

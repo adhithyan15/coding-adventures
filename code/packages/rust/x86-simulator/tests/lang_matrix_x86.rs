@@ -248,7 +248,7 @@ fn algol_real_division_runs_on_x86_sim() {
 
 /// ALGOL 60 — **E5 straight-line integer array** (`A[1] := 40; A[3] := 2;
 /// result := A[1] + A[3]` ⇒ 42).  Runs the x86_64 backend's *native* static
-/// array model locally: `alloc_array` → a `__twig_alloc_bytes` call (routed to
+/// array model locally: `alloc_array` → a `__twig_alloc_array` call (routed to
 /// the simulator's bump-heap host shim), each `array_set`/`array_get` an
 /// explicit unsigned bounds `cmp` + `jb` over a `ud2` trap, then a base+idx*8
 /// load/store at offset 8.  This **retro-verifies E5 native arrays on x86_64**,
