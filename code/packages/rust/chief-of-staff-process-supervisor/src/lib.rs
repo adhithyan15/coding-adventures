@@ -2204,6 +2204,15 @@ impl HostSupervisor for ProcessHostSupervisor {
         instance.begin_stop(self.config.graceful_stop_timeout)
     }
 
+    fn is_active(&mut self, host_name: &HostName) -> Result<bool, Self::Error> {
+        let Some(instance) = self.instances.get_mut(host_name.as_str()) else {
+            return Ok(false);
+        };
+        // Refresh first: it reaps an exit and enforces the stop timeout.
+        instance.refresh()?;
+        Ok(instance.is_active())
+    }
+
     fn launch_failed(&self, host_name: &HostName) -> bool {
         self.instances
             .get(host_name.as_str())
