@@ -136,3 +136,32 @@ fn a_custom_element_marked_aria_disabled_is_only_reported_so() {
             .disabled
     );
 }
+
+/// A record built by hand names no element, so nothing is paired with it:
+/// every control submits what its own record says was written.
+#[test]
+fn records_that_name_no_element_are_not_paired() {
+    fn unnumber(nodes: &mut [coding_adventures_html_parser::BrowserRenderNode]) {
+        for node in nodes {
+            node.source_node = None;
+            unnumber(&mut node.children);
+        }
+    }
+    let parsed = coding_adventures_html_parser::parse_html(
+        "<form><input id=typed name=q value=mine><input name=r value=kept></form>",
+    )
+    .unwrap();
+    let mut tree = coding_adventures_html_parser::BrowserRenderTree::from_document(&parsed);
+    unnumber(&mut tree.children);
+    let mut model = browser_form_controls::BrowserControlModel::from_render_tree(&tree);
+    let mut document = coding_adventures_html_parser::BrowserDocument::from_document(&parsed);
+    document.forms[0].controls[1].submission_values.clear();
+    let edited = key(&model, "typed");
+    model.focus(&edited);
+    model.text_input("!");
+    let sent = navigation(
+        dispatch_request_submit(&document, &model, 0, None, URL, |_| {})
+            .map(|outcome| outcome.activation),
+    );
+    assert_eq!(sent.entries, entries(&[("q", "mine"), ("r", "kept")]));
+}
