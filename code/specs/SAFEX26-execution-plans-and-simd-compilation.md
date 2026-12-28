@@ -222,6 +222,54 @@ Complete BUILD/lint/frontend/policy/security qualification precedes release.
 This slice establishes no SIMD emission or performance improvement. Vector
 blocks are a separate M3 implementation under this same computation profile.
 
+### 3.2 Opt-in portable CPU block execution
+
+M3 adds a private portable CPU mismatch-mask kernel, separate from Pattern IR,
+plan facts and future GPU lowering. `CpuBulkOptions { allow_blocks: false }`
+is the initial default. An explicit option setter enables block comparison for
+an already selected K1 bulk executor; it changes no pattern semantics, eligibility
+or selection requirement. Scalar ablation uses the same binary and plan.
+
+The private kernel accepts two bounded 16-byte arrays and returns a 16-bit mask:
+bit i is set exactly when byte i differs. Safe Rust source is retained under
+`forbid(unsafe_code)`. Actual compiler vectorization is an artifact property,
+not guaranteed by the option name or by Rust source. CPU width and kernel
+strategy belong to this backend; frontends and semantic IR carry neither.
+
+After workspace/start/live-thread admission, enter a block only if both input
+and literal have 16 remaining bytes and all 16 logical work/decode charges fit.
+No kernel call occurs across a possible budget refusal. Zero mask consumes 16
+matching ASCII bytes. Otherwise consume `trailing_zeros(mask) + 1` logical
+scalars and return no match. Atomically commit only that consumed prefix; do
+not overcharge then roll back. A false block does not require scalar replay.
+Insufficient bounds or budget use the existing ordered scalar tail. End
+assertion and Match still execute as separate events after a fully equal literal.
+
+The Unicode argument is specific to K1: every byte before the first mismatch
+equals an ASCII literal byte, hence is a complete scalar. The first differing
+byte starts the next valid input scalar and costs exactly one decode even if
+that scalar is multibyte. Do not advance or construct a span into its interior.
+Equal blocks advance only through ASCII boundaries. Byte loads never cross the
+supplied slice, even when a Unicode sequence crosses a block boundary.
+
+Per-call reports add completed block-kernel invocation counts and a fixed
+kernel identity only when the function actually ran. Counters identify portable
+kernel calls, not CPU ISA instructions. Combine them with independently inspected
+symbol/range disassembly and exact artifact/source/compiler/target identities
+before claiming actual SIMD. A kernel present in a binary with zero calls is not
+execution evidence. This is precompiled bulk execution, not per-pattern AOT.
+
+Evidence includes every 16-bit mismatch mask, byte/lane cases, longer literal
+boundaries, Unicode around boundaries, scalar/reference/blocked comparisons,
+budget cross-products and zero-call refusal checks. Injected owned test rules
+must detect ignored mismatch masks and block entry without sufficient budget.
+Complete package qualification and independent security review remain required.
+Native measurements include hits, early/late misses, short/proper prefixes,
+varied lengths, setup costs and actual reports. Preserve slower cases and
+distinguish static instruction counts, wall time and hardware counters. Missing
+counter data is not measured. No fixed speed target or global optimality claim
+is introduced; automatic default activation is a later evidence-based decision.
+
 ## 4. Three distinct execution implementations
 
 1. The scalar reference establishes semantics and logical accounting.
