@@ -35,7 +35,8 @@ use board_vm_language_core::{
     BuiltWireFrame, DecodedLanguageResponseBody, LanguageCoreError, LanguageValue,
 };
 use board_vm_protocol::{
-    decode_frame, decode_wire_frame, encode_wire_frame, MessageType, ProtocolError, RunStatus,
+    decode_frame, decode_wire_frame, encode_frame as encode_raw_frame, encode_wire_frame, Frame,
+    MessageType, ProtocolError, RunStatus,
     CAP_FLAG_BYTECODE_CALLABLE, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE, FLAG_RESPONSE_REQUIRED,
 };
 use erl_nif_bridge::{ErlNifEnv, ERL_NIF_TERM};
@@ -293,6 +294,7 @@ unsafe fn response_term(
     message_type: MessageType,
     flags: u8,
     body: ERL_NIF_TERM,
+    payload: &[u8],
 ) -> ERL_NIF_TERM {
     make_atom_map(
         env,
@@ -304,6 +306,7 @@ unsafe fn response_term(
             ("is_response", make_bool(env, flags & FLAG_IS_RESPONSE != 0)),
             ("is_error", make_bool(env, flags & FLAG_IS_ERROR_RESPONSE != 0)),
             ("body", body),
+            ("payload", make_binary(env, payload)),
         ],
     )
 }
@@ -326,8 +329,8 @@ pub unsafe fn decode_response(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResu
         Err(e) => return Ok(error(env, protocol_error_term(env, e))),
     };
     let raw = &raw[..raw_len];
-    let header = match decode_frame(raw) {
-        Ok(frame) => (frame.request_id, frame.message_type, frame.flags),
+    let (header, payload) = match decode_frame(raw) {
+        Ok(frame) => ((frame.request_id, frame.message_type, frame.flags), frame.payload),
         Err(e) => return Ok(error(env, protocol_error_term(env, e))),
     };
     let body = match decode_raw_response(raw) {
@@ -340,7 +343,7 @@ pub unsafe fn decode_response(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResu
         },
         Err(e) => tagged(env, "malformed", core_error_term(env, e)),
     };
-    Ok(ok(env, response_term(env, header.0, header.1, header.2, body)))
+    Ok(ok(env, response_term(env, header.0, header.1, header.2, body, payload)))
 }
 
 /// Room for a wire frame carrying `payload` bytes: header and CRC, then the
@@ -494,4 +497,33 @@ unsafe fn finish(
             ],
         ),
     )
+}
+
+/// `encode_frame(flags, message_type, request_id, payload)`: one frame of
+/// any type, COBS-encoded with its CRC and terminator. The typed builders
+/// in `encode_request` are what a host normally sends; this is for vendor
+/// message types and for tests that need a frame no host would build
+/// (a reply, a reserved flag, a wrong id).
+pub unsafe fn encode_frame(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<ERL_NIF_TERM> {
+    let flags = get_u8(env, argv[0])?;
+    let message_type = MessageType(get_u8(env, argv[1])?);
+    let request_id = get_u16(env, argv[2])?;
+    let payload = get_binary(env, argv[3], MAX_CHUNK)?;
+    let frame = Frame {
+        flags,
+        message_type,
+        request_id,
+        payload,
+    };
+    // version + flags + type + id (2) + ULEB length (≤ 3) + payload + CRC (2).
+    let mut raw = vec![0u8; payload.len() + 16];
+    let raw_len = match encode_raw_frame(&frame, &mut raw) {
+        Ok(len) => len,
+        Err(e) => return Ok(error(env, protocol_error_term(env, e))),
+    };
+    let mut wire = vec![0u8; MAX_WIRE_BYTES];
+    match encode_wire_frame(&raw[..raw_len], &mut wire) {
+        Ok(len) => Ok(ok(env, make_binary(env, &wire[..len]))),
+        Err(e) => Ok(error(env, protocol_error_term(env, e))),
+    }
 }

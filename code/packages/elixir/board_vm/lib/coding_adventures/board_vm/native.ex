@@ -14,7 +14,8 @@ defmodule CodingAdventures.BoardVm.Native do
   | `decode_module/1` | parses a module and decodes every instruction |
   | `stack_effect/1` | one instruction's `{pops, pushes}` |
   | `encode_request/2` | one BVM01 request frame, COBS and CRC included |
-  | `decode_response/1` | one BVM01 reply frame, into maps |
+  | `decode_response/1` | one BVM01 frame, into maps |
+  | `encode_frame/4` | one BVM01 frame of any type (vendor messages, tests) |
   | `sim_*` | a virtual board: the firmware's dispatcher and VM, on a recording HAL |
 
   Nothing in Elixir builds or checks those bytes a second time.
@@ -60,8 +61,23 @@ defmodule CodingAdventures.BoardVm.Native do
   @doc "Build one request frame; see `CodingAdventures.BoardVm.Session`."
   def encode_request(_next_request_id, _request), do: :erlang.nif_error(:not_loaded)
 
-  @doc "Decode one reply frame."
+  @doc """
+  Decode one frame (any frame: replies, and requests too). Returns
+  `{:ok, %{request_id:, message_type:, flags:, response_required:,
+  is_response:, is_error:, body:, payload:}}`, where `body` is the decoded
+  payload (`{:malformed, reason}` when the header is sound and the payload
+  is not) and `payload` its raw bytes; or `{:error, reason}` when the
+  frame itself is broken (COBS, CRC, version, length).
+  """
   def decode_response(_wire), do: :erlang.nif_error(:not_loaded)
+
+  @doc """
+  Encode one frame of any type: `{:ok, wire}` or `{:error, reason}`. Hosts
+  send the typed requests of `encode_request/2`; this is for vendor
+  message types and for building frames no host would send, in tests.
+  """
+  def encode_frame(_flags, _message_type, _request_id, _payload),
+    do: :erlang.nif_error(:not_loaded)
 
   @doc "A new virtual board resource; see `CodingAdventures.BoardVm.Sim`."
   def sim_new(_opts), do: :erlang.nif_error(:not_loaded)
@@ -78,4 +94,9 @@ defmodule CodingAdventures.BoardVm.Native do
   @doc false
   # A deliberate panic inside the library, to test the safety net.
   def panic_probe, do: :erlang.nif_error(:not_loaded)
+
+  @doc false
+  # A deliberate panic while a virtual board is locked: the board is
+  # poisoned, and every later call on it returns {:error, :sim_poisoned}.
+  def sim_poison_probe(_sim), do: :erlang.nif_error(:not_loaded)
 end

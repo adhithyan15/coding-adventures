@@ -49,7 +49,9 @@ use board_vm_device::{
 };
 use board_vm_ir::CapabilitySet;
 use board_vm_protocol::{Frame, RunRequest};
-use board_vm_runtime::{BoardHal, GpioMode, HalError, Level, Value as RuntimeValue};
+use board_vm_runtime::{
+    BoardHal, GpioMode, HalError, Level, RuntimeErrorKind, Value as RuntimeValue,
+};
 use erl_nif_bridge::{ErlNifEnv, ERL_NIF_TERM};
 
 use crate::terms::*;
@@ -439,10 +441,7 @@ pub unsafe fn poll(
     let report = match result {
         Ok(None) => make_atom(env, "idle"),
         Ok(Some(report)) => {
-            let returns = match report.return_value {
-                RuntimeValue::Unit => make_list_of(env, &[]),
-                value => make_list_of(env, &[runtime_value_term(env, value)]),
-            };
+            let returns = runtime_returns(env, report.return_value);
             make_atom_map(
                 env,
                 &[
@@ -456,7 +455,7 @@ pub unsafe fn poll(
                 ],
             )
         }
-        Err(e) => tagged(env, "error", make_atom(env, &background_error_name(e))),
+        Err(e) => tagged(env, "error", background_error_term(env, e)),
     };
     make_atom_map(
         env,
@@ -468,24 +467,68 @@ pub unsafe fn poll(
     )
 }
 
-fn background_error_name(error: board_vm_device::BackgroundRunError) -> String {
+/// Why a background run ended early: `:invalid_program`,
+/// `:invalid_bytecode`, or `{:runtime, kind, ip}` with the runtime's own
+/// fault kind and the bytecode offset it stopped at — the same facts a
+/// foreground fault's ERROR frame carries, so neither path loses them.
+unsafe fn background_error_term(
+    env: ErlNifEnv,
+    error: board_vm_device::BackgroundRunError,
+) -> ERL_NIF_TERM {
     match error {
-        board_vm_device::BackgroundRunError::InvalidProgram => "invalid_program".into(),
-        board_vm_device::BackgroundRunError::InvalidBytecode => "invalid_bytecode".into(),
-        board_vm_device::BackgroundRunError::Runtime(_) => "runtime".into(),
+        board_vm_device::BackgroundRunError::InvalidProgram => make_atom(env, "invalid_program"),
+        board_vm_device::BackgroundRunError::InvalidBytecode => make_atom(env, "invalid_bytecode"),
+        board_vm_device::BackgroundRunError::Runtime(e) => make_tuple(
+            env,
+            &[
+                make_atom(env, "runtime"),
+                make_atom(env, runtime_error_kind_name(e.kind)),
+                make_int(env, e.ip.min(i64::MAX as usize) as i64),
+            ],
+        ),
     }
 }
 
-unsafe fn runtime_value_term(env: ErlNifEnv, value: RuntimeValue) -> ERL_NIF_TERM {
-    let pair = |kind: &str, v: ERL_NIF_TERM| make_tuple(env, &[make_atom(env, kind), v]);
+/// Exhaustive on purpose: a new runtime fault kind fails this build
+/// instead of reaching Elixir under a vague name.
+fn runtime_error_kind_name(kind: RuntimeErrorKind) -> &'static str {
+    match kind {
+        RuntimeErrorKind::InvalidBytecode => "invalid_bytecode",
+        RuntimeErrorKind::ValidationFailed => "validation_failed",
+        RuntimeErrorKind::StackOverflow => "stack_overflow",
+        RuntimeErrorKind::StackUnderflow => "stack_underflow",
+        RuntimeErrorKind::TypeMismatch => "type_mismatch",
+        RuntimeErrorKind::UnsupportedCapability => "unsupported_capability",
+        RuntimeErrorKind::HandleNotFound => "handle_not_found",
+        RuntimeErrorKind::ResourceBusy => "resource_busy",
+        RuntimeErrorKind::InvalidPin => "invalid_pin",
+        RuntimeErrorKind::UnsupportedMode => "unsupported_mode",
+        RuntimeErrorKind::BoardFault => "board_fault",
+        RuntimeErrorKind::ByteBufferTooLarge => "byte_buffer_too_large",
+    }
+}
+
+/// A background run's result as the `returns` list a RUN_REPORT gives: empty
+/// for unit, else one `{kind, value}`. Handles and byte buffers are encoded
+/// as `board-vm-device` puts them on the wire (handle = index | generation
+/// << 8), so a background report and a foreground RUN_REPORT agree.
+/// Exhaustive, so a new runtime value kind fails this build.
+unsafe fn runtime_returns(env: ErlNifEnv, value: RuntimeValue) -> ERL_NIF_TERM {
+    let one = |kind: &str, v: ERL_NIF_TERM| {
+        make_list_of(env, &[make_tuple(env, &[make_atom(env, kind), v])])
+    };
     match value {
-        RuntimeValue::Unit => pair("unit", make_atom(env, "nil")),
-        RuntimeValue::Bool(b) => pair("bool", make_bool(env, b)),
-        RuntimeValue::U8(n) => pair("u8", make_int(env, n as i64)),
-        RuntimeValue::U16(n) => pair("u16", make_int(env, n as i64)),
-        RuntimeValue::U32(n) => pair("u32", make_int(env, n as i64)),
-        RuntimeValue::I16(n) => pair("i16", make_int(env, n as i64)),
-        other => pair("other", make_binary(env, format!("{other:?}").as_bytes())),
+        RuntimeValue::Unit => make_list_of(env, &[]),
+        RuntimeValue::Bool(b) => one("bool", make_bool(env, b)),
+        RuntimeValue::U8(n) => one("u8", make_int(env, n as i64)),
+        RuntimeValue::U16(n) => one("u16", make_int(env, n as i64)),
+        RuntimeValue::U32(n) => one("u32", make_int(env, n as i64)),
+        RuntimeValue::I16(n) => one("i16", make_int(env, n as i64)),
+        RuntimeValue::Handle(h) => one(
+            "handle",
+            make_int(env, (u16::from(h.index) | (u16::from(h.generation) << 8)) as i64),
+        ),
+        RuntimeValue::Bytes(bytes) => one("bytes", make_binary(env, bytes.as_slice())),
     }
 }
 

@@ -99,11 +99,13 @@ nif!(nif_decode_module, 1, bytecode::decode_module);
 nif!(nif_stack_effect, 1, bytecode::stack_effect_nif);
 nif!(nif_encode_request, 2, wire::encode_request);
 nif!(nif_decode_response, 1, wire::decode_response);
+nif!(nif_encode_frame, 4, wire::encode_frame);
 nif!(nif_sim_new, 1, sim_new);
 nif!(nif_sim_exchange, 2, sim_exchange);
 nif!(nif_sim_poll, 2, sim_poll);
 nif!(nif_sim_set_input, 3, sim_set_input);
 nif!(nif_panic_probe, 0, panic_probe);
+nif!(nif_sim_poison_probe, 1, sim_poison_probe);
 
 // -- virtual-board NIFs ----------------------------------------------------------
 
@@ -190,6 +192,17 @@ unsafe fn panic_probe(_env: ErlNifEnv, _argv: &[ERL_NIF_TERM]) -> TermResult<ERL
     panic!("panic_probe: a deliberate panic to test catch_unwind")
 }
 
+/// A deliberate panic *while holding a board's lock*, so the tests can
+/// prove the second line of defence: the panic is caught, and the board,
+/// whose state a real panic could have left half-updated, is refused from
+/// then on (`{:error, :sim_poisoned}`) instead of being used again.
+unsafe fn sim_poison_probe(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<ERL_NIF_TERM> {
+    let resource = sim_arg(env, argv[0])?;
+    Ok(with_board(env, resource, |_board| {
+        panic!("sim_poison_probe: a deliberate panic while the board is locked")
+    }))
+}
+
 // -- loading ------------------------------------------------------------------------
 
 unsafe extern "C" fn sim_dtor(_env: ErlNifEnv, obj: *mut c_void) {
@@ -234,7 +247,7 @@ macro_rules! func {
 
 /// `ErlNifFunc` holds raw pointers, so a static array of them needs a
 /// wrapper that promises it is never mutated.
-struct Funcs([ErlNifFunc; 11]);
+struct Funcs([ErlNifFunc; 13]);
 unsafe impl Sync for Funcs {}
 
 static FUNCS: Funcs = Funcs([
@@ -244,11 +257,13 @@ static FUNCS: Funcs = Funcs([
     func!("stack_effect", 1, nif_stack_effect, 0),
     func!("encode_request", 2, nif_encode_request, 0),
     func!("decode_response", 1, nif_decode_response, 0),
+    func!("encode_frame", 4, nif_encode_frame, 0),
     func!("sim_new", 1, nif_sim_new, 0),
     func!("sim_exchange", 2, nif_sim_exchange, DIRTY),
     func!("sim_poll", 2, nif_sim_poll, DIRTY),
     func!("sim_set_input", 3, nif_sim_set_input, DIRTY),
     func!("panic_probe", 0, nif_panic_probe, 0),
+    func!("sim_poison_probe", 1, nif_sim_poison_probe, 0),
 ]);
 
 struct EntryHolder(ErlNifEntry);
@@ -258,7 +273,7 @@ static ENTRY: EntryHolder = EntryHolder(ErlNifEntry {
     major: ERL_NIF_MAJOR_VERSION,
     minor: ERL_NIF_MINOR_VERSION,
     name: c"Elixir.CodingAdventures.BoardVm.Native".as_ptr(),
-    num_of_funcs: 11,
+    num_of_funcs: 13,
     funcs: FUNCS.0.as_ptr(),
     load: Some(load),
     reload: None,
