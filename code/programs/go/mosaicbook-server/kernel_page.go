@@ -148,7 +148,7 @@ ul, ol { margin: 4px 0; padding-left: 20px; }
 {{if .Refused}}<p><strong>Refused by the kit:</strong> {{visibly .Refused}}</p>
 {{else}}<h3>Outline</h3>
 <ul>{{range .Nodes}}
-<li>depth {{.Depth}}: <strong>{{.Role}}</strong>{{if ne .Provenance "-"}} named <q><bdi>{{visibly .Name}}</bdi></q> ({{.Provenance}}){{end}}; states: {{.States}}; actions: {{.Actions}}</li>{{end}}
+<li>depth {{.Depth}}: <strong>{{.Role}}</strong>{{if .Level}} level {{.Level}}{{end}}{{if ne .Provenance "-"}} named <q><bdi>{{visibly .Name}}</bdi></q> ({{.Provenance}}){{end}}; states: {{.States}}; actions: {{.Actions}}</li>{{end}}
 </ul>
 <h3>Reader transcript</h3>
 <ol>{{range .Said}}

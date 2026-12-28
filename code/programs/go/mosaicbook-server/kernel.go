@@ -48,10 +48,12 @@ const (
 	kernelDumpVersion = "1"
 
 	// The writer's limits (mosaic-kit-dump), applied again by the reader.
-	kernelMaxFileBytes  = 256 * 1024
-	kernelMaxLines      = 4096
-	kernelMaxLineBytes  = 8 * 1024
-	kernelMaxFieldBytes = 1280
+	kernelMaxFileBytes = 256 * 1024
+	kernelMaxLines     = 4096
+	kernelMaxLineBytes = 64 * 1024
+	// The longest field is a 4,096-character text (four bytes each at most)
+	// and what a reader says after it.
+	kernelMaxFieldBytes = 4*4096 + 96
 
 	kernelMaxPrimitives = 64
 	kernelMaxStories    = 32
@@ -67,7 +69,8 @@ var (
 	// A story id becomes part of a URL.
 	kernelStoryPattern = regexp.MustCompile(`^[a-z0-9]{1,32}(-[a-z0-9]{1,32}){0,3}$`)
 	// Roles, states, actions, provenance and finding names are closed words.
-	kernelWordPattern = regexp.MustCompile(`^[a-z][a-z-]{0,63}$`)
+	kernelWordPattern  = regexp.MustCompile(`^[a-z][a-z-]{0,63}$`)
+	kernelLevelPattern = regexp.MustCompile(`^[1-3]$`)
 	// A comma list of states, or of kind:risk actions.
 	kernelListPattern = regexp.MustCompile(`^[a-z][a-z:,-]{0,511}$`)
 )
@@ -116,6 +119,7 @@ type kernelNode struct {
 	Name       string
 	States     string
 	Actions    string
+	Level      string // "1" to "3" for a heading with a level, else empty
 }
 
 type kernelFinding struct {
@@ -493,7 +497,7 @@ func (l *kernelLines) caseBody(c *kernelCase) {
 			l.fail(reasonSyntax)
 		case keyword == "refused" && len(fields) == 1 && fields[0] != "" && !screen:
 			c.Refused = fields[0]
-		case keyword == "node" && len(fields) == 6 && len(c.Said)+len(c.Findings) == 0:
+		case keyword == "node" && (len(fields) == 6 || len(fields) == 7) && len(c.Said)+len(c.Findings) == 0:
 			l.node(c, fields)
 		case keyword == "say" && len(fields) == 1 && len(c.Findings) == 0:
 			if len(c.Said) == kernelMaxSaid {
@@ -524,6 +528,15 @@ func (l *kernelLines) node(c *kernelCase, fields []string) {
 	depth, err := strconv.Atoi(fields[0])
 	listed := func(s string) bool { return s == "-" || kernelListPattern.MatchString(s) }
 	named := kernelWordPattern.MatchString(fields[2])
+	// The seventh field is written for a heading only, and is its level.
+	level := ""
+	if len(fields) == 7 {
+		level = fields[6]
+		if fields[1] != "heading" || !kernelLevelPattern.MatchString(level) {
+			l.fail(reasonSyntax)
+			return
+		}
+	}
 	switch {
 	case len(c.Nodes) == kernelMaxNodes:
 		l.fail(reasonTooMany)
@@ -535,7 +548,7 @@ func (l *kernelLines) node(c *kernelCase, fields []string) {
 	default:
 		c.Nodes = append(c.Nodes, kernelNode{
 			Depth: depth, Role: fields[1], Provenance: fields[2],
-			Name: fields[3], States: fields[4], Actions: fields[5],
+			Name: fields[3], States: fields[4], Actions: fields[5], Level: level,
 		})
 	}
 }

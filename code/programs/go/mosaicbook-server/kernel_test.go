@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -403,5 +404,41 @@ func TestTheShellAndKernelPageKeepTheirNarrowScreenRules(t *testing.T) {
 	}
 	if !strings.Contains(page, "overflow-wrap: anywhere") || strings.Contains(page, "overflow: hidden") {
 		t.Error("the kernel page must wrap, not clip")
+	}
+}
+
+// A heading's node line carries its level as a seventh field. Nothing else may.
+func TestAHeadingLevelIsReadAndShownForHeadingsOnly(t *testing.T) {
+	heading := func(node string) string {
+		return dump("mosaic-kernel-dump|1", "primitive|Heading|Heading", "story|levels|Levels",
+			"case|Level 2", "input|1|T", node, "say|T, heading, level 2",
+			"summary|1|1|0", "endcase", "endstory", "end")
+	}
+	got, err := parseKernelDump("Heading.kdump", "Heading", []byte(heading("node|0|heading|authored|T|-|-|2")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if level := got.Stories[0].Cases[0].Nodes[0].Level; level != "2" {
+		t.Fatalf("level = %q", level)
+	}
+	var page bytes.Buffer
+	if err := kernelPageTemplate.Execute(&page, kernelPageData{got, got.Stories[0]}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(page.String(), "<strong>heading</strong> level 2 named") {
+		t.Fatalf("the level is not shown:\n%s", page.String())
+	}
+	for _, bad := range []string{
+		"node|0|heading|authored|T|-|-|0",
+		"node|0|heading|authored|T|-|-|4",
+		"node|0|heading|authored|T|-|-|12",
+		"node|0|heading|authored|T|-|-|",
+		"node|0|text|authored|T|-|-|2",
+		"node|0|heading|authored|T|-|-|2|2",
+	} {
+		_, err := parseKernelDump("Heading.kdump", "Heading", []byte(heading(bad)))
+		if err == nil || reasonOf(t, err) != reasonSyntax {
+			t.Errorf("%q: %v", bad, err)
+		}
 	}
 }
