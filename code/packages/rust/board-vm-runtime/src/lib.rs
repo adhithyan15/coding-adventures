@@ -778,6 +778,17 @@ where
         }
     }
 
+    /// Dispatch one capability call: GPIO and time here, the rest in
+    /// [`Self::call_extended`].
+    ///
+    /// The split is for stack depth, not speed. A `match` gets one stack frame
+    /// sized for its largest arm, and the I2C, SPI, storage and network arms
+    /// hold byte buffers: when every capability lived in this one function its
+    /// frame was 664 bytes on a Cortex-M4, so a GPIO write paid a TCP read's
+    /// stack. That pushed the embedded VM 484 bytes and the live VM 812 bytes
+    /// past the Uno R4 WiFi's 1 KB main stack (measured by stack painting).
+    /// `call_extended` is never inlined, so its frame exists only while one of
+    /// its capabilities runs.
     fn call(&mut self, capability_id: u16, ip: usize) -> Result<(), RuntimeError> {
         match capability_id {
             CAP_GPIO_OPEN => {
@@ -835,6 +846,15 @@ where
                 let now = self.hal.now_ms();
                 self.push(Value::U32(now), ip)
             }
+            _ => self.call_extended(capability_id, ip),
+        }
+    }
+
+    /// Every capability other than GPIO and time. See [`Self::call`] for why
+    /// this is a separate function that is never inlined.
+    #[inline(never)]
+    fn call_extended(&mut self, capability_id: u16, ip: usize) -> Result<(), RuntimeError> {
+        match capability_id {
             CAP_PWM_WRITE => {
                 let duty = self.pop_u16(ip)?;
                 let pin = self.pop_u16(ip)?;
