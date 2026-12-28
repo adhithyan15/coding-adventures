@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "id": "starlark/ts-binary-commands",
+  "domain": "starlark",
+  "summary": "ts_binary installs from the lockfile and runs the local Vitest offline, without npm install or npx.",
+  "platforms": [
+    "darwin",
+    "linux",
+    "windows"
+  ],
+  "capabilities": [
+    "starlark"
+  ],
+  "workspace": {
+    "files": [
+      {
+        "path": "code/programs/typescript/demo/BUILD",
+        "content_utf8": "load(\"code/packages/starlark/program-rules/typescript_binary.star\", \"ts_binary\")\n_targets = [ts_binary(name = \"demo\", srcs = [\"src/**/*.ts\"])]\n"
+      },
+      {
+        "path": "code/packages/starlark/program-rules/typescript_binary.star",
+        "content_utf8": "def ts_binary(name, srcs = [], deps = [], entry_point = \"src/index.ts\"):\n    return {\n        \"rule\": \"ts_binary\",\n        \"name\": name,\n        \"srcs\": srcs,\n        \"deps\": deps,\n        \"entry_point\": entry_point,\n        \"commands\": [\n            {\"type\": \"cmd\", \"program\": \"npm\", \"args\": [\"ci\", \"--quiet\"]},\n            {\"type\": \"cmd\", \"program\": \"npm\", \"args\": [\"exec\", \"--offline\", \"--\", \"vitest\", \"run\", \"--coverage\"]},\n        ],\n    }\n"
+      }
+    ]
+  },
+  "input": {
+    "operation": "starlark",
+    "options": {
+      "entrypoint": "code/programs/typescript/demo/BUILD",
+      "context": {
+        "version": 1,
+        "os": "linux",
+        "arch": "amd64",
+        "cpu_count": 4,
+        "ci": true
+      },
+      "legacy_fallback": "error",
+      "evaluation_limits": {
+        "step_count": 100000,
+        "recursion_depth": 64,
+        "load_depth": 32,
+        "module_count": 128,
+        "value_items": 100000,
+        "output_bytes": 65536
+      }
+    }
+  },
+  "expected": {
+    "schema_version": 1,
+    "case_id": "starlark/ts-binary-commands",
+    "domain": "starlark",
+    "outcome": "ok",
+    "result": {
+      "targets": [
+        {
+          "rule": "ts_binary",
+          "name": "demo",
+          "srcs": [
+            "src/**/*.ts"
+          ],
+          "deps": [],
+          "commands": [
+            {
+              "type": "cmd",
+              "program": "npm",
+              "args": [
+                "ci",
+                "--quiet"
+              ]
+            },
+            {
+              "type": "cmd",
+              "program": "npm",
+              "args": [
+                "exec",
+                "--offline",
+                "--",
+                "vitest",
+                "run",
+                "--coverage"
+              ]
+            }
+          ],
+          "rendered_commands": [
+            "npm ci --quiet",
+            "npm exec --offline -- vitest run --coverage"
+          ],
+          "command_source": "structured"
+        }
+      ]
+    },
+    "diagnostics": []
+  },
+  "limits": {
+    "wall_time_ms": 1000,
+    "output_bytes": 1048576,
+    "workspace_bytes": 1048576,
+    "process_count": 1,
+    "memory_mib": 128,
+    "cpu_time_ms": 1000
+  }
+}

@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "id": "starlark/hostile-argument",
+  "domain": "starlark",
+  "summary": "Shell metacharacters in structured args stay literal data through evaluation and are never expanded.",
+  "platforms": [
+    "darwin",
+    "linux",
+    "windows"
+  ],
+  "capabilities": [
+    "starlark"
+  ],
+  "workspace": {
+    "files": [
+      {
+        "path": "code/packages/python/demo/BUILD",
+        "content_utf8": "_targets = [{\n    \"rule\": \"python_library\",\n    \"name\": \"demo\",\n    \"srcs\": [],\n    \"deps\": [],\n    \"commands\": [{\"type\": \"cmd\", \"program\": \"python\", \"args\": [\"$(touch owned)\", \"`touch owned`\", \"$HOME\", \"*\", \"a;b|c&d>e\", \"two\\nlines\", \"it's\", \"\\\"q\\\"\", \"%PATH%\", \"\"]}],\n}]\n"
+      }
+    ]
+  },
+  "input": {
+    "operation": "starlark",
+    "options": {
+      "entrypoint": "code/packages/python/demo/BUILD",
+      "context": {
+        "version": 1,
+        "os": "linux",
+        "arch": "amd64",
+        "cpu_count": 4,
+        "ci": true
+      },
+      "legacy_fallback": "error",
+      "evaluation_limits": {
+        "step_count": 100000,
+        "recursion_depth": 64,
+        "load_depth": 32,
+        "module_count": 128,
+        "value_items": 100000,
+        "output_bytes": 65536
+      }
+    }
+  },
+  "expected": {
+    "schema_version": 1,
+    "case_id": "starlark/hostile-argument",
+    "domain": "starlark",
+    "outcome": "ok",
+    "result": {
+      "targets": [
+        {
+          "rule": "python_library",
+          "name": "demo",
+          "srcs": [],
+          "deps": [],
+          "commands": [
+            {
+              "type": "cmd",
+              "program": "python",
+              "args": [
+                "$(touch owned)",
+                "`touch owned`",
+                "$HOME",
+                "*",
+                "a;b|c&d>e",
+                "two\nlines",
+                "it's",
+                "\"q\"",
+                "%PATH%",
+                ""
+              ]
+            }
+          ],
+          "rendered_commands": [
+            "python \"$(touch owned)\" \"`touch owned`\" \"$HOME\" \"*\" \"a;b|c&d>e\" \"two\\nlines\" \"it's\" \"\\\"q\\\"\" %PATH% \"\""
+          ],
+          "command_source": "structured"
+        }
+      ]
+    },
+    "diagnostics": []
+  },
+  "limits": {
+    "wall_time_ms": 1000,
+    "output_bytes": 1048576,
+    "workspace_bytes": 1048576,
+    "process_count": 1,
+    "memory_mib": 128,
+    "cpu_time_ms": 1000
+  }
+}
