@@ -67,6 +67,13 @@ impl NodeId {
     }
 }
 
+/// The default cap on levels, the root being 1. It is the resolver's component
+/// depth cap. A kit derives its container depth cap from it (UI97 brick 5).
+pub const DEFAULT_MAX_DEPTH: u32 = 64;
+
+/// The default cap on live nodes.
+pub const DEFAULT_MAX_NODES: u32 = 10_000;
+
 /// Caps on a tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
@@ -87,9 +94,8 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Limits {
-            max_nodes: 10_000,
-            // The resolver's component depth cap.
-            max_depth: 64,
+            max_nodes: DEFAULT_MAX_NODES,
+            max_depth: DEFAULT_MAX_DEPTH,
             max_text_bytes: 8 * 1024 * 1024,
             max_secret_bytes: 4096,
             max_relations: 64,

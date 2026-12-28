@@ -287,5 +287,8 @@ pub use text::{
     Provenance, ShownText, Text, TextError, NAME_MAX_BYTES, SHOWN_TEXT_MAX_BYTES,
     SHOWN_TEXT_MAX_CHARS, TEXT_MAX_BYTES,
 };
-pub use tree::{Limits, NodeId, Reference, Relation, Renamed, SemanticTree, TreeError};
+pub use tree::{
+    Limits, NodeId, Reference, Relation, Renamed, SemanticTree, TreeError, DEFAULT_MAX_DEPTH,
+    DEFAULT_MAX_NODES,
+};
 pub use view::{AgentNode, TextClasses, ViewText, ViewValue};
