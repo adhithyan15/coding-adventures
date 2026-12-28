@@ -8,9 +8,7 @@ use board_vm_host::{
 };
 use board_vm_ir::CapabilitySet;
 use board_vm_loopback::{FakeEvent, FakeHal};
-use board_vm_protocol::{
-    encode_wire_frame, MessageType, ProtocolError, RunStatus,
-};
+use board_vm_protocol::{encode_wire_frame, MessageType, ProtocolError, RunStatus};
 use board_vm_qualification_lab::{FakeBoard, LinkFault};
 use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
 
