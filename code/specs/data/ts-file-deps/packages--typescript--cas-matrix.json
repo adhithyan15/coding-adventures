@@ -5,8 +5,6 @@
     "install-order BUILD code/packages/typescript/cas-solve>code/packages/typescript/test-bootstrap",
     "install-order BUILD code/packages/typescript/symbolic-ir>code/packages/typescript/test-bootstrap",
     "install-order BUILD_windows code/packages/typescript/cas-solve>code/packages/typescript/test-bootstrap",
-    "install-order BUILD_windows code/packages/typescript/symbolic-ir>code/packages/typescript/test-bootstrap",
-    "missing-install BUILD code/packages/typescript/matrix-rust-napi",
-    "missing-install BUILD_windows code/packages/typescript/matrix-rust-napi"
+    "install-order BUILD_windows code/packages/typescript/symbolic-ir>code/packages/typescript/test-bootstrap"
   ]
 }
