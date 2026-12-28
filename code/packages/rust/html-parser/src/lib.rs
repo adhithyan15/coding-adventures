@@ -12,6 +12,8 @@
 // so allow the too_many_arguments lint crate-wide.
 #![allow(clippy::too_many_arguments)]
 
+#[cfg(test)]
+mod classification_tests;
 mod copy_budget;
 mod depth;
 mod diagnostics;
