@@ -181,6 +181,10 @@ pub(crate) struct Meters {
     step_resource: MatchResource,
     step_limit: u64,
     decode_limit: u64,
+    /// Exact logical usage is part of the query's returned observation.
+    require_usage: bool,
+    #[cfg(test)]
+    pub(crate) length_rule: crate::checked::LengthRule,
     /// Positions passed without being run, so that tests can tell that the
     /// start skip did something.
     #[cfg(test)]
@@ -209,11 +213,23 @@ impl Meters {
             step_resource,
             step_limit,
             decode_limit: limits.max_decode_steps,
+            require_usage: true,
+            #[cfg(test)]
+            length_rule: crate::checked::LengthRule::Sound,
             #[cfg(test)]
             skipped: 0,
             #[cfg(feature = "trace")]
             trace: Vec::new(),
         }
+    }
+
+    /// Only outcome/report-only queries may omit an unobservable prefix walk.
+    pub(crate) fn omit_usage(&mut self) {
+        self.require_usage = false;
+    }
+
+    pub(crate) fn requires_usage(&self) -> bool {
+        self.require_usage
     }
 
     /// Note what the instruction at `pc` did. Nothing without the `trace`
@@ -257,6 +273,15 @@ impl Meters {
     #[inline]
     pub(crate) fn can_pass(&self, positions: u64, per_position: u64) -> bool {
         self.pass_totals(positions, per_position).is_some()
+    }
+
+    /// Admit reading positions plus later work-only events, without debiting
+    /// any counter. The tail does not invent extra decode charges.
+    #[inline]
+    pub(crate) fn can_pass_with_tail(&self, positions: u64, per_position: u64, tail: u64) -> bool {
+        self.pass_totals(positions, per_position)
+            .and_then(|(steps, _)| steps.checked_add(tail))
+            .is_some_and(|steps| steps <= self.step_limit)
     }
 
     /// Commit positions atomically, or leave every counter unchanged and return

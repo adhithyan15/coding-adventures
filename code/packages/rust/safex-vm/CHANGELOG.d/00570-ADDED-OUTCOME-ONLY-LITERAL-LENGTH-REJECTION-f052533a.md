@@ -11,3 +11,8 @@ Finite/seeded result/error differentials and owned bad-fuel/false-receipt contro
 cover the new strategy. No target detail enters semantic IR and no host service,
 dependency or unsafe code is added. Complete qualification and measurements are
 required before release.
+
+Reused the owning bulk dispatch's admitted prefix and statically selected receipt
+projections after the first prototype exposed repeated routing checks. The
+remaining bound uses the actual call-wide meter and does not add decode charges
+for trailing assertion/Match work. Public observation contracts are unchanged.

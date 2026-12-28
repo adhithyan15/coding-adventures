@@ -67,6 +67,26 @@ fn run_rule(
     }
     meters.usage.peak_threads = 1;
     let literal = plan.literal();
+    if !meters.requires_usage() && literal.len() != text.len() {
+        // Workspace, start and live admission have already run in their
+        // reference order. N reads plus end/Match are the remaining complete
+        // upper bound. This uses the actual call-wide meter, including a
+        // narrower caller budget, without a second plan/backend inspection.
+        let room = u64::try_from(literal.len())
+            .ok()
+            .is_some_and(|positions| meters.can_pass_with_tail(positions, 1, 2));
+        #[cfg(test)]
+        let room = room || meters.length_rule == crate::checked::LengthRule::IgnoreFuel;
+        if room {
+            meters.execution.reject_length();
+            #[cfg(test)]
+            if meters.length_rule == crate::checked::LengthRule::MisreportKernel {
+                // Metadata-only fault; the native kernel is not invoked.
+                meters.execution.cpu_block(cpu_blocks::KERNEL_ID);
+            }
+            return Ok(None);
+        }
+    }
     let mut at = 0;
     if options.allow_blocks {
         while literal.len() - at >= 16 && text.len() - at >= 16 {

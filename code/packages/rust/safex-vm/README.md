@@ -187,6 +187,11 @@ the metered path with the same first typed failure. Equal-length inputs and
 positive result-byte conversion use the existing matcher. Reference selection,
 preparation alone and all other profiles retain their behavior.
 
+Receipt projections are selected statically. Ordinary queries return no copied
+receipt; usage queries retain their exact event schedule. The existing bulk
+dispatch reuses workspace, start and live admission before checking the complete
+remaining bound, avoiding duplicate backend/plan checks on normal inputs.
+
 A taken predicate sets `bulk_length_rejected()` with Bulk entry, zero scalar
 comparisons/block calls and no kernel ID. This is evidence of a negative
 predicate, not SIMD entry. CPU block options and the default backend are unchanged.

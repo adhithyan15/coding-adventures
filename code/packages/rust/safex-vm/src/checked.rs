@@ -142,12 +142,66 @@ type Visit<'v, R> = dyn FnMut(Found, &mut Meters) -> Result<R, MatchError> + 'v;
 
 /// Owned negative controls, never a public option or a retained provider.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum LengthRule {
+pub(crate) enum LengthRule {
     Sound,
     #[cfg(test)]
     IgnoreFuel,
     #[cfg(test)]
     MisreportKernel,
+}
+
+/// Query receipts are closed pure projections, resolved statically. The
+/// ordinary API returns no discarded metadata; execution observations choose
+/// the same outcome-only strategy, while usage receipts require exact events.
+trait QueryReceipt {
+    const REQUIRE_USAGE: bool;
+    type Data;
+    fn capture(meters: &Meters) -> Self::Data;
+}
+struct NoReceipt;
+struct UsageReceipt;
+struct ReportReceipt;
+struct FullReceipt;
+impl QueryReceipt for NoReceipt {
+    const REQUIRE_USAGE: bool = false;
+    type Data = ();
+    fn capture(_meters: &Meters) {}
+}
+impl QueryReceipt for UsageReceipt {
+    const REQUIRE_USAGE: bool = true;
+    type Data = Usage;
+    fn capture(meters: &Meters) -> Usage {
+        meters.usage
+    }
+}
+impl QueryReceipt for ReportReceipt {
+    const REQUIRE_USAGE: bool = false;
+    type Data = ExecutionReport;
+    fn capture(meters: &Meters) -> ExecutionReport {
+        meters.execution
+    }
+}
+impl QueryReceipt for FullReceipt {
+    const REQUIRE_USAGE: bool = true;
+    type Data = (Usage, ExecutionReport);
+    fn capture(meters: &Meters) -> Self::Data {
+        (meters.usage, meters.execution)
+    }
+}
+struct QueryAnswer<T, R> {
+    result: Result<T, MatchError>,
+    receipt: R,
+}
+fn query_meters<R: QueryReceipt>(limits: &Limits, _rule: LengthRule) -> Meters {
+    let mut meters = Meters::new(limits, false);
+    if !R::REQUIRE_USAGE {
+        meters.omit_usage();
+    }
+    #[cfg(test)]
+    {
+        meters.length_rule = _rule;
+    }
+    meters
 }
 
 /// A template part with its capture name already resolved to an index.
@@ -774,7 +828,8 @@ impl CheckedPattern {
 
     /// Does the pattern match?
     pub fn is_match(&self, text: &str) -> Result<bool, MatchError> {
-        self.is_match_observed(text).result
+        self.is_match_query::<NoReceipt>(text, &self.limits, LengthRule::Sound)
+            .result
     }
 
     /// Boolean matching with actual execution observations, without Usage.
@@ -784,127 +839,62 @@ impl CheckedPattern {
     }
 
     fn is_match_observed_rule(&self, text: &str, rule: LengthRule) -> ExecutionObservation<bool> {
-        let mut meters = Meters::new(&self.limits, false);
-        let mut found = false;
-        let result = self
-            .admit(Operation::Matches, text)
-            .and_then(|()| {
-                if self.reject_bulk_length(text.len(), &mut meters.execution, rule) {
-                    return Ok(());
-                }
-                self.scan(text, &mut meters, true, Rule::Off, &mut |_, _| {
-                    found = true;
-                    Ok(ControlFlow::Break(()))
-                })
-            })
-            .map(|()| found);
+        let query = self.is_match_query::<ReportReceipt>(text, &self.limits, rule);
         ExecutionObservation {
-            result,
-            execution: meters.execution,
+            result: query.result,
+            execution: query.receipt,
         }
-    }
-
-    /// A target-independent necessary condition, only for the owning checked
-    /// plan. This helper receives no input bytes. Its callers have already
-    /// admitted the operation and input; it cannot authorize either of them.
-    ///
-    /// Start + N Char + end + Match is a conservative complete schedule, even
-    /// though a wrong length cannot reach a successful Match. If every event
-    /// fits, no first-failure prefix must be reproduced for an outcome-only
-    /// negative answer. Exact-usage APIs never call this helper.
-    fn reject_bulk_length(
-        &self,
-        text_bytes: usize,
-        report: &mut ExecutionReport,
-        _rule: LengthRule,
-    ) -> bool {
-        if self.execution.backend() != ExecutionBackend::Bulk {
-            return false;
-        }
-        let Some(plan) = &self.bulk_plan else {
-            return false;
-        };
-        let bytes = plan.info().literal_bytes();
-        if bytes == text_bytes
-            || self.limits.max_live_threads == 0
-            || !workspace_bytes(&self.program)
-                .is_some_and(|needed| needed <= self.limits.max_vm_workspace_bytes)
-        {
-            return false;
-        }
-        let Ok(decodes) = u64::try_from(bytes) else {
-            return false;
-        };
-        #[cfg(test)]
-        let ignore_fuel = _rule == LengthRule::IgnoreFuel;
-        #[cfg(not(test))]
-        let ignore_fuel = false;
-        if !ignore_fuel
-            && (decodes > self.limits.max_decode_steps
-                || !decodes
-                    .checked_add(3)
-                    .is_some_and(|steps| steps <= self.limits.max_match_steps))
-        {
-            return false;
-        }
-        report.reject_length();
-        #[cfg(test)]
-        if _rule == LengthRule::MisreportKernel {
-            // Simulated false metadata, not execution of invalid native code.
-            report.cpu_block(crate::cpu_blocks::KERNEL_ID);
-        }
-        true
     }
 
     /// Boolean matching with usage after errors and actual executor entry.
     pub fn is_match_reported(&self, text: &str) -> ExecutionOutcome<bool> {
-        let mut meters = Meters::new(&self.limits, false);
-        let mut found = false;
-        let result = self
-            .admit(Operation::Matches, text)
-            .and_then(|()| {
-                self.scan(text, &mut meters, true, Rule::Off, &mut |_, _| {
-                    found = true;
-                    Ok(ControlFlow::Break(()))
-                })
-            })
-            .map(|()| found);
+        let query = self.is_match_query::<FullReceipt>(text, &self.limits, LengthRule::Sound);
         ExecutionOutcome {
-            result,
-            usage: meters.usage,
-            execution: meters.execution,
+            result: query.result,
+            usage: query.receipt.0,
+            execution: query.receipt.1,
         }
     }
 
     /// [`Self::is_match`], also reporting what it consumed.
     pub fn is_match_with_usage(&self, text: &str) -> Result<(bool, Usage), MatchError> {
-        self.admit(Operation::Matches, text)?;
-        let mut meters = Meters::new(&self.limits, false);
-        let mut answer = false;
-        self.scan(text, &mut meters, true, Rule::Off, &mut |_, _| {
-            answer = true;
-            Ok(ControlFlow::Break(()))
-        })?;
-        Ok((answer, meters.usage))
+        let query = self.is_match_query::<UsageReceipt>(text, &self.limits, LengthRule::Sound);
+        query.result.map(|found| (found, query.receipt))
     }
 
     /// [`Self::is_match_with_usage`], held to at most `steps` match steps.
-    /// Input generation spends one budget over many runs through this.
     pub(crate) fn is_match_within(
         &self,
         text: &str,
         steps: u64,
     ) -> Result<(bool, Usage), MatchError> {
-        self.admit(Operation::Matches, text)?;
         let mut limits = self.limits;
         limits.max_match_steps = limits.max_match_steps.min(steps);
-        let mut meters = Meters::new(&limits, false);
-        let mut answer = false;
-        self.scan(text, &mut meters, true, Rule::Off, &mut |_, _| {
-            answer = true;
-            Ok(ControlFlow::Break(()))
-        })?;
-        Ok((answer, meters.usage))
+        let query = self.is_match_query::<UsageReceipt>(text, &limits, LengthRule::Sound);
+        query.result.map(|found| (found, query.receipt))
+    }
+
+    fn is_match_query<R: QueryReceipt>(
+        &self,
+        text: &str,
+        limits: &Limits,
+        rule: LengthRule,
+    ) -> QueryAnswer<bool, R::Data> {
+        let mut meters = query_meters::<R>(limits, rule);
+        let mut found = false;
+        let result = self
+            .admit(Operation::Matches, text)
+            .and_then(|()| {
+                self.scan(text, &mut meters, true, Rule::Off, &mut |_, _| {
+                    found = true;
+                    Ok(ControlFlow::Break(()))
+                })
+            })
+            .map(|()| found);
+        QueryAnswer {
+            result,
+            receipt: R::capture(&meters),
+        }
     }
 
     /// The program the VM runs, for [`crate::generate::compare`].
@@ -914,7 +904,8 @@ impl CheckedPattern {
 
     /// The leftmost-longest match.
     pub fn find(&self, text: &str) -> Result<Option<Match>, MatchError> {
-        self.find_observed(text).result
+        self.find_query::<NoReceipt>(text, &self.limits, LengthRule::Sound)
+            .result
     }
 
     /// Find with observations of the ordinary query strategy, without Usage.
@@ -928,52 +919,27 @@ impl CheckedPattern {
         text: &str,
         rule: LengthRule,
     ) -> ExecutionObservation<Option<Match>> {
-        let mut meters = Meters::new(&self.limits, false);
-        let mut found = None;
-        let mut total = 0;
-        let result = self
-            .admit(Operation::Find, text)
-            .and_then(|()| {
-                if self.reject_bulk_length(text.len(), &mut meters.execution, rule) {
-                    return Ok(());
-                }
-                self.scan(text, &mut meters, false, Rule::Off, &mut |one, _| {
-                    found = Some(self.to_match(&one, &mut total)?);
-                    Ok(ControlFlow::Break(()))
-                })
-            })
-            .map(|()| found);
+        let query = self.find_query::<ReportReceipt>(text, &self.limits, rule);
         ExecutionObservation {
-            result,
-            execution: meters.execution,
+            result: query.result,
+            execution: query.receipt,
         }
     }
 
     /// Find with logical usage after errors and actual executor observations.
     pub fn find_reported(&self, text: &str) -> ExecutionOutcome<Option<Match>> {
-        let mut meters = Meters::new(&self.limits, false);
-        let mut found = None;
-        let mut total = 0;
-        let result = self
-            .admit(Operation::Find, text)
-            .and_then(|()| {
-                self.scan(text, &mut meters, false, Rule::Off, &mut |one, _| {
-                    found = Some(self.to_match(&one, &mut total)?);
-                    Ok(ControlFlow::Break(()))
-                })
-            })
-            .map(|()| found);
+        let query = self.find_query::<FullReceipt>(text, &self.limits, LengthRule::Sound);
         ExecutionOutcome {
-            result,
-            usage: meters.usage,
-            execution: meters.execution,
+            result: query.result,
+            usage: query.receipt.0,
+            execution: query.receipt.1,
         }
     }
 
     /// [`Self::find`], also reporting what it consumed.
     pub fn find_with_usage(&self, text: &str) -> Result<(Option<Match>, Usage), MatchError> {
-        self.admit(Operation::Find, text)?;
-        self.find_admitted(text, &self.limits)
+        let query = self.find_query::<UsageReceipt>(text, &self.limits, LengthRule::Sound);
+        query.result.map(|found| (found, query.receipt))
     }
 
     /// [`Self::find_with_usage`], held to at most `steps` match steps.
@@ -982,25 +948,34 @@ impl CheckedPattern {
         text: &str,
         steps: u64,
     ) -> Result<(Option<Match>, Usage), MatchError> {
-        self.admit(Operation::Find, text)?;
         let mut limits = self.limits;
         limits.max_match_steps = limits.max_match_steps.min(steps);
-        self.find_admitted(text, &limits)
+        let query = self.find_query::<UsageReceipt>(text, &limits, LengthRule::Sound);
+        query.result.map(|found| (found, query.receipt))
     }
 
-    fn find_admitted(
+    fn find_query<R: QueryReceipt>(
         &self,
         text: &str,
         limits: &Limits,
-    ) -> Result<(Option<Match>, Usage), MatchError> {
-        let mut meters = Meters::new(limits, false);
-        let mut first = None;
+        rule: LengthRule,
+    ) -> QueryAnswer<Option<Match>, R::Data> {
+        let mut meters = query_meters::<R>(limits, rule);
+        let mut found = None;
         let mut total = 0;
-        self.scan(text, &mut meters, false, Rule::Off, &mut |found, _| {
-            first = Some(self.to_match(&found, &mut total)?);
-            Ok(ControlFlow::Break(()))
-        })?;
-        Ok((first, meters.usage))
+        let result = self
+            .admit(Operation::Find, text)
+            .and_then(|()| {
+                self.scan(text, &mut meters, false, Rule::Off, &mut |one, _| {
+                    found = Some(self.to_match(&one, &mut total)?);
+                    Ok(ControlFlow::Break(()))
+                })
+            })
+            .map(|()| found);
+        QueryAnswer {
+            result,
+            receipt: R::capture(&meters),
+        }
     }
 
     /// Visit every match, holding the call to `max_matches`.
@@ -1339,7 +1314,7 @@ mod length_rejection_tests {
         let p = prepared();
         let text = "a".repeat(33);
         for (steps, decodes, expected) in [
-            (0, 32, MatchResource::MatchSteps),
+            (1, 32, MatchResource::MatchSteps),
             (35, 0, MatchResource::DecodeSteps),
         ] {
             let p = p.with_limits(Limits {
