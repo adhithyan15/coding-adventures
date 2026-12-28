@@ -62,3 +62,17 @@ def test_incomplete_measure_arguments_fail_before_acquiring_input():
         == 2
     )
     assert stderr == ["sensor-gap-bench: expected measure uci374 --member FILE\n"]
+
+
+def test_startup_without_binding_fails_without_touching_member():
+    def forbidden(_):
+        raise AssertionError("startup touched an input or emitted a report")
+
+    stderr = []
+    assert run(
+        ["measure", "startup"],
+        open_member=forbidden,
+        write_json=forbidden,
+        write_error=stderr.append,
+    ) == 1
+    assert stderr == ["sensor-gap-bench: measurement worker unavailable\n"]
