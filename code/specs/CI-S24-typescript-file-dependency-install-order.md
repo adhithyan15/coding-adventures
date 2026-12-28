@@ -105,6 +105,10 @@ run reports it as `NEW`, and the fix is in the BUILD file.
 - It cannot tell whether a consumer's test runner actually takes the `import`
   condition. Vite and Vitest may take `module` or `development` and load
   source; the rule flags such a consumer anyway, because plain Node would not.
+- It does not read the consumer's source, so it cannot tell that a `file:`
+  dependency is never loaded by name. Known false positive: `conduit-hello`
+  imports `conduit` by relative path into `src/`, yet both its BUILD files
+  keep a baselined `unbuilt-entry` for `conduit`, whose plain entry is `dist/`.
 - Every `install-order` finding is a departure from the repository's
   leaf-to-root convention; on its own it does not necessarily break a clean
   checkout.
