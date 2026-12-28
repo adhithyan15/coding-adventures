@@ -231,6 +231,45 @@ Complete BUILD/lint/frontend/policy/security qualification precedes release.
 This slice establishes no SIMD emission or performance improvement. Vector
 blocks are a separate M3 implementation under this same computation profile.
 
+### 3.1.1 Optional literal-helper reports with a shared scan body
+
+An independent follow-up may omit execution-report metadata only inside the
+portable literal helper for queries that cannot return it. Keep a nongeneric
+shared scan/reference body and make the private report choice once on entry to
+the bulk helper; statically specialize that helper's loop. Conservative
+Reference entry bookkeeping remains enabled, including on unreported queries.
+The choice is not a public configuration or provider interface. Reported calls,
+trace diagnostics, iteration and other existing scan routes retain collection.
+Only `is_match_with_usage`, `is_match_within` and `find_admitted` request omitted
+literal-helper reports; ordinary result-only and generation calls inherit them.
+
+The only optional work is entered-bulk and completed-scalar metadata. Every
+dynamic workspace recomputation/comparison, workspace Usage assignment, input
+and result admission, live-thread check, decode/work charge and typed error
+priority remains in its original order. Narrower internal work limits still
+reside in the actual meter. Checked plan/header admission and owning-program
+binding remain unchanged; no cache, forced inline, length shortcut, block or
+native executor, dependency, authority grant or API default change is included.
+
+Required `find_reported`/`is_match_reported` receipts remain observations of
+their own calls, including actual entry and logical Usage after refusal. Input
+or operation refusal still has no entered backend. A caller cannot interpret
+unreturned metadata or a separate reported query as a trace of an ordinary call.
+Private owned controls must detect missing required bulk receipts and unwanted
+bulk bookkeeping; both report choices on Reference must retain its receipt.
+Results, Usage and first failures must agree across report choices at exact and
+adjacent workspace/work/decode/input/live/result limits, Unicode mismatches and
+narrower internal work budgets. Trace fallback remains truthful Reference work.
+
+The earlier generic-scan experiment at `f156f627a8466fe034bd93b9d6d5dc7e42024af8`
+is held after mixed local profiling, including reported/tiny/reference
+regressions and control drift. This independent main-based slice does not
+inherit its performance qualification. Inspect actual code generation for scan
+cloning/placement and repeat native functional checks plus separately controlled
+profiling of all affected APIs, tiny/empty inputs and reference class/alternation
+controls. Mixed evidence holds this slice too; metadata removal alone is not a
+release criterion or a broad improvement claim.
+
 ## 4. Three distinct execution implementations
 
 1. The scalar reference establishes semantics and logical accounting.
