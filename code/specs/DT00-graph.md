@@ -153,6 +153,20 @@ nonnegative so shortest-path behavior is portable. Implementations reject
 out-of-domain weights when an edge is added or when the canonical `weight`
 property is updated, subject to the Python profile exception below.
 
+#### Go profile: minimum-spanning-tree weight precondition
+
+Go `Graph.AddEdge` retains its existing storage behavior, including finite
+negative, NaN and infinite weights. `MinimumSpanningTree` and
+`MinimumSpanningForest` require every stored edge weight to be finite.
+They validate the whole graph before edge sorting or any tree/forest
+shortcut. For `MinimumSpanningTree`, invalid stored weight wins over the
+empty/singleton shortcut and over disconnected-graph rejection, including
+an invalid self-loop or an edge that Kruskal would not select. Finite
+negative weights remain valid. The tree still returns an empty edge list
+for a valid zero- or one-node graph and an error for a valid disconnected
+graph. Validation inspects representation storage directly so NaN cannot
+subvert the ordering of `Graph.Edges()`.
+
 #### Python profile: stored weights and shortest-path preconditions
 
 The Python `Graph` API keeps its existing weight-storage behavior for
