@@ -196,7 +196,7 @@ fetch tool's own summarization is not 100% reliable for this page and
 must be corroborated, not trusted blind — consistent with this
 campaign's own standing "ground every claim, don't assume" discipline).
 
-### Binary opcodes (`0xFB`-prefixed, decimal sub-opcode confirmed via direct fetch of the binary grammar page, and cross-checked against the repo's existing `0x00`-`0x0F`/`0x14`-`0x17` assignments, which all match spec verbatim except the repo's own deliberate, already-documented `struct.get_u`/`struct.set` swap at `0x04`/`0x05` — unrelated to this range):
+### Binary opcodes (`0xFB`-prefixed, decimal sub-opcode confirmed via direct fetch of the binary grammar page, and cross-checked against the repo's existing `0x00`-`0x0F`/`0x14`-`0x17` assignments, which all match spec verbatim except the repo's then-deliberate `struct.get_u`/`struct.set` swap at `0x04`/`0x05`, since corrected to the spec's numbering (see W33's struct opcode numbering addendum) — unrelated to this range):
 
 ```text
 0xFB 9  (0x09) x:typeidx y:dataidx  ⇒ array.new_data x y
@@ -216,8 +216,8 @@ the one gap in this repo's own existing `0x06`-`0x0F` array block.
 between the two existing GC instruction groups. **No renumbering of any
 existing opcode is needed; this is purely filling two already-reserved
 gaps in the repo's own pre-existing table**, and neither gap falls in the
-`0x04`/`0x05` range affected by this repo's own struct.get_u/struct.set
-deviation, so no analogous deviation risk applies here.
+`0x04`/`0x05` range of the struct.get_u/struct.set swap (since corrected,
+see W33), so no analogous deviation risk applies here.
 
 ### Text-format grammar (fetched from `/text/instructions.html`, cross-checked against every module in the pinned corpus that uses each instruction — every real corpus call site matches this grammar exactly, no repo-specific deviation observed):
 
