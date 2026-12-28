@@ -109,7 +109,7 @@ using the same source geometry, translation, and effective width. It pads the
 then calls repository IMG04 `affine` with inverse matrix `((1, 0.25, 0.125),
 (0, 1, 0))`, nearest interpolation, and opaque background to return 24×24.
 Slant IDs and source payloads include the style; upright IDs and bytes remain
-unchanged. Style iteration accepts `upright`, `forward-slant`, and `backward-slant`.
+unchanged. Style iteration accepts `upright`, `forward-slant`, `backward-slant`, and `narrow`.
 
 Families 03 and 04 add ten complete original digit centerlines each, with
 independent topology and point placement. The family registry split remains
