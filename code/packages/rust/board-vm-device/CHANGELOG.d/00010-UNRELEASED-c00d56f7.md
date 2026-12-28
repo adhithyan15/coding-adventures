@@ -1,5 +1,3 @@
-# Changelog
-
 ## Unreleased
 
 - Support legacy empty PING and exact four-byte nonce echo; reject other admitted PING lengths with the existing program-independent InvalidFrame response and no state or HAL change.
