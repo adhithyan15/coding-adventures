@@ -27,6 +27,8 @@ All notable changes to this package will be documented in this file.
 - Add `articulation_points(const Graph&)`, returning sorted cut vertices under
   original-component-count removal semantics. The iterative low-link walk
   handles disconnected graphs, isolated vertices, loops, and long paths.
+- Add `is_bipartite(const Graph&)`, an iterative whole-graph two-coloring query
+  that returns false for self-loops or same-color edges and ignores weights.
 
 ## [0.1.0] - 2026-07-13
 

@@ -583,6 +583,17 @@ uses the root child-count rule (`children > 1`) and the non-root threshold
 `low(child) >= discovery(parent)`; it does not use recursion proportional to
 path depth.
 
+### `is_bipartite(graph) → bool`
+
+A graph is bipartite when its vertices can be assigned two colors so every
+edge joins opposite colors. The query covers every connected component. The
+empty graph and isolated vertices are bipartite; a self-loop is not. Edge
+weights do not affect two-colorability.
+
+The C++ implementation uses an iterative queue traversal and stores one color
+per discovered node. It returns `false` as soon as a self-loop or an edge
+between equally colored nodes is found.
+
 ### `has_cycle(graph) → bool`
 
 An undirected graph has a cycle if DFS finds a "back edge" — an edge to a node already
@@ -868,6 +879,9 @@ The Graph class is the root of the DT hierarchy. All specializations build on it
 - articulation_points: include DFS roots with zero, one, and multiple children,
   a non-root equality-threshold case, loops, disconnected components, sorted
   results, and an independent vertex-removal component-count oracle.
+- is_bipartite: include empty and isolated graphs, self-loops, odd/even cycles,
+  disconnected components, weights that do not alter the result, exhaustive
+  small color assignments, and an independent parity-constraint oracle.
 - has_cycle: triangle → True; path → False; single node → False.
 - shortest_path: unweighted (BFS) and weighted (Dijkstra), including no-path case.
 - minimum_spanning_tree: verify result has exactly V-1 edges, all nodes covered,

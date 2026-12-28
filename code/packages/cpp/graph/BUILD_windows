@@ -2,3 +2,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\run.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_iterators.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_bridges.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_articulation_points.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_bipartite.ps1
