@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "consumer": "code/packages/typescript/wasm-types",
+  "violations": [
+    "unbuilt-entry BUILD code/packages/typescript/wasm-leb128",
+    "unbuilt-entry BUILD_windows code/packages/typescript/wasm-leb128"
+  ]
+}

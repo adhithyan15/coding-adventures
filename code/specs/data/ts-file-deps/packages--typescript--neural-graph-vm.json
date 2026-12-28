@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "consumer": "code/packages/typescript/neural-graph-vm",
+  "violations": [
+    "missing-install BUILD code/packages/typescript/matrix-rust-napi",
+    "missing-install BUILD_windows code/packages/typescript/matrix-rust-napi"
+  ]
+}

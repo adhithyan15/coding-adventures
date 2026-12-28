@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "consumer": "code/packages/typescript/dsp-filters",
+  "violations": [
+    "install-order BUILD code/packages/typescript/dsp-complex>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/dsp-fft>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/dsp-complex>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/dsp-fft>code/packages/typescript/test-bootstrap"
+  ]
+}

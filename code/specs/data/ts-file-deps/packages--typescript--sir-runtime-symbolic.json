@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "consumer": "code/packages/typescript/sir-runtime-symbolic",
+  "violations": [
+    "install-order BUILD_windows code/packages/typescript/cas-pattern-matching>code/packages/typescript/symbolic-ir",
+    "missing-install BUILD code/packages/typescript/cas-pattern-matching",
+    "missing-install BUILD code/packages/typescript/symbolic-ir",
+    "missing-install BUILD code/packages/typescript/test-bootstrap",
+    "unbuilt-entry BUILD code/packages/typescript/cas-pattern-matching",
+    "unbuilt-entry BUILD code/packages/typescript/symbolic-ir",
+    "unbuilt-entry BUILD code/packages/typescript/test-bootstrap",
+    "unbuilt-entry BUILD_windows code/packages/typescript/cas-pattern-matching",
+    "unbuilt-entry BUILD_windows code/packages/typescript/symbolic-ir"
+  ]
+}

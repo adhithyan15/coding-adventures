@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "consumer": "code/packages/typescript/nib-ir-compiler",
+  "violations": [
+    "install-order BUILD code/packages/typescript/cli-builder>code/packages/typescript/state-machine",
+    "install-order BUILD code/packages/typescript/lexer>code/packages/typescript/state-machine",
+    "install-order BUILD_windows code/packages/typescript/cli-builder>code/packages/typescript/state-machine",
+    "install-order BUILD_windows code/packages/typescript/lexer>code/packages/typescript/state-machine",
+    "unbuilt-entry BUILD code/packages/typescript/directed-graph",
+    "unbuilt-entry BUILD_windows code/packages/typescript/directed-graph"
+  ]
+}

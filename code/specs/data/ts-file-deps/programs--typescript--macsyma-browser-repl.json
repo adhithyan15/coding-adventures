@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "consumer": "code/programs/typescript/macsyma-browser-repl",
+  "violations": [
+    "install-order BUILD code/packages/typescript/cas-list-operations>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/cas-pattern-matching>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/cas-pretty-printer>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/cli-builder>code/packages/typescript/state-machine",
+    "install-order BUILD code/packages/typescript/grammar-tools>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/lexer>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/macsyma-compiler>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/macsyma-lexer>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/macsyma-parser>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/parser>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/symbolic-ir>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/symbolic-vm>code/packages/typescript/cas-factor",
+    "install-order BUILD code/packages/typescript/symbolic-vm>code/packages/typescript/cas-simplify",
+    "install-order BUILD code/packages/typescript/symbolic-vm>code/packages/typescript/test-bootstrap",
+    "unbuilt-entry BUILD code/packages/typescript/cas-factor",
+    "unbuilt-entry BUILD code/packages/typescript/cas-list-operations",
+    "unbuilt-entry BUILD code/packages/typescript/cas-pattern-matching",
+    "unbuilt-entry BUILD code/packages/typescript/cas-pretty-printer",
+    "unbuilt-entry BUILD code/packages/typescript/cas-simplify",
+    "unbuilt-entry BUILD code/packages/typescript/cas-solve",
+    "unbuilt-entry BUILD code/packages/typescript/cas-substitution",
+    "unbuilt-entry BUILD code/packages/typescript/cas-trig",
+    "unbuilt-entry BUILD code/packages/typescript/directed-graph",
+    "unbuilt-entry BUILD code/packages/typescript/symbolic-ir",
+    "unbuilt-entry BUILD code/packages/typescript/symbolic-vm"
+  ]
+}

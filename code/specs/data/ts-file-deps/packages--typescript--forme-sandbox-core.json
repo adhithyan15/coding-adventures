@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "consumer": "code/packages/typescript/forme-sandbox-core",
+  "violations": [
+    "install-order BUILD code/packages/typescript/forme-pipeline-config>code/packages/typescript/forme-stage",
+    "missing-install BUILD code/packages/typescript/test-bootstrap",
+    "unbuilt-entry BUILD code/packages/typescript/directed-graph",
+    "unbuilt-entry BUILD code/packages/typescript/test-bootstrap"
+  ]
+}

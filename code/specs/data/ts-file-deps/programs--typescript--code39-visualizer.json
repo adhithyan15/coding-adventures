@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "consumer": "code/programs/typescript/code39-visualizer",
+  "violations": [
+    "install-order BUILD code/packages/typescript/cli-builder>code/packages/typescript/state-machine",
+    "install-order BUILD code/packages/typescript/lexer>code/packages/typescript/state-machine",
+    "unbuilt-entry BUILD code/packages/typescript/code39",
+    "unbuilt-entry BUILD code/packages/typescript/directed-graph"
+  ]
+}

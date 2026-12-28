@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "consumer": "code/programs/typescript/energy-efficiency-multi-output-predictor",
+  "violations": [
+    "missing-install BUILD code/packages/typescript/matrix",
+    "missing-install BUILD code/packages/typescript/matrix-rust-napi",
+    "missing-install BUILD_windows code/packages/typescript/matrix",
+    "missing-install BUILD_windows code/packages/typescript/matrix-rust-napi"
+  ]
+}

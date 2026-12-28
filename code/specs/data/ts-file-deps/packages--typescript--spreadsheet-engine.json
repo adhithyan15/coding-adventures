@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "consumer": "code/packages/typescript/spreadsheet-engine",
+  "violations": [
+    "unbuilt-entry BUILD code/packages/typescript/directed-graph",
+    "unbuilt-entry BUILD_windows code/packages/typescript/directed-graph"
+  ]
+}

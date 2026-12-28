@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "consumer": "code/packages/typescript/sat-solver",
+  "violations": [
+    "late-install BUILD code/packages/typescript/fuzz",
+    "late-install BUILD_windows code/packages/typescript/fuzz",
+    "unbuilt-entry BUILD code/packages/typescript/fuzz",
+    "unbuilt-entry BUILD_windows code/packages/typescript/fuzz"
+  ]
+}

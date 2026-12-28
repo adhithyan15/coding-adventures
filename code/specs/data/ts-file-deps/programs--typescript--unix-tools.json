@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "consumer": "code/programs/typescript/unix-tools",
+  "violations": [
+    "unbuilt-entry BUILD code/packages/typescript/directed-graph"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "consumer": "code/programs/typescript/cryptography-visualizer",
+  "violations": [
+    "install-order BUILD code/packages/typescript/grammar-tools>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/lattice-ast-to-css>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/lattice-lexer>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/lattice-parser>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/lattice-transpiler>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/lexer>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/parser>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/vite-plugin-lattice>code/packages/typescript/test-bootstrap",
+    "unbuilt-entry BUILD code/packages/typescript/directed-graph"
+  ]
+}

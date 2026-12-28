@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "consumer": "code/packages/typescript/forme-plugin-installer-core",
+  "violations": [
+    "install-order BUILD code/packages/typescript/document-ast>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/forme-errors>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/forme-pipeline-config>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/forme-stage>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/forme-types>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/grammar-tools>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/lexer>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/parser>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/toml-lexer>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/toml-parser>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/document-ast>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/forme-errors>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/forme-pipeline-config>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/forme-stage>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/forme-types>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/grammar-tools>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/lexer>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/parser>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/toml-lexer>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/toml-parser>code/packages/typescript/test-bootstrap",
+    "unbuilt-entry BUILD code/packages/typescript/directed-graph",
+    "unbuilt-entry BUILD_windows code/packages/typescript/directed-graph"
+  ]
+}
