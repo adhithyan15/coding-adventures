@@ -540,6 +540,21 @@ for every match is quadratic in `N`. The VM therefore remembers failures
   holding any history-dependent opcode (`EqualText`), or too
   many instructions for a 32-bit program counter, runs with **no** memo and
   keeps the `P × (N + 1)²` bound under `max_iteration_steps`.
+- **Disabled setup.** A memo request of Off, with no existing memo, returns
+  before checking program eligibility. This avoids an unmetered whole-program
+  opcode walk for an explicitly disabled optimization, not a resource or
+  admission check. A freshly constructed VM has no memo; its workspace check,
+  fallible reservations and executor receipt still happen before memo setup.
+  An existing memo retains the old eligibility/reset path even for Off:
+  eligible programs clear it, while an ineligible program leaves it alone.
+  Every enabled rule retains the original gate and setup. No cached eligibility,
+  query early return, workspace/check removal, meter event, error ordering,
+  result admission or trace change belongs to this optimization.
+  Owned test counters and a forced-probe fault distinguish skipped setup from
+  the original walk, including both empty/existing state and eligible/history
+  programs. Result, every Usage field, executor entry, enabled memo behavior and
+  ordered budget failures remain subject to conformance tests. These counters
+  measure a private logical invocation, not CPU instructions or elapsed time.
 - **Scope.** This has tests and no proof (§12).
 
 **Workspace admission (modelled).** The bytes one search needs depend only on
