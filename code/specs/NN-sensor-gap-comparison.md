@@ -80,3 +80,43 @@ A caller's recomputed identity cannot substitute for a separately trusted
 pin. The successful result retains the admitted records and the matching
 pin record. No real pins, checkpoint restore, projected replay, inference,
 training, recipe generation or release work is included in this slice.
+
+## Verified development prefix projection
+
+`project_verified_development_prefix(rows, trusted_prefix)` accepts an
+exact tuple of 6,912 already projected `SensorRow` records. Reject any
+other length before inspecting any row. Verify the series, contiguous
+original steps, channel types and bounds, and the omission of T6 and RH_6
+before comparing the canonical digest to a separately trusted
+`DevelopmentPrefixIdentity`. This binds the supplied indoor rows, not the
+original CSV bytes or a source archive.
+
+The SHA-256 input starts with ASCII
+`sensor-gap-development-prefix-v1\0uci374-indoor-v1\0` including the two
+NUL bytes, followed by little-endian uint32 values 0, 5184, 5184 and 6912.
+For each row, append the little-endian uint32 step, nine temperature cells,
+then nine humidity cells. A cell is byte 00 for missing, or byte 01 followed
+by its little-endian IEEE-754 binary64 bytes. Temperature and humidity
+follow the existing task bounds of [-50, 60] °C and [0, 100] percent.
+Preserve original binary64 values, including signed zero. An appended
+suffix is never hashed or inspected.
+
+After verification, apply the existing task mask and baseline feature
+projection on the 18 scheduled train and validation gaps. Use the fixed
+assignments and the 36-step lookback purge. The anchor is the latest prior
+observed T4 within the allowed context, usually the preceding step. For
+the owned 84-step-start fixture with T4/RH_4 absent at 82 and 83, use step
+81. Reject unknown T4 labels and unavailable observed anchors for any
+of these windows. Return immutable, chronological, label-free projected
+windows and separately keyed T4 label records. Projection receives
+scrubbed targets. No model or simple-rule predictions are computed.
+
+The corresponding upstream source is Candanedo's (2017) UCI Appliances
+Energy Prediction dataset 374, DOI 10.24432/C5VC8G, CC BY 4.0. The
+accompanying article is Candanedo, Feldheim and Deramaix (2017), DOI
+10.1016/j.enbuild.2017.01.083. The indoor source profile excludes room-six
+channels, timestamps, weather, appliance and lights fields from model
+inputs. Source timezone stays UNKNOWN as documented by the indoor loader.
+Owned fixtures validate this boundary. External source loading,
+production pins, checkpoint replay, recipe generation and training are
+outside this increment.
