@@ -43,7 +43,7 @@ def test_authored_families_are_distinct_under_independent_geometry_oracle() -> N
 
 
 def test_geometry_lookup_rejects_unknown_family_and_label() -> None:
-    for family_id, digit in (("geometry-family-03", 0), ("geometry-family-00", 10)):
+    for family_id, digit in (("geometry-family-05", 0), ("geometry-family-00", 10)):
         try:
             family_centerlines(family_id, digit)
         except ValueError as error:
@@ -144,6 +144,7 @@ def test_families_03_and_04_have_complete_distinct_original_designs() -> None:
         for digit in range(10)
     }
     assert len(set(designs.values())) == 20
-    assert len({geometry_fingerprint(family_id) for family_id in family_ids}) == 2
+    all_train_ids = tuple(f"geometry-family-{index:02}" for index in range(5))
+    assert len({geometry_fingerprint(family_id) for family_id in all_train_ids}) == 5
     assert designs[("geometry-family-03", 0)][0][0] == (5, 4)
     assert designs[("geometry-family-04", 0)][0][0] == (12, 2)
