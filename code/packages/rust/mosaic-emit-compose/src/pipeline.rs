@@ -232,10 +232,8 @@ fn emit_component(
     // before anything else looks at it. A misspelt or copy-pasted
     // `layout Name` must never compile against this interface (#23592).
     if component.component != layout.component_name {
-        let (mosmodel, moslayout) = moslayout_compiler::echo_mismatched_names(
-            &component.component,
-            &layout.component_name,
-        );
+        let (mosmodel, moslayout) =
+            moslayout_compiler::echo_mismatched_names(&component.component, &layout.component_name);
         return Err(PipelineEmitError::ComponentNameMismatch {
             mosmodel,
             moslayout,

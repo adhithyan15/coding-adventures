@@ -1934,10 +1934,8 @@ fn emit_component(
 ) -> Result<PipelineEmitResult, PipelineEmitError> {
     // UI23 §6 rule L2: the names are checked before any other work.
     if interface.component != layout.component_name {
-        let (mosmodel, moslayout) = moslayout_compiler::echo_mismatched_names(
-            &interface.component,
-            &layout.component_name,
-        );
+        let (mosmodel, moslayout) =
+            moslayout_compiler::echo_mismatched_names(&interface.component, &layout.component_name);
         return Err(PipelineEmitError::ComponentNameMismatch {
             mosmodel,
             moslayout,
