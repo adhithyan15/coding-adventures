@@ -13198,6 +13198,8 @@ dependencies = [
  "grammar-tools",
  "lexer",
  "parser",
+ "regex",
+ "safex-vm",
  "serde_json",
 ]
 
