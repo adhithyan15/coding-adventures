@@ -492,6 +492,17 @@ ordinary controller tests without executing the selected interpreter. These
 checks cover revision consistency. Full source and input byte binding and
 post-plan equality for the installed controller are separate requirements.
 
+Before the inert-capable runtime probe, after the selected revision matches the
+profile, ordinary input preflight reads each of the three explicitly selected
+dataset/config/graph paths exactly once through the existing pinned bounded
+regular-file reader at its existing 4096-byte per-input limit. The controller
+derives each plan input's byte length and SHA-256 from that same returned byte
+string. This small preflight preserves the installed profile's existing input
+names, path ordering, argv flags and qualification behavior; it does not add
+source/context/plan binding or claim a complete installed-source snapshot. Its
+local controls use three opaque synthetic files, checking ordinary positive
+inputs, an equal-size bound and an over-limit refusal before the inert probe.
+
 The test controller must derive the runtime record from the selected executable.
 The controller host must be Linux; an unsupported host refuses before creating
 the probe process, while pure installed-plan preflight remains available. On a
