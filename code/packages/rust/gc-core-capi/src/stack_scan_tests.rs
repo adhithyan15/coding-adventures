@@ -467,13 +467,10 @@ fn incremental_step_finish_are_safe_with_no_phase() {
 #[test]
 fn spill_and_sp_reports_a_sane_stack_pointer() {
     let mut buf = [0usize; SPILL_SLOTS];
-    let sp = unsafe { spill_and_sp(buf.as_mut_ptr()) };
-    assert!(sp != 0);
-    let base = unsafe { stack_base() };
-    if base != 0 {
-        assert!(sp < base, "stack grows down: sp {sp:#x} < base {base:#x}");
-        assert!(base - sp < MAX_STACK_SCAN, "current frame is near the base");
-    }
+    // SAFETY: this call captures the current thread into a live spill buffer.
+    let sp = unsafe { spill_and_sp(&mut buf) };
+    let base = with_stack(&HostStackBounds, sp, |base| base).expect("current stack is readable");
+    assert!(sp < base, "stack grows down: sp {sp:#x} < base {base:#x}");
     core::hint::black_box(&buf);
 }
 

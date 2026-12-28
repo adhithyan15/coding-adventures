@@ -223,3 +223,29 @@ rule runs it yet: the test library's preload is not on the main branch.
 `Reader`, `Lister` and `TestRunResult` are hand-written mirrors of the planned
 VER38 Warrant host contracts `host-text-read`, `host-entry-list` and the result
 of `host-test-run`, to be replaced by generated interfaces.
+
+## Several test actions, and Warrant names
+
+A package may split its tests over several `ts-node-test` actions (unit,
+property, fuzz, bounds). Each is judged on its own coverage. A `*.test.ts` file
+on disk that no action runs is still `test-file-undeclared`.
+
+An action that declares a `.warrant` file is held to it (`warrant-names`):
+`unit` has one test `warrant example <name>` per `example` block, `property`
+one `warrant claim <name>` per `claim`, and no others, except a test whose
+declared name the owner file retires (`Action.RetiredTests`), so that a block is
+removed first and its test second (KILN22 section 5.1).
+
+It fails closed. A block opening must be indented, `example name:` or
+`claim name:`, with nothing but a `--` comment after the colon; any other line that starts with
+either word, in any case, fails, as does a block or test name used twice.
+Before any `--`, a line that is not a comment may hold only printable ASCII,
+spaces and tabs, so a header cannot be disguised. A file reports at most 50
+failures and then how many more. Only an action that
+declares the file may have a `warrant ...` test, and once the package has one,
+`unit` and `property` must declare it. The check compares
+names only; it cannot tell whether a test's body says what its block says.
+
+`CoversContract` answers the pilot gate's narrower question for one copy of a
+contract: does every block have its declared test? The gate asks it of base's
+copy and of the head's (KILN22 section 5.1).

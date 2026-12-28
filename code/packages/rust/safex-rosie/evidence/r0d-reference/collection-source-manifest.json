@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "source_checkpoint": "71bfa4ed551c7a99e9358f7fcd0edeb648a3a5f3",
+  "files": {
+    "collect_choice.py": "6677e0fc46eb46474e4aae52d699afa00f8b09eccf5fcc7fe29e05cc23b56867",
+    "host.py": "fa6cadef1b462fd3484332d487705d98f84303f40c0a133859ec0c8357ec481a",
+    "model.py": "fad45537ece8fb1377537cfedbb7f7d11601742cc502063e7e5c42f45c73a4fa",
+    "cases.py": "4c6926493a67dd2ee3b363d4748e5239c5c921f966dbfd49cf1f9eef158249f6",
+    "test_model.py": "fe9e7e013e36aef623ab1999261c01c370b0b4309de0523484690804824a7ed3",
+    "cases-manifest.json": "d2af24f576d7c27952816e33cea9148d8209841ea8064ef01e2af3b901dcb844",
+    "matcher.rs": "5f822bd9dced786de7b92a55af247d9fccf189262f2e30e4a331a6cd04975160",
+    "matcher-identity.json": "1bbd661daf49d718bf026e2a0aa5044ed86ed9217c78f4bfa40fa0c85fc48ff8",
+    "reference-identities.json": "dbcebf88a0cb90a41a92db92354f2e0d6ba7e27094c9986c4a032156fe8bea50"
+  },
+  "original_sources": {
+    "collect_v2.py": "76a218e36ef0d2ba88156c0686b9a8cce496b2090399c5d5d55705042fdac4c1",
+    "host.py": "fa6cadef1b462fd3484332d487705d98f84303f40c0a133859ec0c8357ec481a"
+  },
+  "scope": "Owned application collector; --run explicit. SHA-bound immutable authored inputs before either reference. Same strict V2 refusal/framing logic, copied bounded host, pinned existing native tools. No production repository edits, tools builds, new authority grants, benchmarks or datasets."
+}
