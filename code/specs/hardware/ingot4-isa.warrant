@@ -1,0 +1,471 @@
+warrant ingot4_isa v1 profile machine
+  -- Ingot-4: two machines and one claim between them (VER04y section 11, slice 7).
+  --
+  --   Ingot4Isa     one ISA instruction per step (PF46 sections 4 and 5; the model of
+  --                 ingot4-isa/src/step.rs, which the lock-step test compares it with)
+  --   Ingot4Uarch   one ROM byte per clock (PF46d sections 4 to 6): a fetch phase, an
+  --                 instruction latch, and the netlist's rotated return stack e0..e2
+  --
+  --   refines step: from every boundary state, one or two clocks of the second equal
+  --   one instruction of the first, under the wiring `uarch_abs`.
+  --
+  -- The claim is about these two machines only; it says nothing about any netlist.
+  -- W = 12. The helpers in the first section are called by both `step`s, so the label of
+  -- the claim says that their meaning rests on the lock-step test (tested), not on it.
+
+  model Pc = Bits<12>
+  model Nib = Bits<4>
+
+  -- the ISA state: 24 fields, 120 bits (12 + 4 + 1 + 16*4 + 3*12 + 2 + 1)
+  record IsaState(pc: Pc, acc: Nib, cy: Bool, r0: Nib, r1: Nib, r2: Nib, r3: Nib, r4: Nib, r5: Nib,
+            r6: Nib, r7: Nib, r8: Nib, r9: Nib, r10: Nib, r11: Nib, r12: Nib, r13: Nib,
+            r14: Nib, r15: Nib, stack0: Pc, stack1: Pc, stack2: Pc, sp: Bits<2>, halted: Bool)
+
+  -- one instruction sees: the first byte, the second byte (if any), the TEST pin
+  record IsaIn(b1: Bits<8>, b2: Bits<8>, test: Bool)
+
+  -- the micro-architecture: the ISA fields, the netlist's stack e0..e2, a fetch phase and
+  -- an instruction latch (129 bits)
+  record UState(pc: Pc, acc: Nib, cy: Bool, r0: Nib, r1: Nib, r2: Nib, r3: Nib, r4: Nib, r5: Nib,
+          r6: Nib, r7: Nib, r8: Nib, r9: Nib, r10: Nib, r11: Nib, r12: Nib, r13: Nib, r14: Nib,
+          r15: Nib, e0: Pc, e1: Pc, e2: Pc, sp: Bits<2>, halted: Bool, phase: Bool, ir: Bits<8>)
+  record UIn(rom: Bits<8>, test: Bool)
+  record UOut(rom_addr: Pc, cy: Bool, halted: Bool, phase: Bool)
+
+  -- ---------------------------------------------------------------- shared helpers --
+  -- Over plain fields, never over a state record, so both machines can call them.
+
+  model hi(b1: Bits<8>) -> Nib = extract<7,4>(b1)
+  model lo(b1: Bits<8>) -> Nib = extract<3,0>(b1)
+  model carry_bit(c: Bool) -> Bits<1> = if c then bits<1>(1) else bits<1>(0)
+
+  -- length(b1) = 2 for JCN (hi 1), JUN (hi 4), JMS (hi 5) and FIM Pp (hi 2, lo even), else 1
+  -- (PF46 4.2)
+  model two_byte(b1: Bits<8>) -> Bool = (
+    hi(b1) == bits<4>(1) or hi(b1) == bits<4>(4) or hi(b1) == bits<4>(5)
+    or (hi(b1) == bits<4>(2) and bit(b1, 0) == false))
+
+  -- R[n]: a 16-arm ladder (there are no arrays, VER04y decision 16)
+  model reg_read(r0: Nib, r1: Nib, r2: Nib, r3: Nib, r4: Nib, r5: Nib, r6: Nib, r7: Nib,
+                 r8: Nib, r9: Nib, r10: Nib, r11: Nib, r12: Nib, r13: Nib, r14: Nib, r15: Nib,
+                 n: Nib) -> Nib = (
+    if n == bits<4>(0) then r0
+    else if n == bits<4>(1) then r1
+    else if n == bits<4>(2) then r2
+    else if n == bits<4>(3) then r3
+    else if n == bits<4>(4) then r4
+    else if n == bits<4>(5) then r5
+    else if n == bits<4>(6) then r6
+    else if n == bits<4>(7) then r7
+    else if n == bits<4>(8) then r8
+    else if n == bits<4>(9) then r9
+    else if n == bits<4>(10) then r10
+    else if n == bits<4>(11) then r11
+    else if n == bits<4>(12) then r12
+    else if n == bits<4>(13) then r13
+    else if n == bits<4>(14) then r14
+    else r15)
+
+  -- {CY, ACC} <- ACC + Rn + CY. 15 + 15 + 1 = 31 < 32, so the 5-bit sum cannot wrap.
+  model add5(acc: Nib, rn: Nib, cy: Bool) -> Bits<5> = (
+    zext<5>(acc) + zext<5>(rn) + zext<5>(carry_bit(cy)))
+
+  -- {CY, ACC} <- ACC + ~Rn + ~CY; CY = 1 afterwards means "no borrow"
+  model sub5(acc: Nib, rn: Nib, cy: Bool) -> Bits<5> = (
+    zext<5>(acc) + zext<5>(bit_xor(rn, bits<4>(15))) + zext<5>(carry_bit(not cy)))
+
+  -- JCN c: OR of the selected tests (c2: ACC = 0, c1: CY, c0: TEST), inverted when c3
+  model jcn_any(c: Nib, acc: Nib, cy: Bool, test: Bool) -> Bool = (
+    (bit(c, 2) and acc == bits<4>(0)) or (bit(c, 1) and cy) or (bit(c, 0) and test))
+
+  model jcn_taken(c: Nib, acc: Nib, cy: Bool, test: Bool) -> Bool = (
+    if bit(c, 3) then not jcn_any(c, acc, cy, test) else jcn_any(c, acc, cy, test))
+
+  -- ----------------------------------------------------------------- the ISA machine --
+  -- One model per next-state field. A halted machine holds every field.
+
+  -- the return address BBL pops: `sp` is the next-write slot, and sp = 3 behaves as 2
+  model isa_top(s: IsaState) -> Pc = (
+    if s.sp == bits<2>(0) then s.stack2 else if s.sp == bits<2>(1) then s.stack0 else s.stack1)
+
+  model isa_pc(s: IsaState, e: IsaIn) -> Pc = (
+    if s.halted then s.pc
+    else if hi(e.b1) == bits<4>(1) and jcn_taken(lo(e.b1), s.acc, s.cy, e.test) then concat(extract<11,8>(s.pc + bits<12>(2)), e.b2)
+    else if hi(e.b1) == bits<4>(4) or hi(e.b1) == bits<4>(5) then concat(lo(e.b1), e.b2)
+    else if hi(e.b1) == bits<4>(12) then isa_top(s)
+    else if two_byte(e.b1) then s.pc + bits<12>(2)
+    else s.pc + bits<12>(1))
+
+  model isa_acc(s: IsaState, e: IsaIn) -> Nib = (
+    if s.halted then s.acc
+    else if hi(e.b1) == bits<4>(13) then lo(e.b1)
+    else if hi(e.b1) == bits<4>(10) then reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.b1))
+    else if hi(e.b1) == bits<4>(11) then reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.b1))
+    else if hi(e.b1) == bits<4>(8) then extract<3,0>(add5(s.acc, reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.b1)), s.cy))
+    else if hi(e.b1) == bits<4>(9) then extract<3,0>(sub5(s.acc, reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.b1)), s.cy))
+    else if hi(e.b1) == bits<4>(12) then lo(e.b1)
+    else if hi(e.b1) == bits<4>(15) and lo(e.b1) == bits<4>(2) then s.acc + bits<4>(1)
+    else if hi(e.b1) == bits<4>(15) and lo(e.b1) == bits<4>(0) then bits<4>(0)
+    else if hi(e.b1) == bits<4>(15) and lo(e.b1) == bits<4>(4) then bit_xor(s.acc, bits<4>(15))
+    else if hi(e.b1) == bits<4>(15) and lo(e.b1) == bits<4>(5) then concat(extract<2,0>(s.acc), carry_bit(s.cy))
+    else if hi(e.b1) == bits<4>(15) and lo(e.b1) == bits<4>(6) then concat(carry_bit(s.cy), extract<3,1>(s.acc))
+    else if hi(e.b1) == bits<4>(15) and lo(e.b1) == bits<4>(7) then zext<4>(carry_bit(s.cy))
+    else if hi(e.b1) == bits<4>(15) and lo(e.b1) == bits<4>(9) then bits<4>(9) + zext<4>(carry_bit(s.cy))
+    else s.acc)
+
+  model isa_cy(s: IsaState, e: IsaIn) -> Bool = (
+    if s.halted then s.cy
+    else if hi(e.b1) == bits<4>(8) then bit(add5(s.acc, reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.b1)), s.cy), 4)
+    else if hi(e.b1) == bits<4>(9) then bit(sub5(s.acc, reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.b1)), s.cy), 4)
+    else if hi(e.b1) == bits<4>(15) and lo(e.b1) == bits<4>(2) then s.acc == bits<4>(15)
+    else if hi(e.b1) == bits<4>(15) and lo(e.b1) == bits<4>(3) then not s.cy
+    else if hi(e.b1) == bits<4>(15) and lo(e.b1) == bits<4>(5) then bit(s.acc, 3)
+    else if hi(e.b1) == bits<4>(15) and lo(e.b1) == bits<4>(6) then bit(s.acc, 0)
+    else if hi(e.b1) == bits<4>(15) and lo(e.b1) == bits<4>(0) then false
+    else if hi(e.b1) == bits<4>(15) and lo(e.b1) == bits<4>(1) then false
+    else if hi(e.b1) == bits<4>(15) and lo(e.b1) == bits<4>(7) then false
+    else if hi(e.b1) == bits<4>(15) and lo(e.b1) == bits<4>(9) then false
+    else s.cy)
+
+  -- XCH Rn writes the old ACC to Rn; FIM Pp writes byte 2 to the register pair p
+  model isa_r0(s: IsaState, e: IsaIn) -> Nib = (
+    if s.halted then s.r0
+    else if hi(e.b1) == bits<4>(11) and lo(e.b1) == bits<4>(0) then s.acc
+    else if hi(e.b1) == bits<4>(2) and bit(e.b1, 0) == false and extract<3,1>(lo(e.b1)) == bits<3>(0) then hi(e.b2)
+    else s.r0)
+  model isa_r1(s: IsaState, e: IsaIn) -> Nib = (
+    if s.halted then s.r1
+    else if hi(e.b1) == bits<4>(11) and lo(e.b1) == bits<4>(1) then s.acc
+    else if hi(e.b1) == bits<4>(2) and bit(e.b1, 0) == false and extract<3,1>(lo(e.b1)) == bits<3>(0) then lo(e.b2)
+    else s.r1)
+  model isa_r2(s: IsaState, e: IsaIn) -> Nib = (
+    if s.halted then s.r2
+    else if hi(e.b1) == bits<4>(11) and lo(e.b1) == bits<4>(2) then s.acc
+    else if hi(e.b1) == bits<4>(2) and bit(e.b1, 0) == false and extract<3,1>(lo(e.b1)) == bits<3>(1) then hi(e.b2)
+    else s.r2)
+  model isa_r3(s: IsaState, e: IsaIn) -> Nib = (
+    if s.halted then s.r3
+    else if hi(e.b1) == bits<4>(11) and lo(e.b1) == bits<4>(3) then s.acc
+    else if hi(e.b1) == bits<4>(2) and bit(e.b1, 0) == false and extract<3,1>(lo(e.b1)) == bits<3>(1) then lo(e.b2)
+    else s.r3)
+  model isa_r4(s: IsaState, e: IsaIn) -> Nib = (
+    if s.halted then s.r4
+    else if hi(e.b1) == bits<4>(11) and lo(e.b1) == bits<4>(4) then s.acc
+    else if hi(e.b1) == bits<4>(2) and bit(e.b1, 0) == false and extract<3,1>(lo(e.b1)) == bits<3>(2) then hi(e.b2)
+    else s.r4)
+  model isa_r5(s: IsaState, e: IsaIn) -> Nib = (
+    if s.halted then s.r5
+    else if hi(e.b1) == bits<4>(11) and lo(e.b1) == bits<4>(5) then s.acc
+    else if hi(e.b1) == bits<4>(2) and bit(e.b1, 0) == false and extract<3,1>(lo(e.b1)) == bits<3>(2) then lo(e.b2)
+    else s.r5)
+  model isa_r6(s: IsaState, e: IsaIn) -> Nib = (
+    if s.halted then s.r6
+    else if hi(e.b1) == bits<4>(11) and lo(e.b1) == bits<4>(6) then s.acc
+    else if hi(e.b1) == bits<4>(2) and bit(e.b1, 0) == false and extract<3,1>(lo(e.b1)) == bits<3>(3) then hi(e.b2)
+    else s.r6)
+  model isa_r7(s: IsaState, e: IsaIn) -> Nib = (
+    if s.halted then s.r7
+    else if hi(e.b1) == bits<4>(11) and lo(e.b1) == bits<4>(7) then s.acc
+    else if hi(e.b1) == bits<4>(2) and bit(e.b1, 0) == false and extract<3,1>(lo(e.b1)) == bits<3>(3) then lo(e.b2)
+    else s.r7)
+  model isa_r8(s: IsaState, e: IsaIn) -> Nib = (
+    if s.halted then s.r8
+    else if hi(e.b1) == bits<4>(11) and lo(e.b1) == bits<4>(8) then s.acc
+    else if hi(e.b1) == bits<4>(2) and bit(e.b1, 0) == false and extract<3,1>(lo(e.b1)) == bits<3>(4) then hi(e.b2)
+    else s.r8)
+  model isa_r9(s: IsaState, e: IsaIn) -> Nib = (
+    if s.halted then s.r9
+    else if hi(e.b1) == bits<4>(11) and lo(e.b1) == bits<4>(9) then s.acc
+    else if hi(e.b1) == bits<4>(2) and bit(e.b1, 0) == false and extract<3,1>(lo(e.b1)) == bits<3>(4) then lo(e.b2)
+    else s.r9)
+  model isa_r10(s: IsaState, e: IsaIn) -> Nib = (
+    if s.halted then s.r10
+    else if hi(e.b1) == bits<4>(11) and lo(e.b1) == bits<4>(10) then s.acc
+    else if hi(e.b1) == bits<4>(2) and bit(e.b1, 0) == false and extract<3,1>(lo(e.b1)) == bits<3>(5) then hi(e.b2)
+    else s.r10)
+  model isa_r11(s: IsaState, e: IsaIn) -> Nib = (
+    if s.halted then s.r11
+    else if hi(e.b1) == bits<4>(11) and lo(e.b1) == bits<4>(11) then s.acc
+    else if hi(e.b1) == bits<4>(2) and bit(e.b1, 0) == false and extract<3,1>(lo(e.b1)) == bits<3>(5) then lo(e.b2)
+    else s.r11)
+  model isa_r12(s: IsaState, e: IsaIn) -> Nib = (
+    if s.halted then s.r12
+    else if hi(e.b1) == bits<4>(11) and lo(e.b1) == bits<4>(12) then s.acc
+    else if hi(e.b1) == bits<4>(2) and bit(e.b1, 0) == false and extract<3,1>(lo(e.b1)) == bits<3>(6) then hi(e.b2)
+    else s.r12)
+  model isa_r13(s: IsaState, e: IsaIn) -> Nib = (
+    if s.halted then s.r13
+    else if hi(e.b1) == bits<4>(11) and lo(e.b1) == bits<4>(13) then s.acc
+    else if hi(e.b1) == bits<4>(2) and bit(e.b1, 0) == false and extract<3,1>(lo(e.b1)) == bits<3>(6) then lo(e.b2)
+    else s.r13)
+  model isa_r14(s: IsaState, e: IsaIn) -> Nib = (
+    if s.halted then s.r14
+    else if hi(e.b1) == bits<4>(11) and lo(e.b1) == bits<4>(14) then s.acc
+    else if hi(e.b1) == bits<4>(2) and bit(e.b1, 0) == false and extract<3,1>(lo(e.b1)) == bits<3>(7) then hi(e.b2)
+    else s.r14)
+  model isa_r15(s: IsaState, e: IsaIn) -> Nib = (
+    if s.halted then s.r15
+    else if hi(e.b1) == bits<4>(11) and lo(e.b1) == bits<4>(15) then s.acc
+    else if hi(e.b1) == bits<4>(2) and bit(e.b1, 0) == false and extract<3,1>(lo(e.b1)) == bits<3>(7) then lo(e.b2)
+    else s.r15)
+
+  -- JMS writes the address after it into slot sp, then advances sp modulo 3
+  model isa_stack0(s: IsaState, e: IsaIn) -> Pc = (
+    if not s.halted and hi(e.b1) == bits<4>(5) and s.sp == bits<2>(0)
+    then s.pc + bits<12>(2)
+    else s.stack0)
+  model isa_stack1(s: IsaState, e: IsaIn) -> Pc = (
+    if not s.halted and hi(e.b1) == bits<4>(5) and s.sp == bits<2>(1)
+    then s.pc + bits<12>(2)
+    else s.stack1)
+  model isa_stack2(s: IsaState, e: IsaIn) -> Pc = (
+    if not s.halted and hi(e.b1) == bits<4>(5) and (s.sp == bits<2>(2) or s.sp == bits<2>(3))
+    then s.pc + bits<12>(2)
+    else s.stack2)
+
+  model isa_sp(s: IsaState, e: IsaIn) -> Bits<2> = (
+    if s.halted then s.sp
+    else if hi(e.b1) == bits<4>(5)
+      then (if s.sp == bits<2>(0) then bits<2>(1) else if s.sp == bits<2>(1) then bits<2>(2) else bits<2>(0))
+    else if hi(e.b1) == bits<4>(12)
+      then (if s.sp == bits<2>(0) then bits<2>(2) else s.sp - bits<2>(1))
+    else s.sp)
+
+  model isa_halted(s: IsaState, e: IsaIn) -> Bool = s.halted or e.b1 == bits<8>(1)
+
+  model isa_step(s: IsaState, e: IsaIn) -> IsaState = (
+    IsaState(isa_pc(s, e), isa_acc(s, e), isa_cy(s, e), isa_r0(s, e), isa_r1(s, e),
+             isa_r2(s, e), isa_r3(s, e), isa_r4(s, e), isa_r5(s, e), isa_r6(s, e), isa_r7(s, e),
+             isa_r8(s, e), isa_r9(s, e), isa_r10(s, e), isa_r11(s, e), isa_r12(s, e),
+             isa_r13(s, e), isa_r14(s, e), isa_r15(s, e), isa_stack0(s, e), isa_stack1(s, e),
+             isa_stack2(s, e), isa_sp(s, e), isa_halted(s, e)))
+
+  -- reset: every field 0 (PF46 section 5)
+  model isa_reset() -> IsaState = (
+    IsaState(bits<12>(0), bits<4>(0), false, bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0),
+             bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0),
+             bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<4>(0), bits<12>(0),
+             bits<12>(0), bits<12>(0), bits<2>(0), false))
+  model isa_init(s: IsaState) -> Bool = s == isa_reset()
+  -- the stack pointer is never 3 (VER18 12.3)
+  model isa_inv(s: IsaState) -> Bool = s.sp != bits<2>(3)
+
+  machine Ingot4Isa:
+    state IsaState
+    inputs IsaIn
+    init isa_init
+    step isa_step
+    inv isa_inv
+
+  -- ------------------------------------------------------ the micro-architecture machine --
+  -- PF46d section 4.1: one ROM byte per clock.
+  --
+  --   phase  instruction on rom   what the clock does
+  --     0    one byte             execute it; PC + 1
+  --     0    two bytes            IR <- rom; phase <- 1; PC + 1
+  --     1    (byte 2)             execute IR with rom as the operand; phase <- 0
+  --
+  -- A halted machine holds every field (PF46d section 5). The netlist keeps its stack
+  -- pointer on the top entry: a push increments it and then writes e[sp], a pop reads e[sp].
+
+  model cur(s: UState, e: UIn) -> Bits<8> = if s.phase then s.ir else e.rom
+  -- a clock that only fetches the first byte of a two-byte instruction
+  model fetch_only(s: UState, e: UIn) -> Bool = not s.phase and two_byte(e.rom)
+
+  model u_top(s: UState) -> Pc = (
+    if s.sp == bits<2>(0) then s.e0 else if s.sp == bits<2>(1) then s.e1 else s.e2)
+
+  model u_pc(s: UState, e: UIn) -> Pc = (
+    if s.halted then s.pc
+    else if s.phase and hi(s.ir) == bits<4>(1) and jcn_taken(lo(s.ir), s.acc, s.cy, e.test) then concat(extract<11,8>(s.pc + bits<12>(1)), e.rom)
+    else if s.phase and (hi(s.ir) == bits<4>(4) or hi(s.ir) == bits<4>(5)) then concat(lo(s.ir), e.rom)
+    else if not s.phase and hi(e.rom) == bits<4>(12) then u_top(s)
+    else s.pc + bits<12>(1))
+
+  model u_acc(s: UState, e: UIn) -> Nib = (
+    if s.halted or s.phase then s.acc
+    else if hi(e.rom) == bits<4>(13) then lo(e.rom)
+    else if hi(e.rom) == bits<4>(10) then reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.rom))
+    else if hi(e.rom) == bits<4>(11) then reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.rom))
+    else if hi(e.rom) == bits<4>(8) then extract<3,0>(add5(s.acc, reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.rom)), s.cy))
+    else if hi(e.rom) == bits<4>(9) then extract<3,0>(sub5(s.acc, reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.rom)), s.cy))
+    else if hi(e.rom) == bits<4>(12) then lo(e.rom)
+    else if hi(e.rom) == bits<4>(15) and lo(e.rom) == bits<4>(2) then s.acc + bits<4>(1)
+    else if hi(e.rom) == bits<4>(15) and lo(e.rom) == bits<4>(0) then bits<4>(0)
+    else if hi(e.rom) == bits<4>(15) and lo(e.rom) == bits<4>(4) then bit_xor(s.acc, bits<4>(15))
+    else if hi(e.rom) == bits<4>(15) and lo(e.rom) == bits<4>(5) then concat(extract<2,0>(s.acc), carry_bit(s.cy))
+    else if hi(e.rom) == bits<4>(15) and lo(e.rom) == bits<4>(6) then concat(carry_bit(s.cy), extract<3,1>(s.acc))
+    else if hi(e.rom) == bits<4>(15) and lo(e.rom) == bits<4>(7) then zext<4>(carry_bit(s.cy))
+    else if hi(e.rom) == bits<4>(15) and lo(e.rom) == bits<4>(9) then bits<4>(9) + zext<4>(carry_bit(s.cy))
+    else s.acc)
+
+  model u_cy(s: UState, e: UIn) -> Bool = (
+    if s.halted or s.phase then s.cy
+    else if hi(e.rom) == bits<4>(8) then bit(add5(s.acc, reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.rom)), s.cy), 4)
+    else if hi(e.rom) == bits<4>(9) then bit(sub5(s.acc, reg_read(s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9, s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, lo(e.rom)), s.cy), 4)
+    else if hi(e.rom) == bits<4>(15) and lo(e.rom) == bits<4>(2) then s.acc == bits<4>(15)
+    else if hi(e.rom) == bits<4>(15) and lo(e.rom) == bits<4>(3) then not s.cy
+    else if hi(e.rom) == bits<4>(15) and lo(e.rom) == bits<4>(5) then bit(s.acc, 3)
+    else if hi(e.rom) == bits<4>(15) and lo(e.rom) == bits<4>(6) then bit(s.acc, 0)
+    else if hi(e.rom) == bits<4>(15) and lo(e.rom) == bits<4>(0) then false
+    else if hi(e.rom) == bits<4>(15) and lo(e.rom) == bits<4>(1) then false
+    else if hi(e.rom) == bits<4>(15) and lo(e.rom) == bits<4>(7) then false
+    else if hi(e.rom) == bits<4>(15) and lo(e.rom) == bits<4>(9) then false
+    else s.cy)
+
+  model u_r0(s: UState, e: UIn) -> Nib = (
+    if s.halted then s.r0
+    else if not s.phase and hi(e.rom) == bits<4>(11) and lo(e.rom) == bits<4>(0) then s.acc
+    else if s.phase and hi(s.ir) == bits<4>(2) and bit(s.ir, 0) == false and extract<3,1>(lo(s.ir)) == bits<3>(0) then hi(e.rom)
+    else s.r0)
+  model u_r1(s: UState, e: UIn) -> Nib = (
+    if s.halted then s.r1
+    else if not s.phase and hi(e.rom) == bits<4>(11) and lo(e.rom) == bits<4>(1) then s.acc
+    else if s.phase and hi(s.ir) == bits<4>(2) and bit(s.ir, 0) == false and extract<3,1>(lo(s.ir)) == bits<3>(0) then lo(e.rom)
+    else s.r1)
+  model u_r2(s: UState, e: UIn) -> Nib = (
+    if s.halted then s.r2
+    else if not s.phase and hi(e.rom) == bits<4>(11) and lo(e.rom) == bits<4>(2) then s.acc
+    else if s.phase and hi(s.ir) == bits<4>(2) and bit(s.ir, 0) == false and extract<3,1>(lo(s.ir)) == bits<3>(1) then hi(e.rom)
+    else s.r2)
+  model u_r3(s: UState, e: UIn) -> Nib = (
+    if s.halted then s.r3
+    else if not s.phase and hi(e.rom) == bits<4>(11) and lo(e.rom) == bits<4>(3) then s.acc
+    else if s.phase and hi(s.ir) == bits<4>(2) and bit(s.ir, 0) == false and extract<3,1>(lo(s.ir)) == bits<3>(1) then lo(e.rom)
+    else s.r3)
+  model u_r4(s: UState, e: UIn) -> Nib = (
+    if s.halted then s.r4
+    else if not s.phase and hi(e.rom) == bits<4>(11) and lo(e.rom) == bits<4>(4) then s.acc
+    else if s.phase and hi(s.ir) == bits<4>(2) and bit(s.ir, 0) == false and extract<3,1>(lo(s.ir)) == bits<3>(2) then hi(e.rom)
+    else s.r4)
+  model u_r5(s: UState, e: UIn) -> Nib = (
+    if s.halted then s.r5
+    else if not s.phase and hi(e.rom) == bits<4>(11) and lo(e.rom) == bits<4>(5) then s.acc
+    else if s.phase and hi(s.ir) == bits<4>(2) and bit(s.ir, 0) == false and extract<3,1>(lo(s.ir)) == bits<3>(2) then lo(e.rom)
+    else s.r5)
+  model u_r6(s: UState, e: UIn) -> Nib = (
+    if s.halted then s.r6
+    else if not s.phase and hi(e.rom) == bits<4>(11) and lo(e.rom) == bits<4>(6) then s.acc
+    else if s.phase and hi(s.ir) == bits<4>(2) and bit(s.ir, 0) == false and extract<3,1>(lo(s.ir)) == bits<3>(3) then hi(e.rom)
+    else s.r6)
+  model u_r7(s: UState, e: UIn) -> Nib = (
+    if s.halted then s.r7
+    else if not s.phase and hi(e.rom) == bits<4>(11) and lo(e.rom) == bits<4>(7) then s.acc
+    else if s.phase and hi(s.ir) == bits<4>(2) and bit(s.ir, 0) == false and extract<3,1>(lo(s.ir)) == bits<3>(3) then lo(e.rom)
+    else s.r7)
+  model u_r8(s: UState, e: UIn) -> Nib = (
+    if s.halted then s.r8
+    else if not s.phase and hi(e.rom) == bits<4>(11) and lo(e.rom) == bits<4>(8) then s.acc
+    else if s.phase and hi(s.ir) == bits<4>(2) and bit(s.ir, 0) == false and extract<3,1>(lo(s.ir)) == bits<3>(4) then hi(e.rom)
+    else s.r8)
+  model u_r9(s: UState, e: UIn) -> Nib = (
+    if s.halted then s.r9
+    else if not s.phase and hi(e.rom) == bits<4>(11) and lo(e.rom) == bits<4>(9) then s.acc
+    else if s.phase and hi(s.ir) == bits<4>(2) and bit(s.ir, 0) == false and extract<3,1>(lo(s.ir)) == bits<3>(4) then lo(e.rom)
+    else s.r9)
+  model u_r10(s: UState, e: UIn) -> Nib = (
+    if s.halted then s.r10
+    else if not s.phase and hi(e.rom) == bits<4>(11) and lo(e.rom) == bits<4>(10) then s.acc
+    else if s.phase and hi(s.ir) == bits<4>(2) and bit(s.ir, 0) == false and extract<3,1>(lo(s.ir)) == bits<3>(5) then hi(e.rom)
+    else s.r10)
+  model u_r11(s: UState, e: UIn) -> Nib = (
+    if s.halted then s.r11
+    else if not s.phase and hi(e.rom) == bits<4>(11) and lo(e.rom) == bits<4>(11) then s.acc
+    else if s.phase and hi(s.ir) == bits<4>(2) and bit(s.ir, 0) == false and extract<3,1>(lo(s.ir)) == bits<3>(5) then lo(e.rom)
+    else s.r11)
+  model u_r12(s: UState, e: UIn) -> Nib = (
+    if s.halted then s.r12
+    else if not s.phase and hi(e.rom) == bits<4>(11) and lo(e.rom) == bits<4>(12) then s.acc
+    else if s.phase and hi(s.ir) == bits<4>(2) and bit(s.ir, 0) == false and extract<3,1>(lo(s.ir)) == bits<3>(6) then hi(e.rom)
+    else s.r12)
+  model u_r13(s: UState, e: UIn) -> Nib = (
+    if s.halted then s.r13
+    else if not s.phase and hi(e.rom) == bits<4>(11) and lo(e.rom) == bits<4>(13) then s.acc
+    else if s.phase and hi(s.ir) == bits<4>(2) and bit(s.ir, 0) == false and extract<3,1>(lo(s.ir)) == bits<3>(6) then lo(e.rom)
+    else s.r13)
+  model u_r14(s: UState, e: UIn) -> Nib = (
+    if s.halted then s.r14
+    else if not s.phase and hi(e.rom) == bits<4>(11) and lo(e.rom) == bits<4>(14) then s.acc
+    else if s.phase and hi(s.ir) == bits<4>(2) and bit(s.ir, 0) == false and extract<3,1>(lo(s.ir)) == bits<3>(7) then hi(e.rom)
+    else s.r14)
+  model u_r15(s: UState, e: UIn) -> Nib = (
+    if s.halted then s.r15
+    else if not s.phase and hi(e.rom) == bits<4>(11) and lo(e.rom) == bits<4>(15) then s.acc
+    else if s.phase and hi(s.ir) == bits<4>(2) and bit(s.ir, 0) == false and extract<3,1>(lo(s.ir)) == bits<3>(7) then lo(e.rom)
+    else s.r15)
+
+  -- e[sp + 1 mod 3] <- the address after the JMS (PC has already passed its first byte)
+  model u_e0(s: UState, e: UIn) -> Pc = (
+    if not s.halted and s.phase and hi(s.ir) == bits<4>(5) and (s.sp == bits<2>(2) or s.sp == bits<2>(3))
+    then s.pc + bits<12>(1)
+    else s.e0)
+  model u_e1(s: UState, e: UIn) -> Pc = (
+    if not s.halted and s.phase and hi(s.ir) == bits<4>(5) and s.sp == bits<2>(0)
+    then s.pc + bits<12>(1)
+    else s.e1)
+  model u_e2(s: UState, e: UIn) -> Pc = (
+    if not s.halted and s.phase and hi(s.ir) == bits<4>(5) and s.sp == bits<2>(1)
+    then s.pc + bits<12>(1)
+    else s.e2)
+
+  model u_sp(s: UState, e: UIn) -> Bits<2> = (
+    if s.halted then s.sp
+    else if s.phase and hi(s.ir) == bits<4>(5)
+      then (if s.sp == bits<2>(0) then bits<2>(1) else if s.sp == bits<2>(1) then bits<2>(2) else bits<2>(0))
+    else if not s.phase and hi(e.rom) == bits<4>(12)
+      then (if s.sp == bits<2>(0) then bits<2>(2) else s.sp - bits<2>(1))
+    else s.sp)
+
+  model u_halted(s: UState, e: UIn) -> Bool = s.halted or (not s.phase and e.rom == bits<8>(1))
+  model u_phase(s: UState, e: UIn) -> Bool = if s.halted then s.phase else fetch_only(s, e)
+  model u_ir(s: UState, e: UIn) -> Bits<8> = if not s.halted and fetch_only(s, e) then e.rom else s.ir
+
+  model u_step(s: UState, e: UIn) -> UState = (
+    UState(u_pc(s, e), u_acc(s, e), u_cy(s, e), u_r0(s, e), u_r1(s, e), u_r2(s, e), u_r3(s, e),
+           u_r4(s, e), u_r5(s, e), u_r6(s, e), u_r7(s, e), u_r8(s, e), u_r9(s, e), u_r10(s, e),
+           u_r11(s, e), u_r12(s, e), u_r13(s, e), u_r14(s, e), u_r15(s, e), u_e0(s, e),
+           u_e1(s, e), u_e2(s, e), u_sp(s, e), u_halted(s, e), u_phase(s, e), u_ir(s, e)))
+
+  -- ------------------------------------------------------------------------ the claim --
+  -- abs is wiring. ISA slot k is netlist slot (k + 1) mod 3, so stack0 = e1, stack1 = e2,
+  -- stack2 = e0. `phase` and `ir` are read by no ISA field: they are `control`.
+  model uarch_abs(s: UState) -> IsaState = (
+    IsaState(s.pc, s.acc, s.cy, s.r0, s.r1, s.r2, s.r3, s.r4, s.r5, s.r6, s.r7, s.r8, s.r9,
+             s.r10, s.r11, s.r12, s.r13, s.r14, s.r15, s.e1, s.e2, s.e0, s.sp, s.halted))
+
+  model uarch_init(s: UState) -> Bool = uarch_abs(s) == isa_reset() and not s.phase
+  model uarch_out(s: UState) -> UOut = UOut(s.pc, s.cy, s.halted, s.phase)
+
+  machine Ingot4Uarch:
+    state UState
+    inputs UIn
+    init uarch_init
+    step u_step
+    out uarch_out
+
+  model at_boundary(s: UState) -> Bool = not s.phase
+  model ptr_not_three(s: UState) -> Bool = s.sp != bits<2>(3)
+
+  -- one clock when halted or the byte is a one-byte instruction, else two
+  model done1(a: IsaState, i1: UIn) -> Bool = a.halted or not two_byte(i1.rom)
+  model done2(a: IsaState, i1: UIn, i2: UIn) -> Bool = true
+  model ext1(i1: UIn) -> IsaIn = IsaIn(i1.rom, bits<8>(0), i1.test)
+  model ext2(i1: UIn, i2: UIn) -> IsaIn = IsaIn(i1.rom, i2.rom, i2.test)
+  model obs1(a: IsaState) -> UOut = UOut(a.pc, a.cy, a.halted, false)
+  model obs2(a: IsaState, i1: UIn) -> UOut = UOut(a.pc + bits<12>(1), a.cy, a.halted, true)
+
+  refines step:
+    impl     Ingot4Uarch
+    spec     Ingot4Isa
+    abs      uarch_abs
+    inv      ptr_not_three
+    steps    2
+    boundary at_boundary
+    control  phase
+    control  ir
+    ext 1 ext1
+    ext 2 ext2
+    done 1 done1
+    done 2 done2
+    obs 1 obs1
+    obs 2 obs2
