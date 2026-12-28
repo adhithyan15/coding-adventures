@@ -1,0 +1,32 @@
+safex 1
+
+# Numbers as JSON writes them: RFC 8259 section 6,
+# https://www.rfc-editor.org/rfc/rfc8259#section-6
+#
+#     number = [ "-" ] int [ frac ] [ exp ]
+#     int    = "0" / ( digit1-9 *DIGIT )
+#     frac   = "." 1*DIGIT
+#     exp    = ( "e" / "E" ) [ "-" / "+" ] 1*DIGIT
+#
+# The smaller snippets are parts of that grammar. No leading "+", no leading
+# zeros, no ".5" or "1.", no "NaN" or "Infinity", no digit separators, no
+# other bases. There is no range or precision limit: these are forms, not
+# values that fit a type.
+
+snippet unsigned_integer:
+    either:
+        "0"
+    or:
+        from "1" to "9", any number of digit
+
+snippet integer:
+    optional "-"
+    unsigned_integer
+
+snippet decimal_number:
+    integer, ".", at least 1 of digit
+
+snippet json_number:
+    integer
+    optional (".", at least 1 of digit)
+    optional (one of "e", "E", optional one of "+", "-", at least 1 of digit)

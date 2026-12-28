@@ -11,12 +11,14 @@ import sys
 from pathlib import Path
 
 from .lifecycle import (
+    DEFAULT_VM_OPERATIONS,
     MAX_BUNDLE,
     MAX_CHECKPOINT,
     MAX_INPUT,
     ContractError,
     RunInputs,
     TrainingRun,
+    VmOperations,
     infer,
 )
 
@@ -377,7 +379,7 @@ def _training_paths(args: argparse.Namespace) -> tuple[Path, Path, Path]:
     return Path(selected[0]), Path(selected[1]), Path(selected[2])
 
 
-def _train(args: argparse.Namespace) -> None:
+def _train(args: argparse.Namespace, vm_operations: VmOperations = DEFAULT_VM_OPERATIONS) -> None:
     dataset_path, config_path, graph_path = _training_paths(args)
     _require_atomic_publisher()
     dataset = _read_bounded(dataset_path, MAX_INPUT)
@@ -398,6 +400,7 @@ def _train(args: argparse.Namespace) -> None:
             context_raw=context,
         ),
         checkpoint_raw=checkpoint,
+        vm_operations=vm_operations,
     )
     destination = _create_run_directory(args.run_root, run.context["run_id"])
     if args.mode == "train":
@@ -418,7 +421,7 @@ def _train(args: argparse.Namespace) -> None:
     _report(f"NN59 {args.mode} output: {destination}", success=True)
 
 
-def _infer(args: argparse.Namespace) -> None:
+def _infer(args: argparse.Namespace, vm_operations: VmOperations = DEFAULT_VM_OPERATIONS) -> None:
     _require_atomic_publisher()
     bundle_root: Path = args.bundle_root
     scope = _ReadScope(bundle_root, dict.fromkeys(("graph.json", "vm-state.json", "inventory.json"), MAX_INPUT))
@@ -442,7 +445,7 @@ def _infer(args: argparse.Namespace) -> None:
                 os.close(output_directory_fd)
             raise
     try:
-        output = infer(bundle, input_raw, args.expected_inventory_sha256)
+        output = infer(bundle, input_raw, args.expected_inventory_sha256, vm_operations=vm_operations)
     except BaseException:
         os.close(output_directory_fd)
         raise
@@ -463,7 +466,7 @@ def _infer(args: argparse.Namespace) -> None:
     _report(f"NN59 infer output: {args.output_root / 'inference-output.json'}", success=True)
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, vm_operations: VmOperations = DEFAULT_VM_OPERATIONS) -> int:
     parser = argparse.ArgumentParser(prog="scalar-affine-vm-experiment")
     subparsers = parser.add_subparsers(dest="mode", required=True)
     train = subparsers.add_parser("train")
@@ -487,11 +490,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.mode in {"train", "resume"}:
             if args.mode == "train" and args.checkpoint_at is not None and not 1 <= args.checkpoint_at < 400:
                 raise ContractError("checkpoint cursor must be in [1, 399]")
-            _train(args)
+            _train(args, vm_operations)
         else:
             if re.fullmatch(r"[0-9a-f]{64}", args.expected_inventory_sha256) is None:
                 raise ContractError("invalid expected inventory digest")
-            _infer(args)
+            _infer(args, vm_operations)
     except (ContractError, OSError, ValueError) as exc:
         parser.exit(1, f"NN59 error: {exc}\n")
     return 0

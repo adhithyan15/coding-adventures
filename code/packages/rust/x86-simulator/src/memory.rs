@@ -12,6 +12,8 @@
 //!
 //! x86 is little-endian, matching the host byte order we read/write with.
 
+use std::collections::BTreeMap;
+
 use crate::trap::Trap;
 
 /// A flat byte-addressable memory.
@@ -22,6 +24,7 @@ pub struct Memory {
     heap_next: u64,
     heap_end: u64,
     wrapping: bool,
+    byte_buffers: BTreeMap<u64, u64>,
 }
 
 impl Memory {
@@ -32,6 +35,7 @@ impl Memory {
             heap_next: heap_base,
             heap_end,
             wrapping: false,
+            byte_buffers: BTreeMap::new(),
         }
     }
 
@@ -42,6 +46,7 @@ impl Memory {
             heap_next: 0,
             heap_end: 0,
             wrapping: true,
+            byte_buffers: BTreeMap::new(),
         }
     }
 
@@ -119,6 +124,44 @@ impl Memory {
         Ok(())
     }
 
+    /// Allocate a tracked byte buffer, distinct even when its length is zero.
+    pub(crate) fn alloc_byte_buffer(&mut self, len: i64) -> Result<u64, Trap> {
+        let len = u64::try_from(len).map_err(|_| Trap::LanguageTrap("Trap.Bounds"))?;
+        let base = self.alloc(len.max(1))?;
+        self.byte_buffers.insert(base, len);
+        Ok(base)
+    }
+
+    /// Resolve a byte-buffer index independently of the flat address space.
+    pub(crate) fn byte_buffer_address(&self, base: u64, index: u64) -> Result<u64, Trap> {
+        if base == 0 {
+            return Err(Trap::LanguageTrap("Trap.Null"));
+        }
+        let len = self.byte_buffers.get(&base).ok_or(Trap::LanguageTrap("Trap.Type"))?;
+        if index >= *len {
+            return Err(Trap::LanguageTrap("Trap.Bounds"));
+        }
+        // The bump allocator checked base + len on allocation.
+        Ok(base + index)
+    }
+
+    /// Allocate the full array before writing its header to simulated memory.
+    pub fn alloc_array(&mut self, count: i64, width: i64) -> Result<u64, Trap> {
+        if count < 0 {
+            return Err(Trap::LanguageTrap("Trap.Bounds"));
+        }
+        if !matches!(width, 1 | 2 | 4 | 8) {
+            return Err(Trap::LanguageTrap("Trap.Type"));
+        }
+        let bytes = count
+            .checked_mul(width)
+            .and_then(|payload| payload.checked_add(8))
+            .ok_or(Trap::MemoryFault(self.heap_next))?;
+        let base = self.alloc(bytes as u64)?;
+        self.store(base, 8, count as u64)?;
+        Ok(base)
+    }
+
     /// The bump-allocator behind `__twig_alloc_bytes(n)` — reserve `n` zeroed
     /// bytes (memory is zero-initialised) and return the base pointer, or a fault
     /// when the heap window is exhausted. 8-byte aligned so array headers/elements
@@ -151,6 +194,20 @@ mod tests {
     fn out_of_range_faults() {
         let m = Memory::new(16, 0, 0);
         assert!(matches!(m.load(12, 8), Err(Trap::MemoryFault(_))));
+    }
+
+    #[test]
+    fn byte_buffers_enforce_allocation_bounds_and_kind() {
+        let mut mem = Memory::new(128, 32, 96);
+        let raw = mem.alloc(3).unwrap();
+        let empty = mem.alloc_byte_buffer(0).unwrap();
+        let bytes = mem.alloc_byte_buffer(3).unwrap();
+        assert_eq!(mem.byte_buffer_address(bytes, 2), Ok(bytes + 2));
+        assert_eq!(mem.byte_buffer_address(bytes, 3), Err(Trap::LanguageTrap("Trap.Bounds")));
+        assert_eq!(mem.byte_buffer_address(bytes, u64::MAX), Err(Trap::LanguageTrap("Trap.Bounds")));
+        assert_eq!(mem.byte_buffer_address(empty, 0), Err(Trap::LanguageTrap("Trap.Bounds")));
+        assert_eq!(mem.byte_buffer_address(raw, 0), Err(Trap::LanguageTrap("Trap.Type")));
+        assert_eq!(mem.byte_buffer_address(0, 0), Err(Trap::LanguageTrap("Trap.Null")));
     }
 
     #[test]
