@@ -19,6 +19,7 @@ use paint_instructions::{
     ImageSrc, PaintBase, PaintClip, PaintImage, PaintInstruction, PaintRect, PaintScene, PaintText,
     TextAlign,
 };
+use std::collections::HashMap;
 use text_interfaces::{FontMetrics, FontResolver, TextShaper};
 
 pub const VERSION: &str = "0.6.0";
@@ -716,7 +717,9 @@ fn extract_interactive_regions(root: &PositionedNode) -> InteractiveRegions {
     let mut disclosures = Vec::new();
     let mut focus_regions = Vec::new();
     let mut top_layers = Vec::new();
-    let mut control_targets = Vec::new();
+    // The first control region with each id, for the labels that name one. A
+    // map, because every control and every label asks.
+    let mut control_targets: HashMap<String, ControlRegion> = HashMap::new();
     let mut labels = Vec::new();
     let mut stack = vec![(
         root,
@@ -994,12 +997,9 @@ fn extract_interactive_regions(root: &PositionedNode) -> InteractiveRegions {
                     clips: inherited_clips.clone(),
                 };
                 if let Some(id) = node.id.as_deref() {
-                    if !control_targets
-                        .iter()
-                        .any(|(candidate, _): &(String, ControlRegion)| candidate == id)
-                    {
-                        control_targets.push((id.to_string(), region.clone()));
-                    }
+                    control_targets
+                        .entry(id.to_string())
+                        .or_insert_with(|| region.clone());
                 }
                 controls.push(region);
             }
@@ -1078,10 +1078,7 @@ fn extract_interactive_regions(root: &PositionedNode) -> InteractiveRegions {
         .into_iter()
         .filter_map(|label| {
             let target = match label.target {
-                LabelTarget::Explicit(id) => control_targets
-                    .iter()
-                    .find(|(candidate, _)| candidate == &id)
-                    .map(|(_, region)| region.clone()),
+                LabelTarget::Explicit(id) => control_targets.get(&id).cloned(),
                 LabelTarget::Implicit(region) => Some(region),
             }?;
             Some(ControlRegion {
