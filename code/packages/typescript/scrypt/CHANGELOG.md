@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+### Security
+
+- **Security:** the lockfile drops stale metadata for the linked `../pbkdf2`
+  tree, which still listed a `vite` affected by GHSA-p4f5-76q4-ffq7
+  (critical: remote code execution through a dev server exposed to the
+  network). Nothing this package installs changes, and `package.json` is
+  unchanged.
+
 ### Changed
 
 - Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to

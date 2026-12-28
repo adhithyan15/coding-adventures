@@ -188,7 +188,9 @@ state is still Running stopped for good. The rule is:
 
 The process-id condition separates this from the other writer of `Restarting`,
 `start_instance`, which records it with *no* process while a relaunch is in
-flight; an exit seen then is an ordinary exit and obeys the policy.
+flight; an exit seen then is an ordinary exit and obeys the policy. A stop need
+not finish within the tick that asked for it: a tick that sees the host still
+`Stopping` keeps `Restarting`, rather than overwriting it with `Stopping`.
 
 The relaunch is an ordinary restart: it passes through `start_instance`, so the
 restart-window, lifetime counter and quarantine of R2 apply unchanged. The
@@ -198,6 +200,115 @@ relaunch at a time and is quarantined when it runs out, exactly as a crash loop
 is. Operator intent is unaffected: a host whose desired state is Stopped is
 drained, never relaunched, whatever its status. Under `never` a stale host is
 drained to `Stopping` and is not relaunched, as before.
+
+**R2c — a failure that does not stop the daemon is still reported, and a
+repeating one is slowed down.** R2 and R2a turn one host's failure into data so
+that it cannot stop the walk. Data that nobody reads is silence: a host whose
+`inspect` or `stop` fails was retried every tick for ever, and a partial storage
+outage failed every host with no signal at all. So:
+
+- **Reporting.** The scheduler reads every report it produces and emits events
+  to an observer that is injected at construction; the daemon's sink writes one
+  line per event to standard error. An event carries the host name, a failure
+  class (`inspect`, `start`, `stop`, `future-observation`, `registry`,
+  `corrupt-record`) and a diagnostic of at most `MAX_DIAGNOSTIC_BYTES` with no
+  control characters, line or paragraph separators (U+2028, U+2029) or
+  bidirectional controls (U+202A to U+202E, U+2066 to U+2069). Record bytes and
+  unusable keys are never included. The write is synchronous on the scheduler
+  thread: a standard error that is not drained stalls supervision until it is.
+  An operator's own `reconcile_once` returns its report to the operator and is
+  not fed to the observer.
+- **Deduplication.** A host is reported when it starts failing, when its failure
+  class changes, and when it recovers. Every 720 scheduled ticks (one hour at
+  5 s) each host still failing is reported again with the number of failed
+  attempts. In one such window a host gets at most 6 transition events, except
+  that the first failure of each class in a window is always reported, so that
+  cheap fail-and-recover pairs cannot silence a different failure. Further
+  transitions are counted, and the summary carries the count and names their
+  classes, so a host that flaps cannot flood the log. Unreadable records have
+  no name, so they are reported when the set of their diagnostics changes, when
+  it becomes empty, and by count in the periodic summary.
+- **Whole-store failure.** A tick is *failing* when no host succeeded, at least
+  two hosts or records are failing or backed off, and at least one of them was
+  attempted. After 3 consecutive failing ticks one `storage unhealthy` event
+  replaces the per-host ones (which are held back from the first failing tick).
+  It carries the number failing and one sample class and diagnostic (the cause
+  may be the process authority rather than storage, and the class says which).
+  It ends with `storage recovered` after 3 consecutive ticks on which some host
+  succeeded; hosts still failing are then reported individually. If fewer than
+  two hosts or records remain failing or backed off with none succeeding
+  (hosts were removed), it ends at once with `storage signal cleared`, which
+  claims no recovery. A tick on which all of two or more were backed off is no
+  evidence either way. Storage changes have their own budget of 6 per window,
+  and the summary reports the number withheld.
+- **A tick that fails as a whole** is reported before the daemon stops, as it
+  already did: as `storage unhealthy` when the failure is internal (the
+  registry cannot be listed), and as a regressed monotonic clock, not storage,
+  when it is that.
+- **Backoff.** After 3 consecutive failures the scheduled tick skips that host
+  for 1, 2, 4, ... scheduled ticks, up to 60. A skipped host is not inspected,
+  started or stopped, and is listed in the report as backed off, so it is not
+  mistaken for recovered or removed. A success resets it. Backoff counts
+  scheduled ticks, not wall time.
+- **What backoff never delays.** (1) A host whose desired state is `Stopped`:
+  a stop the operator asked for is attempted every tick. (2) A quarantined
+  host: its stop is containment. (3) A `start` failure: starts are already
+  charged to the R2 ledger, and spacing them out would keep R2 from ever
+  tripping. (4) A `stop` failure: the stale-heartbeat stop (R2b) and the
+  package-mismatch stop are containment too. (5) Anything after an operator
+  action: registering, reloading, deregistering, changing desired state (even
+  to the current value) or wiring a pipeline forgets that host's history, a
+  changed registration does the same, and an operator's `reconcile_once`
+  forgets all history and attempts every host.
+- **Residual risk.** A backed-off host is not inspected, and `inspect` is what
+  reaps an exited process and kills one whose request pump has faulted. Both
+  can therefore be delayed until the next attempt: up to 60 x
+  `health_check_interval` (five minutes only at the 5 s interval). And an
+  unhealthy state whose successes never run 3 ticks in a row (every other host
+  broken and the last one alternating) stays in force, with per-host events
+  held, until that changes.
+
+**R2d — an operator can repair a corrupt record, and nothing else can be harmed
+by the repair.** R2a keeps a corrupt record from stopping the daemon and R2c
+reports it, but every ordinary operation on a record has to decode it first:
+`register` (which reads the existing record on conflict), `set_desired_state`,
+`reload` and `deregister` all fail on it, and the strict listing failed
+altogether. So:
+
+- **Seeing it.** `list_hosts` (`agents` on the command line) lists every record.
+  A corrupt one appears as `host_name` (null when its key is unusable),
+  `corrupt: true`, the same bounded and sanitised diagnostic as R2c, and the
+  record's storage `revision`. Never its bytes or an unusable key.
+- **Two explicit repairs.** `deregister_corrupt_host(name, revision)` removes
+  the record (`deregister HOST --corrupt-revision REV`).
+  `replace_corrupt_host(registration, desired_state, revision)` overwrites it
+  (`register ... --replace-corrupt REV`). Each is authorized as its own
+  operation. `register` and `deregister` without a revision are unchanged and
+  still refuse a corrupt record.
+- **Why replace is explicit.** A `register` that silently overwrote whatever it
+  could not decode would discard a record on the strength of this binary's
+  inability to read it, which includes a record written by a newer version
+  before a downgrade. Naming the revision is the operator saying which bytes
+  they looked at and mean to discard.
+- **Fail closed.** The record is read first. If it is missing the repair is
+  `not found`; if its revision differs from the one named, or it decodes, the
+  repair is refused with `conflict` before anything is stopped or written. The
+  delete or write then carries the revision, so a writer that gets in between
+  wins. A valid record can therefore never be removed or replaced by a repair.
+- **No orphaned process.** Both repairs ask the supervisor to stop whatever runs
+  under the name, and while it has not been reaped they fail with `conflict` and
+  leave the record. The operator repeats the command; the repeat is also what
+  reaps the exit or enforces the graceful-stop timeout, because the reconciler
+  never inspects a corrupt host. Desired state is not consulted: it is part of
+  what cannot be read.
+- **What is lost.** A replacement starts from nothing: observation, restart
+  ledger and quarantine are reset.
+- **History.** A repair forgets the host's backoff. Reporting deduplication
+  needs no separate action: the next scheduled tick reports the replaced host as
+  recovered, or drops the deregistered one.
+- **Not covered.** A record whose key is not a valid host name cannot be
+  addressed by either operation and needs repair in the store itself, as does
+  damage that makes the storage backend fail the whole listing.
 
 **R3 — restarting an agent host re-verifies the package.** `spawn_verified`
 already checks the signature and re-checks `package.digest()` against
@@ -236,10 +347,95 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
 - **Pump.** Each owned instance has its own *host-request pump*, a thread
   started with the instance and ended with it. It alone reads the instance's
   record queue, authenticates each frame, applies the per-host request budget
-  and hands the request to the broker relay or the dispatch worker. Request
+  and hands the request to the broker relay or the dispatch worker. It reads
+  no faster than the host's frame budget allows (see **Frame budget**). Request
   service no longer depends on the reconcile cadence. The pump never takes the
-  daemon's control-plane lock and never waits on a dispatcher, so it cannot
-  worsen the lock-hold problem in issue 22138.
+  daemon's control-plane lock and never waits on a dispatcher.
+- **No waiting under the control-plane lock** (issue 22138). The daemon calls
+  the supervisor with that lock held, and every API request and tick needs it,
+  so neither `start` nor `stop` waits for a host.
+  - `start` spawns the process and returns with the instance `Starting`. The
+    pump does the secure bootstrap: it sends the offer, reads the hello, and
+    sends package trust and launch bindings. A host that has not said Ready by
+    the bootstrap timeout, measured from the spawn, is ended by the next
+    `refresh`, which reports why. A launch failure is therefore returned by
+    `inspect`, not `start`. The supervisor says it is one (the host was ended
+    before it was ever Ready), and it is still classed `start`: reported as
+    such, and, as R2c (3) says, never backed off. A host that ended before the bootstrap
+    finished is recorded with no exit code, so restart policy treats it as a
+    failed launch, and the relaunch is charged to the restart window as usual.
+  - `stop` sends Terminate and returns with the instance `Stopping`. A later
+    `refresh` reaps it, or kills it once the graceful-stop timeout has passed.
+    A host with no channel yet is killed at once. `start` refuses a `Stopping`
+    host, and a host cannot be reloaded or deregistered until it has exited.
+    While a host is `Stopping`, the reconciler keeps the `Restarting` mark of a
+    stop it issued in order to relaunch.
+  - Both timeouts are therefore enforced with the granularity of the reconcile
+    tick (the hello deadline is also checked by the pump).
+  - Daemon shutdown drops the supervisor, which kills and reaps every host,
+    `Starting` and `Stopping` ones included.
+
+- **Nor for a broker** (issues 22645 and 22659). `start` spawns the host and
+  hands the broker's launch (P2.6d-2b) to the broker's relay thread, then
+  returns. The host needs nothing from the broker's Ready, so the two proceed
+  at once; what is kept is that the host is *offered* nothing until the broker
+  is verified.
+  - **What still runs under the lock** is what reads or changes state the lock
+    protects: resolving the binding, refusing a second live broker for the
+    agent, abandoning the previous broker's reservations, and the in-memory
+    check that every bound channel has a key declared. The check and the
+    abandon stay together: a reservation is given back only once no earlier
+    broker can commit it.
+  - **What runs on the relay thread**, one step after another: the secret
+    directory check, opening the key files, hashing the broker binary through
+    its open descriptor, preparing its confinement, executing that
+    descriptor, Bootstrap, and the whole Ready check. The disk work costs time
+    in proportion to the binary's size and the storage's speed, and none of it
+    needs the lock. The hash and the exec are still adjacent steps of one
+    thread, so moving them opens no new window between check and use (D18S).
+  - The host's pump waits for that verdict before it sends the offer, so no
+    package trust, launch binding or request passes to a host whose broker is
+    unverified.
+  - The broker's deadline is its ready timeout, counted from its start, never
+    later than the host's bootstrap deadline. That host deadline is counted
+    from the host's spawn, so it now also covers verifying the broker: a
+    broker whose storage stalls is bounded by it.
+  - A broker that cannot be started (secret directory, key file, binary,
+    confinement, spawn), misses its deadline, sends anything but a passing
+    Ready, or exits is a launch failure: the next `refresh` kills and reaps
+    host and broker and returns `BrokerLaunch`, classed `start` like any
+    other. Until that refresh a refused broker still runs, as after any other
+    relay fault. `start` itself still fails for a broker whose reservations
+    cannot be abandoned or whose channel has no key declared.
+  - `stop` and daemon shutdown end both processes at once during this phase. A
+    broker not started yet is cancelled: nothing waits for its thread, the
+    thread ends whatever it starts before any Bootstrap, and until it finishes
+    the agent gets no other broker (`BrokerBusy`).
+- **Short joins that remain.** Ending a host joins its reader and pump
+  (`READER_JOIN_DEADLINE`, 2 s each) and stops its broker's relay (2 s), after
+  the processes are killed, so they normally finish in milliseconds. A thread
+  still running at its bound is left behind.
+- **Frame budget** (issue 22506). The request budget bounds what a host is
+  *served*, not what it costs to listen to it: heartbeats were not charged, and
+  an over-budget request was still decrypted, refused and encrypted again, as
+  fast as the host could write. So every frame the pump reads, of any kind, is
+  also charged to a second token bucket, before it is decrypted (its kind is
+  not known until then). The default is a burst of 256 frames, refilled at 128
+  a second, on the supervisor's clock: twice the request budget, and far above
+  a legitimate host (idle, about five frames a second). A frame over it is not
+  refused and its host is not ended. The pump holds it and waits, through an
+  injected pacer, until a token is there. The bounded queue fills, the reader
+  blocks, the pipe fills and the host's own write blocks.
+  - The wait is taken in slices no longer than the stop flag's poll, so
+    stopping the pump does not wait for a token. Once the host is gone the
+    pump reads what is left unpaced, so ending a host is not held up.
+  - It cannot deadlock against the supervisor's writes, which are only queued
+    to the writer thread, and no deadline depends on the pump: `refresh` ends
+    a host by killing it.
+  - The handshake's one record (the hello) is not charged.
+  - The budget counts frames, not bytes. A host sending frames of the maximum
+    size is bounded to the frame rate, not to a byte rate.
+  - The supervisor counts each host's paced frames, for the audit record.
 - **Bounds preserved.** Record size, queue capacity, the request budget, one
   outstanding request per host and per-host ordering are unchanged: the pump is
   one thread per host reading one FIFO queue, and the request budget is owned
@@ -254,8 +450,9 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
   left reported alive.
 - **Liveness.** The supervisor reports as a host's last heartbeat the latest of
   its last heartbeat and its last authenticated frame (a request is proof of
-  life), and *now* while a request of that host is in flight. A host waiting for
-  its answer is blocked on the supervisor, not hung. The supervisor also stamps
+  life), and *now* while a request of that host is in flight, up to a bound
+  (below). A host waiting for its answer is blocked on the supervisor, not hung.
+  The supervisor also stamps
   its own clock when it answers, and counts that "last answered" time: otherwise
   liveness would fall back to the request's arrival as soon as the answer was
   sent, and a tick before the host's next frame would stop a healthy host after
@@ -264,11 +461,21 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
   tick, a liveness stamp may be a little later than the tick's own clock
   reading, so the reconciler tolerates a heartbeat ahead of `now` by up to the
   maximum heartbeat age (more than that is still a `FutureObservation`).
-- **Residual risk.** An in-flight request counts as liveness only for as long
-  as it is unanswered, which the dispatcher's own timeouts bound. A request an
-  external adapter never answers (the manual `pending_data_plane_request`
-  path, tests only) would keep a host alive; production always has a
-  dispatcher.
+- **In-flight bound** (issue 22506). A request counts as *now* only for
+  `max_in_flight` after it arrived, on the supervisor's clock. The
+  dispatcher's own timeouts are not enough: the Ollama timeout applies to each
+  socket step, not to the whole request, so a wedged or trickling dispatch kept
+  its host `Running` for good. Past the bound the reading stays at the arrival
+  plus `max_in_flight` (beside the other readings), so the host ages and goes
+  stale through the ordinary check; there is no separate kill. The default is
+  15 minutes: three times the five minutes an operator may give one Ollama
+  socket step (connect, write and the unstreamed reply), and far above any tool
+  call.
+- **Residual risk.** A dispatch that never returns still occupies its host's
+  dispatch worker after the host is ended, so that host's restart is refused
+  (`DispatchBusy`) until it returns. A tool call does not do this: the
+  dispatch worker waits for it no longer than the tool's deadline (D18S P2.6d-4
+  "Tool deadlines"), though the abandoned handler may keep its tool worker.
 
 ---
 

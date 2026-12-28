@@ -72,6 +72,23 @@ provider := gitadapter.Git{
 set, outcome := sourcecontrol.ChangesOrEverything(ctx, provider, q, limits, recorder)
 ```
 
+## The environment, for other git questions
+
+`Environment(repoRoot)` returns a fresh copy of the exact environment every
+adapter command carries: the hardened variables, built from nothing, plus
+`GIT_CEILING_DIRECTORIES` set to the repository root's parent. A composer
+that still has to run git for a question the port cannot ask yet (the Go
+build tool's BUILD-front `-G` pass, CI-workflow patch and `ls-files`
+validators, issue #22197) starts that git with this environment, so it is
+not redirected by an inherited `GIT_DIR`, `GIT_INDEX_FILE` or
+`GIT_CONFIG_*`. The root must be absolute and clean, as for `Git.RepoRoot`;
+anything else is a `ProblemInvalidConfig` error.
+
+```go
+env, err := gitadapter.Environment("/work/repo")
+// GIT_CONFIG_NOSYSTEM=1 … GIT_GRAFT_FILE=/dev/null GIT_CEILING_DIRECTORIES=/work
+```
+
 ## No formatting, no inline text
 
 Like the port, this module never imports `fmt`. Failures are `*Error` values

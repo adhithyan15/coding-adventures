@@ -8,15 +8,14 @@
 % something else?" (reverse binding on the middle column) — it states no
 % fact of its own, it only `import`s the grounded table and asks binding
 % queries. The final query demonstrates honest abstention: `toaster` is a
-% real everyday energy-conversion device, but this table's own header names
-% only the FOUR processes citably stated across the two EIA pages it
-% grounds, so recalling `toaster` abstains rather than inventing a
+% real everyday energy-conversion device, but the table has a row for
+% only the processes a cited sentence states, so recalling `toaster` abstains rather than inventing a
 % conversion.
 % ============================================================================
 
 import "energy-conversion-example.adj"
 
 ? energy_conversion_example(solar_photovoltaic_cell, $In, $Out)   % expect radiant, electrical (direct)
-? energy_conversion_example(bicycle_going_downhill, $In, $Out)    % expect gravitational, motion (direct)
-? energy_conversion_example($P, chemical, $Out)                   % expect wood_burning_in_fireplace/thermal ; car_engine_burning_gasoline/mechanical (reverse, one-to-many)
-? energy_conversion_example(toaster, $In, $Out)                   % expect abstain -- a real device, but outside this table's four citably-stated processes
+? energy_conversion_example(bicycle_going_downhill, $In, $Out)    % expect abstain -- row removed (#15199)
+? energy_conversion_example($P, chemical, $Out)                   % expect car_engine_burning_gasoline/mechanical (reverse)
+? energy_conversion_example(toaster, $In, $Out)                   % expect abstain -- a real device, but outside this table's citably-stated processes

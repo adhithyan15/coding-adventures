@@ -1,9 +1,17 @@
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
-import { parseFragment } from "parse5";
 import {
   collectElementIdCounts,
   prepareInteractivity,
 } from "../src/interactivity.js";
+import { parseFragment } from "parse5";
+import {
+  boundedTreeAdapter,
+  emptyParseSpend,
+  MAX_BODY_ATTRIBUTE_CODE_UNITS,
+  MAX_BODY_ATTRIBUTES,
+  type ParseSpend,
+} from "../src/bounded-tree-adapter.js";
+import { HtmlAttributeBudgetExceededError, HtmlNodeBudgetExceededError } from "../src/index.js";
 
 const ASSET_ID = "01952c0d-7e63-7000-8000-000000000090";
 const SCRIPT_SHA256 = "a".repeat(64);
@@ -70,35 +78,159 @@ describe("element ID collection", () => {
     expect([...collectElementIdCounts(html)]).toEqual([["deep", 1]]);
   });
 
-  it("matches unmodified parse5 across malformed and foreign-content scope changes", () => {
-    const cases = [
-      "</p><div id=after-malformed-p></div>",
-      "<p id=outer><button><p id=inner></button></p>",
-      "<template><p id=detached></template><main id=active>",
-      "<svg><title><p id=html-integration></p></title><g id=svg></g></svg>",
-      "<math><mtext><p id=math-integration></p></mtext><mi id=math></mi></math>",
-      '<p id=outer><math><annotation-xml encoding="text/html"></p><svg id=k></math><td id=g></annotation-xml></math><span id=tail>',
-      "<table><p id=fostered><tr><td id=cell></table>",
+  it("stops a formatting-element reconstruction bomb while parsing", () => {
+    // 37 KB that asks for about 4,000,000 elements (2,000 openers that are
+    // rebuilt in each of 2,000 paragraphs). The error class is thrown only from
+    // inside the parse, so it proves the tree was never completed.
+    const openers = Array.from({ length: 2_000 }, (_, i) => `<b id=${i}>`).join("");
+    const bomb = `<p>${openers}</p>${"<p>x</p>".repeat(2_000)}`;
+    const started = performance.now();
+    let caught: unknown;
+    try {
+      collectElementIdCounts(bomb);
+    } catch (error) {
+      caught = error;
+    }
+    const elapsed = performance.now() - started;
+    expect(caught instanceof HtmlNodeBudgetExceededError).toBe(true);
+    expect((caught as Error).message).toContain("250000-node traversal budget");
+    // Stopping at 250,000 nodes takes well under a second on its own, and more
+    // with coverage on; the bound leaves room for loaded CI workers.
+    expect(elapsed < 5_000).toBe(true);
+  });
+
+  it("still parses a document just under the node budget", () => {
+    // The walk counts the fragment root too, so 249,999 elements is the most.
+    const atBudget = `${"<br>".repeat(249_998)}<br id=last>`;
+    expect([...collectElementIdCounts(atBudget)]).toEqual([["last", 1]]);
+    let caught: unknown;
+    try {
+      collectElementIdCounts("<br>".repeat(250_001));
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught instanceof HtmlNodeBudgetExceededError).toBe(true);
+  });
+
+  it("charges elements, clones, text and comments, but not merged text", () => {
+    // [markup, the exact number of nodes it creates]. A small budget keeps the
+    // boundary cheap; production passes 250,000.
+    const cases: ReadonlyArray<readonly [string, number]> = [
+      ["<br><br><br>", 3],
+      ["<br>x<br>y", 4],
+      ["<!--a--><!--b-->", 2],
+      ["<template><br></template>", 2],
+      ["a</x>b</x>c", 1], // ignored end tags: three text tokens, one node
+      ["<table>a<tr></tr></table>", 4], // text moved in front of the table
+      ["<table><br>a</x>b</table>", 3], // ...and merged there
+      ["<p><b>1</p><p>2", 6], // the unclosed <b> is rebuilt in the second <p>
+      ["<b><p>x</b>", 4], // the adoption agency clones <b> into the <p>
     ];
-    for (const html of cases) {
-      expect([...collectElementIdCounts(html)]).toEqual([...referenceElementIdCounts(html)]);
+    for (const [html, nodes] of cases) {
+      parseFragment(html, { treeAdapter: boundedTreeAdapter(nodes) });
+      let caught: unknown;
+      try {
+        parseFragment(html, { treeAdapter: boundedTreeAdapter(nodes - 1) });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught instanceof HtmlNodeBudgetExceededError).toBe(true);
+    }
+    // createTextNode is part of the interface but the parser never calls it, so
+    // call it directly: the first three calls use the scaffold allowance.
+    const adapter = boundedTreeAdapter(0);
+    for (let i = 0; i < 3; i++) adapter.createTextNode("allowed");
+    expect(() => adapter.createTextNode("x")).toThrow();
+  });
+
+  // What `work` threw, if anything.
+  const thrownBy = (work: () => unknown): unknown => {
+    try {
+      work();
+    } catch (error) {
+      return error;
+    }
+    return undefined;
+  };
+  // `count` distinct attribute names: "a0 a1 a2 ...".
+  const manyAttributes = (count: number): string => Array.from({ length: count }, (_, i) => `a${i}`).join(" ");
+  // Each </b> makes the adoption agency clone <b>, with everything on it, into
+  // more of the <div>s.
+  const adoptionBomb = (attributes: string, divs: number): string =>
+    `<i><u><s><b ${attributes}>${"<div>".repeat(divs)}${"</b>".repeat(divs / 8)}`;
+
+  it("stops attribute-heavy adoption-agency clones while parsing", () => {
+    // 146 KB, inside the byte and node limits: before the attribute budget this
+    // took over 7 seconds, because every clone re-sorts all 20,000 attributes.
+    const bomb = adoptionBomb(manyAttributes(20_000), 3_200);
+    const started = performance.now();
+    const caught = thrownBy(() => collectElementIdCounts(bomb));
+    const elapsed = performance.now() - started;
+    expect(caught instanceof HtmlAttributeBudgetExceededError).toBe(true);
+    expect((caught as Error).message).toContain("1000000-attribute parsing budget");
+    expect(elapsed < 5_000).toBe(true);
+  });
+
+  it("charges the size of cloned attributes, not only their number", () => {
+    // One 700 KB value: a single attribute, but every clone copies it into the
+    // key parse5 builds, so 700 KB x thousands of clones.
+    const caught = thrownBy(() => collectElementIdCounts(adoptionBomb(`x="${"v".repeat(700_000)}"`, 8_000)));
+    expect(caught instanceof HtmlAttributeBudgetExceededError).toBe(true);
+    expect((caught as Error).message).toContain("16777216-code-unit attribute text");
+  });
+
+  it("stops attribute-heavy reconstructed formatting elements", () => {
+    // 20,000 attributes on a <b> that is rebuilt 100,000 times.
+    const html = `<p><b ${manyAttributes(20_000)}></p>${"<p>x</p>".repeat(100_000)}`;
+    expect(thrownBy(() => collectElementIdCounts(html)) instanceof HtmlAttributeBudgetExceededError).toBe(true);
+  });
+
+  it("still counts an id on every clone of a tag within the attribute budget", () => {
+    const html = `<p><b ${manyAttributes(99)} id=k></p>${"<p>x</p>".repeat(5_000)}`;
+    expect([...collectElementIdCounts(html)]).toEqual([["k", 5_001]]);
+  });
+
+  it("allows exactly the attribute budgets and nothing more", () => {
+    // [total already spent, whether `<br a=bb>` (1 attribute, 3 code units) fits]
+    const cases: ReadonlyArray<readonly [Partial<ParseSpend>, boolean]> = [
+      [{ attributes: MAX_BODY_ATTRIBUTES - 1 }, true],
+      [{ attributes: MAX_BODY_ATTRIBUTES }, false],
+      [{ attributeCodeUnits: MAX_BODY_ATTRIBUTE_CODE_UNITS - 3 }, true],
+      [{ attributeCodeUnits: MAX_BODY_ATTRIBUTE_CODE_UNITS - 2 }, false],
+    ];
+    for (const [already, fits] of cases) {
+      const spent = { ...emptyParseSpend(), ...already };
+      const caught = thrownBy(() => parseFragment("<br a=bb>", { treeAdapter: boundedTreeAdapter(1, spent) }));
+      expect(caught === undefined).toBe(fits);
+      expect(caught instanceof HtmlAttributeBudgetExceededError).toBe(!fits);
+    }
+  });
+
+  it("throws the node budget error at the walk's one-node-stricter boundary", () => {
+    // Exactly 250,000 parser nodes pass the adapter; the walk's count of the
+    // fragment root is the one too many.
+    const caught = thrownBy(() => collectElementIdCounts("<br>".repeat(250_000)));
+    expect(caught instanceof HtmlNodeBudgetExceededError).toBe(true);
+  });
+
+  it("keeps tree construction across malformed and foreign-content scope changes", () => {
+    // Each row is [markup, the element IDs found, in document order]. These are
+    // the answers parse5 7.3.0 gave, so a parser upgrade cannot change them
+    // silently.
+    const cases: ReadonlyArray<readonly [string, ReadonlyArray<readonly [string, number]>]> = [
+      ["</p><div id=after-malformed-p></div>", [["after-malformed-p", 1]]],
+      ["<p id=outer><button><p id=inner></button></p>", [["outer", 1], ["inner", 1]]],
+      ["<template><p id=detached></template><main id=active>", [["active", 1]]],
+      ["<svg><title><p id=html-integration></p></title><g id=svg></g></svg>", [["html-integration", 1], ["svg", 1]]],
+      ["<math><mtext><p id=math-integration></p></mtext><mi id=math></mi></math>", [["math-integration", 1], ["math", 1]]],
+      ['<p id=outer><math><annotation-xml encoding="text/html"></p><svg id=k></math><td id=g></annotation-xml></math><span id=tail>', [["outer", 1], ["k", 1], ["tail", 1]]],
+      ["<table><p id=fostered><tr><td id=cell></table>", [["fostered", 1], ["cell", 1]]],
+    ];
+    for (const [html, expected] of cases) {
+      expect([...collectElementIdCounts(html)]).toEqual(expected);
     }
   });
 });
-
-function referenceElementIdCounts(html: string): ReadonlyMap<string, number> {
-  const counts = new Map<string, number>();
-  const stack: Array<ReturnType<typeof parseFragment> | ReturnType<typeof parseFragment>["childNodes"][number]> = [parseFragment(html)];
-  while (stack.length !== 0) {
-    const node = stack.pop()!;
-    const id = "attrs" in node ? node.attrs.find(attribute => attribute.name === "id")?.value : undefined;
-    if (id !== undefined) counts.set(id, (counts.get(id) ?? 0) + 1);
-    if ("childNodes" in node) {
-      for (let index = node.childNodes.length - 1; index >= 0; index--) stack.push(node.childNodes[index]);
-    }
-  }
-  return counts;
-}
 
 describe("interactivity composition config", () => {
   const emptyDocument = {

@@ -42,13 +42,14 @@
 % Provenance: reproduces, byte-for-byte, the SAME NASA sentence already
 % quoted inside `wave-types.adj`'s own header, from the SAME NASA Science
 % James Webb Space Telescope education asset "Electromagnetic Wave (Light
-% Wave) vs. Mechanical Wave" that table already cites — no new WebFetch,
-% only a different schema decoding the mechanism half of the
-% already-verified quote (the sentence states BOTH mechanisms at once, by
-% contrast: electromagnetic waves involve oscillations of electric and
-% magnetic fields "rather than" the oscillations of matter that mechanical
-% waves involve). `trust authoritative` — the same tier `wave-types.adj`
-% already carries (a primary U.S. government NASA education page).
+% Wave) vs. Mechanical Wave" that table already cites — copied and not
+% re-checked against the page at authoring; only the schema differs, decoding
+% the mechanism half of the already-verified quote (the sentence states BOTH
+% mechanisms at once, by contrast: electromagnetic waves involve oscillations
+% of electric and magnetic fields "rather than" the oscillations of matter that
+% mechanical waves involve). `trust authoritative` — the same tier
+% `wave-types.adj` already carries (a primary U.S. government NASA education
+% page).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

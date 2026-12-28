@@ -32,7 +32,7 @@ import (
 // the test instead of reading as "no change".
 func mustChangedFiles(t *testing.T, root, base string) []string {
 	t.Helper()
-	changed, _, err := detectChanges(newChangeSource(root, io.Discard), root, base)
+	changed, _, err := detectChanges(newChangeSource(newHostGit(root), root, io.Discard), root, base)
 	if err != nil {
 		t.Fatalf("GetChangedFiles(%s): %v", base, err)
 	}

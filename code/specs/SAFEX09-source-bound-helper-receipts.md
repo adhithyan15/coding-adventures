@@ -259,6 +259,41 @@ source in `tests/support/safex_scalar_model.rs` is pinned by SHA-256
 model digest must be computed from the checked-in trusted model bytes, never
 accepted as authority from receipt fields.
 
+### Current reviewed diagnostic source frame
+
+The preceding table and receipts remain historical for their reviewed source
+snapshot. For the current source frame at reviewed head
+`23ecef021182a660578629bf6e1ab561338ad772`, supersede only the historical
+`ast.rs` and `checked.rs` digest values with this complete eight-file table:
+
+| Frame path (relative to `src/`) | Current SHA-256 |
+| --- | --- |
+| `ast.rs` | `be89ef18265aa10e574be15d64f43e3b29c7d894afe35f59ddd254c3f990e0ed` |
+| `casefold.rs` | `cea5cea92cf3ec66cd5ee4241bc6f97099d273dcdb4258e7fc66612f590f7f7e` |
+| `checked.rs` | `d4ea0593adcde211962a1c8f20a09e72224e86db71ebfe3a603b9713aba60762` |
+| `checked/runtime.rs` | `6d9ab1379c9659a1ae5213e51d7c376991ac8be156c9a63626c66074334b746c` |
+| `lib.rs` | `ef62fda4679d3b16fa2f35991be0efe2061fed370d7ca201db434dd613c7b540` |
+| `program.rs` | `27dc2ee05ff9789604074e2d841178070bc59c1a4801a4eb891f0862165d969a` |
+| `scalar.rs` | `63a55c18738cd526119740be97b104b4f9d71c1c3560988855be8c66d01ebf23` |
+| `unicode_tables.rs` | `446973f7f740038a9c4be4e3460eaade43b85cd926865e9087ed078d2d91a69c` |
+
+The current Git blob identities are pinned alongside these values in SAFEX16.
+Exactly two source files differ from the previous reviewed frame: `ast.rs`
+implements the SAFEX13 `\\k<` diagnostic boundary, and `checked.rs` changes
+only the test's expected byte-span end from 8 to 3. The six other file bytes,
+the selected helper, module declaration, caller and source selectors are
+unchanged. These new values are trusted constants; the test must not learn
+them from a candidate frame. Existing receipts remain bound to their original
+frame bytes. Any receipt reconstructed over this current eight-file frame has
+a new frame digest and receipt identity.
+
+regex-engine 0.7.0 (issue #22557, a legacy-parser fix) then changed `ast.rs`,
+`checked.rs` and `lib.rs`, and 0.8.0 (legacy-parser anchors and code-point
+escapes) changed `ast.rs` again. 0.9.0 (#22595, #22626, #22639) changed
+`ast.rs`, `lib.rs` and `program.rs`, and moved the byte offsets as recorded
+below. The table above holds the digests after all three. The text of the helper,
+module declaration, caller body and call expression is unchanged.
+
 ## 5. Minimal SafeX adopter candidate and dependency
 
 The smallest plausible production helper is a scalar range classifier:

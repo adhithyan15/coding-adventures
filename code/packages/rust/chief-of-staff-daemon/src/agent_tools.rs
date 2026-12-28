@@ -2,10 +2,12 @@
 //!
 //! D18V's daemon composition rules (V-D2 to V-D6), in one model-tool source.
 //!
-//! The smart-home source offers the same ten tools to every host and leaves
-//! authorization to capability grants at call time. This source is the
-//! opposite: **what a host is offered is computed from that host's own signed
-//! manifest**, so two hosts on the same daemon see different surfaces.
+//! **What a host is offered is computed from that host's own signed
+//! manifest**, so two hosts on the same daemon see different surfaces. The
+//! smart-home source follows the same rule through [`ManifestAdmission`]
+//! below, and then asks for an operator capability grant on top (#22148). One
+//! lookup, [`verify_host`], serves both, so there is one reading of the
+//! manifest and it cannot drift between them.
 //!
 //! ```text
 //!   HostPipelineBinding
@@ -42,15 +44,15 @@
 //!
 //! This source can only *add* tools to a host's surface. When anything about
 //! the package is wrong it therefore offers nothing, rather than failing the
-//! whole composite: smart-home authorization does not depend on this
-//! manifest, and refusing it too would turn "this host cannot fetch" into
-//! "this host cannot do anything" for no security gain.
+//! whole composite. The other sources make the same decision for themselves,
+//! and a host with no usable tools can still complete text without any.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use chief_of_staff_agent_manifest::{parse_manifest, VaultAccess};
+use chief_of_staff_agent_manifest::{parse_manifest, AgentManifest, VaultAccess};
 use chief_of_staff_host_control_protocol::{
     DataPlaneFailure, ModelToolCall, ModelToolDefinition, ModelToolResult,
 };
@@ -77,6 +79,7 @@ use coding_adventures_vault_leases::LeasePayload;
 use coding_adventures_zeroize::Zeroizing;
 use smart_home_core::VaultRef;
 
+use crate::tool_execution::{deadline_at, run_until_deadline, ToolWorkers};
 use crate::UnixTimeClock;
 
 /// The most surfaces held at once. One per registered host is the steady
@@ -119,13 +122,146 @@ struct SurfaceKey {
     package_hash: [u8; 32],
 }
 
+impl SurfaceKey {
+    fn of(binding: &HostPipelineBinding) -> Self {
+        let registration = binding.registration();
+        Self {
+            host_name: registration.host_name().as_str().to_string(),
+            package_path: registration.package_path().as_str().to_string(),
+            package_hash: *registration.package_hash(),
+        }
+    }
+}
+
+/// Values derived from verified packages, one per registration (see "Why the
+/// cache is safe" above).
+struct SurfaceCache<T>(Mutex<HashMap<SurfaceKey, Arc<T>>>);
+
+impl<T> SurfaceCache<T> {
+    fn new() -> Self {
+        Self(Mutex::new(HashMap::new()))
+    }
+
+    /// The cached value, or a freshly derived one. `derive` returning `None`
+    /// is a failure, which is passed on and never cached.
+    fn get_or_derive(
+        &self,
+        key: &SurfaceKey,
+        derive: impl FnOnce() -> Option<T>,
+    ) -> Result<Option<Arc<T>>, DataPlaneFailure> {
+        if let Some(hit) = self
+            .0
+            .lock()
+            .map_err(|_| DataPlaneFailure::Internal)?
+            .get(key)
+        {
+            return Ok(Some(Arc::clone(hit)));
+        }
+        // Derived outside the lock: verification reads the whole package, and
+        // holding the lock across that would serialize every host behind the
+        // slowest disk read. Two threads racing here derive the same value
+        // from the same verified bytes, so either insert is correct.
+        let Some(value) = derive() else {
+            return Ok(None);
+        };
+        let value = Arc::new(value);
+        let mut values = self.0.lock().map_err(|_| DataPlaneFailure::Internal)?;
+        if values.len() >= MAX_CACHED_SURFACES {
+            values.clear();
+        }
+        values.insert(key.clone(), Arc::clone(&value));
+        Ok(Some(value))
+    }
+}
+
+/// V-D2 steps 1 to 4's inputs: verify the package, pin it to the registered
+/// digest, parse the signed manifest, apply the signing key's ceiling, and
+/// hand back the host runtime's own registration check.
+///
+/// `None` means "offer nothing": no package, an unreadable or altered one, a
+/// manifest that does not parse, a tier above the key's ceiling, or a
+/// manifest that declares no tools at all.
+fn verify_host(
+    keyring: &PackageKeyring,
+    key: &SurfaceKey,
+) -> Option<(AgentManifest, HostProfileRuntime)> {
+    let package = verify_agent_package(Path::new(&key.package_path), keyring).ok()?;
+    if package.digest() != key.package_hash {
+        return None;
+    }
+    let manifest = parse_manifest(std::str::from_utf8(package.manifest_bytes()).ok()?).ok()?;
+    let profile = HostProfile::from_manifest("chief-daemon-agent-tools", &manifest).ok()?;
+    // The signing key caps the tier a package may claim. The supervisor
+    // refuses such a package at spawn (D18V V-D2a), so this only trips if
+    // the package changed since; a tool check against the manifest's own
+    // claim would quietly skip the ceiling.
+    if profile.max_tier > package.maximum_tier() {
+        return None;
+    }
+    let checker = HostProfileRuntime::new(profile).ok()?;
+    Some((manifest, checker))
+}
+
+/// Which of a fixed set of tools a host's signed manifest admits.
+///
+/// For a source whose definitions do not depend on the host, but whose *use*
+/// must: the smart-home source (#22148). A tool is admitted only when the host
+/// runtime's `check_registration` accepts it, which means it is named exactly
+/// in `allowed_tools`, its tier is within `privilege_tier`, and each of its
+/// `required_capabilities` is in `tool_capabilities`. There is no wildcard or
+/// namespace form.
+///
+/// An admitted tool is not an authorized call. The source's own authority
+/// (grants, approvals) still applies, so the result is an intersection.
+pub(crate) struct ManifestAdmission {
+    keyring: Arc<PackageKeyring>,
+    admitted: SurfaceCache<BTreeSet<String>>,
+}
+
+impl ManifestAdmission {
+    /// The keyring is injected: it decides which packages are believed.
+    pub(crate) fn new(keyring: Arc<PackageKeyring>) -> Self {
+        Self {
+            keyring,
+            admitted: SurfaceCache::new(),
+        }
+    }
+
+    /// The ids among `candidates` the binding's manifest admits; empty when
+    /// the package cannot be verified. The result is cached per binding, so
+    /// one instance must always be asked about the same candidates.
+    pub(crate) fn admitted<'a>(
+        &self,
+        binding: &HostPipelineBinding,
+        candidates: impl IntoIterator<Item = &'a ToolDefinition>,
+    ) -> Result<Arc<BTreeSet<String>>, DataPlaneFailure> {
+        let key = SurfaceKey::of(binding);
+        let admitted = self.admitted.get_or_derive(&key, || {
+            let (_, checker) = verify_host(&self.keyring, &key)?;
+            Some(
+                candidates
+                    .into_iter()
+                    .filter(|definition| checker.check_registration(definition).is_ok())
+                    .map(|definition| definition.tool_id.clone())
+                    .collect(),
+            )
+        })?;
+        Ok(admitted.unwrap_or_default())
+    }
+}
+
 /// The `net.fetch` + `vault.request_lease` model-tool source.
+///
+/// Every field is shared, so a clone is the same source: one is moved onto a
+/// tool worker with each call.
+#[derive(Clone)]
 pub(crate) struct AgentModelTools {
     keyring: Arc<PackageKeyring>,
     vault: Option<Arc<ChiefVaultRuntime>>,
     fetch: Arc<dyn Fetcher>,
     clock: Arc<dyn UnixTimeClock>,
-    surfaces: Mutex<HashMap<SurfaceKey, Arc<AgentSurface>>>,
+    surfaces: Arc<SurfaceCache<AgentSurface>>,
+    workers: Arc<dyn ToolWorkers>,
 }
 
 impl AgentModelTools {
@@ -136,13 +272,15 @@ impl AgentModelTools {
         vault: Option<Arc<ChiefVaultRuntime>>,
         fetch: Arc<dyn Fetcher>,
         clock: Arc<dyn UnixTimeClock>,
+        workers: Arc<dyn ToolWorkers>,
     ) -> Self {
         Self {
             keyring,
             vault,
             fetch,
             clock,
-            surfaces: Mutex::new(HashMap::new()),
+            surfaces: Arc::new(SurfaceCache::new()),
+            workers,
         }
     }
 
@@ -151,56 +289,17 @@ impl AgentModelTools {
         &self,
         binding: &HostPipelineBinding,
     ) -> Result<Arc<AgentSurface>, DataPlaneFailure> {
-        let registration = binding.registration();
-        let key = SurfaceKey {
-            host_name: registration.host_name().as_str().to_string(),
-            package_path: registration.package_path().as_str().to_string(),
-            package_hash: *registration.package_hash(),
-        };
-        if let Some(hit) = self
+        let key = SurfaceKey::of(binding);
+        Ok(self
             .surfaces
-            .lock()
-            .map_err(|_| DataPlaneFailure::Internal)?
-            .get(&key)
-        {
-            return Ok(Arc::clone(hit));
-        }
-        // Derived outside the lock: verification reads the whole package, and
-        // holding the lock across that would serialize every host behind the
-        // slowest disk read. Two threads racing here derive the same value
-        // from the same verified bytes, so either insert is correct.
-        let Some(surface) = self.derive(&key) else {
-            return Ok(Arc::new(AgentSurface::empty(key.host_name)));
-        };
-        let surface = Arc::new(surface);
-        let mut surfaces = self
-            .surfaces
-            .lock()
-            .map_err(|_| DataPlaneFailure::Internal)?;
-        if surfaces.len() >= MAX_CACHED_SURFACES {
-            surfaces.clear();
-        }
-        surfaces.insert(key, Arc::clone(&surface));
-        Ok(surface)
+            .get_or_derive(&key, || self.derive(&key))?
+            .unwrap_or_else(|| Arc::new(AgentSurface::empty(key.host_name.clone()))))
     }
 
-    /// V-D2: verify, pin, parse, and run every candidate through the host
-    /// runtime's own registration check. `None` means "offer nothing".
+    /// V-D2: verify the host's package, then run every candidate through the
+    /// host runtime's own registration check. `None` means "offer nothing".
     fn derive(&self, key: &SurfaceKey) -> Option<AgentSurface> {
-        let package = verify_agent_package(Path::new(&key.package_path), &self.keyring).ok()?;
-        if package.digest() != key.package_hash {
-            return None;
-        }
-        let manifest = parse_manifest(std::str::from_utf8(package.manifest_bytes()).ok()?).ok()?;
-        let profile = HostProfile::from_manifest("chief-daemon-agent-tools", &manifest).ok()?;
-        // The signing key caps the tier a package may claim. The supervisor
-        // refuses such a package at spawn (D18V V-D2a), so this only trips if
-        // the package changed since; a tool check against the manifest's own
-        // claim would quietly skip the ceiling.
-        if profile.max_tier > package.maximum_tier() {
-            return None;
-        }
-        let checker = HostProfileRuntime::new(profile).ok()?;
+        let (manifest, checker) = verify_host(&self.keyring, key)?;
         // A malformed `net` target is an error in the signed manifest, not an
         // entry to skip (V-A1), so it withholds the whole source.
         let allowlist = NetAllowlist::from_capabilities(&manifest.capabilities).ok()?;
@@ -227,9 +326,8 @@ impl AgentModelTools {
         Some(surface)
     }
 
-    /// Run one call through a fresh agent-surface runtime holding exactly the
-    /// called tool, so schema validation and the output walk apply as they
-    /// do for every other D18D tool.
+    /// Run one call against its tool's deadline, on a tool worker (D18S
+    /// P2.6d-4).
     fn invoke(
         &self,
         surface: &Arc<AgentSurface>,
@@ -242,8 +340,39 @@ impl AgentModelTools {
             .find(|tool| tool.tool_id == call.name)
             .cloned()
             .ok_or(DataPlaneFailure::Unauthorized)?;
+        let requested_at = self.clock.now_ms().ok_or(DataPlaneFailure::Internal)?;
+        let request = ToolInvocationRequest {
+            call_id: call.call_id.clone(),
+            tool_id: call.name.clone(),
+            arguments,
+            requested_by: RequestedBy::Agent,
+            session_id: None,
+            job_id: None,
+            // V-D3: the registration's name, never anything from the call.
+            agent_id: Some(surface.host_name.clone()),
+            user_id: None,
+            requested_at,
+            deadline_at: Some(deadline_at(requested_at, &definition)),
+            idempotency_key: None,
+        };
+        let tools = self.clone();
+        let surface = Arc::clone(surface);
+        run_until_deadline(self.workers.as_ref(), &request, move |request| {
+            tools.run(&surface, definition, request)
+        })
+    }
+
+    /// Run one call through a fresh agent-surface runtime holding exactly the
+    /// called tool, so schema validation and the output walk apply as they
+    /// do for every other D18D tool.
+    fn run(
+        &self,
+        surface: &Arc<AgentSurface>,
+        definition: ToolDefinition,
+        request: &ToolInvocationRequest,
+    ) -> Result<ToolResult, DataPlaneFailure> {
         let mut runtime = InMemoryToolRuntime::agent_surface();
-        let registered = match call.name.as_str() {
+        let registered = match request.tool_id.as_str() {
             NET_FETCH_TOOL_ID => {
                 runtime.register_handler(definition, self.net_fetch_handler(surface))
             }
@@ -256,21 +385,7 @@ impl AgentModelTools {
             _ => return Err(DataPlaneFailure::Unauthorized),
         };
         registered.map_err(|_| DataPlaneFailure::Internal)?;
-        let requested_at = self.clock.now_ms().ok_or(DataPlaneFailure::Internal)?;
-        Ok(runtime.invoke(&ToolInvocationRequest {
-            call_id: call.call_id.clone(),
-            tool_id: call.name.clone(),
-            arguments,
-            requested_by: RequestedBy::Agent,
-            session_id: None,
-            job_id: None,
-            // V-D3: the registration's name, never anything from the call.
-            agent_id: Some(surface.host_name.clone()),
-            user_id: None,
-            requested_at,
-            deadline_at: None,
-            idempotency_key: None,
-        }))
+        Ok(runtime.invoke(request))
     }
 
     /// `net.fetch`, bound to this host's allowlist and identity.
@@ -278,6 +393,9 @@ impl AgentModelTools {
     /// The identity is captured here from the surface, not read from the
     /// execution context, so nothing on the call path can change whose
     /// leases this fetch may redeem.
+    ///
+    /// The context's `deadline_at` bounds the fetch too: it gets the earlier
+    /// of that and its own 45 s.
     fn net_fetch_handler(
         &self,
         surface: &Arc<AgentSurface>,
@@ -286,7 +404,13 @@ impl AgentModelTools {
         let fetch = Arc::clone(&self.fetch);
         let surface = Arc::clone(surface);
         let vault = self.vault.clone();
-        move |arguments, _context| {
+        let clock = Arc::clone(&self.clock);
+        move |arguments, context| {
+            // What is left of the call. An unreadable clock leaves nothing.
+            let within = context.deadline_at.map(|deadline| {
+                let now = clock.now_ms().unwrap_or(u64::MAX);
+                Duration::from_millis(deadline.saturating_sub(now))
+            });
             let allowlist = surface
                 .allowlist
                 .as_ref()
@@ -303,6 +427,7 @@ impl AgentModelTools {
                     source
                         .as_ref()
                         .map(|source| source as &dyn CredentialSource),
+                    within,
                 )
                 .map_err(fetch_error)?;
             Ok(ToolHandlerOutput::new(response.to_json()))
@@ -489,16 +614,21 @@ mod tests {
     //! a fake network.
 
     use super::*;
+    use crate::tool_execution::tests::{workers, NoWorkers};
+    use crate::tool_execution::{effective_timeout, DEFAULT_TOOL_TIMEOUT_SECONDS};
     use crate::SystemUnixTimeClock;
+    use chief_of_staff_agent_manifest::ManifestError;
     use chief_of_staff_channel_endpoints::AgentId as ChannelAgentId;
     use chief_of_staff_host_control_protocol::{
         validate_data_plane_response, DataPlaneResponse, LaunchBindings, LevelOneModelBinding,
         RequestId,
     };
     use chief_of_staff_host_runtime::{sign_agent_package, PackageKeyType, TrustedPackageKey};
-    use chief_of_staff_net_fetch::{read_limited, Limits, NetFetch, Resolver, Transport};
+    use chief_of_staff_net_fetch::{read_limited, Deadline, Limits, NetFetch, Resolver, Transport};
     use chief_of_staff_pipeline_bindings::PipelineId;
+    use chief_of_staff_process_supervisor::SystemMonotonicClock;
     use chief_of_staff_service_registry::{HostName, HostRegistration, PackagePath, RestartPolicy};
+    use chief_of_staff_smart_home_tools::smart_home_tool_definition;
     use chief_of_staff_tool_api::PrivilegeTier;
     use chief_of_staff_vault_runtime::{AllowedAgents, SecretPolicy, VaultDeliveryMode};
     use std::collections::BTreeSet;
@@ -713,6 +843,7 @@ mod tests {
             _address: SocketAddr,
             request: &[u8],
             limits: &Limits,
+            _deadline: &Deadline,
         ) -> Result<Zeroizing<Vec<u8>>, FetchError> {
             self.sent.lock().unwrap().push(request.to_vec());
             read_limited(&mut self.response.as_slice(), limits.max_wire_bytes)
@@ -742,8 +873,13 @@ mod tests {
         AgentModelTools::new(
             keyring(),
             vault,
-            Arc::new(NetFetch::new(PublicResolver, recorder.clone())),
+            Arc::new(NetFetch::new(
+                PublicResolver,
+                recorder.clone(),
+                crate::fetch_clock(Arc::new(SystemMonotonicClock::new())),
+            )),
             Arc::new(SystemUnixTimeClock),
+            workers(),
         )
     }
 
@@ -924,8 +1060,13 @@ mod tests {
             DEVELOPER_KEY,
         );
         assert!(offered(&tools, &binding("weather", &over_ceiling)).is_empty());
+    }
 
-        // A malformed net target is an error, not a skipped entry (V-A1).
+    #[test]
+    fn a_wildcard_net_target_is_refused_at_admission() {
+        let recorder = Recorder::echoing();
+        let tools = tools(None, &recorder);
+        // Correctly signed and within its key's ceiling: only the target is wrong.
         let wildcard = package(
             &manifest(
                 1,
@@ -935,6 +1076,11 @@ mod tests {
                 "",
             ),
             DEVELOPER_KEY,
+        );
+        let source = std::fs::read_to_string(wildcard.path.join("manifest.json")).unwrap();
+        assert_eq!(
+            parse_manifest(&source),
+            Err(ManifestError::InvalidField("capabilities[].target"))
         );
         assert!(offered(&tools, &binding("weather", &wildcard)).is_empty());
     }
@@ -1080,6 +1226,42 @@ mod tests {
 
     // ── V-D6: refusals are tool results ──────────────────────────────────
 
+    /// A spent deadline (V-R5) is an ordinary failed tool result: `execute`
+    /// still returns `Ok`, so the data plane answers the host and carries on.
+    #[test]
+    fn a_fetch_past_its_deadline_is_a_tool_error_not_a_host_failure() {
+        struct TooSlow;
+        impl Transport for TooSlow {
+            fn exchange(
+                &self,
+                _server_name: &str,
+                _address: SocketAddr,
+                _request: &[u8],
+                _limits: &Limits,
+                _deadline: &Deadline,
+            ) -> Result<Zeroizing<Vec<u8>>, FetchError> {
+                Err(FetchError::Timeout)
+            }
+        }
+        let package = fetch_only();
+        let tools = AgentModelTools::new(
+            keyring(),
+            None,
+            Arc::new(NetFetch::new(
+                PublicResolver,
+                TooSlow,
+                crate::fetch_clock(Arc::new(SystemMonotonicClock::new())),
+            )),
+            Arc::new(SystemUnixTimeClock),
+            workers(),
+        );
+        let result = tools
+            .execute(&binding("weather", &package), &fetch(None))
+            .unwrap();
+        assert_eq!(reason(&result), "timeout");
+        assert_eq!(result.output["kind"], "ToolTimeout");
+    }
+
     #[test]
     fn a_url_outside_the_manifest_is_a_tool_error_and_sends_nothing() {
         let recorder = Recorder::echoing();
@@ -1133,5 +1315,223 @@ mod tests {
         let requests = recorder.requests();
         assert!(requests[0].starts_with("GET /points/1,2 HTTP/1.1\r\nhost: api.weather.gov\r\n"));
         assert!(!requests[0].contains("authorization"));
+    }
+
+    // ── Deadlines (#22545) ───────────────────────────────────────────────
+
+    /// Outer bound for a call that must end on its own. Only reached when
+    /// the deadline is not enforced.
+    const PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
+
+    /// A transport that reports what was left of the fetch's deadline and,
+    /// when given a gate, blocks until the test releases it.
+    struct Gated {
+        left: std::sync::mpsc::Sender<std::time::Duration>,
+        gate: Option<Mutex<std::sync::mpsc::Receiver<()>>>,
+    }
+
+    impl Transport for Gated {
+        fn exchange(
+            &self,
+            _server_name: &str,
+            _address: SocketAddr,
+            _request: &[u8],
+            limits: &Limits,
+            deadline: &Deadline,
+        ) -> Result<Zeroizing<Vec<u8>>, FetchError> {
+            self.left.send(deadline.remaining()?).unwrap();
+            if let Some(gate) = &self.gate {
+                // An error means the test dropped its end: also a release.
+                let _ = gate.lock().unwrap().recv();
+            }
+            let response = b"HTTP/1.1 200 OK\r\ncontent-length: 4\r\n\r\nlate";
+            read_limited(&mut response.as_slice(), limits.max_wire_bytes)
+        }
+    }
+
+    fn gated_tools(transport: Gated) -> AgentModelTools {
+        AgentModelTools::new(
+            keyring(),
+            None,
+            Arc::new(NetFetch::new(
+                PublicResolver,
+                transport,
+                crate::fetch_clock(Arc::new(SystemMonotonicClock::new())),
+            )),
+            Arc::new(SystemUnixTimeClock),
+            workers(),
+        )
+    }
+
+    /// The fetch-only surface with net.fetch's declared timeout replaced.
+    fn surface_with_timeout(
+        tools: &AgentModelTools,
+        binding: &HostPipelineBinding,
+        seconds: u32,
+    ) -> Arc<AgentSurface> {
+        let derived = tools.surface(binding).unwrap();
+        let mut definitions = derived.tools.clone();
+        definitions[0].timeout_seconds = Some(seconds);
+        Arc::new(AgentSurface {
+            host_name: derived.host_name.clone(),
+            tools: definitions,
+            allowlist: derived.allowlist.clone(),
+            vault_access: None,
+        })
+    }
+
+    fn fetch_arguments() -> JsonValue {
+        parse_json(r#"{"url":"https://api.weather.gov/points/1,2","method":"GET"}"#).unwrap()
+    }
+
+    #[test]
+    fn a_handler_that_never_returns_is_answered_with_tool_timeout() {
+        let (left, _seen) = std::sync::mpsc::channel();
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let tools = gated_tools(Gated {
+            left,
+            gate: Some(Mutex::new(gate)),
+        });
+        let package = fetch_only();
+        let surface = surface_with_timeout(&tools, &binding("weather", &package), 1);
+        let (done, outcome) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(tools.invoke(&surface, &fetch(None), fetch_arguments()));
+        });
+        let result = outcome
+            .recv_timeout(PATIENCE)
+            .expect("the caller must return at the deadline")
+            .unwrap();
+        assert!(!result.ok);
+        assert!(result.output.is_none());
+        let summary = chief_of_staff_tool_api::ToolResultAuditSummary::from_result(&result);
+        assert_eq!(
+            summary.error_kind,
+            Some(chief_of_staff_tool_api::ToolErrorKind::ToolTimeout)
+        );
+        // The handler now finishes. Its result has nowhere to go: the one
+        // answer this call gets has already been given.
+        release.send(()).unwrap();
+        assert!(outcome.recv_timeout(PATIENCE).is_err());
+    }
+
+    #[test]
+    fn a_handler_is_given_the_declared_deadline() {
+        let (left, seen) = std::sync::mpsc::channel();
+        let tools = gated_tools(Gated { left, gate: None });
+        let package = fetch_only();
+        let surface = surface_with_timeout(&tools, &binding("weather", &package), 3);
+        let result = tools
+            .invoke(&surface, &fetch(None), fetch_arguments())
+            .unwrap();
+        assert!(result.ok, "{:?}", result.error);
+        // net.fetch's own limit is 45 s, so only the context can say 3 s.
+        let remaining = seen.recv_timeout(PATIENCE).unwrap();
+        assert!(
+            remaining <= std::time::Duration::from_secs(3),
+            "{remaining:?}"
+        );
+    }
+
+    #[test]
+    fn a_full_pool_runs_nothing_and_says_so() {
+        let recorder = Recorder::echoing();
+        let package = fetch_only();
+        let tools = AgentModelTools {
+            workers: Arc::new(NoWorkers),
+            ..tools(None, &recorder)
+        };
+        let result = tools
+            .execute(&binding("weather", &package), &fetch(None))
+            .unwrap();
+        assert_eq!(result.output["kind"], "ToolConflict");
+        assert_eq!(reason(&result), "tool_workers_busy");
+        assert!(recorder.requests().is_empty());
+    }
+
+    /// Declared against enforced: every tool this daemon offers has a
+    /// timeout, declared or default, and net.fetch declares what it applies
+    /// to itself.
+    #[test]
+    fn every_offered_tool_has_an_enforced_timeout() {
+        let recorder = Recorder::echoing();
+        let tools = tools(Some(vault_with(&[], &[])), &recorder);
+        let package = leasing(LEASED);
+        let surface = tools.surface(&binding("weather", &package)).unwrap();
+        let smart_home = crate::PRODUCTION_SMART_HOME_MODEL_TOOLS
+            .iter()
+            .map(|id| smart_home_tool_definition(id).unwrap());
+        let offered: Vec<ToolDefinition> =
+            surface.tools.iter().cloned().chain(smart_home).collect();
+        assert_eq!(
+            offered.len(),
+            2 + crate::PRODUCTION_SMART_HOME_MODEL_TOOLS.len()
+        );
+        for definition in &offered {
+            let seconds = definition
+                .timeout_seconds
+                .unwrap_or(DEFAULT_TOOL_TIMEOUT_SECONDS);
+            // The default is a ceiling over everything declared today.
+            assert!(
+                (1..=DEFAULT_TOOL_TIMEOUT_SECONDS).contains(&seconds),
+                "{}",
+                definition.tool_id
+            );
+            assert_eq!(
+                deadline_at(1_000, definition) - 1_000,
+                u64::from(seconds) * 1_000,
+                "{}",
+                definition.tool_id
+            );
+        }
+        assert_eq!(
+            effective_timeout(&net_fetch_definition()),
+            Limits::default().total_timeout
+        );
+        let mut undeclared = net_fetch_definition();
+        undeclared.timeout_seconds = None;
+        assert_eq!(
+            effective_timeout(&undeclared),
+            Duration::from_secs(u64::from(DEFAULT_TOOL_TIMEOUT_SECONDS))
+        );
+    }
+
+    /// net.fetch takes the earlier of the context's deadline and its own.
+    #[test]
+    fn a_shorter_context_deadline_bounds_the_fetch() {
+        let (left, seen) = std::sync::mpsc::channel();
+        let tools = gated_tools(Gated { left, gate: None });
+        let package = fetch_only();
+        let surface = tools.surface(&binding("weather", &package)).unwrap();
+        let now = SystemUnixTimeClock.now_ms().unwrap();
+        let handler = tools.net_fetch_handler(&surface);
+        let fetch_until = |deadline_at: Option<u64>| {
+            let context = ToolExecutionContext::from_request(&ToolInvocationRequest {
+                call_id: "call-1".to_string(),
+                tool_id: NET_FETCH_TOOL_ID.to_string(),
+                arguments: fetch_arguments(),
+                requested_by: RequestedBy::Agent,
+                session_id: None,
+                job_id: None,
+                agent_id: Some("weather".to_string()),
+                user_id: None,
+                requested_at: now,
+                deadline_at,
+                idempotency_key: None,
+            });
+            handler(fetch_arguments(), context)
+        };
+
+        fetch_until(Some(now + 2_000)).unwrap();
+        assert!(seen.recv().unwrap() <= Duration::from_secs(2));
+
+        // A longer context deadline extends nothing.
+        fetch_until(Some(now + 3_600_000)).unwrap();
+        assert!(seen.recv().unwrap() <= Limits::default().total_timeout);
+
+        // One already passed is a timeout, and nothing is sent.
+        let late = fetch_until(Some(now - 1)).unwrap_err();
+        assert_eq!(late.kind, ToolErrorKind::ToolTimeout);
+        assert!(seen.try_recv().is_err());
     }
 }

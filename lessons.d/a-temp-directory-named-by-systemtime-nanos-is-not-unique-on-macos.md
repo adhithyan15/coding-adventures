@@ -24,3 +24,13 @@ process needs a counter (or `tempfile`), and a "fresh" scratch directory
 should be made with `create_dir`, which fails if it exists, not
 `create_dir_all`, which hides the collision. When a test flakes, rerun it in a
 loop and check the helper before blaming the code under test.
+
+**It recurred on Windows.** PR #22529 failed `build (windows-2025)` in
+`chief-of-staff-host/tests/level_one_host.rs`. Two tests added in #22146 each
+built a signed package under `chief-level-one-host-{pid}-{nanos}` in parallel,
+and `build_signed_skill_package` returned `TargetExists`: Windows
+`SystemTime` ticks in 100 ns units and two threads read the same value. The
+same `AtomicU64` counter fixed it. Before adding a test that creates a scratch
+directory, grep its file for `as_nanos()` and fix the helper first rather than
+copying it.
+

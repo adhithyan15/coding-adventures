@@ -17,27 +17,48 @@ import (
 
 	sc "github.com/adhithyan15/coding-adventures/code/packages/go/source-control"
 	gitadapter "github.com/adhithyan15/coding-adventures/code/packages/go/source-control-git"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitexec"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitrunner"
 )
 
-// gitSource is the production assembly for repoRoot: the git adapter on
-// the git found on PATH, run by the build tool's own Runner.
-func gitSource(t testing.TB, repoRoot string) Source {
+// hostGit is the production assembly of the direct git passes' program
+// and environment for repoRoot (main's newHostGit): the git found on PATH,
+// resolved, and the adapter's environment built from nothing.
+func hostGit(t testing.TB, repoRoot string) gitexec.Git {
 	t.Helper()
 	found, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git is not installed")
 	}
-	program, err := filepath.Abs(found)
+	program, err := filepath.EvalSymlinks(found)
+	if err == nil {
+		program, err = filepath.Abs(program)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Source{Provider: gitadapter.Git{
-		Program:  program,
-		RepoRoot: filepath.Clean(repoRoot),
-		Runner:   gitrunner.Runner{},
-		Limits:   sc.DefaultLimits(),
-	}}
+	env, err := gitadapter.Environment(filepath.Clean(repoRoot))
+	if err != nil {
+		t.Fatalf("Environment(%s): %v", repoRoot, err)
+	}
+	return gitexec.Git{Program: program, Env: env}
+}
+
+// gitSource is the production assembly for repoRoot: the git adapter on
+// the git found on PATH, run by the build tool's own Runner, and the same
+// program and environment for the BUILD-front marker pass.
+func gitSource(t testing.TB, repoRoot string) Source {
+	t.Helper()
+	git := hostGit(t, repoRoot)
+	return Source{
+		Provider: gitadapter.Git{
+			Program:  git.Program,
+			RepoRoot: filepath.Clean(repoRoot),
+			Runner:   gitrunner.Runner{},
+			Limits:   sc.DefaultLimits(),
+		},
+		Git: git,
+	}
 }
 
 // changedFiles is GetChangedFiles through the production assembly.
