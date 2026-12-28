@@ -242,27 +242,46 @@ fn run(exe: &std::path::Path) -> Output {
     Command::new(exe).output().unwrap_or_else(|e| panic!("launch {}: {e}", exe.display()))
 }
 
-/// Keep only the selected #23858 fixture's generated native images under the
-/// Cargo-owned target temporary root. Cargo supplies this compile-time root to
-/// integration tests; the phase runner binds it to the reviewed physical target.
-fn retained_fixture_dir() -> PathBuf {
-    // Cargo supplies this compile-time integration-test capability. The phase
-    // runner separately binds it to the reviewed physical --target-dir; do not
-    // assume Cargo also exports CARGO_TARGET_DIR to the running test process.
-    let tmp = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
-    assert!(tmp.is_absolute(), "CARGO_TARGET_TMPDIR must be absolute");
-    let canonical_tmp = fs::canonicalize(&tmp).expect("canonicalize CARGO_TARGET_TMPDIR");
-    assert_eq!(tmp, canonical_tmp, "CARGO_TARGET_TMPDIR must not be redirected by a symlink");
-    assert!(canonical_tmp.is_dir(), "CARGO_TARGET_TMPDIR is a directory");
-    let parent = canonical_tmp.parent().expect("CARGO_TARGET_TMPDIR has a parent");
-    assert!(parent != Path::new("/"), "CARGO_TARGET_TMPDIR has a nontrivial parent");
-    assert!(parent.is_dir(), "CARGO_TARGET_TMPDIR parent exists");
+/// The monitored phase supplies a retained-output path capability. Ordinary
+/// Cargo test runs retain their existing temporary-directory lifetime. Storage
+/// selection changes neither the four programs nor any assertion.
+enum FixtureDir {
+    Temporary(tempfile::TempDir),
+    Retained(PathBuf),
+}
 
-    tempfile::Builder::new()
-        .prefix("gc-global-buffer-roots-")
-        .tempdir_in(canonical_tmp)
-        .expect("create retained fixture directory under CARGO_TARGET_TMPDIR")
-        .keep()
+impl AsRef<Path> for FixtureDir {
+    fn as_ref(&self) -> &Path {
+        match self {
+            Self::Temporary(dir) => dir.path(),
+            Self::Retained(path) => path,
+        }
+    }
+}
+
+fn retained_fixture_dir() -> FixtureDir {
+    let Some(root) = std::env::var_os("TWIG_AOT_RETAIN_NATIVE_FIXTURES") else {
+        return FixtureDir::Temporary(tempfile::tempdir().expect("native fixture tempdir"));
+    };
+    let root = PathBuf::from(root);
+    let tmp = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    assert!(tmp.is_absolute() && root.is_absolute(), "fixture roots must be absolute");
+    let canonical_tmp = fs::canonicalize(&tmp).expect("canonicalize Cargo target temporary root");
+    assert_eq!(tmp, canonical_tmp, "Cargo temporary root must not be redirected");
+    let canonical_root = fs::canonicalize(&root).expect("canonicalize retained output capability");
+    assert_eq!(root, canonical_root, "retained output root must not be redirected");
+    assert!(canonical_root.is_dir(), "retained output root must exist");
+    assert!(
+        canonical_root.starts_with(&canonical_tmp) && canonical_root != canonical_tmp,
+        "retained output capability must be strictly within Cargo target tmp"
+    );
+    FixtureDir::Retained(
+        tempfile::Builder::new()
+            .prefix("gc-global-buffer-roots-")
+            .tempdir_in(canonical_root)
+            .expect("create directory under retained output capability")
+            .keep(),
+    )
 }
 
 /// Validate the complete x86-64 ELF header before execution. ET_EXEC and PIE
@@ -524,7 +543,7 @@ fn dead_string_buffers_are_reclaimed_once_their_frame_is_gone() {
         m
     }
     let dir = retained_fixture_dir();
-    eprintln!("retained GC fixture directory: {}", dir.display());
+    eprintln!("retained GC fixture directory: {}", dir.as_ref().display());
     let live = |tag: &str, collect: bool, in_helper: bool| {
         let exe = build(&program(collect, in_helper), &dir, tag);
         run_retained(&exe).status.code()

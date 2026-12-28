@@ -254,8 +254,11 @@ locations, controls and limits. This locates a retention mechanism in those
 traced invocations; the collector and original assertion are still unchanged.
 
 
-The focused Linux `gc_global_and_buffer_roots` reclamation test keeps its four
-native fixture images under Cargo's canonical target temporary root. It checks
+When its monitored phase supplies the `TWIG_AOT_RETAIN_NATIVE_FIXTURES` output
+path capability, the focused Linux `gc_global_and_buffer_roots` reclamation test
+keeps its four native fixture images strictly beneath Cargo's canonical target
+temporary root. Without that path capability, ordinary test runs use normal
+temporary-directory cleanup. All four cases and assertions run in both modes. It checks
 an unmodified Twig-source `(+ 20 22)` control returning 42, followed by the
 original IIR-built string cases returning 34, 13 and 34. Each retained image is
 validated as x86-64 ELF and compared byte for byte across its collected child
