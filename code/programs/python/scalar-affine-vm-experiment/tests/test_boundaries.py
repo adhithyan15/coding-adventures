@@ -317,8 +317,13 @@ class ClosedFormatTests(unittest.TestCase):
     def test_vm_output_and_projection_guards_detect_mutants(self):
         run = core.TrainingRun(_inputs())
         for result in ({"y": True}, {"y": float("inf")}, {"wrong": 1.0}, None):
-            with patch.object(core, "run_neural_bytecode_forward", return_value=result), self.assertRaises(core.ContractError):
-                core._scores(run.module, run.state, list(core.TRAIN_ROWS))
+            operations = core.VmOperations(
+                compile_forward=core.DEFAULT_VM_OPERATIONS.compile_forward,
+                training_step=core.DEFAULT_VM_OPERATIONS.training_step,
+                forward=lambda _module, _inputs, result=result: result,
+            )
+            with self.assertRaises(core.ContractError):
+                core._scores(run.module, run.state, list(core.TRAIN_ROWS), vm_operations=operations)
         for rows in ([("a", True, 1)], [("a", 0, 1)]):
             with self.assertRaises(core.ContractError):
                 core._scores(run.module, run.state, rows)
@@ -329,14 +334,23 @@ class ClosedFormatTests(unittest.TestCase):
             core._make_projection(replace(run.module, parameter_bindings=()), run.state)
         for field, value in [("version", 99), ("model_id", "0" * 64)]:
             projection = core._make_projection(run.module, run.state)
-            with (
-                patch.object(core, "compile_neural_graph_to_bytecode", return_value=replace(projection, **{field: value})),
-                self.assertRaises(core.ContractError),
-            ):
-                core._make_projection(run.module, run.state)
+            operations = core.VmOperations(
+                compile_forward=lambda _graph, projection=projection, field=field, value=value: replace(
+                    projection, **{field: value}
+                ),
+                training_step=core.DEFAULT_VM_OPERATIONS.training_step,
+                forward=core.DEFAULT_VM_OPERATIONS.forward,
+            )
+            with self.assertRaises(core.ContractError):
+                core._make_projection(run.module, run.state, vm_operations=operations)
         for result in ({"loss": True, "prediction": 1.0}, {"loss": float("inf"), "prediction": 1.0}):
-            with patch.object(core, "run_neural_bytecode_training_step", return_value=(result, run.state)), self.assertRaises(core.ContractError):
-                run.run(stop_at=1)
+            operations = core.VmOperations(
+                compile_forward=core.DEFAULT_VM_OPERATIONS.compile_forward,
+                training_step=lambda *_args, result=result, **_kwargs: (result, run.state),
+                forward=core.DEFAULT_VM_OPERATIONS.forward,
+            )
+            with self.assertRaises(core.ContractError):
+                core.TrainingRun(_inputs(), vm_operations=operations).run(stop_at=1)
 
 
 class UnsupportedFilesystemCapabilityTests(unittest.TestCase):

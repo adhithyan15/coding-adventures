@@ -1,0 +1,6 @@
+{
+  "package": "python/medical-training-supervisor",
+  "capabilities": [],
+  "justification": "No direct host API or default provider; mandatory already-scoped manual launch/record/lease/identity/log bridges. Native adapters and transitive authority require their own declarations and qualification. Generated/runtime scope enforcement is not claimed.",
+  "version": 1
+}

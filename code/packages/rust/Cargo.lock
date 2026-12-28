@@ -7312,6 +7312,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gallery-corpus"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+]
+
+[[package]]
 name = "game-anim-tick"
 version = "0.1.0"
 dependencies = [
@@ -7528,6 +7535,66 @@ name = "gc-core-capi"
 version = "0.25.0"
 dependencies = [
  "gc-core",
+ "gc-core-capi-testkit",
+ "gc-native-abi-aarch64",
+ "gc-native-abi-x86-64-sysv",
+ "gc-native-abi-x86-64-win64",
+ "gc-native-contracts",
+ "gc-native-os-linux",
+ "gc-native-os-macos",
+ "gc-native-os-windows",
+]
+
+[[package]]
+name = "gc-core-capi-testkit"
+version = "0.1.0"
+
+[[package]]
+name = "gc-native-abi-aarch64"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
+]
+
+[[package]]
+name = "gc-native-abi-x86-64-sysv"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
+]
+
+[[package]]
+name = "gc-native-abi-x86-64-win64"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
+]
+
+[[package]]
+name = "gc-native-contracts"
+version = "0.1.0"
+
+[[package]]
+name = "gc-native-os-linux"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
+ "libc",
+]
+
+[[package]]
+name = "gc-native-os-macos"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
+ "libc",
+]
+
+[[package]]
+name = "gc-native-os-windows"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
 ]
 
 [[package]]
@@ -8851,6 +8918,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "image-oracle"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "gallery-corpus",
+ "pixel-container",
+]
+
+[[package]]
+name = "image-oracle-process"
+version = "0.1.0"
+dependencies = [
+ "gallery-corpus",
+ "image-oracle",
+ "pixel-container",
+]
+
+[[package]]
 name = "image-point-ops"
 version = "0.2.0"
 dependencies = [
@@ -9354,6 +9439,13 @@ version = "0.1.0"
 dependencies = [
  "irc-net-reactor",
  "jni-bridge",
+]
+
+[[package]]
+name = "isolated-run"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]
@@ -10916,6 +11008,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic-host-vectors"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_bounded_json",
+ "coding_adventures_test_bootstrap",
+ "mosaic-app-conformance",
+ "mosaic-app-runtime",
+]
+
+[[package]]
 name = "mosaic-ios-project"
 version = "0.1.0"
 
@@ -10985,6 +11087,14 @@ dependencies = [
  "mosaic-lexer",
  "parser",
  "state-machine",
+]
+
+[[package]]
+name = "mosaic-semantics"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "unicode-normalize",
 ]
 
 [[package]]
@@ -13097,6 +13207,46 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "safex-lang"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "grammar-tools",
+ "lexer",
+ "parser",
+ "regex-syntax",
+ "safex-lang",
+ "safex-vm",
+ "serde_json",
+]
+
+[[package]]
+name = "safex-regex"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "regex",
+ "safex-vm",
+]
+
+[[package]]
+name = "safex-std"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "safex-lang",
+]
+
+[[package]]
+name = "safex-vm"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "regex",
+]
 
 [[package]]
 name = "scilab-to-semantic-ir"
@@ -17302,7 +17452,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-execution"
-version = "0.9.102"
+version = "0.9.103"
 dependencies = [
  "gc-core",
  "virtual-machine",
@@ -17324,7 +17474,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-module-encoder"
-version = "0.2.13"
+version = "0.2.14"
 dependencies = [
  "wasm-leb128",
  "wasm-module-parser",
@@ -17374,7 +17524,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-validator"
-version = "0.2.95"
+version = "0.2.96"
 dependencies = [
  "virtual-machine",
  "wasm-execution",
@@ -17387,7 +17537,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-wast-parser"
-version = "0.1.109"
+version = "0.1.110"
 dependencies = [
  "wasm-leb128",
  "wasm-module-parser",

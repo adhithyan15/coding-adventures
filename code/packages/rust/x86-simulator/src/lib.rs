@@ -159,6 +159,33 @@ impl Simulator {
                 let ptr = self.mem.alloc(n)?;
                 self.state.set(Reg::Rax, ptr);
             }
+            "__twig_alloc_array" | "__twig_alloc_ref_array" => {
+                let count = self.state.get(Reg::Rdi) as i64;
+                let width = if sym == "__twig_alloc_array" {
+                    self.state.get(Reg::Rsi) as i64
+                } else {
+                    8
+                };
+                let ptr = self.mem.alloc_array(count, width)?;
+                self.state.set(Reg::Rax, ptr);
+            }
+            "__twig_alloc_byte_buffer" => {
+                let len = self.state.get(Reg::Rdi) as i64;
+                let ptr = self.mem.alloc_byte_buffer(len)?;
+                self.state.set(Reg::Rax, ptr);
+            }
+            "__twig_load_byte" | "__twig_store_byte" => {
+                let base = self.state.get(Reg::Rdi);
+                let index = self.state.get(Reg::Rsi);
+                let address = self.mem.byte_buffer_address(base, index)?;
+                if sym == "__twig_load_byte" {
+                    let byte = self.mem.load(address, 1)?;
+                    self.state.set(Reg::Rax, byte);
+                } else {
+                    let value = self.state.get(Reg::Rdx);
+                    self.mem.store(address, 1, value)?;
+                }
+            }
             // `int putchar(int c)` — capture the byte.  The backend emits the
             // runtime-prefixed `__twig_putchar`; libc-style `putchar` is accepted
             // too (same shim, like the `print_i64` aliases below).
