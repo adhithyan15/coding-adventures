@@ -4,7 +4,6 @@
   "allowed_dependency_names": [
     "@electron/asar",
     "@vscode/vsce",
-    "electron-builder",
     "esbuild",
     "npm",
     "playwright",

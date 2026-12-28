@@ -263,6 +263,45 @@ This replaces the conservative `gc_scan_region(sp … stack_base)` loop. Frames 
 **no** record (e.g. a C runtime frame, or an un-migrated backend) are scanned
 conservatively — correctness preserved, precision lost only there.
 
+#### Native ABI adapter boundary (#23837)
+
+Select the host ABI in the C ABI runtime. Its adapter supplies the precise entry
+trampoline, callee-saved register capture, and frame decoder. The decoder takes
+checked reads relative to a frame cursor and returns the caller's frame base and
+return PC. System V x86-64, Windows x64, and AArch64 each provide an adapter.
+They may share a decoder when their frame records agree. Linux, macOS and
+Windows supply independent stack-bounds crates. The C ABI links only the
+selected ABI crate and OS crate. The providers share portable contracts.
+
+The stack walker receives the decoder as an argument and checks that each
+returned frame advances on a word boundary within the stopped thread's readable
+stack. It validates every precise slot's word extent before publishing the
+frame's slots. A failed decode or invalid slot conservatively covers the
+unclassified remainder of the stack and reports the reason to its caller. The
+collector consumes precise slots and
+conservative regions without choosing an ABI. A new target supplies an ABI
+adapter and stack maps compatible with it. Collection algorithms require no
+target changes.
+
+An unmapped frame can have live words on either side of its frame pointer.
+Conservatively cover both spans between that pointer and its neighboring
+frame pointers. The upper span still needs coverage when the next caller has
+a stack map. Conservative coverage can overlap precise slots, which pins
+their objects during moving collection.
+
+Exercise the walker with a different synthetic frame layout and an injected
+decoder failure. The fault case must check that the collector preserves a live
+object in the unread portion of the stack. A control that drops that portion must
+fail the same reachability assertion. Also inject an unavailable OS stack
+query. The driver must defer collection before marking, moving, or sweeping,
+and a later valid capture must allow collection to resume. Keep the fault
+plans in a development-only testkit.
+
+The stack-bounds and frame-decoder interfaces are handwritten generation gaps
+under LANG107 PI06. The OS adapters declare their FFI capability profiles. A
+frame cursor and checked reads over a stopped stack require a typed generator
+contract before either handwritten interface can be replaced.
+
 ### 4.3 Call sites are implicit safepoints
 
 A callee may allocate and thus collect, so **every call site** is a safepoint: the

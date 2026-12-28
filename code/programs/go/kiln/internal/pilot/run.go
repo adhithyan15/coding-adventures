@@ -96,10 +96,15 @@ func Run(ctx context.Context, c Config) (Report, error) {
 		return Report{}, err
 	}
 	report.Tools, report.ToolRoots = t.versions, t.roots
+	retired, err := retiredTests(c, p.tracked)
+	if err != nil {
+		return Report{}, err
+	}
 	done := map[string]stagedRun{}
 	status := map[string]string{}
 	for _, name := range p.order {
 		a := p.actions[name]
+		a.RetiredTests = retired
 		ar := ActionReport{Name: name, Rule: a.Rule, Status: NotRun}
 		ready := true
 		for _, u := range a.Uses {
