@@ -1173,5 +1173,4 @@ impl CheckedPattern {
 }
 
 #[cfg(test)]
-#[path = "deferred_peek_tests.rs"]
 mod deferred_peek_tests;
