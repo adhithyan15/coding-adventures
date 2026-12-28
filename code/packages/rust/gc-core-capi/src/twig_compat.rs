@@ -26,8 +26,9 @@
 //! Once the code generators are migrated to emit the `__gc_*` names directly,
 //! this shim can be deleted.
 
+use crate::native_abi::anchor_trampoline;
 use crate::stack_scan::{
-    __gc_collect, __gc_collect_incremental_step, anchor_trampoline,
+    __gc_collect, __gc_collect_incremental_step,
 };
 use crate::{
     __gc_alloc, __gc_alloc_kind, __gc_collection_count, __gc_kind_of, __gc_live_bytes,
