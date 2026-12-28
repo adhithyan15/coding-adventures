@@ -68,6 +68,9 @@ use interpreter_ir::function::IIRFunction;
 use interpreter_ir::instr::{IIRInstr, Operand};
 use interpreter_ir::module::IIRModule;
 use std::collections::HashMap;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 /// `(w4)` conses four fresh 64-element lists (256 pairs, 4 KiB of payload) —
@@ -228,8 +231,8 @@ fn clear_main_copies(m: &mut IIRModule) {
     main.source_map.clear();
 }
 
-fn build(m: &IIRModule, dir: &tempfile::TempDir, tag: &str) -> std::path::PathBuf {
-    let exe = dir.path().join(tag);
+fn build(m: &IIRModule, dir: &impl AsRef<Path>, tag: &str) -> PathBuf {
+    let exe = dir.as_ref().join(tag);
     twig_aot::compile_module_to_linux_executable(m, &exe)
         .unwrap_or_else(|e| panic!("{tag}: compile+link: {e}"));
     exe
@@ -237,6 +240,92 @@ fn build(m: &IIRModule, dir: &tempfile::TempDir, tag: &str) -> std::path::PathBu
 
 fn run(exe: &std::path::Path) -> Output {
     Command::new(exe).output().unwrap_or_else(|e| panic!("launch {}: {e}", exe.display()))
+}
+
+/// Keep only the selected #23858 fixture's generated native images under the
+/// Cargo-owned target temporary root. Cargo supplies this root to integration
+/// tests; the canonical containment check refuses an absent or redirected path.
+fn retained_fixture_dir() -> PathBuf {
+    let target = std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .expect("Cargo supplied CARGO_TARGET_DIR for retained native fixtures");
+    assert!(target.is_absolute(), "CARGO_TARGET_DIR must be absolute");
+    let target = fs::canonicalize(&target).expect("canonicalize CARGO_TARGET_DIR");
+    assert!(target.is_dir(), "CARGO_TARGET_DIR is a directory");
+
+    let tmp = std::env::var_os("CARGO_TARGET_TMPDIR")
+        .map(PathBuf::from)
+        .expect("Cargo supplied CARGO_TARGET_TMPDIR for retained native fixtures");
+    assert!(tmp.is_absolute(), "CARGO_TARGET_TMPDIR must be absolute");
+    let canonical_tmp = fs::canonicalize(&tmp).expect("canonicalize CARGO_TARGET_TMPDIR");
+    assert_eq!(tmp, canonical_tmp, "CARGO_TARGET_TMPDIR must not be redirected by a symlink");
+    assert!(canonical_tmp.is_dir(), "CARGO_TARGET_TMPDIR is a directory");
+    assert!(
+        canonical_tmp.starts_with(&target) && canonical_tmp != target,
+        "CARGO_TARGET_TMPDIR must be strictly inside CARGO_TARGET_DIR"
+    );
+
+    tempfile::Builder::new()
+        .prefix("gc-global-buffer-roots-")
+        .tempdir_in(canonical_tmp)
+        .expect("create retained fixture directory under CARGO_TARGET_TMPDIR")
+        .keep()
+}
+
+/// Validate the complete x86-64 ELF header before execution. ET_EXEC and PIE
+/// ET_DYN are both expected outputs of the system C linker.
+fn validate_retained_elf(exe: &Path, bytes: &[u8]) {
+    assert!(bytes.len() >= 64, "{} is at least an ELF64 header", exe.display());
+    assert_eq!(&bytes[..4], b"\x7fELF", "{} has ELF magic", exe.display());
+    assert_eq!(bytes[4], 2, "{} is ELFCLASS64", exe.display());
+    assert_eq!(bytes[5], 1, "{} is little-endian ELF", exe.display());
+    assert_eq!(bytes[6], 1, "{} has ELF identification version 1", exe.display());
+    let e_type = u16::from_le_bytes([bytes[16], bytes[17]]);
+    assert!(matches!(e_type, 2 | 3), "{} is ET_EXEC or ET_DYN", exe.display());
+    assert_eq!(
+        u16::from_le_bytes([bytes[18], bytes[19]]),
+        62,
+        "{} is x86-64",
+        exe.display()
+    );
+    assert_eq!(u32::from_le_bytes(bytes[20..24].try_into().expect("ELF e_version")), 1);
+    assert_eq!(
+        u16::from_le_bytes([bytes[52], bytes[53]]),
+        64,
+        "{} has a 64-byte ELF header",
+        exe.display()
+    );
+}
+
+/// Wait for the real native child, then compare the whole retained executable
+/// before inspecting its exit status. The create-new receipt prevents silently
+/// replacing an earlier fixture's record on an accidental duplicate name.
+fn run_retained(exe: &Path) -> Output {
+    let before = fs::read(exe)
+        .unwrap_or_else(|e| panic!("read {} before launch: {e}", exe.display()));
+    validate_retained_elf(exe, &before);
+
+    let output = Command::new(exe)
+        .output()
+        .unwrap_or_else(|e| panic!("launch {}: {e}", exe.display()));
+    let after = fs::read(exe)
+        .unwrap_or_else(|e| panic!("read {} after wait: {e}", exe.display()));
+    assert_eq!(before, after, "{} is whole-file byte-identical after child wait", exe.display());
+
+    let receipt_path = exe.with_extension("fixture-receipt.txt");
+    let mut receipt = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&receipt_path)
+        .unwrap_or_else(|e| panic!("create {}: {e}", receipt_path.display()));
+    writeln!(receipt, "artifact_bytes={}", before.len()).expect("write receipt size");
+    writeln!(receipt, "whole_file_unchanged=true").expect("write receipt equality");
+    writeln!(receipt, "status={:?}", output.status).expect("write receipt child status");
+    writeln!(receipt, "exit_code={:?}", output.status.code()).expect("write receipt exit code");
+    writeln!(receipt, "stdout_bytes={}", output.stdout.len()).expect("write receipt stdout size");
+    writeln!(receipt, "stderr_bytes={}", output.stderr.len()).expect("write receipt stderr size");
+    receipt.sync_all().expect("sync fixture receipt");
+    output
 }
 
 fn has_valgrind() -> bool {
@@ -441,11 +530,21 @@ fn dead_string_buffers_are_reclaimed_once_their_frame_is_gone() {
         m.entry_point = Some("main".into());
         m
     }
-    let dir = tempfile::tempdir().unwrap();
+    let dir = retained_fixture_dir();
+    eprintln!("retained GC fixture directory: {}", dir.display());
     let live = |tag: &str, collect: bool, in_helper: bool| {
         let exe = build(&program(collect, in_helper), &dir, tag);
-        run(&exe).status.code()
+        run_retained(&exe).status.code()
     };
+    let frontend = twig_ir_compiler::compile_source("(+ 20 22)", "gc_frontend_exit42")
+        .unwrap_or_else(|e| panic!("compile source frontend exit-42 control: {e}"));
+    let frontend_exe = build(&frontend, &dir, "frontend_exit42");
+    let frontend_output = run_retained(&frontend_exe);
+    assert_eq!(
+        frontend_output.status.code(),
+        Some(42),
+        "Twig source frontend reaches native exit 42"
+    );
     assert_eq!(live("strings_tracked", false, true), Some(34), "all three blocks are gc-core blocks");
     assert_eq!(live("strings_helper", true, true), Some(13), "the literals died with mk's frame");
     assert_eq!(live("strings_main", true, false), Some(34), "main's literal slots are roots (R1)");
