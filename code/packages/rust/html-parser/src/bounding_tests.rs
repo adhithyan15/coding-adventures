@@ -1,6 +1,9 @@
 //! What each bound on the browser projections does: counted in records and
 //! bytes, never in seconds (CWE-400, CWE-407).
 
+use dom_core::{Document, Element};
+
+use crate::projection::{self, IdTextIndex, LabelIndex, ProjectionBudget, FREE_BYTES};
 use crate::*;
 
 fn page(source: &str) -> Document {
@@ -9,6 +12,12 @@ fn page(source: &str) -> Document {
 
 fn facts(source: &str) -> BrowserDocument {
     extract_browser_document(&page(source))
+}
+
+fn element<'a>(document: &'a Document, id: &str) -> &'a Element {
+    projection::elements(&document.children)
+        .find(|element| element.attribute("id") == Some(id))
+        .expect("the element is in the page")
 }
 
 fn refused(diagnostics: &[ParserDiagnostic]) -> bool {
@@ -152,4 +161,129 @@ fn nested_fieldsets_do_not_each_list_every_control_below() {
         .sum();
     assert!(repeated <= DEFAULT_MAX_COPY_BYTES / 4, "{repeated}");
     assert!(refused(&facts.diagnostics));
+}
+
+/// `open` repeated around one long run of text.
+fn nested(open: &str, levels: usize, text: usize) -> String {
+    open.repeat(levels) + &"w".repeat(text)
+}
+
+/// What a projection may copy of `text` bytes of nested text: the allowance,
+/// the budget, and a prefix for each record past them.
+fn bound(text: usize, records: usize) -> usize {
+    text * 10 + DEFAULT_MAX_COPY_BYTES / 4 + records * (FREE_BYTES + 1)
+}
+
+#[test]
+fn nested_lists_do_not_repeat_their_text_without_bound() {
+    let (levels, text) = (200, 100_000);
+    let facts = facts(&nested("<ul><li>", levels, text));
+    assert!(refused(&facts.diagnostics));
+    let copied: usize = facts.navigation_groups.iter().map(|g| g.text.len()).sum();
+    assert!(
+        copied <= bound(text, facts.navigation_groups.len()),
+        "{copied}"
+    );
+    assert!(
+        facts.navigation_groups.iter().all(|g| !g.text.is_empty()),
+        "a refused copy keeps the start of the text"
+    );
+}
+
+#[test]
+fn nested_quotes_and_disclosures_are_bounded_too() {
+    for open in [
+        "<blockquote>",
+        "<details>",
+        "<nav>",
+        "<div onclick=f data-x=y>",
+    ] {
+        let facts = facts(&nested(open, 200, 100_000));
+        assert!(refused(&facts.diagnostics), "{open}");
+        let copied: usize = facts.text_semantics.iter().map(|t| t.text.len()).sum();
+        assert!(
+            copied <= bound(100_000, facts.text_semantics.len()),
+            "{open}"
+        );
+    }
+}
+
+fn render_text(nodes: &[BrowserRenderNode]) -> (usize, usize) {
+    nodes.iter().fold((0, 0), |(bytes, records), node| {
+        let (below, count) = render_text(&node.children);
+        let own = node.text.as_deref().map_or(0, str::len);
+        (bytes + own + below, records + 1 + count)
+    })
+}
+
+#[test]
+fn nested_labels_do_not_repeat_their_text_without_bound() {
+    let text = 100_000;
+    let tree = extract_browser_render_tree(&page(&nested("<label><b>", 200, text)));
+    assert!(refused(&tree.diagnostics));
+    let (bytes, records) = render_text(&tree.children);
+    assert!(bytes <= bound(text, records), "{bytes}");
+}
+
+#[test]
+fn an_ordinary_nested_page_is_copied_whole() {
+    let words = "word ".repeat(2000);
+    let facts = facts(&format!(
+        "<main><article><nav><ul><li><a href=a>{words}</a></li></ul></nav></article></main>"
+    ));
+    assert!(facts.diagnostics.is_empty());
+    let whole = words.trim_end();
+    assert!(facts.navigation_groups.iter().all(|g| g.text == whole));
+}
+
+#[test]
+fn a_refused_text_is_a_prefix_cut_between_characters() {
+    // An odd byte first, so that the cut would fall inside a character.
+    let long = format!("a{}", "é".repeat(400));
+    let source = page(&format!(
+        "<div id=d><!--c--><script>s</script><p>{long}</p>tail</div><p id=leaf>{long}</p>"
+    ));
+    let budget = ProjectionBudget::new(0);
+    let outer = element(&source, "d");
+    let text = budget.visible_text(&outer.children);
+    assert!(!text.is_empty() && text.len() <= FREE_BYTES);
+    assert!(long.starts_with(&text));
+    let raw = budget.element_text(outer);
+    assert!(raw.len() <= FREE_BYTES && raw.starts_with('s'), "{raw}");
+    assert!(refused(&budget.diagnostics()));
+    // Text with no element below it belongs to one element, and is free.
+    let leaf = element(&source, "leaf");
+    assert_eq!(budget.visible_text(&leaf.children), long);
+    assert_eq!(budget.raw_text(leaf), long);
+}
+
+#[test]
+fn asking_whether_an_id_has_text_copies_none_of_it() {
+    let long = "w".repeat(400);
+    let source = page(&format!(
+        "<div id=a><b>{long}</b></div><div id=blank> <b> </b><script>x</script></div>"
+    ));
+    let budget = ProjectionBudget::new(0);
+    let index = IdTextIndex::new(&source.children, &budget);
+    assert!(index.has_text("a"));
+    assert!(!index.has_text("blank"));
+    assert!(!index.has_text("absent"));
+    assert!(budget.diagnostics().is_empty());
+    assert_eq!(index.text("blank"), None);
+    // Filling the cache is what is charged.
+    assert!(index.text("a").expect("has text").len() <= FREE_BYTES);
+    assert!(refused(&budget.diagnostics()));
+}
+
+#[test]
+fn label_texts_are_charged_when_they_are_read() {
+    let long = "w".repeat(400);
+    let source = page(&format!("<label for=a><b>{long}</b></label>"));
+    let budget = ProjectionBudget::new(0);
+    let index = LabelIndex::new(&source.children, &budget);
+    assert!(budget.diagnostics().is_empty());
+    let (texts, cost) = index.texts("a");
+    assert!(texts[0].len() <= FREE_BYTES && cost >= texts[0].len());
+    assert!(refused(&budget.diagnostics()));
+    assert_eq!(index.texts("absent").1, 0);
 }

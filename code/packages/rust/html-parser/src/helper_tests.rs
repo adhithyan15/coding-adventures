@@ -722,7 +722,7 @@ fn the_head_lists_its_slots_custom_elements_and_canvases() {
     let source = page("<slot name=a></slot><x-a></x-a><canvas></canvas><base><link>");
     let body = element(&source, "body").children.clone();
     let mut summary = facts("");
-    collect_head_browser_facts(&body, &mut summary);
+    collect_head_browser_facts(&body, &mut summary, &ProjectionBudget::new(0));
     assert_eq!(summary.slot_descriptors.len(), 1);
     assert_eq!(summary.custom_element_descriptors.len(), 1);
     assert_eq!(summary.canvas_descriptors.len(), 1);

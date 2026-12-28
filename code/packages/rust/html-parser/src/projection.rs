@@ -24,6 +24,20 @@
 //! excess is charged, [`COPIES`] times over, because a projected string is
 //! usually written into several records.
 //!
+//! Text has a third shape. A record about an element holds the text *below*
+//! it, so nested elements repeat the same words once per level:
+//!
+//! ```text
+//!   <nav><ul><li><ul><li> a word
+//!   nav: "a word"   ul: "a word"   li: "a word"   ul: "a word"   ...
+//! ```
+//!
+//! An element with no element children holds text no other such element does,
+//! so it is read for free. Every other element's text is taken from an
+//! allowance of [`TEXT_ALLOWANCE`] times what the tree holds, then from a
+//! copy budget of its own; past both, only a short prefix is read. The total
+//! stays linear in the page.
+//!
 //! The indexes here also answer each lookup in constant time. Searching the
 //! whole tree once per reference is itself quadratic.
 
@@ -51,18 +65,67 @@ pub(crate) const FREE_BYTES: usize = 256;
 /// How many records a projected string is assumed to be written into.
 const COPIES: usize = 4;
 
+/// How many times over a tree's own text may be repeated by the records of the
+/// elements around it before the copy budget is charged.
+const TEXT_ALLOWANCE: usize = 8;
+
+/// What is below one element, read once.
+#[derive(Clone, Copy, Default)]
+struct Measure {
+    /// Bytes of visible text, plus one for each node, so that markup with no
+    /// text still has a size.
+    visible: usize,
+    /// The same for `textContent`, which keeps what `visible` leaves out.
+    raw: usize,
+    /// Whether the visible text is anything but whitespace.
+    has_text: bool,
+}
+
+impl Measure {
+    fn add(&mut self, other: Measure) {
+        self.visible = self.visible.saturating_add(other.visible);
+        self.raw = self.raw.saturating_add(other.raw);
+        self.has_text |= other.has_text;
+    }
+}
+
+/// Label texts and their [`strings_cost`].
+type CostedTexts = (Rc<[String]>, usize);
+
 /// The budget of one projection.
 pub(crate) struct ProjectionBudget {
     budget: CopyBudget,
+    /// Descendant text is charged apart from the other copies: the first
+    /// refusal closes a [`CopyBudget`] for good, and nested text running out
+    /// must not also drop labels or form controls.
+    text_budget: CopyBudget,
+    text_allowance: Cell<usize>,
     refused: Cell<bool>,
+    /// [`Measure`] of each element asked about. The keys are addresses in the
+    /// one tree being projected, which outlives the budget.
+    measures: RefCell<HashMap<*const Element, Measure>>,
 }
 
 impl ProjectionBudget {
     pub(crate) fn new(bytes: usize) -> Self {
         Self {
             budget: CopyBudget::new(bytes),
+            text_budget: CopyBudget::new(bytes),
+            text_allowance: Cell::new(0),
             refused: Cell::new(false),
+            measures: RefCell::default(),
         }
+    }
+
+    /// A budget for projecting `nodes`, with the text allowance their size
+    /// earns.
+    pub(crate) fn for_tree(bytes: usize, nodes: &[Node]) -> Self {
+        let budget = Self::new(bytes);
+        let size = budget.measure(nodes).raw;
+        budget
+            .text_allowance
+            .set(size.saturating_mul(TEXT_ALLOWANCE));
+        budget
     }
 
     /// May one reference copy `bytes`? Small copies always may.
@@ -73,6 +136,96 @@ impl ProjectionBudget {
             self.refused.set(true);
         }
         allowed
+    }
+
+    /// Measure `nodes`, remembering each element, so that no subtree is read
+    /// more than once however often it is asked about. Recursion is bounded by
+    /// the tree depth the projections are given.
+    fn measure(&self, nodes: &[Node]) -> Measure {
+        let mut total = Measure::default();
+        for node in nodes {
+            match node {
+                Node::Element(element) => total.add(self.measure_element(element)),
+                Node::Text(text) => total.add(Measure {
+                    visible: text.data.len().saturating_add(1),
+                    raw: text.data.len().saturating_add(1),
+                    has_text: !text.data.chars().all(char::is_whitespace),
+                }),
+                _ => total.add(Measure {
+                    visible: 1,
+                    raw: 1,
+                    ..Measure::default()
+                }),
+            }
+        }
+        total
+    }
+
+    fn measure_element(&self, element: &Element) -> Measure {
+        let key = element as *const Element;
+        if let Some(&known) = self.measures.borrow().get(&key) {
+            return known;
+        }
+        work(element.children.len());
+        let mut measure = self.measure(&element.children);
+        if crate::is_browser_invisible_element(&element.name) {
+            measure = Measure {
+                raw: measure.raw,
+                ..Measure::default()
+            };
+        }
+        measure.visible = measure.visible.saturating_add(1);
+        measure.raw = measure.raw.saturating_add(1);
+        self.measures.borrow_mut().insert(key, measure);
+        measure
+    }
+
+    /// May one record copy `bytes` of the text below an element?
+    fn descendant_text(&self, bytes: usize) -> bool {
+        let excess = bytes.saturating_sub(FREE_BYTES);
+        if let Some(rest) = self.text_allowance.get().checked_sub(excess) {
+            self.text_allowance.set(rest);
+            return true;
+        }
+        let allowed = self.text_budget.charge(excess.saturating_mul(COPIES));
+        if !allowed {
+            self.refused.set(true);
+        }
+        allowed
+    }
+
+    /// The visible text under `nodes`, for one record: all of it within the
+    /// allowance and budget, otherwise a prefix of about [`FREE_BYTES`].
+    pub(crate) fn visible_text(&self, nodes: &[Node]) -> String {
+        if is_leaf(nodes) || self.descendant_text(self.measure(nodes).visible) {
+            crate::visible_text_for_nodes(nodes)
+        } else {
+            let mut text = String::new();
+            prefix(nodes, true, &mut Prefix::new(), &mut text);
+            crate::collapse_html_whitespace(&text)
+        }
+    }
+
+    /// The `textContent` of `element`, bounded as [`Self::visible_text`] is.
+    pub(crate) fn raw_text(&self, element: &Element) -> String {
+        let nodes = &element.children;
+        if is_leaf(nodes) || self.descendant_text(self.measure(nodes).raw) {
+            crate::element_raw_text(element)
+        } else {
+            let mut text = String::new();
+            prefix(nodes, false, &mut Prefix::new(), &mut text);
+            text
+        }
+    }
+
+    /// [`Self::raw_text`] with its whitespace collapsed.
+    pub(crate) fn element_text(&self, element: &Element) -> String {
+        crate::collapse_html_whitespace(&self.raw_text(element))
+    }
+
+    /// Whether `element` has any visible text, without building it.
+    fn has_text(&self, element: &Element) -> bool {
+        self.measure(&element.children).has_text
     }
 
     /// The one diagnostic of a projection that left copies out.
@@ -87,9 +240,67 @@ impl ProjectionBudget {
     }
 }
 
+/// Text with no elements in it belongs to one element only, so reading it for
+/// each record about that element is linear in the page.
+fn is_leaf(nodes: &[Node]) -> bool {
+    !nodes.iter().any(|node| matches!(node, Node::Element(_)))
+}
+
+/// What a refused copy may still read. Nodes are counted apart from bytes so
+/// that text under many wrappers is still reached, and both are constants, so
+/// that a refused copy costs no more time than it does memory.
+struct Prefix {
+    bytes: usize,
+    nodes: usize,
+}
+
+impl Prefix {
+    fn new() -> Self {
+        Self {
+            bytes: FREE_BYTES,
+            nodes: 4 * crate::MAX_TREE_DEPTH,
+        }
+    }
+}
+
+/// Gather the start of the text under `nodes`, within `left`.
+fn prefix(nodes: &[Node], visible: bool, left: &mut Prefix, text: &mut String) {
+    for node in nodes {
+        if left.bytes == 0 || left.nodes == 0 {
+            return;
+        }
+        left.nodes -= 1;
+        match node {
+            Node::Text(value) => {
+                let mut end = value.data.len().min(left.bytes);
+                while !value.data.is_char_boundary(end) {
+                    end -= 1;
+                }
+                // A character that does not fit ends the prefix.
+                left.bytes = if end < value.data.len() {
+                    0
+                } else {
+                    left.bytes - end
+                };
+                text.push_str(&value.data[..end]);
+            }
+            Node::Element(element)
+                if visible && crate::is_browser_invisible_element(&element.name) => {}
+            Node::Element(element) => {
+                prefix(&element.children, visible, left, text);
+                if visible {
+                    text.push(' ');
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// What a list of strings holds.
 pub(crate) fn strings_cost<'a>(strings: impl IntoIterator<Item = &'a String>) -> usize {
     strings.into_iter().fold(0, |total: usize, string| {
+        work(1);
         total.saturating_add(string.len() + size_of::<String>())
     })
 }
@@ -117,8 +328,10 @@ pub(crate) fn elements(nodes: &[Node]) -> impl Iterator<Item = &Element> {
 pub(crate) struct LabelIndex<'d> {
     budget: &'d ProjectionBudget,
     labels: HashMap<&'d str, Vec<&'d Element>>,
-    /// The distinct texts for one id, read the first time it is asked for.
-    texts: RefCell<HashMap<&'d str, Rc<[String]>>>,
+    /// The distinct texts for one id and what they cost to copy, read the
+    /// first time the id is asked for. The cost is kept too: adding it up
+    /// again for every control that shares the id would be quadratic.
+    texts: RefCell<HashMap<&'d str, CostedTexts>>,
 }
 
 impl<'d> LabelIndex<'d> {
@@ -140,19 +353,24 @@ impl<'d> LabelIndex<'d> {
         self.budget
     }
 
-    /// The distinct label texts for `id`, in document order.
-    pub(crate) fn texts(&self, id: &str) -> Rc<[String]> {
+    /// The distinct label texts for `id`, in document order, and their
+    /// [`strings_cost`].
+    pub(crate) fn texts(&self, id: &str) -> CostedTexts {
         let Some((&id, labels)) = self.labels.get_key_value(id) else {
-            return Rc::from([]);
+            return (Rc::from([]), 0);
         };
-        Rc::clone(self.texts.borrow_mut().entry(id).or_insert_with(|| {
+        let mut cache = self.texts.borrow_mut();
+        let (texts, cost) = cache.entry(id).or_insert_with(|| {
             let mut seen = HashSet::new();
-            labels
+            let texts: Rc<[String]> = labels
                 .iter()
-                .map(|label| crate::visible_text_for_nodes(&label.children))
+                .map(|label| self.budget.visible_text(&label.children))
                 .filter(|text| !text.is_empty() && seen.insert(text.clone()))
-                .collect()
-        }))
+                .collect();
+            let cost = strings_cost(texts.iter());
+            (texts, cost)
+        });
+        (Rc::clone(texts), *cost)
     }
 }
 
@@ -160,6 +378,9 @@ impl<'d> LabelIndex<'d> {
 pub(crate) struct IdTextIndex<'d> {
     budget: &'d ProjectionBudget,
     elements: HashMap<&'d str, Vec<&'d Element>>,
+    /// The first element with each id that has any text, found once: a page
+    /// may repeat an id and refer to it any number of times.
+    with_text: RefCell<HashMap<&'d str, Option<&'d Element>>>,
     /// Read the first time an id is referred to. Nested elements with ids would
     /// otherwise each store the text below them, referred to or not.
     texts: RefCell<HashMap<&'d str, Option<Rc<str>>>>,
@@ -176,6 +397,7 @@ impl<'d> IdTextIndex<'d> {
         Self {
             budget,
             elements: by_id,
+            with_text: RefCell::default(),
             texts: RefCell::default(),
         }
     }
@@ -184,18 +406,31 @@ impl<'d> IdTextIndex<'d> {
         self.budget
     }
 
+    /// Whether `id` names an element with any visible text. Cheaper than
+    /// [`Self::text`], and copies nothing.
+    pub(crate) fn has_text(&self, id: &str) -> bool {
+        self.first_with_text(id).is_some()
+    }
+
+    fn first_with_text(&self, id: &str) -> Option<&'d Element> {
+        let (&id, found) = self.elements.get_key_value(id)?;
+        *self.with_text.borrow_mut().entry(id).or_insert_with(|| {
+            found
+                .iter()
+                .copied()
+                .find(|element| self.budget.has_text(element))
+        })
+    }
+
     /// The text of the first element with `id` that has any.
     pub(crate) fn text(&self, id: &str) -> Option<Rc<str>> {
-        let (&id, found) = self.elements.get_key_value(id)?;
+        let (&id, _) = self.elements.get_key_value(id)?;
         self.texts
             .borrow_mut()
             .entry(id)
             .or_insert_with(|| {
-                found
-                    .iter()
-                    .map(|element| crate::visible_text_for_nodes(&element.children))
-                    .find(|text| !text.is_empty())
-                    .map(Rc::from)
+                self.first_with_text(id)
+                    .map(|element| Rc::from(self.budget.visible_text(&element.children)))
             })
             .clone()
     }

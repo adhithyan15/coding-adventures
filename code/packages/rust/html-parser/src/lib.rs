@@ -4248,7 +4248,7 @@ impl BrowserDocument {
 
         // The budget, and with it the base URL, is settled before anything is
         // resolved, the head's links included.
-        let budget = ProjectionBudget::new(limits::DEFAULT_MAX_COPY_BYTES);
+        let budget = ProjectionBudget::for_tree(limits::DEFAULT_MAX_COPY_BYTES, &document.children);
         // A base too long to repeat into every link is reported as written but
         // not resolved against.
         let authored_base = (summary.base_href.clone(), summary.base_target.clone());
@@ -4261,7 +4261,7 @@ impl BrowserDocument {
         summary.base_href = base_href.map(ToOwned::to_owned);
         summary.base_target = base_target.map(ToOwned::to_owned);
         if let Some(head) = head {
-            collect_head_browser_facts(&head.children, &mut summary);
+            collect_head_browser_facts(&head.children, &mut summary, &budget);
         }
         if let Some(descriptor) = browser_document_policy_descriptor(&summary.metadata) {
             summary.document_policy_descriptors.push(descriptor);
@@ -4270,10 +4270,10 @@ impl BrowserDocument {
             let Some(element) = element else {
                 continue;
             };
-            if let Some(descriptor) = browser_event_handler_descriptor(element, source) {
+            if let Some(descriptor) = browser_event_handler_descriptor(element, source, &budget) {
                 summary.event_handler_descriptors.push(descriptor);
             }
-            if let Some(descriptor) = browser_global_state_descriptor(element) {
+            if let Some(descriptor) = browser_global_state_descriptor(element, &budget) {
                 summary.global_state_descriptors.push(descriptor);
             }
         }
@@ -4401,7 +4401,7 @@ impl BrowserContentTree {
         base_target: Option<&str>,
     ) -> Self {
         let mut children = Vec::new();
-        let budget = ProjectionBudget::new(limits::DEFAULT_MAX_COPY_BYTES);
+        let budget = ProjectionBudget::for_tree(limits::DEFAULT_MAX_COPY_BYTES, nodes);
         let labels = LabelIndex::new(nodes, &budget);
         let id_texts = IdTextIndex::new(nodes, &budget);
         let (base_href, base_target) =
@@ -15214,7 +15214,7 @@ fn collect_element_browser_facts(
     id_texts: &IdTextIndex<'_>,
     body: &BodyIndex<'_>,
 ) {
-    collect_anchor_target(element, summary);
+    collect_anchor_target(element, summary, id_texts.budget());
     collect_body_resource(element, summary);
     if let Some(descriptor) = browser_loading_hint_descriptor(element, summary.base_href.as_deref())
     {
@@ -15224,20 +15224,24 @@ fn collect_element_browser_facts(
     {
         summary.fetch_policy_descriptors.push(descriptor);
     }
-    if let Some(context) = browser_embedded_context(element, summary.base_href.as_deref()) {
+    if let Some(context) =
+        browser_embedded_context(element, summary.base_href.as_deref(), id_texts.budget())
+    {
         summary.embedded_contexts.push(context);
     }
     if let Some(interactive) = browser_interactive_element(element, labels, id_texts) {
         summary.interactive_elements.push(interactive);
     }
-    if let Some(descriptor) = browser_event_handler_descriptor(element, "element") {
+    if let Some(descriptor) =
+        browser_event_handler_descriptor(element, "element", id_texts.budget())
+    {
         summary.event_handler_descriptors.push(descriptor);
     }
     if let Some(disclosure) = browser_disclosure_element(element, id_texts) {
         summary.disclosures.push(disclosure);
     }
     if let Some(text_semantic) =
-        browser_text_semantic_element(element, summary.base_href.as_deref())
+        browser_text_semantic_element(element, summary.base_href.as_deref(), id_texts.budget())
     {
         summary.text_semantics.push(text_semantic);
     }
@@ -15245,6 +15249,7 @@ fn collect_element_browser_facts(
         summary.text_flow_descriptors.len() + 1,
         element,
         summary.base_href.as_deref(),
+        id_texts.budget(),
     ) {
         summary.text_flow_descriptors.push(descriptor);
     }
@@ -15284,32 +15289,34 @@ fn collect_element_browser_facts(
     if let Some(aria_relation) = browser_aria_relation_descriptor(element, id_texts) {
         summary.aria_relation_descriptors.push(aria_relation);
     }
-    if let Some(target) = browser_component_hydration_target(element) {
+    if let Some(target) = browser_component_hydration_target(element, id_texts.budget()) {
         summary.component_hydration_targets.push(target);
     }
-    if let Some(descriptor) = browser_component_hydration_descriptor(element) {
+    if let Some(descriptor) = browser_component_hydration_descriptor(element, id_texts.budget()) {
         summary.component_hydration_descriptors.push(descriptor);
     }
-    if let Some(descriptor) = browser_slot_descriptor(element) {
+    if let Some(descriptor) = browser_slot_descriptor(element, id_texts.budget()) {
         summary.slot_descriptors.push(descriptor);
     }
-    if let Some(descriptor) = browser_custom_element_descriptor(element) {
+    if let Some(descriptor) = browser_custom_element_descriptor(element, id_texts.budget()) {
         summary.custom_element_descriptors.push(descriptor);
     }
-    if let Some(descriptor) = browser_canvas_descriptor(element) {
+    if let Some(descriptor) = browser_canvas_descriptor(element, id_texts.budget()) {
         summary.canvas_descriptors.push(descriptor);
     }
-    if let Some(descriptor) = browser_data_attribute_descriptor(element) {
+    if let Some(descriptor) = browser_data_attribute_descriptor(element, id_texts.budget()) {
         summary.data_attribute_descriptors.push(descriptor);
     }
-    if let Some(descriptor) = browser_global_state_descriptor(element) {
+    if let Some(descriptor) = browser_global_state_descriptor(element, id_texts.budget()) {
         summary.global_state_descriptors.push(descriptor);
     }
     if element.name == "template" {
         summary
             .template_descriptors
-            .push(browser_template_descriptor(element));
-        summary.templates.push(browser_template(element));
+            .push(browser_template_descriptor(element, id_texts.budget()));
+        summary
+            .templates
+            .push(browser_template(element, id_texts.budget()));
     }
     if browser_item_scope(element) {
         let structured_item = browser_structured_item(element, summary.base_href.as_deref(), body);
@@ -15324,6 +15331,7 @@ fn collect_element_browser_facts(
             element,
             summary.base_href.as_deref(),
             summary.base_target.as_deref(),
+            id_texts.budget(),
         ) {
             summary.navigation_target_descriptors.push(descriptor);
         }
@@ -15331,6 +15339,7 @@ fn collect_element_browser_facts(
             element,
             summary.base_href.as_deref(),
             summary.base_target.as_deref(),
+            id_texts.budget(),
         ));
     }
 
@@ -15355,10 +15364,13 @@ fn collect_element_browser_facts(
         "script" => summary.scripts.push(browser_script_element(
             element,
             summary.base_href.as_deref(),
+            id_texts.budget(),
         )),
-        "style" => summary
-            .stylesheets
-            .push(browser_style_element(element, summary.base_href.as_deref())),
+        "style" => summary.stylesheets.push(browser_style_element(
+            element,
+            summary.base_href.as_deref(),
+            id_texts.budget(),
+        )),
         "form" => {
             let (form, around) = browser_form(
                 body,
@@ -15378,7 +15390,7 @@ fn collect_element_browser_facts(
             let table_index = summary.tables.len() + 1;
             let table = BrowserTable {
                 caption: find_first_element_in_nodes(&element.children, "caption")
-                    .map(element_text),
+                    .map(|found| id_texts.budget().element_text(found)),
                 row_count: browser_table_rows(element).len(),
                 column_count: browser_table_column_count(element),
                 column_hint_count: browser_table_column_hint_count(element),
@@ -15406,13 +15418,17 @@ fn collect_element_browser_facts(
         }
         name if heading_level(name).is_some() => summary.headings.push(BrowserHeading {
             level: heading_level(name).expect("heading level was checked above"),
-            text: visible_text_for_nodes(&element.children),
+            text: id_texts.budget().visible_text(&element.children),
         }),
         _ => {}
     }
 }
 
-fn collect_head_browser_facts(nodes: &[Node], summary: &mut BrowserDocument) {
+fn collect_head_browser_facts(
+    nodes: &[Node],
+    summary: &mut BrowserDocument,
+    texts: &ProjectionBudget,
+) {
     let mut stack = vec![nodes.iter()];
     while let Some(siblings) = stack.last_mut() {
         match siblings.next() {
@@ -15420,7 +15436,7 @@ fn collect_head_browser_facts(nodes: &[Node], summary: &mut BrowserDocument) {
                 stack.pop();
             }
             Some(Node::Element(element)) => {
-                collect_element_head_browser_facts(element, summary);
+                collect_element_head_browser_facts(element, summary, texts);
                 stack.push(element.children.iter());
             }
             Some(_) => {}
@@ -15429,7 +15445,11 @@ fn collect_head_browser_facts(nodes: &[Node], summary: &mut BrowserDocument) {
 }
 
 /// Record what one element of the head contributes.
-fn collect_element_head_browser_facts(element: &Element, summary: &mut BrowserDocument) {
+fn collect_element_head_browser_facts(
+    element: &Element,
+    summary: &mut BrowserDocument,
+    texts: &ProjectionBudget,
+) {
     if let Some(descriptor) = browser_loading_hint_descriptor(element, summary.base_href.as_deref())
     {
         summary.loading_hint_descriptors.push(descriptor);
@@ -15438,13 +15458,13 @@ fn collect_element_head_browser_facts(element: &Element, summary: &mut BrowserDo
     {
         summary.fetch_policy_descriptors.push(descriptor);
     }
-    if let Some(descriptor) = browser_slot_descriptor(element) {
+    if let Some(descriptor) = browser_slot_descriptor(element, texts) {
         summary.slot_descriptors.push(descriptor);
     }
-    if let Some(descriptor) = browser_custom_element_descriptor(element) {
+    if let Some(descriptor) = browser_custom_element_descriptor(element, texts) {
         summary.custom_element_descriptors.push(descriptor);
     }
-    if let Some(descriptor) = browser_canvas_descriptor(element) {
+    if let Some(descriptor) = browser_canvas_descriptor(element, texts) {
         summary.canvas_descriptors.push(descriptor);
     }
 
@@ -15464,9 +15484,11 @@ fn collect_element_head_browser_facts(element: &Element, summary: &mut BrowserDo
                     summary.base_href.as_deref(),
                 ));
                 if browser_link_is_stylesheet(element) {
-                    summary
-                        .stylesheets
-                        .push(browser_style_element(element, summary.base_href.as_deref()));
+                    summary.stylesheets.push(browser_style_element(
+                        element,
+                        summary.base_href.as_deref(),
+                        texts,
+                    ));
                 }
             }
         }
@@ -15516,16 +15538,19 @@ fn collect_element_head_browser_facts(element: &Element, summary: &mut BrowserDo
             summary.scripts.push(browser_script_element(
                 element,
                 summary.base_href.as_deref(),
+                texts,
             ));
         }
-        "style" => summary
-            .stylesheets
-            .push(browser_style_element(element, summary.base_href.as_deref())),
+        "style" => summary.stylesheets.push(browser_style_element(
+            element,
+            summary.base_href.as_deref(),
+            texts,
+        )),
         "template" => {
             summary
                 .template_descriptors
-                .push(browser_template_descriptor(element));
-            summary.templates.push(browser_template(element));
+                .push(browser_template_descriptor(element, texts));
+            summary.templates.push(browser_template(element, texts));
         }
         _ => {}
     }
@@ -17117,6 +17142,7 @@ fn browser_link(
     element: &Element,
     base_href: Option<&str>,
     base_target: Option<&str>,
+    texts: &ProjectionBudget,
 ) -> BrowserLink {
     let target = element.attribute("target").map(ToOwned::to_owned);
     let rel_tokens = browser_rel_tokens(element);
@@ -17153,7 +17179,7 @@ fn browser_link(
         hreflang: element.attribute("hreflang").map(ToOwned::to_owned),
         type_hint: element.attribute("type").map(ToOwned::to_owned),
         referrerpolicy: element.attribute("referrerpolicy").map(ToOwned::to_owned),
-        text: browser_link_text(element),
+        text: browser_link_text(element, texts),
     }
 }
 
@@ -17161,6 +17187,7 @@ fn browser_navigation_target_descriptor(
     element: &Element,
     base_href: Option<&str>,
     base_target: Option<&str>,
+    texts: &ProjectionBudget,
 ) -> Option<BrowserNavigationTargetDescriptor> {
     element.attribute("href")?;
 
@@ -17196,7 +17223,7 @@ fn browser_navigation_target_descriptor(
             .as_deref()
             .and_then(|href| resolve_browser_url(href, base_href)),
         href,
-        text: browser_link_text(element),
+        text: browser_link_text(element, texts),
         effective_target: target
             .clone()
             .or_else(|| base_target.map(ToOwned::to_owned)),
@@ -17230,8 +17257,8 @@ fn is_browser_document_link(element: &Element) -> bool {
     element.name == "a" || (element.name == "area" && element.attribute("href").is_some())
 }
 
-fn browser_link_text(element: &Element) -> String {
-    let text = visible_text_for_nodes(&element.children);
+fn browser_link_text(element: &Element, texts: &ProjectionBudget) -> String {
+    let text = texts.visible_text(&element.children);
     if text.is_empty() && element.name == "area" {
         element
             .attribute("alt")
@@ -17245,6 +17272,7 @@ fn browser_link_text(element: &Element) -> String {
 fn browser_text_semantic_element(
     element: &Element,
     base_href: Option<&str>,
+    texts: &ProjectionBudget,
 ) -> Option<BrowserTextSemantic> {
     if !is_browser_text_semantic_element(element) {
         return None;
@@ -17257,7 +17285,7 @@ fn browser_text_semantic_element(
         id: element.attribute("id").map(ToOwned::to_owned),
         title: element.attribute("title").map(ToOwned::to_owned),
         role: browser_text_semantic_role(element).to_string(),
-        text: collapse_html_whitespace(&visible_text_for_nodes(&element.children)),
+        text: collapse_html_whitespace(&texts.visible_text(&element.children)),
         lang: element.attribute("lang").map(ToOwned::to_owned),
         dir: element.attribute("dir").map(ToOwned::to_owned),
         resolved_quote_cite: quote_cite
@@ -17370,6 +17398,7 @@ fn browser_text_flow_descriptor(
     flow_index: usize,
     element: &Element,
     base_href: Option<&str>,
+    texts: &ProjectionBudget,
 ) -> Option<BrowserTextFlowDescriptor> {
     if !is_browser_text_flow_descriptor_element(element) {
         return None;
@@ -17402,7 +17431,7 @@ fn browser_text_flow_descriptor(
     } else {
         0
     };
-    let text = collapse_html_whitespace(&visible_text_for_nodes(&element.children));
+    let text = collapse_html_whitespace(&texts.visible_text(&element.children));
     let mut descriptor = BrowserTextFlowDescriptor {
         flow_index,
         element: element.name.clone(),
@@ -17745,7 +17774,11 @@ fn trim_browser_metadata_token(value: &str) -> String {
         .to_string()
 }
 
-fn collect_anchor_target(element: &Element, summary: &mut BrowserDocument) {
+fn collect_anchor_target(
+    element: &Element,
+    summary: &mut BrowserDocument,
+    texts: &ProjectionBudget,
+) {
     let id = element.attribute("id");
     let name = element.attribute("name").filter(|_| element.name == "a");
     if id.is_none() && name.is_none() {
@@ -17755,7 +17788,7 @@ fn collect_anchor_target(element: &Element, summary: &mut BrowserDocument) {
     summary.anchors.push(BrowserAnchor {
         id: id.map(ToOwned::to_owned),
         name: name.map(ToOwned::to_owned),
-        text: visible_text_for_nodes(&element.children),
+        text: texts.visible_text(&element.children),
     });
 }
 
@@ -17836,6 +17869,7 @@ fn body_resource(element: &Element) -> Option<(String, String)> {
 fn browser_embedded_context(
     element: &Element,
     base_href: Option<&str>,
+    texts: &ProjectionBudget,
 ) -> Option<BrowserEmbeddedContext> {
     if !matches!(
         element.name.as_str(),
@@ -17871,7 +17905,7 @@ fn browser_embedded_context(
         csp: browser_browsing_context_csp(element),
         srcdoc: browser_browsing_context_srcdoc(element),
         credentialless: browser_browsing_context_credentialless(element),
-        fallback_text: visible_text_for_nodes(&element.children),
+        fallback_text: texts.visible_text(&element.children),
     })
 }
 
@@ -17887,7 +17921,7 @@ fn browser_interactive_element(
 
     let role = browser_content_role(&element.name).map(ToOwned::to_owned);
     let control_labels = browser_control_labels(element, labels, None);
-    let text = collapse_html_whitespace(&visible_text_for_nodes(&element.children));
+    let text = collapse_html_whitespace(&id_texts.budget().visible_text(&element.children));
     Some(BrowserInteractiveElement {
         element: element.name.clone(),
         id: element.attribute("id").map(ToOwned::to_owned),
@@ -17948,7 +17982,7 @@ fn browser_disclosure_element(
     }
 
     let role = browser_content_role(&element.name).unwrap_or(element.name.as_str());
-    let summary_text = browser_details_summary_text(element);
+    let summary_text = browser_details_summary_text(element, id_texts.budget());
     let accessible_name = browser_accessible_name(element, role, &[], id_texts)
         .or_else(|| summary_text.clone().filter(|_| element.name == "details"));
 
@@ -17956,7 +17990,7 @@ fn browser_disclosure_element(
         element: element.name.clone(),
         id: element.attribute("id").map(ToOwned::to_owned),
         name: element.attribute("name").map(ToOwned::to_owned),
-        text: collapse_html_whitespace(&visible_text_for_nodes(&element.children)),
+        text: collapse_html_whitespace(&id_texts.budget().visible_text(&element.children)),
         summary_text,
         open: browser_open(element),
         accessible_name,
@@ -18014,13 +18048,13 @@ fn browser_disclosure_state_descriptor(
     }
 }
 
-fn browser_details_summary_text(element: &Element) -> Option<String> {
+fn browser_details_summary_text(element: &Element, texts: &ProjectionBudget) -> Option<String> {
     if element.name != "details" {
         return None;
     }
 
     find_first_element_in_nodes(&element.children, "summary")
-        .map(|summary| collapse_html_whitespace(&visible_text_for_nodes(&summary.children)))
+        .map(|summary| collapse_html_whitespace(&texts.visible_text(&summary.children)))
         .filter(|text| !text.is_empty())
 }
 
@@ -18555,7 +18589,7 @@ impl<'a> ContentFrame<'a> {
         // A label inside a label holds text its ancestor's text holds too.
         // Past the budget it is dropped and the outer one stands.
         let own_label_text = (element.name == "label")
-            .then(|| visible_text_for_nodes(&element.children))
+            .then(|| budget.visible_text(&element.children))
             .filter(|text| !text.is_empty())
             .filter(|text| context.label_text.is_none() || budget.copy(text.len()));
         let disables = element.name == "fieldset" && element.attribute("disabled").is_some();
@@ -18691,7 +18725,7 @@ fn browser_content_node_for_element(
     let preserve_whitespace = context.preserve_whitespace;
     let disabled_fieldset_ancestor = context.disabled_fieldset_ancestor;
 
-    let text = browser_content_text(element, role);
+    let text = browser_content_text(element, role, id_texts.budget());
     if role == "inline" && text.is_none() && children.is_empty() && !browser_custom_element(element)
     {
         return None;
@@ -18765,7 +18799,7 @@ fn browser_content_node_for_element(
         custom_element: browser_custom_element(element),
         custom_element_name: browser_custom_element_name(element),
         custom_element_is: browser_custom_element_is(element),
-        canvas_fallback_text: browser_canvas_fallback_text(element),
+        canvas_fallback_text: browser_canvas_fallback_text(element, id_texts.budget()),
         width: element.attribute("width").map(ToOwned::to_owned),
         height: element.attribute("height").map(ToOwned::to_owned),
         type_hint: element.attribute("type").map(ToOwned::to_owned),
@@ -18882,7 +18916,7 @@ fn browser_content_node_for_element(
         form_method: browser_control_form_method(element),
         form_target,
         form_novalidate: browser_control_form_novalidate(element),
-        value: browser_content_value(element),
+        value: browser_content_value(element, id_texts.budget()),
         autofocus: browser_autofocus(element),
         control_focused: browser_autofocus(element),
         disabled: disabled_fieldset_ancestor || element.attribute("disabled").is_some(),
@@ -18929,7 +18963,7 @@ fn browser_content_node_for_element(
         item_id,
         item_ref: browser_item_ref(element),
         itemprop: browser_itemprop(element),
-        item_value: browser_item_value(element),
+        item_value: browser_item_value(element, id_texts.budget()),
         resolved_item_value_url: item_value_url
             .as_deref()
             .and_then(|url| resolve_browser_url(url, base_href)),
@@ -19038,7 +19072,7 @@ fn browser_navigation_group_element(
         element: element.name.clone(),
         id: element.attribute("id").map(ToOwned::to_owned),
         role: role.to_string(),
-        text: collapse_html_whitespace(&visible_text_for_nodes(&element.children)),
+        text: collapse_html_whitespace(&id_texts.budget().visible_text(&element.children)),
         accessible_name: browser_accessible_name(element, role, &[], id_texts),
         aria_label: browser_aria_label(element),
         aria_labelledby,
@@ -19133,14 +19167,14 @@ fn browser_section_landmark_element(
     }
 
     let role = browser_content_role(&element.name).unwrap_or(element.name.as_str());
-    let heading = browser_first_heading(element);
+    let heading = browser_first_heading(element, id_texts.budget());
 
     Some(BrowserSectionLandmark {
         element: element.name.clone(),
         id: element.attribute("id").map(ToOwned::to_owned),
         role: role.to_string(),
         authored_role: browser_authored_role(element),
-        text: collapse_html_whitespace(&visible_text_for_nodes(&element.children)),
+        text: collapse_html_whitespace(&id_texts.budget().visible_text(&element.children)),
         accessible_name: browser_accessible_name(element, role, &[], id_texts),
         aria_label: browser_aria_label(element),
         aria_labelledby: browser_aria_idrefs(element, "aria-labelledby"),
@@ -19223,11 +19257,11 @@ fn browser_section_landmark_block_reasons(landmark: &BrowserSectionLandmark) -> 
     reasons
 }
 
-fn browser_first_heading(element: &Element) -> Option<(u8, String)> {
+fn browser_first_heading(element: &Element, texts: &ProjectionBudget) -> Option<(u8, String)> {
     find_first_heading_in_nodes(&element.children).map(|heading| {
         (
             heading_level(&heading.name).expect("heading helper only returns heading elements"),
-            visible_text_for_nodes(&heading.children),
+            texts.visible_text(&heading.children),
         )
     })
 }
@@ -19257,7 +19291,7 @@ fn browser_command_element(
     let command_kind = browser_command_kind(element)?;
     let role = browser_command_role(element);
     let control_labels = browser_control_labels(element, labels, None);
-    let text = collapse_html_whitespace(&visible_text_for_nodes(&element.children));
+    let text = collapse_html_whitespace(&id_texts.budget().visible_text(&element.children));
     let form_action = browser_control_form_action(element);
     let target = browser_anchor_target(element).or_else(|| browser_control_form_target(element));
 
@@ -22329,7 +22363,10 @@ fn browser_command_accessible_name(
     text: &str,
 ) -> Option<String> {
     browser_accessible_name(element, role, control_labels, id_texts)
-        .or_else(|| browser_content_value(element).map(|value| collapse_html_whitespace(&value)))
+        .or_else(|| {
+            browser_content_value(element, id_texts.budget())
+                .map(|value| collapse_html_whitespace(&value))
+        })
         .or_else(|| element.attribute("alt").map(collapse_html_whitespace))
         .or_else(|| (!text.is_empty()).then(|| text.to_string()))
         .filter(|name| !name.is_empty())
@@ -22384,7 +22421,7 @@ fn browser_popover_element(
         element: element.name.clone(),
         id,
         role: role.to_string(),
-        text: collapse_html_whitespace(&visible_text_for_nodes(&element.children)),
+        text: collapse_html_whitespace(&id_texts.budget().visible_text(&element.children)),
         accessible_name: browser_accessible_name(element, role, &[], id_texts),
         accessible_description: browser_accessible_description(element, id_texts),
         aria_label: browser_aria_label(element),
@@ -22402,7 +22439,7 @@ fn browser_popover_invoker(
 ) -> BrowserPopoverInvoker {
     let role = browser_command_role(element);
     let control_labels = browser_control_labels(element, labels, None);
-    let text = collapse_html_whitespace(&visible_text_for_nodes(&element.children));
+    let text = collapse_html_whitespace(&id_texts.budget().visible_text(&element.children));
 
     BrowserPopoverInvoker {
         element: element.name.clone(),
@@ -22568,7 +22605,7 @@ fn browser_aria_collection_element(
     Some(BrowserAriaCollection {
         element: element.name.clone(),
         id: element.attribute("id").map(ToOwned::to_owned),
-        text: collapse_html_whitespace(&visible_text_for_nodes(&element.children)),
+        text: collapse_html_whitespace(&id_texts.budget().visible_text(&element.children)),
         accessible_name: browser_accessible_name(element, &role, &[], id_texts),
         accessible_description: browser_accessible_description(element, id_texts),
         aria_label: browser_aria_label(element),
@@ -22661,7 +22698,7 @@ fn browser_aria_collection_item(
     id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserAriaCollectionItem> {
     let role = browser_authored_collection_item_role(element)?;
-    let text = collapse_html_whitespace(&visible_text_for_nodes(&element.children));
+    let text = collapse_html_whitespace(&id_texts.budget().visible_text(&element.children));
     Some(BrowserAriaCollectionItem {
         element: element.name.clone(),
         id: element.attribute("id").map(ToOwned::to_owned),
@@ -22776,7 +22813,7 @@ fn browser_aria_range_element(
     id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserAriaRange> {
     let role = browser_authored_range_role(element)?;
-    let text = collapse_html_whitespace(&visible_text_for_nodes(&element.children));
+    let text = collapse_html_whitespace(&id_texts.budget().visible_text(&element.children));
     let aria_valuenow = browser_aria_state(element, "aria-valuenow");
     let aria_valuemin = browser_aria_state(element, "aria-valuemin");
     let aria_valuemax = browser_aria_state(element, "aria-valuemax");
@@ -22864,7 +22901,7 @@ fn browser_aria_live_region_element(
 ) -> Option<BrowserAriaLiveRegion> {
     let role = browser_aria_live_region_role(element)?;
     let aria_live = browser_aria_state(element, "aria-live");
-    let text = collapse_html_whitespace(&visible_text_for_nodes(&element.children));
+    let text = collapse_html_whitespace(&id_texts.budget().visible_text(&element.children));
     let aria_busy = browser_aria_state(element, "aria-busy");
     let aria_atomic = browser_aria_state(element, "aria-atomic");
     let aria_relevant = browser_aria_tokens(element, "aria-relevant");
@@ -22983,12 +23020,19 @@ fn should_collect_browser_content_children(name: &str) -> bool {
     )
 }
 
-fn browser_content_text(element: &Element, role: &str) -> Option<String> {
+fn browser_content_text(element: &Element, role: &str, texts: &ProjectionBudget) -> Option<String> {
     let text = match role {
         "control" if element.name == "input" => browser_input_display_value(element),
-        "option" => browser_option_display_text(element),
+        "option" => {
+            let text = texts.visible_text(&element.children);
+            if text.is_empty() {
+                element.attribute("label").unwrap_or_default().to_string()
+            } else {
+                text
+            }
+        }
         "control" | "output" | "meter" | "progress" | "heading" | "label" | "legend" | "link"
-        | "table_caption" => visible_text_for_nodes(&element.children),
+        | "table_caption" => texts.visible_text(&element.children),
         _ => String::new(),
     };
     if text.is_empty() {
@@ -23034,23 +23078,26 @@ fn browser_content_resource_kind(element: &Element) -> Option<String> {
     }
 }
 
-fn browser_template(element: &Element) -> BrowserTemplate {
+fn browser_template(element: &Element, texts: &ProjectionBudget) -> BrowserTemplate {
     BrowserTemplate {
         id: element.attribute("id").map(ToOwned::to_owned),
         shadowrootmode: element.attribute("shadowrootmode").map(ToOwned::to_owned),
         shadowrootdelegatesfocus: element.attribute("shadowrootdelegatesfocus").is_some(),
         shadowrootclonable: element.attribute("shadowrootclonable").is_some(),
         shadowrootserializable: element.attribute("shadowrootserializable").is_some(),
-        content_text: visible_text_for_nodes(&element.children),
+        content_text: texts.visible_text(&element.children),
     }
 }
 
-fn browser_template_descriptor(element: &Element) -> BrowserTemplateDescriptor {
+fn browser_template_descriptor(
+    element: &Element,
+    texts: &ProjectionBudget,
+) -> BrowserTemplateDescriptor {
     let shadowrootmode = element.attribute("shadowrootmode").map(ToOwned::to_owned);
     let shadowroot_attribute_names = browser_template_shadowroot_attribute_names(element);
     let template_block_reasons =
         browser_template_block_reasons(shadowrootmode.as_deref(), &shadowroot_attribute_names);
-    let content_text = collapse_html_whitespace(&visible_text_for_nodes(&element.children));
+    let content_text = collapse_html_whitespace(&texts.visible_text(&element.children));
 
     BrowserTemplateDescriptor {
         id: element.attribute("id").map(ToOwned::to_owned),
@@ -23105,7 +23152,10 @@ fn browser_template_block_reasons(
     reasons
 }
 
-fn browser_slot_descriptor(element: &Element) -> Option<BrowserSlotDescriptor> {
+fn browser_slot_descriptor(
+    element: &Element,
+    texts: &ProjectionBudget,
+) -> Option<BrowserSlotDescriptor> {
     let slot = browser_slot_assignment(element);
     let slot_name = browser_slot_name(element);
     if element.name != "slot" && slot.is_none() {
@@ -23113,7 +23163,7 @@ fn browser_slot_descriptor(element: &Element) -> Option<BrowserSlotDescriptor> {
     }
 
     let fallback_text = if element.name == "slot" {
-        visible_text_for_nodes(&element.children)
+        texts.visible_text(&element.children)
     } else {
         String::new()
     };
@@ -23169,7 +23219,10 @@ fn browser_slot_block_reasons(slot: Option<&str>, slot_name: Option<&str>) -> Ve
     reasons
 }
 
-fn browser_custom_element_descriptor(element: &Element) -> Option<BrowserCustomElementDescriptor> {
+fn browser_custom_element_descriptor(
+    element: &Element,
+    texts: &ProjectionBudget,
+) -> Option<BrowserCustomElementDescriptor> {
     let custom_element_name = browser_custom_element_name(element);
     let custom_element_is = browser_custom_element_is(element);
     if custom_element_name.is_none() && custom_element_is.is_none() {
@@ -23212,7 +23265,7 @@ fn browser_custom_element_descriptor(element: &Element) -> Option<BrowserCustomE
         part: browser_part_tokens(element),
         exportparts: browser_exportparts(element),
         data_attribute_names: browser_data_attribute_names(&data_attributes),
-        text: visible_text_for_nodes(&element.children),
+        text: texts.visible_text(&element.children),
         custom_element_blocked: !custom_element_block_reasons.is_empty(),
         custom_element_block_reasons,
     })
@@ -23235,12 +23288,15 @@ fn browser_custom_element_block_reasons(
     reasons
 }
 
-fn browser_canvas_descriptor(element: &Element) -> Option<BrowserCanvasDescriptor> {
+fn browser_canvas_descriptor(
+    element: &Element,
+    texts: &ProjectionBudget,
+) -> Option<BrowserCanvasDescriptor> {
     if element.name != "canvas" {
         return None;
     }
 
-    let fallback_text = collapse_html_whitespace(&visible_text_for_nodes(&element.children));
+    let fallback_text = collapse_html_whitespace(&texts.visible_text(&element.children));
     let data_attributes = browser_data_attributes(element);
     let event_handlers = browser_event_handlers(element);
     let canvas_block_reasons = browser_canvas_block_reasons(
@@ -23298,6 +23354,7 @@ fn browser_canvas_block_reasons(
 
 fn browser_component_hydration_target(
     element: &Element,
+    texts: &ProjectionBudget,
 ) -> Option<BrowserComponentHydrationTarget> {
     let slot = browser_slot_assignment(element);
     let slot_name = browser_slot_name(element);
@@ -23340,13 +23397,14 @@ fn browser_component_hydration_target(
         part,
         exportparts,
         data_attributes,
-        canvas_fallback_text: is_canvas.then(|| visible_text_for_nodes(&element.children)),
-        text: visible_text_for_nodes(&element.children),
+        canvas_fallback_text: is_canvas.then(|| texts.visible_text(&element.children)),
+        text: texts.visible_text(&element.children),
     })
 }
 
 fn browser_component_hydration_descriptor(
     element: &Element,
+    texts: &ProjectionBudget,
 ) -> Option<BrowserComponentHydrationDescriptor> {
     let custom_element_name = browser_custom_element_name(element);
     let custom_element_is = browser_custom_element_is(element);
@@ -23360,7 +23418,7 @@ fn browser_component_hydration_descriptor(
     let exportparts = browser_exportparts(element);
     let data_attributes = browser_data_attributes(element);
     let canvas_fallback_text = (element.name == "canvas")
-        .then(|| collapse_html_whitespace(&visible_text_for_nodes(&element.children)));
+        .then(|| collapse_html_whitespace(&texts.visible_text(&element.children)));
     let hydration_kind = browser_component_hydration_kind(
         element,
         custom_element_name.as_deref(),
@@ -23401,7 +23459,7 @@ fn browser_component_hydration_descriptor(
         data_attribute_names: browser_data_attribute_names(&data_attributes),
         data_attribute_count: data_attributes.len(),
         canvas_fallback_text,
-        text: collapse_html_whitespace(&visible_text_for_nodes(&element.children)),
+        text: collapse_html_whitespace(&texts.visible_text(&element.children)),
         hydration_blocked: !hydration_block_reasons.is_empty(),
         hydration_block_reasons,
     })
@@ -23473,7 +23531,10 @@ fn browser_component_hydration_block_reasons(
     reasons
 }
 
-fn browser_data_attribute_descriptor(element: &Element) -> Option<BrowserDataAttributeDescriptor> {
+fn browser_data_attribute_descriptor(
+    element: &Element,
+    texts: &ProjectionBudget,
+) -> Option<BrowserDataAttributeDescriptor> {
     let data_attributes = browser_data_attributes(element);
     if data_attributes.is_empty() {
         return None;
@@ -23502,11 +23563,14 @@ fn browser_data_attribute_descriptor(element: &Element) -> Option<BrowserDataAtt
         data_attributes,
         data_attribute_names,
         json_data_attribute_names,
-        text: visible_text_for_nodes(&element.children),
+        text: texts.visible_text(&element.children),
     })
 }
 
-fn browser_global_state_descriptor(element: &Element) -> Option<BrowserGlobalStateDescriptor> {
+fn browser_global_state_descriptor(
+    element: &Element,
+    texts: &ProjectionBudget,
+) -> Option<BrowserGlobalStateDescriptor> {
     if matches!(
         element.name.as_str(),
         "button"
@@ -23572,13 +23636,14 @@ fn browser_global_state_descriptor(element: &Element) -> Option<BrowserGlobalSta
         global_attribute_names,
         global_state_blocked: !global_state_block_reasons.is_empty(),
         global_state_block_reasons,
-        text: visible_text_for_nodes(&element.children),
+        text: texts.visible_text(&element.children),
     })
 }
 
 fn browser_event_handler_descriptor(
     element: &Element,
     source: &str,
+    texts: &ProjectionBudget,
 ) -> Option<BrowserEventHandlerDescriptor> {
     let event_handlers = browser_event_handlers(element);
     if event_handlers.is_empty() {
@@ -23609,7 +23674,7 @@ fn browser_event_handler_descriptor(
         ),
         error_handlers: browser_event_handlers_by_kind(&event_handlers, browser_error_event),
         event_handlers,
-        text: collapse_html_whitespace(&visible_text_for_nodes(&element.children)),
+        text: collapse_html_whitespace(&texts.visible_text(&element.children)),
     })
 }
 
@@ -23638,7 +23703,7 @@ fn browser_aria_relation_descriptor(
     Some(BrowserAriaRelationDescriptor {
         element: element.name.clone(),
         id: element.attribute("id").map(ToOwned::to_owned),
-        text: visible_text_for_nodes(&element.children),
+        text: id_texts.budget().visible_text(&element.children),
         details_text: browser_idref_texts(&aria_details, id_texts),
         aria_details,
         errormessage_text: browser_idref_texts(&aria_errormessage, id_texts),
@@ -23677,7 +23742,7 @@ fn browser_unresolved_aria_relation_targets(
         .chain(aria_errormessage.iter())
         .chain(aria_flowto.iter())
     {
-        if id_texts.text(target).is_none() && seen.insert(target) {
+        if !id_texts.has_text(target) && seen.insert(target) {
             unresolved.push(target.clone());
         }
     }
@@ -23720,7 +23785,7 @@ fn browser_aria_name_descriptor(
         element: element.name.clone(),
         id: element.attribute("id").map(ToOwned::to_owned),
         role: role.to_string(),
-        text: collapse_html_whitespace(&visible_text_for_nodes(&element.children)),
+        text: collapse_html_whitespace(&id_texts.budget().visible_text(&element.children)),
         accessible_name: browser_accessible_name(element, role, &[], id_texts),
         aria_label,
         aria_labelledby,
@@ -23749,7 +23814,7 @@ fn browser_unresolved_aria_idrefs(idrefs: &[String], id_texts: &IdTextIndex<'_>)
     let mut unresolved = Vec::new();
     let mut seen = HashSet::new();
     for target in idrefs {
-        if id_texts.text(target).is_none() && seen.insert(target) {
+        if !id_texts.has_text(target) && seen.insert(target) {
             unresolved.push(target.clone());
         }
     }
@@ -23823,7 +23888,7 @@ fn browser_aria_description_descriptor(
         element: element.name.clone(),
         id: element.attribute("id").map(ToOwned::to_owned),
         role: role.to_string(),
-        text: collapse_html_whitespace(&visible_text_for_nodes(&element.children)),
+        text: collapse_html_whitespace(&id_texts.budget().visible_text(&element.children)),
         accessible_name: browser_accessible_name(element, role, &[], id_texts),
         accessible_description: browser_accessible_description(element, id_texts),
         aria_description,
@@ -24013,11 +24078,11 @@ fn is_custom_element_name(name: &str) -> bool {
         )
 }
 
-fn browser_canvas_fallback_text(element: &Element) -> Option<String> {
+fn browser_canvas_fallback_text(element: &Element, texts: &ProjectionBudget) -> Option<String> {
     if element.name != "canvas" {
         return None;
     }
-    let text = visible_text_for_nodes(&element.children);
+    let text = texts.visible_text(&element.children);
     (!text.is_empty()).then_some(text)
 }
 
@@ -24369,7 +24434,11 @@ fn browser_image_map_area_element(
     }
 }
 
-fn browser_script_element(element: &Element, base_href: Option<&str>) -> BrowserScript {
+fn browser_script_element(
+    element: &Element,
+    base_href: Option<&str>,
+    texts: &ProjectionBudget,
+) -> BrowserScript {
     let src = element.attribute("src").map(ToOwned::to_owned);
     BrowserScript {
         script_kind: browser_script_kind(element),
@@ -24388,7 +24457,7 @@ fn browser_script_element(element: &Element, base_href: Option<&str>) -> Browser
         fetchpriority: element.attribute("fetchpriority").map(ToOwned::to_owned),
         blocking: element.attribute("blocking").map(ToOwned::to_owned),
         blocking_tokens: browser_blocking_tokens(element),
-        text: element_text_if_non_empty(element),
+        text: element_text_if_non_empty(element, texts),
     }
 }
 
@@ -24420,7 +24489,11 @@ fn browser_script_kind(element: &Element) -> String {
     }
 }
 
-fn browser_style_element(element: &Element, base_href: Option<&str>) -> BrowserStylesheet {
+fn browser_style_element(
+    element: &Element,
+    base_href: Option<&str>,
+    texts: &ProjectionBudget,
+) -> BrowserStylesheet {
     let href = element.attribute("href").map(ToOwned::to_owned);
     BrowserStylesheet {
         source: element.name.clone(),
@@ -24443,7 +24516,7 @@ fn browser_style_element(element: &Element, base_href: Option<&str>) -> BrowserS
         blocking: element.attribute("blocking").map(ToOwned::to_owned),
         blocking_tokens: browser_blocking_tokens(element),
         text: if element.name == "style" {
-            element_text_if_non_empty(element)
+            element_text_if_non_empty(element, texts)
         } else {
             None
         },
@@ -24478,8 +24551,8 @@ fn browser_blocking_tokens(element: &Element) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn element_text_if_non_empty(element: &Element) -> Option<String> {
-    let text = element_text(element);
+fn element_text_if_non_empty(element: &Element, texts: &ProjectionBudget) -> Option<String> {
+    let text = texts.element_text(element);
     if text.is_empty() {
         None
     } else {
@@ -24878,8 +24951,8 @@ fn browser_control_labels(
         }
     }
     if let Some(id) = element.attribute("id") {
-        let texts = labels.texts(id);
-        if !texts.is_empty() && labels.budget().copy(projection::strings_cost(texts.iter())) {
+        let (texts, cost) = labels.texts(id);
+        if !texts.is_empty() && labels.budget().copy(cost) {
             let wrapping = result.first().cloned();
             result.extend(
                 texts
@@ -25568,7 +25641,7 @@ fn browser_accessible_name(
     }
 
     let text = match role {
-        "control" if element.name == "button" => visible_text_for_nodes(&element.children),
+        "control" if element.name == "button" => id_texts.budget().visible_text(&element.children),
         "control" if element.name == "input" => element
             .attribute("placeholder")
             .or_else(|| element.attribute("title"))
@@ -25583,7 +25656,7 @@ fn browser_accessible_name(
             .unwrap_or_default()
             .to_string(),
         "form_group" => find_first_element_in_nodes(&element.children, "legend")
-            .map(element_text)
+            .map(|found| id_texts.budget().element_text(found))
             .unwrap_or_default(),
         _ => String::new(),
     };
@@ -25963,6 +26036,7 @@ fn browser_control_submission_values(
     control_type: &str,
     element: &Element,
     successful: bool,
+    texts: &ProjectionBudget,
 ) -> Vec<String> {
     if !successful {
         return Vec::new();
@@ -25972,7 +26046,7 @@ fn browser_control_submission_values(
         "input" if control_type == "file" => Vec::new(),
         "input" => vec![browser_input_value(element).unwrap_or_default()],
         "select" => selected_option_values(element),
-        "textarea" => vec![element_raw_text(element)],
+        "textarea" => vec![texts.raw_text(element)],
         _ => Vec::new(),
     }
 }
@@ -26014,15 +26088,18 @@ fn browser_content_control_type(element: &Element) -> Option<String> {
     }
 }
 
-fn browser_content_value(element: &Element) -> Option<String> {
+fn browser_content_value(element: &Element, texts: &ProjectionBudget) -> Option<String> {
     match element.name.as_str() {
         "button" => element.attribute("value").map(ToOwned::to_owned),
         "input" => browser_input_value(element),
         "meter" | "progress" => element.attribute("value").map(ToOwned::to_owned),
-        "option" => Some(browser_option_value(element)),
-        "output" => Some(element_text(element)),
+        "option" => Some(match element.attribute("value") {
+            Some(value) => value.to_string(),
+            None => browser_content_text(element, "option", texts).unwrap_or_default(),
+        }),
+        "output" => Some(texts.element_text(element)),
         "select" => selected_option_value(&element.children),
-        "textarea" => Some(element_raw_text(element)),
+        "textarea" => Some(texts.raw_text(element)),
         _ => None,
     }
 }
@@ -26056,7 +26133,7 @@ fn browser_itemprop(element: &Element) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn browser_item_value(element: &Element) -> Option<String> {
+fn browser_item_value(element: &Element, texts: &ProjectionBudget) -> Option<String> {
     if browser_itemprop(element).is_empty() {
         return None;
     }
@@ -26071,8 +26148,8 @@ fn browser_item_value(element: &Element) -> Option<String> {
         "time" => element
             .attribute("datetime")
             .map(ToOwned::to_owned)
-            .or_else(|| non_empty_string(element_text(element))),
-        _ => non_empty_string(element_text(element)),
+            .or_else(|| non_empty_string(texts.element_text(element))),
+        _ => non_empty_string(texts.element_text(element)),
     }
 }
 
@@ -26174,7 +26251,12 @@ fn browser_structured_properties(
     body: &BodyIndex<'_>,
 ) -> Vec<BrowserStructuredProperty> {
     let mut properties = Vec::new();
-    collect_browser_structured_properties(&element.children, base_href, &mut properties);
+    collect_browser_structured_properties(
+        &element.children,
+        base_href,
+        &mut properties,
+        body.budget,
+    );
     let mut seen = HashSet::new();
     for id in item_ref {
         if !seen.insert(id) {
@@ -26191,6 +26273,7 @@ fn browser_structured_properties(
             referenced_element,
             base_href,
             &mut properties,
+            body.budget,
         );
     }
     properties
@@ -26200,13 +26283,14 @@ fn collect_browser_structured_properties(
     nodes: &[Node],
     base_href: Option<&str>,
     properties: &mut Vec<BrowserStructuredProperty>,
+    texts: &ProjectionBudget,
 ) {
     for node in nodes {
         let Node::Element(element) = node else {
             continue;
         };
 
-        collect_browser_structured_properties_from_element(element, base_href, properties);
+        collect_browser_structured_properties_from_element(element, base_href, properties, texts);
     }
 }
 
@@ -26214,11 +26298,12 @@ fn collect_browser_structured_properties_from_element(
     element: &Element,
     base_href: Option<&str>,
     properties: &mut Vec<BrowserStructuredProperty>,
+    texts: &ProjectionBudget,
 ) {
-    collect_browser_structured_property(element, base_href, properties);
+    collect_browser_structured_property(element, base_href, properties, texts);
 
     if !browser_item_scope(element) {
-        collect_browser_structured_properties(&element.children, base_href, properties);
+        collect_browser_structured_properties(&element.children, base_href, properties, texts);
     }
 }
 
@@ -26226,6 +26311,7 @@ fn collect_browser_structured_property(
     element: &Element,
     base_href: Option<&str>,
     properties: &mut Vec<BrowserStructuredProperty>,
+    texts: &ProjectionBudget,
 ) {
     let itemprop = browser_itemprop(element);
     if itemprop.is_empty() {
@@ -26235,7 +26321,7 @@ fn collect_browser_structured_property(
     let value_url = browser_item_value_url(element);
     let property = BrowserStructuredProperty {
         name: String::new(),
-        value: browser_item_value(element),
+        value: browser_item_value(element, texts),
         resolved_value_url: value_url
             .as_deref()
             .and_then(|url| resolve_browser_url(url, base_href)),
@@ -26690,7 +26776,7 @@ impl<'d> BodyIndex<'d> {
             };
             let mut label_text = context.label_text.clone();
             if element.name == "label" {
-                let text = visible_text_for_nodes(&element.children);
+                let text = self.budget.visible_text(&element.children);
                 // As in the content tree, a label inside a label repeats text.
                 if !text.is_empty() && (label_text.is_none() || self.budget.copy(text.len())) {
                     let text: Rc<str> = text.into();
@@ -26884,7 +26970,8 @@ fn browser_form(
         .fieldsets
         .iter()
         .map(|&(fieldset, disabled, nested)| {
-            let mut record = browser_form_fieldset(fieldset, element.attribute("id"), disabled);
+            let mut record =
+                browser_form_fieldset(fieldset, element.attribute("id"), disabled, body.budget);
             // A nested fieldset lists controls that the one around it lists
             // too, so what it repeats is charged.
             let repeated = record.control_ids.iter().chain(&record.control_names);
@@ -28198,12 +28285,13 @@ fn browser_form_fieldset(
     element: &Element,
     target_form_id: Option<&str>,
     disabled_fieldset_ancestor: bool,
+    texts: &ProjectionBudget,
 ) -> BrowserFormFieldset {
     BrowserFormFieldset {
         id: element.attribute("id").map(ToOwned::to_owned),
         form_owner: browser_form_owner(element),
         legend: first_direct_child_element_named(element, "legend")
-            .map(|legend| visible_text_for_nodes(&legend.children))
+            .map(|legend| texts.visible_text(&legend.children))
             .filter(|legend| !legend.is_empty()),
         disabled: disabled_fieldset_ancestor || element.attribute("disabled").is_some(),
         control_ids: browser_fieldset_control_ids(element, target_form_id),
@@ -28356,7 +28444,7 @@ fn browser_form_measurement(
     current_label_text: Option<&str>,
 ) -> BrowserFormMeasurement {
     let control_labels = browser_control_labels(element, labels, current_label_text);
-    let value = browser_content_value(element);
+    let value = browser_content_value(element, id_texts.budget());
     BrowserFormMeasurement {
         id: element.attribute("id").map(ToOwned::to_owned),
         measurement_type: element.name.clone(),
@@ -28370,7 +28458,7 @@ fn browser_form_measurement(
         optimum: browser_meter_optimum(element),
         indeterminate: element.name == "progress" && value.is_none(),
         value,
-        text: visible_text_for_nodes(&element.children),
+        text: id_texts.budget().visible_text(&element.children),
     }
 }
 
@@ -28394,7 +28482,7 @@ fn browser_form_object(
         width: element.attribute("width").map(ToOwned::to_owned),
         height: element.attribute("height").map(ToOwned::to_owned),
         usemap: element.attribute("usemap").map(ToOwned::to_owned),
-        fallback_text: visible_text_for_nodes(&element.children),
+        fallback_text: id_texts.budget().visible_text(&element.children),
         params: browser_form_object_params(element),
     }
 }
@@ -28863,14 +28951,15 @@ fn browser_form_control(
     let disabled = disabled_fieldset_ancestor || element.attribute("disabled").is_some();
     let will_validate = browser_control_will_validate(&control_type, element, disabled);
     let successful = browser_control_successful(&control_type, element, disabled);
-    let submission_values = browser_control_submission_values(&control_type, element, successful);
+    let submission_values =
+        browser_control_submission_values(&control_type, element, successful, body.budget);
     let validation_attributes = browser_control_validation_attributes(element);
     let validation_barred_reason =
         browser_control_validation_barred_reason(&control_type, element, disabled);
     let control_labels = browser_control_labels(element, labels, current_label_text);
     let text = match element.name.as_str() {
-        "button" | "output" | "select" => visible_text_for_nodes(&element.children),
-        "textarea" => element_raw_text(element),
+        "button" | "output" | "select" => id_texts.budget().visible_text(&element.children),
+        "textarea" => id_texts.budget().raw_text(element),
         _ => String::new(),
     };
     let autocomplete = browser_autocomplete(element);
@@ -28930,7 +29019,7 @@ fn browser_form_control(
         form_method: browser_control_form_method(element),
         form_target: browser_control_form_target(element),
         form_novalidate: browser_control_form_novalidate(element),
-        value: browser_content_value(element),
+        value: browser_content_value(element, id_texts.budget()),
         successful,
         submission_values,
         autofocus: browser_autofocus(element),
@@ -29131,7 +29220,8 @@ fn browser_table_cells(
     id_texts: &IdTextIndex<'_>,
 ) -> Vec<BrowserTableCell> {
     let table_id = table.attribute("id").map(ToOwned::to_owned);
-    let table_caption = find_first_element_in_nodes(&table.children, "caption").map(element_text);
+    let table_caption = find_first_element_in_nodes(&table.children, "caption")
+        .map(|found| id_texts.budget().element_text(found));
     // Every cell repeats the table's id and caption.
     let repeated = projection::strings_cost(table_id.iter().chain(&table_caption));
     let mut rows = Vec::new();
@@ -29179,7 +29269,7 @@ fn browser_table_cells(
                 column_index: column_index + 1,
                 element: cell.name.clone(),
                 id: cell.attribute("id").map(ToOwned::to_owned),
-                text: visible_text_for_nodes(&cell.children),
+                text: id_texts.budget().visible_text(&cell.children),
                 accessible_name: browser_accessible_name(cell, "", &[], id_texts),
                 header: cell.name == "th",
                 scope: cell.attribute("scope").map(ToOwned::to_owned),
