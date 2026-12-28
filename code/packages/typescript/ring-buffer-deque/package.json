@@ -1,0 +1,27 @@
+{
+  "name": "@coding-adventures/ring-buffer-deque",
+  "version": "0.1.0",
+  "description": "A checked generic deque backed by a growable ring buffer",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "README.md", "CHANGELOG.md"],
+  "scripts": {
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --test dist-test/tests/*.test.js",
+    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=95 --test-coverage-branches=95 --test dist-test/tests/*.test.js",
+    "benchmark": "node node_modules/typescript/bin/tsc -p tsconfig.benchmark.json && node dist-benchmark/scripts/benchmark.js"
+  },
+  "license": "MIT",
+  "author": "Adhithya Rajasekaran",
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.0.0"
+  }
+}
