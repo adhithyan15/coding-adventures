@@ -1,0 +1,1 @@
+- Mosaic-era default typography, colors, spacing, and page background.
