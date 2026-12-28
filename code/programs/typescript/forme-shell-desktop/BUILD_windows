@@ -22,6 +22,7 @@ npm ci --quiet --prefix ../../../packages/typescript/forme-plugin-host
 npm ci --quiet --prefix ../../../packages/typescript/forme-identity
 npm ci --quiet --prefix ../../../packages/typescript/forme-cache
 npm ci --quiet --prefix ../../../packages/typescript/directed-graph
+npm run build --prefix ../../../packages/typescript/directed-graph
 npm ci --quiet --prefix ../../../packages/typescript/state-machine
 npm ci --quiet --prefix ../../../packages/typescript/gfm-parser
 npm ci --quiet --prefix ../../../packages/typescript/document-ast-to-html

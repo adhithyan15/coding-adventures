@@ -1,4 +1,4 @@
-cd ../directed-graph && npm ci --silent
+cd ../directed-graph && npm ci --silent && npm run build
 cd ../state-machine && npm ci --silent
 cd ../cli-builder && npm ci --silent
 cd ../grammar-tools && npm ci --silent

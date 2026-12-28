@@ -22,7 +22,7 @@ set -e
 (cd ../../../packages/typescript/forme-plugin-host && npm ci --quiet)
 (cd ../../../packages/typescript/forme-identity && npm ci --quiet)
 (cd ../../../packages/typescript/forme-cache && npm ci --quiet)
-(cd ../../../packages/typescript/directed-graph && npm ci --quiet)
+(cd ../../../packages/typescript/directed-graph && npm ci --quiet && npm run build)
 (cd ../../../packages/typescript/state-machine && npm ci --quiet)
 (cd ../../../packages/typescript/gfm-parser && npm ci --quiet)
 (cd ../../../packages/typescript/document-ast-to-html && npm ci --quiet)
