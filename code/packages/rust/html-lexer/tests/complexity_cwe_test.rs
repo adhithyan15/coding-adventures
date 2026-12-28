@@ -15,14 +15,15 @@
 //!
 //! Two independent counts are taken:
 //!
-//! - the tokenizer's own, through its injected [`WorkMeter`]: input bytes
-//!   scanned, buffer bytes appended and attribute names compared;
+//! - the tokenizer's own, through its injected [`WorkMeter`]: transition
+//!   steps, effects, candidates examined, input bytes copied by runs and
+//!   attribute index elements touched, as one total;
 //! - the bytes this thread asked the allocator for, which also sees a copy
 //!   that no metering point reports, such as cloning a buffer per character.
 //!
 //! **What neither sees:** a loop that reads without allocating and reports
 //! nothing, such as a new linear search over the attributes written beside the
-//! metered duplicate check.
+//! metered duplicate index.
 //!
 //! The negative controls at the end plant quadratic work and require the same
 //! assertion to reject it.
@@ -32,8 +33,8 @@ use std::cell::Cell;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use coding_adventures_html_lexer::create_html_lexer;
-use state_machine_tokenizer::{Work, WorkMeter};
+use coding_adventures_html_lexer::html1_machine;
+use state_machine_tokenizer::{Tokenizer, TokenizerLimits, WorkMeter};
 
 /// Counts the bytes each thread requests. A test binary has one allocator, so
 /// this cannot be passed in; counting per thread keeps the tests independent.
@@ -75,23 +76,17 @@ const MAX_RATIO: f64 = 4.5;
 /// never returns hangs the test until the test runner is stopped.
 const BUDGET: Duration = Duration::from_secs(60);
 
-const METRICS: [&str; 4] = ["scanned", "appended", "name comparisons", "allocated"];
-const NAME_COMPARISONS: usize = 2;
+const METRICS: [&str; 2] = ["work", "allocated"];
 
-type Counts = [u64; 4];
+type Counts = [u64; 2];
 
-/// Adds the tokenizer's reports into shared totals.
+/// Adds the tokenizer's charges into a shared total.
 #[derive(Clone, Default)]
-struct Totals(Arc<Mutex<Counts>>);
+struct Totals(Arc<Mutex<u64>>);
 
 impl WorkMeter for Totals {
-    fn record(&mut self, work: Work, units: usize) {
-        let slot = match work {
-            Work::Scanned => 0,
-            Work::Appended => 1,
-            Work::NameComparisons => NAME_COMPARISONS,
-        };
-        self.0.lock().unwrap()[slot] += units as u64;
+    fn charge(&mut self, units: usize) {
+        *self.0.lock().unwrap() += units as u64;
     }
 }
 
@@ -102,12 +97,28 @@ fn honest(totals: Totals) -> Box<dyn WorkMeter> {
     Box::new(totals)
 }
 
+/// The meter is a type parameter of the tokenizer; this lets a test choose it
+/// at run time.
+struct Planted(Box<dyn WorkMeter>);
+
+impl WorkMeter for Planted {
+    fn charge(&mut self, units: usize) {
+        self.0.charge(units);
+    }
+}
+
 /// Lex `source` with a fresh lexer, so that no buffer capacity carries over.
 fn counts(source: &str, plant: Plant) -> Counts {
     let totals = Totals::default();
-    let mut lexer = create_html_lexer()
-        .unwrap()
-        .with_work_meter(plant(totals.clone()));
+    // What `create_html_lexer` builds, plus the meter. Every diagnostic is
+    // kept: under the default cap of 4,096 the allocations stop growing with
+    // the input, and the ratio would measure the cap instead of the lexer.
+    let mut lexer = Tokenizer::with_meter(html1_machine().unwrap(), Planted(plant(totals.clone())))
+        .with_normalized_carriage_returns()
+        .with_limits(TokenizerLimits {
+            max_diagnostics: usize::MAX,
+            ..TokenizerLimits::default()
+        });
     let started = Instant::now();
     let before = REQUESTED.get();
     lexer.push(source).unwrap();
@@ -116,23 +127,16 @@ fn counts(source: &str, plant: Plant) -> Counts {
     let elapsed = started.elapsed();
     assert!(elapsed < BUDGET, "{elapsed:?}");
     println!("  {} bytes in {elapsed:?}", source.len());
-    let mut counts = *totals.0.lock().unwrap();
-    counts[3] = allocated;
-    counts
+    let work = *totals.0.lock().unwrap();
+    [work, allocated]
 }
 
-/// Accept counts only if each one in use grew about fourfold.
-///
-/// Name comparisons may be absent (most inputs have no attributes); the other
-/// three counts must always be there.
+/// Accept counts only if each one grew about fourfold.
 fn check_linear(label: &str, small: Counts, large: Counts) -> Result<String, String> {
     let mut report = Vec::new();
     let mut failures = Vec::new();
     for (slot, metric) in METRICS.iter().enumerate() {
         let (a, b) = (small[slot], large[slot]);
-        if slot == NAME_COMPARISONS && a == 0 && b == 0 {
-            continue;
-        }
         let ratio = b as f64 / (a.max(1)) as f64;
         let line = format!("{metric} {a} -> {b} ({ratio:.2})");
         if !(MIN_RATIO..=MAX_RATIO).contains(&ratio) {
@@ -186,19 +190,12 @@ fn cwe_400_many_small_tokens_and_errors_cost_linear_work() {
 #[test]
 fn cwe_400_many_attributes_on_one_tag_cost_linear_work() {
     assert_linear("attributes", 4_096, many_attributes);
-    let (small, large) = (
-        counts(&many_attributes(4_096), honest),
-        counts(&many_attributes(16_384), honest),
-    );
-    // One lookup per distinct name, exactly.
-    assert_eq!(small[NAME_COMPARISONS], 4_096);
-    assert_eq!(large[NAME_COMPARISONS], 16_384);
 }
 
 #[test]
 fn cwe_1050_repeated_openers_cost_linear_work() {
     for unit in ["&", "<", "</", "<!", "<!--", "&#", "&amp", "--!", "]]"] {
-        assert_linear(unit, 1_024, |n| unit.repeat(n));
+        assert_linear(unit, 4_096, |n| unit.repeat(n));
     }
 }
 
@@ -206,37 +203,35 @@ fn cwe_1050_repeated_openers_cost_linear_work() {
 
 #[test]
 fn cwe_1050_long_text_names_comments_and_references_cost_linear_work() {
-    assert_linear("text", 4_096, |n| "a".repeat(n));
-    assert_linear("name", 4_096, |n| format!("<{}", "a".repeat(n)));
-    assert_linear("comment", 4_096, |n| format!("<!--{}", "a".repeat(n)));
-    assert_linear("reference", 4_096, |n| format!("&{}", "a".repeat(n)));
+    assert_linear("text", 16_384, |n| "a".repeat(n));
+    assert_linear("name", 16_384, |n| format!("<{}", "a".repeat(n)));
+    assert_linear("comment", 16_384, |n| format!("<!--{}", "a".repeat(n)));
+    assert_linear("reference", 16_384, |n| format!("&{}", "a".repeat(n)));
 }
 
 // -- negative controls -------------------------------------------------------
 
-/// Reports what a duplicate check that scans the earlier names would.
-struct ScansEarlierNames(Totals, usize);
+/// Charges what a duplicate check that scans the earlier names would.
+struct ScansEarlierWork(Totals, usize);
 
-impl WorkMeter for ScansEarlierNames {
-    fn record(&mut self, work: Work, units: usize) {
-        if work == Work::NameComparisons {
-            self.0.record(work, self.1);
-            self.1 += 1;
-        }
-        self.0.record(work, units);
+impl WorkMeter for ScansEarlierWork {
+    fn charge(&mut self, units: usize) {
+        self.0.charge(self.1);
+        self.1 += 1;
+        self.0.charge(units);
     }
 }
 
-/// Copies everything appended so far on every append, and does not say so.
+/// Copies everything charged so far on every charge, and does not say so.
 struct CopiesBuffer(Totals, String);
 
 impl WorkMeter for CopiesBuffer {
-    fn record(&mut self, work: Work, units: usize) {
-        if work == Work::Appended && units > 0 {
+    fn charge(&mut self, units: usize) {
+        if units > 0 {
             self.1.extend(std::iter::repeat_n('a', units));
             std::hint::black_box(self.1.clone());
         }
-        self.0.record(work, units);
+        self.0.charge(units);
     }
 }
 
@@ -244,7 +239,7 @@ impl WorkMeter for CopiesBuffer {
 struct Disconnected;
 
 impl WorkMeter for Disconnected {
-    fn record(&mut self, _: Work, _: usize) {}
+    fn charge(&mut self, _: usize) {}
 }
 
 fn rejection(label: &str, plant: Plant, build: impl Fn(usize) -> String) -> String {
@@ -255,15 +250,16 @@ fn rejection(label: &str, plant: Plant, build: impl Fn(usize) -> String) -> Stri
 
 #[test]
 fn the_gate_rejects_a_scan_of_all_earlier_names() {
-    let plant: Plant = |totals| Box::new(ScansEarlierNames(totals, 0));
+    let plant: Plant = |totals| Box::new(ScansEarlierWork(totals, 0));
     let why = rejection("linear-scan duplicate check", plant, many_attributes);
-    assert!(why.contains("name comparisons"), "{why}");
+    assert!(why.contains("work"), "{why}");
 }
 
 #[test]
-fn the_gate_rejects_an_unreported_buffer_copy_per_append() {
+fn the_gate_rejects_an_unreported_buffer_copy_per_charge() {
+    // Many short tokens, so that there is no single run to copy in one charge.
     let plant: Plant = |totals| Box::new(CopiesBuffer(totals, String::new()));
-    let why = rejection("copy per character", plant, |n| "a".repeat(n));
+    let why = rejection("copy per charge", plant, |n| "<a></a>".repeat(n));
     assert!(why.contains("allocated"), "{why}");
 }
 
@@ -271,5 +267,5 @@ fn the_gate_rejects_an_unreported_buffer_copy_per_append() {
 fn the_gate_rejects_a_disconnected_meter() {
     let plant: Plant = |_| Box::new(Disconnected);
     let why = rejection("disconnected", plant, |n| "a".repeat(n));
-    assert!(why.contains("scanned 0 -> 0"), "{why}");
+    assert!(why.contains("work 0 -> 0"), "{why}");
 }

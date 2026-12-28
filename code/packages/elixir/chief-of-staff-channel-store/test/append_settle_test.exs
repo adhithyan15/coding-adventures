@@ -266,6 +266,48 @@ defmodule CodingAdventures.ChiefOfStaffChannelStore.AppendSettleTest do
     assert_next_append(store, 1)
   end
 
+  # `abandon_pending_at!` is the recovery call: it removes the reservation at the
+  # named sequence and no other.
+  describe "abandon_pending_at!" do
+    test "clears the reservation at that sequence", %{store: store} do
+      reserve(store, 1)
+      assert ChannelStore.abandon_pending_at!(store, 0) == true
+      assert pending(store) == nil
+      # `next_sequence` is unchanged: 0 stays consumed.
+      assert ChannelStore.state!(store).next_sequence == 1
+      assert_next_append(store, 1)
+    end
+
+    test "leaves a newer reservation alone when the sequence is stale", %{store: store} do
+      reserve(store, 1)
+      assert ChannelStore.abandon_pending_at!(store, 0) == true
+      newer = reserve(store, 3)
+      assert newer.sequence == 1
+
+      assert ChannelStore.abandon_pending_at!(store, 0) == false
+      assert pending(store) == newer
+    end
+
+    test "returns false when nothing is pending", %{store: store} do
+      assert ChannelStore.abandon_pending_at!(store, 0) == false
+      assert ChannelStore.state!(store).next_sequence == 0
+    end
+
+    # The read sees our sequence, then the rival replaces the reservation, so the
+    # compare-and-swap loses. The retry must look at the sequence again.
+    test "a lost race rechecks which sequence is pending", %{backend: backend, store: store} do
+      reserve(store, 1)
+      FaultyStorage.arm(backend, [{:put, @state_key, 0, {:act_then_call, rival(backend)}}])
+
+      assert ChannelStore.abandon_pending_at!(store, 0) == false
+      assert pending(store).message_id == uuid7(99)
+      assert pending(store).sequence == 1
+    end
+  end
+
+  defp reserve(store, value),
+    do: ChannelStore.reserve_append!(store, request(value), <<value>>)
+
   defp occupy(backend, content_type, body) do
     MemoryChannelStorage.put(backend.inner, %StoragePut{
       namespace: Profile.storage_namespace(),

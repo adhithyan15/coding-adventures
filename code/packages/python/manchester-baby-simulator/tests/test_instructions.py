@@ -79,6 +79,61 @@ def run(store: list[int], max_steps: int = 100) -> BabySimulator:
     return sim
 
 
+# ── Step trace address provenance ────────────────────────────────────────────
+
+class TestTraceProvenance:
+    """Trace descriptions name the fetched line before control flow runs."""
+
+    def test_jmp_description_names_line_zero_not_target(self):
+        store = [0] * 32
+        store[0] = jmp(1)
+        store[1] = 9  # JMP loads CI=9, so the next fetch is line 10.
+        sim = BabySimulator()
+        sim.load(build(store))
+
+        first = sim.step()
+
+        assert first.pc_before == 31
+        assert first.pc_after == 9
+        assert first.mnemonic == "JMP 1"
+        assert first.description == "JMP 1 @ line 0"
+        second = sim.step()
+        assert second.description == "JMP 0 @ line 10"
+
+    def test_jrp_description_preserves_fetch_line_and_relative_target(self):
+        store = [0] * 32
+        store[0] = jrp(1)
+        store[1] = 4
+        store[5] = STP
+        sim = BabySimulator()
+        sim.load(build(store))
+
+        first = sim.step()
+
+        assert first.pc_before == 31
+        assert first.pc_after == 4
+        assert first.description == "JRP 1 @ line 0"
+        second = sim.step()
+        assert second.description == "STP @ line 5"
+
+    def test_cmp_skip_description_names_fetched_line(self):
+        store = [0] * 32
+        store[0] = ldn(28)
+        store[1] = cmp_instr()
+        store[3] = STP
+        store[28] = 1
+        sim = BabySimulator()
+        sim.load(build(store))
+        sim.step()  # A = -1.
+
+        skipped = sim.step()
+
+        assert skipped.pc_before == 0
+        assert skipped.pc_after == 2
+        assert skipped.description == "CMP @ line 1"
+        assert sim.step().description == "STP @ line 3"
+
+
 # ── STP ───────────────────────────────────────────────────────────────────────
 
 class TestSTP:

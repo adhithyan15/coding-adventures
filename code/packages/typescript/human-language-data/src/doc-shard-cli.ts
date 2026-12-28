@@ -123,6 +123,46 @@ export function defaultRepoRoot(): string {
  */
 export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   {
+    path: "code/packages/rust/aarch64-backend/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/gc-core-capi/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/gc-core/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/x86-64-gatelevel/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/interpreter-ir/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/iir-to-llvm/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/x86-simulator/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/x86_64-backend/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // This Go package changelog is a compact Unreleased bullet list. Register
     // it for package format policy, not as a contention-ranking claim.
     path: "code/packages/go/storage-leveldb-read-write/CHANGELOG.md",
@@ -173,6 +213,15 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     path: "code/packages/typescript/human-language-data/CHANGELOG.md",
     headingLevel: 3,
     newestFirst: true,
+  },
+  {
+    // The scalar-affine VM experiment owns one compact program changelog. Its
+    // Unreleased entries are independently authored bullets and stay newest-first.
+    path: "code/programs/python/scalar-affine-vm-experiment/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    appendOnly: true,
+    entryShape: "bullet",
   },
   {
     // Language Ladder's consumer-side glyph log is also newest-first. It uses
@@ -325,6 +374,19 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
   },
+  // The IIR interpreter and JIT changelogs, sharded so concurrent language
+  // pipeline changes add separate files (#22826, #22868). Newest-first
+  // `## Unreleased — …` sections.
+  {
+    path: "code/packages/rust/vm-core/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/jit-core/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
   {
     // The first BULLET plan, and the worst remaining live conflict generator:
     // 62 close touches of 110 over 21 days. Exactly one `##` heading over 323
@@ -341,6 +403,14 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     // the field is required, and the preamble is the 161 bytes above the first
     // entry.
     path: "code/specs/data/adj-facts-stdlib/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
+    // Bullets under one `## Unreleased`, newest first. Sharded before a large
+    // MYCIN series whose parts each add an entry (#22124).
+    path: "code/specs/data/medical-shorthand/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
     entryShape: "bullet",
@@ -372,6 +442,39 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   {
     // 97 `##` entries.
     path: "code/packages/rust/diagram-ir/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // The four wasm crates the GC struct.set/struct.get_u renumbering touches,
+    // sharded before that fix adds its entries. 121 `##` entries (157 `###`
+    // ride inside them).
+    path: "code/packages/rust/wasm-execution/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // 94 `##` entries (105 `###` ride inside them).
+    path: "code/packages/rust/wasm-validator/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // 107 `##` entries (105 `###` ride inside them).
+    path: "code/packages/rust/wasm-wast-parser/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Top-level bullets under the `# Changelog` title, no `##` markers.
+    path: "code/packages/rust/wasm-module-encoder/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
+    // 77 `##` entries (21 `###` ride inside them).
+    path: "code/packages/rust/iir-to-wasm/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
   },
@@ -518,6 +621,13 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    // `###` entries under `## Unreleased` above one released `## [0.1.0]`,
+    // newest first. Sharded before adding the manifest-load-failure entry.
+    path: "code/packages/rust/mosaic-compile/CHANGELOG.md",
+    headingLevel: 3,
+    newestFirst: true,
+  },
+  {
     // 15 `###` entries under `## [Unreleased]` above the released
     // `## [0.1.1]` and `## [0.1.0]`, newest first. Phase 0 of UI92 adds one
     // per security brick that touches the layout analyzer (#22424).
@@ -535,6 +645,12 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
   {
+    // Sharded so concurrent JPEG codec fixes add separate files (#23124).
+    path: "code/packages/rust/image-codec-jpeg/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // 2 bullet entries under 2 `##` version headings. Sharded before BR04
     // (#22450) adds its audit and hardening entries: BR04 queues several
     // dom-core bricks that would otherwise all append under `## Unreleased`.
@@ -544,14 +660,10 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
   {
-    // 169 top-level bullets under `## Unreleased` and `## [0.1.0]`, newest
-    // first, grouped by `###` headings that ride along with the bullet above.
-    // Sharded by the BR04 audit (#22452) before it adds its entry; every
-    // BR04 lexer fix will add another.
-    path: "code/packages/rust/html-lexer/CHANGELOG.md",
+    // Two `##` version sections, newest first; see SMALL_DOCUMENT_FLOORS.
+    path: "code/packages/rust/image-codec-gif/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
-    entryShape: "bullet",
   },
   {
     // 19 `###` entries under `## Unreleased`; the last 8 commits each insert
@@ -605,6 +717,33 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
   },
+  // Each release or Unreleased section is one entry (#22843).
+  {
+    path: "code/packages/rust/jit-loader-macos/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/twig-aot/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  // Each release or Unreleased section is one entry (#23619).
+  {
+    path: "code/packages/rust/html-lexer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/html-tree-builder/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/state-machine-tokenizer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
   {
     path: "code/programs/dotnet/build-tool-csharp/CHANGELOG.md",
     headingLevel: 2,
@@ -640,6 +779,7 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       ["code/packages/ruby/chief-of-staff-channel-store/CHANGELOG.md", false],
       ["code/packages/rust/capability-os-sandbox/CHANGELOG.md", true],
       ["code/packages/rust/capability-runtime-conformance/CHANGELOG.md", true],
+      ["code/packages/rust/http1-client/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.md", true],
@@ -712,6 +852,8 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       ["code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md", true],
       ["code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md", true],
       ["code/packages/typescript/forme-plugin-host/CHANGELOG.md", true],
+      // Same bullet shape; sharded before adding a release-workflow entry.
+      ["code/programs/typescript/web-app-scaffold-generator/CHANGELOG.md", true],
     ] as const
   ).map(
     ([path, newestFirst]): DocShardPlan => ({
@@ -721,6 +863,13 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       entryShape: "bullet",
     }),
   ),
+  // 4 `##` version sections, sharded on main by the semver fix (#22960). Below
+  // the usual entry floor, see SMALL_DOCUMENT_FLOORS in the tests.
+  {
+    path: "code/programs/typescript/engram-electron/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
 ];
 
 const BACKLOG_PATH = "code/learning/human-languages/BACKLOG.md";

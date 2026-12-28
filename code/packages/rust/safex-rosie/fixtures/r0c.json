@@ -1,0 +1,319 @@
+{
+  "schema_version": 1,
+  "profile": "rosie-v1.4.1-r0c-syntax",
+  "upstream_commit": "24dd25e12e650595bb9d37e2d4d12eb45408487a",
+  "provenance": "independently authored syntax observations; no Rosie executable run",
+  "source_evidence": [
+    {
+      "path": "rpl/rosie/rpl_1_3.rpl",
+      "url": "https://gitlab.com/rosie-pattern-language/rosie/-/raw/24dd25e12e650595bb9d37e2d4d12eb45408487a/rpl/rosie/rpl_1_3.rpl",
+      "sha256": "222d99f6d8e6c0de220d21adc78da75840b9e9d29b6a0a856a1e2ba55ab59caa",
+      "bytes": 9285
+    },
+    {
+      "path": "src/lua/ast.lua",
+      "url": "https://gitlab.com/rosie-pattern-language/rosie/-/raw/24dd25e12e650595bb9d37e2d4d12eb45408487a/src/lua/ast.lua",
+      "sha256": "a91c9f927e45035b2d8b2f0d033b8504bb06720e27b586cbb6a3a6de87e77dd1",
+      "bytes": 38488
+    },
+    {
+      "path": "src/lua/expand.lua",
+      "url": "https://gitlab.com/rosie-pattern-language/rosie/-/raw/24dd25e12e650595bb9d37e2d4d12eb45408487a/src/lua/expand.lua",
+      "sha256": "128659b5b84f9db76a0a3e4ef95a60421c71eb545425c12846fd1f84abf9198e",
+      "bytes": 25316
+    },
+    {
+      "path": "src/lua/compile.lua",
+      "url": "https://gitlab.com/rosie-pattern-language/rosie/-/raw/24dd25e12e650595bb9d37e2d4d12eb45408487a/src/lua/compile.lua",
+      "sha256": "94b1b24670fb05d6446551b4afe5547b07057acf0d6d38d2d02fd7abd110fff0",
+      "bytes": 31175
+    },
+    {
+      "path": "src/lua/ustring.lua",
+      "url": "https://gitlab.com/rosie-pattern-language/rosie/-/raw/24dd25e12e650595bb9d37e2d4d12eb45408487a/src/lua/ustring.lua",
+      "sha256": "049e68e38a5759b9fffbad2b919b4890afd0752e4925c0ddf3bd1b1161e1fc10",
+      "bytes": 10478
+    },
+    {
+      "path": "LICENSE",
+      "url": "https://gitlab.com/rosie-pattern-language/rosie/-/raw/24dd25e12e650595bb9d37e2d4d12eb45408487a/LICENSE",
+      "sha256": "d71c6f381ca9a379ae4b35ca5c66e9d1ecc2036635efcc5fa0e3959b296cc211",
+      "bytes": 1128
+    },
+    {
+      "path": "doc/rpl.md",
+      "url": "https://gitlab.com/rosie-pattern-language/rosie/-/raw/24dd25e12e650595bb9d37e2d4d12eb45408487a/doc/rpl.md",
+      "sha256": "0608553164389deca91cc91bd6646b3fb4c696eb796cee21b33f1e32a162748f",
+      "bytes": 40034
+    }
+  ],
+  "grammars": [
+    {
+      "path": "code/grammars/rosie/rosie.tokens",
+      "sha256": "44513d841d874b5be2fea768d3c69a8d4ef125f6272f2232b2f2986b8b5c5690"
+    },
+    {
+      "path": "code/grammars/rosie/rosie.grammar",
+      "sha256": "a5576326f226903ee0edb2d0bc0107d3ba752b523bcc49f6b97a86ff366f0988"
+    }
+  ],
+  "cases": [
+    {
+      "id": "solitary",
+      "source": "\"ab\"",
+      "tree": {
+        "value": "ab",
+        "span": [
+          0,
+          4
+        ]
+      }
+    },
+    {
+      "id": "raw-sequence",
+      "source": "{\"a\" \"b\"}",
+      "tree": {
+        "raw": [
+          {
+            "value": "a",
+            "span": [
+              1,
+              4
+            ]
+          },
+          {
+            "value": "b",
+            "span": [
+              5,
+              8
+            ]
+          }
+        ],
+        "span": [
+          0,
+          9
+        ]
+      }
+    },
+    {
+      "id": "nested-raw",
+      "source": "{\"a\" {\"b\"}} ",
+      "tree": {
+        "raw": [
+          {
+            "value": "a",
+            "span": [
+              1,
+              4
+            ]
+          },
+          {
+            "raw": [
+              {
+                "value": "b",
+                "span": [
+                  6,
+                  9
+                ]
+              }
+            ],
+            "span": [
+              5,
+              10
+            ]
+          }
+        ],
+        "span": [
+          0,
+          11
+        ]
+      }
+    },
+    {
+      "id": "quoted-space",
+      "source": "\"a b\"",
+      "tree": {
+        "value": "a b",
+        "span": [
+          0,
+          5
+        ]
+      }
+    },
+    {
+      "id": "escaped-quote-backslash",
+      "source": "\"\\\"\\\\\"",
+      "tree": {
+        "value": "\"\\",
+        "span": [
+          0,
+          6
+        ]
+      }
+    },
+    {
+      "id": "ambient-sequence",
+      "source": "\"a\" \"b\"",
+      "error": "SFX-ROS-003"
+    },
+    {
+      "id": "cooked",
+      "source": "(\"a\")",
+      "error": "SFX-ROS-003"
+    },
+    {
+      "id": "nested-cooked",
+      "source": "{(\"a\")}",
+      "error": "SFX-ROS-003"
+    },
+    {
+      "id": "empty-group",
+      "source": "{}",
+      "error": "SFX-ROS-005"
+    },
+    {
+      "id": "empty-literal",
+      "source": "\"\"",
+      "error": "SFX-ROS-004"
+    },
+    {
+      "id": "unicode-data",
+      "source": "\"\u00e9\"",
+      "error": "SFX-ROS-004"
+    },
+    {
+      "id": "unicode-trivia",
+      "source": "\u0085\"a\"",
+      "error": "SFX-ROS-003"
+    },
+    {
+      "id": "unoffered-escape",
+      "source": "\"\\n\"",
+      "error": "SFX-ROS-004"
+    },
+    {
+      "id": "comment",
+      "source": "--comment\n\"a\"",
+      "error": "SFX-ROS-003"
+    },
+    {
+      "id": "trailing",
+      "source": "{\"a\"}x",
+      "error": "SFX-ROS-003"
+    },
+    {
+      "id": "unterminated",
+      "source": "\"abc",
+      "error": "SFX-ROS-005"
+    },
+    {
+      "id": "list-source-order",
+      "source": "[cab]",
+      "tree": {
+        "list": [
+          99,
+          97,
+          98
+        ],
+        "span": [
+          0,
+          5
+        ]
+      }
+    },
+    {
+      "id": "range-interior-punctuation",
+      "source": "[A-z]",
+      "tree": {
+        "range": [
+          65,
+          122
+        ],
+        "span": [
+          0,
+          5
+        ]
+      }
+    },
+    {
+      "id": "class-raw-trivia",
+      "source": " {[a] {[_Z]}} ",
+      "tree": {
+        "raw": [
+          {
+            "list": [
+              97
+            ],
+            "span": [
+              2,
+              5
+            ]
+          },
+          {
+            "raw": [
+              {
+                "list": [
+                  95,
+                  90
+                ],
+                "span": [
+                  7,
+                  11
+                ]
+              }
+            ],
+            "span": [
+              6,
+              12
+            ]
+          }
+        ],
+        "span": [
+          1,
+          13
+        ]
+      }
+    },
+    {
+      "id": "duplicate-list",
+      "source": "[aa]",
+      "error": "SFX-ROS-014"
+    },
+    {
+      "id": "equal-range",
+      "source": "[a-a]",
+      "error": "SFX-ROS-014"
+    },
+    {
+      "id": "reversed-range",
+      "source": "[z-a]",
+      "error": "SFX-ROS-014"
+    },
+    {
+      "id": "complement",
+      "source": "[^a]",
+      "error": "SFX-ROS-014"
+    },
+    {
+      "id": "range-fragments",
+      "source": "[a-zA-Z]",
+      "error": "SFX-ROS-014"
+    },
+    {
+      "id": "named-class",
+      "source": "[:digit:]",
+      "error": "SFX-ROS-014"
+    },
+    {
+      "id": "class-escape",
+      "source": "[\\x61]",
+      "error": "SFX-ROS-014"
+    },
+    {
+      "id": "unicode-class",
+      "source": "[\u00e9]",
+      "error": "SFX-ROS-014"
+    }
+  ],
+  "historical_ledger_sha256": "1dd49829e2e1023a23525c30428204045b65259eb68f54ee0c93be1ee67377b5"
+}

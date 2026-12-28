@@ -476,8 +476,8 @@ Error line and column are not compared.
   `<script>` or `<style>`, so their content is tokenized as markup. A consumer
   that renders or filters tokens must apply
   `HtmlLexContext::for_element_text` after each start tag.
-- **Tracing is always on.** Every code point adds a trace entry, so memory use
-  is a large multiple of the input size. Bound the input you accept.
+- **Limits and tracing.** Tracing is off unless you ask for it, and input and
+  kept diagnostics are bounded; see "Performance and tracing" below.
 - **Stack.** Building a lexer needs a large fixed stack frame (under 1 MiB in a
   debug build, under 256 KiB in release). Lexing itself does not recurse.
 - **`&str` only.** Input is valid UTF-8, so a lone surrogate can only arrive as
@@ -512,6 +512,17 @@ let tokens = lex_html_fragment("Tom &amp; Jerry</title>", &context).unwrap();
 
 assert_eq!(tokens[0], Token::Text("Tom & Jerry".into()));
 ```
+
+## Performance and tracing
+
+Tokenizing is linear in the input. Tracing is off unless requested with
+`with_trace(max_entries)`. Feeding large chunks to `push` is fastest, because
+runs of text are then taken in one step. A lexer
+accepts 64 MiB of input and keeps 4096 diagnostics unless `with_limits` says
+otherwise. See
+[`state-machine-tokenizer`](../state-machine-tokenizer/README.md) and the
+measured comparison with `html5ever` in
+[`html-lexer.perf.json`](../../../specs/html-lexer.perf.json).
 
 ## Development
 
