@@ -116,3 +116,9 @@ independent topology and point placement. The family registry split remains
 unchanged; families 05–19 are still reserved.
 No style, split, renderer, or generated record change is implied by adding these
 source tables.
+
+The paired `backward-slant` style uses the same upright seed, geometry,
+translation, width, opaque horizontal padding, nearest IMG04 affine path, and
+output size as `forward-slant`, with inverse shear coefficient `-0.25` and
+translation `3 + 2.875`. It has a distinct style-bound source payload and
+canonical record ID, and does not change upright or forward-slant bytes.
