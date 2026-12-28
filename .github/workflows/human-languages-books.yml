@@ -295,6 +295,11 @@ jobs:
               'code/programs/dotnet/build-tool-csharp/CHANGELOG.d/*.md'
               'code/programs/swift/build-tool/CHANGELOG.d/*.md'
               'code/programs/typescript/web-app-scaffold-generator/CHANGELOG.d/*.md'
+              'code/packages/rust/barcode-layout-1d/CHANGELOG.d/*.md'
+              'code/packages/rust/code39/CHANGELOG.d/*.md'
+              'code/packages/rust/itf/CHANGELOG.d/*.md'
+              'code/packages/rust/barcode-1d/CHANGELOG.d/*.md'
+              'code/packages/rust/paint-metal/CHANGELOG.d/*.md'
             )
             # The migration PR must replace the one provisional Script Ductus
             # fragment while establishing its strict plan. The migration base is
@@ -393,6 +398,11 @@ jobs:
             code/packages/rust/algol-iir-compiler/CHANGELOG.md \
             code/packages/rust/vm-core/CHANGELOG.md \
             code/packages/rust/jit-core/CHANGELOG.md \
+            code/packages/rust/barcode-layout-1d/CHANGELOG.md \
+            code/packages/rust/code39/CHANGELOG.md \
+            code/packages/rust/itf/CHANGELOG.md \
+            code/packages/rust/barcode-1d/CHANGELOG.md \
+            code/packages/rust/paint-metal/CHANGELOG.md \
             code/specs/data/adj-facts-stdlib/CHANGELOG.md \
             code/specs/data/medical-shorthand/CHANGELOG.md \
             code/packages/rust/mermaid-parser/CHANGELOG.md \

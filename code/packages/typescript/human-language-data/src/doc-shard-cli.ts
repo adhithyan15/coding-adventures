@@ -893,6 +893,36 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
   },
+  // The barcode stack and its Metal example consumer, sharded before the UI97
+  // brick 24 entry (#24136). All are below the usual entry floor, see
+  // SMALL_DOCUMENT_FLOORS. itf is one bullet under `## Unreleased`; the rest
+  // split on their `##` sections.
+  {
+    path: "code/packages/rust/barcode-layout-1d/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/code39/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/itf/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
+    path: "code/packages/rust/barcode-1d/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/paint-metal/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
 ];
 
 const BACKLOG_PATH = "code/learning/human-languages/BACKLOG.md";

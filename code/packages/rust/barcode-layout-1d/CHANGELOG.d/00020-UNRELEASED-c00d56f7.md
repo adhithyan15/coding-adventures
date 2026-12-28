@@ -1,5 +1,3 @@
-# Changelog — barcode-layout-1d
-
 ## Unreleased
 
 - Exercise the native human-readable label path on Linux.
@@ -11,9 +9,3 @@
 - Added checked limits, stable errors, canonical metadata, and deep-ownership
   coverage for the portable adapter.
 
-## 0.1.0
-
-- Shared `Barcode1DRun` model for Rust barcode symbologies
-- Quiet-zone aware `compute_barcode_1d_layout()`
-- `runs_from_binary_pattern()` and `runs_from_width_pattern()` helpers
-- `layout_barcode_1d()` translation from barcode runs to `PaintScene`

@@ -178,6 +178,11 @@ build_output.txt
 /code/programs/typescript/language-ladder/CHANGELOG.md
 /code/programs/python/scalar-affine-vm-experiment/CHANGELOG.md
 /code/packages/rust/lang-aot/CHANGELOG.md
+/code/packages/rust/barcode-layout-1d/CHANGELOG.md
+/code/packages/rust/code39/CHANGELOG.md
+/code/packages/rust/itf/CHANGELOG.md
+/code/packages/rust/barcode-1d/CHANGELOG.md
+/code/packages/rust/paint-metal/CHANGELOG.md
 /code/packages/rust/aarch64-backend/CHANGELOG.md
 /code/packages/rust/board-vm-client/CHANGELOG.md
 /code/packages/rust/gc-core-capi/CHANGELOG.md

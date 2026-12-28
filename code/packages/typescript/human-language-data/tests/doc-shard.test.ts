@@ -147,6 +147,13 @@ const MIN_SHARDABLE_ENTRIES = 10;
  * Spec: code/specs/site-changelog-sharding.md ("Below the usual floor").
  */
 const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
+  // Barcode stack histories, sharded before the #24136 entry. Each floor is
+  // the section (or bullet) count at migration minus one.
+  "code/packages/rust/barcode-layout-1d/CHANGELOG.md": 1,
+  "code/packages/rust/code39/CHANGELOG.md": 1,
+  "code/packages/rust/itf/CHANGELOG.md": 0,
+  "code/packages/rust/barcode-1d/CHANGELOG.md": 0,
+  "code/packages/rust/paint-metal/CHANGELOG.md": 4,
   // Keep all seven, five, and four existing version sections, respectively.
   "code/packages/typescript/grammar-tools/CHANGELOG.md": 6,
   "code/packages/typescript/lexer/CHANGELOG.md": 4,
