@@ -206,12 +206,20 @@ text below each element, into their records. Each projection bounds that:
 | an `optgroup` label in each option | the same budget | a prefix of at most 256 bytes |
 | a value under each further `itemprop` name | the same budget | left out, never shortened |
 | what an `itemref` target says, itself and below, in each item that names it, with the base URL for each URL there | the same budget | the item takes no further referenced properties |
-| handlers, classes or authored role taken from another record with the same element and id, or the same id | the same budget | left out; the record keeps what is its own |
+| handlers that context menu and fullscreen records take from another record with the same element and id, and the classes and role fullscreen takes with them | the same budget | left out; the record keeps what is its own |
+| the authored role a text entry's record takes from the element with its id | the same budget | left out |
 | a table's id and caption in each cell | the same budget | left out |
 | records derived from a form's controls, which repeat the form's attributes | the same budget | left out; the controls themselves are all kept |
 | a form's submitter ids in each control's validation record | the same budget | the lists are empty |
 | the text of an `option`, `textarea` or `output` that holds another of these | a separate 8 MiB budget | empty, with `form-value-unavailable` |
 | other text read a second time, and all other text below an element that has element children | eight times the tree's size, then a second 8 MiB budget | a short prefix is kept |
+
+Drag and drop, scroll, input planning, clipboard, selection and composition
+records also take handlers from another record. Those are filtered to the names
+each kind of record reads and copied without a charge: the name sets are fixed
+and an element writes each attribute once, so each copy has a bounded length. A
+long matched list is reduced to those names once, however many records share
+it.
 
 A repeat is charged before it is made, so a refused one is never built.
 Every refusal is reported as `projection-copy-limit`. The first read of the
@@ -253,18 +261,28 @@ projection's string bytes against a fixed multiple of the page. It reads the
 pages it generates, not all pages: record counts, vector overhead and shapes it
 does not generate are not covered by it.
 
-Time is not bounded as tightly, and is not claimed as discharged:
+Records are joined through maps and sets built once per projection, and the
+control model and submission planner look controls up the same way. Time is
+still not bounded as tightly as memory, and is not claimed as discharged. No
+path superlinear in the page is known in the projections, the control model or
+submission planning beyond these:
 
 - With hundreds of elements open, each token costs tree construction time in
   proportion to the depth: linear in the input, but with a large constant,
   since the scope questions are asked of the whole stack and not cached.
 - Some projection collectors walk a subtree once for each enclosing element
   that asks: the searches for a first heading or labelable descendant, the
-  control lists of nested fieldsets, the reading of nested `select`s, and the
-  measuring of nested `itemref` targets. Time grows with the input times the
+  control lists of nested fieldsets, the reading of nested `select`s, the
+  measuring of nested `itemref` targets, and the text of nested elements that
+  choose their direction from it. Time grows with the input times the
   depth limit.
 - A table cell with a `rowspan` costs up to its clamped width in column
   ranges: linear in the input, with a large constant.
+
+That list comes from reading the code and from
+`browser-form-submission/examples/scaling_probe.rs`, which prints how each
+step's time grows over the page shapes it builds. Neither proves there is no
+other path.
 
 After the tokenizer refuses input with `LimitExceeded`, it refuses every later
 chunk until `reset`, so the token stream never has a hole.

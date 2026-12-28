@@ -25,10 +25,23 @@ remain replaceable adapters.
 
 ## Successful Controls
 
-Controls are serialized in document order, each with its own value; live state
-is paired with a source control by document position, never by name alone.
-Disabled and unnamed controls are
-excluded. Checkboxes and radios contribute only when checked; select controls
+Controls are serialized in document order, each with its own value. The
+document projection and the render projection record each element's preorder
+index in the parsed source, and live state is paired with a source control by
+that number alone, never by id, name, type or position among namesakes. The
+render tree leaves some controls out (inside a `button`, `progress`, `meter` or
+`output`, for example); they have no live state and submit what was written. A
+form's index is recorded the same way, so an omitted form shifts no other.
+`template` contents are not in the document: their controls belong to no form.
+A control with a `datalist` ancestor is left out of the form data set and of
+constraint validation.
+
+A `select` without `multiple` keeps the last option marked `selected`; with
+none marked, only one of display size 1 selects its first enabled option. ARIA
+states change nothing here: only HTML attributes disable or require a
+control.
+
+Disabled and unnamed controls are excluded. Checkboxes and radios contribute only when checked; select controls
 contribute selected option values; only the activated submitter contributes
 its name and value. A hidden field named `_charset_` sends `UTF-8`. Every name
 and string value is encoded with CRLF line breaks.
