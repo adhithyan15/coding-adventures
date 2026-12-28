@@ -63,9 +63,9 @@ use core::fmt::{self, Write};
 
 use board_vm_host::crc32_ieee;
 use board_vm_ir::{
-    decode_next, parse_module, validate, CapabilitySet, ModuleError, Op,
-    ValidateError, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE,
-    CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES, MAX_LOCALS,
+    decode_next, parse_module, validate, CapabilitySet, ModuleError, Op, ValidateError,
+    CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE, CAP_TIME_NOW_MS,
+    CAP_TIME_SLEEP_MS, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES, MAX_LOCALS,
 };
 
 /// Largest code section the ejector analyses. Board VM modules are small;
@@ -99,7 +99,10 @@ pub enum NativeEjectError {
     /// An instruction outside the admitted set (`PUSH_I16`, `PUSH_BYTES`).
     UnsupportedInstruction(usize),
     /// A capability other than gpio open/write/read/close or time sleep/now.
-    UnsupportedCapability { ip: usize, id: u16 },
+    UnsupportedCapability {
+        ip: usize,
+        id: u16,
+    },
     /// The interpreter would raise `TypeMismatch` here on some path.
     TypeMismatch(usize),
     StackUnderflow(usize),
@@ -108,7 +111,10 @@ pub enum NativeEjectError {
     MergeConflict(usize),
     /// `gpio.open` with a pin or mode that is not a compile-time constant.
     NonConstantGpioArgument(usize),
-    PinAlreadyOpen { ip: usize, pin: u16 },
+    PinAlreadyOpen {
+        ip: usize,
+        pin: u16,
+    },
     HandleNotOpen(usize),
     TooManyOpenSites(usize),
     TooManyOpenHandles(usize),
@@ -172,9 +178,15 @@ enum Abs {
     /// A local that was never written (the VM holds `unit`).
     Unset,
     Bool,
-    Int { width: Width, konst: Option<u32> },
+    Int {
+        width: Width,
+        konst: Option<u32>,
+    },
     /// An open-or-closed GPIO handle from the `gpio.open` at `site`.
-    Handle { site: u8, pin: u16 },
+    Handle {
+        site: u8,
+        pin: u16,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -256,7 +268,9 @@ struct Program {
 
 impl Program {
     fn block_of(&self, ip: usize) -> Option<usize> {
-        self.leaders[..self.block_count].iter().position(|&l| l == ip)
+        self.leaders[..self.block_count]
+            .iter()
+            .position(|&l| l == ip)
     }
 
     fn block_insns(&self, block: usize) -> impl Iterator<Item = Insn> + '_ {
@@ -552,8 +566,7 @@ fn transfer(
                         as u16;
                     let site = program.site_of(ip);
                     let busy = (0..program.open_site_count).any(|other| {
-                        state.open & (1 << other) != 0
-                            && open_pin(state, other as u8) == Some(pin)
+                        state.open & (1 << other) != 0 && open_pin(state, other as u8) == Some(pin)
                     });
                     if busy || state.open & (1 << site) != 0 {
                         return Err(NativeEjectError::PinAlreadyOpen { ip, pin });
@@ -668,11 +681,49 @@ fn analyse(
 /// Words C reserves. A function called `int` would only be caught later, by
 /// the firmware's compiler, as a baffling syntax error.
 const C_KEYWORDS: &[&str] = &[
-    "auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else",
-    "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long", "register",
-    "restrict", "return", "short", "signed", "sizeof", "static", "struct", "switch", "typedef",
-    "union", "unsigned", "void", "volatile", "while", "_Alignas", "_Alignof", "_Atomic",
-    "_Bool", "_Complex", "_Generic", "_Imaginary", "_Noreturn", "_Static_assert",
+    "auto",
+    "break",
+    "case",
+    "char",
+    "const",
+    "continue",
+    "default",
+    "do",
+    "double",
+    "else",
+    "enum",
+    "extern",
+    "float",
+    "for",
+    "goto",
+    "if",
+    "inline",
+    "int",
+    "long",
+    "register",
+    "restrict",
+    "return",
+    "short",
+    "signed",
+    "sizeof",
+    "static",
+    "struct",
+    "switch",
+    "typedef",
+    "union",
+    "unsigned",
+    "void",
+    "volatile",
+    "while",
+    "_Alignas",
+    "_Alignof",
+    "_Atomic",
+    "_Bool",
+    "_Complex",
+    "_Generic",
+    "_Imaginary",
+    "_Noreturn",
+    "_Static_assert",
     "_Thread_local",
 ];
 
@@ -791,7 +842,10 @@ impl<W: Write> Emitter<'_, W> {
             summary.module_len, summary.module_crc32
         )?;
         writeln!(self.out, "bvm_native_result_t {name}(void) {{")?;
-        writeln!(self.out, "  bvm_native_result_t result = {{BVM_NATIVE_FAULTED, BVM_NATIVE_UNIT, 0u}};")?;
+        writeln!(
+            self.out,
+            "  bvm_native_result_t result = {{BVM_NATIVE_FAULTED, BVM_NATIVE_UNIT, 0u}};"
+        )?;
         // `(void)` marks a variable that only ever holds a handle (and so is
         // never read) as intentionally unused, keeping -Wall builds quiet.
         for d in 0..deepest {
@@ -840,7 +894,12 @@ impl<W: Write> Emitter<'_, W> {
     /// Emit C for one instruction. `before`/`after` are the abstract states
     /// around it; handles have no C variable, so moves of a handle are
     /// skipped.
-    fn instruction(&mut self, insn: Insn, before: &State, after: &State) -> Result<(), NativeEjectError> {
+    fn instruction(
+        &mut self,
+        insn: Insn,
+        before: &State,
+        after: &State,
+    ) -> Result<(), NativeEjectError> {
         let d = before.depth as usize;
         let is_value = |abs: Abs| !matches!(abs, Abs::Handle { .. } | Abs::Unset);
         let o = &mut *self.out;
@@ -900,17 +959,27 @@ impl<W: Write> Emitter<'_, W> {
             Op::NezU32 => writeln!(o, "  s{0} = (uint32_t)(s{0} != 0u);", d - 1)?,
             Op::BoolToU32 => {} // booleans are already 0 or 1
             Op::JumpS8(_) => writeln!(o, "  goto L{};", jump_target(&insn).unwrap_or(0))?,
-            Op::JumpIfFalseS8(_) => {
-                writeln!(o, "  if (!s{}) goto L{};", d - 1, jump_target(&insn).unwrap_or(0))?
-            }
-            Op::JumpIfTrueS8(_) => {
-                writeln!(o, "  if (s{}) goto L{};", d - 1, jump_target(&insn).unwrap_or(0))?
-            }
+            Op::JumpIfFalseS8(_) => writeln!(
+                o,
+                "  if (!s{}) goto L{};",
+                d - 1,
+                jump_target(&insn).unwrap_or(0)
+            )?,
+            Op::JumpIfTrueS8(_) => writeln!(
+                o,
+                "  if (s{}) goto L{};",
+                d - 1,
+                jump_target(&insn).unwrap_or(0)
+            )?,
             Op::ReturnTop => {
                 let kind = match before.stack[d - 1] {
                     Abs::Bool => "BVM_NATIVE_BOOL",
-                    Abs::Int { width: Width::U8, .. } => "BVM_NATIVE_U8",
-                    Abs::Int { width: Width::U16, .. } => "BVM_NATIVE_U16",
+                    Abs::Int {
+                        width: Width::U8, ..
+                    } => "BVM_NATIVE_U8",
+                    Abs::Int {
+                        width: Width::U16, ..
+                    } => "BVM_NATIVE_U16",
                     _ => "BVM_NATIVE_U32",
                 };
                 writeln!(o, "  result.kind = {kind};")?;
@@ -923,10 +992,16 @@ impl<W: Write> Emitter<'_, W> {
                     let Abs::Handle { pin, .. } = after.stack[d - 2] else {
                         return Err(NativeEjectError::TypeMismatch(insn.ip));
                     };
-                    let Abs::Int { konst: Some(mode), .. } = before.stack[d - 1] else {
+                    let Abs::Int {
+                        konst: Some(mode), ..
+                    } = before.stack[d - 1]
+                    else {
                         return Err(NativeEjectError::NonConstantGpioArgument(insn.ip));
                     };
-                    writeln!(o, "  if (bvm_hook_gpio_open({pin}u, {mode}u) < 0) goto fault;")?;
+                    writeln!(
+                        o,
+                        "  if (bvm_hook_gpio_open({pin}u, {mode}u) < 0) goto fault;"
+                    )?;
                 }
                 CAP_GPIO_WRITE => {
                     let pin = handle_pin(before.stack[d - 2], insn.ip)?;
@@ -1036,7 +1111,10 @@ mod tests {
     /// open(pin 2, output) into local 0, then the caller's body, then close.
     fn with_led(body: impl FnOnce(&mut Assembler)) -> Assembler {
         let mut asm = Assembler::new();
-        asm.op(Op::PushU8(2)).op(Op::PushU8(1)).op(OPEN).op(Op::LocalSet(0));
+        asm.op(Op::PushU8(2))
+            .op(Op::PushU8(1))
+            .op(OPEN)
+            .op(Op::LocalSet(0));
         body(&mut asm);
         asm.op(Op::LocalGet(0)).op(CLOSE);
         asm
@@ -1048,18 +1126,33 @@ mod tests {
             asm.op(Op::PushU16(1000)).op(Op::LocalSet(1));
             let top = asm.label();
             asm.bind(top);
-            asm.op(Op::LocalGet(0)).op(Op::LocalGet(1)).op(Op::PushU8(1)).op(Op::AndU32);
+            asm.op(Op::LocalGet(0))
+                .op(Op::LocalGet(1))
+                .op(Op::PushU8(1))
+                .op(Op::AndU32);
             asm.op(Op::NezU32).op(WRITE);
-            asm.op(Op::LocalGet(1)).op(Op::PushU8(1)).op(Op::SubU32).op(Op::LocalSet(1));
+            asm.op(Op::LocalGet(1))
+                .op(Op::PushU8(1))
+                .op(Op::SubU32)
+                .op(Op::LocalSet(1));
             asm.op(Op::LocalGet(1)).op(Op::NezU32).jump_if_true(top);
         });
         let c = eject(&module(&asm)).unwrap();
         assert!(c.contains("bvm_native_result_t bvm_program(void) {"), "{c}");
-        assert!(c.contains("if (bvm_hook_gpio_open(2u, 1u) < 0) goto fault;"), "{c}");
-        assert!(c.contains("if (bvm_hook_gpio_write(2u, (uint8_t)s1) < 0) goto fault;"), "{c}");
+        assert!(
+            c.contains("if (bvm_hook_gpio_open(2u, 1u) < 0) goto fault;"),
+            "{c}"
+        );
+        assert!(
+            c.contains("if (bvm_hook_gpio_write(2u, (uint8_t)s1) < 0) goto fault;"),
+            "{c}"
+        );
         assert!(c.contains("s0 = s0 - s1;"), "{c}");
         assert!(c.contains("if (s0) goto L"), "{c}");
-        assert!(c.contains("if (bvm_hook_gpio_close(2u) < 0) goto fault;"), "{c}");
+        assert!(
+            c.contains("if (bvm_hook_gpio_close(2u) < 0) goto fault;"),
+            "{c}"
+        );
         // Handles have no C variable: local 0 holds only the handle.
         assert!(!c.contains("l0 = s"), "{c}");
         // Output is deterministic for the same module.
@@ -1069,15 +1162,24 @@ mod tests {
     #[test]
     fn read_and_return_value_lower_with_kinds() {
         let mut asm = Assembler::new();
-        asm.op(Op::PushU8(4)).op(Op::PushU8(2)).op(OPEN).op(Op::LocalSet(0));
-        asm.op(Op::LocalGet(0)).op(READ).op(Op::BoolToU32).op(Op::LocalSet(1));
+        asm.op(Op::PushU8(4))
+            .op(Op::PushU8(2))
+            .op(OPEN)
+            .op(Op::LocalSet(0));
+        asm.op(Op::LocalGet(0))
+            .op(READ)
+            .op(Op::BoolToU32)
+            .op(Op::LocalSet(1));
         asm.op(Op::LocalGet(0)).op(CLOSE);
         asm.op(Op::LocalGet(1)).op(Op::ReturnTop);
         let c = eject(&module(&asm)).unwrap();
         assert!(c.contains("h = bvm_hook_gpio_read(4u);"), "{c}");
         assert!(c.contains("result.kind = BVM_NATIVE_U32;"), "{c}");
         let mut asm = Assembler::new();
-        asm.op(Op::PushU16(7)).op(SLEEP).op(Op::PushU8(9)).op(Op::ReturnTop);
+        asm.op(Op::PushU16(7))
+            .op(SLEEP)
+            .op(Op::PushU8(9))
+            .op(Op::ReturnTop);
         let c = eject(&module(&asm)).unwrap();
         assert!(c.contains("bvm_hook_sleep_ms((uint16_t)s0)"), "{c}");
         assert!(c.contains("result.kind = BVM_NATIVE_U8;"), "{c}");
@@ -1128,8 +1230,15 @@ mod tests {
     fn refuses_handle_misuse() {
         // Never closed.
         let mut asm = Assembler::new();
-        asm.op(Op::PushU8(2)).op(Op::PushU8(1)).op(OPEN).op(Op::Drop).op(Op::Halt);
-        assert!(matches!(refusal(&asm), NativeEjectError::HandleOpenAtExit(_)));
+        asm.op(Op::PushU8(2))
+            .op(Op::PushU8(1))
+            .op(OPEN)
+            .op(Op::Drop)
+            .op(Op::Halt);
+        assert!(matches!(
+            refusal(&asm),
+            NativeEjectError::HandleOpenAtExit(_)
+        ));
         // Used after close.
         let asm = with_led(|_| {});
         let mut used = asm.clone();
@@ -1137,20 +1246,48 @@ mod tests {
         assert!(matches!(refusal(&used), NativeEjectError::HandleNotOpen(_)));
         // Same pin opened twice.
         let mut twice = Assembler::new();
-        twice.op(Op::PushU8(2)).op(Op::PushU8(1)).op(OPEN).op(Op::LocalSet(0));
-        twice.op(Op::PushU8(2)).op(Op::PushU8(1)).op(OPEN).op(Op::LocalSet(1));
-        twice.op(Op::LocalGet(0)).op(CLOSE).op(Op::LocalGet(1)).op(CLOSE);
-        assert!(matches!(refusal(&twice), NativeEjectError::PinAlreadyOpen { pin: 2, .. }));
+        twice
+            .op(Op::PushU8(2))
+            .op(Op::PushU8(1))
+            .op(OPEN)
+            .op(Op::LocalSet(0));
+        twice
+            .op(Op::PushU8(2))
+            .op(Op::PushU8(1))
+            .op(OPEN)
+            .op(Op::LocalSet(1));
+        twice
+            .op(Op::LocalGet(0))
+            .op(CLOSE)
+            .op(Op::LocalGet(1))
+            .op(CLOSE);
+        assert!(matches!(
+            refusal(&twice),
+            NativeEjectError::PinAlreadyOpen { pin: 2, .. }
+        ));
         // Pin computed at runtime.
         let mut computed = Assembler::new();
-        computed.op(Op::PushU8(1)).op(Op::PushU8(1)).op(Op::AddU32).op(Op::PushU8(1)).op(OPEN);
+        computed
+            .op(Op::PushU8(1))
+            .op(Op::PushU8(1))
+            .op(Op::AddU32)
+            .op(Op::PushU8(1))
+            .op(OPEN);
         assert_eq!(refusal(&computed), NativeEjectError::TypeMismatch(7));
         // Opening in a loop without closing conflicts at the loop head.
         let mut looped = Assembler::new();
         let top = looped.label();
-        looped.bind(top).op(Op::PushU8(2)).op(Op::PushU8(1)).op(OPEN).op(Op::LocalSet(0));
+        looped
+            .bind(top)
+            .op(Op::PushU8(2))
+            .op(Op::PushU8(1))
+            .op(OPEN)
+            .op(Op::LocalSet(0));
         looped.op(Op::PushTrue).jump_if_true(top);
-        assert!(matches!(refusal(&looped), NativeEjectError::MergeConflict(0)));
+        assert!(matches!(
+            refusal(&looped),
+            NativeEjectError::MergeConflict(0)
+        ));
     }
 
     #[test]
@@ -1160,7 +1297,10 @@ mod tests {
         let top = asm.label();
         asm.bind(top);
         asm.op(Op::PushU8(2)).op(Op::PushU8(1)).op(OPEN).op(CLOSE);
-        asm.op(Op::LocalGet(1)).op(Op::PushU8(1)).op(Op::SubU32).op(Op::LocalSet(1));
+        asm.op(Op::LocalGet(1))
+            .op(Op::PushU8(1))
+            .op(Op::SubU32)
+            .op(Op::LocalSet(1));
         asm.op(Op::LocalGet(1)).op(Op::NezU32).jump_if_true(top);
         assert!(eject(&module(&asm)).is_ok());
     }
@@ -1174,8 +1314,13 @@ mod tests {
         // pwm.write passes validation only with PWM, which the ejector's
         // validation set lacks, so it is refused before analysis.
         let mut asm = Assembler::new();
-        asm.op(Op::PushU8(2)).op(Op::PushU16(10)).op(Op::CallU8(0x20)).op(Op::Halt);
-        let bytes = asm.finish(4, 0, CapabilitySet::blink_mvp().with_pwm(), 16).unwrap();
+        asm.op(Op::PushU8(2))
+            .op(Op::PushU16(10))
+            .op(Op::CallU8(0x20))
+            .op(Op::Halt);
+        let bytes = asm
+            .finish(4, 0, CapabilitySet::blink_mvp().with_pwm(), 16)
+            .unwrap();
         assert!(matches!(eject(&bytes), Err(NativeEjectError::Validate(_))));
     }
 
@@ -1201,12 +1346,18 @@ mod tests {
     fn too_many_open_handles_for_the_target_is_refused() {
         let mut asm = Assembler::new();
         for (i, pin) in [2u8, 4, 5, 12, 13].iter().enumerate() {
-            asm.op(Op::PushU8(*pin)).op(Op::PushU8(1)).op(OPEN).op(Op::LocalSet(i as u8));
+            asm.op(Op::PushU8(*pin))
+                .op(Op::PushU8(1))
+                .op(OPEN)
+                .op(Op::LocalSet(i as u8));
         }
         for i in 0..5 {
             asm.op(Op::LocalGet(i)).op(CLOSE);
         }
-        assert!(matches!(refusal(&asm), NativeEjectError::TooManyOpenHandles(_)));
+        assert!(matches!(
+            refusal(&asm),
+            NativeEjectError::TooManyOpenHandles(_)
+        ));
     }
 
     #[test]
@@ -1216,7 +1367,10 @@ mod tests {
         asm.op(Op::PushU16(3)).op(Op::LocalSet(0));
         let top = asm.label();
         asm.bind(top);
-        asm.op(Op::LocalGet(0)).op(Op::PushU8(1)).op(Op::SubU32).op(Op::LocalSet(0));
+        asm.op(Op::LocalGet(0))
+            .op(Op::PushU8(1))
+            .op(Op::SubU32)
+            .op(Op::LocalSet(0));
         asm.op(Op::LocalGet(0)).op(Op::NezU32).jump_if_true(top);
         let mut returns = asm.clone();
         returns.op(Op::LocalGet(0)).op(Op::ReturnTop);
@@ -1228,9 +1382,16 @@ mod tests {
         let skip = sleeps.label();
         sleeps.op(Op::PushU16(3)).op(Op::LocalSet(0));
         sleeps.op(Op::PushTrue).jump_if_true(skip);
-        sleeps.op(Op::LocalGet(0)).op(Op::PushU8(1)).op(Op::AddU32).op(Op::LocalSet(0));
+        sleeps
+            .op(Op::LocalGet(0))
+            .op(Op::PushU8(1))
+            .op(Op::AddU32)
+            .op(Op::LocalSet(0));
         sleeps.bind(skip).op(Op::LocalGet(0)).op(SLEEP).op(Op::Halt);
-        assert!(matches!(refusal(&sleeps), NativeEjectError::TypeMismatch(_)));
+        assert!(matches!(
+            refusal(&sleeps),
+            NativeEjectError::TypeMismatch(_)
+        ));
     }
 
     /// Regression: `fault:` was written even when nothing could jump to it,
@@ -1250,7 +1411,11 @@ mod tests {
         let mut asm = Assembler::new();
         let here = asm.label();
         let after = asm.label();
-        asm.bind(here).op(Op::Nop).jump(after).jump(here).bind(after);
+        asm.bind(here)
+            .op(Op::Nop)
+            .jump(after)
+            .jump(here)
+            .bind(after);
         let c = eject(&module(&asm)).unwrap();
         assert!(!c.contains("L0:"), "{c}");
         assert!(c.contains("L5:") && c.contains("goto L5;"), "{c}");
@@ -1261,8 +1426,15 @@ mod tests {
     #[test]
     fn a_read_level_is_normalised_to_a_boolean() {
         let mut asm = Assembler::new();
-        asm.op(Op::PushU8(2)).op(Op::PushU8(0)).op(OPEN).op(Op::Dup).op(READ);
-        asm.op(Op::BoolToU32).op(Op::Swap).op(CLOSE).op(Op::ReturnTop);
+        asm.op(Op::PushU8(2))
+            .op(Op::PushU8(0))
+            .op(OPEN)
+            .op(Op::Dup)
+            .op(READ);
+        asm.op(Op::BoolToU32)
+            .op(Op::Swap)
+            .op(CLOSE)
+            .op(Op::ReturnTop);
         let c = eject(&module(&asm)).unwrap();
         assert!(c.contains("(uint32_t)(h != 0);"), "{c}");
     }

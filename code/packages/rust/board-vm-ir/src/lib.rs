@@ -952,7 +952,10 @@ mod tests {
         assert_eq!(decode_next(&[0x24, 7], 0), Ok((Op::LocalGet(7), 2)));
         assert_eq!(decode_next(&[0x25, 0], 0), Ok((Op::LocalSet(0), 2)));
         assert_eq!(decode_next(&[0x24], 0), Err(DecodeError::UnexpectedEof));
-        assert_eq!(decode_next(&[0x6C], 0), Err(DecodeError::UnknownOpcode(0x6C)));
+        assert_eq!(
+            decode_next(&[0x6C], 0),
+            Err(DecodeError::UnknownOpcode(0x6C))
+        );
     }
 
     #[test]
@@ -966,7 +969,10 @@ mod tests {
             Op::PushU16(0xBEEF),
             Op::PushU32(0xDEAD_BEEF),
             Op::PushI16(-2),
-            Op::PushBytes { offset: 0x0102, len: 3 },
+            Op::PushBytes {
+                offset: 0x0102,
+                len: 3,
+            },
             Op::Dup,
             Op::Drop,
             Op::Swap,
