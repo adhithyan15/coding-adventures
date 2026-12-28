@@ -26,6 +26,17 @@ func NewConcurrentGraph(repr GraphRepr) *ConcurrentGraph {
 	return &ConcurrentGraph{state: &concurrentGraphState{graph: New(repr)}}
 }
 
+// NewConcurrentGraphChecked creates a concurrent graph with a supported
+// representation. It applies NewChecked's validation and empty-list default,
+// returning nil and ErrInvalidGraphRepr for an unsupported value.
+func NewConcurrentGraphChecked(repr GraphRepr) (*ConcurrentGraph, error) {
+	graph, err := NewChecked(repr)
+	if err != nil {
+		return nil, err
+	}
+	return &ConcurrentGraph{state: &concurrentGraphState{graph: graph}}, nil
+}
+
 // Repr reports the graph's immutable storage representation.
 func (g *ConcurrentGraph) Repr() GraphRepr {
 	g.state.mu.Lock()

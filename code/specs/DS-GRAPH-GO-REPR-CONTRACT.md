@@ -21,13 +21,14 @@ empty alias) and rejects all others with an error wrapping
 `ErrInvalidGraphRepr`. On failure it returns a nil graph and creates no
 observable state. A successful graph reports one of the two constants and
 uses its named storage. `NewConcurrentGraphChecked` applies exactly the same
-validation and default
-through `NewChecked`, then gives the successfully constructed graph to the
+validation and default through `NewChecked`, then gives the graph to the
 concurrent owner. It returns nil and the same wrapped error on invalid input.
 Existing `New` and `NewConcurrentGraph` behavior is unchanged.
 
-Table-driven tests cover all four input classes and exercise node/edge
-operations to distinguish list from matrix storage. A separate external Go
-module imports the public API. This is bounded interface evidence, not a
-proof about all call sequences or a registry publication claim. SAT solving
+Table-driven tests cover the empty alias, both constants, and ASCII and
+Unicode unknown strings. They exercise node/edge operations to distinguish
+list from matrix storage; concurrent constructor tests also check parallel
+writes and a detached snapshot. A separate external Go module imports the
+public API. This is bounded interface evidence, not a proof about all call
+sequences or a registry publication claim. SAT solving
 does not add useful evidence for this finite four-class input contract.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `NewConcurrentGraphChecked`, sharing `NewChecked` validation and its stable representation error while preserving the legacy concurrent constructor's fallback. Added parallel write/snapshot regression and constructor fuzz/consumer coverage.
+
 - Added `NewChecked` with a stable `ErrInvalidGraphRepr` sentinel for unsupported graph representation strings. Documented the unchanged empty-list default and unknown-string matrix fallback in `New` and `NewConcurrentGraph`; added table, fuzz, and external consumer checks.
 
 - Added deterministic `MinimumSpanningForest` results with components and total weight, including isolates, disconnected and empty graphs; finite negative weights remain supported, while non-finite weights and non-finite intermediate totals are rejected.

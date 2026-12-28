@@ -47,3 +47,11 @@ graph-model/fuzz results are regression gates; they are not newly authored
 constructor-specific model evidence.
 Independent exact-tree correctness and CI-S19 security review are recorded by
 the finishing commit trailer after review.
+
+## Subsequent concurrent extension
+
+The later `NewConcurrentGraphChecked` branch shares this constructor policy
+and extends the table/fuzz driver with concurrent cases. Its own parallel
+write/snapshot, external consumer and full-gate evidence is recorded in the
+[concurrent verification receipt](DS-GRAPH-GO-CONCURRENT-REPR-VERIFICATION.md).
+The local-gate counts above describe the original `NewChecked` branch.

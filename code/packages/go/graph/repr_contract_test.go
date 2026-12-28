@@ -2,7 +2,9 @@ package graph
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
+	"sync"
 	"testing"
 )
 
@@ -61,6 +63,64 @@ func TestRepresentationConstructors(t *testing.T) {
 			}
 			if !reflect.DeepEqual(concurrent.Nodes(), legacy.Nodes()) {
 				t.Fatal("concurrent graph storage diverged from legacy graph")
+			}
+			checkedConcurrent, err := NewConcurrentGraphChecked(tc.input)
+			if !tc.checkedOK {
+				if checkedConcurrent != nil || !errors.Is(err, ErrInvalidGraphRepr) {
+					t.Fatalf("NewConcurrentGraphChecked(%q) = (%v, %v), want nil and ErrInvalidGraphRepr", tc.input, checkedConcurrent, err)
+				}
+			} else {
+				if err != nil || checkedConcurrent == nil || checkedConcurrent.Repr() != tc.wantRepr {
+					t.Fatalf("NewConcurrentGraphChecked(%q) = (%v, %v), want repr %q", tc.input, checkedConcurrent, err, tc.wantRepr)
+				}
+				if err := checkedConcurrent.AddEdge("z", "a", 2); err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(checkedConcurrent.Nodes(), legacy.Nodes()) || checkedConcurrent.state.graph == nil || checkedConcurrent.state.graph.repr != checked.Repr() {
+					t.Fatal("checked concurrent graph diverged from checked graph")
+				}
+			}
+		})
+	}
+}
+
+func TestCheckedConcurrentConstructorParallelOperations(t *testing.T) {
+	for _, repr := range []GraphRepr{"", AdjacencyList, AdjacencyMatrix} {
+		t.Run(string(repr), func(t *testing.T) {
+			g, err := NewConcurrentGraphChecked(repr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var wg sync.WaitGroup
+			errCh := make(chan error, 32)
+			for i := 0; i < 32; i++ {
+				wg.Add(1)
+				go func(i int) {
+					defer wg.Done()
+					errCh <- g.AddEdge("hub", fmt.Sprintf("n%02d", i), 1)
+				}(i)
+			}
+			wg.Wait()
+			close(errCh)
+			for err := range errCh {
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			snapshot := g.Snapshot()
+			if g.Size() != 33 || len(snapshot.Edges()) != 32 || snapshot.Repr() != g.Repr() {
+				t.Fatal("parallel writes or snapshot lost graph state")
+			}
+			for i := 0; i < 32; i++ {
+				if !snapshot.HasEdge("hub", fmt.Sprintf("n%02d", i)) {
+					t.Fatalf("snapshot missing edge %d", i)
+				}
+			}
+			if err := g.AddEdge("hub", "late", 1); err != nil {
+				t.Fatal(err)
+			}
+			if g.Size() != 34 || len(snapshot.Edges()) != 32 || snapshot.HasNode("late") {
+				t.Fatal("snapshot changed after a later write")
 			}
 		})
 	}
