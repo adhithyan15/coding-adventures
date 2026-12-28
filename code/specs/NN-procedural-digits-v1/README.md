@@ -75,9 +75,9 @@ All fourteen TRAIN family IDs (`geometry-family-00` through
 `geometry-family-13`) bind to complete, newly authored integer centerline tables
 for labels 0–9. The geometry API returns immutable nested tuples and can return
 a canonical family fingerprint. It emits source geometry only; it does not
-expand styles or add records to the 100-row smoke API. Families 14–19 remain
-reserved until their full ten-label tables and independent geometry uniqueness
-checks are present. Distinct family topology is required; simple
+expand styles or add records to the 100-row smoke API. Development family 14
+has a separate authored binding. Families 15–19 remain reserved until their
+full ten-label tables and independent geometry uniqueness checks are present. Distinct family topology is required; simple
 translation, reflection, scaling, or other affine copies do not create a new
 family.
 
@@ -232,8 +232,8 @@ Render five existing styles across ten variants per label. Verify that
 all 500 new decoded rasters differ from one another and the prior 6,500.
 Compare the ten new designs against earlier geometry and one another for
 ordered affine equivalence. Earlier images, source payloads and smoke
-records keep their identities. The 14/3/3 assignment stays fixed and the
-remaining six family slots stay reserved.
+records keep their identities. The 14/3/3 assignment stays fixed. The
+remaining six family slots were reserved at the end of that increment.
 
 ## Bounded DEVELOPMENT style-shard API
 

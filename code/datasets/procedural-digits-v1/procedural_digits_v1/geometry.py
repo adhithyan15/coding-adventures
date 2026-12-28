@@ -1436,3 +1436,150 @@ _FAMILY_13: Family = (
     ),
 )
 _FAMILIES["geometry-family-13"] = _FAMILY_13
+
+
+# The first production development family uses tapered right edges and
+# asymmetric joins. These strokes are newly authored for the production
+# corpus. They are distinct from family 14 in the acquisition experiment.
+_DEVELOPMENT_FAMILY_14: Family = (
+    # 0: a broad upper shoulder and a loop with a narrowing foot.
+    (
+        (
+            (14, 19),
+            (10, 20),
+            (7, 17),
+            (6, 13),
+            (6, 8),
+            (8, 5),
+            (12, 4),
+            (15, 5),
+            (18, 8),
+            (18, 12),
+            (17, 16),
+            (14, 19),
+        ),
+    ),
+    # 1: broken-angle flag over a right-leaning lower stem.
+    (
+        ((7, 8), (10, 8), (12, 5), (13, 4)),
+        ((13, 4), (12, 9), (12, 14), (13, 20)),
+        ((8, 19), (12, 20), (16, 20)),
+    ),
+    # 2: a recurved head and a double turn along the bottom edge.
+    (
+        (
+            (6, 8),
+            (8, 6),
+            (10, 4),
+            (15, 4),
+            (17, 6),
+            (17, 9),
+            (14, 12),
+            (10, 14),
+            (7, 17),
+            (6, 19),
+            (11, 18),
+            (15, 20),
+            (18, 19),
+        ),
+    ),
+    # 3: a small upper ledge above a lower bowl with a raised tip.
+    (
+        (
+            (7, 6),
+            (10, 4),
+            (14, 4),
+            (17, 6),
+            (17, 8),
+            (14, 10),
+            (10, 11),
+            (13, 11),
+            (16, 12),
+            (18, 15),
+            (16, 18),
+            (13, 20),
+            (9, 20),
+            (6, 18),
+        ),
+    ),
+    # 4: a closed top joint and rising bar, drawn in three strokes.
+    (
+        ((13, 4), (10, 7), (7, 10), (8, 13)),
+        ((8, 13), (12, 12), (18, 11)),
+        ((13, 4), (14, 7), (13, 13), (13, 17), (15, 20)),
+    ),
+    # 5: a cap tilts into a squared stem and lower oval.
+    (
+        (
+            (17, 5),
+            (14, 4),
+            (8, 4),
+            (7, 7),
+            (7, 10),
+            (9, 11),
+            (13, 10),
+            (16, 12),
+            (17, 15),
+            (16, 18),
+            (12, 20),
+            (9, 20),
+            (6, 17),
+        ),
+    ),
+    # 6: a high sweep feeds a bowl that closes at the left shoulder.
+    (
+        (
+            (17, 6),
+            (14, 4),
+            (11, 5),
+            (8, 8),
+            (6, 13),
+            (6, 16),
+            (8, 19),
+            (12, 20),
+            (16, 18),
+            (18, 15),
+            (17, 12),
+            (13, 11),
+            (9, 12),
+            (6, 13),
+        ),
+    ),
+    # 7: a curved cap, a change of angle and an upward bar.
+    (
+        ((6, 6), (9, 5), (14, 4), (18, 5), (17, 7), (14, 10), (13, 14), (10, 20)),
+        ((8, 13), (11, 13), (15, 11)),
+    ),
+    # 8: two lobes touch at a waist shifted to the left.
+    (
+        ((10, 11), (7, 8), (9, 5), (13, 4), (16, 5), (17, 7), (15, 10), (10, 11)),
+        (
+            (10, 11),
+            (7, 14),
+            (6, 17),
+            (9, 20),
+            (13, 20),
+            (17, 18),
+            (18, 15),
+            (16, 13),
+            (13, 12),
+            (10, 11),
+        ),
+    ),
+    # 9: an offset stem descends from a separately drawn closed loop.
+    (
+        (
+            (18, 8),
+            (16, 5),
+            (12, 4),
+            (8, 6),
+            (6, 9),
+            (8, 12),
+            (12, 13),
+            (16, 11),
+            (18, 8),
+        ),
+        ((18, 8), (17, 12), (16, 16), (13, 20), (9, 19), (8, 18)),
+    ),
+)
+_FAMILIES["geometry-family-14"] = _DEVELOPMENT_FAMILY_14

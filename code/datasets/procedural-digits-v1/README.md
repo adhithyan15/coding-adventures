@@ -29,8 +29,16 @@ complete a rights audit for the larger requested corpus.
 The `procedural_digits_v1.registry` module freezes 20 geometry-family IDs,
 five style-slot IDs, and the 14/3/3 whole-family split. All fourteen TRAIN families
 provide authored ten-digit integer centerline tables through
-`procedural_digits_v1.geometry.family_centerlines`. The other six IDs remain
-reserved. The `procedural_digits_v1.shards.iter_style_shard` API renders one
-100-image TRAIN family and style at a time. The separate smoke API still
-provides its original 100 images. Full corpus qualification and public release
-remain open under #23849.
+`procedural_digits_v1.geometry.family_centerlines`. The
+`procedural_digits_v1.shards.iter_style_shard` API renders one 100-image TRAIN
+family and style at a time. The separate smoke API still provides its original
+100 images.
+
+Development family 14 has its own original geometry and uses
+`iter_development_style_shard` and `regenerate_development_shard_record` from
+the same module. These entry points accept only authored development families
+and mark every record as development. Earlier rotation and perspective
+experiments used separately versioned fixtures from development roles 14–16.
+Any further assessment of those roles uses previously exposed development
+data. The other five IDs remain reserved. Full corpus qualification and public
+release remain open under #23849.

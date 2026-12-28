@@ -1,7 +1,8 @@
-"""Lazy deterministic rendering of one authored TRAIN family/style shard."""
+"""Lazy deterministic rendering for separately gated TRAIN and development shards."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from hashlib import sha256
 from itertools import pairwise
@@ -19,9 +20,15 @@ from procedural_digits_v1 import (
     _paint,
 )
 from procedural_digits_v1.geometry import family_centerlines
-from procedural_digits_v1.registry import family_split
+from procedural_digits_v1.registry import STYLE_SLOTS, family_split
 
-__all__ = ["ShardRecord", "iter_style_shard", "regenerate_shard_record"]
+__all__ = [
+    "ShardRecord",
+    "iter_development_style_shard",
+    "iter_style_shard",
+    "regenerate_development_shard_record",
+    "regenerate_shard_record",
+]
 
 _STYLE_ID = "upright"
 _SLANT_ID = "forward-slant"
@@ -33,7 +40,7 @@ _VARIANT_COUNT = 10
 
 @dataclass(frozen=True, slots=True)
 class ShardRecord:
-    """One bounded TRAIN rendering tied to a family, style, label, and variant."""
+    """One bounded rendering tied to a family, style, label, and variant."""
 
     item_id: str
     family_id: str
@@ -47,7 +54,7 @@ class ShardRecord:
 
 
 def _record(
-    family_id: str, label: int, variant: int, style_id: str = _STYLE_ID
+    family_id: str, label: int, variant: int, style_id: str, *, split: str
 ) -> ShardRecord:
     strokes = family_centerlines(family_id, label)
     item_id = (
@@ -140,7 +147,7 @@ def _record(
         item_id,
         family_id,
         style_id,
-        "train",
+        split,
         label,
         variant,
         bytes(source),
@@ -149,28 +156,44 @@ def _record(
     )
 
 
-def iter_style_shard(family_id: str, style_id: str):
+def iter_style_shard(family_id: str, style_id: str) -> Iterator[ShardRecord]:
     """Yield one 100-image label-major TRAIN shard without retaining the shard."""
+    yield from _iter_style_shard(family_id, style_id, split="train")
+
+
+def iter_development_style_shard(
+    family_id: str, style_id: str
+) -> Iterator[ShardRecord]:
+    """Yield one 100-image label-major shard of authored development geometry."""
+    yield from _iter_style_shard(family_id, style_id, split="development")
+
+
+def _iter_style_shard(
+    family_id: str, style_id: str, *, split: str
+) -> Iterator[ShardRecord]:
     if type(style_id) is not str:
         raise TypeError("style_id must be a built-in string")
     if len(style_id) not in (4, 6, 7, 13, 14):
         raise ValueError("invalid-style-id-length")
-    if family_split(family_id) != "train" or style_id not in (
-        _STYLE_ID,
-        _SLANT_ID,
-        _BACKWARD_SLANT_ID,
-        _NARROW_ID,
-        _WIDE_ID,
-    ):
-        raise ValueError("unsupported-train-style-shard")
+    if family_split(family_id) != split or style_id not in STYLE_SLOTS:
+        raise ValueError(f"unsupported-{split}-style-shard")
     family_centerlines(family_id, 0)
     for label in range(10):
         for variant in range(_VARIANT_COUNT):
-            yield _record(family_id, label, variant, style_id)
+            yield _record(family_id, label, variant, style_id, split=split)
 
 
 def regenerate_shard_record(item_id: str) -> ShardRecord:
-    """Regenerate one shard row from its canonical ID with strict bounds."""
+    """Regenerate one TRAIN shard row from its canonical ID with strict bounds."""
+    return _regenerate_shard_record(item_id, split="train")
+
+
+def regenerate_development_shard_record(item_id: str) -> ShardRecord:
+    """Regenerate one development shard row from its canonical ID."""
+    return _regenerate_shard_record(item_id, split="development")
+
+
+def _regenerate_shard_record(item_id: str, *, split: str) -> ShardRecord:
     if type(item_id) is not str:
         raise TypeError("item_id must be a built-in string")
     if len(item_id) not in (62, 64, 65, 71, 72):
@@ -179,8 +202,7 @@ def regenerate_shard_record(item_id: str) -> ShardRecord:
     if (
         len(parts) != 5
         or parts[0] != "procedural-digits-v1"
-        or parts[2]
-        not in (_STYLE_ID, _SLANT_ID, _BACKWARD_SLANT_ID, _NARROW_ID, _WIDE_ID)
+        or parts[2] not in STYLE_SLOTS
     ):
         raise ValueError("invalid-shard-item-id")
     family_id, digit_part, variant_part = parts[1], parts[3], parts[4]
@@ -197,6 +219,6 @@ def regenerate_shard_record(item_id: str) -> ShardRecord:
         or not 0 <= variant < 10
     ):
         raise ValueError("invalid-shard-item-id")
-    if family_split(family_id) != "train":
-        raise ValueError("unsupported-train-style-shard")
-    return _record(family_id, label, variant, parts[2])
+    if family_split(family_id) != split:
+        raise ValueError(f"unsupported-{split}-style-shard")
+    return _record(family_id, label, variant, parts[2], split=split)
