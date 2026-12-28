@@ -57,6 +57,11 @@ exactly 16 bytes; it validates both before mutation, keeps the same `K`, `B`,
 and capacity, clears every slot and the last-step monotonic cursor by reusing
 the existing buffer, and returns `None`. Identities are opaque labels; the
 ring does not authenticate them or prove their meaning.
+The canonical header owns the run and probe-set identity bytes. The ring
+does not retain the caller's identity objects separately. Construction and
+reset write the full header, append updates only head and count, and decode
+takes ownership by copying the validated input into the reserved buffer.
+These rules preserve v1 byte identity after every operation.
 Decode checks the exact wire length, budget/capacity formula, version, reserved
 fields, identities, head/count bounds, chronological step order, occupied and
 unoccupied slots, and canonical bitmap padding before accepting data.
