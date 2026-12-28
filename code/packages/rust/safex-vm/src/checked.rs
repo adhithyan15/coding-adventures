@@ -40,6 +40,9 @@ use crate::error::{CompileError, DiagnosticId, MatchError, MatchResource, Operat
 use crate::execution::{
     self, BackendSelector, DefaultBackendSelector, ExecutionError, ExecutionInfo, ExecutionMode,
 };
+use crate::inspection::{
+    self, InspectionError, InspectionLimits, InspectionSummary, InstructionVisitor,
+};
 use crate::ir::MatchPolicy;
 use crate::ir::{AmbiguityPolicy, CapturePath, Extent, Pattern, Policies};
 use crate::limits::Limits;
@@ -282,6 +285,24 @@ impl CheckedPattern {
     /// This snapshot is not an instruction trace or evidence of SIMD execution.
     pub fn execution_info(&self) -> ExecutionInfo {
         self.execution
+    }
+
+    /// Inspect the actual validated VM program through a caller-owned visitor.
+    ///
+    /// Records contain opcode names and modelled logical charges, not raw
+    /// literals/input/captures or native machine instructions. Inspection never
+    /// changes selection or matching. The visitor is not retained or invoked by
+    /// matching; its work, allocations and panics are the caller's responsibility.
+    ///
+    /// # Errors
+    /// Returns an [`InspectionError`] before exceeding the delivery bound, or
+    /// after a visitor refuses a record. No later callbacks occur on refusal.
+    pub fn inspect_instructions(
+        &self,
+        limits: InspectionLimits,
+        visitor: &mut dyn InstructionVisitor,
+    ) -> Result<InspectionSummary, InspectionError> {
+        inspection::inspect(&self.program, limits, visitor)
     }
 
     /// Select an execution mode with the default policy.

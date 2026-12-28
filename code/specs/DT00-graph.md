@@ -181,17 +181,15 @@ for missing query endpoints. With valid weights, the existing missing-endpoint
 behavior remains unchanged: missing starts raise `KeyError`; a missing end
 returns `[]` in the all-unit BFS branch, while weighted search raises `KeyError`.
 The validation is read-only and leaves graph
-contents unchanged. It walks each node's adjacency, including self-loops; this
-avoids the current adjacency-matrix `edges()` view's omission of diagonal
-entries. Cross-representation `edges()` self-loop parity remains a separate
-gap.
+contents unchanged. Both representations expose self-loops through adjacency and
+edge enumeration, with each undirected loop enumerated exactly once.
 
 The precondition prevents Dijkstra from repeatedly relaxing a negative
 undirected cycle and keeps NaN or infinite edge ordering out of the search. It
 does not make path-sum arithmetic exact: adding otherwise finite weights can
-still overflow binary64, which is a separate numeric-range limitation. The
-adjacency-matrix representation also currently uses zero to mean “no edge,” so
-zero-weight-edge representation parity remains a separate gap.
+still overflow binary64, which is a separate numeric-range limitation. The adjacency matrix stores edge presence separately from numeric weight, so
+zero-weight edges remain distinct from missing edges across lookup, adjacency,
+enumeration, updates, and removal.
 
 ### Two ways to store a graph
 
@@ -324,7 +322,8 @@ For adjacency matrix:
 ```
 nodes:   List<T>               # ordered list for index mapping
 index:   Map<T, int>           # node → row/col index
-matrix:  List<List<float>>     # V×V matrix; 0.0 means no edge
+matrix:  List<List<float>>     # V×V weights; zero is a valid edge weight
+present: List<List<bool>>      # V×V edge-presence flags
 node_properties: Map<T, PropertyBag>
 edge_properties: Map<EdgeKey<T>, PropertyBag>
 graph_properties: PropertyBag

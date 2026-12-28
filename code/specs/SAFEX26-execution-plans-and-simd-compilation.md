@@ -2,9 +2,10 @@
 
 ## 0. Status, scope, and authority
 
-The reference-only selection interface in §2.1 is implemented as the first
-M1a slice. The execution-plan optimizer, bulk executors and native compiler
-remain proposed; no new general safety or performance claim is live.
+The reference-only selection interface in §2.1 and bounded VM instruction
+inspection in §7.1 are implemented as initial M1 slices. The execution-plan
+optimizer, bulk executors and native compiler remain proposed; no new general
+safety or performance claim is live.
 It extends [SAFEX21](SAFEX21-pattern-vm.md), preserving its checked-construction
 boundary, matching policies, operations, and evidence distinctions. The
 implementation sequence is [SAFEX30](SAFEX30-simd-frontends-implementation-plan.md).
@@ -232,3 +233,37 @@ equivalent contracts, record code size and actual cycles/throughput and availabl
 hardware counters, and explain target-specific tradeoffs. Fewer instructions or
 wider vectors alone do not establish optimality. Missing counters/inspection
 tools are reported as not measured; they are not zero or passing results.
+
+### 7.1 Initial VM instruction-inspection interface
+
+The next inspection slice exposes `CheckedPattern::inspect_instructions` with
+an injected `InstructionVisitor` and `InspectionLimits`. It visits the actual
+validated VM program in increasing program-counter order, returning an
+immutable `VmInstruction` containing PC, opcode name, modelled program weight,
+and reference thread charge. It exposes no raw literal, class contents, input,
+capture text, mutable instruction, or executable-code constructor. Thread charge
+is not a hardware instruction count, and context/scan costs can be charged
+elsewhere during execution. The VM ISA version and total/visited counts are
+reported separately from those per-instruction values.
+
+The default inspection cap is 65,536 delivered records. Limits are checked
+before the next callback; zero and one-under limits produce
+`SFX-INSPECT-001`. An owned visitor can return `InspectionRefusal`, producing
+`SFX-INSPECT-002` with no later callbacks. Error metadata records the PC, total
+instruction count and delivered count (including the refused record for a
+visitor refusal, excluding an undelivered record for a cap). A successful result
+means the complete VM instruction sequence was delivered.
+
+Inspection is explicit, readonly and allocation-free in the core. Visitors are
+not retained, not called by matching, and responsible for their own allocations,
+work, I/O and panics. Finite caller limits cap core visits; they do not meter
+arbitrary host callback work. Inspection success/refusal cannot alter pattern
+selection, matching, captures or `Usage`. These are VM instructions, not native
+machine-code disassembly or proof of kernel entry. A native-artifact inspector
+remains a separate interface when that backend exists.
+
+Required tests cover order and exact metadata, repeatability across modes,
+zero/exact/one-under limits, each refusal position, no later callbacks, and
+unchanged matching/usage after inspection. No raw payload should appear in the
+instruction records or errors. This inspection slice does not complete checked
+plan identity, accelerated execution, or actual native observation.
