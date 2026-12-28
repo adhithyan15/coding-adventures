@@ -1,0 +1,94 @@
+"""End-to-end test of the BVM21 Espruino harness, under the real interpreter.
+
+    python3 test_espruino_linux.py <espruino-binary>
+
+<espruino-binary> is `build_espruino.sh linux`'s output: Espruino 2v29 for
+the host, with the same bvmbench library and bench core as the ESP32 image.
+
+For all nine cells, the host tool's own code (an ignored cargo test drives
+`espruino::put_files` and `bench::collect` against the running binary, where
+a reset is the process restarting) uploads the boot code sweep.py generates
+and the workload, then collects two trials. Each log is checked the way a
+board's is: analyze.py against the oracle, and the boot chunk against the
+variant.
+
+What this cannot check is the ESP32 port (pins, cycle counter, UART) and
+memory-mapped flash; only a board does. Nothing here is a measurement.
+
+Not collected by `unittest` discovery on purpose: it needs a built binary.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+BENCH = HERE.parents[1]
+TRIALS = 2
+
+
+def _load(name: str, path: Path):
+    # Loaded from its file, so no import path is changed for anyone else.
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    binary = Path(argv[1]).resolve(strict=True)
+    sys.path.insert(0, str(BENCH))  # analyze.py imports its sibling oracle
+    analyze = _load("analyze", BENCH / "analyze.py")
+    sweep = _load("espruino_sweep", HERE / "sweep.py")
+    common = sweep.common
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        for wl in common.WORKLOADS:
+            for variant in common.INTERPRETERS["espruino"][1]:
+                (root / f"{variant}-{wl}.boot.js").write_text(
+                    sweep.boot_js(wl, variant)
+                )
+        env = dict(
+            os.environ,
+            BVM_ESPRUINO_LINUX=str(binary),
+            BVM_ESPRUINO_CASES=str(root),
+            BVM_ESPRUINO_WORKLOADS=str(HERE / "workloads"),
+        )
+        command = ["cargo", "test", "--offline", "--locked", "--manifest-path"]
+        command += [str(BENCH / "host" / "Cargo.toml"), "real_espruino"]
+        command += ["--", "--ignored", "--nocapture"]
+        if subprocess.run(command, env=env, check=False).returncode:
+            return 1
+        problems = []
+        for wl in common.WORKLOADS:
+            for mode in common.modes("espruino"):
+                log = root / f"{mode}-{wl}.txt"
+                cell = analyze.analyse_cell(log, mode, wl)
+                if (cell["match"], cell["requested"]) != (TRIALS, TRIALS):
+                    problems.append(f"{mode} {wl}: {cell['match']} trials matched")
+                variant = mode.removeprefix("espruino_")
+                boot = dict(cell["boot"], impl="espruino")  # the host build
+                problems += [
+                    f"{mode} {wl}: {p}"
+                    for p in common.espruino_boot_problems(boot, variant)
+                ]
+                if cell["boot"]["impl"] != "espruino-linux":
+                    problems.append(f"{mode} {wl}: not the host build")
+                print(
+                    f"{mode} {wl}: {cell['match']}/{cell['requested']} {boot['code']}"
+                )
+        for p in problems:
+            print("FAIL", p)
+        return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -1,0 +1,76 @@
+# BVM21 Espruino harness (ESP32 only)
+
+The three BVM20 workloads (`mix`, `toggle`, `pulse`), written in JavaScript
+and run by Espruino on the ESP32 DevKit V1, measured by the same C code as
+Board VM: the BVM20 bench core (`../../core/bench_core.c`) is compiled into
+Espruino as the library `bvmbench`. See
+[BVM21](../../../../../specs/BVM21-board-vm-against-on-board-interpreters.md)
+for the protocol. Espruino 2v29 has no port for the Raspberry Pi Pico or the
+RA4M1, so there is nothing to run on the other two boards.
+
+| Path | What it is |
+| --- | --- |
+| `bvmbench/jswrap_bvmbench.c`, `.h` | the JavaScript library: the six effect hooks, and `serve()` |
+| `bvmbench/bench_port_esp32.c` | the bench port: CCOUNT, `gpio_set_level`, delay, reset |
+| `bvmbench/bench_port_console.c` | the serial link, through Espruino's console (ESP32 and Linux) |
+| `bvmbench/bench_port_linux.c` | a port for tests on the host: fake pins, no timing meaning |
+| `build_espruino.sh` | builds the ESP32 image, or Espruino for Linux |
+| `flash_espruino.sh` | flashes a build (checks its SHA-256 first) |
+| `sweep.py` | switches the radios off, then uploads and collects all nine cells |
+| `workloads/*.js` | each workload as `workload` and `workload_ram` |
+| `workloads/boot_template.js` | the board's boot code for one cell |
+| `test_workloads.py` | workloads under Node against `oracle.py`; the sweep's refusals |
+| `test_espruino_linux.py` | all nine cells under the real interpreter on the host |
+
+## Variants
+
+| Variant | Where the function's source is when it runs |
+| --- | --- |
+| `source` | text in RAM, like code typed at the REPL |
+| `ram` | the same body marked `"ram"`: in RAM, reserved words as one-byte tokens |
+| `flash` | read in place from flash, like saved code |
+
+Espruino's compiled modes (`"jit"`, `"compiled"`) emit ARM Thumb code and do
+not exist for the ESP32's Xtensa cores.
+
+## Running it
+
+```sh
+# Source: Espruino RELEASE_2V29 (commit 6106910b). SDK: ESP-IDF v4.4.8.
+export BVM_ESPRUINO_DIR=/path/to/espruino
+export IDF_PATH=/path/to/esp-idf-v4.4.8 IDF_TOOLS_PATH=/path/to/espressif-tools
+bvm-bench emit /tmp/bvm-emit
+./build_espruino.sh esp32 /tmp/bvm-emit /tmp/espruino-esp32
+```
+
+`python` on `PATH` must be the interpreter ESP-IDF's tools were installed
+with. Then, on the board:
+
+```sh
+export BVM_BENCH_HOST=/path/to/bvm-bench
+BVM_ESP32_TOOLS=/path/to/esptool-dir ./flash_espruino.sh /tmp/espruino-esp32 <port>
+python3 sweep.py <port> 240000000 30 /tmp/espruino-esp32 <new-run-dir>
+python3 ../../compare_interp.py <bvm20-run-dir> <new-run-dir> [<micropython-run-dir>]
+```
+
+## Testing without a board
+
+```sh
+python3 test_workloads.py                       # needs node
+./build_espruino.sh linux /tmp/bvm-emit /tmp/espruino-linux
+python3 test_espruino_linux.py /tmp/espruino-linux/espruino
+```
+
+The host tool's upload is also tested against a fake console with injected
+faults (`../../host/src/espruino_tests.rs`).
+
+## The upload can lose input
+
+Espruino 2v29 pushes serial input into its buffer from a second task, and
+`jshInterruptOff`, which should guard the buffer, is empty on both the ESP32
+and Linux. On the Linux build one upload failed with "Invalid escape
+sequence" while this harness was being written; ten later full runs of the
+nine cells needed no retry, so the cause is read from the source rather than
+reproduced. A lost `\xNN` group would still parse, so
+`bvm-bench espruino-put` checks the board's CRC-32 of every file, tries at
+most three times, and prints how many attempts it took if more than one.
