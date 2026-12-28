@@ -29,8 +29,107 @@ def validate_checkpoint_triplet(
     *,
     expected_sha256s: tuple[str, str, str],
 ) -> tuple[ValidatedCheckpoint, ValidatedCheckpoint, ValidatedCheckpoint]:
-    """Validate ordered tanh4 slots against separately supplied digests."""
-    raise NotImplementedError
+    """Validate three accepted-wire slots without restoring or running a model."""
+    expected_steps = (0, 128, 256)
+    if type(checkpoints) is not list or len(checkpoints) != len(expected_steps):
+        raise ValueError("checkpoint triplet must contain exactly three slots")
+    if type(expected_sha256s) is not tuple or len(expected_sha256s) != len(
+        expected_steps
+    ):
+        raise ValueError("expected checkpoint digests must be an ordered three-tuple")
+
+    records = []
+    for slot, expected_step, expected_digest in zip(
+        checkpoints, expected_steps, expected_sha256s, strict=True
+    ):
+        _require_exact_fields(slot, {"checkpoint", "sha256", "step"}, "slot")
+        slot_step = slot["step"]
+        if type(slot_step) is not int or slot_step != expected_step:
+            raise ValueError("checkpoint slots must be ordered at steps 0, 128, 256")
+
+        slot_digest = _checked_digest(slot["sha256"], "slot checkpoint digest")
+        trusted_digest = _checked_digest(
+            expected_digest, "independent expected checkpoint digest"
+        )
+        document = slot["checkpoint"]
+        _require_exact_fields(
+            document, {"format", "version", "step", "layers"}, "checkpoint"
+        )
+        if (
+            type(document["format"]) is not str
+            or document["format"] != "coding-adventures-dense"
+            or type(document["version"]) is not int
+            or document["version"] != 1
+            or type(document["step"]) is not int
+            or document["step"] != expected_step
+        ):
+            raise ValueError("checkpoint format, version, or step is invalid")
+
+        layers = document["layers"]
+        if type(layers) is not list or len(layers) != 2:
+            raise ValueError("tanh4 checkpoint must contain exactly two layers")
+        for layer, activation, input_width, output_width in zip(
+            layers, ("tanh", "linear"), (8, 4), (4, 1), strict=True
+        ):
+            _require_exact_fields(layer, {"activation", "biases", "weights"}, "layer")
+            weights = layer["weights"]
+            biases = layer["biases"]
+            if (
+                type(layer["activation"]) is not str
+                or layer["activation"] != activation
+                or type(weights) is not list
+                or len(weights) != input_width
+                or type(biases) is not list
+                or len(biases) != output_width
+            ):
+                message = "tanh4 checkpoint layer shape or activation is invalid"
+                raise ValueError(message)
+            for row in weights:
+                if type(row) is not list or len(row) != output_width:
+                    raise ValueError("tanh4 checkpoint weight shape is invalid")
+                for value in row:
+                    _require_finite_checkpoint_number(value)
+            for value in biases:
+                _require_finite_checkpoint_number(value)
+
+        document_json = encode_artifact(document)
+        observed_digest = hashlib.sha256(document_json).hexdigest()
+        if not hmac.compare_digest(
+            observed_digest, slot_digest
+        ) or not hmac.compare_digest(observed_digest, trusted_digest):
+            raise ValueError(
+                "checkpoint digest does not match its independent expectation"
+            )
+        records.append(
+            ValidatedCheckpoint(expected_step, observed_digest, document_json)
+        )
+    return (records[0], records[1], records[2])
+
+
+def _require_exact_fields(value: object, fields: set[str], name: str) -> None:
+    if type(value) is not dict or set(value) != fields:
+        raise ValueError(f"{name} fields must be exact")
+
+
+def _checked_digest(value: object, name: str) -> str:
+    if (
+        type(value) is not str
+        or len(value) != 64
+        or any(character not in "0123456789abcdef" for character in value)
+    ):
+        raise ValueError(f"{name} must be lowercase SHA-256 hex")
+    return value
+
+
+def _require_finite_checkpoint_number(value: object) -> None:
+    if type(value) not in (int, float):
+        raise ValueError("checkpoint weights and biases must be numeric")
+    try:
+        finite = math.isfinite(float(value))
+    except OverflowError as error:
+        raise ValueError("checkpoint weights and biases must be finite") from error
+    if not finite:
+        raise ValueError("checkpoint weights and biases must be finite")
 
 
 def _bounded_utf8_size(value: str) -> int:

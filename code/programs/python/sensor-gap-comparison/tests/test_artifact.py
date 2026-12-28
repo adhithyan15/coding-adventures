@@ -343,6 +343,18 @@ def test_tanh4_triplet_rejects_wrong_order_and_independent_digest():
     with pytest.raises(ValueError, match="digest"):
         validate_checkpoint_triplet(checkpoints, expected_sha256s=wrong_expected)
 
+    wrong_slot_digest = deepcopy(checkpoints)
+    wrong_slot_digest[0]["sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="digest"):
+        validate_checkpoint_triplet(
+            wrong_slot_digest, expected_sha256s=expected
+        )
+
+    with pytest.raises(ValueError, match="exactly three"):
+        validate_checkpoint_triplet(checkpoints[:2], expected_sha256s=expected)
+    with pytest.raises(ValueError, match="three-tuple"):
+        validate_checkpoint_triplet(checkpoints, expected_sha256s=list(expected))
+
 
 def test_tanh4_triplet_rejects_rehashed_wrong_shape_and_extra_field():
     checkpoints, expected = _accepted_wire_triplet()
@@ -362,3 +374,28 @@ def test_tanh4_triplet_rejects_rehashed_wrong_shape_and_extra_field():
     rehashed_expected = (expected[0], extra_digest, expected[2])
     with pytest.raises(ValueError, match="fields"):
         validate_checkpoint_triplet(extra, expected_sha256s=rehashed_expected)
+
+    changed_activation = deepcopy(checkpoints)
+    changed_activation[2]["checkpoint"]["layers"][1]["activation"] = "tanh"
+    activation_digest = _independent_checkpoint_digest(
+        changed_activation[2]["checkpoint"]
+    )
+    changed_activation[2]["sha256"] = activation_digest
+    rehashed_expected = (expected[0], expected[1], activation_digest)
+    with pytest.raises(ValueError, match="activation"):
+        validate_checkpoint_triplet(
+            changed_activation, expected_sha256s=rehashed_expected
+        )
+
+
+def test_tanh4_triplet_checks_numeric_types_and_step_types():
+    checkpoints, expected = _accepted_wire_triplet()
+    invalid_numeric = deepcopy(checkpoints)
+    invalid_numeric[0]["checkpoint"]["layers"][0]["weights"][0][0] = False
+    with pytest.raises(ValueError, match="numeric"):
+        validate_checkpoint_triplet(invalid_numeric, expected_sha256s=expected)
+
+    invalid_step = deepcopy(checkpoints)
+    invalid_step[0]["checkpoint"]["step"] = True
+    with pytest.raises(ValueError, match="step"):
+        validate_checkpoint_triplet(invalid_step, expected_sha256s=expected)

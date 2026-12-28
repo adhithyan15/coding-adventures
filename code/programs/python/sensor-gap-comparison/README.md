@@ -120,9 +120,17 @@ bounded JSON shape, canonical byte spelling, and an independently supplied
 SHA-256 digest. The owned synthetic tests exercise byte determinism and the
 exact size boundary.
 
-This wire slice does not yet export a selected comparison checkpoint, enforce
-the full semantic field schema, validate checkpoint topology and steps, bind
-public source or wheel provenance, or replay a model against an example and
-oracle. The installed command and offline wheel consumer are also pending.
-The pure wire API does not read `UciComparisonReport.example` or any report
-test-role values. This package change does not complete issue #23808.
+`validate_checkpoint_triplet` checks the standalone step-0/128/256 tanh4
+checkpoint documents and returns immutable records containing each step,
+digest, and canonical document bytes. It compares each document digest to
+both the slot digest and the caller's separate expected digest tuple. It does
+not instantiate or run a model.
+The field contract is recorded in the [checkpoint artifact
+specification](../../../specs/NN-sensor-gap-artifact.md#tanh4-checkpoint-triplet-v1).
+
+The wire slice does not yet export a selected comparison checkpoint, enforce
+the artifact-wide semantic field schema, bind public source or wheel
+provenance, or replay a model against an example and oracle. The installed
+command and offline wheel consumer are also pending. The pure artifact API
+does not read `UciComparisonReport.example` or any report test-role values.
+This package change does not complete issue #23808.
