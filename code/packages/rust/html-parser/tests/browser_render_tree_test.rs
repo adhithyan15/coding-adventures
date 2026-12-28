@@ -458,6 +458,7 @@ fn find_render_node<'a>(
 impl ExpectedRenderTree {
     fn into_browser_render_tree(self) -> BrowserRenderTree {
         BrowserRenderTree {
+            diagnostics: Vec::new(),
             children: self
                 .children
                 .into_iter()
@@ -600,7 +601,7 @@ impl ExpectedRenderNode {
             cols: self.cols,
             control_name: self.control_name,
             list: self.list,
-            datalist_options: Vec::new(),
+            datalist_options: Default::default(),
             output_for: Vec::new(),
             form_action: self.form_action,
             resolved_form_action: self.resolved_form_action,

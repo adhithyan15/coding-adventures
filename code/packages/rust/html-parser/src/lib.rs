@@ -19,6 +19,9 @@ mod depth;
 mod diagnostics;
 mod limits;
 mod open_stack;
+mod projection;
+#[cfg(test)]
+mod projection_tests;
 #[cfg(test)]
 mod scaling_tests;
 mod shell_index;
@@ -40,11 +43,13 @@ use copy_budget::CopyBudget;
 use diagnostics::Diagnostics;
 use dom_core::{Attribute, Document, DocumentType, Element, Node};
 use open_stack::OpenElementStack;
+use projection::{DatalistIndex, IdTextIndex, LabelIndex, ProjectionBudget};
 use shell_index::ShellIndex;
-use std::cell::Cell;
-use std::collections::HashSet;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Most formatting elements reconstructed at once. Real pages use a handful;
 /// the specification's "Noah's Ark" clause keeps three identical ones, but
@@ -1043,6 +1048,8 @@ fn parse_html_fragment_for_context_parts_with_diagnostics_and_options(
 /// every parser recovery detail.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BrowserDocument {
+    /// What the projection left out to stay within its copy budget.
+    pub diagnostics: Vec<ParserDiagnostic>,
     pub title: Option<String>,
     pub base_href: Option<String>,
     pub base_target: Option<String>,
@@ -1616,7 +1623,7 @@ pub struct BrowserFormControlDescriptor {
     pub submission_value_count: usize,
     pub placeholder: Option<String>,
     pub autocomplete_tokens: Vec<String>,
-    pub datalist_options: Vec<String>,
+    pub datalist_options: Arc<[String]>,
     pub option_count: usize,
     pub selected_options: Vec<String>,
     pub checked: bool,
@@ -2206,6 +2213,8 @@ pub struct BrowserAriaDescriptionDescriptor {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BrowserContentTree {
     pub children: Vec<BrowserContentNode>,
+    /// What the projection left out to stay within its copy budget.
+    pub diagnostics: Vec<ParserDiagnostic>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2338,7 +2347,7 @@ pub struct BrowserContentNode {
     pub cols: Option<String>,
     pub control_name: Option<String>,
     pub list: Option<String>,
-    pub datalist_options: Vec<BrowserDatalistOption>,
+    pub datalist_options: Arc<[BrowserDatalistOption]>,
     pub output_for: Vec<String>,
     pub form_action: Option<String>,
     pub resolved_form_action: Option<String>,
@@ -2401,6 +2410,8 @@ pub struct BrowserContentNode {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BrowserRenderTree {
     pub children: Vec<BrowserRenderNode>,
+    /// What the projection left out to stay within its copy budget.
+    pub diagnostics: Vec<ParserDiagnostic>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2534,7 +2545,7 @@ pub struct BrowserRenderNode {
     pub cols: Option<String>,
     pub control_name: Option<String>,
     pub list: Option<String>,
-    pub datalist_options: Vec<BrowserDatalistOption>,
+    pub datalist_options: Arc<[BrowserDatalistOption]>,
     pub output_for: Vec<String>,
     pub form_action: Option<String>,
     pub resolved_form_action: Option<String>,
@@ -3413,7 +3424,7 @@ pub struct BrowserInputPlanningDescriptor {
     pub cols: Option<String>,
     pub wrap: Option<String>,
     pub list: Option<String>,
-    pub datalist_options: Vec<String>,
+    pub datalist_options: Arc<[String]>,
     pub focusable: bool,
     pub input_handlers: Vec<String>,
     pub disabled: bool,
@@ -3777,7 +3788,8 @@ pub struct BrowserFormDatalist {
     pub id: Option<String>,
     pub control_ids: Vec<String>,
     pub control_names: Vec<String>,
-    pub options: Vec<BrowserDatalistOption>,
+    /// Shared by every form and control that names this datalist.
+    pub options: Arc<[BrowserDatalistOption]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3942,7 +3954,7 @@ pub struct BrowserFormTextEntry {
     pub cols: Option<String>,
     pub wrap: Option<String>,
     pub list: Option<String>,
-    pub datalist_options: Vec<String>,
+    pub datalist_options: Arc<[String]>,
     pub disabled: bool,
     pub required: bool,
     pub readonly: bool,
@@ -4074,7 +4086,7 @@ pub struct BrowserFormControl {
     pub cols: Option<String>,
     pub wrap: Option<String>,
     pub list: Option<String>,
-    pub datalist_options: Vec<String>,
+    pub datalist_options: Arc<[String]>,
     pub output_for: Vec<String>,
     pub form_action: Option<String>,
     pub resolved_form_action: Option<String>,
@@ -4247,15 +4259,22 @@ impl BrowserDocument {
                 summary.global_state_descriptors.push(descriptor);
             }
         }
-        let labels = collect_label_texts_by_control_id(body_children);
-        let id_texts = collect_element_texts_by_id(body_children);
-        collect_browser_facts(
+        let budget = ProjectionBudget::new(limits::DEFAULT_MAX_COPY_BYTES);
+        let labels = LabelIndex::new(body_children, &budget);
+        let id_texts = IdTextIndex::new(body_children, &budget);
+        let body_index = BodyIndex::new(body_children, &budget);
+        // A base too long to repeat into every link is reported as written but
+        // not resolved against.
+        let authored_base = (summary.base_href.clone(), summary.base_target.clone());
+        let (base_href, base_target) = projection::affordable_base(
             body_children,
-            &mut summary,
-            &labels,
-            &id_texts,
-            body_children,
+            authored_base.0.as_deref(),
+            authored_base.1.as_deref(),
+            &budget,
         );
+        summary.base_href = base_href.map(ToOwned::to_owned);
+        summary.base_target = base_target.map(ToOwned::to_owned);
+        collect_browser_facts(body_children, &mut summary, &labels, &id_texts, &body_index);
         summary.script_execution_descriptors =
             browser_script_execution_descriptors(&summary.scripts);
         summary.script_storage_access_descriptors =
@@ -4263,12 +4282,12 @@ impl BrowserDocument {
         summary.script_worker_messaging_descriptors =
             browser_script_worker_messaging_descriptors(&summary.scripts);
         summary.script_module_graph_descriptors =
-            browser_script_module_graph_descriptors(&summary.scripts, &summary.resources);
+            browser_script_module_graph_descriptors(&summary.scripts, &summary.resources, &budget);
         summary.stylesheet_planning_descriptors =
             browser_stylesheet_planning_descriptors(&summary.stylesheets);
         summary.image_candidate_descriptors = browser_image_candidate_descriptors(&summary.images);
         summary.image_map_descriptors =
-            browser_image_map_descriptors(&summary.image_maps, &summary.images);
+            browser_image_map_descriptors(&summary.image_maps, &summary.images, &budget);
         summary.media_playback_descriptors = browser_media_playback_descriptors(&summary.media);
         summary.media_resource_descriptors = browser_media_resource_descriptors(&summary.media);
         summary.embedded_policy_descriptors =
@@ -4298,6 +4317,8 @@ impl BrowserDocument {
             browser_composition_interaction_descriptors(&summary);
         summary.pointer_interaction_descriptors = browser_pointer_interaction_descriptors(&summary);
         summary.scroll_interaction_descriptors = browser_scroll_interaction_descriptors(&summary);
+        (summary.base_href, summary.base_target) = authored_base;
+        summary.diagnostics = budget.diagnostics();
         summary.lifecycle_event_descriptors = browser_lifecycle_event_descriptors(&summary);
         summary.animation_interaction_descriptors =
             browser_animation_interaction_descriptors(&summary);
@@ -4305,8 +4326,10 @@ impl BrowserDocument {
             browser_fullscreen_interaction_descriptors(&summary);
         summary.context_menu_interaction_descriptors =
             browser_context_menu_interaction_descriptors(&summary);
-        summary.form_control_descriptors = browser_form_control_descriptors(&summary.forms);
-        summary.form_association_descriptors = browser_form_association_descriptors(&summary.forms);
+        summary.form_control_descriptors =
+            browser_form_control_descriptors(&summary.forms, &budget);
+        summary.form_association_descriptors =
+            browser_form_association_descriptors(&summary.forms, &budget);
         summary.form_autofill_descriptors = browser_form_autofill_descriptors(&summary.forms);
         summary.form_submission_descriptors = browser_form_submission_descriptors(&summary.forms);
         summary.form_reset_descriptors = browser_form_reset_descriptors(&summary.forms);
@@ -4363,8 +4386,11 @@ impl BrowserContentTree {
         base_target: Option<&str>,
     ) -> Self {
         let mut children = Vec::new();
-        let labels = collect_label_texts_by_control_id(nodes);
-        let id_texts = collect_element_texts_by_id(nodes);
+        let budget = ProjectionBudget::new(limits::DEFAULT_MAX_COPY_BYTES);
+        let labels = LabelIndex::new(nodes, &budget);
+        let id_texts = IdTextIndex::new(nodes, &budget);
+        let (base_href, base_target) =
+            projection::affordable_base(nodes, base_href, base_target, &budget);
         collect_browser_content_nodes(
             nodes,
             &mut children,
@@ -4373,8 +4399,11 @@ impl BrowserContentTree {
             &labels,
             &id_texts,
         );
-        attach_content_datalist_options(&mut children, nodes);
-        Self { children }
+        attach_content_datalist_options(&mut children, &DatalistIndex::new(nodes));
+        Self {
+            children,
+            diagnostics: budget.diagnostics(),
+        }
     }
 }
 
@@ -4397,6 +4426,7 @@ impl BrowserRenderTree {
                 .iter()
                 .map(BrowserRenderNode::from_content_node)
                 .collect(),
+            diagnostics: content_tree.diagnostics.clone(),
         }
     }
 }
@@ -15126,9 +15156,9 @@ fn is_void_element(name: &str) -> bool {
 fn collect_browser_facts(
     nodes: &[Node],
     summary: &mut BrowserDocument,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
-    body_root: &[Node],
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
+    body: &BodyIndex<'_>,
 ) {
     let mut stack = vec![(nodes.iter(), Vec::new())];
     while let Some((siblings, pending_picture_sources)) = stack.last_mut() {
@@ -15143,7 +15173,7 @@ fn collect_browser_facts(
                     summary,
                     labels,
                     id_texts,
-                    body_root,
+                    body,
                 );
                 // An `<img>` uses up the sources before it.
                 if element.name == "img" {
@@ -15162,9 +15192,9 @@ fn collect_element_browser_facts(
     element: &Element,
     pending_picture_sources: &mut Vec<BrowserImageSource>,
     summary: &mut BrowserDocument,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
-    body_root: &[Node],
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
+    body: &BodyIndex<'_>,
 ) {
     collect_anchor_target(element, summary);
     collect_body_resource(element, summary);
@@ -15215,7 +15245,7 @@ fn collect_element_browser_facts(
     ) {
         summary.command_elements.push(command_element);
     }
-    if let Some(popover) = browser_popover_element(element, labels, id_texts, body_root) {
+    if let Some(popover) = browser_popover_element(element, labels, id_texts, body) {
         summary.popovers.push(popover);
     }
     if let Some(aria_collection) = browser_aria_collection_element(element, id_texts) {
@@ -15264,14 +15294,10 @@ fn collect_element_browser_facts(
         summary.templates.push(browser_template(element));
     }
     if browser_item_scope(element) {
-        let structured_item =
-            browser_structured_item(element, summary.base_href.as_deref(), body_root);
+        let structured_item = browser_structured_item(element, summary.base_href.as_deref(), body);
         summary
             .structured_data_descriptors
-            .push(browser_structured_data_descriptor(
-                &structured_item,
-                body_root,
-            ));
+            .push(browser_structured_data_descriptor(&structured_item, body));
         summary.structured_items.push(structured_item);
     }
 
@@ -15317,7 +15343,7 @@ fn collect_element_browser_facts(
             .push(browser_style_element(element, summary.base_href.as_deref())),
         "form" => {
             let form = browser_form(
-                body_root,
+                body,
                 element,
                 labels,
                 id_texts,
@@ -15798,21 +15824,53 @@ fn browser_image_candidate_descriptor(image: &BrowserImage) -> BrowserImageCandi
 fn browser_image_map_descriptors(
     maps: &[BrowserImageMap],
     images: &[BrowserImage],
+    budget: &ProjectionBudget,
 ) -> Vec<BrowserImageMapDescriptor> {
+    // The images that name each map, gathered once. Every map of that name
+    // lists their sources, so they are copied only within the budget.
+    let mut sources: HashMap<String, Vec<String>> = HashMap::new();
+    for image in images {
+        if let Some(name) = image.usemap.as_deref().and_then(browser_image_usemap_name) {
+            sources
+                .entry(name)
+                .or_default()
+                .push(browser_image_reference_source(image));
+        }
+    }
+    let source_costs: HashMap<&str, usize> = sources
+        .iter()
+        .map(|(name, sources)| (name.as_str(), projection::strings_cost(sources)))
+        .collect();
+    let names: HashSet<&str> = maps.iter().filter_map(|map| map.name.as_deref()).collect();
     let mut descriptors = maps
         .iter()
         .enumerate()
-        .map(|(index, map)| browser_image_map_descriptor(index + 1, map, images))
+        .map(|(index, map)| {
+            let referenced = map
+                .name
+                .as_deref()
+                .filter(|name| {
+                    source_costs
+                        .get(name)
+                        .is_some_and(|&cost| budget.copy(cost))
+                })
+                .and_then(|name| sources.get(name))
+                .cloned()
+                .unwrap_or_default();
+            // A map whose images were not copied is still a used map.
+            let unused = map
+                .name
+                .as_deref()
+                .is_none_or(|name| !sources.contains_key(name));
+            browser_image_map_descriptor(index + 1, map, referenced, unused)
+        })
         .collect::<Vec<_>>();
 
     for image in images {
         let Some(map_name) = image.usemap.as_deref().and_then(browser_image_usemap_name) else {
             continue;
         };
-        if maps
-            .iter()
-            .any(|map| map.name.as_deref() == Some(map_name.as_str()))
-        {
+        if names.contains(map_name.as_str()) {
             continue;
         }
         let referenced_image_sources = vec![browser_image_reference_source(image)];
@@ -15841,15 +15899,10 @@ fn browser_image_map_descriptors(
 fn browser_image_map_descriptor(
     map_index: usize,
     map: &BrowserImageMap,
-    images: &[BrowserImage],
+    referenced_image_sources: Vec<String>,
+    unused: bool,
 ) -> BrowserImageMapDescriptor {
-    let referenced_image_sources = map
-        .name
-        .as_deref()
-        .map(|name| browser_image_map_referenced_image_sources(name, images))
-        .unwrap_or_default();
-    let map_block_reasons =
-        browser_image_map_block_reasons(map, referenced_image_sources.is_empty());
+    let map_block_reasons = browser_image_map_block_reasons(map, unused);
 
     BrowserImageMapDescriptor {
         map_index,
@@ -15884,21 +15937,6 @@ fn browser_image_map_descriptor(
         map_blocked: !map_block_reasons.is_empty(),
         map_block_reasons,
     }
-}
-
-fn browser_image_map_referenced_image_sources(name: &str, images: &[BrowserImage]) -> Vec<String> {
-    images
-        .iter()
-        .filter(|image| {
-            image
-                .usemap
-                .as_deref()
-                .and_then(browser_image_usemap_name)
-                .as_deref()
-                == Some(name)
-        })
-        .map(browser_image_reference_source)
-        .collect()
 }
 
 fn browser_image_reference_source(image: &BrowserImage) -> String {
@@ -16533,20 +16571,31 @@ fn browser_script_worker_messaging_block_reasons(script: &BrowserScript) -> Vec<
 fn browser_script_module_graph_descriptors(
     scripts: &[BrowserScript],
     resources: &[BrowserResource],
+    budget: &ProjectionBudget,
 ) -> Vec<BrowserScriptModuleGraphDescriptor> {
     let modulepreloads: Vec<_> = resources
         .iter()
         .filter(|resource| resource.kind == "modulepreload")
         .collect();
+    // Every module script lists every preload.
+    let preload_cost = modulepreloads.iter().fold(0, |total: usize, resource| {
+        total.saturating_add(projection::strings_cost(
+            std::iter::once(&resource.url).chain(&resource.resolved_url),
+        ))
+    });
     scripts
         .iter()
-        .filter_map(|script| browser_script_module_graph_descriptor(script, &modulepreloads))
+        .filter_map(|script| {
+            browser_script_module_graph_descriptor(script, &modulepreloads, preload_cost, budget)
+        })
         .collect()
 }
 
 fn browser_script_module_graph_descriptor(
     script: &BrowserScript,
     modulepreloads: &[&BrowserResource],
+    preload_cost: usize,
+    budget: &ProjectionBudget,
 ) -> Option<BrowserScriptModuleGraphDescriptor> {
     let text = script.text.as_deref().unwrap_or_default();
     let normalized_text = text.to_ascii_lowercase();
@@ -16568,11 +16617,13 @@ fn browser_script_module_graph_descriptor(
         return None;
     }
 
-    let modulepreload_urls = modulepreloads
-        .iter()
-        .map(|resource| resource.url.clone())
-        .collect();
-    let resolved_modulepreload_urls = modulepreloads
+    let copied: &[&BrowserResource] = if budget.copy(preload_cost) {
+        modulepreloads
+    } else {
+        &[]
+    };
+    let modulepreload_urls = copied.iter().map(|resource| resource.url.clone()).collect();
+    let resolved_modulepreload_urls = copied
         .iter()
         .filter_map(|resource| resource.resolved_url.clone())
         .collect();
@@ -17454,23 +17505,29 @@ fn browser_direct_child_count(element: &Element, child_name: &str) -> usize {
 }
 
 fn browser_anchor_descriptors(anchors: &[BrowserAnchor]) -> Vec<BrowserAnchorDescriptor> {
+    // How many anchors answer to each target, counted once for all of them.
+    let mut target_counts: HashMap<String, usize> = HashMap::new();
+    for target in anchors.iter().flat_map(browser_anchor_fragment_targets) {
+        *target_counts.entry(target).or_default() += 1;
+    }
     anchors
         .iter()
         .enumerate()
-        .map(|(index, anchor)| browser_anchor_descriptor(index + 1, anchor, anchors))
+        .map(|(index, anchor)| browser_anchor_descriptor(index + 1, anchor, &target_counts))
         .collect()
 }
 
 fn browser_anchor_descriptor(
     anchor_index: usize,
     anchor: &BrowserAnchor,
-    anchors: &[BrowserAnchor],
+    target_counts: &HashMap<String, usize>,
 ) -> BrowserAnchorDescriptor {
     let fragment_targets = browser_anchor_fragment_targets(anchor);
-    let anchor_block_reasons = browser_anchor_block_reasons(anchor, &fragment_targets, anchors);
     let duplicate_target = fragment_targets
         .iter()
-        .any(|target| browser_anchor_target_count(anchors, target) > 1);
+        .any(|target| target_counts.get(target).is_some_and(|&count| count > 1));
+    let anchor_block_reasons =
+        browser_anchor_block_reasons(anchor, &fragment_targets, duplicate_target);
 
     BrowserAnchorDescriptor {
         anchor_index,
@@ -17495,6 +17552,7 @@ fn browser_anchor_kind(anchor: &BrowserAnchor) -> &'static str {
 }
 
 fn browser_anchor_fragment_targets(anchor: &BrowserAnchor) -> Vec<String> {
+    projection::work(1);
     let mut targets = Vec::new();
     if let Some(id) = &anchor.id {
         targets.push(id.clone());
@@ -17510,7 +17568,7 @@ fn browser_anchor_fragment_targets(anchor: &BrowserAnchor) -> Vec<String> {
 fn browser_anchor_block_reasons(
     anchor: &BrowserAnchor,
     fragment_targets: &[String],
-    anchors: &[BrowserAnchor],
+    duplicate_target: bool,
 ) -> Vec<String> {
     let mut reasons = Vec::new();
     if fragment_targets.is_empty() {
@@ -17519,24 +17577,10 @@ fn browser_anchor_block_reasons(
     if anchor.text.trim().is_empty() {
         reasons.push("empty-fragment-target-text".to_string());
     }
-    if fragment_targets
-        .iter()
-        .any(|target| browser_anchor_target_count(anchors, target) > 1)
-    {
+    if duplicate_target {
         reasons.push("duplicate-fragment-target".to_string());
     }
     reasons
-}
-
-fn browser_anchor_target_count(anchors: &[BrowserAnchor], target: &str) -> usize {
-    anchors
-        .iter()
-        .filter(|anchor| {
-            browser_anchor_fragment_targets(anchor)
-                .iter()
-                .any(|value| value == target)
-        })
-        .count()
 }
 
 fn browser_heading_descriptors(headings: &[BrowserHeading]) -> Vec<BrowserHeadingDescriptor> {
@@ -17818,8 +17862,8 @@ fn browser_embedded_context(
 
 fn browser_interactive_element(
     element: &Element,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserInteractiveElement> {
     let event_handlers = browser_event_handlers(element);
     if !is_browser_interactive_summary_element(element, &event_handlers) {
@@ -17882,7 +17926,7 @@ fn browser_interactive_element(
 
 fn browser_disclosure_element(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserDisclosure> {
     if !matches!(element.name.as_str(), "details" | "dialog") {
         return None;
@@ -18394,7 +18438,7 @@ fn browser_content_node_for_text(
         cols: None,
         control_name: None,
         list: None,
-        datalist_options: Vec::new(),
+        datalist_options: Arc::default(),
         output_for: Vec::new(),
         form_action: None,
         resolved_form_action: None,
@@ -18485,14 +18529,21 @@ struct ContentFrame<'a> {
 
 impl<'a> ContentFrame<'a> {
     /// `None` for an element that produces no content, nor anything under it.
-    fn open(element: &'a Element, context: ContentContext) -> Option<Self> {
+    fn open(
+        element: &'a Element,
+        context: ContentContext,
+        budget: &ProjectionBudget,
+    ) -> Option<Self> {
         if is_browser_invisible_element(&element.name) {
             return None;
         }
         let role = browser_content_role(&element.name)?;
+        // A label inside a label holds text its ancestor's text holds too.
+        // Past the budget it is dropped and the outer one stands.
         let own_label_text = (element.name == "label")
             .then(|| visible_text_for_nodes(&element.children))
-            .filter(|text| !text.is_empty());
+            .filter(|text| !text.is_empty())
+            .filter(|text| context.label_text.is_none() || budget.copy(text.len()));
         let disables = element.name == "fieldset" && element.attribute("disabled").is_some();
         let child_context = ContentContext {
             label_text: own_label_text
@@ -18544,8 +18595,8 @@ fn collect_browser_content_nodes(
     output: &mut Vec<BrowserContentNode>,
     base_href: Option<&str>,
     base_target: Option<&str>,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
 ) {
     let mut roots = nodes.iter();
     let mut stack: Vec<ContentFrame<'_>> = Vec::new();
@@ -18572,7 +18623,7 @@ fn collect_browser_content_nodes(
                     .last()
                     .map(|frame| frame.context_for(element))
                     .unwrap_or_default();
-                stack.extend(ContentFrame::open(element, context));
+                stack.extend(ContentFrame::open(element, context, labels.budget()));
             }
             Some(Node::DocumentType(_) | Node::Comment(_) | Node::ProcessingInstruction(_)) => {}
             None => {
@@ -18598,13 +18649,15 @@ fn collect_browser_content_nodes(
     }
 }
 
-fn attach_content_datalist_options(content: &mut [BrowserContentNode], body_root: &[Node]) {
+fn attach_content_datalist_options(
+    content: &mut [BrowserContentNode],
+    datalists: &DatalistIndex<'_>,
+) {
     for node in content {
         if let Some(list_id) = node.list.as_deref() {
-            node.datalist_options =
-                datalist_option_items_by_id(body_root, list_id).unwrap_or_default();
+            node.datalist_options = datalists.items(list_id);
         }
-        attach_content_datalist_options(&mut node.children, body_root);
+        attach_content_datalist_options(&mut node.children, datalists);
     }
 }
 
@@ -18616,8 +18669,8 @@ fn browser_content_node_for_element(
     children: Vec<BrowserContentNode>,
     base_href: Option<&str>,
     base_target: Option<&str>,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
     context: &ContentContext,
 ) -> Option<BrowserContentNode> {
     let current_label_text = context.label_text.as_deref();
@@ -18805,7 +18858,7 @@ fn browser_content_node_for_element(
             None
         },
         list: browser_control_list(element),
-        datalist_options: Vec::new(),
+        datalist_options: Arc::default(),
         output_for: browser_output_for(element),
         resolved_form_action: browser_control_form_action(element)
             .as_deref()
@@ -18958,7 +19011,7 @@ fn browser_content_role(name: &str) -> Option<&'static str> {
 
 fn browser_navigation_group_element(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserNavigationGroup> {
     if !matches!(element.name.as_str(), "nav" | "ul" | "ol" | "menu" | "dir") {
         return None;
@@ -19057,7 +19110,7 @@ fn browser_direct_list_item_count(element: &Element) -> usize {
 
 fn browser_section_landmark_element(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserSectionLandmark> {
     let section_kind = browser_section_kind(element);
     let landmark_kind = browser_landmark_kind(element);
@@ -19182,8 +19235,8 @@ fn find_first_heading_in_nodes(nodes: &[Node]) -> Option<&Element> {
 
 fn browser_command_element(
     element: &Element,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
     base_href: Option<&str>,
     base_target: Option<&str>,
 ) -> Option<BrowserCommandElement> {
@@ -19249,16 +19302,41 @@ fn browser_activation_descriptors(
     popovers: &[BrowserPopover],
     disclosures: &[BrowserDisclosure],
 ) -> Vec<BrowserActivationDescriptor> {
+    let targets = ActivationTargets::new(popovers, disclosures);
     commands
         .iter()
-        .map(|command| browser_activation_descriptor(command, popovers, disclosures))
+        .map(|command| browser_activation_descriptor(command, &targets))
         .collect()
+}
+
+/// What a command's target id names, looked up once per command.
+struct ActivationTargets<'a> {
+    popover_ids: HashSet<&'a str>,
+    /// The element name of the first disclosure with each id.
+    disclosures: HashMap<&'a str, &'a str>,
+}
+
+impl<'a> ActivationTargets<'a> {
+    fn new(popovers: &'a [BrowserPopover], disclosures: &'a [BrowserDisclosure]) -> Self {
+        let mut by_id = HashMap::new();
+        for disclosure in disclosures {
+            if let Some(id) = disclosure.id.as_deref() {
+                by_id.entry(id).or_insert(disclosure.element.as_str());
+            }
+        }
+        Self {
+            popover_ids: popovers
+                .iter()
+                .filter_map(|popover| popover.id.as_deref())
+                .collect(),
+            disclosures: by_id,
+        }
+    }
 }
 
 fn browser_activation_descriptor(
     command: &BrowserCommandElement,
-    popovers: &[BrowserPopover],
-    disclosures: &[BrowserDisclosure],
+    targets: &ActivationTargets<'_>,
 ) -> BrowserActivationDescriptor {
     BrowserActivationDescriptor {
         element: command.element.clone(),
@@ -19268,7 +19346,7 @@ fn browser_activation_descriptor(
         command_kind: command.command_kind.clone(),
         activation_kind: browser_activation_kind(command),
         target_id: browser_activation_target_id(command),
-        target_kind: browser_activation_target_kind(command, popovers, disclosures),
+        target_kind: browser_activation_target_kind(command, targets),
         text: command.text.clone(),
         accessible_name: command.accessible_name.clone(),
         accessible_description: command.accessible_description.clone(),
@@ -19334,34 +19412,24 @@ fn browser_activation_target_id(command: &BrowserCommandElement) -> Option<Strin
 
 fn browser_activation_target_kind(
     command: &BrowserCommandElement,
-    popovers: &[BrowserPopover],
-    disclosures: &[BrowserDisclosure],
+    targets: &ActivationTargets<'_>,
 ) -> String {
     if let Some(command_for) = &command.command_for {
-        if let Some(disclosure) = disclosures
-            .iter()
-            .find(|disclosure| disclosure.id.as_deref() == Some(command_for.as_str()))
-        {
-            return if disclosure.element == "dialog" {
+        if let Some(&element) = targets.disclosures.get(command_for.as_str()) {
+            return if element == "dialog" {
                 "dialog"
             } else {
                 "disclosure"
             }
             .to_string();
         }
-        if popovers
-            .iter()
-            .any(|popover| popover.id.as_deref() == Some(command_for.as_str()))
-        {
+        if targets.popover_ids.contains(command_for.as_str()) {
             return "popover".to_string();
         }
         return "command-target".to_string();
     }
     if let Some(popover_target) = &command.popover_target {
-        if popovers
-            .iter()
-            .any(|popover| popover.id.as_deref() == Some(popover_target.as_str()))
-        {
+        if targets.popover_ids.contains(popover_target.as_str()) {
             return "popover".to_string();
         }
         return "popover-target".to_string();
@@ -19612,24 +19680,30 @@ fn browser_input_planning_descriptors(
     forms: &[BrowserForm],
     interactive_elements: &[BrowserInteractiveElement],
 ) -> Vec<BrowserInputPlanningDescriptor> {
+    let mut by_id: HashMap<&str, &BrowserInteractiveElement> = HashMap::new();
+    for element in interactive_elements {
+        if let Some(id) = element.id.as_deref() {
+            by_id.entry(id).or_insert(element);
+        }
+    }
     let mut descriptors = Vec::new();
     for form in forms {
         for text_entry in &form.text_entries {
             descriptors.push(browser_input_planning_descriptor_from_text_entry(
-                text_entry,
-                interactive_elements,
+                text_entry, &by_id,
             ));
         }
     }
 
+    let mut described: HashSet<(Option<String>, String)> = descriptors
+        .iter()
+        .map(|descriptor| (descriptor.id.clone(), descriptor.element.clone()))
+        .collect();
     for element in interactive_elements {
         if !browser_is_input_editing_host(element) {
             continue;
         }
-        if descriptors
-            .iter()
-            .any(|descriptor| descriptor.id == element.id && descriptor.element == element.element)
-        {
+        if !described.insert((element.id.clone(), element.element.clone())) {
             continue;
         }
         descriptors.push(browser_input_planning_descriptor_from_editing_host(element));
@@ -19640,13 +19714,12 @@ fn browser_input_planning_descriptors(
 
 fn browser_input_planning_descriptor_from_text_entry(
     text_entry: &BrowserFormTextEntry,
-    interactive_elements: &[BrowserInteractiveElement],
+    interactive_by_id: &HashMap<&str, &BrowserInteractiveElement>,
 ) -> BrowserInputPlanningDescriptor {
-    let matching_interactive = text_entry.id.as_deref().and_then(|id| {
-        interactive_elements
-            .iter()
-            .find(|element| element.id.as_deref() == Some(id))
-    });
+    let matching_interactive = text_entry
+        .id
+        .as_deref()
+        .and_then(|id| interactive_by_id.get(id).copied());
     let input_handlers = matching_interactive
         .map(|element| browser_event_handlers_by_kind(&element.event_handlers, browser_input_event))
         .unwrap_or_default();
@@ -19774,7 +19847,7 @@ fn browser_input_planning_descriptor_from_editing_host(
         cols: None,
         wrap: None,
         list: None,
-        datalist_options: Vec::new(),
+        datalist_options: Arc::default(),
         focusable: element.focusable.unwrap_or(false),
         input_handlers: browser_event_handlers_by_kind(
             &element.event_handlers,
@@ -22405,7 +22478,7 @@ fn browser_command_accessible_name(
     element: &Element,
     role: &str,
     control_labels: &[String],
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
     text: &str,
 ) -> Option<String> {
     browser_accessible_name(element, role, control_labels, id_texts)
@@ -22436,16 +22509,28 @@ fn browser_command_focusable(element: &Element) -> bool {
 
 fn browser_popover_element(
     element: &Element,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
-    body_root: &[Node],
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
+    body: &BodyIndex<'_>,
 ) -> Option<BrowserPopover> {
     let popover = element.attribute("popover")?.to_string();
     let role = browser_content_role(&element.name).unwrap_or(element.name.as_str());
     let id = element.attribute("id").map(ToOwned::to_owned);
     let invokers = id
         .as_deref()
-        .map(|id| browser_popover_invokers(body_root, labels, id_texts, id))
+        // `popovertarget=` names the first element with the id, no other.
+        .filter(|id| {
+            body.by_id
+                .get(id)
+                .is_some_and(|first| std::ptr::eq(*first, element))
+        })
+        .and_then(|id| body.invokers.get(id))
+        .map(|invokers| {
+            invokers
+                .iter()
+                .map(|invoker| browser_popover_invoker(invoker, labels, id_texts))
+                .collect()
+        })
         .unwrap_or_default();
 
     Some(BrowserPopover {
@@ -22463,43 +22548,10 @@ fn browser_popover_element(
     })
 }
 
-fn browser_popover_invokers(
-    nodes: &[Node],
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
-    target_id: &str,
-) -> Vec<BrowserPopoverInvoker> {
-    let mut invokers = Vec::new();
-    collect_browser_popover_invokers(nodes, labels, id_texts, target_id, &mut invokers);
-    invokers
-}
-
-fn collect_browser_popover_invokers(
-    nodes: &[Node],
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
-    target_id: &str,
-    invokers: &mut Vec<BrowserPopoverInvoker>,
-) {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-
-        if browser_popover_target(element).as_deref() == Some(target_id)
-            || browser_command_for(element).as_deref() == Some(target_id)
-        {
-            invokers.push(browser_popover_invoker(element, labels, id_texts));
-        }
-
-        collect_browser_popover_invokers(&element.children, labels, id_texts, target_id, invokers);
-    }
-}
-
 fn browser_popover_invoker(
     element: &Element,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
 ) -> BrowserPopoverInvoker {
     let role = browser_command_role(element);
     let control_labels = browser_control_labels(element, labels, None);
@@ -22629,7 +22681,7 @@ fn browser_popover_block_reasons(
 
 fn browser_aria_collection_element(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserAriaCollection> {
     let role = browser_authored_collection_role(element)?;
     let items = browser_aria_collection_items(element, id_texts);
@@ -22732,7 +22784,7 @@ fn browser_authored_collection_role(element: &Element) -> Option<String> {
 
 fn browser_aria_collection_items(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Vec<BrowserAriaCollectionItem> {
     let mut items = Vec::new();
     collect_browser_aria_collection_items(&element.children, id_texts, &mut items);
@@ -22741,7 +22793,7 @@ fn browser_aria_collection_items(
 
 fn collect_browser_aria_collection_items(
     nodes: &[Node],
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
     items: &mut Vec<BrowserAriaCollectionItem>,
 ) {
     for node in nodes {
@@ -22759,7 +22811,7 @@ fn collect_browser_aria_collection_items(
 
 fn browser_aria_collection_item(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserAriaCollectionItem> {
     let role = browser_authored_collection_item_role(element)?;
     let text = collapse_html_whitespace(&visible_text_for_nodes(&element.children));
@@ -22874,7 +22926,7 @@ fn browser_aria_collection_block_reasons(
 
 fn browser_aria_range_element(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserAriaRange> {
     let role = browser_authored_range_role(element)?;
     let text = collapse_html_whitespace(&visible_text_for_nodes(&element.children));
@@ -22961,7 +23013,7 @@ fn browser_authored_range_role(element: &Element) -> Option<String> {
 
 fn browser_aria_live_region_element(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserAriaLiveRegion> {
     let role = browser_aria_live_region_role(element)?;
     let aria_live = browser_aria_state(element, "aria-live");
@@ -23716,7 +23768,7 @@ fn browser_event_handler_descriptor(
 
 fn browser_aria_relation_descriptor(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserAriaRelationDescriptor> {
     let aria_details = browser_aria_idrefs(element, "aria-details");
     let aria_errormessage = browser_aria_idrefs(element, "aria-errormessage");
@@ -23769,15 +23821,16 @@ fn browser_unresolved_aria_relation_targets(
     aria_details: &[String],
     aria_errormessage: &[String],
     aria_flowto: &[String],
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Vec<String> {
     let mut unresolved = Vec::new();
+    let mut seen = HashSet::new();
     for target in aria_details
         .iter()
         .chain(aria_errormessage.iter())
         .chain(aria_flowto.iter())
     {
-        if !id_texts.iter().any(|(id, _)| id == target) && !unresolved.contains(target) {
+        if id_texts.text(target).is_none() && seen.insert(target) {
             unresolved.push(target.clone());
         }
     }
@@ -23794,7 +23847,7 @@ fn browser_aria_relation_block_reasons(unresolved_targets: &[String]) -> Vec<Str
 
 fn browser_aria_name_descriptor(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserAriaNameDescriptor> {
     let aria_label = browser_aria_label(element);
     let aria_labelledby = browser_aria_idrefs(element, "aria-labelledby");
@@ -23845,10 +23898,11 @@ fn browser_aria_name_attribute_names(element: &Element) -> Vec<String> {
     attributes
 }
 
-fn browser_unresolved_aria_idrefs(idrefs: &[String], id_texts: &[(String, String)]) -> Vec<String> {
+fn browser_unresolved_aria_idrefs(idrefs: &[String], id_texts: &IdTextIndex<'_>) -> Vec<String> {
     let mut unresolved = Vec::new();
+    let mut seen = HashSet::new();
     for target in idrefs {
-        if !id_texts.iter().any(|(id, _)| id == target) && !unresolved.contains(target) {
+        if id_texts.text(target).is_none() && seen.insert(target) {
             unresolved.push(target.clone());
         }
     }
@@ -23892,7 +23946,7 @@ fn browser_aria_name_block_reasons(
 
 fn browser_aria_description_descriptor(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserAriaDescriptionDescriptor> {
     let aria_description = browser_aria_description(element);
     let aria_describedby = browser_aria_idrefs(element, "aria-describedby");
@@ -24940,50 +24994,6 @@ fn browser_landmark_kind(element: &Element) -> Option<String> {
     }
 }
 
-fn collect_label_texts_by_control_id(nodes: &[Node]) -> Vec<(String, String)> {
-    let mut labels = Vec::new();
-    collect_label_texts_by_control_id_into(nodes, &mut labels);
-    labels
-}
-
-fn collect_label_texts_by_control_id_into(nodes: &[Node], labels: &mut Vec<(String, String)>) {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-        if element.name == "label" {
-            if let Some(for_id) = element.attribute("for") {
-                let text = visible_text_for_nodes(&element.children);
-                if !text.is_empty() {
-                    labels.push((for_id.to_string(), text));
-                }
-            }
-        }
-        collect_label_texts_by_control_id_into(&element.children, labels);
-    }
-}
-
-fn collect_element_texts_by_id(nodes: &[Node]) -> Vec<(String, String)> {
-    let mut id_texts = Vec::new();
-    collect_element_texts_by_id_into(nodes, &mut id_texts);
-    id_texts
-}
-
-fn collect_element_texts_by_id_into(nodes: &[Node], id_texts: &mut Vec<(String, String)>) {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-        if let Some(id) = element.attribute("id") {
-            let text = visible_text_for_nodes(&element.children);
-            if !text.is_empty() {
-                id_texts.push((id.to_string(), text));
-            }
-        }
-        collect_element_texts_by_id_into(&element.children, id_texts);
-    }
-}
-
 fn is_browser_form_control_element(name: &str) -> bool {
     matches!(name, "button" | "input" | "output" | "select" | "textarea")
 }
@@ -25005,7 +25015,7 @@ fn is_browser_labelable_element(name: &str) -> bool {
 
 fn browser_control_labels(
     element: &Element,
-    labels: &[(String, String)],
+    labels: &LabelIndex<'_>,
     current_label_text: Option<&str>,
 ) -> Vec<String> {
     if !is_browser_labelable_element(&element.name) {
@@ -25013,23 +25023,26 @@ fn browser_control_labels(
     }
 
     let mut result = Vec::new();
+    // The wrapping label's text is one reference, the `for=` labels another.
+    // Each is copied whole or not at all.
     if let Some(text) = current_label_text.filter(|text| !text.is_empty()) {
-        push_unique_string(&mut result, text.to_string());
+        if labels.budget().copy(text.len()) {
+            result.push(text.to_string());
+        }
     }
     if let Some(id) = element.attribute("id") {
-        for (label_for, text) in labels {
-            if label_for == id {
-                push_unique_string(&mut result, text.clone());
-            }
+        let texts = labels.texts(id);
+        if !texts.is_empty() && labels.budget().copy(projection::strings_cost(texts.iter())) {
+            let wrapping = result.first().cloned();
+            result.extend(
+                texts
+                    .iter()
+                    .filter(|text| Some(*text) != wrapping.as_ref())
+                    .cloned(),
+            );
         }
     }
     result
-}
-
-fn push_unique_string(values: &mut Vec<String>, value: String) {
-    if !value.is_empty() && !values.iter().any(|existing| existing == &value) {
-        values.push(value);
-    }
 }
 
 fn browser_authored_role(element: &Element) -> Option<String> {
@@ -25689,7 +25702,7 @@ fn browser_accessible_name(
     element: &Element,
     role: &str,
     control_labels: &[String],
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<String> {
     let labelledby = browser_aria_idrefs(element, "aria-labelledby");
     if !labelledby.is_empty() {
@@ -25731,10 +25744,7 @@ fn browser_accessible_name(
     (!text.is_empty()).then_some(text)
 }
 
-fn browser_accessible_description(
-    element: &Element,
-    id_texts: &[(String, String)],
-) -> Option<String> {
+fn browser_accessible_description(element: &Element, id_texts: &IdTextIndex<'_>) -> Option<String> {
     let describedby = browser_aria_idrefs(element, "aria-describedby");
     let parts = browser_idref_texts(&describedby, id_texts);
     if !parts.is_empty() {
@@ -25744,12 +25754,27 @@ fn browser_accessible_description(
     }
 }
 
-fn browser_idref_texts(idrefs: &[String], id_texts: &[(String, String)]) -> Vec<String> {
+fn browser_idref_texts(idrefs: &[String], id_texts: &IdTextIndex<'_>) -> Vec<String> {
     let mut texts = Vec::new();
+    let mut ids = HashSet::new();
+    let mut seen = HashSet::new();
     for id in idrefs {
-        if let Some((_, text)) = id_texts.iter().find(|(candidate, _)| candidate == id) {
-            push_unique_string(&mut texts, collapse_html_whitespace(text));
+        if !ids.insert(id) {
+            continue;
         }
+        let Some(text) = id_texts.text(id) else {
+            continue;
+        };
+        if !seen.insert(Rc::clone(&text)) {
+            continue;
+        }
+        if !id_texts
+            .budget()
+            .copy(text.len() + std::mem::size_of::<String>())
+        {
+            break;
+        }
+        texts.push(text.to_string());
     }
     texts
 }
@@ -26222,7 +26247,7 @@ fn browser_item_value_url(element: &Element) -> Option<String> {
 fn browser_structured_item(
     element: &Element,
     base_href: Option<&str>,
-    body_root: &[Node],
+    body: &BodyIndex<'_>,
 ) -> BrowserStructuredItem {
     let item_id = browser_item_id(element);
     let item_ref = browser_item_ref(element);
@@ -26234,18 +26259,18 @@ fn browser_structured_item(
             .and_then(|item_id| resolve_browser_url(item_id, base_href)),
         item_id,
         item_ref: item_ref.clone(),
-        properties: browser_structured_properties(element, &item_ref, base_href, body_root),
+        properties: browser_structured_properties(element, &item_ref, base_href, body),
     }
 }
 
 fn browser_structured_data_descriptor(
     item: &BrowserStructuredItem,
-    body_root: &[Node],
+    body: &BodyIndex<'_>,
 ) -> BrowserStructuredDataDescriptor {
     let unresolved_item_refs: Vec<String> = item
         .item_ref
         .iter()
-        .filter(|id| find_element_by_id(body_root, id).is_none())
+        .filter(|id| !body.by_id.contains_key(id.as_str()))
         .cloned()
         .collect();
     let property_names: Vec<String> = item
@@ -26299,18 +26324,27 @@ fn browser_structured_properties(
     element: &Element,
     item_ref: &[String],
     base_href: Option<&str>,
-    body_root: &[Node],
+    body: &BodyIndex<'_>,
 ) -> Vec<BrowserStructuredProperty> {
     let mut properties = Vec::new();
     collect_browser_structured_properties(&element.children, base_href, &mut properties);
+    let mut seen = HashSet::new();
     for id in item_ref {
-        if let Some(referenced_element) = find_element_by_id(body_root, id) {
-            collect_browser_structured_properties_from_element(
-                referenced_element,
-                base_href,
-                &mut properties,
-            );
+        if !seen.insert(id) {
+            continue;
         }
+        let Some(&referenced_element) = body.by_id.get(id.as_str()) else {
+            continue;
+        };
+        // Every item that names this element repeats its properties.
+        if !body.budget.copy(body.subtree_cost(referenced_element)) {
+            break;
+        }
+        collect_browser_structured_properties_from_element(
+            referenced_element,
+            base_href,
+            &mut properties,
+        );
     }
     properties
 }
@@ -26368,22 +26402,9 @@ fn collect_browser_structured_property(
     }
 }
 
+#[cfg(test)]
 fn find_element_by_id<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Element> {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-
-        if element.attribute("id") == Some(id) {
-            return Some(element);
-        }
-
-        if let Some(element) = find_element_by_id(&element.children, id) {
-            return Some(element);
-        }
-    }
-
-    None
+    projection::elements(nodes).find(|element| element.attribute("id") == Some(id))
 }
 
 fn non_empty_string(value: String) -> Option<String> {
@@ -26413,10 +26434,9 @@ fn browser_control_option_items(element: &Element) -> Vec<BrowserSelectOption> {
     collect_select_option_items(&element.children)
 }
 
-fn browser_control_datalist_options(element: &Element, body_root: &[Node]) -> Vec<String> {
+fn browser_control_datalist_options(element: &Element, body: &BodyIndex<'_>) -> Arc<[String]> {
     browser_control_list(element)
-        .as_deref()
-        .and_then(|list_id| datalist_options_by_id(body_root, list_id))
+        .map(|list_id| body.datalists.values(&list_id))
         .unwrap_or_default()
 }
 
@@ -26431,24 +26451,6 @@ fn browser_output_for(element: &Element) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn datalist_options_by_id(nodes: &[Node], list_id: &str) -> Option<Vec<String>> {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-
-        if element.name == "datalist" && element.attribute("id") == Some(list_id) {
-            return Some(collect_datalist_options(&element.children));
-        }
-
-        if let Some(options) = datalist_options_by_id(&element.children, list_id) {
-            return Some(options);
-        }
-    }
-
-    None
-}
-
 fn collect_datalist_options(nodes: &[Node]) -> Vec<String> {
     let mut options = Vec::new();
     collect_datalist_options_into(nodes, &mut options);
@@ -26456,6 +26458,7 @@ fn collect_datalist_options(nodes: &[Node]) -> Vec<String> {
 }
 
 fn collect_datalist_options_into(nodes: &[Node], options: &mut Vec<String>) {
+    projection::work(nodes.len());
     for node in nodes {
         let Node::Element(element) = node else {
             continue;
@@ -26476,6 +26479,7 @@ fn collect_datalist_option_items(nodes: &[Node]) -> Vec<BrowserDatalistOption> {
 }
 
 fn collect_datalist_option_items_into(nodes: &[Node], options: &mut Vec<BrowserDatalistOption>) {
+    projection::work(nodes.len());
     for node in nodes {
         let Node::Element(element) = node else {
             continue;
@@ -26492,24 +26496,6 @@ fn collect_datalist_option_items_into(nodes: &[Node], options: &mut Vec<BrowserD
             collect_datalist_option_items_into(&element.children, options);
         }
     }
-}
-
-fn datalist_option_items_by_id(
-    nodes: &[Node],
-    list_id: &str,
-) -> Option<Vec<BrowserDatalistOption>> {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-        if element.name == "datalist" && element.attribute("id") == Some(list_id) {
-            return Some(collect_datalist_option_items(&element.children));
-        }
-        if let Some(options) = datalist_option_items_by_id(&element.children, list_id) {
-            return Some(options);
-        }
-    }
-    None
 }
 
 fn selected_option_value(nodes: &[Node]) -> Option<String> {
@@ -26706,253 +26692,269 @@ fn browser_render_display(role: &str) -> &'static str {
     }
 }
 
-fn collect_form_controls_for_form(
-    body_root: &[Node],
-    target_form: &Element,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
-    base_href: Option<&str>,
-) -> Vec<BrowserFormControl> {
-    let mut controls = Vec::new();
-    collect_form_controls_for_form_into(
-        body_root,
-        &mut controls,
-        labels,
-        id_texts,
-        base_href,
-        target_form as *const Element,
-        target_form.attribute("id"),
-        None,
-        None,
-        false,
-        body_root,
-    );
-    controls
+/// What one `<form>` owns, in document order.
+#[derive(Default)]
+struct FormMembers<'d> {
+    /// Each control, the text of the `<label>` around it, and whether a
+    /// disabled `<fieldset>` disables it.
+    controls: Vec<(&'d Element, Option<Rc<str>>, bool)>,
+    fieldsets: Vec<(&'d Element, bool)>,
+    measurements: Vec<(&'d Element, Option<Rc<str>>)>,
+    objects: Vec<&'d Element>,
+    /// Each `<label>` with text that labels something here.
+    labels: Vec<(&'d Element, Rc<str>)>,
 }
 
-fn collect_form_fieldsets_for_form(
-    body_root: &[Node],
-    target_form: &Element,
-    target_form_id: Option<&str>,
-) -> Vec<BrowserFormFieldset> {
-    let mut fieldsets = Vec::new();
-    collect_form_fieldsets_for_form_into(
-        body_root,
-        &mut fieldsets,
-        target_form as *const Element,
-        target_form_id,
-        None,
-        false,
-    );
-    fieldsets
+/// The body, read once, so that no record has to search it again.
+///
+/// A form's members, a popover's invokers and the element an id names used to
+/// be found by walking the whole body each time: `forms × nodes` work, and,
+/// when ids repeat, `forms × controls` records (CWE-407, CWE-400). An id
+/// names the **first** element that carries it, as in `getElementById`, so
+/// `form=f` gives a control to one form however many are called `f`.
+struct BodyIndex<'d> {
+    budget: &'d ProjectionBudget,
+    by_id: HashMap<&'d str, &'d Element>,
+    datalists: DatalistIndex<'d>,
+    /// By the id each element's `popovertarget=` or `commandfor=` names.
+    invokers: HashMap<String, Vec<&'d Element>>,
+    forms: HashMap<*const Element, FormMembers<'d>>,
+    subtree_costs: RefCell<HashMap<*const Element, usize>>,
+    no_members: FormMembers<'d>,
 }
 
-fn collect_form_measurements_for_form(
-    body_root: &[Node],
-    target_form: &Element,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
-) -> Vec<BrowserFormMeasurement> {
-    let mut measurements = Vec::new();
-    collect_form_measurements_for_form_into(
-        body_root,
-        &mut measurements,
-        labels,
-        id_texts,
-        target_form as *const Element,
-        None,
-        None,
-    );
-    measurements
+/// What an element's ancestors mean for form association.
+#[derive(Clone, Default)]
+struct FormContext {
+    form: Option<*const Element>,
+    label_text: Option<Rc<str>>,
+    disabled: bool,
 }
 
-fn collect_form_objects_for_form(
-    body_root: &[Node],
-    target_form: &Element,
-    id_texts: &[(String, String)],
-    base_href: Option<&str>,
-) -> Vec<BrowserFormObject> {
-    let mut objects = Vec::new();
-    collect_form_objects_for_form_into(
-        body_root,
-        &mut objects,
-        id_texts,
-        base_href,
-        target_form as *const Element,
-        target_form.attribute("id"),
-        None,
-    );
-    objects
+/// A `<label>` waiting for every control to have found its form.
+struct PendingLabel<'d> {
+    element: &'d Element,
+    text: Rc<str>,
+    form: Option<*const Element>,
 }
 
-fn collect_form_objects_for_form_into(
-    nodes: &[Node],
-    objects: &mut Vec<BrowserFormObject>,
-    id_texts: &[(String, String)],
-    base_href: Option<&str>,
-    target_form: *const Element,
-    target_form_id: Option<&str>,
-    current_form: Option<*const Element>,
-) {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-
-        let element_form = if element.name == "form" {
-            Some(element as *const Element)
-        } else {
-            current_form
-        };
-
-        if element.name == "object" {
-            let form_owner = browser_form_owner(element);
-            let associated_with_target = match form_owner.as_deref() {
-                Some(owner) => target_form_id.is_some_and(|form_id| form_id == owner),
-                None => current_form.is_some_and(|form| form == target_form),
-            };
-
-            if associated_with_target {
-                objects.push(browser_form_object(element, id_texts, base_href));
+impl<'d> BodyIndex<'d> {
+    fn new(nodes: &'d [Node], budget: &'d ProjectionBudget) -> Self {
+        let mut by_id = HashMap::new();
+        let mut invokers: HashMap<String, Vec<&Element>> = HashMap::new();
+        for element in projection::elements(nodes) {
+            if let Some(id) = element.attribute("id") {
+                by_id.entry(id).or_insert(element);
+            }
+            let target = browser_popover_target(element);
+            let command_for = browser_command_for(element);
+            if let Some(command_for) = command_for.filter(|id| Some(id) != target.as_ref()) {
+                invokers.entry(command_for).or_default().push(element);
+            }
+            if let Some(target) = target {
+                invokers.entry(target).or_default().push(element);
             }
         }
+        let mut index = Self {
+            budget,
+            by_id,
+            datalists: DatalistIndex::new(nodes),
+            invokers,
+            forms: HashMap::new(),
+            subtree_costs: RefCell::default(),
+            no_members: FormMembers::default(),
+        };
+        index.assign_form_members(nodes);
+        index
+    }
 
-        for child in &element.children {
-            collect_form_objects_for_form_into(
-                std::slice::from_ref(child),
-                objects,
-                id_texts,
-                base_href,
-                target_form,
-                target_form_id,
-                element_form,
-            );
+    fn members(&self, form: &Element) -> &FormMembers<'d> {
+        self.forms
+            .get(&(form as *const Element))
+            .unwrap_or(&self.no_members)
+    }
+
+    /// What one more copy of everything under `element` would hold.
+    fn subtree_cost(&self, element: &'d Element) -> usize {
+        *self
+            .subtree_costs
+            .borrow_mut()
+            .entry(element as *const Element)
+            .or_insert_with(|| CopyBudget::subtree_cost(&element.children))
+    }
+
+    /// The form that `element`'s `form=` names, or the one around it.
+    fn form_of(&self, element: &Element, around: Option<*const Element>) -> Option<*const Element> {
+        match browser_form_owner(element) {
+            Some(owner) => self
+                .by_id
+                .get(owner.as_str())
+                .filter(|owner| owner.name == "form")
+                .map(|&owner| owner as *const Element),
+            None => around,
         }
     }
-}
 
-fn collect_form_measurements_for_form_into(
-    nodes: &[Node],
-    measurements: &mut Vec<BrowserFormMeasurement>,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
-    target_form: *const Element,
-    current_form: Option<*const Element>,
-    current_label_text: Option<&str>,
-) {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-
-        let element_form = if element.name == "form" {
-            Some(element as *const Element)
-        } else {
-            current_form
-        };
-        let element_label_text = (element.name == "label")
-            .then(|| visible_text_for_nodes(&element.children))
-            .filter(|text| !text.is_empty());
-        let child_label_text = element_label_text.as_deref().or(current_label_text);
-
-        if is_browser_form_measurement_element(&element.name)
-            && current_form.is_some_and(|form| form == target_form)
-        {
-            measurements.push(browser_form_measurement(
-                element,
-                labels,
-                id_texts,
-                current_label_text,
-            ));
-        }
-
-        for child in &element.children {
-            collect_form_measurements_for_form_into(
-                std::slice::from_ref(child),
-                measurements,
-                labels,
-                id_texts,
-                target_form,
-                element_form,
-                child_label_text,
-            );
-        }
-    }
-}
-
-fn collect_form_fieldsets_for_form_into(
-    nodes: &[Node],
-    fieldsets: &mut Vec<BrowserFormFieldset>,
-    target_form: *const Element,
-    target_form_id: Option<&str>,
-    current_form: Option<*const Element>,
-    disabled_fieldset_ancestor: bool,
-) {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-
-        let element_form = if element.name == "form" {
-            Some(element as *const Element)
-        } else {
-            current_form
-        };
-
-        if element.name == "fieldset" {
-            let form_owner = browser_form_owner(element);
-            let associated_with_target = match form_owner.as_deref() {
-                Some(owner) => target_form_id.is_some_and(|form_id| form_id == owner),
-                None => current_form.is_some_and(|form| form == target_form),
+    /// One walk that gives every form its members. The walk keeps its own
+    /// stack, so it does not depend on how deep the tree is.
+    fn assign_form_members(&mut self, nodes: &'d [Node]) {
+        // The first control, and the first measurement, with each id.
+        let mut control_ids: HashMap<&str, *const Element> = HashMap::new();
+        let mut measurement_ids: HashMap<&str, *const Element> = HashMap::new();
+        let mut labels: Vec<PendingLabel<'d>> = Vec::new();
+        // The nodes still to visit, each with its context, next one last.
+        let mut stack: Vec<(&Node, FormContext)> = nodes
+            .iter()
+            .rev()
+            .map(|node| (node, FormContext::default()))
+            .collect();
+        while let Some((node, context)) = stack.pop() {
+            let Node::Element(element) = node else {
+                continue;
             };
+            let form = if element.name == "form" {
+                Some(element as *const Element)
+            } else {
+                context.form
+            };
+            let mut label_text = context.label_text.clone();
+            if element.name == "label" {
+                let text = visible_text_for_nodes(&element.children);
+                // As in the content tree, a label inside a label repeats text.
+                if !text.is_empty() && (label_text.is_none() || self.budget.copy(text.len())) {
+                    let text: Rc<str> = text.into();
+                    label_text = Some(Rc::clone(&text));
+                    labels.push(PendingLabel {
+                        element,
+                        text,
+                        form,
+                    });
+                }
+            }
+            if is_browser_form_control_element(&element.name) {
+                if let Some(owner) = self.form_of(element, context.form) {
+                    if let Some(id) = element.attribute("id") {
+                        control_ids.entry(id).or_insert(owner);
+                    }
+                    self.forms.entry(owner).or_default().controls.push((
+                        element,
+                        context.label_text.clone(),
+                        context.disabled,
+                    ));
+                }
+            }
+            if element.name == "fieldset" {
+                if let Some(owner) = self.form_of(element, context.form) {
+                    self.forms
+                        .entry(owner)
+                        .or_default()
+                        .fieldsets
+                        .push((element, context.disabled));
+                }
+            }
+            if element.name == "object" {
+                if let Some(owner) = self.form_of(element, context.form) {
+                    self.forms.entry(owner).or_default().objects.push(element);
+                }
+            }
+            if is_browser_form_measurement_element(&element.name) {
+                if let Some(owner) = context.form {
+                    if let Some(id) = element.attribute("id") {
+                        measurement_ids.entry(id).or_insert(owner);
+                    }
+                    self.forms
+                        .entry(owner)
+                        .or_default()
+                        .measurements
+                        .push((element, context.label_text.clone()));
+                }
+            }
 
-            if associated_with_target {
-                fieldsets.push(browser_form_fieldset(
-                    element,
-                    target_form_id,
-                    disabled_fieldset_ancestor,
+            // Under a disabled `<fieldset>`, its first legend stays enabled.
+            let disables = element.name == "fieldset" && element.attribute("disabled").is_some();
+            let first_legend = disables
+                .then(|| first_direct_child_named(element, "legend"))
+                .flatten();
+            for child in element.children.iter().rev() {
+                let in_first_legend = matches!(
+                    child,
+                    Node::Element(child) if first_legend
+                        .is_some_and(|legend| std::ptr::eq(legend, child as *const Element))
+                );
+                stack.push((
+                    child,
+                    FormContext {
+                        form,
+                        label_text: label_text.clone(),
+                        disabled: context.disabled || (disables && !in_first_legend),
+                    },
                 ));
             }
         }
 
-        let disabled_fieldset =
-            element.name == "fieldset" && element.attribute("disabled").is_some();
-        let first_legend = if disabled_fieldset {
-            first_direct_child_named(element, "legend")
-        } else {
-            None
-        };
-
-        for child in &element.children {
-            let child_disabled_fieldset_ancestor = match child {
-                Node::Element(child_element)
-                    if disabled_fieldset
-                        && first_legend.is_some_and(|legend| {
-                            std::ptr::eq(legend, child_element as *const Element)
-                        }) =>
-                {
-                    disabled_fieldset_ancestor
-                }
-                _ => disabled_fieldset_ancestor || disabled_fieldset,
+        for PendingLabel {
+            element,
+            text,
+            form,
+        } in labels
+        {
+            let owner = match element.attribute("for") {
+                Some(id) => control_ids
+                    .get(id)
+                    .or_else(|| measurement_ids.get(id))
+                    .copied(),
+                None => first_labelable_descendant(element)
+                    .and_then(|control| self.form_of(control, form)),
             };
-
-            collect_form_fieldsets_for_form_into(
-                std::slice::from_ref(child),
-                fieldsets,
-                target_form,
-                target_form_id,
-                element_form,
-                child_disabled_fieldset_ancestor,
-            );
+            if let Some(owner) = owner {
+                self.forms
+                    .entry(owner)
+                    .or_default()
+                    .labels
+                    .push((element, text));
+            }
         }
     }
 }
 
+fn browser_form_datalists(
+    body: &BodyIndex<'_>,
+    controls: &[BrowserFormControl],
+) -> Vec<BrowserFormDatalist> {
+    let mut datalists: Vec<BrowserFormDatalist> = Vec::new();
+    // Where each id is listed, or `None` for an id that names no datalist.
+    let mut listed: HashMap<&str, Option<usize>> = HashMap::new();
+    for control in controls {
+        let Some(list_id) = control.list.as_deref() else {
+            continue;
+        };
+        let index = *listed.entry(list_id).or_insert_with(|| {
+            body.by_id
+                .get(list_id)
+                .filter(|element| element.name == "datalist")
+                .map(|_| {
+                    datalists.push(BrowserFormDatalist {
+                        id: Some(list_id.to_string()),
+                        control_ids: Vec::new(),
+                        control_names: Vec::new(),
+                        options: body.datalists.items(list_id),
+                    });
+                    datalists.len() - 1
+                })
+        });
+        if let Some(datalist) = index.map(|index| &mut datalists[index]) {
+            datalist.control_ids.extend(control.id.clone());
+            datalist.control_names.extend(control.name.clone());
+        }
+    }
+    datalists
+}
+
 fn browser_form(
-    body_root: &[Node],
+    body: &BodyIndex<'_>,
     element: &Element,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
     base_href: Option<&str>,
     base_target: Option<&str>,
 ) -> BrowserForm {
@@ -26973,20 +26975,52 @@ fn browser_form(
     let accept_charset = element.attribute("accept-charset").map(ToOwned::to_owned);
     let autocomplete = element.attribute("autocomplete").map(ToOwned::to_owned);
     let novalidate = element.attribute("novalidate").is_some();
-    let controls = collect_form_controls_for_form(body_root, element, labels, id_texts, base_href);
-    let fieldsets = collect_form_fieldsets_for_form(body_root, element, element.attribute("id"));
-    let measurements = collect_form_measurements_for_form(body_root, element, labels, id_texts);
-    let object_controls = collect_form_objects_for_form(body_root, element, id_texts, base_href);
-    let form_labels = collect_form_labels_for_form(
-        body_root,
-        element,
-        element.attribute("id"),
-        &controls,
-        &measurements,
+    let members = body.members(element);
+    // Each control's records repeat the form's own attributes, so a control
+    // costs what those hold. Past the budget the form keeps the controls it
+    // has.
+    let form_bytes = element.attributes.iter().fold(
+        base_href.map_or(0, str::len) + base_target.map_or(0, str::len),
+        |total: usize, attribute| total.saturating_add(attribute.value.len()),
     );
-    let datalists = browser_form_datalists(body_root, &controls);
+    let mut controls = Vec::new();
+    for &(control, ref label_text, disabled) in &members.controls {
+        if !body.budget.copy(form_bytes) {
+            break;
+        }
+        controls.push(browser_form_control(
+            control,
+            labels,
+            id_texts,
+            base_href,
+            label_text.as_deref(),
+            disabled,
+            body,
+        ));
+    }
+    let fieldsets = members
+        .fieldsets
+        .iter()
+        .map(|&(fieldset, disabled)| {
+            browser_form_fieldset(fieldset, element.attribute("id"), disabled)
+        })
+        .collect();
+    let measurements: Vec<_> = members
+        .measurements
+        .iter()
+        .map(|(measurement, label_text)| {
+            browser_form_measurement(measurement, labels, id_texts, label_text.as_deref())
+        })
+        .collect();
+    let object_controls = members
+        .objects
+        .iter()
+        .map(|object| browser_form_object(object, id_texts, base_href))
+        .collect();
+    let form_labels = browser_form_labels(members, &controls, &measurements);
+    let datalists = browser_form_datalists(body, &controls);
     let selects = browser_form_selects(&controls);
-    let outputs = browser_form_outputs(&controls);
+    let outputs = browser_form_outputs(&controls, body.budget);
     let successful_controls = browser_form_successful_controls(&controls);
     let validation_controls = browser_form_validation_controls(&controls);
     let buttons = browser_form_buttons(
@@ -27000,7 +27034,8 @@ fn browser_form(
         novalidate,
     );
     let text_entries = browser_form_text_entries(&controls);
-    let choice_controls = browser_form_choice_controls(&controls, element.attribute("id"));
+    let choice_controls =
+        browser_form_choice_controls(&controls, element.attribute("id"), body.budget);
     let file_controls = browser_form_file_controls(&controls);
     let hidden_controls = browser_form_hidden_controls(&controls);
     let image_controls = browser_form_image_controls(
@@ -27118,23 +27153,29 @@ fn browser_form_policy_submitter_descriptor(
     }
 }
 
-fn browser_form_control_descriptors(forms: &[BrowserForm]) -> Vec<BrowserFormControlDescriptor> {
-    forms
-        .iter()
-        .flat_map(|form| {
+fn browser_form_control_descriptors(
+    forms: &[BrowserForm],
+    budget: &ProjectionBudget,
+) -> Vec<BrowserFormControlDescriptor> {
+    let mut descriptors = Vec::new();
+    for form in forms {
+        let relations = FormRelations::new(form);
+        descriptors.extend(
             form.controls
                 .iter()
-                .map(|control| browser_form_control_descriptor(form, control))
-        })
-        .collect()
+                .map(|control| browser_form_control_descriptor(&relations, control, budget)),
+        );
+    }
+    descriptors
 }
 
 fn browser_form_control_descriptor(
-    form: &BrowserForm,
+    relations: &FormRelations<'_>,
     control: &BrowserFormControl,
+    budget: &ProjectionBudget,
 ) -> BrowserFormControlDescriptor {
-    let fieldset_ids = browser_form_association_fieldset_ids(form, control);
-    let fieldset_legends = browser_form_association_fieldset_legends(form, control);
+    let form = relations.form;
+    let (fieldset_ids, fieldset_legends) = relations.fieldsets(control, budget);
     let control_block_reasons = browser_form_control_block_reasons(control);
 
     BrowserFormControlDescriptor {
@@ -27242,25 +27283,33 @@ fn browser_form_control_descriptor_element(control: &BrowserFormControl) -> Stri
 
 fn browser_form_association_descriptors(
     forms: &[BrowserForm],
+    budget: &ProjectionBudget,
 ) -> Vec<BrowserFormAssociationDescriptor> {
-    forms
-        .iter()
-        .flat_map(|form| {
+    let mut descriptors = Vec::new();
+    for form in forms {
+        let relations = FormRelations::new(form);
+        descriptors.extend(
             form.controls
                 .iter()
-                .map(|control| browser_form_association_descriptor(form, control))
-        })
-        .collect()
+                .map(|control| browser_form_association_descriptor(&relations, control, budget)),
+        );
+    }
+    descriptors
 }
 
 fn browser_form_association_descriptor(
-    form: &BrowserForm,
+    relations: &FormRelations<'_>,
     control: &BrowserFormControl,
+    budget: &ProjectionBudget,
 ) -> BrowserFormAssociationDescriptor {
-    let fieldset_ids = browser_form_association_fieldset_ids(form, control);
-    let fieldset_legends = browser_form_association_fieldset_legends(form, control);
-    let datalist_option_count = browser_form_association_datalist_option_count(form, control);
-    let output_targets = browser_output_for_controls(&form.controls, control);
+    let form = relations.form;
+    let (fieldset_ids, fieldset_legends) = relations.fieldsets(control, budget);
+    let datalist_option_count = control
+        .list
+        .as_deref()
+        .and_then(|list| relations.option_counts.get(list).copied())
+        .unwrap_or_default();
+    let output_targets = relations.output_targets(control, budget);
     let output_target_ids = output_targets
         .iter()
         .filter_map(|target| target.id.clone())
@@ -27273,7 +27322,7 @@ fn browser_form_association_descriptor(
         .iter()
         .map(|target| target.control_type.clone())
         .collect();
-    let referenced_by_output_ids = browser_form_association_referenced_by_output_ids(form, control);
+    let referenced_by_output_ids = relations.referencing_outputs(control, budget);
 
     BrowserFormAssociationDescriptor {
         form_id: form.id.clone(),
@@ -27339,78 +27388,171 @@ fn browser_form_association_explicit_owner(
     control.form_owner.is_some()
 }
 
-fn browser_form_association_fieldset_ids(
-    form: &BrowserForm,
-    control: &BrowserFormControl,
-) -> Vec<String> {
-    form.fieldsets
-        .iter()
-        .filter(|fieldset| browser_fieldset_contains_control(fieldset, control))
-        .filter_map(|fieldset| fieldset.id.clone())
-        .collect()
+/// The relations within one form, indexed once so that describing each of its
+/// controls does not search the form again.
+struct FormRelations<'f> {
+    form: &'f BrowserForm,
+    control_ids: HashMap<&'f str, &'f BrowserFormControl>,
+    /// Positions in `form.fieldsets`, by the control id or name they list.
+    fieldsets_by_id: HashMap<&'f str, Vec<usize>>,
+    fieldsets_by_name: HashMap<&'f str, Vec<usize>>,
+    option_counts: HashMap<&'f str, usize>,
+    /// Positions in `form.outputs`, by the control id or name they compute from.
+    outputs_by_id: HashMap<&'f str, Vec<usize>>,
+    outputs_by_name: HashMap<&'f str, Vec<usize>>,
 }
 
-fn browser_form_association_fieldset_legends(
-    form: &BrowserForm,
-    control: &BrowserFormControl,
-) -> Vec<String> {
-    form.fieldsets
-        .iter()
-        .filter(|fieldset| browser_fieldset_contains_control(fieldset, control))
-        .filter_map(|fieldset| fieldset.legend.clone())
-        .collect()
+/// Add `position` under each of `keys`, once however often a key repeats.
+fn index_positions<'f>(
+    index: &mut HashMap<&'f str, Vec<usize>>,
+    keys: &'f [String],
+    position: usize,
+) {
+    for key in keys {
+        let positions = index.entry(key.as_str()).or_default();
+        if positions.last() != Some(&position) {
+            positions.push(position);
+        }
+    }
 }
 
-fn browser_fieldset_contains_control(
-    fieldset: &BrowserFormFieldset,
+/// The positions listed under `id` or `name`, in order, each once.
+fn positions_for(
+    by_id: &HashMap<&str, Vec<usize>>,
+    by_name: &HashMap<&str, Vec<usize>>,
     control: &BrowserFormControl,
-) -> bool {
-    control.id.as_deref().is_some_and(|id| {
-        fieldset
-            .control_ids
+) -> Vec<usize> {
+    let listed = |index: &HashMap<&str, Vec<usize>>, key: Option<&str>| {
+        key.and_then(|key| index.get(key).cloned())
+            .unwrap_or_default()
+    };
+    let mut positions = listed(by_id, control.id.as_deref());
+    positions.extend(listed(by_name, control.name.as_deref()));
+    positions.sort_unstable();
+    positions.dedup();
+    positions
+}
+
+impl<'f> FormRelations<'f> {
+    fn new(form: &'f BrowserForm) -> Self {
+        let mut control_ids = HashMap::new();
+        for control in &form.controls {
+            if let Some(id) = control.id.as_deref() {
+                control_ids.entry(id).or_insert(control);
+            }
+        }
+        let mut fieldsets_by_id = HashMap::new();
+        let mut fieldsets_by_name = HashMap::new();
+        for (position, fieldset) in form.fieldsets.iter().enumerate() {
+            index_positions(&mut fieldsets_by_id, &fieldset.control_ids, position);
+            index_positions(&mut fieldsets_by_name, &fieldset.control_names, position);
+        }
+        let mut option_counts = HashMap::new();
+        for datalist in &form.datalists {
+            if let Some(id) = datalist.id.as_deref() {
+                option_counts.entry(id).or_insert(datalist.options.len());
+            }
+        }
+        let mut outputs_by_id = HashMap::new();
+        let mut outputs_by_name = HashMap::new();
+        for (position, output) in form.outputs.iter().enumerate() {
+            index_positions(&mut outputs_by_id, &output.for_control_ids, position);
+            index_positions(&mut outputs_by_name, &output.for_control_names, position);
+        }
+        Self {
+            form,
+            control_ids,
+            fieldsets_by_id,
+            fieldsets_by_name,
+            option_counts,
+            outputs_by_id,
+            outputs_by_name,
+        }
+    }
+
+    /// The ids and legends of the fieldsets that hold `control`. Each control
+    /// repeats them, so they are copied only within the budget.
+    fn fieldsets(
+        &self,
+        control: &BrowserFormControl,
+        budget: &ProjectionBudget,
+    ) -> (Vec<String>, Vec<String>) {
+        let fieldsets: Vec<&BrowserFormFieldset> =
+            positions_for(&self.fieldsets_by_id, &self.fieldsets_by_name, control)
+                .into_iter()
+                .map(|position| &self.form.fieldsets[position])
+                .collect();
+        let ids = fieldsets.iter().filter_map(|fieldset| fieldset.id.as_ref());
+        let legends = fieldsets
             .iter()
-            .any(|control_id| control_id == id)
-    }) || control.name.as_deref().is_some_and(|name| {
-        fieldset
-            .control_names
-            .iter()
-            .any(|control_name| control_name == name)
-    })
+            .filter_map(|fieldset| fieldset.legend.as_ref());
+        let cost = projection::strings_cost(ids.clone().chain(legends.clone()));
+        if !budget.copy(cost) {
+            return Default::default();
+        }
+        (ids.cloned().collect(), legends.cloned().collect())
+    }
+
+    /// The controls that `control`'s `for=` names, each once.
+    fn output_targets(
+        &self,
+        control: &BrowserFormControl,
+        budget: &ProjectionBudget,
+    ) -> Vec<&'f BrowserFormControl> {
+        output_targets(&self.control_ids, control, budget)
+    }
+
+    /// The ids of the outputs that compute from `control`.
+    fn referencing_outputs(
+        &self,
+        control: &BrowserFormControl,
+        budget: &ProjectionBudget,
+    ) -> Vec<String> {
+        // Many outputs may name one control and many controls share a name, so
+        // the lists are sized before they are gathered.
+        let listed = |index: &HashMap<&str, Vec<usize>>, key: Option<&str>| {
+            key.and_then(|key| index.get(key)).map_or(0, Vec::len)
+        };
+        let entries = listed(&self.outputs_by_id, control.id.as_deref())
+            .saturating_add(listed(&self.outputs_by_name, control.name.as_deref()));
+        if !budget.copy(entries.saturating_mul(std::mem::size_of::<String>())) {
+            return Vec::new();
+        }
+        let ids: Vec<&String> = positions_for(&self.outputs_by_id, &self.outputs_by_name, control)
+            .into_iter()
+            .filter_map(|position| self.form.outputs[position].id.as_ref())
+            .collect();
+        if !budget.copy(projection::strings_cost(ids.iter().copied())) {
+            return Vec::new();
+        }
+        ids.into_iter().cloned().collect()
+    }
 }
 
-fn browser_form_association_datalist_option_count(
-    form: &BrowserForm,
-    control: &BrowserFormControl,
-) -> usize {
-    control
-        .list
-        .as_deref()
-        .and_then(|list| {
-            form.datalists
-                .iter()
-                .find(|datalist| datalist.id.as_deref() == Some(list))
-        })
-        .map(|datalist| datalist.options.len())
-        .unwrap_or_default()
-}
-
-fn browser_form_association_referenced_by_output_ids(
-    form: &BrowserForm,
-    control: &BrowserFormControl,
-) -> Vec<String> {
-    form.outputs
+/// The controls an output's `for=` names, each once. Their ids, names and
+/// types are repeated into every output, so they are taken within the budget.
+fn output_targets<'f>(
+    control_ids: &HashMap<&str, &'f BrowserFormControl>,
+    output: &BrowserFormControl,
+    budget: &ProjectionBudget,
+) -> Vec<&'f BrowserFormControl> {
+    let mut seen = HashSet::new();
+    let targets: Vec<&BrowserFormControl> = output
+        .output_for
         .iter()
-        .filter(|output| {
-            control
-                .id
-                .as_deref()
-                .is_some_and(|id| output.for_control_ids.iter().any(|target| target == id))
-                || control.name.as_deref().is_some_and(|name| {
-                    output.for_control_names.iter().any(|target| target == name)
-                })
-        })
-        .filter_map(|output| output.id.clone())
-        .collect()
+        .filter(|token| seen.insert(token.as_str()))
+        .filter_map(|token| control_ids.get(token.as_str()).copied())
+        .collect();
+    let cost = targets.iter().fold(0, |total: usize, target| {
+        total.saturating_add(projection::strings_cost(
+            target.id.iter().chain(&target.name),
+        ))
+    });
+    if budget.copy(cost) {
+        targets
+    } else {
+        Vec::new()
+    }
 }
 
 fn browser_form_association_element(control: &BrowserFormControl) -> String {
@@ -28067,89 +28209,41 @@ fn browser_form_submitter_novalidate_ids(form: &BrowserForm) -> Vec<String> {
         .collect()
 }
 
-fn collect_form_labels_for_form(
-    body_root: &[Node],
-    target_form: &Element,
-    target_form_id: Option<&str>,
+/// The labels of one form, in document order. `BodyIndex` has already put each
+/// `<label>` with the form that owns what it labels.
+fn browser_form_labels(
+    members: &FormMembers<'_>,
     controls: &[BrowserFormControl],
     measurements: &[BrowserFormMeasurement],
 ) -> Vec<BrowserFormLabel> {
-    let mut labels = Vec::new();
-    collect_form_labels_for_form_into(
-        body_root,
-        &mut labels,
-        target_form as *const Element,
-        target_form_id,
-        None,
-        controls,
-        measurements,
-    );
-    labels
-}
-
-fn collect_form_labels_for_form_into(
-    nodes: &[Node],
-    labels: &mut Vec<BrowserFormLabel>,
-    target_form: *const Element,
-    target_form_id: Option<&str>,
-    current_form: Option<*const Element>,
-    controls: &[BrowserFormControl],
-    measurements: &[BrowserFormMeasurement],
-) {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-
-        let element_form = if element.name == "form" {
-            Some(element as *const Element)
-        } else {
-            current_form
-        };
-
-        if element.name == "label" {
-            if let Some(label) = browser_form_label(
-                element,
-                target_form,
-                target_form_id,
-                element_form,
-                controls,
-                measurements,
-            ) {
-                labels.push(label);
-            }
+    let mut by_control = HashMap::new();
+    for control in controls {
+        if let Some(id) = control.id.as_deref() {
+            by_control.entry(id).or_insert(control);
         }
-
-        collect_form_labels_for_form_into(
-            &element.children,
-            labels,
-            target_form,
-            target_form_id,
-            element_form,
-            controls,
-            measurements,
-        );
     }
+    let mut by_measurement = HashMap::new();
+    for measurement in measurements {
+        if let Some(id) = measurement.id.as_deref() {
+            by_measurement.entry(id).or_insert(measurement);
+        }
+    }
+    members
+        .labels
+        .iter()
+        .filter_map(|(label, text)| browser_form_label(label, text, &by_control, &by_measurement))
+        .collect()
 }
 
 fn browser_form_label(
     element: &Element,
-    target_form: *const Element,
-    target_form_id: Option<&str>,
-    current_form: Option<*const Element>,
-    controls: &[BrowserFormControl],
-    measurements: &[BrowserFormMeasurement],
+    text: &Rc<str>,
+    controls: &HashMap<&str, &BrowserFormControl>,
+    measurements: &HashMap<&str, &BrowserFormMeasurement>,
 ) -> Option<BrowserFormLabel> {
-    let text = visible_text_for_nodes(&element.children);
-    if text.is_empty() {
-        return None;
-    }
-
+    let text = text.to_string();
     if let Some(for_control) = element.attribute("for") {
-        if let Some(control) = controls
-            .iter()
-            .find(|control| control.id.as_deref() == Some(for_control))
-        {
+        if let Some(control) = controls.get(for_control) {
             return Some(BrowserFormLabel {
                 id: element.attribute("id").map(ToOwned::to_owned),
                 for_control: Some(for_control.to_string()),
@@ -28160,9 +28254,7 @@ fn browser_form_label(
                 association: "explicit".to_string(),
             });
         }
-        let measurement = measurements
-            .iter()
-            .find(|measurement| measurement.id.as_deref() == Some(for_control))?;
+        let measurement = measurements.get(for_control)?;
         return Some(BrowserFormLabel {
             id: element.attribute("id").map(ToOwned::to_owned),
             for_control: Some(for_control.to_string()),
@@ -28175,14 +28267,6 @@ fn browser_form_label(
     }
 
     let control_element = first_labelable_descendant(element)?;
-    if !form_control_associated_with_target(
-        control_element,
-        target_form,
-        target_form_id,
-        current_form,
-    ) {
-        return None;
-    }
     let control_type = browser_labelable_element_type(control_element);
     Some(BrowserFormLabel {
         id: element.attribute("id").map(ToOwned::to_owned),
@@ -28217,58 +28301,6 @@ fn first_labelable_descendant(element: &Element) -> Option<&Element> {
     }
 
     None
-}
-
-fn form_control_associated_with_target(
-    element: &Element,
-    target_form: *const Element,
-    target_form_id: Option<&str>,
-    current_form: Option<*const Element>,
-) -> bool {
-    match browser_form_owner(element).as_deref() {
-        Some(owner) => target_form_id.is_some_and(|form_id| form_id == owner),
-        None => current_form.is_some_and(|form| form == target_form),
-    }
-}
-
-fn browser_form_datalists(
-    body_root: &[Node],
-    controls: &[BrowserFormControl],
-) -> Vec<BrowserFormDatalist> {
-    let mut datalists = Vec::new();
-    for control in controls {
-        let Some(list_id) = control.list.as_deref() else {
-            continue;
-        };
-        if datalists
-            .iter()
-            .any(|datalist: &BrowserFormDatalist| datalist.id.as_deref() == Some(list_id))
-        {
-            continue;
-        }
-        let Some(element) =
-            find_element_by_id(body_root, list_id).filter(|element| element.name == "datalist")
-        else {
-            continue;
-        };
-        let matching_controls: Vec<&BrowserFormControl> = controls
-            .iter()
-            .filter(|control| control.list.as_deref() == Some(list_id))
-            .collect();
-        datalists.push(BrowserFormDatalist {
-            id: Some(list_id.to_string()),
-            control_ids: matching_controls
-                .iter()
-                .filter_map(|control| control.id.clone())
-                .collect(),
-            control_names: matching_controls
-                .iter()
-                .filter_map(|control| control.name.clone())
-                .collect(),
-            options: collect_datalist_option_items(&element.children),
-        });
-    }
-    datalists
 }
 
 fn browser_form_fieldset(
@@ -28382,79 +28414,54 @@ fn browser_form_submitters(
         .collect()
 }
 
-fn browser_form_outputs(controls: &[BrowserFormControl]) -> Vec<BrowserFormOutput> {
+fn browser_form_outputs(
+    controls: &[BrowserFormControl],
+    budget: &ProjectionBudget,
+) -> Vec<BrowserFormOutput> {
+    let mut control_ids = HashMap::new();
+    for control in controls {
+        if let Some(id) = control.id.as_deref() {
+            control_ids.entry(id).or_insert(control);
+        }
+    }
     controls
         .iter()
         .filter(|control| control.control_type == "output")
-        .map(|control| BrowserFormOutput {
-            id: control.id.clone(),
-            name: control.name.clone(),
-            form_owner: control.form_owner.clone(),
-            labels: control.labels.clone(),
-            accessible_name: control.accessible_name.clone(),
-            accessible_description: control.accessible_description.clone(),
-            for_tokens: control.output_for.clone(),
-            for_control_ids: browser_output_for_control_ids(controls, control),
-            for_control_names: browser_output_for_control_names(controls, control),
-            for_control_types: browser_output_for_control_types(controls, control),
-            value: control.value.clone(),
-            disabled: control.disabled,
-            will_validate: control.will_validate,
-            validation_barred_reason: control.validation_barred_reason.clone(),
-            text: control.text.clone(),
+        .map(|control| {
+            let targets = output_targets(&control_ids, control, budget);
+            BrowserFormOutput {
+                id: control.id.clone(),
+                name: control.name.clone(),
+                form_owner: control.form_owner.clone(),
+                labels: control.labels.clone(),
+                accessible_name: control.accessible_name.clone(),
+                accessible_description: control.accessible_description.clone(),
+                for_tokens: control.output_for.clone(),
+                for_control_ids: targets
+                    .iter()
+                    .filter_map(|target| target.id.clone())
+                    .collect(),
+                for_control_names: targets
+                    .iter()
+                    .filter_map(|target| target.name.clone())
+                    .collect(),
+                for_control_types: targets
+                    .iter()
+                    .map(|target| target.control_type.clone())
+                    .collect(),
+                value: control.value.clone(),
+                disabled: control.disabled,
+                will_validate: control.will_validate,
+                validation_barred_reason: control.validation_barred_reason.clone(),
+                text: control.text.clone(),
+            }
         })
         .collect()
 }
-
-fn browser_output_for_control_ids(
-    controls: &[BrowserFormControl],
-    output: &BrowserFormControl,
-) -> Vec<String> {
-    browser_output_for_controls(controls, output)
-        .into_iter()
-        .filter_map(|control| control.id.clone())
-        .collect()
-}
-
-fn browser_output_for_control_names(
-    controls: &[BrowserFormControl],
-    output: &BrowserFormControl,
-) -> Vec<String> {
-    browser_output_for_controls(controls, output)
-        .into_iter()
-        .filter_map(|control| control.name.clone())
-        .collect()
-}
-
-fn browser_output_for_control_types(
-    controls: &[BrowserFormControl],
-    output: &BrowserFormControl,
-) -> Vec<String> {
-    browser_output_for_controls(controls, output)
-        .into_iter()
-        .map(|control| control.control_type.clone())
-        .collect()
-}
-
-fn browser_output_for_controls<'a>(
-    controls: &'a [BrowserFormControl],
-    output: &BrowserFormControl,
-) -> Vec<&'a BrowserFormControl> {
-    output
-        .output_for
-        .iter()
-        .filter_map(|token| {
-            controls
-                .iter()
-                .find(|control| control.id.as_deref() == Some(token.as_str()))
-        })
-        .collect()
-}
-
 fn browser_form_measurement(
     element: &Element,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
     current_label_text: Option<&str>,
 ) -> BrowserFormMeasurement {
     let control_labels = browser_control_labels(element, labels, current_label_text);
@@ -28478,7 +28485,7 @@ fn browser_form_measurement(
 
 fn browser_form_object(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
     base_href: Option<&str>,
 ) -> BrowserFormObject {
     let data = element.attribute("data").map(ToOwned::to_owned);
@@ -28729,93 +28736,87 @@ fn is_browser_form_text_entry(control: &BrowserFormControl) -> bool {
     )
 }
 
+/// One group of choice controls: same type, name and form owner.
+#[derive(Default)]
+struct ChoiceGroup {
+    required: bool,
+    checked_ids: Vec<String>,
+    checked_values: Vec<String>,
+    /// What one copy of the two lists holds.
+    checked_cost: usize,
+}
+
+/// The group a control belongs to, or `None` for one without a name.
+fn browser_choice_group_key<'a>(
+    control: &'a BrowserFormControl,
+    form_id: Option<&'a str>,
+) -> Option<(&'a str, &'a str, Option<&'a str>)> {
+    Some((
+        control.control_type.as_str(),
+        control.name.as_deref()?,
+        control.form_owner.as_deref().or(form_id),
+    ))
+}
+
 fn browser_form_choice_controls(
     controls: &[BrowserFormControl],
     form_id: Option<&str>,
+    budget: &ProjectionBudget,
 ) -> Vec<BrowserFormChoiceControl> {
+    let mut groups: HashMap<_, ChoiceGroup> = HashMap::new();
+    for control in controls {
+        let key = browser_choice_group_key(control, form_id);
+        if key.is_none() {
+            continue;
+        }
+        let group = groups.entry(key).or_default();
+        group.required |= control.required;
+        if control.checked {
+            group.checked_ids.extend(control.id.clone());
+            group.checked_values.extend(control.value.clone());
+            group.checked_cost = group.checked_cost.saturating_add(projection::strings_cost(
+                control.id.iter().chain(&control.value),
+            ));
+        }
+    }
     controls
         .iter()
         .filter(|control| is_browser_form_choice_control(control))
-        .map(|control| BrowserFormChoiceControl {
-            id: control.id.clone(),
-            control_type: control.control_type.clone(),
-            name: control.name.clone(),
-            form_owner: control.form_owner.clone(),
-            labels: control.labels.clone(),
-            accessible_name: control.accessible_name.clone(),
-            value: control.value.clone(),
-            checked: control.checked,
-            disabled: control.disabled,
-            required: control.required,
-            group_required: browser_choice_group_required(controls, control, form_id),
-            successful: control.successful,
-            submission_values: control.submission_values.clone(),
-            will_validate: control.will_validate,
-            validation_attributes: control.validation_attributes.clone(),
-            validation_barred_reason: control.validation_barred_reason.clone(),
-            group_name: control.name.clone(),
-            group_checked_ids: browser_choice_group_checked_ids(controls, control, form_id),
-            group_checked_values: browser_choice_group_checked_values(controls, control, form_id),
+        .map(|control| {
+            let group = groups.get(&browser_choice_group_key(control, form_id));
+            // Every member of a group lists all its checked members.
+            let listed = group.filter(|group| budget.copy(group.checked_cost));
+            BrowserFormChoiceControl {
+                id: control.id.clone(),
+                control_type: control.control_type.clone(),
+                name: control.name.clone(),
+                form_owner: control.form_owner.clone(),
+                labels: control.labels.clone(),
+                accessible_name: control.accessible_name.clone(),
+                value: control.value.clone(),
+                checked: control.checked,
+                disabled: control.disabled,
+                required: control.required,
+                group_required: group.is_some_and(|group| group.required),
+                successful: control.successful,
+                submission_values: control.submission_values.clone(),
+                will_validate: control.will_validate,
+                validation_attributes: control.validation_attributes.clone(),
+                validation_barred_reason: control.validation_barred_reason.clone(),
+                group_name: control.name.clone(),
+                group_checked_ids: listed
+                    .map(|group| group.checked_ids.clone())
+                    .unwrap_or_default(),
+                group_checked_values: listed
+                    .map(|group| group.checked_values.clone())
+                    .unwrap_or_default(),
+            }
         })
         .collect()
 }
 
 fn is_browser_form_choice_control(control: &BrowserFormControl) -> bool {
     matches!(control.control_type.as_str(), "checkbox" | "radio")
-}
-
-fn browser_choice_group_required(
-    controls: &[BrowserFormControl],
-    target: &BrowserFormControl,
-    form_id: Option<&str>,
-) -> bool {
-    controls
-        .iter()
-        .filter(|control| browser_choice_group_peer(control, target, form_id))
-        .any(|control| control.required)
-}
-
-fn browser_choice_group_checked_ids(
-    controls: &[BrowserFormControl],
-    target: &BrowserFormControl,
-    form_id: Option<&str>,
-) -> Vec<String> {
-    controls
-        .iter()
-        .filter(|control| browser_choice_group_peer(control, target, form_id) && control.checked)
-        .filter_map(|control| control.id.clone())
-        .collect()
-}
-
-fn browser_choice_group_checked_values(
-    controls: &[BrowserFormControl],
-    target: &BrowserFormControl,
-    form_id: Option<&str>,
-) -> Vec<String> {
-    controls
-        .iter()
-        .filter(|control| browser_choice_group_peer(control, target, form_id) && control.checked)
-        .filter_map(|control| control.value.clone())
-        .collect()
-}
-
-fn browser_choice_group_peer(
-    control: &BrowserFormControl,
-    target: &BrowserFormControl,
-    form_id: Option<&str>,
-) -> bool {
-    target.name.is_some()
-        && control.control_type == target.control_type
-        && control.name == target.name
-        && browser_choice_group_form_owner(control, form_id)
-            == browser_choice_group_form_owner(target, form_id)
-}
-
-fn browser_choice_group_form_owner<'a>(
-    control: &'a BrowserFormControl,
-    form_id: Option<&'a str>,
-) -> Option<&'a str> {
-    control.form_owner.as_deref().or(form_id)
 }
 
 fn browser_form_file_controls(controls: &[BrowserFormControl]) -> Vec<BrowserFormFileControl> {
@@ -28957,100 +28958,14 @@ fn browser_image_submitter_coordinate_names(name: Option<&str>) -> Vec<String> {
     }
 }
 
-fn collect_form_controls_for_form_into(
-    nodes: &[Node],
-    controls: &mut Vec<BrowserFormControl>,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
-    base_href: Option<&str>,
-    target_form: *const Element,
-    target_form_id: Option<&str>,
-    current_form: Option<*const Element>,
-    current_label_text: Option<&str>,
-    disabled_fieldset_ancestor: bool,
-    body_root: &[Node],
-) {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-
-        let element_form = if element.name == "form" {
-            Some(element as *const Element)
-        } else {
-            current_form
-        };
-        let element_label_text = (element.name == "label")
-            .then(|| visible_text_for_nodes(&element.children))
-            .filter(|text| !text.is_empty());
-        let child_label_text = element_label_text.as_deref().or(current_label_text);
-
-        if is_browser_form_control_element(&element.name) {
-            let form_owner = browser_form_owner(element);
-            let associated_with_target = match form_owner.as_deref() {
-                Some(owner) => target_form_id.is_some_and(|form_id| form_id == owner),
-                None => current_form.is_some_and(|form| form == target_form),
-            };
-
-            if associated_with_target {
-                controls.push(browser_form_control(
-                    element,
-                    labels,
-                    id_texts,
-                    base_href,
-                    current_label_text,
-                    disabled_fieldset_ancestor,
-                    body_root,
-                ));
-            }
-        }
-
-        let disabled_fieldset =
-            element.name == "fieldset" && element.attribute("disabled").is_some();
-        let first_legend = if disabled_fieldset {
-            first_direct_child_named(element, "legend")
-        } else {
-            None
-        };
-
-        for child in &element.children {
-            let child_disabled_fieldset_ancestor = match child {
-                Node::Element(child_element)
-                    if disabled_fieldset
-                        && first_legend.is_some_and(|legend| {
-                            std::ptr::eq(legend, child_element as *const Element)
-                        }) =>
-                {
-                    disabled_fieldset_ancestor
-                }
-                _ => disabled_fieldset_ancestor || disabled_fieldset,
-            };
-
-            collect_form_controls_for_form_into(
-                std::slice::from_ref(child),
-                controls,
-                labels,
-                id_texts,
-                base_href,
-                target_form,
-                target_form_id,
-                element_form,
-                child_label_text,
-                child_disabled_fieldset_ancestor,
-                body_root,
-            );
-        }
-    }
-}
-
 fn browser_form_control(
     element: &Element,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
     base_href: Option<&str>,
     current_label_text: Option<&str>,
     disabled_fieldset_ancestor: bool,
-    body_root: &[Node],
+    body: &BodyIndex<'_>,
 ) -> BrowserFormControl {
     let control_type = browser_content_control_type(element)
         .expect("browser_form_control is only called for form controls");
@@ -29114,7 +29029,7 @@ fn browser_form_control(
         cols: browser_control_cols(element),
         wrap: browser_control_wrap(element),
         list: browser_control_list(element),
-        datalist_options: browser_control_datalist_options(element, body_root),
+        datalist_options: browser_control_datalist_options(element, body),
         output_for: browser_output_for(element),
         resolved_form_action: browser_control_form_action(element)
             .as_deref()
@@ -29230,6 +29145,7 @@ fn visible_text_for_nodes(nodes: &[Node]) -> String {
 }
 
 fn collect_visible_text(nodes: &[Node], text: &mut String) {
+    projection::work(nodes.len());
     for node in nodes {
         match node {
             Node::Text(value) => text.push_str(&value.data),
@@ -29321,10 +29237,12 @@ fn browser_table_rows(table: &Element) -> Vec<&Element> {
 fn browser_table_cells(
     table: &Element,
     table_index: usize,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Vec<BrowserTableCell> {
     let table_id = table.attribute("id").map(ToOwned::to_owned);
     let table_caption = find_first_element_in_nodes(&table.children, "caption").map(element_text);
+    // Every cell repeats the table's id and caption.
+    let repeated = projection::strings_cost(table_id.iter().chain(&table_caption));
     let mut rows = Vec::new();
     collect_browser_table_rows_with_sections(&table.children, None, &mut rows);
 
@@ -29360,10 +29278,11 @@ fn browser_table_cells(
                 }
             }
 
+            let repeats = id_texts.budget().copy(repeated);
             cells.push(BrowserTableCell {
                 table_index,
-                table_id: table_id.clone(),
-                table_caption: table_caption.clone(),
+                table_id: table_id.clone().filter(|_| repeats),
+                table_caption: table_caption.clone().filter(|_| repeats),
                 section_kind: section_kind.clone(),
                 row_index: row_index + 1,
                 column_index: column_index + 1,
@@ -29417,29 +29336,28 @@ fn browser_table_structure_descriptor(
 }
 
 fn browser_table_section_kinds(cells: &[BrowserTableCell]) -> Vec<String> {
-    let mut section_kinds = Vec::new();
-    for cell in cells {
-        let Some(section_kind) = &cell.section_kind else {
-            continue;
-        };
-        if !section_kinds.contains(section_kind) {
-            section_kinds.push(section_kind.clone());
-        }
-    }
-    section_kinds
+    // The values are the page's own, so there may be as many as there are
+    // cells: a set, not a search of the list, keeps each once.
+    let mut seen = HashSet::new();
+    cells
+        .iter()
+        .filter_map(|cell| cell.section_kind.as_ref())
+        .filter(|value| seen.insert(value.as_str()))
+        .cloned()
+        .collect()
 }
 
 fn browser_table_header_scopes(cells: &[BrowserTableCell]) -> Vec<String> {
-    let mut scopes = Vec::new();
-    for cell in cells.iter().filter(|cell| cell.header) {
-        let Some(scope) = &cell.scope else {
-            continue;
-        };
-        if !scopes.contains(scope) {
-            scopes.push(scope.clone());
-        }
-    }
-    scopes
+    // The values are the page's own, so there may be as many as there are
+    // cells: a set, not a search of the list, keeps each once.
+    let mut seen = HashSet::new();
+    cells
+        .iter()
+        .filter(|cell| cell.header)
+        .filter_map(|cell| cell.scope.as_ref())
+        .filter(|value| seen.insert(value.as_str()))
+        .cloned()
+        .collect()
 }
 
 fn browser_table_header_ids(cells: &[BrowserTableCell]) -> Vec<String> {
@@ -32642,8 +32560,8 @@ mod tests {
         assert_eq!(controls[0].size.as_deref(), Some("40"));
         assert_eq!(controls[0].list.as_deref(), Some("query-suggestions"));
         assert_eq!(
-            controls[0].datalist_options,
-            vec!["Rust", "HTML", "Browser APIs"]
+            controls[0].datalist_options[..],
+            ["Rust", "HTML", "Browser APIs"]
         );
         assert!(controls[0].autofocus);
         assert!(controls[0].required);
@@ -33091,8 +33009,8 @@ mod tests {
         assert_eq!(datalist.options[2].label, None);
         assert_eq!(datalist.options[2].text, "Browser APIs");
         assert_eq!(
-            form.controls[0].datalist_options,
-            vec!["rust", "html", "Browser APIs"]
+            form.controls[0].datalist_options[..],
+            ["rust", "html", "Browser APIs"]
         );
         assert!(form.controls[2].datalist_options.is_empty());
     }
@@ -34007,7 +33925,7 @@ mod tests {
         assert_eq!(query.autocomplete_tokens, vec!["section-main", "search"]);
         assert_eq!(query.inputmode.as_deref(), Some("search"));
         assert_eq!(query.input_handlers, vec!["oninput"]);
-        assert_eq!(query.datalist_options, vec!["Rust", "HTML"]);
+        assert_eq!(query.datalist_options[..], ["Rust", "HTML"]);
         assert!(query.required);
         assert!(query.will_validate);
         assert!(!query.input_blocked);

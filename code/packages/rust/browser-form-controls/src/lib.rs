@@ -826,7 +826,7 @@ pub struct ControlBinding {
     pub step: Option<String>,
     pub inputmode: Option<String>,
     pub accept: Option<String>,
-    pub datalist_options: Vec<BrowserDatalistOption>,
+    pub datalist_options: std::sync::Arc<[BrowserDatalistOption]>,
     pub autocomplete: Option<String>,
     pub autocomplete_tokens: Vec<String>,
     pub form_autocomplete_enabled: bool,

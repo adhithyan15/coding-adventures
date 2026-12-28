@@ -407,6 +407,7 @@ fn browser_content_tree_cases_extract_renderable_body_structure() {
 impl ExpectedContentTree {
     fn into_browser_content_tree(self) -> BrowserContentTree {
         BrowserContentTree {
+            diagnostics: Vec::new(),
             children: self
                 .children
                 .into_iter()
@@ -548,7 +549,7 @@ impl ExpectedContentNode {
             cols: self.cols,
             control_name: self.control_name,
             list: self.list,
-            datalist_options: Vec::new(),
+            datalist_options: Default::default(),
             output_for: Vec::new(),
             form_action: self.form_action,
             resolved_form_action: self.resolved_form_action,

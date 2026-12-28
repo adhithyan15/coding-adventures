@@ -13,6 +13,10 @@
 //! | [`HtmlParserLimits::max_diagnostics`] | 4,096 | further diagnostics are counted, not stored |
 //! | [`HtmlParserLimits::max_copy_bytes`] | 8 MiB | the parser stops copying elements, with one diagnostic |
 //!
+//! The browser projections repeat what elements refer to (labels, referenced
+//! text, a form's attributes) into each record. They keep a budget of their
+//! own, of the same default size: see `projection.rs`.
+//!
 //! `max_input_bytes` counts **decoded** UTF-8 bytes, the `source.len()` the
 //! parser is handed. The limit on the raw response body belongs to whoever
 //! fetched it. The two differ: `String::from_utf8_lossy` turns each invalid

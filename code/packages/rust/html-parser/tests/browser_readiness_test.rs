@@ -6729,7 +6729,7 @@ fn browser_form_control_descriptors_track_state_values_and_labels() {
     assert_eq!(query.label_count, 1);
     assert_eq!(query.value.as_deref(), Some("rust"));
     assert_eq!(query.submission_values, vec!["rust"]);
-    assert_eq!(query.datalist_options, vec!["Rust", "HTML"]);
+    assert_eq!(query.datalist_options[..], ["Rust", "HTML"]);
     assert!(query.required);
     assert!(query.successful);
     assert!(query.will_validate);
@@ -7375,7 +7375,7 @@ fn browser_form_text_entry_descriptor_metadata_tracks_textual_controls_and_editi
     assert_eq!(search.spellcheck.as_deref(), Some("false"));
     assert_eq!(search.autocorrect.as_deref(), Some("off"));
     assert_eq!(search.list.as_deref(), Some("suggestions"));
-    assert_eq!(search.datalist_options, vec!["Rust", "HTML"]);
+    assert_eq!(search.datalist_options[..], ["Rust", "HTML"]);
 
     let bio = &form.text_entries[2];
     assert_eq!(bio.control_type, "textarea");
@@ -9435,6 +9435,7 @@ impl ExpectedBrowserDocument {
             .collect();
 
         BrowserDocument {
+            diagnostics: Vec::new(),
             title: self.title,
             base_href: self.base_href,
             base_target: self.base_target,
@@ -11210,7 +11211,7 @@ fn expected_input_planning_descriptor_from_editing_host(
         cols: None,
         wrap: None,
         list: None,
-        datalist_options: Vec::new(),
+        datalist_options: Default::default(),
         focusable: element.focusable.unwrap_or(false),
         input_handlers: expected_event_handlers_by_kind(
             &element.event_handlers,
@@ -15205,7 +15206,7 @@ impl ExpectedFormControlDescriptor {
             submission_value_count: self.submission_value_count,
             placeholder: self.placeholder,
             autocomplete_tokens: self.autocomplete_tokens,
-            datalist_options: self.datalist_options,
+            datalist_options: self.datalist_options.into(),
             option_count: self.option_count,
             selected_options: self.selected_options,
             checked: self.checked,
@@ -17464,7 +17465,7 @@ impl ExpectedInputPlanningDescriptor {
             cols: self.cols,
             wrap: self.wrap,
             list: self.list,
-            datalist_options: self.datalist_options,
+            datalist_options: self.datalist_options.into(),
             focusable: self.focusable,
             input_handlers: self.input_handlers,
             disabled: self.disabled,
@@ -18066,7 +18067,7 @@ impl ExpectedFormTextEntry {
             cols: self.cols,
             wrap: self.wrap,
             list: self.list,
-            datalist_options: self.datalist_options,
+            datalist_options: self.datalist_options.into(),
             disabled: self.disabled,
             required: self.required,
             readonly: self.readonly,
@@ -18213,7 +18214,7 @@ impl ExpectedFormControl {
             cols: self.cols,
             wrap: self.wrap,
             list: self.list,
-            datalist_options: self.datalist_options,
+            datalist_options: self.datalist_options.into(),
             output_for: self.output_for,
             form_action: self.form_action,
             resolved_form_action: self.resolved_form_action,

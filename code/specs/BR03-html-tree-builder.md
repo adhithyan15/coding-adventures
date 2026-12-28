@@ -191,11 +191,13 @@ Depth rules:
   charges foster-parented formatting and `<selectedcontent>` contents. Both
   are deliberate departures.
 
+The browser projections of `html-parser` share a datalist's options between the
+controls that name it, and charge other text repeated per reference to a budget
+of their own (8 MiB), with one `projection-copy-limit` diagnostic. Text of
+nested elements is still repeated once per level, up to the depth limit.
+
 Not bounded, and therefore not claimed as discharged for `html-parser`:
 
-- The browser projections copy a `<datalist>`'s options to every control that
-  names it, and search for it once per control. Time and memory grow with the
-  product of the two (CWE-400, CWE-407, CWE-776).
 - With hundreds of elements open, each token costs time in proportion to the
   depth: linear in the input, but with a large constant, since the scope
   questions are asked of the whole stack and not cached.
