@@ -1,0 +1,41 @@
+"""Arithmetic fault controls, not performance observations."""
+
+import unittest
+
+from summarize_pair_v3 import compare
+
+
+class SummaryTests(unittest.TestCase):
+    def test_all_samples_and_repeat_drift_survive(self):
+        key = ("match", "case", "text", "safex", "find")
+        regex = ("match", "case", "text", "regex", "find")
+        runs = [{key: [10] * 7, regex: [2] * 7},
+                {key: [5] * 7, regex: [2] * 7},
+                {key: [5] * 7, regex: [2] * 7},
+                {key: [20] * 7, regex: [2] * 7}]
+        rows = compare(runs)
+        row = next(r for r in rows if r["backend"] == "safex")
+        self.assertEqual(row["control_ns"], 15)
+        self.assertEqual(row["candidate_ns"], 5)
+        self.assertEqual(row["candidate_over_control"], 1 / 3)
+        self.assertEqual(row["control_repeat_drift"], 2)
+        self.assertEqual(row["candidate_repeat_drift"], 1)
+        self.assertEqual(row["control_over_regex"], 7.5)
+        self.assertEqual(row["candidate_over_regex"], 2.5)
+        self.assertEqual(row["per_process_ns"], [10, 5, 5, 20])
+
+    def test_compile_and_receipt_rows_have_no_fabricated_regex(self):
+        for key in [("compile", "case", None, "safex", "compile"),
+                    ("match", "case", "text", "safex", "find_reported")]:
+            rows = compare([{key: [4] * 7}] * 4)
+            self.assertNotIn("candidate_over_regex", rows[0])
+
+    def test_incomplete_process_set_and_operation_sets_refuse(self):
+        key = ("compile", "case", None, "safex", "compile")
+        for runs in [[{key: [1] * 7}] * 3, [{key: [1] * 7}] * 3 + [{}]]:
+            with self.assertRaises(ValueError):
+                compare(runs)
+
+
+if __name__ == "__main__":
+    unittest.main()

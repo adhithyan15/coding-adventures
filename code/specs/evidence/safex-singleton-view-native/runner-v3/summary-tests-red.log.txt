@@ -1,0 +1,19 @@
+test_summarize_pair_v3 (unittest.loader._FailedTest.test_summarize_pair_v3) ... ERROR
+
+======================================================================
+ERROR: test_summarize_pair_v3 (unittest.loader._FailedTest.test_summarize_pair_v3)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_summarize_pair_v3
+Traceback (most recent call last):
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/unittest/loader.py", line 137, in loadTestsFromName
+    module = __import__(module_name)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/safex-research/cpu-kernel-probe/singleton-view-native-20261228/test_summarize_pair_v3.py", line 5, in <module>
+    from summarize_pair_v3 import compare
+ModuleNotFoundError: No module named 'summarize_pair_v3'
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)
