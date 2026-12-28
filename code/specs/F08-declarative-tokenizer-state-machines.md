@@ -548,7 +548,8 @@ once so every runtime behaves the same way.
 
 #### Conditional state switches (as built)
 
-The Rust runtime does not evaluate transition guards yet (see Guards). Where a
+The HTML lexer's generated machine uses no transition guards: its tokenizer
+runtime does not evaluate them (see Guard Evaluation In The Rust Runtime). Where a
 state must branch on lexer context, the transition names a default target and
 an action overrides it:
 
@@ -656,6 +657,70 @@ The first version supports only named built-in guards:
 If a future HTML state needs a new guard, we add it to the portable vocabulary
 and implement it in every runtime. Definition files must not include host
 language expressions.
+
+### Guard Evaluation In The Rust Runtime
+
+`EffectfulStateMachine` evaluates guards through an **injected evaluator**. It
+has no guard of its own and no global registry: the built-in guards above read
+lexer context (the current token, the temporary buffer, a scripting flag) that
+the machine does not hold, so whoever owns that context supplies the answer.
+
+```rust
+pub trait GuardEvaluator: Send + Sync + RefUnwindSafe {
+    fn evaluate(&self, guard: &str, context: &GuardContext<'_>) -> Result<bool, GuardError>;
+}
+```
+
+Inputs:
+
+| value            | meaning                                               |
+|------------------|-------------------------------------------------------|
+| `guard`          | the transition's guard string, verbatim               |
+| `context.state`  | current state (the transition's source)               |
+| `context.input`  | the event being processed, or the end-of-input sentinel |
+| `context.target` | state the transition would enter                      |
+
+The definition format gives a guard a name and nothing else (no arguments, no
+expression), so there is no further definition-supplied context. Output is
+`Ok(true)`, `Ok(false)`, or a `GuardError` carrying a message.
+
+Semantics, keeping transition matching ordered:
+
+- A guard is evaluated only for a transition whose source and matcher already
+  accept the input, in declaration order, at most once per step, and evaluation
+  stops at the first transition that fires.
+- `Ok(true)`: the transition fires.
+- `Ok(false)`: the transition does not fire; the next matching transition is
+  tried. If none fires, the step fails with the usual "no transition" error.
+- `Err(_)`: the step fails. The transition does not fire and **no later
+  transition is tried**: an evaluator that cannot answer must not silently
+  select a fallback. State and trace are unchanged.
+
+A guarded transition never fires unconditionally. The rule is fail closed:
+
+- Importing (`from_definition`) or constructing (`new`) a machine that has any
+  guard, without supplying an evaluator, is the typed error
+  `UnevaluatedGuard { state, guard }`. The evaluator is supplied through
+  `from_definition_with_guards` / `new_with_guards`.
+- With an evaluator, a transducer definition whose transition names a guard
+  absent from its `guards` declarations is `UndeclaredGuard { state, guard }`.
+- The DFA, NFA and PDA importers have no evaluator and reject any guarded
+  transition.
+- A runtime that compiles a machine into its own dispatch table and cannot call
+  the evaluator (the Rust `state-machine-tokenizer`) refuses to process input
+  for a guarded machine.
+- Export (`to_definition`) preserves guards and declares them.
+- Generated Rust source for a guarded transducer takes the evaluator as a
+  parameter of its constructor function.
+
+## Matcher Validity
+
+A matcher that can never match makes a transition silently dead, so both
+construction and import reject it with a typed error:
+
+- `range(start, end)` with `start > end` (for example `'9'..='0'`):
+  `ReversedRange`. `start == end` is a valid one-code-point range.
+- `one_of("")`: `EmptyOneOf`.
 
 ## Streaming Semantics
 
@@ -843,6 +908,7 @@ The definition validator must reject:
 - unknown registers
 - unknown actions
 - unknown guards
+- reversed ranges and empty `one_of` sets (see Matcher Validity)
 - unknown included files
 - transitions after `anything` or `anything_else`
 - unreachable states unless marked `external_entry`
