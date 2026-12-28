@@ -100,7 +100,7 @@ type Operation[T any] struct {
 	fallback    T
 	propertyBag map[string]any
 	rePanic     bool // if true, panics from the callback are re-panicked rather than caught
-	File         *_FileCapabilities
+	File        *_FileCapabilities
 }
 
 // AddProperty attaches a named piece of metadata to this operation.

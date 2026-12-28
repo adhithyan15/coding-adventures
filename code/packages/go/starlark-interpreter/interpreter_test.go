@@ -6,15 +6,15 @@
 //
 // Tests are grouped by category:
 //
-//   1. Basic interpretation      -- Simple assignments, expressions
-//   2. String operations         -- Concatenation, string variables
-//   3. Functions                 -- def, call, return, recursive, default args
-//   4. Control flow              -- if/else, for loop, break
-//   5. Collections               -- list, dict, tuple
-//   6. Builtins                  -- len, range, sorted, type
-//   7. Print capture             -- print() output in result.Output
-//   8. Load support              -- load() with DictResolver
-//   9. Load caching              -- Same file loaded twice
+//  1. Basic interpretation      -- Simple assignments, expressions
+//  2. String operations         -- Concatenation, string variables
+//  3. Functions                 -- def, call, return, recursive, default args
+//  4. Control flow              -- if/else, for loop, break
+//  5. Collections               -- list, dict, tuple
+//  6. Builtins                  -- len, range, sorted, type
+//  7. Print capture             -- print() output in result.Output
+//  8. Load support              -- load() with DictResolver
+//  9. Load caching              -- Same file loaded twice
 //  10. Load with functions       -- Loaded module exports functions
 //  11. Load errors               -- Missing file, no resolver
 //  12. InterpretFile             -- Execute from a temp file
@@ -25,10 +25,10 @@
 // Each test uses the package-level Interpret() convenience function or
 // the StarlarkInterpreter struct, testing the full pipeline from source
 // code to execution result.
-//
 package starlarkinterpreter
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,30 +80,14 @@ func expectOutput(t *testing.T, result *starlarkvm.StarlarkResult, expected []st
 	}
 }
 
-// expectPanic runs a function and checks that it panics with a message
-// containing the expected substring.
-func expectPanic(t *testing.T, expectedSubstring string, fn func()) {
+// expectError checks that fn fails with an *EvalError containing the text.
+func expectError(t *testing.T, expectedSubstring string, fn func() error) {
 	t.Helper()
-	defer func() {
-		r := recover()
-		if r == nil {
-			t.Errorf("expected panic containing %q, but no panic occurred", expectedSubstring)
-			return
-		}
-		msg := ""
-		switch v := r.(type) {
-		case string:
-			msg = v
-		case error:
-			msg = v.Error()
-		default:
-			msg = ""
-		}
-		if !strings.Contains(msg, expectedSubstring) {
-			t.Errorf("expected panic containing %q, got %q", expectedSubstring, msg)
-		}
-	}()
-	fn()
+	err := fn()
+	var evalErr *EvalError
+	if !errors.As(err, &evalErr) || !strings.Contains(err.Error(), expectedSubstring) {
+		t.Errorf("error = %v, want an *EvalError containing %q", err, expectedSubstring)
+	}
 }
 
 // ============================================================================
@@ -531,18 +515,20 @@ func TestLoadFunctionAndVariable(t *testing.T) {
 func TestLoadMissingFile(t *testing.T) {
 	files := map[string]string{}
 	resolver := DictResolver(files)
-	expectPanic(t, "file not found", func() {
-		_, _ = Interpret(
+	expectError(t, "file not found", func() error {
+		_, err := Interpret(
 			"load(\"missing.star\", \"x\")\n",
 			resolver,
 		)
+		return err
 	})
 }
 
 func TestLoadNoResolver(t *testing.T) {
 	// Calling load() without a resolver should panic.
-	expectPanic(t, "no file resolver", func() {
-		_, _ = Interpret("load(\"anything.star\", \"x\")\n")
+	expectError(t, "no file resolver", func() error {
+		_, err := Interpret("load(\"anything.star\", \"x\")\n")
+		return err
 	})
 }
 
@@ -662,14 +648,16 @@ func TestSyntaxError(t *testing.T) {
 }
 
 func TestRuntimeErrorDivisionByZero(t *testing.T) {
-	expectPanic(t, "ZeroDivisionError", func() {
-		_, _ = Interpret("x = 1 // 0\n")
+	expectError(t, "division by zero", func() error {
+		_, err := Interpret("x = 1 // 0\n")
+		return err
 	})
 }
 
 func TestRuntimeErrorUndefinedVariable(t *testing.T) {
-	expectPanic(t, "not defined", func() {
-		_, _ = Interpret("x = undefined_var\n")
+	expectError(t, "not defined", func() error {
+		_, err := Interpret("x = undefined_var\n")
+		return err
 	})
 }
 
@@ -845,14 +833,14 @@ func TestBuiltinLenString(t *testing.T) {
 	expectVar(t, result, "x", 5)
 }
 
-func TestResultHasTraces(t *testing.T) {
-	// Every execution should produce traces (execution log).
+func TestResultHasNoTraces(t *testing.T) {
 	result, err := Interpret("x = 1\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Traces) == 0 {
-		t.Error("expected non-empty traces")
+	// A snapshot per instruction would grow without bound.
+	if len(result.Traces) != 0 {
+		t.Error("expected no traces")
 	}
 }
 
@@ -964,7 +952,9 @@ func TestWithGlobalsInNestedLoads(t *testing.T) {
 		}),
 	)
 	result, err := interp.Interpret(
-		"load(\"mid.star\", \"mid_os\", \"leaf_os\")\n" +
+		"load(\"mid.star\", \"mid_os\")\n" +
+			// mid.star does not re-export what it loaded, so ask leaf.star.
+			"load(\"leaf.star\", \"leaf_os\")\n" +
 			"top_os = _ctx[\"os\"]\n",
 	)
 	if err != nil {
