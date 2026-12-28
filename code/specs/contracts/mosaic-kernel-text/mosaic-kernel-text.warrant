@@ -1,0 +1,103 @@
+-- mosaic-kernel-text (UI97 brick 4): the kernel primitives Text and Heading.
+--
+-- Each shows one run of text, static or bound, and that text is its accessible name.  A
+-- heading is also at level 1, 2 or 3.  Neither is operated: no state, no action, no focus.
+--
+-- HOW TO READ THIS FILE.  The `--|` lines are the interface, in PROPOSED SYNTAX THAT NO
+-- WARRANT CHECKER READS YET (VER38 section 3).  The rest parses and type-checks today.  No
+-- evidence harness is bound to it: the crates' own tests carry the evidence.
+--
+--| opaque type ShownText
+--|   constructed only by authored_shown (a literal) and NameSlot.shown (run-time text)
+--|   reads as_str, provenance
+--|   promise Debug shows no content (CWE-532)
+--|
+--| pure op shown_from_host(slot, raw: Str, origin: Origin) -> Result<ShownText, TextError>
+--|   promise result.text is raw, cleaned as name_from_host cleans it (CWE-20, CWE-116)
+--|   promise result.provenance == origin, never Authored
+--|   promise 1 <= chars(result.text) <= 4096
+--|   promise result.text has a visible character and no control, line break or
+--|           bidirectional override (CWE-451), and at most eight marks in a row (CWE-176)
+--|   allocates at most one buffer of at most 65536 bytes plus two copies of at most
+--|             16384 bytes; nothing for input over 65536 bytes (CWE-400)
+--|
+--| pure op Kit.text(content: ShownText) -> Node
+--|   promise the node's accessible name == the drawn text == content
+--| pure op Kit.heading(content: ShownText, level: HeadingLevel) -> Node
+--|   promise the node's accessible name == the drawn text == content
+--|   promise the node's level == level
+--|
+-- ERRORS.  Numbers and closed vocabularies only; never any input (CWE-209).
+--     EMPTY           nothing is left to show
+--     INVISIBLE       nothing left can be seen
+--     FORBIDDEN       a refused character, or a removal that would join text
+--     TOO_LONG        the raw input is over 65536 bytes
+--     TOO_MANY_CHARS  over 4096 characters after cleaning
+--     BAD_LEVEL       a heading level other than 1, 2 or 3
+warrant mosaic_kernel_text v1
+  error KernelTextError = EMPTY | INVISIBLE | FORBIDDEN | TOO_LONG | TOO_MANY_CHARS | BAD_LEVEL
+
+  variant Role = Role_text | Role_heading
+  variant Provenance = Authored | User | Remote
+  variant Origin = FromUser | FromRemote
+
+  model max_input_bytes() -> Nat = 65536
+  model max_chars() -> Nat = 4096
+
+  -- Who a run-time string may claim to be.  Never the developer.
+  model tag(o: Origin) -> Provenance = (match o with FromUser -> User | FromRemote -> Remote)
+
+  model is_level(n: U8) -> Bool = n >= 1u8 and n <= 3u8
+  model chars_fit(n: U32) -> Bool = n >= 1u32 and n <= 4096u32
+
+  -- The checker's rule for two headings in reading order.  Unbounded integers, so no wrap.
+  model skips(previous: U8, next: U8) -> Bool = to_int(next) > to_int(previous) + 1
+
+  example one_two_and_three_are_levels:
+    is_level(1u8) and is_level(2u8) and is_level(3u8)
+  example zero_and_four_are_not:
+    not is_level(0u8) and not is_level(4u8)
+  example the_cap_is_shown:
+    chars_fit(4096u32)
+  example one_past_the_cap_is_not:
+    not chars_fit(4097u32)
+  example nothing_is_not_shown:
+    not chars_fit(0u32)
+  example one_then_three_skips:
+    skips(1u8, 3u8)
+  example one_then_two_does_not:
+    not skips(1u8, 2u8)
+  example going_back_up_does_not:
+    not skips(3u8, 1u8)
+
+  claim run_time_text_is_never_authored:
+    forall o: Origin. tag(o) != Authored
+
+  claim between_levels_only_one_step_down_is_allowed:
+    forall a: U8, b: U8. if is_level(a) and is_level(b) and skips(a, b) then a == 1u8 and b == 3u8 else true
+
+  -- Stand-ins: `Bytes` for the drawn node.
+  op text(content: Bytes) -> Result<Bytes, KernelTextError>
+  op heading(content: Bytes, level: U8) -> Result<Bytes, KernelTextError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+  labels text:
+    content public
+  labels heading:
+    content public
+    level public
+  input text.content:
+    hostile
+    rejects len(content) > 65536 with KernelTextError.TOO_LONG
+    ensures no_panic, terminates
+  input heading.content:
+    hostile
+    rejects len(content) > 65536 with KernelTextError.TOO_LONG
+    ensures no_panic, terminates
+  input heading.level:
+    hostile
+    rejects level < 1u8 or level > 3u8 with KernelTextError.BAD_LEVEL
+    ensures no_panic, terminates

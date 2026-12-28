@@ -781,3 +781,8 @@ kit (UI96). Nothing is drawn.
 - **Check.** `--check` fails when a roster primitive has no entry, when a file
   does not parse, or when a file is there that the roster does not name.
 - **Stories for the pilot button.** Enabled, disabled, long name, hostile name.
+- **Text and Heading (UI97 brick 4).** Text: plain, empty, 4,096 characters,
+  right to left, hostile marks. Heading: levels 1 to 3, outline (with a skipped
+  level), empty, 4,096 characters, hostile. A heading's `node` line has a
+  seventh field, its level; the field and line caps are 16,480 bytes and
+  64 KiB so that the longest text fits.

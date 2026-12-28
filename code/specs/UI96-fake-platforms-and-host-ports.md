@@ -568,7 +568,8 @@ narrowest reading:
 
 | Point | Choice |
 |---|---|
-| The kernel roster | UI92 B0 does not exist yet, so the roster starts in `mosaic-semantics` with `HostButton` |
+| The kernel roster | UI92 B0 does not exist yet, so the roster starts in `mosaic-semantics` with `HostButton`. UI97 brick 4 added `Text` and `Heading` |
+| Text and headings (UI97 brick 4) | the drawn text is the name: one `ShownText`, at most 4,096 characters, with the name's character rules and its provenance. A heading has a level 1 to 3, which a reader says (`Title, heading, level 2`) and the agent view carries. Neither has a state or an action. The checker reports empty text, a heading with no text or no level, and a skipped level |
 | Names | refuse emptiness, controls, line separators, noncharacters and every format character (Unicode Cf) but ZWNJ and ZWJ, which need a visible character before them (words may end in one); refuse text made only of spaces, blank characters or combining marks; 1,024 bytes at most. The visible format signs, such as the Arabic number signs, are refused with the rest. Also refused: unassigned default-ignorables, U+034F, U+17B4, U+17B5, U+16FE4, private-use characters, a leading mark, more than eight marks in a row, a variation selector that is not the only one directly after a visible non-mark, a blank letter (Hangul filler, blank braille cell, blank note head) beside another blank, marks aside, U+FFFC, a space or blank letter at either end and two spaces in a row. Joiners and selectors still carry hidden bits, so a name stays untrusted data |
 | `labelled-by` | a name source only. The label must have a text name of its own, so a chain is one hop and cannot cycle |
 | Value provenance | text and numbers carry it; a toggle state does not. A number from the user or the network is withheld like text |
