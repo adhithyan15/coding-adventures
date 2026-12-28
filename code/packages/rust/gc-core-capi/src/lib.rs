@@ -22,6 +22,8 @@
 //! |---|---|
 //! | `__gc_alloc(n)` | allocate `n` zeroed bytes; returns a real pointer (as `int64`), or `0` on failure/`n<=0` |
 //! | `__gc_alloc_kind(n, kind)` | as above, tagging the object with a `HeapKind` id (for later precise tracing) |
+//! | `__gc_alloc_byte_buffer`, `__gc_load_byte`, `__gc_store_byte` | allocate and access byte buffers with live bounds and kind checks |
+//! | `__gc_load_field`, `__gc_store_field` | access a live cell slot with type and bounds checks, including the barrier on a successful store |
 //! | `__gc_collect_roots(roots, count)` | mark from `count` root words at `roots`, sweep; returns objects freed |
 //! | `__gc_collect_region(base, len)` | mark from every candidate pointer in a raw region, sweep; returns objects freed |
 //! | `__gc_collect()` | conservative collect rooted at this thread's live stack + callee-saved registers; returns objects freed |
@@ -53,6 +55,11 @@ use std::sync::Mutex;
 /// `twig_gc.c`'s `__twig_gc_collect`). See [`stack_scan`].
 mod stack_scan;
 
+/// Native ABI selection and register and frame capture.
+mod cell_access;
+mod native_abi;
+mod stack_bounds;
+
 /// `__twig_gc_*` ABI aliases so the AOT-emitted code and `dynval_runtime.c`,
 /// which reference the names `twig_gc.c` used, link against this collector.
 /// See [`twig_compat`].
@@ -66,7 +73,7 @@ mod stackmap_registry;
 /// Precise stack walk — turns a live frame-pointer chain into the precise slots +
 /// conservative regions that `gc_core::FlatHeap::collect_mixed` consumes. The
 /// platform-independent walk logic; the naked frame-building trampolines in
-/// [`stack_scan`] (section 2b) supply its anchor. See [`precise_walk`].
+/// [`native_abi`] supply its anchor. See [`precise_walk`].
 mod precise_walk;
 
 /// Word slots **outside the stack** — a compiled program's globals — that every
@@ -77,7 +84,16 @@ mod global_roots;
 /// The one process-wide heap.  `None` until the first allocation (lazy init);
 /// `__gc_reset` puts it back to `None`, running `FlatHeap`'s `Drop` to free
 /// every outstanding block.
-static HEAP: Mutex<Option<FlatHeap>> = Mutex::new(None);
+static HEAP: Mutex<Option<NativeHeap>> = Mutex::new(None);
+
+/// Keep the kind IDs with the heap that assigned them. Resetting the heap
+/// drops its IDs so a later allocation cannot inherit an old byte-buffer kind.
+struct NativeHeap {
+    heap: FlatHeap,
+    byte_buffer_kind: u16,
+    empty_byte_buffer_kind: u16,
+    cell_pair_kind: u16,
+}
 
 /// Serialises tests that touch the single process-wide `HEAP`.
 ///
@@ -96,9 +112,17 @@ pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
 /// some unrelated code panicked; the heap's own invariants are upheld by its
 /// methods, not by panic-freedom of callers.
 fn with_heap<R>(f: impl FnOnce(&mut FlatHeap) -> R) -> R {
+    with_native_heap(|native| f(&mut native.heap))
+}
+
+fn with_native_heap<R>(f: impl FnOnce(&mut NativeHeap) -> R) -> R {
     let mut guard = HEAP.lock().unwrap_or_else(|e| e.into_inner());
-    let heap = guard.get_or_insert_with(FlatHeap::new);
-    f(heap)
+    f(guard.get_or_insert_with(|| NativeHeap {
+        heap: FlatHeap::new(),
+        byte_buffer_kind: 0,
+        empty_byte_buffer_kind: 0,
+        cell_pair_kind: 0,
+    }))
 }
 
 /// Allocate `n` zeroed bytes on the GC heap; returns the payload pointer as an
@@ -115,6 +139,11 @@ pub extern "C" fn __gc_alloc_kind(n: i64, kind: u16) -> i64 {
     if n <= 0 {
         return 0;
     }
+    collect_before_allocation();
+    with_heap(|h| h.alloc(n as usize, kind) as i64)
+}
+
+fn collect_before_allocation() {
     // Paced collection: if the live set has reached the adaptive threshold, run a
     // conservative stack-scan collect BEFORE allocating — exactly where
     // `twig_gc.c`'s `__twig_gc_alloc` collects. Doing it *before* the allocation
@@ -127,7 +156,96 @@ pub extern "C" fn __gc_alloc_kind(n: i64, kind: u16) -> i64 {
         // runtime on a thread that owns its stack — `__gc_collect`'s contract.
         unsafe { stack_scan::__gc_collect() };
     }
-    with_heap(|h| h.alloc(n as usize, kind) as i64)
+}
+
+/// Allocate a zero-initialized byte buffer. A distinct kind represents empty
+/// buffers, which need a physical allocation for identity but expose no bytes.
+#[no_mangle]
+pub extern "C" fn __gc_alloc_byte_buffer(len: i64) -> i64 {
+    let Ok(len) = usize::try_from(len) else { return 0 };
+    collect_before_allocation();
+    with_native_heap(|native| {
+        let kind = if len == 0 {
+            &mut native.empty_byte_buffer_kind
+        } else {
+            &mut native.byte_buffer_kind
+        };
+        if *kind == 0 {
+            *kind = native.heap.register_kind(&[]);
+        }
+        native.heap.alloc(len.max(1), *kind) as i64
+    })
+}
+
+// Negative results encode the stable LANG83 trap IDs. Successful byte loads
+// occupy 0..=255, and a successful store returns zero.
+const BYTE_BOUNDS: i64 = -1;
+const BYTE_NULL: i64 = -2;
+const BYTE_TYPE: i64 = -8;
+
+/// Resolve an address to a live byte of an allocation of the requested kind.
+/// The caller keeps the heap locked through the subsequent access.
+fn checked_byte(
+    heap: &FlatHeap,
+    base: i64,
+    index: i64,
+    kind: u16,
+    empty_kind: u16,
+) -> Result<*mut u8, i64> {
+    if base == 0 {
+        return Err(BYTE_NULL);
+    }
+    let addr = usize::try_from(base as u64).map_err(|_| BYTE_TYPE)?;
+    let len = heap.payload_size_at_base(addr).ok_or(BYTE_TYPE)?;
+    let actual_kind = heap.kind_of(addr);
+    if empty_kind != 0 && actual_kind == empty_kind {
+        return Err(BYTE_BOUNDS);
+    }
+    if kind == 0 || actual_kind != kind {
+        return Err(BYTE_TYPE);
+    }
+    let index = usize::try_from(index).map_err(|_| BYTE_BOUNDS)?;
+    if index >= len {
+        return Err(BYTE_BOUNDS);
+    }
+    Ok((addr as *mut u8).wrapping_add(index))
+}
+
+impl NativeHeap {
+    fn checked_byte(&self, base: i64, index: i64) -> Result<*mut u8, i64> {
+        checked_byte(
+            &self.heap,
+            base,
+            index,
+            self.byte_buffer_kind,
+            self.empty_byte_buffer_kind,
+        )
+    }
+}
+
+/// Read one byte, or return the negative LANG83 trap ID.
+#[no_mangle]
+pub extern "C" fn __gc_load_byte(base: i64, index: i64) -> i64 {
+    with_native_heap(|native| match native.checked_byte(base, index) {
+        // SAFETY: checked_byte validated the allocation and the heap is
+        // still locked, so collection cannot move or free it.
+        Ok(byte) => i64::from(unsafe { byte.read() }),
+        Err(trap) => trap,
+    })
+}
+
+/// Write the low byte of `value`, or return the negative LANG83 trap ID.
+#[no_mangle]
+pub extern "C" fn __gc_store_byte(base: i64, index: i64, value: i64) -> i64 {
+    with_native_heap(|native| match native.checked_byte(base, index) {
+        Ok(byte) => {
+            // SAFETY: checked_byte validated a live pointer-free buffer.
+            // The heap lock prevents collection until the write completes.
+            unsafe { byte.write(value as u8) };
+            0
+        }
+        Err(trap) => trap,
+    })
 }
 
 /// Register a **reference-field map** for one class of object and return the
