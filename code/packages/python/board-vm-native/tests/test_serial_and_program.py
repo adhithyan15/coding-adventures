@@ -56,6 +56,12 @@ class _Rig:
         return self.session.capabilities().decoded_response["kind"]
 
 
+def _assert_dirt_was_sent(board: PtyBoard, fault: str) -> None:
+    assert not board.faults_pending(), "the fault was never used"
+    assert [name for name, _ in board.emitted] == [fault]
+    assert sum(size for _, size in board.emitted) > 0
+
+
 def test_a_session_runs_and_ping_drains_the_line():
     with _Rig() as rig:
         assert not rig.transport.is_open()
@@ -77,6 +83,7 @@ def test_a_dirty_line_at_start_is_ignored():
     with _Rig() as rig:
         rig.board.inject("dirty", hello=True)
         assert rig.session.hello().decoded_response["kind"] == "hello_ack"
+        _assert_dirt_was_sent(rig.board, "dirty")
 
 
 def test_console_text_between_frames_is_dropped():
@@ -84,6 +91,7 @@ def test_console_text_between_frames_is_dropped():
         assert rig.caps() == "caps_report"
         rig.board.inject("chatter")
         assert rig.caps() == "caps_report"
+        _assert_dirt_was_sent(rig.board, "chatter")
 
 
 def test_a_stale_answer_is_refused_and_the_next_exchange_is_clean():

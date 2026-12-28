@@ -143,12 +143,16 @@ quiet close.
    v
  sync + console filter + deadline + quiet close     (2.1, 2.2)
    v
- serial port
+ serial port (opened by board-vm-serial, whose I/O is bounded)
 ```
 
 - `exchange(wire, timeout)` takes one request frame as the SDK built it and
   returns one response frame. `timeout` has the meaning of `--timeout-ms` for
   that exchange; the whole exchange is bounded by the formula of 2.2.
+- A request's send (write, then drain) is inside that bound: the two share one
+  budget of `timeout`, whatever a board that has stopped reading does. A send
+  that fails discards the queued output, so the close that follows does not
+  wait for it.
 - A response whose request id is not the request's is refused, except the
   board's "invalid frame" ERROR (outer request id 0, `0xFFFF` in its
   payload), which is the answer to a request it could not decode.
@@ -161,6 +165,11 @@ quiet close.
   dropped, inside the caller's measurement.
 - The extensions release the interpreter's global lock while they wait for
   the board, so other threads run.
+- `close` is the quiet close. A link the garbage collector frees without it is
+  closed at once (`WireLink::close_now`): a collector holds the global lock and
+  must not wait on a line. The next open's synchronisation copes with that.
+- An extension must not raise into its language while it owns native memory
+  that the raise would jump over.
 - `assemble(words, max_stack)` turns the assembly words of the `upload .. asm`
   request into a module. `max_stack` may declare more stack than the program
   needs (never less), so a program built in Ruby or Python can be

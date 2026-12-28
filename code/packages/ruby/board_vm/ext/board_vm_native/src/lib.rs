@@ -2279,7 +2279,7 @@ fn rb_u16(value: VALUE, name: &str) -> u16 {
 fn rb_u32(value: VALUE, name: &str) -> u32 {
     let value = rb_nonnegative_integer(value, name);
     if value > u32::MAX as u64 {
-        ruby_bridge::raise_arg_error(&format!("{name} must fit in u32"));
+        raise_argument(name, "must fit in u32");
     }
     value as u32
 }
@@ -2287,10 +2287,30 @@ fn rb_u32(value: VALUE, name: &str) -> u32 {
 fn rb_nonnegative_integer(value: VALUE, name: &str) -> u64 {
     let to_s = unsafe { ruby_bridge::rb_intern(b"to_s\0".as_ptr() as *const c_char) };
     let string_value = unsafe { ruby_bridge::rb_funcallv(value, to_s, 0, ptr::null()) };
-    let text = ruby_bridge::str_from_rb(string_value)
-        .unwrap_or_else(|| ruby_bridge::raise_arg_error(&format!("{name} must be an integer")));
-    text.parse::<u64>()
-        .unwrap_or_else(|_| ruby_bridge::raise_arg_error(&format!("{name} must be non-negative")))
+    // `parsed` owns nothing, so the String is gone before anything raises.
+    let parsed = ruby_bridge::str_from_rb(string_value).map(|text| text.parse::<u64>().ok());
+    match parsed {
+        None => raise_argument(name, "must be an integer"),
+        Some(None) => raise_argument(name, "must be non-negative"),
+        Some(Some(value)) => value,
+    }
+}
+
+/// ArgumentError "`name` `problem`", raised with no Rust allocation alive
+/// (`rb_raise` is a longjmp; see `serial_link`).
+fn raise_argument(name: &str, problem: &str) -> ! {
+    extern "C" {
+        fn rb_exc_new_str(class: VALUE, message: VALUE) -> VALUE;
+        fn rb_exc_raise(exception: VALUE) -> !;
+    }
+    let exception = {
+        let message = ruby_bridge::str_to_rb(&format!("{name} {problem}"));
+        let class = ruby_bridge::arg_error_class();
+        // SAFETY: a class and a String; nothing is raised here.
+        unsafe { rb_exc_new_str(class, message) }
+    };
+    // SAFETY: the formatted String was dropped above.
+    unsafe { rb_exc_raise(exception) }
 }
 
 fn raise_core_error(context: &str, error: LanguageCoreError) -> ! {

@@ -2,6 +2,7 @@
 
 require "io/console"
 require "pty"
+require "rbconfig"
 require_relative "fake_board"
 
 # The fake board on the far side of a pseudo-terminal, so the real native
@@ -16,7 +17,9 @@ class PtyBoard
   PING = 0x14
   PONG = 0x15
 
-  attr_reader :path, :types
+  # `emitted` records every fault actually put on the line, so a test can show
+  # that the trouble it survived really happened.
+  attr_reader :path, :types, :emitted
 
   def initialize
     @master, @slave = PTY.open
@@ -26,6 +29,8 @@ class PtyBoard
     @board = FakeBoard.new
     @faults = []
     @types = []
+    @emitted = []
+    @noise = nil
     @previous = nil
     @mute = false
     @thread = Thread.new { serve }
@@ -40,13 +45,37 @@ class PtyBoard
     @mute = true
   end
 
+  # No fault is still waiting to be used.
+  def faults_pending?
+    !@faults.empty?
+  end
+
+  # From now on the board prints console text without pause. A process of its
+  # own does it: a Ruby thread would stop whenever Ruby's lock is held, which
+  # is exactly when the collector's close must be measured.
+  def noise!
+    script = 'loop { STDOUT.syswrite("#BVMTRACE x\0"); sleep 0.005 }'
+    @noise = Process.spawn(RbConfig.ruby, "--disable-gems", "-e", script, out: @master)
+    sleep 0.5 # let it start
+  end
+
+  def hush!
+    return unless @noise
+
+    Process.kill(:KILL, @noise)
+    Process.wait(@noise)
+    @noise = nil
+  end
+
   # The cable is pulled: the master side goes away.
   def unplug
+    hush!
     @thread.kill.join
     @master.close
   end
 
   def close
+    hush!
     @thread.kill.join
     @master.close unless @master.closed?
     @slave.close
@@ -74,14 +103,14 @@ class PtyBoard
     fault = take_fault(type)
     case fault
     when :silent then return
-    when :stale then return send_bytes(@previous)
-    when :flood then return send_bytes("#BVMTRACE x\x00".b * 40)
-    when :garbage then return send_bytes("\x05\x01\x02\x00".b)
+    when :stale then return send_fault(fault, @previous)
+    when :flood then return send_fault(fault, "#BVMTRACE x\x00".b * 40)
+    when :garbage then return send_fault(fault, "\x05\x01\x02\x00".b)
     end
 
     answer = answer_to(wire, type, request_id, payload)
-    send_bytes(dirt) if fault == :dirty
-    send_bytes("#BVMTRACE ok\x00".b * 3) if fault == :chatter
+    send_fault(fault, dirt) if fault == :dirty
+    send_fault(fault, "#BVMTRACE ok\x00".b * 3) if fault == :chatter
     send_bytes(answer)
     @previous = answer
   end
@@ -113,6 +142,11 @@ class PtyBoard
   def take_fault(type)
     index = @faults.index { |_, wanted| wanted ? wanted == type : type != HELLO }
     index && @faults.delete_at(index).first
+  end
+
+  def send_fault(fault, bytes)
+    send_bytes(bytes)
+    @emitted << [fault, bytes.bytesize]
   end
 
   def send_bytes(bytes)

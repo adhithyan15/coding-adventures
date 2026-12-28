@@ -50,12 +50,95 @@ class SerialTransportOnAPtyTest < Minitest::Test
   def test_a_dirty_line_at_start_is_ignored
     @board.inject(:dirty, type: PtyBoard::HELLO)
     assert_equal "hello_ack", @session.hello.kind
+    assert_dirt_was_sent(:dirty)
   end
 
   def test_console_text_between_frames_is_dropped
     assert_equal "caps_report", @session.capabilities.kind
     @board.inject(:chatter)
     assert_equal "caps_report", @session.capabilities.kind
+    assert_dirt_was_sent(:chatter)
+  end
+
+  def assert_dirt_was_sent(fault)
+    refute @board.faults_pending?, "the fault was never used"
+    assert_equal [fault], @board.emitted.map(&:first)
+    assert_operator @board.emitted.sum(&:last), :>, 0
+  end
+
+  # Bad arguments are refused before anything owned exists (rb_raise would
+  # jump over it), with the classes Ruby callers expect.
+  def test_native_arguments_are_checked
+    link = BoardVM::Native::SerialLink.new
+    assert_raises(TypeError) { link.open(1, 115_200, 10, "", 0, false) }
+    assert_raises(TypeError) { link.open("p", 115_200, 10, 1, 0, false) }
+    assert_raises(ArgumentError) { link.open("p\0q", 115_200, 10, "", 0, false) }
+    assert_raises(ArgumentError) { link.open("p", -1, 10, "", 0, false) }
+    assert_raises(ArgumentError) { link.open("p", 1 << 40, 10, "", 0, false) }
+    assert_raises(ArgumentError) { link.open("p", 1, 1.5, "", 0, false) }
+    assert_raises(ArgumentError) { link.open("\xff".b, 1, 10, "", 0, false) }
+    assert_raises(TypeError) { link.transact(nil, 10) }
+    assert_raises(ArgumentError) { link.ping(-1) }
+    error = assert_raises(RuntimeError) { link.ping(10) }
+    assert_match(/closed/, error.message)
+    assert_raises(TypeError) { BoardVM::Native.assemble(nil, 0) }
+    assert_raises(ArgumentError) { BoardVM::Native.assemble("halt", 300) }
+    assert_raises(RuntimeError) { BoardVM::Native.assemble("bogus", 0) }
+  end
+
+  def test_an_interrupt_during_a_wait_is_raised_and_the_link_survives
+    @session.capabilities
+    @board.inject(:silent)
+    waiting = Thread.new do
+      @session.capabilities
+      :answered
+    rescue Interrupt
+      :interrupted
+    end
+    sleep 0.2
+    waiting.raise(Interrupt)
+    assert_equal :interrupted, waiting.value
+    assert_equal "caps_report", @session.capabilities.kind
+  end
+
+  # The collector runs with Ruby's lock held, so a link nobody closed is shut
+  # at once; only `close` waits for the line to go quiet.
+  def test_collecting_an_unclosed_link_does_not_wait_for_quiet
+    boards = Array.new(3) { PtyBoard.new }
+    open_link = lambda do |board|
+      link = BoardVM::Native::SerialLink.new
+      link.open(board.path, 115_200, 600, "#BVM", 0, true)
+      board.noise!
+      link
+    end
+    clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+
+    # Control: closing by hand waits out the noise (up to 1 s).
+    link = open_link.call(boards[0])
+    started = clock.call
+    link.close
+    assert_operator clock.call - started, :>=, 0.9
+
+    Thread.new { boards.drop(1).each { |board| open_link.call(board) } }.join
+    started = clock.call
+    GC.start
+    # Finalisers of native objects run just after the collection.
+    100.times { Object.new }
+    assert_operator clock.call - started, :<, 0.9
+
+    # The ports really were closed: an open port is held exclusively.
+    reopened = boards.drop(1).count do |board|
+      board.hush!
+      link = BoardVM::Native::SerialLink.new
+      link.open(board.path, 115_200, 600, "#BVM", 0, true)
+      link.close
+      true
+    rescue RuntimeError
+      false
+    end
+    assert_operator reopened, :>=, 1, "nothing was collected, so nothing was measured"
+  ensure
+    boards&.each(&:close)
   end
 
   def test_a_stale_answer_is_refused_and_the_next_exchange_is_clean

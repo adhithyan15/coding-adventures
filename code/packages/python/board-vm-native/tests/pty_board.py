@@ -119,6 +119,9 @@ class PtyBoard:
         tty.setraw(self._slave)
         self.path = os.ttyname(self._slave)
         self.types: list[int] = []
+        # Every fault actually put on the line, so a test can show that the
+        # trouble it survived really happened: (name, bytes).
+        self.emitted: list[tuple[str, int]] = []
         self.mute = False
         self._faults: list[tuple[str, bool]] = []
         self._previous = b""
@@ -128,6 +131,9 @@ class PtyBoard:
 
     def inject(self, fault: str, *, hello: bool = False) -> None:
         self._faults.append((fault, hello))
+
+    def faults_pending(self) -> bool:
+        return bool(self._faults)
 
     def unplug(self) -> None:
         """The cable is pulled: the master side goes away."""
@@ -172,23 +178,27 @@ class PtyBoard:
         if fault == "silent":
             return
         if fault == "stale":
-            self._send(self._previous)
+            self._send_fault(fault, self._previous)
             return
         if fault == "flood":
-            self._send(b"#BVMTRACE x\x00" * 40)
+            self._send_fault(fault, b"#BVMTRACE x\x00" * 40)
             return
         if fault == "garbage":
-            self._send(b"\x05\x01\x02\x00")
+            self._send_fault(fault, b"\x05\x01\x02\x00")
             return
         answer = _reply(kind, request_id, payload)
         if fault == "dirty":
             # An answer to another session's HELLO, a console tail, half a frame.
             old = hello_ack(0xB000, 0x1111_1111)
-            self._send(old + b"511927\n#SUM 125247427\n\x00" + old[:7] + b"\x00")
+            self._send_fault(fault, old + b"511927\n#SUM 125247427\n\x00" + old[:7] + b"\x00")
         if fault == "chatter":
-            self._send(b"#BVMTRACE ok\x00" * 3)
+            self._send_fault(fault, b"#BVMTRACE ok\x00" * 3)
         self._send(answer)
         self._previous = answer
+
+    def _send_fault(self, fault: str, data: bytes) -> None:
+        self._send(data)
+        self.emitted.append((fault, len(data)))
 
     def _send(self, data: bytes) -> None:
         os.write(self._master, data)
