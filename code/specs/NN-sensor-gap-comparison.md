@@ -120,3 +120,36 @@ inputs. Source timezone stays UNKNOWN as documented by the indoor loader.
 Owned fixtures validate this boundary. External source loading,
 production pins, checkpoint replay, recipe generation and training are
 outside this increment.
+
+## Bounded native development replay
+
+`replay_development_prefix(rows, inputs, pins)` first admits the minimal
+replay records against separate trusted pins and verifies and projects the
+supplied 6,912-row development prefix. Both checks finish before native
+model work. Restore each admitted step-256 native checkpoint exactly once.
+The real tanh4 roster always has seeds 7, 17 and 27. A locked linear
+comparator adds its same-seed roster. Each model uses the existing
+`FeatureScaler` transformation for its own arm on both development roles.
+
+Pass only scaled eight-feature rows to a native prediction call, at most
+306 rows per admitted model. Preserve step 256 before and after prediction.
+Add each residual to its projected T4 anchor and subtract the separately
+keyed T4 target. A shared carry rule returns that anchor. The shared
+neighbor-change rule adds the projected median of observed temperature
+changes, with the existing zero-change fallback. A shared prediction is
+identical across seeds.
+
+Return the existing paired diagnostic and one compact summary per restored
+model, retaining train and validation counts and MAE where available. An
+unavailable projection key remains missing and cannot qualify a horizon.
+Bounded numeric transform or prediction failures and signed errors outside
+the diagnostic envelope invalidate that model's lane. If either learned
+method fails for a seed, exclude that seed from both paired streams and
+report it to the diagnostic. Preserve the surviving per-model summaries.
+Invalid admission, source projection, restore or structural invariants
+raise an error. Only numeric failures inside the existing scaler and native
+prediction calls become lane failures. Other failures propagate.
+
+This slice uses owned fabricated rows and native-format checkpoints only.
+There is no fitting, native training, file access, full profile loading,
+external data authentication, recipe production or release work.
