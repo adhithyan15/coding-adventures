@@ -201,3 +201,148 @@ fn limit_phases_identify_preparse_semantic_and_ir_admission_stages() {
         assert_eq!(d.category, Category::AnalysisLimit);
     }
 }
+
+/// The collaborator returns owned CST values. Mutate only that owned result,
+/// then exercise the consumer directly; no provider/global state is changed.
+fn altered_stage(
+    source: &str,
+    target: &str,
+    edit: impl FnOnce(&mut GrammarASTNode, &[Token]),
+) -> Diagnostic {
+    fn find<'a>(node: &'a mut GrammarASTNode, name: &str) -> Option<&'a mut GrammarASTNode> {
+        if node.rule_name == name {
+            return Some(node);
+        }
+        for child in &mut node.children {
+            if let ASTNodeOrToken::Node(child) = child {
+                if let Some(found) = find(child, name) {
+                    return Some(found);
+                }
+            }
+        }
+        None
+    }
+    let snapshot = GrammarLexer::tokenize_source_with_ranges(
+        source,
+        &_choice_tokens::token_grammar(),
+        LexicalLimits::default(),
+    )
+    .unwrap();
+    let mut spans = vec![0..0; snapshot.tokens().len()];
+    for piece in snapshot.pieces() {
+        if let LexicalPieceKind::Token(i) | LexicalPieceKind::Eof(i) = piece.kind {
+            spans[i] = piece.range.start.byte_offset..piece.range.end.byte_offset;
+        }
+    }
+    let tokens = snapshot.into_tokens();
+    let mut root = GrammarParser::new(tokens.clone(), _choice_grammar::parser_grammar())
+        .with_max_depth(128)
+        .parse()
+        .unwrap();
+    edit(find(&mut root, target).unwrap(), &tokens);
+    let options = ChoiceOptions::default();
+    let mut ledger = Ledger::new(&options, Fault::Sound);
+    ledger.phase = Phase::Decoding;
+    let mut converter = Converter {
+        source,
+        tokens: &tokens,
+        spans: &spans,
+        at: 0,
+        ledger,
+    };
+    let ASTNodeOrToken::Node(sequence) = &root.children[0] else {
+        panic!("authored root")
+    };
+    converter.sequence(sequence).unwrap_err()
+}
+
+#[test]
+fn malformed_owned_inner_stage_shapes_are_refused_before_becoming_ir() {
+    let token = |node: &mut GrammarASTNode, tokens: &[Token]| {
+        node.children[0] = ASTNodeOrToken::Token(tokens[0].clone());
+    };
+    let cases: [(&str, &str, fn(&mut GrammarASTNode, &[Token])); 12] = [
+        ("'a'", "sequence", |n, _| n.children.clear()),
+        ("'a'", "sequence", |n, t| {
+            n.children[0] = ASTNodeOrToken::Token(t[0].clone())
+        }),
+        ("'a'", "term", |n, _| n.children.clear()),
+        ("'a'", "term", token),
+        ("'a'", "literal", |n, _| n.children.clear()),
+        ("'a'", "literal", |n, t| {
+            let mut bad = t[0].clone();
+            bad.type_name = Some("UNKNOWN".into());
+            n.children[0] = ASTNodeOrToken::Token(bad);
+        }),
+        ("('a')", "group", |n, _| {
+            n.children.pop();
+        }),
+        ("('a')", "group", |n, t| {
+            n.children[1] = ASTNodeOrToken::Token(t[0].clone())
+        }),
+        ("['a']", "ascii_set", |n, _| n.children.clear()),
+        ("['a']", "ascii_set", |n, t| {
+            n.children[1] = ASTNodeOrToken::Token(t[0].clone())
+        }),
+        ("['a']", "set_item", |n, _| n.children.clear()),
+        ("['a']", "set_item", token),
+    ];
+    for (source, target, edit) in cases {
+        let d = altered_stage(source, target, edit);
+        assert_eq!(d.category, Category::CoreRefusal);
+        assert_eq!(d.phase, Phase::Decoding);
+    }
+    let d = altered_stage("['a'-'c']", "set_item", |n, t| {
+        n.children[2] = ASTNodeOrToken::Token(t[0].clone())
+    });
+    assert_eq!(d.category, Category::CoreRefusal);
+    let d = altered_stage("'a'", "literal", |n, _| {
+        let child = n.clone();
+        n.children[0] = ASTNodeOrToken::Node(child);
+    });
+    assert_eq!(d.category, Category::CoreRefusal);
+    let d = altered_stage("'a'", "literal", |n, _| n.rule_name = "UNKNOWN".into());
+    assert_eq!(d.category, Category::CoreRefusal);
+}
+
+#[test]
+fn public_choice_contracts_cover_scopes_widths_refusals_and_core_metadata() {
+    for scope in [Scope::WholeText, Scope::AtStart, Scope::Search] {
+        let mut options = ChoiceOptions::default();
+        options.cpu.scope = scope;
+        let source = "(('é' | 'ab') ['a'-'c' '_'])";
+        let syntax = parse_choices(source, &options).unwrap();
+        assert_eq!(syntax.byte_width, 3);
+        let compiled = compile_choices(source, &options).unwrap();
+        assert_eq!(compiled.translation().scope, scope);
+        assert_eq!(compiled.find("éa"), Ok(Some(0..3)));
+        assert_eq!(compiled.is_match("ab_"), Ok(true));
+        assert_eq!(
+            compiled.find("λab_!"),
+            if scope == Scope::Search {
+                Ok(Some(2..5))
+            } else {
+                Ok(None)
+            }
+        );
+    }
+    for source in [
+        "(['é'])",
+        "(['ab'-'z'])",
+        "(['a'-'é'])",
+        "(['a'-'a'])",
+        "(['z'-'a'])",
+        "(['\n'-'\u{e}'])",
+        "('a' | '')",
+        "(\"\\q\")",
+    ] {
+        assert!(parse_choices(source, &ChoiceOptions::default()).is_err());
+    }
+    let error =
+        compile_rule("('a' | 'b')", &ChoiceOptions::default(), Fault::BadIrChild).unwrap_err();
+    assert!(matches!(&error, ChoiceCompileError::Core(_)));
+    assert!(!error.code().is_empty());
+    assert!(!error.to_string().is_empty());
+    assert!(error.span().end <= 11);
+    assert_eq!(error.profile(), CHOICE_MATCH_PROFILE);
+}

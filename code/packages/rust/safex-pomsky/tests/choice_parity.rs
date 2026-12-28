@@ -264,3 +264,104 @@ fn separately_built_ir_preserves_dynamic_resource_prefixes_at_choice_joins() {
         }
     }
 }
+
+#[test]
+fn independently_frozen_unicode_choices_use_byte_width_and_all_three_scopes() {
+    const FIXTURE: &str = include_str!("../fixtures/p0d-unicode-parity.json");
+    assert_eq!(
+        sha256_hex(FIXTURE.as_bytes()),
+        "0969e3955b29044f96712a9225e88a5010379fb6472d080a66d22ff95f3cf514"
+    );
+    let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
+    let keys: std::collections::BTreeSet<_> = fixture
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            "schema_version",
+            "profile",
+            "pattern_count",
+            "scope_cells",
+            "provenance",
+            "patterns"
+        ]
+        .into_iter()
+        .collect()
+    );
+    assert_eq!(fixture["schema_version"], 1);
+    assert_eq!(fixture["pattern_count"], 12);
+    assert_eq!(fixture["scope_cells"], 5454);
+    let mut ids = std::collections::BTreeSet::new();
+    let mut cells = 0;
+    for case in fixture["patterns"].as_array().unwrap() {
+        assert!(ids.insert(case["id"].as_str().unwrap()));
+        assert_eq!(
+            width(&case["model"]),
+            case["positive_byte_width"].as_u64().unwrap() as usize
+        );
+        for (scope, name) in [
+            (Scope::AtStart, "at_start"),
+            (Scope::WholeText, "whole_text"),
+            (Scope::Search, "search"),
+        ] {
+            let mut options = ChoiceOptions::default();
+            options.cpu.scope = scope;
+            let compiled = compile_choices(case["source"].as_str().unwrap(), &options).unwrap();
+            let separate = checked_model(&case["model"], scope, Limits::default());
+            for cell in case["texts"].as_array().unwrap() {
+                let text = cell["text"].as_str().unwrap();
+                let expected = model(&case["model"], text, scope);
+                assert_eq!(span(&cell["observed_spans"][name]), expected);
+                assert_eq!(
+                    compiled.find(text),
+                    Ok(expected.clone()),
+                    "{} {name} {text:?}",
+                    case["id"]
+                );
+                assert_eq!(compiled.is_match(text), Ok(expected.is_some()));
+                assert_eq!(separate.find(text).map(|m| m.map(|m| m.span)), Ok(expected));
+                cells += 1;
+            }
+        }
+    }
+    assert_eq!(ids.len(), 12);
+    assert_eq!(cells, 5454);
+}
+
+#[test]
+fn upstream_compiled_unequal_byte_controls_are_typed_profile_refusals() {
+    const FIXTURE: &str = include_str!("../fixtures/p0d-outside-profile.json");
+    assert_eq!(
+        sha256_hex(FIXTURE.as_bytes()),
+        "cd5669b2ce40e635d62e1d71c2d41b64ef6444057637e71ee50ee3a9d46026f1"
+    );
+    let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
+    assert_eq!(fixture["schema_version"], 1);
+    assert_eq!(fixture["pattern_count"], 2);
+    assert_eq!(fixture["matching_queries"], 0);
+    let cases = fixture["patterns"].as_array().unwrap();
+    assert_eq!(cases.len(), 2);
+    for case in cases {
+        assert_eq!(case["compiled"], true);
+        let arms: Vec<_> = case["model"]["choice"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(width)
+            .collect();
+        assert!(arms.iter().any(|n| *n != arms[0]));
+        let error = compile_choices(case["source"].as_str().unwrap(), &ChoiceOptions::default())
+            .unwrap_err();
+        assert_eq!(error.profile(), safex_pomsky::CHOICE_MATCH_PROFILE);
+        let safex_pomsky::ChoiceCompileError::Frontend(d) = error else {
+            panic!("deliberate frontend refusal")
+        };
+        assert_eq!(d.category, safex_pomsky::Category::UnsupportedSemantics);
+        assert_eq!(d.code, "SFX-POM-014");
+        assert_eq!(d.phase, safex_pomsky::Phase::Decoding);
+    }
+}
