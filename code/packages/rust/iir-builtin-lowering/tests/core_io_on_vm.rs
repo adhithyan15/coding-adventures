@@ -307,8 +307,14 @@ fn a_call_of_an_absent_prelude_function_is_a_typed_error() {
 
 /// The already-lowered path asks "is this callee in the module?" for every
 /// `call`. Both counts are unbounded input, so the answer comes from a set
-/// built once (#24003). Many functions and many calls: the shape that made a
-/// per-call scan quadratic.
+/// built once (#24003).
+///
+/// This is a large-module regression check: it shows that such a module is
+/// accepted and left alone. It is **not** a proof of linearity. It asserts no
+/// time or lookup count, and at this size the old per-call scan passes it too,
+/// only slower. To see the difference, run it in release with 200,000
+/// functions and calls (build them with `functions.push`): the old scan took
+/// minutes where the set takes well under a second.
 #[test]
 fn a_lowered_module_with_many_functions_and_calls_is_checked() {
     use interpreter_ir::core_prelude::{function, PRINT_I64, WRITE_I64};
