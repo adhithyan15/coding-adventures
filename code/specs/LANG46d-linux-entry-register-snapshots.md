@@ -64,3 +64,27 @@ All source admission, independent line and branch coverage, property/Warrant,
 hostile/fuzz, applicable Miri, other-platform, review, CI and release obligations
 remain separate and unfinished until actually satisfied. This is a bounded
 repair candidate, not a package qualification or a waiver of those gates.
+
+## Packed stack-map arrays at the C ABI
+
+The stack-map registration pointers name readable byte ranges, but are not
+required to have the natural alignment of their element types. A backend may
+place `u32` PC offsets and slot counts directly after variable-length code in a
+packed pool; those labels can be at byte offsets 1, 2, or 3 modulo four. The
+registry must therefore read each `u32`, `u16`, and `i32` element with an
+unaligned load into owned values before building `StackMapRecord`s. It must not
+construct aligned Rust slices over those input ranges.
+
+This changes no stack-map meaning or rejection policy: every supplied PC,
+frame-size, mask, count, and slot is preserved; optional frame-size and mask
+arrays remain null-as-zero; a null flat-slot pointer is still valid only when
+all effective counts are zero; negative counts remain clamped to zero. The
+caller must still provide readable extents for all counted elements and keep
+pointer arithmetic within `isize::MAX`. The same byte-alignment contract applies
+to direct per-function registration and entries passed through the module table.
+
+The regression constructs packed arrays at byte offsets 1, 2, and 3 and verifies
+that all fields and flattened slots resolve unchanged. A second control covers
+misaligned required arrays with null optional arrays and null flat slots for
+zero or negative counts. Existing aligned-array, rejection, overlap, and
+flattened-slot assertions remain in force.
