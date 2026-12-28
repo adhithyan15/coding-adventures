@@ -4,8 +4,6 @@ category: Testing & coverage
 
 # C++ assert macros need extra parentheses around comma-containing aggregate comparisons
 
-TODO: what went wrong, what the fix was, and what to do differently. Replace this line.
-# C++ assert macros need extra parentheses around comma-containing aggregate comparisons
 
 The `assert` macro does not understand C++ braces; the preprocessor treats
 commas in an aggregate initializer as macro argument separators. In a check
