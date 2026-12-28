@@ -8,7 +8,6 @@ from statistics import median
 import pytest
 from sensor_gap_baseline import FeatureScaler
 from sensor_gap_task import SensorRow
-
 from test_development_projection import _STARTS, _pin
 from test_replay_inputs import (
     _encode,
@@ -147,6 +146,7 @@ def _scalar_oracle(rows, family, arm):
         ("carry-forward", None),
         ("neighbor-change", None),
         ("linear", "real"),
+        ("linear", "synthetic"),
         ("linear", "mixed"),
     ],
 )
@@ -278,3 +278,65 @@ def test_invalid_admission_or_unverified_prefix_is_refused(owned_prefix):
     changed = replace(row, temperatures_c=(33.0, *row.temperatures_c[1:]))
     with pytest.raises(ValueError, match="digest"):
         _replay((*owned_prefix[:-1], changed), inputs, pins)
+
+
+def test_unavailable_projected_rows_do_not_shift_exact_native_or_shared_keys():
+    from sensor_gap_baseline import ProjectedGap
+
+    from sensor_gap_comparison.development_projection import (
+        DevelopmentWindow,
+        DevelopmentWindowLabels,
+    )
+    from sensor_gap_comparison.development_replay import _native_errors, _shared_errors
+
+    inputs = _owned_inputs()
+    record, scaler = inputs.checkpoints[0], inputs.scalers[0].scaler
+    labels = DevelopmentWindowLabels("train", 36, (20.0, 20.0, 20.0))
+
+    empty = DevelopmentWindow("train", 0, 36, 3, 35, ProjectedGap("train", (None,) * 3))
+    pair = ((empty, labels),)
+    assert _native_errors(pair, record, scaler) == ((), None)
+    assert _shared_errors(pair, "carry-forward") == ()
+
+    row = (19.0, 1.0, 0.25, 0.0, 0.0, 0.0, 0.0, 0.0)
+    partial = replace(empty, features=ProjectedGap("train", (row, None, row)))
+    pair = ((partial, labels),)
+    native, failure = _native_errors(pair, record, scaler)
+    shared = _shared_errors(pair, "neighbor-change")
+    assert failure is None
+    assert tuple(item.key for item in native) == ((_SERIES, 36, 0), (_SERIES, 36, 2))
+    assert len(shared) == 6 and {item.key for item in shared} == {
+        item.key for item in native
+    }
+
+
+def test_label_key_and_native_step_invariants_raise_instead_of_marking_lane_failure():
+    from neural_framework import DenseNetwork
+    from sensor_gap_baseline import ProjectedGap
+
+    from sensor_gap_comparison.development_projection import (
+        DevelopmentProjection,
+        DevelopmentWindow,
+        DevelopmentWindowLabels,
+    )
+    from sensor_gap_comparison.development_replay import (
+        _paired_windows,
+        _require_step_256,
+    )
+
+    inputs = _owned_inputs()
+    window = DevelopmentWindow(
+        "train", 0, 36, 3, 35, ProjectedGap("train", (None,) * 3)
+    )
+    projection = DevelopmentProjection(
+        inputs.prefix,
+        (window,),
+        (DevelopmentWindowLabels("validation", 36, (1.0,) * 3),),
+    )
+    with pytest.raises(ValueError, match="window keys"):
+        _paired_windows(projection)
+
+    checkpoint = _owned_document("tanh4", 7)
+    checkpoint["step"] = 255
+    with pytest.raises(RuntimeError, match="step 256"):
+        _require_step_256(DenseNetwork.from_checkpoint(checkpoint))

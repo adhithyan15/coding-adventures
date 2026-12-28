@@ -88,9 +88,16 @@ The source is documented by the UCI 374 indoor loader, with Candanedo (2017)
 attribution, DOI 10.24432/C5VC8G, CC BY 4.0 and UNKNOWN timezone. Projection
 does not read the original member or the excluded suffix.
 
-The caller owns trust in the prefix and pins. Source loading, checkpoint
-restoration and prediction, synthetic recipes and training remain subsequent
-steps.
+`sensor_gap_comparison.development_replay.replay_development_prefix` joins
+these boundaries before performing in-memory native inference with the fixed
+step-256 checkpoints. It applies each model's inherited scaler and compares
+each reconstructed T4 against its separately keyed label. It returns the
+paired diagnostic and compact per-model coverage and error summaries.
+Failed numeric lanes cannot qualify a horizon. No model fitting occurs.
+
+Owned fixtures verify this replay path. The caller owns trust in the
+prefix and pins. Real-source loading and replay, synthetic recipes and
+downstream training remain subsequent steps.
 
 ## Calling with explicit collaborators
 
