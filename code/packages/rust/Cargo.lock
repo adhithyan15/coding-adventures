@@ -4127,7 +4127,7 @@ dependencies = [
 
 [[package]]
 name = "coding-adventures-oct-parser"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "coding-adventures-oct-lexer",
  "grammar-tools",
@@ -11655,7 +11655,7 @@ dependencies = [
 
 [[package]]
 name = "oct-formatter"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "coding-adventures-oct-lexer",
  "format-doc",
@@ -11692,7 +11692,7 @@ dependencies = [
 
 [[package]]
 name = "oct-semantic-tokens"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "coding-adventures-oct-lexer",
  "hostile-input-mutations",

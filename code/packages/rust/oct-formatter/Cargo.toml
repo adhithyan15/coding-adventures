@@ -1,6 +1,6 @@
 [package]
 name = "oct-formatter"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "OCT-FMT01 — canonical Oct pretty-printer.  Tokens → canonical source.  Sibling of nib-formatter, basic-formatter, twig-formatter."
 
