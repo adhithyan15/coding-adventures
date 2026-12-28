@@ -59,6 +59,8 @@ use crate::skip_scan::StartScan;
 use crate::trie::Sharing;
 use crate::validate::validate;
 use crate::vm::{workspace_bytes, Found, Meters, Usage, Vm, Window};
+#[cfg(test)]
+mod literal_entry_tests;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ops::{ControlFlow, Range};
