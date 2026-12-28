@@ -69,7 +69,14 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, flagValues, operands } from "./unix-parser.js";
+import {
+  Parser,
+  flagValues,
+  operands,
+  isLossy,
+  shownLossy,
+  workingDirectory,
+} from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
 import {
@@ -672,6 +679,11 @@ export function extractArchive(
   // Resolve links in the output directory itself once; every entry is then
   // judged against the real location.
   const root = fs.existsSync(outputDir) ? fs.realpathSync(outputDir) : path.resolve(outputDir);
+  // A link in `outputDir` may lead to a name that is not UTF-8, which
+  // `realpathSync` decodes into the name of another directory (#24007).
+  if (isLossy(root)) {
+    throw new Error(`unsupported file name (not UTF-8): '${shownLossy(root)}'`);
+  }
   let offset = 0;
 
   while (offset + BLOCK_SIZE <= archiveData.length) {
@@ -781,6 +793,18 @@ const UNIMPLEMENTED_FLAGS: ReadonlyArray<[string, string]> = [
   ["wildcards", "--wildcards"],
 ];
 
+/**
+ * The absolute directory to archive from, or extract into.
+ *
+ * An absolute `-C` needs no working directory. Anything else is built on it,
+ * and is refused if its name was not decoded faithfully (#24007).
+ */
+function baseDirectory(directory: string | null, cwd: () => string): string {
+  if (directory && path.isAbsolute(directory)) return directory;
+  const here = workingDirectory(cwd);
+  return directory ? path.resolve(here, directory) : here;
+}
+
 // ---------------------------------------------------------------------------
 // Main: parse args via CLI Builder, then run tar.
 // ---------------------------------------------------------------------------
@@ -843,11 +867,10 @@ export function run(host: ToolHost): void {
     Array.isArray(args.files) ? args.files : args.files ? [args.files] : []
   ) as string[];
 
-  const baseDir = directory || host.cwd();
-
   try {
     switch (operation) {
       case "create": {
+        const baseDir = baseDirectory(directory, host.cwd);
         const result = createArchive(files, baseDir, verbose as boolean);
         if (archiveFile) {
           fs.writeFileSync(archiveFile, result.buffer);
@@ -880,10 +903,10 @@ export function run(host: ToolHost): void {
       }
 
       case "extract": {
+        const outputDir = baseDirectory(directory, host.cwd);
         const data = archiveFile
           ? fs.readFileSync(archiveFile)
           : host.readDevStdin();
-        const outputDir = directory || host.cwd();
         const extracted = extractArchive(data, outputDir, {
           preservePermissions: flags.preserve_permissions || false,
           keepOldFiles: flags.keep_old_files || false,

@@ -306,7 +306,9 @@ export function run(host: ToolHost): void {
   try {
     execFileSync(command[0], command.slice(1), {
       env,
-      cwd: opts.chdir || host.cwd(),
+      // Only -C names a directory. Otherwise the program inherits the real
+      // one: `cwd()` is decoded text, which may name some other (#24007).
+      ...(opts.chdir ? { cwd: opts.chdir } : {}),
       stdio: "inherit",
     });
   } catch (err: unknown) {

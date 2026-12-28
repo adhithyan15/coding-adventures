@@ -264,8 +264,27 @@ and string option except the text ones listed in `TEXT_OPERANDS`, such as what
 `--exclude`, `split`'s prefix and suffix, `-t DIR`, `--reference`,
 `touch -r`, `xargs -a`, and the words `env` and `xargs` hand to another program.
 
+`xargs -d` is checked too. A raw delimiter byte would be decoded to U+FFFD, and
+so would every invalid byte of standard input, splitting names where the caller
+did not.
+
+The working directory is decoded the same way. Inside `caf\xe9.d`, a path built
+from it leads into a look-alike `caf<U+FFFD>.d`. So:
+
+| Tool | In such a directory |
+|------|---------------------|
+| `env` | runs the program in the real directory; it names one only for `-C` |
+| `tar -c`, `-x` | refused unless `-C` is absolute |
+| `realpath` | refuses a relative operand, `--relative-to` or `--relative-base` |
+| `pwd` | refused |
+
+`realpath`, `pwd` and `tar -x` also refuse when a symbolic link leads to a name
+that is not UTF-8. The other tools hand relative paths to the kernel, which
+resolves them in the right directory.
+
 It does not cover names that arrive as data, not as arguments, such as those
-`xargs` reads from standard input. Recovering the raw argument bytes, so that
+`xargs` reads from standard input or `-a FILE`, `tar` finds in a directory or an
+archive, or the environment values `env` passes on. Recovering the raw argument bytes, so that
 such files can be used and not only refused, is a possible future enhancement.
 
 ## Development

@@ -15,7 +15,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Parser, TEXT_OPERANDS } from "../src/unix-parser.js";
-import { parseCommandLine } from "../src/tool-io.js";
+import { parseCommandLine, type ToolHost } from "../src/tool-io.js";
+import { createArchive, run as tar } from "../src/tar.js";
+import { run as realpath } from "../src/realpath.js";
+import { run as pwd } from "../src/pwd.js";
 
 const at = (name: string) => fileURLToPath(new URL(`../${name}`, import.meta.url));
 const BAD = "caf\uFFFD";
@@ -52,6 +55,8 @@ describe("an operand that may name a file is refused", () => {
     ["uniq", "in", BAD],
     ["xargs", "-a", BAD, "rm"],
     ["xargs", "rm", BAD],
+    // The delimiter splits names that were decoded the same lossy way.
+    ["xargs", "-d", BAD, "rm"],
     ["env", "rm", BAD],
     ["env", "-C", BAD, "pwd"],
     ["realpath", "--relative-to", BAD, "f"],
@@ -72,7 +77,7 @@ describe("an operand that may name a file is refused", () => {
     ["paste", "-d", BAD, "f"],
     ["sort", "-t", BAD, "f"],
     ["seq", "-s", BAD, "3"],
-    ["xargs", "-d", BAD, "rm"],
+    ["xargs", "-E", BAD, "rm"],
   ])("but text is not a name: %s %s", (...argv) => {
     expect(refusals(argv)).toEqual([]);
   });
@@ -176,5 +181,163 @@ describe.skipIf(process.platform !== "linux")("the real CLI never touches the de
     expect(names()).toEqual(namesBefore);
     expect(state()).toEqual(stateBefore);
     if (kind === "file") expect(fs.readFileSync(decoy, "utf-8")).toBe("decoy\n");
+  }, 40_000);
+});
+
+// ---------------------------------------------------------------------------
+// A delimiter that is one raw byte (`xargs -d`).
+// ---------------------------------------------------------------------------
+
+describe.skipIf(process.platform !== "linux")("xargs never splits at a lossy delimiter", () => {
+  let dir = "";
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "argv-names-"));
+  });
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("removes nothing", () => {
+    fs.writeFileSync(path.join(dir, "caf"), "keep\n");
+    fs.writeFileSync(path.join(dir, "other"), "keep\n");
+    // stdin: caf, E9, FE, other. Decoded, both bytes are U+FFFD.
+    const result = spawnSync(
+      "sh",
+      ["-c", `printf 'caf\\351\\376other' | "$0" --import "$1" "$2" -d "$(printf '\\376')" rm`,
+        process.execPath, TSX, at("src/xargs.ts")],
+      { cwd: dir, encoding: "utf-8", timeout: 30_000 },
+    );
+    expect(result.status).toBeGreaterThan(0);
+    expect(result.stderr).toContain("\\u{FFFD}");
+    expect(fs.readdirSync(dir).sort()).toEqual(["caf", "other"]);
+  }, 40_000);
+});
+
+// ---------------------------------------------------------------------------
+// A working directory whose name is not UTF-8.
+// ---------------------------------------------------------------------------
+
+/** A host that is somewhere it cannot name, or wherever `cwd` says. */
+function hostIn(cwd: () => string, args: string[]) {
+  const seen = { out: "", err: "", status: undefined as number | undefined };
+  const host = {
+    argv: ["node", "tool", ...args],
+    platform: "linux",
+    env: {},
+    cwd,
+    stdout: { write: (t: string) => ((seen.out += t), true) },
+    stderr: { write: (t: string) => (seen.err += t) },
+    readDevStdin: () => Buffer.alloc(1024),
+    exit: (status = 0) => {
+      seen.status = status;
+      throw new Error("exit");
+    },
+  } as unknown as ToolHost & { exitCode?: number };
+  return { host, seen, status: () => seen.status ?? host.exitCode ?? 0 };
+}
+
+describe("a tool refuses to build a path on a lossy working directory", () => {
+  it.each<[string, (host: ToolHost) => void, string[]]>([
+    ["tar -c", tar, ["-c", "-f", "a.tar", "x"]],
+    ["tar -c -C rel", tar, ["-c", "-f", "a.tar", "-C", "sub", "x"]],
+    ["tar -x", tar, ["-x"]],
+    ["realpath", realpath, ["x"]],
+    ["realpath -s", realpath, ["-s", "x"]],
+    ["realpath -m", realpath, ["-m", "x"]],
+    ["realpath --relative-to", realpath, ["--relative-to", "d", "/"]],
+    ["pwd", pwd, []],
+    ["pwd -P", pwd, ["-P"]],
+  ])("%s", (name, run, args) => {
+    const { host, seen, status } = hostIn(() => `/nowhere/${BAD}`, args);
+    try {
+      run(host);
+    } catch {}
+    expect(status()).toBeGreaterThan(0);
+    expect(seen.out).toBe("");
+    expect(seen.err).toContain(`${name.split(" ")[0]}: `);
+    expect(seen.err).toContain(`'/nowhere/${SHOWN}'`);
+  });
+
+  it("does not ask for it when every path is absolute", () => {
+    const { host, seen, status } = hostIn(
+      () => {
+        throw new Error("asked");
+      },
+      ["-s", "/a/../b"],
+    );
+    realpath(host);
+    expect([seen.out, seen.err, status()]).toEqual(["/b\n", "", 0]);
+  });
+});
+
+describe.skipIf(process.platform !== "linux")("the real CLI in a directory named in Latin-1", () => {
+  let dir = "";
+  /** The look-alike, and the real directory's path as bytes. */
+  let decoy = "";
+  let meant: (name?: string) => Buffer;
+  beforeEach(() => {
+    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "argv-cwd-")));
+    decoy = path.join(dir, `${BAD}.d`);
+    meant = (name = "") =>
+      Buffer.concat([Buffer.from(`${dir}/`), Buffer.from("caf\xe9.d", "latin1"), Buffer.from(`/${name}`)]);
+    fs.mkdirSync(decoy);
+    fs.mkdirSync(meant());
+    fs.writeFileSync(path.join(decoy, "x"), "decoy\n");
+    fs.writeFileSync(meant("x"), "meant\n");
+    fs.writeFileSync(path.join(dir, "x"), "archived\n");
+    fs.writeFileSync(path.join(dir, "in.tar"), createArchive(["x"], dir).buffer);
+  });
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** Run a tool from inside the real directory, or from `dir` itself. */
+  const real = (tool: string, words: string[], inside = true) =>
+    spawnSync(
+      "sh",
+      ["-c", `${inside ? `cd "$(printf 'caf\\351.d')" && ` : ""}exec "$0" --import "$@"`,
+        process.execPath, TSX, at(`src/${tool}.ts`), ...words],
+      { cwd: dir, encoding: "utf-8", timeout: 30_000 },
+    );
+  const decoyIsUntouched = () => {
+    expect(fs.readdirSync(decoy)).toEqual(["x"]);
+    expect(fs.readFileSync(path.join(decoy, "x"), "utf-8")).toBe("decoy\n");
+  };
+
+  it.each<[string, string, string[]]>([
+    ["tar create", "tar", ["-cf", "../a.tar", "x"]],
+    ["tar create, relative -C", "tar", ["-cf", "../a.tar", "-C", ".", "x"]],
+    ["tar extract", "tar", ["-xf", "../in.tar"]],
+    ["tar extract, relative -C", "tar", ["-xf", "../in.tar", "-C", "."]],
+    ["realpath", "realpath", ["x"]],
+    ["pwd", "pwd", []],
+  ])("%s refuses", (_case, tool, words) => {
+    const result = real(tool, words);
+    expect(result.status).toBeGreaterThan(0);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain(`${SHOWN}.d'`);
+    expect(fs.existsSync(path.join(dir, "a.tar"))).toBe(false);
+    expect(fs.readFileSync(meant("x"), "utf-8")).toBe("meant\n");
+    decoyIsUntouched();
+  }, 40_000);
+
+  it("env runs the command where it really is", () => {
+    const result = real("env", ["rm", "x"]);
+    expect([result.status, result.stderr]).toEqual([0, ""]);
+    expect(fs.existsSync(meant("x"))).toBe(false);
+    decoyIsUntouched();
+  }, 40_000);
+
+  it.each<[string, string, string[]]>([
+    ["tar -C", "tar", ["-xf", "in.tar", "-C", "link"]],
+    ["realpath", "realpath", ["link/x"]],
+  ])("%s refuses a link that leads there", (_case, tool, words) => {
+    fs.symlinkSync(Buffer.from("caf\xe9.d", "latin1"), path.join(dir, "link"));
+    const result = real(tool, words, false);
+    expect(result.status).toBeGreaterThan(0);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain(SHOWN);
+    expect(fs.readFileSync(meant("x"), "utf-8")).toBe("meant\n");
+    decoyIsUntouched();
   }, 40_000);
 });

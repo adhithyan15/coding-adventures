@@ -47,7 +47,13 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, operands } from "./unix-parser.js";
+import {
+  Parser,
+  operands,
+  isLossy,
+  shownLossy,
+  workingDirectory,
+} from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
 
@@ -73,29 +79,45 @@ const SPEC_FILE = path.resolve(__dirname, "..", "realpath.json");
  * - `-s`: Don't resolve symlinks, just normalize with path.resolve.
  */
 function resolvePath(
-  filePath: string,
+  operand: string,
+  cwd: () => string,
   canonicalizeExisting: boolean,
   canonicalizeMissing: boolean,
   noSymlinks: boolean
 ): string {
+  // Made absolute here, on a working directory that has been checked: with a
+  // relative path `resolve` and `realpathSync` would use it unchecked (#24007).
+  const filePath = path.isAbsolute(operand)
+    ? operand
+    : path.resolve(workingDirectory(cwd), operand);
+  // A link may still lead to a name that is not UTF-8.
+  const faithful = (result: string): string => {
+    if (isLossy(result)) {
+      throw new Error(`unsupported file name (not UTF-8): '${shownLossy(result)}'`);
+    }
+    return result;
+  };
+
   if (noSymlinks) {
     // Just normalize the path without resolving symlinks.
-    return path.resolve(filePath);
+    return faithful(path.resolve(filePath));
   }
 
   if (canonicalizeMissing) {
     // Resolve as much as possible. For missing components, just normalize.
     // We try realpathSync first; if it fails, fall back to path.resolve.
+    let found: string;
     try {
-      return fs.realpathSync(filePath);
+      found = fs.realpathSync(filePath);
     } catch {
-      return path.resolve(filePath);
+      found = path.resolve(filePath);
     }
+    return faithful(found);
   }
 
   // Default and -e: all components must exist.
   // fs.realpathSync throws if any component is missing.
-  return fs.realpathSync(filePath);
+  return faithful(fs.realpathSync(filePath));
 }
 
 // ---------------------------------------------------------------------------
@@ -160,6 +182,7 @@ export function run(host: ToolHost): void {
     try {
       let resolved = resolvePath(
         file,
+        host.cwd,
         canonicalizeExisting,
         canonicalizeMissing,
         noSymlinks
@@ -169,6 +192,7 @@ export function run(host: ToolHost): void {
       if (relativeTo) {
         const resolvedRelTo = resolvePath(
           relativeTo,
+          host.cwd,
           canonicalizeExisting,
           canonicalizeMissing,
           noSymlinks
@@ -177,6 +201,7 @@ export function run(host: ToolHost): void {
       } else if (relativeBase) {
         const resolvedBase = resolvePath(
           relativeBase,
+          host.cwd,
           canonicalizeExisting,
           canonicalizeMissing,
           noSymlinks

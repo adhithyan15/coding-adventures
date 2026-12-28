@@ -65,7 +65,10 @@ export const UNIX_ARGV_LIMITS = Object.freeze({
 //
 // Every operand and string option is taken to be a name unless it is listed
 // below as text, so a new tool or option is covered without being remembered.
-// Words that `env` and `xargs` hand on to another program count as names.
+// Words that `env` and `xargs` hand on to another program count as names, and
+// so does `xargs -d`: standard input is decoded the same lossy way, so a raw
+// delimiter byte would split at every byte that was not UTF-8, naming files
+// nobody listed.
 //
 // A possible later enhancement is to recover the raw bytes and use them end to
 // end. Node offers no portable way to do that for arguments today.
@@ -82,9 +85,34 @@ export const TEXT_OPERANDS: Readonly<Record<string, readonly string[]>> = Object
   seq: Object.freeze(["separator", "format"]),
   sort: Object.freeze(["field_separator"]),
   tr: Object.freeze(["set1", "set2"]),
-  xargs: Object.freeze(["delimiter", "eof", "replace"]),
+  xargs: Object.freeze(["eof", "replace"]),
   yes: Object.freeze(["string"]),
 });
+
+/** Did decoding put U+FFFD in this name, so that it names something else? */
+export function isLossy(name: string): boolean {
+  return name.includes("\uFFFD");
+}
+
+/** A lossy name as a message shows it: controls and U+FFFD escaped. */
+export function shownLossy(name: string): string {
+  return reportName(name).replaceAll("\uFFFD", "\\u{FFFD}");
+}
+
+// The working directory is decoded the same way. A relative path handed to the
+// kernel is still resolved in the right directory, but a path *built* from
+// `cwd()` (which `path.resolve`, `path.relative` and `fs.realpathSync` all do
+// with a relative one) leads to the look-alike. So a tool that needs the
+// working directory as text asks for it here.
+
+/** The working directory from `cwd`, or an error if its name was not decoded. */
+export function workingDirectory(cwd: () => string): string {
+  const here = cwd();
+  if (isLossy(here)) {
+    throw new Error(`unsupported working directory (not UTF-8): '${shownLossy(here)}'`);
+  }
+  return here;
+}
 
 /** One message for each name among `result`'s values that holds U+FFFD. */
 function lossyNames(tool: string, result: ParseResult): string[] {
@@ -96,11 +124,8 @@ function lossyNames(tool: string, result: ParseResult): string[] {
   return Object.entries({ ...result.flags, ...result.arguments })
     .filter(([id]) => !text.has(id))
     .flatMap(([, value]) => [value].flat())
-    .filter((word): word is string => typeof word === "string" && word.includes("\uFFFD"))
-    .map((word) => {
-      const shown = reportName(word).replaceAll("\uFFFD", "\\u{FFFD}");
-      return `unsupported file name (not UTF-8): '${shown}'`;
-    });
+    .filter((word): word is string => typeof word === "string" && isLossy(word))
+    .map((word) => `unsupported file name (not UTF-8): '${shownLossy(word)}'`);
 }
 
 /** CLI Builder's `Parser` with the limits above, refusing lossy names. */

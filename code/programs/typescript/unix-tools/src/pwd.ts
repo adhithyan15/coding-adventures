@@ -58,7 +58,7 @@ import { fileURLToPath } from "node:url";
 // `file:` dependency in package.json resolves to the local cli-builder
 // package.
 
-import { Parser } from "./unix-parser.js";
+import { isLossy, Parser, shownLossy, workingDirectory } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
 
@@ -215,10 +215,21 @@ export function run(host: ToolHost): void {
 
   const flags = (result as { flags: Record<string, unknown> }).flags;
 
-  if (flags["physical"]) {
-    host.stdout.write(getPhysicalPwd() + "\n");
-  } else {
-    host.stdout.write(getLogicalPwd(host.env) + "\n");
+  // A directory whose name is not UTF-8 cannot be printed as it is, and what
+  // would be printed names some other directory. A script may well act on it,
+  // so refuse instead (#24007). The check comes first: `realpathSync(".")`
+  // itself builds its path on the decoded name.
+  try {
+    workingDirectory(host.cwd);
+    const found = flags["physical"] ? getPhysicalPwd() : getLogicalPwd(host.env);
+    // `$PWD` is decoded too, and may be spelt through such a name.
+    if (isLossy(found)) {
+      throw new Error(`unsupported file name (not UTF-8): '${shownLossy(found)}'`);
+    }
+    host.stdout.write(found + "\n");
+  } catch (err: unknown) {
+    host.stderr.write(`pwd: ${(err as Error).message}\n`);
+    host.exitCode = 1;
   }
 }
 
