@@ -19,13 +19,15 @@ class ReadContext:
 
     def __exit__(self, *_):
         self.owner.closed += 1
+        self.owner.events.append("reader")
         return self.owner.suppress
 
 
 class Reader:
-    def __init__(self, granted, *, suppress=False):
+    def __init__(self, granted, *, suppress=False, events=None):
         self.granted, self.suppress = granted, suppress
         self.requests, self.closed = [], 0
+        self.events = events if events is not None else []
 
     def open(self, descriptor):
         self.requests.append(descriptor)
@@ -41,6 +43,8 @@ class Stage:
         return self
 
     def write(self, name, chunk):
+        if self.owner.fail_write:
+            raise OSError("staging write interrupted")
         self.parts[name] = self.parts.get(name, b"") + chunk
 
     def commit(self):
@@ -58,15 +62,20 @@ class Stage:
 
     def __exit__(self, *_):
         self.owner.closed += 1
+        self.owner.events.append("staging")
         if not self.published:
             self.owner.incomplete.append(self.parts)
         return self.owner.suppress
 
 
 class Publisher:
-    def __init__(self, *, conflict=False, false_receipt=False, suppress=False):
+    def __init__(
+        self, *, conflict=False, false_receipt=False, suppress=False, fail_write=False, events=None
+    ):
         self.head, self.used = None, False
         self.conflict, self.false_receipt, self.suppress = conflict, false_receipt, suppress
+        self.fail_write = fail_write
+        self.events = events if events is not None else []
         self.commit_calls, self.closed, self.incomplete = 0, 0, []
 
     def stage(self, artifact, expected):
@@ -184,6 +193,21 @@ class TransportTests(unittest.TestCase):
             self.assertEqual(publisher.commit_calls, 1)
             self.assertEqual(publisher.closed, 1)
             self.assertIsNone(publisher.head)
+
+    def test_consumer_write_failure_closes_suspended_reader_before_staging(self):
+        p = part("weights", b"abc")
+        events = []
+        reader, publisher = (
+            Reader({p: [b"a", b"bc"]}, events=events),
+            Publisher(fail_write=True, events=events),
+        )
+        with self.assertRaises(OSError):
+            transfer(Artifact((p,)), reader, publisher, expected_version=None)
+        self.assertEqual(reader.closed, 1)
+        self.assertEqual(publisher.closed, 1)
+        self.assertEqual(publisher.commit_calls, 0)
+        self.assertIsNone(publisher.head)
+        self.assertEqual(events, ["reader", "staging"])
 
 
 if __name__ == "__main__":

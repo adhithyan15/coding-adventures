@@ -7,6 +7,7 @@ Provider scope, authenticity and atomicity are separate adapter obligations.
 
 import re
 from collections.abc import Iterator
+from contextlib import closing
 from dataclasses import dataclass
 from hashlib import sha256
 from typing import ContextManager, Protocol
@@ -111,7 +112,8 @@ def _chunks(part, reader):
 
 def fetch(part: Part, reader: Reader) -> bytes:
     """Materialize one bounded part; no byte is returned before complete verification."""
-    return b"".join(_chunks(part, reader))
+    with closing(_chunks(part, reader)) as chunks:
+        return b"".join(chunks)
 
 
 def transfer(
@@ -134,8 +136,9 @@ def transfer(
     result = None
     with publisher.stage(artifact, expected_version) as writer:
         for part in artifact.parts:
-            for chunk in _chunks(part, reader):
-                writer.write(part.name, chunk)
+            with closing(_chunks(part, reader)) as chunks:
+                for chunk in chunks:
+                    writer.write(part.name, chunk)
         result = writer.commit()
     if type(result) is not Snapshot or result.artifact != artifact:
         raise ValueError("incomplete transfer or publication receipt differs")
