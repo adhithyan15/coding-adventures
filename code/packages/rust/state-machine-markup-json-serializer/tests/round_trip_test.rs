@@ -260,3 +260,56 @@ fn an_event_that_contradicts_its_matcher_is_refused_on_re_import() {
 
     assert!(from_states_json(&to_states_json(&definition)).is_err());
 }
+
+/// An NFA where `a` is reached only by consuming the event named "epsilon",
+/// and `b` only by an epsilon move.
+fn epsilon_both_ways() -> StateMachineDefinition {
+    let mut definition = StateMachineDefinition::new("epsilons", MachineKind::Nfa);
+    definition.initial = Some("s".to_string());
+    definition.alphabet = vec!["epsilon".to_string(), "x".to_string()];
+    definition.states = ["s", "a", "b", "done"]
+        .iter()
+        .map(|id| StateDefinition {
+            initial: *id == "s",
+            accepting: *id == "done",
+            ..StateDefinition::new(*id)
+        })
+        .collect();
+    let edge = |from: &str, on: Option<&str>, to: &str| {
+        TransitionDefinition::new(from, on.map(str::to_string), vec![to.to_string()])
+    };
+    definition.transitions = vec![
+        edge("a", Some("x"), "done"),
+        edge("b", Some("epsilon"), "done"),
+        edge("s", None, "b"),
+        edge("s", Some("epsilon"), "a"),
+    ];
+    definition
+}
+
+#[test]
+fn a_round_trip_keeps_epsilon_moves_and_the_event_named_epsilon_apart() {
+    let original = epsilon_both_ways();
+    let parsed = round_trip(&original);
+
+    let events = |definition: &StateMachineDefinition| {
+        let mut edges: Vec<_> = definition
+            .transitions
+            .iter()
+            .map(|t| (t.from.clone(), t.on.clone(), t.to.clone()))
+            .collect();
+        edges.sort();
+        edges
+    };
+    assert_eq!(events(&parsed), events(&original));
+
+    let nfa = state_machine::NFA::from_definition(&parsed).unwrap();
+    // Through the epsilon move to `b`, then the literal event.
+    assert!(nfa.accepts(&["epsilon"]));
+    // Through the literal event to `a`, then `x`.
+    assert!(nfa.accepts(&["epsilon", "x"]));
+    // Had the literal edge become an epsilon move, this would be accepted.
+    assert!(!nfa.accepts(&["x"]));
+    // And the literal event is not free.
+    assert!(!nfa.accepts(&[]));
+}

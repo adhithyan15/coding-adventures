@@ -390,6 +390,8 @@ to = "q2"
 
 #[test]
 fn deserializer_rejects_dfa_epsilon_transitions() {
+    // The old spelling is refused with its own message; the new one reaches
+    // the DFA rule.
     let source = r#"
 format = "state-machine/v1"
 name = "epsilon-dfa"
@@ -403,7 +405,7 @@ initial = true
 
 [[transitions]]
 from = "q0"
-on = "epsilon"
+epsilon = true
 to = "q0"
 "#;
 
@@ -1058,10 +1060,12 @@ fn inline_tables_are_read_up_to_the_nesting_limit_and_no_further() {
             "{levels} levels: {result:?}"
         );
     }
+    let error = from_states_toml(&document(65)).unwrap_err();
     assert_eq!(
-        from_states_toml(&document(65)).unwrap_err(),
+        error,
         StateMachineMarkupError::NestingTooDeep { depth: 65, max: 64 }
     );
+    assert!(error.to_string().contains("64 level limit"));
 }
 
 #[test]
@@ -1085,4 +1089,86 @@ fn very_deep_nesting_is_an_error_on_a_small_stack_not_an_abort() {
         result.unwrap_err(),
         StateMachineMarkupError::NestingTooDeep { depth: 65, max: 64 }
     );
+}
+
+/// A one-state machine of `kind` over `alphabet`, with one self-loop.
+fn self_loop(kind: &str, alphabet: &str, edge: &str) -> String {
+    let stack = if kind == "pda" {
+        "stack_alphabet = [\"$\"]\ninitial_stack = \"$\"\n"
+    } else {
+        ""
+    };
+    let effects = if kind == "pda" {
+        "stack_pop = \"$\"\nstack_push = [\"$\"]\n"
+    } else {
+        ""
+    };
+    format!(
+        "format = \"state-machine/v1\"\nname = \"loop\"\nkind = \"{kind}\"\n\
+         initial = \"q0\"\nalphabet = [{alphabet}]\n{stack}\n\
+         [[states]]\nid = \"q0\"\ninitial = true\n\n\
+         [[transitions]]\nfrom = \"q0\"\n{edge}\nto = \"q0\"\n{effects}"
+    )
+}
+
+#[test]
+fn epsilon_moves_and_the_event_named_epsilon_are_different_things() {
+    for kind in ["nfa", "pda"] {
+        let on = |alphabet, edge| {
+            from_states_toml(&self_loop(kind, alphabet, edge))
+                .map(|definition| definition.transitions[0].on.clone())
+        };
+        assert_eq!(on("\"a\"", "epsilon = true"), Ok(None));
+        // As in JSON, leaving `on` out is also an epsilon move.
+        assert_eq!(on("\"a\"", ""), Ok(None));
+        assert_eq!(
+            on("\"epsilon\"", "on = \"epsilon\""),
+            Ok(Some("epsilon".to_string()))
+        );
+        assert_eq!(on("\"epsilon\"", "epsilon = true"), Ok(None));
+    }
+}
+
+#[test]
+fn the_old_epsilon_spelling_is_refused_with_the_new_one_named() {
+    for kind in ["dfa", "nfa", "pda", "transducer"] {
+        let source = self_loop(
+            if kind == "transducer" { "nfa" } else { kind },
+            "\"a\"",
+            "on = \"epsilon\"",
+        )
+        .replace("kind = \"nfa\"", &format!("kind = \"{kind}\""));
+        let error = from_states_toml(&source).unwrap_err();
+        assert_eq!(
+            error,
+            StateMachineMarkupError::LegacyEpsilonSpelling {
+                from: "q0".to_string()
+            }
+        );
+        assert!(error.to_string().contains("write `epsilon = true`"));
+    }
+}
+
+#[test]
+fn the_epsilon_field_must_be_true_and_stand_alone() {
+    let error = |edge| from_states_toml(&self_loop("nfa", "\"a\"", edge)).unwrap_err();
+    for edge in [
+        "epsilon = true\non = \"a\"",
+        "epsilon = true\nmatcher = { literal = \"a\" }",
+    ] {
+        let conflict = error(edge);
+        assert_eq!(
+            conflict,
+            StateMachineMarkupError::ConflictingEpsilon {
+                from: "q0".to_string()
+            }
+        );
+        assert!(conflict.to_string().contains("epsilon = true"));
+    }
+    for edge in ["epsilon = false", "epsilon = \"true\""] {
+        assert!(matches!(
+            error(edge),
+            StateMachineMarkupError::InvalidField { field, .. } if field == "epsilon"
+        ));
+    }
 }

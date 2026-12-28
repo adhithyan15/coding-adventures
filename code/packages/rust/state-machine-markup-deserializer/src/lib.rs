@@ -146,6 +146,11 @@ pub enum StateMachineMarkupError {
     MissingStackPop { from: String, on: String },
     /// Transducer transitions must use an explicit matcher event.
     MissingTransducerMatcher { from: String },
+    /// One transition declared `epsilon = true` and also `on` or `matcher`.
+    ConflictingEpsilon { from: String },
+    /// A transition has `on = "epsilon"`, the old spelling of an epsilon move,
+    /// and the alphabet declares no event of that name.
+    LegacyEpsilonSpelling { from: String },
     /// One transition declared both `on` and `matcher`.
     ConflictingTransitionMatchers { from: String },
     /// Transducer transitions must have exactly one target.
@@ -303,6 +308,17 @@ impl fmt::Display for StateMachineMarkupError {
                 f,
                 "transducer transition from `{from}` must use `{END_INPUT}` for EOF, not null"
             ),
+            Self::ConflictingEpsilon { from } => write!(
+                f,
+                "transition from `{from}` declares `epsilon = true`, so it must not also \
+                 declare `on` or `matcher`"
+            ),
+            Self::LegacyEpsilonSpelling { from } => write!(
+                f,
+                "transition from `{from}` has `on = \"epsilon\"`, which names the event \
+                 `epsilon`, and the alphabet has no such event: write `epsilon = true` for \
+                 an epsilon move, or add \"epsilon\" to the alphabet if it is a real event"
+            ),
             Self::ConflictingTransitionMatchers { from } => write!(
                 f,
                 "transition from `{from}` must not declare both `on` and `matcher`"
@@ -332,8 +348,30 @@ type Result<T> = std::result::Result<T, StateMachineMarkupError>;
 pub fn from_states_toml(source: &str) -> Result<StateMachineDefinition> {
     let raw = parse_document(source)?;
     let definition = raw.into_definition()?;
+    reject_legacy_epsilon_spelling(&definition)?;
     validate_definition(&definition)?;
     Ok(definition)
+}
+
+/// `on = "epsilon"` once meant an epsilon move. It is now the event named
+/// `epsilon`, as in JSON. Without that event in the alphabet, the document was
+/// written for the old meaning, so say what to write instead.
+///
+/// This belongs to the TOML reader only: JSON never used the old spelling.
+fn reject_legacy_epsilon_spelling(definition: &StateMachineDefinition) -> Result<()> {
+    if definition.alphabet.iter().any(|symbol| symbol == "epsilon") {
+        return Ok(());
+    }
+    match definition
+        .transitions
+        .iter()
+        .find(|transition| transition.on.as_deref() == Some("epsilon"))
+    {
+        Some(transition) => Err(StateMachineMarkupError::LegacyEpsilonSpelling {
+            from: transition.from.clone(),
+        }),
+        None => Ok(()),
+    }
 }
 
 /// Validate a typed definition using the phase 1 DFA, NFA, PDA, and transducer rules.
@@ -1055,8 +1093,24 @@ impl RawDocument {
         for (index, transition) in self.transitions.iter().enumerate() {
             let table = format!("transitions[{index}]");
             let matcher = optional_matcher(transition, "matcher", &table)?;
-            let on = optional_string(transition, "on", &table)?
-                .and_then(|event| (event != "epsilon").then_some(event));
+            // `on` is always an event name. An epsilon move has no event: it
+            // says `epsilon = true`, or (like JSON) leaves `on` out.
+            let on = optional_string(transition, "on", &table)?;
+            match optional_bool(transition, "epsilon", &table)? {
+                Some(false) => {
+                    return Err(StateMachineMarkupError::InvalidField {
+                        table,
+                        field: "epsilon".to_string(),
+                        expected: "true when present".to_string(),
+                    })
+                }
+                Some(true) if on.is_some() || matcher.is_some() => {
+                    return Err(StateMachineMarkupError::ConflictingEpsilon {
+                        from: required_string(transition, "from", &table)?,
+                    })
+                }
+                _ => {}
+            }
             let to = match transition.get("to") {
                 Some(Value::String(target)) => vec![target.clone()],
                 Some(Value::Array(targets)) => targets.clone(),
@@ -1319,6 +1373,7 @@ fn field_allowed(section: Section, field: &str) -> bool {
                 field,
                 "from"
                     | "on"
+                    | "epsilon"
                     | "matcher"
                     | "to"
                     | "guard"

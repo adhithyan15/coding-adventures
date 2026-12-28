@@ -80,3 +80,12 @@ independently.
 ```bash
 bash BUILD
 ```
+
+## Epsilon moves and limits
+
+`on` is always an event name. Write an epsilon move as `epsilon = true` (or
+leave `on` out, as JSON allows). `on = "epsilon"` is the event named
+`epsilon`; if the alphabet does not declare it, the reader returns
+`LegacyEpsilonSpelling`, since that was once how an epsilon move was written.
+
+Inline tables may nest 64 deep, the same limit as the JSON reader.

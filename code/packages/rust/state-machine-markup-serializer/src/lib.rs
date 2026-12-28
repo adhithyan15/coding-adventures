@@ -166,10 +166,12 @@ pub fn to_states_toml(definition: &StateMachineDefinition) -> String {
         lines.push("[[transitions]]".to_string());
         lines.push(format!("from = {}", toml_string(&transition.from)));
         if !event_is_redundant(&definition.kind, &transition) {
-            lines.push(format!(
-                "on = {}",
-                toml_string(transition.on.as_deref().unwrap_or("epsilon"))
-            ));
+            // An epsilon move gets its own field, so that the event named
+            // "epsilon" keeps `on = "epsilon"` and the two never merge.
+            lines.push(match &transition.on {
+                Some(event) => format!("on = {}", toml_string(event)),
+                None => "epsilon = true".to_string(),
+            });
         }
         if let Some(matcher) = &transition.matcher {
             lines.push(format!("matcher = {}", toml_matcher(matcher)));

@@ -120,7 +120,7 @@ to = "q2"
 
 [[transitions]]
 from = "q2"
-on = "epsilon"
+epsilon = true
 to = "q0"
 "#
     );
@@ -181,7 +181,7 @@ initial = true
 
 [[transitions]]
 from = "scan"
-on = "epsilon"
+epsilon = true
 to = "accept"
 stack_pop = "$"
 stack_push = ["$"]

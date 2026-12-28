@@ -63,3 +63,8 @@ not change what the machine accepts.
   `range` or `one_of` edge `$any`; the label alone would widen it.
 - Transducer transitions keep definition order, because the first one that fires
   wins. The other machine kinds are sorted for canonical output.
+
+## Epsilon moves
+
+An epsilon move is written as `epsilon = true`. An event named `epsilon` is
+written as `on = "epsilon"`, so a round trip keeps the two apart.

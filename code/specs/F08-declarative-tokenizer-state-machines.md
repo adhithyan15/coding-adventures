@@ -718,6 +718,12 @@ The serializers write every field the deserializers read. A transition with a
 `matcher` is written with the `matcher` and without the `on` label that
 `to_definition` derives from it (`$any` for `range` and `one_of`), because a
 document carries one or the other and the label alone would widen the edge.
+
+`on` is always an event name, in TOML as in JSON. The TOML writer marks a
+transition with neither event nor matcher as `epsilon = true` (F07, "Epsilon
+Moves"), so `on = "epsilon"` means the event of that name. A transducer has no
+epsilon moves and rejects such a transition.
+
 - Generated Rust source for a guarded transducer takes the evaluator as a
   parameter of its constructor function.
 

@@ -274,9 +274,28 @@ to = "q3"
 
 [[transitions]]
 from = "q3"
-on = "epsilon"
+epsilon = true
 to = "q0"
 ```
+
+### Epsilon Moves
+
+An epsilon move consumes no input. It is never spelled as an event name, so a
+real event called `"epsilon"` stays distinct from the typed in-memory `None`.
+
+| meaning              | TOML                 | JSON                        |
+|----------------------|----------------------|-----------------------------|
+| epsilon move         | `epsilon = true`     | `"on": null`                |
+| event named epsilon  | `on = "epsilon"`     | `"on": "epsilon"`           |
+
+In both formats a transition with no `on` and no `matcher` is also an epsilon
+move; serializers write the explicit form. `epsilon`, when present, must be
+`true` and excludes `on` and `matcher`.
+
+Earlier `state-machine/v1` TOML wrote an epsilon move as `on = "epsilon"`. A
+reader must not guess: when the alphabet has no `"epsilon"` symbol, it rejects
+that spelling and names `epsilon = true`. When the alphabet declares
+`"epsilon"`, `on = "epsilon"` is that event.
 
 ### PDA Example
 
@@ -322,7 +341,7 @@ stack_push = []
 
 [[transitions]]
 from = "scan"
-on = "epsilon"
+epsilon = true
 to = "accept"
 stack_pop = "$"
 stack_push = ["$"]
@@ -391,10 +410,9 @@ objects as the TOML surface:
 JSON transition `to` follows the same compact rule as TOML: single-target DFA
 and PDA transitions write a string, while multi-target NFA transitions write a
 string array. Epsilon transitions are written as `"on": null` at the JSON file
-boundary. That differs from TOML's `"epsilon"` spelling on purpose: JSON can
-represent absence directly, so a real event named `"epsilon"` remains distinct
-from the typed in-memory `None` used for epsilon. Import boundaries must
-continue rejecting empty-string event aliases.
+boundary, and as `epsilon = true` in TOML, which has no null. See
+[Epsilon Moves](#epsilon-moves). Import boundaries must continue rejecting
+empty-string event aliases.
 
 The first JSON serializer profile covers the same phase 1 DFA, NFA, and PDA
 fields as the TOML serializer:
