@@ -560,7 +560,9 @@ memo-eligibility walk. Existing memo state and enabled rules retain their
 eligibility/reset behavior. Workspace admission, fallible VM reservations,
 metering, result admission and executor reports follow their existing paths.
 The owned state and forced-probe controls test this narrow setup change; they
-do not establish a timing improvement.
+do not establish a timing improvement. The
+[functional qualification](DISABLED-MEMO-QUALIFICATION.md) records the full
+checks and their limits.
 
 The [memo bookkeeping profile](performance/memo-staging-20261227.md) records
 focused repeated measurements, broader diagnostics and accounting comparisons.
