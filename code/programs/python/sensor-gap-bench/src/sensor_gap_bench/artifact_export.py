@@ -45,4 +45,34 @@ def bind_build_authorizer(
     permission: Callable[[ArtifactExportMetadata, ArtifactDevelopmentExample], bool],
 ) -> Callable[[ArtifactExportMetadata, ArtifactDevelopmentExample], bool]:
     """Bind caller-supplied build pins to one explicit permission policy."""
-    raise NotImplementedError
+    if not _valid_build_digest(expected_source_sha256) or not _valid_build_digest(
+        expected_wheel_sha256
+    ):
+        raise ValueError("expected build identities must be lowercase SHA-256")
+    if not callable(permission):
+        raise TypeError("build permission must be callable")
+
+    def authorize(
+        metadata: ArtifactExportMetadata,
+        development_example: ArtifactDevelopmentExample,
+    ) -> bool:
+        if (
+            type(metadata) is not ArtifactExportMetadata
+            or not _valid_build_digest(metadata.source_sha256)
+            or not _valid_build_digest(metadata.wheel_sha256)
+            or metadata.source_sha256 != expected_source_sha256
+            or metadata.wheel_sha256 != expected_wheel_sha256
+        ):
+            return False
+        return permission(metadata, development_example) is True
+
+    return authorize
+
+
+def _valid_build_digest(value: object) -> bool:
+    """Accept only the exact lowercase wire spelling of a SHA-256 digest."""
+    return (
+        type(value) is str
+        and len(value) == 64
+        and all(character in "0123456789abcdef" for character in value)
+    )

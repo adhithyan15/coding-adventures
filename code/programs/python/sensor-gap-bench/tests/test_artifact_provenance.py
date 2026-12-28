@@ -47,8 +47,7 @@ def _example() -> ArtifactDevelopmentExample:
     series_id = "owned-synthetic-pinned-authorizer"
     anchor = SensorRow(series_id, 47, (20.0,) * 9, (40.0,) * 9)
     features = tuple(
-        ModelFeatures((20.0,) * 7 + (40.0,) * 7, 20.0, elapsed)
-        for elapsed in (1, 2, 3)
+        ModelFeatures((20.0,) * 7 + (40.0,) * 7, 20.0, elapsed) for elapsed in (1, 2, 3)
     )
     return ArtifactDevelopmentExample(series_id, 48, anchor, features)
 
@@ -59,6 +58,14 @@ def _bind(permission):
         expected_wheel_sha256=_WHEEL_PIN,
         permission=permission,
     )
+
+
+def _record_permission(calls):
+    def permission(metadata, example):
+        calls.append((metadata, example))
+        return True
+
+    return permission
 
 
 def test_matching_build_pins_call_permission_with_exact_values_once():
@@ -84,7 +91,7 @@ def test_matching_build_pins_call_permission_with_exact_values_once():
 )
 def test_claim_mismatch_denies_before_permission(metadata):
     calls = []
-    authorize = _bind(lambda received, example: calls.append((received, example)) or True)
+    authorize = _bind(_record_permission(calls))
     assert authorize(metadata, _example()) is False
     assert calls == []
 
@@ -99,7 +106,7 @@ def test_claim_mismatch_denies_before_permission(metadata):
 )
 def test_malformed_claim_denies_before_permission(metadata):
     calls = []
-    authorize = _bind(lambda received, example: calls.append((received, example)) or True)
+    authorize = _bind(_record_permission(calls))
     assert authorize(metadata, _example()) is False
     assert calls == []
 

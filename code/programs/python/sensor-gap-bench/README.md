@@ -40,6 +40,12 @@ The binding has no default authorization or storage, and benchmark-only
 results produce no output. It does not wire the UCI command or claim a
 production provenance authorization.
 
+`bind_build_authorizer` can wrap the required permission callback with
+independently supplied lowercase source and wheel SHA-256 pins. It compares
+those pins with the exact metadata claims before consulting permission. This
+wrapper does not derive or attest the pins; callers remain responsible for
+their trust and for the permission policy.
+
 The UCI comparison covers one building with artificial masks and is
 exploratory. Host timing and memory are unmeasured. See the [command
 specification](../../../specs/NN-sensor-gap-bench.md) for boundary details.
