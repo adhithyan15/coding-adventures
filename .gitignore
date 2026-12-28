@@ -176,6 +176,7 @@ build_output.txt
 /code/programs/python/scalar-affine-vm-experiment/CHANGELOG.md
 /code/packages/rust/lang-aot/CHANGELOG.md
 /code/packages/rust/aarch64-backend/CHANGELOG.md
+/code/packages/rust/board-vm-client/CHANGELOG.md
 /code/packages/rust/gc-core-capi/CHANGELOG.md
 /code/packages/rust/gc-core/CHANGELOG.md
 /code/packages/rust/x86-64-gatelevel/CHANGELOG.md

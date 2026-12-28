@@ -8,6 +8,30 @@ Publish a versioned profile for the exact board and hardware revision. The port 
 
 Reuse the target registry, live capabilities, and `BoardHal` operation contracts. Generate idiomatic SDK types and diagnostics from the same versioned map. Pin types describe valid operations. A resource plan also checks combinations, such as whether SDA and SCL can share the chosen I²C controller, whether a pin is already occupied, and whether a peripheral requires a capability the deployed firmware lacks. Pass the resolved plan to the runtime for validation at its own boundary.
 
+## Resolve live operations before binding
+
+Use the existing [HELLO and CAPS query](BVM01-board-vm-protocol.md). The raw
+report keeps descriptor order, duplicates, and complete flags. A driver
+requiring a bytecode call by numeric ID and exact version uses a separate
+lookup over the returned descriptor. An absent ID, multiple rows for that ID,
+a row without the bytecode-callable flag, or a version mismatch yields a
+distinct refusal. Duplicates are refused for the ID the driver requests.
+Unknown entries, display names, and unrecognized flag bits do not influence
+that lookup. A discovery refusal occurs before the driver uploads bytecode.
+
+The descriptor is a snapshot of advertised operations. Refresh discovery when
+the connection or firmware changes. Resource bindings, grants and device-side
+admission have their own checks. A new board supplies its own descriptor and
+profile. Portable driver selection depends on operation IDs and versions and
+does not contain a list of board identities.
+
+The host qualification lane supplies complete HELLO and CAPS frames through
+an injected transport. Independent fixtures exercise two board identities
+with different inventories, duplicate requested IDs, missing and wrong-kind
+operations, an incompatible version, and a failed transport exchange. Review
+the request transcript for unintended upload or retry effects. Keep physical
+USB, BLE and GPIO observations in the hardware qualification lane.
+
 ## Compose peripherals through shared drivers
 
 Start with I²C OLED text, I²C environmental sensors, and PWM servos. A driver owns device initialization, addressing, rendering, timing and protocol quirks. It declares required capabilities, configuration, resource bounds and recovery behavior. The board port supplies bus and pin primitives. Driver fixtures run against injectable fake buses and the same public driver API as on hardware.
