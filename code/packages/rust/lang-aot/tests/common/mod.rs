@@ -5,6 +5,7 @@
 //! by any integration test without emitting a spurious empty test binary.
 
 pub mod sm03a;
+pub mod sm30;
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};

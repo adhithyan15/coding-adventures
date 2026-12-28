@@ -64,9 +64,16 @@ struct Alloc {
     pointers: BTreeMap<u64, u64>,
 }
 
-/// Why an allocation was refused.
+/// Why an allocation was refused. The difference matters to one caller: only a
+/// heap request that the ceiling refused is a full heap (SM30).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct OutOfMemory;
+pub enum OutOfMemory {
+    /// The memory ceiling has no room for the charge.
+    OverBudget,
+    /// The size or address cannot be represented, or the host has no bytes:
+    /// no ceiling, however large, would have helped.
+    Unavailable,
+}
 
 #[derive(Debug)]
 pub struct Memory {
@@ -83,9 +90,10 @@ impl Memory {
 
     /// Charge memory that is not an allocation (a frame's registers).
     pub fn charge(&mut self, bytes: u64) -> Result<(), OutOfMemory> {
-        let total = self.used.checked_add(bytes).ok_or(OutOfMemory)?;
+        // A sum past `u64::MAX` is past every ceiling too.
+        let total = self.used.checked_add(bytes).ok_or(OutOfMemory::OverBudget)?;
         if total > self.limit {
-            return Err(OutOfMemory);
+            return Err(OutOfMemory::OverBudget);
         }
         self.used = total;
         Ok(())
@@ -108,20 +116,20 @@ impl Memory {
         constant: bool,
     ) -> Result<u64, OutOfMemory> {
         // A data byte and a mark byte each, plus the record.
-        let cost = len.checked_mul(2).and_then(|n| n.checked_add(RECORD)).ok_or(OutOfMemory)?;
+        let cost = len.checked_mul(2).and_then(|n| n.checked_add(RECORD)).ok_or(OutOfMemory::Unavailable)?;
         let align = align.max(1);
         // The first odd multiple of `align` not yet handed out.
-        let mut base = self.next.checked_next_multiple_of(align).ok_or(OutOfMemory)?;
+        let mut base = self.next.checked_next_multiple_of(align).ok_or(OutOfMemory::Unavailable)?;
         if (base / align).is_multiple_of(2) {
-            base = base.checked_add(align).ok_or(OutOfMemory)?;
+            base = base.checked_add(align).ok_or(OutOfMemory::Unavailable)?;
         }
-        let next = base.checked_add(len).and_then(|end| end.checked_add(GAP)).ok_or(OutOfMemory)?;
+        let next = base.checked_add(len).and_then(|end| end.checked_add(GAP)).ok_or(OutOfMemory::Unavailable)?;
         self.charge(cost)?;
         let fill = if zeroed { WRITTEN } else { mark_of(Poison::Uninitialised) };
         // The host may still not have the bytes. Then nothing was allocated,
         // so the charge goes back.
         let buffers = usize::try_from(len)
-            .map_err(|_| OutOfMemory)
+            .map_err(|_| OutOfMemory::Unavailable)
             .and_then(|size| Ok((filled(size, 0)?, filled(size, fill)?)));
         let (mut data, mark) = match buffers {
             Ok(buffers) => buffers,
@@ -259,10 +267,10 @@ impl Memory {
     }
 }
 
-/// `size` copies of `byte`, or `OutOfMemory` when the host has no room.
+/// `size` copies of `byte`, or `OutOfMemory::Unavailable` when the host has no room.
 fn filled(size: usize, byte: u8) -> Result<Vec<u8>, OutOfMemory> {
     let mut v = Vec::new();
-    v.try_reserve_exact(size).map_err(|_| OutOfMemory)?;
+    v.try_reserve_exact(size).map_err(|_| OutOfMemory::Unavailable)?;
     v.resize(size, byte);
     Ok(v)
 }
@@ -276,8 +284,18 @@ mod tests {
     #[test]
     fn a_failed_allocation_is_refunded() {
         let mut memory = Memory::new(u64::MAX);
-        assert_eq!(memory.alloc(1 << 62, 8, &[], true, false), Err(OutOfMemory));
+        assert_eq!(memory.alloc(1 << 62, 8, &[], true, false), Err(OutOfMemory::Unavailable));
         assert_eq!(memory.used, 0);
         assert!(memory.alloc(8, 8, &[], true, false).is_ok());
+    }
+
+    /// The two refusals are told apart: the ceiling's, and everything else's.
+    #[test]
+    fn a_refusal_says_why() {
+        let mut memory = Memory::new(1024);
+        assert_eq!(memory.alloc(4096, 8, &[], true, false), Err(OutOfMemory::OverBudget));
+        assert_eq!(memory.charge(u64::MAX), Err(OutOfMemory::OverBudget));
+        assert_eq!(memory.alloc(u64::MAX, 8, &[], true, false), Err(OutOfMemory::Unavailable));
+        assert_eq!(memory.used, 0);
     }
 }

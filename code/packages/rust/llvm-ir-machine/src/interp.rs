@@ -44,6 +44,8 @@ pub(crate) enum Stop {
     Trap,
     Steps,
     Memory,
+    /// The ceiling refused an allocator-shim request (SM30).
+    Heap,
     Frames,
     Unmodelled(String),
     Io(String),
@@ -192,6 +194,7 @@ impl From<Stop> for Outcome {
             Stop::Trap => Outcome::Trapped,
             Stop::Steps => Outcome::Limit(crate::Limit::Steps),
             Stop::Memory => Outcome::Limit(crate::Limit::Memory),
+            Stop::Heap => Outcome::Limit(crate::Limit::Heap),
             Stop::Frames => Outcome::Limit(crate::Limit::Frames),
             Stop::Unmodelled(w) => Outcome::Unmodelled(w),
             Stop::Io(e) => Outcome::HostError(e),
@@ -631,12 +634,19 @@ impl Machine<'_, '_> {
     }
 
     /// A zeroed heap block, or 0 for `n <= 0` (the C allocators' contract).
+    ///
+    /// The one place a full heap is told from any other memory ending: the
+    /// ceiling refusing *this* request is [`Stop::Heap`]. A size no ceiling
+    /// could satisfy is [`Stop::Memory`] like every other charge.
     fn heap(&mut self, n: i64) -> Result<u64, Stop> {
         if n <= 0 {
             return Ok(0);
         }
         self.tick(n as u64 / 64)?;
-        self.memory.alloc(n as u64, HEAP_ALIGN, &[], true, false).map_err(|_| Stop::Memory)
+        self.memory.alloc(n as u64, HEAP_ALIGN, &[], true, false).map_err(|why| match why {
+            OutOfMemory::OverBudget => Stop::Heap,
+            OutOfMemory::Unavailable => Stop::Memory,
+        })
     }
 
     /// A fresh `[i64 len][bytes]` string block.

@@ -40,7 +40,9 @@ pub fn triple_is_compatible(dumpmachine: &str) -> bool {
 pub fn compatible_clang() -> bool {
     static ANSWER: OnceLock<bool> = OnceLock::new();
     *ANSWER.get_or_init(|| {
-        cfg!(target_os = "linux")
+        // `clang` may default to a target this host cannot execute, so both
+        // the system and the architecture of the host are asked too.
+        cfg!(all(target_os = "linux", target_arch = "x86_64"))
             && Command::new("clang")
                 .arg("-dumpmachine")
                 .output()
