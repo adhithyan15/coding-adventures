@@ -1,0 +1,40 @@
+"""Data encoding and topological order controls, without invoking a VM."""
+
+import unittest
+
+from emit_harness import flatten, render, rust_string
+
+
+class EncodingTests(unittest.TestCase):
+    def test_rust_strings_escape_control_data_without_json_surrogates(self):
+        self.assertEqual(
+            rust_string('"\\\0\r\n\té🙂'), '"\\"\\\\\\u{0}\\u{d}\\u{a}\\u{9}é🙂"'
+        )
+
+    def test_flatten_keeps_order_and_distinct_literal_identity(self):
+        nodes = []
+        root = flatten({"sequence": [{"literal": "a"}, {"literal": "a"}]}, nodes)
+        self.assertEqual(root, 2)
+        self.assertEqual(
+            nodes,
+            [
+                'NodeSpec::Literal("a")',
+                'NodeSpec::Literal("a")',
+                "NodeSpec::Sequence(&[0,1])",
+            ],
+        )
+
+    def test_exact_frozen_matrix_is_baked_with_its_fixture_identity(self):
+        source = render()
+        self.assertIn(
+            '"61777a9647d348e930abb8ded644589912033661b7c8c4f097bb367d6b296882"', source
+        )
+        self.assertEqual(source.count("\nSpec { id:"), 72)
+        self.assertEqual(source.count("TextSpec { id:"), 432)
+        self.assertNotIn("GENERATED_SPECS", source)
+        self.assertNotIn("FIXTURE_SHA256", source)
+        self.assertIn("NodeSpec::Class(&[(48,57)])", source)
+
+
+if __name__ == "__main__":
+    unittest.main()

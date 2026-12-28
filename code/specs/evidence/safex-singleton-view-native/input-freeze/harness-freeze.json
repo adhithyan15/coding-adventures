@@ -1,0 +1,37 @@
+{
+  "spec_commit": "205c9704a43b7ef0a8fb89be254f077753791275",
+  "fixture_sha256": "61777a9647d348e930abb8ded644589912033661b7c8c4f097bb367d6b296882",
+  "members": {
+    "emit_harness.py": {
+      "sha256": "e00e36e131fbb2e98f75a5b34954165b952614880deeef7786ceb99b199ebeae",
+      "bytes": 3062
+    },
+    "test_emit_harness.py": {
+      "sha256": "971f46498015c591142fc6c62524c2e49f2201558234e4e654571dc974c4ed6e",
+      "bytes": 1368
+    },
+    "benchmark-template.rs": {
+      "sha256": "fbbf351e13afc7ccdd475ca511a33bf4150a48dc059d0dc0a87beee1b5ee2935",
+      "bytes": 11213
+    },
+    "benchmark.rs": {
+      "sha256": "68d970c876163abb30ed1f6a2a5685e4596de398a70bfc60c4f15911f32bdc67",
+      "bytes": 211154
+    },
+    "model-and-encoding-tests-final.log": {
+      "sha256": "bf0225f9c0684aefeb48af84b83d1f07707cd6bebd5332b39d9b2796a37fb95b",
+      "bytes": 1435
+    },
+    "encoding-initial-diagnostic.md": {
+      "sha256": "bc86814d8cdff97442b11e455d14d9c5ceec91c66ffce1d3e6239c642a554270",
+      "bytes": 634
+    },
+    "fixture-freeze.json": {
+      "sha256": "df2146c5d766a35a812c0e1cbdeee08939b0461806dea0a5e63e442856beb0f1",
+      "bytes": 816
+    }
+  },
+  "stage": "Draft harness frozen for independent source review. Parsed/formatted by rustfmt; not compiled, linked, executed or timed.",
+  "generation": "emit_harness.render() then rustfmt --edition2021 --emit stdout reproduces benchmark.rs exactly. Template formatting is explicit; no fixture/model bytes changed.",
+  "native_executed": false
+}

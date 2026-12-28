@@ -1,0 +1,15 @@
+test_ascii_classes_do_not_consume_unicode (test_model.ModelTests.test_ascii_classes_do_not_consume_unicode) ... ok
+test_fixture_covers_all_prespecified_controls (test_model.ModelTests.test_fixture_covers_all_prespecified_controls) ... ok
+test_grouping_preserves_endpoints_and_original_count (test_model.ModelTests.test_grouping_preserves_endpoints_and_original_count) ... ok
+test_limits_and_closed_schema_refuse (test_model.ModelTests.test_limits_and_closed_schema_refuse) ... ok
+test_regular_retry_differs_from_committed_choice (test_model.ModelTests.test_regular_retry_differs_from_committed_choice) ... ok
+test_utf8_spans_are_bytes_without_normalization (test_model.ModelTests.test_utf8_spans_are_bytes_without_normalization) ... ok
+test_whole_text_constraint_precedes_selection (test_model.ModelTests.test_whole_text_constraint_precedes_selection) ... ok
+test_exact_frozen_matrix_is_baked_with_its_fixture_identity (test_emit_harness.EncodingTests.test_exact_frozen_matrix_is_baked_with_its_fixture_identity) ... ok
+test_flatten_keeps_order_and_distinct_literal_identity (test_emit_harness.EncodingTests.test_flatten_keeps_order_and_distinct_literal_identity) ... ok
+test_rust_strings_escape_control_data_without_json_surrogates (test_emit_harness.EncodingTests.test_rust_strings_escape_control_data_without_json_surrogates) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.339s
+
+OK

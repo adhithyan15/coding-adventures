@@ -1,0 +1,25 @@
+{
+  "spec_commit": "205c9704a43b7ef0a8fb89be254f077753791275",
+  "members": {
+    "model.py": {
+      "sha256": "a652f1fd386a00ec9464a3605c043719870d5e26d6dc1fc0973723c773146f2f",
+      "bytes": 4007
+    },
+    "cases.py": {
+      "sha256": "ff6a53ae9a3bf5b9aa0c9d210f0a4dc7c71ba245fe0612f4deb086a103c0deb1",
+      "bytes": 3364
+    },
+    "test_model.py": {
+      "sha256": "fd559411c0215389573cb92c7b1cbbdb07c6c3b01e92519f37407e6ec0aac5bd",
+      "bytes": 2758
+    },
+    "cases.json": {
+      "sha256": "61777a9647d348e930abb8ded644589912033661b7c8c4f097bb367d6b296882",
+      "bytes": 296632
+    }
+  },
+  "patterns": 72,
+  "scope_text_cells": 432,
+  "stage": "fixture/model freeze only, before harness compilation or timing; native-source candidate still undergoing qualification.",
+  "native_executed": false
+}

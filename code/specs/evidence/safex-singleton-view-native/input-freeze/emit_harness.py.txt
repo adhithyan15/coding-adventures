@@ -1,0 +1,96 @@
+"""Bake frozen independent expectations into data, not frontend-derived IR."""
+
+import hashlib
+import json
+from pathlib import Path
+
+from model import validate
+
+ROOT = Path(__file__).resolve().parent
+
+
+def rust_string(value):
+    encoded = []
+    for char in value:
+        if char in ('"', "\\"):
+            encoded.append("\\" + char)
+        elif ord(char) < 32 or ord(char) == 127:
+            encoded.append("\\u{" + format(ord(char), "x") + "}")
+        else:
+            encoded.append(char)
+    return '"' + "".join(encoded) + '"'
+
+
+def flatten(expression, output):
+    kind, value = next(iter(expression.items()))
+    if kind == "literal":
+        code = "NodeSpec::Literal(" + rust_string(value) + ")"
+    elif kind == "ascii_class":
+        code = "NodeSpec::Class(&[" + ",".join(f"({a},{b})" for a, b in value) + "])"
+    else:
+        children = [flatten(child, output) for child in value]
+        name = {"sequence": "Sequence", "choice": "Choice"}[kind]
+        code = f"NodeSpec::{name}(&[" + ",".join(map(str, children)) + "])"
+    index = len(output)
+    output.append(code)
+    return index
+
+
+def render():
+    freeze = json.loads((ROOT / "fixture-freeze.json").read_text())
+    for name, binding in freeze["members"].items():
+        assert (
+            hashlib.sha256((ROOT / name).read_bytes()).hexdigest() == binding["sha256"]
+        )
+    fixture = json.loads((ROOT / "cases.json").read_text())
+    specs = []
+    for pattern in fixture["patterns"]:
+        nodes = []
+        assert validate(pattern["expression"]) == pattern["nodes"]
+        root = flatten(pattern["expression"], nodes)
+        assert root == len(nodes) - 1 and len(nodes) == pattern["nodes"]
+        texts = []
+        for cell in pattern["cells"]:
+            span = cell["span"]
+            expected = "None" if span is None else f"Some(({span[0]},{span[1]}))"
+            texts.append(
+                "TextSpec { id:"
+                + rust_string(cell["id"])
+                + ",text:"
+                + rust_string(cell["text"])
+                + ",expected:"
+                + expected
+                + "}"
+            )
+        specs.append(
+            "Spec { id:"
+            + rust_string(pattern["id"])
+            + ",scope:"
+            + rust_string(pattern["scope"])
+            + ",regex:"
+            + rust_string(pattern["regex"])
+            + ",nodes:&["
+            + ",".join(nodes)
+            + "],texts:&["
+            + ",".join(texts)
+            + "]}"
+        )
+    declaration = "static SPECS: &[Spec] = &[\n" + ",\n".join(specs) + "\n];"
+    template = (ROOT / "benchmark-template.rs").read_text()
+    assert (
+        template.count("// GENERATED_SPECS") == 1
+        and template.count("FIXTURE_SHA256") == 1
+    )
+    source = template.replace("// GENERATED_SPECS", declaration).replace(
+        "FIXTURE_SHA256", freeze["members"]["cases.json"]["sha256"]
+    )
+    return source
+
+
+def generate():
+    with (ROOT / "benchmark.rs").open("x") as stream:
+        stream.write(render())
+
+
+if __name__ == "__main__":
+    generate()

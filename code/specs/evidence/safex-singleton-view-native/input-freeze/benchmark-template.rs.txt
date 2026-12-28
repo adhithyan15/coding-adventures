@@ -1,0 +1,332 @@
+// Host application only. Setup, independent checks and output stay outside
+// measured loops. The identical file is linked against both frozen libraries.
+use safex_vm::ir::{AmbiguityPolicy, MatchPolicy};
+use safex_vm::{
+    CheckedPattern, ExecutionBackend, ExecutionMode, Extent, InspectionLimits, InspectionRefusal,
+    InstructionVisitor, Ir, Limits, NodeId, Pattern, VmInstruction,
+};
+use std::hint::black_box;
+use std::time::{Duration, Instant};
+
+enum NodeSpec {
+    Literal(&'static str),
+    Sequence(&'static [usize]),
+    Choice(&'static [usize]),
+    Class(&'static [(u32, u32)]),
+}
+struct TextSpec {
+    id: &'static str,
+    text: &'static str,
+    expected: Option<(usize, usize)>,
+}
+struct Spec {
+    id: &'static str,
+    nodes: &'static [NodeSpec],
+    scope: &'static str,
+    regex: &'static str,
+    texts: &'static [TextSpec],
+}
+// GENERATED_SPECS
+
+fn pattern(spec: &Spec) -> Pattern {
+    let mut ir = Ir::new();
+    let mut ids: Vec<NodeId> = Vec::new();
+    for node in spec.nodes {
+        let id = match node {
+            NodeSpec::Literal(text) => ir.literal(*text),
+            NodeSpec::Sequence(children) | NodeSpec::Choice(children) => {
+                let children: Vec<_> = children.iter().map(|&i| ids[i]).collect();
+                if matches!(node, NodeSpec::Sequence(_)) {
+                    ir.seq(&children)
+                } else {
+                    ir.choice(&children)
+                }
+            }
+            NodeSpec::Class(ranges) => {
+                let ranges: Vec<_> = ranges
+                    .iter()
+                    .map(|&(a, b)| (char::from_u32(a).unwrap(), char::from_u32(b).unwrap()))
+                    .collect();
+                ir.set(&ranges)
+            }
+        };
+        ids.push(id);
+    }
+    let extent = match spec.scope {
+        "at_start" => Extent::AtStart,
+        "whole_text" => Extent::WholeText,
+        "search" => Extent::Search,
+        _ => panic!("closed scope"),
+    };
+    let mut result = ir.finish(*ids.last().unwrap(), extent);
+    result.policies.match_policy = MatchPolicy::LeftmostFirst;
+    result.policies.ambiguity = AmbiguityPolicy::Report;
+    assert_eq!(result.nodes.len(), spec.nodes.len());
+    result
+}
+
+fn regex_source(spec: &Spec) -> String {
+    match spec.scope {
+        "at_start" => format!(r"\A(?:{})", spec.regex),
+        "whole_text" => format!(r"\A(?:{})\z", spec.regex),
+        "search" => spec.regex.into(),
+        _ => panic!("closed scope"),
+    }
+}
+struct Case<'a> {
+    spec: &'a Spec,
+    ir: Pattern,
+    checked: CheckedPattern,
+    regex: regex::Regex,
+}
+struct Inspector {
+    records: Vec<(usize, &'static str, u64, u64)>,
+}
+impl InstructionVisitor for Inspector {
+    fn visit(&mut self, instruction: VmInstruction) -> Result<(), InspectionRefusal> {
+        self.records.push((
+            instruction.pc(),
+            instruction.opcode(),
+            instruction.program_weight(),
+            instruction.thread_charge(),
+        ));
+        Ok(())
+    }
+}
+fn span_text(span: Option<(usize, usize)>) -> String {
+    span.map(|(a, b)| format!("[{a},{b}]"))
+        .unwrap_or_else(|| "null".into())
+}
+
+fn preflight(case: &Case<'_>, verbose: bool) {
+    let mut visitor = Inspector {
+        records: Vec::new(),
+    };
+    let inspected = case
+        .checked
+        .inspect_instructions(InspectionLimits::default(), &mut visitor)
+        .unwrap();
+    assert_eq!(inspected.delivered(), inspected.instruction_count());
+    assert_eq!(
+        case.checked.execution_info().backend(),
+        ExecutionBackend::Reference
+    );
+    if verbose {
+        let opcodes: Vec<_> = visitor
+            .records
+            .iter()
+            .map(|&(pc, name, weight, charge)| {
+                format!(
+                    r#"{{"pc":{pc},"opcode":"{name}","weight":{weight},"thread_charge":{charge}}}"#
+                )
+            })
+            .collect();
+        println!(
+            r#"{{"kind":"inspection","case":"{}","ir_nodes":{},"isa":{},"instructions":{},"selection":"{:?}","opcodes":[{}]}}"#,
+            case.spec.id,
+            case.ir.nodes.len(),
+            inspected.isa_version(),
+            inspected.instruction_count(),
+            case.checked.execution_info(),
+            opcodes.join(",")
+        );
+    }
+    for text in case.spec.texts {
+        let ordinary = case.checked.find(text.text).unwrap();
+        let reported = case.checked.find_reported(text.text);
+        assert_eq!(reported.result.as_ref().unwrap(), &ordinary);
+        assert_eq!(
+            ordinary.as_ref().map(|m| (m.span.start, m.span.end)),
+            text.expected
+        );
+        assert!(ordinary.as_ref().is_none_or(|m| m.captures.is_empty()));
+        let (found, usage) = case.checked.find_with_usage(text.text).unwrap();
+        assert_eq!(found, ordinary);
+        assert_eq!(usage, reported.usage);
+        assert_eq!(
+            reported.execution.backend(),
+            Some(ExecutionBackend::Reference)
+        );
+        assert_eq!(reported.execution.bulk_scalar_tests(), 0);
+        let boolean = case.checked.is_match_reported(text.text);
+        assert_eq!(boolean.result, Ok(text.expected.is_some()));
+        assert_eq!(case.checked.is_match(text.text), boolean.result);
+        let (matched, boolean_usage) = case.checked.is_match_with_usage(text.text).unwrap();
+        assert_eq!(matched, text.expected.is_some());
+        assert_eq!(boolean_usage, boolean.usage);
+        assert_eq!(
+            boolean.execution.backend(),
+            Some(ExecutionBackend::Reference)
+        );
+        assert_eq!(boolean.execution.bulk_scalar_tests(), 0);
+        assert_eq!(
+            case.regex.find(text.text).map(|m| (m.start(), m.end())),
+            text.expected
+        );
+        assert_eq!(case.regex.is_match(text.text), text.expected.is_some());
+        if verbose {
+            println!(
+                r#"{{"kind":"cell","case":"{}","text":"{}","span":{},"find_usage":"{:?}","is_match_usage":"{:?}","find_execution":"{:?}","is_match_execution":"{:?}"}}"#,
+                case.spec.id,
+                text.id,
+                span_text(text.expected),
+                reported.usage,
+                boolean.usage,
+                reported.execution,
+                boolean.execution
+            );
+        }
+    }
+}
+
+fn compile_batch(ir: &Pattern, n: u64) -> Duration {
+    let start = Instant::now();
+    for _ in 0..n {
+        black_box(CheckedPattern::compile(black_box(ir), Limits::default()).unwrap());
+    }
+    start.elapsed()
+}
+fn match_batch(case: &Case<'_>, text: &str, api: usize, n: u64) -> Duration {
+    let checked = black_box(&case.checked);
+    let text = black_box(text);
+    let start = Instant::now();
+    match api {
+        0 => {
+            for _ in 0..n {
+                black_box(checked.find(text).unwrap());
+            }
+        }
+        1 => {
+            for _ in 0..n {
+                black_box(checked.is_match(text).unwrap());
+            }
+        }
+        2 => {
+            for _ in 0..n {
+                black_box(checked.find_with_usage(text).unwrap());
+            }
+        }
+        3 => {
+            for _ in 0..n {
+                black_box(checked.is_match_with_usage(text).unwrap());
+            }
+        }
+        4 => {
+            for _ in 0..n {
+                black_box(checked.find_reported(text));
+            }
+        }
+        5 => {
+            for _ in 0..n {
+                black_box(checked.is_match_reported(text));
+            }
+        }
+        _ => panic!("closed API"),
+    }
+    start.elapsed()
+}
+fn regex_batch(case: &Case<'_>, text: &str, api: usize, n: u64) -> Duration {
+    let regex = black_box(&case.regex);
+    let text = black_box(text);
+    let start = Instant::now();
+    match api {
+        0 => {
+            for _ in 0..n {
+                black_box(regex.find(text));
+            }
+        }
+        1 => {
+            for _ in 0..n {
+                black_box(regex.is_match(text));
+            }
+        }
+        _ => panic!("reference only ordinary APIs"),
+    }
+    start.elapsed()
+}
+fn iterations(elapsed: Duration, initial: u64) -> u64 {
+    ((200_000_u128 * u128::from(initial) / elapsed.as_nanos().max(1)).clamp(1, 100_000)) as u64
+}
+fn timed(case: &Case<'_>) {
+    let n = iterations(compile_batch(&case.ir, 1), 1);
+    for sample in 0..7 {
+        let elapsed = compile_batch(&case.ir, n);
+        println!(
+            r#"{{"kind":"sample","phase":"compile","case":"{}","backend":"safex","api":"compile","sample":{sample},"iterations":{n},"elapsed_ns":{}}}"#,
+            case.spec.id,
+            elapsed.as_nanos()
+        );
+    }
+    for text in case.spec.texts {
+        for api in 0..6 {
+            let names = [
+                "find",
+                "is_match",
+                "find_usage",
+                "is_match_usage",
+                "find_reported",
+                "is_match_reported",
+            ];
+            let a = iterations(match_batch(case, text.text, api, 64), 64);
+            let b = if api < 2 {
+                iterations(regex_batch(case, text.text, api, 64), 64)
+            } else {
+                0
+            };
+            for sample in 0..7 {
+                let count = if api < 2 { 2 } else { 1 };
+                for index in 0..count {
+                    let backend = if sample % 2 == 0 {
+                        index
+                    } else {
+                        count - 1 - index
+                    };
+                    let (label, n, elapsed) = if backend == 0 {
+                        ("safex", a, match_batch(case, text.text, api, a))
+                    } else {
+                        ("regex", b, regex_batch(case, text.text, api, b))
+                    };
+                    println!(
+                        r#"{{"kind":"sample","phase":"match","case":"{}","text":"{}","backend":"{label}","api":"{}","sample":{sample},"iterations":{n},"elapsed_ns":{}}}"#,
+                        case.spec.id,
+                        text.id,
+                        names[api],
+                        elapsed.as_nanos()
+                    );
+                }
+            }
+        }
+    }
+}
+fn main() {
+    let mode = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "preflight".into());
+    assert!(mode == "preflight" || mode == "timed");
+    let mut cases = Vec::new();
+    for spec in SPECS {
+        let ir = pattern(spec);
+        let mut checked = CheckedPattern::compile(&ir, Limits::default()).unwrap();
+        checked
+            .set_execution_mode(ExecutionMode::Reference)
+            .unwrap();
+        cases.push(Case {
+            spec,
+            ir,
+            checked,
+            regex: regex::Regex::new(&regex_source(spec)).unwrap(),
+        });
+    }
+    println!(
+        r#"{{"kind":"header","fixture_sha256":"FIXTURE_SHA256","patterns":72,"scope_text_cells":432,"mode":"{mode}","scope":"finite synthetic scalar Reference diagnostic; not frontend, GPU, SIMD or population evidence"}}"#
+    );
+    for case in &cases {
+        preflight(case, mode == "preflight");
+    }
+    if mode == "timed" {
+        for case in &cases {
+            timed(case);
+        }
+    }
+    println!(r#"{{"kind":"complete","mode":"{mode}"}}"#);
+}

@@ -1,0 +1,65 @@
+"""Independent contracts for the diagnostic model and immutable fixture shape."""
+
+import unittest
+
+from cases import choices, fixture, literal
+from model import selected, validate, wrap_arms
+
+
+class ModelTests(unittest.TestCase):
+    def test_regular_retry_differs_from_committed_choice(self):
+        expr = {"sequence": [choices("a", "ab"), literal("c")]}
+        self.assertEqual(selected(expr, "abc", "at_start"), [0, 3])
+        self.assertIsNone(selected(expr, "abc", "at_start", committed_choice=True))
+
+    def test_whole_text_constraint_precedes_selection(self):
+        expr = choices("a", "ab")
+        self.assertEqual(selected(expr, "ab", "at_start"), [0, 1])
+        self.assertEqual(selected(expr, "ab", "whole_text"), [0, 2])
+
+    def test_utf8_spans_are_bytes_without_normalization(self):
+        self.assertEqual(selected(choices("é", "ab"), "🙂é", "search"), [4, 6])
+        self.assertIsNone(selected(literal("é"), "e\u0301", "whole_text"))
+        self.assertEqual(selected(choices("\0", "x"), "🙂\0", "search"), [4, 5])
+
+    def test_ascii_classes_do_not_consume_unicode(self):
+        expr = {"ascii_class": [[48, 57]]}
+        self.assertEqual(selected(expr, "🙂9", "search"), [4, 5])
+        self.assertIsNone(selected(expr, "٩", "search"))
+
+    def test_grouping_preserves_endpoints_and_original_count(self):
+        expr = choices("ab", "a")
+        grouped = wrap_arms(expr, 3)
+        self.assertEqual(validate(expr), 3)
+        self.assertEqual(validate(grouped), 9)
+        for text in ("", "a", "ab", "🙂ab"):
+            for scope in ("at_start", "whole_text", "search"):
+                self.assertEqual(
+                    selected(expr, text, scope), selected(grouped, text, scope)
+                )
+
+    def test_limits_and_closed_schema_refuse(self):
+        for expr in (
+            {"literal": ""},
+            {"choice": []},
+            {"capture": literal("a")},
+            {"literal": "a", "unknown": 1},
+            {"ascii_class": [[1, 4], [4, 8]]},
+        ):
+            with self.assertRaises(ValueError):
+                validate(expr)
+        with self.assertRaises(ValueError):
+            selected(literal("a"), "a", "search", work_limit=0)
+        with self.assertRaises(ValueError):
+            selected(literal("a"), "a" * 8193, "search")
+
+    def test_fixture_covers_all_prespecified_controls(self):
+        data = fixture()
+        self.assertEqual((data["pattern_count"], data["scope_text_cells"]), (72, 432))
+        self.assertEqual(len({p["family"] for p in data["patterns"]}), 8)
+        self.assertEqual(len({p["id"] for p in data["patterns"]}), 72)
+        self.assertEqual({p["wrappers"] for p in data["patterns"]}, {0, 1, 3})
+
+
+if __name__ == "__main__":
+    unittest.main()

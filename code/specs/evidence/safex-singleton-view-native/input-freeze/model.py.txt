@@ -1,0 +1,113 @@
+"""Independent finite regular endpoint model; no frontend or VM imports."""
+
+MAX_NODES = 256
+MAX_DEPTH = 24
+MAX_TEXT_BYTES = 8192
+
+
+def validate(expr, depth=1):
+    if depth > MAX_DEPTH or not isinstance(expr, dict) or len(expr) != 1:
+        raise ValueError("closed expression/depth refusal")
+    kind, value = next(iter(expr.items()))
+    if kind == "literal":
+        if not isinstance(value, str) or not value or len(value.encode("utf-8")) > 4096:
+            raise ValueError("literal refusal")
+        return 1
+    if kind == "ascii_class":
+        if not isinstance(value, list) or not value or len(value) > 16:
+            raise ValueError("class refusal")
+        previous = -2
+        for pair in value:
+            if not isinstance(pair, list) or len(pair) != 2:
+                raise ValueError("class range refusal")
+            low, high = pair
+            if (
+                type(low) is not int
+                or type(high) is not int
+                or not (0 <= low <= high < 128)
+                or low <= previous + 1
+            ):
+                raise ValueError("noncanonical ASCII class")
+            previous = high
+        return 1
+    if kind not in ("sequence", "choice") or not isinstance(value, list) or not value:
+        raise ValueError("unoffered expression")
+    if kind == "choice" and len(value) > 16:
+        raise ValueError("too many arms")
+    nodes = 1 + sum(validate(child, depth + 1) for child in value)
+    if nodes > MAX_NODES:
+        raise ValueError("node refusal")
+    return nodes
+
+
+def endpoints(expr, text, start, work, *, committed_choice=False):
+    work[0] -= 1
+    if work[0] < 0:
+        raise ValueError("model work refusal")
+    kind, value = next(iter(expr.items()))
+    if kind == "literal":
+        return [start + len(value)] if text.startswith(value, start) else []
+    if kind == "ascii_class":
+        if start < len(text) and any(a <= ord(text[start]) <= b for a, b in value):
+            return [start + 1]
+        return []
+    if kind == "choice":
+        found = []
+        for child in value:
+            ends = endpoints(
+                child, text, start, work, committed_choice=committed_choice
+            )
+            found.extend(ends)
+            if ends and committed_choice:
+                break
+        return found
+    if kind == "sequence":
+        positions = [start]
+        for child in value:
+            positions = [
+                end
+                for position in positions
+                for end in endpoints(
+                    child, text, position, work, committed_choice=committed_choice
+                )
+            ]
+        return positions
+    raise ValueError("unvalidated expression")
+
+
+def selected(expr, text, scope, *, work_limit=1_000_000, committed_choice=False):
+    validate(expr)
+    if not isinstance(text, str) or len(text) > MAX_TEXT_BYTES:
+        raise ValueError("text refusal")
+    encoded = text.encode("utf-8")
+    if len(encoded) > MAX_TEXT_BYTES or scope not in (
+        "at_start",
+        "whole_text",
+        "search",
+    ):
+        raise ValueError("text/scope refusal")
+    work = [work_limit]
+    starts = range(len(text) + 1) if scope == "search" else (0,)
+    for start in starts:
+        ends = endpoints(expr, text, start, work, committed_choice=committed_choice)
+        if scope == "whole_text":
+            ends = [end for end in ends if end == len(text)]
+        if ends:
+            return [
+                len(text[:start].encode("utf-8")),
+                len(text[: ends[0]].encode("utf-8")),
+            ]
+    return None
+
+
+def wrap_arms(expr, depth):
+    kind, value = next(iter(expr.items()))
+    if kind not in ("choice", "sequence"):
+        return {kind: value}
+    children = [wrap_arms(child, depth) for child in value]
+    if kind == "choice":
+        for index, child in enumerate(children):
+            for _ in range(depth):
+                child = {"sequence": [child]}
+            children[index] = child
+    return {kind: children}

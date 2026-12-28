@@ -1,0 +1,101 @@
+"""Authored mechanism/control families, never a mined or frequency corpus."""
+
+import json
+from pathlib import Path
+
+from model import selected, validate, wrap_arms
+
+
+def literal(text):
+    return {"literal": text}
+
+
+def choices(*words):
+    return {"choice": [literal(word) for word in words]}
+
+
+def families():
+    keywords = [f"k{i:02}" for i in range(16)]
+    return [
+        ("ascii", choices("a", "b"), "(?:a|b)", "a", "b"),
+        ("shared_prefix", choices("ab", "ac"), "(?:ab|ac)", "ab", "ac"),
+        ("utf8_bytes", choices("é", "ab"), "(?:é|ab)", "é", "ab"),
+        ("nul", choices("\0", "x"), "(?:\\x00|x)", "\0", "x"),
+        ("duplicate", choices("a", "a", "b"), "(?:a|a|b)", "a", "b"),
+        (
+            "prefix_continuation",
+            {"sequence": [choices("a", "ab"), literal("c")]},
+            "(?:a|ab)c",
+            "ac",
+            "abc",
+        ),
+        (
+            "mixed_class",
+            {"choice": [literal("a"), {"ascii_class": [[48, 57]]}, literal("b")]},
+            "(?:a|[0-9]|b)",
+            "0",
+            "b",
+        ),
+        (
+            "keywords16",
+            choices(*keywords),
+            "(?:" + "|".join(keywords) + ")",
+            "k00",
+            "k15",
+        ),
+    ]
+
+
+def fixture():
+    patterns = []
+    for name, expression, regex, hit, other in families():
+        texts = [
+            ("empty", ""),
+            ("hit", hit),
+            ("other", other),
+            ("early_miss", "~"),
+            ("long_miss", "~" * 1024),
+            ("late_utf8_hit", "🙂" * 256 + other),
+        ]
+        for wrappers in (0, 1, 3):
+            body = {"sequence": [{"sequence": [wrap_arms(expression, wrappers)]}]}
+            nodes = validate(body)
+            for scope in ("at_start", "whole_text", "search"):
+                cells = [
+                    {"id": key, "text": text, "span": selected(body, text, scope)}
+                    for key, text in texts
+                ]
+                # A differently traversed model tree must still preserve all
+                # authored semantic expectations when grouping is introduced.
+                assert [cell["span"] for cell in cells] == [
+                    selected(expression, text, scope) for _, text in texts
+                ]
+                patterns.append(
+                    {
+                        "id": f"{name}-g{wrappers}-{scope}",
+                        "family": name,
+                        "wrappers": wrappers,
+                        "scope": scope,
+                        "expression": body,
+                        "regex": regex,
+                        "nodes": nodes,
+                        "cells": cells,
+                    }
+                )
+    assert len(patterns) == 72
+    return {
+        "schema_version": 1,
+        "profile": "singleton-view-native-diagnostic-v1",
+        "provenance": "finite synthetic mechanism/control fixtures; no population or frontend-coverage claim",
+        "match_policy": "leftmost_first",
+        "pattern_count": len(patterns),
+        "scope_text_cells": sum(len(p["cells"]) for p in patterns),
+        "patterns": patterns,
+    }
+
+
+if __name__ == "__main__":
+    out = Path(__file__).resolve().parent / "cases.json"
+    with out.open("x") as stream:
+        json.dump(fixture(), stream, ensure_ascii=False, indent=2)
+        stream.write("\n")

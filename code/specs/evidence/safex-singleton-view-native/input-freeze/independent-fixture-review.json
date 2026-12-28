@@ -1,0 +1,20 @@
+{
+  "result": "MODEL/FIXTURE REVIEW PASSED \u2014 no frozen expectation mismatch or security finding.",
+  "scope": "Independent read-only byte-offset continuation DFS; no producer import, compiler, native executable, timing or production change.",
+  "spec_commit": "205c9704a43b7ef0a8fb89be254f077753791275",
+  "fixture_sha256": "61777a9647d348e930abb8ded644589912033661b7c8c4f097bb367d6b296882",
+  "freeze_sha256": "df2146c5d766a35a812c0e1cbdeee08939b0461806dea0a5e63e442856beb0f1",
+  "patterns": 72,
+  "scope_text_cells": 432,
+  "family_wrapper_scope_matrix": [
+    8,
+    3,
+    3
+  ],
+  "max_nodes": 67,
+  "max_text_bytes": 1027,
+  "limits": "Frozen owned inputs are small and finite. Producer node limit is a final traversal/admission check over an already-owned tree, not a predecode allocation/validation-work budget for hostile JSON. Optional model work limit is internal test control, not a runtime VM allowance.",
+  "coverage_precision": "Continuation retry is present in native fixture; bare prefix WholeText retry is separately modeled in the independent checks/model unit test, not a distinct cell family in this72-pattern grid.",
+  "claims": "Synthetic VM mechanism/control evidence only, no frontend/profile compatibility, population frequency, performance or universal safety proof.",
+  "findings": []
+}

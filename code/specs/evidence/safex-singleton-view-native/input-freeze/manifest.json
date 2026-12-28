@@ -1,0 +1,70 @@
+{
+  "stage": "Input/source freeze only. Native harness not compiled, executed or timed. Synthetic model and reviewed432cells; harness independent source review pending. Historical source inputs inert, not shipping frontend/VM modules.",
+  "members": [
+    {
+      "path": "benchmark-template.rs.txt",
+      "sha256": "fbbf351e13afc7ccdd475ca511a33bf4150a48dc059d0dc0a87beee1b5ee2935",
+      "bytes": 11213
+    },
+    {
+      "path": "benchmark.rs.gz",
+      "sha256": "f21f0f0a5e23dda1dce99dae5b85204315e4843a045e9140f8c74c11996655d5",
+      "bytes": 5868
+    },
+    {
+      "path": "cases.json.gz",
+      "sha256": "55644cd05de983e712db47256c49c63b7ed2094d57717b026c27cbe886678d02",
+      "bytes": 3590
+    },
+    {
+      "path": "cases.py.txt",
+      "sha256": "ff6a53ae9a3bf5b9aa0c9d210f0a4dc7c71ba245fe0612f4deb086a103c0deb1",
+      "bytes": 3364
+    },
+    {
+      "path": "emit_harness.py.txt",
+      "sha256": "e00e36e131fbb2e98f75a5b34954165b952614880deeef7786ceb99b199ebeae",
+      "bytes": 3062
+    },
+    {
+      "path": "encoding-initial-diagnostic.md",
+      "sha256": "bc86814d8cdff97442b11e455d14d9c5ceec91c66ffce1d3e6239c642a554270",
+      "bytes": 634
+    },
+    {
+      "path": "fixture-freeze.json",
+      "sha256": "df2146c5d766a35a812c0e1cbdeee08939b0461806dea0a5e63e442856beb0f1",
+      "bytes": 816
+    },
+    {
+      "path": "harness-freeze.json",
+      "sha256": "7c087bfeb6b690d50f539321be1580d2fe1de32e0029a8864fa695c41ba697f1",
+      "bytes": 1514
+    },
+    {
+      "path": "independent-fixture-review.json",
+      "sha256": "b55a89691d9c4e0a605dedc3e59adc7c0f037a5ee8317873c3998db03f4c8016",
+      "bytes": 1320
+    },
+    {
+      "path": "model-and-encoding-tests-final.log",
+      "sha256": "bf0225f9c0684aefeb48af84b83d1f07707cd6bebd5332b39d9b2796a37fb95b",
+      "bytes": 1435
+    },
+    {
+      "path": "model.py.txt",
+      "sha256": "a652f1fd386a00ec9464a3605c043719870d5e26d6dc1fc0973723c773146f2f",
+      "bytes": 4007
+    },
+    {
+      "path": "test_emit_harness.py.txt",
+      "sha256": "971f46498015c591142fc6c62524c2e49f2201558234e4e654571dc974c4ed6e",
+      "bytes": 1368
+    },
+    {
+      "path": "test_model.py.txt",
+      "sha256": "fd559411c0215389573cb92c7b1cbbdb07c6c3b01e92519f37407e6ec0aac5bd",
+      "bytes": 2758
+    }
+  ]
+}
