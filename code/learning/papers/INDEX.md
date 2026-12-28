@@ -46,7 +46,7 @@ within the active thread.
 | 1968 | Dijkstra, Go To statement considered harmful | Structured programming |
 | 1969 | Hoare, An axiomatic basis for computer programming | Pre/postconditions; proof |
 | 1972 | Parnas, On decomposing systems into modules | Information hiding |
-| 1973 | Hewitt et al., Actor formalism | Message-passing isolation |
+| 1973 | Hewitt, Bishop, and Steiger, Actor formalism [read](./1973-01-actor.md) | Message-passing isolation and scheduler choice |
 | 1974 | Liskov and Zilles, Programming with abstract data types (CLU) | ADTs; iterators |
 | 1974 | Kowalski, Predicate logic as a programming language | Logic programming |
 | 1977 | Dijkstra, A discipline of programming (notes EWD) | Weakest preconditions in practice |

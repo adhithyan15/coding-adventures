@@ -1,15 +1,18 @@
-//! P0b is a deliberately small semantic bridge, not regex transpilation.
+//! P0c extends the literal bridge with positive ASCII sets, not regex transpilation.
 //! The shared grammar establishes source structure; literal values become
-//! public IR nodes with their original spans. Only the VM's checked constructor
+//! public literal/set IR nodes with their original spans. Only the VM's checked constructor
 //! may turn that description into an executable pattern.
-use crate::{diagnostic, parse, Category, Diagnostic, Phase, SourceLimits, MAX_PIECES};
+use crate::{
+    classes::{self, Atom},
+    diagnostic, Category, Diagnostic, Phase, SourceLimits, MAX_PIECES,
+};
 use safex_vm::ir::{
     AmbiguityPolicy, CaseMode, MatchPolicy, Node, Policies, ScopePolicy, Span, IR_VERSION,
 };
 use safex_vm::{CheckedPattern, Extent, Limits, MatchError, NodeId, NodeKind, Pattern};
 use std::ops::Range;
 
-pub const MATCH_PROFILE: &str = "pomsky-v0.12.0-p0b-literal-cpu";
+pub const MATCH_PROFILE: &str = "pomsky-v0.12.0-p0c-ascii-set-cpu";
 
 /// Scope constrains the computation before it runs, rather than filtering the
 /// first returned match. Unsupported per-line semantics cannot be requested.
@@ -35,8 +38,14 @@ pub struct Options {
     pub source: SourceLimits,
     pub vm: Limits,
     pub scope: Scope,
-    /// Includes every literal and a sequence root when one is needed.
+    /// Includes every literal/set atom and a sequence root when one is needed.
     pub max_ir_nodes: usize,
+    /// Written class items across the complete source, including duplicates.
+    pub max_class_items: usize,
+    /// Canonical emitted ranges across every class, before IR allocation.
+    pub max_class_ranges: usize,
+    /// Shared conversion, decoded-byte, ASCII membership and IR work ledger.
+    pub max_translation_work: usize,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -45,6 +54,9 @@ impl Default for Options {
             vm: Limits::default(),
             scope: Scope::WholeText,
             max_ir_nodes: 4096,
+            max_class_items: 4096,
+            max_class_ranges: 4096,
+            max_translation_work: 256 * 1024,
         }
     }
 }
@@ -189,8 +201,8 @@ fn translate_rule(
     options: &Options,
     _rule: Rule,
 ) -> Result<Translation, CompileError> {
-    let ast = parse(source, &options.source).map_err(frontend)?;
-    let count = ast.literals.len();
+    let (atoms, mut work) = classes::parse(source, options).map_err(frontend)?;
+    let count = atoms.len();
     let needed = count.saturating_add(usize::from(count > 1));
     let budget = options.max_ir_nodes.min(MAX_PIECES);
     let fits = count > 0 && needed <= budget;
@@ -204,7 +216,10 @@ fn translate_rule(
             "IR node budget exceeded",
         ));
     }
-    if let Some(empty) = ast.literals.iter().find(|literal| literal.value.is_empty()) {
+    if let Some(empty) = atoms.iter().find_map(|atom| match atom {
+        Atom::Literal(l) if l.value.is_empty() => Some(l),
+        _ => None,
+    }) {
         return Err(lower_error(
             "SFX-POM-010",
             Category::UnsupportedSemantics,
@@ -212,6 +227,11 @@ fn translate_rule(
             "empty literals are outside the P0b semantic profile",
         ));
     }
+    work.charge(
+        needed.saturating_add(if count > 1 { count } else { 0 }),
+        0..source.len(),
+    )
+    .map_err(frontend)?;
     let reserve = needed;
     #[cfg(test)]
     let reserve = if _rule == Rule::RefuseStorage {
@@ -228,16 +248,21 @@ fn translate_rule(
             "IR storage refused",
         )
     })?;
-    for literal in ast.literals {
-        nodes.push(Node {
-            span: Span {
-                start: literal.span.start,
-                end: literal.span.end,
-            },
-            kind: NodeKind::Literal {
+    for atom in atoms {
+        let span = atom.span();
+        let kind = match atom {
+            Atom::Literal(literal) => NodeKind::Literal {
                 text: emitted_literal(literal.value, &literal.span, _rule)?,
                 case: CaseMode::Exact,
             },
+            Atom::Set { ranges, .. } => NodeKind::Set { ranges },
+        };
+        nodes.push(Node {
+            span: Span {
+                start: span.start,
+                end: span.end,
+            },
+            kind,
         });
     }
     let root = if count == 1 {
