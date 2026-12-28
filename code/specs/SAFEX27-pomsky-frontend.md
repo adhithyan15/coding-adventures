@@ -193,13 +193,13 @@ alternation and repetition remain profile refusals. Unicode literal atoms keep
 the P0b contract. No full P0/Pomsky or cross-frontend composition claim follows.
 
 The pinned `CharGroup::try_from_range` rejects equal as well as descending
-endpoints. Pinned class compilation canonicalizes its members, and a singleton
-class becomes a literal before regex emission. Consequently the singleton CR
-set follows the P0b literal emission rule and matches LF; a multi-member set
-retains CR through class escaping. Qualification must compare these cases to the
-pinned official Rust-flavor compiler output, with observations and authored
-expectations retained separately. Do not apply the literal rewrite to an entire
-set, the entire source, comments, or adjacent atoms.
+endpoints. `UnicodeSet::try_into_char` explicitly excludes CR from singleton
+literal optimization; singleton and multi-member sets therefore preserve CR.
+The singleton class escape path emits `\r` directly without entering the
+`Regex::Literal` newline-normalization loop. This differs from P0b quoted
+literal emission. Official Rust-flavor observations must check singleton and
+duplicate CR, CR/LF sets and literal/class adjacency against independently frozen
+raw-membership expectations. Do not normalize class members or the entire source.
 
 A set lowers to canonical sorted, disjoint, non-touching inclusive `Set` IR
 ranges with its complete original bracket span. All atoms and any sequence root
