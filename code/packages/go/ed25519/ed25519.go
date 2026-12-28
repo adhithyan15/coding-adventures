@@ -492,14 +492,23 @@ func GenerateKeypair(seed [32]byte) (publicKey [32]byte, secretKey [64]byte) {
 //
 // Returns a 64-byte signature: R (32 bytes) || S (32 bytes).
 func Sign(message []byte, secretKey [64]byte) [64]byte {
-	// Extract seed and public key
+	// Extract the seed, the only part of the secret key we read.
 	seed := secretKey[:32]
-	publicKey := secretKey[32:64]
 
 	// Hash the seed to recover scalar and prefix
 	h := sha512.Sum512(seed)
 	a := clamp(h)
 	prefix := h[32:64]
+
+	// The seed is the ONLY source of truth. The public key A = a*B is derived
+	// from it here, and bytes 32..64 of the secret key are deliberately ignored.
+	// The nonce r depends only on the seed and the message, while the challenge
+	// k also hashes A. If A came from the caller, two calls with one seed and
+	// message but different stored halves would share R with different k, and
+	// so different S: then a = (S1 - S2) / (k1 - k2) mod L, which is the private
+	// scalar. Deriving A costs one more scalar multiplication and closes that.
+	publicKeyBytes := pointEncode(scalarMult(a, basePoint()))
+	publicKey := publicKeyBytes[:]
 
 	// Step 1: Deterministic nonce r = SHA-512(prefix || message) mod L
 	rInput := make([]byte, 0, 32+len(message))

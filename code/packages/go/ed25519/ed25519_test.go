@@ -469,3 +469,34 @@ func TestSecretKeyFormat(t *testing.T) {
 		t.Error("last 32 bytes of secret key should be public key")
 	}
 }
+
+// TestSignIgnoresStoredPublicKeyHalf guards against private-key recovery.
+// Signing twice with one seed but different second halves must give the same
+// signature; if the halves fed the challenge hash, the two signatures would
+// share R with different S and reveal the private scalar.
+func TestSignIgnoresStoredPublicKeyHalf(t *testing.T) {
+	var seed, otherSeed [32]byte
+	for i := range seed {
+		seed[i] = byte(i)
+		otherSeed[i] = byte(i + 1)
+	}
+	pub, sec := GenerateKeypair(seed)
+	otherPub, _ := GenerateKeypair(otherSeed)
+
+	substituted := sec
+	copy(substituted[32:], otherPub[:])
+
+	message := []byte("one message, one nonce")
+	genuine := Sign(message, sec)
+	tampered := Sign(message, substituted)
+
+	if genuine != tampered {
+		t.Fatalf("stored public-key half changed the signature:\n%x\n%x", genuine, tampered)
+	}
+	if !Verify(message, tampered, pub) {
+		t.Error("signature must verify under the seed's public key")
+	}
+	if Verify(message, tampered, otherPub) {
+		t.Error("signature must not verify under the substituted public key")
+	}
+}
