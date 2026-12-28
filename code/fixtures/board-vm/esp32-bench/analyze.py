@@ -266,7 +266,11 @@ def main() -> int:
         p.stem.removeprefix("footprint-"): footprint(p)
         for p in sorted(raw.glob("footprint-*.txt"))
     }
+    # build.sh records the size for every board; only the pilot's footprints
+    # predate that, and it was an ESP32 run, so nm from those tools fills in.
     for key, f in feet.items():
+        if "workload_function_bytes" in f:
+            continue
         size = symbol_size(run / "build" / key / "bvm_bench.ino.elf", "bench_workload")
         if size is not None:
             f["workload_function_bytes"] = size
@@ -276,7 +280,13 @@ def main() -> int:
         if (raw / f"iterate-{m}.csv").exists()
     }
     result = {"cells": cells, "footprint": feet, "iteration": iters}
-    (run / "summary.json").write_text(json.dumps(result, indent=2, default=str) + "\n")
+    # With an explicit output, both files go there: re-analysing a finished
+    # run (for example with a later analyzer) must never overwrite its own
+    # summary, which is part of that run's evidence.
+    out = Path(args[1]) if len(args) > 1 else run / "summary.md"
+    out.with_suffix(".json").write_text(
+        json.dumps(result, indent=2, default=str) + "\n"
+    )
 
     by = {(c["mode"], c["workload"]): c for c in cells}
     md = [
@@ -418,7 +428,6 @@ def main() -> int:
     md += ["", "## Mismatches", ""] + (
         [f"* {m} {w}: {json.dumps(b)}" for m, w, b in mismatches] or ["None."]
     )
-    out = Path(args[1]) if len(args) > 1 else run / "summary.md"
     out.write_text("\n".join(md) + "\n")
     print(out.read_text())
     return 0
