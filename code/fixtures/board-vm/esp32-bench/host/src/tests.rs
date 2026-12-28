@@ -346,6 +346,60 @@ fn sync_fails_cleanly_when_the_board_never_answers() {
 }
 
 #[test]
+fn a_damaged_boot_chunk_is_never_used_and_the_host_asks_again() {
+    // The boot chunk follows the #BVMRESET chunk; flip a digit-bearing byte
+    // in it. The host must skip it, ask "#I" again, and log only an intact
+    // boot chunk, because cpu_hz in it scales every timing.
+    let reset_chunk = seal(b"#BVMRESET board=fake mode=native\n").len() + 1;
+    let faults = Faults {
+        flip_sent_byte: Some(reset_chunk + 40),
+        ..Faults::default()
+    };
+    let (clock, board) = board("native", "mix", faults);
+    let log = collect(&board, &*clock, &target(), FAKE_PATH, "native", "mix", 1).unwrap();
+    let boots: Vec<_> = chunks(&log)
+        .into_iter()
+        .filter(|c| c.starts_with("#BVMBOOT"))
+        .collect();
+    assert_eq!(boots.len(), 1, "{log}");
+    assert!(chunk_intact(boots[0].as_bytes()), "{}", boots[0]);
+    assert!(intact_and_correct(&log, &mix()));
+}
+
+#[test]
+fn a_board_line_posing_as_a_host_line_ends_the_collection() {
+    for mode in ["native", "live"] {
+        let faults = Faults {
+            host_lookalike_in_trace: true,
+            ..Faults::default()
+        };
+        let (clock, board) = board(mode, "toggle", faults);
+        let err = collect(&board, &*clock, &target(), FAKE_PATH, mode, "toggle", 2)
+            .err()
+            .unwrap();
+        assert!(
+            err.to_string().contains("looks like one of the host's"),
+            "{mode}: {err}"
+        );
+    }
+}
+
+#[test]
+fn a_board_that_never_stops_talking_fails_at_the_deadline() {
+    let faults = Faults {
+        chatty_after_trials: true,
+        ..Faults::default()
+    };
+    let (clock, board) = board("native", "toggle", faults);
+    let err = collect(&board, &*clock, &target(), FAKE_PATH, "native", "toggle", 2)
+        .err()
+        .unwrap();
+    assert!(err.to_string().contains("deadline"), "{err}");
+    // 60 s + 10 s per trial, plus the sync before it started.
+    assert!(clock.now() < Duration::from_secs(200), "{:?}", clock.now());
+}
+
+#[test]
 fn collect_refuses_a_board_running_another_build() {
     let (clock, board) = board("embedded", "mix", Faults::default());
     let err = collect(&board, &*clock, &target(), FAKE_PATH, "native", "mix", 1)

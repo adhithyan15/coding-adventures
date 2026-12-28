@@ -7,9 +7,12 @@
 # the run flashed. Toolchains not installed are recorded as "missing", never
 # skipped silently.
 set -uo pipefail
-run=$(cd "$1" && pwd)
-here=$(cd "$(dirname "$0")" && pwd)
-board=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["board"])' "$run/meta.json")
+# No -e: a missing toolchain is recorded as "missing", not fatal. So the
+# steps that must work are checked one by one.
+run=$(cd "${1:?usage: record_env.sh <run-dir>}" && pwd) || exit 1
+here=$(cd "$(dirname "$0")" && pwd) || exit 1
+[[ -f "$run/meta.json" ]] || { echo "$run has no meta.json: not a bench.py run" >&2; exit 1; }
+board=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["board"])' "$run/meta.json") || exit 1
 cli="${BVM_ARDUINO_CLI:-arduino-cli}"
 
 version() { # <label> <command...>: first line of its version output

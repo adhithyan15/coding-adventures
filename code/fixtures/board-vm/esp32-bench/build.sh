@@ -28,6 +28,17 @@ case "$mode" in live | embedded | native | handwritten) ;; *) echo "bad mode $mo
 case "$board" in esp32) baud=921600 ;; *) baud=115200 ;; esac
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
+# This script deletes and rewrites emit/ and src/ inside <out-dir>. So it
+# only works in a directory it made itself (marked below) or an empty one:
+# pointed at a source tree by mistake, it refuses instead of deleting src/.
+marker="$out/.bvm-bench-build"
+if [[ ! -e "$marker" ]]; then
+    if [[ -n "$(ls -A "$out")" ]]; then
+        echo "$out is not empty and is not a build.sh output directory; refusing to write there" >&2
+        exit 2
+    fi
+    echo "made by build.sh; safe for it to rewrite" > "$marker"
+fi
 
 # 1. Module, ejected C and header, generated from the workload definition.
 emit="$out/emit"

@@ -32,6 +32,9 @@ void port_serial_write(const uint8_t *bytes, size_t len) { Serial.write(bytes, l
 void port_serial_flush(void) { Serial.flush(); }
 
 void port_reset(void) { esp_restart(); }
+/* abort() prints a backtrace on the console before the restart, which is
+   how the boot-stack overflow was found. */
+void port_panic(void) { abort(); }
 /* The ESP32 enters its ROM bootloader through esptool's RTS/DTR sequence. */
 void port_bootloader(void) {}
 

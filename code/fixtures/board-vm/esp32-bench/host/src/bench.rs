@@ -28,8 +28,11 @@ fn exchange<T>(result: Result<T, board_vm_client::ClientError>) -> Fallible<T> {
 
 /// The trace chunk that follows a live RUN, failing at once if the board
 /// restarted instead.
-fn next_trace(link: &mut Link<'_>) -> Fallible<Vec<u8>> {
+fn next_trace(link: &mut Link<'_>, clock: &dyn Clock, deadline: Duration) -> Fallible<Vec<u8>> {
     loop {
+        if clock.now() >= deadline {
+            return Err("no trace before the deadline".into());
+        }
         let chunk = link.next_text()?;
         if chunk.starts_with(b"#BVMTRACE") {
             return Ok(chunk);
@@ -42,6 +45,43 @@ fn next_trace(link: &mut Link<'_>) -> Fallible<Vec<u8>> {
 
 fn text(chunk: &[u8]) -> String {
     String::from_utf8_lossy(chunk).into_owned()
+}
+
+/// A log larger than this is a board that will not stop talking. The
+/// biggest real one (30 traces of 1,000 events) is about 1 MiB.
+const MAX_LOG: usize = 64 << 20;
+
+/// How long one collection may take in all: generous for the slowest real
+/// workload (30 pulse trials of 1.5 s each), short enough that a board
+/// sending endless chunks fails the run instead of hanging it.
+fn collect_deadline(clock: &dyn Clock, trials: u32) -> Duration {
+    clock.now() + Duration::from_secs(60) + Duration::from_secs(10) * trials
+}
+
+/// Append a board chunk to the log, refusing what would corrupt it.
+///
+/// The host's own lines in the log start with "#HOST". The analysis tells
+/// them apart from the board's by that prefix alone, so a board line with
+/// it (a fault, or a hostile board) could pose as the host's account of a
+/// trial and still pass the board's checksum. Such a chunk ends the run.
+fn push_board_text(
+    log: &mut String,
+    chunk: &[u8],
+    clock: &dyn Clock,
+    deadline: Duration,
+) -> Fallible<()> {
+    let body = text(chunk);
+    if body.lines().any(|line| line.starts_with("#HOST")) {
+        return Err("the board sent a line that looks like one of the host's".into());
+    }
+    if log.len() + body.len() > MAX_LOG {
+        return Err("the board sent more than 64 MiB in one collection".into());
+    }
+    if clock.now() >= deadline {
+        return Err("the collection ran past its deadline".into());
+    }
+    log.push_str(&body);
+    Ok(())
 }
 
 /// Reset the board, check it runs the expected build, run `trials` trials
@@ -59,14 +99,15 @@ pub fn collect(
         .ok_or("unknown workload")?
         .map_err(|e| format!("{e:?}"))?;
     let (mut link, boot) = reset_and_sync(ports, clock, port, target.line)?;
-    let boot = text(&boot);
+    let deadline = collect_deadline(clock, trials);
     let mut log = format!(
         "#HOSTMETA board={} mode={mode} wl={name} trials={trials} module_len={} baud={}\n",
         target.name,
         module.len(),
         target.line.baud
     );
-    log.push_str(&boot);
+    push_board_text(&mut log, &boot, clock, deadline)?;
+    let boot = text(&boot);
     if !boot.contains(&format!("board={} mode={mode} ", target.name)) {
         return Err(format!("board is running a different build: {}", boot.trim_end()).into());
     }
@@ -81,10 +122,10 @@ pub fn collect(
             let start = clock.now();
             let report = exchange(client.run(1, 0, VM_BUDGET, 0))?;
             let host_us = (clock.now() - start).as_micros();
-            let chunk = next_trace(client.transport_mut())?;
+            let chunk = next_trace(client.transport_mut(), clock, deadline)?;
             let (kind, value) = run_value_code(&report.returns);
             let status = (report.status != RunStatus::Halted) as u8;
-            log.push_str(&text(&chunk));
+            push_board_text(&mut log, &chunk, clock, deadline)?;
             writeln!(
                 log,
                 "#HOST trial={trial} status={status} kind={kind} value={value} insns={} \
@@ -96,15 +137,23 @@ pub fn collect(
     } else {
         link.send_line(&format!("#T {trials}\n"))?;
         loop {
+            if clock.now() >= deadline {
+                return Err("the collection ran past its deadline".into());
+            }
             let chunk = link.next_text()?;
             if chunk.starts_with(b"#BVMRESET") {
                 return Err("the board restarted during the run".into());
+            }
+            if chunk.starts_with(b"#BVMERR") {
+                return Err(
+                    format!("the board refused the command: {}", text(&chunk).trim_end()).into(),
+                );
             }
             if chunk.starts_with(b"#BVMBOOT") {
                 continue; // a late answer to a repeated "#I"
             }
             let done = chunk.starts_with(b"#BVMDONE");
-            log.push_str(&text(&chunk));
+            push_board_text(&mut log, &chunk, clock, deadline)?;
             if done {
                 break;
             }
@@ -138,7 +187,8 @@ pub fn live_iterate(
         exchange(client.upload_program(1, &module))?;
         let t2 = clock.now();
         exchange(client.run(1, 0, VM_BUDGET, 0))?;
-        let chunk = next_trace(client.transport_mut())?;
+        let deadline = clock.now() + Duration::from_secs(60);
+        let chunk = next_trace(client.transport_mut(), clock, deadline)?;
         let t3 = clock.now();
         // The trace must arrive intact and show exactly the edited number
         // of writes.

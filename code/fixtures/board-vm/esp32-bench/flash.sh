@@ -33,19 +33,29 @@ uno_r4)
     # register (PRCR = 0xA502), write the value, lock, and reset. The write
     # reports an error from this OpenOCD even though it lands; whether it
     # worked is decided by the bootloader answering, below.
+    #
+    # After the upload the same value must be cleared. bossac resets the
+    # RA4M1 when it is done, and once in about a dozen flashes the value was
+    # still there at that reset, so the bootloader stayed and the new sketch
+    # never ran (the board was found halted at a bootloader address). So the
+    # value is always written back to 0 over SWD and the RA4M1 reset into the
+    # sketch, whatever the bootloader did with it.
     data=$(cd "${BVM_UNO_R4_ARDUINO:?}" && pwd)
     host="${BVM_BENCH_HOST:?}"
     core=$(ls -d "$data"/packages/arduino/hardware/renesas_uno/*/ | tail -1)
     openocd=$(ls -d "$data"/packages/arduino/tools/openocd/*/ | tail -1)
     bossac=$(ls "$data"/packages/arduino/tools/bossac/*/bossac | tail -1)
+    swd_set_stay_and_reset() { # <VBTBKR[0] value>
+        "$openocd/bin/openocd" -s "$openocd/share/openocd/scripts" \
+            -f interface/cmsis-dap.cfg -f "$core/debugger/select_swd.cfg" \
+            -f "$core/debugger/R7FA4M1AB.cfg" \
+            -c "cmsis_dap_vid_pid 0x2341 0x1002; cmsis_dap_backend hid" \
+            -c "gdb_port disabled; telnet_port disabled; tcl_port disabled" \
+            -c "init; halt 700; mwh 0x4001e3fe 0xa502; catch {mww 0x4001e500 $1}; \
+                mwh 0x4001e3fe 0xa500; reset run; shutdown" >&2
+    }
     dev=$("$host" resolve "$port" 15)
-    "$openocd/bin/openocd" -s "$openocd/share/openocd/scripts" \
-        -f interface/cmsis-dap.cfg -f "$core/debugger/select_swd.cfg" \
-        -f "$core/debugger/R7FA4M1AB.cfg" \
-        -c "cmsis_dap_vid_pid 0x2341 0x1002; cmsis_dap_backend hid" \
-        -c "gdb_port disabled; telnet_port disabled; tcl_port disabled" \
-        -c "init; halt 700; mwh 0x4001e3fe 0xa502; catch {mww 0x4001e500 0x07738135}; \
-            mwh 0x4001e3fe 0xa500; reset run; shutdown" >&2
+    swd_set_stay_and_reset 0x07738135
     ready=0
     for _ in $(seq 1 40); do
         if "$bossac" --port="${dev#/dev/}" -U -i 2>/dev/null | grep -q "SAM-BA"; then
@@ -59,6 +69,8 @@ uno_r4)
         ARDUINO_DIRECTORIES_USER="$data/../arduino-user" \
         "${BVM_ARDUINO_CLI:-arduino-cli}" upload -p "$dev" --fqbn arduino:renesas_uno:unor4wifi \
         --upload-property upload.use_1200bps_touch=false --input-dir "$out" >&2
+    "$host" resolve "$port" 15 >/dev/null
+    swd_set_stay_and_reset 0
     "$host" resolve "$port" 15 >/dev/null
     ;;
 pico)

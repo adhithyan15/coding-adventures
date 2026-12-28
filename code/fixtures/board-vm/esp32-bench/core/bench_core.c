@@ -14,7 +14,8 @@
  *
  *   #I        reply with a #BVMBOOT chunk describing board, build and mode
  *   #T <n>    run the workload n times (not in live mode): one #BVMTRACE
- *             chunk per run, then #BVMDONE
+ *             chunk per run, then #BVMDONE; a count that is not 1 to 5
+ *             plain digits, or is over BENCH_MAX_TRIALS, gets #BVMERR
  *   #R        software reset (every start, reset or not, sends #BVMRESET)
  *   #B        reset into the bootloader, where the board has one we can reach
  *
@@ -264,11 +265,28 @@ static void emit_trial(uint32_t trial, uint8_t status, uint8_t kind, uint32_t va
 
 /* ----- Commands ------------------------------------------------------------ */
 
-static uint32_t parse_u32(const char *s) {
+/* The most trials one "#T" may ask for. A run asks for 30; the limit only
+   stops a damaged command line from starting a run that would hold the
+   board for hours (no command, not even "#R", is read during trials). */
+#define BENCH_MAX_TRIALS 10000u
+
+/* The trial count of "#T <n>": decimal digits, optionally surrounded by
+   spaces, at most BENCH_MAX_TRIALS. Anything else (no digits, a trailing
+   character, too many digits) returns -1, never a wrapped or partial
+   number.
+
+     " 30"  -> 30     "30x" -> -1     ""  -> -1     "99999999999" -> -1 */
+static int32_t parse_trial_count(const char *s) {
   uint32_t v = 0;
+  unsigned digits = 0;
   while (*s == ' ') s++;
-  while (*s >= '0' && *s <= '9') v = v * 10u + (uint32_t)(*s++ - '0');
-  return v;
+  while (*s >= '0' && *s <= '9') {
+    if (++digits > 5) return -1; /* 5 digits can't overflow; 10000 has 5 */
+    v = v * 10u + (uint32_t)(*s++ - '0');
+  }
+  while (*s == ' ') s++;
+  if (digits == 0 || *s != '\0' || v > BENCH_MAX_TRIALS) return -1;
+  return (int32_t)v;
 }
 
 static void run_trials(uint32_t n);
@@ -277,7 +295,16 @@ static void run_trials(uint32_t n);
 static void handle_command(const char *line) {
   switch (line[0]) {
     case 'I': emit_boot(); break;
-    case 'T': run_trials(parse_u32(line + 1)); break;
+    case 'T': {
+      int32_t n = parse_trial_count(line + 1);
+      if (n < 0) {
+        out_str("#BVMERR bad trial count\n");
+        out_end_chunk();
+      } else {
+        run_trials((uint32_t)n);
+      }
+      break;
+    }
     case 'R': out_flush(); port_serial_flush(); port_reset(); break;
     case 'B': out_flush(); port_serial_flush(); port_bootloader(); break;
     default: break;

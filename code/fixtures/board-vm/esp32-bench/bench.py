@@ -56,8 +56,11 @@ def main() -> int:
     a = ap.parse_args()
 
     run = Path(a.run_dir).resolve()
+    # A run directory is evidence: never add to or overwrite an old one.
+    if run.exists():
+        raise SystemExit(f"{run} already exists; give each run a new directory")
     raw, builds = run / "raw", run / "build"
-    raw.mkdir(parents=True, exist_ok=True)
+    raw.mkdir(parents=True)
     log = run / "bench.log"
     host = os.environ["BVM_BENCH_HOST"]
 
@@ -70,19 +73,45 @@ def main() -> int:
             ["git", "-C", str(HERE), *args], capture_output=True, text=True, check=True
         ).stdout.strip()
 
+    dirty = git("status", "--porcelain", "--", ".", "../../../packages/rust")
     meta = {
         "board": a.board,
         "commit": git("rev-parse", "HEAD"),
-        "dirty_files_at_start": len(
-            git(
-                "status", "--porcelain", "--", ".", "../../../packages/rust"
-            ).splitlines()
-        ),
+        "dirty_files_at_start": len(dirty.splitlines()),
+        "dirty_at_start": dirty.splitlines(),
         "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "trials": a.trials,
         "edits": a.edits,
+        "status": "running",
         "retries": [],
     }
+
+    # meta.json is written now and rewritten at the end, so a run that stops
+    # part-way still says what it was, and says that it did not finish. The
+    # analysis refuses to call a run complete unless status is "complete".
+    def save_meta() -> None:
+        (run / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+
+    save_meta()
+    try:
+        steps(a, run, raw, builds, log, host, meta)
+    except BaseException as err:
+        meta["status"] = "failed"
+        meta["failure"] = f"{type(err).__name__}: {err}"
+        meta["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        save_meta()
+        raise
+    meta["status"] = "complete"
+    meta["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    save_meta()
+    print("done", flush=True)
+    return 0
+
+
+def steps(
+    a, run: Path, raw: Path, builds: Path, log: Path, host: str, meta: dict
+) -> None:
+    """Every build, flash and collection of one run, in order."""
 
     def build(mode: str, wl: str, out: Path) -> None:
         sh(str(HERE / "build.sh"), a.board, mode, wl, str(out), log=log)
@@ -169,7 +198,7 @@ def main() -> int:
             t3 = time.monotonic()
             # The trace must arrive intact and show exactly the edited
             # number of writes.
-            _, _, trials = analyze.parse_collect(dest)
+            _, _, trials, _ = analyze.parse_collect(dest)
             ok = (
                 len(trials) == 1
                 and trials[0]["intact"]
@@ -180,11 +209,6 @@ def main() -> int:
                 f"{e},{t1 - t0:.3f},{t2 - t1:.3f},{t3 - t2:.3f},{t3 - t0:.3f},{ok}"
             )
         (raw / f"iterate-{mode}.csv").write_text("\n".join(rows) + "\n")
-
-    meta["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
-    (run / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
-    print("done", flush=True)
-    return 0
 
 
 if __name__ == "__main__":

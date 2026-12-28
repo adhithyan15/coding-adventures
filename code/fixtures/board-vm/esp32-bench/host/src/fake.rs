@@ -89,6 +89,13 @@ pub struct Faults {
     pub vanish_on_run_frame: bool,
     /// Flip a byte inside the first response frame to a RUN (once).
     pub corrupt_response_frame: bool,
+    /// Put a line that looks like the host's ("#HOSTMETA ...") inside every
+    /// trace chunk, sealed, so the chunk itself verifies.
+    pub host_lookalike_in_trace: bool,
+    /// After "#T n" sends its trials, never send "#BVMDONE": send a sealed
+    /// noise chunk each time the host reads an empty line, one second of
+    /// board time apart, forever.
+    pub chatty_after_trials: bool,
 }
 
 type FakeDevice = BoardVmDevice<'static, RecordingHal, 8192, 32, 16>;
@@ -120,6 +127,8 @@ struct State {
     live_trials: u32,
     device: FakeDevice,
     resets: u32,
+    /// Set by `chatty_after_trials` once the trials are sent.
+    chatty: bool,
 }
 
 impl State {
@@ -205,6 +214,9 @@ impl State {
         for (i, (k, pin, arg)) in events.iter().enumerate() {
             text.push_str(&format!("{k} {pin} {arg} {} {}\n", i * 100, i * 100 + 40));
         }
+        if self.faults.host_lookalike_in_trace {
+            text.push_str("#HOSTMETA board=fake trials=1\n");
+        }
         self.push_text(&text);
     }
 
@@ -238,6 +250,10 @@ impl State {
                     }
                     let (events, ret, _) = run_reference(&self.module).expect("fake module runs");
                     self.trace_chunk(trial, 0, ret, &events);
+                }
+                if self.faults.chatty_after_trials {
+                    self.chatty = true;
+                    return;
                 }
                 self.push_text("#BVMDONE\n");
             }
@@ -364,6 +380,7 @@ impl FakeBoard {
                 live_trials: 0,
                 device: new_device(),
                 resets: 0,
+                chatty: false,
             })),
         };
         board.state.borrow_mut().restart();
@@ -408,6 +425,10 @@ impl ByteLink for FakeLink {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         self.check()?;
         let mut s = self.board.state.borrow_mut();
+        if s.chatty && s.out.is_empty() {
+            s.clock.sleep(Duration::from_secs(1));
+            s.push_text("#BVMNOISE\n");
+        }
         if s.faults.endless_garbage {
             buf.fill(0x55);
             return Ok(buf.len());

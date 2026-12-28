@@ -27,6 +27,11 @@ pub type Fallible<T> = Result<T, Box<dyn std::error::Error>>;
 /// A chunk longer than this without a delimiter is garbage, not a slow board.
 pub const MAX_CHUNK: usize = 1 << 20;
 
+/// Text chunks that may wait, unread, while the host waits for a protocol
+/// frame. A board sends at most one trace per RUN, so more than this is a
+/// board that will not stop talking, not one the host is slow to read.
+pub const MAX_QUEUED_TEXT: usize = 64;
+
 pub trait Clock {
     /// Time since an arbitrary fixed origin.
     fn now(&self) -> Duration;
@@ -206,11 +211,15 @@ impl<'c> Link<'c> {
         }
     }
 
-    /// Discard everything (ROM boot messages included) up to a boot chunk.
+    /// Discard everything (ROM boot messages included) up to an intact
+    /// boot chunk. The boot chunk carries the CPU clock that every timing is
+    /// converted with, so a damaged one is skipped like noise, never used:
+    /// one wrong digit in `cpu_hz` would rescale a whole run. The caller asks
+    /// again (`reset_and_sync` repeats "#I").
     pub fn wait_boot(&mut self) -> io::Result<Vec<u8>> {
         loop {
             let chunk = self.next_text()?;
-            if chunk.starts_with(b"#BVMBOOT") {
+            if chunk.starts_with(b"#BVMBOOT") && chunk_intact(&chunk) {
                 return Ok(chunk);
             }
         }
@@ -281,6 +290,9 @@ impl RawFrameTransport for Link<'_> {
                 // A restart means no response is coming: fail now rather
                 // than at the timeout, and leave the chunk for the caller.
                 let restarted = chunk.starts_with(b"#BVMRESET");
+                if self.text.len() >= MAX_QUEUED_TEXT {
+                    return Err(TransportError::Io);
+                }
                 self.text.push_back(chunk);
                 if restarted {
                     return Err(TransportError::Io);

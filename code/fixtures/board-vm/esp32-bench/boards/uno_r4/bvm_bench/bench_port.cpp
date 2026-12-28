@@ -35,6 +35,11 @@ void port_serial_write(const uint8_t *bytes, size_t len) { Serial.write(bytes, l
 void port_serial_flush(void) { Serial.flush(); }
 
 void port_reset(void) { NVIC_SystemReset(); }
+void port_panic(void) {
+  NVIC_SystemReset();
+  for (;;) {
+  }
+}
 /* Reflashing does not come through here: flash.sh enters the bootloader over
  * SWD (the bridge's CMSIS-DAP), because on this board the bridge's
  * 1200-baud entry did not reset the RA4M1 (see flash.sh). */

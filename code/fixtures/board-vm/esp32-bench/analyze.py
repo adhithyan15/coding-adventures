@@ -35,6 +35,13 @@ def fields(line: str) -> dict[str, str]:
     return dict(p.split("=", 1) for p in line.split()[1:] if "=" in p)
 
 
+def is_number(text: str) -> bool:
+    """Plain ASCII digits that fit in 32 bits. str.isdigit() alone also
+    accepts characters such as "²", which int() then refuses: a corrupted
+    byte could crash the analysis instead of marking a trial corrupt."""
+    return 0 < len(text) <= 10 and text.isascii() and text.isdigit()
+
+
 def fnv1a(data: bytes) -> int:
     """32-bit FNV-1a, as out_end_chunk in core/bench_core.c computes it."""
     h = 2166136261
@@ -44,18 +51,25 @@ def fnv1a(data: bytes) -> int:
 
 
 def parse_collect(path: Path, require_sums: bool = True):
-    """Return (boot fields, host meta, trials).
+    """Return (boot fields, host meta, trials, every boot chunk's fields).
 
     The board seals every text chunk with a "#SUM <fnv1a>" line over the
     chunk's earlier bytes. A trial is "intact" only when its chunk's sum
     verifies and every event line parses; anything else (a dropped,
     flipped or duplicated byte, a missing trailer) marks it corrupt. Lines
-    the host wrote ("#HOST...") are not part of any chunk.
+    the host wrote ("#HOST...") are not part of any chunk. (The host
+    refuses a board chunk containing such a line, so the prefix alone tells
+    them apart.)
+
+    The boot chunk is used only when its own sum verifies: its cpu_hz scales
+    every timing, so a damaged one must not be read. The last intact one
+    wins; every intact one is returned too, for the stack checks.
 
     require_sums=False reads data from before the board sealed its chunks
     (the pilot run); every trial is then "unchecked" and the report says so.
     """
     trials, boot, meta, current = [], None, {}, None
+    boots, pending_boot = [], None
     chunk = bytearray()
     for raw in path.read_bytes().split(b"\n")[:-1]:
         line = raw.decode("latin-1")
@@ -66,14 +80,23 @@ def parse_collect(path: Path, require_sums: bool = True):
                 current["host"] = fields(line)
             continue
         if line.startswith("#SUM "):
-            ok = line[5:].isdigit() and int(line[5:]) == fnv1a(bytes(chunk))
-            if current is not None and current.get("intact") is None:
+            ok = is_number(line[5:]) and int(line[5:]) == fnv1a(bytes(chunk))
+            if pending_boot is not None:
+                if ok:
+                    boot = pending_boot
+                    boots.append(pending_boot)
+                pending_boot = None
+            elif current is not None and current.get("intact") is None:
                 current["intact"] = ok and current["parsed"]
             chunk.clear()
             continue
         chunk += raw + b"\n"
         if line.startswith("#BVMBOOT"):
-            boot = fields(line)
+            pending_boot = fields(line)
+            if not require_sums:
+                boot = pending_boot
+                boots.append(pending_boot)
+                pending_boot = None
         elif line.startswith("#BVMTRACE"):
             current = {
                 "hdr": fields(line),
@@ -86,7 +109,7 @@ def parse_collect(path: Path, require_sums: bool = True):
             continue
         elif current is not None and line.strip():
             parts = line.split()
-            if len(parts) == 5 and all(p.isdigit() for p in parts):
+            if len(parts) == 5 and all(is_number(p) for p in parts):
                 current["events"].append(tuple(int(x) for x in parts))
             else:
                 current["parsed"] = False
@@ -95,7 +118,7 @@ def parse_collect(path: Path, require_sums: bool = True):
             t["intact"] = t["parsed"]
         elif t["intact"] is None:
             t["intact"] = False  # its chunk never ended with a "#SUM" line
-    return boot, meta, trials
+    return boot, meta, trials, boots
 
 
 def cyc(a: int, b: int) -> int:
@@ -117,7 +140,9 @@ def summarize(values: list[float]) -> dict:
 
 
 def analyse_cell(path: Path, mode: str, wl: str, require_sums: bool = True):
-    boot, meta, trials = parse_collect(path, require_sums)
+    boot, meta, trials, boots = parse_collect(path, require_sums)
+    if boot is None:
+        raise SystemExit(f"{path}: no intact #BVMBOOT chunk, so no clock to time it by")
     # Cycles per microsecond, from the clock the board reports at boot.
     mhz = int(boot["cpu_hz"]) / 1e6 if "cpu_hz" in boot else int(boot["cpu_mhz"])
     want_events, want_ret = oracle.expected(wl)
@@ -172,6 +197,7 @@ def analyse_cell(path: Path, mode: str, wl: str, require_sums: bool = True):
         "host_round_trip_us": summarize(hosts),
         "transition_gap_us": summarize(wakes),
         "boot": boot,
+        "boots": boots,
     }
 
 
@@ -239,6 +265,74 @@ def iterate(path: Path) -> dict:
     }
 
 
+def run_problems(run: Path, cells: list, iters: dict) -> list[str]:
+    """Everything that keeps this run from being a complete, clean result.
+
+    An empty list is the only "complete": a missing file, a failed or
+    unfinished run, a missing, corrupt or mismatched trial, an uncommitted
+    source tree, or a stack that reached its limit are each reported, never
+    passed over. The report still shows whatever data there is.
+    """
+    problems = []
+    meta_path = run / "meta.json"
+    if not meta_path.exists():
+        problems.append(
+            "no meta.json: the run did not record itself (it stopped early)"
+        )
+    else:
+        meta = json.loads(meta_path.read_text())
+        status = meta.get("status", "complete" if "finished" in meta else "unfinished")
+        if status != "complete":
+            problems.append(
+                f"run status is {status}: {meta.get('failure', 'no reason recorded')}"
+            )
+        dirty = meta.get("dirty_files_at_start", 0)
+        if dirty:
+            files = ", ".join(meta.get("dirty_at_start", [])) or "not recorded"
+            problems.append(
+                f"built from a tree with {dirty} uncommitted file(s): {files}"
+            )
+    have = {(c["mode"], c["workload"]): c for c in cells}
+    for m in MODES:
+        for w in WORKLOADS:
+            c = have.get((m, w))
+            if c is None:
+                problems.append(f"{m} {w}: no trials")
+                continue
+            if c["missing"]:
+                problems.append(
+                    f"{m} {w}: {c['missing']} of {c['requested']} trials never arrived"
+                )
+            if c["corrupt"]:
+                problems.append(
+                    f"{m} {w}: {len(c['corrupt'])} trial(s) corrupt in transit"
+                )
+            if c["mismatch"]:
+                problems.append(
+                    f"{m} {w}: {len(c['mismatch'])} trial(s) differ from the oracle"
+                )
+            for b in c["boots"]:
+                over = int(b.get("stack_overflow_bytes", 0))
+                used, size = b.get("bench_stack_used"), b.get("bench_stack_bytes")
+                if over:
+                    problems.append(
+                        f"{m} {w}: the stack ran {over} bytes past its limit"
+                    )
+                if used is not None and size is not None and int(used) >= int(size):
+                    problems.append(
+                        f"{m} {w}: the bench stack was used to its end ({used} bytes)"
+                    )
+    for m in ["live", "embedded", "native"]:
+        it = iters.get(m)
+        if it is None:
+            problems.append(f"iteration latency, {m}: not measured")
+        elif it["trace_ok"] != it["edits"]:
+            problems.append(
+                f"iteration latency, {m}: {it['edits'] - it['trace_ok']} edit(s) gave a wrong trace"
+            )
+    return sorted(set(problems), key=problems.index)
+
+
 def fmt(s: dict, digits=1) -> str:
     if not s:
         return "-"
@@ -279,7 +373,14 @@ def main() -> int:
         for m in ["live", "embedded", "native"]
         if (raw / f"iterate-{m}.csv").exists()
     }
-    result = {"cells": cells, "footprint": feet, "iteration": iters}
+    problems = run_problems(run, cells, iters)
+    result = {
+        "complete": not problems,
+        "problems": problems,
+        "cells": cells,
+        "footprint": feet,
+        "iteration": iters,
+    }
     # With an explicit output, both files go there: re-analysing a finished
     # run (for example with a later analyzer) must never overwrite its own
     # summary, which is part of that run's evidence.
@@ -306,6 +407,14 @@ def main() -> int:
                 "",
             ]
         ),
+        "## Run status",
+        "",
+        *(
+            ["Complete: every cell has every trial, intact and matching the oracle."]
+            if not problems
+            else ["**Not a complete, clean run:**", ""] + [f"* {x}" for x in problems]
+        ),
+        "",
         "## Fidelity",
         "",
         "| Mode | Workload | Requested | Received | Corrupt in transit | Match oracle |",
@@ -430,7 +539,7 @@ def main() -> int:
     )
     out.write_text("\n".join(md) + "\n")
     print(out.read_text())
-    return 0
+    return 1 if problems else 0
 
 
 if __name__ == "__main__":

@@ -41,6 +41,12 @@ void port_serial_flush(void);
 void port_reset(void);
 void port_bootloader(void);
 
+/* The Board VM library panicked (a bug, never a program's fault): stop and
+ * restart the board. Each port chooses how; it must not return. A port
+ * implements this instead of defining the C library's abort(), which would
+ * replace a function it does not own. */
+void port_panic(void) __attribute__((noreturn));
+
 /* Append " key=value" board facts (chip, memory, SDK) to buf. */
 size_t port_info(char *buf, size_t cap);
 

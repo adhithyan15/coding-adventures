@@ -273,18 +273,19 @@ pub unsafe extern "C" fn port_info(buf: *mut u8, cap: usize) -> usize {
     out.len
 }
 
-/// Arduino-style abort for the Board VM library's panic handler.
+/// The Board VM library's panic handler calls this (core/bench_port.h):
+/// restart the board.
 #[no_mangle]
-pub extern "C" fn abort() -> ! {
+pub extern "C" fn port_panic() -> ! {
     cortex_m::peripheral::SCB::sys_reset();
 }
 
 /// Without the Board VM library (native and hand-written images) the port
-/// supplies the panic handler itself: reset, as the VM's handler does.
+/// supplies the panic handler itself: restart, as the VM's handler does.
 #[cfg(not(any(feature = "live", feature = "embedded")))]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
-    abort()
+    port_panic()
 }
 
 // ----- Startup ----------------------------------------------------------------

@@ -82,7 +82,8 @@ extern "C" {
     fn bvm_hook_gpio_close(pin: u16) -> i32;
     fn bvm_hook_sleep_ms(duration_ms: u16) -> i32;
     fn bvm_hook_now_ms() -> u32;
-    fn abort() -> !;
+    /// The board port's "stop and restart" (core/bench_port.h).
+    fn port_panic() -> !;
 }
 
 /// The VM's view of the board: every operation is one hook call. The GPIO
@@ -321,5 +322,5 @@ mod live {
 
 #[panic_handler]
 fn panic(_: &PanicInfo<'_>) -> ! {
-    unsafe { abort() }
+    unsafe { port_panic() }
 }
