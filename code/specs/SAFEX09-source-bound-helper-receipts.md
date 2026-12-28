@@ -205,20 +205,17 @@ The scalar adopter's fixed source profile is `warrant-src-v1` over exactly the
 following eight sorted `.rs` paths. These digests were derived from Git blobs
 at reviewed source commit `5fb91839cbbd9cdbc734f8f97d326314e1b29b4a`; they are
 trusted profile inputs, not values learned from an incoming source frame or
-receipt. The `ast.rs`, `checked.rs` and `lib.rs` digests were refreshed for regex-engine
-0.7.0 (issue #22557, a legacy-parser fix), and the `ast.rs` digest again for
-0.8.0 (legacy-parser anchors and code-point escapes); the helper, module
-declaration, caller and their selectors are unchanged. If the reviewed source head changes before implementation or
+receipt. If the reviewed source head changes before implementation or
 publication, refresh the full table and selectors from that new reviewed Git
 tree before using the profile.
 
 | Frame path (relative to `src/`) | SHA-256 |
 | --- | --- |
-| `ast.rs` | `c79b3f95d72c80d0075dd623b74679d6af79b32fb7302fe304930094495808ea` |
+| `ast.rs` | `defa660fd090dbce606efb2f04ad815c36ee10296bde13c062812f974eec2eb3` |
 | `casefold.rs` | `cea5cea92cf3ec66cd5ee4241bc6f97099d273dcdb4258e7fc66612f590f7f7e` |
-| `checked.rs` | `5b290573a6d1e666a203f2e56ffeb748ce13cbbdcecca7e517209163fc2e764c` |
+| `checked.rs` | `7c84d33c2a00f238193f6b4b2ef2b328ece9cfc000e5c0ddf71b7f22ee74d080` |
 | `checked/runtime.rs` | `6d9ab1379c9659a1ae5213e51d7c376991ac8be156c9a63626c66074334b746c` |
-| `lib.rs` | `9bee73b00a6b2dbb5593732c62765738ab6e4133bf2a7fc69436573896895d58` |
+| `lib.rs` | `87d8dd1fb10547de6a9e207a21b74140eb82d32674859c03964a37bc0e523aea` |
 | `program.rs` | `8bc681f7b80bc4025e9f36c268fb94650ae289580304facfb9e10966ad4b4de0` |
 | `scalar.rs` | `63a55c18738cd526119740be97b104b4f9d71c1c3560988855be8c66d01ebf23` |
 | `unicode_tables.rs` | `446973f7f740038a9c4be4e3460eaade43b85cd926865e9087ed078d2d91a69c` |
