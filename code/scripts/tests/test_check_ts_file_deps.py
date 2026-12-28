@@ -148,6 +148,31 @@ class InstallRules(unittest.TestCase):
                             f"{ROOT}/tool/package.json": manifest()})
         self.assertEqual(keys(contents), ["missing-install BUILD tool"])
 
+    def test_optional_and_peer_dependencies_are_walked(self) -> None:
+        for section in ("optionalDependencies", "peerDependencies"):
+            with self.subTest(section=section):
+                mid = json.dumps({section: {"x": "file:../leaf"}})
+                contents = chain(
+                    "npm ci --prefix ../mid\nnpm ci\n",
+                    **{f"{MID}/package.json": mid},
+                )
+                self.assertEqual(keys(contents), ["missing-install BUILD leaf"])
+
+    def test_odd_scripts_and_very_deep_exports(self) -> None:
+        leaf = manifest(scripts=7)
+        self.assertEqual(keys(chain(**{f"{LEAF}/package.json": leaf})), [])
+        exports: object = "./dist/i.js"
+        for _ in range(100_000):
+            exports = [exports]
+
+        class Deep(gate.Manifests):
+            def get(self, directory: str) -> dict:
+                return {"exports": exports}
+
+        manifests = Deep(FakeSnapshot({}))
+        with self.assertRaises(gate.CheckError):
+            manifests.built_entry(LEAF)
+
     def test_dependency_without_a_manifest(self) -> None:
         contents = chain()
         del contents[f"{LEAF}/package.json"]
@@ -429,11 +454,14 @@ class CommandLine(unittest.TestCase):
         self.assertIn("missing-install 1", text)
         self.assertEqual(self.run_gate()[0], 1)
 
-        base_without_baseline = "HEAD"
         self.assertEqual(self.run_gate("--write-baseline")[0], 0)
+        self.git("add", "-A")
+        # HEAD predates the gate: the bootstrap case, nothing to compare with.
+        self.assertEqual(self.run_gate("--base-ref", "HEAD")[0], 0)
+        self.write(gate.GATE_SCRIPT, "")  # from here on, the ref has the gate
         self.commit()
         self.assertEqual(self.run_gate()[0], 0)
-        self.assertEqual(self.run_gate("--base-ref", base_without_baseline)[0], 0)
+        self.assertEqual(self.run_gate("--base-ref", "HEAD")[0], 0)
 
         # A second violation cannot be bought by editing the baseline.
         self.write(f"{APP}/BUILD", "npm ci\nnpm test\n")
@@ -453,6 +481,98 @@ class CommandLine(unittest.TestCase):
         self.git("add", "-A")
         self.assertEqual(self.run_gate("--base-ref", "HEAD")[0], 0)
         self.assertEqual(list((self.root / gate.BASELINE_DIR).glob("*.json")), [])
+
+    def test_an_empty_baseline_at_the_base_still_ratchets(self) -> None:
+        self.write(f"{APP}/BUILD", GOOD)
+        self.write(gate.GATE_SCRIPT, "")
+        self.commit()  # the gate exists and every violation is fixed
+        self.write(f"{APP}/BUILD", "npm ci\nnpm test\n")
+        self.assertEqual(self.run_gate("--write-baseline")[0], 0)
+        self.git("add", "-A")
+        code, text = self.run_gate("--base-ref", "HEAD")
+        self.assertEqual(code, 1)
+        self.assertIn("GREW", text)
+
+    def test_no_gate_at_the_base_is_the_bootstrap_case(self) -> None:
+        self.run_gate("--write-baseline")
+        self.git("add", "-A")
+        self.assertEqual(self.run_gate("--base-ref", "HEAD")[0], 0)
+
+    def outside(self) -> Path:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        victim = Path(directory.name) / "victim.json"
+        victim.write_text("precious", encoding="utf-8")
+        return victim
+
+    def assert_refused(self, victim: Path) -> None:
+        code, text = self.run_gate("--write-baseline")
+        self.assertEqual(code, 2, text)
+        self.assertIn("nothing was written", text)
+        self.assertEqual(victim.read_text("utf-8"), "precious")
+        self.assertEqual(list(victim.parent.iterdir()), [victim])
+
+    def test_a_symlinked_baseline_directory_or_parent_is_refused(self) -> None:
+        parts = gate.BASELINE_DIR.split("/")
+        for depth in range(1, len(parts) + 1):
+            with self.subTest(link="/".join(parts[:depth])):
+                self.setUp()
+                victim = self.outside()
+                link = self.root.joinpath(*parts[:depth])
+                if depth == 1:  # `code` holds the fixture: move it aside
+                    link.rename(self.root / "moved")
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(victim.parent, target_is_directory=True)
+                with self.assertRaises(gate.CheckError):
+                    gate.write_baseline(self.root, [])
+                self.assertEqual(victim.read_text("utf-8"), "precious")
+                self.assertEqual(list(victim.parent.iterdir()), [victim])
+
+    def test_a_symlinked_shard_is_refused_before_anything_changes(self) -> None:
+        victim = self.outside()
+        stale = self.root / gate.BASELINE_DIR / "0-stale.json"
+        self.write(f"{gate.BASELINE_DIR}/0-stale.json", "{}")
+        for name in ("zz-other.json", Path(gate.shard_path(APP)).name):
+            with self.subTest(name=name):
+                link = self.root / gate.BASELINE_DIR / name
+                link.symlink_to(victim)
+                self.assert_refused(victim)
+                self.assertTrue(stale.exists(), "nothing may be unlinked first")
+                link.unlink()
+
+    def test_non_regular_paths_are_refused(self) -> None:
+        (self.root / gate.BASELINE_DIR / "d.json").mkdir(parents=True)
+        self.assertEqual(self.run_gate("--write-baseline")[0], 2)
+        (self.root / gate.BASELINE_DIR / "d.json").rmdir()
+        (self.root / gate.BASELINE_DIR).rmdir()
+        self.write(gate.BASELINE_DIR, "a file")
+        self.assertEqual(self.run_gate("--write-baseline")[0], 2)
+
+    def test_hostile_specifiers_cannot_start_a_log_command(self) -> None:
+        hostile = "file:../x\n::error::pwned\r##[error]again"
+        self.write(
+            f"{APP}/package.json", json.dumps({"dependencies": {"x": hostile}})
+        )
+        self.git("add", "-A")
+        for args in (("--report",), ()):
+            with self.subTest(args=args):
+                _, text = self.run_gate(*args)
+                self.assertIn("\\n::error::pwned", text)
+                self.assertNotIn("##[", text)
+                self.assertNotIn("\r", text)
+                self.assertFalse(
+                    [x for x in text.splitlines() if x.lstrip().startswith("::")]
+                )
+
+    def test_unreadable_json_exits_two_with_a_message(self) -> None:
+        deep = "[" * 100_000 + "]" * 100_000
+        for text in (deep, "1" * 10_000, "{"):
+            with self.subTest(start=text[:3]):
+                self.write(f"{LEAF}/package.json", text)
+                self.git("add", "-A")
+                code, message = self.run_gate()
+                self.assertEqual(code, 2)
+                self.assertIn(f"{LEAF}/package.json", message)
 
     def test_bad_inputs_exit_two(self) -> None:
         self.assertEqual(self.run_gate("--base-ref", "no-such-ref")[0], 2)

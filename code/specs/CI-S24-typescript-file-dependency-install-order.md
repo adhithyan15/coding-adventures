@@ -28,7 +28,8 @@ BUILD file the build tool runs (`BUILD`, `BUILD_linux`, `BUILD_mac`,
 `BUILD_mac_and_linux`, `BUILD_windows`) is judged on its own.
 
 The **closure** of a package is every directory reachable through `file:`
-specifiers in `dependencies` and `devDependencies`, wherever it lives.
+specifiers in `dependencies`, `devDependencies`, `optionalDependencies` and
+`peerDependencies`, wherever it lives. `npm ci` links all four.
 
 ## Rules
 
@@ -74,10 +75,17 @@ JSON shard per consumer directory:
 
 The set may only shrink. An unlisted violation fails; a listed one that no
 longer happens fails, so a fix deletes its entry in the same change; with
-`--base-ref`, a key absent from that ref's baseline fails. A ref with no
-baseline at all (the change introducing the gate) is not compared.
-`--write-baseline` rewrites the shards; `--base-ref` stops it being used to add
-entries. `--report` prints every violation, listed or not.
+`--base-ref`, a key absent from that ref's baseline fails. Only a ref that does
+not contain `code/scripts/check_ts_file_deps.py` (the change introducing the
+gate) is not compared; at any other ref an empty baseline is a baseline, and
+nothing may be added to it. `--write-baseline` rewrites the shards;
+`--base-ref` stops it being used to add entries. It refuses, with exit status 2
+and before changing anything, if the baseline directory, a parent of it below
+the repository root, or a shard is a symlink or not the expected file type.
+
+Paths and specifiers come from the pull request, so control characters are
+escaped before printing: a file cannot start a workflow command in a CI log.
+Unreadable JSON, including JSON nested too deeply to parse, is exit status 2. `--report` prints every violation, listed or not.
 
 Shards are deterministic: one file per consumer, a sorted list without repeats,
 fixed field order, so regenerating an unchanged tree changes nothing. A new
@@ -101,6 +109,7 @@ run reports it as `NEW`, and the fix is in the BUILD file.
   leaf-to-root convention; on its own it does not necessarily break a clean
   checkout.
 - A `file:` dependency of a dependency is required even when only that
-  dependency's `devDependencies` name it.
+  dependency's `devDependencies`, `optionalDependencies` or `peerDependencies`
+  name it.
 - Nothing is executed. The clean-checkout job (#24083 part 2) is the check that
   observes behaviour.

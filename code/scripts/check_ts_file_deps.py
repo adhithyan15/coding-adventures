@@ -44,7 +44,9 @@ Violations that predate the gate are listed in
 ``code/specs/data/ts-file-deps/``, one JSON shard per consumer directory so
 that two pull requests fixing two packages never edit the same file.  The set
 may only shrink: an unlisted violation fails, a listed one that no longer
-occurs fails, and with ``--base-ref`` a shard may not gain a key.
+occurs fails, and with ``--base-ref`` a shard may not gain a key.  That last
+rule holds at every ref that contains this script, even one whose baseline is
+empty; only a ref from before the gate is exempt.
 
 Usage::
 
@@ -72,6 +74,9 @@ from typing import Protocol, TextIO
 
 BASELINE_DIR = "code/specs/data/ts-file-deps"
 
+#: This script's own path.  A base ref that has it has the gate.
+GATE_SCRIPT = "code/scripts/check_ts_file_deps.py"
+
 #: The command that rewrites the shards, quoted in every message that needs it.
 REGENERATE = (
     "python3 code/scripts/check_ts_file_deps.py --write-baseline "
@@ -84,7 +89,14 @@ CONSUMER_ROOTS = ("code/packages/typescript/", "code/programs/typescript/")
 #: The BUILD files the build tool runs.  BUILD_windows alone runs under cmd.
 BUILD_NAMES = ("BUILD", "BUILD_linux", "BUILD_mac", "BUILD_mac_and_linux", "BUILD_windows")
 
-DEPENDENCY_SECTIONS = ("dependencies", "devDependencies")
+#: Every table npm can turn into a link: `npm ci` installs optional and peer
+#: `file:` dependencies too.
+DEPENDENCY_SECTIONS = (
+    "dependencies",
+    "devDependencies",
+    "optionalDependencies",
+    "peerDependencies",
+)
 
 #: Export conditions a plain ``import`` under Node matches.
 PLAIN_CONDITIONS = ("node", "import", "default")
@@ -403,8 +415,10 @@ class Manifests:
             if path in self.tracked:
                 try:
                     data = json.loads(self.snapshot.read(path))
-                except json.JSONDecodeError as error:
-                    raise CheckError(f"{path}: not JSON ({error})") from error
+                except (ValueError, RecursionError) as error:
+                    raise CheckError(
+                        f"{path}: unreadable JSON ({type(error).__name__}: {error})"
+                    ) from error
                 if not isinstance(data, dict):
                     raise CheckError(f"{path}: not a JSON object")
             self._cache[directory] = data
@@ -440,7 +454,10 @@ class Manifests:
         package = self.get(directory)
         if package is None:
             return False
-        target = plain_entry(package)
+        try:
+            target = plain_entry(package)
+        except RecursionError as error:
+            raise CheckError(f"{directory}/package.json: nested too deeply") from error
         if target is None:
             return False
         path = _join(directory, target)
@@ -520,8 +537,8 @@ def check_build(build: str, manifests: Manifests) -> list[Violation]:
         where = event.directory
         if event.action == "install":
             installed.setdefault(where, index)
-            scripts = (manifests.get(where) or {}).get("scripts") or {}
-            if event.scripts and "prepare" in scripts:
+            scripts = (manifests.get(where) or {}).get("scripts")
+            if event.scripts and isinstance(scripts, dict) and "prepare" in scripts:
                 built.setdefault(where, index)
         elif event.action == "build":
             built.setdefault(where, index)
@@ -607,7 +624,7 @@ def load_baseline(snapshot: Snapshot) -> set[tuple[str, str]]:
                 and all(isinstance(k, str) for k in keys)
                 and keys == sorted(set(keys))
             )
-        except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
+        except (ValueError, RecursionError, KeyError, TypeError, AttributeError):
             valid = False
         if not valid:
             raise CheckError(
@@ -693,6 +710,10 @@ class GitRef:
                    "--", BASELINE_DIR)
         return [f for f in out.decode("utf-8", "replace").split("\0") if f]
 
+    def has(self, path: str) -> bool:
+        """Whether the commit contains ``path``."""
+        return bool(_git(self.root, "ls-tree", "--name-only", self.ref, "--", path))
+
     def read(self, path: str) -> str:
         return _git(self.root, "show", f"{self.ref}:{path}").decode("utf-8", "replace")
 
@@ -716,7 +737,41 @@ def advice(problems: Iterable[str]) -> list[str]:
     return lines
 
 
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+
+
+def printable(text: str) -> str:
+    """``text`` made safe for a CI log.
+
+    Paths and ``file:`` specifiers come from the pull request.  A newline in
+    one would start a line of the attacker's choosing, and GitHub Actions
+    obeys lines that begin with ``::`` (and ``##[`` anywhere in a line).
+    """
+    escaped = _CONTROL.sub(lambda m: m[0].encode("unicode_escape").decode(), text)
+    return escaped.replace("##[", "##\\[")
+
+
+def refuse_symlinks(root: Path) -> None:
+    """Raise before a write could leave the checkout through a symlink.
+
+    Git can commit symlinks.  If the baseline directory, one of its parents or
+    a shard is one, rewriting the baseline would delete or overwrite whatever
+    it points at.  ``is_symlink`` looks at the link itself (``lstat``).
+    """
+    path = root
+    for part in BASELINE_DIR.split("/"):
+        path = path / part
+        if path.is_symlink():
+            raise CheckError(f"{path}: is a symlink; nothing was written")
+        if path.exists() and not path.is_dir():
+            raise CheckError(f"{path}: is not a directory; nothing was written")
+    for shard in path.glob("*.json"):
+        if shard.is_symlink() or not shard.is_file():
+            raise CheckError(f"{shard}: is not a regular file; nothing was written")
+
+
 def write_baseline(root: Path, violations: Iterable[Violation]) -> None:
+    refuse_symlinks(root)  # all of it, before the first write or unlink
     grouped: dict[str, set[str]] = {}
     for violation in violations:
         grouped.setdefault(violation.consumer, set()).add(violation.key)
@@ -753,7 +808,8 @@ def main(
         summary = ", ".join(f"{k} {counts[k]}" for k in KINDS)
         if args.report:
             for violation in violations:
-                print(f"{violation.build}: {violation.kind} {violation.subject}", file=out)
+                line = f"{violation.build}: {violation.kind} {violation.subject}"
+                print(printable(line), file=out)
             print(f"{len(violations)} violation(s): {summary}", file=out)
             return 0
         if args.write_baseline:
@@ -764,15 +820,17 @@ def main(
         base = None
         if args.base_ref:
             ref = GitRef(args.root, args.base_ref)
-            base = load_baseline(ref) if ref.files() else None
+            # No gate at the ref: this change introduces it.  With the gate
+            # there, an empty baseline is a real baseline: nothing may be added.
+            base = load_baseline(ref) if ref.has(GATE_SCRIPT) else None
         problems = ratchet(violations, load_baseline(tree), base)
     except CheckError as error:
-        print(f"check_ts_file_deps: {error}", file=err)
+        print(printable(f"check_ts_file_deps: {error}"), file=err)
         return 2
     if problems:
         print(f"check_ts_file_deps: {len(problems)} problem(s)", file=err)
         for problem in problems:
-            print(f"  {problem}", file=err)
+            print(printable(f"  {problem}"), file=err)
         for line in advice(problems):
             print(line, file=err)
         return 1
