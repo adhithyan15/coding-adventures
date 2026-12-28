@@ -104,6 +104,47 @@ This slice adds no program identity token, target feature detector, allocated
 plan, fake SIMD provider, optimizer budget, or changes to logical `Usage`.
 Full plan validation and native execution remain later M1/M2–M6 work.
 
+### 2.2 Initial checked literal plan
+
+The next M1 slice prepares a private K1 plan without enabling execution. It
+recognizes the actual validated reference program: `WholeText`, no capture
+slots, start-of-text assertion, one or more ASCII `Char` instructions,
+end-of-text assertion and `Match`, with no intervening instruction. Equivalent
+IR trees with that program shape receive the same eligibility. The plan carries
+an owned contiguous literal and immutable version/count/profile metadata, bound
+to its owning immutable checked program; it is not a transferable execution
+handle or native artifact. No CPU width, feature probe or GPU operation is part
+of the semantic IR or this plan.
+
+`prepare_bulk_plan` uses default providers. `prepare_bulk_plan_with` injects a
+`PlanBuilder` proposal and a separate `PlanStorage` provider. Builder facts
+contain only checked ISA version, instruction count and literal length. The
+engine independently validates the proposal against the actual program facts;
+a provider cannot introduce instructions or execution authority. The storage
+provider receives only a byte count and transfers an empty owned buffer. The
+engine checks its length/capacity before filling it with the private literal.
+No provider receives source, input or capture payloads; none is retained or
+called during matching. Their own work, allocations and panics are outside VM
+match budgets and require a host contract.
+
+`PlanLimits` bounds instruction inspection and retained literal capacity, each
+defaulting to 65,536. Check the instruction cap before shape inspection, then
+eligibility and literal length before callbacks. Check proposal metadata before
+asking storage. Refuse a nonempty buffer, insufficient capacity or capacity
+above the configured literal bound before writing it. The bound describes
+retained buffer capacity, not allocator metadata or arbitrary host-provider
+peak allocation. Default storage uses fallible reservation.
+
+Typed failures use `SFX-PLAN-001` through `SFX-PLAN-007`, respectively for the
+instruction cap, unsupported shape, literal cap, declined builder, mismatched
+proposal, refused storage and invalid storage. Every refusal preserves any
+previous plan and execution selection. Success exposes only a `BulkPlanInfo`
+snapshot; `BulkRequired` remains unavailable until an executor is implemented.
+Preparation does not change matching, captures, logical usage or budget failures.
+Tests must demonstrate shape/extent/Unicode/capture refusals, equivalent lowered
+forms, exact/one-under limits, malformed proposals, every storage fault, callback
+order/counts, prior-state preservation and unchanged reference behavior.
+
 ## 3. Initial compilation profiles
 
 K0 is the unchanged interpreter. K1 admits a nonempty ASCII literal under
