@@ -43,6 +43,7 @@ packed strict NodeNext ESM type/runtime consumer verify the shipped API.
 ## Delivery status
 
 The SCC and condensation API is implemented for current `main` in the TypeScript
-directed-graph package. The bounded current-main port receipt records its
-provenance, compatibility comparison, package and test gates, and the limits of
-local verification: [current-main port receipt](DS-GRAPH-TS-CONDENSATION-CURRENT-MAIN-PORT-VERIFICATION.md).
+directed-graph package. Pull request
+[#23913](https://github.com/adhithyan15/coding-adventures/pull/23913) carries the
+port. The bounded current-main port receipt records its provenance, compatibility
+comparison, package and test gates, and the limits of local verification: [current-main port receipt](DS-GRAPH-TS-CONDENSATION-CURRENT-MAIN-PORT-VERIFICATION.md).
