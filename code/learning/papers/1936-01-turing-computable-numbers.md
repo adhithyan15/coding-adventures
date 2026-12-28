@@ -85,3 +85,18 @@ additional storage. The erase-and-revisit example shows a write to a new
 cell, then a reread of the erased cell. A shorter budget stops on the same
 trace prefix. The host interpreter illustrates constraints of the model in
 a way that can be replayed and measured.
+
+## Inspect an Adj answer
+
+Run these commands from the repository with the Adj CLI binaries installed.
+
+```sh
+adj-lang-cli --explain code/specs/data/papers/turing-1936.query.adj
+adj-verify code/specs/data/papers/turing-1936.query.adj \
+  --snapshots code/specs/data/papers/cas/objects/sha256
+```
+
+The explanation lists each rule, the supporting facts, and their quotations.
+The verifier records ordered replay results and locates a failed source pin
+by proof step and byte offset. During source review, inspect that same path
+to check how the quoted text supports the historical claim. [Provenance ledger](../../specs/data/papers/PROVENANCE-LEDGER.md)
