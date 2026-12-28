@@ -57,7 +57,7 @@ giving it a derivation trail**.
 | `rule { head: H when: L,… [priority:] [context:] }` | `:105` | Horn clause; `not L` = NAF (`body_literal :107`) |
 | `context_order { a > b }` | `:118` | Defeasible context precedence (`add_context_outranks`) |
 | `functional pred(...)` | `:129` | At-most-one-value-per-key (conflict driver) |
-| `? T` | `:131` | Query (ground → differential; `$Var` → SLD recall) |
+| `? T` | `:131` | Query (declared relation or `$Var` → SLD recall; other ground goals → differential) |
 | `let x = expr` | `:145` | CPU arithmetic + aggregations → derivation tree |
 | `symbol x : T` | `:163` | Declare a constraint unknown |
 | `constrain expr relop expr` | `:165` | Linear (in)equality half-plane |
@@ -66,6 +66,21 @@ giving it a derivation trail**.
 | `minimize/maximize expr` | `:178` | LP objective |
 | `dictionary/define/use/rulebook/import` | `:190`–`235` | Controlled vocab + named rulebooks + cross-file composition |
 | `source/locator/trust/cites` | `:247`–`263` | Per-clause provenance (incl. ADJ-A9 corroboration) |
+
+A relation declared in the query's active dictionary uses SLD even when
+every argument is fixed. A successful proof produces a recall answer with
+empty bindings and the ordered proof steps. A completed lookup with no
+proof reports a recall abstention. Use the same classification during
+execution and verification. If a rulebook uses a different dictionary, its
+own query declarations take their types from that scope.
+
+When a `use` scope selects a dictionary with relation declarations, each
+`relate` fact in the scope must name a relation declared in that dictionary.
+The compiler reports an undefined term for a misspelling before the program
+can run a query. The check uses the fact's outer predicate. Rule heads and
+premises resolve through the program's predicate namespace. Whole-program
+vocabulary and named scopes with an empty relation set admit local predicates
+through `relate`.
 
 **Engine:** `code/packages/rust/logic-engine/`:
 - `lib.rs` — `KnowledgeBase`, `Fact`/`Rule` (with `Provenance`, `Priority`),
@@ -629,7 +644,7 @@ quote that is not in its pinned source.
 | `truncated_search` | a query's search stopped early; see `truncated_queries` |
 | `unchecked_constructs` | the program uses something not re-checked; see `unchecked` |
 | `nothing_checked` | no proof step and no computation was checked |
-| `unproven_query` | other work was checked, but a ground query has no proof step and names no computed value; see `unproven_queries` |
+| `unproven_query` | other work was checked, but a differential query has no proof step and names no computed value; see `unproven_queries` |
 
 `unchecked` entries: `constraints` (any `symbol` / `constrain` / `solve` /
 `check` / `minimize` / `maximize`), `state_machine:<name>`,
@@ -639,11 +654,10 @@ re-evaluated), `precedence:<query>` when defeat could not be decided,
 `evidence:<term>` when the search for a contribution's evidence gave up (LR
 aggregation then treats it as not observed), and `evaluation:<slot>` when a
 numeric gate could not be evaluated. An
-empty file, a ground query nothing can prove (alone or beside other work) and a
+empty file, an unsupported differential query (alone or beside other work) and a
 constraints-only program are all rejected. `unproven_queries` lists every query
-with nothing verified about it, including a binding query with no answers; that
-one does not fail a run which checked other work, because its empty answer comes
-from a completed search.
+with nothing verified about it. An empty recall answer from a completed search
+can accompany other verified work, including when the relation is fully specified.
 
 **Defeat is labelled, not failed.** A defeated derivation is still made of sound
 steps. For each query, `precedence` lists every answer to it that is `defeated`

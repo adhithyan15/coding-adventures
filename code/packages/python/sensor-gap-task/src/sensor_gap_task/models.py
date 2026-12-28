@@ -250,6 +250,29 @@ class SplitAssignment:
 
 
 @dataclass(frozen=True, slots=True)
+class IndoorProfile:
+    """Pinned UCI indoor observations and their single chronological split."""
+
+    dataset_id: int
+    member_name: str
+    member_bytes: int
+    member_sha256: str
+    archive_sha256: str
+    citation: str
+    article_doi: str
+    license_uri: str
+    transformation_notes: tuple[str, ...]
+    nominal_interval_seconds: int
+    timezone: str
+    first_timestamp: str
+    last_timestamp: str
+    source_row_start: int
+    source_row_stop: int
+    rows: tuple[SensorRow, ...]
+    assignments: tuple[SplitAssignment, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class ModelFeatures:
     """Only contemporaneous observed neighbors and pre-gap target context."""
 
