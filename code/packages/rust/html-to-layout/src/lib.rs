@@ -1064,7 +1064,7 @@ fn apply_control_ua_defaults(style: &mut HtmlComputedStyle, node: &BrowserRender
         style.border_width = edges_all(2.0);
         style.border_color = [Some(rgb(0, 95, 204)); 4];
     }
-    if node.disabled || node.aria_disabled.as_deref() == Some("true") {
+    if node.disabled {
         style.color = rgb(112, 112, 112);
         style.background = Some(rgb(235, 235, 235));
     }
@@ -4269,13 +4269,10 @@ fn html_ext(
     ExtValue::Map(values)
 }
 
+/// ARIA (`aria-disabled`, `aria-hidden`) describes a page to assistive
+/// technology and takes nothing out of the focus order, here or below.
 fn sequential_focus_order(node: &BrowserRenderNode) -> Option<i32> {
-    if node.disabled
-        || node.hidden
-        || node.inert
-        || node.aria_hidden
-        || node.aria_disabled.as_deref() == Some("true")
-    {
+    if node.disabled || node.hidden || node.inert {
         return None;
     }
     let naturally_focusable = ((node.role == "link" || node.role == "image_map_area")
@@ -4297,12 +4294,7 @@ fn sequential_focus_order(node: &BrowserRenderNode) -> Option<i32> {
 }
 
 fn access_key_eligible(node: &BrowserRenderNode) -> bool {
-    !node.accesskey.is_empty()
-        && !node.disabled
-        && !node.hidden
-        && !node.inert
-        && !node.aria_hidden
-        && node.aria_disabled.as_deref() != Some("true")
+    !node.accesskey.is_empty() && !node.disabled && !node.hidden && !node.inert
 }
 
 fn image_map_ext(
@@ -5321,12 +5313,7 @@ mod tests {
         assert!(positioned.height > 0.0);
         assert_eq!(
             positioned_text(&positioned),
-            vec![
-                "Mosaic lives",
-                "The browser pipeline is",
-                " connected",
-                ".",
-            ]
+            vec!["Mosaic lives", "The browser pipeline is", " connected", ".",]
         );
         let link = find_positioned_by_html_role(&positioned, "link").unwrap();
         let leading_text = find_positioned_text(&positioned, "The browser pipeline is").unwrap();
