@@ -21,7 +21,11 @@ from .sat import Cnf, Sat, Unknown, Unsat
 
 
 class CdclSolver:
-    """One fresh engine per question, within a conflict budget.
+    """One fresh engine per question, within three budgets.
+
+    Conflicts alone do not bound the work: a formula can make the solver decide
+    and propagate for a long time while rarely conflicting.  So decisions and
+    propagation steps are limited too.  Running out of any is ``Unknown``.
 
     A ``SatError`` (a resource ceiling, or an engine poisoned by an earlier
     interruption) means no answer: it is reported as ``Unknown``, and the
@@ -30,10 +34,16 @@ class CdclSolver:
     """
 
     def __init__(
-        self, new_engine: Callable[[], CdclEngine], max_conflicts: int = 100_000
+        self,
+        new_engine: Callable[[], CdclEngine],
+        max_conflicts: int = 100_000,
+        max_decisions: int = 1_000_000,
+        max_steps: int = 5_000_000,
     ) -> None:
         self.new_engine = new_engine
         self.max_conflicts = max_conflicts
+        self.max_decisions = max_decisions
+        self.max_steps = max_steps
 
     def solve(self, cnf: Cnf) -> Sat | Unsat | Unknown:
         try:
@@ -47,7 +57,11 @@ class CdclSolver:
             engine.new_var()
         for clause in cnf.clauses:
             engine.add_clause([lit_from_dimacs(number) for number in clause])
-        answer = engine.solve(max_conflicts=self.max_conflicts)
+        answer = engine.solve(
+            max_conflicts=self.max_conflicts,
+            max_decisions=self.max_decisions,
+            max_steps=self.max_steps,
+        )
         if isinstance(answer, CdclSat):
             return Sat(dict(enumerate(answer.model, start=1)))
         if isinstance(answer, CdclUnsat):

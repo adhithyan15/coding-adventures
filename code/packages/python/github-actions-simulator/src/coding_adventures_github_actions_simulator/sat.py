@@ -56,6 +56,9 @@ from .simulator import MAIN, RunRequest, Simulator, Trace
 
 PROVABLE = ("I1", "I4", "I5", "I7")
 EXHAUSTIVE_LIMIT = 100_000  # runs the exhaustive oracle is willing to act out
+# Upload, download and publish steps are compared pairwise for races, so their
+# number is capped.  Real workflows have a handful.
+MAX_SHARING_STEPS = 128
 # The outcomes a step can be given, strongest first, as the simulator ranks them.
 _EVENTS = (
     ("cancel", CANCEL_RUN),
@@ -190,12 +193,16 @@ def _check_timing_independent(workflow: Workflow) -> None:
                 touching.append((job.id, step.kind, step.input("name", "artifact")))
             if step.kind == "publish":
                 touching.append((job.id, "publish", "gh-pages"))
+    if len(touching) > MAX_SHARING_STEPS:
+        raise Unresolved(
+            f"more than {MAX_SHARING_STEPS} upload, download and publish steps"
+        )
+    # Each job's ancestors are walked once, not once per pair of steps.
+    before = {job_id: workflow.ancestors(job_id) for job_id, _, _ in touching}
     for first, kind_a, name_a in touching:
         for second, kind_b, name_b in touching:
             ordered = (
-                first == second
-                or first in workflow.ancestors(second)
-                or second in workflow.ancestors(first)
+                first == second or first in before[second] or second in before[first]
             )
             shares = name_a == name_b and (kind_a, kind_b) != ("download", "download")
             if shares and not ordered:

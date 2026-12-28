@@ -13,6 +13,7 @@ from conftest import BAD, DIST, GOOD
 
 from coding_adventures_github_actions_simulator import load_workflow
 from coding_adventures_github_actions_simulator.sat import (
+    MAX_SHARING_STEPS,
     PROVABLE,
     Sat,
     SolverDisagreement,
@@ -147,6 +148,16 @@ def test_enumeration_is_bounded():
     text = f"on: push\npermissions: {{}}\njobs:\n  a:\n    steps:\n{steps}\n"
     with pytest.raises(ValueError):
         exhaustive(load_workflow(text))
+
+
+@pytest.mark.parametrize("invariant", PROVABLE)
+def test_too_many_sharing_steps_are_unresolved(invariant):
+    step = "      - {uses: actions/download-artifact@v8, with: {name: a}}"
+    steps = "\n".join(step for _ in range(MAX_SHARING_STEPS + 1))
+    text = f"on: push\npermissions: {{}}\njobs:\n  a:\n    steps:\n{steps}\n"
+    proof = prove(load_workflow(text), invariant, SOLVER)
+    assert proof.status == "unresolved"
+    assert "upload, download and publish steps" in proof.note
 
 
 # ── random graphs ───────────────────────────────────────────────────────

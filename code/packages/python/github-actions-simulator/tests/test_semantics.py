@@ -227,13 +227,7 @@ def test_publishing_without_write_access_is_a_403():
 )
 def test_artifact_and_publish_mistakes_fail_the_run(old, new, conclusion):
     rules = [fail("build", "success", empty_output=True)] if "warn" in new else []
-    text = (
-        GOOD.replace(
-            CHECK_STEP, ""
-        )
-        if "warn" in new
-        else GOOD
-    )
+    text = GOOD.replace(CHECK_STEP, "") if "warn" in new else GOOD
     assert play(text.replace(old, new), rules).runs["r"].conclusion == conclusion
 
 

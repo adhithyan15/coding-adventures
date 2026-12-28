@@ -48,9 +48,7 @@ MUTANTS = {
 def caught_by(encoder):
     solver = BruteForceSolver()
     return [
-        name
-        for name, text in WORKFLOWS.items()
-        if disagreements(text, solver, encoder)
+        name for name, text in WORKFLOWS.items() if disagreements(text, solver, encoder)
     ]
 
 

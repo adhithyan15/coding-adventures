@@ -242,8 +242,9 @@ The solver is injected: `solve(cnf)` returns `Sat(model)`, `Unsat()` or
 `Unknown(reason)`. `cdcl.CdclSolver` adapts `coding-adventures-sat-solver`.
 `Unknown` is not a proof, and neither is a `SatError` (including
 `SolverPoisoned`), which the adapter reports as `Unknown`. Every query gets a
-fresh solver and a conflict budget. Each proof first asks for a model of the circuit
-alone; if there is none the encoding is vacuous, which is an error. A
+fresh solver and budgets for conflicts, decisions and propagation steps. A
+workflow with more than 128 upload, download and publish steps is unresolved.
+Each proof first asks for a model of the circuit alone; if there is none the encoding is vacuous, which is an error. A
 brute-force solver remains in the tests only, as a second opinion.
 
 For I1, I5 and I7, jobs that cannot run on attempt 1 and that nothing needs are

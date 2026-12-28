@@ -107,6 +107,16 @@ def test_an_exhausted_budget_is_unknown():
     assert CdclSolver(Solver).solve(cnf) == Unsat()
 
 
+@pytest.mark.parametrize(
+    ("budget", "reason"), [("max_decisions", "decisions"), ("max_steps", "steps")]
+)
+def test_work_without_conflicts_is_bounded_too(budget, reason):
+    solver = CdclSolver(Solver, **{budget: 0})
+    proof = prove(load_workflow(GOOD), "I1", solver)
+    assert proof.status == "unresolved"
+    assert proof.note == f"unknown: {reason}"
+
+
 class Broken:
     """An engine that raises instead of answering."""
 
@@ -119,8 +129,8 @@ class Broken:
     def add_clause(self, literals):
         pass
 
-    def solve(self, *, max_conflicts):
-        assert max_conflicts > 0
+    def solve(self, *, max_conflicts, max_decisions, max_steps):
+        assert min(max_conflicts, max_decisions, max_steps) > 0
         raise self.error
 
 
