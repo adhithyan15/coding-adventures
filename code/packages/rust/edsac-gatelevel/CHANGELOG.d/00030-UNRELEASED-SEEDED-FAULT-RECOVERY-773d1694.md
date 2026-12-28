@@ -1,4 +1,4 @@
 ## [Unreleased] — seeded fault recovery
 
-- Adds a deterministic seeded schedule that composes invalid snapshot and run-budget faults, restores a complete checkpoint, and checks the replayed machine state.
+- Adds deterministic seeded fault orders, advances into changed input and output state, and checks checkpoint rollback before replay plus the independently expected replay state.
 

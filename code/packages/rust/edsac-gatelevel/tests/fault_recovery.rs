@@ -348,12 +348,32 @@ fn seeded_fault_orders_restore_a_complete_checkpoint_and_replay() {
             }
         }
 
+        // Advance beyond the checkpoint through another read and output. A
+        // restore that silently does nothing must fail the exact-frame check
+        // below before replay can hide the stale state.
+        machines.step(2, Some(SECOND_INPUT));
+        machines.step(3, Some(SECOND_OUTPUT));
+        let diverged = machines.state();
+        assert_ne!(
+            diverged, checkpoint,
+            "seed={seed:#010x} did not leave the checkpoint"
+        );
+        assert_eq!(
+            diverged.input_cursor, 2,
+            "seed={seed:#010x} read did not advance"
+        );
+        assert_eq!(
+            diverged.output,
+            [FIRST_OUTPUT, SECOND_OUTPUT],
+            "seed={seed:#010x} output did not diverge"
+        );
+
         machines.functional.restore(&checkpoint).unwrap();
         machines.gate.restore(&checkpoint).unwrap();
         assert_eq!(
             machines.state(),
             checkpoint,
-            "seed={seed:#010x} full checkpoint restore failed; order={schedule:?} replay={REPLAY}"
+            "seed={seed:#010x} restore failed to roll back changed state; order={schedule:?} replay={REPLAY}"
         );
         let replay = machines.run(ORDER_COUNT - 2);
         assert_eq!(
