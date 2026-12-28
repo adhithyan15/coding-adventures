@@ -1,9 +1,9 @@
 # VER delivery backlog
 
-## Go minimum spanning forest current-main restack (READY LOCAL)
+## Go minimum spanning forest current-main restack (MERGED)
 
-The additive Go MSF candidate is ready locally on current main at
-`ff3ef3f6f45ea1a7a82081e0f252c8e8a6dfefed`. It preserves the existing
+The additive Go MSF work merged in #23935 at `a0cc54b5`; the earlier
+local candidate was `ff3ef3f6f45ea1a7a82081e0f252c8e8a6dfefed`. It preserves the existing
 connected-only MST API, canonicalizes MSF's private edge list for stable ties,
 returns components including isolates, and rejects non-finite selected-edge
 intermediate totals. Go 1.24.12 `vet`, `build`, race tests and coverage passed;
@@ -15,7 +15,8 @@ staged external module consumer passed. Independent Luna review: PASS. See the
 Separate follow-up: general `Graph.Edges()` still exposes representation-specific
 endpoint orientation for equal-weight matrix edges when node insertion order
 differs. MSF canonicalizes its own copy; general edge parity remains open.
-No SAT/SMT, hosted CI, push, PR, or publication claim is made.
+The historical local receipt made no SAT/SMT, hosted CI, push, PR, or
+publication claim. The merge is source delivery, not registry publication.
 
 Implementation queue for VER00 and the Rust VER26 pilot. Reconcile fetched
 `origin/main` and open PRs before selecting each item. Initial audit: main
