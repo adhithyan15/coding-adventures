@@ -7,7 +7,7 @@
 //! `nib_conformance/runners.rs` gives: the matrix runners are private, panic on
 //! failure and compare trimmed lossy text, and here a failure is data and the
 //! bytes must stay bytes.  The host services (Wasm imports, VM and JIT
-//! builtins, `env.BFRuntime`) keep the matrix's contracts.
+//! byte capabilities, `env.BFRuntime`) keep the matrix's contracts.
 
 use std::collections::VecDeque;
 use std::io::Write;
@@ -320,10 +320,11 @@ fn run_llvm(module: IIRModule, stdin: &[u8]) -> Observed {
 
 type Shared<T> = Arc<Mutex<T>>;
 
-/// The three host imports a Brainfuck module can name.
+/// The three host imports a Brainfuck module can name.  Its `.` and `,` are the
+/// two host byte ops (LANG83 A3), so those are the whole of its I/O.
 enum Import {
-    Putchar(Shared<Vec<u8>>),
-    Getchar(Shared<VecDeque<u8>>),
+    WriteByte(Shared<Vec<u8>>),
+    ReadByte(Shared<VecDeque<u8>>),
     Trap(Shared<Option<u32>>),
 }
 
@@ -335,7 +336,7 @@ impl wasm_execution::HostFunction for Import {
         static SOURCE: std::sync::LazyLock<FuncType> =
             std::sync::LazyLock::new(|| FuncType { params: vec![], results: vec![ValueType::I32] });
         match self {
-            Import::Getchar(_) => &SOURCE,
+            Import::ReadByte(_) => &SOURCE,
             _ => &SINK,
         }
     }
@@ -351,9 +352,15 @@ impl wasm_execution::HostFunction for Import {
             _ => Err(wasm_execution::TrapError::new("expected one i32")),
         };
         match self {
-            Import::Putchar(out) => out.lock().expect("out").push((arg()? & 0xFF) as u8),
+            // A value that is not a byte is a broken lowering, never truncated.
+            Import::WriteByte(out) => {
+                let byte = u8::try_from(arg()?)
+                    .map_err(|_| wasm_execution::TrapError::new("__host_write_byte: not a byte"))?;
+                out.lock().expect("out").push(byte);
+            }
             Import::Trap(kind) => *kind.lock().expect("trap") = u32::try_from(arg()?).ok(),
-            Import::Getchar(input) => {
+            // -1 is end of input; the module maps it to the op's own operand.
+            Import::ReadByte(input) => {
                 let byte = input.lock().expect("in").pop_front();
                 return Ok(vec![WasmValue::I32(byte.map_or(-1, i32::from))]);
             }
@@ -371,8 +378,8 @@ struct Host {
 impl wasm_execution::HostInterface for Host {
     fn resolve_function(&self, module: &str, name: &str) -> Option<Box<dyn wasm_execution::HostFunction>> {
         match (module, name) {
-            ("env", "putchar") => Some(Box::new(Import::Putchar(Arc::clone(&self.out)))),
-            ("env", "getchar") => Some(Box::new(Import::Getchar(Arc::clone(&self.input)))),
+            ("env", "__host_write_byte") => Some(Box::new(Import::WriteByte(Arc::clone(&self.out)))),
+            ("env", "__host_read_byte") => Some(Box::new(Import::ReadByte(Arc::clone(&self.input)))),
             ("env", "__trap") => Some(Box::new(Import::Trap(Arc::clone(&self.trap)))),
             _ => None,
         }
@@ -623,7 +630,9 @@ fn run_beam(module: IIRModule, stdin: &[u8]) -> Observed {
 // VM and JIT
 // ---------------------------------------------------------------------------
 
-/// One input stream and one output stream, shared by every builtin.
+/// One input stream and one output stream: the two byte capabilities a VM is
+/// granted (LANG83 A3).  Compiled handlers borrow the same grant, so the JIT
+/// column needs no builtin of its own.
 #[derive(Clone)]
 struct Io {
     input: Shared<VecDeque<u8>>,
@@ -634,23 +643,28 @@ impl Io {
     fn new(stdin: &[u8]) -> Io {
         Io { input: Arc::new(Mutex::new(stdin.iter().copied().collect())), out: Arc::default() }
     }
-    fn putchar(&self, args: &[vm_core::value::Value]) -> vm_core::value::Value {
-        let b = args.first().and_then(|v| v.as_i64()).unwrap_or(0);
-        self.out.lock().expect("out").push((b & 0xFF) as u8);
-        vm_core::value::Value::Null
+}
+
+impl vm_core::ByteInput for Io {
+    fn read_byte(&mut self) -> Result<Option<u8>, vm_core::HostError> {
+        Ok(self.input.lock().expect("in").pop_front())
     }
-    /// End of input is 0, as in `lang_matrix`'s VM and JIT columns.
-    fn getchar(&self) -> vm_core::value::Value {
-        vm_core::value::Value::Int(self.input.lock().expect("in").pop_front().map_or(0, i64::from))
+}
+
+impl vm_core::ByteOutput for Io {
+    fn write_byte(&mut self, byte: u8) -> Result<(), vm_core::HostError> {
+        self.out.lock().expect("out").push(byte);
+        Ok(())
+    }
+    fn flush(&mut self) -> Result<(), vm_core::HostError> {
+        Ok(())
     }
 }
 
 fn vm_with(io: &Io) -> vm_core::core::VMCore {
     let mut vm = vm_core::core::VMCore::new();
-    let sink = io.clone();
-    vm.builtins_mut().register("putchar", move |a| Ok(sink.putchar(a)));
-    let source = io.clone();
-    vm.builtins_mut().register("getchar", move |_| Ok(source.getchar()));
+    vm.set_byte_input(io.clone());
+    vm.set_byte_output(io.clone());
     vm
 }
 
@@ -698,10 +712,6 @@ fn run_jit(mut module: IIRModule, stdin: &[u8]) -> Observed {
     let io = Io::new(stdin);
     let mut vm = vm_with(&io);
     let backend = GenericCirJit::new();
-    let sink = io.clone();
-    backend.register_builtin("putchar", move |a| sink.putchar(a));
-    let source = io.clone();
-    backend.register_builtin("getchar", move |_| source.getchar());
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
     let names: Vec<String> = module.functions.iter().map(|f| f.name.clone()).collect();
     for name in &names {
