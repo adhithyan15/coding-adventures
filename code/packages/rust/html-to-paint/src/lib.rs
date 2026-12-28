@@ -1007,7 +1007,10 @@ fn extract_interactive_regions(root: &PositionedNode) -> InteractiveRegions {
         if positioned_html_string(node, "role") == Some("label") {
             let target = positioned_html_string(node, "labelFor")
                 .map(|id| LabelTarget::Explicit(id.to_string()))
-                .or_else(|| first_descendant_control_region(node).map(LabelTarget::Implicit));
+                .or_else(|| {
+                    first_descendant_control_region(node, current_top_layer)
+                        .map(LabelTarget::Implicit)
+                });
             let region = clipped_box(
                 transformed_box((absolute_x, absolute_y, node.width, node.height), transform),
                 inherited_clip,
@@ -1444,7 +1447,13 @@ struct LabelRegion {
     clips: Vec<LinkClip>,
 }
 
-fn first_descendant_control_region(node: &PositionedNode) -> Option<ControlRegion> {
+/// The semantics of the control a wrapping label names, read from the control
+/// itself so that it matches what `for` would have found. The label supplies
+/// the geometry; only the top layer is inherited from above.
+fn first_descendant_control_region(
+    node: &PositionedNode,
+    inherited_top_layer: Option<usize>,
+) -> Option<ControlRegion> {
     for child in &node.children {
         if let Some(control) = positioned_control_state(child) {
             return Some(ControlRegion {
@@ -1453,13 +1462,16 @@ fn first_descendant_control_region(node: &PositionedNode) -> Option<ControlRegio
                 width: 0.0,
                 height: 0.0,
                 key: control.key,
-                accessible_name: positioned_html_string(node, "accessibleName")
+                accessible_name: positioned_html_string(child, "accessibleName")
                     .map(ToOwned::to_owned),
                 access_keys: Vec::new(),
                 access_order: None,
-                focus_order: None,
-                tab_index: 0,
-                top_layer_index: None,
+                focus_order: positioned_html_int(child, "focusOrder")
+                    .and_then(|value| usize::try_from(value).ok()),
+                tab_index: positioned_html_int(child, "tabIndex")
+                    .and_then(|value| i32::try_from(value).ok())
+                    .unwrap_or_default(),
+                top_layer_index: inherited_top_layer,
                 kind: control.kind,
                 disabled: control.disabled,
                 label_activation: false,
@@ -1467,7 +1479,7 @@ fn first_descendant_control_region(node: &PositionedNode) -> Option<ControlRegio
                 clips: Vec::new(),
             });
         }
-        if let Some(control) = first_descendant_control_region(child) {
+        if let Some(control) = first_descendant_control_region(child, inherited_top_layer) {
             return Some(control);
         }
     }
@@ -4092,5 +4104,47 @@ mod tests {
         let links = map_links(vec![shaped("rect", "10;20; 30;40")]);
         assert_eq!(links.len(), 1);
         assert_eq!((links[0].width, links[0].height), (20.0, 20.0));
+    }
+
+    /// A label stands for its labeled control however the two are associated,
+    /// so a wrapping label inside a modal dialog carries the control's name and
+    /// focus position and lives in the same top layer.
+    #[test]
+    fn a_wrapping_label_takes_its_semantics_from_the_control() {
+        let square = (0.0, 0.0, 10.0, 10.0);
+        let control = checkbox(
+            "agree",
+            boxed(
+                square,
+                &[
+                    ("accessibleName", text("I agree")),
+                    ("focusOrder", ExtValue::Int(4)),
+                    ("tabIndex", ExtValue::Int(2)),
+                ],
+                vec![],
+            ),
+        );
+        let dialog = boxed(
+            square,
+            &[
+                ("topLayerKind", text("dialog")),
+                ("topLayerIndex", ExtValue::Int(1)),
+            ],
+            vec![boxed(
+                square,
+                &[("role", text("label")), ("accessibleName", text("wrapper"))],
+                vec![control],
+            )],
+        );
+        let regions = extract_control_regions(&dialog);
+        let label = regions
+            .iter()
+            .find(|region| region.label_activation)
+            .unwrap();
+        assert_eq!(label.accessible_name.as_deref(), Some("I agree"));
+        assert_eq!(
+            (label.focus_order, label.tab_index, label.top_layer_index),
+            (Some(4), 2, Some(1))
+        );
     }
 }
