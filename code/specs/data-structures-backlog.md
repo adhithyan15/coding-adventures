@@ -29,19 +29,16 @@ Build/test tools such as Busted and LuaRocks run in a CLI with captured output.
 
 ## Current selection
 
-**MB02-TS-RANK: TypeScript rank-statistics foundation.** The checked C++17
-heap and installable package merged as #20203 at
-`c306485de4cda14b07bae49c2d3a8a7a535e6374` (source `16b3c8da9f0d32b18cc16e99fe4afbcf59019693`). Go heap #20121,
-Python heap #20126, Rust heap core #20150, graph weights #20140, and TypeScript
-heap #20195 are merged; TypeScript merged at
-`900b065ee1134e758321660f741afb673a17fe2d`. The Rust paired benchmark remains
-separate and incomplete until its shared Rust collector work is delivered.
-This selected microbenchmark item is only the pure TypeScript rank-statistics
-package, exact validation, fixture input registration, and external tarball
-consumer. It adds no collector, clock, Warrant integration, or benchmark timing
-claim. A merged source package is not evidence of registry publication. The
-next heap lane is not selected by this microbenchmark item; reprioritize after
-it is complete.
+**DS-TS-DYNAMIC-ARRAY: TypeScript mutable checked-growth foundation.** Selected
+after a full TypeScript package inventory on live main
+`0e2a2ffcb5bbdf3e8ff7cf48fc133fdb903ae2d9` found no standalone dynamic-array
+package. This is a separate mutable package; it leaves the existing immutable
+`@coding-adventures/hash-map` and native hash-set packages unchanged. The
+contract, bounds, capacity growth and iterator snapshot semantics are in
+[DT00 TypeScript dynamic array](DT00-typescript-dynamic-array.md). The item
+adds bounded model and replayable history checks plus a packed strict NodeNext
+consumer. A native-array benchmark is not part of this selection, and no
+timing or SAT proof claim is made. Reprioritize after this foundation lands.
 
 Each lane below is a separate future work item and ready PR. Reconsider the
 order after each merge; a correctness failure in the active item takes priority.
@@ -116,6 +113,8 @@ Audit existing packages before adding replacements. Each structure includes:
 | DS-GRAPH-PATH-SUM-RANGE | P2 numeric | TypeScript candidate specifies `RangeError` when endpoints are present, a topological route exists, and every route sum overflows to `Infinity`; a finite alternative still wins, while disconnected/missing endpoints return `[]` and same-node returns `[node]`. Tests exercise both graph representations and exhaustively model all 27 three-node assignments from `{absent, 1, Number.MAX_VALUE}`. The independent oracle builds its own adjacency maps directly from each assignment, enumerates simple routes, and computes expected reachability and costs without graph neighbor APIs. Finite binary64 rounding remains in scope. An exact bounded SAT/SMT encoding is feasible with IEEE-754 binary64 floating-point theory, but no Z3/CVC5 solver is installed here; the small model is exhaustively enumerated instead, so no SAT/global-proof claim is made. |
 | DS-GRAPH-LANGUAGE-PARITY | P2 profile | DT00 now names the Python compatibility exception to the portable finite/nonnegative domain. Audit each language's actual Graph/MST behavior before harmonizing domains; this Python-only change does not establish cross-language parity. |
 | DS-PUBLISH | P1 per lane | Inventory package manifests, dependency/version policy, registry availability and installed consumers; publication is separate from source presence and PR merge. |
+| DS-TS-DYNAMIC-ARRAY | P1 foundation | Add a separate mutable TypeScript dynamic-array package with checked indexes/capacity growth, documented snapshot iteration, exhaustive short native-array model histories, seeded and byte-addressable replay, faulty-adapter negative control, and packed strict NodeNext consumer. Keep the immutable native `hash-map` API unchanged. Package gates and current evidence are recorded in [verification receipt](DS-TS-DYNAMIC-ARRAY-VERIFICATION.md); pending independent review and PR coordination. No benchmark or SAT proof is claimed. |
+| DS-BUILD-TOOL-BOUNDARY-SCOPE | P0 CI scoping | A new TypeScript package changes one shared repository-boundary digest, 22 fixture pins, Go/.NET/Swift digest assertions and C#/Swift projections. PR #23795 head `8868fa450f60fd9f2abf8b1242d8e2b29b31d209` now removes shared fixture/schema/docs/runner/test paths from optional Java/Kotlin/Dart port selectors; its branch tests preserve direct per-port source selection and keep shared inputs on the neutral gate. It remains open and unmerged, so verify the merged selectors against boundary-only changes before publishing this package. Keep semantic shared-input validation on the neutral gate; do not claim hosted verification yet. |
 | DS-GRAPH-RUST-WEIGHTS | P1 local verification | Rust profile in [DT00-rust-shortest-path-profile.md](DT00-rust-shortest-path-profile.md) specifies checked query-time invalid-weight handling without changing `GraphError`, `shortest_path` or WASM signatures; implement after the spec commit with both-representation tests, replayable property/fuzz evidence, and a bounded SAT feasibility review. Preserve negative finite MST behavior. Keep this Rust lane independent from active Go graph work; overflow and mutation-time rejection remain separate. |
 | DS-TRACE | P2 dependency | Define truthful operation/state/work-count traces for interactive GitHub Pages, then ship one accessible heap visualization. |
 | DS-CACHE | P2 experiment | Compare representation, branching and working-set choices using controlled equivalent work; do not infer exact cache sizes or PMU events from timing alone. |

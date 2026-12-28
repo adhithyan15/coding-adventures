@@ -1319,6 +1319,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/typescript/document-ast-to-layout",
                   "code/packages/typescript/dom-port",
                   "code/packages/typescript/dot-parser",
+                  "code/packages/typescript/dynamic-array",
                   "code/packages/typescript/electronics",
                   "code/packages/typescript/excel-lexer",
                   "code/packages/typescript/excel-parser",
