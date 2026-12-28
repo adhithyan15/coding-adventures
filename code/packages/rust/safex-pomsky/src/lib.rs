@@ -1,7 +1,8 @@
-//! # Pomsky: shared-grammar syntax and a checked CPU literal profile
+//! # Pomsky: shared-grammar syntax and a checked CPU literal/ASCII-set profile
 //!
 //! P0a recognizes quoted-literal sequences; P0b lowers its nonempty literal
-//! subset through the checked VM. Broader Pomsky semantics remain separate.
+//! subset through the checked VM; P0c adds positive ASCII sets through a
+//! separate CPU grammar. Broader Pomsky semantics remain separate.
 //! The frontend never emits raw instructions or chooses a target backend.
 //!
 //! Source bytes are admitted before lexer ownership. The shared lexer's range
@@ -14,6 +15,11 @@ mod _grammar;
 #[rustfmt::skip]
 mod _tokens;
 
+#[rustfmt::skip]
+mod _cpu_grammar;
+#[rustfmt::skip]
+mod _cpu_tokens;
+mod classes;
 mod cpu;
 pub use cpu::{
     compile, translate, CompileError, CompiledPattern, Options, Scope, Translation, MATCH_PROFILE,

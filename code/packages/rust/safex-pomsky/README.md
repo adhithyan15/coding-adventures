@@ -1,8 +1,9 @@
 # safex-pomsky
 
 A grammar-driven Pomsky frontend with a syntax profile (P0a) and a first checked
-CPU profile (P0b), specified in [SAFEX27](../../../specs/SAFEX27-pomsky-frontend.md).
-P0b supports nonempty quoted literals and sequence, Unicode data, and explicit
+CPU profile extended through positive ASCII sets (P0c), specified in [SAFEX27](../../../specs/SAFEX27-pomsky-frontend.md).
+The CPU profile supports nonempty quoted literals, positive ASCII sets and flat
+sequence, Unicode literal data, and explicit
 whole-text/start/search scope. It constructs target-independent IR and always
 uses the VM's checked constructor. Broader P0 syntax, captures and general
 Pomsky compatibility remain separate work. No external compiler runs in this
@@ -74,7 +75,7 @@ assert_eq!(pattern.find("xhello🙂!"), Ok(Some(1..10)));
 
 `translate` returns inert public Pattern IR with source spans. `compile` always
 calls `CheckedPattern::compile`; malformed IR, core budgets and runtime refusals
-retain typed errors. P0b qualifies Boolean and selected-span outputs. Its read-only
+retain typed errors. The CPU profile qualifies Boolean and selected-span outputs. Its read-only
 `checked()` accessor has the generic VM contract; additional operations are not
 claimed to reproduce a Pomsky dialect API. Compilation selects reference CPU
 execution; source lowering contains no SIMD/GPU selection.
@@ -84,7 +85,8 @@ execution; source lowering contains no SIMD/GPU selection.
 65,536. Scope constrains matching in IR, rather than filtering a completed first
 match. Foreign leftmost-first/report-only ambiguity policies stay local to this
 frontend; the SafeX language's stricter composition checks are unchanged. Empty
-literals and all syntax beyond the admitted sequence profile are refused.
+literals and all syntax beyond the admitted literal/positive-ASCII-set sequence
+profile are refused.
 
 P0a describes decoded syntax; P0b additionally reproduces the pinned compiler's
 per-literal emission behavior. CR emits LF and consumes the next scalar, dropping
@@ -102,3 +104,54 @@ never used by the shipping translator. These fixtures are authored conformance
 cases, not an estimate of regex task coverage. CPU resource-prefix tests separately
 compare an independently built IR literal, and owned faults exercise scope/order,
 budgets, invalid IR, storage refusal and emission mistakes.
+
+
+## Positive ASCII sets (P0c)
+
+```rust
+use safex_pomsky::{compile, Options, Scope};
+let pattern = compile("'id:' ['A'-'Z' '0'-'9' '_']", &Options {
+    scope: Scope::WholeText,
+    ..Options::default()
+}).unwrap();
+assert_eq!(pattern.find("id:Z"), Ok(Some(0..4)));
+assert_eq!(pattern.find("id:é"), Ok(None));
+```
+
+The current `MATCH_PROFILE` is `pomsky-v0.12.0-p0c-ascii-set-cpu`. A quoted
+class item contributes its ASCII members; a range has one ASCII scalar per
+endpoint and requires the first to be strictly less than the second. Both
+endpoints are included. Duplicate/overlapping members form a union; sorted,
+disjoint, non-touching `Set` IR ranges preserve the full original bracket span.
+Empty members, non-ASCII class members, equal/descending ranges, negation,
+names/properties, code points, set operators, groups and repetition are refused.
+The public syntax-only `parse` API still recognizes only its original P0a grammar.
+CPU atoms use a separate canonical grammar pair and generated native projections.
+
+Classes preserve CR, including singleton and duplicate CR. At the pinned source,
+`UnicodeSet::try_into_char` explicitly excludes CR; singleton class escaping
+therefore bypasses literal newline normalization. The independently frozen raw
+membership fixture and official Rust-flavor outputs confirm this distinction.
+The initial contrary source hypothesis was corrected before qualification; the
+raw observations and independent fixture were never rewritten to fit it.
+
+`Options` additionally bounds written class items, total canonical ranges and
+translation work across the entire expression. Item/range defaults are 4,096,
+with hard ceilings 65,536; work defaults to 262,144 with hard ceiling 4,194,304.
+One work ledger prices CST visits, raw quoted bytes, membership work, candidate
+nodes and sequence edges before doing that work. The existing decoded-byte
+counter spans every literal and class quote, including duplicate members and
+range endpoints. Individually admitted atoms can therefore fail when joined.
+The checked VM independently rechecks the complete candidate and its budgets.
+
+The new offline parity test checks 154 separately authored patterns and 69,906
+scope/text cells against their frozen membership expectations, retained official
+compiler outputs interpreted by the separate Rust regex 1.13.1 reference runner. Those
+are the same finite cells across stages, not additive independent examples.
+No reference tool runs from the library or Cargo tests. Independent set-model
+and separately constructed checked-IR tests also cover UTF-8 spans, runtime
+budget results and typed aggregate refusals; owned controls expose wrong unions,
+range endpoints, CR rewriting, storage/stage faults and omitted shared limits.
+Qualification and evidence bindings are in [ASCII-SET-QUALIFICATION.md](ASCII-SET-QUALIFICATION.md).
+The later [merged-parent check record](P0C-RESTACK-QUALIFICATION.md) binds the
+unchanged source and historical coverage to its fresh affected-package checks.
