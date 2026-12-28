@@ -8,13 +8,17 @@ and open-addressing dependencies (and DT17 hash functions). Independent
 module roots can be a later packaging decision if consumers need them.
 The existing map, chaining, OA and concurrent-adapter modules are unchanged.
 
-Each type has a named default constructor and a checked capacity constructor.
+The constructors are `NewConcurrentSeparateChainingHashMap[V]`,
+`NewConcurrentSeparateChainingHashMapWithCapacity[V]`,
+`NewConcurrentOpenAddressingHashMap[V]`, and
+`NewConcurrentOpenAddressingHashMapWithCapacity[V]`. Each capacity
+constructor returns its backend's checked-capacity error unchanged.
 The chaining wrapper retains `Set(key, value)` with no return value and nil
 receiver Set/Clear panics. The OA wrapper retains
-`Set(key, value) error`, propagating backend errors including ErrNilMap on
-a nil receiver and ErrTableFull when a distinct insert cannot fit; nil
-receiver Clear is a no-op. NewWithCapacity errors retain each backend's
-`ErrInvalidCapacity`. Both wrappers expose Get, Has, Delete, Size, Capacity,
+`Set(key, value) error`, propagating backend errors including ErrTableFull
+when a distinct insert cannot fit. On a nil OA wrapper, Set checks the
+pointer before locking and returns the backend's ErrNilMap; Clear is a
+nil-safe no-op. Both wrappers expose Get, Has, Delete, Size, Capacity,
 LoadFactor, Keys, Entries, Iterator and Clone; OA also exposes Tombstones.
 Nil receiver reads/Delete/Clone/Iterator are empty. Non-nil zero maps
 initialize on Set/Clear, following their backend capacity policy.

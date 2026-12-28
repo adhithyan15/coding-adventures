@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add an external race consumer for synchronized chaining and OA wrappers.
+
 - Add a deterministic external ownership-parity consumer for four Go maps.
 
 - Add a race-enabled external consumer for the opt-in concurrent HashMap.
