@@ -6,3 +6,6 @@ description = "State Machine Markup serialization for typed state-machine defini
 
 [dependencies]
 state-machine = { path = "../state-machine" }
+
+[dev-dependencies]
+state-machine-markup-deserializer = { path = "../state-machine-markup-deserializer" }

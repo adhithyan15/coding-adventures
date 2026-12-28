@@ -6,3 +6,6 @@ description = "Canonical JSON serialization for typed state-machine definitions"
 
 [dependencies]
 state-machine = { path = "../state-machine" }
+
+[dev-dependencies]
+state-machine-markup-json-deserializer = { path = "../state-machine-markup-json-deserializer" }

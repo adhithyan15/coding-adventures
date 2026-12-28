@@ -50,3 +50,12 @@ assert!(text.contains("kind = \"dfa\""));
 # Run tests
 bash BUILD
 ```
+
+## Guards and transition order
+
+Guard declarations and each transition's `guard` are written out, so a
+re-imported guarded machine is still refused by `from_definition` and needs
+`from_definition_with_guards` and an evaluator.
+
+Transducer transitions keep definition order, because the first one that fires
+wins. The other machine kinds are sorted for canonical output.

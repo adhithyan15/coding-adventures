@@ -15243,6 +15243,7 @@ name = "state-machine-markup-json-serializer"
 version = "0.1.0"
 dependencies = [
  "state-machine",
+ "state-machine-markup-json-deserializer",
 ]
 
 [[package]]
@@ -15250,6 +15251,7 @@ name = "state-machine-markup-serializer"
 version = "0.1.0"
 dependencies = [
  "state-machine",
+ "state-machine-markup-deserializer",
 ]
 
 [[package]]

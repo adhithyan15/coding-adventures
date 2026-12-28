@@ -710,6 +710,9 @@ A guarded transition never fires unconditionally. The rule is fail closed:
   the evaluator (the Rust `state-machine-tokenizer`) refuses to process input
   for a guarded machine.
 - Export (`to_definition`) preserves guards and declares them.
+- The TOML and JSON serializers write the guard declarations (sorted by id) and
+  every transition's `guard`, and keep transducer transitions in definition
+  order, so a round trip neither removes a guard nor shadows a guarded edge.
 - Generated Rust source for a guarded transducer takes the evaluator as a
   parameter of its constructor function.
 

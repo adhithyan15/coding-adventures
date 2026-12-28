@@ -8,7 +8,7 @@
 //! Markup text.  Keeping the writer here prevents the runtime automata layer
 //! from growing TOML, JSON, SCXML, or source-code output responsibilities.
 
-use state_machine::StateMachineDefinition;
+use state_machine::{MachineKind, StateMachineDefinition};
 
 /// The current State Machine Markup document version.
 pub const STATE_MACHINE_MARKUP_FORMAT: &str = "state-machine/v1";
@@ -51,6 +51,17 @@ pub fn to_states_toml(definition: &StateMachineDefinition) -> String {
         lines.push(format!("initial_stack = {}", toml_string(initial_stack)));
     }
 
+    // Guard declarations. Dropping these (or the `guard` on a transition below)
+    // would turn a guarded edge into an unconditional one after a round trip,
+    // because the importer can only refuse a guard it can see.
+    let mut guards = definition.guards.clone();
+    guards.sort_by(|a, b| a.id.cmp(&b.id));
+    for guard in guards {
+        lines.push(String::new());
+        lines.push("[[guards]]".to_string());
+        lines.push(format!("id = {}", toml_string(&guard.id)));
+    }
+
     let mut states = definition.states.clone();
     states.sort_by(|a, b| a.id.cmp(&b.id));
     for state in states {
@@ -72,26 +83,33 @@ pub fn to_states_toml(definition: &StateMachineDefinition) -> String {
     }
 
     let mut transitions = definition.transitions.clone();
-    transitions.sort_by(|a, b| {
-        (
-            &a.from,
-            a.on.as_deref().unwrap_or(""),
-            &a.to,
-            &a.stack_pop,
-            &a.stack_push,
-            &a.actions,
-            a.consume,
-        )
-            .cmp(&(
-                &b.from,
-                b.on.as_deref().unwrap_or(""),
-                &b.to,
-                &b.stack_pop,
-                &b.stack_push,
-                &b.actions,
-                b.consume,
-            ))
-    });
+    // A transducer tries its transitions in source order and takes the first
+    // that fires (F08, "Transition Tables"), so that order is part of the
+    // machine's meaning. Sorting could move an unguarded fallback ahead of a
+    // guarded edge and leave the guard dead. The other kinds have no such
+    // precedence and are sorted for canonical output.
+    if definition.kind != MachineKind::Transducer {
+        transitions.sort_by(|a, b| {
+            (
+                &a.from,
+                a.on.as_deref().unwrap_or(""),
+                &a.to,
+                &a.stack_pop,
+                &a.stack_push,
+                &a.actions,
+                a.consume,
+            )
+                .cmp(&(
+                    &b.from,
+                    b.on.as_deref().unwrap_or(""),
+                    &b.to,
+                    &b.stack_pop,
+                    &b.stack_push,
+                    &b.actions,
+                    b.consume,
+                ))
+        });
+    }
     for transition in transitions {
         lines.push(String::new());
         lines.push("[[transitions]]".to_string());
@@ -104,6 +122,9 @@ pub fn to_states_toml(definition: &StateMachineDefinition) -> String {
             lines.push(format!("to = {}", toml_string(&transition.to[0])));
         } else {
             lines.push(format!("to = {}", toml_array(&transition.to)));
+        }
+        if let Some(guard) = &transition.guard {
+            lines.push(format!("guard = {}", toml_string(guard)));
         }
         if let Some(stack_pop) = &transition.stack_pop {
             lines.push(format!("stack_pop = {}", toml_string(stack_pop)));

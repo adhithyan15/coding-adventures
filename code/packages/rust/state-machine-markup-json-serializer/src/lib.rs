@@ -9,7 +9,7 @@
 //! format-agnostic runtime boundary and leaves JSON parsing to a separate,
 //! defensive deserializer package.
 
-use state_machine::StateMachineDefinition;
+use state_machine::{MachineKind, StateMachineDefinition};
 
 /// The current State Machine Markup document version.
 pub const STATE_MACHINE_MARKUP_FORMAT: &str = "state-machine/v1";
@@ -56,6 +56,12 @@ pub fn to_states_json(definition: &StateMachineDefinition) -> String {
     if let Some(initial_stack) = &definition.initial_stack {
         fields.push(json_property("initial_stack", json_string(initial_stack)));
     }
+    // Guard declarations. Dropping these (or a transition's `guard`) would turn
+    // a guarded edge into an unconditional one after a round trip, because the
+    // importer can only refuse a guard it can see.
+    if !definition.guards.is_empty() {
+        fields.push(json_property("guards", json_guard_array(definition)));
+    }
     fields.push(json_property("states", json_state_array(definition)));
     fields.push(json_property(
         "transitions",
@@ -71,6 +77,19 @@ pub fn to_states_json(definition: &StateMachineDefinition) -> String {
     lines.push("}".to_string());
     lines.push(String::new());
     lines.join("\n")
+}
+
+fn json_guard_array(definition: &StateMachineDefinition) -> String {
+    let ids: Vec<String> = definition
+        .guards
+        .iter()
+        .map(|guard| guard.id.clone())
+        .collect();
+    let objects: Vec<String> = sorted_strings(&ids)
+        .iter()
+        .map(|id| format!("{{{}}}", json_property("id", json_string(id))))
+        .collect();
+    format!("[{}]", objects.join(", "))
 }
 
 fn json_state_array(definition: &StateMachineDefinition) -> String {
@@ -111,26 +130,33 @@ fn json_transition_array(definition: &StateMachineDefinition) -> String {
         .iter()
         .map(JsonTransition::from_definition)
         .collect();
-    transitions.sort_by(|left, right| {
-        (
-            &left.from,
-            &left.on_sort,
-            &left.to,
-            &left.stack_pop,
-            &left.stack_push,
-            &left.actions,
-            left.consume,
-        )
-            .cmp(&(
-                &right.from,
-                &right.on_sort,
-                &right.to,
-                &right.stack_pop,
-                &right.stack_push,
-                &right.actions,
-                right.consume,
-            ))
-    });
+    // A transducer tries its transitions in source order and takes the first
+    // that fires (F08, "Transition Tables"), so that order is part of the
+    // machine's meaning. Sorting could move an unguarded fallback ahead of a
+    // guarded edge and leave the guard dead. The other kinds have no such
+    // precedence and are sorted for canonical output.
+    if definition.kind != MachineKind::Transducer {
+        transitions.sort_by(|left, right| {
+            (
+                &left.from,
+                &left.on_sort,
+                &left.to,
+                &left.stack_pop,
+                &left.stack_push,
+                &left.actions,
+                left.consume,
+            )
+                .cmp(&(
+                    &right.from,
+                    &right.on_sort,
+                    &right.to,
+                    &right.stack_pop,
+                    &right.stack_push,
+                    &right.actions,
+                    right.consume,
+                ))
+        });
+    }
 
     if transitions.is_empty() {
         return "[]".to_string();
@@ -146,6 +172,9 @@ fn json_transition_array(definition: &StateMachineDefinition) -> String {
             fields.push(json_property("to", json_string(&transition.to[0])));
         } else {
             fields.push(json_property("to", json_array(&transition.to)));
+        }
+        if let Some(guard) = &transition.guard {
+            fields.push(json_property("guard", json_string(guard)));
         }
         if let Some(stack_pop) = &transition.stack_pop {
             fields.push(json_property("stack_pop", json_string(stack_pop)));
@@ -178,6 +207,7 @@ struct JsonTransition {
     on: Option<String>,
     on_sort: String,
     to: Vec<String>,
+    guard: Option<String>,
     stack_pop: Option<String>,
     stack_push: Vec<String>,
     actions: Vec<String>,
@@ -196,6 +226,7 @@ impl JsonTransition {
             on: transition.on.clone(),
             on_sort: transition.on.clone().unwrap_or_default(),
             to,
+            guard: transition.guard.clone(),
             stack_pop: transition.stack_pop.clone(),
             stack_push: transition.stack_push.clone(),
             actions: transition.actions.clone(),
