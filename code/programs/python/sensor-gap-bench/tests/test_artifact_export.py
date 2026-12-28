@@ -23,8 +23,10 @@ from sensor_gap_task import ModelFeatures, SensorRow
 
 from sensor_gap_bench.artifact_export import export_to_sink
 
-
 _SERIES = "owned-synthetic-export-edge"
+_EXPECTED_ARTIFACT_SHA256 = (
+    "7782270c47760fd889c7788eced54310737af53ab0f52aac069c362d097a092c"
+)
 
 
 def _checkpoint_slots() -> tuple[CheckpointSlot, ...]:
@@ -102,8 +104,7 @@ def _state(*, eligible: bool = True) -> ArtifactExportState:
         (40.0,) * 9,
     )
     features = tuple(
-        ModelFeatures((20.0,) * 7 + (40.0,) * 7, 20.0, elapsed)
-        for elapsed in (1, 2, 3)
+        ModelFeatures((20.0,) * 7 + (40.0,) * 7, 20.0, elapsed) for elapsed in (1, 2, 3)
     )
     example = ArtifactDevelopmentExample(_SERIES, 48, anchor, features)
     provenance = ArtifactDatasetProvenance(
@@ -145,34 +146,65 @@ def test_approved_export_sends_existing_canonical_bytes_and_digest_once():
     assert expected.artifact is not None
     calls = []
     authorizations = []
+    events = []
 
     def authorize(metadata, example):
         authorizations.append((metadata, example))
+        events.append("authorize")
         return metadata is state.metadata and example is state.development_example
+
+    def sink(data, digest):
+        events.append("sink")
+        calls.append((data, digest))
 
     result = export_to_sink(
         state,
         authorize=authorize,
-        sink=lambda data, digest: calls.append((data, digest)),
+        sink=sink,
     )
     assert result == expected
     assert authorizations == [(state.metadata, state.development_example)]
     assert calls == [(expected.artifact.document_json, expected.artifact.sha256)]
+    assert expected.artifact.sha256 == _EXPECTED_ARTIFACT_SHA256
+    assert events == ["authorize", "sink"]
 
 
 def test_denial_does_not_call_sink():
     state = _state()
     calls = []
+    authorized_inputs = []
+
+    def deny(metadata, example):
+        authorized_inputs.append((metadata, example))
+        return False
+
     try:
         export_to_sink(
             state,
-            authorize=lambda metadata, example: False,
+            authorize=deny,
             sink=lambda data, digest: calls.append((data, digest)),
         )
     except PermissionError:
         pass
     else:
         raise AssertionError("denied artifact export must fail")
+    assert authorized_inputs == [(state.metadata, state.development_example)]
+    assert calls == []
+
+
+def test_authorizer_and_sink_are_required_injected_callables():
+    state = _state()
+    calls = []
+    for authorize, sink in (
+        (None, lambda data, digest: calls.append((data, digest))),
+        (lambda metadata, example: True, None),
+    ):
+        try:
+            export_to_sink(state, authorize=authorize, sink=sink)
+        except TypeError:
+            pass
+        else:
+            raise AssertionError("missing export collaborator must fail")
     assert calls == []
 
 

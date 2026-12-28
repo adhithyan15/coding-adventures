@@ -32,6 +32,14 @@ reconstructed T4 temperatures. The path, digest, checkpoint bytes, parameters,
 and provenance are not written. This command does not attest source or wheel
 authorization.
 
+Application code can bind an already assembled in-memory
+`ArtifactExportState` with `sensor_gap_bench.artifact_export.export_to_sink`.
+It must supply an authorizer for that state's exact metadata and owned
+development example, and a sink for the resulting canonical bytes and digest.
+The binding has no default authorization or storage, and benchmark-only
+results produce no output. It does not wire the UCI command or claim a
+production provenance authorization.
+
 The UCI comparison covers one building with artificial masks and is
 exploratory. Host timing and memory are unmeasured. See the [command
 specification](../../../specs/NN-sensor-gap-bench.md) for boundary details.

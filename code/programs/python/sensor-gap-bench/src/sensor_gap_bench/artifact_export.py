@@ -9,6 +9,7 @@ from sensor_gap_comparison import (
     ArtifactExportMetadata,
     ArtifactExportResult,
     ArtifactExportState,
+    export_artifact,
 )
 
 
@@ -19,4 +20,15 @@ def export_to_sink(
     sink: Callable[[bytes, str], object],
 ) -> ArtifactExportResult:
     """Bind export to explicit application-owned authorization and storage."""
-    raise NotImplementedError
+    if not callable(authorize) or not callable(sink):
+        raise TypeError("export requires an authorizer and a sink")
+
+    result = export_artifact(state)
+    if result.status == "benchmark-only":
+        return result
+
+    if authorize(state.metadata, state.development_example) is not True:
+        raise PermissionError("artifact export was not authorized")
+
+    sink(result.artifact.document_json, result.artifact.sha256)
+    return result
