@@ -44,9 +44,10 @@ claimed until paired measurements exist.
 
 ## Verification boundary
 
-Independent raw-byte association-list histories will compare the new map
-with the existing adapter after each operation, without using bucket internals
-as an oracle. Directed cases force a shared bucket and delete its head,
+Independent raw-byte association-list histories will validate the new map
+after each operation, without using bucket internals as an oracle. The
+external consumer compares the new map and existing adapter on directed
+public operations. Directed cases force a shared bucket and delete its head,
 middle and tail, check the load-one growth boundary, overwrite without growth,
 key copying, clone independence, zero/nil behavior and invalid capacities.
 Seeded histories and native fuzz replay bounded byte operations. A separate
