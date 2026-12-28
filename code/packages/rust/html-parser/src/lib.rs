@@ -4339,11 +4339,11 @@ impl BrowserDocument {
             browser_input_planning_descriptors(&summary.forms, &summary.interactive_elements);
         summary.drag_drop_descriptors = browser_drag_drop_descriptors(&summary);
         summary.clipboard_interaction_descriptors =
-            browser_clipboard_interaction_descriptors(&summary);
+            browser_clipboard_interaction_descriptors(&summary, &budget);
         summary.selection_interaction_descriptors =
-            browser_selection_interaction_descriptors(&summary);
+            browser_selection_interaction_descriptors(&summary, &budget);
         summary.composition_interaction_descriptors =
-            browser_composition_interaction_descriptors(&summary);
+            browser_composition_interaction_descriptors(&summary, &budget);
         summary.pointer_interaction_descriptors = browser_pointer_interaction_descriptors(&summary);
         summary.scroll_interaction_descriptors = browser_scroll_interaction_descriptors(&summary);
         (summary.base_href, summary.base_target) = authored_base;
@@ -4351,9 +4351,9 @@ impl BrowserDocument {
         summary.animation_interaction_descriptors =
             browser_animation_interaction_descriptors(&summary);
         summary.fullscreen_interaction_descriptors =
-            browser_fullscreen_interaction_descriptors(&summary);
+            browser_fullscreen_interaction_descriptors(&summary, &budget);
         summary.context_menu_interaction_descriptors =
-            browser_context_menu_interaction_descriptors(&summary);
+            browser_context_menu_interaction_descriptors(&summary, &budget);
         summary.form_control_descriptors =
             browser_form_control_descriptors(&summary.forms, &form_fieldsets, &budget);
         summary.form_association_descriptors =
@@ -19884,6 +19884,7 @@ fn browser_drag_kind(
 
 fn browser_clipboard_interaction_descriptors(
     document: &BrowserDocument,
+    budget: &ProjectionBudget,
 ) -> Vec<BrowserClipboardInteractionDescriptor> {
     let mut descriptors = Vec::new();
     let by_id = browser_interactive_by_id(&document.interactive_elements);
@@ -19903,6 +19904,7 @@ fn browser_clipboard_interaction_descriptors(
                 descriptors.push(browser_clipboard_descriptor_from_text_entry(
                     text_entry,
                     matching_interactive,
+                    budget,
                 ));
             }
         }
@@ -19956,6 +19958,7 @@ fn browser_interactive_has_clipboard_state(element: &BrowserInteractiveElement) 
 fn browser_clipboard_descriptor_from_text_entry(
     text_entry: &BrowserFormTextEntry,
     matching_interactive: Option<&BrowserInteractiveElement>,
+    budget: &ProjectionBudget,
 ) -> BrowserClipboardInteractionDescriptor {
     let event_handlers = matching_interactive
         .map(|element| element.event_handlers.as_slice())
@@ -19973,7 +19976,10 @@ fn browser_clipboard_descriptor_from_text_entry(
         element: browser_text_entry_element(text_entry).to_string(),
         id: text_entry.id.clone(),
         role: Some("control".to_string()),
-        authored_role: matching_interactive.and_then(|element| element.authored_role.clone()),
+        // The role is the matched element's, and every entry with its id repeats it.
+        authored_role: matching_interactive
+            .and_then(|element| element.authored_role.as_deref())
+            .and_then(|role| budget.whole(role)),
         clipboard_kind: browser_clipboard_kind(
             text_entry.readonly,
             text_entry.control_type == "textarea",
@@ -20146,6 +20152,7 @@ fn browser_clipboard_kind(
 
 fn browser_selection_interaction_descriptors(
     document: &BrowserDocument,
+    budget: &ProjectionBudget,
 ) -> Vec<BrowserSelectionInteractionDescriptor> {
     let mut descriptors = Vec::new();
     let by_id = browser_interactive_by_id(&document.interactive_elements);
@@ -20165,6 +20172,7 @@ fn browser_selection_interaction_descriptors(
                 descriptors.push(browser_selection_descriptor_from_text_entry(
                     text_entry,
                     matching_interactive,
+                    budget,
                 ));
             }
         }
@@ -20234,6 +20242,7 @@ fn browser_event_descriptor_has_selection_state(
 fn browser_selection_descriptor_from_text_entry(
     text_entry: &BrowserFormTextEntry,
     matching_interactive: Option<&BrowserInteractiveElement>,
+    budget: &ProjectionBudget,
 ) -> BrowserSelectionInteractionDescriptor {
     let event_handlers = matching_interactive
         .map(|element| element.event_handlers.as_slice())
@@ -20252,7 +20261,10 @@ fn browser_selection_descriptor_from_text_entry(
         element: browser_text_entry_element(text_entry).to_string(),
         id: text_entry.id.clone(),
         role: Some("control".to_string()),
-        authored_role: matching_interactive.and_then(|element| element.authored_role.clone()),
+        // The role is the matched element's, and every entry with its id repeats it.
+        authored_role: matching_interactive
+            .and_then(|element| element.authored_role.as_deref())
+            .and_then(|role| budget.whole(role)),
         selection_kind: browser_selection_kind(
             text_entry.readonly,
             text_entry.control_type == "textarea",
@@ -20471,6 +20483,7 @@ fn browser_selection_kind(
 
 fn browser_composition_interaction_descriptors(
     document: &BrowserDocument,
+    budget: &ProjectionBudget,
 ) -> Vec<BrowserCompositionInteractionDescriptor> {
     let mut descriptors = Vec::new();
     let by_id = browser_interactive_by_id(&document.interactive_elements);
@@ -20490,6 +20503,7 @@ fn browser_composition_interaction_descriptors(
                 descriptors.push(browser_composition_descriptor_from_text_entry(
                     text_entry,
                     matching_interactive,
+                    budget,
                 ));
             }
         }
@@ -20567,6 +20581,7 @@ fn browser_event_descriptor_has_composition_state(
 fn browser_composition_descriptor_from_text_entry(
     text_entry: &BrowserFormTextEntry,
     matching_interactive: Option<&BrowserInteractiveElement>,
+    budget: &ProjectionBudget,
 ) -> BrowserCompositionInteractionDescriptor {
     let event_handlers = matching_interactive
         .map(|element| element.event_handlers.as_slice())
@@ -20589,7 +20604,10 @@ fn browser_composition_descriptor_from_text_entry(
         element: browser_text_entry_element(text_entry).to_string(),
         id: text_entry.id.clone(),
         role: Some("control".to_string()),
-        authored_role: matching_interactive.and_then(|element| element.authored_role.clone()),
+        // The role is the matched element's, and every entry with its id repeats it.
+        authored_role: matching_interactive
+            .and_then(|element| element.authored_role.as_deref())
+            .and_then(|role| budget.whole(role)),
         source: "text-entry".to_string(),
         composition_kind: browser_composition_kind(
             text_entry.readonly,
@@ -21523,6 +21541,7 @@ fn browser_animation_interaction_kind(
 
 fn browser_fullscreen_interaction_descriptors(
     document: &BrowserDocument,
+    budget: &ProjectionBudget,
 ) -> Vec<BrowserFullscreenInteractionDescriptor> {
     let mut descriptors = Vec::new();
     // An embedded policy takes the first handler of any source.
@@ -21535,7 +21554,16 @@ fn browser_fullscreen_interaction_descriptors(
         }
 
         let key = browser_join_key(&policy.element, &policy.browsing_context_name);
-        let matching_event_descriptor = events.get(&key).copied();
+        // Every frame with this name repeats what the matched element says.
+        let matching_event_descriptor = events.get(&key).copied().filter(|event| {
+            budget.copy(projection::strings_cost(
+                event
+                    .event_handlers
+                    .iter()
+                    .chain(&event.classes)
+                    .chain(&event.role),
+            ))
+        });
         listed.insert(key);
         descriptors.push(browser_fullscreen_descriptor_from_embedded_policy(
             policy,
@@ -21692,15 +21720,19 @@ fn browser_permission_policy_feature(directive: &str) -> Option<String> {
 
 fn browser_context_menu_interaction_descriptors(
     document: &BrowserDocument,
+    budget: &ProjectionBudget,
 ) -> Vec<BrowserContextMenuInteractionDescriptor> {
     let mut descriptors = Vec::new();
     let events = browser_element_events(&document.event_handler_descriptors);
     let mut listed = HashSet::new();
 
     for element in &document.interactive_elements {
+        // Every element with this id repeats the matched handlers. Refused,
+        // it lists only its own.
         let event_descriptor = events
             .get(&browser_join_key(&element.element, &element.id))
-            .copied();
+            .copied()
+            .filter(|event| budget.copy(projection::strings_cost(&event.event_handlers)));
         if browser_interactive_has_context_menu_state(element, event_descriptor) {
             listed.insert(browser_join_key(&element.element, &element.id));
             descriptors.push(browser_context_menu_descriptor_from_interactive(

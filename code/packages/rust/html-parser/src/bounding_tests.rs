@@ -608,6 +608,20 @@ fn cwe_400_no_reference_repeats_an_attribute_without_bound() {
             numbered("p# ")
         ),
         format!("<img usemap=#m src={big}>{}", many("<map name=m></map>")),
+        // What one record takes from another with the same element and id.
+        format!(
+            "<body><div id=a on{big} oncontextmenu=x></div>{}",
+            many("<div id=a oncontextmenu=x></div>")
+        ),
+        format!(
+            "<body><iframe id=n class={big} onfullscreenchange=x></iframe>{}",
+            many("<iframe name=n allowfullscreen></iframe>")
+        ),
+        format!(
+            "<body><div id=t contenteditable role={big} oncopy=x onselect=x \
+             oncompositionstart=x></div><form>{}",
+            many("<textarea id=t></textarea>")
+        ),
         // Every item that names an element repeats what it says of itself,
         // whether or not it has anything below it.
         format!(
