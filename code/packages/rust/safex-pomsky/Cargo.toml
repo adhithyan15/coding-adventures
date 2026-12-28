@@ -2,7 +2,7 @@
 name = "safex-pomsky"
 version = "0.1.0"
 edition = "2021"
-description = "Bounded grammar-driven Pomsky P0a syntax frontend; no matcher or compatibility fallback"
+description = "Bounded grammar-driven Pomsky syntax and checked CPU literal/ASCII-set frontend"
 license = "MIT"
 repository = "https://github.com/adhithyan15/coding-adventures"
 readme = "README.md"
