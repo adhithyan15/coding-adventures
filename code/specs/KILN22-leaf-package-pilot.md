@@ -260,7 +260,8 @@ reachability adds one.
   `pilot/revoke-<sha256>.json`, `_meta.md` and `<digits>-<name>.md`.
 - An action's `inputs` are exact paths. Each one inside the package must be a
   live `@file:` key. One outside it (the Warrant file, `tsconfig.base.json`) is
-  an exact path too.
+  an exact path too, and the only ones allowed are the judge's (§5.1) and the
+  package's own contract.
 - An action's `outputs` are exact paths. A file written and not listed fails the
   action; so does a listed file that was not written.
 - A fetch's `node_modules/**` is the one pattern allowed, in the `outputs` of
@@ -789,6 +790,51 @@ So records enter only through pull requests that leave the judge alone. After
 an engine change every action is unrecorded and runs until such a pull request
 records it.
 
+**A package's contract is read from both trees.** The contract is neither the
+package's nor the judge's: a pull request may change it, and it decides what
+the tests must show. So it is the one input outside both that a judged package
+may declare, under these terms:
+
+- The path is `code/specs/contracts/<pkg>/<pkg>.warrant`, where `<pkg>` is the
+  package directory's name, spelled exactly in the declaration
+  (`../../../specs/contracts/<pkg>/<pkg>.warrant`). No pattern, no directory,
+  no other file under `contracts/`. It is an input only, never an output, and
+  not of a `dep:` action.
+- It must be tracked at that path and open as a regular file through the reader
+  every other input uses, which refuses a link. A link standing for one of its
+  directories is tracked under the link's name, so the path is not (CWE-59).
+- The rule applies when base's declarations or head's name it. The gate reads
+  **base's copy and head's copy**, and the head's declared tests must stand for
+  the union: each `example` of either copy has a `warrant example <name>` test
+  in `unit`, and each `claim` a `warrant claim <name>` test in `property`.
+  Base's copy stops a change from weakening its own contract (dropping a block,
+  its test, or the declaration itself). Head's copy stops a contract change from
+  landing without tests that meet it. A contract that is new at head has no
+  base copy.
+- The contract is read as lines of text for block names; nothing in it runs.
+  The failures are `contract-unreadable` and `contract-untested`, in fixed
+  text that carries nothing from the file.
+
+**Removing a block takes two changes (D-KILN22-retired).** The union above is
+the required side only. The run-time name check (§10.4) accepts a test that the
+head's copy names, or whose declared name the head's marker lists in
+`retired_tests` (§8.2). Retiring a name requires nothing and excuses no block
+that either copy still states.
+
+1. One change removes the block and lists its test's declared name in
+   `retired_tests`. Base's copy still requires the test, which stays.
+2. A later change removes the test (with `removed_tests`) and the entry.
+   Neither copy asks for it.
+
+Between the two, the entry keeps the leftover test accepted, so other changes
+pass. A rename is the new block with its test, then the two steps for the old
+one. Step 1 without the entry is refused (`warrant-names`), and one change doing
+both steps is refused by base's copy (`contract-untested`). An entry whose test
+is already gone is allowed; the gate reports it as `INFO stale-entry`.
+
+A marker is under `code/kiln/`, a gate path, so both changes are engine changes
+in the sense above.
+
 ### 5.2 The engine digest
 
 Every action digest includes `engine`: the SHA-256 over the sorted
@@ -1047,6 +1093,11 @@ migrations never conflict:
  "removed_actions":[]}
 ```
 
+A marker may also hold `retired_tests`, a list of at most 512 distinct declared
+test names, each at most 512 characters with no line break. It is optional, read
+from the tree under test, and only ever accepts a test (§5.1). Anything else in
+the field fails as an invalid marker, in fixed text.
+
 Rules, checked by `kiln pilot validate`, **built from base**, on every pull
 request:
 
@@ -1071,6 +1122,9 @@ And it reads **base's declarations** as well as head's:
    unless the head declaration lists the name in `removed_tests` with a reason,
    or the marker lists the action in `removed_actions`. Both lists are in the
    diff and in the job summary.
+9. Where base or head declares the package's contract, every block of base's
+   copy and of head's has a declared test (§5.1). `removed_tests` does not
+   excuse one.
 
 `code/BUILD-EXEMPTIONS` is **not** used. An `EXCLUDED` or `PENDING` line
 silences the check; a marker moves it to another gate.
@@ -1155,8 +1209,10 @@ takes two pull requests, the validator first.
    the base tree when it runs the actions. So that the tooling used is the one
    at those paths, the validator also refuses a head path that is another
    spelling of one (`judge-path-alias`: letter case, trailing dots or spaces,
-   a `~` beside a judge path), a declared input or output outside both the
-   package and the judge (`input-outside-judge`), a directory dependency
+   a `~` beside a judge path, and any such spelling of a marked package's
+   contract path), a declared input or output outside both the
+   package and the judge (`input-outside-judge`; the package's own contract is
+   the one input let in, and §5.1 holds it to both trees), a directory dependency
    outside the judge (`dependency-outside-judge`) and a base directory
    dependency that head no longer takes from the same place
    (`dependency-replaced`). The package is still head's, its tests included: a
@@ -1207,6 +1263,27 @@ the pull request changes no file of that package.
 runs, from the head, the tests of `kiln-plugin`, of the npm plugin by name, and
 Kiln's pilot tests. Gate paths are read from Kiln's `go.mod` in both trees,
 with the fixed directories of §5.1.
+
+**Known gap: reading what a `BUILD` line left, on Windows (CWE-367, CWE-59).**
+The gate looks at a report file, opens it and looks at the handle again. On
+Linux and macOS the open also refuses a link (`O_NOFOLLOW`) and does not block
+on a pipe (`O_NONBLOCK`). On Windows both flags are zero, so a process that
+outlived its `BUILD` line can swap the file for a link between the look and the
+open, and the gate reads the link's target if it is a regular file of a
+bounded size. It is read as a test report and nothing more; the race is not
+closed.
+
+**Out of scope for the staged pilot: a manifest above the package (CWE-427).**
+A `package.json` in a parent directory with `workspaces` that match the package
+makes it a workspace member: the package manager then takes that root's
+`overrides` and lockfile, and a member whose name matches a dependency is
+linked in its place. The pack reads only the manifests and lockfiles of the
+package and its siblings. That is enough for Kiln's own run, which installs in
+a fresh directory holding the declared inputs alone, and the repository has no
+such parent manifest today. It does not cover a `BUILD` line run in a checkout,
+and the pack must examine parents before an install ever runs in one. Also out
+of scope: the install check holds the direct `file:` dependencies of a
+manifest, not those of its siblings' manifests, which come from the base tree.
 
 **Required actions today.** The `sabotage` action of §3.5 is not wired yet: the
 preload is in test-bootstrap, but no rule of the plugin runs it. lz77's marker
@@ -1291,7 +1368,8 @@ spec scans learn the `contracts/` path as separate work.
 
 **Acceptance.** Every `example` runs as a `unit` test named
 `warrant example <name>`, and every `claim` as a `property` test named
-`warrant claim <name>`. The file is an input of both actions, and the gate
+`warrant claim <name>`. The file is an input of both actions, read by the gate
+from base and head as §5.1 says, and the gate
 fails if its set of names differs from the set that ran. Negative controls: an
 example added without a test fails; an implementation change that breaks one
 example fails `unit`. If the TypeScript Warrant compiler cannot express the

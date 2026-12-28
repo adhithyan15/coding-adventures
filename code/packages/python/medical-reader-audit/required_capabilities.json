@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "python/medical-reader-audit",
+  "capabilities": [],
+  "justification": "Pure source/logit/frame reporting with explicitly injected decoder, byte-validator, normalizer, scorer and confidence callbacks. No model loading, I/O, clocks, discovery, TEST selection or promotion operations; service provenance and effects remain application obligations."
+}

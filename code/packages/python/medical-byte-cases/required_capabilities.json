@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "python/medical-byte-cases",
+  "capabilities": [],
+  "justification": "Pure computation over caller-supplied values and explicit callbacks. No filesystem, network, process, clock, environment or ambient random authority."
+}
