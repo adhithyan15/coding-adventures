@@ -40,6 +40,17 @@ auto forest = g::minimum_spanning_forest(gr);
 // forest.edges, forest.components, forest.total_weight
 ```
 
+`shortest_path(gr, start, end)` validates every stored edge before checking
+whether an endpoint is missing or both endpoints are equal. A negative or
+non-finite weight anywhere in the graph throws `ErrorKind::InvalidWeight`;
+valid disconnected queries keep the empty-vector result. This precondition
+does not treat finite path-sum overflow as an invalid edge.
+
+`shortest_path_with_overflow(gr, start, end)` preserves the finite route
+selection and missing/disconnected empty-vector result, but throws
+`ErrorKind::WeightOverflow` when endpoints exist, the topology connects them,
+and every accumulated route sum overflows. A finite alternate route wins.
+
 `minimum_spanning_tree` keeps its connected-only behavior and throws
 `ErrorKind::NotConnected` when the graph is disconnected. The additive forest
 API returns sorted selected edges and sorted connected components (including

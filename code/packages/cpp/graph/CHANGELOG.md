@@ -6,6 +6,11 @@ All notable changes to this package will be documented in this file.
 
 ### Added
 
+- Validate all stored edge weights as finite and nonnegative before C++
+  `shortest_path` endpoint shortcuts.
+- Add `shortest_path_with_overflow` to distinguish connected queries whose
+  every binary64 route sum overflows from missing or disconnected endpoints.
+
 - Add `minimum_spanning_forest`, returning a deterministic minimum forest's
   edges, connected components, and finite total weight. It supports disconnected
   graphs and isolates, ignores loops, accepts negative finite weights, and

@@ -1,0 +1,15 @@
+# C++ shortest-path stored-weight precondition — current-main verification
+
+## Exact source and contract
+
+This candidate starts at `origin/main@faa2a754c262c5a683cdf6eb92e7dd7070806ddd`. The reviewed C++ vertex-connectivity parent `617f37348e431a90c9e8b891a7f046d6e0fe16d2` and current main have the same `graph.hpp` blob `e52fa94a`; only the weight-precondition and additive overflow header deltas from reviewed branches `warehouse/cpp-shortest-path-weight-precondition-20261228@ab04ffb86df1b99ccd33f7f9ed4f44eee1453f09` and `warehouse/cpp-shortest-path-overflow-20261228@5d41088d17eb76c0e79fdb4b0f6074537a0423e4` were applied. The resulting header blob is exactly `ac3cc30368a2d11854a17e2a20835380f36a7f3a` (SHA-256 `15dd440072cdb166dab534d3e4cce07fba659c0e3e499792285bb142176bb026`). The unmerged vertex-connectivity stack was not replayed. Main's backlog rows and package files outside this bounded shortest-path delta are preserved.
+
+`shortest_path` checks every stored edge as finite and nonnegative before missing-endpoint or same-node shortcuts. An invalid edge in an unrelated component also throws `ErrorKind::InvalidWeight`. Its existing vector result and finite-route behavior remain. A finite edge is not invalid solely because later path addition overflows; the additive checked API is covered by the separate overflow receipt.
+
+## Local verification
+
+With GCC 14.2.0 as `CXX=g++-14`, `bash -e ./BUILD` completed successfully from `code/packages/cpp/graph`. The baseline ISO harness reported 105,452 checks / zero failures; the combined focused shortest-path suite reported 655,488 checks / zero failures. The copied-header public weight consumer passed. The missing-precondition mutant was executed and rejected. `fuzz_shortest_path_weight_gcc.sh` completed 20,000 deterministic histories with seed `0x5A0F7A11` under ASan/UBSan. `BUILD_windows` gained the focused PowerShell command in order, but native Windows execution is not claimed.
+
+The independent four-node simple-route oracle starts from a raw edge list, not Graph traversal helpers. It enumerates all 4,096 assignments of absent/0/1/3 to six edges, all 16 ordered endpoint queries, and both representations: 131,072 bounded model/query comparisons. It checks route reachability and accumulated cost. Directed precedence cases exercise negative, NaN and both infinities on disconnected edges before same-node/missing-endpoint queries. The deterministic sanitizer driver uses finite weights 0..4 and checks both representations against a separate route oracle. Finite path-sum overflow is outside this oracle's domain.
+
+This evidence is bounded testing, not proof for arbitrary graphs or binary64 values. SAT adds little to this local graph-wide precondition; no new SAT proof is claimed. Hosted CI, PR merge, public package publication, and native Windows are not claimed. Independent exact-tree correctness and CI-S19 security review passed for the staged source/tests; the finishing commit will pin the final reviewed tree after this receipt update.
