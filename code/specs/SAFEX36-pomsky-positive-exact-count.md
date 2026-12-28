@@ -127,6 +127,32 @@ literal before decoding/copying; exact and one-under tests must cover raw and
 cooked literals. For raw `'ab'`, decoding costs four units; for cooked
 `"a\\b"` (decoded `a\b`), its four source bytes plus three decoded bytes
 cost seven units. These fees do not change lowering's separate `2*(L+3)`.
+
+### One-pass semantic decoding and exact AST storage
+
+Do not size the decoded body by scanning raw literal bytes before decoding.
+After constant-size CST shape/count checks, admit two semantic nodes and their
+one logical edge (136 fixed AST bytes) before `String::new` or any reservation.
+The empty string itself allocates no buffer. Then examine the raw interior
+exactly once. Before each source-byte read, charge decoding work; in that
+same walk validate ASCII/escapes, correlate the admitted source and CST token
+bytes, and accumulate decoded length L. Before each decoded-byte reservation
+and copy, admit its decoding fee, literal-byte allowance and next exact AST
+storage byte, and check the next length times N. Use fallible reservation only
+after those checks. On failure drop private partial data; return no partial AST.
+
+There is no `reserve(R)`, raw sizing pass, separate ASCII scan, unpriced
+whole-token string comparison or later raw rescan. If implementation introduces
+an extra walk/comparison, its actual bytes require additional prepaid decoding
+work; earlier lexer fees do not pay for it. With R interior source bytes and L
+decoded bytes, this one-pass plan costs exactly R+L decoding units and admits
+exactly L+136 logical AST bytes. For cooked `"a\\b"`, R=4/L=3: work7 passes
+and6 refuses; AST storage139 passes and138 refuses. Raw `a\b` has R=L=3 and
+costs6 with the same139 storage. Lowering still separately pays2*(L+3) from the
+already-owned decoded body, then admits all IR emission work/storage below.
+Non-ASCII refusal spans use admitted UTF-8 boundaries, such as the full literal
+range; an interior byte offset must never become a split-codepoint diagnostic.
+
 Lowering performs two explicit admitted walks, each charging one per semantic
 node, child edge and literal byte examined/copied. No multiplication by N is
 hidden in these frontend ledgers; core expansion is separately charged by the
