@@ -790,6 +790,30 @@ npm run build:main
 `;
 }
 
+/** The wrapper's README: its release installs from a committed lock file. */
+function electronReadme(name: string, description: string): string {
+  return `# ${name}
+
+${description}
+
+## First: create and commit the lock files
+
+The release workflow installs with \`npm ci\`, which fails without a lock
+file. Run this once in this directory, and in the renderer app's, then commit
+each \`package-lock.json\`. Run it again whenever a \`package.json\` changes:
+
+\`\`\`bash
+${LOCK_COMMAND}
+\`\`\`
+
+## Development
+
+\`\`\`bash
+bash BUILD
+\`\`\`
+`;
+}
+
 // ---------------------------------------------------------------------------
 // The release workflow of an Electron wrapper
 // ---------------------------------------------------------------------------
@@ -805,6 +829,11 @@ npm run build:main
 // could alter what users download.  It runs the runner's preinstalled `gh`
 // with the workflow's own token.  Generated apps may live outside this
 // repository, so the script is inline rather than a file of ours.
+//
+// Installs are `npm ci --ignore-scripts`: locked, and no dependency's install
+// script runs.  Packaging needs none of them.  `electron`'s postinstall only
+// fetches a binary for local runs; electron-builder downloads the one it
+// packages itself.  Actions are pinned to commit SHAs, as in the Pages deploy.
 //
 // No `run:` block contains a `${{ }}` expression.  GitHub pastes those into the
 // script text before the shell parses it, so values arrive through `env:`.
@@ -837,7 +866,7 @@ function electronWorkflow(
 ): string {
   // The renderer's `vite build` needs the Lattice chain even when the app links
   // no packages of its own.
-  const rendererDepInstalls = workflowInstalls(rendererPackageDeps);
+  const rendererDepInstalls = workflowInstalls(rendererPackageDeps, "ci", " --ignore-scripts");
 
   return `name: Release ${titleFromKebab(name)}
 
@@ -866,12 +895,12 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
 
@@ -879,7 +908,7 @@ jobs:
         shell: bash
         run: |
 ${rendererDepInstalls}
-          cd code/programs/typescript/${rendererApp} && npm install
+          cd code/programs/typescript/${rendererApp} && npm ci --ignore-scripts
 
       - name: Build renderer
         working-directory: code/programs/typescript/${rendererApp}
@@ -895,7 +924,7 @@ ${rendererDepInstalls}
       - name: Install wrapper dependencies
         working-directory: code/programs/typescript/${name}
         shell: bash
-        run: npm install
+        run: npm ci --ignore-scripts
 
       - name: Compile Electron main process
         working-directory: code/programs/typescript/${name}
@@ -910,7 +939,7 @@ ${rendererDepInstalls}
         run: npx electron-builder "--$PLATFORM" --publish never
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-\${{ matrix.platform }}
           path: |
@@ -930,7 +959,7 @@ ${rendererDepInstalls}
       contents: write
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: artifacts
           merge-multiple: true
@@ -1066,6 +1095,7 @@ export async function generateElectronWrapper(options: GenerateElectronWrapperOp
   const programRoot = appDir(options.repoRoot, options.name);
   const files: FileMap = {
     ...commonFiles(options.name, options.description),
+    "README.md": electronReadme(options.name, options.description),
     "package.json": electronPackageJson(options.name, options.description),
     "tsconfig.json": rendererTsConfig(),
     "BUILD": electronBuild(),

@@ -386,10 +386,10 @@ describe("generateElectronWrapper", () => {
     expect(workflow).toContain(`code/programs/typescript/code39-visualizer`);
     expect(workflow).toContain(`code/programs/typescript/code39-desktop/release/*.exe`);
     expect(workflow).toContain(`tags:\n      - "code39-desktop-v[0-9]*"`);
-    expect(workflow).toContain('uses: actions/checkout@v7');
-    expect(workflow).toContain('uses: actions/setup-node@v7');
-    expect(workflow).toContain('uses: actions/upload-artifact@v7');
-    expect(workflow).toContain('uses: actions/download-artifact@v8');
+    expect(workflow).toContain('uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1');
+    expect(workflow).toContain('uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0');
+    expect(workflow).toContain('uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2');
+    expect(workflow).toContain('uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2');
   });
 });
 
@@ -481,6 +481,20 @@ describe("generated release workflow", () => {
     expect(/softprops/i.test(workflow)).toBe(false);
     expect(uses.length).toBeGreaterThan(3);
     expect(uses.every((use) => use.startsWith("actions/"))).toBe(true);
+  });
+
+  it("pins every action to a commit SHA", async () => {
+    const uses = [...(await releaseWorkflow()).matchAll(/uses: (\S+)/g)].map((match) => match[1]!);
+
+    expect(uses.filter((use) => !/@[0-9a-f]{40}$/.test(use))).toEqual([]);
+  });
+
+  it("installs from lock files and runs no install scripts", async () => {
+    const scripts = runScripts(await releaseWorkflow()).join("\n").split("\n");
+    const installs = scripts.filter((line) => /npm (install|ci)\b/.test(line));
+
+    expect(installs.length).toBeGreaterThan(2);
+    expect(installs.filter((line) => !line.includes("npm ci --ignore-scripts"))).toEqual([]);
   });
 
   it("gives the write token only to the job that runs no dependency code", async () => {

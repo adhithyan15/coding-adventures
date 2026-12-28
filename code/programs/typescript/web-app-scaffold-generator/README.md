@@ -48,6 +48,10 @@ Creates a thin Electron shell around an existing renderer app with:
 The wrapper expects a separate renderer app and packages that app’s built
 `dist/` output into `renderer/` during release.
 
+The release workflow installs with `npm ci --ignore-scripts`, so commit a
+`package-lock.json` for both the wrapper and the renderer app. Its actions are
+pinned to commit SHAs.
+
 The release workflow runs when a `<tag-prefix>-v*` tag is pushed
 (`--tag-prefix` must be kebab-case). Three `contents: read` jobs install
 dependencies and build; a last job, the only one with `contents: write`,
