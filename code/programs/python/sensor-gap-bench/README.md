@@ -7,6 +7,7 @@ repository Python wheels.
 ```sh
 sensor-gap-bench synthetic
 sensor-gap-bench uci374 --member energydata_complete.csv
+sensor-gap-bench artifact replay --file artifact.json --sha256 DIGEST
 ```
 
 The synthetic mode uses the five-series panel from the CPU specification. UCI
@@ -21,6 +22,15 @@ with a null lock. Checkpoint contents, model parameters, raw rows and local
 paths stay out of stdout. The entire report is capped at 256 KiB including
 its terminating newline. Invalid calls return a nonzero status and a fixed
 diagnostic.
+
+Artifact replay accepts one explicitly selected regular file and its expected
+lowercase 64-character SHA-256. The host reads at most 32 KiB plus one
+sentinel byte, then passes the bytes and expected digest to the comparison
+library's bounded validator and replay API. On success it writes a canonical
+JSON report with the three ordered row keys, residual predictions, and
+reconstructed T4 temperatures. The path, digest, checkpoint bytes, parameters,
+and provenance are not written. This command does not attest source or wheel
+authorization.
 
 The UCI comparison covers one building with artificial masks and is
 exploratory. Host timing and memory are unmeasured. See the [command

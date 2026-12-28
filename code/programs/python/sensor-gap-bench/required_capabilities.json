@@ -10,6 +10,12 @@
       "justification": "The caller selects one CSV member and the UCI command reads only that file in bounded chunks."
     },
     {
+      "category": "fs",
+      "action": "read",
+      "target": "selected-sensor-gap-artifact-file",
+      "justification": "The caller selects one artifact file and the replay command reads only that regular file up to the 32 KiB artifact cap plus one sentinel byte."
+    },
+    {
       "category": "stdout",
       "action": "write",
       "target": "*",
@@ -52,5 +58,5 @@
       "justification": "The coordinator and worker measure separate phases with monotonic clocks."
     }
   ],
-  "justification": "The application edge reads one selected member and writes bounded reports. Linux measurement uses fixed child arguments, scoped pipes, direct-child RSS and monotonic clocks."
+  "justification": "The application edge reads one selected UCI member or one selected artifact file and writes bounded reports. Linux measurement uses fixed child arguments, scoped pipes, direct-child RSS and monotonic clocks."
 }

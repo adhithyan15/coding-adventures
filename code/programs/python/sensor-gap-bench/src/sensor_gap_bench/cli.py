@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import stat
 import sys
@@ -11,9 +12,11 @@ from contextlib import AbstractContextManager, contextmanager, suppress
 from typing import Protocol
 
 from sensor_gap_comparison import ArtifactReplayResult, replay_artifact
+
 from sensor_gap_bench.panel import run_synthetic, run_uci
 
 _MAX_INPUT = 16 * 1024 * 1024
+_MAX_ARTIFACT_INPUT = 32 * 1024
 _MAX_OUTPUT = 256 * 1024
 _CHUNK = 64 * 1024
 _USAGE = "sensor-gap-bench: expected synthetic or uci374 --member FILE\n"
@@ -49,6 +52,28 @@ def _read_member(reader: _Reader) -> bytes:
             return bytes(buffer)
         buffer.extend(block)
     raise ValueError("member exceeds input limit")
+
+
+def _read_artifact(reader: _Reader) -> bytes:
+    """Read one artifact with exactly one byte of overflow sentinel."""
+    buffer = bytearray()
+    while len(buffer) <= _MAX_ARTIFACT_INPUT:
+        size = min(_CHUNK, _MAX_ARTIFACT_INPUT + 1 - len(buffer))
+        block = reader.read(size)
+        if type(block) is not bytes or len(block) > size:
+            raise ValueError("invalid artifact reader result")
+        if not block:
+            return bytes(buffer)
+        buffer.extend(block)
+    raise ValueError("artifact exceeds input limit")
+
+
+def _valid_digest(value: object) -> bool:
+    return (
+        type(value) is str
+        and len(value) == 64
+        and all(character in "0123456789abcdef" for character in value)
+    )
 
 
 def _encode(document: dict) -> bytes:
@@ -87,6 +112,69 @@ def run(
 ) -> int:
     """Run one command using only the injected host boundaries."""
     args = tuple(argv)
+    if args[:1] == ("artifact",):
+        if (
+            len(args) != 6
+            or args[1:3] != ("replay", "--file")
+            or args[4] != "--sha256"
+            or not args[3]
+            or not _valid_digest(args[5])
+        ):
+            return _error(write_error, _ARTIFACT_USAGE, 2)
+        try:
+            with open_member(args[3]) as reader:
+                artifact_bytes = _read_artifact(reader)
+        except (OSError, ValueError):
+            return _error(write_error, _ARTIFACT_INPUT_ERROR, 1)
+
+        def replay() -> dict:
+            result = artifact_runner(artifact_bytes, expected_sha256=args[5])
+            if (
+                type(result) is not ArtifactReplayResult
+                or type(result.keys) is not tuple
+                or len(result.keys) != 3
+                or type(result.residuals_c) is not tuple
+                or len(result.residuals_c) != 3
+                or type(result.temperatures_c) is not tuple
+                or len(result.temperatures_c) != 3
+            ):
+                raise TypeError("artifact replay returned an invalid result")
+            if any(
+                type(key) is not tuple
+                or len(key) != 3
+                or type(key[0]) is not str
+                or type(key[1]) is not int
+                or type(key[2]) is not int
+                for key in result.keys
+            ):
+                raise ValueError("artifact replay returned invalid row keys")
+            first_series, first_start = result.keys[0][:2]
+            if any(
+                key[0] != first_series or key[1] != first_start or key[2] != offset
+                for offset, key in enumerate(result.keys)
+            ):
+                raise ValueError("artifact replay row keys are not in stable order")
+            values = (*result.residuals_c, *result.temperatures_c)
+            if any(
+                type(value) not in (int, float) or not math.isfinite(value)
+                for value in values
+            ):
+                raise ValueError("artifact replay returned nonfinite numeric values")
+            return {
+                "command": "artifact-replay",
+                "schema_version": 1,
+                "keys": [list(key) for key in result.keys],
+                "residuals_c": list(result.residuals_c),
+                "temperatures_c": list(result.temperatures_c),
+            }
+
+        return _emit_report(
+            replay,
+            write_json,
+            write_error,
+            failure_message=_ARTIFACT_REPLAY_ERROR,
+        )
+
     if args == ("measure", "startup"):
         if startup_runner is None:
             return _error(write_error, _MEASURE_UNAVAILABLE, 1)
@@ -120,11 +208,13 @@ def _emit_report(
     comparison: Callable[[], dict],
     write_json: Callable[[bytes], object],
     write_error: Callable[[str], object],
+    *,
+    failure_message: str = _COMPARISON_ERROR,
 ) -> int:
     try:
         body = _encode(comparison())
     except (OSError, TypeError, ValueError, ArithmeticError, RuntimeError, KeyError):
-        return _error(write_error, _COMPARISON_ERROR, 1)
+        return _error(write_error, failure_message, 1)
     try:
         write_json(body)
     except OSError:

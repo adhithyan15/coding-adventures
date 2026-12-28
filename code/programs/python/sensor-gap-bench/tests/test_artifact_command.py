@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from contextlib import contextmanager
 
-from sensor_gap_bench.cli import run
+import pytest
 from sensor_gap_comparison import ArtifactReplayResult
+
+from sensor_gap_bench.cli import _open_member, _write_stdout, main, run
 
 _ARTIFACT_LIMIT = 32 * 1024
 
@@ -170,6 +173,24 @@ def test_library_digest_and_schema_errors_emit_no_success_report():
     assert status == 1 and output == []
     assert errors == ["sensor-gap-bench: artifact replay failed\n"]
 
+
+def test_replay_report_rejects_unstable_keys_before_success_write():
+    payload = b"owned synthetic artifact"
+    digest = hashlib.sha256(payload).hexdigest()
+    result = _result()
+    reversed_result = ArtifactReplayResult(
+        tuple(reversed(result.keys)),
+        result.residuals_c,
+        result.temperatures_c,
+    )
+    status, _, _, output, errors = _call(
+        ("artifact", "replay", "--file", "owned-artifact.json", "--sha256", digest),
+        payload,
+        artifact_runner=lambda *_args, **_kwargs: reversed_result,
+    )
+    assert status == 1 and output == []
+    assert errors == ["sensor-gap-bench: artifact replay failed\n"]
+
     digest = hashlib.sha256(payload).hexdigest()
     status, _, _, output, errors = _call(
         (
@@ -190,3 +211,112 @@ def test_existing_synthetic_route_still_uses_its_original_boundaries():
     status, opened, _, output, errors = _call(("synthetic",), b"")
     assert status == 0 and opened == [] and errors == []
     assert json.loads(output[0]) == {"command": "synthetic"}
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        object(),
+        ArtifactReplayResult((), (), ()),
+        ArtifactReplayResult((("owned-id", 48),) * 3, (0.0,) * 3, (20.0,) * 3),
+        ArtifactReplayResult(
+            (("owned-id", 48, 0), ("owned-id", 48, 1), ("owned-id", 48, 2)),
+            (0.0, float("inf"), 0.0),
+            (20.0, 20.0, 20.0),
+        ),
+    ],
+)
+def test_invalid_replay_result_never_emits_success(result):
+    payload = b"owned synthetic artifact"
+    digest = hashlib.sha256(payload).hexdigest()
+    status, _, _, output, errors = _call(
+        ("artifact", "replay", "--file", "owned-artifact.json", "--sha256", digest),
+        payload,
+        artifact_runner=lambda *_args, **_kwargs: result,
+    )
+    assert status == 1 and output == []
+    assert errors == ["sensor-gap-bench: artifact replay failed\n"]
+
+
+def test_invalid_artifact_reader_result_never_calls_replay():
+    calls = []
+
+    class InvalidReader:
+        def read(self, size: int):
+            return "not bytes"
+
+    @contextmanager
+    def open_member(_path: str):
+        yield InvalidReader()
+
+    output = []
+    errors = []
+    status = run(
+        ("artifact", "replay", "--file", "owned-invalid-reader", "--sha256", "a" * 64),
+        open_member=open_member,
+        write_json=output.append,
+        write_error=errors.append,
+        artifact_runner=lambda *_args, **_kwargs: calls.append("replay"),
+    )
+    assert status == 1 and output == [] and calls == []
+    assert errors == ["sensor-gap-bench: unable to read artifact\n"]
+
+
+def test_main_binds_artifact_route_to_one_regular_file(tmp_path, capsys):
+    payload = b"owned malformed artifact"
+    path = tmp_path / "owned-artifact.json"
+    path.write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+    assert main(["artifact", "replay", "--file", str(path), "--sha256", digest]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "sensor-gap-bench: artifact replay failed\n"
+
+    assert (
+        main(["artifact", "replay", "--file", str(tmp_path), "--sha256", digest]) == 1
+    )
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "sensor-gap-bench: unable to read artifact\n"
+
+
+def test_selected_reader_and_stdout_writer_are_bounded_adapters(tmp_path, monkeypatch):
+    path = tmp_path / "owned.bin"
+    path.write_bytes(b"owned bytes")
+    with _open_member(str(path)) as reader:
+        assert reader.read(64) == b"owned bytes"
+    with pytest.raises(OSError), _open_member(str(tmp_path)):
+        pass
+    if hasattr(os, "mkfifo"):
+        fifo = tmp_path / "owned-pipe"
+        os.mkfifo(fifo)
+        with pytest.raises(OSError, match="regular file"), _open_member(str(fifo)):
+            pass
+
+    class Output:
+        def __init__(self, accepted: int | None = None) -> None:
+            self.accepted = accepted
+            self.writes: list[bytes] = []
+            self.flushed = False
+
+        def write(self, data: bytes) -> int:
+            self.writes.append(data)
+            return len(data) if self.accepted is None else self.accepted
+
+        def flush(self) -> None:
+            self.flushed = True
+
+    output = Output()
+    monkeypatch.setattr(
+        "sensor_gap_bench.cli.sys.stdout",
+        type("Stdout", (), {"buffer": output})(),
+    )
+    _write_stdout(b"owned report\n")
+    assert output.writes == [b"owned report\n"] and output.flushed
+    partial = Output(1)
+    monkeypatch.setattr(
+        "sensor_gap_bench.cli.sys.stdout",
+        type("Stdout", (), {"buffer": partial})(),
+    )
+    with pytest.raises(OSError, match="partial report"):
+        _write_stdout(b"long report")
