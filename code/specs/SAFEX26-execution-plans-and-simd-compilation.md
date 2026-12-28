@@ -231,6 +231,45 @@ Complete BUILD/lint/frontend/policy/security qualification precedes release.
 This slice establishes no SIMD emission or performance improvement. Vector
 blocks are a separate M3 implementation under this same computation profile.
 
+### 3.1.1 Private execution-report specialization
+
+The scalar implementation may select execution-report bookkeeping statically at
+private call boundaries. Ordinary result-only queries and their usage-only
+helpers cannot return an `ExecutionReport`; they may omit only entered-backend
+and completed-scalar report updates. This is not permission to omit logical
+`Usage`, input/operation admission, workspace comparison, live-thread limits,
+decode/work charges, result admission, or the first typed failure.
+
+`find_reported` and `is_match_reported` must continue to return truthful backend
+entry and completed-comparison counts, including the existing usage/error prefix
+after refusal. Pre-execution input/operation refusal still has no entered backend;
+a later refusal keeps its actual entered backend. Report records are observations
+of their own call, not the configured selection or a separate query.
+
+For this slice, only the `is_match_with_usage`, `is_match_within` and
+`find_admitted` private routes select omitted reports; ordinary `is_match` and
+`find`, and usage-only `find`/generation helpers, inherit those routes. Their
+returned successful Usage and typed errors remain unchanged. Narrower internal
+work limits still use the actual min(caller, pattern) meter. Reported calls,
+trace diagnostics and all other existing scan callers retain enabled reports.
+The report choice is private and cannot be injected through a selector or public
+configuration. A new observable report consumer requires a call-graph review.
+
+Qualification must compare enabled/omitted report routes for results, successful
+Usage and first failures at exact/adjacent work, decode, workspace, live, input
+and result-byte limits. Private owned wrong-report choices must demonstrate that
+the receipt oracle detects both missing required reports and retained unrequested
+bookkeeping. The trace fallback remains reference execution. No provider/global
+mutation is permitted. Existing checked-plan ownership and admission are retained.
+
+This slice does not cache workspace, force inlining, reject by length, add a
+block/native executor, change API defaults or weaken a budget. Machine-code
+inspection and separately controlled native profiling must bind the actual
+implementation. Tiny/empty regressions, reported/reference controls, code-size
+effects and environmental drift remain visible. Mixed evidence keeps the branch
+held; source-level dead metadata or earlier experiments alone do not establish a
+speedup or release readiness.
+
 ## 4. Three distinct execution implementations
 
 1. The scalar reference establishes semantics and logical accounting.
