@@ -1,0 +1,283 @@
+{
+  "format": "warrant-syntax-v2",
+  "cases": [
+    {
+      "id": "interface/minimal-port",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\n\nport Counter\n  op current() -> Nat\n",
+      "accept": true,
+      "witnesses": [
+        "interface_port=port Counter op current ( ) -> Nat",
+        "interface_operation=op current ( ) -> Nat"
+      ]
+    },
+    {
+      "id": "interface/async-and-factory",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\n\nport Counter\n  op current() -> Nat\n  op add(amount: Nat) -> Result<Nat, Error> async\n\nport CounterFactory\n  op create() -> Counter\n",
+      "accept": true,
+      "witnesses": [
+        "interface_operation=op add ( amount : Nat ) -> Result < Nat , Error > async",
+        "interface_port=port CounterFactory op create ( ) -> Counter"
+      ]
+    },
+    {
+      "id": "compatibility/contextual-words",
+      "feature": "lexical",
+      "source": "warrant port v1\n  example interface:\n    async(v2) == v2\n",
+      "accept": true,
+      "witnesses": [
+        "example=example interface : async ( v2 ) == v2"
+      ]
+    },
+    {
+      "id": "interface/v1-port",
+      "feature": "declarations",
+      "source": "warrant tally v1 profile interface\nport Counter\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/unknown-version",
+      "feature": "declarations",
+      "source": "warrant tally v3 profile interface\nport Counter\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/missing-profile",
+      "feature": "declarations",
+      "source": "warrant tally v2\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/wrong-profile",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile algorithm\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/empty-port",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\nport Counter\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/unindented-operation",
+      "feature": "layout",
+      "source": "warrant tally v2 profile interface\nport Counter\nop current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/indented-port",
+      "feature": "layout",
+      "source": "warrant tally v2 profile interface\n  port Counter\n    op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/missing-result-type",
+      "feature": "types",
+      "source": "warrant tally v2 profile interface\nport Counter\n  op current() ->\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface/trailing-declaration",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\nport Counter\n  op current() -> Nat\nop unbound() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "errors/numbered-codes-and-operation-list",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\n\nerror CountError\n  MISSING = 1   LIMIT = 2 (limited: Bool, retryable: Bool)\n  INVALID = 3\n\nport Counter\n  op change(amount: Nat) -> Result<Nat, CountError> async\n    errors MISSING, LIMIT, INVALID\n  op current() -> Nat\n",
+      "accept": true,
+      "witnesses": [
+        "interface_error_declaration=error CountError MISSING = 1 LIMIT = 2 ( limited : Bool , retryable : Bool ) INVALID = 3",
+        "interface_numbered_error=LIMIT = 2 ( limited : Bool , retryable : Bool )",
+        "interface_error_field=retryable : Bool",
+        "interface_operation_errors=errors MISSING , LIMIT , INVALID",
+        "interface_operation=op current ( ) -> Nat"
+      ]
+    },
+    {
+      "id": "errors/operation-list-and-code-on-separate-port-boundaries",
+      "feature": "layout",
+      "source": "warrant tally v2 profile interface\nport Counter\n  op change() -> Result<Nat, CountError>\n    errors MISSING\nport CounterFactory\n  op create() -> Counter\nerror CountError\n  MISSING = 1\n",
+      "accept": true,
+      "witnesses": [
+        "interface_operation_errors=errors MISSING",
+        "interface_port=port CounterFactory op create ( ) -> Counter",
+        "interface_error_declaration=error CountError MISSING = 1"
+      ]
+    },
+    {
+      "id": "errors/empty-declaration",
+      "feature": "layout",
+      "source": "warrant tally v2 profile interface\nerror CountError\nport Counter\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "errors/missing-ordinal",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\nerror CountError\n  MISSING =\nport Counter\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "errors/negative-ordinal",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\nerror CountError\n  MISSING = -1\nport Counter\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "errors/legacy-inline-error",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\nerror CountError = MISSING | LIMIT\nport Counter\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "errors/malformed-payload",
+      "feature": "types",
+      "source": "warrant tally v2 profile interface\nerror CountError\n  MISSING = 1 (retryable Bool)\nport Counter\n  op current() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "errors/v1-numbered-error",
+      "feature": "declarations",
+      "source": "warrant tally v1\n  error CountError\n    MISSING = 1\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "errors/empty-operation-list",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\nerror CountError\n  MISSING = 1   LIMIT = 2 (limited: Bool, retryable: Bool)\n  INVALID = 3\nport Counter\n  op change() -> Result<Nat, CountError>\n    errors\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "errors/trailing-comma",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\nerror CountError\n  MISSING = 1   LIMIT = 2 (limited: Bool, retryable: Bool)\n  INVALID = 3\nport Counter\n  op change() -> Result<Nat, CountError>\n    errors MISSING,\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "errors/repeated-operation-list",
+      "feature": "declarations",
+      "source": "warrant tally v2 profile interface\nerror CountError\n  MISSING = 1   LIMIT = 2 (limited: Bool, retryable: Bool)\n  INVALID = 3\nport Counter\n  op change() -> Result<Nat, CountError>\n    errors MISSING\n    errors LIMIT\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "errors/unindented-operation-list",
+      "feature": "layout",
+      "source": "warrant tally v2 profile interface\nerror CountError\n  MISSING = 1   LIMIT = 2 (limited: Bool, retryable: Bool)\n  INVALID = 3\nport Counter\n  op change() -> Result<Nat, CountError>\n  errors MISSING\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "types/records-and-variant-payloads",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\n\nvariant Kind = file | directory\n\nrecord Entry\n  kind: Kind\n  metadata: Option<List<Bytes>>\n\nvariant Lookup = found(entry: Entry, exact: Bool) | absent\n\nport Inventory\n  op read() -> Lookup\n",
+      "accept": true,
+      "witnesses": [
+        "interface_variant=variant Kind = file | directory",
+        "interface_record_field=kind : Kind",
+        "interface_record_field=metadata : Option < List < Bytes > >",
+        "interface_variant_case=found ( entry : Entry , exact : Bool )",
+        "interface_port=port Inventory op read ( ) -> Lookup"
+      ]
+    },
+    {
+      "id": "compatibility/record-and-variant-contextual-words",
+      "feature": "lexical",
+      "source": "warrant record v1\n  example variant:\n    record(variant) == variant\n",
+      "accept": true,
+      "witnesses": [
+        "example=example variant : record ( variant ) == variant"
+      ]
+    },
+    {
+      "id": "types/empty-record",
+      "feature": "layout",
+      "source": "warrant inventory v2 profile interface\nrecord Entry\nport Inventory\n  op read() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "types/unindented-field",
+      "feature": "layout",
+      "source": "warrant inventory v2 profile interface\nrecord Entry\nkind: Kind\nport Inventory\n  op read() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "types/missing-field-type",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nrecord Entry\n  kind:\nport Inventory\n  op read() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "types/missing-field-colon",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nrecord Entry\n  kind Kind\nport Inventory\n  op read() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "types/single-variant-case",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nvariant Kind = file\nport Inventory\n  op read() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "types/missing-variant-divider",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nvariant Kind = file directory\nport Inventory\n  op read() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "types/trailing-variant-divider",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nvariant Kind = file | directory |\nport Inventory\n  op read() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "types/empty-variant-payload",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nvariant Lookup = found() | absent\nport Inventory\n  op read() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "types/unclosed-variant-payload",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nvariant Lookup = found(entry: Entry | absent\nport Inventory\n  op read() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "types/trailing-variant-field-comma",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nvariant Lookup = found(entry: Entry,) | absent\nport Inventory\n  op read() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    }
+  ]
+}

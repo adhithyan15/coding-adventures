@@ -10,6 +10,7 @@ package exechead
 // These tests need no seccomp and no namespace: the "listener" is /dev/null.
 
 import (
+	"io"
 	"os"
 	"strings"
 	"syscall"
@@ -307,5 +308,55 @@ func TestListenerCloseExcludesUsers(t *testing.T) {
 	s.answer(1) // a no-op, not a failure
 	if len(s.unclean) != 0 {
 		t.Errorf("unclean %v", s.unclean)
+	}
+}
+
+// A slow sandbox can hand over its listener after Abort has already run.
+// Use a pipe writer as the descriptor: EOF, before Finish closes leftovers,
+// independently proves that the receiver did not leave a descriptor alive.
+func TestAbortBeforeHandoverClosesReceivedListener(t *testing.T) {
+	out, err := os.CreateTemp(t.TempDir(), "sidecar")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	s, err := New(Config{Out: out, Header: testHeader()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := syscall.Dup(int(s.ChildEnd().Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	syscall.CloseOnExec(tx)
+	defer syscall.Close(tx)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	s.Abort() // Deliberately before a descriptor exists to close.
+	s.Start()
+	defer s.Finish()
+	send(t, tx, []byte{'L'}, int(w.Fd()))
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-s.rDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("receiver did not stop after abort")
+	}
+	if err := r.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	var b [1]byte
+	n, err := r.Read(b[:])
+	if n != 0 || err != io.EOF {
+		t.Fatalf("listener still owns the pipe writer after abort: n=%d err=%v", n, err)
+	}
+	if s.rExit.Load() != rAborted {
+		t.Fatalf("receiver exit = %d, want aborted", s.rExit.Load())
 	}
 }

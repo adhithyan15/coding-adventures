@@ -6,6 +6,7 @@
  * instance and returns a result without mutating the graph.
  */
 
+import { DisjointSet } from "@coding-adventures/disjoint-set";
 import { compareNodes, type Graph, type WeightedEdge } from "./graph.js";
 
 function sortedNodes<T>(nodes: Iterable<T>): T[] {
@@ -96,47 +97,6 @@ class MinPriorityQueue<T> {
   }
 }
 
-class UnionFind<T> {
-  private readonly _parent = new Map<T, T>();
-  private readonly _rank = new Map<T, number>();
-
-  constructor(nodes: Iterable<T>) {
-    for (const node of nodes) {
-      this._parent.set(node, node);
-      this._rank.set(node, 0);
-    }
-  }
-
-  find(node: T): T {
-    const parent = this._parent.get(node);
-    if (parent === undefined) {
-      throw new Error(`UnionFind node missing: ${String(node)}`);
-    }
-    if (parent !== node) {
-      this._parent.set(node, this.find(parent));
-    }
-    return this._parent.get(node)!;
-  }
-
-  union(left: T, right: T): void {
-    let rootLeft = this.find(left);
-    let rootRight = this.find(right);
-    if (rootLeft === rootRight) {
-      return;
-    }
-
-    const rankLeft = this._rank.get(rootLeft)!;
-    const rankRight = this._rank.get(rootRight)!;
-    if (rankLeft < rankRight) {
-      [rootLeft, rootRight] = [rootRight, rootLeft];
-    }
-
-    this._parent.set(rootRight, rootLeft);
-    if (rankLeft === rankRight) {
-      this._rank.set(rootLeft, rankLeft + 1);
-    }
-  }
-}
 
 export function bfs<T>(graph: Graph<T>, start: T): T[] {
   if (!graph.hasNode(start)) {
@@ -328,6 +288,9 @@ function dijkstraShortestPath<T>(graph: Graph<T>, start: T, end: T): T[] {
   }
 
   if ((distances.get(end) ?? Number.POSITIVE_INFINITY) === Number.POSITIVE_INFINITY) {
+    if (hasTopologicalPath(graph, start, end)) {
+      throw new RangeError("Every path sum from start to end overflows Number");
+    }
     return [];
   }
 
@@ -339,6 +302,24 @@ function dijkstraShortestPath<T>(graph: Graph<T>, start: T, end: T): T[] {
   }
 
   return path.reverse();
+}
+
+// Dijkstra deliberately ignores sums that become Infinity. If none reaches the
+// target finitely, distinguish that case from a genuinely disconnected query.
+function hasTopologicalPath<T>(graph: Graph<T>, start: T, end: T): boolean {
+  const visited = new Set<T>([start]);
+  const queue: T[] = [start];
+  while (queue.length > 0) {
+    const node = queue.shift()!;
+    if (node === end) return true;
+    for (const neighbor of graph.neighbors(node)) {
+      if (!visited.has(neighbor)) {
+        visited.add(neighbor);
+        queue.push(neighbor);
+      }
+    }
+  }
+  return false;
 }
 
 export function minimumSpanningTree<T>(
@@ -361,13 +342,13 @@ export function minimumSpanningTree<T>(
     return compareNodes(left[1], right[1]);
   });
 
-  const uf = new UnionFind(nodes);
+  const components = new DisjointSet(nodes);
   const mst = new Set<WeightedEdge<T>>();
 
   for (const edge of sortedEdges) {
     const [left, right] = edge;
-    if (uf.find(left) !== uf.find(right)) {
-      uf.union(left, right);
+    if (!components.connected(left, right)) {
+      components.union(left, right);
       mst.add(edge);
       if (mst.size === nodes.length - 1) {
         break;
