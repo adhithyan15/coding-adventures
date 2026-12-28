@@ -1,0 +1,143 @@
+safex 1
+
+# Dates and times as RFC 3339 writes them: sections 5.6 (the ABNF) and 5.7
+# (restrictions), https://www.rfc-editor.org/rfc/rfc3339#section-5.6
+#
+#     full-date      = date-fullyear "-" date-month "-" date-mday
+#     partial-time   = time-hour ":" time-minute ":" time-second [time-secfrac]
+#     time-offset    = "Z" / (("+" / "-") time-hour ":" time-minute)
+#     date-time      = full-date "T" partial-time time-offset
+#
+# CASE. "T" and "Z" may be lower case (ABNF strings match either case, and
+# section 5.6 says so). A space in place of "T", which the section's note
+# lets an application choose, is NOT accepted here.
+#
+# THE CALENDAR IS CHECKED. Section 5.7 limits date-mday by month and year.
+# That is a finite table, so it is written out: no 30 February, no 31 April,
+# and 29 February only in a leap year (appendix C: divisible by 4, except
+# centuries not divisible by 400). No arithmetic happens at match time.
+#
+# LEAP SECONDS ARE NOT CHECKED. A second of 60 is accepted at any minute, as
+# the ABNF allows. Section 5.7 permits it only where a leap second was
+# actually inserted, which is a table that grows by announcement, not a part
+# of the format.
+#
+# OFFSETS run from -23:59 to +23:59, as time-hour and time-minute do.
+# "-00:00" (section 4.3, "unknown local offset") is accepted.
+#
+# The fraction of a second has no length limit: the grammar gives none.
+
+private snippet month_number:
+    either:
+        "0", from "1" to "9"
+    or:
+        "1", from "0" to "2"
+
+private snippet day_number:
+    either:
+        "0", from "1" to "9"
+    or:
+        one of "1", "2"
+        digit
+    or:
+        "3", one of "0", "1"
+
+private snippet hour_number:
+    either:
+        one of "0", "1"
+        digit
+    or:
+        "2", from "0" to "3"
+
+private snippet sixty:
+    from "0" to "5", digit
+
+private snippet multiple_of_four:
+    either:
+        one of "0", "2", "4", "6", "8"
+        one of "0", "4", "8"
+    or:
+        one of "1", "3", "5", "7", "9"
+        one of "2", "6"
+
+private snippet not_multiple_of_four:
+    either:
+        one of "0", "2", "4", "6", "8"
+        one of "1", "2", "3", "5", "6", "7", "9"
+    or:
+        one of "1", "3", "5", "7", "9"
+        one of "0", "1", "3", "4", "5", "7", "8", "9"
+
+# A year that is not a leap year: its last two digits are not a multiple of
+# 4, or they are 00 and its first two are not.
+private snippet common_year:
+    either:
+        exactly 2 of digit, not_multiple_of_four
+    or:
+        not_multiple_of_four, "00"
+
+private snippet year_number:
+    exactly 4 of digit
+
+# The day is read as 01 to 31, then these look back and refuse the days that
+# month or year does not have. They look at most ten characters.
+private snippet on_the_calendar:
+    not after ("02-", either "30" or "31")
+    not after (either "04" or "06" or "09" or "11", "-31")
+    not after (common_year, "-02-29")
+
+private snippet second_number:
+    either sixty or "60"
+
+private snippet offset_text:
+    either one of "Z", "z" or (one of "+", "-", hour_number, ":", sixty)
+
+snippet full_date:
+    capture year: year_number
+    "-"
+    capture month: month_number
+    "-"
+    capture day: day_number
+    on_the_calendar
+
+snippet full_time:
+    capture hour: hour_number
+    ":"
+    capture minute: sixty
+    ":"
+    capture second: second_number
+    optional (".", at least 1 of digit)
+    capture offset: offset_text
+
+snippet date_time:
+    capture date: full_date
+    one of "T", "t"
+    capture time: full_time
+
+# `NAME_text` is `NAME` without its captures, so that it can be repeated
+# (`SFX-CAP-002` forbids that of a capturing snippet). Both are built from the
+# same parts and recognise exactly the same texts.
+# SPLITTING A LIST. Split only at a character no item holds: not "-" for
+# dates, nor ":", ".", "+" or "-" for times. The compiler does not report the
+# mistake (`safex-std`'s README has the table).
+snippet full_date_text:
+    year_number
+    "-"
+    month_number
+    "-"
+    day_number
+    on_the_calendar
+
+snippet full_time_text:
+    hour_number
+    ":"
+    sixty
+    ":"
+    second_number
+    optional (".", at least 1 of digit)
+    offset_text
+
+snippet date_time_text:
+    full_date_text
+    one of "T", "t"
+    full_time_text

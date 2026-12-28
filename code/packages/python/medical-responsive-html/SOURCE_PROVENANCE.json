@@ -1,0 +1,13 @@
+{
+  "private_epoch": "/workspace/medical-extractor-design/medical-responsive-release-v2",
+  "overlay_sha256": "9be8e9012d7774dbf47f3a1c2c5f62c105a54f1031d38d2b850d0a26cd6bf22f",
+  "base_html_sha256": "8423c50caa420c3168ebec79f30d3f648e3f9c83beb1a58c338d273f69a43c1f",
+  "result_html_sha256": "7c3361fe204e5da3cc2c74b1ef9f19e12696f61cf848aecf29ae106d506df0d4",
+  "source_control_receipt_sha256": "be79dd965987a21a24547a71ab5406d994960ef4de8967d83357eba9a40aff2c",
+  "actual_control_scope": "Two accepted-source byte copies,108files perarm,2092615Bperarm, onlyHTML+derivedinventorychanged; no selected candidate/NN/browser/TEST. New guard refactor same exact output hash.",
+  "broader_fake_browser_scope": "SeparateV4 actual6viewport/theme cells12HTTPchecks6PNGpassed; NOT actual neural export acceptance",
+  "native_staging_and_full_application_published": false,
+  "clinical_validation": false,
+  "public_adaptation": "Same exact input/output transform and receipts; public source is import-sorted/formatted/typed and fixtures line-wrapped. Native source staging/application is separate unpublished source-only adapter, not a default or model qualification.",
+  "public_overlay_sha256": "0dad2b9b85baa1fd72cc66011bfa8dc1ea11334b5de1d48cd323d5932e23b2e3"
+}
