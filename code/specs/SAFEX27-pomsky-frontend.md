@@ -103,8 +103,8 @@ required evidence before direct IR compilation is exposed.
 ### 2.2 P0b: first portable CPU semantic profile
 
 P0b compiles unchanged P0a source containing only nonempty exact literals and
-sequence to public, target-independent Pattern IR. Unicode literal data retain
-exact scalar/UTF-8 semantics. Empty literals are a deliberate profile refusal;
+sequence to public, target-independent Pattern IR. Unicode literal data follow
+the pinned emission semantics described below. Empty literals are a deliberate profile refusal;
 grouping, sets, names, alternation, repetition and other source features remain
 outside this first semantic slice. No full P0 or general Pomsky claim follows.
 
