@@ -40,7 +40,6 @@
  */
 
 import * as crypto from "node:crypto";
-import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -59,8 +58,9 @@ import {
   type Checksum,
   type EntrySource,
 } from "./checksum-check.js";
-import { asByteString, asBytes, readStandardInput, type StdinAnswer, type ToolHost } from "./tool-io.js";
+import { asByteString, asBytes, readStandardInput, stdinStream, type StdinAnswer, type ToolHost } from "./tool-io.js";
 import { quotef, reason, onTerminal } from "./quote.js";
+import { eachChunk, openInput, readStatus } from "./input.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -274,7 +274,7 @@ export function run(host: ToolHost): void {
           content = asByteString(host.readFile(file));
         } catch (err: unknown) {
           host.stderr.write(`md5sum: ${quotef(file)}: ${reason(err)}\n`);
-          host.exitCode = 1;
+          host.exitCode = readStatus(err);
           continue;
         }
       }
@@ -299,25 +299,22 @@ export function run(host: ToolHost): void {
   } else {
     // Computation mode.
     for (const file of files) {
-      let data: Buffer;
-      let displayName = file;
+      let hash: string;
+      const displayName = file;
 
-      if (file === "-") {
-        const input = readStandardInput("md5sum", host, asBytes);
-        if (input === null) continue;
-        data = input;
-        displayName = "-";
-      } else {
-        try {
-          data = fs.readFileSync(file);
-        } catch (err: unknown) {
-          host.stderr.write(`md5sum: ${quotef(file)}: ${reason(err)}\n`);
-          host.exitCode = 1;
-          continue;
-        }
+      // Hashed a piece at a time, so a file or a pipe of any length will do.
+      try {
+        const digest = crypto.createHash("md5");
+        const input =
+          file === "-" ? stdinStream(host) : openInput(file, { max: host.limits?.maxInput });
+        eachChunk(input, (chunk) => void digest.update(chunk));
+        hash = digest.digest("hex");
+      } catch (err: unknown) {
+        host.stderr.write(`md5sum: ${quotef(file)}: ${reason(err)}\n`);
+        host.exitCode = readStatus(err);
+        continue;
       }
 
-      const hash = computeMd5(data);
       const terminal = host.stdout.isTTY;
       host.stdout.write(formatChecksum(hash, displayName, binary, zeroTerminated, terminal) + lineEnd);
     }

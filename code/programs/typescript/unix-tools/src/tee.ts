@@ -43,8 +43,9 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
-import { asBytes, readStandardInput, type ToolHost } from "./tool-io.js";
+import { stdinStream, type ToolHost } from "./tool-io.js";
 import { quotef, reason } from "./quote.js";
+import { eachChunk, readStatus } from "./input.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -114,32 +115,49 @@ export function run(host: ToolHost): void {
     });
   }
 
-  // --- Step 5: Read stdin and tee to stdout and files ----------------------
-  // We read all of stdin at once (synchronous), then write to all targets.
-
+  // --- Step 5: Copy stdin to stdout and the files --------------------------
   //
-  // tee copies, so it takes bytes and never decodes them: binary data passes
-  // through unchanged, and there is no string length to overflow.
+  // tee copies, so it takes bytes and never decodes them, a piece at a time:
+  // `yes | tee log | head` has no end to hold.
   //
-  // If reading fails, the error is reported and the status is 1, but we carry
-  // on with what was read, which is nothing. As with GNU tee, each file is
-  // still opened: truncated, or with -a left as it was. A file that cannot be
-  // written is reported as well.
-  const input = readStandardInput("tee", host, asBytes) ?? Buffer.alloc(0);
-
-  // Write to stdout.
-  host.stdout.write(input);
-
-  // Write to each file.
+  // Each file is opened first: truncated, or with -a left as it was, even if
+  // nothing can then be read. One that cannot be written is reported, and the
+  // copying goes on to the rest, as in GNU.
+  const failed = (file: string, err: unknown): void => {
+    host.stderr.write(`tee: ${quotef(file)}: ${reason(err)}\n`);
+    host.exitCode = 1;
+  };
   const writeFlag = appendMode ? "a" : "w";
-
+  const open = new Map<number, string>();
   for (const file of files) {
     try {
-      fs.writeFileSync(file, input, { flag: writeFlag });
+      open.set(fs.openSync(file, writeFlag), file);
     } catch (err: unknown) {
-      host.stderr.write(`tee: ${quotef(file)}: ${reason(err)}\n`);
-      host.exitCode = 1;
+      failed(file, err);
     }
+  }
+
+  let toStdout = true;
+  try {
+    eachChunk(stdinStream(host), (chunk) => {
+      // The files first: if the reader of stdout has gone, tee leaves there.
+      for (const [fd, file] of open) {
+        try {
+          fs.writeFileSync(fd, chunk);
+        } catch (err: unknown) {
+          failed(file, err);
+          open.delete(fd);
+          fs.closeSync(fd);
+        }
+      }
+      if (toStdout) toStdout = host.stdout.write(chunk) !== false;
+      return toStdout || open.size > 0;
+    });
+  } catch (err: unknown) {
+    host.stderr.write(`tee: -: ${reason(err)}\n`);
+    host.exitCode = readStatus(err);
+  } finally {
+    for (const fd of open.keys()) fs.closeSync(fd);
   }
 }
 

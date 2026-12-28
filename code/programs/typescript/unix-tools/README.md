@@ -352,6 +352,33 @@ A file name may hold escape sequences, newlines or bidirectional controls.
 
 Unlike GNU in a UTF-8 locale, the bidirectional controls are escaped too.
 
+## Endless input and failed writes
+
+`/dev/zero` and the pipe from `yes` have no end. `src/input.ts` is the one
+place input is read, and caps it at 256 MiB:
+
+| Tools | Read | Refused past the cap |
+|-------|------|----------------------|
+| `grep` | a line at a time | one line, or a character device |
+| `cmp`, `tee`, `md5sum`, `sha256sum`, `cat` without options | a piece at a time | a character device |
+| `head` | until it has enough | unless it is a regular file, or enough came |
+| `sort`, `join`, `comm`, `paste`, `uniq`, `diff` | whole | any input |
+| `cat` with options, `cut`, `expand`, `fold`, `nl`, `rev`, `tail`, `tr`, `unexpand`, `wc`, `tar`, `xargs`, `-c` lists and the files they name | whole | anything but a regular file |
+
+The error is `tool: NAME: input too large`, with status 2. `join` also stops at
+ten million pairs, or 256 MiB of output. Other caps can be set only where the
+`ToolHost` is built (`limits`); no variable or option changes them. The cap
+counts bytes, so very many very short lines can still run out of memory first.
+
+A pipe longer than 256 MiB is refused by the tools that hold it whole. A line
+is what `grep` holds, so it searches a pipe of any length.
+
+When the reader of standard output goes away, a tool leaves silently with
+status 141, which is what a shell shows for GNU's. Any other failed write is
+`tool: write error: why` and status 1. `src/output.ts` writes straight to the
+descriptor for this: Node would queue an endless output in memory and hear of
+the failure only afterwards.
+
 ## Reading the command line
 
 A tool takes `Parser` from `src/unix-parser.ts` and reads the result with

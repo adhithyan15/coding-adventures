@@ -295,6 +295,12 @@ export function run(host: ToolHost): void {
   const { assignments, command } = parseArgs(rawArgs);
   const env = buildEnvironment(host.env, opts, assignments);
 
+  // GNU refuses: -C is a directory to run something in.
+  if (opts.chdir !== null && command.length === 0) {
+    host.stderr.write("env: must specify command with --chdir (-C)\n");
+    host.exit(125);
+  }
+
   if (command.length === 0) {
     // Print mode: just output the environment.
     host.stdout.write(formatEnvironment(env, opts.nullSeparator));

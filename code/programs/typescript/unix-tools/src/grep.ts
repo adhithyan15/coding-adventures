@@ -60,6 +60,7 @@ import { Parser, flagValues, givenFlags, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
 import { printable, quotef, reason, onTerminal } from "./quote.js";
+import { eachChunk, openInput, MAX_INPUT, TooLarge } from "./input.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -286,9 +287,74 @@ export function grepLines(
 // ---------------------------------------------------------------------------
 
 /**
- * Search for pattern matches in a file.
+ * Search a file a line at a time, telling `found` of each match as it comes.
  *
- * Reads the file, splits into lines, and delegates to grepLines.
+ * Only the line in hand is held, so a file of any length can be searched, and a
+ * pipe that never ends gives its matches as they arrive. One line is still held
+ * whole, and `/dev/zero` is one line for ever: a line past `max` bytes, or a
+ * character device past it, is refused.
+ *
+ *     chunks:   "ab\ncd" | "ef\n" | "g"
+ *     lines:     ab        cdef      g      (the last needs no newline)
+ *
+ * A line is decoded by itself, which loses nothing: in UTF-8 the newline byte
+ * is never part of a longer character.
+ *
+ * @param found   Told each match; false stops the search.
+ * @throws        If the file can't be read, or is past the cap.
+ */
+export function searchFile(
+  filePath: string,
+  pattern: RegExp,
+  opts: GrepOptions,
+  found: (match: GrepMatch) => boolean | void,
+  max: number = MAX_INPUT,
+): void {
+  let pieces: Buffer[] = [];
+  let held = 0;
+  let lineNumber = 0;
+  let count = 0;
+
+  const hold = (piece: Buffer): void => {
+    held += piece.length;
+    if (held > max) throw new TooLarge(filePath);
+    pieces.push(piece);
+  };
+  /** The held pieces are a whole line; is there more to look for? */
+  const take = (): boolean => {
+    const line = Buffer.concat(pieces).toString("utf-8");
+    pieces = [];
+    held = 0;
+    lineNumber++;
+    if (!grepLine(line, pattern, opts)) return true;
+    const matches = opts.onlyMatching ? extractMatches(line, pattern) : [];
+    if (found({ lineNumber, line, matches }) === false) return false;
+    return opts.maxCount === null || ++count < opts.maxCount;
+  };
+
+  let done = false;
+  try {
+    eachChunk(openInput(filePath, { max }), (chunk) => {
+      let start = 0;
+      for (let end = chunk.indexOf(10); end >= 0; end = chunk.indexOf(10, start)) {
+        hold(chunk.subarray(start, end));
+        start = end + 1;
+        if (!take()) {
+          done = true;
+          return false;
+        }
+      }
+      hold(chunk.subarray(start));
+    });
+    if (!done && held > 0) take();
+  } catch (err: unknown) {
+    // The real cause: a directory and a file we may not read are not missing.
+    throw new Error(`grep: ${quotef(filePath)}: ${reason(err)}`, { cause: err });
+  }
+}
+
+/**
+ * All the matches in a file.
  *
  * @param filePath  Path to the file to search.
  * @param pattern   The compiled regex pattern.
@@ -301,23 +367,9 @@ export function grepFile(
   pattern: RegExp,
   opts: GrepOptions
 ): GrepMatch[] {
-  let content: string;
-
-  try {
-    content = fs.readFileSync(filePath, "utf-8");
-  } catch (err: unknown) {
-    // The real cause: a directory and a file we may not read are not missing.
-    throw new Error(`grep: ${quotef(filePath)}: ${reason(err)}`);
-  }
-
-  const lines = content.split("\n");
-
-  // Remove trailing empty string from split (if file ends with newline).
-  if (lines.length > 0 && lines[lines.length - 1] === "") {
-    lines.pop();
-  }
-
-  return grepLines(lines, pattern, opts);
+  const matches: GrepMatch[] = [];
+  searchFile(filePath, pattern, opts, (match) => void matches.push(match));
+  return matches;
 }
 
 // ---------------------------------------------------------------------------
@@ -432,31 +484,58 @@ export function run(host: ToolHost): void {
     let anyMatch = false;
 
     const terminal = host.stdout.isTTY;
+    // A file that cannot be searched is reported, and the rest still are.
+    let trouble = false;
+    // False once standard output takes no more, which ends the search.
+    let open = true;
+    const emit = (text: string): void => {
+      open = host.stdout.write(text + "\n") !== false;
+    };
 
     for (const filePath of files) {
-      const matches = grepFile(filePath, pattern, opts);
+      if (!open) break;
       // A name by itself, and a name in front of the colon of a match.
       const listed = onTerminal(filePath, terminal);
       const prefixed = onTerminal(filePath, terminal, quotef);
+      const nameOnly = opts.filesWithMatches || opts.filesWithoutMatch;
+      let count = 0;
+
+      try {
+        searchFile(
+          filePath,
+          pattern,
+          opts,
+          (match) => {
+            count++;
+            // One match settles -l and -L.
+            if (nameOnly) return false;
+            if (opts.count) return true;
+            for (const line of formatMatches([match], prefixed, opts, showFile)) emit(line);
+            return open;
+          },
+          host.limits?.maxInput,
+        );
+      } catch (err: unknown) {
+        host.stderr.write(printable((err as Error).message) + "\n");
+        trouble = true;
+        continue;
+      }
 
       if (opts.filesWithMatches) {
-        if (matches.length > 0) {
-          host.stdout.write(listed + "\n");
-          anyMatch = true;
-        }
+        if (count > 0) emit(listed);
       } else if (opts.filesWithoutMatch) {
-        if (matches.length === 0) {
-          host.stdout.write(listed + "\n");
-        }
-      } else {
-        const output = formatMatches(matches, prefixed, opts, showFile);
-        for (const line of output) {
-          host.stdout.write(line + "\n");
-        }
-        if (matches.length > 0) anyMatch = true;
+        if (count === 0) emit(listed);
+      } else if (opts.count) {
+        emit(showFile ? `${prefixed}:${count}` : `${count}`);
       }
+      // As before, -L alone does not make a match of anything.
+      if (count > 0 && !opts.filesWithoutMatch) anyMatch = true;
     }
 
+    if (trouble) {
+      host.exitCode = 2;
+      return;
+    }
     // grep exits with 0 if matches found, 1 if not.
     host.exit(anyMatch ? 0 : 1);
   } catch (err: unknown) {

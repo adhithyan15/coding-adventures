@@ -42,6 +42,8 @@ npx vitest run tests/ln-atomic.test.ts
 npx vitest run tests/du-realpath.test.ts
 # No name reaches a terminal unescaped (#23067).
 npx vitest run tests/quote.test.ts tests/escaping.test.ts
+# Endless input, failed writes, and what else was left (#23067).
+npx vitest run tests/bounded.test.ts
 # The sources must type-check.
 npx tsc --noEmit
 npx tsx src/pwd.ts

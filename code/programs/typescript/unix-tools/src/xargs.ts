@@ -113,6 +113,8 @@ import {
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
 import { failure, quotef, shellName, reason } from "./quote.js";
+import { readStatus } from "./input.js";
+import { findOnPath } from "./path-lookup.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -164,6 +166,10 @@ export interface XargsOptions {
   environment?: Record<string, string | undefined>;
   /** Where diagnostics go; standard error unless a caller says otherwise. */
   warn: (message: string) => void;
+  /** Where a bare program name is; `PATH` is searched if not given. */
+  find?: (name: string) => string | undefined;
+  /** As `process.platform` names it; decides how `PATH` is read. */
+  platform?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -397,7 +403,7 @@ export function buildCommands(
  */
 export function executeCommand(
   command: readonly string[],
-  opts: Pick<XargsOptions, "verbose" | "inheritOutput" | "environment" | "warn">
+  opts: Pick<XargsOptions, "verbose" | "inheritOutput" | "environment" | "warn" | "find" | "platform">
 ): { stdout: string; exitCode: number; stop: boolean } {
   const warn = opts.warn;
   const environment = opts.environment ?? {};
@@ -412,8 +418,16 @@ export function executeCommand(
 
   const [program, ...args] = command;
 
+  // `echo` is the default command, and on Windows it exists only inside the
+  // shell, so stand in for it when there is no program of that name.
+  const echoed = { stdout: args.join(" ") + "\n", exitCode: 0, stop: false };
+  // Found here, not by Windows, which would try the current directory first.
+  const find = opts.find ?? ((name: string) => findOnPath(name, environment, opts.platform ?? "linux"));
+  const file = program === "echo" ? find(program) : program;
+  if (file === undefined) return echoed;
+
   try {
-    const output = execFileSync(program, args, {
+    const output = execFileSync(file, args, {
       encoding: "utf-8",
       env: environment,
       stdio: opts.inheritOutput
@@ -436,11 +450,7 @@ export function executeCommand(
     };
 
     if (code === "ENOENT") {
-      // `echo` is the default command, and on Windows it exists only inside
-      // the shell, so stand in for it when there is no program of that name.
-      if (program === "echo") {
-        return { stdout: args.join(" ") + "\n", exitCode: 0, stop: false };
-      }
+      if (program === "echo") return echoed;
       return failed(127, "No such file or directory");
     }
     // Past about a hundred thousand arguments node itself gives up, with a
@@ -617,6 +627,7 @@ export function run(host: ToolHost): void {
     noRunIfEmpty: flags.no_run_if_empty || false,
     inheritOutput: true,
     environment: host.env,
+    platform: host.platform,
     warn: (message) => void host.stderr.write(message),
   };
 
@@ -628,7 +639,7 @@ export function run(host: ToolHost): void {
       input = host.readFile(argFile).toString("utf-8");
     } catch (err) {
       host.stderr.write(`xargs: ${quotef(argFile)}: ${reason(err)}\n`);
-      host.exit(1);
+      host.exit(readStatus(err));
     }
   } else {
     input = host.readDevStdin().toString("utf-8");

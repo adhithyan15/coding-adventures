@@ -71,6 +71,7 @@ import { Parser, givenFlags, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import { asText, readStandardInput, type ToolHost } from "./tool-io.js";
 import { quotef, reason } from "./quote.js";
+import { readInput, readStatus } from "./input.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -253,15 +254,15 @@ export function run(host: ToolHost): void {
   if (!inputFile || inputFile === "-") {
     // A failure (`uniq < somedir`) is reported by the reader. With no input
     // there is nothing to write, and the output file is left alone.
-    const input = readStandardInput("uniq", host, asText);
+    const input = readStandardInput("uniq", host, asText, { limit: "all" });
     if (input === null) return;
     content = input;
   } else {
     try {
-      content = fs.readFileSync(inputFile, "utf-8");
+      content = readInput(inputFile, { max: host.limits?.maxInput, limit: "all" }).toString("utf-8");
     } catch (err: unknown) {
       host.stderr.write(`uniq: ${quotef(inputFile)}: ${reason(err)}\n`);
-      host.exit(1);
+      host.exit(readStatus(err));
     }
   }
 

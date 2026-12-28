@@ -45,7 +45,6 @@
  * @module cat
  */
 
-import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -55,8 +54,9 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
-import { asText, readStandardInput, type ToolHost } from "./tool-io.js";
+import { asText, readStandardInput, stdinStream, type ToolHost } from "./tool-io.js";
 import { quotef, reason } from "./quote.js";
+import { eachChunk, openInput, readInput, readStatus, type InputStream } from "./input.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -311,9 +311,21 @@ export function run(host: ToolHost): void {
   }
 
   let lineNum = 1;
+  // With no option the bytes go straight through, a piece at a time, so there
+  // is no end to how much can be copied.
+  const plain = !Object.values(options).some(Boolean);
+  const copy = (input: InputStream) =>
+    eachChunk(input, (chunk) => host.stdout.write(chunk) !== false);
 
   for (const file of files) {
-    if (file === "-") {
+    if (plain) {
+      try {
+        copy(file === "-" ? stdinStream(host) : openInput(file, { max: host.limits?.maxInput }));
+      } catch (err: unknown) {
+        host.stderr.write(`cat: ${quotef(file)}: ${reason(err)}\n`);
+        host.exitCode = readStatus(err);
+      }
+    } else if (file === "-") {
       // Read from stdin. In a synchronous context, we read all of stdin
       // at once using fs.readFileSync on fd 0. If that fails the reader has
       // already said so, and the remaining files are still copied.
@@ -324,11 +336,11 @@ export function run(host: ToolHost): void {
     } else {
       // Read from a file.
       try {
-        const content = fs.readFileSync(file, "utf-8");
+        const content = readInput(file, { max: host.limits?.maxInput }).toString("utf-8");
         lineNum = processContent(content, options, lineNum, host.stdout);
       } catch (err: unknown) {
         host.stderr.write(`cat: ${quotef(file)}: ${reason(err)}\n`);
-        host.exitCode = 1;
+        host.exitCode = readStatus(err);
       }
     }
   }

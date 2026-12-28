@@ -55,6 +55,7 @@ import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
 import { quotef, reason } from "./quote.js";
+import { readInput, readStatus } from "./input.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -206,9 +207,9 @@ export function run(host: ToolHost): void {
   const readFile = (filePath: string): string[] => {
     let content: string;
     if (filePath === "-") {
-      content = host.readStdin().toString("utf-8");
+      content = host.readStdin({ limit: "all" }).toString("utf-8");
     } else {
-      content = fs.readFileSync(filePath, "utf-8");
+      content = readInput(filePath, { max: host.limits?.maxInput, limit: "all" }).toString("utf-8");
     }
     const lines = content.split(lineDelim);
     if (lines[lines.length - 1] === "") {
@@ -224,7 +225,7 @@ export function run(host: ToolHost): void {
     lines1 = readFile(file1Path);
   } catch (err: unknown) {
     host.stderr.write(`comm: ${quotef(file1Path)}: ${reason(err)}\n`);
-    host.exit(1);
+    host.exit(readStatus(err));
     return;
   }
 
@@ -232,7 +233,7 @@ export function run(host: ToolHost): void {
     lines2 = readFile(file2Path);
   } catch (err: unknown) {
     host.stderr.write(`comm: ${quotef(file2Path)}: ${reason(err)}\n`);
-    host.exit(1);
+    host.exit(readStatus(err));
     return;
   }
 

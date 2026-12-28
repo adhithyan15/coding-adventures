@@ -37,7 +37,6 @@
  * @module head
  */
 
-import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -49,6 +48,7 @@ import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import { asText, readStandardInput, type ToolHost } from "./tool-io.js";
 import { quotef, reason, onTerminal } from "./quote.js";
+import { readInput, readStatus, type Enough } from "./input.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -98,6 +98,22 @@ function headLines(content: string, count: number, delimiter: string): string {
 function headBytes(content: string, count: number): string {
   const buf = Buffer.from(content, "utf-8");
   return buf.subarray(0, count).toString("utf-8");
+}
+
+/**
+ * Has `wanted` bytes, or `wanted` delimiters, gone by?
+ */
+function enoughFor(wanted: number, delimiter: string | null): Enough {
+  let seen = 0;
+  return (chunk) => {
+    if (delimiter === null) {
+      seen += chunk.length;
+    } else {
+      const byte = delimiter.charCodeAt(0);
+      for (let at = chunk.indexOf(byte); at >= 0; at = chunk.indexOf(byte, at + 1)) seen++;
+    }
+    return seen >= wanted;
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -169,6 +185,12 @@ export function run(host: ToolHost): void {
   // -q: never print headers. -v: always print headers.
   const showHeaders = quiet ? false : verbose ? true : files.length > 1;
 
+  // Stop reading once there is enough to answer: `yes | head` must end. A
+  // negative count means "all but the last", which takes the whole input.
+  const wanted = byteMode && byteCount !== undefined ? byteCount : lineCount;
+  const enough = () =>
+    wanted < 0 ? undefined : enoughFor(wanted, byteMode ? null : delimiter);
+
   // --- Step 4: Process each file -------------------------------------------
 
   for (let i = 0; i < files.length; i++) {
@@ -184,15 +206,15 @@ export function run(host: ToolHost): void {
     // Read the file content.
     let content: string;
     if (file === "-") {
-      const input = readStandardInput("head", host, asText);
+      const input = readStandardInput("head", host, asText, { enough: enough() });
       if (input === null) continue;
       content = input;
     } else {
       try {
-        content = fs.readFileSync(file, "utf-8");
+        content = readInput(file, { max: host.limits?.maxInput, enough: enough() }).toString("utf-8");
       } catch (err: unknown) {
         host.stderr.write(`head: ${quotef(file)}: ${reason(err)}\n`);
-        host.exitCode = 1;
+        host.exitCode = readStatus(err);
         continue;
       }
     }

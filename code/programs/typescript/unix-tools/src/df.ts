@@ -70,6 +70,7 @@ import {
 import { runAsTool } from "./node-io.js";
 import { printable, type ToolHost } from "./tool-io.js";
 import { questionMarks } from "./quote.js";
+import { findOnPath } from "./path-lookup.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -163,9 +164,13 @@ export type StartDf = (
 // Its standard error is collected, not inherited, so that it reaches the
 // caller's terminal through `onFailure` like every other message here.
 export const systemDfFrom =
-  (start: StartDf): SystemDf =>
-  (args) =>
-    start("df", args, { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] });
+  (start: StartDf, find: () => string | undefined): SystemDf =>
+  (args) => {
+    // Never the bare name: see `findOnPath`.
+    const df = find();
+    if (df === undefined) throw Object.assign(new Error("spawnSync df ENOENT"), { code: "ENOENT" });
+    return start(df, args, { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] });
+  };
 
 /** What to ask the system's df for, beyond the default listing. */
 export interface DfRequest {
@@ -365,7 +370,12 @@ export function formatDfTable(
 // Main: parse args via CLI Builder, then report disk space.
 // ---------------------------------------------------------------------------
 
-export function run(host: ToolHost, systemDf: SystemDf = systemDfFrom(execFileSync)): void {
+export function run(
+  host: ToolHost,
+  systemDf: SystemDf = systemDfFrom(execFileSync, () =>
+    findOnPath("df", host.env, host.platform),
+  ),
+): void {
   let result;
 
   try {

@@ -455,7 +455,8 @@ describe("df -T", () => {
 describe("standard input that cannot be had", () => {
   /** Every tool that goes through the shared reader and decodes what it got. */
   const DECODERS: Array<[string, string[]]> = [
-    ["cat", []],
+    // With no option `cat` copies bytes and decodes nothing.
+    ["cat", ["-n"]],
     ["cut", ["-c", "1"]],
     ["expand", []],
     ["fold", []],
@@ -540,7 +541,8 @@ describe("standard input that cannot be had", () => {
     expect(read("tee-append")).toBe("old\n");
     const both = await invoke("tee", [at("no/such/file")], { noStdin: true });
     expect(both.code).toBe(1);
-    expect(both.err).toMatch(/^tee: -: no standard input\ntee: .*no\/such\/file: /);
+    // The file is opened first, as GNU opens it, so it is reported first.
+    expect(both.err).toMatch(/^tee: .*no\/such\/file: .*\ntee: -: no standard input\n$/);
   });
 
   // tee has no business decoding: every byte goes through, text or not.

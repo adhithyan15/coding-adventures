@@ -21,8 +21,17 @@
 import { Parser, type ParseResult, type Parsed } from "./unix-parser.js";
 import type { SafeFs } from "./safe-fs.js";
 import { printable, reason } from "./quote.js";
+import { memoryInput, readStatus, type Enough, type InputStream, type Limit, type Limits } from "./input.js";
 
 export { printable };
+
+/** What a read of standard input, or of a file, may ask for. */
+export interface Want {
+  /** Which inputs the cap covers; "special" (all but regular files) if unsaid. */
+  limit?: Limit;
+  /** Stop once this says enough has been read. */
+  enough?: Enough;
+}
 
 export interface ToolIo {
   stdout(text: string): void;
@@ -53,12 +62,19 @@ export interface ToolHost {
   };
   stderr: { write(text: string): unknown };
   stdin: { isTTY?: boolean };
-  /** All of descriptor 0. */
-  readStdin(): Buffer;
+  /** All of descriptor 0, under the cap (see `input.ts`). */
+  readStdin(want?: Want): Buffer;
   /** All of `/dev/stdin`, which opens it afresh. */
-  readDevStdin(): Buffer;
+  readDevStdin(want?: Want): Buffer;
   /** All of a file. A path given as bytes is opened by exactly those bytes. */
   readFile(path: string | Buffer): Buffer;
+  /**
+   * Standard input a piece at a time: 0, or "/dev/stdin" to open it afresh.
+   * A host without this has only the whole of it (`stdinStream`).
+   */
+  openStdin?(how: 0 | "/dev/stdin"): InputStream;
+  /** Caps other than the usual ones, set where the host is built. */
+  limits?: Limits;
   /**
    * Does `path` reach the same file as descriptor 0, however it is spelt
    * (`/dev/stdin`, a link to it, the redirected file itself)?
@@ -127,14 +143,22 @@ export function readStandardInput<T extends string | Buffer>(
   tool: string,
   host: ToolHost,
   decode: (bytes: Buffer) => T,
+  want?: Want,
 ): T | null {
   try {
-    return decode(host.readStdin());
+    return decode(host.readStdin(want));
   } catch (err: unknown) {
     host.stderr.write(`${tool}: -: ${reason(err)}\n`);
-    host.exitCode = 1;
+    host.exitCode = readStatus(err);
     return null;
   }
+}
+
+/** Standard input to be read a piece at a time (see `ToolHost.openStdin`). */
+export function stdinStream(host: ToolHost, how: 0 | "/dev/stdin" = 0): InputStream {
+  return (
+    host.openStdin?.(how) ?? memoryInput(how === 0 ? host.readStdin() : host.readDevStdin())
+  );
 }
 
 /** Record the exit status. The caller returns straight after. */

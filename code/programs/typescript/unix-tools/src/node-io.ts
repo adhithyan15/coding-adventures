@@ -35,7 +35,9 @@ import { createNodeFs } from "./node-safe-fs.js";
 import type { LnOps } from "./ln.js";
 import type { SortFiles } from "./sort.js";
 import type { SplitIo } from "./split.js";
-import type { Exit, OpenFs, StdinAnswer, ToolHost } from "./tool-io.js";
+import type { Exit, OpenFs, StdinAnswer, ToolHost, Want } from "./tool-io.js";
+import { openInput, readInput, readStatus, type Limits, type Source } from "./input.js";
+import { BROKEN_PIPE, descriptorWriter, writeErrorLine } from "./output.js";
 import { failure, printable, printableLines } from "./quote.js";
 
 /** The parts of `process` a tool is connected to. */
@@ -101,7 +103,8 @@ export const nodeLnOps: LnOps = Object.freeze({
 
 /** The host calls behind `sort`'s files. A test hands in ones that fail. */
 export interface SortOps {
-  readFileSync(path: string): Buffer;
+  /** The whole input, or `TooLarge` past `max` (256 MiB if unsaid). */
+  readFileSync(path: string, max?: number): Buffer;
   lstatSync(path: string): Stats;
   fstatSync(fd: number): Stats;
   accessSync(path: string, mode: number): void;
@@ -120,7 +123,7 @@ export interface SortOps {
 }
 
 export const nodeSortOps: SortOps = Object.freeze({
-  readFileSync: (file: string) => readFileSync(file),
+  readFileSync: (file: string, max?: number) => readInput(file, { max, limit: "all" }),
   lstatSync: (file: string) => lstatSync(file),
   fstatSync: (fd: number) => fstatSync(fd),
   accessSync,
@@ -240,7 +243,7 @@ function unchanged(before: Stats | null, now: Stats | null, euid: number | null)
  */
 export function createSortFiles(ops: SortOps = nodeSortOps): SortFiles {
   return Object.freeze({
-    read: (file: string) => ops.readFileSync(file),
+    read: (file: string, max?: number) => ops.readFileSync(file, max),
     replaceAtomically(file: string, data: Uint8Array): void {
       const euid = ops.euid();
       let old: Stats | null;
@@ -331,6 +334,44 @@ export function isEntry(moduleUrl: string, script: string | undefined): boolean 
   });
 }
 
+/** `…/src/xargs.ts` is the tool `xargs`. */
+const toolName = (moduleUrl: string): string =>
+  path.basename(fileURLToPath(moduleUrl)).replace(/\.[jt]sx?$/, "");
+
+/** What both guards need of the process. */
+interface Guarded {
+  stdout: object;
+  stderr: { write(text: string): unknown };
+  exitCode?: number | string | null;
+}
+
+type OnError = (event: "error", listener: (err: NodeJS.ErrnoException) => void) => unknown;
+
+/**
+ * A stream that fails later, after the write has returned, says so with an
+ * `error` event. With no listener Node prints a stack; these answer as
+ * `output.ts` does for a write that fails at once.
+ */
+function watchStreams(tool: string, host: Guarded): void {
+  for (const stream of [host.stdout, host.stderr] as Array<{ on?: OnError }>) {
+    let told = false;
+    stream.on?.("error", (err) => {
+      if (told) return;
+      told = true;
+      const line = writeErrorLine(tool, err);
+      const code = line === null ? BROKEN_PIPE : 1;
+      if (stream !== host.stdout) {
+        // There is nowhere to say that standard error cannot be written, and
+        // a status already chosen says more than this would.
+        host.exitCode ||= code;
+        return;
+      }
+      host.exitCode = code;
+      if (line !== null) host.stderr.write(line);
+    });
+  }
+}
+
 /**
  * The last resort under both guards: nothing a tool throws is left to Node,
  * which would print a stack with the message in it as it is, control
@@ -338,6 +379,7 @@ export function isEntry(moduleUrl: string, script: string | undefined): boolean 
  *
  *     thrown                          reported as            status
  *     a system error with a path      "tool: PATH: why"      1
+ *     an input past its cap           "tool: PATH: why"      2
  *     anything else                   "tool: message"        1
  *     what `passes` recognises        not caught: rethrown   untouched
  *
@@ -348,16 +390,17 @@ export function isEntry(moduleUrl: string, script: string | undefined): boolean 
  */
 function guarded(
   moduleUrl: string,
-  host: { stderr: { write(text: string): unknown }; exitCode?: number | string | null },
+  host: Guarded,
   run: () => unknown,
   passes: (thrown: unknown) => boolean = () => false,
 ): void {
+  const tool = toolName(moduleUrl);
   const report = (thrown: unknown): void => {
     if (passes(thrown)) throw thrown;
-    const tool = path.basename(fileURLToPath(moduleUrl)).replace(/\.[jt]sx?$/, "");
     host.stderr.write(`${tool}: ${printable(failure(thrown))}\n`);
-    host.exitCode = 1;
+    host.exitCode = readStatus(thrown);
   };
+  watchStreams(tool, host);
   try {
     const result = run();
     if (result instanceof Promise) void result.catch(report);
@@ -393,8 +436,17 @@ export function runAsProgram(
 /** The parts of `process` that become a `ToolHost`. */
 export type HostProcess = Omit<
   ToolHost,
-  "readStdin" | "readDevStdin" | "readFile" | "isStandardInput" | "after" | "every"
+  "readStdin" | "readDevStdin" | "readFile" | "openStdin" | "isStandardInput" | "after" | "every"
 >;
+
+/** What `runAsTool` changes in the host it builds. */
+export interface HostChanges {
+  exit?: (status?: number) => never;
+  /** Instead of the process's own standard output. */
+  stdout?: ToolHost["stdout"];
+  /** The status to record when a tool sets one. */
+  status?: (status: ToolHost["exitCode"]) => ToolHost["exitCode"];
+}
 
 /** The two questions of identity that `sameAsStdin` asks. */
 export interface IdentityOps {
@@ -444,26 +496,29 @@ export function sameAsStdin(path: string, ops: IdentityOps = identity): StdinAns
  */
 export function createToolHost(
   host: HostProcess,
-  read: (path: 0 | string | Buffer) => Buffer = (path) => readFileSync(path),
+  read: (from: Source, want?: Want) => Buffer = (from, want) =>
+    readInput(from, { max: host.limits?.maxInput, ...want }),
   isStandardInput: (path: string) => StdinAnswer = (path) => sameAsStdin(path),
-  exit: (status?: number) => never = (status) => host.exit(status),
+  { exit = (status) => host.exit(status), stdout, status = (s) => s }: HostChanges = {},
 ): ToolHost {
   return Object.freeze({
     get argv() { return host.argv; },
     get platform() { return host.platform; },
     get env() { return host.env; },
-    get stdout() { return host.stdout; },
+    get stdout() { return stdout ?? host.stdout; },
     // Whatever a tool did not quote, no control reaches the terminal from here.
     get stderr() {
       return { write: (text: string) => host.stderr.write(printableLines(text)) };
     },
     get stdin() { return host.stdin; },
     get exitCode() { return host.exitCode; },
-    set exitCode(status) { host.exitCode = status; },
+    set exitCode(code) { host.exitCode = status(code); },
+    get limits() { return host.limits; },
     cwd: () => host.cwd(),
-    readStdin: () => read(0),
-    readDevStdin: () => read("/dev/stdin"),
+    readStdin: (want?: Want) => read(0, want),
+    readDevStdin: (want?: Want) => read("/dev/stdin", want),
     readFile: (path: string | Buffer) => read(path),
+    openStdin: (how: 0 | "/dev/stdin") => openInput(how, { max: host.limits?.maxInput }),
     isStandardInput,
     getgroups: host.getgroups && (() => host.getgroups!()),
     on: (event: "SIGINT", listener: () => void) => host.on(event, listener),
@@ -483,12 +538,16 @@ export function runAsTool(
   host: HostProcess = process,
 ): void {
   if (!isEntry(moduleUrl, host.argv[1])) return;
+  const tool = toolName(moduleUrl);
   // `process.exit` does not return. A stand-in for it leaves by throwing, and
   // that throw is the tool stopping, not failing: it must get out as it is.
   let leaving: { signal: unknown } | undefined;
-  const exit = (status?: number): never => {
+  // A write that failed decides the status, whatever the tool says after it.
+  let writeFailed = false;
+  const status = (code: ToolHost["exitCode"]) => (writeFailed && !code ? 1 : code);
+  const exit = (code?: number): never => {
     try {
-      return host.exit(status);
+      return host.exit(writeFailed && !code ? 1 : code);
     } catch (signal) {
       leaving = { signal };
       throw signal;
@@ -497,7 +556,26 @@ export function runAsTool(
   guarded(
     moduleUrl,
     host,
-    () => run(createToolHost(host, undefined, undefined, exit)),
+    () => {
+      // A real process names its descriptor, and is written to directly.
+      const fd = (host.stdout as { fd?: unknown }).fd;
+      const stdout: ToolHost["stdout"] | undefined =
+        typeof fd !== "number"
+          ? undefined
+          : {
+              isTTY: host.stdout.isTTY,
+              on: (event, listener) => host.stdout.on(event, listener),
+              once: (event, listener) => host.stdout.once(event, listener),
+              write: descriptorWriter(fd, (err) => {
+                const line = writeErrorLine(tool, err);
+                if (line === null) exit(BROKEN_PIPE);
+                writeFailed = true;
+                host.stderr.write(line!);
+                host.exitCode = 1;
+              }),
+            };
+      return run(createToolHost(host, undefined, undefined, { exit, stdout, status }));
+    },
     (thrown) => leaving !== undefined && thrown === leaving.signal,
   );
 }

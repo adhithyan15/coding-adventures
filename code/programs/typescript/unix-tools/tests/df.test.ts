@@ -120,11 +120,17 @@ describe("getFilesystemInfo", () => {
 // ---------------------------------------------------------------------------
 
 describe("the system's df", () => {
-  it("is started by name, with no shell and nothing on standard input", () => {
+  it("is started by its full path, with no shell and nothing on standard input", () => {
     const started: unknown[] = [];
-    const systemDf = systemDfFrom((...call) => (started.push(call), "printed"));
+    const systemDf = systemDfFrom((...call) => (started.push(call), "printed"), () => "/bin/df");
     expect(systemDf(["-P"])).toBe("printed");
-    expect(started).toEqual([["df", ["-P"], { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }]]);
+    expect(started).toEqual([["/bin/df", ["-P"], { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }]]);
+  });
+
+  // The bare name is never started, so a `df` here cannot stand in (CWE-427).
+  it("is not started at all where PATH has none", () => {
+    const systemDf = systemDfFrom(() => expect.unreachable(), () => undefined);
+    expect(() => systemDf([])).toThrow(expect.objectContaining({ code: "ENOENT" }));
   });
 
   it("is the default of run, which starts nothing to say its version", () => {

@@ -41,7 +41,6 @@
  * @module cmp
  */
 
-import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -51,8 +50,9 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, flagValues, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
-import type { ToolHost } from "./tool-io.js";
+import { stdinStream, type ToolHost } from "./tool-io.js";
 import { failure, quotef } from "./quote.js";
+import { CHUNK, openInput, type InputStream } from "./input.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -286,6 +286,111 @@ export function compareBuffers(
 }
 
 // ---------------------------------------------------------------------------
+// Business Logic: Compare two inputs a piece at a time.
+// ---------------------------------------------------------------------------
+
+/** What `compareStreams` found. */
+export interface StreamCmpResult {
+  identical: boolean;
+  firstDiff?: ByteDifference;
+  /** Which input ended first: 1 or 2, or 0 if neither did. */
+  eofFile: 0 | 1 | 2;
+  /** The length of the one that ended, and its count of lines. */
+  bytes: number;
+  lines: number;
+}
+
+/** One input, its pieces filled, its bytes and newlines counted. */
+function side(input: InputStream) {
+  const buffer = Buffer.alloc(CHUNK);
+  const newlines = (from: Buffer): number => {
+    let found = 0;
+    for (let at = from.indexOf(10); at >= 0; at = from.indexOf(10, at + 1)) found++;
+    return found;
+  };
+  const state = {
+    bytes: 0,
+    lines: 1,
+    /** The next `want` bytes, fewer only at the end of the input. */
+    fill(want: number = CHUNK): Buffer {
+      let have = 0;
+      while (have < want) {
+        const count = input.read(buffer.subarray(have, want));
+        if (count === 0) break;
+        have += count;
+      }
+      const piece = buffer.subarray(0, have);
+      state.bytes += have;
+      state.lines += newlines(piece);
+      return piece;
+    },
+    skip(count: number): void {
+      let left = count;
+      while (left > 0) {
+        const got = state.fill(Math.min(left, CHUNK)).length;
+        if (got === 0) return;
+        left -= got;
+      }
+    },
+  };
+  return state;
+}
+
+/**
+ * `compareBuffers` for inputs too long to hold, with the same answers. It reads
+ * the two in step and stops at the first difference, or, listing, hands each to
+ * `each` as it is found; `each` answers false to stop.
+ */
+export function compareStreams(
+  input1: InputStream,
+  input2: InputStream,
+  opts: CmpOptions,
+  each: (diff: ByteDifference) => boolean | void = () => {},
+): StreamCmpResult {
+  const one = side(input1);
+  const two = side(input2);
+  one.skip(opts.skipBytes);
+  two.skip(opts.skipBytes);
+
+  let firstDiff: ByteDifference | undefined;
+  let lineNumber = 1;
+  let compared = 0;
+  const limit = opts.maxBytes > 0 ? opts.maxBytes : Infinity;
+  const result = (eofFile: 0 | 1 | 2): StreamCmpResult => {
+    const ended = eofFile === 2 ? two : one;
+    return {
+      identical: !firstDiff && eofFile === 0,
+      firstDiff,
+      eofFile,
+      bytes: ended.bytes,
+      lines: ended.lines,
+    };
+  };
+
+  while (compared < limit) {
+    const piece1 = one.fill();
+    const piece2 = two.fill();
+    const both = Math.min(piece1.length, piece2.length, limit - compared);
+    for (let i = 0; i < both; i++) {
+      const byte1 = piece1[i];
+      const byte2 = piece2[i];
+      if (byte1 !== byte2) {
+        const byteNumber = opts.skipBytes + compared + i + 1;
+        const diff = { byteNumber, lineNumber, byte1, byte2 };
+        firstDiff ??= diff;
+        if (!opts.list || each(diff) === false) return result(0);
+      }
+      if (byte1 === 0x0a) lineNumber++;
+    }
+    compared += both;
+    if (compared >= limit) break;
+    if (piece1.length !== piece2.length) return result(piece1.length < piece2.length ? 1 : 2);
+    if (piece1.length === 0) break;
+  }
+  return result(0);
+}
+
+// ---------------------------------------------------------------------------
 // Business Logic: Format output for display.
 // ---------------------------------------------------------------------------
 
@@ -455,58 +560,46 @@ export function run(host: ToolHost): void {
     maxBytes: (flags.max_bytes as number) || 0,
   };
 
-  try {
-    const buf1 = fs.readFileSync(file1Path);
-    const buf2 = file2Path === "-"
-      ? host.readDevStdin()
-      : fs.readFileSync(file2Path);
+  const max = host.limits?.maxInput;
+  const inputs: InputStream[] = [];
+  /** Open, compare and report: the answer is the status to leave with. */
+  const compare = (): number => {
+    const input1 = openInput(file1Path, { max });
+    inputs.push(input1);
+    const input2 =
+      file2Path === "-" ? stdinStream(host, "/dev/stdin") : openInput(file2Path, { max });
+    inputs.push(input2);
 
-    const cmpResult = compareBuffers(buf1, buf2, opts);
+    // -l can find a difference in every byte, so each is written as found.
+    const listed = (diff: ByteDifference) =>
+      host.stdout.write(formatListDiff(diff, opts.printBytes) + "\n") !== false;
+    const found = compareStreams(input1, input2, opts, opts.silent ? () => false : listed);
 
-    if (cmpResult.identical) {
-      host.exit(0);
-    }
+    if (found.identical) return 0;
+    if (opts.silent) return 1;
 
-    if (opts.silent) {
-      host.exit(1);
-    }
-
-    if (cmpResult.eofReached) {
-      const eofName = cmpResult.eofFile === 1 ? file1Path : file2Path;
-      const minLen = Math.min(buf1.length, buf2.length);
-      let lines = 1;
-      const eof = cmpResult.eofFile === 1 ? buf1 : buf2;
-      for (let i = 0; i < eof.length; i++) {
-        if (eof[i] === 0x0a) lines++;
-      }
-      host.stderr.write(formatEof(quotef(eofName), minLen, lines) + "\n");
-
-      if (cmpResult.firstDiff) {
-        host.stdout.write(
-          formatDefaultDiff(file1Path, file2Path, cmpResult.firstDiff, opts.printBytes) + "\n"
-        );
-      }
-
-      host.exit(1);
-    }
-
-    if (opts.list) {
-      for (const diff of cmpResult.allDiffs) {
-        host.stdout.write(formatListDiff(diff, opts.printBytes) + "\n");
-      }
-    } else if (cmpResult.firstDiff) {
+    if (found.eofFile !== 0) {
+      const eofName = found.eofFile === 1 ? file1Path : file2Path;
+      host.stderr.write(formatEof(quotef(eofName), found.bytes, found.lines) + "\n");
+    } else if (!opts.list) {
       host.stdout.write(
-        formatDefaultDiff(file1Path, file2Path, cmpResult.firstDiff, opts.printBytes) + "\n"
+        formatDefaultDiff(file1Path, file2Path, found.firstDiff!, opts.printBytes) + "\n"
       );
     }
+    return 1;
+  };
 
-    host.exit(1);
+  let status = 2;
+  try {
+    status = compare();
   } catch (err: unknown) {
     if (err instanceof Error) {
       host.stderr.write(`cmp: ${failure(err)}\n`);
     }
-    host.exit(2);
+  } finally {
+    for (const input of inputs) input.close();
   }
+  host.exit(status);
 }
 
 // ---------------------------------------------------------------------------

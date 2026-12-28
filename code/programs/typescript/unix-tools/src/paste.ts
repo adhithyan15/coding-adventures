@@ -53,6 +53,7 @@ import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import { asText, readStandardInput, type ToolHost } from "./tool-io.js";
 import { quotef, reason } from "./quote.js";
+import { readInput, readStatus } from "./input.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -273,7 +274,7 @@ export function run(host: ToolHost): void {
   for (const file of files) {
     let content: string;
     if (file === "-") {
-      const input = readStandardInput("paste", host, asText);
+      const input = readStandardInput("paste", host, asText, { limit: "all" });
       if (input === null) {
         // As for a file that cannot be read: an empty column, and on.
         inputs.push([]);
@@ -282,10 +283,10 @@ export function run(host: ToolHost): void {
       content = input;
     } else {
       try {
-        content = fs.readFileSync(file, "utf-8");
+        content = readInput(file, { max: host.limits?.maxInput, limit: "all" }).toString("utf-8");
       } catch (err: unknown) {
         host.stderr.write(`paste: ${quotef(file)}: ${reason(err)}\n`);
-        host.exitCode = 1;
+        host.exitCode = readStatus(err);
         inputs.push([]);
         continue;
       }

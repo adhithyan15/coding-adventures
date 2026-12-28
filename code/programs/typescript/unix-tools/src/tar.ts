@@ -89,6 +89,7 @@ import {
   type PathInspector,
 } from "./tar-safety.js";
 import { cEscape, failure, quoteaf } from "./quote.js";
+import { readInput } from "./input.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -1097,7 +1098,7 @@ export function run(host: ToolHost): void {
 
       case "list": {
         const data = archiveFile
-          ? fs.readFileSync(archiveFile)
+          ? readInput(archiveFile, { max: host.limits?.maxInput })
           : host.readDevStdin();
         const entries = listArchive(data);
         for (const entry of entries) {
@@ -1126,7 +1127,7 @@ export function run(host: ToolHost): void {
       case "extract": {
         const outputDir = baseDirectory(directory, host.cwd);
         const data = archiveFile
-          ? fs.readFileSync(archiveFile)
+          ? readInput(archiveFile, { max: host.limits?.maxInput })
           : host.readDevStdin();
         const extracted = extractArchive(data, outputDir, {
           preservePermissions: flags.preserve_permissions || false,

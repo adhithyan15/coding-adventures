@@ -46,6 +46,7 @@ import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import { asText, readStandardInput, type ToolHost } from "./tool-io.js";
 import { quotef, reason } from "./quote.js";
+import { readInput, readStatus } from "./input.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -209,10 +210,10 @@ export function run(host: ToolHost): void {
       content = input;
     } else {
       try {
-        content = fs.readFileSync(file, "utf-8");
+        content = readInput(file, { max: host.limits?.maxInput }).toString("utf-8");
       } catch (err: unknown) {
         host.stderr.write(`fold: ${quotef(file)}: ${reason(err)}\n`);
-        host.exitCode = 1;
+        host.exitCode = readStatus(err);
         continue;
       }
     }

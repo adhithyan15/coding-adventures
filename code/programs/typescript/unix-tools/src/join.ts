@@ -57,7 +57,6 @@
  * @module join
  */
 
-import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -69,6 +68,7 @@ import { Parser, flagValues, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
 import { failure } from "./quote.js";
+import { MAX_INPUT, MAX_PAIRS, readInput, readStatus, TooLarge } from "./input.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -100,6 +100,9 @@ export interface JoinOptions {
   empty: string;
   /** Ignore case when comparing join fields (-i). */
   ignoreCase: boolean;
+  /** Cap on the pairs made, and on the characters of output. */
+  maxPairs?: number;
+  maxOutput?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -260,6 +263,13 @@ export function joinLines(
   let i = 0;
   let j = 0;
 
+  // A key repeated n times in one file and m in the other makes n * m lines, so
+  // two small files can ask for more than memory holds. The pairs are counted
+  // before they are made, and the characters as they are.
+  let pairs = 0;
+  let room = opts.maxOutput ?? MAX_INPUT;
+  const tooMuch = () => new TooLarge(undefined, "output too large");
+
   while (i < records1.length && j < records2.length) {
     const key1 = getKey(records1[i], opts.field1, opts.ignoreCase);
     const key2 = getKey(records2[j], opts.field2, opts.ignoreCase);
@@ -294,6 +304,8 @@ export function joinLines(
 
       // Only produce joined output if we're not in onlyUnpaired mode.
       if (opts.onlyUnpaired === null) {
+        pairs += (endI - i) * (endJ - j);
+        if (pairs > (opts.maxPairs ?? MAX_PAIRS)) throw tooMuch();
         for (let ii = i; ii < endI; ii++) {
           for (let jj = j; jj < endJ; jj++) {
             output.push(
@@ -306,6 +318,8 @@ export function joinLines(
                 opts.separator
               )
             );
+            room -= output[output.length - 1].length + 1;
+            if (room < 0) throw tooMuch();
           }
         }
       }
@@ -389,11 +403,13 @@ export function run(host: ToolHost): void {
     onlyUnpaired: flags.only_unpaired ? Number(flags.only_unpaired) : null,
     empty: flags.empty ?? "",
     ignoreCase: flags.ignore_case || false,
+    maxPairs: host.limits?.maxPairs,
+    maxOutput: host.limits?.maxInput,
   };
 
   try {
-    const content1 = fs.readFileSync(file1Path, "utf-8");
-    const content2 = fs.readFileSync(file2Path, "utf-8");
+    const content1 = readInput(file1Path, { max: host.limits?.maxInput, limit: "all" }).toString("utf-8");
+    const content2 = readInput(file2Path, { max: host.limits?.maxInput, limit: "all" }).toString("utf-8");
 
     const lines1 = content1.split("\n").filter((l) => l !== "");
     const lines2 = content2.split("\n").filter((l) => l !== "");
@@ -407,7 +423,7 @@ export function run(host: ToolHost): void {
     if (err instanceof Error) {
       host.stderr.write(`join: ${failure(err)}\n`);
     }
-    host.exit(1);
+    host.exit(readStatus(err));
   }
 }
 

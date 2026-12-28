@@ -80,6 +80,7 @@ import { runAsTool } from "./node-io.js";
 import { joinPath } from "./physical-path.js";
 import type { ToolHost } from "./tool-io.js";
 import { cQuote, failure } from "./quote.js";
+import { readInput } from "./input.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -121,6 +122,8 @@ export interface DiffOptions {
   ignoreBlankLines: boolean;
   /** Only report whether files differ (-q). */
   brief: boolean;
+  /** The cap on each file, if not the usual one. */
+  maxInput?: number;
   /** Recursively compare directories (-r). */
   recursive: boolean;
   /**
@@ -863,8 +866,8 @@ export function diffDirectories(
     if (statA.isDirectory() && statB.isDirectory() && opts.recursive) {
       output.push(diffDirectories(pathA, pathB, opts));
     } else if (statA.isFile() && statB.isFile()) {
-      const contentA = fs.readFileSync(pathA, "utf-8");
-      const contentB = fs.readFileSync(pathB, "utf-8");
+      const contentA = readInput(pathA, { max: opts.maxInput, limit: "all" }).toString("utf-8");
+      const contentB = readInput(pathB, { max: opts.maxInput, limit: "all" }).toString("utf-8");
       const linesA = contentA.split("\n");
       const linesB = contentB.split("\n");
 
@@ -938,6 +941,7 @@ export function run(host: ToolHost): void {
     ignoreBlankLines: flags.ignore_blank_lines || false,
     brief: flags.brief || false,
     recursive: flags.recursive || false,
+    maxInput: host.limits?.maxInput,
   };
 
   // An entry left out means the trees were not fully compared: trouble.
@@ -957,8 +961,8 @@ export function run(host: ToolHost): void {
       host.exit(refused ? 2 : output ? 1 : 0);
     }
 
-    const contentA = fs.readFileSync(file1, "utf-8");
-    const contentB = fs.readFileSync(file2, "utf-8");
+    const contentA = readInput(file1, { max: host.limits?.maxInput, limit: "all" }).toString("utf-8");
+    const contentB = readInput(file2, { max: host.limits?.maxInput, limit: "all" }).toString("utf-8");
     const linesA = contentA.split("\n");
     const linesB = contentB.split("\n");
 

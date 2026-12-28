@@ -140,7 +140,7 @@ export interface SortOptions {
  */
 export interface SortFiles {
   /** All of the file at `path`, byte for byte. */
-  read(path: string): Buffer;
+  read(path: string, max?: number): Buffer;
   /**
    * Make `path` hold exactly `data`. Where `path` is a new name, or a regular
    * file with no other links, it changes all at once, and if this throws it is
@@ -740,7 +740,12 @@ export function runSort(host: ToolHost, fileSystem: SortFiles): void {
   for (const file of files) {
     let content: string;
     if (file === "-") {
-      const input = readStandardInput("sort", host, (bytes) => bytes.toString("latin1"));
+      const input = readStandardInput(
+        "sort",
+        host,
+        (bytes) => bytes.toString("latin1"),
+        { limit: "all" },
+      );
       if (input === null) {
         host.exitCode = TROUBLE;
         failed = true;
@@ -749,7 +754,7 @@ export function runSort(host: ToolHost, fileSystem: SortFiles): void {
       content = input;
     } else {
       try {
-        content = fileSystem.read(file).toString("latin1");
+        content = fileSystem.read(file, host.limits?.maxInput).toString("latin1");
       } catch (err: unknown) {
         complain(host, file, err);
         failed = true;
