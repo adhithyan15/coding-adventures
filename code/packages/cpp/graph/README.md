@@ -17,7 +17,8 @@ graph algorithms.
   exposes a `"weight"` property mirroring its numeric weight.
 - **Algorithms** — free functions `bfs`, `dfs`, `is_connected`,
   `connected_components`, `has_cycle`, `shortest_path` (BFS for unit weights,
-  else Dijkstra), and `minimum_spanning_tree` (Kruskal + union-find).
+  else Dijkstra), `minimum_spanning_tree` (Kruskal + union-find), and
+  `minimum_spanning_forest` for disconnected graphs and isolated nodes.
 
 Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 (carrying an `ErrorKind`). Edge sorting uses a faithful `total_cmp` (Rust
@@ -35,7 +36,18 @@ gr.add_edge("Amsterdam", "Berlin", 655.0);
 
 auto path = g::shortest_path(gr, "London", "Berlin");   // {London, Amsterdam, Berlin}
 auto mst  = g::minimum_spanning_tree(gr);
+auto forest = g::minimum_spanning_forest(gr);
+// forest.edges, forest.components, forest.total_weight
 ```
+
+`minimum_spanning_tree` keeps its connected-only behavior and throws
+`ErrorKind::NotConnected` when the graph is disconnected. The additive forest
+API returns sorted selected edges and sorted connected components (including
+singletons); it ignores loops, accepts finite negative weights, rejects any
+non-finite stored weight, and throws `ErrorKind::WeightOverflow` if its
+deterministic `double` total becomes non-finite. See
+[`DT00-cpp-minimum-spanning-forest`](../../specs/DT00-cpp-minimum-spanning-forest.md)
+for the profile contract.
 
 ## Building
 

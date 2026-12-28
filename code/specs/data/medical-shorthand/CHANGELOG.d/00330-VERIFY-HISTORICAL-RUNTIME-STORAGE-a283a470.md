@@ -1,0 +1,1 @@
+- Correct four active capability package labels without changing grants. Preserve complete historical runtimes in byte-bound ZIP assets; verify every original logical payload and restore only to fresh private output. Keep inventories, weights, binaries, paper and standalone archives unchanged; document the storage boundary and add stdlib CI failure controls.
