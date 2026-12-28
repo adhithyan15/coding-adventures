@@ -153,3 +153,6 @@ impl Scratch {
         Ok(found != look.negated)
     }
 }
+
+#[cfg(test)]
+mod tests;
