@@ -19,6 +19,10 @@ metrics = dispatch_metrics(targets, (("medication_allergy",),), experts)
 assert metrics["medication_allergy"]["routed_gold_frames"] == 1
 ```
 
+Each target carries its exact ordered expert registry; metrics reject reordered
+or substituted registries. Metrics accept one note (at most 512 windows and 4,096
+reference facts); applications aggregate the resulting per-note counts.
+
 Blocked windows remain explicit, cannot become negatives and retain their gold in
 overall dispatch coverage. `dispatch_metrics` reports eligible gold separately so a
 context-limit miss is not mislabeled as a router miss. It never equates dispatch with

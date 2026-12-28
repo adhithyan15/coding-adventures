@@ -14,7 +14,9 @@ inherit heading semantics. Eligible windows contain at most 128 source bytes;
 blocked windows remain explicit. Every fact must fit exactly one window; reject
 unassigned/cross-window spans rather than silently teaching false negatives.
 
-Output each window's source text, per-expert true/false/unknown labels, fact counts
+Bind each output to its exact ordered expert registry. Metrics reject swapped or
+substituted registry identities. Output each window's source text,
+per-expert true/false/unknown labels, fact counts
 and eligibility. True follows from independently provided facts, false only from
 an explicit completeness declaration, and unknown is masked in a numerical
 trainer. All blocked-window labels are unknown; their gold counts remain available
@@ -26,7 +28,10 @@ and routed gold-frame counts against ALL supplied gold facts. A blocked fact is 
 end-to-end miss, not a router-only false negative; report eligible-frame coverage
 separately. Do not conflate successful dispatch with extraction correctness. Reject
 unknown experts, duplicates, malformed booleans/counts and mismatched prediction
-lengths before metrics. Predictions are explicit expert-name sets; scores and
+lengths before metrics. Completeness and selected-label tuple lengths must not
+exceed the registry length, checked before set allocation. Metrics operate on one
+note: at most 512 windows and 4,096 total reference facts; a caller aggregates
+per-note counts rather than passing a whole dataset as one note. Predictions are explicit expert-name sets; scores and
 threshold selection belong to a separately qualified numerical application.
 
 No filesystem, network, process, clock, randomness, numerical dependency, native

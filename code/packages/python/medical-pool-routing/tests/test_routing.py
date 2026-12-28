@@ -85,27 +85,55 @@ class RoutingTests(unittest.TestCase):
                 project(b"abc", windows, (one,), E, E)
 
     def test_dispatch_refuses_population_or_malformed_labels(self):
-        target = Target("x", Window(0, 1), (True, None), (1, 0))
+        target = Target("x", Window(0, 1), (True, None), (1, 0), E)
         for targets, predictions in (([], ()), ((), []), ((target,), ()),
                                       ((None,), ((),)), ((target,), ([],)),
                                       ((target,), (("unknown",),)),
                                       ((target,), ((E[0], E[0]),))):
             with self.subTest(predictions=predictions), self.assertRaises(ValueError):
                 dispatch_metrics(targets, predictions, E)
-        for bad in (Target("x", None, (True, None), (1, 0)),
-                    Target("x", Window(0, 1, 1), (True, None), (1, 0)),
-                    Target("x", Window(0, 1), [], (1, 0)),
-                    Target("x", Window(0, 1), (True, None), []),
-                    Target("x", Window(0, 1), (True,), (1, 0)),
-                    Target("x", Window(0, 1), (True, None), (1,)),
-                    Target("x", Window(0, 1), (1, None), (1, 0)),
-                    Target("x", Window(0, 1), (True, None), (True, 0)),
-                    Target("x", Window(0, 1), (True, None), (-1, 0)),
-                    Target("x", Window(0, 1, False), (True, None), (1, 0)),
-                    Target("x", Window(0, 1), (False, None), (1, 0)),
-                    Target("x", Window(0, 1), (True, None), (0, 0))):
+        for bad in (Target("x", None, (True, None), (1, 0), E),
+                    Target("x", Window(0, 1, 1), (True, None), (1, 0), E),
+                    Target("x", Window(0, 1), [], (1, 0), E),
+                    Target("x", Window(0, 1), (True, None), [], E),
+                    Target("x", Window(0, 1), (True,), (1, 0), E),
+                    Target("x", Window(0, 1), (True, None), (1,), E),
+                    Target("x", Window(0, 1), (1, None), (1, 0), E),
+                    Target("x", Window(0, 1), (True, None), (True, 0), E),
+                    Target("x", Window(0, 1), (True, None), (-1, 0), E),
+                    Target("x", Window(0, 1, False), (True, None), (1, 0), E),
+                    Target("x", Window(0, 1), (False, None), (1, 0), E),
+                    Target("x", Window(0, 1), (True, None), (0, 0), E)):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 dispatch_metrics((bad,), ((),), E)
+
+    def test_registry_identity_is_ordered_and_not_just_length(self):
+        target = project(b"abc", (Window(0, 3),),
+                         (Fact(E[0], 0, 3, "abc"),), E, E)
+        for registry in ((E[1], E[0]), ("other", E[1])):
+            with self.subTest(registry=registry), self.assertRaises(ValueError):
+                dispatch_metrics(target, ((),), registry)
+        forged = Target("abc", Window(0, 3), (True, False), (1, 0), list(E))
+        with self.assertRaises(ValueError):
+            dispatch_metrics((forged,), ((),), E)
+        self.assertEqual(target[0].experts, E)
+
+    def test_per_note_budgets_and_type_checks_precede_sets(self):
+        for complete in ((E[0],) * 3, ([],)):
+            with self.assertRaises(ValueError):
+                project(b"abc", (), (), E, complete)
+        target = Target("abc", Window(0, 3), (True, None), (1, 0), E)
+        for chosen in ((E[0],) * 3, ([],)):
+            with self.assertRaises(ValueError):
+                dispatch_metrics((target,), (chosen,), E)
+        with self.assertRaises(ValueError):
+            dispatch_metrics((target,) * 513, ((),) * 513, E)
+        bad = Target("abc", Window(0, 3), (True, None), (4097, 0), E)
+        with self.assertRaises(ValueError):
+            dispatch_metrics((bad,), ((),), E)
+        large = Target("abc", Window(0, 3), (True, None), (2049, 0), E)
+        with self.assertRaises(ValueError):
+            dispatch_metrics((large, large), ((), ()), E)
 
 
 if __name__ == "__main__":

@@ -34,6 +34,7 @@ class Target:
     window: Window
     labels: tuple[bool | None, ...]
     facts: tuple[int, ...]
+    experts: tuple[str, ...]
 
 
 def _registry(experts):
@@ -65,7 +66,9 @@ def project(source, windows, facts, experts, complete):
     source.decode("utf-8")
     if (type(windows) is not tuple or len(windows) > 512
             or type(facts) is not tuple or len(facts) > 4096
-            or type(complete) is not tuple or len(set(complete)) != len(complete)
+            or type(complete) is not tuple or len(complete) > len(experts)
+            or any(type(e) is not str for e in complete)
+            or len(set(complete)) != len(complete)
             or any(e not in experts for e in complete)):
         raise ValueError("invalid annotation populations")
     texts = []
@@ -96,7 +99,7 @@ def project(source, windows, facts, experts, complete):
     return tuple(Target(texts[i], w, tuple(
         None if not w.eligible else (True if counts[i][j] else
                                     False if e in complete else None)
-        for j, e in enumerate(experts)), tuple(counts[i]))
+        for j, e in enumerate(experts)), tuple(counts[i]), experts)
         for i, w in enumerate(windows))
 
 
@@ -109,21 +112,28 @@ def dispatch_metrics(targets, predictions, experts):
     """
     _registry(experts)
     if (type(targets) is not tuple or type(predictions) is not tuple
-            or len(targets) != len(predictions)):
+            or len(targets) > 512 or len(targets) != len(predictions)):
         raise ValueError("prediction population mismatch")
     result = {e: dict(tp=0, fp=0, fn=0, unknown_selected=0, blocked_selected=0,
                      gold_frames=0, eligible_gold_frames=0, routed_gold_frames=0)
               for e in experts}
+    total_facts = 0
     for target, chosen in zip(targets, predictions, strict=True):
         if (type(target) is not Target or type(target.window) is not Window
                 or type(target.window.eligible) is not bool
+                or type(target.experts) is not tuple or target.experts != experts
                 or type(target.labels) is not tuple or type(target.facts) is not tuple
                 or len(target.labels) != len(experts) or len(target.facts) != len(experts)
                 or any(x is not None and type(x) is not bool for x in target.labels)
-                or any(type(n) is not int or n < 0 for n in target.facts)
-                or type(chosen) is not tuple or len(set(chosen)) != len(chosen)
+                or any(type(n) is not int or not 0 <= n <= 4096 for n in target.facts)
+                or type(chosen) is not tuple or len(chosen) > len(experts)
+                or any(type(e) is not str for e in chosen)
+                or len(set(chosen)) != len(chosen)
                 or any(e not in experts for e in chosen)):
             raise ValueError("malformed targets or dispatch")
+        total_facts += sum(target.facts)
+        if total_facts > 4096:
+            raise ValueError("per-note reference fact budget exceeded")
         for e, label, count in zip(experts, target.labels, target.facts, strict=True):
             eligible = target.window.eligible
             if ((not eligible and label is not None)
