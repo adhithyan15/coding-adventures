@@ -122,6 +122,25 @@ fn shapes() -> Vec<Shape> {
             ctor: "N",
             comps: vec![comp("x", "Nib", &[4]), comp("y", "Bits<2>", &[2])],
         },
+        // same-typed neighbours: only here can a wrong component of the right type
+        // be picked, or two be swapped, without the types giving it away
+        Shape {
+            id: "twin-tuple",
+            decls: &[],
+            ty: "(Bits<4>, Bits<4>)",
+            ctor: "",
+            comps: vec![comp("0", "Bits<4>", &[4]), comp("1", "Bits<4>", &[4])],
+        },
+        Shape {
+            id: "twin-nested-tuple",
+            decls: &[],
+            ty: "((Bits<2>, Bits<2>), (Bits<2>, Bits<2>))",
+            ctor: "",
+            comps: vec![
+                comp("0", "(Bits<2>, Bits<2>)", &[2, 2]),
+                comp("1", "(Bits<2>, Bits<2>)", &[2, 2]),
+            ],
+        },
         // over 16 input bits: sampled
         Shape {
             id: "wide-record",
@@ -322,6 +341,18 @@ fn composites() -> Vec<Entry> {
             &[],
             &["model f(t: (Bool, Bits<3>), x: Bits<3>) -> (Bool, Bits<3>) = set<1>(t, x)".into()],
             Box::new(|v| v[0] | (v[2] << 1)),
+        ),
+        entry(
+            "aggregate/nested/twin-tuple-literal".into(),
+            &[],
+            &["model f(a: Bits<3>, b: Bits<3>) -> (Bits<3>, Bits<3>) = (a, b)".into()],
+            Box::new(|v| v[0] | (v[1] << 3)),
+        ),
+        entry(
+            "aggregate/nested/twin-tuple-project-and-set".into(),
+            &[],
+            &["model f(t: (Bits<3>, Bits<3>)) -> (Bits<3>, Bits<3>) = set<0>(t, t.1)".into()],
+            Box::new(|v| v[1] | (v[1] << 3)),
         ),
         entry(
             "aggregate/nested/eq-of-constructed".into(),

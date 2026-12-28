@@ -9,10 +9,13 @@ use warrant_bitblast::{
     Blasted, LowerLimits, Port,
 };
 
-use coding_adventures_warrant_grammar::parser::Profile;
+use coding_adventures_warrant_grammar::parser::{
+    Declaration, Expression, Profile, TypeExpr, WarrantFile, Width,
+};
 
 mod support;
 use support::aggregates::{doc, ACC_CARRY};
+use support::backends::WiringOnly;
 use support::doc::{with_checked, with_checked_limits, with_parsed};
 
 fn blast(src: &str, model: &str, limits: BlastLimits) -> Result<Blasted, BlastError> {
@@ -138,7 +141,136 @@ fn lower_takes_one_value_per_leaf_and_returns_one_per_result_leaf() {
     });
 }
 
+/// The signature alone decides these two, so they are refused before anything else:
+/// the wrong argument count before a port name is built (the path here is too long to
+/// name, and that is NOT the refusal), and `lower`'s multi-leaf result before the body
+/// is lowered (the body multiplies, and that is not the refusal either).
+#[test]
+fn argument_and_result_counts_are_refused_first() {
+    let long = "n".repeat(100);
+    let lines = [
+        format!("record A({long}a: Bool)"),
+        format!("record B({long}b: A)"),
+        format!("record C({long}c: B)"),
+        "model f(c: C, k: Bool) -> Bool = k".to_string(),
+        "record P(x: Bits<4>, y: Bits<4>)".to_string(),
+        "model g(p: P) -> P = P(p.x + p.y, p.y)".to_string(),
+    ];
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    with_checked(&doc(&refs), |file, checked| {
+        let mut be = AigBackend::new(1 << 16);
+        let one = [be.input(1)];
+        for n in [0, 1, 3] {
+            let args = vec![one[0].clone(); n];
+            let e = lower_flat(&mut be, file, checked, "f", &args, LowerLimits::default())
+                .unwrap_err();
+            assert!(matches!(e.kind, BlastErrorKind::BadArguments(_)), "{e}");
+            assert!(e.to_string().contains(&format!("expected 2 arguments, got {n}")), "{e}");
+        }
+        let args = [be.input(4), be.input(4)];
+        let e = lower(&mut be, file, checked, "g", &args, LowerLimits::default()).unwrap_err();
+        assert!(e.to_string().contains("lower_flat"), "{e}");
+        assert_eq!(be.aig().and_calls(), 0, "nothing was lowered");
+    });
+}
+
 // ================================================================== refusals ====
+
+/// The body of model `f`, to be bent into a tree the parser would not produce.
+fn body_of<'x, 'a>(file: &'x mut WarrantFile<'a>) -> &'x mut Expression<'a> {
+    file.declarations
+        .iter_mut()
+        .find_map(|d| match d {
+            Declaration::Model(m) if m.name == "f" => m.body.as_mut(),
+            _ => None,
+        })
+        .expect("model f")
+}
+
+/// Lower `f` from a copy of a checked document that `bend` has edited by hand.
+fn lower_bent(src: &str, bend: impl for<'a> Fn(&mut WarrantFile<'a>)) -> BlastError {
+    with_checked(src, |file, checked| {
+        let mut file = file.clone();
+        bend(&mut file);
+        let mut be = AigBackend::new(1 << 16);
+        let args = [be.input(1)];
+        lower_flat(&mut be, &file, checked, "f", &args, LowerLimits::default()).unwrap_err()
+    })
+}
+
+#[test]
+fn a_tuple_of_nine_components_is_w0812() {
+    let src = doc(&["model f(a: Bool) -> (Bool, Bool) = (a, a)"]);
+    let e = lower_bent(&src, |file| {
+        let Expression::Tuple { elements, .. } = body_of(file) else {
+            panic!("a tuple body");
+        };
+        elements.resize(9, elements[0].clone());
+    });
+    assert_eq!(e.code, BlastCode::W0812);
+    assert!(e.to_string().contains("more than 8"), "{e}");
+}
+
+#[test]
+fn a_name_with_static_arguments_and_no_call_is_w0812() {
+    let src = doc(&["model f(a: Bool) -> Bool = a"]);
+    let e = lower_bent(&src, |file| {
+        let Expression::Reference { widths, .. } = body_of(file) else {
+            panic!("a reference body");
+        };
+        widths.push(Width::Literal(4));
+    });
+    assert_eq!(e.code, BlastCode::W0812);
+    assert!(e.to_string().contains("static arguments and no call"), "{e}");
+}
+
+#[test]
+fn a_document_that_disagrees_on_the_parameters_is_refused() {
+    let src = doc(&["model f(a: Bool) -> Bool = a"]);
+    let e = lower_bent(&src, |file| {
+        for d in &mut file.declarations {
+            if let Declaration::Model(m) = d {
+                m.params.clear();
+            }
+        }
+    });
+    assert!(matches!(e.kind, BlastErrorKind::BadArguments(_)), "{e}");
+    assert!(e.to_string().contains("disagree"), "{e}");
+}
+
+/// The checker admits the record as written; the document handed to the lowering then
+/// has a field type no hardware value has.
+#[test]
+fn a_bytes_result_or_overwide_record_field_is_w0812() {
+    let src = doc(&[
+        "record R(x: Bool)",
+        "model f(r: R) -> Bool = r.x",
+    ]);
+    let span = (0, 0);
+    let cases: [(TypeExpr<'static>, &str); 3] = [
+        (TypeExpr::Bytes { width: None, span }, "Bytes"),
+        (
+            TypeExpr::Result {
+                ok_type: Box::new(TypeExpr::Named { name: "Bool", span }),
+                err_name: "E",
+                span,
+            },
+            "Result",
+        ),
+        (TypeExpr::Bits { width: 17, span }, "width 17"),
+    ];
+    for (ty, word) in cases {
+        let e = lower_bent(&src, |file| {
+            for d in &mut file.declarations {
+                if let Declaration::Record(r) = d {
+                    r.fields[0].ty = ty.clone();
+                }
+            }
+        });
+        assert_eq!(e.code, BlastCode::W0812, "{word}: {e}");
+        assert!(e.to_string().contains(word) && e.to_string().contains("field `x`"), "{e}");
+    }
+}
 
 #[test]
 fn match_on_a_record_is_w0812() {
@@ -390,6 +522,42 @@ fn the_and_budget_covers_aggregate_eq_and_if() {
         ..BlastLimits::default()
     };
     assert!(blast(&src, "f", limits).is_ok());
+}
+
+/// An aggregate `==` or `if` costs one node unit per LEAF on top of its own node, and
+/// the lowering charges it: the backend here (`WiringOnly`) keeps the trait's default
+/// `check_budget`, which never refuses, and `if c then p else p` builds nothing at all.
+#[test]
+fn the_node_budget_charges_every_leaf_of_an_aggregate_eq_and_if() {
+    let fields: Vec<String> = (0..32).map(|i| format!("f{i}: Bool")).collect();
+    let rec = format!("record P({})", fields.join(", "));
+    // the same leaves one level down: it is leaves that cost, not children
+    let nest = "record N(l: P, r: P)";
+    let cases = [
+        // (model, expression nodes, leaves)
+        ("model f(c: Bool, p: P, q: P) -> Bool = p == q", 3, 32),
+        ("model f(c: Bool, p: P, q: P) -> Bool = p != q", 3, 32),
+        ("model f(c: Bool, p: P, q: P) -> P = if c then p else q", 4, 32),
+        ("model f(c: Bool, p: P, q: P) -> P = if c then p else p", 4, 32),
+        ("model f(c: Bool, p: P, q: P) -> N = if c then N(p, q) else N(q, p)", 8, 64),
+    ];
+    for (model, nodes, leaves) in cases {
+        let src = doc(&[&rec, nest, model]);
+        with_checked(&src, |file, checked| {
+            let run = |max_nodes: u64| {
+                let mut be = WiringOnly::new(1 << 16);
+                let mut args = vec![be.0.input(1)];
+                args.extend((0..64).map(|_| be.0.input(1)));
+                let limits = LowerLimits { max_nodes, ..LowerLimits::default() };
+                lower_flat(&mut be, file, checked, "f", &args, limits)
+            };
+            assert!(run(nodes + leaves).is_ok(), "{model}");
+            for short in [nodes, nodes + leaves - 1] {
+                let e = run(short).unwrap_err();
+                assert_eq!(e.budget_detail(), Some("lowering nodes"), "{model}: {e}");
+            }
+        });
+    }
 }
 
 /// A wiring-only fan-out over records: every level calls the one below three times and
