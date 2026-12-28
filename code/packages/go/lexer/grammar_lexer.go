@@ -1169,7 +1169,10 @@ func (l *GrammarLexer) tokenizeIndentation() ([]Token, error) {
 				tokens = append(tokens, Token{Type: TokenNewline, Value: "\\n", Line: l.line, Column: l.column, TypeName: "NEWLINE"})
 			}
 			l.advance()
-			atLineStart = true
+			// Inside brackets the line continues. Marking a line start here
+			// would make the closing bracket's own line be processed as a new
+			// line, swallowing the NEWLINE that ends the statement (#24128).
+			atLineStart = l.bracketDepth == 0
 			continue
 		}
 
@@ -1195,15 +1198,19 @@ func (l *GrammarLexer) tokenizeIndentation() ([]Token, error) {
 			return nil, err
 		}
 		if matched {
-			// Track bracket depth (legacy single counter for indentation logic)
-			switch tok.Value {
-			case "(", "[", "{":
-				l.bracketDepth++
-			case ")", "]", "}":
-				l.bracketDepth--
+			// A string's value has lost its quotes, so "(" must not be read
+			// as a bracket (#24128).
+			if !strings.Contains(tok.TypeName, "STRING") {
+				// Track bracket depth (legacy single counter for indentation logic)
+				switch tok.Value {
+				case "(", "[", "{":
+					l.bracketDepth++
+				case ")", "]", "}":
+					l.bracketDepth--
+				}
+				// Track per-type bracket depth (shared for callback access)
+				l.updateBracketDepth(tok.Value)
 			}
-			// Track per-type bracket depth (shared for callback access)
-			l.updateBracketDepth(tok.Value)
 			tokens = append(tokens, tok)
 			l.lastEmitted, l.hasLast = tok, true
 			// F10: Apply declarative transitions after each regular token.

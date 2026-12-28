@@ -776,7 +776,8 @@ func (l *oracleLexer) tokenizeIndentation() []Token {
 				tokens = append(tokens, Token{Type: TokenNewline, Value: "\\n", Line: l.line, Column: l.column, TypeName: "NEWLINE"})
 			}
 			l.advance()
-			atLineStart = true
+			// Deliberate change (#24128): inside brackets the line continues.
+			atLineStart = l.bracketDepth == 0
 			continue
 		}
 
@@ -794,15 +795,18 @@ func (l *oracleLexer) tokenizeIndentation() []Token {
 		// Try token patterns
 		tok := l.tryMatchToken()
 		if tok != nil {
-			// Track bracket depth (legacy single counter for indentation logic)
-			switch tok.Value {
-			case "(", "[", "{":
-				l.bracketDepth++
-			case ")", "]", "}":
-				l.bracketDepth--
+			// Deliberate change (#24128): a string is never a bracket.
+			if !strings.Contains(tok.TypeName, "STRING") {
+				// Track bracket depth (legacy single counter for indentation logic)
+				switch tok.Value {
+				case "(", "[", "{":
+					l.bracketDepth++
+				case ")", "]", "}":
+					l.bracketDepth--
+				}
+				// Track per-type bracket depth (shared for callback access)
+				l.updateBracketDepth(tok.Value)
 			}
-			// Track per-type bracket depth (shared for callback access)
-			l.updateBracketDepth(tok.Value)
 			tokens = append(tokens, *tok)
 			l.lastEmittedToken = tok
 			// F10: Apply declarative transitions after each regular token.
