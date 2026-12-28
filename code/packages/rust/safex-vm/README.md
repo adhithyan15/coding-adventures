@@ -333,6 +333,12 @@ Known limits:
   the default budgets; other branches are tried only against branches that can
   start with the same character. A list of a few hundred branches that are not
   plain literals (a keyword followed by a set, say) can still run out.
+- **Window membership during compilation.** Without any `after` or `before`
+  nodes, validation already tells the compiler that every choice is outside
+  a window. Sizing and emission can use that fact without building maps.
+  Patterns with windows still mark descendants so choices inside a window
+  stay out of keyword tries and ambiguity site numbering. This leaves
+  compile budgets unchanged. No timing improvement is assumed.
 - **Keyword lists share their prefixes when matching.** A choice's literal
   branches are lowered as a trie: a search for 5,000 keywords of 3 to 12
   letters costs about 16 steps per character (it was about 10,000), measured
