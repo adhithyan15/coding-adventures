@@ -30,8 +30,9 @@ twelve representative nonzero patterns, including quiet and signaling NaNs
 of both signs, six edge insertion orders, two node insertion orders and two
 representations: 41,472 graph instances. It compares returned weight bits, repeats enumeration, and
 checks original edge weight bits afterward. A replayable Go byte fuzz target
-covers these properties with further inputs. An installed external Go consumer
-checks public output and NaN payload retention. Pinned Go vet/build/race and
+covers these properties with further inputs. A separate local-replace external
+Go module consumer checks public output and NaN payload retention; this does
+not establish a tagged or proxy-installed package. Pinned Go vet/build/race and
 coverage checks validate the package source. These are bounded checks, not a
 proof over all binary64 bit patterns; SAT solving would add little to this
 direct bit-transform contract and is not claimed.
