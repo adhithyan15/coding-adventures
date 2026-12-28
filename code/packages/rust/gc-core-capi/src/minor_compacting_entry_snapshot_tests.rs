@@ -34,7 +34,7 @@ extern "C" fn prepare_pair() -> Pair {
                 return (0, 0);
             }
             for _ in 0..9 {
-                if heap.alloc(16, kind) == 0 {
+                if heap.alloc(16, kind).is_null() {
                     SETUP_ERROR.store(2, Ordering::SeqCst);
                     return (0, 0);
                 }
