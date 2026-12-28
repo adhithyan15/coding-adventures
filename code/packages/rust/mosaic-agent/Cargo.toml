@@ -1,0 +1,16 @@
+[package]
+name = "mosaic-agent"
+version = "0.1.0"
+edition = "2021"
+description = "The in-process agent surface for Mosaic: grant-scoped snapshot and act, with budgets and audit (UI96 section 5.4, 5.5)"
+license = "MIT"
+
+# The tree it reads and the kit contract it dispatches through. Nothing else:
+# in particular not the reader transcript, which holds every name.
+[dependencies]
+mosaic-semantics = { path = "../mosaic-semantics" }
+mosaic-kit = { path = "../mosaic-kit" }
+
+[dev-dependencies]
+# In-repo property, fuzz and allocation harness (no third-party code).
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

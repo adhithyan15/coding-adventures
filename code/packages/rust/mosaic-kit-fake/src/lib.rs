@@ -12,7 +12,7 @@
 //! ```
 //!
 //! ```
-//! use mosaic_kit::{authored_name, Button, EventName, Kit, SinkRefused, DispatchSink};
+//! use mosaic_kit::{authored_name, Actor, Button, DispatchSink, EventName, Kit, NoAgent, SinkRefused};
 //! use mosaic_kit_fake::{ClockFault, Mounted, Press, RecordClock, RecordingKit};
 //! use mosaic_semantics::Limits;
 //!
@@ -22,8 +22,8 @@
 //! }
 //! #[derive(Default)]
 //! struct Seen(Vec<EventName>);
-//! impl DispatchSink for Seen {
-//!     fn dispatch(&mut self, event: &EventName) -> Result<(), SinkRefused> {
+//! impl DispatchSink<NoAgent> for Seen {
+//!     fn dispatch(&mut self, event: &EventName, _: &Actor<NoAgent>) -> Result<(), SinkRefused> {
 //!         self.0.push(event.clone());
 //!         Ok(())
 //!     }
@@ -47,11 +47,15 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod agent;
 mod driver;
 mod kit;
 
+pub use agent::AgentDriver;
 pub use driver::InputDriver;
 pub use kit::{
-    ClockFault, Ignored, Key, KitError, Mounted, Press, Record, RecordClock, RecordKind,
+    ClockFault, Key, KitError, Mounted, Press, Record, RecordClock, RecordKind, RecordedBy,
     RecordedNode, RecordingKit, MAX_RECORDS,
 };
+/// Why a press did nothing: the kit contract's own reasons.
+pub use mosaic_kit::Ineligible as Ignored;

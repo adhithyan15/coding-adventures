@@ -63,8 +63,8 @@ use std::fmt::{self, Write};
 
 use mosaic_a11y_check::{check, transcript, Problem};
 use mosaic_kit::{
-    authored_name, name_from_host, name_slot, Button, DispatchSink, EventName, Kit, Name, Origin,
-    SinkRefused, TextError,
+    authored_name, name_from_host, name_slot, Actor, Button, DispatchSink, EventName, Kit, Name,
+    NoAgent, Origin, SinkRefused, TextError,
 };
 use mosaic_kit_fake::{ClockFault, KitError, Mounted, RecordClock, RecordingKit};
 use mosaic_semantics::{
@@ -294,8 +294,8 @@ impl RecordClock for NoClock {
 
 struct NoSink;
 
-impl DispatchSink for NoSink {
-    fn dispatch(&mut self, _: &EventName) -> Result<(), SinkRefused> {
+impl DispatchSink<NoAgent> for NoSink {
+    fn dispatch(&mut self, _: &EventName, _: &Actor<NoAgent>) -> Result<(), SinkRefused> {
         Err(SinkRefused)
     }
 }
@@ -544,7 +544,7 @@ mod tests {
     #[test]
     fn the_dump_never_reaches_the_sink() {
         assert!(NoSink
-            .dispatch(&EventName::new("onClick").unwrap())
+            .dispatch(&EventName::new("onClick").unwrap(), &Actor::Person)
             .is_err());
         assert!(NoClock.now_millis().is_err());
     }

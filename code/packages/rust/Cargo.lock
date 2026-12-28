@@ -10778,6 +10778,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic-agent"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "mosaic-kit",
+ "mosaic-semantics",
+]
+
+[[package]]
 name = "mosaic-analyzer"
 version = "0.1.0"
 dependencies = [
@@ -11002,6 +11011,7 @@ version = "0.1.0"
 dependencies = [
  "coding_adventures_test_bootstrap",
  "mosaic-semantics",
+ "mosaic-text-ingest",
 ]
 
 [[package]]
@@ -11020,6 +11030,7 @@ version = "0.1.0"
 dependencies = [
  "coding_adventures_test_bootstrap",
  "mosaic-a11y-check",
+ "mosaic-agent",
  "mosaic-host-vectors",
  "mosaic-kit",
  "mosaic-semantics",
@@ -11098,6 +11109,18 @@ name = "mosaic-semantics"
 version = "0.1.0"
 dependencies = [
  "coding_adventures_test_bootstrap",
+ "unicode-normalize",
+]
+
+[[package]]
+name = "mosaic-text-ingest"
+version = "0.1.0"
+dependencies = [
+ "bit-blaster",
+ "cdcl-sat",
+ "coding_adventures_test_bootstrap",
+ "drat-check",
+ "mosaic-semantics",
  "unicode-normalize",
 ]
 

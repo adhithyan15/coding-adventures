@@ -25,7 +25,9 @@ capabilities.
 | `Kit` | one method per kernel primitive: `button` |
 | `Button` | a `Name` (required by type), `disabled`, `on_click` |
 | `EventName` | a checked identifier, at most 64 bytes |
-| `DispatchSink` | where a press goes; supplied by the composition root |
+| `DispatchSink<A>` | where a press or an agent's invoke goes, with its `Actor<A>`; supplied by the composition root |
+| `Actor<A>`, `NoAgent` | who caused an event. `A` is the agent's stamp, a type only `mosaic-agent` can construct; `NoAgent` for a host with no agent. `PersonAtAgentFocus` is any key activation after an agent placed focus, until the person places it absolutely: an app needing real confirmation must refuse it |
+| `eligibility`, `Eligibility`, `is_presented` | the one rule for whether an element may be operated (hidden, disabled, lost label, behind a modal), asked by a press and by the agent surface |
 | `name_from_host`, `name_slot!` | the sanctioned way to name an element from run-time text |
 
 ```rust
@@ -42,16 +44,21 @@ fn render<K: Kit>(kit: &K, label: &str) -> Option<K::Node> {
 
 ### Host text
 
-`name_from_host` removes soft hyphen, ZWSP, LRM, RLM, MVS and tag characters,
-turns each run of white space (newlines and tabs included) into one space,
-trims, and applies the semantic tree's name rule. It never invents a name. It
-keeps ZWNJ and ZWJ. It refuses input over 64 KiB before allocating.
+`name_from_host` runs the text through
+[`mosaic-text-ingest`](../mosaic-text-ingest/README.md) in its label shape and
+then applies the semantic tree's name rule. Soft hyphen, LRM, RLM, MVS and tag
+characters are removed; a zero-width space becomes a space (it separates
+words); each run of white space (newlines and tabs included) becomes one space,
+and the ends are trimmed. It never invents a name. It keeps ZWNJ and ZWJ. It
+refuses input over 64 KiB before allocating.
 
 It also refuses (`Forbidden`) when a removed character is directly followed by
-a combining mark, variation selector or joiner, since removing it would attach
-that to a new neighbour. `Forbidden { at }` is a byte offset into the cleaned
-string, not the input. `TooLong` carries one of two limits: 64 KiB for the
-input, or the 1024-byte name limit for what is left after cleaning.
+a combining mark, variation selector or joiner, or when removing it would form
+a flag, emoji, Korean syllable or conjunct. Plain letters of any script may
+join (`ин<soft hyphen>фор` is `инфор`), so run any deny-list on the result. `Forbidden { at }` is a byte offset into the cleaned string, not
+the input. `TooLong` carries one of two limits: 64 KiB for the input, or the
+1024-byte name limit for what is left after cleaning. A limit of 0 means out of
+memory (until `TextError` has a variant): do not retry by truncating.
 
 `name_slot!` is a convention: `NameSlot::declare` itself is public.
 
@@ -71,11 +78,12 @@ Each negative control was run: the check was removed and the named test failed.
 |---|---|---|---|
 | 20, 451 deceptive names | host text | `host_name.rs`: `nothing_else_is_removed`, `output_always_passes_the_name_rule` | strip the override too |
 | 20 lost or invented text | cleaning | `nothing_is_added_and_nothing_else_is_lost`, `a_name_is_never_invented`, `each_promised_character_is_removed` | do not strip soft hyphen; fall back to a placeholder |
-| 176, 180 cleaning changes a word | a mark moving after a removal | `a_removal_that_would_reattach_is_refused`, `nothing_is_reattached` | remove the check |
+| 176, 180 cleaning changes a word | a mark moving, or neighbours joining, after a removal | `a_removal_that_would_reattach_is_refused`, `a_removal_that_would_fuse_is_refused`, `a_zero_width_space_becomes_a_space`, `nothing_is_reattached` | remove the check |
 | 400, 770 huge input | host text, event names | `both_caps_are_typed_errors`; `event::tests` | remove either cap |
 | 117, 150 forged log lines | event names | `event::tests::event_names_are_spelled_or_refused` | allow any byte |
 | 248, 129 panics | the helper | `fuzz_the_helper_is_total` | none of its own: no indexing |
 | 345 forged provenance | `name_from_host` | `Origin` has no `Authored` member (enforced by the type) | |
+| 862 operating what must not be operated | `eligibility` | `eligibility.rs` | drop any of its four checks |
 | 532 data in logs | slot identifiers | `name_slot!` takes a literal (compile-fail test) | accept an expression |
 
 Not applicable: 22 and 59 (no paths); 79 and 94 (nothing is emitted as markup
