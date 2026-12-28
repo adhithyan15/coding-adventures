@@ -172,6 +172,9 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
             WINDOWS_PR_SHARDED="false",
             ADJ_CONSUMER_REQUIRED="false",
             BUILD_TOOL_CONFORMANCE_REQUIRED="false",
+            BUILD_TOOL_JAVA_REQUIRED="false",
+            BUILD_TOOL_KOTLIN_REQUIRED="false",
+            BUILD_TOOL_DART_REQUIRED="false",
             BUILD_TOOL_SOURCE_REGISTRY_REQUIRED="false",
             CONSUMER_VALIDATION_RESULT="skipped",
             GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED="false",
@@ -315,6 +318,9 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
             WINDOWS_PR_SHARDED="false",
             ADJ_CONSUMER_REQUIRED="false",
             BUILD_TOOL_CONFORMANCE_REQUIRED="false",
+            BUILD_TOOL_JAVA_REQUIRED="false",
+            BUILD_TOOL_KOTLIN_REQUIRED="false",
+            BUILD_TOOL_DART_REQUIRED="false",
             BUILD_TOOL_SOURCE_REGISTRY_REQUIRED="false",
             CONSUMER_VALIDATION_RESULT="skipped",
         )
@@ -398,36 +404,52 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
             PR_SHARDED="false",
             WINDOWS_PR_SHARDED="false",
         )
-        # (adj, conformance, source registry, consumer result, accepted)
-        cases = (
-            ("false", "false", "false", "skipped", True),
-            ("true", "false", "false", "success", True),
-            ("false", "true", "false", "success", True),
-            ("true", "true", "false", "success", True),
-            ("true", "false", "false", "skipped", False),
-            ("false", "true", "false", "failure", False),
-            ("false", "false", "false", "success", False),
-            ("true", "true", "false", "cancelled", False),
-            ("true", "false", "false", "", False),
-            ("", "false", "false", "skipped", False),
-            ("false", "malformed", "false", "skipped", False),
+        # (adj, conformance, Java, Kotlin, Dart, source registry, result, accepted)
+        cases = [
+            ("false", "false", "false", "false", "false", "false", "skipped", True),
+            ("true", "false", "false", "false", "false", "false", "success", True),
+            ("false", "true", "false", "false", "false", "false", "success", True),
+            ("true", "true", "false", "false", "false", "false", "success", True),
+            ("true", "false", "false", "false", "false", "false", "skipped", False),
+            ("false", "true", "false", "false", "false", "false", "failure", False),
+            ("false", "false", "false", "false", "false", "false", "success", False),
+            ("true", "true", "false", "false", "false", "false", "cancelled", False),
+            ("true", "false", "false", "false", "false", "false", "", False),
+            ("", "false", "false", "false", "false", "false", "skipped", False),
+            ("false", "malformed", "false", "false", "false", "false", "skipped", False),
             # A content-only PR selects just the source-registry step.
-            ("false", "false", "true", "success", True),
-            ("false", "false", "true", "skipped", False),
-            ("false", "false", "true", "failure", False),
-            ("false", "false", "", "skipped", False),
-            ("false", "false", "malformed", "skipped", False),
-        )
-        for adj_required, conformance_required, registry_required, consumer_result, accepted in cases:
+            ("false", "false", "false", "false", "false", "true", "success", True),
+            ("false", "false", "false", "false", "false", "true", "skipped", False),
+            ("false", "false", "false", "false", "false", "true", "failure", False),
+            ("false", "false", "false", "false", "false", "", "skipped", False),
+            ("false", "false", "false", "false", "false", "malformed", "skipped", False),
+        ]
+        for selector_index in (2, 3, 4):
+            for result, accepted in (("success", True), ("skipped", False), ("failure", False)):
+                selected = ["false"] * 8
+                selected[selector_index] = "true"
+                selected[6], selected[7] = result, accepted
+                cases.append(tuple(selected))
+            malformed = ["false"] * 8
+            malformed[selector_index] = "malformed"
+            malformed[6], malformed[7] = "skipped", False
+            cases.append(tuple(malformed))
+        for adj_required, conformance_required, java_required, kotlin_required, dart_required, registry_required, consumer_result, accepted in cases:
             with self.subTest(
                 adj=adj_required,
                 conformance=conformance_required,
+                java=java_required,
+                kotlin=kotlin_required,
+                dart=dart_required,
                 registry=registry_required,
                 result=consumer_result,
             ):
                 env.update(
                     ADJ_CONSUMER_REQUIRED=adj_required,
                     BUILD_TOOL_CONFORMANCE_REQUIRED=conformance_required,
+                    BUILD_TOOL_JAVA_REQUIRED=java_required,
+                    BUILD_TOOL_KOTLIN_REQUIRED=kotlin_required,
+                    BUILD_TOOL_DART_REQUIRED=dart_required,
                     BUILD_TOOL_SOURCE_REGISTRY_REQUIRED=registry_required,
                     CONSUMER_VALIDATION_RESULT=consumer_result,
                 )

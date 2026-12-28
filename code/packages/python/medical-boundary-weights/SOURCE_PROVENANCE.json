@@ -1,0 +1,18 @@
+{
+  "source": "Separately frozen gold-only endpoint reference; public implementation qualified independently",
+  "root_issues": [
+    23823,
+    23824
+  ],
+  "reference_sha256": "ecc85e4f133ee18fd55ec809685bee5d37177ffd3d87e58ecaaf2a7e341f38c2",
+  "library_sha256": "3b43ad24da775214edc87d5a39846fca4cfe88c78f93fc67823369ab42135736",
+  "private_actual_JAX_toy_qualification_sha256": "d64443a10f789998f6807488536164107a6d41377d832905b05c4900d13fd89b",
+  "toy_values": [
+    8.177000999450684,
+    8.202406883239746,
+    8.219344139099121
+  ],
+  "controls": "Exact eight terms/logit gradients match independent frozen reference; alpha0 base, nondegenerate BIO change and seven unchanged attribute gradients. No network/model/optimizer/data or extra experiment.",
+  "limits": "Pure contract plus toy consumer; not full numerical trainer admission, confidence cure or clinical/model acceptance. Historical failed/degenerate toy attempts preserved.",
+  "prepublication_bound_fix_issue": 23966
+}

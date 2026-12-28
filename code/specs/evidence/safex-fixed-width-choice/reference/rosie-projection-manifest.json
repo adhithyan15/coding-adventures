@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "profile": "rosie-fixed-width-choice-reference-initial",
+  "path": "rosie-parity.json",
+  "bytes": 267190,
+  "sha256": "c1386fa4bc3e4a10d4ed54d0b2c1a414231d5542ff1e38391f43b68ed8d58834",
+  "patterns": 21,
+  "scope_cells": 9546,
+  "native_prefix_queries": 7341,
+  "originals": {
+    "initial": {
+      "path": "rosie-initial.json.gz",
+      "compressed_sha256": "68140e2e28f03b5fa9e5384447547ac2ef046c8b41adffd3a52e7cd1a12d2a97",
+      "original_sha256": "d6ad3b739bfd7fa7871638604bd43902cb135e2bb28539ab8166acdc6f88fad4",
+      "expanded_bytes": 597202
+    },
+    "observed": {
+      "path": "rosie-observed.json.gz",
+      "compressed_sha256": "e7b6b356830da0ade6c0c06e6d983887ad76326a2a79ab82a0ec7987c10ccfcc",
+      "original_sha256": "197bbbb854a843dd6e20c5bf806b6e83aa967b30d29930a77fcf605944b316b1",
+      "expanded_bytes": 1960354
+    }
+  },
+  "raw_frames": {
+    "path": "rosie-raw-frames.json.gz",
+    "bytes": 22127,
+    "expanded_bytes": 323105,
+    "sha256": "1eca3f6cf6df60a6710042d131428c2f243e4cb769fee625c89a715df02a2cf9",
+    "files": 63
+  }
+}

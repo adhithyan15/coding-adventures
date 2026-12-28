@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2021"
 description = "Source-backed 1949 EDSAC functional simulator"
 license = "MIT"
+repository = "https://github.com/adhithyan15/coding-adventures"
+homepage = "https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/edsac-simulator"
+readme = "README.md"
 
 [lib]
 name = "edsac_simulator"

@@ -1,0 +1,58 @@
+"""Reporting-only collector for the fresh, separately run unit executable."""
+import gzip
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+
+root = Path('/workspace/coding-adventures/.codex/worktrees/safex-rosie-cpu')
+scratch = Path('/workspace/safex-work/rosie-cpu-coverage')
+out = root / 'code/packages/rust/safex-rosie/evidence/r0b-coverage'
+manifest_path = out / 'manifest.json'
+manifest = json.loads(manifest_path.read_text())
+llvm = Path(manifest['tools'][0]['path']).parent
+binary = next(b for b in manifest['binaries'] if '/out/safex_rosie-' in b['path'])
+assert hashlib.sha256(Path(binary['path']).read_bytes()).hexdigest() == binary['sha256']
+profiles = sorted((scratch / 'unit-profiles').glob('*.profraw'))
+assert len(profiles) == 1
+profile = scratch / 'unit.profdata'
+commands = {}
+commands['merge'] = [str(llvm / 'llvm-profdata'), 'merge', '-sparse', str(profiles[0]), '-o', str(profile)]
+subprocess.run(commands['merge'], check=True)
+sources = [root / 'code/packages/rust/safex-rosie/src/lib.rs', root / 'code/packages/rust/safex-rosie/src/cpu.rs']
+common = [binary['path'], '-instr-profile=' + str(profile), *map(str, sources)]
+for name, operation in [('unit-export-full.json', ['export']), ('unit-export-summary.json', ['export', '--summary-only']), ('unit-report.txt', ['report', '-dump'])]:
+    command = [str(llvm / 'llvm-cov'), *operation, *common]
+    commands[name] = command
+    with (scratch / name).open('wb') as stream:
+        result = subprocess.run(command, check=True, stdout=stream, stderr=subprocess.PIPE)
+    (out / (name + '.stderr.txt')).write_bytes(result.stderr)
+    assert not result.stderr, result.stderr
+full = json.loads((scratch / 'unit-export-full.json').read_text())
+spec = importlib.util.spec_from_file_location('reconcile', root / 'code/packages/rust/safex-rosie/evidence/r0a-coverage/reconcile.py')
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+results = {}
+for source in sources:
+    stem = source.stem
+    selection = {'files': [f for f in full['data'][0]['files'] if f['filename'] == str(source)], 'functions': [f for f in full['data'][0]['functions'] if f['filenames'] == [str(source)]]}
+    command = [str(llvm / 'llvm-cov'), 'show', binary['path'], '-instr-profile=' + str(profile), str(source)]
+    commands[stem + '-lines.txt'] = command
+    result = subprocess.run(command, check=True, capture_output=True)
+    (out / ('unit-' + stem + '-lines.stderr.txt')).write_bytes(result.stderr)
+    assert not result.stderr, result.stderr
+    (out / ('unit-' + stem + '-lines.txt.gz')).write_bytes(gzip.compress(result.stdout, mtime=0))
+    (out / ('unit-' + stem + '-source-regions.json.gz')).write_bytes(gzip.compress((json.dumps(selection, indent=2) + '\n').encode(), mtime=0))
+    results[stem] = module.reconcile(selection, result.stdout.decode())
+    results[stem]['llvm_summary'] = selection['files'][0]['summary']
+for name in ['unit-export-summary.json', 'unit-report.txt']:
+    (out / name).write_bytes((scratch / name).read_bytes())
+(out / 'unit-reconciliation.json').write_text(json.dumps(results, indent=2) + '\n')
+def binding(path):
+    return {'path': str(path), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
+manifest['unit_only'] = {'method': 'Already built, hash-verified unit executable run alone with a fresh profile. No builds or production source changes. Fourteen unit tests passed. No LLVM stderr warnings for source-selected export/show/report. Independent integration conformance is reported separately.', 'run_command': ['env', 'LLVM_PROFILE_FILE=' + str(scratch / 'unit-profiles/%m-%p.profraw'), binary['path']], 'binary': binary, 'raw_profile': binding(profiles[0]), 'profile': binding(profile), 'full_export_local': binding(scratch / 'unit-export-full.json'), 'commands': commands, 'run_log': binding(scratch / 'unit-tests.log')}
+manifest['files'] = [binding(p) for p in sorted(out.iterdir()) if p.name != 'manifest.json']
+manifest_path.write_text(json.dumps(manifest, indent=2) + '\n')
+for name, result in results.items():
+    print(name, result['llvm_summary'], 'unique', result['annotated_covered_lines'], result['annotated_unique_lines'])
