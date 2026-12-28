@@ -1131,6 +1131,9 @@ fn append_control_entries(
             }),
         "checkbox" | "radio" => vec![source.value.clone().unwrap_or_else(|| "on".into())],
         "submit" => vec![source.value.clone().unwrap_or_default()],
+        // A hidden field named `_charset_` is the page asking which encoding
+        // the submission uses. Submissions here are always UTF-8.
+        "hidden" if name.eq_ignore_ascii_case("_charset_") => vec!["UTF-8".to_string()],
         _ => dynamic
             .as_ref()
             .map(|(_, control, _)| vec![normalize_line_breaks(&control.value)])
