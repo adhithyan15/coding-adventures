@@ -40,6 +40,7 @@ mod cost;
 mod error;
 mod execution;
 pub mod generate;
+mod inspection;
 pub mod ir;
 mod limits;
 mod look;
@@ -66,6 +67,10 @@ pub use error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation
 pub use execution::{
     BackendSelector, BackendSupport, DefaultBackendSelector, ExecutionBackend, ExecutionError,
     ExecutionFailure, ExecutionInfo, ExecutionMode, ExecutionReason,
+};
+pub use inspection::{
+    InspectionError, InspectionFailure, InspectionLimits, InspectionRefusal, InspectionSummary,
+    InstructionVisitor, VmInstruction,
 };
 pub use ir::{Extent, Ir, NodeId, NodeKind, Pattern};
 pub use limits::Limits;

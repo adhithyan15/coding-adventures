@@ -122,8 +122,7 @@ pub(crate) enum Inst {
 }
 
 impl Inst {
-    /// The opcode's name, for the trace.
-    #[cfg(feature = "trace")]
+    /// The opcode's name, for explicit inspection and execution traces.
     pub(crate) fn name(self) -> &'static str {
         match self {
             Inst::Char(_) => "Char",
