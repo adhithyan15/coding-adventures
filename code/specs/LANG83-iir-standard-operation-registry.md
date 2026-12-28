@@ -609,6 +609,10 @@ index is nonnegative and the full slot fits in the payload. The runtime
 checks the index against the number of whole slots before computing a byte
 offset. A failed access leaves the heap and remembered set intact.
 
+The current native lowerers admit nonnegative literal field indices. The
+x86-64 and AArch64 lowering limit remains 4,095. The runtime slot check
+applies to each operation that the lowerer accepts.
+
 The heap remains locked from lookup through the load or store. A successful
 store applies the collector's write barrier before unlocking. A successful
 load can return any word, so the native ABI carries the trap status separately
