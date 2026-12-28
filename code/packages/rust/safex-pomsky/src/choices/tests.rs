@@ -19,6 +19,16 @@ fn owned_broken_cst_ranges_kinds_and_storage_return_typed_refusals() {
         assert_eq!(error.profile(), CHOICE_MATCH_PROFILE);
         assert_eq!(error.code(), "SFX-POM-016");
         assert!(error.to_string().contains("refused storage"));
+        let ChoiceCompileError::Frontend(d) = error else {
+            panic!("owned stage refusal")
+        };
+        assert_eq!(
+            d.phase,
+            match stage {
+                Storage::Semantic | Storage::Range => Phase::Decoding,
+                Storage::Ir | Storage::Edge => Phase::Lowering,
+            }
+        );
     }
     assert!(matches!(
         compile_rule("('a' | 'b')", &options, Fault::BadIrChild),
@@ -115,17 +125,28 @@ fn hand_priced_single_literal_storage_nodes_and_work_are_exact() {
 
 #[test]
 fn insufficient_whole_emission_work_precedes_owned_ir_and_edge_storage_refusal() {
-    for stage in [Storage::Ir,Storage::Edge] {
-        let mut options=ChoiceOptions::default();options.cpu.max_translation_work=15;
-        let error=compile_rule("'a'",&options,Fault::RefuseStorage(stage)).unwrap_err();
-        let ChoiceCompileError::Frontend(d)=error else{panic!("frontend work admission")};
-        assert_eq!(d.category,Category::AnalysisLimit,"work must refuse before any candidate allocation");
-        assert_eq!(d.code,"SFX-POM-015");
-        options.cpu.max_translation_work=16;
-        let error=compile_rule("'a'",&options,Fault::RefuseStorage(stage)).unwrap_err();
-        let ChoiceCompileError::Frontend(d)=error else{panic!("owned storage refusal")};
-        assert_eq!(d.category,Category::CoreRefusal);
-        assert_eq!(d.code,"SFX-POM-016");
+    for stage in [Storage::Ir, Storage::Edge] {
+        let mut options = ChoiceOptions::default();
+        options.cpu.max_translation_work = 15;
+        let error = compile_rule("'a'", &options, Fault::RefuseStorage(stage)).unwrap_err();
+        let ChoiceCompileError::Frontend(d) = error else {
+            panic!("frontend work admission")
+        };
+        assert_eq!(
+            d.category,
+            Category::AnalysisLimit,
+            "work must refuse before any candidate allocation"
+        );
+        assert_eq!(d.code, "SFX-POM-015");
+        assert_eq!(d.phase, Phase::Lowering);
+        options.cpu.max_translation_work = 16;
+        let error = compile_rule("'a'", &options, Fault::RefuseStorage(stage)).unwrap_err();
+        let ChoiceCompileError::Frontend(d) = error else {
+            panic!("owned storage refusal")
+        };
+        assert_eq!(d.category, Category::CoreRefusal);
+        assert_eq!(d.code, "SFX-POM-016");
+        assert_eq!(d.phase, Phase::Lowering);
     }
 }
 
@@ -157,4 +178,26 @@ fn every_source_and_class_ledger_remains_global_and_typed() {
     assert!(compile_choices(source, &options).is_err());
     options.cpu.source.max_literal_bytes = 4;
     compile_choices(source, &options).unwrap();
+}
+
+#[test]
+fn limit_phases_identify_preparse_semantic_and_ir_admission_stages() {
+    for (kind, phase) in [
+        (0, Phase::Admission),
+        (1, Phase::Decoding),
+        (2, Phase::Lowering),
+    ] {
+        let mut options = ChoiceOptions::default();
+        match kind {
+            0 => options.limits.max_group_depth = 0,
+            1 => options.limits.max_semantic_storage_bytes = 0,
+            _ => options.cpu.max_ir_nodes = 1,
+        }
+        let error = compile_choices("('a')", &options).unwrap_err();
+        let ChoiceCompileError::Frontend(d) = error else {
+            panic!("frontend stage")
+        };
+        assert_eq!(d.phase, phase);
+        assert_eq!(d.category, Category::AnalysisLimit);
+    }
 }

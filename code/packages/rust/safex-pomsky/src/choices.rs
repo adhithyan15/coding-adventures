@@ -140,20 +140,23 @@ fn diag(
     d.profile = CHOICE_MATCH_PROFILE;
     d
 }
-fn limit(span: Range<usize>) -> Diagnostic {
+fn limit_at(phase: Phase, span: Range<usize>) -> Diagnostic {
     diag(
         "SFX-POM-015",
         Category::AnalysisLimit,
-        Phase::Lowering,
+        phase,
         span,
         "aggregate choice budget exceeded",
     )
 }
 fn core() -> Diagnostic {
+    core_at(Phase::Decoding)
+}
+fn core_at(phase: Phase) -> Diagnostic {
     diag(
         "SFX-POM-016",
         Category::CoreRefusal,
-        Phase::Decoding,
+        phase,
         0..0,
         "choice stage returned inconsistent structure or refused storage",
     )
@@ -210,18 +213,24 @@ enum Fault {
 fn reserve<T>(
     values: &mut Vec<T>,
     count: usize,
-    _stage: Storage,
+    stage: Storage,
     _fault: Fault,
 ) -> Result<(), Diagnostic> {
     #[cfg(test)]
-    let count = if _fault == Fault::RefuseStorage(_stage) {
+    let count = if _fault == Fault::RefuseStorage(stage) {
         usize::MAX
     } else {
         count
     };
-    values.try_reserve_exact(count).map_err(|_| core())
+    values.try_reserve_exact(count).map_err(|_| {
+        core_at(match stage {
+            Storage::Semantic | Storage::Range => Phase::Decoding,
+            Storage::Ir | Storage::Edge => Phase::Lowering,
+        })
+    })
 }
 struct Ledger<'a> {
+    phase: Phase,
     options: &'a ChoiceOptions,
     fault: Fault,
     work: usize,
@@ -237,6 +246,7 @@ impl<'a> Ledger<'a> {
         Self {
             options,
             fault,
+            phase: Phase::Admission,
             work: 0,
             nodes: 0,
             storage: 0,
@@ -245,6 +255,9 @@ impl<'a> Ledger<'a> {
             ranges: 0,
             arms: 0,
         }
+    }
+    fn failure(&self, span: Range<usize>) -> Diagnostic {
+        limit_at(self.phase, span)
     }
     fn charge(&mut self, n: usize, span: Range<usize>) -> Result<(), Diagnostic> {
         let cap = self.options.cpu.max_translation_work.min(4 << 20);
@@ -258,7 +271,7 @@ impl<'a> Ledger<'a> {
             .work
             .checked_add(n)
             .filter(|n| *n <= cap)
-            .ok_or_else(|| limit(span))?;
+            .ok_or_else(|| self.failure(span))?;
         Ok(())
     }
     fn bytes(&mut self, n: usize, span: Range<usize>) -> Result<(), Diagnostic> {
@@ -277,7 +290,7 @@ impl<'a> Ledger<'a> {
             .storage
             .checked_add(n)
             .filter(|n| *n <= cap)
-            .ok_or_else(|| limit(span))?;
+            .ok_or_else(|| self.failure(span))?;
         Ok(())
     }
     fn node(&mut self, span: Range<usize>) -> Result<(), Diagnostic> {
@@ -292,7 +305,7 @@ impl<'a> Ledger<'a> {
                     .max_semantic_nodes
                     .min(crate::MAX_PIECES)
             })
-            .ok_or_else(|| limit(span.clone()))?;
+            .ok_or_else(|| self.failure(span.clone()))?;
         self.bytes(size_of::<ChoiceExpression>(), span)
     }
     fn children(
@@ -308,12 +321,12 @@ impl<'a> Ledger<'a> {
                 .min(crate::MAX_PIECES)
                 .saturating_sub(self.nodes)
         {
-            return Err(limit(span));
+            return Err(self.failure(span));
         }
         self.bytes(
             count
                 .checked_mul(size_of::<ChoiceExpression>())
-                .ok_or_else(|| limit(span.clone()))?,
+                .ok_or_else(|| self.failure(span.clone()))?,
             span,
         )?;
         let mut values = Vec::new();
@@ -337,7 +350,7 @@ impl<'a> Ledger<'a> {
         self.arms = self
             .arms
             .checked_add(n)
-            .ok_or_else(|| limit(span.clone()))?;
+            .ok_or_else(|| self.failure(span.clone()))?;
         let fits = n <= self.options.limits.max_arms_per_choice.min(16)
             && self.arms <= self.options.limits.max_branch_arms.min(4096);
         #[cfg(test)]
@@ -345,7 +358,7 @@ impl<'a> Ledger<'a> {
         if fits {
             Ok(())
         } else {
-            Err(limit(span))
+            Err(self.failure(span))
         }
     }
 }
@@ -372,11 +385,14 @@ fn guard(
     let mut depth = 0;
     let mut total = 0_usize;
     for (i, t) in tokens.iter().enumerate() {
-        let span = spans.get(i).cloned().ok_or_else(core)?;
+        let span = spans
+            .get(i)
+            .cloned()
+            .ok_or_else(|| core_at(Phase::Admission))?;
         ledger.charge(1, span.clone())?;
         if kind(t, "LPAREN") {
             if depth >= ledger.options.limits.max_group_depth.min(16) {
-                return Err(limit(span));
+                return Err(ledger.failure(span));
             }
             stack[depth] = 1;
             depth += 1;
@@ -384,16 +400,18 @@ fn guard(
             depth = depth.saturating_sub(1);
         } else if kind(t, "PIPE") && depth > 0 {
             let count = &mut stack[depth - 1];
-            *count = count.checked_add(1).ok_or_else(|| limit(span.clone()))?;
+            *count = count
+                .checked_add(1)
+                .ok_or_else(|| ledger.failure(span.clone()))?;
             total = total
                 .checked_add(if *count == 2 { 2 } else { 1 })
-                .ok_or_else(|| limit(span.clone()))?;
+                .ok_or_else(|| ledger.failure(span.clone()))?;
             let fits = *count <= ledger.options.limits.max_arms_per_choice.min(16)
                 && total <= ledger.options.limits.max_branch_arms.min(4096);
             #[cfg(test)]
             let fits = fits || ledger.fault == Fault::IgnoreArms;
             if !fits {
-                return Err(limit(span));
+                return Err(ledger.failure(span));
             }
         }
     }
@@ -441,7 +459,7 @@ fn parse_rule<'a>(
     let mut spans = vec![0..0; snapshot.tokens().len()];
     for piece in snapshot.pieces() {
         if let LexicalPieceKind::Token(i) | LexicalPieceKind::Eof(i) = piece.kind {
-            *spans.get_mut(i).ok_or_else(core)? =
+            *spans.get_mut(i).ok_or_else(|| core_at(Phase::Lexing))? =
                 piece.range.start.byte_offset..piece.range.end.byte_offset;
         }
     }
@@ -477,6 +495,7 @@ fn parse_rule<'a>(
                 )
             }
         })?;
+    ledger.phase = Phase::Decoding;
     #[cfg(test)]
     if fault == Fault::BadCst {
         tree.children.clear();
@@ -623,7 +642,7 @@ impl Converter<'_, '_> {
             };
             width = width
                 .checked_add(n)
-                .ok_or_else(|| limit(expr.span.clone()))?;
+                .ok_or_else(|| self.ledger.failure(expr.span.clone()))?;
             self.ledger.push(&mut terms, expr)?;
         }
         let span =
@@ -649,7 +668,7 @@ impl Converter<'_, '_> {
         self.ledger.bytes(
             count
                 .checked_mul(size_of::<usize>())
-                .ok_or_else(|| limit(start..start))?,
+                .ok_or_else(|| self.ledger.failure(start..start))?,
             start..start,
         )?;
         reserve(&mut widths, count, Storage::Semantic, self.ledger.fault)?;
@@ -676,7 +695,7 @@ impl Converter<'_, '_> {
             return Err(diag(
                 "SFX-POM-014",
                 Category::UnsupportedSemantics,
-                Phase::Lowering,
+                Phase::Decoding,
                 span,
                 "choice arms must have equal positive UTF-8 byte widths",
             ));
@@ -726,7 +745,7 @@ impl Converter<'_, '_> {
                         .max_class_items
                         .min(crate::MAX_PIECES)
                 })
-                .ok_or_else(|| limit(start..start))?;
+                .ok_or_else(|| self.ledger.failure(start..start))?;
             let ASTNodeOrToken::Node(item) = child else {
                 return Err(core());
             };
@@ -803,7 +822,7 @@ impl Converter<'_, '_> {
                         .max_class_ranges
                         .min(crate::MAX_PIECES)
                 })
-                .ok_or_else(|| limit(span.clone()))?;
+                .ok_or_else(|| self.ledger.failure(span.clone()))?;
             self.ledger.bytes(size_of::<(u32, u32)>(), span.clone())?;
             reserve(&mut ranges, 1, Storage::Range, self.ledger.fault)?;
             ranges.push((low as u32, at as u32));
@@ -840,13 +859,13 @@ fn ir_size(
     size.nodes = size
         .nodes
         .checked_add(1)
-        .ok_or_else(|| limit(expr.span.clone()))?;
+        .ok_or_else(|| ledger.failure(expr.span.clone()))?;
     let extra = match &expr.kind {
         ChoiceExpressionKind::Literal(text) => text.len(),
         ChoiceExpressionKind::AsciiSet(ranges) => ranges
             .len()
             .checked_mul(size_of::<(u32, u32)>())
-            .ok_or_else(|| limit(expr.span.clone()))?,
+            .ok_or_else(|| ledger.failure(expr.span.clone()))?,
         ChoiceExpressionKind::Group(child) => {
             ir_size(child, size, ledger)?;
             size_of::<NodeId>()
@@ -859,22 +878,22 @@ fn ir_size(
             children
                 .len()
                 .checked_mul(size_of::<NodeId>())
-                .ok_or_else(|| limit(expr.span.clone()))?
+                .ok_or_else(|| ledger.failure(expr.span.clone()))?
         }
     };
     size.bytes = size
         .bytes
         .checked_add(size_of::<Node>())
         .and_then(|n| n.checked_add(extra))
-        .ok_or_else(|| limit(expr.span.clone()))?;
+        .ok_or_else(|| ledger.failure(expr.span.clone()))?;
     if size.bytes > ledger.options.limits.max_ir_storage_bytes.min(MAX_STORAGE) {
-        return Err(limit(expr.span.clone()));
+        return Err(ledger.failure(expr.span.clone()));
     }
     let fits = size.nodes <= ledger.options.cpu.max_ir_nodes.min(crate::MAX_PIECES);
     #[cfg(test)]
     let fits = fits || ledger.fault == Fault::IgnoreIrNodes;
     if !fits {
-        return Err(limit(expr.span.clone()));
+        return Err(ledger.failure(expr.span.clone()));
     }
     Ok(())
 }
@@ -883,7 +902,6 @@ fn lower(
     nodes: &mut Vec<Node>,
     ledger: &mut Ledger<'_>,
 ) -> Result<NodeId, Diagnostic> {
-    ledger.charge(1, expr.span.clone())?;
     let is_choice = matches!(&expr.kind, ChoiceExpressionKind::Choice(_));
     let kind = match expr.kind {
         ChoiceExpressionKind::Literal(text) => NodeKind::Literal {
@@ -945,8 +963,16 @@ fn translate_rule(
     fault: Fault,
 ) -> Result<crate::Translation, ChoiceCompileError> {
     let (syntax, mut ledger) = parse_rule(source, options, fault).map_err(frontend)?;
+    ledger.phase = Phase::Lowering;
     let mut size = IrSize::default();
     ir_size(&syntax.root, &mut size, &mut ledger).map_err(frontend)?;
+    // Sizing already priced its visits and every sequence/choice edge. Admit
+    // all remaining emission-node work before reserving the arena or any
+    // child-link vector. lower() consumes this prepaid, conservative allowance;
+    // it must not charge again or make an allocation precede known exhaustion.
+    ledger
+        .charge(size.nodes, 0..source.len())
+        .map_err(frontend)?;
     let mut nodes = Vec::new();
     reserve(&mut nodes, size.nodes, Storage::Ir, fault).map_err(frontend)?;
     let root = lower(syntax.root, &mut nodes, &mut ledger).map_err(frontend)?;
