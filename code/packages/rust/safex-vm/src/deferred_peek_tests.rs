@@ -109,7 +109,13 @@ fn parity(checked: &CheckedPattern, text: &str) {
 fn deferred_peek_first_result_and_nonempty_continuation_read_no_scalar() {
     for extent in [Extent::AtStart, Extent::WholeText, Extent::Search] {
         for needle in ["", "a"] {
-            let checked = checked(extent, |ir| ir.literal(needle));
+            let checked = checked(extent, |ir| {
+                if needle.is_empty() {
+                    ir.seq(&[])
+                } else {
+                    ir.literal(needle)
+                }
+            });
             for text in ["aé", "a€", "a😀", "a", ""] {
                 for call in [Call::IsMatch, Call::Find] {
                     let (_, peeks) = observe(&checked, call, text);
@@ -133,7 +139,7 @@ fn deferred_peek_first_result_and_nonempty_continuation_read_no_scalar() {
 
 #[test]
 fn deferred_peek_empty_iteration_advances_by_unicode_scalar_and_stops_at_eof() {
-    let checked = checked(Extent::Search, |ir| ir.literal(""));
+    let checked = checked(Extent::Search, |ir| ir.seq(&[]));
     let text = "aé€😀";
     let found = checked.find_all(text).expect("empty matches");
     assert_eq!(
@@ -150,7 +156,7 @@ fn deferred_peek_empty_iteration_advances_by_unicode_scalar_and_stops_at_eof() {
 
 #[test]
 fn deferred_peek_broken_advancement_controls_have_finite_witnesses() {
-    let checked = checked(Extent::Search, |ir| ir.literal(""));
+    let checked = checked(Extent::Search, |ir| ir.seq(&[]));
     let text = "é😀x";
     let expected = checked.find_all(text).expect("correct");
     assert_eq!(
@@ -192,7 +198,7 @@ fn deferred_peek_all_scopes_captures_and_utf8_api_results_match_eager() {
     ] {
         for shape in 0..4 {
             let checked = checked(extent, |ir| match shape {
-                0 => ir.literal(""),
+                0 => ir.seq(&[]),
                 1 => ir.literal("a"),
                 2 => {
                     let a = ir.literal("a");
@@ -339,7 +345,7 @@ fn deferred_peek_tight_resource_edges_preserve_exact_first_failure() {
 
 #[test]
 fn deferred_peek_each_line_uses_its_existing_separate_path() {
-    let checked = checked(Extent::EachLine(LineFamily::Safex), |ir| ir.literal(""));
+    let checked = checked(Extent::EachLine(LineFamily::Safex), |ir| ir.seq(&[]));
     for text in ["", "\r\n", "é\r\n\r😀\n"] {
         parity(&checked, text);
         let (_, peeks) = observe(&checked, Call::FindAll, text);
