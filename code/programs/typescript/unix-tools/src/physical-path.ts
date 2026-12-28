@@ -44,6 +44,20 @@ export function faithfulName(name: string): string {
 /** As many links as the Linux kernel follows before it calls it a loop. */
 const MAX_LINKS = 40;
 
+/** Refuse what exists and is not a directory. What is missing is let be. */
+function assertNotAFile(file: string): void {
+  let isDirectory: boolean;
+  try {
+    isDirectory = fs.statSync(file).isDirectory();
+  } catch (err: unknown) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw err;
+  }
+  if (!isDirectory) {
+    throw Object.assign(new Error(`not a directory: '${file}'`), { code: "ENOTDIR" });
+  }
+}
+
 /**
  * Resolve an absolute path of which some part may not exist yet.
  *
@@ -66,8 +80,9 @@ const MAX_LINKS = 40;
  *
  * `lenient` is `realpath -m`: nothing is an error, so a file used as a
  * directory or a looping link is just appended. `strict` is for a tool about
- * to write there, as `tar -C` is: only "does not exist" is forgiven, and a
- * link leading nowhere is refused, not followed.
+ * to write there, as `tar -C` is: only "does not exist" is forgiven, at every
+ * step; `.`, `..` or a trailing slash after something that is not a directory
+ * is refused; and a link leading nowhere is refused, not followed.
  *
  * @param absolute  An absolute path, NOT normalised.
  * @throws          If the answer, or a link on the way, is not UTF-8.
@@ -88,6 +103,10 @@ export function resolveAllowingMissing(absolute: string, mode: "lenient" | "stri
 
   while (names.length > 0) {
     const name = names.shift() as string;
+    // The kernel allows "", "." and ".." only after a directory.
+    if (mode === "strict" && (name === "" || name === "." || name === "..")) {
+      assertNotAFile(done);
+    }
     if (name === "" || name === ".") continue;
     if (name === "..") {
       done = path.dirname(done); // `done` holds no links: textual is physical.
@@ -98,7 +117,8 @@ export function resolveAllowingMissing(absolute: string, mode: "lenient" | "stri
       done = faithfulName(fs.realpathSync.native(next));
       continue;
     } catch (err: unknown) {
-      if ((err as NodeJS.ErrnoException).code === undefined) throw err;
+      const { code } = err as NodeJS.ErrnoException;
+      if (code === undefined || (mode === "strict" && code !== "ENOENT")) throw err;
     }
     let target: string;
     try {

@@ -180,6 +180,13 @@ describe.skipIf(process.platform === "win32")("tar", () => {
     "loop/x",
     "f/x",
     "f/..",
+    // The first name is missing, so these are walked one name at a time.
+    "nope/../f/..",
+    "nope/../f/.",
+    "nope/../f/",
+    "nope/../f/x",
+    "nope/../loop/..",
+    "nope/../dangling/..",
   ])("refuses -C %s", (name) => {
     fs.symlinkSync("nowhere/x", `${dir}/dangling`);
     fs.symlinkSync("loop", `${dir}/loop`);

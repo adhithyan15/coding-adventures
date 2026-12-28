@@ -19,3 +19,5 @@
   the source, and `-s` reads the source from the destination's directory too.
   A hard link whose source is missing or is a directory is refused before the
   destination is removed.
+- `tar -x -C` no longer lets `..` cancel a regular file that follows a missing
+  name (`d/nope/../file/..`).
