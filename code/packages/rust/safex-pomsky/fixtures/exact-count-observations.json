@@ -1,0 +1,3721 @@
+{
+  "schema_version": 1,
+  "profile": "pomsky-v0.12.0-exact-ascii",
+  "upstream_commit": "7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3",
+  "rust_regex_version": "1.13.1",
+  "regex_automata_version": "0.4.18",
+  "source_count": 48,
+  "eligible_count": 36,
+  "excluded_count": 12,
+  "text_observations": 282,
+  "scope_cells": 846,
+  "cases": [
+    {
+      "id": "case-001",
+      "source": "'a'{1}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "a",
+      "decoded_body": "a",
+      "count": 1,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "a",
+          "spans": {
+            "at_start": [
+              0,
+              1
+            ],
+            "whole_text": [
+              0,
+              1
+            ],
+            "search": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "text": "aa",
+          "spans": {
+            "at_start": [
+              0,
+              1
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "text": "xa",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              2
+            ]
+          }
+        },
+        {
+          "text": "ax",
+          "spans": {
+            "at_start": [
+              0,
+              1
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "text": "x",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-002",
+      "source": "'a'{2}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "a{2}",
+      "decoded_body": "a",
+      "count": 2,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "a",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "aa",
+          "spans": {
+            "at_start": [
+              0,
+              2
+            ],
+            "whole_text": [
+              0,
+              2
+            ],
+            "search": [
+              0,
+              2
+            ]
+          }
+        },
+        {
+          "text": "aaa",
+          "spans": {
+            "at_start": [
+              0,
+              2
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              2
+            ]
+          }
+        },
+        {
+          "text": "xaa",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              3
+            ]
+          }
+        },
+        {
+          "text": "aax",
+          "spans": {
+            "at_start": [
+              0,
+              2
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              2
+            ]
+          }
+        },
+        {
+          "text": "xa",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "ax",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-003",
+      "source": "'a'{3}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "a{3}",
+      "decoded_body": "a",
+      "count": 3,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "aa",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "aaa",
+          "spans": {
+            "at_start": [
+              0,
+              3
+            ],
+            "whole_text": [
+              0,
+              3
+            ],
+            "search": [
+              0,
+              3
+            ]
+          }
+        },
+        {
+          "text": "aaaa",
+          "spans": {
+            "at_start": [
+              0,
+              3
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              3
+            ]
+          }
+        },
+        {
+          "text": "xaaa",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              4
+            ]
+          }
+        },
+        {
+          "text": "aaax",
+          "spans": {
+            "at_start": [
+              0,
+              3
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              3
+            ]
+          }
+        },
+        {
+          "text": "xaa",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "aax",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-004",
+      "source": "'a'{8}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "a{8}",
+      "decoded_body": "a",
+      "count": 8,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "aaaaaaa",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "aaaaaaaa",
+          "spans": {
+            "at_start": [
+              0,
+              8
+            ],
+            "whole_text": [
+              0,
+              8
+            ],
+            "search": [
+              0,
+              8
+            ]
+          }
+        },
+        {
+          "text": "aaaaaaaaa",
+          "spans": {
+            "at_start": [
+              0,
+              8
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              8
+            ]
+          }
+        },
+        {
+          "text": "xaaaaaaaa",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              9
+            ]
+          }
+        },
+        {
+          "text": "aaaaaaaax",
+          "spans": {
+            "at_start": [
+              0,
+              8
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              8
+            ]
+          }
+        },
+        {
+          "text": "xaaaaaaa",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "aaaaaaax",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-005",
+      "source": "'a'{16}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "a{16}",
+      "decoded_body": "a",
+      "count": 16,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "aaaaaaaaaaaaaaa",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "aaaaaaaaaaaaaaaa",
+          "spans": {
+            "at_start": [
+              0,
+              16
+            ],
+            "whole_text": [
+              0,
+              16
+            ],
+            "search": [
+              0,
+              16
+            ]
+          }
+        },
+        {
+          "text": "aaaaaaaaaaaaaaaaa",
+          "spans": {
+            "at_start": [
+              0,
+              16
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              16
+            ]
+          }
+        },
+        {
+          "text": "xaaaaaaaaaaaaaaaa",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              17
+            ]
+          }
+        },
+        {
+          "text": "aaaaaaaaaaaaaaaax",
+          "spans": {
+            "at_start": [
+              0,
+              16
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              16
+            ]
+          }
+        },
+        {
+          "text": "xaaaaaaaaaaaaaaa",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "aaaaaaaaaaaaaaax",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-006",
+      "source": "'a'{256}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "a{256}",
+      "decoded_body": "a",
+      "count": 256,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "spans": {
+            "at_start": [
+              0,
+              256
+            ],
+            "whole_text": [
+              0,
+              256
+            ],
+            "search": [
+              0,
+              256
+            ]
+          }
+        },
+        {
+          "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "spans": {
+            "at_start": [
+              0,
+              256
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              256
+            ]
+          }
+        },
+        {
+          "text": "xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              257
+            ]
+          }
+        },
+        {
+          "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaax",
+          "spans": {
+            "at_start": [
+              0,
+              256
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              256
+            ]
+          }
+        },
+        {
+          "text": "xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaax",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-007",
+      "source": "'ab'{1}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "ab",
+      "decoded_body": "ab",
+      "count": 1,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "a",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "ab",
+          "spans": {
+            "at_start": [
+              0,
+              2
+            ],
+            "whole_text": [
+              0,
+              2
+            ],
+            "search": [
+              0,
+              2
+            ]
+          }
+        },
+        {
+          "text": "abab",
+          "spans": {
+            "at_start": [
+              0,
+              2
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              2
+            ]
+          }
+        },
+        {
+          "text": "xab",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              3
+            ]
+          }
+        },
+        {
+          "text": "abx",
+          "spans": {
+            "at_start": [
+              0,
+              2
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              2
+            ]
+          }
+        },
+        {
+          "text": "xb",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "ax",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-008",
+      "source": "'ab'{2}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "(?:ab){2}",
+      "decoded_body": "ab",
+      "count": 2,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "aba",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abab",
+          "spans": {
+            "at_start": [
+              0,
+              4
+            ],
+            "whole_text": [
+              0,
+              4
+            ],
+            "search": [
+              0,
+              4
+            ]
+          }
+        },
+        {
+          "text": "ababab",
+          "spans": {
+            "at_start": [
+              0,
+              4
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              4
+            ]
+          }
+        },
+        {
+          "text": "xabab",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              5
+            ]
+          }
+        },
+        {
+          "text": "ababx",
+          "spans": {
+            "at_start": [
+              0,
+              4
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              4
+            ]
+          }
+        },
+        {
+          "text": "xbab",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abax",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-009",
+      "source": "'ab'{3}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "(?:ab){3}",
+      "decoded_body": "ab",
+      "count": 3,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "ababa",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "ababab",
+          "spans": {
+            "at_start": [
+              0,
+              6
+            ],
+            "whole_text": [
+              0,
+              6
+            ],
+            "search": [
+              0,
+              6
+            ]
+          }
+        },
+        {
+          "text": "abababab",
+          "spans": {
+            "at_start": [
+              0,
+              6
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              6
+            ]
+          }
+        },
+        {
+          "text": "xababab",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              7
+            ]
+          }
+        },
+        {
+          "text": "abababx",
+          "spans": {
+            "at_start": [
+              0,
+              6
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              6
+            ]
+          }
+        },
+        {
+          "text": "xbabab",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "ababax",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-010",
+      "source": "'ab'{8}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "(?:ab){8}",
+      "decoded_body": "ab",
+      "count": 8,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abababababababa",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abababababababab",
+          "spans": {
+            "at_start": [
+              0,
+              16
+            ],
+            "whole_text": [
+              0,
+              16
+            ],
+            "search": [
+              0,
+              16
+            ]
+          }
+        },
+        {
+          "text": "ababababababababab",
+          "spans": {
+            "at_start": [
+              0,
+              16
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              16
+            ]
+          }
+        },
+        {
+          "text": "xabababababababab",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              17
+            ]
+          }
+        },
+        {
+          "text": "ababababababababx",
+          "spans": {
+            "at_start": [
+              0,
+              16
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              16
+            ]
+          }
+        },
+        {
+          "text": "xbababababababab",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abababababababax",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-011",
+      "source": "'ab'{16}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "(?:ab){16}",
+      "decoded_body": "ab",
+      "count": 16,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abababababababababababababababa",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abababababababababababababababab",
+          "spans": {
+            "at_start": [
+              0,
+              32
+            ],
+            "whole_text": [
+              0,
+              32
+            ],
+            "search": [
+              0,
+              32
+            ]
+          }
+        },
+        {
+          "text": "ababababababababababababababababab",
+          "spans": {
+            "at_start": [
+              0,
+              32
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              32
+            ]
+          }
+        },
+        {
+          "text": "xabababababababababababababababab",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              33
+            ]
+          }
+        },
+        {
+          "text": "ababababababababababababababababx",
+          "spans": {
+            "at_start": [
+              0,
+              32
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              32
+            ]
+          }
+        },
+        {
+          "text": "xbababababababababababababababab",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abababababababababababababababax",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-012",
+      "source": "'ab'{256}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "(?:ab){256}",
+      "decoded_body": "ab",
+      "count": 256,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababa",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab",
+          "spans": {
+            "at_start": [
+              0,
+              512
+            ],
+            "whole_text": [
+              0,
+              512
+            ],
+            "search": [
+              0,
+              512
+            ]
+          }
+        },
+        {
+          "text": "ababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab",
+          "spans": {
+            "at_start": [
+              0,
+              512
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              512
+            ]
+          }
+        },
+        {
+          "text": "xabababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              513
+            ]
+          }
+        },
+        {
+          "text": "ababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababx",
+          "spans": {
+            "at_start": [
+              0,
+              512
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              512
+            ]
+          }
+        },
+        {
+          "text": "xbababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababax",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-013",
+      "source": "'abcd'{1}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "abcd",
+      "decoded_body": "abcd",
+      "count": 1,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abc",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abcd",
+          "spans": {
+            "at_start": [
+              0,
+              4
+            ],
+            "whole_text": [
+              0,
+              4
+            ],
+            "search": [
+              0,
+              4
+            ]
+          }
+        },
+        {
+          "text": "abcdabcd",
+          "spans": {
+            "at_start": [
+              0,
+              4
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              4
+            ]
+          }
+        },
+        {
+          "text": "xabcd",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              5
+            ]
+          }
+        },
+        {
+          "text": "abcdx",
+          "spans": {
+            "at_start": [
+              0,
+              4
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              4
+            ]
+          }
+        },
+        {
+          "text": "xbcd",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abcx",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-014",
+      "source": "'abcd'{2}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "(?:abcd){2}",
+      "decoded_body": "abcd",
+      "count": 2,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abcdabc",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abcdabcd",
+          "spans": {
+            "at_start": [
+              0,
+              8
+            ],
+            "whole_text": [
+              0,
+              8
+            ],
+            "search": [
+              0,
+              8
+            ]
+          }
+        },
+        {
+          "text": "abcdabcdabcd",
+          "spans": {
+            "at_start": [
+              0,
+              8
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              8
+            ]
+          }
+        },
+        {
+          "text": "xabcdabcd",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              9
+            ]
+          }
+        },
+        {
+          "text": "abcdabcdx",
+          "spans": {
+            "at_start": [
+              0,
+              8
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              8
+            ]
+          }
+        },
+        {
+          "text": "xbcdabcd",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abcdabcx",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-015",
+      "source": "'abcd'{3}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "(?:abcd){3}",
+      "decoded_body": "abcd",
+      "count": 3,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abcdabcdabc",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abcdabcdabcd",
+          "spans": {
+            "at_start": [
+              0,
+              12
+            ],
+            "whole_text": [
+              0,
+              12
+            ],
+            "search": [
+              0,
+              12
+            ]
+          }
+        },
+        {
+          "text": "abcdabcdabcdabcd",
+          "spans": {
+            "at_start": [
+              0,
+              12
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              12
+            ]
+          }
+        },
+        {
+          "text": "xabcdabcdabcd",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              13
+            ]
+          }
+        },
+        {
+          "text": "abcdabcdabcdx",
+          "spans": {
+            "at_start": [
+              0,
+              12
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              12
+            ]
+          }
+        },
+        {
+          "text": "xbcdabcdabcd",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abcdabcdabcx",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-016",
+      "source": "'abcd'{8}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "(?:abcd){8}",
+      "decoded_body": "abcd",
+      "count": 8,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abcdabcdabcdabcdabcdabcdabcdabc",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abcdabcdabcdabcdabcdabcdabcdabcd",
+          "spans": {
+            "at_start": [
+              0,
+              32
+            ],
+            "whole_text": [
+              0,
+              32
+            ],
+            "search": [
+              0,
+              32
+            ]
+          }
+        },
+        {
+          "text": "abcdabcdabcdabcdabcdabcdabcdabcdabcd",
+          "spans": {
+            "at_start": [
+              0,
+              32
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              32
+            ]
+          }
+        },
+        {
+          "text": "xabcdabcdabcdabcdabcdabcdabcdabcd",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              33
+            ]
+          }
+        },
+        {
+          "text": "abcdabcdabcdabcdabcdabcdabcdabcdx",
+          "spans": {
+            "at_start": [
+              0,
+              32
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              32
+            ]
+          }
+        },
+        {
+          "text": "xbcdabcdabcdabcdabcdabcdabcdabcd",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abcdabcdabcdabcdabcdabcdabcdabcx",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-017",
+      "source": "'abcd'{16}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "(?:abcd){16}",
+      "decoded_body": "abcd",
+      "count": 16,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabc",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+          "spans": {
+            "at_start": [
+              0,
+              64
+            ],
+            "whole_text": [
+              0,
+              64
+            ],
+            "search": [
+              0,
+              64
+            ]
+          }
+        },
+        {
+          "text": "abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+          "spans": {
+            "at_start": [
+              0,
+              64
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              64
+            ]
+          }
+        },
+        {
+          "text": "xabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              65
+            ]
+          }
+        },
+        {
+          "text": "abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdx",
+          "spans": {
+            "at_start": [
+              0,
+              64
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              64
+            ]
+          }
+        },
+        {
+          "text": "xbcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcx",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-018",
+      "source": "'abcd'{256}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "(?:abcd){256}",
+      "decoded_body": "abcd",
+      "count": 256,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabc",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+          "spans": {
+            "at_start": [
+              0,
+              1024
+            ],
+            "whole_text": [
+              0,
+              1024
+            ],
+            "search": [
+              0,
+              1024
+            ]
+          }
+        },
+        {
+          "text": "abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+          "spans": {
+            "at_start": [
+              0,
+              1024
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              1024
+            ]
+          }
+        },
+        {
+          "text": "xabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              1025
+            ]
+          }
+        },
+        {
+          "text": "abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdx",
+          "spans": {
+            "at_start": [
+              0,
+              1024
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              1024
+            ]
+          }
+        },
+        {
+          "text": "xbcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcx",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-019",
+      "source": "\"a'b\"{1}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "a'b",
+      "decoded_body": "a'b",
+      "count": 1,
+      "quoting": "cooked",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "a'",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "a'b",
+          "spans": {
+            "at_start": [
+              0,
+              3
+            ],
+            "whole_text": [
+              0,
+              3
+            ],
+            "search": [
+              0,
+              3
+            ]
+          }
+        },
+        {
+          "text": "a'ba'b",
+          "spans": {
+            "at_start": [
+              0,
+              3
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              3
+            ]
+          }
+        },
+        {
+          "text": "xa'b",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              4
+            ]
+          }
+        },
+        {
+          "text": "a'bx",
+          "spans": {
+            "at_start": [
+              0,
+              3
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              3
+            ]
+          }
+        },
+        {
+          "text": "x'b",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "a'x",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-020",
+      "source": "\"a'b\"{2}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "(?:a'b){2}",
+      "decoded_body": "a'b",
+      "count": 2,
+      "quoting": "cooked",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "a'ba'",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "a'ba'b",
+          "spans": {
+            "at_start": [
+              0,
+              6
+            ],
+            "whole_text": [
+              0,
+              6
+            ],
+            "search": [
+              0,
+              6
+            ]
+          }
+        },
+        {
+          "text": "a'ba'ba'b",
+          "spans": {
+            "at_start": [
+              0,
+              6
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              6
+            ]
+          }
+        },
+        {
+          "text": "xa'ba'b",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              7
+            ]
+          }
+        },
+        {
+          "text": "a'ba'bx",
+          "spans": {
+            "at_start": [
+              0,
+              6
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              6
+            ]
+          }
+        },
+        {
+          "text": "x'ba'b",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "a'ba'x",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-021",
+      "source": "'a b'{3}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "(?:a b){3}",
+      "decoded_body": "a b",
+      "count": 3,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "a ba ba ",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "a ba ba b",
+          "spans": {
+            "at_start": [
+              0,
+              9
+            ],
+            "whole_text": [
+              0,
+              9
+            ],
+            "search": [
+              0,
+              9
+            ]
+          }
+        },
+        {
+          "text": "a ba ba ba b",
+          "spans": {
+            "at_start": [
+              0,
+              9
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              9
+            ]
+          }
+        },
+        {
+          "text": "xa ba ba b",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              10
+            ]
+          }
+        },
+        {
+          "text": "a ba ba bx",
+          "spans": {
+            "at_start": [
+              0,
+              9
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              9
+            ]
+          }
+        },
+        {
+          "text": "x ba ba b",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "a ba ba x",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-022",
+      "source": "'a b'{8}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "(?:a b){8}",
+      "decoded_body": "a b",
+      "count": 8,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "a ba ba ba ba ba ba ba ",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "a ba ba ba ba ba ba ba b",
+          "spans": {
+            "at_start": [
+              0,
+              24
+            ],
+            "whole_text": [
+              0,
+              24
+            ],
+            "search": [
+              0,
+              24
+            ]
+          }
+        },
+        {
+          "text": "a ba ba ba ba ba ba ba ba b",
+          "spans": {
+            "at_start": [
+              0,
+              24
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              24
+            ]
+          }
+        },
+        {
+          "text": "xa ba ba ba ba ba ba ba b",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              25
+            ]
+          }
+        },
+        {
+          "text": "a ba ba ba ba ba ba ba bx",
+          "spans": {
+            "at_start": [
+              0,
+              24
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              24
+            ]
+          }
+        },
+        {
+          "text": "x ba ba ba ba ba ba ba b",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "a ba ba ba ba ba ba ba x",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-023",
+      "source": "'a b'{16}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "(?:a b){16}",
+      "decoded_body": "a b",
+      "count": 16,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "a ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "a ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba b",
+          "spans": {
+            "at_start": [
+              0,
+              48
+            ],
+            "whole_text": [
+              0,
+              48
+            ],
+            "search": [
+              0,
+              48
+            ]
+          }
+        },
+        {
+          "text": "a ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba b",
+          "spans": {
+            "at_start": [
+              0,
+              48
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              48
+            ]
+          }
+        },
+        {
+          "text": "xa ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba b",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              49
+            ]
+          }
+        },
+        {
+          "text": "a ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba bx",
+          "spans": {
+            "at_start": [
+              0,
+              48
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              48
+            ]
+          }
+        },
+        {
+          "text": "x ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba b",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "a ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba x",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-024",
+      "source": "'a b'{256}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "(?:a b){256}",
+      "decoded_body": "a b",
+      "count": 256,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "a ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "a ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba b",
+          "spans": {
+            "at_start": [
+              0,
+              768
+            ],
+            "whole_text": [
+              0,
+              768
+            ],
+            "search": [
+              0,
+              768
+            ]
+          }
+        },
+        {
+          "text": "a ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba b",
+          "spans": {
+            "at_start": [
+              0,
+              768
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              768
+            ]
+          }
+        },
+        {
+          "text": "xa ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba b",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              769
+            ]
+          }
+        },
+        {
+          "text": "a ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba bx",
+          "spans": {
+            "at_start": [
+              0,
+              768
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              768
+            ]
+          }
+        },
+        {
+          "text": "x ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba b",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "a ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba ba x",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-025",
+      "source": "\"\\\"\"{1}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "\"",
+      "decoded_body": "\"",
+      "count": 1,
+      "quoting": "cooked",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\"",
+          "spans": {
+            "at_start": [
+              0,
+              1
+            ],
+            "whole_text": [
+              0,
+              1
+            ],
+            "search": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "text": "\"\"",
+          "spans": {
+            "at_start": [
+              0,
+              1
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "text": "x\"",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              2
+            ]
+          }
+        },
+        {
+          "text": "\"x",
+          "spans": {
+            "at_start": [
+              0,
+              1
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "text": "x",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-026",
+      "source": "\"\\\"\"{2}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "\"{2}",
+      "decoded_body": "\"",
+      "count": 2,
+      "quoting": "cooked",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\"",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\"\"",
+          "spans": {
+            "at_start": [
+              0,
+              2
+            ],
+            "whole_text": [
+              0,
+              2
+            ],
+            "search": [
+              0,
+              2
+            ]
+          }
+        },
+        {
+          "text": "\"\"\"",
+          "spans": {
+            "at_start": [
+              0,
+              2
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              2
+            ]
+          }
+        },
+        {
+          "text": "x\"\"",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              3
+            ]
+          }
+        },
+        {
+          "text": "\"\"x",
+          "spans": {
+            "at_start": [
+              0,
+              2
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              2
+            ]
+          }
+        },
+        {
+          "text": "x\"",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\"x",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-027",
+      "source": "'\"'{3}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "\"{3}",
+      "decoded_body": "\"",
+      "count": 3,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\"\"",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\"\"\"",
+          "spans": {
+            "at_start": [
+              0,
+              3
+            ],
+            "whole_text": [
+              0,
+              3
+            ],
+            "search": [
+              0,
+              3
+            ]
+          }
+        },
+        {
+          "text": "\"\"\"\"",
+          "spans": {
+            "at_start": [
+              0,
+              3
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              3
+            ]
+          }
+        },
+        {
+          "text": "x\"\"\"",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              4
+            ]
+          }
+        },
+        {
+          "text": "\"\"\"x",
+          "spans": {
+            "at_start": [
+              0,
+              3
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              3
+            ]
+          }
+        },
+        {
+          "text": "x\"\"",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\"\"x",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-028",
+      "source": "'\"'{8}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "\"{8}",
+      "decoded_body": "\"",
+      "count": 8,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\"\"\"\"\"\"\"",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\"\"\"\"\"\"\"\"",
+          "spans": {
+            "at_start": [
+              0,
+              8
+            ],
+            "whole_text": [
+              0,
+              8
+            ],
+            "search": [
+              0,
+              8
+            ]
+          }
+        },
+        {
+          "text": "\"\"\"\"\"\"\"\"\"",
+          "spans": {
+            "at_start": [
+              0,
+              8
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              8
+            ]
+          }
+        },
+        {
+          "text": "x\"\"\"\"\"\"\"\"",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              9
+            ]
+          }
+        },
+        {
+          "text": "\"\"\"\"\"\"\"\"x",
+          "spans": {
+            "at_start": [
+              0,
+              8
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              8
+            ]
+          }
+        },
+        {
+          "text": "x\"\"\"\"\"\"\"",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\"\"\"\"\"\"\"x",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-029",
+      "source": "'\"'{16}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "\"{16}",
+      "decoded_body": "\"",
+      "count": 16,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"",
+          "spans": {
+            "at_start": [
+              0,
+              16
+            ],
+            "whole_text": [
+              0,
+              16
+            ],
+            "search": [
+              0,
+              16
+            ]
+          }
+        },
+        {
+          "text": "\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"",
+          "spans": {
+            "at_start": [
+              0,
+              16
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              16
+            ]
+          }
+        },
+        {
+          "text": "x\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              17
+            ]
+          }
+        },
+        {
+          "text": "\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"x",
+          "spans": {
+            "at_start": [
+              0,
+              16
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              16
+            ]
+          }
+        },
+        {
+          "text": "x\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"x",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-030",
+      "source": "'\"'{256}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "\"{256}",
+      "decoded_body": "\"",
+      "count": 256,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"",
+          "spans": {
+            "at_start": [
+              0,
+              256
+            ],
+            "whole_text": [
+              0,
+              256
+            ],
+            "search": [
+              0,
+              256
+            ]
+          }
+        },
+        {
+          "text": "\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"",
+          "spans": {
+            "at_start": [
+              0,
+              256
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              256
+            ]
+          }
+        },
+        {
+          "text": "x\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              257
+            ]
+          }
+        },
+        {
+          "text": "\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"x",
+          "spans": {
+            "at_start": [
+              0,
+              256
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              256
+            ]
+          }
+        },
+        {
+          "text": "x\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"x",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-031",
+      "source": "\"\\\\\"{1}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "\\\\",
+      "decoded_body": "\\",
+      "count": 1,
+      "quoting": "cooked",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\\",
+          "spans": {
+            "at_start": [
+              0,
+              1
+            ],
+            "whole_text": [
+              0,
+              1
+            ],
+            "search": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "text": "\\\\",
+          "spans": {
+            "at_start": [
+              0,
+              1
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "text": "x\\",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              2
+            ]
+          }
+        },
+        {
+          "text": "\\x",
+          "spans": {
+            "at_start": [
+              0,
+              1
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "text": "x",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-032",
+      "source": "\"\\\\\"{2}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "\\\\{2}",
+      "decoded_body": "\\",
+      "count": 2,
+      "quoting": "cooked",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\\",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\\\\",
+          "spans": {
+            "at_start": [
+              0,
+              2
+            ],
+            "whole_text": [
+              0,
+              2
+            ],
+            "search": [
+              0,
+              2
+            ]
+          }
+        },
+        {
+          "text": "\\\\\\",
+          "spans": {
+            "at_start": [
+              0,
+              2
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              2
+            ]
+          }
+        },
+        {
+          "text": "x\\\\",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              3
+            ]
+          }
+        },
+        {
+          "text": "\\\\x",
+          "spans": {
+            "at_start": [
+              0,
+              2
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              2
+            ]
+          }
+        },
+        {
+          "text": "x\\",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\\x",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-033",
+      "source": "'\\'{3}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "\\\\{3}",
+      "decoded_body": "\\",
+      "count": 3,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\\\\",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\\\\\\",
+          "spans": {
+            "at_start": [
+              0,
+              3
+            ],
+            "whole_text": [
+              0,
+              3
+            ],
+            "search": [
+              0,
+              3
+            ]
+          }
+        },
+        {
+          "text": "\\\\\\\\",
+          "spans": {
+            "at_start": [
+              0,
+              3
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              3
+            ]
+          }
+        },
+        {
+          "text": "x\\\\\\",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              4
+            ]
+          }
+        },
+        {
+          "text": "\\\\\\x",
+          "spans": {
+            "at_start": [
+              0,
+              3
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              3
+            ]
+          }
+        },
+        {
+          "text": "x\\\\",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\\\\x",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-034",
+      "source": "'\\'{8}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "\\\\{8}",
+      "decoded_body": "\\",
+      "count": 8,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\\\\\\\\\\\\\\",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\\\\\\\\\\\\\\\\",
+          "spans": {
+            "at_start": [
+              0,
+              8
+            ],
+            "whole_text": [
+              0,
+              8
+            ],
+            "search": [
+              0,
+              8
+            ]
+          }
+        },
+        {
+          "text": "\\\\\\\\\\\\\\\\\\",
+          "spans": {
+            "at_start": [
+              0,
+              8
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              8
+            ]
+          }
+        },
+        {
+          "text": "x\\\\\\\\\\\\\\\\",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              9
+            ]
+          }
+        },
+        {
+          "text": "\\\\\\\\\\\\\\\\x",
+          "spans": {
+            "at_start": [
+              0,
+              8
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              8
+            ]
+          }
+        },
+        {
+          "text": "x\\\\\\\\\\\\\\",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\\\\\\\\\\\\\\x",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-035",
+      "source": "'\\'{16}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "\\\\{16}",
+      "decoded_body": "\\",
+      "count": 16,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\",
+          "spans": {
+            "at_start": [
+              0,
+              16
+            ],
+            "whole_text": [
+              0,
+              16
+            ],
+            "search": [
+              0,
+              16
+            ]
+          }
+        },
+        {
+          "text": "\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\",
+          "spans": {
+            "at_start": [
+              0,
+              16
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              16
+            ]
+          }
+        },
+        {
+          "text": "x\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              17
+            ]
+          }
+        },
+        {
+          "text": "\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\x",
+          "spans": {
+            "at_start": [
+              0,
+              16
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              16
+            ]
+          }
+        },
+        {
+          "text": "x\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\x",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-036",
+      "source": "'\\'{256}",
+      "profile_eligible": true,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "\\\\{256}",
+      "decoded_body": "\\",
+      "count": 256,
+      "quoting": "raw",
+      "observations": [
+        {
+          "text": "",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\",
+          "spans": {
+            "at_start": [
+              0,
+              256
+            ],
+            "whole_text": [
+              0,
+              256
+            ],
+            "search": [
+              0,
+              256
+            ]
+          }
+        },
+        {
+          "text": "\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\",
+          "spans": {
+            "at_start": [
+              0,
+              256
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              256
+            ]
+          }
+        },
+        {
+          "text": "x\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": [
+              1,
+              257
+            ]
+          }
+        },
+        {
+          "text": "\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\x",
+          "spans": {
+            "at_start": [
+              0,
+              256
+            ],
+            "whole_text": null,
+            "search": [
+              0,
+              256
+            ]
+          }
+        },
+        {
+          "text": "x\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        },
+        {
+          "text": "\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\x",
+          "spans": {
+            "at_start": null,
+            "whole_text": null,
+            "search": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-037",
+      "source": "'a'{0}",
+      "profile_eligible": false,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "a{0}",
+      "exclusion": "zero"
+    },
+    {
+      "id": "case-038",
+      "source": "'a'{257}",
+      "profile_eligible": false,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "a{257}",
+      "exclusion": "countcap"
+    },
+    {
+      "id": "case-039",
+      "source": "'a'{02}",
+      "profile_eligible": false,
+      "official_compiler_success": false,
+      "official_status": 1,
+      "official_error_codes": [
+        "P0006"
+      ],
+      "exclusion": "leadingzero"
+    },
+    {
+      "id": "case-040",
+      "source": "'a'{+2}",
+      "profile_eligible": false,
+      "official_compiler_success": false,
+      "official_status": 1,
+      "official_error_codes": [
+        "P0100"
+      ],
+      "exclusion": "sign"
+    },
+    {
+      "id": "case-041",
+      "source": "'a'{٢}",
+      "profile_eligible": false,
+      "official_compiler_success": false,
+      "official_status": 1,
+      "official_error_codes": [
+        "P0001"
+      ],
+      "exclusion": "unicode-digit"
+    },
+    {
+      "id": "case-042",
+      "source": "'a'{2,2}",
+      "profile_eligible": false,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "a{2}",
+      "exclusion": "range"
+    },
+    {
+      "id": "case-043",
+      "source": "'a'{2}{2}",
+      "profile_eligible": false,
+      "official_compiler_success": false,
+      "official_status": 1,
+      "official_error_codes": [
+        "P0112"
+      ],
+      "exclusion": "stacked"
+    },
+    {
+      "id": "case-044",
+      "source": "'a'{2} lazy",
+      "profile_eligible": false,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "a{2}",
+      "exclusion": "annotation"
+    },
+    {
+      "id": "case-045",
+      "source": "''{2}",
+      "profile_eligible": false,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "",
+      "exclusion": "emptybody"
+    },
+    {
+      "id": "case-046",
+      "source": "\"\\n\"{2}",
+      "profile_eligible": false,
+      "official_compiler_success": false,
+      "official_status": 1,
+      "official_error_codes": [
+        "P0108"
+      ],
+      "exclusion": "decodedcontrol"
+    },
+    {
+      "id": "case-047",
+      "source": "'é'{2}",
+      "profile_eligible": false,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "é{2}",
+      "exclusion": "unicodebody"
+    },
+    {
+      "id": "case-048",
+      "source": "'a'{2} # comment",
+      "profile_eligible": false,
+      "official_compiler_success": true,
+      "official_status": 0,
+      "official_rust_regex": "a{2}",
+      "exclusion": "comment"
+    }
+  ],
+  "limits": "Finite official compiler/retained Rust-regex observations only. Excluded sources may compile upstream. Not SafeX frontend parity, resource equivalence, exhaustive compatibility, loader authenticity, coverage or performance evidence."
+}
