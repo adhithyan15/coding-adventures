@@ -478,6 +478,11 @@ it. Remaining reviewed gaps must carry a reasoned `EXCLUDED` or `PENDING`
 entry in `code/BUILD-EXEMPTIONS`, and stale entries fail the gate. Discovery is
 bounded before retention and never shells out to Git.
 
+One kind of root needs neither: a package that has moved to Kiln. Its marker,
+`code/kiln/owners/<language>/<name>.json`, says `"state":"retired"` (KILN22
+section 8), and it has no `BUILD` file of any kind. The `shadow` and `native`
+states still require one.
+
 ## Deciding which CI jobs to run
 
 Emitting a plan also decides which GitHub Actions jobs the change needs. The

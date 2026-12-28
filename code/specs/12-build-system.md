@@ -320,6 +320,13 @@ ledger records as inert data. It performs no filesystem walk, Git query,
 process launch, environment lookup, or network access; native enumeration and
 file reading stay outside the process-free oracle.
 
+One front door adds to the generalized contract below. The Go build tool's
+repository scan also accepts a root with no `BUILD` at all when its Kiln
+ownership marker says `retired`
+([KILN22 §8](KILN22-leaf-package-pilot.md#8-ownership-who-builds-the-package)):
+Kiln alone builds that package. The closed snapshot and its fixtures know
+nothing about markers.
+
 The generalized `orphan_package_root_coverage` contract is distinct from the
 Cargo gate. It enumerates only direct `code/packages/<established-lane>/<name>`
 roots, pins one compact source witness selected by the governed language-source

@@ -351,6 +351,8 @@ func ValidateNoOrphanPackageRoots(repoRoot string) error {
 	if err != nil {
 		return err
 	}
+	// A package Kiln alone builds has no BUILD file, by design.
+	result = withoutRetiredRoots(repoRoot, result)
 	if result.Valid {
 		return nil
 	}
