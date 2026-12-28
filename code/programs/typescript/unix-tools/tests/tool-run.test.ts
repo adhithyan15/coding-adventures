@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { ToolHost } from "../src/tool-io.js";
+import type { SystemDf } from "../src/df.js";
 import { createToolHost, sameAsStdin, runAsTool, type HostProcess } from "../src/node-io.js";
 
 const src = new URL("../src/", import.meta.url);
@@ -32,8 +33,29 @@ const at = (name: string) => `${tmp}/${name}`;
 const write = (name: string, text: string | Buffer) => fs.writeFileSync(at(name), text);
 const read = (name: string) => fs.readFileSync(at(name), "utf-8");
 
+/**
+ * df is given a system df with fixed output, so that neither the machine's
+ * mounts nor its `PATH` plays a part. It fails on a path named `missing` as df
+ * does: after listing the others, if there are any.
+ */
+const fakeSystemDf: SystemDf = (args) => {
+  const typed = args.includes("-T");
+  const header = `Filesystem ${typed ? "Type " : ""}1024-blocks Used Available Capacity Mounted on\n`;
+  const row = `/dev/sda1 ${typed ? "ext4 " : ""}2048 1024 1024 50% /\n`;
+  const paths = args.slice(args.indexOf("--") + 1);
+  const missing = paths.find((p) => p.endsWith("/missing"));
+  if (missing === undefined) return header + row;
+  throw Object.assign(new Error("df failed"), {
+    status: 1,
+    stdout: paths.length > 1 ? header + row : "",
+    stderr: `df: ${missing}: No such file or directory\n`,
+  });
+};
+
 beforeAll(async () => {
   for (const tool of TOOLS) runs[tool] = (await import(`../src/${tool}.ts`)).run;
+  const { run: df } = await import("../src/df.js");
+  runs.df = (host) => df(host, fakeSystemDf);
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tool-run-"));
   write("abc", "c\na\nb\n");
   write("sorted", "a\nb\nc\n");
@@ -413,9 +435,9 @@ describe("what each tool does", () => {
 
 describe("df -T", () => {
   // The type column comes from the system's df, which spells it -T on Linux.
-  it.runIf(process.platform === "linux")("adds a Type column", async () => {
-    const plain = await invoke("df", ["/"]);
-    const typed = await invoke("df", ["-T", "/"]);
+  it("adds a Type column", async () => {
+    const plain = await invoke("df", ["/"], { platform: "linux" });
+    const typed = await invoke("df", ["-T", "/"], { platform: "linux" });
     expect(typed.code, typed.err).toBe(0);
     const [header, row] = typed.out.split("\n").map((line) => line.split(/\s+/));
     expect(header.slice(0, 3)).toEqual(["Filesystem", "Type", "1K-blocks"]);

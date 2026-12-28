@@ -150,12 +150,21 @@ export function formatSize(kBlocks: number, si: boolean = false): string {
 /** Run the system's df on these arguments and return what it printed. */
 export type SystemDf = (args: string[]) => string;
 
+/** The part of `execFileSync` that starting df needs. */
+export type StartDf = (
+  file: string,
+  args: string[],
+  options: { encoding: "utf-8"; stdio: ["ignore", "pipe", "pipe"] },
+) => string;
+
 // The system's df is started directly, with no shell, so a path is only ever a
 // path: quoting one into a command string let `$(...)` in a file name run.
 // Its standard error is collected, not inherited, so that it reaches the
 // caller's terminal through `onFailure` like every other message here.
-const execSystemDf: SystemDf = (args) =>
-  execFileSync("df", args, { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] });
+export const systemDfFrom =
+  (start: StartDf): SystemDf =>
+  (args) =>
+    start("df", args, { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] });
 
 /** What to ask the system's df for, beyond the default listing. */
 export interface DfRequest {
@@ -165,7 +174,7 @@ export interface DfRequest {
   units?: string[];
   /** Arguments that choose the file systems (`-a`, `-t TYPE`, `--total`). */
   select?: string[];
-  systemDf?: SystemDf;
+  systemDf: SystemDf;
   /** Told the four column headings df printed over its numbers. */
   onHeadings?: (headings: string[]) => void;
 }
@@ -196,18 +205,19 @@ const TYPED_ROW = /^(.*?\S)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\d+%|-)\s+(.*)$/;
  *                      is how Linux spells it; `run` refuses it elsewhere).
  * @param onFailure   - Told what the system's df complained about, when it
  *                      failed. It may still have listed some file systems.
- * @param request     - The other options, and the df to run.
+ * @param request     - The df to run, which has no default here (`run` chooses
+ *                      the system's), and the other options.
  * @returns Array of FsInfo objects.
  */
 export function getFilesystemInfo(
-  paths?: string[],
+  paths: string[] | undefined,
   humanReadable: boolean = false,
   si: boolean = false,
   showType: boolean = false,
   onFailure: (message: string) => void = () => {},
-  request: DfRequest = {}
+  request: DfRequest
 ): FsInfo[] {
-  const { portability, units, select = [], systemDf = execSystemDf } = request;
+  const { portability, units, select = [], systemDf } = request;
 
   // -P keeps one line to a file system. It is left out when df is asked to
   // count differently and the user did not type it, because it would also
@@ -351,7 +361,7 @@ export function formatDfTable(
 // Main: parse args via CLI Builder, then report disk space.
 // ---------------------------------------------------------------------------
 
-export function run(host: ToolHost, systemDf: SystemDf = execSystemDf): void {
+export function run(host: ToolHost, systemDf: SystemDf = systemDfFrom(execFileSync)): void {
   let result;
 
   try {

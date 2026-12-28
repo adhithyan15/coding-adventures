@@ -435,6 +435,8 @@ A test that starts a real process does so with `spawnReal` from
 `tests/real-cli.ts`, never with `node:child_process` (a test enforces this).
 The child gets `PATH=/usr/local/bin:/usr/bin:/bin`, `HOME` set to the
 directory it runs in, `LC_ALL=C`, `TZ=UTC` and what the case passes; nothing
-is inherited from your shell except `SystemRoot` on Windows. Tests that run a
-tool in-process still use the test runner's own environment, so `df` there is
-whatever `df` is on your `PATH`.
+is inherited from your shell except `SystemRoot` on Windows.
+
+Tests of `df` give it a fake system df with fixed output (`run(host, systemDf)`),
+so your mounts and your `PATH` play no part. The few that run the real one
+start it with `spawnReal`.

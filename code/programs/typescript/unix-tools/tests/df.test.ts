@@ -2,12 +2,19 @@
  * Tests for df -- report file system disk space usage.
  *
  * We test the exported business logic functions: formatSize,
- * getFilesystemInfo, and formatDfTable. Since df depends on the
- * actual system state, we verify structure and format.
+ * getFilesystemInfo, and formatDfTable. df reports the state of the machine,
+ * so the tests stand a fake in for it; one runs the real program.
  */
 
 import { describe, it, expect } from "vitest";
+import { createRequire } from "node:module";
+import * as os from "node:os";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { spawnReal } from "./real-cli.js";
+import type { ToolHost } from "../src/tool-io.js";
 import {
+  run,
+  systemDfFrom,
   formatSize,
   getFilesystemInfo,
   formatDfTable,
@@ -64,67 +71,88 @@ describe("formatSize", () => {
 });
 
 // ---------------------------------------------------------------------------
-// getFilesystemInfo.
+// getFilesystemInfo, given a df that prints what it is told to. What the
+// machine running the tests has mounted, or calls `df`, plays no part.
 // ---------------------------------------------------------------------------
 
+const PRINTED =
+  "Filesystem 1024-blocks    Used Available Capacity Mounted on\n" +
+  "/dev/sda1      2097152 1048576   1048576      50% /\n" +
+  "none                 0       0         0        - /a dir\n";
+
 describe("getFilesystemInfo", () => {
-  it("should return an array", () => {
-    const infos = getFilesystemInfo();
-    expect(Array.isArray(infos)).toBe(true);
+  const listed = (paths?: string[], humanReadable = false) => {
+    const asked: string[][] = [];
+    const systemDf = (args: string[]) => (asked.push(args), PRINTED);
+    const infos = getFilesystemInfo(paths, humanReadable, false, false, undefined, { systemDf });
+    return { asked, infos };
+  };
+
+  it("reads each row, keeping a name with a space whole", () => {
+    const { asked, infos } = listed();
+    expect(asked).toEqual([["-P", "-k", "--"]]);
+    expect(infos).toEqual([
+      { filesystem: "/dev/sda1", size: "2097152", used: "1048576", available: "1048576", usePercent: "50%", mountedOn: "/" },
+      { filesystem: "none", size: "0", used: "0", available: "0", usePercent: "-", mountedOn: "/a dir" },
+    ]);
   });
 
-  it("should return at least one filesystem", () => {
-    const infos = getFilesystemInfo();
-    expect(infos.length).toBeGreaterThan(0);
+  it("asks about the paths it is given, after --", () => {
+    expect(listed(["/", "-x"]).asked).toEqual([["-P", "-k", "--", "/", "-x"]]);
   });
 
-  it("should have filesystem field on each entry", () => {
-    const infos = getFilesystemInfo();
-    for (const info of infos) {
-      expect(info.filesystem).toBeTruthy();
-      expect(typeof info.filesystem).toBe("string");
-    }
+  // df exits 1 for one missing path after listing the others. With nobody to
+  // tell, the list is still returned.
+  it("keeps what df listed when it also failed", () => {
+    const systemDf = () => {
+      throw Object.assign(new Error("df failed"), { stdout: PRINTED, stderr: "df: x: No such file" });
+    };
+    expect(getFilesystemInfo(["/", "x"], false, false, false, undefined, { systemDf })).toHaveLength(2);
   });
 
-  it("should have size field on each entry", () => {
-    const infos = getFilesystemInfo();
-    for (const info of infos) {
-      expect(info.size).toBeTruthy();
-    }
+  it("returns human-readable sizes when requested", () => {
+    expect(listed(undefined, true).infos[0]).toMatchObject({ size: "2.0G", used: "1.0G" });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The system's df.
+// ---------------------------------------------------------------------------
+
+describe("the system's df", () => {
+  it("is started by name, with no shell and nothing on standard input", () => {
+    const started: unknown[] = [];
+    const systemDf = systemDfFrom((...call) => (started.push(call), "printed"));
+    expect(systemDf(["-P"])).toBe("printed");
+    expect(started).toEqual([["df", ["-P"], { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }]]);
   });
 
-  it("should have mountedOn field on each entry", () => {
-    const infos = getFilesystemInfo();
-    for (const info of infos) {
-      expect(info.mountedOn).toBeTruthy();
-    }
+  it("is the default of run, which starts nothing to say its version", () => {
+    let out = "";
+    const host = {
+      argv: ["df", "--version"],
+      stdout: { write: (text: string) => void (out += text) },
+      exit: (status?: number) => {
+        throw new Error(`exit ${status}`);
+      },
+    };
+    expect(() => run(host as unknown as ToolHost)).toThrow("exit 0");
+    expect(out).toMatch(/\d\.\d/);
   });
 
-  it("should have usePercent field on each entry", () => {
-    const infos = getFilesystemInfo();
-    for (const info of infos) {
-      expect(info.usePercent).toBeDefined();
-      // usePercent is typically "24%" but can be "0" for some filesystems.
-      expect(info.usePercent).toMatch(/^\d+%?$/);
-    }
-  });
-
-  it("should return info for a specific path", () => {
-    const infos = getFilesystemInfo(["/"]);
-    expect(infos.length).toBeGreaterThanOrEqual(1);
-    // The root filesystem should be present.
-    const root = infos.find((i) => i.mountedOn === "/" || i.mountedOn.startsWith("/"));
-    expect(root).toBeTruthy();
-  });
-
-  it("should return human-readable sizes when requested", () => {
-    const infos = getFilesystemInfo(undefined, true);
-    expect(infos.length).toBeGreaterThan(0);
-    // Human-readable sizes should contain K, M, G, or T.
-    for (const info of infos) {
-      expect(info.size).toMatch(/[KMGTP0-9]/);
-    }
-  });
+  // The one test here that runs the real df, so that what it really prints is
+  // still read. The child's PATH is fixed (`real-cli.ts`), not the runner's.
+  it.skipIf(process.platform === "win32")("prints something df can read", () => {
+    const script = fileURLToPath(new URL("../src/df.ts", import.meta.url));
+    const tsx = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
+    const got = spawnReal(process.execPath, ["--import", tsx, script, "/"], {
+      cwd: os.tmpdir(),
+      encoding: "utf-8",
+      timeout: 30_000,
+    });
+    expect([got.status, got.stderr]).toEqual([0, ""]);
+    expect(got.stdout).toMatch(/^Filesystem +1K-blocks[^\n]*\n\S[^\n]* +\d+ +\d+ +\d+ +(\d+%|-) +\S/);
+  }, 40_000);
 });
 
 // ---------------------------------------------------------------------------
