@@ -24,6 +24,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-asm"
+version = "0.1.0"
+dependencies = [
+ "board-vm-ir",
+]
+
+[[package]]
 name = "board-vm-bluetooth"
 version = "0.1.0"
 dependencies = [
@@ -31,6 +38,23 @@ dependencies = [
  "board-vm-protocol",
  "board-vm-stream",
  "objc-bridge",
+]
+
+[[package]]
+name = "board-vm-cli"
+version = "0.1.0"
+dependencies = [
+ "board-vm-client",
+ "board-vm-eject",
+ "board-vm-esp-rom",
+ "board-vm-host",
+ "board-vm-language-core",
+ "board-vm-loopback",
+ "board-vm-protocol",
+ "board-vm-runtime",
+ "board-vm-serial",
+ "board-vm-targets",
+ "board-vm-tcp",
 ]
 
 [[package]]
@@ -48,6 +72,15 @@ dependencies = [
  "board-vm-ir",
  "board-vm-protocol",
  "board-vm-runtime",
+]
+
+[[package]]
+name = "board-vm-eject"
+version = "0.1.0"
+dependencies = [
+ "board-vm-host",
+ "board-vm-ir",
+ "board-vm-protocol",
 ]
 
 [[package]]
@@ -92,11 +125,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-loopback"
+version = "0.1.0"
+dependencies = [
+ "board-vm-ir",
+ "board-vm-protocol",
+ "board-vm-runtime",
+]
+
+[[package]]
 name = "board-vm-native-python"
 version = "0.1.0"
 dependencies = [
  "board-vm-host",
  "board-vm-language-core",
+ "board-vm-session",
  "python-bridge",
 ]
 
@@ -121,6 +164,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-serial"
+version = "0.1.0"
+dependencies = [
+ "board-vm-client",
+ "board-vm-stream",
+ "serialport",
+]
+
+[[package]]
+name = "board-vm-session"
+version = "0.1.0"
+dependencies = [
+ "board-vm-asm",
+ "board-vm-cli",
+ "board-vm-client",
+ "board-vm-ir",
+ "board-vm-loopback",
+ "board-vm-protocol",
+ "board-vm-runtime",
+ "board-vm-serial",
+ "board-vm-stream",
+]
+
+[[package]]
 name = "board-vm-stream"
 version = "0.1.0"
 dependencies = [
@@ -136,6 +203,14 @@ dependencies = [
  "board-vm-esp32",
  "board-vm-pico",
  "board-vm-uno-r4",
+]
+
+[[package]]
+name = "board-vm-tcp"
+version = "0.1.0"
+dependencies = [
+ "board-vm-client",
+ "board-vm-stream",
 ]
 
 [[package]]

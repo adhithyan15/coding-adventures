@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 require_relative "test_helper"
-require_relative "pty_board"
+# PTYs are a Unix facility.
+require_relative "pty_board" unless Gem.win_platform?
 
 # The serial transport over the real native link, with a fake board behind a
 # pseudo-terminal.  Every fault is followed by a good exchange, and each has a
@@ -10,6 +11,7 @@ class SerialTransportOnAPtyTest < Minitest::Test
   BoardVM = CodingAdventures::BoardVM
 
   def setup
+    skip "no PTY on this platform" if Gem.win_platform?
     @board = PtyBoard.new
     @transport = BoardVM::SerialTransport.new(
       port: @board.path,
@@ -26,8 +28,8 @@ class SerialTransportOnAPtyTest < Minitest::Test
   end
 
   def teardown
-    @transport.close
-    @board.close
+    @transport&.close
+    @board&.close
   end
 
   def test_a_session_runs_and_ping_drains_the_line

@@ -2,6 +2,31 @@
   "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
   "version": 1,
   "package": "python/board-vm-native",
-  "capabilities": [],
-  "justification": "In-process native extension for Board VM protocol frame construction and response decoding."
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "/dev/tty*, /dev/cu*, COM* (the port the caller names)",
+      "justification": "The native extension opens the board's serial port through board-vm-session."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "/dev/tty*, /dev/cu*, COM* (the port the caller names)",
+      "justification": "The native extension opens the board's serial port through board-vm-session."
+    },
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "board_vm_native",
+      "justification": "The Rust native extension."
+    },
+    {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "Exchange deadlines and HELLO nonces, in the Rust link; transport deadlines in Python."
+    }
+  ],
+  "justification": "Board VM protocol frames and decoding through a Rust extension, and a serial transport to a user-named port."
 }
