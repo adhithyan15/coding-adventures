@@ -628,8 +628,11 @@ accepts `*`, every backend; no other table does.
 
 A manifest file is at most 256 KiB (262,144 bytes). The limit is applied
 while reading: at most one byte more is ever read. It must be a regular
-file, checked on the open handle. A named pipe with no writer can still make
-the *open* wait; that is a known gap.
+file, or a link to one. That is checked on the path before opening, so a
+named pipe with no writer is refused without waiting, and again on the open
+handle. A pipe swapped in between the two does not block either where the
+reader opens with `O_NONBLOCK` (Linux, Android and Apple systems on the
+architectures it lists); elsewhere that race is a known gap.
 
 A table written as anything but a table is refused too (`kernel = ["1"]`),
 since its values would carry no key names to check. Error messages are at

@@ -61,8 +61,11 @@ manifest is about 6 KB) and one byte, then refuses with `FileTooLarge`.
 `parse` takes text the caller already holds and has no such limit.
 
 `parse_path` reads only a regular file (or a link to one); anything else is
-`NotARegularFile`. Known gap: opening a named pipe with no writer still
-blocks, since avoiding that needs `O_NONBLOCK`, which needs `libc`.
+`NotARegularFile`. The path is checked before it is opened, so a named pipe
+with no writer is refused and not waited for, and the open handle is checked
+again. On Linux, Android and Apple targets named in `src/open.rs` the open
+also passes `O_NONBLOCK`, so a pipe swapped in between the check and the open
+does not block either. Known gap: on other targets that one race still can.
 
 The key list and the rule are in `src/schema.rs`, apart from the TOML reader,
 and a test compares the list with the spec's table. To add a key: add it to

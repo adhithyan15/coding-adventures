@@ -64,7 +64,7 @@
 //! | Variant                 | Triggered by                                          |
 //! |-------------------------|--------------------------------------------------------|
 //! | `TomlSyntax`            | not valid TOML, or a value of the wrong type (one line) |
-//! | `NotARegularFile`       | `parse_path` was given a directory or a device        |
+//! | `NotARegularFile`       | `parse_path` was given a directory, pipe or device    |
 //! | `FileTooLarge`          | a manifest file longer than 256 KiB (`parse_path`)    |
 //! | `TooDeeplyNested`       | brackets, braces and key dots nesting past 16         |
 //! | `DottedKeyTooLong`      | a dotted key or header of more than 4 parts           |
@@ -111,6 +111,7 @@
 mod backends;
 pub mod layouts;
 mod nesting;
+mod open;
 mod schema;
 mod syntax;
 pub mod version;
@@ -344,7 +345,7 @@ pub enum ManifestError {
     /// The file [`parse_path`] was given is longer than `limit` bytes
     /// ([`MAX_MANIFEST_BYTES`]).
     FileTooLarge { limit: usize },
-    /// The path [`parse_path`] was given opens, but is not a regular file: a
+    /// The path [`parse_path`] was given exists, but is not a regular file: a
     /// directory, a device or a pipe.
     NotARegularFile,
     /// The TOML did not even parse.  Payload is `toml::de::Error::to_string()`.
@@ -1559,19 +1560,27 @@ pub const MAX_MANIFEST_BYTES: usize = 256 * 1024;
 /// unreadable or unparseable, only that it could not be loaded. A file past
 /// [`MAX_MANIFEST_BYTES`] is [`ManifestError::FileTooLarge`].
 ///
-/// Only a regular file (or a link to one) is read; a directory, terminal or
-/// other device is [`ManifestError::NotARegularFile`]. The question is asked
-/// of the open handle, so the answer is about the thing that would be read.
-///
-/// **Known gap:** opening a named pipe that no one is writing to waits before
-/// there is a handle to ask. Avoiding it needs the `O_NONBLOCK` flag, whose
-/// value std does not give and this crate does not take `libc` to learn.
+/// Only a regular file (or a link to one) is read; a directory, named pipe,
+/// terminal or other device is [`ManifestError::NotARegularFile`]. The
+/// question is asked twice. Of the path, before opening: opening a named pipe
+/// that no one is writing to would wait for ever. And of the open handle, so
+/// the answer that counts is about the thing that would be read, even if the
+/// path changed in between (the `open` module says how the open itself is
+/// kept from waiting then, and on which targets it cannot be).
 pub fn parse_path(path: &Path) -> Result<MosaicPackage, ManifestError> {
-    let file = fs::File::open(path).map_err(io_error)?;
-    if !file.metadata().map_err(io_error)?.is_file() {
-        return Err(ManifestError::NotARegularFile);
-    }
+    // `metadata` follows links, so a link is judged by what it leads to.
+    require_regular(&fs::metadata(path).map_err(io_error)?)?;
+    let file = open::open_with(path, open::OPEN_FLAGS).map_err(io_error)?;
+    require_regular(&file.metadata().map_err(io_error)?)?;
     parse(&read_bounded(file)?)
+}
+
+fn require_regular(metadata: &fs::Metadata) -> Result<(), ManifestError> {
+    if metadata.is_file() {
+        Ok(())
+    } else {
+        Err(ManifestError::NotARegularFile)
+    }
 }
 
 fn io_error(error: std::io::Error) -> ManifestError {
