@@ -208,5 +208,37 @@ class Workloads(unittest.TestCase):
         self.assertNotEqual((board.events, (0, 0)), oracle.expected("toggle"))
 
 
+def _load_disassemble():
+    spec = importlib.util.spec_from_file_location(
+        "disassemble", HERE / "disassemble.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Disassembly(unittest.TestCase):
+    """disassemble.py lists only `workload_bytecode`, with its imports."""
+
+    def test_each_workload_reduces_to_its_bytecode_function(self):
+        extract = _load_disassemble().bytecode_module
+        for path in sorted((HERE / "workloads").glob("*.py")):
+            if path.stem == "main_template":
+                continue
+            module = extract(path.read_text())
+            self.assertIn("def workload_bytecode", module, path.name)
+            self.assertNotIn("workload_native", module, path.name)
+            self.assertNotIn("workload_viper", module, path.name)
+            self.assertNotIn("micropython", module, path.name)
+            compile(module, path.name, "exec")
+
+    def test_a_missing_or_decorated_function_is_refused(self):
+        extract = _load_disassemble().bytecode_module
+        with self.assertRaises(SystemExit):
+            extract("import bvmbench\n")
+        with self.assertRaises(SystemExit):
+            extract("@micropython.native\ndef workload_bytecode():\n    pass\n")
+
+
 if __name__ == "__main__":
     unittest.main()

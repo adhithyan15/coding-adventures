@@ -47,9 +47,17 @@ mod board {
         UNO_R4_VM_MAX_STACK_VALUES as MAX_STACK,
     };
     #[cfg(feature = "live")]
-    /// Evaluated at build time; the per-boot nonce is set at init.
+    /// Evaluated at build time; the per-boot nonce is set at init. It offers
+    /// what `BenchHal` implements (GPIO, sleep, clock), not the board's whole
+    /// table: a board must advertise only what it can run, and the whole
+    /// table's CAPS_REPORT does not fit a 256-byte frame. The ESP32 and Pico
+    /// descriptors already list only these.
     pub const DESCRIPTOR: board_vm_device::DeviceDescriptor<'static> =
-        board_vm_uno_r4::uno_r4_device_descriptor(&board_vm_uno_r4::UNO_R4_WIFI, 0);
+        board_vm_uno_r4::uno_r4_device_descriptor_for_capabilities(
+            &board_vm_uno_r4::UNO_R4_WIFI,
+            0,
+            board_vm_ir::CapabilitySet::blink_mvp(),
+        );
 }
 
 #[cfg(feature = "board-pico")]
