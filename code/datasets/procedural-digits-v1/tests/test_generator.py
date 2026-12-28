@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 
 from image_codec_png import decode_png
+
 from procedural_digits_v1 import generate_records, regenerate_record
 
 

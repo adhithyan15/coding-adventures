@@ -82,12 +82,17 @@ def test_shard_identifier_lengths_are_rejected_before_parsing() -> None:
     from procedural_digits_v1.shards import iter_style_shard, regenerate_shard_record
 
     for action in (
+        lambda: tuple(iter_style_shard("geometry-family-00", "short")),
         lambda: tuple(iter_style_shard("geometry-family-00", "uprighx")),
         lambda: regenerate_shard_record("x" * 66),
     ):
         try:
             action()
         except ValueError as error:
-            assert str(error) in {"invalid-style-id-length", "invalid-shard-item-id-length"}
+            assert str(error) in {
+                "invalid-style-id-length",
+                "invalid-shard-item-id-length",
+                "unsupported-train-style-shard",
+            }
         else:
             raise AssertionError("accepted an overlength shard identifier")

@@ -84,6 +84,10 @@ def _record(family_id: str, label: int, variant: int) -> ShardRecord:
 
 def iter_style_shard(family_id: str, style_id: str):
     """Yield one 100-image label-major TRAIN shard without retaining the shard."""
+    if type(style_id) is not str:
+        raise TypeError("style_id must be a built-in string")
+    if len(style_id) != 7:
+        raise ValueError("invalid-style-id-length")
     if family_split(family_id) != "train" or style_id != _STYLE_ID:
         raise ValueError("unsupported-train-style-shard")
     family_centerlines(family_id, 0)
@@ -96,6 +100,8 @@ def regenerate_shard_record(item_id: str) -> ShardRecord:
     """Regenerate one shard row from its canonical ID with strict bounds."""
     if type(item_id) is not str:
         raise TypeError("item_id must be a built-in string")
+    if len(item_id) != 65:
+        raise ValueError("invalid-shard-item-id-length")
     parts = item_id.split("/")
     if len(parts) != 5 or parts[0] != "procedural-digits-v1" or parts[2] != _STYLE_ID:
         raise ValueError("invalid-shard-item-id")
