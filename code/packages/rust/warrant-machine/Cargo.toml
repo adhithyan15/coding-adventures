@@ -19,3 +19,6 @@ warrant-bitblast = { path = "../warrant-bitblast" }
 
 [dev-dependencies]
 cdcl-sat = { path = "../cdcl-sat" }
+# Slice 7: the lock-step run of the Ingot-4 Warrant ISA machine against the Rust ISA model.
+cpu-lockstep = { path = "../cpu-lockstep", default-features = false }
+ingot4-isa = { path = "../ingot4-isa" }

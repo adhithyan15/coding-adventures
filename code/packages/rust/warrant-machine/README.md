@@ -35,6 +35,22 @@ let report = discharge_document(&bytes, "acc_two_clock", &DischargeLimits::defau
 assert_eq!(report.rung, hw_proof::Rung::Checked);
 ```
 
+## The Ingot-4 claim (slice 7)
+
+`code/specs/hardware/ingot4-isa.warrant` states that a byte-serial micro-architecture refines
+the Ingot-4 ISA at `W = 12`. Its receipt sits beside it and BUILD re-derives it:
+
+```sh
+warrant-machine check ../../../specs/hardware/ingot4-isa.warrant
+```
+
+The rows are `checked`. That is a statement about two Warrant machines, not about a netlist,
+and both machines call the same helpers (`add5`, `reg_read`, ...), whose meaning is only
+`tested`, by the lock-step run against `ingot4_isa` in `tests/ingot4.rs`.
+
+Measured lowering depth (limit 64, the test fails above 48): each whole `step` is 32; the
+deepest next-state model is `acc` at 29. The full table is in VER04y 11.4.
+
 ## What a result says
 
 `checked` means every obligation is UNSAT with a certificate accepted by `drat-check`, under
