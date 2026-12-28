@@ -1422,37 +1422,40 @@ pub fn compile_iir_to_wasm(mut module: IIRModule) -> Result<Vec<u8>, LangAotErro
         .map_err(|e| LangAotError::WasmBackendError(format!("{e:?}")))
 }
 
-/// Does this module reach a core prelude function whose declared signature
-/// carries an `i64`?
+/// Does this module print or read a **number** through the core prelude?
 ///
 /// The I/O forms a frontend writes (`print_i64`, `input_i64`, …) are gone by
 /// the time a backend sees the module: [`prepare_module`] has turned each into
 /// a `call` of a `__prelude_*` function. What remains of "this module prints a
-/// 64-bit number" is that function's **signature**, so that is what we read.
-/// The bodies are no help: `write_i64` is built from width-agnostic `div` /
-/// `mul` / `sub` and small constants, and nothing in it says "64 bits".
+/// 64-bit number" is *which* prelude function it reaches.
 ///
-/// | evidence                                   | example                        |
-/// |--------------------------------------------|--------------------------------|
-/// | a prelude function in the module           | `__prelude_write_i64(v: i64)`  |
-/// | a `call` to one (judged by the shipped one) | `call __prelude_input_i64`    |
+/// | prelude function      | the `i64` in it is    | wide? |
+/// |-----------------------|-----------------------|-------|
+/// | `__prelude_write_i64` | the number printed    | yes   |
+/// | `__prelude_print_i64` | the number printed    | yes   |
+/// | `__prelude_input_i64` | the number read       | yes   |
+/// | `__prelude_input_more`| a flag, wide as before| yes   |
+/// | `__prelude_putchar`   | one byte              | no    |
+/// | the string helpers    | lengths and bytes     | no    |
+///
+/// The declared types cannot make this call: `putchar(i64)` takes a byte, and
+/// every program that prints a line reaches it. Counting it would leave COBOL's
+/// `DISPLAY` modules on the wide model, which the JVM backend cannot yet emit
+/// for an `and`/`or` of two comparisons. The bodies are no help either:
+/// `write_i64` is built from width-agnostic `div` / `mul` / `sub` and small
+/// constants, and nothing in it says "64 bits".
 ///
 /// Why it matters: narrowing turns `__prelude_write_i64(J)V` into `(I)V`, and
 /// `100000 * 100000` then prints `1410065408` with no error anywhere.
-///
-/// The rule is language-blind and keeps no list of names: the declared types
-/// decide, so a prelude function added later is covered without an edit here.
-fn reaches_wide_prelude(module: &IIRModule) -> bool {
-    use interpreter_ir::core_prelude::{function, PRELUDE_PREFIX};
-    let is_wide = |f: &interpreter_ir::IIRFunction| {
-        f.return_type == "i64" || f.params.iter().any(|(_, ty)| ty == "i64")
-    };
+fn reaches_number_prelude(module: &IIRModule) -> bool {
+    use interpreter_ir::core_prelude::{INPUT_I64, INPUT_MORE, PRINT_I64, WRITE_I64};
+    let carries_number = |name: &str| [WRITE_I64, PRINT_I64, INPUT_I64, INPUT_MORE].contains(&name);
     module.functions.iter().any(|func| {
-        (func.name.starts_with(PRELUDE_PREFIX) && is_wide(func))
+        carries_number(&func.name)
             || func.instructions.iter().any(|i| {
                 i.op == "call"
                     && matches!(i.srcs.first(),
-                        Some(interpreter_ir::Operand::Var(n)) if function(n).as_ref().is_some_and(is_wide))
+                        Some(interpreter_ir::Operand::Var(n)) if carries_number(n))
             })
     })
 }
@@ -1511,8 +1514,8 @@ fn concretize_scalar_any_for_jvm(module: &mut IIRModule) {
     // and an `f64` literal propagated straight into the op leaves none.
     //
     // No I/O builtin appears here (LANG108): `prepare_module` has already
-    // lowered them to calls of prelude functions, which are judged by their
-    // signatures instead (`reaches_wide_prelude` below).
+    // lowered them to calls of prelude functions, which are judged by name
+    // instead (`reaches_number_prelude` below).
     let is_wide_i64_op = |op: &str| {
         interpreter_ir::op_registry::lookup(op).is_some_and(|spec| {
             spec.kind == interpreter_ir::op_registry::OpKind::Op
@@ -1523,9 +1526,9 @@ fn concretize_scalar_any_for_jvm(module: &mut IIRModule) {
         .functions
         .iter()
         .any(|f| f.instructions.iter().any(|i| is_wide_i64_op(&i.op)));
-    // A module that does I/O through an i64 prelude function (printing or
-    // reading a number) computes values the host sees at 64 bits.
-    let module_has_wide_prelude = reaches_wide_prelude(module);
+    // A module that prints or reads a number computes values the host sees at
+    // 64 bits.
+    let module_does_number_io = reaches_number_prelude(module);
     // Narrowing an explicit i64 constant that does not fit in i32 is a semantic
     // change, even when the module does not use a wide host builtin. COBOL's
     // fixed-point lowering is the first frontend to make this observable: a
@@ -1576,12 +1579,12 @@ fn concretize_scalar_any_for_jvm(module: &mut IIRModule) {
         if module_uses_lisp {
             continue; // uniform-Object value model — JVM W3b+.
         }
-        // A module with a wide op, a wide prelude function, a wide constant or
+        // A module with a wide op, number I/O, a wide constant or
         // real values keeps the **wide** i64 value model, to preserve values and stay
         // call-signature-consistent across callers and callees. (Concretization
         // exists only because the in-repo `jvm-simulator` is a 32-bit machine.)
         if module_has_wide_i64_op
-            || module_has_wide_prelude
+            || module_does_number_io
             || module_has_wide_i64_constant
             || module_uses_real_values
         {
@@ -4049,7 +4052,7 @@ mod tests {
 
     /// A module that prints keeps the JVM's wide model. `prepare_module` has
     /// turned `print_i64` into a prelude call by then, so the evidence is the
-    /// prelude function's i64 signature; `100000 * 100000` has small operands
+    /// prelude function it calls; `100000 * 100000` has small operands
     /// and no wide constant, and used to be narrowed to `int` and print
     /// `1410065408`.
     #[test]
@@ -4073,9 +4076,63 @@ mod tests {
                 vec![Operand::Var("__prelude_input_i64".into())], "i64"),
             IIRInstr::new("ret", None, vec![Operand::Var("n".into())], "i64"),
         ]));
-        assert!(reaches_wide_prelude(&call_only));
+        assert!(reaches_number_prelude(&call_only));
         concretize_scalar_any_for_jvm(&mut call_only);
         assert_eq!(call_only.get_function("main").expect("main").return_type, "i64");
+    }
+
+    /// Printing text is not number I/O. `DISPLAY` reaches
+    /// `__prelude_putchar(i64)`, and counting that signature as wide evidence
+    /// kept these modules on `long`, where the backend emits `land` over two
+    /// `int` comparison results ("operand stack underflow"). The level-88
+    /// condition name is the `or`/`and` of comparisons that shows it.
+    #[test]
+    fn jvm_concretization_narrows_modules_that_only_print_text() {
+        let src = "000000 IDENTIFICATION DIVISION.\n\
+                   000000 PROGRAM-ID. P.\n\
+                   000000 DATA DIVISION.\n\
+                   000000 WORKING-STORAGE SECTION.\n\
+                   000000 01  N  PIC 99 VALUE 6.\n\
+                   000000 88  COND  VALUE 1 5 THRU 7 9.\n\
+                   000000 PROCEDURE DIVISION.\n\
+                   000000 MAIN.\n\
+                   000000     IF COND DISPLAY \"OK\" ELSE DISPLAY \"NO\".\n\
+                   000000     STOP RUN.";
+        let mut module = compile_source_to_iir(Language::Cobol60, src, "cobol_display")
+            .expect("COBOL must compile");
+        prepare_module(&mut module).expect("core I/O lowering");
+        assert!(module.get_function("__prelude_putchar").is_some(), "DISPLAY uses putchar");
+        assert!(!reaches_number_prelude(&module));
+        concretize_scalar_any_for_jvm(&mut module);
+        assert_eq!(module.get_function("main").expect("main").return_type, "i32");
+        compile_source_to_jvm(Language::Cobol60, src, "Main").expect("the class must emit");
+    }
+
+    /// Exactly the number-carrying prelude functions are wide evidence, by
+    /// definition or by call.
+    #[test]
+    fn number_prelude_evidence_covers_each_prelude_function() {
+        use interpreter_ir::core_prelude::*;
+        use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
+        for (name, wide) in [
+            (WRITE_I64, true),
+            (PRINT_I64, true),
+            (INPUT_I64, true),
+            (INPUT_MORE, true),
+            (PUTCHAR, false),
+            (PRINT_STR, false),
+            (NEXT_BYTE, false),
+            (INPUT_STR, false),
+        ] {
+            let mut defined = IIRModule::new("m", "test");
+            defined.add_or_replace(function(name).expect("shipped prelude function"));
+            assert_eq!(reaches_number_prelude(&defined), wide, "definition of {name}");
+
+            let mut called = IIRModule::new("m", "test");
+            let call = IIRInstr::new("call", None, vec![Operand::Var(name.into())], "void");
+            called.add_or_replace(IIRFunction::new("main", vec![], "void", vec![call]));
+            assert_eq!(reaches_number_prelude(&called), wide, "call of {name}");
+        }
     }
 
     /// LANG83: every registry op defined on i64 (PR1b's floor ops, PR4's
