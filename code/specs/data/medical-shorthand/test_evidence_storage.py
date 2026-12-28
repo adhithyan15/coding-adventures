@@ -135,6 +135,17 @@ class IntegrityTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     store.verify(source, 'showcase-v2')
 
+    def test_over_deep_json_is_a_bad_record(self):
+        # Far inside MAX_JSON, yet deeper than the parser's stack allows. Both the
+        # unclosed and the well-formed spellings must be ordinary rejections.
+        for data in (b'[' * 100000, b'[' * 100000 + b']' * 100000,
+                     b'{"a":' * 100000 + b'1' + b'}' * 100000):
+            with self.subTest(length=len(data)):
+                source = MemorySource()
+                source.files[store.INDEX] = data
+                with self.assertRaises(ValueError):
+                    store.verify(source, 'showcase-v2')
+
     def test_record_types_sizes_and_hash_format(self):
         for bad in ({}, {'bytes': True, 'sha256': '0' * 64},
                     {'bytes': -1, 'sha256': '0' * 64},

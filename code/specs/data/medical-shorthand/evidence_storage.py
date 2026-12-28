@@ -67,7 +67,13 @@ def _pairs(pairs):
 def _json(data: bytes):
     if len(data) > MAX_JSON:
         raise ValueError('JSON exceeds bound')
-    value = json.loads(data, object_pairs_hook=_pairs)
+    try:
+        value = json.loads(data, object_pairs_hook=_pairs)
+    except RecursionError as error:
+        # The byte bound does not bound nesting: a small run of '[' exhausts the
+        # parser's stack. That is bad file content like any other, so report it
+        # as ValueError, which callers already handle.
+        raise ValueError('JSON nested too deeply') from error
     if not isinstance(value, dict):
         # The wrong type here is in the file's content, not in an argument a
         # programmer passed, so it is reported like every other bad record:
