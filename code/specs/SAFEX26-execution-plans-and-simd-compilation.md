@@ -238,7 +238,9 @@ portable literal helper for queries that cannot return it. Keep a nongeneric
 shared scan/reference body and make the private report choice once on entry to
 the bulk helper; statically specialize that helper's loop. Conservative
 Reference entry bookkeeping remains enabled, including on unreported queries.
-The choice is not a public configuration or provider interface. Reported calls,
+Use a private `LiteralReporting::{Record, Omit}` choice, distinct from the
+existing Boolean first-match/capture control, so positional argument swaps are
+type errors. It is not a public configuration or provider interface. Reported calls,
 trace diagnostics, iteration and other existing scan routes retain collection.
 Only `is_match_with_usage`, `is_match_within` and `find_admitted` request omitted
 literal-helper reports; ordinary result-only and generation calls inherit them.
