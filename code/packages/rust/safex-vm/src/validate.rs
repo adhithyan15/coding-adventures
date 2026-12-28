@@ -327,6 +327,8 @@ enum ViewPricing {
     Sound,
     #[cfg(test)]
     Omit,
+    #[cfg(test)]
+    ForgetOpaqueTerminal,
 }
 
 fn validate_under(
@@ -760,11 +762,11 @@ fn validate_under(
     }
 
     // Original validation and byte admission are complete. The temporary work
-    // vector is no longer needed for its old purpose; reuse it for copied view
-    // work instead of retaining a new recognition cache.
+    // and depth vectors have finished their old purposes: reuse them for copied
+    // view work and exact Seq-only probe depths, without a recognition cache.
     let literal_view = if has_singleton_arm {
         price_literal_views(
-            pattern, limits, &depth, &mut work, steps, trie_steps, requested, pricing,
+            pattern, limits, &mut depth, &mut work, steps, trie_steps, requested, pricing,
         )?
     } else {
         LiteralView::Direct
@@ -785,12 +787,13 @@ fn validate_under(
 
 /// Reserve all new walks before following a wrapper. A=4N covers two passes
 /// over nodes/tree edges; R covers one sizing and one estimator walk; E covers
-/// the emitted copies. Original direct prices were already admitted above.
+/// the emitted copies. Probe depth includes the terminal Literal or opaque
+/// node, but never follows below it. Original prices/depth were admitted above.
 #[allow(clippy::too_many_arguments)]
 fn price_literal_views(
     pattern: &Pattern,
     limits: &Limits,
-    depth: &[usize],
+    probe_depth: &mut [usize],
     extra: &mut [u64],
     base: u64,
     old_tries: u64,
@@ -816,20 +819,21 @@ fn price_literal_views(
     let admin = admitted(nodes.checked_mul(4).and_then(|n| base.checked_add(n)))?;
     let mut walks = 0_u64;
     for (index, node) in pattern.nodes.iter().enumerate() {
-        let (below, local) = match &node.kind {
+        let (below, local, probe) = match &node.kind {
             NodeKind::Choice(arms) => {
                 // One visit per Choice edge, not separate r/E walks: A pays
                 // for exactly two administrative node/edge passes overall.
-                arms.iter().try_fold((0_u64, 0_u64), |(below, local), arm| {
+                let (below, local) = arms.iter().try_fold((0_u64, 0_u64), |(below, local), arm| {
                     let below = below.checked_add(extra[arm.0]).ok_or_else(fail)?;
                     let local = if matches!(&pattern.nodes[arm.0].kind, NodeKind::Seq(c) if c.len() == 1) {
-                        local.checked_add(u64::try_from(depth[arm.0]).map_err(|_| fail())?)
+                        local.checked_add(u64::try_from(probe_depth[arm.0]).map_err(|_| fail())?)
                             .ok_or_else(fail)?
                     } else {
                         local
                     };
                     Ok::<_, CompileError>((below, local))
-                })?
+                })?;
+                (below, local, 1)
             }
             NodeKind::Repeat {
                 child, min, max, ..
@@ -838,28 +842,49 @@ fn price_literal_views(
                     Some(max) => u64::from(*max),
                     None => u64::from(*min).checked_add(1).ok_or_else(fail)?,
                 };
-                (extra[child.0].checked_mul(copies).ok_or_else(fail)?, 0)
+                (extra[child.0].checked_mul(copies).ok_or_else(fail)?, 0, 1)
             }
             NodeKind::Capture { child, .. } | NodeKind::Context { child, .. } => {
-                (extra[child.0], 0)
+                (extra[child.0], 0, 1)
             }
-            NodeKind::Seq(children) => (
-                children
-                    .iter()
-                    .try_fold(0_u64, |sum, child| sum.checked_add(extra[child.0]))
-                    .ok_or_else(fail)?,
-                0,
-            ),
+            NodeKind::Seq(children) => match children.as_slice() {
+                // Read E and probe depth at the same child-edge visit. The
+                // original depth check has finished: this exhausted buffer
+                // now counts only Seq wrappers plus their terminal node.
+                [child] => (
+                    extra[child.0],
+                    0,
+                    probe_depth[child.0].checked_add(1).ok_or_else(fail)?,
+                ),
+                _ => (
+                    children
+                        .iter()
+                        .try_fold(0_u64, |sum, child| sum.checked_add(extra[child.0]))
+                        .ok_or_else(fail)?,
+                    0,
+                    1,
+                ),
+            },
             NodeKind::Literal { .. }
             | NodeKind::Set { .. }
             | NodeKind::Position(_)
             | NodeKind::ScanUpTo { .. }
             | NodeKind::SameText { .. }
             | NodeKind::Nested { .. }
-            | NodeKind::NotInM1(_) => (0, 0),
+            | NodeKind::NotInM1(_) => (0, 0, 1),
         };
         walks = walks.checked_add(local).ok_or_else(fail)?;
         extra[index] = below.checked_add(local).ok_or_else(fail)?;
+        #[cfg(test)]
+        let probe = if _pricing == ViewPricing::ForgetOpaqueTerminal
+            && !matches!(&node.kind, NodeKind::Literal { .. })
+            && !matches!(&node.kind, NodeKind::Seq(children) if children.len() == 1)
+        {
+            0
+        } else {
+            probe
+        };
+        probe_depth[index] = probe;
     }
     let prepaid = admitted(
         walks
@@ -885,6 +910,39 @@ fn price_literal_views(
 mod tests {
     use super::*;
     use crate::ir::{Extent, Ir};
+
+    #[test]
+    fn singleton_probe_omitting_opaque_terminal_visits_admits_an_underpriced_probe() {
+        let mut ir = Ir::new();
+        let a = ir.literal("a");
+        let opaque = ir.repeat(a, 1, Some(1));
+        let left = ir.seq(&[opaque]);
+        let z = ir.literal("z");
+        let right = ir.seq(&[z]);
+        let root = ir.choice(&[left, right]);
+        let pattern = ir.finish(root, Extent::AtStart);
+        // N=6, original W=9, R=E=4, no trie construction: 9+24+12=45.
+        let limits = Limits {
+            max_compile_steps: 44,
+            ..Limits::default()
+        };
+        assert_eq!(
+            validate(&pattern, &limits).unwrap_err().id,
+            DiagnosticId::CompileLimit
+        );
+        // An owned broken price omits the opaque Repeat endpoint. It pays
+        // R=E=3 instead, admits at 44 and still emits the original program.
+        let broken = validate_under(
+            &pattern,
+            &limits,
+            LiteralView::SingletonSeq,
+            ViewPricing::ForgetOpaqueTerminal,
+        )
+        .unwrap();
+        let (program, _) =
+            crate::lower::lower(&pattern, &broken, crate::trie::Sharing::Trie).unwrap();
+        program.validate(&limits).unwrap();
+    }
 
     #[test]
     fn omitted_singleton_view_work_admits_the_owned_underpriced_program() {
@@ -935,7 +993,7 @@ mod tests {
         let inner = ir.repeat(choice, 0, Some(u32::MAX));
         let root = ir.repeat(inner, 0, Some(u32::MAX));
         let pattern = ir.finish(root, Extent::Search);
-        let depths = [1, 2, 1, 2, 3, 4, 5];
+        let mut depths = [1, 2, 1, 2, 3, 4, 5];
         let mut extra = [0; 7];
         let limits = Limits {
             max_compile_steps: u64::MAX,
@@ -945,7 +1003,7 @@ mod tests {
             price_literal_views(
                 &pattern,
                 &limits,
-                &depths,
+                &mut depths,
                 &mut extra,
                 0,
                 0,
