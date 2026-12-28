@@ -131,7 +131,25 @@ naming it.
 ## Configurations and manifests
 
 One strict reader (`strict.go`) reads them all: keys are exact, a repeated key
-or a known key in another case is refused. A `tsconfig` may hold only the keys
+or a known key in another case is refused.
+
+A manifest may have only these fields (`manifestKeys`): the descriptive ones,
+`scripts`, `bin`, `files`, `exports`, `imports`, and `dependencies`,
+`devDependencies`, `optionalDependencies`, `peerDependencies` and `overrides`.
+Any other, `acceptDependencies`, `workspaces`, `bundleDependencies` and
+`peerDependenciesMeta` among them, is refused. Every dependency name and
+override key is a lower-case ASCII package name, since the package manager
+folds case. `dependencies` and `devDependencies` may not take one name from two
+places, and no other field may give a `file:` dependency a different spec.
+
+Every other spec, in all four fields and in `overrides`, is a version or a range
+of versions (`versionRange`). URLs, git addresses, `npm:` aliases,
+`workspace:`, `link:`, local paths and archives, dist-tags and the empty spec
+are refused: `npm ci` follows such a spec instead of the lockfile when the
+version it finds matches. The lockfile's own entries are held to the same rule,
+since it follows their specs too.
+
+A `tsconfig` may hold only the keys
 `$schema`, `extends`, `files`, `include`, `exclude`, `references` and
 `compilerOptions` (the three lists empty), and is `strict` itself or by what it
 extends. The compiler options taken:
@@ -158,7 +176,16 @@ package may have no `.npmrc` or `npm-shrinkwrap.json`. The lockfile is version
 3, every package in it has one `sha512-` integrity and the registry's own
 address for its name and version
 (`https://registry.npmjs.org/<name>/-/<base>-<version>.tgz`; aliases are
-refused), and a link goes only to a declared sibling.
+refused).
+
+The lockfile is what the install does, so it is checked for the outcome, not
+only the manifest. Each `file:` dependency of the manifest beside it is
+`node_modules/<name>`, exactly `{"resolved": "<its directory>", "link": true}`.
+Any other entry installed under that name, at any depth and in any letter case,
+is refused, and so is any other link. A sibling's lockfile is held to its own
+`file:` dependencies and may not give the built package's names to anything
+else. A sibling's own entry (`../<dir>`) may hold no address, other name or
+link, and no installed name part ends in `.` or `~`.
 
 ## Never-pass
 
@@ -196,3 +223,29 @@ rule runs it yet: the test library's preload is not on the main branch.
 `Reader`, `Lister` and `TestRunResult` are hand-written mirrors of the planned
 VER38 Warrant host contracts `host-text-read`, `host-entry-list` and the result
 of `host-test-run`, to be replaced by generated interfaces.
+
+## Several test actions, and Warrant names
+
+A package may split its tests over several `ts-node-test` actions (unit,
+property, fuzz, bounds). Each is judged on its own coverage. A `*.test.ts` file
+on disk that no action runs is still `test-file-undeclared`.
+
+An action that declares a `.warrant` file is held to it (`warrant-names`):
+`unit` has one test `warrant example <name>` per `example` block, `property`
+one `warrant claim <name>` per `claim`, and no others, except a test whose
+declared name the owner file retires (`Action.RetiredTests`), so that a block is
+removed first and its test second (KILN22 section 5.1).
+
+It fails closed. A block opening must be indented, `example name:` or
+`claim name:`, with nothing but a `--` comment after the colon; any other line that starts with
+either word, in any case, fails, as does a block or test name used twice.
+Before any `--`, a line that is not a comment may hold only printable ASCII,
+spaces and tabs, so a header cannot be disguised. A file reports at most 50
+failures and then how many more. Only an action that
+declares the file may have a `warrant ...` test, and once the package has one,
+`unit` and `property` must declare it. The check compares
+names only; it cannot tell whether a test's body says what its block says.
+
+`CoversContract` answers the pilot gate's narrower question for one copy of a
+contract: does every block have its declared test? The gate asks it of base's
+copy and of the head's (KILN22 section 5.1).
