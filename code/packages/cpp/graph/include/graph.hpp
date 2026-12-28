@@ -26,6 +26,7 @@
 #define GRAPH_HPP
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <deque>
@@ -825,6 +826,13 @@ inline std::vector<std::string> dijkstra_shortest_path(const Graph& graph,
 inline std::vector<std::string> shortest_path(const Graph& graph,
                                               const std::string& start,
                                               const std::string& end) {
+    const std::vector<WeightedEdge> stored_edges = graph.edges();
+    for (const WeightedEdge& edge : stored_edges) {
+        if (!std::isfinite(edge.weight) || edge.weight < 0.0) {
+            throw Error(ErrorKind::InvalidWeight,
+                        "shortest_path requires finite, non-negative edge weights");
+        }
+    }
     if (!graph.has_node(start) || !graph.has_node(end)) {
         return {};
     }
@@ -832,7 +840,7 @@ inline std::vector<std::string> shortest_path(const Graph& graph,
         return {start};
     }
     bool all_unit = true;
-    for (const auto& edge : graph.edges()) {
+    for (const auto& edge : stored_edges) {
         if (edge.weight != 1.0) {
             all_unit = false;
             break;

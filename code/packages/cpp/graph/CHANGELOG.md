@@ -6,6 +6,9 @@ All notable changes to this package will be documented in this file.
 
 ### Added
 
+- Make C++ `shortest_path` reject negative and non-finite stored edge weights
+  graph-wide before endpoint checks, matching the Rust profile.
+
 - Add deterministic iterative `eulerian_trail(const Graph&)`, with edge-ID
   Hierholzer traversal, loop and isolate semantics, and an optional node route.
   Verify existence against bounded edge-sequence and degree/connectivity oracles.

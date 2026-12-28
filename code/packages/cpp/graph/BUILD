@@ -9,12 +9,16 @@ sh tools/run_two_edge_connected_components.sh
 sh tools/run_biconnected_components.sh
 sh tools/run_edge_connectivity.sh
 sh tools/run_vertex_connectivity.sh
+sh tools/run_shortest_path_weight.sh
+sh tools/public_shortest_path_weight_consumer.sh
+sh tools/negative_shortest_path_weight_control.sh
 sh tools/public_edge_connectivity_consumer.sh
 sh tools/public_vertex_connectivity_consumer.sh
 sh tools/fuzz_edge_connectivity_gcc.sh
 sh tools/fuzz_vertex_connectivity_gcc.sh
 sh tools/negative_edge_connectivity_controls.sh
 sh tools/negative_vertex_connectivity_controls.sh
+sh tools/fuzz_shortest_path_weight_gcc.sh
 sh tools/public_biconnected_consumer.sh
 sh tools/fuzz_biconnected_gcc.sh
 sh tools/negative_biconnected_controls.sh

@@ -139,6 +139,12 @@ network and runs deterministic Edmonds–Karp max-flow with unit capacities on
 internal vertex arcs. The worst-case time is O(V³(V+E)²) across endpoint pairs;
 network and adjacency storage is O(V²+E).
 
+`shortest_path(gr, start, end)` validates every stored edge before checking
+whether either endpoint is missing or both endpoints are equal. Any negative or
+non-finite edge anywhere in the graph throws `ErrorKind::InvalidWeight`; valid
+graphs retain the vector result, including an empty vector for no route. This
+precondition does not treat finite path-sum overflow as an invalid edge.
+
 `eulerian_trail(gr)` returns a deterministic node sequence that consumes every
 undirected edge exactly once, or `std::nullopt` if no trail exists. An edge-free
 graph returns an engaged empty sequence, including when it has isolated nodes.
