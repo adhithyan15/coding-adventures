@@ -105,7 +105,8 @@ use crate::error::{echo, Code, Counterexample, Failure};
 use crate::eval::{broadcast, io_lanes, one_bit_lanes, port_map};
 use crate::induct::{cone_inputs_within, eval_pred, instantiate_both, io_over, Point, Template};
 use crate::labels::{
-    CollapseReason, LABEL_INIT_SYSTEM, LABEL_REFINE_NO_OBS, LABEL_REFINE_OBS, LABEL_REFINE_SYSTEM,
+    label_warrant, CollapseReason, LABEL_INDUCTION_SYSTEM, LABEL_INIT_SYSTEM, LABEL_REFINE_NO_OBS,
+    LABEL_REFINE_OBS, LABEL_REFINE_SYSTEM,
     LABEL_REFINE_WRAPPED, LABEL_SAT_DRAT,
 };
 use crate::limits::Limits;
@@ -120,6 +121,7 @@ use crate::solve::{
     judge, model_satisfies, propagation_refutes, solve_cnf, Evidence, Judged, Verdict,
 };
 use crate::system::{
+    SystemDescription,
     ClockRun, Control, ControlScope, CutShape, Form, NetlistSystem, SystemIdentity, Transition,
     TransitionSystem,
 };
@@ -351,12 +353,6 @@ pub(crate) fn plan(
         return Err(hw(
             Code::Hw10,
             "the system has no reset pin: its claim states no Rst (its starting point is the system's own init, VER04y 6.1)",
-        ));
-    }
-    if !requires_reset && !rf.invs.is_empty() {
-        return Err(hw(
-            Code::Hw10,
-            "an Inv conjunct is assumed at the start of the claim and needs rows that establish it (inv/base, inv/step); this driver does not generate them for a system with no reset pin, so the claim states none (VER04y 7.1)",
         ));
     }
     if !requires_reset && rf.env.is_some() {
@@ -899,6 +895,10 @@ pub(crate) enum Conj {
 }
 
 fn conj_list(form: Form, plan: &Plan, nb: usize, ni: usize) -> Vec<Conj> {
+    // The invariant's own two rows compare its conjuncts and nothing else.
+    if matches!(form, Form::InvBase | Form::InvStep) {
+        return (0..ni).map(Conj::Inv).collect();
+    }
     let mut v = Vec::new();
     if form == Form::Refine {
         v.push(Conj::Done);
@@ -926,6 +926,8 @@ fn conj_list(form: Form, plan: &Plan, nb: usize, ni: usize) -> Vec<Conj> {
                 v.push(Conj::SpecInv);
             }
         }
+        // Returned above.
+        Form::InvBase | Form::InvStep => {}
     }
     v
 }
@@ -947,6 +949,13 @@ fn conj_name_raw(rf: &Refinement<'_>, plan: &Plan, form: Form, c: Conj) -> Strin
             Conj::Init => "init: A.init holds at every initial state".to_string(),
             Conj::SpecInv => "init: A.inv holds at every initial state".to_string(),
             _ => "init: a conjunct".to_string(),
+        };
+    }
+    if let (Form::InvBase | Form::InvStep, Conj::Inv(j)) = (form, c) {
+        return if form == Form::InvBase {
+            format!("inv/base: Inv conjunct {j} holds at every initial state")
+        } else {
+            format!("inv/step: Inv conjunct {j} is kept by one clock")
         };
     }
     match c {
@@ -1500,7 +1509,7 @@ impl Rb {
         };
         // The system's own `I.init(s)`, for the `init` row (a predicate over the state
         // variables: `Transition` checked its cone).
-        let sys_init_e: Option<Edge> = if form == Form::Init {
+        let sys_init_e: Option<Edge> = if matches!(form, Form::Init | Form::InvBase) {
             Some(cut.init_edge().ok_or_else(|| {
                 hw(
                     Code::Hw10,
@@ -1777,7 +1786,10 @@ impl Rb {
                 .flat_map(|k| k.iter().map(|v| v.bits.clone()))
                 .collect()
         };
-        let sys_init_h = sys_init_e.map(|e| cone_digest(sym.aig(), e));
+        // (`iinit` is a part of the `init` row only.)
+        let sys_init_h = sys_init_e
+            .filter(|_| form == Form::Init)
+            .map(|e| cone_digest(sym.aig(), e));
         let digests = RDigests {
             boundary: bnd_s.iter().map(|&e| cone_digest(sym.aig(), e)).collect(),
             inv: inv_s.iter().map(|&e| cone_digest(sym.aig(), e)).collect(),
@@ -1917,6 +1929,39 @@ impl Rb {
                 .iter()
                 .enumerate()
                 .map(|(i, &c)| state_conj_bad(&mut sym, &frame, 0, c, mode.flips(i)))
+                .collect();
+            one(&or_all(&mut sym, &all), "Bad")?
+        } else if matches!(form, Form::InvBase | Form::InvStep) {
+            // VER04y 6.1 (1). Base: for all s with I.init(s), Inv(s). Step: for all s, i with
+            // Inv(s), Inv(step(s, i)). Neither reads `Boundary`: `Inv` holds at every clock.
+            let at = if form == Form::InvBase {
+                let sys_init = sys_init_e.ok_or_else(|| {
+                    Failure::Internal("the inv/base row has no initial-state predicate".to_string())
+                })?;
+                constraints.push(sys_init);
+                witnesses.push((Role::InitSat, vec![sys_init]));
+                0
+            } else {
+                constraints.extend(&inv_s);
+                witnesses.push((Role::InvSat, inv_s.clone()));
+                1
+            };
+            let frame = Frame {
+                k: 1,
+                bnd: Vec::new(),
+                inv: inv_at.iter().map(|r| bits1(r)).collect(),
+                done: Vec::new(),
+                abs: Vec::new(),
+                step: Vec::new(),
+                obs: Vec::new(),
+                out: Vec::new(),
+                init: None,
+                spec_inv: None,
+            };
+            let all: Vec<BitVec> = conjs
+                .iter()
+                .enumerate()
+                .map(|(i, &c)| state_conj_bad(&mut sym, &frame, at, c, mode.flips(i)))
                 .collect();
             one(&or_all(&mut sym, &all), "Bad")?
         } else {
@@ -2065,7 +2110,8 @@ impl Conc {
                     & self.rst.iter().all(|&r| r == rst_wanted)
                     & (!refine | (self.bnd0 & self.inv0))
             }
-            Form::Init => self.init_ok,
+            Form::Init | Form::InvBase => self.init_ok,
+            Form::InvStep => self.inv0,
         }
     }
 }
@@ -2130,7 +2176,7 @@ pub(crate) fn conc_eval(
     // (A point is made by `Rb::decode` for this very obligation: its shape is the obligation's.
     // The replay refuses a state of the wrong length, and the `clocks` it replays are those
     // of the point. The `init` row runs no clock.)
-    let (states, outs) = if form == Form::Init {
+    let (states, outs) = if matches!(form, Form::Init | Form::InvBase) {
         (Vec::new(), Vec::new())
     } else {
         run_system(sys, &pt.s, &pt.is)?
@@ -2340,6 +2386,36 @@ pub(crate) fn conc_eval(
             fl.push(lane0(&dom, v, "a conjunct")?);
         }
         init_ok = init_holds(sys, &pt.s)?;
+        (real, flipped, cases, ceq) = (r, fl, Vec::new(), Vec::new());
+    } else if matches!(form, Form::InvBase | Form::InvStep) {
+        let mut inv = vec![lanes_of(&inv0v)];
+        for st in states.iter().take(1) {
+            inv.push(lanes_of(&conj_at(&rf.invs, st, "Inv")?));
+        }
+        let at = inv.len() - 1;
+        let frame = Frame {
+            k: 1,
+            bnd: Vec::new(),
+            inv,
+            done: Vec::new(),
+            abs: Vec::new(),
+            step: Vec::new(),
+            obs: Vec::new(),
+            out: Vec::new(),
+            init: None,
+            spec_inv: None,
+        };
+        let mut r = Vec::new();
+        let mut fl = Vec::new();
+        for &c in &conjs {
+            let v = state_conj_bad(&mut dom, &frame, at, c, false);
+            r.push(lane0(&dom, v, "a conjunct")?);
+            let v = state_conj_bad(&mut dom, &frame, at, c, true);
+            fl.push(lane0(&dom, v, "a conjunct")?);
+        }
+        if form == Form::InvBase {
+            init_ok = init_holds(sys, &pt.s)?;
+        }
         (real, flipped, cases, ceq) = (r, fl, Vec::new(), Vec::new());
     } else {
         let d_state = &states[0];
@@ -2566,7 +2642,7 @@ fn attempt(
     // `Boundary`, `Inv`), the same on both, so they must hold and nothing may be violated.
     let real = conc_eval(ctx.rf, ctx.plan, ctx.form, ctx.sys, &pt)?;
     let violated = real.real.iter().any(|&b| b);
-    let original_fails = if ctx.form == Form::Init {
+    let original_fails = if matches!(ctx.form, Form::Init | Form::InvBase) {
         real.holds(ctx.form) && violated
     } else {
         !real.holds(ctx.form) || violated
@@ -2758,6 +2834,7 @@ fn iface(
     d: &RDigests,
     refine: bool,
     sys_init: Option<&str>,
+    (system, description): (bool, Option<&SystemDescription>),
 ) -> String {
     let mut parts = vec![format!("K={}", if refine { plan.k } else { 1 })];
     parts.push(format!("boundary={}", set_digest(&d.boundary)));
@@ -2776,7 +2853,12 @@ fn iface(
             .collect::<Vec<_>>()
             .join("+")
     ));
-    parts.push(format!("inv={}", set_digest(&d.inv)));
+    // A system with no reset pin may have no invariant, and says so (VER04y 6.1).
+    parts.push(if system && d.inv.is_empty() {
+        "inv=none".to_string()
+    } else {
+        format!("inv={}", set_digest(&d.inv))
+    });
     parts.push(format!("abs={}", d.abs));
     parts.push(format!("rst={}", d.rst));
     parts.extend(d.env.iter().map(|e| format!("env={e}")));
@@ -2811,6 +2893,16 @@ fn iface(
             "mem={}",
             plan.obs.iter().filter(|p| p.memory).count()
         ));
+    }
+    if let Some(s) = description {
+        parts.push(format!("impl={}", s.impl_machine));
+        parts.push(format!("spec={}", s.spec_machine));
+        parts.push(format!("layout={}", s.layout));
+        parts.push(if s.shared.is_empty() {
+            "shared=none".to_string()
+        } else {
+            format!("shared={}", s.shared.join("+"))
+        });
     }
     parts.join(",")
 }
@@ -2942,13 +3034,16 @@ fn prove_form(
     let out = run_obligation(&ctx, row_id)?;
     let map: &AbsMap = rf.abs.as_ref().ok_or_else(|| hw(Code::Hw10, "no abs"))?;
     let memory = plan.obs.iter().any(|p| p.memory);
+    let induction = matches!(form, Form::InvBase | Form::InvStep);
+    let description = sys.description();
     let label = if !rules.requires_reset {
         // A system that is not a netlist says so: the netlist labels would claim a netlist
-        // (VER18 8.6; slice 6b adds the labels of VER04y 7.5 for a Warrant machine).
-        if form == Form::Init {
-            LABEL_INIT_SYSTEM.to_string()
-        } else {
-            LABEL_REFINE_SYSTEM.to_string()
+        // (VER18 8.6; VER04y 7.5 for a document of machines).
+        match (form, &description) {
+            (Form::Init, _) => LABEL_INIT_SYSTEM.to_string(),
+            (Form::InvBase | Form::InvStep, _) => LABEL_INDUCTION_SYSTEM.to_string(),
+            (_, Some(d)) => label_warrant(!plan.obs.is_empty(), &d.shared),
+            (_, None) => LABEL_REFINE_SYSTEM.to_string(),
         }
     } else if refine {
         if memory && rf.wrapped {
@@ -2969,8 +3064,16 @@ fn prove_form(
         netlist: identity.netlist.clone(),
         module: identity.module.clone(),
         module_sha: identity.module_sha.clone(),
-        method: Method::SatDrat,
-        k: refine.then_some(plan.k as u32),
+        method: if induction {
+            Method::Induction
+        } else {
+            Method::SatDrat
+        },
+        k: if induction {
+            Some(1)
+        } else {
+            refine.then_some(plan.k as u32)
+        },
         domain: "-".to_string(),
         cases: None,
         ands: Some(out.ands),
@@ -2985,6 +3088,7 @@ fn prove_form(
             &ctx.reference,
             refine,
             sys_init.as_deref(),
+            (!rules.requires_reset, description.as_ref()),
         )),
         inv: claim.inv_id.clone(),
         reset: claim.reset.clone(),
@@ -3002,6 +3106,8 @@ fn prove_form(
             Form::Refine => RowKind::Refine,
             Form::ResetSecondForm => RowKind::ResetSecondForm,
             Form::Init => RowKind::Init,
+            Form::InvBase => RowKind::InvariantBase,
+            Form::InvStep => RowKind::InvariantStep,
         }),
         bounded: None,
         cites,
@@ -3071,52 +3177,122 @@ pub(crate) fn prove_over(
             calibration: None,
         });
     }
-    // A system with no reset pin: `init`, then `refine` citing it.
+    // A system with no reset pin: `inv/base` and `inv/step` (when the claim has an `Inv`),
+    // then `init`, then `refine` citing them.
     let init_id = format!("{}/init", claim.id);
     let refine_id = format!("{}/refine", claim.id);
-    id_token("a claim id", &init_id)?;
-    id_token("a claim id", &refine_id)?;
+    let base_id = format!("{}/inv/base", claim.id);
+    let step_id = format!("{}/inv/step", claim.id);
+    let inductive = !rf.invs.is_empty();
+    for id in [&init_id, &refine_id, &base_id, &step_id] {
+        id_token("a claim id", id)?;
+    }
     // A bad identity fails here, not when the first row is printed.
     id_token("a module name", &identity.module)?;
     crate::receipt::system_id("a netlist digest", &identity.netlist)?;
     crate::receipt::system_id("a module digest", &identity.module_sha)?;
-    let init = prove_form(
-        claim,
-        rf,
-        sys,
-        Form::Init,
-        &init_id,
-        (&identity, Vec::new()),
-        limits,
-    )?;
+    if let Some(d) = sys.description() {
+        description_grammar(&d)?;
+    }
+    // VER04y 7.4: vacuity is asked BEFORE any obligation is solved, so a claim with a dead
+    // premise says so and never reports a refutation that the same defect caused.
+    for form in [Form::Init, Form::Refine] {
+        check_vacuity(rf, sys, form, limits)?;
+    }
+    let mut proved: Vec<(String, Proved)> = Vec::new();
+    let mut cites = Vec::new();
+    let mut forms = Vec::new();
+    if inductive {
+        forms.push((Form::InvBase, base_id.clone()));
+        forms.push((Form::InvStep, step_id.clone()));
+    }
+    forms.push((Form::Init, init_id.clone()));
+    for (form, id) in forms {
+        let p = prove_form(claim, rf, sys, form, &id, (&identity, Vec::new()), limits)?;
+        proved.push((id, p));
+    }
+    cites.push(init_id);
+    if inductive {
+        cites.extend([base_id, step_id]);
+    }
     let step = prove_form(
         claim,
         rf,
         sys,
         Form::Refine,
         &refine_id,
-        (&identity, vec![init_id.clone()]),
+        (&identity, cites),
         limits,
     )?;
-    let evidence_of = |id: &str, p: &Proved| RowEvidence {
-        id: id.to_string(),
-        evidence: p.out.evidence.clone(),
-        control: p.out.control.clone(),
-        survivors: p.out.survivors.clone(),
-    };
-    let rows_ev = vec![evidence_of(&init_id, &init), evidence_of(&refine_id, &step)];
+    proved.push((refine_id, step));
+    let rows_ev: Vec<RowEvidence> = proved
+        .iter()
+        .map(|(id, p)| RowEvidence {
+            id: id.clone(),
+            evidence: p.out.evidence.clone(),
+            control: p.out.control.clone(),
+            survivors: p.out.survivors.clone(),
+        })
+        .collect();
+    // As for an invariant claim: the first row's evidence, the rest in `rows`.
+    let first = rows_ev
+        .first()
+        .cloned()
+        .ok_or_else(|| Failure::Internal("a claim with no row".to_string()))?;
     Ok(Report {
-        rows: vec![init.row, step.row],
+        rows: proved.into_iter().map(|(_, p)| p.row).collect(),
         uncommitted: Uncommitted {
-            // As for an invariant claim: the first row's, the rest in `rows`.
-            evidence: init.out.evidence,
-            control: init.out.control,
-            survivors: init.out.survivors,
+            evidence: first.evidence,
+            control: first.control,
+            survivors: first.survivors,
             notes,
             rows: rows_ev,
         },
         calibration: None,
     })
+}
+
+/// The names a system puts in its rows are tokens: they cannot forge a part of the `iface`.
+fn description_grammar(d: &SystemDescription) -> Result<(), Failure> {
+    for name in [&d.impl_machine, &d.spec_machine].into_iter().chain(&d.shared) {
+        id_token("a machine or model name", name)?;
+        if name.contains(['.', '/', '-']) {
+            return Err(hw(Code::Hw10, "a machine or model name is not an identifier"));
+        }
+    }
+    let hex = d.layout.len() == 64
+        && d.layout
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    if !hex || !d.shared.windows(2).all(|w| w[0] < w[1]) {
+        return Err(hw(
+            Code::Hw10,
+            "a system's layout digest is 64 hex digits and its shared models are sorted",
+        ));
+    }
+    Ok(())
+}
+
+/// The non-vacuity witnesses of the obligation of `form`, on their own.
+fn check_vacuity(
+    rf: &Refinement<'_>,
+    sys: &dyn TransitionSystem,
+    form: Form,
+    limits: &Limits,
+) -> Result<(), Failure> {
+    let cut = sys.transition();
+    let plan = plan(rf, cut, false, limits, form)?;
+    let rb = Rb::build(rf, &plan, form, cut, RMode::Real, limits)?;
+    let ctx = Ctx {
+        rf,
+        plan: &plan,
+        form,
+        sys,
+        limits,
+        reference: rb.digests.clone(),
+        conjs: conj_list(form, &plan, rf.boundary.len(), rf.invs.len()),
+    };
+    nonvacuity(&ctx, &rb)
 }
 
 // Silence an unused import on the `Constraint` alias used only by the doc.

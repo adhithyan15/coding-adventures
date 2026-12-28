@@ -134,7 +134,8 @@ pub use receipt::{
 };
 pub use refine::{AbsMap, FieldDef, Machine, Refinement};
 pub use system::{
-    ClockRun, Control, ControlScope, Form, NetlistSystem, Replay, SystemIdentity, SystemRules,
+    ClockRun, Control, ControlScope, Form, NetlistSystem, Replay, SystemDescription, SystemIdentity,
+    SystemRules,
     Transition, TransitionParts, TransitionSystem,
 };
 pub use vacuity::{invariant_vacuity, lockstep, start_set, InvariantVacuity, LockstepResult};

@@ -45,10 +45,11 @@
 //! |---|---|---|
 //! | `Rst` | required | refused (no reset pin) |
 //! | second-form `reset` claim, cited by `refine` | required | not used |
-//! | `Boundary` and `Inv` conjuncts | at least one each | any number, `Inv` must be empty in this slice |
+//! | `Boundary` and `Inv` conjuncts | at least one each | any number, `Inv` may be empty |
+//! | `inv/base`, `inv/step` rows | `induct` (netlist-bound) | when the claim has an `Inv`, cited by the `refine` row |
 //! | `init` row | never | always, cited by the `refine` row |
 //! | (e) | when `A` has an `inv` | when `A` has an `inv` |
-//! | label | the netlist labels of VER18 8.6 | `LABEL_REFINE_SYSTEM` and `LABEL_INIT_SYSTEM` (slice 6b adds the labels of VER04y 7.5) |
+//! | label | the netlist labels of VER18 8.6 | `LABEL_REFINE_SYSTEM`, `LABEL_INIT_SYSTEM`; with a [`SystemDescription`], `label_warrant` (VER04y 7.5) |
 //!
 //! ## A worked example: the two-bit counter
 //!
@@ -354,6 +355,24 @@ pub enum Form {
     ResetSecondForm,
     /// `init`: `Boundary`, `A.init` and `A.inv` on the system's own initial states.
     Init,
+    /// `inv/base`: every `Inv` conjunct holds on the system's own initial states.
+    InvBase,
+    /// `inv/step`: from any state satisfying `Inv`, one clock keeps every conjunct.
+    InvStep,
+}
+
+/// What the rows of a system built from a document of machines say in their `iface`
+/// (VER04y 7.1), beside the digests the driver computes itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SystemDescription {
+    /// The implementation machine's name.
+    pub impl_machine: String,
+    /// The specification machine's name.
+    pub spec_machine: String,
+    /// SHA-256 (64 hex digits) of the flatten layouts (VER04y 3.6).
+    pub layout: String,
+    /// The models both machines' `step` call, sorted, without repeats.
+    pub shared: Vec<String>,
 }
 
 /// What a system is told when it is asked for its controls.
@@ -439,6 +458,12 @@ pub trait TransitionSystem {
     /// replayed on the system's own graph (still on the concrete side of the machine and
     /// the predicates, and checked against the AIG edges).
     fn replay(&self) -> Option<&dyn Replay> {
+        None
+    }
+
+    /// For a system built from a document of machines: what its rows say about it, and the
+    /// sign that its `refine` row carries the labels of VER04y 7.5. A netlist has none.
+    fn description(&self) -> Option<SystemDescription> {
         None
     }
 }
@@ -580,8 +605,9 @@ impl NetlistSystem<'_> {
                 v.truncate(scope.max_candidates);
                 v
             }
-            // A netlist has no `init` row: its starting point is `Rst`.
-            Form::Init => Vec::new(),
+            // A netlist has no `init` row and no invariant rows of this driver: its starting
+            // point is `Rst`, and `induct` proves its invariant.
+            Form::Init | Form::InvBase | Form::InvStep => Vec::new(),
         }
     }
 }

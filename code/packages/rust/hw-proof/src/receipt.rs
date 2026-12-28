@@ -634,7 +634,11 @@ fn refine_iface_grammar(s: &str) -> Result<(), Failure> {
             hex64("an iface digest", h)?;
         }
     }
-    for name in ["inv", "abs", "rst"] {
+    let inv = next("inv").ok_or_else(bad)?;
+    if inv != "none" {
+        hex64("an iface digest", inv)?;
+    }
+    for name in ["abs", "rst"] {
         hex64("an iface digest", next(name).ok_or_else(bad)?)?;
     }
     if let Some(h) = next("env") {
@@ -649,7 +653,7 @@ fn refine_iface_grammar(s: &str) -> Result<(), Failure> {
             hex64("an iface digest", h)?;
         }
     }
-    if at.get() < parts.len() {
+    if parts.get(at.get()).is_some_and(|p| p.starts_with("ext=")) {
         hex64("an iface digest", next("ext").ok_or_else(bad)?)?;
         hex64("an iface digest", next("done").ok_or_else(bad)?)?;
         if let Some(h) = next("obs") {
@@ -683,6 +687,16 @@ fn refine_iface_grammar(s: &str) -> Result<(), Failure> {
             return Err(bad());
         }
     }
+    // The parts a document of machines adds (VER04y 7.1): all four, in order, or none.
+    if let Some(name) = next("impl") {
+        id_token("a machine name", name)?;
+        id_token("a machine name", next("spec").ok_or_else(bad)?)?;
+        hex64("an iface digest", next("layout").ok_or_else(bad)?)?;
+        let shared = next("shared").ok_or_else(bad)?;
+        for name in shared.split('+') {
+            id_token("a shared model name", name)?;
+        }
+    }
     if at.get() != parts.len() {
         return Err(bad());
     }
@@ -711,8 +725,10 @@ pub(crate) fn known_label(label: &str) -> bool {
         LABEL_REFINE_NO_OBS,
         LABEL_REFINE_SYSTEM,
         LABEL_INIT_SYSTEM,
+        LABEL_INDUCTION_SYSTEM,
     ]
     .contains(&label)
+        || is_warrant_label(label)
         || crate::labels::bmc_label_bound(label).is_some()
         || [
             CollapseReason::ConstantFold,
@@ -720,6 +736,11 @@ pub(crate) fn known_label(label: &str) -> bool {
         ]
         .into_iter()
         .any(|r| label == label_sat_collapsed(r))
+}
+
+/// The labels of a `refine` row over a system with no reset pin.
+fn is_system_refine_label(label: &str) -> bool {
+    label == crate::labels::LABEL_REFINE_SYSTEM || crate::labels::is_warrant_label(label)
 }
 
 fn dash<T: ToString>(v: &Option<T>) -> String {
@@ -848,7 +869,20 @@ impl Row {
         self.kind == Some(RowKind::Refine)
             && self.inv.is_none()
             && self.reset.is_none()
-            && self.label == crate::labels::LABEL_REFINE_SYSTEM
+            && is_system_refine_label(&self.label)
+    }
+
+    /// The `inv/base` or `inv/step` row of a system with no reset pin.
+    fn is_system_invariant(&self) -> bool {
+        matches!(
+            self.kind,
+            Some(RowKind::InvariantBase | RowKind::InvariantStep)
+        ) && self.label == crate::labels::LABEL_INDUCTION_SYSTEM
+    }
+
+    /// Any row of a system with no reset pin: it names a `warrant:` document.
+    fn is_system_row(&self) -> bool {
+        self.kind == Some(RowKind::Init) || self.is_system_refine() || self.is_system_invariant()
     }
 
     /// The fields of a row must tell one story (VER18 8.2): the method and `k` follow from the
@@ -863,13 +897,24 @@ impl Row {
         // `<claim>/init`.
         let init_cite = self.is_system_refine() && !self.cites.is_empty();
         if init_cite {
-            let sibling = self
-                .id
-                .strip_suffix("/refine")
-                .map(|stem| format!("{stem}/init"));
-            if sibling.as_ref().map(std::slice::from_ref) != Some(self.cites.as_slice()) {
+            // `<claim>/init`, and then `<claim>/inv/base` and `<claim>/inv/step` exactly when
+            // the claim has an invariant (the `inv=` part is a digest, not `none`).
+            let stem = self.id.strip_suffix("/refine");
+            let inductive = self
+                .iface
+                .as_deref()
+                .and_then(|i| iface_part(i, "inv"))
+                .is_some_and(|v| v != "none");
+            let want = stem.map(|stem| {
+                let mut v = vec![format!("{stem}/init")];
+                if inductive {
+                    v.extend([format!("{stem}/inv/base"), format!("{stem}/inv/step")]);
+                }
+                v
+            });
+            if want.as_deref() != Some(self.cites.as_slice()) {
                 return bad(
-                    "the refine row of a system with no reset pin cites exactly its init row",
+                    "the refine row of a system with no reset pin cites its init row, and its inv rows exactly when it has an invariant",
                 );
             }
         } else if citing != !self.cites.is_empty() {
@@ -880,9 +925,21 @@ impl Row {
         // `rungs` audits a hand-built row through `consistent` and never renders it: a netlist
         // refine row relabelled as a system row and paired with a forged init row for the same
         // `hnlf-sha256:` digest would otherwise rank Checked without the netlist's Rst and Inv.
-        if self.kind == Some(RowKind::Init) || self.is_system_refine() {
+        if self.is_system_row() {
             system_id("a netlist digest", &self.netlist)?;
             system_id("a module digest", &self.module_sha)?;
+        }
+        // `inv=none`, and the parts a document of machines adds, belong to such rows only.
+        let part_of_any = |n: &str| self.iface.as_deref().and_then(|i| iface_part(i, n));
+        let system_only = part_of_any("inv") == Some("none")
+            || ["impl", "spec", "layout", "shared"]
+                .into_iter()
+                .any(|n| part_of_any(n).is_some());
+        if system_only && !self.is_system_row() {
+            return bad("inv=none and the machine parts belong to a system row only");
+        }
+        if self.label == crate::labels::LABEL_INDUCTION_SYSTEM && !self.is_system_invariant() {
+            return bad("the system induction label belongs to an invariant row");
         }
         // The row-level mirror of what the driver refuses a system with no reset pin: its premises
         // are Boundary and Inv only (no Env), and (d) is mandatory for every output (none ignored).
@@ -1029,7 +1086,7 @@ impl Row {
         let refine_form = iface_part(iface, "boundary").is_some();
         let has = |name: &str| iface_part(iface, name).is_some();
         // The system labels are spoofable on no other kind of row.
-        if (label == crate::labels::LABEL_REFINE_SYSTEM && !self.is_system_refine())
+        if (is_system_refine_label(label) && !self.is_system_refine())
             || (label == crate::labels::LABEL_INIT_SYSTEM && self.kind != Some(RowKind::Init))
         {
             return bad("a system label belongs to a system refine row or an init row only");
@@ -1049,7 +1106,19 @@ impl Row {
                 let mem = parsed("mem").unwrap_or(0);
                 if system {
                     // A system with no reset pin carries its own label (slice 6a).
-                    if label != crate::labels::LABEL_REFINE_SYSTEM {
+                    let shared = iface_part(iface, "shared");
+                    let observed = ["memory", "optional"]
+                        .into_iter()
+                        .any(|n| iface_part(iface, n).is_some_and(|l| !l.is_empty()));
+                    let names: Vec<&str> = match shared {
+                        None | Some("none") => Vec::new(),
+                        Some(list) => list.split('+').collect(),
+                    };
+                    let want = match shared {
+                        None => crate::labels::LABEL_REFINE_SYSTEM.to_string(),
+                        Some(_) => crate::labels::label_warrant(observed, &names),
+                    };
+                    if label != want {
                         return bad(
                             "the refine row of a system with no reset pin carries the system label",
                         );
@@ -1074,6 +1143,16 @@ impl Row {
                     return bad(
                         "the init label belongs to an init row, and an init row carries it",
                     );
+                }
+            }
+            Some(RowKind::InvariantBase | RowKind::InvariantStep)
+                if self.is_system_invariant() =>
+            {
+                if !refine_form || has("ext") || has("done") || has("mem") || has("obs") {
+                    return bad("a system invariant row carries the refine iface without its ext, done, obs and mem parts");
+                }
+                if parsed("K") != Some(1) || has("iinit") {
+                    return bad("the K of a system invariant row's iface is 1, and it has no iinit part");
                 }
             }
             _ => {
@@ -1112,7 +1191,7 @@ impl Row {
         // Every other free-form field has a fixed grammar; a row that does not fit it is a row
         // somebody built by hand, and is refused rather than printed.
         // A `warrant:` id belongs to the rows of a system with no reset pin only.
-        if self.kind == Some(RowKind::Init) || self.is_system_refine() {
+        if self.is_system_row() {
             system_id("a netlist digest", &self.netlist)?;
             system_id("a module digest", &self.module_sha)?;
         } else {
@@ -1868,32 +1947,43 @@ fn audit_row(rows: &[&Row], index: &Index<'_>, k: usize) -> Result<(), &'static 
         return Err("a row's fields do not agree with each other");
     }
     if system_cite {
-        // One cited row, which is the init row of the same module and netlist, and cites
-        // nothing itself.
-        let cited = match row.cites.first().and_then(|c| index.unique(c)) {
-            Some(j) if j != k => rows[j],
-            _ => return Err("a cited row is not in the emitted set"),
-        };
-        if cited.kind != Some(RowKind::Init)
-            || !cited.cites.is_empty()
-            || cited.module != row.module
-            || cited.netlist != row.netlist
-            || cited.module_sha != row.module_sha
-        {
-            return Err("the init row a refine row cites is not an init row of the same system");
-        }
-        // The two rows are about the same claim: the same abstraction map and the same
-        // boundary, abstraction, A.init, A.inv and machine digests.
-        fn of<'r>(r: &'r Row, name: &str) -> Option<&'r str> {
-            r.iface.as_deref().and_then(|i| iface_part(i, name))
-        }
-        let same_iface = |name: &str| of(cited, name) == of(row, name);
-        if cited.abs != row.abs
-            || !["boundary", "bonly", "inv", "abs", "init", "mach", "ainv"]
+        // The cited rows, in the order `consistent` fixed: the init row, then the inv rows.
+        // Each is a row of the same system, of the right kind, and cites nothing itself.
+        let kinds = [
+            RowKind::Init,
+            RowKind::InvariantBase,
+            RowKind::InvariantStep,
+        ];
+        for (c, kind) in row.cites.iter().zip(kinds) {
+            let cited = match index.unique(c) {
+                Some(j) if j != k => rows[j],
+                _ => return Err("a cited row is not in the emitted set"),
+            };
+            if cited.kind != Some(kind)
+                || (kind != RowKind::Init && !cited.is_system_invariant())
+                || !cited.cites.is_empty()
+                || cited.module != row.module
+                || cited.netlist != row.netlist
+                || cited.module_sha != row.module_sha
+            {
+                return Err("a row a refine row cites is not a row of the same system, of the kind its id says");
+            }
+            // The rows are about the same claim: the same abstraction map and the same
+            // boundary, abstraction, A.init, A.inv, machine and layout parts.
+            fn of<'r>(r: &'r Row, name: &str) -> Option<&'r str> {
+                r.iface.as_deref().and_then(|i| iface_part(i, name))
+            }
+            let same_iface = |name: &str| of(cited, name) == of(row, name);
+            if cited.abs != row.abs
+                || ![
+                    "boundary", "bonly", "inv", "abs", "init", "mach", "ainv", "impl", "spec",
+                    "layout", "shared",
+                ]
                 .into_iter()
                 .all(same_iface)
-        {
-            return Err("the init row a refine row cites is about another claim (abs, boundary, init, machine or invariant differ)");
+            {
+                return Err("a row a refine row cites is about another claim (abs, boundary, init, machine, layout or invariant differ)");
+            }
         }
         return Ok(());
     }
