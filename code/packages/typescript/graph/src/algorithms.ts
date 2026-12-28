@@ -288,6 +288,9 @@ function dijkstraShortestPath<T>(graph: Graph<T>, start: T, end: T): T[] {
   }
 
   if ((distances.get(end) ?? Number.POSITIVE_INFINITY) === Number.POSITIVE_INFINITY) {
+    if (hasTopologicalPath(graph, start, end)) {
+      throw new RangeError("Every path sum from start to end overflows Number");
+    }
     return [];
   }
 
@@ -299,6 +302,24 @@ function dijkstraShortestPath<T>(graph: Graph<T>, start: T, end: T): T[] {
   }
 
   return path.reverse();
+}
+
+// Dijkstra deliberately ignores sums that become Infinity. If none reaches the
+// target finitely, distinguish that case from a genuinely disconnected query.
+function hasTopologicalPath<T>(graph: Graph<T>, start: T, end: T): boolean {
+  const visited = new Set<T>([start]);
+  const queue: T[] = [start];
+  while (queue.length > 0) {
+    const node = queue.shift()!;
+    if (node === end) return true;
+    for (const neighbor of graph.neighbors(node)) {
+      if (!visited.has(neighbor)) {
+        visited.add(neighbor);
+        queue.push(neighbor);
+      }
+    }
+  }
+  return false;
 }
 
 export function minimumSpanningTree<T>(
