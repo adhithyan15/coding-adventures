@@ -379,6 +379,19 @@ API naming may follow each language's style (`addNode`, `AddNode`, `add_node`,
 All algorithms are pure functions — they take a `Graph` as input and return a result.
 They never mutate the graph and never live as methods on the class.
 
+### Go `HasCycle` and empty-string labels
+
+Node labels are arbitrary strings, including the empty string. In an
+undirected simple graph, any self-loop is a cycle, including a loop on `""`.
+DFS parent tracking therefore records whether a parent exists separately
+from the parent's string value. The root has no parent; an empty-string
+parent is still a real parent. A visited neighbor is a cycle exactly when
+it is not that actual parent. Empty and acyclic graphs return `false`.
+
+The bounded verification domain is every `2^15` five-node loop-inclusive
+edge mask for each representation, compared with an independent raw-edge DSU
+cycle oracle. This is finite evidence, not a general graph proof.
+
 ### Go `EulerianTrail(graph) → (List[string], bool)`
 
 For an undirected simple graph, the returned node walk must consume every
