@@ -1,11 +1,13 @@
 # Python graph matrix parity current-main verification
 
 Status: **READY LOCAL; independent review pending**. Candidate branch:
-`codex/python-matrix-zero-weight-parity-current-main`, based on
-`origin/main@d3779904d4b1877921577aafa5b6ae5df5fee814`. The live origin main
-later advanced to `f9078a87417145440f38e844ad0aa6103fd4697f`; its two intervening
-commits change no candidate paths (Python graph, DT00 graph spec, or data
-structures backlog).
+`codex/python-matrix-restack-1935`, based on
+`origin/main@1935b06454f8ffd4367e47835e43b17a91b9d1e4`. The candidate patch
+was originally based on `d3779904d4b1877921577aafa5b6ae5df5fee814`. Live main
+advanced by 11 commits and 171 changed paths; only
+`code/specs/data-structures-backlog.md` overlaps this patch. The restack keeps
+main's merged TypeScript backlog entries and adds a Python-specific entry for
+this work. The four Python graph/DT00 paths remain unchanged from the PR head.
 
 ## Change and historical provenance
 
