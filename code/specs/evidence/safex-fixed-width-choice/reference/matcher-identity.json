@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "executable": "/workspace/safex-research/nonliteral-parity/matcher",
+  "executable_sha256": "52e43270ad82419e5a3f5633f5d8c7b3fd4b033c402c92305e28d1a0210df5c7",
+  "source_sha256": "5f822bd9dced786de7b92a55af247d9fccf189262f2e30e4a331a6cd04975160",
+  "rust_regex_version": "1.13.1",
+  "regex_automata_version": "0.4.18",
+  "compiler_version": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.0\nLLVM version: 23.1.5\n",
+  "linked_dependency_files": [
+    {
+      "path": "/workspace/safex-research/cpu-kernel-probe/accounting-receipts-20261228/deps/libaho_corasick-28f66866f79cb7da.rlib",
+      "sha256": "4a66b91803fe125f78fc8cdd8bbf33a90bf00f19fb5753d8e7c7ff6d2cc9ebc8",
+      "bytes": 3144900
+    },
+    {
+      "path": "/workspace/safex-research/cpu-kernel-probe/accounting-receipts-20261228/deps/libcoding_adventures_test_bootstrap-eeb5dd77a80f7f5c.rlib",
+      "sha256": "8c0ac610a3abf55f21907a04d295dceeec661c53fdb6ccb3025c2311b499ed58",
+      "bytes": 1431160
+    },
+    {
+      "path": "/workspace/safex-research/cpu-kernel-probe/accounting-receipts-20261228/deps/libmemchr-a4a7fcf649f99fb9.rlib",
+      "sha256": "b41113857267630e74925b68c4ee85e9e8b17ed098187d0f438759ec5ad805c8",
+      "bytes": 1621100
+    },
+    {
+      "path": "/workspace/safex-research/cpu-kernel-probe/accounting-receipts-20261228/deps/libregex-1f74bd7959a565f7.rlib",
+      "sha256": "3505a40e02f243488aaad2571b68683df60548b130d9b2889bde0dc7667a7154",
+      "bytes": 1079060
+    },
+    {
+      "path": "/workspace/safex-research/cpu-kernel-probe/accounting-receipts-20261228/deps/libregex_automata-dfab2ac464cca8ad.rlib",
+      "sha256": "4e8136258b639e6c5aaab9cf255f690f35c3f6a1242533fa50a58d22adbf9bae",
+      "bytes": 6060914
+    },
+    {
+      "path": "/workspace/safex-research/cpu-kernel-probe/accounting-receipts-20261228/deps/libregex_syntax-de51a334c1360aaf.rlib",
+      "sha256": "0558f02ff7c71f5c7628cc89f8f524bd78376b1898f4d9ee79e24049b0b37af9",
+      "bytes": 7328960
+    }
+  ],
+  "scope": "Host-only matching of unchanged pinned compiler Rust-flavor outputs, anchored wrappers for AtStart/WholeText; no frontend library process/FFI link or performance claim."
+}

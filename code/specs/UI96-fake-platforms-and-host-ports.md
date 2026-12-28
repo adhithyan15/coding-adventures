@@ -563,6 +563,38 @@ Each node carries:
 The tree lives in one new crate, `mosaic-semantics`, with a mirror per
 language as for the host ports (§7).
 
+**As built in brick 6.** Where the table left a choice, the crate takes the
+narrowest reading:
+
+| Point | Choice |
+|---|---|
+| The kernel roster | UI92 B0 does not exist yet, so the roster starts in `mosaic-semantics` with `HostButton` |
+| Names | refuse emptiness, controls, line separators, noncharacters and every format character (Unicode Cf) but ZWNJ and ZWJ, which need a visible character before them (words may end in one); refuse text made only of spaces, blank characters or combining marks; 1,024 bytes at most. The visible format signs, such as the Arabic number signs, are refused with the rest. Also refused: unassigned default-ignorables, U+034F, U+17B4, U+17B5, U+16FE4, private-use characters, a leading mark, more than eight marks in a row, a variation selector that is not the only one directly after a visible non-mark, a blank letter (Hangul filler, blank braille cell, blank note head) beside another blank, marks aside, U+FFFC, a space or blank letter at either end and two spaces in a row. Joiners and selectors still carry hidden bits, so a name stays untrusted data |
+| `labelled-by` | a name source only. The label must have a text name of its own, so a chain is one hop and cannot cycle |
+| Value provenance | text and numbers carry it; a toggle state does not. A number from the user or the network is withheld like text |
+| Changes | value and states change in place. `rename` changes the name and raises the generation of the element and of everything that then reads differently (elements labelled by it, and elements described by it or by one of those), moving inbound references along. Anything else replaces the node: new generation, its own relations and sensitivity kept |
+| Nameless elements | containers and decorative images are a separate type with no action, value or secret, and the tree refuses one that has any. No nameless node value exists outside the crate |
+| Secrets | a sensitive value has its own size cap and is not in the shared text budget; the states that follow from it (checked, selected, expanded, invalid) are withheld |
+| Authored | only from a constant of the program: the macros pass the value as an associated constant |
+| Lost label | the element reads as dangling and offers no actions |
+| Tree and window | every id carries its tree's tag, chosen by the caller; a foreign id is refused |
+
+**Owed by bricks 7 and 8**, which the tree cannot do for them:
+
+| Owed | Why |
+|---|---|
+| Bundled catalogs (brick 7) | translated strings shipped with an app are not literals. They need a route of their own, for example a `Bundled` provenance, and must not be laundered into `authored` |
+| One refusal for a bad id (brick 8) | `Stale`, `UnknownNode` and `ForeignTree` differ, so an agent could probe what exists. The surface collapses the three into one error before an agent sees it |
+| Scope every id (brick 8) | `agent_view` returns parent, child and relation ids without scoping them; the surface filters them to what the grant covers |
+| Filter and re-check (brick 8) | `agent_view` includes hidden and disabled nodes, so the surface filters them out and the action path refuses them |
+| Literal slot names (brick 7) | `NameSlot::declare` takes any `&'static str` and `Debug` prints it, so generated code declares slots with literals only, never with run-time data |
+| Keep error detail inside (brick 8) | `TextError::Forbidden { at }` says where a character was, and is not relayed to an agent |
+| Own the tree (brick 8) | `AgentNode` fields are public and it is a copy. The surface holds the tree privately, and each transport escapes `ViewText::Shown` |
+| Bind approvals to descriptions (brick 8) | `relate(.., DescribedBy, ..)` and removing a description target do not restamp the described element, so an approval binds to the `described_by` id set as well as the element's id |
+| Refuse the unnamed at dispatch (brick 8) | a `Dangling` element lists no actions, but the tree performs none either way. Dispatch refuses an action on a `Dangling` name itself |
+| Views are output only (brick 8) | `ViewText` and `AgentNode` can be built by anyone, so neither is ever accepted as input |
+| Strip before naming (brick 7) | some honest platform strings are refused by design (the crate README lists them), and white space must be trimmed and collapsed. A sanctioned stripping helper belongs to the kit, so hosts do not each write one |
+
 ### 5.2 Nothing is built without semantics
 
 The bar is the one UI94 sets for source text: a mistake of this kind does not
@@ -1276,6 +1308,71 @@ vector dialog_closes_on_back
 | `realizable` | whether a real device can be driven through these steps. `no` for a disk-full or a clock jump |
 | `drive` | how the steps are applied: `input`, `agent`, or `both` (the default). With `both`, the two runs must give the same result (§5.7) |
 | `origin` | why the vector exists. An escape's issue number, when it came from one (§11.2) |
+
+**The file format (brick 1).** A vector is one JSON object, read by the
+repository's bounded JSON parser, with the fields above plus `schema`, the
+format version (`1`; any other number is refused), and `vector`, the name.
+`mosaic-host-vectors` documents each field and its limits. Choices the table
+above leaves open, made narrowly:
+
+- A step is an object with one key: `event` (to an app core), `act` (role,
+  name and semantic action; never a coordinate), `advance`, `back` or
+  `lifecycle`. Environment changes and fault-plan entries are refused until the
+  bricks that own their vocabularies (3 and 4) add them.
+- `expect` has `dispatched` and `portCalls` (required, exact, ordered), and
+  optionally `props` and `tree`. `props` is the app core's whole props object,
+  compared exactly, because an app core has no tree. `tree` asserts that an
+  exact node is `present`, or that one is `absent`. A vector needs at least one
+  positive expectation; `absent` alone is refused.
+- Profile names are exactly those listed in §6.2.
+- **Classes and `core` mode.** A vector whose steps include `act` or `back` is
+  a **UI vector**: it requires input and agent, and `core` is not run. A vector
+  whose steps include `event` is a **core vector**: it requires `core` only,
+  which hands events straight to the app core. Mixing the two kinds is refused
+  when the file is parsed, and a runner given such a vector built in code reports
+  it `not-live` without calling a driver. A vector with only `advance` or `lifecycle` steps,
+  or none, is a UI vector for a component fixture and a core vector for an app.
+- `core` is not input and not an agent (rule F11) and is not a value of
+  `drive`; a core vector may not set `drive` to `input` or `agent`. Every
+  report and summary carries the class, and a core pass is never counted as
+  input or agent coverage.
+- A required mode that did not run makes the whole vector `not-live`. Every
+  dispatched event must carry the actor of the mode that drove it.
+
+**Narrowing `drive`.** A committed vector with `drive` other than `both` needs
+a written reason in the crate's exception table, checked by the crate's tests.
+
+**Names.** A target's or node's name has no control, format or bidirectional
+character and at least one visible one. The zero-width joiner and non-joiner
+are allowed only between two visible characters (a combining mark or variation
+selector counting as part of the one before it), because Persian and Indic
+words and joined emoji need them. The semantic tree (brick 6) has its own rule,
+which also allows the joiners; the two converge fully when the vectors crate
+adopts `mosaic-semantics`' `Name` in brick 7.
+
+**The actor is not yet evidence.** In brick 1 the driver reports the actor, so
+checking it detects a mis-wired or mislabelled driver and nothing more. In
+brick 8 the actor comes from the host under test's own dispatch or audit
+record, stamped from the grant (§5.5), never from the driver's report.
+
+**Growing the format.**
+
+- Additive vocabulary (a new step kind, role, state, action, field or profile)
+  keeps `schema: 1`: an older reader refuses the word it does not know. A
+  change in what something already there means bumps the version.
+- `mosaic-host-vectors` owns the `Profile` list, and brick 3's profile tables
+  depend on it for that list.
+- Planned additive extensions: containment, focus order, reader transcripts, a
+  disambiguator for targets that share a role and name, and the agent outcomes
+  `Stale`, `Blocked` and `NeedsConfirmation`.
+- Rust drivers build numbers with `JsonValue::from`, which gives each number
+  its one canonical form.
+
+**Brick 1's exit.** The three counter vectors are core vectors and pass in
+`core` mode. No input or agent coverage is claimed: there is no committed UI
+vector until the kit (brick 7) and the agent surface (brick 8) exist. §15's
+"can be driven by input or by agent" is met by the format and the runner, not
+yet by a driver.
 
 ### 10.2 Who runs it
 

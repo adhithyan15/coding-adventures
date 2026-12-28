@@ -1,0 +1,31 @@
+{
+  "archive_members": 800,
+  "archive_sha256": "61317df4ed8ece7b8da11463db9659fdcb10360156e7872052dcc8a9882b1b54",
+  "argv": [
+    "/usr/bin/python3",
+    "/workspace/medical-extractor-design/mycin-v2-showcase-extracted-check-001/runtime/offline.py",
+    "/usr/bin/python3",
+    "-m",
+    "mycin_session.app",
+    "--cli",
+    "/workspace/coding-adventures/code/packages/rust/target/debug/adj-lang-cli",
+    "--verify",
+    "/workspace/coding-adventures/code/packages/rust/target/debug/adj-verify",
+    "replay",
+    "/workspace/medical-extractor-design/mycin-v2-showcase-extracted-check-001/run/typed-followup"
+  ],
+  "clinical_validation": false,
+  "exit_code": 0,
+  "model_calls": 0,
+  "private_extraction": "/workspace/medical-extractor-design/mycin-v2-showcase-extracted-check-001",
+  "stderr": "",
+  "stdout": {
+    "clinical_validation": false,
+    "manifest_sha256": "29679ad07306f9c5c4e6c75bca3c56a6ce2d8c3d0076e6ce4ee94a17791c18fc",
+    "model_calls": 0,
+    "neural_runtime_loaded": false,
+    "programs": 6,
+    "replayed": true,
+    "upstream_interpretation_rechecked": true
+  }
+}

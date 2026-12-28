@@ -1,0 +1,6 @@
+{
+  "package": "python/medical-boundary-weights",
+  "capabilities": [],
+  "justification": "Pure bounded gold-label/value transformation with no host APIs or default numerical backend. Numerical evaluation is a mandatory narrow injected consumer; its transitive implementation authority requires separate declaration/qualification. No generated native scope enforcement or sandbox is claimed.",
+  "version": 1
+}
