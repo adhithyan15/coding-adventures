@@ -98,3 +98,19 @@ def test_startup_emits_one_complete_report_without_opening_member():
     )
     assert stdout == [b'{"startup_ns":55}\n']
     assert not stderr
+
+
+def test_installed_linux_measure_binds_the_member_input(tmp_path, capsys):
+    import sys
+
+    import pytest
+
+    from sensor_gap_bench.cli import main
+
+    if sys.platform != "linux":
+        pytest.skip("installed workload measures Linux hosts")
+    missing_member = str(tmp_path / "missing-member.csv")
+    assert main(["measure", "uci374", "--member", missing_member]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "sensor-gap-bench: unable to read member\n"
