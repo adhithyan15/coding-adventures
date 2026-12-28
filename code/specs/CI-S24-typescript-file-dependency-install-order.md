@@ -79,6 +79,15 @@ baseline at all (the change introducing the gate) is not compared.
 `--write-baseline` rewrites the shards; `--base-ref` stops it being used to add
 entries. `--report` prints every violation, listed or not.
 
+Shards are deterministic: one file per consumer, a sorted list without repeats,
+fixed field order, so regenerating an unchanged tree changes nothing. A new
+package that follows the rules adds no shard. One that does not fails with
+`NEW` and must fix its BUILD. Two pull requests that shrink the same consumer's
+shard conflict in git; resolve it by regenerating, not by hand. Two pull
+requests can also each pass and break `main` together (one adds a `file:`
+dependency to a library, the other adds a consumer of that library); the next
+run reports it as `NEW`, and the fix is in the BUILD file.
+
 ## Honest limits
 
 - The parser reads the commands this repository writes. An install hidden in an

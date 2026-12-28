@@ -24,7 +24,6 @@
     "unbuilt-entry BUILD code/packages/typescript/cas-solve",
     "unbuilt-entry BUILD code/packages/typescript/cas-substitution",
     "unbuilt-entry BUILD code/packages/typescript/cas-trig",
-    "unbuilt-entry BUILD code/packages/typescript/directed-graph",
     "unbuilt-entry BUILD code/packages/typescript/symbolic-ir",
     "unbuilt-entry BUILD code/packages/typescript/symbolic-vm"
   ]

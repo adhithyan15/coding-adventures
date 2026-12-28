@@ -72,6 +72,12 @@ from typing import Protocol, TextIO
 
 BASELINE_DIR = "code/specs/data/ts-file-deps"
 
+#: The command that rewrites the shards, quoted in every message that needs it.
+REGENERATE = (
+    "python3 code/scripts/check_ts_file_deps.py --write-baseline "
+    f"&& git add {BASELINE_DIR}"
+)
+
 #: Directories whose packages are checked.  Dependencies may live anywhere.
 CONSUMER_ROOTS = ("code/packages/typescript/", "code/programs/typescript/")
 
@@ -606,7 +612,8 @@ def load_baseline(snapshot: Snapshot) -> set[tuple[str, str]]:
         if not valid:
             raise CheckError(
                 f"{path}: a shard is {{schema: 1, consumer, violations}} with a "
-                "non-empty sorted list, in the file named after its consumer"
+                "non-empty sorted list, in the file named after its consumer. "
+                f"Do not merge shards by hand; regenerate with: {REGENERATE}"
             )
         entries.update((consumer, key) for key in keys)
     return entries
@@ -690,6 +697,25 @@ class GitRef:
         return _git(self.root, "show", f"{self.ref}:{path}").decode("utf-8", "replace")
 
 
+def advice(problems: Iterable[str]) -> list[str]:
+    """What the author should run, chosen by the kinds of problem present."""
+    found = {problem.split(" ", 1)[0] for problem in problems}
+    lines = []
+    if found & {"NEW", "GREW"}:
+        lines.append(
+            "NEW/GREW: fix the BUILD file (install every file: dependency leaf "
+            "first; build the ones reported as unbuilt-entry). Do not baseline "
+            "them: CI rejects a baseline that grows."
+        )
+    if "STALE" in found:
+        after = " (after fixing the NEW findings)" if "NEW" in found else ""
+        lines.append(f"STALE: regenerate the baseline{after}, then commit it: {REGENERATE}")
+    lines.append(
+        "Rules: code/specs/CI-S24-typescript-file-dependency-install-order.md"
+    )
+    return lines
+
+
 def write_baseline(root: Path, violations: Iterable[Violation]) -> None:
     grouped: dict[str, set[str]] = {}
     for violation in violations:
@@ -747,10 +773,8 @@ def main(
         print(f"check_ts_file_deps: {len(problems)} problem(s)", file=err)
         for problem in problems:
             print(f"  {problem}", file=err)
-        print(
-            "See code/specs/CI-S24-typescript-file-dependency-install-order.md",
-            file=err,
-        )
+        for line in advice(problems):
+            print(line, file=err)
         return 1
     print(f"check_ts_file_deps: ok (baselined: {summary})", file=out)
     return 0

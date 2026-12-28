@@ -15,7 +15,6 @@
     "install-order BUILD code/packages/typescript/type-checker-protocol>code/packages/typescript/test-bootstrap",
     "install-order BUILD code/packages/typescript/vite-plugin-lattice>code/packages/typescript/test-bootstrap",
     "unbuilt-entry BUILD code/packages/typescript/compiler-ir",
-    "unbuilt-entry BUILD code/packages/typescript/directed-graph",
     "unbuilt-entry BUILD code/packages/typescript/simulator-protocol"
   ]
 }

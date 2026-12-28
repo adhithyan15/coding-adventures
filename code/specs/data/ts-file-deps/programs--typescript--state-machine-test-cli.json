@@ -1,8 +1,0 @@
-{
-  "schema": 1,
-  "consumer": "code/programs/typescript/state-machine-test-cli",
-  "violations": [
-    "unbuilt-entry BUILD code/packages/typescript/directed-graph",
-    "unbuilt-entry BUILD_windows code/packages/typescript/directed-graph"
-  ]
-}

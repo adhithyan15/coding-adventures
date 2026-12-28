@@ -3,7 +3,6 @@
   "consumer": "code/programs/typescript/ml-learning-visualizer",
   "violations": [
     "missing-install BUILD code/packages/typescript/matrix-rust-napi",
-    "unbuilt-entry BUILD code/packages/typescript/directed-graph",
     "unbuilt-entry BUILD code/packages/typescript/multi-directed-graph",
     "unbuilt-entry BUILD code/packages/typescript/neural-network"
   ]

@@ -9,8 +9,6 @@
     "install-order BUILD_windows code/packages/typescript/forme-errors>code/packages/typescript/test-bootstrap",
     "install-order BUILD_windows code/packages/typescript/forme-stage>code/packages/typescript/test-bootstrap",
     "install-order BUILD_windows code/packages/typescript/forme-types>code/packages/typescript/document-ast",
-    "install-order BUILD_windows code/packages/typescript/forme-types>code/packages/typescript/test-bootstrap",
-    "unbuilt-entry BUILD code/packages/typescript/directed-graph",
-    "unbuilt-entry BUILD_windows code/packages/typescript/directed-graph"
+    "install-order BUILD_windows code/packages/typescript/forme-types>code/packages/typescript/test-bootstrap"
   ]
 }

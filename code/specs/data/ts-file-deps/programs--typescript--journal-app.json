@@ -35,8 +35,6 @@
     "install-order BUILD_windows code/packages/typescript/sql-execution-engine>code/packages/typescript/test-bootstrap",
     "install-order BUILD_windows code/packages/typescript/sql-lexer>code/packages/typescript/test-bootstrap",
     "install-order BUILD_windows code/packages/typescript/sql-parser>code/packages/typescript/test-bootstrap",
-    "install-order BUILD_windows code/packages/typescript/storage>code/packages/typescript/test-bootstrap",
-    "unbuilt-entry BUILD code/packages/typescript/directed-graph",
-    "unbuilt-entry BUILD_windows code/packages/typescript/directed-graph"
+    "install-order BUILD_windows code/packages/typescript/storage>code/packages/typescript/test-bootstrap"
   ]
 }

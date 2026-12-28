@@ -11,8 +11,6 @@
     "install-order BUILD_windows code/packages/typescript/branch-predictor>code/packages/typescript/test-bootstrap",
     "install-order BUILD_windows code/packages/typescript/cache>code/packages/typescript/test-bootstrap",
     "install-order BUILD_windows code/packages/typescript/logic-gates>code/packages/typescript/test-bootstrap",
-    "install-order BUILD_windows code/packages/typescript/transistors>code/packages/typescript/test-bootstrap",
-    "unbuilt-entry BUILD code/packages/typescript/directed-graph",
-    "unbuilt-entry BUILD_windows code/packages/typescript/directed-graph"
+    "install-order BUILD_windows code/packages/typescript/transistors>code/packages/typescript/test-bootstrap"
   ]
 }

@@ -29,8 +29,6 @@
     "install-order BUILD_windows code/packages/typescript/symbolic-ir>code/packages/typescript/test-bootstrap",
     "install-order BUILD_windows code/packages/typescript/symbolic-vm>code/packages/typescript/cas-factor",
     "install-order BUILD_windows code/packages/typescript/symbolic-vm>code/packages/typescript/cas-simplify",
-    "install-order BUILD_windows code/packages/typescript/symbolic-vm>code/packages/typescript/test-bootstrap",
-    "unbuilt-entry BUILD code/packages/typescript/directed-graph",
-    "unbuilt-entry BUILD_windows code/packages/typescript/directed-graph"
+    "install-order BUILD_windows code/packages/typescript/symbolic-vm>code/packages/typescript/test-bootstrap"
   ]
 }

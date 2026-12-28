@@ -16,7 +16,6 @@
     "install-order BUILD code/packages/typescript/lexer>code/packages/typescript/test-bootstrap",
     "install-order BUILD code/packages/typescript/parser>code/packages/typescript/test-bootstrap",
     "install-order BUILD code/packages/typescript/toml-lexer>code/packages/typescript/test-bootstrap",
-    "install-order BUILD code/packages/typescript/toml-parser>code/packages/typescript/test-bootstrap",
-    "unbuilt-entry BUILD code/packages/typescript/directed-graph"
+    "install-order BUILD code/packages/typescript/toml-parser>code/packages/typescript/test-bootstrap"
   ]
 }

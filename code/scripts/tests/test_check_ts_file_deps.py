@@ -351,6 +351,27 @@ class Ratchet(unittest.TestCase):
         snapshot = self.shard(gate.shard_text(APP, [self.VIOLATION.key]))
         self.assertEqual(gate.load_baseline(snapshot), {self.ENTRY})
 
+    def test_shards_do_not_depend_on_input_order(self) -> None:
+        self.assertEqual(
+            gate.shard_text(APP, ["b", "a"]), gate.shard_text(APP, ["a", "b"])
+        )
+        contents = chain("npm ci\n")
+        backwards = dict(reversed(list(contents.items())))
+        self.assertEqual(
+            gate.find_violations(FakeSnapshot(contents)),
+            gate.find_violations(FakeSnapshot(backwards)),
+        )
+
+    def test_advice_names_the_command_only_where_it_helps(self) -> None:
+        new = "\n".join(gate.advice(["NEW a: k"]))
+        self.assertIn("Do not baseline", new)
+        self.assertNotIn(gate.REGENERATE, new)
+        stale = "\n".join(gate.advice(["STALE a: k"]))
+        self.assertIn(gate.REGENERATE, stale)
+        self.assertNotIn("after fixing", stale)
+        both = "\n".join(gate.advice(["NEW a: k", "STALE a: k", "GREW a: k"]))
+        self.assertIn("after fixing", both)
+
     def test_malformed_shards_are_errors(self) -> None:
         good = {"schema": 1, "consumer": APP, "violations": ["a"]}
         bad = [
@@ -364,7 +385,9 @@ class Ratchet(unittest.TestCase):
             json.dumps({"schema": 1}),
         ]
         for text in bad:
-            with self.subTest(text=text), self.assertRaises(gate.CheckError):
+            with self.subTest(text=text), self.assertRaisesRegex(
+                gate.CheckError, "--write-baseline"
+            ):
                 gate.load_baseline(self.shard(text))
 
 
@@ -425,6 +448,7 @@ class CommandLine(unittest.TestCase):
         code, text = self.run_gate()
         self.assertEqual(code, 1)
         self.assertIn("STALE", text)
+        self.assertIn(gate.REGENERATE, text)
         self.run_gate("--write-baseline")
         self.git("add", "-A")
         self.assertEqual(self.run_gate("--base-ref", "HEAD")[0], 0)
