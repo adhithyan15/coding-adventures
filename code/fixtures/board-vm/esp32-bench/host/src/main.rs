@@ -29,6 +29,9 @@ mod bench;
 mod fake;
 mod link;
 mod os;
+mod rawrepl;
+#[cfg(test)]
+mod rawrepl_tests;
 mod recording;
 #[cfg(test)]
 mod tests;
@@ -49,7 +52,16 @@ use os::{OsPorts, SystemClock};
 /// The ESP32 DevKit's auto-reset circuit reads DTR/RTS as GPIO0/EN, so both
 /// stay released there. The Pico's USB CDC firmware sends only while DTR is
 /// asserted. The Uno R4 WiFi's USB bridge forwards the baud to its UART.
+///
+/// `<board>-mpy` is the same board running MicroPython with the bvmbench
+/// module (BVM21): it reports the same board name, but its console, which
+/// carries the bench protocol there, runs at MicroPython's 115,200 baud.
 fn target(name: &str) -> Fallible<Target> {
+    if let Some(board) = name.strip_suffix("-mpy") {
+        let mut target = target(board)?;
+        target.line.baud = 115_200;
+        return Ok(target);
+    }
     let line = match name {
         "esp32" => LineSettings {
             baud: 921_600,
@@ -137,6 +149,26 @@ fn main() -> Fallible<()> {
             )?;
             Ok(fs::write(&args[4], log)?)
         }
+        // BVM21: write files to a MicroPython board through its raw REPL and
+        // soft-reset it, e.g. `mpy-put esp32-mpy <port> main.py=main.py`.
+        Some("mpy-put") if args.len() >= 4 => {
+            let target = target(&args[1])?;
+            let path = resolve(&ports, &clock, &args[2], Duration::from_secs(5))?;
+            let mut owned = Vec::new();
+            for spec in &args[3..] {
+                let (name, file) = spec
+                    .split_once('=')
+                    .ok_or_else(|| format!("{spec}: expected <board-name>=<local-file>"))?;
+                owned.push((name.to_string(), fs::read(file)?));
+            }
+            let files: Vec<(&str, &[u8])> = owned
+                .iter()
+                .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+                .collect();
+            let mut link = ports.open(&path, target.line)?;
+            rawrepl::put_files(&mut *link, &clock, &files, Duration::from_secs(10))?;
+            Ok(())
+        }
         Some("touch") if args.len() == 2 => {
             let path = resolve(&ports, &clock, &args[1], Duration::from_secs(5))?;
             drop(ports.open(
@@ -159,7 +191,8 @@ fn main() -> Fallible<()> {
         }
         _ => Err("usage: bvm-bench emit <dir> [wl...] \
                   | collect <board> <port> <mode> <wl> <trials> <out> \
-                  | live-iterate <board> <port> <edits> <out> | touch <port> \
+                  | live-iterate <board> <port> <edits> <out> \
+                  | mpy-put <board>-mpy <port> <name>=<file>... | touch <port> \
                   | resolve <port> [seconds]"
             .into()),
     }

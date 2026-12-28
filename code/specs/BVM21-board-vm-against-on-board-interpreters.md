@@ -92,9 +92,16 @@ native C:
   `#X`, which returns to the REPL so the host can upload an edited workload.
 * For Espruino, the same C files form a library (`libs/bvmbench`) with
   Espruino's wrapper comments for the same functions.
-* The boot chunk reports `mode=mpy` or `mode=espruino` and
-  `variant=bytecode|native|viper|js`, so the host tool, the run-status gate
-  and the analysis treat these as further builds of the same run.
+* The chunks report the build as `mode=mpy_bytecode`, `mpy_native`,
+  `mpy_viper` or `espruino`, with the board name BVM20 uses, so the host
+  tool, the run-status gate and the analysis treat these as further builds
+  of the same run. The host reaches the console at the interpreter's baud
+  (board names with `-mpy`, for example `esp32-mpy`) and uploads workloads
+  through MicroPython's raw REPL (`bvm-bench mpy-put`).
+* Every contender runs at the CPU clock the board's BVM20 firmware uses.
+  MicroPython's ESP32 build defaults to 160 MHz against Arduino's 240 MHz,
+  so the generated `main.py` sets `machine.freq()` before serving, and the
+  boot chunk reports the clock in force.
 
 Iteration latency in the interpreters is measured as in BVM20's live mode,
 from saving the edit to the first correct trace: `#X`, upload the edited
