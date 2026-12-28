@@ -91,18 +91,20 @@ Elixir-specific, because it is a compile-time macro.
    Session (request ids, reply-to-request admission)  --->  Native.encode_request /
                         |                                   decode_response  (Rust)
                         v
-   Transport behaviour:  Tcp (:gen_tcp)  |  Fake (test link + Sim)
+   Transport behaviour:  Tcp (:gen_tcp)  |  Serial (NIF)  |  Fake (test link + Sim)
                         |                                 |
                         v                                 v
    Board (GenServer, one per link)  under  BoardSupervisor
                                                 Sim = board-vm-device + SimHal (Rust)
 ```
 
-No Elixir module above `Transport` opens a socket or reads a clock, and none
+No Elixir module above `Transport` opens a socket or port or reads a clock, and none
 uses randomness. Host services enter only through the transport module and the
 options the application passes to `Board.start_link/1` (rule 17 of
 `CLAUDE.md`). The native library touches no host service at all: it computes
-on its arguments, and the virtual board's clock is a counter.
+on its arguments, and the virtual board's clock is a counter. The one
+exception is the `serial_*` functions, which open the port the application
+names when it chooses `Transport.Serial`.
 
 ## 1. The native extension (`Native`)
 
@@ -120,10 +122,12 @@ Its functions are the only way the package reaches Rust:
 | `encode_frame(flags, message_type, request_id, payload)` | normal | `encode_raw_frame` + `encode_wire_frame` |
 | `sim_new(opts)` | normal | `BoardVmDevice<SimHal, 4096, 32, 8>` + `DeviceStreamEndpoint` |
 | `sim_exchange(sim, bytes)`, `sim_poll(sim, budget)`, `sim_set_input(sim, pin, level)` | dirty CPU | the device, behind a `Mutex` |
+| `serial_open(path, baud)`, `serial_clear_input(port)`, `serial_write(port, bytes, timeout_ms)`, `serial_read(port, max, timeout_ms)`, `serial_close(port)` | dirty I/O | `board-vm-serial` (`serialport`) |
 | `panic_probe()` | normal | none: a test probe that panics on purpose (§7) |
 | `sim_poison_probe(sim)` | dirty CPU | none: a test probe that panics while holding a board's lock (§7) |
 
-That is 13 functions: nine dirty (`assemble`, `validate`, `decode_module`,
+That is 18 functions: five on dirty I/O (`serial_*`, the only ones that
+touch a host device), nine on dirty CPU (`assemble`, `validate`, `decode_module`,
 `encode_request`, `decode_response`, `sim_exchange`, `sim_poll`,
 `sim_set_input`, `sim_poison_probe`) and four normal (`stack_effect`,
 `encode_frame`, `sim_new`, `panic_probe`). `encode_request` is dirty
@@ -338,11 +342,25 @@ the NIF to the listed fields.
   frame, and every frame it yields goes to `Native.decode_response/1`. A
   frame without a delimiter within the limit is discarded as
   `:frame_too_large`.
-* **Serial** is not provided. Configuring a UART needs `termios`. A serial
-  transport would now be possible through the native extension (for example by
-  binding `board-vm-serial`), but it would open devices on the host, and the
-  owner has reserved the attached boards for hardware benchmarks. It is
-  recorded as a gap.
+* **`Transport.Serial`**: a serial port by path. Options: `path`, `baud`
+  (300..4,000,000, default 115,200), `console_prefix` (1..32 printable
+  ASCII), `settle_ms` (0..60,000, default 2,000), `write_timeout_ms`,
+  `max_wire_bytes`, `backend` and `sleep`; anything else, or a value out of
+  range, is a typed error and nothing is opened. Connect opens the port (8N1,
+  DTR asserted), clears the input, waits `settle_ms`, clears again, and only
+  then writes. The port operations are the `Transport.Serial.Port` behaviour
+  (`open`, `clear_input`, `write`, `read`, `close`); the default,
+  `NativePort`, is the NIF over `board-vm-serial`, on dirty I/O schedulers. A
+  port resource dropped without `close` releases the port. Reads wait in
+  slices of at most 100 ms under one deadline per reply.
+* **Console filtering** (`Transport.Serial.ConsoleFilter`, a pure module).
+  Some firmware prints `0x00`-terminated text on the protocol's wire. With a
+  `console_prefix`, a chunk that *contains* it is discarded before the
+  `StreamDecoder` sees the bytes (boot noise has no terminator and arrives
+  glued to the first chunk). A chunk over 65,536 bytes, or more than 16
+  discarded chunks with no frame between them, is a transport error. The
+  filter sits below the decoder because a console chunk may be far longer
+  than `max_wire_bytes`.
 
 ### Virtual board (`Sim`)
 
@@ -599,7 +617,8 @@ transport, the nonce source and the simulated input levels are all injected.
 
 ## Out of scope / gaps
 
-* Serial transport (see §4).
+* The serial transport is tested against a scripted port and a
+  pseudo-terminal. Behaviour on a real board is checked by hand.
 * An end-to-end test against the Rust `board-vm-tcp-server`: the crate is a
   library with no binary yet (`board-vm serve` is BVMS-63c). The TCP transport
   is tested against an Elixir TCP endpoint in front of `Sim`.
@@ -622,9 +641,9 @@ transport, the nonce source and the simulated input levels are all injected.
   board that advertises a small frame and a large program can make one
   upload take many round trips.
 * Request ids restart at 1 on every connection. TCP gives each connection
-  a fresh stream, and `HELLO` is tied to its nonce. A serial transport must
-  drain stale input when it connects, or a leftover reply from the last
-  session could be admitted for a request with the same id.
+  a fresh stream, and `HELLO` is tied to its nonce. The serial transport clears
+  stale input when it connects, so a leftover reply from the last
+  session is not admitted for a request with the same id.
 * `SUBSCRIBE`, `EVENT` and `LOG` are not implemented, here or in the Rust
   device, and BVM01 does not define their payloads yet. Until they exist a
   board cannot send a process a message, so the API cannot offer

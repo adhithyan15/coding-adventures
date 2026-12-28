@@ -99,6 +99,58 @@ alias CodingAdventures.BoardVm.Transport.Fake
 {:ok, %{status: :halted, returns: [u32: 991_168_396]}} = Board.load_and_run(board, Workloads.mix())
 ```
 
+## A board on a USB cable
+
+`Transport.Serial` drives a real microcontroller over its serial port. The
+port code is the Rust host's (`board-vm-serial`), reached through the NIF:
+
+```elixir
+alias CodingAdventures.BoardVm.{Board, Workloads}
+alias CodingAdventures.BoardVm.Transport.Serial
+
+{:ok, board} =
+  Board.start_link(
+    transport:
+      {Serial, path: "/dev/cu.usbmodem101", baud: 115_200, console_prefix: "#BVM"}
+  )
+
+:ok = Board.ping(board)
+{:ok, %{status: :halted}} = Board.load_and_run(board, Workloads.mix())
+```
+
+Names differ by system: `/dev/cu.usbmodem...` on macOS, `/dev/ttyACM0` on
+Linux, `COM3` on Windows.
+
+**Settle.** Many boards reset when their port opens. The transport opens the
+port (8N1, DTR asserted), clears the input, waits `settle_ms` (default 2,000;
+0 to skip), clears again, and only then writes. The second clear also removes
+replies left from an earlier session, which could otherwise answer a new
+request with the same id.
+
+**Console text.** Some firmware, the BVM20 bench firmware among them, prints
+text on the same wire, each piece ended by `0x00` like a frame. With
+`console_prefix: "#BVM"`, every `0x00`-terminated chunk that *contains* that
+text is discarded before frame decoding. "Contains", because boot noise has
+no terminator and arrives glued to the first chunk. Without the option
+nothing is filtered. A protocol frame that happened to contain the text would
+be discarded too.
+
+**Limits.** A path is 1..1024 printable bytes, a baud rate 300..4,000,000, a
+prefix 1..32 printable ASCII characters. With a prefix, a chunk over 65,536
+bytes, or more than 16 console chunks with no frame between them, ends the
+link. A reply frame is at most `max_wire_bytes` (default 1,024). One frame
+must be written within `write_timeout_ms` (default 5,000). A bad or unknown
+option is a typed error and nothing is opened.
+
+**Failures** (`{:open_failed, _}`, `{:send_failed, _}`, `:timeout`, `:closed`
+when the cable is pulled, and the rest listed in the module docs) follow the
+failure policy below: the caller is told, the board process exits, and a
+supervisor opens the port again.
+
+The port operations are a behaviour, `Transport.Serial.Port`, handed in
+through `backend:`. The tests give it a scripted port with a virtual board
+behind it, and run the real one on a pseudo-terminal.
+
 ## The benchmark workloads
 
 These are the three BVM20 workloads from `CodingAdventures.BoardVm.Workloads`.
@@ -256,6 +308,7 @@ why. The owner asked for this list as a finding.
 | Framing: header, payload, CRC-16, COBS | Rust: `board-vm-protocol`, `board-vm-host` | `Session`, `Native` |
 | Running programs (the virtual board) | Rust: `board-vm-device`, `board-vm-runtime` | `Sim`, `simulate/2` |
 | Reply admission (ids, types, echoes) | Elixir | `Session` |
+| Opening, reading and writing a serial port | Rust: `board-vm-serial` | `Transport.Serial.NativePort` |
 | The DSL, typo-safe errors, supervision, transports | Elixir | `Dsl`, `Board`, `Transport` |
 
 Elixir never builds or parses a frame or a module byte by byte. It asks
@@ -266,7 +319,7 @@ limit without knowing the payload layout.
 
 ### The NIF's three promises
 
-`CodingAdventures.BoardVm.Native` has 13 functions. Each one keeps these:
+`CodingAdventures.BoardVm.Native` has 18 functions. Each one keeps these:
 
 1. **Bad input is an `ArgumentError`, never a crash.** Every argument is
    type- and range-checked before Rust sees it, and every input is bounded:
@@ -373,6 +426,7 @@ Two findings about the Rust side came out of the property tests:
       │
       ▼
   Transport behaviour ─┬─ Transport.Tcp  (:gen_tcp)
+                       ├─ Transport.Serial (NIF → board-vm-serial)
                        └─ Transport.Fake (virtual board + fault plan, for tests)
                                 │
                                 ▼
@@ -428,14 +482,14 @@ cp target/release/libboard_vm_native.dylib ../../priv/board_vm_native.so   # .so
 cd ../.. && mix deps.get && mix test --cover
 ```
 
-`BUILD` and `BUILD_windows` do the same. The suite has 280 tests and 7
-doctests.
+`BUILD` and `BUILD_windows` do the same. The suite has 315 tests and 7
+doctests. It needs `python3` on Unix, to make a pseudo-terminal.
 
-- **Coverage.** The Elixir library is at 96.8% of its lines. `Native` is
+- **Coverage.** The Elixir library is at 97.1% of its lines. `Native` is
   left out because its function bodies are stubs that the NIF replaces when
   the module loads, so no test can run them. To cover the Rust behind it,
   the NIF crate is built with `-C instrument-coverage` and the same suite
-  runs against it. The crate's own lines (1,183, in `src/`) are 95.5%
+  runs against it. The crate's own lines (1,335, in `src/`) are 94.8%
   covered. What is missed is mostly exhaustive error-mapping arms that no
   entry point can reach: errors from encoders given buffers that are always
   large enough, and the load-failure path.
@@ -485,12 +539,8 @@ panic probes are NIF functions of their own.
 
 ## Gaps
 
-- **No serial transport yet.** The BEAM has no portable serial API. With
-  a NIF in place, a serial transport over the Rust host's port code is a
-  natural next step, but it opens devices, so it waits for the owner's go.
-  Bytes can still reach a USB board through any byte pipe that implements
-  the four-function `Transport` behaviour: `connect`, `send_frame`,
-  `recv_frame` and `close`. A serial-to-TCP bridge is one example.
+- **Serial is tested without hardware.** The package tests use a scripted
+  port and a pseudo-terminal, never a device.
 - **The virtual board is fixed in size and offers GPIO and time only.**
   Its limits are const generics in `board-vm-device`.
 - **No TCP board server in Rust yet.** BVMS-63c is spec-only. This package

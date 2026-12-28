@@ -13,7 +13,25 @@
       "category": "ffi",
       "action": "call",
       "target": "board_vm_native",
-      "justification": "The NIF owns the bytes: bytecode assembly, decoding and validation, BVM01 frame encoding and decoding, and the virtual board (board-vm-device on a recording HAL). Its 13 functions take bounded terms, catch every Rust panic and return values; long calls run on dirty CPU schedulers."
+      "justification": "The NIF owns the bytes: bytecode assembly, decoding and validation, BVM01 frame encoding and decoding, and the virtual board (board-vm-device on a recording HAL). Its 18 functions take bounded terms, catch every Rust panic and return values; long calls run on dirty CPU schedulers, and the five serial-port functions on dirty I/O schedulers."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "serial device paths such as /dev/tty*, /dev/cu*, and COM*",
+      "justification": "Transport.Serial reads Board VM reply bytes from the one serial port the consumer names in its options."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "serial device paths such as /dev/tty*, /dev/cu*, and COM*",
+      "justification": "Transport.Serial writes Board VM request bytes to the one serial port the consumer names in its options."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "python3",
+      "justification": "Tests only: a short python3 script makes and relays a pseudo-terminal, so the native port code runs without a device."
     },
     {
       "category": "net",
@@ -31,7 +49,7 @@
       "category": "time",
       "action": "read",
       "target": "*",
-      "justification": "Transport.Tcp reads the monotonic clock to enforce one deadline per reply frame, so a peer that trickles bytes cannot hold a Board process forever."
+      "justification": "Transport.Tcp reads the monotonic clock to enforce one deadline per reply frame (Transport.Serial does the same, and sleeps once to let a board settle), so a peer that trickles bytes cannot hold a Board process forever."
     },
     {
       "category": "fs",
@@ -52,5 +70,5 @@
       "justification": "A test compiles the README's marked examples so they stay runnable."
     }
   ],
-  "justification": "A Board VM SDK whose bytes are owned by the shared Rust Board VM crates, reached through the package's own NIF (ffi load/call of board_vm_native only). The Rust side is pure computation over bounded inputs: it opens no files, sockets or devices, and its virtual board touches no pins. Host authority is otherwise confined to the TCP transport adapter, which the consumer injects into a Board at the application boundary, and to test fixtures and a loopback test server. No process or environment access; no serial device is opened."
+  "justification": "A Board VM SDK whose bytes are owned by the shared Rust Board VM crates, reached through the package's own NIF (ffi load/call of board_vm_native only). The Rust side is computation over bounded inputs, except the serial functions, which open the serial port named by path; its virtual board touches no pins. Host authority is otherwise confined to the TCP and serial transport adapters, which the consumer injects into a Board at the application boundary, and to test fixtures and a loopback test server. No environment access; the only processes are the tests' pseudo-terminal relay, and the tests open no serial device."
 }
