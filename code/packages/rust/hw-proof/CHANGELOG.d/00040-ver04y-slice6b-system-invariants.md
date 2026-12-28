@@ -13,3 +13,8 @@
 - `Form::InvBase` and `Form::InvStep`, offered to `TransitionSystem::controls`.
 
 Netlist claims are unchanged, and so are their receipts.
+
+### Changed
+
+- A refuted obligation of a system with no reset pin now names the first conjunct that fails
+  alone, in the order (a), (b), (b'), (c), (d), (e). Netlist counterexamples are unchanged.
