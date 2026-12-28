@@ -731,7 +731,80 @@ pub(crate) unsafe fn build_entry_precise_roots(
     crate::precise_walk::build_precise_roots(anchor, anchor, base, slots, regions);
     crate::global_roots::extend_slots(slots);
     regions.push((snapshot.cast(), SNAPSHOT_BYTES));
+    #[cfg(test)]
+    observe_entry_root_inputs(anchor, snapshot as usize, count, regions);
     true
+}
+
+#[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct EntryRootObservation {
+    pub(crate) calls: usize,
+    pub(crate) anchor: usize,
+    pub(crate) snapshot: usize,
+    pub(crate) count: usize,
+    pub(crate) region_count: usize,
+    pub(crate) regions_overflowed: bool,
+    pub(crate) regions: [(usize, usize); 64],
+}
+
+#[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
+impl Default for EntryRootObservation {
+    fn default() -> Self {
+        Self {
+            calls: 0,
+            anchor: 0,
+            snapshot: 0,
+            count: 0,
+            region_count: 0,
+            regions_overflowed: false,
+            regions: [(0, 0); 64],
+        }
+    }
+}
+
+#[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
+std::thread_local! {
+    static ENTRY_ROOT_OBSERVATION: std::cell::Cell<Option<EntryRootObservation>> = const {
+        std::cell::Cell::new(None)
+    };
+}
+
+#[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
+pub(crate) fn arm_entry_root_observation() {
+    ENTRY_ROOT_OBSERVATION.with(|observation| {
+        observation.set(Some(EntryRootObservation::default()));
+    });
+}
+
+#[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
+pub(crate) fn take_entry_root_observation() -> Option<EntryRootObservation> {
+    ENTRY_ROOT_OBSERVATION.with(std::cell::Cell::take)
+}
+
+#[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
+fn observe_entry_root_inputs(
+    anchor: usize,
+    snapshot: usize,
+    count: usize,
+    regions: &[(*const u8, usize)],
+) {
+    const REGION_CAPACITY: usize = 64;
+    ENTRY_ROOT_OBSERVATION.with(|cell| {
+        let Some(mut observation) = cell.get() else {
+            return;
+        };
+        observation.calls += 1;
+        observation.anchor = anchor;
+        observation.snapshot = snapshot;
+        observation.count = count;
+        observation.region_count = regions.len();
+        observation.regions_overflowed = regions.len() > REGION_CAPACITY;
+        for (index, &(base, len)) in regions.iter().take(REGION_CAPACITY).enumerate() {
+            observation.regions[index] = (base as usize, len);
+        }
+        cell.set(Some(observation));
+    });
 }
 
 /// The body of [`__gc_collect_precise`]: runs below the frame record its trampoline built
@@ -1169,3 +1242,7 @@ mod entry_snapshot_roots_tests;
 #[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
 #[path = "entry_snapshot_live_tests.rs"]
 mod entry_snapshot_live_tests;
+
+#[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
+#[path = "safepoint_snapshot_live_tests.rs"]
+mod safepoint_snapshot_live_tests;
