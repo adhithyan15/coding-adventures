@@ -1,0 +1,31 @@
+{
+  "scope": "Portable source-window routing component; numerical application remains a separate unpublished fixture epoch",
+  "issue": 23885,
+  "source_module_sha256": "59b7b858fed025b1450a54f230a67ce3620439d8ec0d2e6adfe68cebd95bfe87",
+  "application_receipts": {
+    "NUMERIC_FIXTURE_QUALIFICATION.json": "9e353dbafa9f7b0c531342069660c5e020d6760ed6b10af5311039db74baf82c",
+    "PROJECTION_FEATURE_QUALIFICATION.json": "1310d29132e31c4019c859c5af3537d4e9725eeb078bcf00c7fc22f510c71fef",
+    "PREPARED_POST_REVIEW_VALIDATION.json": "cdffea5c4caf00b4ee71f2f16e08900800770645dc9ce0fbb1c9d20d1dd3d952",
+    "prepared-train-v2/MANIFEST.json": "b1e67f3ae055e4b3e87f68325c4ac59b449616da7a7f5c2a0da3ab0a9e61e583"
+  },
+  "fixture_controls": {
+    "supervised_updates": 6,
+    "exact_serialized_resume": true,
+    "unobserved_column_unchanged": true,
+    "no_test_access": true
+  },
+  "actual_train_projection": {
+    "source_notes": 55000,
+    "windows": 79555,
+    "sha256": "02e9a6158e533b66f7043e60a481192e8e09ec827d6090520faacb42544eb0f1"
+  },
+  "full_router_qualification": false,
+  "new_model_experiment": false,
+  "clinical_validation": false,
+  "limits": [
+    "No weights or native application source shipped in this component.",
+    "Original annotation scopes define completeness; labels are controlled synthetic, not clinically reviewed.",
+    "Fresh router heldouts/isolation, checkpoint lifecycle and end-to-end resource acceptance remain outstanding."
+  ],
+  "unreleased_review_correction": "Target expert registry identity and per-note population bounds fixed before publication; all 79,555 retained TRAIN windows revalidated under corrected core."
+}
