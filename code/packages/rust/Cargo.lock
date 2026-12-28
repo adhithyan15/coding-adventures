@@ -1211,6 +1211,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-link-faults"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "board-vm-loopback"
 version = "0.1.0"
 dependencies = [

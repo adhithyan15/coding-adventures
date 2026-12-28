@@ -125,6 +125,7 @@ members = [
     "board-vm-uart",
     "board-vm-usb-cdc",
     "board-vm-fixed-stream",
+    "board-vm-link-faults",
     "board-vm-device",
     "board-vm-loopback",
     "board-vm-ir",
