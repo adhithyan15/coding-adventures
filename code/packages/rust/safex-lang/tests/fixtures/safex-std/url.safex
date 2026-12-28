@@ -1,0 +1,122 @@
+safex 1
+
+# Absolute http and https URLs: a SUBSET of the WHATWG URL Standard's "URL
+# writing" grammar, https://url.spec.whatwg.org/#url-writing
+#
+#     http_url = ("http" / "https") "://" host [":" port] *("/" segment)
+#                ["?" query] ["#" fragment]
+#
+# WHAT IS IN THE SUBSET. Only the two schemes, in either case. The host is an
+# IPv4 address or an ASCII domain. The port is empty or a number to 65535.
+# Path, query and fragment are URL code points and percent-encoded bytes, as
+# the standard lists them, non-ASCII code points included.
+#
+# WHAT IS LEFT OUT, although the standard's grammar allows it:
+#   - other schemes, opaque paths and relative URLs;
+#   - IPv6 hosts;
+#   - non-ASCII (internationalized) domains. The standard defines a valid
+#     domain by running UTS #46, which is not a regular pattern. For the same
+#     reason no label may have "--" as its third and fourth characters, which
+#     shuts out "xn--" (punycode) labels rather than accept unchecked ones;
+#   - a domain whose last label starts with a digit (the standard refuses
+#     only those that read as a number);
+#   - a trailing dot on the domain.
+# User names and passwords are refused, as the standard does ("valid" URL
+# strings have none).
+#
+# THE STANDARD'S PARSER TAKES FAR MORE than its writing grammar (spaces,
+# backslashes, "http:host"). Refusing text here does not mean a browser will.
+# Accepting it does not mean the server is safe to fetch: a host may name a
+# private address (CWE-918).
+
+use ipv4_address from "safex-std/ipv4"
+
+# 63 is a repetition bound; the "--" test looks ahead four characters.
+private snippet domain_label:
+    not before (exactly 2 of (ascii letter or digit or "-"), "--")
+    ascii letter or digit
+    optional (between 0 and 61 of (ascii letter or digit or "-"), ascii letter or digit)
+
+private snippet top_label:
+    not before (exactly 2 of (ascii letter or digit or "-"), "--")
+    ascii letter
+    optional (between 0 and 61 of (ascii letter or digit or "-"), ascii letter or digit)
+
+# 253 characters at most, as in `safex-std/hostname`.
+private snippet domain:
+    not before (exactly 254 of (ascii letter or digit or one of "-", "."))
+    any number of (domain_label, ".")
+    top_label
+
+# 1 to 65535, without leading zeros.
+private snippet port_number:
+    either:
+        from "1" to "9", at most 3 of digit
+    or:
+        from "1" to "5", exactly 4 of digit
+    or:
+        "6", from "0" to "4", exactly 3 of digit
+    or:
+        "65", from "0" to "4", exactly 2 of digit
+    or:
+        "655", from "0" to "2", digit
+    or:
+        "6553", from "0" to "5"
+
+# URL code points (https://url.spec.whatwg.org/#url-code-points), without "/"
+# and "?". The long `except` removes the controls below U+00A0 and the 66
+# noncharacters; surrogates are not characters here at all. The ASCII code
+# points are added back.
+private snippet segment_character:
+    any character except from "\u{0}" to "\u{9F}" except from "\u{FDD0}" to "\u{FDEF}" except from "\u{FFFE}" to "\u{FFFF}" except from "\u{1FFFE}" to "\u{1FFFF}" except from "\u{2FFFE}" to "\u{2FFFF}" except from "\u{3FFFE}" to "\u{3FFFF}" except from "\u{4FFFE}" to "\u{4FFFF}" except from "\u{5FFFE}" to "\u{5FFFF}" except from "\u{6FFFE}" to "\u{6FFFF}" except from "\u{7FFFE}" to "\u{7FFFF}" except from "\u{8FFFE}" to "\u{8FFFF}" except from "\u{9FFFE}" to "\u{9FFFF}" except from "\u{AFFFE}" to "\u{AFFFF}" except from "\u{BFFFE}" to "\u{BFFFF}" except from "\u{CFFFE}" to "\u{CFFFF}" except from "\u{DFFFE}" to "\u{DFFFF}" except from "\u{EFFFE}" to "\u{EFFFF}" except from "\u{FFFFE}" to "\u{FFFFF}" except from "\u{10FFFE}" to "\u{10FFFF}" or ascii letter or digit or one of "!", "$", "&", "'", "(", ")", "*", "+", ",", "-", ".", ":", ";", "=", "@", "_", "~"
+
+# The same with "/" and "?", for a query or fragment.
+private snippet query_character:
+    any character except from "\u{0}" to "\u{9F}" except from "\u{FDD0}" to "\u{FDEF}" except from "\u{FFFE}" to "\u{FFFF}" except from "\u{1FFFE}" to "\u{1FFFF}" except from "\u{2FFFE}" to "\u{2FFFF}" except from "\u{3FFFE}" to "\u{3FFFF}" except from "\u{4FFFE}" to "\u{4FFFF}" except from "\u{5FFFE}" to "\u{5FFFF}" except from "\u{6FFFE}" to "\u{6FFFF}" except from "\u{7FFFE}" to "\u{7FFFF}" except from "\u{8FFFE}" to "\u{8FFFF}" except from "\u{9FFFE}" to "\u{9FFFF}" except from "\u{AFFFE}" to "\u{AFFFF}" except from "\u{BFFFE}" to "\u{BFFFF}" except from "\u{CFFFE}" to "\u{CFFFF}" except from "\u{DFFFE}" to "\u{DFFFF}" except from "\u{EFFFE}" to "\u{EFFFF}" except from "\u{FFFFE}" to "\u{FFFFF}" except from "\u{10FFFE}" to "\u{10FFFF}" or ascii letter or digit or one of "!", "$", "&", "'", "(", ")", "*", "+", ",", "-", ".", ":", ";", "=", "@", "_", "~" or one of "/", "?"
+
+private snippet percent_encoded_byte:
+    "%", exactly 2 of hex digit
+
+private snippet url_scheme:
+    either "http" ignoring case or "https" ignoring case
+
+private snippet url_host:
+    either ipv4_address or domain
+
+private snippet url_port:
+    any number of "0", optional port_number
+
+private snippet url_path:
+    any number of ("/", any number of (either segment_character or percent_encoded_byte))
+
+private snippet query_or_fragment:
+    any number of (either query_character or percent_encoded_byte)
+
+snippet http_url:
+    capture scheme: url_scheme
+    "://"
+    capture host: url_host
+    optional (":", capture port: url_port)
+    capture path: url_path
+    optional ("?", capture query: query_or_fragment)
+    optional ("#", capture fragment: query_or_fragment)
+
+# `http_url` without its captures, so that it can be repeated (`SFX-CAP-002`
+# forbids that of a capturing snippet). Both are built from the same parts and
+# recognise exactly the same texts.
+#
+# SPLITTING A LIST. "," and ";" are URL characters, so
+# `http://a.com/?u=,http://evil.example` is ONE URL that splits into two.
+# Split a list only at a separator no URL can hold, such as a space or a line
+# feed. The compiler refuses a list whose separator a URL can hold
+# (`SFX-AMBIG-004`). Split at that
+# character itself: a URL can hold U+00A0 and U+2028, which "split on white
+# space" or "split lines" functions break at.
+snippet http_url_text:
+    url_scheme
+    "://"
+    url_host
+    optional (":", url_port)
+    url_path
+    optional ("?", query_or_fragment)
+    optional ("#", query_or_fragment)

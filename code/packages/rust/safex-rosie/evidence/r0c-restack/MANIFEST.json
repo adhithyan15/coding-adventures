@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "scope": "Public functional qualification summary only; private operational transport records excluded.",
+  "members": {
+    "README.md": {
+      "bytes": 1495,
+      "sha256": "9d89661a8b603478a740dd0e8cbd12b2fe96d9dccc6592c26e27ffe76ccaeb0a"
+    },
+    "qualification.json": {
+      "bytes": 3464,
+      "sha256": "84004e1869faa4ed703bef8c10049db0dc36745ac1f77c9297ef86071f3dab27"
+    }
+  }
+}
