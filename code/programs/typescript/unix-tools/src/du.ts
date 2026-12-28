@@ -43,7 +43,7 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, isLossy, operands, refuseName } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
-import { joinPath } from "./physical-path.js";
+import { joinPath, reason } from "./physical-path.js";
 import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
@@ -223,8 +223,9 @@ export function diskUsage(
   // If it's a file (not a directory), return its size.
   if (!stat.isDirectory()) {
     const size = stat.size;
-    // In -a mode (or if this is a top-level argument), report the file.
-    if (opts.all && !opts.summarize && (opts.maxDepth < 0 || depth <= opts.maxDepth)) {
+    // A file named on the command line is always listed; one found on the
+    // way only with -a, down to the depth asked for.
+    if (depth === 0 || (opts.all && !opts.summarize && (opts.maxDepth < 0 || depth <= opts.maxDepth))) {
       entries.push({ sizeBytes: size, path: dirPath });
     }
     return size;
@@ -262,6 +263,18 @@ export function diskUsage(
   }
 
   return totalSize;
+}
+
+/** Why the operand `file` cannot be measured, or null if it can. */
+function cannotReach(file: string, dereference: boolean): string | null {
+  if (file === "") return "invalid zero-length file name";
+  try {
+    if (dereference) fs.statSync(file);
+    else fs.lstatSync(file);
+    return null;
+  } catch (err: unknown) {
+    return `cannot access '${file}': ${reason(err)}`;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -304,7 +317,8 @@ export function run(host: ToolHost): void {
     si: !!flags["si"],
     summarize: !!flags["summarize"],
     total: !!flags["total"],
-    maxDepth: flags["max_depth"] !== undefined ? (flags["max_depth"] as number) : -1,
+    // An option that was not given arrives as `null`, not `undefined`.
+    maxDepth: (flags["max_depth"] as number | null) ?? -1,
     dereference: !!flags["dereference"],
     exclude: ((flags["exclude"] as string[]) ?? []),
     nullTerminated: !!flags["null"],
@@ -314,8 +328,19 @@ export function run(host: ToolHost): void {
     },
   };
 
-  // If summarize is set, it's like max_depth=0.
+  // -s is --max-depth=0. GNU refuses it beside -a or another depth.
   if (opts.summarize) {
+    const depth = flags["max_depth"] as number | null;
+    const usage = (message: string): never => {
+      host.stderr.write(`du: ${message}\nTry 'du --help' for more information.\n`);
+      return host.exit(1);
+    };
+    if (opts.all) usage("cannot both summarize and show all entries");
+    if (depth === 0) {
+      host.stderr.write("du: warning: summarizing is the same as using --max-depth=0\n");
+    } else if (depth !== null) {
+      usage(`warning: summarizing conflicts with --max-depth=${depth}`);
+    }
     opts.maxDepth = 0;
   }
 
@@ -331,6 +356,14 @@ export function run(host: ToolHost): void {
   let grandTotal = 0;
 
   for (const file of files) {
+    // `diskUsage` passes over what it cannot reach, which is right for an
+    // entry that vanished during the walk and wrong for one that was asked for.
+    const trouble = cannotReach(file, opts.dereference);
+    if (trouble !== null) {
+      host.stderr.write(`du: ${trouble}\n`);
+      host.exitCode = 1;
+      continue;
+    }
     const entries: DuEntry[] = [];
     const total = diskUsage(file, opts, entries, 0);
     grandTotal += total;

@@ -38,6 +38,8 @@ npx vitest run tests/data-names.test.ts
 npx vitest run tests/physical-dotdot.test.ts
 # `ln -f` renames over the destination, never removes it first (#24034).
 npx vitest run tests/ln-atomic.test.ts
+# du, realpath and cut answer as GNU does (#24032).
+npx vitest run tests/du-realpath.test.ts
 # The sources must type-check.
 npx tsc --noEmit
 npx tsx src/pwd.ts

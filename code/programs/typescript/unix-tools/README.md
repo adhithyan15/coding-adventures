@@ -88,9 +88,20 @@ npx tsx src/realpath.ts -m a/b    # a/b need not exist
 
 A symbolic link is followed *before* a later `..` is applied, as the kernel
 does. `-s` removes `..` from the text instead. `-m` resolves what exists, as
-GNU does, and treats `..` as text only across the part that is missing. Without
-`-m`, every component must exist (GNU's default also lets the last be missing;
-this tool does not).
+GNU does, and treats `..` as text only across the part that is missing. With
+neither `-m` nor `-e`, only the last component may be missing; `-e` wants them
+all. An empty name is an error, also as `--relative-to` or `--relative-base`.
+
+### du
+
+```bash
+npx tsx src/du.ts dir           # every directory, each with what is under it
+npx tsx src/du.ts -a -d 1 dir   # files too, one level down
+npx tsx src/du.ts -s dir        # the total alone
+```
+
+Which entries are listed, and which options are refused, follow GNU. The sizes
+do not: they are apparent sizes (file lengths), not disk blocks used.
 
 ### tar
 

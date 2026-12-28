@@ -48,7 +48,13 @@ import { fileURLToPath } from "node:url";
 // ---------------------------------------------------------------------------
 
 import { Parser, operands, workingDirectory } from "./unix-parser.js";
-import { faithfulName, joinPath, resolveAllowingMissing } from "./physical-path.js";
+import {
+  faithfulName,
+  joinPath,
+  reason,
+  resolveAllButLast,
+  resolveAllowingMissing,
+} from "./physical-path.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
 
@@ -68,8 +74,9 @@ const SPEC_FILE = path.resolve(__dirname, "..", "realpath.json");
  * Resolve a path to its canonical form.
  *
  * The behavior depends on the mode:
- * - Default / `-e`: libc's realpath, which requires all components to exist
- *   and follows each link before it applies a later `..` (#24031).
+ * - `-e`: libc's realpath, which requires all components to exist and follows
+ *   each link before it applies a later `..` (#24031).
+ * - Default: the same, but the last component may be missing.
  * - `-m`: as GNU: the existing part is resolved the same way, and only the
  *   missing rest is normalized as text (see `resolveAllowingMissing`).
  * - `-s`: Don't resolve symlinks: `..` is removed from the text. That is the
@@ -82,6 +89,11 @@ function resolvePath(
   canonicalizeMissing: boolean,
   noSymlinks: boolean
 ): string {
+  // Joined to the working directory, "" would be the working directory.
+  if (operand === "") {
+    throw Object.assign(new Error("empty file name"), { code: "ENOENT" });
+  }
+
   // Made absolute here, on a working directory that has been checked: with a
   // relative path libc would use it unchecked (#24007). The two are joined as
   // text and NOT normalised, so that libc sees every `..` the user typed.
@@ -102,8 +114,10 @@ function resolvePath(
     return resolveAllowingMissing(filePath, "lenient");
   }
 
-  // Default and -e: all components must exist.
-  return faithfulName(fs.realpathSync.native(filePath));
+  if (canonicalizeExisting) {
+    return faithfulName(fs.realpathSync.native(filePath));
+  }
+  return resolveAllButLast(filePath);
 }
 
 // ---------------------------------------------------------------------------
@@ -150,8 +164,9 @@ export function run(host: ToolHost): void {
   const canonicalizeMissing = !!flags["canonicalize_missing"];
   const noSymlinks = !!flags["no_symlinks"];
   const quiet = !!flags["quiet"];
-  const relativeTo = flags["relative_to"] as string | undefined;
-  const relativeBase = flags["relative_base"] as string | undefined;
+  // `null` when not given; "" is a name, and a bad one.
+  const relativeTo = flags["relative_to"] as string | null;
+  const relativeBase = flags["relative_base"] as string | null;
   const zero = !!flags["zero"];
 
   const delimiter = zero ? "\0" : "\n";
@@ -162,48 +177,44 @@ export function run(host: ToolHost): void {
     files = [files];
   }
 
-  // --- Step 4: Resolve and print each path ---------------------------------
+  // --- Step 4: Resolve the directories to print relative to -----------------
+
+  const resolve = (operand: string): string =>
+    resolvePath(operand, host.cwd, canonicalizeExisting, canonicalizeMissing, noSymlinks);
+  const report = (operand: string, err: unknown): void => {
+    host.stderr.write(`realpath: ${operand || "''"}: ${reason(err)}\n`);
+  };
+
+  // As in GNU, a DIR that cannot be resolved ends the run, -q or not.
+  const resolveDirectory = (operand: string | null): string | null => {
+    if (operand === null) return null;
+    try {
+      return resolve(operand);
+    } catch (err: unknown) {
+      report(operand, err);
+      return host.exit(1);
+    }
+  };
+  const resolvedRelTo = resolveDirectory(relativeTo);
+  const resolvedBase = resolveDirectory(relativeBase);
+
+  // --- Step 5: Resolve and print each path ---------------------------------
 
   for (const file of files) {
     try {
-      let resolved = resolvePath(
-        file,
-        host.cwd,
-        canonicalizeExisting,
-        canonicalizeMissing,
-        noSymlinks
-      );
+      let resolved = resolve(file);
 
       // Apply relative-to or relative-base if specified.
-      if (relativeTo) {
-        const resolvedRelTo = resolvePath(
-          relativeTo,
-          host.cwd,
-          canonicalizeExisting,
-          canonicalizeMissing,
-          noSymlinks
-        );
+      if (resolvedRelTo !== null) {
         resolved = path.relative(resolvedRelTo, resolved);
-      } else if (relativeBase) {
-        const resolvedBase = resolvePath(
-          relativeBase,
-          host.cwd,
-          canonicalizeExisting,
-          canonicalizeMissing,
-          noSymlinks
-        );
-        if (resolved.startsWith(resolvedBase)) {
-          resolved = path.relative(resolvedBase, resolved);
-        }
+      } else if (resolvedBase !== null && resolved.startsWith(resolvedBase)) {
+        resolved = path.relative(resolvedBase, resolved);
         // Otherwise, keep the absolute path.
       }
 
       host.stdout.write(resolved + delimiter);
     } catch (err: unknown) {
-      if (!quiet) {
-        const message = err instanceof Error ? err.message : String(err);
-        host.stderr.write(`realpath: ${file}: ${message}\n`);
-      }
+      if (!quiet) report(file, err);
       host.exitCode = 1;
     }
   }

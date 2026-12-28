@@ -112,7 +112,7 @@ describe.skipIf(process.platform === "win32")("realpath", () => {
   });
 
   it.each([[[]], [["-e"]]])("%j refuses what the kernel refuses", (flags) => {
-    for (const name of ["nope", "l/../nope", "nope/..", "f/..", "f/", "l/nope/.."]) {
+    for (const name of ["nope/x", "l/../nope/x", "nope/..", "f/..", "f/", "l/nope/.."]) {
       const result = inTree(realpath, ...flags, name);
       expect([name, result.out, result.status]).toEqual([name, "", 1]);
     }

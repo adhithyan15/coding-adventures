@@ -165,13 +165,33 @@ function lossyNames(tool: string, result: ParseResult): string[] {
     .map(lossyNameMessage);
 }
 
+// CLI Builder refuses an empty word wherever a string is wanted. GNU `du` and
+// `realpath` answer for one in their own words, and `realpath` goes on to the
+// other operands, so for them it has to get through. It is stood in for by a
+// NUL, which no real argument can hold, and the NUL is taken out again.
+
+const EMPTY_NAMES: ReadonlySet<string> = new Set(["du", "realpath"]);
+
+/** `""`, and the value of `--relative-to=` or `--relative-base=`, marked. */
+const markEmpty = (word: string): string =>
+  word === "" || /^--relative-[a-z]*=$/.test(word) ? `${word}\0` : word;
+
+const unmarkEmpty = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(unmarkEmpty);
+  return typeof value === "string" ? value.replaceAll("\0", "") : value;
+};
+
+const unmarkAll = <T extends object>(values: T): T =>
+  Object.fromEntries(Object.entries(values).map(([id, value]) => [id, unmarkEmpty(value)])) as T;
+
 /** CLI Builder's `Parser` with the limits above, refusing lossy names. */
 export class Parser extends CliBuilderParser {
   private readonly tool: string;
 
   constructor(specFilePath: string, argv: string[]) {
-    super(specFilePath, argv, { limits: UNIX_ARGV_LIMITS });
-    this.tool = basename(specFilePath, ".json");
+    const tool = basename(specFilePath, ".json");
+    super(specFilePath, EMPTY_NAMES.has(tool) ? argv.map(markEmpty) : argv, { limits: UNIX_ARGV_LIMITS });
+    this.tool = tool;
   }
 
   override parse(): Parsed {
@@ -179,7 +199,10 @@ export class Parser extends CliBuilderParser {
     // Help and version act on no file.
     if (!("arguments" in result)) return result;
     const refused = lossyNames(this.tool, result);
-    if (refused.length === 0) return result;
+    if (refused.length === 0) {
+      if (!EMPTY_NAMES.has(this.tool)) return result;
+      return { ...result, flags: unmarkAll(result.flags), arguments: unmarkAll(result.arguments) };
+    }
     throw new ParseErrors(
       refused.map((message) => ({ errorType: "invalid_value", message, context: [] })),
     );

@@ -341,7 +341,8 @@ export function run(host: ToolHost): void {
     fields: flags["fields"] as string | undefined,
     delimiter: (flags["delimiter"] as string) ?? "\t",
     onlyDelimited: !!flags["only_delimited"],
-    outputDelimiter: flags["output_delimiter"] as string | undefined,
+    // Not given, it is `null`, which `join` would write out as "null".
+    outputDelimiter: (flags["output_delimiter"] as string | null) ?? undefined,
     complement: !!flags["complement"],
   };
 

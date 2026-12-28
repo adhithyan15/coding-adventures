@@ -41,6 +41,20 @@ export function faithfulName(name: string): string {
   return name;
 }
 
+const REASONS: Record<string, string> = {
+  EACCES: "Permission denied",
+  ELOOP: "Too many levels of symbolic links",
+  ENAMETOOLONG: "File name too long",
+  ENOENT: "No such file or directory",
+  ENOTDIR: "Not a directory",
+};
+
+/** What went wrong, in GNU's words where there are some. */
+export function reason(err: unknown): string {
+  const { code, message } = err as NodeJS.ErrnoException;
+  return REASONS[code ?? ""] ?? message;
+}
+
 /** As many links as the Linux kernel follows before it calls it a loop. */
 const MAX_LINKS = 40;
 
@@ -56,6 +70,49 @@ function assertNotAFile(file: string): void {
   if (!isDirectory) {
     throw Object.assign(new Error(`not a directory: '${file}'`), { code: "ENOTDIR" });
   }
+}
+
+/**
+ * Resolve an absolute path of which only the LAST name may be missing, as GNU
+ * `realpath` does when given neither `-e` nor `-m`.
+ *
+ *     d/missing, d/missing/     d resolved, then "missing"
+ *     missing/x, missing/.      an error: a name in the middle is missing
+ *     d/file/x, d/file/         an error: a file is not a directory
+ *     dangling -> d/new         the link is followed, and "new" may be missing
+ *
+ * libc resolves everything but the last name, so each link before a `..` is
+ * followed first, as the kernel does (#24031).
+ *
+ * @param absolute  An absolute path, NOT normalised.
+ * @throws          As libc would, or if the answer is not UTF-8.
+ */
+export function resolveAllButLast(absolute: string): string {
+  let file = absolute;
+  for (let links = 0; links <= MAX_LINKS; links++) {
+    try {
+      return faithfulName(fs.realpathSync.native(file));
+    } catch (err: unknown) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+    }
+    // Cut at the last slash that has a name after it. The slash stays with the
+    // parent, so that libc insists the parent is a directory.
+    const named = file.replace(/\/+$/, "");
+    const cut = named.lastIndexOf("/") + 1;
+    const parent = faithfulName(fs.realpathSync.native(named.slice(0, cut)));
+    const next = joinPath(parent, named.slice(cut));
+    let target: string;
+    try {
+      target = fs.readlinkSync(next);
+    } catch (err: unknown) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return next;
+      throw err;
+    }
+    // A link to something missing: the same question about its target.
+    file = joinPath(parent, faithfulName(target));
+  }
+  // libc reports a loop itself; this is for links changed under our feet.
+  throw Object.assign(new Error(`too many levels of symbolic links: '${absolute}'`), { code: "ELOOP" });
 }
 
 /**
