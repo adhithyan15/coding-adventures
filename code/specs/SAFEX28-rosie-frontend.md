@@ -160,6 +160,65 @@ official Rosie executable conformance, broad compatibility or a performance
 claim. Section 4's reference evidence remains a release obligation for any
 claimed qualified matching semantics.
 
+### 2.3 R0c: explicit ASCII lists and ranges on the CPU
+
+R0c adds a nonliteral feature to the raw profile: one uncomplemented character
+list `[abc]` or one range `[a-z]`, either solitary or as an item inside raw
+braces. List members and range endpoints are unescaped ASCII alphanumeric
+characters or underscore. A list is nonempty and contains no duplicate members;
+a range has exactly two endpoints, with the first strictly before the second.
+Range membership includes every intermediate ASCII codepoint, including the
+punctuation inside `[A-z]`. This is not a list of regex-style range fragments:
+`[a-zA-Z]`, nested unions, named/complemented classes, class escapes, literal
+punctuation/whitespace in class spellings, Unicode endpoints, and empty classes
+are outside the admitted profile. Literal data and raw/cooked rules stay as in
+R0b. The canonical shared grammar recognizes complete class tokens and syntax;
+separate typed conversion validates class data. There is no alternative parser.
+
+The pinned `ast.lua` rejects duplicate character-list members; `compile.lua`
+rejects reversed and equal range endpoints. These cases receive a spanned
+frontend refusal, never a successful no-match. The broader upstream class
+language is not declared invalid merely because R0c refuses it. Public syntax
+and matching profile identifiers advance to R0c; historical R0a/R0b ledgers and
+reference data remain immutable evidence for their original finite observations.
+A new companion ledger pins the changed grammar projections and class facts.
+
+The inert AST distinguishes an ordered list from an endpoint pair and keeps its
+whole bracket source range. Translation produces the VM's canonical `Set` IR
+(the character-class node), not a regex string, enumeration of literal choices,
+or foreign executable. Lists are sorted and adjacent members coalesced into
+canonical disjoint ranges. Range endpoints remain one inclusive range; no
+per-codepoint expansion is needed. Every group and literal keeps its original
+node/span. Compilation always uses `CheckedPattern::compile`.
+
+`SourceLimits.max_class_items` bounds the aggregate list members plus range
+endpoints across all nested groups (4,096 default, 65,536 hard). Conversion
+charges each inspected class source byte and checks the class-item bound before
+reserving AST member storage. AST nodes, source bytes, pieces, parser/nesting,
+literal bytes and conversion work keep their independent limits. Class count
+does not reset at group boundaries. Lowering charges one unit per class item in
+each walk, in addition to `4N-2` node/edge units, and admits the whole emission
+cost before allocating any IR node, child vector or class-range storage. It
+uses the existing node/work options and hard ceilings. There is no unbounded
+class expansion or implicit execution authority in the public syntax.
+
+Default AtStart and explicit WholeText/Search contracts remain unchanged. Every
+admitted class consumes exactly one ASCII byte/scalar; exact literals have fixed
+nonzero length. Finite independent atom-membership models, separately assembled
+checked VM IR and separately retained official native-prefix observations are
+distinct evidence. The existing host Search/WholeText projections are justified
+only for this fixed-length, single-path sequence profile. They do not establish
+general PEG choice/repetition, captures, extraction or Unicode-class semantics.
+
+Tests must cover every ASCII input value, non-ASCII/NUL text, the punctuation
+inside `[A-z]`, list ordering/coalescing, raw nesting/trivia and original spans,
+all refused syntax, global class budgets, exact/one-under conversion and lowering
+work, and core resource refusals. Owned private faults must falsify class
+membership/endpoints, canonical ordering, omitted class budgets, work admission
+and class storage refusal. Providers and other frontends are never patched.
+No foreign/snippet compiler path, new third-party dependency or host runner is
+introduced. SIMD, performance and general Rosie compatibility remain unclaimed.
+
 ## 3. Boundary, policies, and refusal
 
 A proposed `safex-rosie` exposes parse, translate, compile, and explain. It emits
