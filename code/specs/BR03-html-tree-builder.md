@@ -174,6 +174,17 @@ the fetch limit can decode past the parser's and be refused.
 
 Depth rules:
 
+- What a `<template>` or `<datalist>` holds is inert only because of where it
+  is, so `html-parser` never moves it out. While one is open and the limit is
+  reached, nothing is closed to make room: the new element is dropped, with the
+  text that follows it until it is closed. A holder that the final flattening
+  finds at the limit loses its element children the same way. End tags follow
+  suit: a dropped element's end tag is consumed, and once the limit has acted,
+  an end tag that could only close something outside the open holder is
+  ignored, as is `</datalist>` while a dropped element would have stopped it.
+  This protects what is inside an open holder. It does not make a page past
+  the limit parse as it would without one: elements closed before a holder
+  opens can change how later markup, the holder's included, is read.
 - An element at the limit keeps its own text and comments, so the contents of a
   `<script>` or `<style>` never become visible text. Only its element children
   move up.
@@ -262,10 +273,13 @@ pages it generates, not all pages: record counts, vector overhead and shapes it
 does not generate are not covered by it.
 
 Records are joined through maps and sets built once per projection, and the
-control model and submission planner look controls up the same way. Time is
-still not bounded as tightly as memory, and is not claimed as discharged. No
-path superlinear in the page is known in the projections, the control model or
-submission planning beyond these:
+control model and submission planner look those joins up the same way. Time is
+still not bounded as tightly as memory, and is not claimed as discharged. What
+is bounded here is the parser, its projections and those joins. Paths in other
+crates (the control model, layout, focus and access handling) are outside this
+change and tracked separately; this section does not claim there are none. The
+superlinear paths this work leaves in the parser and its projections, and in
+the control model's direction handling, are:
 
 - With hundreds of elements open, each token costs tree construction time in
   proportion to the depth: linear in the input, but with a large constant,
@@ -282,7 +296,7 @@ submission planning beyond these:
 That list comes from reading the code and from
 `browser-form-submission/examples/scaling_probe.rs`, which prints how each
 step's time grows over the page shapes it builds. Neither proves there is no
-other path.
+other path, and the list is not one for other crates.
 
 After the tokenizer refuses input with `LimitExceeded`, it refuses every later
 chunk until `reset`, so the token stream never has a hole.

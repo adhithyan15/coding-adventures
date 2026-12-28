@@ -278,6 +278,12 @@ impl std::fmt::Display for FormPlanningError {
 
 impl std::error::Error for FormPlanningError {}
 
+/// Plan what activating the control `activated_key` does.
+///
+/// `document` and `controls` must be projections of the **same parse** of the
+/// page, as must those given to every other function here that takes both.
+/// Controls are paired by element index, which means nothing across parses:
+/// mixing them submits one element's state as another's, without an error.
 pub fn plan_activation(
     document: &BrowserDocument,
     controls: &BrowserControlModel,

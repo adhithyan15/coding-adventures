@@ -35,6 +35,12 @@ form's index is recorded the same way, so an omitted form shifts no other.
 `template` contents are not in the document: their controls belong to no form.
 A control with a `datalist` ancestor is left out of the form data set and of
 constraint validation.
+Both exclusions hold past the parser's depth limit, where elements inside a
+`template` or `datalist` are dropped, not moved out (BR03).
+
+The control model and the document projection must come from the same parse.
+Element indices mean nothing across parses, and nothing detects a mix: the
+wrong state would be submitted silently.
 
 A `select` without `multiple` keeps the last option marked `selected`; with
 none marked, only one of display size 1 selects its first enabled option. ARIA
