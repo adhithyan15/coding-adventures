@@ -163,6 +163,7 @@ spend. The HTML standard allows implementations to impose such limits.
 | input, in **decoded** UTF-8 bytes (`source.len()`) | 64 MiB | a typed `InputTooLarge` error before anything is parsed |
 | depth of the element tree (`html` is 1) | 512, as in Blink | deeper elements become siblings, in document order |
 | stored diagnostics, lexer and parser each | 4,096 | counted in `diagnostics_dropped` / `lexer_diagnostics_dropped` |
+| bytes the tree construction copies (`max_copy_bytes`) | 8 MiB | no further reconstruction or `<selectedcontent>` copy; a copy the tree surgery needs has no attributes; one diagnostic |
 
 The input limit applies to the decoded text because that is what a parser is
 handed; the limit on raw response bytes belongs to the fetcher. The two differ:
@@ -185,6 +186,19 @@ Depth rules:
   elements, so that elements do not grow with the product of formatting tags
   and blocks (CWE-776). The standard's Noah's Ark clause limits identical
   entries only; this is a deliberate departure.
+- Both parsers bound the bytes they copy, because a ceiling on the number of
+  entries does not bound their attributes (CWE-776). `html-parser` also
+  charges foster-parented formatting and `<selectedcontent>` contents. Both
+  are deliberate departures.
+
+Not bounded, and therefore not claimed as discharged for `html-parser`:
+
+- The browser projections copy a `<datalist>`'s options to every control that
+  names it, and search for it once per control. Time and memory grow with the
+  product of the two (CWE-400, CWE-407, CWE-776).
+- With hundreds of elements open, each token costs time in proportion to the
+  depth: linear in the input, but with a large constant, since the scope
+  questions are asked of the whole stack and not cached.
 
 After the tokenizer refuses input with `LimitExceeded`, it refuses every later
 chunk until `reset`, so the token stream never has a hole.
