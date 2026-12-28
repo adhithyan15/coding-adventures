@@ -203,6 +203,39 @@ snapshot and for separately authorizing any artifact export. Owned synthetic
 fixtures are sufficient to test the projection and its no-eligible-family
 fallback.
 
+## Owned development producer
+
+`sensor_gap_comparison.run_uci374_development_artifact_v1` is a separate
+development-only producer. Its keyword-only gap inputs are `real_train_gaps`,
+`synthetic_train_gaps`, and `validation_gaps`; each is a tuple of exactly nine
+`DevelopmentGapWork` records with one gap of each length `3`, `12`, and `36`
+for each block `0`, `1`, and `2`. Every record in the first two tuples has role
+`train`; every validation record has role `validation`. Both `series_id` and
+`source_id` must start with `owned-synthetic-`. The producer assembles the
+three fixed arms exactly as the existing runner does:
+`real=real_train_gaps`, `synthetic=synthetic_train_gaps`, and
+`mixed=real block 0 + synthetic block 1 + real block 2`.
+
+The other keyword-only inputs are `projector`, `candidate_factory`, `scorer`,
+an explicit `ArtifactDevelopmentExample`, and `ArtifactExportMetadata`. The
+projector supplies only `fit_scaler` and `transform`; the producer consumes
+already projected records and never calls `project_gap`. The candidate factory
+and scorer follow the existing UCI runner collaborator interfaces. The
+implementation shares the same training-and-validation phase used by
+`_run_profile`, exactly once, preserving candidate order, train scaler,
+update and checkpoint rules, validation scoring, and family/seed eligibility.
+It immediately converts that phase's original attempt, validation score, and
+arm report records with `snapshot_export_state` and returns
+`ArtifactExportState`.
+
+The entry does not accept source bytes or a profile, and does not call the UCI
+loader, synthetic fixture generator, `_run_profile`, the complete UCI runner,
+or any held-out role path. It fits and scores only the caller-supplied owned
+train and validation gaps through the existing collaborators. The ownership
+prefix is a caller claim, not proof of where values came from. This producer
+does not attest that values came from one run or that metadata authorizes a
+build or dataset provenance.
+
 ## Whole envelope v1
 
 The whole-envelope API is
