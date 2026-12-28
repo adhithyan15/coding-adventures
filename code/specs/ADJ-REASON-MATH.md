@@ -660,10 +660,9 @@ and identifies the observed fact or the derived computation that supplied
 the left operand. Each computation entry includes the recorded derivation
 tree beside its replay verdict, with separate byte verdicts and citations
 for the formula and observed inputs. Computation leaves link to their input
-citations by fact ID. Citation previews may be truncated or omitted after
-the display budget is used, while their replay verdicts remain. A failed
-check can still show the
-recorded evidence or derivation. Sensitive runs withhold citation content,
+citations by fact ID. Citation previews may be truncated, and expanded
+trace details may be omitted after the display budget is used. The
+replay verdicts remain, including for failed steps. Sensitive runs withhold citation content,
 predicate operands, and derivation trees while retaining the replay verdicts
 and byte positions.
 

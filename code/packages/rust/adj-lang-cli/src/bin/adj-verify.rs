@@ -339,19 +339,36 @@ fn quote_json(status: &QuoteStatus) -> String {
     }
 }
 
-/// Cap citation text per field and expansion across the complete report.
-const CITATION_REPORT_BYTES: usize = 1024 * 1024;
+/// Keep expanded replay detail bounded while retaining proof and quote verdicts.
+const TRACE_DETAIL_BYTES: usize = 1024 * 1024;
 
-/// The primary clause citation is distinct from the aggregate quote verdict
-/// on a step, which may also depend on the bytes of its evidence.
-fn citation_json(provenance: Option<&Provenance>, remaining: &mut usize) -> String {
-    let Some(p) = provenance.filter(|_| !sensitive_input()) else {
+struct TraceDetailBudget(usize);
+
+impl TraceDetailBudget {
+    fn render(&mut self, detail: impl FnOnce() -> String) -> String {
+        if sensitive_input() {
+            return "null".to_string();
+        }
+        const OMITTED: &str = "{\"omitted\":\"report_budget\"}";
+        if self.0 == 0 {
+            return OMITTED.to_string();
+        }
+        let detail = detail();
+        if detail.len() > self.0 {
+            self.0 = 0;
+            return OMITTED.to_string();
+        }
+        self.0 -= detail.len();
+        detail
+    }
+}
+
+/// Preview the primary citation. The separate step verdict can also depend
+/// on evidence beyond the primary quote.
+fn citation_json(provenance: Option<&Provenance>) -> String {
+    let Some(p) = provenance else {
         return "null".to_string();
     };
-    const OMITTED: &str = "{\"omitted\":\"report_budget\"}";
-    if *remaining == 0 {
-        return OMITTED.to_string();
-    }
     let locator = p.locator.as_deref().map_or_else(
         || "null".to_string(),
         |locator| format!("\"{}\"", payload(locator)),
@@ -374,23 +391,17 @@ fn citation_json(provenance: Option<&Provenance>, remaining: &mut usize) -> Stri
             )
         },
     );
-    let citation = format!(
+    format!(
         "{{\"source\":\"{}\",\"locator\":{locator},\"snapshot\":{snapshot},\"quote\":{quote}}}",
         payload(&p.source)
-    );
-    if citation.len() > *remaining {
-        *remaining = 0;
-        return OMITTED.to_string();
-    }
-    *remaining -= citation.len();
-    citation
+    )
 }
 
 fn step_json(
     s: &StepVerification,
     step: &ProofStep,
     kb: &KnowledgeBase,
-    citation_budget: &mut usize,
+    detail_budget: &mut TraceDetailBudget,
 ) -> String {
     use DerivationOrigin::*;
     let (clause_id, provenance) = match &step.origin {
@@ -429,7 +440,7 @@ fn step_json(
     if let Some(id) = clause_id {
         details.push_str(&format!(
             ",\"clause_id\":{id},\"citation\":{}",
-            citation_json(provenance, citation_budget)
+            detail_budget.render(|| citation_json(provenance))
         ));
     }
     if let FromPredicateContribution {
@@ -444,14 +455,12 @@ fn step_json(
         ..
     } = &step.origin
     {
-        let predicate = if sensitive_input() {
-            "null".to_string()
-        } else {
+        let predicate = detail_budget.render(|| {
             let input = match observation_fact_id {
                 Some(id) => format!(
                     "\"fact_id\":{},\"citation\":{}",
                     id.0,
-                    citation_json(kb.fact(*id).map(|f| &f.provenance), citation_budget)
+                    citation_json(kb.fact(*id).map(|f| &f.provenance))
                 ),
                 None => match kb.derived_bindings().iter().rposition(|d| d.name == *slot) {
                     Some(index) => format!("\"computation_index\":{index}"),
@@ -460,7 +469,7 @@ fn step_json(
             };
             format!(
                 "{{\"slot\":\"{}\",\"op\":\"{}\",\"observed\":{}{},\"threshold\":{}{},\"logit_delta\":{},{input}}}",
-                esc(slot),
+                payload(slot),
                 esc(op.symbol()),
                 jnum(*observed),
                 exact_operand_json("observed", observed_exact),
@@ -468,7 +477,7 @@ fn step_json(
                 exact_operand_json("threshold", threshold_exact),
                 jnum(*logit_delta)
             )
-        };
+        });
         details.push_str(&format!(",\"predicate\":{predicate}"));
     }
     format!(
@@ -486,17 +495,13 @@ fn derived_json(
     report: &DerivedVerification,
     derived: &Derived,
     kb: &KnowledgeBase,
-    citation_budget: &mut usize,
+    detail_budget: &mut TraceDetailBudget,
 ) -> String {
-    let derivation = if sensitive_input() {
-        "null".to_string()
-    } else {
-        derivation_tree_json(&derived.tree, None)
-    };
+    let derivation = detail_budget.render(|| derivation_tree_json(&derived.tree, None));
     let formula_citations = report
         .formula_sources
         .iter()
-        .map(|p| citation_json(Some(p), citation_budget))
+        .map(|p| detail_budget.render(|| citation_json(Some(p))))
         .collect::<Vec<_>>()
         .join(",");
     let formulas = report
@@ -513,10 +518,8 @@ fn derived_json(
                 "{{\"fact_id\":{},\"quote\":{},\"citation\":{}}}",
                 input.fact_id.0,
                 quote_json(&input.quote),
-                citation_json(
-                    kb.fact(input.fact_id).map(|f| &f.provenance),
-                    citation_budget
-                )
+                detail_budget
+                    .render(|| citation_json(kb.fact(input.fact_id).map(|f| &f.provenance)))
             )
         })
         .collect::<Vec<_>>()
@@ -867,7 +870,7 @@ fn main() -> ExitCode {
     // aggregation. Verifying only one would leave half the trail unexamined
     // while the report said "verified".
     let mut per_query: Vec<String> = Vec::new();
-    let mut citation_budget = CITATION_REPORT_BYTES;
+    let mut detail_budget = TraceDetailBudget(TRACE_DETAIL_BYTES);
     let mut totals = Totals::default();
     let mut first_failure: Option<String> = None;
 
@@ -897,7 +900,7 @@ fn main() -> ExitCode {
                         step,
                         &proof.steps[step.index],
                         &lowered.kb,
-                        &mut citation_budget,
+                        &mut detail_budget,
                     )
                 })
                 .collect();
@@ -1056,7 +1059,7 @@ fn main() -> ExitCode {
             &report,
             derived,
             &lowered.kb,
-            &mut citation_budget,
+            &mut detail_budget,
         ));
     }
 
