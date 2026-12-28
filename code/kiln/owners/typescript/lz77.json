@@ -1,0 +1,3 @@
+{"schema":"kiln-owner/1","package":"typescript/lz77","state":"shadow",
+ "required_actions":["install","install:test-bootstrap","dep:test-bootstrap","build","unit"],
+ "removed_actions":[]}

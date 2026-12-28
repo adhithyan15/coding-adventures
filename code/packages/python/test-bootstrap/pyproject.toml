@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "coding-adventures-test-bootstrap"
-version = "0.4.0"
+version = "0.5.0"
 description = "TF01 L0 bootstrap harness, SplitMix64 PRNG, property-based testing, fuzzing, and TFV evidence emission"
 requires-python = ">=3.12"
 license = "MIT"

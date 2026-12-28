@@ -1,0 +1,238 @@
+-- Warrant: logic-engine SLD enumeration (slice 4: enumerate evidence), v1.
+--
+-- Binds the enumerate_evidence.rs shims: five scripted case families
+-- (fact-only KBs, rule KBs, negation-as-failure, resolution limits,
+-- DAG queries) resolved through the real enumerate_all entry point and
+-- projected to bytes. Derivations project [truncated, proof_count,
+-- proofs..., has_proof, conclusively_empty] with proofs as (step
+-- skeleton, walked query-var answers, via-lists); variable ids
+-- normalize to per-proof first-appearance alpha-slots because fresh
+-- ids are process-global history. Every op is total over u64 (codes
+-- select by remainder); the internal limit-Result collapses to the
+-- truncated flag with zero proofs, so there is no Result twin and no
+-- missing-error fault. Models are single-line case dispatches (layout
+-- phase); claims compare full bytes.
+--
+-- Stated gaps (recorded, not faked): LR-aggregation origins, CmpOp
+-- evaluation, the None LR-signal fields beyond their emptiness, the
+-- remaining engine modules, Display rendering, and unrepresentable
+-- intermediate rename traces (see the gap ledger).
+--
+warrant logic_engine v1
+  -- Section 1: API contract (ops + labels).
+  --
+  -- Outcome bytes: [truncated, nproofs, proofs..., has_proof,
+  -- conclusively_empty]. Proof bytes: [nsteps, steps..., nanswers,
+  -- (slot, termcode)..., nvia_facts, fact_ids..., nvia_rules,
+  -- rule_ids...]. Step bytes: [goal_termcode..., origin,
+  -- origin_payload..., depth]. The limits family uses a summary
+  -- projection (u16 step counts, no step goals) because boundary
+  -- cases pin counts, not goal dumps. Term codes: atoms a/b/c/h/z
+  -- 0x01..0x05, ints 0..=4 0x10+n, float 1.0 0x20, str "s" 0x30,
+  -- vars 0x80|slot, p/1 0x40, q/2 0x41, edge/2 0x42, path/2 0x43,
+  -- father/2 0x44, parent/2 0x45, s/1 0x46. Origin codes: FromFact
+  -- 0x01 + id, FromRule 0x02 + id, FromNegation 0x03 (no payload:
+  -- the step goal already carries it).
+  --
+  -- Step goals carry RENAMED clause vars (Substitution::walk is
+  -- shallow: compounds pass through): the rule step shows the caller
+  -- goal, body steps show fresh slots. Query-var answers are walked
+  -- (grounded or aliased); intermediate rename traces are
+  -- unobservable outside logic-core (private bindings, no iterator).
+
+  op sld_facts_bytes(code: Nat) -> Bytes
+  op sld_rules_bytes(code: Nat) -> Bytes
+  op sld_negation_bytes(code: Nat) -> Bytes
+  op sld_limits_bytes(code: Nat) -> Bytes
+  op dag_queries_bytes(code: Nat) -> Bytes
+
+  -- Secrecy labels: every parameter is public (case codes carry no
+  -- secrets; the harness needs one labels block per parameterized op).
+  labels sld_facts_bytes:
+    code public
+  labels sld_rules_bytes:
+    code public
+  labels sld_negation_bytes:
+    code public
+  labels sld_limits_bytes:
+    code public
+  labels dag_queries_bytes:
+    code public
+
+  -- Section 2: projection table (case -> outcome bytes).
+  --
+  -- Facts (8): empty fails conclusively; one ground match; one answer
+  -- binding (step goal keeps the pre-unification var); three matches
+  -- in insertion order sharing slot 0; functor miss, arity wall
+  -- (q/2 facts vs q/1 goal), Int/Float variant wall; unindexable
+  -- Var-headed fact consumes id 0 without firing (q(a,b) is id 1).
+  -- Rules (7): one-rule chain with answer; shared-var threading with
+  -- the join var in both body goals; fact-proof before rule-proof
+  -- (rule answer aliases X->UY' left-to-right, yielding (1, 0x80));
+  -- two rules in insertion order; unprovable body fails; cartesian
+  -- 2x2 first-literal-major; path(a,c) direct plus via-b.
+  -- Negation (5): unprovable guard fires with a recorded FromNegation
+  -- step and no clause ids; provable guard blocks; NAF binds nothing
+  -- and precedes the rest; shared var filters (b dies, c survives);
+  -- negation sees rule-derived proofs.
+  -- Limits (6, summary projection): self-recursion abstains (depth);
+  -- 1025 conjuncts abstain (length guard); 254 conjuncts succeed
+  -- with 255 steps; 255 conjuncts abstain (frames guard); peano-128
+  -- abstains (depth guard, checked before frames); peano-127
+  -- succeeds with 128 steps.
+  -- Dag-queries (5): empty-complete vs empty-truncated (NOT
+  -- conclusive); id sets sort and dedup across proofs; collect_ids
+  -- takes facts/rules and skips negation; collect_ids LR arms
+  -- (prior nothing, contribution unions inline + nested, predicate
+  -- only its observation).
+
+  -- Section 3: fault registry (negctl must catch each in an /exhaustive/ suite).
+  --
+  -- Byte faults (every op): drop-last-result-byte shortens Ok bytes
+  -- (full-equality claims catch it); flip-result-bit flips the lowest
+  -- bit of the FIRST byte (full-equality claims catch it: flag 0x00
+  -- becomes 0x01 and every vector changes). Both are deterministic
+  -- positions, so exhaustive suites catch them on every in-domain
+  -- value, not by luck. There is no missing-error fault: limit
+  -- abstention is an in-domain outcome (truncated flag + zero
+  -- proofs), not an error, so these ops have no Result twin. Faults
+  -- attach per op (see evidence.bindings); every fault below is
+  -- caught inside the /exhaustive/ suites the negative controls
+  -- filter to.
+
+  -- Section 4: claims (5) + models (5). Refinements are narrow (5..8
+  -- of the Nat 0..=64 generation domain) because case tables are small;
+  -- exhaustive suites determine every arm and sampling is supplementary
+  -- (the IR grid-claim precedent: narrow refinements with full
+  -- exhaustive cover). Remainder selection past the tables is pinned by
+  -- the _huge examples and by Rust saturation unit tests. Models are
+  -- total by construction (trailing else arm) but specified in-domain
+  -- only, like their callers.
+
+  model facts_model(c: Nat) -> Bytes = if c == 0 then b"00000001" else if c == 1 then b"000101410102010000000100000100" else if c == 2 then b"0001014101800100000100020100000100" else if c == 3 then b"00030141018001000001001001000001410180010100010011010100014101800102000100120102000100" else if c == 4 then b"00000001" else if c == 5 then b"00000001" else if c == 6 then b"00000001" else b"000101410102010100000101000100"
+  claim facts_law:
+    forall c: Nat | c <= 7. sld_facts_bytes(c) == facts_model(c)
+
+  model rules_model(c: Nat) -> Bytes = if c == 0 then b"000102450180020000448182010001010002010001000100" else if c == 1 then b"0001034301030200004280810100014281820101010002000101000100" else if c == 2 then b"000201410180010000010002010000024101810200004682010101010180010101000100" else if c == 3 then b"0002024101020200004080010001000100010002410102020100408001010100010101010100" else if c == 4 then b"00000001" else if c == 5 then b"0004034180810200004082010001408301000102000101010100010003418081020000408201000140830101010200010102020001010003418081020000408201010140830100010200020101020001010003418081020000408201010140830101010200020102010101000100" else b"000202430103020000428081010201000102010004430103020100428081010001438182020001428384010102000200010200010100"
+  claim rules_law:
+    forall c: Nat | c <= 6. sld_rules_bytes(c) == rules_model(c)
+
+  model negation_model(c: Nat) -> Bytes = if c == 0 then b"00010241010202000040800301000001000100" else if c == 1 then b"00000001" else if c == 2 then b"000103410180020000408103014082010001010002010001000100" else if c == 3 then b"0001034501800200004481820101014181820301010003010101000100" else b"00000001"
+  claim negation_law:
+    forall c: Nat | c <= 4. sld_negation_bytes(c) == negation_model(c)
+
+  model limits_model(c: Nat) -> Bytes = if c == 0 then b"01000000" else if c == 1 then b"01000000" else if c == 2 then b"000100ff00010001000100" else if c == 3 then b"01000000" else if c == 4 then b"01000000" else b"0001008000010001000100"
+  claim limits_law:
+    forall c: Nat | c <= 5. sld_limits_bytes(c) == limits_model(c)
+
+  model dag_model(c: Nat) -> Bytes = if c == 0 then b"00010000" else if c == 1 then b"00000000" else if c == 2 then b"0100020002020001" else if c == 3 then b"01040107" else b"0305070b0109"
+  claim dag_law:
+    forall c: Nat | c <= 4. dag_queries_bytes(c) == dag_model(c)
+
+  -- Section 5: invariants (I1-I5, machine-checked via the claims above).
+  -- I1 (fact enumeration): insertion order, miss walls, id
+  -- consumption: see facts_law. I2 (rule search): chaining,
+  -- threading, order, combination: see rules_law. I3 (negation):
+  -- firing, blocking, order, sharing: see negation_law. I4 (honest
+  -- abstention): truncated implies zero proofs on every guard, exact
+  -- boundaries hold: see limits_law. I5 (DAG queries): flags, id
+  -- sets, collect_ids arms: see dag_law.
+
+  -- Section 6: gap ledger (stated non-goals, each with its cover story).
+  -- G1 LR origins: FromPrior/FromContribution/FromJointContribution/
+  -- FromPredicateContribution are other modules' vocabulary (only
+  -- collect_ids arms are pinned here); their producers warrant them.
+  -- G2 CmpOp.eval: input vocabulary only (cased, never modeled).
+  -- G3 LR-signal fields: only their None-emptiness on the SLD path is
+  -- pinned (Some-values belong to lr_aggregate slices).
+  -- G4 remaining modules: verify/wmc/govern/differential/lr_aggregate/
+  -- compute/dimension/datetime/conversion/provenance are later slices
+  -- in dependency order.
+  -- G5 rename traces: intermediate fresh ids are unobservable outside
+  -- logic-core (private Substitution.bindings); answers + step goals
+  -- with normalized slots are the full observable contract.
+  -- G6 deep/wide KBs: construction constants cap depth and width
+  -- (boundaries pinned; scaling past them is abstention by design).
+  -- G7 remainder regime: codes past the tables select by remainder
+  -- (_huge examples + Rust saturation tests).
+
+  -- Section 7: coverage map (claim -> suites -> what the evidence shows).
+  -- Each law: exh over Nat (0..=64 filtered to its table, every arm
+  -- determined) + fuzz/property over the same refinement (thin but
+  -- non-vacuous) + exact-byte examples per case. Negctl: flip and
+  -- drop faults caught by full-equality comparison in /exhaustive/
+  -- (every vector changes under either fault; the flag byte flips
+  -- 0x00 to 0x01).
+
+  example facts_0:
+    sld_facts_bytes(0) == b"00000001"
+  example facts_1:
+    sld_facts_bytes(1) == b"000101410102010000000100000100"
+  example facts_2:
+    sld_facts_bytes(2) == b"0001014101800100000100020100000100"
+  example facts_3:
+    sld_facts_bytes(3) == b"00030141018001000001001001000001410180010100010011010100014101800102000100120102000100"
+  example facts_4:
+    sld_facts_bytes(4) == b"00000001"
+  example facts_5:
+    sld_facts_bytes(5) == b"00000001"
+  example facts_6:
+    sld_facts_bytes(6) == b"00000001"
+  example facts_7:
+    sld_facts_bytes(7) == b"000101410102010100000101000100"
+  example facts_huge:
+    sld_facts_bytes(1000000) == b"00000001"
+  example rules_0:
+    sld_rules_bytes(0) == b"000102450180020000448182010001010002010001000100"
+  example rules_1:
+    sld_rules_bytes(1) == b"0001034301030200004280810100014281820101010002000101000100"
+  example rules_2:
+    sld_rules_bytes(2) == b"000201410180010000010002010000024101810200004682010101010180010101000100"
+  example rules_3:
+    sld_rules_bytes(3) == b"0002024101020200004080010001000100010002410102020100408001010100010101010100"
+  example rules_4:
+    sld_rules_bytes(4) == b"00000001"
+  example rules_5:
+    sld_rules_bytes(5) == b"0004034180810200004082010001408301000102000101010100010003418081020000408201000140830101010200010102020001010003418081020000408201010140830100010200020101020001010003418081020000408201010140830101010200020102010101000100"
+  example rules_6:
+    sld_rules_bytes(6) == b"000202430103020000428081010201000102010004430103020100428081010001438182020001428384010102000200010200010100"
+  example rules_huge:
+    sld_rules_bytes(1000000) == b"0001034301030200004280810100014281820101010002000101000100"
+  example negation_0:
+    sld_negation_bytes(0) == b"00010241010202000040800301000001000100"
+  example negation_1:
+    sld_negation_bytes(1) == b"00000001"
+  example negation_2:
+    sld_negation_bytes(2) == b"000103410180020000408103014082010001010002010001000100"
+  example negation_3:
+    sld_negation_bytes(3) == b"0001034501800200004481820101014181820301010003010101000100"
+  example negation_4:
+    sld_negation_bytes(4) == b"00000001"
+  example negation_huge:
+    sld_negation_bytes(1000000) == b"00010241010202000040800301000001000100"
+  example limits_0:
+    sld_limits_bytes(0) == b"01000000"
+  example limits_1:
+    sld_limits_bytes(1) == b"01000000"
+  example limits_2:
+    sld_limits_bytes(2) == b"000100ff00010001000100"
+  example limits_3:
+    sld_limits_bytes(3) == b"01000000"
+  example limits_4:
+    sld_limits_bytes(4) == b"01000000"
+  example limits_5:
+    sld_limits_bytes(5) == b"0001008000010001000100"
+  example limits_huge:
+    sld_limits_bytes(1000000) == b"01000000"
+  example dag_0:
+    dag_queries_bytes(0) == b"00010000"
+  example dag_1:
+    dag_queries_bytes(1) == b"00000000"
+  example dag_2:
+    dag_queries_bytes(2) == b"0100020002020001"
+  example dag_3:
+    dag_queries_bytes(3) == b"01040107"
+  example dag_4:
+    dag_queries_bytes(4) == b"0305070b0109"
+  example dag_huge:
+    dag_queries_bytes(1000000) == b"00010000"

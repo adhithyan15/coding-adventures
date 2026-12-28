@@ -25,7 +25,6 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process;
 
 // Package composition is delegated to mosaic-package-artifact-builder so the
 // standalone and package CLI entry points share layout resolution and style
@@ -37,9 +36,10 @@ use mosaic_emit_html::HtmlRenderer;
 use mosaic_emit_react::ReactRenderer;
 use mosaic_emit_webcomponent::WebComponentRenderer;
 use mosaic_package_artifact_builder::{
-    build_package_with_experiments, compose_component_with_model, BuildExperiments,
-    compose_component_with_model_in_package, Backend, BuildOptions, BuildProfile,
+    build_package_with_experiments, compose_component_with_model,
+    compose_component_with_model_in_package, Backend, BuildExperiments, BuildOptions, BuildProfile,
 };
+use mosaic_package_manifest::MosaicPackage;
 use mosaic_vm::MosaicVM;
 
 // ===========================================================================
@@ -102,7 +102,7 @@ fn main() {
     )
     .unwrap_or_else(|e| {
         eprintln!("mosaic-compile: failed to load CLI spec: {e}");
-        process::exit(1);
+        std::process::exit(1);
     });
 
     let parser = Parser::new(spec);
@@ -128,7 +128,7 @@ fn main() {
         Err(e) => {
             eprintln!("{e}");
             eprintln!("Run 'mosaic-compile --help' for usage.");
-            process::exit(1);
+            std::process::exit(1);
         }
     }
 }
@@ -184,28 +184,25 @@ fn run(result: cli_builder::types::ParseResult) {
         .and_then(|v| v.as_bool())
         .unwrap_or(false)
     {
-        let interface = require_pipeline_flag(
-            "interface",
-            flags.get("interface").and_then(|v| v.as_str()),
-        );
+        let interface =
+            require_pipeline_flag("interface", flags.get("interface").and_then(|v| v.as_str()));
         let src = read_file_or_die(interface);
         let out = mosmodel_compiler::compile(&src).unwrap_or_else(|errs| {
             eprintln!("mosaic-compile: mosmodel error(s) in {interface}:");
             for e in errs {
                 eprintln!("  {e:?}");
             }
-            process::exit(1);
+            std::process::exit(1);
         });
         match describe_component_json(&out.component) {
             Ok(json) => println!("{json}"),
             Err(e) => {
                 eprintln!("mosaic-compile: could not serialise component: {e}");
-                process::exit(1);
+                std::process::exit(1);
             }
         }
         return;
     }
-
 
     // Required: --backend
     let backend = flags
@@ -213,7 +210,7 @@ fn run(result: cli_builder::types::ParseResult) {
         .and_then(|v| v.as_str())
         .unwrap_or_else(|| {
             eprintln!("mosaic-compile: --backend is required");
-            process::exit(1);
+            std::process::exit(1);
         });
 
     // UI30: pipeline mode supports every emit-only backend. Paint also keeps
@@ -233,7 +230,7 @@ fn run(result: cli_builder::types::ParseResult) {
             "mosaic-compile: --backend must be one of {allowed:?}, got '{backend}'",
             allowed = allowed_backends,
         );
-        process::exit(1);
+        std::process::exit(1);
     }
 
     // ---- Mode detection: legacy (.mosaic) vs. three-file pipeline -----------
@@ -302,7 +299,7 @@ fn run(result: cli_builder::types::ParseResult) {
             "mosaic-compile: cannot mix SOURCE (legacy mode) with \
              --interface/--layout/--style (pipeline mode); use one or the other"
         );
-        process::exit(1);
+        std::process::exit(1);
     }
 
     if pipeline_any {
@@ -338,7 +335,7 @@ fn run(result: cli_builder::types::ParseResult) {
              mode) or both --interface and --layout (--style is optional in \
              pipeline mode); see --help"
         );
-        process::exit(1);
+        std::process::exit(1);
     });
 
     // Optional flags
@@ -351,7 +348,7 @@ fn run(result: cli_builder::types::ParseResult) {
 
     let mosaic_file = analyze(&source_text).unwrap_or_else(|e| {
         eprintln!("mosaic-compile: error analyzing {source_path}: {e}");
-        process::exit(1);
+        std::process::exit(1);
     });
 
     let component_name = mosaic_file.component.name.clone();
@@ -368,7 +365,7 @@ fn run(result: cli_builder::types::ParseResult) {
             let renderer = WebComponentRenderer::new();
             let result = vm.run(renderer).unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: webcomponent backend error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
 
             write_file_or_die(&out, &result.output);
@@ -385,7 +382,7 @@ fn run(result: cli_builder::types::ParseResult) {
                 let raw = read_file_or_die(path);
                 let val: serde_json::Value = serde_json::from_str(&raw).unwrap_or_else(|e| {
                     eprintln!("mosaic-compile: error parsing fixtures file {path}: {e}");
-                    process::exit(1);
+                    std::process::exit(1);
                 });
                 val.as_object().cloned().unwrap_or_default()
             } else {
@@ -399,14 +396,14 @@ fn run(result: cli_builder::types::ParseResult) {
                     eprintln!(
                         "mosaic-compile: CSS file '{path}' rejected for security reasons: {e}"
                     );
-                    process::exit(1);
+                    std::process::exit(1);
                 })
             });
 
             let renderer = HtmlRenderer::new(fixtures, css);
             let result = vm.run(renderer).unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: html backend error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
 
             write_file_or_die(&out, &result.output);
@@ -421,7 +418,7 @@ fn run(result: cli_builder::types::ParseResult) {
             let renderer = ReactRenderer::new();
             let result = vm.run(renderer).unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: react backend error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
 
             write_file_or_die(&out, &result.output);
@@ -442,7 +439,7 @@ fn run(result: cli_builder::types::ParseResult) {
             let png_bytes = mosaic_emit_paint::render_png_with_defaults(&source_text)
                 .unwrap_or_else(|e| {
                     eprintln!("mosaic-compile: paint backend error: {e}");
-                    process::exit(1);
+                    std::process::exit(1);
                 });
 
             write_bytes_or_die(&out, &png_bytes);
@@ -452,7 +449,7 @@ fn run(result: cli_builder::types::ParseResult) {
         other => {
             // Should not reach here — caught above.
             eprintln!("mosaic-compile: unknown backend '{other}'");
-            process::exit(1);
+            std::process::exit(1);
         }
     }
 }
@@ -470,8 +467,18 @@ fn require_pipeline_flag<'a>(name: &str, value: Option<&'a str>) -> &'a str {
         eprintln!(
             "mosaic-compile: --{name} is required in pipeline mode (with --interface and --layout; --style is optional)"
         );
-        process::exit(1);
+        std::process::exit(1);
     })
+}
+
+/// Load the manifest named by `--package-manifest`.
+///
+/// A manifest that was asked for and cannot be loaded is an error, never
+/// skipped: the reader's job is to refuse a misspelled key, and compiling
+/// without the manifest would throw that refusal away.
+fn load_package_manifest(path: &str) -> Result<MosaicPackage, String> {
+    mosaic_package_manifest::parse_path(Path::new(path))
+        .map_err(|error| format!("mosaic-compile: --package-manifest {path}: {error}"))
 }
 
 /// Build a `mosaic_emit_xaml::ComponentRegistry` that registers every
@@ -479,10 +486,8 @@ fn require_pipeline_flag<'a>(name: &str, value: Option<&'a str>) -> &'a str {
 /// component currently being compiled (a component shouldn't reference
 /// itself).
 ///
-/// Returns `None` when `manifest_path` is `None` (the user didn't pass
-/// `--package-manifest`), or when the manifest fails to parse (we
-/// print a warning and continue without a registry — a single-file
-/// compile shouldn't be blocked by a malformed sibling-manifest).
+/// Returns `None` when there is no manifest (the user didn't pass
+/// `--package-manifest`), or it exports nothing besides the current component.
 ///
 /// The xmlns prefix derives from the manifest's `package.name`
 /// (lowercase, drops the `mosaic-pkg-` prefix). `mosaic-pkg-toolkit`
@@ -493,18 +498,11 @@ fn require_pipeline_flag<'a>(name: &str, value: Option<&'a str>) -> &'a str {
 /// Fix for the self-reference gap that blocked Field from
 /// referencing Input cleanly in `mosaic-pkg-toolkit`.
 fn build_self_package_registry(
-    manifest_path: Option<&str>,
+    manifest: Option<&MosaicPackage>,
     current_component: &str,
     csharp_namespace: &str,
 ) -> Option<mosaic_emit_xaml::ComponentRegistry> {
-    let path = manifest_path?;
-    let manifest = match mosaic_package_manifest::parse_path(std::path::Path::new(path)) {
-        Ok(m) => m,
-        Err(e) => {
-            eprintln!("mosaic-compile: warning: ignoring --package-manifest {path}: {e:?}");
-            return None;
-        }
-    };
+    let manifest = manifest?;
     let xmlns_prefix = manifest
         .package
         .name
@@ -558,7 +556,7 @@ fn build_self_package_registry(
 /// back to the bare `<Component>.mll` (the default variant). This lets
 /// a touch host gracefully degrade to the desktop layout when no
 /// touch-specific layout was authored. If BOTH the variant file AND
-/// the bare default are missing, this function `process::exit(1)`s
+/// the bare default are missing, this function `std::process::exit(1)`s
 /// with a clear error listing both paths tried.
 ///
 /// **Why not just always exit on missing variant.** The fallback rule
@@ -622,7 +620,7 @@ fn resolve_layout_path(layout_arg: &str, component_name: &str, variant: Option<&
              usually means the .mil grammar admitted a name it shouldn't \
              have; please file a bug."
         );
-        process::exit(1);
+        std::process::exit(1);
     }
     if let Some(v) = variant {
         if v != "default" && !is_safe_segment(v) {
@@ -630,7 +628,7 @@ fn resolve_layout_path(layout_arg: &str, component_name: &str, variant: Option<&
                 "mosaic-compile: --variant '{v}' contains characters outside \
                  the allowed ASCII alphanumeric / _ / - set"
             );
-            process::exit(1);
+            std::process::exit(1);
         }
     }
 
@@ -655,7 +653,7 @@ fn resolve_layout_path(layout_arg: &str, component_name: &str, variant: Option<&
             "mosaic-compile: --layout '{layout_arg}' is neither a file nor a \
              directory (does it exist?)"
         );
-        process::exit(1);
+        std::process::exit(1);
     }
 
     // The reserved variant string `default` is the same as omitting
@@ -694,7 +692,7 @@ fn resolve_layout_path(layout_arg: &str, component_name: &str, variant: Option<&
         },
         tried = tried.join(", "),
     );
-    process::exit(1);
+    std::process::exit(1);
 }
 
 // The pipeline entry point threads all CLI-derived inputs (backend selector, the
@@ -714,6 +712,17 @@ fn run_pipeline(
     package_search_path: Option<&str>,
     fixtures: FixtureSource<'_>,
 ) {
+    // -- 0. Load the package manifest ---------------------------------------
+    //
+    // Once, up front and for every backend, including those that do not yet
+    // read it: a typo in it should not wait for a particular target.
+    let package_manifest = package_manifest_path.map(|path| {
+        load_package_manifest(path).unwrap_or_else(|error| {
+            eprintln!("{error}");
+            std::process::exit(1);
+        })
+    });
+
     // -- 1. Compile the mosmodel interface ----------------------------------
     //
     // The mosmodel compiler emits a JSON descriptor that the moslayout
@@ -724,7 +733,7 @@ fn run_pipeline(
         for e in errs {
             eprintln!("  {e:?}");
         }
-        process::exit(1);
+        std::process::exit(1);
     });
 
     // -- 1b. Resolve the layout file (UI30 multi-layout) -------------------
@@ -813,30 +822,32 @@ fn run_pipeline(
                 style_path,
             ) {
                 eprintln!("{error}");
-                process::exit(1);
+                std::process::exit(1);
             }
         }
     }
     let local_package = if matches!(backend, "html" | "webcomponent" | "react" | "paint") {
-        package_manifest_path.and_then(|path| {
-            let manifest = mosaic_package_manifest::parse_path(Path::new(path)).ok()?;
-            let root = Path::new(path)
-                .parent()
-                .filter(|parent| !parent.as_os_str().is_empty())
-                .unwrap_or_else(|| Path::new("."))
-                .to_path_buf();
-            // Package composition currently has no Paint artifact target. Its
-            // backend selector is used to choose platform token overrides,
-            // while Paint consumes the composed typed tree directly. Use the
-            // HTML token profile as the defined Paint snapshot fallback;
-            // this does not claim that Paint renders HTML artifacts.
-            let backend = if backend == "paint" {
-                Backend::Html
-            } else {
-                pkg_backend_from_str(backend).expect("pipeline backend must map to package backend")
-            };
-            Some((manifest, root, backend))
-        })
+        package_manifest_path
+            .zip(package_manifest.clone())
+            .map(|(path, manifest)| {
+                let root = Path::new(path)
+                    .parent()
+                    .filter(|parent| !parent.as_os_str().is_empty())
+                    .unwrap_or_else(|| Path::new("."))
+                    .to_path_buf();
+                // Package composition currently has no Paint artifact target. Its
+                // backend selector is used to choose platform token overrides,
+                // while Paint consumes the composed typed tree directly. Use the
+                // HTML token profile as the defined Paint snapshot fallback;
+                // this does not claim that Paint renders HTML artifacts.
+                let backend = if backend == "paint" {
+                    Backend::Html
+                } else {
+                    pkg_backend_from_str(backend)
+                        .expect("pipeline backend must map to package backend")
+                };
+                (manifest, root, backend)
+            })
     } else {
         None
     };
@@ -863,7 +874,7 @@ fn run_pipeline(
     }
     .unwrap_or_else(|error| {
         eprintln!("mosaic-compile: package composition failed for {component_name}: {error}");
-        process::exit(1);
+        std::process::exit(1);
     });
     let mosmodel_out = composed.model;
     let layout_out = composed.layout;
@@ -901,7 +912,7 @@ fn run_pipeline(
                 "mosaic-compile: --strict-style: {} unmatched style part(s) — failing.",
                 unmatched.len()
             );
-            process::exit(1);
+            std::process::exit(1);
         }
     }
 
@@ -932,7 +943,7 @@ fn run_pipeline(
             )
             .unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: react pipeline emit error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
             let out = output_path
                 .map(str::to_string)
@@ -971,7 +982,7 @@ fn run_pipeline(
                     if !parent.as_os_str().is_empty() {
                         if let Err(e) = std::fs::create_dir_all(parent) {
                             eprintln!("mosaic-compile: failed to create {}: {e}", parent.display());
-                            process::exit(1);
+                            std::process::exit(1);
                         }
                     }
                 }
@@ -992,7 +1003,7 @@ fn run_pipeline(
             // currently-being-compiled component to avoid a useless
             // self-self-reference.
             let registry = build_self_package_registry(
-                package_manifest_path,
+                package_manifest.as_ref(),
                 &mosmodel_out.component.component,
                 &opts.namespace,
             );
@@ -1005,7 +1016,7 @@ fn run_pipeline(
             )
             .unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: xaml pipeline emit error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
             // `output_path` is treated as a *base* for the three (or
             // more) generated files. Default base = the component name.
@@ -1088,7 +1099,7 @@ fn run_pipeline(
             )
             .unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: paint pipeline emit error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
             let out = output_path
                 .map(str::to_string)
@@ -1126,7 +1137,7 @@ fn run_pipeline(
             )
             .unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: html pipeline emit error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
             let out = output_path
                 .map(str::to_string)
@@ -1182,7 +1193,7 @@ fn run_pipeline(
             )
             .unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: webcomponent pipeline emit error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
             let out = output_path
                 .map(str::to_string)
@@ -1237,7 +1248,7 @@ fn run_pipeline(
             )
             .unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: swiftui pipeline emit error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
             let out = output_path
                 .map(str::to_string)
@@ -1269,7 +1280,7 @@ fn run_pipeline(
                     if !parent.as_os_str().is_empty() {
                         if let Err(e) = std::fs::create_dir_all(parent) {
                             eprintln!("mosaic-compile: failed to create {}: {e}", parent.display());
-                            process::exit(1);
+                            std::process::exit(1);
                         }
                     }
                 }
@@ -1294,7 +1305,7 @@ fn run_pipeline(
             )
             .unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: qt pipeline emit error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
             let out = output_path
                 .map(str::to_string)
@@ -1342,7 +1353,7 @@ fn run_pipeline(
             )
             .unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: flutter pipeline emit error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
             let out = output_path
                 .map(str::to_string)
@@ -1379,7 +1390,7 @@ fn run_pipeline(
                     if !parent.as_os_str().is_empty() {
                         if let Err(e) = std::fs::create_dir_all(parent) {
                             eprintln!("mosaic-compile: failed to create {}: {e}", parent.display());
-                            process::exit(1);
+                            std::process::exit(1);
                         }
                     }
                 }
@@ -1390,7 +1401,7 @@ fn run_pipeline(
                     if !parent.as_os_str().is_empty() {
                         if let Err(e) = std::fs::create_dir_all(parent) {
                             eprintln!("mosaic-compile: failed to create {}: {e}", parent.display());
-                            process::exit(1);
+                            std::process::exit(1);
                         }
                     }
                 }
@@ -1417,7 +1428,7 @@ fn run_pipeline(
             )
             .unwrap_or_else(|e| {
                 eprintln!("mosaic-compile: compose pipeline emit error: {e}");
-                process::exit(1);
+                std::process::exit(1);
             });
             let out = output_path
                 .map(str::to_string)
@@ -1439,7 +1450,7 @@ fn run_pipeline(
                     )
                     .unwrap_or_else(|e| {
                         eprintln!("mosaic-compile: compose project shell error: {e}");
-                        process::exit(1);
+                        std::process::exit(1);
                     })
                 {
                     let path = match &base {
@@ -1453,7 +1464,7 @@ fn run_pipeline(
                                     "mosaic-compile: failed to create {}: {e}",
                                     parent.display()
                                 );
-                                process::exit(1);
+                                std::process::exit(1);
                             }
                         }
                     }
@@ -1465,7 +1476,7 @@ fn run_pipeline(
         }
         _ => {
             eprintln!("mosaic-compile: unsupported pipeline backend '{backend}'");
-            process::exit(1);
+            std::process::exit(1);
         }
     }
 }
@@ -1490,7 +1501,7 @@ fn emit_single_file<E: std::fmt::Display>(
 ) {
     let body = result.unwrap_or_else(|e| {
         eprintln!("mosaic-compile: {backend} pipeline emit error: {e}");
-        process::exit(1);
+        std::process::exit(1);
     });
     let out = output_path
         .map(str::to_string)
@@ -1554,7 +1565,7 @@ fn run_pkg(result: &cli_builder::types::ParseResult) {
         .and_then(|v| v.as_str())
         .unwrap_or_else(|| {
             eprintln!("mosaic-compile pkg: PACKAGE_ROOT is required");
-            process::exit(1);
+            std::process::exit(1);
         });
 
     let backend_str = flags
@@ -1562,7 +1573,7 @@ fn run_pkg(result: &cli_builder::types::ParseResult) {
         .and_then(|v| v.as_str())
         .unwrap_or_else(|| {
             eprintln!("mosaic-compile pkg: --backend is required");
-            process::exit(1);
+            std::process::exit(1);
         });
 
     let output = flags
@@ -1570,7 +1581,7 @@ fn run_pkg(result: &cli_builder::types::ParseResult) {
         .and_then(|v| v.as_str())
         .unwrap_or_else(|| {
             eprintln!("mosaic-compile pkg: --output is required");
-            process::exit(1);
+            std::process::exit(1);
         });
 
     // UI32-M: read the same `--emit-project` flag that the single-
@@ -1588,7 +1599,7 @@ fn run_pkg(result: &cli_builder::types::ParseResult) {
         .unwrap_or("permissive");
     let profile = pkg_profile_from_str(profile).unwrap_or_else(|| {
         eprintln!("mosaic-compile pkg: --profile must be 'permissive' or 'native-complete'");
-        process::exit(1);
+        std::process::exit(1);
     });
 
     let runtime_library = flags
@@ -1616,12 +1627,12 @@ fn run_pkg(result: &cli_builder::types::ParseResult) {
         .map(|path| {
             let source = fs::read_to_string(path).unwrap_or_else(|error| {
                 eprintln!("mosaic-compile pkg: cannot read token palette {path}: {error}");
-                process::exit(1);
+                std::process::exit(1);
             });
             mosstyle_compiler::parse_token_palette(&source, Some(backend_str)).unwrap_or_else(
                 |error| {
                     eprintln!("mosaic-compile pkg: invalid token palette {path}: {error}");
-                    process::exit(1);
+                    std::process::exit(1);
                 },
             )
         })
@@ -1650,7 +1661,7 @@ fn run_pkg(result: &cli_builder::types::ParseResult) {
                 "mosaic-compile pkg: --theme '{t}' contains characters outside \
                  the allowed ASCII alphanumeric / _ / - set"
             );
-            process::exit(1);
+            std::process::exit(1);
         }
     }
 
@@ -1660,7 +1671,7 @@ fn run_pkg(result: &cli_builder::types::ParseResult) {
             "mosaic-compile pkg: --backend must be one of {}, got '{backend_str}'",
             pkg_backends()
         );
-        process::exit(1);
+        std::process::exit(1);
     });
 
     let opts = BuildOptions {
@@ -1682,7 +1693,8 @@ fn run_pkg(result: &cli_builder::types::ParseResult) {
         &token_palette,
         &ios_ui_tests,
         &BuildExperiments {
-            xaml_deferred_conditionals: result.flags
+            xaml_deferred_conditionals: result
+                .flags
                 .get("experimental-deferred-conditionals")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
@@ -1715,7 +1727,7 @@ fn run_pkg(result: &cli_builder::types::ParseResult) {
         }
         Err(e) => {
             eprintln!("mosaic-compile pkg: {e}");
-            process::exit(1);
+            std::process::exit(1);
         }
     }
 }
@@ -1773,18 +1785,21 @@ enum ListFixtures {
 /// | object, mixed or deeper list   | dropped (!)  | dropped (!) |
 ///
 /// (!) warns, and exits 1 under `--strict-fixtures`.
-fn pipeline_slot_values(fixtures: FixtureSource<'_>, lists: ListFixtures) -> HashMap<String, String> {
+fn pipeline_slot_values(
+    fixtures: FixtureSource<'_>,
+    lists: ListFixtures,
+) -> HashMap<String, String> {
     let Some(path) = fixtures.path else {
         return HashMap::new();
     };
     let raw = read_file_or_die(path);
     let value: serde_json::Value = serde_json::from_str(&raw).unwrap_or_else(|e| {
         eprintln!("mosaic-compile: error parsing fixtures file {path}: {e}");
-        process::exit(1);
+        std::process::exit(1);
     });
     let Some(object) = value.as_object() else {
         eprintln!("mosaic-compile: fixtures file {path} must be a JSON object of slot values");
-        process::exit(1);
+        std::process::exit(1);
     };
 
     let mut out = HashMap::new();
@@ -1828,7 +1843,7 @@ fn pipeline_slot_values(fixtures: FixtureSource<'_>, lists: ListFixtures) -> Has
         eprintln!(
             "mosaic-compile: --strict-fixtures: {dropped} fixture value(s) could not be applied; failing."
         );
-        process::exit(1);
+        std::process::exit(1);
     }
     out
 }
@@ -1865,7 +1880,7 @@ fn describe_component_json(
 fn read_file_or_die(path: &str) -> String {
     fs::read_to_string(path).unwrap_or_else(|e| {
         eprintln!("mosaic-compile: cannot read {path}: {e}");
-        process::exit(1);
+        std::process::exit(1);
     })
 }
 
@@ -1878,13 +1893,13 @@ fn write_file_or_die(path: &str, content: &str) {
                     "mosaic-compile: cannot create directory {}: {e}",
                     parent.display()
                 );
-                process::exit(1);
+                std::process::exit(1);
             });
         }
     }
     fs::write(path, content).unwrap_or_else(|e| {
         eprintln!("mosaic-compile: cannot write {path}: {e}");
-        process::exit(1);
+        std::process::exit(1);
     });
 }
 
@@ -1901,13 +1916,13 @@ fn write_bytes_or_die(path: &str, content: &[u8]) {
                     "mosaic-compile: cannot create directory {}: {e}",
                     parent.display()
                 );
-                process::exit(1);
+                std::process::exit(1);
             });
         }
     }
     fs::write(path, content).unwrap_or_else(|e| {
         eprintln!("mosaic-compile: cannot write {path}: {e}");
-        process::exit(1);
+        std::process::exit(1);
     });
 }
 
@@ -1965,17 +1980,19 @@ mod tests {
             backends_listing(false),
             "react\nelectron\nswiftui\nqt\nwebcomponent\nhtml\nxaml\nflutter\ncompose\n"
         );
-        assert_eq!(backends_listing(true), "swiftui\nqt\nxaml\nflutter\ncompose\n");
+        assert_eq!(
+            backends_listing(true),
+            "swiftui\nqt\nxaml\nflutter\ncompose\n"
+        );
     }
 
     /// The CLI spec's `--backend` values are exactly the package backends,
     /// in `Backend::ALL` order, so the help text cannot drift from them.
     #[test]
     fn cli_spec_backend_values_are_backend_all() {
-        let spec: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../specs/mosaic-compile.json"
-        ))
-        .expect("the CLI spec is JSON");
+        let spec: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../specs/mosaic-compile.json"))
+                .expect("the CLI spec is JSON");
         let backend_flag = spec["commands"]
             .as_array()
             .unwrap()
@@ -2026,16 +2043,28 @@ mod tests {
                 .collect()
         };
         // Unix: ':' separates, as it always has.
-        assert_eq!(paths("code/packages:code/packages/mosaic", false), ["code/packages", "code/packages/mosaic"]);
+        assert_eq!(
+            paths("code/packages:code/packages/mosaic", false),
+            ["code/packages", "code/packages/mosaic"]
+        );
         // Byte-identical to the old `split(':')`, empty entries included.
         for value in ["/a::/b:", ":x", "", "a:b:c"] {
             let old: Vec<String> = value.split(':').map(str::to_string).collect();
             assert_eq!(paths(value, false), old, "{value:?}");
         }
         // Windows: ';' and ':' both separate, but a drive colon stays.
-        assert_eq!(paths("code/packages:code/packages/mosaic", true), ["code/packages", "code/packages/mosaic"]);
-        assert_eq!(paths(r"C:\repo\a;C:\repo\b", true), [r"C:\repo\a", r"C:\repo\b"]);
-        assert_eq!(paths(r"C:\repo\a:D:\repo\b", true), [r"C:\repo\a", r"D:\repo\b"]);
+        assert_eq!(
+            paths("code/packages:code/packages/mosaic", true),
+            ["code/packages", "code/packages/mosaic"]
+        );
+        assert_eq!(
+            paths(r"C:\repo\a;C:\repo\b", true),
+            [r"C:\repo\a", r"C:\repo\b"]
+        );
+        assert_eq!(
+            paths(r"C:\repo\a:D:\repo\b", true),
+            [r"C:\repo\a", r"D:\repo\b"]
+        );
         assert_eq!(paths(r"C:\repo\a", true), [r"C:\repo\a"]);
         assert_eq!(paths("c:/x;;", true), ["c:/x", "", ""]);
         // Only a lone letter before the colon is a drive.
@@ -2119,7 +2148,10 @@ mod tests {
             .expect("a mismatch must produce a diagnostic");
         assert!(err.contains("Buton"), "should name the stylesheet's: {err}");
         assert!(err.contains("Button"), "should name the interface's: {err}");
-        assert!(err.contains("Button.mil"), "should name the interface: {err}");
+        assert!(
+            err.contains("Button.mil"),
+            "should name the interface: {err}"
+        );
         assert!(
             err.contains("Button.light.msl"),
             "should name the stylesheet: {err}"
@@ -2175,10 +2207,7 @@ mod tests {
     /// registry contains every export except the current component.
     #[test]
     fn registry_registers_sibling_exports() {
-        let tmp = std::env::temp_dir().join(format!(
-            "self-ref-test-{}",
-            unique_nonce()
-        ));
+        let tmp = std::env::temp_dir().join(format!("self-ref-test-{}", unique_nonce()));
         std::fs::create_dir(&tmp).unwrap();
         let mpath = tmp.join("mosaic-package.toml");
         std::fs::write(
@@ -2198,8 +2227,7 @@ version = "1"
         )
         .unwrap();
 
-        let r =
-            build_self_package_registry(Some(mpath.to_str().unwrap()), "Field", "Mosaic.Generated");
+        let r = build_self_package_registry(Some(&loaded(&mpath)), "Field", "Mosaic.Generated");
         let reg = r.expect("registry built from valid manifest");
         assert!(
             reg.lookup("Button").is_some(),
@@ -2223,10 +2251,7 @@ version = "1"
     /// — no point handing the emitter an empty registry.
     #[test]
     fn registry_is_none_when_only_export_is_current_component() {
-        let tmp = std::env::temp_dir().join(format!(
-            "self-ref-test2-{}",
-            unique_nonce()
-        ));
+        let tmp = std::env::temp_dir().join(format!("self-ref-test2-{}", unique_nonce()));
         std::fs::create_dir(&tmp).unwrap();
         let mpath = tmp.join("mosaic-package.toml");
         std::fs::write(
@@ -2245,36 +2270,36 @@ version = "1"
 "#,
         )
         .unwrap();
-        let r =
-            build_self_package_registry(Some(mpath.to_str().unwrap()), "Card", "Mosaic.Generated");
+        let r = build_self_package_registry(Some(&loaded(&mpath)), "Card", "Mosaic.Generated");
         assert!(r.is_none());
         std::fs::remove_dir_all(&tmp).ok();
     }
 
-    /// A missing manifest path produces a warning + None.
+    fn loaded(path: &std::path::Path) -> MosaicPackage {
+        load_package_manifest(path.to_str().unwrap()).expect("valid manifest")
+    }
+
+    /// A missing manifest is an error that names the path.
     #[test]
-    fn registry_is_none_when_manifest_missing() {
-        let r = build_self_package_registry(
-            Some("/this/path/definitely/does/not/exist.toml"),
-            "Field",
-            "Mosaic.Generated",
+    fn a_missing_manifest_is_an_error() {
+        let path = "/this/path/definitely/does/not/exist.toml";
+        let error = load_package_manifest(path).expect_err("refused");
+        assert!(
+            error.contains(path) && error.contains("io error"),
+            "{error}"
         );
-        assert!(r.is_none());
     }
 
     // -- UI30 multi-layout — resolve_layout_path tests ----------------------
     //
-    // The error paths in resolve_layout_path() call process::exit(1)
+    // The error paths in resolve_layout_path() call std::process::exit(1)
     // which would terminate the test runner. We only cover the happy
     // paths here; error behaviour is verified in CHANGELOG via manual
     // smoke tests + would deserve an integration-test harness using
     // std::process::Command in a follow-up if we wanted full coverage.
 
     fn unique_tmpdir(label: &str) -> std::path::PathBuf {
-        let p = std::env::temp_dir().join(format!(
-            "ui30-resolve-{label}-{}",
-            unique_nonce()
-        ));
+        let p = std::env::temp_dir().join(format!("ui30-resolve-{label}-{}", unique_nonce()));
         std::fs::create_dir(&p).unwrap();
         p
     }

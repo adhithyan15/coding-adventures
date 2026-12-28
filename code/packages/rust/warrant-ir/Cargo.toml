@@ -9,6 +9,7 @@ license = "MIT"
 bit-blaster = { path = "../bit-blaster" }
 cdcl-sat = { path = "../cdcl-sat" }
 drat-check = { path = "../drat-check" }
+coding_adventures_sha256 = { path = "../sha256" }
 toml = "0.8.23"
 
 [dev-dependencies]

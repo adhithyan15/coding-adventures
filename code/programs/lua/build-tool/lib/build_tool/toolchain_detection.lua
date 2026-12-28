@@ -155,7 +155,7 @@ local function selected_front(build_files, platform)
 end
 
 local function toolchain_for_language(language)
-    if language == "wasm" then
+    if language == "wasm" or language == "adj" then
         return "rust"
     elseif language == "c" or language == "cpp" then
         return "cpp"

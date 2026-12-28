@@ -1,0 +1,12 @@
+-- expect: ok
+-- row: VER04y 4.3 state: a tuple type is a hardware value
+warrant t v1 profile machine
+  record I(x: Bits<4>)
+  model T = (Bits<4>, Bool)
+  model t_init(s: T) -> Bool = s.1
+  model t_step(s: T, e: I) -> T = (e.x, s.1)
+  machine M:
+    state T
+    inputs I
+    init t_init
+    step t_step

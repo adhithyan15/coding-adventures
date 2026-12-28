@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/mosaic-vm",
+  "capabilities": [],
+  "justification": "Pure computation: Mosaic IR evaluation over caller-provided documents. No filesystem, network, process, environment, clock, randomness, thread, or stdio access. Dependencies verified pure by reading (mosaic-analyzer carries no manifest yet \u2014 X3 backfill scope \u2014 and no OS use is reachable through mosaic-vm from its sources or path-only dependency closure (the parser crate's one stderr trace line is opt-in via a trace flag mosaic never enables)); grammar-tools declares fs/read for its bin tool only."
+}

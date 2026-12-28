@@ -6,8 +6,8 @@
   "main": "src/index.ts",
   "scripts": {
     "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-exclude=src/index.ts --test-coverage-exclude=src/types.ts --test-coverage-lines=95 --test-coverage-branches=90 --test-coverage-functions=95 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-exclude=src/index.ts --test-coverage-exclude=src/types.ts --test-coverage-lines=95 --test-coverage-branches=90 --test-coverage-functions=95 tests/*.test.ts"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
@@ -15,9 +15,8 @@
     "@coding-adventures/document-ast": "file:../document-ast"
   },
   "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
     "@types/node": "^24.0.0",
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11"
+    "typescript": "^5.0.0"
   }
 }

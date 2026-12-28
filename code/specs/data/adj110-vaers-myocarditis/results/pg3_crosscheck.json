@@ -1,0 +1,1187 @@
+{
+ "experiment": "ADJ110 PG-3: Rust pgraph against the Python reference",
+ "seed": 20261218,
+ "per_schema": 12000,
+ "heavy": 2,
+ "schemas": [
+  "adj109",
+  "adj110"
+ ],
+ "corpus": {
+  "graphs": 24012,
+  "valid": 12000,
+  "mutated": 12012,
+  "by_schema": {
+   "adj109": 12006,
+   "adj110": 12006
+  },
+  "classes": 105
+ },
+ "rust": {
+  "graphs": 24012,
+  "agree": 24012,
+  "disagree": 0,
+  "per_check": {
+   "valid": {
+    "cases": 12000,
+    "agree": 12000,
+    "disagree": 0,
+    "aimed_check_fired": 12000
+   },
+   "V0": {
+    "cases": 1092,
+    "agree": 1092,
+    "disagree": 0,
+    "aimed_check_fired": 1092
+   },
+   "V1": {
+    "cases": 1090,
+    "agree": 1090,
+    "disagree": 0,
+    "aimed_check_fired": 1090
+   },
+   "V2": {
+    "cases": 1077,
+    "agree": 1077,
+    "disagree": 0,
+    "aimed_check_fired": 1077
+   },
+   "V3": {
+    "cases": 1109,
+    "agree": 1109,
+    "disagree": 0,
+    "aimed_check_fired": 1109
+   },
+   "V4": {
+    "cases": 1080,
+    "agree": 1080,
+    "disagree": 0,
+    "aimed_check_fired": 1080
+   },
+   "V5": {
+    "cases": 1101,
+    "agree": 1101,
+    "disagree": 0,
+    "aimed_check_fired": 1101
+   },
+   "V6": {
+    "cases": 1091,
+    "agree": 1091,
+    "disagree": 0,
+    "aimed_check_fired": 1091
+   },
+   "V7": {
+    "cases": 777,
+    "agree": 777,
+    "disagree": 0,
+    "aimed_check_fired": 777
+   },
+   "V8": {
+    "cases": 1415,
+    "agree": 1415,
+    "disagree": 0,
+    "aimed_check_fired": 1415
+   },
+   "V9": {
+    "cases": 1047,
+    "agree": 1047,
+    "disagree": 0,
+    "aimed_check_fired": 1047
+   },
+   "V10": {
+    "cases": 1133,
+    "agree": 1133,
+    "disagree": 0,
+    "aimed_check_fired": 1133
+   }
+  },
+  "per_class": {
+   "adj109/V0:len": {
+    "cases": 184,
+    "agree": 184,
+    "disagree": 0
+   },
+   "adj109/V0:other_doc": {
+    "cases": 181,
+    "agree": 181,
+    "disagree": 0
+   },
+   "adj109/V0:sha": {
+    "cases": 181,
+    "agree": 181,
+    "disagree": 0
+   },
+   "adj109/V10:edge_order": {
+    "cases": 70,
+    "agree": 70,
+    "disagree": 0
+   },
+   "adj109/V10:escape": {
+    "cases": 62,
+    "agree": 62,
+    "disagree": 0
+   },
+   "adj109/V10:escaped_sha": {
+    "cases": 65,
+    "agree": 65,
+    "disagree": 0
+   },
+   "adj109/V10:key_order": {
+    "cases": 63,
+    "agree": 63,
+    "disagree": 0
+   },
+   "adj109/V10:minus_zero": {
+    "cases": 62,
+    "agree": 62,
+    "disagree": 0
+   },
+   "adj109/V10:node_key_order": {
+    "cases": 46,
+    "agree": 46,
+    "disagree": 0
+   },
+   "adj109/V10:node_order": {
+    "cases": 57,
+    "agree": 57,
+    "disagree": 0
+   },
+   "adj109/V10:raw_unicode": {
+    "cases": 48,
+    "agree": 48,
+    "disagree": 0
+   },
+   "adj109/V10:score_null": {
+    "cases": 55,
+    "agree": 55,
+    "disagree": 0
+   },
+   "adj109/V10:whitespace": {
+    "cases": 54,
+    "agree": 54,
+    "disagree": 0
+   },
+   "adj109/V1:cue_extremes": {
+    "cases": 75,
+    "agree": 75,
+    "disagree": 0
+   },
+   "adj109/V1:cue_past_end": {
+    "cases": 59,
+    "agree": 59,
+    "disagree": 0
+   },
+   "adj109/V1:empty": {
+    "cases": 72,
+    "agree": 72,
+    "disagree": 0
+   },
+   "adj109/V1:huge": {
+    "cases": 75,
+    "agree": 75,
+    "disagree": 0
+   },
+   "adj109/V1:negative": {
+    "cases": 69,
+    "agree": 69,
+    "disagree": 0
+   },
+   "adj109/V1:past_end": {
+    "cases": 73,
+    "agree": 73,
+    "disagree": 0
+   },
+   "adj109/V1:reversed": {
+    "cases": 71,
+    "agree": 71,
+    "disagree": 0
+   },
+   "adj109/V1:split_char": {
+    "cases": 50,
+    "agree": 50,
+    "disagree": 0
+   },
+   "adj109/V2:cut_end": {
+    "cases": 267,
+    "agree": 267,
+    "disagree": 0
+   },
+   "adj109/V2:cut_start": {
+    "cases": 268,
+    "agree": 268,
+    "disagree": 0
+   },
+   "adj109/V3:bad_edge": {
+    "cases": 136,
+    "agree": 136,
+    "disagree": 0
+   },
+   "adj109/V3:bad_node": {
+    "cases": 118,
+    "agree": 118,
+    "disagree": 0
+   },
+   "adj109/V3:dangling": {
+    "cases": 96,
+    "agree": 96,
+    "disagree": 0
+   },
+   "adj109/V3:dup_edge": {
+    "cases": 102,
+    "agree": 102,
+    "disagree": 0
+   },
+   "adj109/V3:dup_node": {
+    "cases": 107,
+    "agree": 107,
+    "disagree": 0
+   },
+   "adj109/V4:contains_origin": {
+    "cases": 48,
+    "agree": 48,
+    "disagree": 0
+   },
+   "adj109/V4:cycle": {
+    "cases": 29,
+    "agree": 29,
+    "disagree": 0
+   },
+   "adj109/V4:document_spans": {
+    "cases": 54,
+    "agree": 54,
+    "disagree": 0
+   },
+   "adj109/V4:entity_under_sentence": {
+    "cases": 47,
+    "agree": 47,
+    "disagree": 0
+   },
+   "adj109/V4:orphan": {
+    "cases": 49,
+    "agree": 49,
+    "disagree": 0
+   },
+   "adj109/V4:outside_parent": {
+    "cases": 44,
+    "agree": 44,
+    "disagree": 0
+   },
+   "adj109/V4:reparent": {
+    "cases": 57,
+    "agree": 57,
+    "disagree": 0
+   },
+   "adj109/V4:self_loop": {
+    "cases": 41,
+    "agree": 41,
+    "disagree": 0
+   },
+   "adj109/V4:spanless": {
+    "cases": 63,
+    "agree": 63,
+    "disagree": 0
+   },
+   "adj109/V4:two_documents": {
+    "cases": 49,
+    "agree": 49,
+    "disagree": 0
+   },
+   "adj109/V4:two_parents": {
+    "cases": 56,
+    "agree": 56,
+    "disagree": 0
+   },
+   "adj109/V5:control_char": {
+    "cases": 64,
+    "agree": 64,
+    "disagree": 0
+   },
+   "adj109/V5:edge_enum": {
+    "cases": 86,
+    "agree": 86,
+    "disagree": 0
+   },
+   "adj109/V5:escaped_unicode": {
+    "cases": 77,
+    "agree": 77,
+    "disagree": 0
+   },
+   "adj109/V5:functional": {
+    "cases": 56,
+    "agree": 56,
+    "disagree": 0
+   },
+   "adj109/V5:node_enum": {
+    "cases": 52,
+    "agree": 52,
+    "disagree": 0
+   },
+   "adj109/V5:rel": {
+    "cases": 50,
+    "agree": 50,
+    "disagree": 0
+   },
+   "adj109/V5:swap": {
+    "cases": 42,
+    "agree": 42,
+    "disagree": 0
+   },
+   "adj109/V5:unknown_kind": {
+    "cases": 64,
+    "agree": 64,
+    "disagree": 0
+   },
+   "adj109/V5:unknown_type": {
+    "cases": 63,
+    "agree": 63,
+    "disagree": 0
+   },
+   "adj109/V6:extracted_no_cue": {
+    "cases": 272,
+    "agree": 272,
+    "disagree": 0
+   },
+   "adj109/V6:inferred_with_cue": {
+    "cases": 273,
+    "agree": 273,
+    "disagree": 0
+   },
+   "adj109/V7:value_on_fact": {
+    "cases": 248,
+    "agree": 248,
+    "disagree": 0
+   },
+   "adj109/V8:bad_doc_len": {
+    "cases": 20,
+    "agree": 20,
+    "disagree": 0
+   },
+   "adj109/V8:bad_pg": {
+    "cases": 33,
+    "agree": 33,
+    "disagree": 0
+   },
+   "adj109/V8:bad_score": {
+    "cases": 30,
+    "agree": 30,
+    "disagree": 0
+   },
+   "adj109/V8:bad_sha": {
+    "cases": 20,
+    "agree": 20,
+    "disagree": 0
+   },
+   "adj109/V8:big_int": {
+    "cases": 31,
+    "agree": 31,
+    "disagree": 0
+   },
+   "adj109/V8:bool_span": {
+    "cases": 27,
+    "agree": 27,
+    "disagree": 0
+   },
+   "adj109/V8:cue_shape": {
+    "cases": 25,
+    "agree": 25,
+    "disagree": 0
+   },
+   "adj109/V8:deep": {
+    "cases": 27,
+    "agree": 27,
+    "disagree": 0
+   },
+   "adj109/V8:deep_valid_json": {
+    "cases": 25,
+    "agree": 25,
+    "disagree": 0
+   },
+   "adj109/V8:doc_too_big": {
+    "cases": 2,
+    "agree": 2,
+    "disagree": 0
+   },
+   "adj109/V8:dup_key": {
+    "cases": 28,
+    "agree": 28,
+    "disagree": 0
+   },
+   "adj109/V8:edge_type": {
+    "cases": 34,
+    "agree": 34,
+    "disagree": 0
+   },
+   "adj109/V8:encoded_surrogate": {
+    "cases": 20,
+    "agree": 20,
+    "disagree": 0
+   },
+   "adj109/V8:exponent": {
+    "cases": 26,
+    "agree": 26,
+    "disagree": 0
+   },
+   "adj109/V8:float_span": {
+    "cases": 22,
+    "agree": 22,
+    "disagree": 0
+   },
+   "adj109/V8:invalid_utf8": {
+    "cases": 24,
+    "agree": 24,
+    "disagree": 0
+   },
+   "adj109/V8:lists": {
+    "cases": 23,
+    "agree": 23,
+    "disagree": 0
+   },
+   "adj109/V8:lone_surrogate": {
+    "cases": 19,
+    "agree": 19,
+    "disagree": 0
+   },
+   "adj109/V8:long_string": {
+    "cases": 23,
+    "agree": 23,
+    "disagree": 0
+   },
+   "adj109/V8:long_unicode": {
+    "cases": 18,
+    "agree": 18,
+    "disagree": 0
+   },
+   "adj109/V8:missing_edge_field": {
+    "cases": 21,
+    "agree": 21,
+    "disagree": 0
+   },
+   "adj109/V8:missing_field": {
+    "cases": 23,
+    "agree": 23,
+    "disagree": 0
+   },
+   "adj109/V8:missing_top_field": {
+    "cases": 21,
+    "agree": 21,
+    "disagree": 0
+   },
+   "adj109/V8:nan": {
+    "cases": 33,
+    "agree": 33,
+    "disagree": 0
+   },
+   "adj109/V8:node_not_object": {
+    "cases": 28,
+    "agree": 28,
+    "disagree": 0
+   },
+   "adj109/V8:overlong_utf8": {
+    "cases": 28,
+    "agree": 28,
+    "disagree": 0
+   },
+   "adj109/V8:oversize": {
+    "cases": 2,
+    "agree": 2,
+    "disagree": 0
+   },
+   "adj109/V8:score_not_string": {
+    "cases": 23,
+    "agree": 23,
+    "disagree": 0
+   },
+   "adj109/V8:shape": {
+    "cases": 30,
+    "agree": 30,
+    "disagree": 0
+   },
+   "adj109/V8:span_shape": {
+    "cases": 26,
+    "agree": 26,
+    "disagree": 0
+   },
+   "adj109/V8:too_many_nodes": {
+    "cases": 2,
+    "agree": 2,
+    "disagree": 0
+   },
+   "adj109/V8:too_many_spans": {
+    "cases": 24,
+    "agree": 24,
+    "disagree": 0
+   },
+   "adj109/V8:truncated": {
+    "cases": 15,
+    "agree": 15,
+    "disagree": 0
+   },
+   "adj109/V8:unknown_field": {
+    "cases": 29,
+    "agree": 29,
+    "disagree": 0
+   },
+   "adj109/V8:unknown_top_field": {
+    "cases": 23,
+    "agree": 23,
+    "disagree": 0
+   },
+   "adj109/V8:value_null": {
+    "cases": 19,
+    "agree": 19,
+    "disagree": 0
+   },
+   "adj109/V8:value_shape": {
+    "cases": 24,
+    "agree": 24,
+    "disagree": 0
+   },
+   "adj109/V9:drop_leaf": {
+    "cases": 508,
+    "agree": 508,
+    "disagree": 0
+   },
+   "adj109/valid": {
+    "cases": 6000,
+    "agree": 6000,
+    "disagree": 0
+   },
+   "adj110/V0:len": {
+    "cases": 181,
+    "agree": 181,
+    "disagree": 0
+   },
+   "adj110/V0:other_doc": {
+    "cases": 186,
+    "agree": 186,
+    "disagree": 0
+   },
+   "adj110/V0:sha": {
+    "cases": 179,
+    "agree": 179,
+    "disagree": 0
+   },
+   "adj110/V10:edge_order": {
+    "cases": 56,
+    "agree": 56,
+    "disagree": 0
+   },
+   "adj110/V10:escape": {
+    "cases": 63,
+    "agree": 63,
+    "disagree": 0
+   },
+   "adj110/V10:escaped_sha": {
+    "cases": 61,
+    "agree": 61,
+    "disagree": 0
+   },
+   "adj110/V10:key_order": {
+    "cases": 45,
+    "agree": 45,
+    "disagree": 0
+   },
+   "adj110/V10:minus_zero": {
+    "cases": 30,
+    "agree": 30,
+    "disagree": 0
+   },
+   "adj110/V10:node_key_order": {
+    "cases": 60,
+    "agree": 60,
+    "disagree": 0
+   },
+   "adj110/V10:node_order": {
+    "cases": 64,
+    "agree": 64,
+    "disagree": 0
+   },
+   "adj110/V10:raw_unicode": {
+    "cases": 58,
+    "agree": 58,
+    "disagree": 0
+   },
+   "adj110/V10:score_null": {
+    "cases": 55,
+    "agree": 55,
+    "disagree": 0
+   },
+   "adj110/V10:whitespace": {
+    "cases": 59,
+    "agree": 59,
+    "disagree": 0
+   },
+   "adj110/V1:cue_extremes": {
+    "cases": 67,
+    "agree": 67,
+    "disagree": 0
+   },
+   "adj110/V1:cue_past_end": {
+    "cases": 50,
+    "agree": 50,
+    "disagree": 0
+   },
+   "adj110/V1:empty": {
+    "cases": 75,
+    "agree": 75,
+    "disagree": 0
+   },
+   "adj110/V1:huge": {
+    "cases": 78,
+    "agree": 78,
+    "disagree": 0
+   },
+   "adj110/V1:negative": {
+    "cases": 63,
+    "agree": 63,
+    "disagree": 0
+   },
+   "adj110/V1:past_end": {
+    "cases": 68,
+    "agree": 68,
+    "disagree": 0
+   },
+   "adj110/V1:reversed": {
+    "cases": 61,
+    "agree": 61,
+    "disagree": 0
+   },
+   "adj110/V1:section_past_end": {
+    "cases": 39,
+    "agree": 39,
+    "disagree": 0
+   },
+   "adj110/V1:split_char": {
+    "cases": 45,
+    "agree": 45,
+    "disagree": 0
+   },
+   "adj110/V2:cut_end": {
+    "cases": 253,
+    "agree": 253,
+    "disagree": 0
+   },
+   "adj110/V2:cut_start": {
+    "cases": 289,
+    "agree": 289,
+    "disagree": 0
+   },
+   "adj110/V3:bad_edge": {
+    "cases": 103,
+    "agree": 103,
+    "disagree": 0
+   },
+   "adj110/V3:bad_node": {
+    "cases": 110,
+    "agree": 110,
+    "disagree": 0
+   },
+   "adj110/V3:dangling": {
+    "cases": 117,
+    "agree": 117,
+    "disagree": 0
+   },
+   "adj110/V3:dup_edge": {
+    "cases": 116,
+    "agree": 116,
+    "disagree": 0
+   },
+   "adj110/V3:dup_node": {
+    "cases": 104,
+    "agree": 104,
+    "disagree": 0
+   },
+   "adj110/V4:contains_origin": {
+    "cases": 57,
+    "agree": 57,
+    "disagree": 0
+   },
+   "adj110/V4:cycle": {
+    "cases": 19,
+    "agree": 19,
+    "disagree": 0
+   },
+   "adj110/V4:document_spans": {
+    "cases": 35,
+    "agree": 35,
+    "disagree": 0
+   },
+   "adj110/V4:entity_under_sentence": {
+    "cases": 38,
+    "agree": 38,
+    "disagree": 0
+   },
+   "adj110/V4:mixed_sections": {
+    "cases": 45,
+    "agree": 45,
+    "disagree": 0
+   },
+   "adj110/V4:orphan": {
+    "cases": 46,
+    "agree": 46,
+    "disagree": 0
+   },
+   "adj110/V4:outside_parent": {
+    "cases": 32,
+    "agree": 32,
+    "disagree": 0
+   },
+   "adj110/V4:overlapping_sections": {
+    "cases": 17,
+    "agree": 17,
+    "disagree": 0
+   },
+   "adj110/V4:reparent": {
+    "cases": 35,
+    "agree": 35,
+    "disagree": 0
+   },
+   "adj110/V4:section_outside_document": {
+    "cases": 19,
+    "agree": 19,
+    "disagree": 0
+   },
+   "adj110/V4:section_under_section": {
+    "cases": 17,
+    "agree": 17,
+    "disagree": 0
+   },
+   "adj110/V4:self_loop": {
+    "cases": 42,
+    "agree": 42,
+    "disagree": 0
+   },
+   "adj110/V4:sentence_across_sections": {
+    "cases": 24,
+    "agree": 24,
+    "disagree": 0
+   },
+   "adj110/V4:spanless": {
+    "cases": 43,
+    "agree": 43,
+    "disagree": 0
+   },
+   "adj110/V4:two_documents": {
+    "cases": 41,
+    "agree": 41,
+    "disagree": 0
+   },
+   "adj110/V4:two_parents": {
+    "cases": 33,
+    "agree": 33,
+    "disagree": 0
+   },
+   "adj110/V5:control_char": {
+    "cases": 63,
+    "agree": 63,
+    "disagree": 0
+   },
+   "adj110/V5:edge_enum": {
+    "cases": 61,
+    "agree": 61,
+    "disagree": 0
+   },
+   "adj110/V5:escaped_unicode": {
+    "cases": 58,
+    "agree": 58,
+    "disagree": 0
+   },
+   "adj110/V5:functional": {
+    "cases": 58,
+    "agree": 58,
+    "disagree": 0
+   },
+   "adj110/V5:node_enum": {
+    "cases": 57,
+    "agree": 57,
+    "disagree": 0
+   },
+   "adj110/V5:rel": {
+    "cases": 49,
+    "agree": 49,
+    "disagree": 0
+   },
+   "adj110/V5:section_type": {
+    "cases": 21,
+    "agree": 21,
+    "disagree": 0
+   },
+   "adj110/V5:swap": {
+    "cases": 56,
+    "agree": 56,
+    "disagree": 0
+   },
+   "adj110/V5:unknown_kind": {
+    "cases": 61,
+    "agree": 61,
+    "disagree": 0
+   },
+   "adj110/V5:unknown_type": {
+    "cases": 63,
+    "agree": 63,
+    "disagree": 0
+   },
+   "adj110/V6:extracted_no_cue": {
+    "cases": 262,
+    "agree": 262,
+    "disagree": 0
+   },
+   "adj110/V6:inferred_with_cue": {
+    "cases": 284,
+    "agree": 284,
+    "disagree": 0
+   },
+   "adj110/V7:date": {
+    "cases": 56,
+    "agree": 56,
+    "disagree": 0
+   },
+   "adj110/V7:duration": {
+    "cases": 53,
+    "agree": 53,
+    "disagree": 0
+   },
+   "adj110/V7:mag": {
+    "cases": 66,
+    "agree": 66,
+    "disagree": 0
+   },
+   "adj110/V7:missing": {
+    "cases": 78,
+    "agree": 78,
+    "disagree": 0
+   },
+   "adj110/V7:reread": {
+    "cases": 70,
+    "agree": 70,
+    "disagree": 0
+   },
+   "adj110/V7:two_spans": {
+    "cases": 68,
+    "agree": 68,
+    "disagree": 0
+   },
+   "adj110/V7:unit": {
+    "cases": 57,
+    "agree": 57,
+    "disagree": 0
+   },
+   "adj110/V7:value_on_fact": {
+    "cases": 81,
+    "agree": 81,
+    "disagree": 0
+   },
+   "adj110/V8:bad_doc_len": {
+    "cases": 18,
+    "agree": 18,
+    "disagree": 0
+   },
+   "adj110/V8:bad_pg": {
+    "cases": 14,
+    "agree": 14,
+    "disagree": 0
+   },
+   "adj110/V8:bad_score": {
+    "cases": 18,
+    "agree": 18,
+    "disagree": 0
+   },
+   "adj110/V8:bad_sha": {
+    "cases": 16,
+    "agree": 16,
+    "disagree": 0
+   },
+   "adj110/V8:big_int": {
+    "cases": 14,
+    "agree": 14,
+    "disagree": 0
+   },
+   "adj110/V8:bool_span": {
+    "cases": 16,
+    "agree": 16,
+    "disagree": 0
+   },
+   "adj110/V8:cue_shape": {
+    "cases": 10,
+    "agree": 10,
+    "disagree": 0
+   },
+   "adj110/V8:deep": {
+    "cases": 18,
+    "agree": 18,
+    "disagree": 0
+   },
+   "adj110/V8:deep_valid_json": {
+    "cases": 14,
+    "agree": 14,
+    "disagree": 0
+   },
+   "adj110/V8:doc_too_big": {
+    "cases": 2,
+    "agree": 2,
+    "disagree": 0
+   },
+   "adj110/V8:dup_key": {
+    "cases": 14,
+    "agree": 14,
+    "disagree": 0
+   },
+   "adj110/V8:dup_key_nested": {
+    "cases": 17,
+    "agree": 17,
+    "disagree": 0
+   },
+   "adj110/V8:edge_type": {
+    "cases": 10,
+    "agree": 10,
+    "disagree": 0
+   },
+   "adj110/V8:encoded_surrogate": {
+    "cases": 14,
+    "agree": 14,
+    "disagree": 0
+   },
+   "adj110/V8:exponent": {
+    "cases": 17,
+    "agree": 17,
+    "disagree": 0
+   },
+   "adj110/V8:float_span": {
+    "cases": 18,
+    "agree": 18,
+    "disagree": 0
+   },
+   "adj110/V8:invalid_utf8": {
+    "cases": 16,
+    "agree": 16,
+    "disagree": 0
+   },
+   "adj110/V8:lists": {
+    "cases": 20,
+    "agree": 20,
+    "disagree": 0
+   },
+   "adj110/V8:lone_surrogate": {
+    "cases": 13,
+    "agree": 13,
+    "disagree": 0
+   },
+   "adj110/V8:long_string": {
+    "cases": 19,
+    "agree": 19,
+    "disagree": 0
+   },
+   "adj110/V8:long_unicode": {
+    "cases": 16,
+    "agree": 16,
+    "disagree": 0
+   },
+   "adj110/V8:missing_edge_field": {
+    "cases": 16,
+    "agree": 16,
+    "disagree": 0
+   },
+   "adj110/V8:missing_field": {
+    "cases": 19,
+    "agree": 19,
+    "disagree": 0
+   },
+   "adj110/V8:missing_top_field": {
+    "cases": 19,
+    "agree": 19,
+    "disagree": 0
+   },
+   "adj110/V8:nan": {
+    "cases": 19,
+    "agree": 19,
+    "disagree": 0
+   },
+   "adj110/V8:node_not_object": {
+    "cases": 14,
+    "agree": 14,
+    "disagree": 0
+   },
+   "adj110/V8:overlong_utf8": {
+    "cases": 20,
+    "agree": 20,
+    "disagree": 0
+   },
+   "adj110/V8:oversize": {
+    "cases": 2,
+    "agree": 2,
+    "disagree": 0
+   },
+   "adj110/V8:score_not_string": {
+    "cases": 11,
+    "agree": 11,
+    "disagree": 0
+   },
+   "adj110/V8:shape": {
+    "cases": 20,
+    "agree": 20,
+    "disagree": 0
+   },
+   "adj110/V8:span_shape": {
+    "cases": 14,
+    "agree": 14,
+    "disagree": 0
+   },
+   "adj110/V8:too_many_nodes": {
+    "cases": 2,
+    "agree": 2,
+    "disagree": 0
+   },
+   "adj110/V8:too_many_spans": {
+    "cases": 19,
+    "agree": 19,
+    "disagree": 0
+   },
+   "adj110/V8:truncated": {
+    "cases": 11,
+    "agree": 11,
+    "disagree": 0
+   },
+   "adj110/V8:unknown_field": {
+    "cases": 10,
+    "agree": 10,
+    "disagree": 0
+   },
+   "adj110/V8:unknown_top_field": {
+    "cases": 15,
+    "agree": 15,
+    "disagree": 0
+   },
+   "adj110/V8:value_null": {
+    "cases": 25,
+    "agree": 25,
+    "disagree": 0
+   },
+   "adj110/V8:value_shape": {
+    "cases": 17,
+    "agree": 17,
+    "disagree": 0
+   },
+   "adj110/V9:add_discarded": {
+    "cases": 205,
+    "agree": 205,
+    "disagree": 0
+   },
+   "adj110/V9:drop_leaf": {
+    "cases": 334,
+    "agree": 334,
+    "disagree": 0
+   },
+   "adj110/valid": {
+    "cases": 6000,
+    "agree": 6000,
+    "disagree": 0
+   }
+  },
+  "disagreeing_fields": {},
+  "python_codes": {
+   "V0": 1092,
+   "V1": 1120,
+   "V2": 1077,
+   "V3": 1109,
+   "V4": 2423,
+   "V5": 1242,
+   "V6": 1091,
+   "V7": 999,
+   "V8": 1415,
+   "V10": 1370
+  },
+  "facts_compared": {
+   "cmp_lines": 4696,
+   "lowered_lines": 697105,
+   "valid_graphs": 13047
+  }
+ },
+ "control": {
+  "feature": "control-skip-v5",
+  "graphs": 24012,
+  "agree": 22770,
+  "disagree": 1242,
+  "per_check": {
+   "valid": {
+    "cases": 12000,
+    "agree": 12000,
+    "disagree": 0,
+    "aimed_check_fired": 12000
+   },
+   "V0": {
+    "cases": 1092,
+    "agree": 1092,
+    "disagree": 0,
+    "aimed_check_fired": 1092
+   },
+   "V1": {
+    "cases": 1090,
+    "agree": 1090,
+    "disagree": 0,
+    "aimed_check_fired": 1090
+   },
+   "V2": {
+    "cases": 1077,
+    "agree": 1077,
+    "disagree": 0,
+    "aimed_check_fired": 1077
+   },
+   "V3": {
+    "cases": 1109,
+    "agree": 1079,
+    "disagree": 30,
+    "aimed_check_fired": 1109
+   },
+   "V4": {
+    "cases": 1080,
+    "agree": 1075,
+    "disagree": 5,
+    "aimed_check_fired": 1080
+   },
+   "V5": {
+    "cases": 1101,
+    "agree": 0,
+    "disagree": 1101,
+    "aimed_check_fired": 1101
+   },
+   "V6": {
+    "cases": 1091,
+    "agree": 1091,
+    "disagree": 0,
+    "aimed_check_fired": 1091
+   },
+   "V7": {
+    "cases": 777,
+    "agree": 777,
+    "disagree": 0,
+    "aimed_check_fired": 777
+   },
+   "V8": {
+    "cases": 1415,
+    "agree": 1415,
+    "disagree": 0,
+    "aimed_check_fired": 1415
+   },
+   "V9": {
+    "cases": 1047,
+    "agree": 1047,
+    "disagree": 0,
+    "aimed_check_fired": 1047
+   },
+   "V10": {
+    "cases": 1133,
+    "agree": 1027,
+    "disagree": 106,
+    "aimed_check_fired": 1133
+   }
+  },
+  "disagreeing_fields": {
+   "canonical": 829,
+   "cmp": 814,
+   "codes": 1242,
+   "digest": 829,
+   "lowered": 544,
+   "ok": 829
+  }
+ }
+}

@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "@coding-adventures/test-bootstrap";
 import { toHtml } from "../src/index.js";
 import { renderHighlightedCode } from "../src/index.js";
 import type { DocumentNode, FencedBlockNode } from "@coding-adventures/document-ast";

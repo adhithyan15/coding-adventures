@@ -21,6 +21,11 @@ cargo test --locked -q -p lzw --test runtime_capability
 # filter names the cheap claim that pins the faulted behaviour; a fault applies to every
 # operation that lists it, and the filter selects which operation's claim is attacked).
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check lzw
+# CI-S16 at package level (issue #21974): this package has no allowlisted
+# monkey patches left, and this scoped run keeps it that way without the
+# repo-wide metadata step. The build tool selects this package for its
+# own edits; the corpus/script inputs select it too via gen_evidence.
+python3 ../../../scripts/monkey_patch_policy.py check --only code/packages/rust/lzw
 WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test --locked -q -p lzw --test warrant_evidence
 # Negative controls (WD-HARN1c): each line plants a fault (WARRANT_EVIDENCE_FAULT), aims the
 # generated test target at one cheap claim (WARRANT_EVIDENCE_FILTER) and hands the run to the

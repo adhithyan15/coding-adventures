@@ -1,0 +1,179 @@
+-- GBL-055 / ITEM-33 -- Pure Tier 0 Portable Asset Identity, Manifest, and GAP1 Binary Pack Codec (`game-asset-pack`).
+--
+-- Warrant document for game-asset-pack (VER04j and VER04m: state=explicit).
+-- Formal verification contract for bounded asset capacity, payload capacity,
+-- path byte-length bounds, GAP1 wire version/kind/length bounds, and checked
+-- offset+len range validation (CWE-20 / CWE-22 / CWE-190 / CWE-345 / CWE-400 / CWE-835).
+
+warrant game_asset_pack v1
+  error AssetError = InvalidCapacity | EmptyPath | PathTooLong | PathTraversal | InvalidPath | InvalidAssetKind | DuplicatePath | PackFull | PayloadTooLarge | ArithmeticOverflow | BufferTooSmall | InvalidMagic | UnsupportedVersion | InvalidHeader | TruncatedInput | TrailingBytes | NonCanonicalOrder | OutOfBoundsPayload | OverlappingPayload | NonCanonicalLayout | EntryDigestMismatch | ChecksumMismatch
+
+  model Unit = Bool
+
+  -- Caller-configured asset entry capacity bounded to [1, MAX_ASSETS = 1_024] (CWE-400).
+  model valid_max_assets(n: Nat) -> Bool = n >= 1 and n <= 1024
+  -- Caller-configured total payload capacity bounded to [1, MAX_PAYLOAD_BYTES = 1_048_576] (CWE-400).
+  model valid_max_payload_bytes(n: Nat) -> Bool = n >= 1 and n <= 1048576
+  -- Canonical relative asset path byte length bounded to [1, MAX_PATH_LEN = 128] (CWE-22 / CWE-400).
+  model valid_path_len(n: Nat) -> Bool = n >= 1 and n <= 128
+  -- GAP1 wire format version pinned strictly to 1 (CWE-20).
+  model valid_wire_version(version: Nat) -> Bool = version == 1
+  -- AssetKind wire tag bounded to [1, 7] (CWE-20).
+  model valid_asset_kind(kind: Nat) -> Bool = kind >= 1 and kind <= 7
+  -- GAP1 wire frame length bounded to [MIN_WIRE_BYTES = 48, MAX_WIRE_BYTES = 1_222_704] (CWE-400 / CWE-20).
+  model valid_wire_len(wire_len: Nat) -> Bool = wire_len >= 48 and wire_len <= 1222704
+
+  op validate_max_assets(max_assets: Nat) -> Result<Unit, AssetError>
+  op validate_max_payload_bytes(max_payload_bytes: Nat) -> Result<Unit, AssetError>
+  op validate_path_len(path_len: Nat) -> Result<Unit, AssetError>
+  op validate_wire_version(version: Nat) -> Result<Unit, AssetError>
+  op validate_asset_kind(kind: Nat) -> Result<Unit, AssetError>
+  op validate_wire_len(wire_len: Nat) -> Result<Unit, AssetError>
+  op validate_entry_range(offset: Nat, entry_len: Nat, total_payload: Nat) -> Result<Unit, AssetError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_max_assets:
+    max_assets public
+  labels validate_max_payload_bytes:
+    max_payload_bytes public
+  labels validate_path_len:
+    path_len public
+  labels validate_wire_version:
+    version public
+  labels validate_asset_kind:
+    kind public
+  labels validate_wire_len:
+    wire_len public
+  labels validate_entry_range:
+    offset public
+    entry_len public
+    total_payload public
+
+  input validate_max_assets.max_assets:
+    hostile
+    ensures no_panic, terminates
+  input validate_max_payload_bytes.max_payload_bytes:
+    hostile
+    ensures no_panic, terminates
+  input validate_path_len.path_len:
+    hostile
+    ensures no_panic, terminates
+  input validate_wire_version.version:
+    hostile
+    ensures no_panic, terminates
+  input validate_asset_kind.kind:
+    hostile
+    ensures no_panic, terminates
+  input validate_wire_len.wire_len:
+    hostile
+    ensures no_panic, terminates
+  input validate_entry_range.offset:
+    hostile
+    ensures no_panic, terminates
+  input validate_entry_range.entry_len:
+    hostile
+    ensures no_panic, terminates
+  input validate_entry_range.total_payload:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_max_assets:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_max_payload_bytes:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_path_len:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_wire_version:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_asset_kind:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_wire_len:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_entry_range:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example max_assets_min:
+    validate_max_assets(1) == Ok(true)
+  example max_assets_max:
+    validate_max_assets(1024) == Ok(true)
+  example max_assets_zero:
+    validate_max_assets(0) == Err(AssetError.InvalidCapacity)
+  example max_assets_over:
+    validate_max_assets(1025) == Err(AssetError.InvalidCapacity)
+  example max_payload_min:
+    validate_max_payload_bytes(1) == Ok(true)
+  example max_payload_max:
+    validate_max_payload_bytes(1048576) == Ok(true)
+  example max_payload_zero:
+    validate_max_payload_bytes(0) == Err(AssetError.InvalidCapacity)
+  example max_payload_over:
+    validate_max_payload_bytes(1048577) == Err(AssetError.InvalidCapacity)
+  example path_len_min:
+    validate_path_len(1) == Ok(true)
+  example path_len_max:
+    validate_path_len(128) == Ok(true)
+  example path_len_zero:
+    validate_path_len(0) == Err(AssetError.EmptyPath)
+  example path_len_over:
+    validate_path_len(129) == Err(AssetError.PathTooLong)
+  example wire_version_ok:
+    validate_wire_version(1) == Ok(true)
+  example wire_version_zero:
+    validate_wire_version(0) == Err(AssetError.UnsupportedVersion)
+  example wire_version_two:
+    validate_wire_version(2) == Err(AssetError.UnsupportedVersion)
+  example kind_min:
+    validate_asset_kind(1) == Ok(true)
+  example kind_max:
+    validate_asset_kind(7) == Ok(true)
+  example kind_zero:
+    validate_asset_kind(0) == Err(AssetError.InvalidAssetKind)
+  example kind_over:
+    validate_asset_kind(8) == Err(AssetError.InvalidAssetKind)
+  example wire_len_min:
+    validate_wire_len(48) == Ok(true)
+  example wire_len_max:
+    validate_wire_len(1222704) == Ok(true)
+  example wire_len_short:
+    validate_wire_len(47) == Err(AssetError.TruncatedInput)
+  example wire_len_over:
+    validate_wire_len(1222705) == Err(AssetError.PayloadTooLarge)
+  example range_ok:
+    validate_entry_range(16, 32, 64) == Ok(true)
+  example range_oob:
+    validate_entry_range(33, 32, 64) == Err(AssetError.OutOfBoundsPayload)
+  example range_total_over:
+    validate_entry_range(0, 1, 1048577) == Err(AssetError.PayloadTooLarge)
+
+  claim validate_max_assets_agrees:
+    forall n: Nat. validate_max_assets(n) == (if valid_max_assets(n) then Ok(true) else Err(AssetError.InvalidCapacity))
+  claim validate_max_payload_bytes_agrees:
+    forall n: Nat. validate_max_payload_bytes(n) == (if valid_max_payload_bytes(n) then Ok(true) else Err(AssetError.InvalidCapacity))
+  claim validate_path_len_agrees:
+    forall n: Nat. validate_path_len(n) == (if n == 0 then Err(AssetError.EmptyPath) else if n > 128 then Err(AssetError.PathTooLong) else Ok(true))
+  claim validate_wire_version_agrees:
+    forall v: Nat. validate_wire_version(v) == (if valid_wire_version(v) then Ok(true) else Err(AssetError.UnsupportedVersion))
+  claim validate_asset_kind_agrees:
+    forall k: Nat. validate_asset_kind(k) == (if valid_asset_kind(k) then Ok(true) else Err(AssetError.InvalidAssetKind))
+  claim validate_wire_len_agrees:
+    forall w: Nat. validate_wire_len(w) == (if w < 48 then Err(AssetError.TruncatedInput) else if w > 1222704 then Err(AssetError.PayloadTooLarge) else Ok(true))
+  claim validate_entry_range_agrees:
+    forall o: Nat, l: Nat, t: Nat. validate_entry_range(o, l, t) == (if t > 1048576 then Err(AssetError.PayloadTooLarge) else if o + l > t then Err(AssetError.OutOfBoundsPayload) else Ok(true))

@@ -1,0 +1,3 @@
+{"certainty":"unknown","kind":"query","polarity":"unknown","predicate":"demographic","subject":"patient","time":"current","value":"adult"}
+{"certainty":"certain","kind":"fact","polarity":"affirmed","predicate":"medication","subject":"patient","time":"planned","value":"linezolid"}
+{"certainty":"certain","kind":"fact","polarity":"affirmed","predicate":"medication","subject":"patient","time":"current","value":"sertraline"}

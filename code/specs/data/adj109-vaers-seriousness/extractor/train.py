@@ -32,6 +32,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--meta", required=True)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--steps", type=int, default=C.HP["steps"])
+    ap.add_argument("--flag-n", choices=C.FLAG_N, default=C.HP["flag_n"],
+                    help="what a flag-N criterion mention becomes: O (arm A) or ignore (phase 2c, README 17)")
     a = ap.parse_args(argv)
     if not os.path.isdir(a.out):
         raise SystemExit(f"--out {a.out} must be an existing directory")
@@ -41,8 +43,8 @@ def main(argv: list[str] | None = None) -> int:
     # split on "\n" only: str.splitlines() also breaks at U+0085 and U+2028, which occur inside narratives
     recs = [json.loads(line) for line in blob.decode("utf-8").split("\n") if line]
     train = [r for r in recs if r["split"] == "train"]
-    tw = C.build_windows(train)
-    hp = dict(C.HP, steps=a.steps, ckpt=tuple(s for s in C.HP["ckpt"] if s <= a.steps) or (a.steps,))
+    hp = dict(C.HP, steps=a.steps, ckpt=tuple(s for s in C.HP["ckpt"] if s <= a.steps) or (a.steps,), flag_n=a.flag_n)
+    tw = C.build_windows(train, hp["flag_n"])
     meta = C.train(tw, a.seed, os.path.join(a.out, f"adj109_s{a.seed}"), hp)
     meta["reports_sha256"] = hashlib.sha256(blob).hexdigest()
     meta["train_rows"] = len(train)

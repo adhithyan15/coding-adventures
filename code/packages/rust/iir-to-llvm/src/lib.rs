@@ -258,6 +258,10 @@ const SUPPORTED_OPS: &[&str] = &[
     // LLVM03 — arithmetic and bitwise/logical scalar ops
     "add", "sub", "mul", "div", "mod", "rem",
     "and", "or", "xor",
+    // logical shifts — `shl` / `shr`, with the NIB00 N4 count rule (a count of
+    // N or more, N the width, gives 0); see `lower_shift`. Unlocks Nib `<<` / `>>`
+    // and the `hi` built-in (#21477).
+    "shl", "shr",
     // bitwise NOT — synthesised as `xor x, -1` (LLVM has no `not`); unlocks
     // Nib N3-`~` and Oct O2-`~`.
     "not",
@@ -787,9 +791,12 @@ pub fn lower_iir_to_llvm(
         for (_, pty) in &f.params {
             params.push(llvm_type_for(pty, &f.name)?);
         }
+        let wraps = is_c_entry(module, &f.name) && c_main_return_extension(&f.return_type, ret).is_some();
+        let symbol = if wraps { C_ENTRY_BODY.to_string() } else { llvm_fn_ident(&f.name) };
         callee_sigs.insert(f.name.clone(), FnSig {
             param_types: params,
             return_type: ret,
+            symbol,
         });
     }
 
@@ -1099,44 +1106,12 @@ define internal void @__iir_windows_stdout_binary() {\n\
         || used_gc_alloc_pair || used_gc_live_bytes || used_write_barrier || used_gc_set_auto_minor
         || used_gc_collect_minor_precise || used_gc_kind_of {
         out.push('\n');
-        if used_alloc_bytes || used_arrays {
-            // Twig GC completion round: `alloc_bytes` (Brainfuck's byte tape)
-            // used to call raw `@calloc`, which is never freed and never
-            // traced — a genuine, permanent leak, confirmed by investigation
-            // to be the one remaining gap once `alloc`/`gc_alloc` (records/
-            // cons cells) were confirmed to already auto-collect via
-            // `__gc_alloc_kind`'s pre-allocation check. `@__twig_alloc_bytes`
-            // (twig_runtime.c, already used by aarch64/x86_64-backend for the
-            // identical op, and internally by this same runtime's own
-            // string-concat/-slice helpers) routes through that same
-            // GC-tracked allocator instead. `alloc_array` (LANG-FULL E5) also
-            // declares this — a scalar-element array (`array<i64>`/
-            // `array<f64>`) still allocates its backing block through this
-            // same no-ref allocator; see `@__twig_alloc_ref_array_bytes`
-            // below for the reference-element case and why the two must stay
-            // distinct rather than one allocator covering every element type.
+        if used_alloc_bytes {
             out.push_str("declare i64 @__twig_alloc_bytes(i64)\n");
         }
         if used_arrays {
-            // Twig GC completion round (array reference-tracing fix,
-            // corrected after security review — see `elem_is_gc_reference`
-            // and `lower_alloc_array`'s doc comment for the full mechanism
-            // and why this is LLVM-only/conditional, not applied
-            // unconditionally or on the native backends). A `str`/`any`/
-            // `symbol`/`ref<T>` array element is itself a GC handle; a scalar
-            // (`i64`/`f64`) element is not. `alloc_array` picks its allocator
-            // per-array based on the *original* IIR element type: a
-            // reference-typed array calls this allocator, which registers
-            // under `__gc_register_ref_array_kind(NULL, 0, 8)` so every
-            // element slot is traced as a possible reference (`tail_from = 8`
-            // skips the length header) — otherwise a string/symbol reachable
-            // ONLY via an array element could be collected out from under a
-            // live array. A scalar-element array instead keeps calling the
-            // plain `@__twig_alloc_bytes` above, registered under the no-ref
-            // HeapKind — this is declared unconditionally whenever any array
-            // exists (a single module may contain both kinds of array), and
-            // an unused `declare` is harmless.
-            out.push_str("declare i64 @__twig_alloc_ref_array_bytes(i64)\n");
+            out.push_str("declare i64 @__twig_alloc_array(i64, i64)\n");
+            out.push_str("declare i64 @__twig_alloc_ref_array(i64)\n");
         }
         if used_gc_alloc {
             // E6d-6-LLVM: the GC allocator (twig_gc.c), shared with the native
@@ -1337,9 +1312,13 @@ define internal void @__iir_windows_stdout_binary() {\n\
     for func in &module.functions {
         out.push('\n');
         let internal = module.entry_point.as_deref().is_some_and(|entry| entry != func.name);
+        // The C start-up code calls the entry `main` and reads its result as
+        // a C `int` exit status (see `c_main_return_extension`).
+        let c_entry = is_c_entry(module, &func.name);
         lower_function(
             func,
             internal,
+            c_entry,
             &callee_sigs,
             &globals,
             &global_types,
@@ -1622,6 +1601,11 @@ struct FnSig {
     param_types: Vec<&'static str>,
     /// LLVM return type name.
     return_type: &'static str,
+    /// The LLVM symbol a call site names: the function's own name, except
+    /// for a narrow C entry `main`, whose body is emitted under
+    /// [`C_ENTRY_BODY`] behind an `i32 @main` wrapper (see
+    /// [`c_main_return_extension`]).
+    symbol: String,
 }
 
 /// Per-function lowering state.
@@ -1742,6 +1726,59 @@ impl FnState<'_> {
     }
 }
 
+/// The symbol a narrow C entry `main`'s own body is emitted under; the
+/// exported `@main` is then a small `i32` wrapper around it.
+const C_ENTRY_BODY: &str = "__iir_c_entry_main";
+
+/// Whether `name` is the program's C entry: the module's entry point, named
+/// `main`, which the C start-up code calls.
+fn is_c_entry(module: &IIRModule, name: &str) -> bool {
+    module.entry_point.as_deref() == Some(name) && name == "main"
+}
+
+/// How a program's C entry `main` whose result is narrower than a C `int`
+/// must be widened to one: `Some("zext")`, `Some("sext")`, or `None` when the
+/// result already fills an `int` (or is wider, or `void`).
+///
+/// The C start-up code calls `main` and uses all 32 bits of its result as the
+/// process exit status. The x86-64 calling conventions do **not** require a
+/// callee to extend an `i1`/`i8`/`i16` result to 32 bits, so a bare
+/// `define i1 @main() { ret i1 true }` compiles to `movb $1, %al` and leaves
+/// whatever was in the upper bits of `eax`:
+///
+/// | host    | exit status seen      | why                                        |
+/// |---------|-----------------------|--------------------------------------------|
+/// | Linux   | 1 (by luck)           | `waitpid` keeps only the low 8 bits        |
+/// | Windows | e.g. 1827912449       | `GetExitCodeProcess` reports all 32 bits   |
+///
+/// A `zeroext` / `signext` return attribute is **not** enough: off Darwin,
+/// LLVM's x86 back end widens such a result only to 8 bits
+/// (`getTypeForExtReturn`), so `define zeroext i1 @main()` still compiles to
+/// `movb $1, %al` and Windows still sees garbage. Instead the program's body
+/// is emitted as an internal function [`C_ENTRY_BODY`] and the exported
+/// `main` is a wrapper that widens the result explicitly in IR:
+///
+/// ```text
+/// define i32 @main() {
+///   %.cmain.r = call i1 @__iir_c_entry_main()
+///   %.cmain.w = zext i1 %.cmain.r to i32
+///   ret i32 %.cmain.w
+/// }
+/// ```
+///
+/// `bool` and the unsigned widths zero-extend; the signed widths
+/// sign-extend, as a C `int main` would. A call to `main` from inside the
+/// program goes to the body (its [`FnSig::symbol`]), so it still sees the
+/// narrow value.
+fn c_main_return_extension(iir_return_type: &str, llvm_ret_ty: &str) -> Option<&'static str> {
+    match llvm_ret_ty {
+        "i1" => Some("zext"),
+        "i8" | "i16" if iir_return_type.starts_with('i') => Some("sext"),
+        "i8" | "i16" => Some("zext"),
+        _ => None,
+    }
+}
+
 /// Emit one LLVM `define` block for one IIR function.
 // One argument per module-wide table the body needs (LANG83 PR5a added the
 // string ceiling); bundling them into a struct would only rename the list.
@@ -1749,6 +1786,7 @@ impl FnState<'_> {
 fn lower_function(
     func: &IIRFunction,
     internal: bool,
+    c_entry: bool,
     callee_sigs: &HashMap<String, FnSig>,
     globals: &HashMap<String, String>,
     global_types: &HashMap<String, &'static str>,
@@ -1758,8 +1796,12 @@ fn lower_function(
 ) -> Result<(), IIRLlvmError> {
     // ── Header line: `define <ret> @<name>(<params>) {`
     let ret_ty = llvm_type_for(&func.return_type, &func.name)?;
-    let linkage = if internal { "internal " } else { "" };
-    out.push_str(&format!("define {linkage}{ret_ty} @{}(", llvm_fn_ident(&func.name)));
+    // A narrow C entry `main` is emitted under `C_ENTRY_BODY` (internal)
+    // behind an `i32 @main` wrapper written after the body.
+    let widen = if c_entry { c_main_return_extension(&func.return_type, ret_ty) } else { None };
+    let linkage = if internal || widen.is_some() { "internal " } else { "" };
+    let symbol = if widen.is_some() { C_ENTRY_BODY.to_string() } else { llvm_fn_ident(&func.name) };
+    out.push_str(&format!("define {linkage}{ret_ty} @{symbol}("));
     for (i, (pname, pty)) in func.params.iter().enumerate() {
         if i > 0 {
             out.push_str(", ");
@@ -1865,6 +1907,27 @@ fn lower_function(
     }
 
     out.push_str("}\n");
+
+    // ── The `i32 @main` wrapper of a narrow C entry (see
+    // `c_main_return_extension`): call the body, widen its result in IR so
+    // every bit of the exit status is defined, and return that. Its locals
+    // are `%.cmain.*`: a `.` cannot appear in a source identifier, so they
+    // never clash with a parameter's name.
+    if let Some(ext) = widen {
+        let mut params = Vec::with_capacity(func.params.len());
+        let mut args = Vec::with_capacity(func.params.len());
+        for (pname, pty) in &func.params {
+            let llvm_pty = llvm_type_for(pty, &func.name)?;
+            params.push(format!("{llvm_pty} %{pname}"));
+            args.push(format!("{llvm_pty} %{pname}"));
+        }
+        out.push_str(&format!(
+            "\ndefine i32 @{}({}) {{\n  %.cmain.r = call {ret_ty} @{C_ENTRY_BODY}({})\n  %.cmain.w = {ext} {ret_ty} %.cmain.r to i32\n  ret i32 %.cmain.w\n}}\n",
+            llvm_fn_ident(&func.name),
+            params.join(", "),
+            args.join(", "),
+        ));
+    }
     Ok(())
 }
 
@@ -2143,6 +2206,26 @@ fn lower_instr(
             let dest = require_dest(instr, "mov", fn_name)?;
             let src_operand =
                 resolve_operand(instr.srcs.first(), &state.env, &instr.type_hint, fn_name)?;
+            // A word-width `mov` of a *bare* `i1` — a `bool` call result or a
+            // `bool` global/parameter, whose `env` operand IS its `env_i1` form,
+            // unlike a comparison whose `env` operand is the `i64` zext — must
+            // widen it first.  Otherwise the destination (typically a promoted
+            // short-circuit slot, `r = mov big(x)` in `a() && b()`) would store
+            // `i1` into an `i64` slot: "defined with type 'i1' but expected 'i64'".
+            let bare_i1_src = match instr.srcs.first() {
+                Some(Operand::Var(src)) => {
+                    state.env_i1.get(src).is_some_and(|i1| *i1 == src_operand)
+                        && src_operand.starts_with('%')
+                }
+                _ => false,
+            };
+            if bare_i1_src && !matches!(instr.type_hint.as_str(), "bool" | "i1") {
+                let wide = state.fresh("bwide");
+                out.push_str(&format!("  {wide} = zext i1 {src_operand} to i64\n"));
+                state.env.insert(dest.to_string(), wide);
+                state.env_i1.insert(dest.to_string(), src_operand);
+                return Ok(());
+            }
             state.env.insert(dest.to_string(), src_operand);
             if matches!(instr.type_hint.as_str(), "bool" | "i1") {
                 if let Some(Operand::Var(src)) = instr.srcs.first() {
@@ -2194,6 +2277,14 @@ fn lower_instr(
                 out.push_str(&format!("  {h} = ptrtoint ptr {operand} to i64\n"));
                 operand = h;
             }
+            // A `bool` return type is an LLVM `i1`, but the value being returned
+            // may be an `i64` 0/1 (a comparison materialised at word width — see
+            // `bool_operand_as_i1`). Hand `ret i1` the i1 form.
+            if ty == "i1" {
+                if let Some(Operand::Var(name)) = instr.srcs.first() {
+                    operand = bool_operand_as_i1(name, state, out)?;
+                }
+            }
             out.push_str(&format!("  ret {ty} {operand}\n"));
             state.block_open = false; // `ret` terminates the block.
             Ok(())
@@ -2215,6 +2306,12 @@ fn lower_instr(
         // it is the usual bitwise operation.  The same IIR opcodes are used
         // by WASM/JVM/CLR/BEAM, so LLVM accepts them too.
         "and" | "or" | "xor" => lower_bitwise(instr.op.as_str(), instr, state, out),
+
+        // ── logical shifts ──────────────────────────────────────────────
+        //
+        // `shl` / `shr` with the NIB00 N4 rule: a count of N (the type's width)
+        // or more yields 0, never a wrapped count (#21477).
+        "shl" | "shr" => lower_shift(instr.op.as_str(), instr, state, out),
 
         // ── bitwise NOT ─────────────────────────────────────────────────
         //
@@ -3738,6 +3835,46 @@ fn global_type(
         })
 }
 
+/// The `i1` form of a boolean-valued variable.
+///
+/// ## Why a boolean has two shapes
+///
+/// This backend represents a boolean as an LLVM `i1` at every *boundary* —
+/// a `bool` function return, a `bool` parameter, a `bool` module global —
+/// but a comparison result is *also* kept as a word-width `i64` 0/1 (the
+/// `zext` of its `icmp`), because a frontend may type that value `i64` or
+/// `u8` and use it in arithmetic.  The i1 twin of such a value lives in
+/// `env_i1`.
+///
+/// Anything that needs a real `i1` — `ret i1`, an `i1` call argument, a store
+/// to an `i1` global — must therefore ask for the i1 form rather than use the
+/// plain `env` operand:
+///
+/// | the variable is...                    | the i1 operand is...            |
+/// |---------------------------------------|---------------------------------|
+/// | in `env_i1` (cmp result, bool param)  | that i1 value                   |
+/// | a `0`/`1`/`true`/`false` literal      | the literal itself              |
+/// | any other `i64` value                 | `icmp ne i64 <v>, 0` (fresh)    |
+fn bool_operand_as_i1(
+    name: &str,
+    state: &mut FnState,
+    out: &mut String,
+) -> Result<String, IIRLlvmError> {
+    if let Some(i1) = state.env_i1.get(name) {
+        return Ok(i1.clone());
+    }
+    let op = state.env.get(name).cloned().ok_or_else(|| IIRLlvmError::UndefinedVariable {
+        function: state.fn_name.into(),
+        name: name.into(),
+    })?;
+    if matches!(op.as_str(), "0" | "1" | "true" | "false") {
+        return Ok(op);
+    }
+    let i1 = state.fresh("tobool");
+    out.push_str(&format!("  {i1} = icmp ne i64 {op}, 0\n"));
+    Ok(i1)
+}
+
 /// Lower `global_load dest <- "g"` — read a typed module global `g`.
 ///
 /// ```llvm
@@ -3756,6 +3893,14 @@ fn lower_global_load(
     let ty = global_type(instr, state, "global_load")?;
     out.push_str(&format!("  %{dest} = load {ty}, ptr {sym}\n"));
     state.env.insert(dest.clone(), format!("%{dest}"));
+    // A `bool` global is an `i1` slot: record the i1 form so a branch or a
+    // `ret i1` consumes the loaded bit directly (an `icmp ne i64` / `trunc`
+    // of an `i1` is invalid IR).
+    if ty == "i1" {
+        state.env_i1.insert(dest.clone(), format!("%{dest}"));
+    } else {
+        state.env_i1.remove(&dest);
+    }
     Ok(())
 }
 
@@ -3778,6 +3923,12 @@ fn lower_global_store(
     let sym = global_symbol(instr, state, "global_store")?.to_string();
     let ty = global_type(instr, state, "global_store")?;
     let mut val = resolve_operand(instr.srcs.get(1), &state.env, ty, state.fn_name)?;
+    // A `bool` global is an `i1`; the stored value may be an `i64` 0/1.
+    if ty == "i1" {
+        if let Some(Operand::Var(name)) = instr.srcs.get(1) {
+            val = bool_operand_as_i1(name, state, out)?;
+        }
+    }
     // `str_const` records a literal as an LLVM global pointer. A string global
     // is an i64 handle, so materialize that pointer explicitly before storing;
     // runtime strings already arrive as i64 registers and pass through intact.
@@ -3794,7 +3945,7 @@ fn lower_global_store(
 // LANG-FULL E5 — bounds-checked arrays (static / length-prefixed model)
 // ---------------------------------------------------------------------------
 //
-// An array is a single `calloc` block laid out as a **length header followed by
+// An array is a single GC allocation laid out as a **length header followed by
 // the elements**:
 //
 //   base ──► [ i64 length | element 0 | element 1 | … ]   (zero-filled)
@@ -3830,87 +3981,11 @@ fn array_elem_llvm(elem: &str, fn_name: &str) -> Result<(&'static str, u32), IIR
 
 /// Lower `alloc_array dest <- count : array<T>`.
 ///
-/// ```llvm
-/// %sz    = mul i64 <count>, <elemsize>
-/// %total = add i64 %sz, 8
-/// %raw   = call i64 @__twig_alloc_ref_array_bytes(i64 %total)   ; or @__twig_alloc_bytes for scalar T
-/// %base  = inttoptr i64 %raw to ptr
-/// store i64 <count>, ptr %base                 ; length header
-/// %dest  = getelementptr i8, ptr %base, i64 8  ; handle = payload
-/// ```
-///
-/// `dest`'s bounds-checked handle model (a `ptr` 8 bytes into the block, past
-/// the length header) is unchanged — `FlatHeap::find_header` resolves an
-/// *interior* address to its enclosing block, so this offset pointer stays a
-/// valid, collectible root exactly like a base-address one.
-///
-/// **Reference-tracing fix (was a real, pre-existing correctness gap, found
-/// by a security review during the `@calloc`→`@__twig_alloc_bytes` fix and
-/// tracked as a follow-up rather than silently assumed away):**
-/// `array_elem_llvm` maps `llvm_type_for`'s *LLVM* type, not the original IIR
-/// type — and `llvm_type_for` maps several heap-*handle* types (`"str"`,
-/// `"any"`, `"symbol"`, `"ref<Lispy...>"`) down to the same `"i64"` LLVM type
-/// plain integers use, so `array<str>`/`array<any>`/`array<symbol>` elements
-/// pass this function's checks (`algol-iir-compiler`'s `string array` feature
-/// already emits exactly this shape). Registering the array's block under
-/// `@__twig_alloc_bytes`'s no-ref `HeapKind` was only sound for genuinely
-/// scalar elements (`i1`/`i8`/`i16`/`i32`/`i64`/`float`/`double`) — for a
-/// heap-handle element type, the collector's precise tracer never scanned the
-/// array's payload for the handles stored inside it, so a string/symbol
-/// reachable *only* via an array element (no separate long-lived reference
-/// elsewhere) could be collected while the array still held a now-dangling
-/// handle.
-///
-/// Fixed by checking the *original IIR element type* (`elem`, before
-/// `array_elem_llvm` collapses it) via [`elem_is_gc_reference`] and calling
-/// `@__twig_alloc_ref_array_bytes` (`twig_runtime.c`) — registers under
-/// `__gc_register_ref_array_kind(NULL, 0, 8)`, `tail_from = 8` skipping the
-/// length header, tracing every element slot as a reference, the same
-/// primitive McCarthy Lisp's variable-length ref arrays already use — only
-/// when the element genuinely carries a reference; a scalar-element array
-/// keeps calling the original no-ref `@__twig_alloc_bytes`.
-///
-/// **This distinction is not just a micro-optimisation — it is required for
-/// soundness, found by a second security-review round on an earlier draft of
-/// this very fix.** This backend's collector also has a real, live, exposed
-/// *compacting* collector (`gc_collect_compacting`, callable directly from
-/// Twig source). Its mobility classifier treats every word of a
-/// ref-array-kind object's tail as a candidate reference edge; if a **scalar**
-/// array's element bits coincidentally equal some *other* live, movable
-/// object's exact base address, that unrelated object would be pulled into
-/// the "reachable via this array" set and, if actually relocated during
-/// compaction, the array's own scalar word would be silently **overwritten**
-/// with the object's new (forwarded) address by `fixup_ref_fields` — real
-/// data corruption, not mere harmless over-retention (over-retention *is*
-/// sound for the non-moving mark/sweep path alone, which is why an earlier
-/// draft of this fix mistakenly applied the reference-tracing allocator
-/// unconditionally). Restricting it to genuinely reference-typed elements
-/// avoids ever registering a scalar array under a kind the compactor may
-/// relocate through, so this corruption path cannot occur for `array<T>`
-/// where `T` is a real scalar. The native backends (`aarch64-backend`/
-/// `x86_64-backend`) do **not** get this precise fix: the AOT specialiser
-/// collapses `array<T>`'s element type to `any` before native codegen ever
-/// sees it, so there is no reliable way to conditionally select the
-/// reference-tracing allocator there without risking the same corruption on
-/// a genuinely scalar array — they keep calling `@__twig_alloc_bytes`
-/// unconditionally, same as before this round, leaving the narrower
-/// (dangling-reference, not corruption) bug in place for reference-typed
-/// arrays on those two backends until element-type information can be
-/// threaded through the specialiser. See
-/// `AOT00-T7-array-reference-tracing.md` for the full writeup.
-///
-/// **Trust boundary (size overflow).** `count` is a *compiler-produced* operand
-/// (a constant or a bounded length expression from a frontend), not an
-/// end-user-controlled value, so the size `mul`/`add` is left as plain wrapping
-/// i64 arithmetic. A hostile *hand-built* IIR could pass `count ≈ 2⁶¹` so
-/// `count*elemsize + 8` wraps to a small allocation while the stored `len`
-/// stays huge — letting later in-bounds-looking indices overrun the
-/// undersized block at runtime. This is the same trust contract the existing
-/// `alloc_bytes` lowering already relies on (its `size` is likewise
-/// unchecked), and the array path is strictly *safer*: it adds the per-access
-/// bounds check `alloc_bytes` lacks. A future hardening could gate the size
-/// on `@llvm.umul.with.overflow.i64` and branch to the same trap; unneeded
-/// for the trusted-frontend threat model.
+/// The runtime validates the signed count and owns size arithmetic, allocation,
+/// and length-header initialization. Use the original element type to select
+/// the tracing kind before its LLVM representation erases that distinction.
+/// LLVM's array handle stays at `base + 8`, where existing typed element GEPs
+/// expect it. The collector can locate the allocation from that interior pointer.
 fn lower_alloc_array(
     instr: &IIRInstr,
     state: &mut FnState,
@@ -3922,18 +3997,15 @@ fn lower_alloc_array(
         detail: format!("alloc_array type_hint must be array<T>, got {:?}", instr.type_hint),
     })?;
     let (_, elem_size) = array_elem_llvm(&elem, state.fn_name)?;
-    let alloc_fn =
-        if elem_is_gc_reference(&elem) { "__twig_alloc_ref_array_bytes" } else { "__twig_alloc_bytes" };
     let count = resolve_operand(instr.srcs.first(), &state.env, "i64", state.fn_name)?;
-    let sz = state.fresh("asz");
-    let total = state.fresh("atot");
     let raw = state.fresh("araw");
     let base = state.fresh("abase");
-    out.push_str(&format!("  {sz} = mul i64 {count}, {elem_size}\n"));
-    out.push_str(&format!("  {total} = add i64 {sz}, 8\n"));
-    out.push_str(&format!("  {raw} = call i64 @{alloc_fn}(i64 {total})\n"));
+    if elem_is_gc_reference(&elem) {
+        out.push_str(&format!("  {raw} = call i64 @__twig_alloc_ref_array(i64 {count})\n"));
+    } else {
+        out.push_str(&format!("  {raw} = call i64 @__twig_alloc_array(i64 {count}, i64 {elem_size})\n"));
+    }
     out.push_str(&format!("  {base} = inttoptr i64 {raw} to ptr\n"));
-    out.push_str(&format!("  store i64 {count}, ptr {base}\n"));
     out.push_str(&format!("  %{dest} = getelementptr i8, ptr {base}, i64 8\n"));
     state.env.insert(dest.clone(), format!("%{dest}"));
     Ok(())
@@ -3946,7 +4018,7 @@ fn lower_alloc_array(
 /// collapses to `"i64"` for non-scalar reasons: `"str"`, `"any"`,
 /// `"ref<any>"`, `"symbol"`, and any `"ref<Lispy...>"`. Used by
 /// `lower_alloc_array` to choose between the reference-tracing
-/// `@__twig_alloc_ref_array_bytes` and the plain no-ref `@__twig_alloc_bytes`
+/// `@__twig_alloc_ref_array` and the scalar `@__twig_alloc_array`
 /// — see that function's doc comment for why this distinction is required
 /// for soundness (not just precision) under the compacting collector.
 fn elem_is_gc_reference(elem: &str) -> bool {
@@ -4432,6 +4504,90 @@ fn lower_bitwise(
     Ok(())
 }
 
+/// Lower a logical shift (`shl dest, a, n` / `shr dest, a, n`).
+///
+/// **The rule (NIB00 N4).** Shifts are logical (zero-fill), never arithmetic.
+/// For a type of width `N` bits and modulus `M = 2^N`:
+///
+/// ```text
+///   a << n  =  (a * 2^n) mod M     when n < N,   0 when n >= N
+///   a >> n  =  floor(a / 2^n)      when n < N,   0 when n >= N
+/// ```
+///
+/// A count of `N` or more gives 0. It is *not* an error and *not* a wrap of the
+/// count: `1 << 8` as `u8` is 0, not `1 << 0`. A count is never reduced modulo `N`.
+///
+/// **Why it needs more than one LLVM instruction.** LLVM's own `shl`/`lshr` return
+/// *poison* when the count is at least the operand width, and the values here live
+/// in `i64` slots anyway (see [`narrow_unsigned_width_mask`]), so a bare `shl i64`
+/// would happily shift a `u8` by 8 (the mask would hide the left-shift bits, but
+/// `x >> 8` would not be 0 unless the operand is already masked). The count is
+/// therefore range-checked explicitly:
+///
+/// ```text
+///   %ge  = icmp uge i64 n, N          ; is the count out of range? (unsigned, so
+///                                     ;   a stray negative count is "huge", not <0)
+///   %c   = select %ge, 0, n           ; a safe count, so the shift is never poison
+///   %t   = shl|lshr i64 a, %c
+///   %m   = and i64 %t, mask           ; wrap into the declared width (shl overflow)
+///   %dst = select %ge, 0, %m          ; the N4 rule itself
+/// ```
+///
+/// Worked examples: `u8: 255 << 4` -> `4080 & 255 = 240`; `u4: 9 << 1` -> `18 & 15 = 2`;
+/// `u8: 0xF0 >> 4 = 15`; `u4: x << 4`, `u8: x << 8`, `u8: x >> 200` -> 0.
+///
+/// Supported widths are the **unsigned** types only: `u4`/`u8`/`u16`/`u32` (masked to
+/// their width) and `u64` (N = 64, no mask). NIB00 N4 defines shifts for unsigned
+/// widths and nothing else, and the backends disagree about signed shifts (WASM uses
+/// the arithmetic `shr_s` for a signed hint; the JVM's `LSHR`/`ISHR` are arithmetic
+/// and reduce the count modulo the width), so `i64` and every other hint are
+/// refused rather than guessed.
+fn lower_shift(
+    iir_op: &str,
+    instr: &IIRInstr,
+    state: &mut FnState,
+    out: &mut String,
+) -> Result<(), IIRLlvmError> {
+    let dest = require_dest(instr, iir_op, state.fn_name)?.to_string();
+    let (width, mask) = match instr.type_hint.as_str() {
+        "u4" => (4, Some(0xF_i64)),
+        "u8" => (8, Some(0xFF)),
+        "u16" => (16, Some(0xFFFF)),
+        "u32" => (32, Some(0xFFFF_FFFF)),
+        "u64" => (64, None),
+        other => {
+            return Err(IIRLlvmError::InvalidOperand {
+                function: state.fn_name.into(),
+                detail: format!(
+                    "{iir_op} on type {other:?} is not supported: signed shift semantics \
+                     differ across backends and are not defined by NIB00 N4 \
+                     (only u4, u8, u16, u32 and u64 shift)"
+                ),
+            })
+        }
+    };
+    let a = resolve_operand(instr.srcs.first(), &state.env, &instr.type_hint, state.fn_name)?;
+    let n = resolve_operand(instr.srcs.get(1), &state.env, &instr.type_hint, state.fn_name)?;
+    let llvm_op = if iir_op == "shl" { "shl" } else { "lshr" };
+
+    let ge = state.fresh("shge");
+    let count = state.fresh("shc");
+    let raw = state.fresh("shr");
+    out.push_str(&format!("  {ge} = icmp uge i64 {n}, {width}\n"));
+    out.push_str(&format!("  {count} = select i1 {ge}, i64 0, i64 {n}\n"));
+    out.push_str(&format!("  {raw} = {llvm_op} i64 {a}, {count}\n"));
+    let masked = if let Some(mask) = mask {
+        let m = state.fresh("shm");
+        out.push_str(&format!("  {m} = and i64 {raw}, {mask}\n"));
+        m
+    } else {
+        raw
+    };
+    out.push_str(&format!("  %{dest} = select i1 {ge}, i64 0, i64 {masked}\n"));
+    state.env.insert(dest.clone(), format!("%{dest}"));
+    Ok(())
+}
+
 /// Lower a bitwise NOT (`not dest, src`).
 ///
 /// LLVM has no `not` instruction — bitwise complement is `xor x, -1` (every bit
@@ -4691,6 +4847,13 @@ fn lower_call(
             })?,
             other => render_literal(Some(other), pty, state.fn_name)?,
         };
+        // A `bool` parameter is an LLVM `i1`; the argument may be an `i64` 0/1
+        // (a comparison result at word width), so pass the i1 form.
+        if *pty == "i1" {
+            if let Operand::Var(name) = src {
+                op = bool_operand_as_i1(name, state, out)?;
+            }
+        }
         // E4-dyn: a `str` argument is passed as an i64 handle. A single-assignment
         // string literal is tracked as its `{i64 len,[N×i8]}` GLOBAL POINTER
         // (`@__twig_str_N`), so passing it directly would emit `call ...(i64
@@ -4711,7 +4874,7 @@ fn lower_call(
     let args_joined = arg_parts.join(", ");
 
     let ret_ty = sig.return_type;
-    let callee_ref = llvm_fn_ident(&callee);
+    let callee_ref = sig.symbol.clone();
     if let Some(dest) = &instr.dest {
         out.push_str(&format!(
             "  %{dest} = call {ret_ty} @{callee_ref}({args_joined})\n"

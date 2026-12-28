@@ -1,0 +1,1 @@
+- Add zeroizing channel master, X25519 receiver, and Ed25519 originator key types.

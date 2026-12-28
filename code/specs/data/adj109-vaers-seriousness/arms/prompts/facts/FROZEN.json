@@ -1,0 +1,11 @@
+{
+ "note": "ADJ109 LLM-arm prompt artefacts, frozen before any model call (README 15.5). llm_ser.py run refuses any other bundle.",
+ "shas": {
+  "bundle": "788d79716f2fe1b18b6b0aa58b002702c6489774d8fbbddc7d0ce673edc2b210",
+  "chat_formats.json": "df46f87d8e91a10357101de3a1d4c70a6face513f5869234ceff71f276e4a74b",
+  "decoding.json": "0ff87e785a40671922b3967fb65d38b89ebe28cab7f29dbfb525660b31d42bd9",
+  "schema.json": "6d67e9a51a4a001b3f939371098078cd4c07a52d80102bf7c1413dd2e25434cb",
+  "system.txt": "6e2b11fc7175b15cea69c26660e4a9239c6effb0b9964c1d15cd0194aeb8d23a",
+  "user.txt": "e2af4f92ce60cbbe49eadf9e81bce40f7e64c1596fa273cf5222b41369876d56"
+ }
+}

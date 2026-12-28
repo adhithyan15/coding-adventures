@@ -88,8 +88,7 @@ uv pip install -e .
 ## Development
 
 ```bash
-uv pip install -e .[dev]
-pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src:../heap/src:../huffman-tree/src:../lzss/src" python3 tests/test_deflate.py
 ```
 
 ## Series

@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Remove the silent `std::panic::set_hook` line from the generated evidence
+  harness (CI-S16 package-level return, issue #21974). The generator's
+  `--check` tolerates that one line during the transition, so this package
+  could drop it alone. Verdicts and TAP output are unchanged. Both BUILD
+  fronts now run the monkey-patch policy scoped to this package, and its
+  CI-S16 allowlist entry is deleted.
 - Regenerate `assurance_report.json` with the current `ca-assurance-report` wording (the safe-Rust exclusion reason now says the analysis closure is the package's own sources). The stale copy was rewritten by the BUILD's `--generate` step, which left the CI checkout dirty and made `rust/board-vm-bluetooth` refuse to run.
 - Regenerate the source-bound Warrant evidence harness for the shared manifest writer contract: requested manifest write failures now produce exit status 1 after complete TAP output.
 

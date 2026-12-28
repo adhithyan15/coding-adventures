@@ -1,0 +1,7 @@
+{
+  "manifest": "code/programs/typescript/vscode-lang-extension-generator/package.json",
+  "legacy_names": [
+    "@vitest/coverage-v8",
+    "vitest"
+  ]
+}

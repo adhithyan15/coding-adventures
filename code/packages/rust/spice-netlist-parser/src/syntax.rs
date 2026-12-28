@@ -26439,6 +26439,25 @@ fn tokenize_card(
                 index += 1;
                 continue;
             }
+            // S3: a lone `}` must advance. `read_atom_end` breaks on
+            // `}`, so without this arm the loop below re-reads an
+            // empty atom forever (infinite hang + unbounded growth).
+            '}' => {
+                diagnostics.push(BerkeleySyntaxDiagnostic::error(
+                    "SPICE_SYNTAX_UNMATCHED_RBRACE",
+                    "closing brace has no matching opening brace",
+                    Some(span_for_range(&builder.positions, index, index + 1)),
+                ));
+                tokens.push(token(
+                    "RBRACE",
+                    &chars,
+                    &builder.positions,
+                    index,
+                    index + 1,
+                ));
+                index += 1;
+                continue;
+            }
             ',' => {
                 tokens.push(token("COMMA", &chars, &builder.positions, index, index + 1));
                 index += 1;

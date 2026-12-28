@@ -1,1 +1,2 @@
+REM # build-tool: deps=python/paint-instructions,python/pixel_container
 echo Skipping python/paint-vm-metal-native on Windows -- Metal is macOS only; prerequisite refs: ../paint-instructions ../pixel_container

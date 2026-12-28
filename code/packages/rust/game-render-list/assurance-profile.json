@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "game-render-list",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are pure-integer 2D draw commands, clip rectangles, sort keys, viewport bounds, and unkeyed FIPS 180-4 SHA-256 frame integrity digests"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure integer render transform with SHA-256 integrity: package implements deterministic 2D draw command sorting and GRL1 serialization using FIPS 180-4 SHA-256 via coding_adventures_sha256, with no legacy hash, cipher, or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: command capacity is capped at MAX_COMMANDS (16384), clip stack depth at MAX_CLIP_DEPTH (32), viewport dimensions at 1..=MAX_VIEWPORT_DIM (16384), and GRL1 wire frames at MAX_WIRE_BYTES (540728) with in-place sort and linear-time codec/hashing"
+    }
+  }
+}

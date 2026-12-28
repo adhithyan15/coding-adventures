@@ -152,9 +152,49 @@ export interface TransitionAction {
     | "push"
     | "pop"
     | "enable_skip"
-    | "disable_skip";
+    | "disable_skip"
+    | "open_region"
+    | "close_region";
+  /**
+   * The mode/group for `set_mode`/`push`, and the region's group for
+   * `open_region`. Absent for the other kinds.
+   */
   readonly target?: string;
+  /**
+   * `open_region` only: the bracket kind whose depth scopes the region.
+   * Absent for every other kind.
+   */
+  readonly bracket?: RegionBracket;
 }
+
+/**
+ * The bracket kinds a region can be scoped to (F10 regions amendment).
+ *
+ * A region `open-region G on K` remembers the lexer's depth for bracket
+ * kind K when it opens. Whenever the lexer is back at exactly that depth,
+ * G's patterns are tried first. That is how the `}` that ends a template
+ * substitution `${ ... }` is told apart from the `}` of an object literal
+ * written inside the substitution:
+ *
+ * ```
+ *   `a${ {x: 1}.x }b`
+ *       ^ region opens, brace depth d = 0
+ *         ^ "{" depth 1: the frame has no effect here
+ *              ^ "}" back to depth 0
+ *                  ^ at depth 0: the template group reads "}b`"
+ * ```
+ */
+export type RegionBracket = "paren" | "bracket" | "brace";
+
+/** The bracket kinds `open-region ... on KIND` accepts, in DSL spelling. */
+export const REGION_BRACKETS: readonly RegionBracket[] = ["paren", "bracket", "brace"];
+
+/**
+ * The most region frames a lexer keeps open at once (F10 regions
+ * amendment). Opening one more is a lexer error, so nesting fails closed
+ * rather than grow without bound.
+ */
+export const MAX_REGION_FRAMES = 256;
 
 /**
  * One declarative mode-transition rule (F10), parsed from a `transitions:`
@@ -695,10 +735,14 @@ function parseTransition(line: string, lineNumber: number): ModeTransition {
       actions.push({ kind: "enable_skip" });
     } else if (act === "disable-skip") {
       actions.push({ kind: "disable_skip" });
+    } else if (act === "close-region") {
+      actions.push({ kind: "close_region" });
+    } else if (act === "open-region" || act.startsWith("open-region ")) {
+      actions.push(parseOpenRegion(act, lineNumber));
     } else {
       throw new TokenGrammarError(
         `Unknown transition action '${act}' (expected set-mode/push/` +
-          `pop/enable-skip/disable-skip)`,
+          `pop/enable-skip/disable-skip/open-region/close-region)`,
         lineNumber,
       );
     }
@@ -711,6 +755,33 @@ function parseTransition(line: string, lineNumber: number): ModeTransition {
   }
 
   return { onTokens, onValue, inMode, actions, lineNumber };
+}
+
+/**
+ * Parse `open-region GROUP on KIND` (F10 regions amendment).
+ *
+ * Exactly four words: the action, a group name, the word `on`, and one of
+ * `paren`, `bracket`, `brace`. Anything else is an error that names the
+ * expected form, so a typo never turns into a silently different region.
+ * Whether GROUP is a declared group is checked by `validateTokenGrammar`,
+ * like every other transition target.
+ */
+function parseOpenRegion(act: string, lineNumber: number): TransitionAction {
+  const words = act.split(/\s+/);
+  const bracket = words[3];
+  if (
+    words.length !== 4 ||
+    words[1] === "" ||
+    words[2] !== "on" ||
+    !(REGION_BRACKETS as readonly string[]).includes(bracket)
+  ) {
+    throw new TokenGrammarError(
+      `Malformed region action '${act}' (expected ` +
+        `'open-region GROUP on paren|bracket|brace')`,
+      lineNumber,
+    );
+  }
+  return { kind: "open_region", target: words[1], bracket: bracket as RegionBracket };
 }
 
 export function parseTokenGrammar(source: string): TokenGrammar {
@@ -1300,6 +1371,25 @@ export function validateTokenGrammar(grammar: TokenGrammar): string[] {
         ) {
           issues.push(
             `Transition action targets undeclared mode ` +
+              `'${action.target}' (line ${rule.lineNumber})`,
+          );
+        }
+        if (
+          action.kind === "open_region" &&
+          !(REGION_BRACKETS as readonly unknown[]).includes(action.bracket)
+        ) {
+          issues.push(
+            `Region action has no valid bracket kind (expected ` +
+              `${REGION_BRACKETS.join("/")}) (line ${rule.lineNumber})`,
+          );
+        }
+        if (
+          action.kind === "open_region" &&
+          action.target !== undefined &&
+          !modeExists(action.target)
+        ) {
+          issues.push(
+            `Region action opens undeclared group ` +
               `'${action.target}' (line ${rule.lineNumber})`,
           );
         }

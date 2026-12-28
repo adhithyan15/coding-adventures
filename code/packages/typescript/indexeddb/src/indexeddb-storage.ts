@@ -12,7 +12,7 @@
  * === Core IndexedDB Concepts ===
  *
  * DATABASE: A named container. Each origin (domain) can have multiple.
- *   Opened via `indexedDB.open(name, version)`.
+ *   Opened via `factory.open(name, version)`.
  *
  * VERSION: An integer that triggers `onupgradeneeded` when it increases.
  *   This is the ONLY time you can create/modify object stores. Think of
@@ -35,20 +35,28 @@
  *   request.onerror.
  */
 
-import type { KVStorage, StorageConfig } from "./browser-types.js";
+import type { IndexedDBFactory, KVStorage, StorageConfig } from "./browser-types.js";
 
 export class IndexedDBStorage implements KVStorage {
   private db: IDBDatabase | null = null;
   private config: StorageConfig;
+  private factory: IndexedDBFactory;
 
-  constructor(config: StorageConfig) {
+  /**
+   * @param config  Database name, version and object-store schema.
+   * @param factory The host's IndexedDB factory. Wire `globalThis.indexedDB`
+   *                at the application boundary; tests inject an in-memory
+   *                fake so this class never reaches for an ambient global.
+   */
+  constructor(config: StorageConfig, factory: IndexedDBFactory) {
     this.config = config;
+    this.factory = factory;
   }
 
   /**
    * open — Opens (or creates) the database.
    *
-   * indexedDB.open() is the entry point to all of IndexedDB. It returns
+   * factory.open() is the entry point to all of IndexedDB. It returns
    * an IDBOpenDBRequest with three possible outcomes:
    *
    *   1. onupgradeneeded — version is higher than what's on disk (or
@@ -61,7 +69,7 @@ export class IndexedDBStorage implements KVStorage {
    */
   open(): Promise<void> {
     return new Promise((resolve, reject) => {
-      const request = indexedDB.open(this.config.dbName, this.config.version);
+      const request = this.factory.open(this.config.dbName, this.config.version);
 
       // onupgradeneeded fires BEFORE onsuccess. This is the only place
       // where we can create or modify object stores. The transaction

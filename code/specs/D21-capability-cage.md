@@ -35,6 +35,11 @@ The key insight from studying successful models (Deno, Apple entitlements, WASI)
 auditable grants enforced below the application layer**. Failed systems started from full
 authority and tried to subtract permissions via complex, optional, application-layer policy.
 
+**TypeScript lane.** [D21a](D21a-typescript-capability-lane.md) specifies how the TypeScript
+lane turns this manifest into generated, injected ports, a test-only simulated host, fault
+plans and generated failure suites, with no process-global backend. It also lists the taxonomy
+gaps (a parameter-scoped `arg:` target, `rename`, `watch`, and others) that need D21 review.
+
 ```
                     How Capability Cage avoids Java/CAS failures
 ┌────────────────────┬──────────────────────────┬──────────────────────────┐
@@ -284,7 +289,7 @@ thread    message   Send to or receive from a worker across a         decides th
                     mailbox, a channel another thread reads
 
 ui        read      Read the state of a view: query DOM nodes, read   backs the view with
-                    text, values, attributes or layout                dom-core, no browser
+                    text, values, attributes or layout                BR04 DomPort fakes, no browser
 
 ui        write     Change a view: insert or remove nodes, set text   records the change
                     or attributes, dispatch a synthetic event
@@ -328,8 +333,9 @@ Go cage generator             op.Rand.Read         op.Thread.Spawn      unsuppor
                                                                         pair error       pair error
 Rust capability-cage          taxonomy + summary   taxonomy + summary   taxonomy +       taxonomy +
                                                                         summary          summary
-capability-os-sandbox         brokered entropy     unsupported:         unsupported:     unsupported:
-                              (host_broker)        launch fails         launch fails     launch fails
+capability-os-sandbox         ambient: not         ambient: not         ambient: not     unsupported:
+                              enforced (D18S       enforced (D18S       enforced (D18S   launch fails
+                              S-P1a)               S-P1a)               S-P1a)
 Go analyzer                   math/rand, rand/v2   `go` statement       —                —
                               top-level calls,
                               crypto/rand import
@@ -337,9 +343,18 @@ OCaml analyzer                Random.self_init,    Thread.create,       —     
                               make_self_init       Domain.spawn
 ```
 
-"Unsupported" is the honest answer, not a gap to paper over. A thread and a DOM node live
-inside the agent's own process, so no kernel primitive can scope them to one target and
-no broker can perform them, the same reason `ffi` is unsupported. A plan that holds an
+The kernel sandbox does **not** enforce `rand:read`, `time:*` or `thread:*`: every
+sandboxed agent has randomness, the clock and threads whether or not its manifest
+declares them (D18S S-P1a). So a manifest without these capabilities is not evidence
+that the program is deterministic or single-threaded. That guarantee has to come from
+the analyzers and from the program reaching them only through its capability
+interface.
+
+"Unsupported" is the honest answer for `ui`, not a gap to paper over. A DOM node lives
+inside the agent's own process, so no kernel primitive can scope it to one target and
+no broker can stand in for it, the same reason `ffi` is unsupported. A thread lives there
+too, but it is `ambient` instead: the base already lets every agent create threads, so
+refusing the manifest that declares one would confine nothing (D18S S-P1a). A plan that holds an
 unsupported rule refuses to launch (D18S S-P3); it never silently runs with a weaker
 policy. A generator asked for a pair it has no enforcing method for fails the same way,
 rather than emitting a method that performs the operation unchecked.

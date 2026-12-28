@@ -1,0 +1,1 @@
+- Preserve deterministic JSON generation for Level 1 and packaged agents.

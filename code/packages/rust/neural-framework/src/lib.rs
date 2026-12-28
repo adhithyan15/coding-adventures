@@ -543,6 +543,7 @@ fn json_vector(value: &JsonValue) -> Result<Vec<f64>, Error> {
         .iter()
         .map(|v| match v {
             JsonValue::Number(JsonNumber::Integer(n)) => Ok(*n as f64),
+            JsonValue::Number(JsonNumber::UInteger(n)) => Ok(*n as f64),
             JsonValue::Number(JsonNumber::Float(n)) => finite(*n),
             _ => Err(Error::Metadata),
         })

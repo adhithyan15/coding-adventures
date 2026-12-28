@@ -2342,24 +2342,42 @@ fn type_check_function(ctx: &ModuleContext, func_idx: usize, func_type: &FuncTyp
                         struct_field_count(ctx.module, type_idx as u32)?;
                         stack.push(StackType::Unknown);
                     }
-                    0x02 | 0x03 | 0x05 => {
-                        // struct.get / struct.get_s / struct.get_u
-                        // <type_idx> <field_idx> (W33 fourth slice adds the
-                        // two packed-field variants, sharing struct.get's
-                        // existing stack-effect shape: pop structref, push
-                        // the field's -- possibly sign/zero-extended --
-                        // value). See `encode_gc_struct_array_instr`'s own
-                        // doc comment (wasm-wast-parser) for why 0x05 is
-                        // struct.get_u in THIS repo's numbering, not the
-                        // real GC spec's.
-                        let (type_idx, sz1) = decode_unsigned(code, offset).map_err(|e| ValidationError::Other(format!("bad struct.get type index: {e}")))?;
-                        let (field_idx, sz2) = decode_unsigned(code, offset + sz1).map_err(|e| ValidationError::Other(format!("bad struct.get field index: {e}")))?;
+                    0x02..=0x04 => {
+                        // struct.get (0x02) / struct.get_s (0x03) /
+                        // struct.get_u (0x04) <type_idx> <field_idx> (W33
+                        // fourth slice adds the two packed-field variants,
+                        // sharing struct.get's stack-effect shape: pop
+                        // structref, push the field's -- possibly sign/
+                        // zero-extended -- value). These are the GC
+                        // proposal's own numbers; struct.set is 0x05.
+                        //
+                        // The spec's rule `struct.get_sx? x y`: the sign
+                        // suffix is present IFF field y is packed. So
+                        // get_s/get_u on an `anyref` field is invalid, and
+                        // so is a plain get on an `i8` field. V8 enforces
+                        // this, and it is exactly how a mis-numbered
+                        // struct.set (read as get_u) got caught.
+                        let name = match sub {
+                            0x02 => "struct.get",
+                            0x03 => "struct.get_s",
+                            _ => "struct.get_u",
+                        };
+                        let (type_idx, sz1) = decode_unsigned(code, offset).map_err(|e| ValidationError::Other(format!("bad {name} type index: {e}")))?;
+                        let (field_idx, sz2) = decode_unsigned(code, offset + sz1).map_err(|e| ValidationError::Other(format!("bad {name} field index: {e}")))?;
                         offset += sz1 + sz2;
-                        struct_field(ctx.module, type_idx as u32, field_idx as u32)?; // real bounds check
+                        let field = struct_field(ctx.module, type_idx as u32, field_idx as u32)?; // real bounds check
+                        let wants_packed = sub != 0x02;
+                        if field.storage.is_packed() != wants_packed {
+                            return Err(ValidationError::Other(format!(
+                                "{name}: field {field_idx} of type {type_idx} is {}packed; {name} requires a {}packed field",
+                                if field.storage.is_packed() { "" } else { "not " },
+                                if wants_packed { "" } else { "non-" },
+                            )));
+                        }
                         pop_val(&mut stack, frame!())?;
                         stack.push(StackType::Unknown);
                     }
-                    0x04 => {
+                    0x05 => {
                         // struct.set <type_idx> <field_idx>: pops the new
                         // value and the structref. W33 fourth slice: also a
                         // real mutability check -- `struct.wast`'s own

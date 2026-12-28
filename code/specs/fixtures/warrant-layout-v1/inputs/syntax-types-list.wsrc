@@ -1,0 +1,6 @@
+warrant corpus
+  assume platform:
+    none
+  assume environment:
+    none
+  model sequence() -> List<Int> = [1, 2, 3]

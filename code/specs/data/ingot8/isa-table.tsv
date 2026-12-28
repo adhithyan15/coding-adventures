@@ -1,0 +1,276 @@
+# Ingot-8 isa-table: one row per first byte, 256 rows (ING07 sections 3.5, 3.6 and 5; slice I8-03).
+# Written for the contract in code/specs/ISA-ingot8-step-model.md; checked against both oracles
+# (intel8008-simulator, intel8008-gatelevel) and the assembler/encoder by
+# code/packages/rust/ingot8-isa-table-check.  Tab-separated, LF line ends, UTF-8, no trailing
+# spaces.  Lines starting with '#' are comments; the first non-comment line is the column header.
+# '-' means "not applicable".  Columns:
+#   byte     first byte, 0x00..0xFF, in ascending order, each exactly once
+#   defined  1 if an oracle executes it, 0 if both oracles return UnknownOpcode (the model faults)
+#   length   instruction length in bytes (1..3); an undefined byte is length 1 (the fault consumes no operand)
+#   mnemonic oracle trace mnemonic with the operand data (immediate / 14-bit target) removed and ", " written ","
+#   class    MOV MVI INR DCR ALU ALUI ROT IN OUT JMP JCC CAL CCC RET RCC RST HLT UNDEF
+#   dst      register written (B C D E H L M A); M = memory at {H[5:0],L}; '-' if none (CMP and CPI write none)
+#   src      register read as the explicit operand (INR/DCR: the register itself; ROT/OUT: A)
+#   cond     flag tested by a conditional jump, call or return: C Z S P; '-' for unconditional
+#   sense    T = taken when the flag is set, F = taken when it is clear; '-' for unconditional
+#   port     IN: port 0..7; OUT: the 5-bit field (opcode >> 1) & 0x1F, so 17, 21, 25 or 29
+#   mem      access to M: R read, W write, RW read-modify-write, '-' none
+#   cycles   bus cycles, 3 clocks each (ING07 4.4): the number of entries in `bus`
+#   bus      comma-separated bus cycle types in order: IF fetch, MR data read, MW data write, IO port
+byte	defined	length	mnemonic	class	dst	src	cond	sense	port	mem	cycles	bus
+0x00	1	1	INR B	INR	B	B	-	-	-	-	1	IF
+0x01	1	1	DCR B	DCR	B	B	-	-	-	-	1	IF
+0x02	1	1	RLC	ROT	A	A	-	-	-	-	1	IF
+0x03	1	1	RFC	RCC	-	-	C	F	-	-	1	IF
+0x04	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0x05	1	1	RST 0	RST	-	-	-	-	-	-	1	IF
+0x06	1	2	MVI B	MVI	B	-	-	-	-	-	2	IF,IF
+0x07	1	1	RTC	RCC	-	-	C	T	-	-	1	IF
+0x08	1	1	INR C	INR	C	C	-	-	-	-	1	IF
+0x09	1	1	DCR C	DCR	C	C	-	-	-	-	1	IF
+0x0A	1	1	RRC	ROT	A	A	-	-	-	-	1	IF
+0x0B	1	1	RFZ	RCC	-	-	Z	F	-	-	1	IF
+0x0C	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0x0D	1	1	RST 1	RST	-	-	-	-	-	-	1	IF
+0x0E	1	2	MVI C	MVI	C	-	-	-	-	-	2	IF,IF
+0x0F	1	1	RTZ	RCC	-	-	Z	T	-	-	1	IF
+0x10	1	1	INR D	INR	D	D	-	-	-	-	1	IF
+0x11	1	1	DCR D	DCR	D	D	-	-	-	-	1	IF
+0x12	1	1	RAL	ROT	A	A	-	-	-	-	1	IF
+0x13	1	1	RFS	RCC	-	-	S	F	-	-	1	IF
+0x14	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0x15	1	1	RST 2	RST	-	-	-	-	-	-	1	IF
+0x16	1	2	MVI D	MVI	D	-	-	-	-	-	2	IF,IF
+0x17	1	1	RTS	RCC	-	-	S	T	-	-	1	IF
+0x18	1	1	INR E	INR	E	E	-	-	-	-	1	IF
+0x19	1	1	DCR E	DCR	E	E	-	-	-	-	1	IF
+0x1A	1	1	RAR	ROT	A	A	-	-	-	-	1	IF
+0x1B	1	1	RFP	RCC	-	-	P	F	-	-	1	IF
+0x1C	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0x1D	1	1	RST 3	RST	-	-	-	-	-	-	1	IF
+0x1E	1	2	MVI E	MVI	E	-	-	-	-	-	2	IF,IF
+0x1F	1	1	RTP	RCC	-	-	P	T	-	-	1	IF
+0x20	1	1	INR H	INR	H	H	-	-	-	-	1	IF
+0x21	1	1	DCR H	DCR	H	H	-	-	-	-	1	IF
+0x22	1	1	OUT 17	OUT	-	A	-	-	17	-	2	IF,IO
+0x23	1	1	RFC	RCC	-	-	C	F	-	-	1	IF
+0x24	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0x25	1	1	RST 4	RST	-	-	-	-	-	-	1	IF
+0x26	1	2	MVI H	MVI	H	-	-	-	-	-	2	IF,IF
+0x27	1	1	RTC	RCC	-	-	C	T	-	-	1	IF
+0x28	1	1	INR L	INR	L	L	-	-	-	-	1	IF
+0x29	1	1	DCR L	DCR	L	L	-	-	-	-	1	IF
+0x2A	1	1	OUT 21	OUT	-	A	-	-	21	-	2	IF,IO
+0x2B	1	1	RFZ	RCC	-	-	Z	F	-	-	1	IF
+0x2C	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0x2D	1	1	RST 5	RST	-	-	-	-	-	-	1	IF
+0x2E	1	2	MVI L	MVI	L	-	-	-	-	-	2	IF,IF
+0x2F	1	1	RTZ	RCC	-	-	Z	T	-	-	1	IF
+0x30	1	1	INR M	INR	M	M	-	-	-	RW	3	IF,MR,MW
+0x31	1	1	DCR M	DCR	M	M	-	-	-	RW	3	IF,MR,MW
+0x32	1	1	OUT 25	OUT	-	A	-	-	25	-	2	IF,IO
+0x33	1	1	RFS	RCC	-	-	S	F	-	-	1	IF
+0x34	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0x35	1	1	RST 6	RST	-	-	-	-	-	-	1	IF
+0x36	1	2	MVI M	MVI	M	-	-	-	-	W	3	IF,IF,MW
+0x37	1	1	RTS	RCC	-	-	S	T	-	-	1	IF
+0x38	1	1	INR A	INR	A	A	-	-	-	-	1	IF
+0x39	1	1	DCR A	DCR	A	A	-	-	-	-	1	IF
+0x3A	1	1	OUT 29	OUT	-	A	-	-	29	-	2	IF,IO
+0x3B	1	1	RFP	RCC	-	-	P	F	-	-	1	IF
+0x3C	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0x3D	1	1	RST 7	RST	-	-	-	-	-	-	1	IF
+0x3E	1	2	MVI A	MVI	A	-	-	-	-	-	2	IF,IF
+0x3F	1	1	RET	RET	-	-	-	-	-	-	1	IF
+0x40	1	3	JFC	JCC	-	-	C	F	-	-	3	IF,IF,IF
+0x41	1	1	IN 0	IN	A	-	-	-	0	-	2	IF,IO
+0x42	1	3	CFC	CCC	-	-	C	F	-	-	3	IF,IF,IF
+0x43	1	1	MOV B,E	MOV	B	E	-	-	-	-	1	IF
+0x44	1	3	JTC	JCC	-	-	C	T	-	-	3	IF,IF,IF
+0x45	1	1	MOV B,L	MOV	B	L	-	-	-	-	1	IF
+0x46	1	3	CTC	CCC	-	-	C	T	-	-	3	IF,IF,IF
+0x47	1	1	MOV B,A	MOV	B	A	-	-	-	-	1	IF
+0x48	1	3	JFZ	JCC	-	-	Z	F	-	-	3	IF,IF,IF
+0x49	1	1	IN 1	IN	A	-	-	-	1	-	2	IF,IO
+0x4A	1	3	CFZ	CCC	-	-	Z	F	-	-	3	IF,IF,IF
+0x4B	1	1	MOV C,E	MOV	C	E	-	-	-	-	1	IF
+0x4C	1	3	JTZ	JCC	-	-	Z	T	-	-	3	IF,IF,IF
+0x4D	1	1	MOV C,L	MOV	C	L	-	-	-	-	1	IF
+0x4E	1	3	CTZ	CCC	-	-	Z	T	-	-	3	IF,IF,IF
+0x4F	1	1	MOV C,A	MOV	C	A	-	-	-	-	1	IF
+0x50	1	3	JFS	JCC	-	-	S	F	-	-	3	IF,IF,IF
+0x51	1	1	IN 2	IN	A	-	-	-	2	-	2	IF,IO
+0x52	1	3	CFS	CCC	-	-	S	F	-	-	3	IF,IF,IF
+0x53	1	1	MOV D,E	MOV	D	E	-	-	-	-	1	IF
+0x54	1	3	JTS	JCC	-	-	S	T	-	-	3	IF,IF,IF
+0x55	1	1	MOV D,L	MOV	D	L	-	-	-	-	1	IF
+0x56	1	3	CTS	CCC	-	-	S	T	-	-	3	IF,IF,IF
+0x57	1	1	MOV D,A	MOV	D	A	-	-	-	-	1	IF
+0x58	1	3	JFP	JCC	-	-	P	F	-	-	3	IF,IF,IF
+0x59	1	1	IN 3	IN	A	-	-	-	3	-	2	IF,IO
+0x5A	1	3	CFP	CCC	-	-	P	F	-	-	3	IF,IF,IF
+0x5B	1	1	MOV E,E	MOV	E	E	-	-	-	-	1	IF
+0x5C	1	3	JTP	JCC	-	-	P	T	-	-	3	IF,IF,IF
+0x5D	1	1	MOV E,L	MOV	E	L	-	-	-	-	1	IF
+0x5E	1	3	CTP	CCC	-	-	P	T	-	-	3	IF,IF,IF
+0x5F	1	1	MOV E,A	MOV	E	A	-	-	-	-	1	IF
+0x60	1	1	MOV H,B	MOV	H	B	-	-	-	-	1	IF
+0x61	1	1	IN 4	IN	A	-	-	-	4	-	2	IF,IO
+0x62	1	1	MOV H,D	MOV	H	D	-	-	-	-	1	IF
+0x63	1	1	MOV H,E	MOV	H	E	-	-	-	-	1	IF
+0x64	1	1	MOV H,H	MOV	H	H	-	-	-	-	1	IF
+0x65	1	1	MOV H,L	MOV	H	L	-	-	-	-	1	IF
+0x66	1	1	MOV H,M	MOV	H	M	-	-	-	R	2	IF,MR
+0x67	1	1	MOV H,A	MOV	H	A	-	-	-	-	1	IF
+0x68	1	1	MOV L,B	MOV	L	B	-	-	-	-	1	IF
+0x69	1	1	IN 5	IN	A	-	-	-	5	-	2	IF,IO
+0x6A	1	1	MOV L,D	MOV	L	D	-	-	-	-	1	IF
+0x6B	1	1	MOV L,E	MOV	L	E	-	-	-	-	1	IF
+0x6C	1	1	MOV L,H	MOV	L	H	-	-	-	-	1	IF
+0x6D	1	1	MOV L,L	MOV	L	L	-	-	-	-	1	IF
+0x6E	1	1	MOV L,M	MOV	L	M	-	-	-	R	2	IF,MR
+0x6F	1	1	MOV L,A	MOV	L	A	-	-	-	-	1	IF
+0x70	1	1	MOV M,B	MOV	M	B	-	-	-	W	2	IF,MW
+0x71	1	1	IN 6	IN	A	-	-	-	6	-	2	IF,IO
+0x72	1	1	MOV M,D	MOV	M	D	-	-	-	W	2	IF,MW
+0x73	1	1	MOV M,E	MOV	M	E	-	-	-	W	2	IF,MW
+0x74	1	1	MOV M,H	MOV	M	H	-	-	-	W	2	IF,MW
+0x75	1	1	MOV M,L	MOV	M	L	-	-	-	W	2	IF,MW
+0x76	1	1	HLT	HLT	-	-	-	-	-	-	1	IF
+0x77	1	1	MOV M,A	MOV	M	A	-	-	-	W	2	IF,MW
+0x78	1	1	MOV A,B	MOV	A	B	-	-	-	-	1	IF
+0x79	1	1	IN 7	IN	A	-	-	-	7	-	2	IF,IO
+0x7A	1	1	MOV A,D	MOV	A	D	-	-	-	-	1	IF
+0x7B	1	1	MOV A,E	MOV	A	E	-	-	-	-	1	IF
+0x7C	1	3	JMP	JMP	-	-	-	-	-	-	3	IF,IF,IF
+0x7D	1	1	MOV A,L	MOV	A	L	-	-	-	-	1	IF
+0x7E	1	3	CAL	CAL	-	-	-	-	-	-	3	IF,IF,IF
+0x7F	1	1	MOV A,A	MOV	A	A	-	-	-	-	1	IF
+0x80	1	1	ADD B	ALU	A	B	-	-	-	-	1	IF
+0x81	1	1	ADD C	ALU	A	C	-	-	-	-	1	IF
+0x82	1	1	ADD D	ALU	A	D	-	-	-	-	1	IF
+0x83	1	1	ADD E	ALU	A	E	-	-	-	-	1	IF
+0x84	1	1	ADD H	ALU	A	H	-	-	-	-	1	IF
+0x85	1	1	ADD L	ALU	A	L	-	-	-	-	1	IF
+0x86	1	1	ADD M	ALU	A	M	-	-	-	R	2	IF,MR
+0x87	1	1	ADD A	ALU	A	A	-	-	-	-	1	IF
+0x88	1	1	ADC B	ALU	A	B	-	-	-	-	1	IF
+0x89	1	1	ADC C	ALU	A	C	-	-	-	-	1	IF
+0x8A	1	1	ADC D	ALU	A	D	-	-	-	-	1	IF
+0x8B	1	1	ADC E	ALU	A	E	-	-	-	-	1	IF
+0x8C	1	1	ADC H	ALU	A	H	-	-	-	-	1	IF
+0x8D	1	1	ADC L	ALU	A	L	-	-	-	-	1	IF
+0x8E	1	1	ADC M	ALU	A	M	-	-	-	R	2	IF,MR
+0x8F	1	1	ADC A	ALU	A	A	-	-	-	-	1	IF
+0x90	1	1	SUB B	ALU	A	B	-	-	-	-	1	IF
+0x91	1	1	SUB C	ALU	A	C	-	-	-	-	1	IF
+0x92	1	1	SUB D	ALU	A	D	-	-	-	-	1	IF
+0x93	1	1	SUB E	ALU	A	E	-	-	-	-	1	IF
+0x94	1	1	SUB H	ALU	A	H	-	-	-	-	1	IF
+0x95	1	1	SUB L	ALU	A	L	-	-	-	-	1	IF
+0x96	1	1	SUB M	ALU	A	M	-	-	-	R	2	IF,MR
+0x97	1	1	SUB A	ALU	A	A	-	-	-	-	1	IF
+0x98	1	1	SBB B	ALU	A	B	-	-	-	-	1	IF
+0x99	1	1	SBB C	ALU	A	C	-	-	-	-	1	IF
+0x9A	1	1	SBB D	ALU	A	D	-	-	-	-	1	IF
+0x9B	1	1	SBB E	ALU	A	E	-	-	-	-	1	IF
+0x9C	1	1	SBB H	ALU	A	H	-	-	-	-	1	IF
+0x9D	1	1	SBB L	ALU	A	L	-	-	-	-	1	IF
+0x9E	1	1	SBB M	ALU	A	M	-	-	-	R	2	IF,MR
+0x9F	1	1	SBB A	ALU	A	A	-	-	-	-	1	IF
+0xA0	1	1	ANA B	ALU	A	B	-	-	-	-	1	IF
+0xA1	1	1	ANA C	ALU	A	C	-	-	-	-	1	IF
+0xA2	1	1	ANA D	ALU	A	D	-	-	-	-	1	IF
+0xA3	1	1	ANA E	ALU	A	E	-	-	-	-	1	IF
+0xA4	1	1	ANA H	ALU	A	H	-	-	-	-	1	IF
+0xA5	1	1	ANA L	ALU	A	L	-	-	-	-	1	IF
+0xA6	1	1	ANA M	ALU	A	M	-	-	-	R	2	IF,MR
+0xA7	1	1	ANA A	ALU	A	A	-	-	-	-	1	IF
+0xA8	1	1	XRA B	ALU	A	B	-	-	-	-	1	IF
+0xA9	1	1	XRA C	ALU	A	C	-	-	-	-	1	IF
+0xAA	1	1	XRA D	ALU	A	D	-	-	-	-	1	IF
+0xAB	1	1	XRA E	ALU	A	E	-	-	-	-	1	IF
+0xAC	1	1	XRA H	ALU	A	H	-	-	-	-	1	IF
+0xAD	1	1	XRA L	ALU	A	L	-	-	-	-	1	IF
+0xAE	1	1	XRA M	ALU	A	M	-	-	-	R	2	IF,MR
+0xAF	1	1	XRA A	ALU	A	A	-	-	-	-	1	IF
+0xB0	1	1	ORA B	ALU	A	B	-	-	-	-	1	IF
+0xB1	1	1	ORA C	ALU	A	C	-	-	-	-	1	IF
+0xB2	1	1	ORA D	ALU	A	D	-	-	-	-	1	IF
+0xB3	1	1	ORA E	ALU	A	E	-	-	-	-	1	IF
+0xB4	1	1	ORA H	ALU	A	H	-	-	-	-	1	IF
+0xB5	1	1	ORA L	ALU	A	L	-	-	-	-	1	IF
+0xB6	1	1	ORA M	ALU	A	M	-	-	-	R	2	IF,MR
+0xB7	1	1	ORA A	ALU	A	A	-	-	-	-	1	IF
+0xB8	1	1	CMP B	ALU	-	B	-	-	-	-	1	IF
+0xB9	1	1	CMP C	ALU	-	C	-	-	-	-	1	IF
+0xBA	1	1	CMP D	ALU	-	D	-	-	-	-	1	IF
+0xBB	1	1	CMP E	ALU	-	E	-	-	-	-	1	IF
+0xBC	1	1	CMP H	ALU	-	H	-	-	-	-	1	IF
+0xBD	1	1	CMP L	ALU	-	L	-	-	-	-	1	IF
+0xBE	1	1	CMP M	ALU	-	M	-	-	-	R	2	IF,MR
+0xBF	1	1	CMP A	ALU	-	A	-	-	-	-	1	IF
+0xC0	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xC1	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xC2	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xC3	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xC4	1	2	ADI	ALUI	A	-	-	-	-	-	2	IF,IF
+0xC5	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xC6	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xC7	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xC8	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xC9	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xCA	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xCB	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xCC	1	2	ACI	ALUI	A	-	-	-	-	-	2	IF,IF
+0xCD	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xCE	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xCF	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xD0	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xD1	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xD2	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xD3	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xD4	1	2	SUI	ALUI	A	-	-	-	-	-	2	IF,IF
+0xD5	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xD6	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xD7	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xD8	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xD9	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xDA	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xDB	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xDC	1	2	SBI	ALUI	A	-	-	-	-	-	2	IF,IF
+0xDD	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xDE	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xDF	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xE0	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xE1	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xE2	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xE3	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xE4	1	2	ANI	ALUI	A	-	-	-	-	-	2	IF,IF
+0xE5	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xE6	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xE7	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xE8	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xE9	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xEA	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xEB	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xEC	1	2	XRI	ALUI	A	-	-	-	-	-	2	IF,IF
+0xED	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xEE	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xEF	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xF0	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xF1	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xF2	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xF3	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xF4	1	2	ORI	ALUI	A	-	-	-	-	-	2	IF,IF
+0xF5	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xF6	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xF7	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xF8	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xF9	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xFA	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xFB	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xFC	1	2	CPI	ALUI	-	-	-	-	-	-	2	IF,IF
+0xFD	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xFE	0	1	-	UNDEF	-	-	-	-	-	-	1	IF
+0xFF	1	1	HLT	HLT	-	-	-	-	-	-	1	IF

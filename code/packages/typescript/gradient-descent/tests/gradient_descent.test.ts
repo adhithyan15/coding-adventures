@@ -1,4 +1,5 @@
-import { sgd } from "../src/gradient_descent";
+import { describe, expect, test } from "@coding-adventures/test-bootstrap";
+import { sgd } from "../src/gradient_descent.ts";
 
 function almostEqual(a: number, b: number): boolean {
   return Math.abs(a - b) <= 1e-6;

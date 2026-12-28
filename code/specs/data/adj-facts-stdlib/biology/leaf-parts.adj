@@ -78,12 +78,13 @@
 %   epidermis → outer
 %     "Epidermis – Outer layer of cells"
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold the single cleanest span: the CSU Extension statement that
-% fixes the first row (blade → flattened). Every OTHER row's verbatim span is
-% listed above, so each role remains independently checkable. The source is a
-% Colorado State University Extension botany teaching page (a .edu-primary
-% extension resource), so `trust authoritative`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold the single cleanest span: the CSU
+% Extension statement that fixes the first row (blade → flattened). Every OTHER
+% row's verbatim span is listed above, so each role remains independently
+% checkable. The source is a Colorado State University Extension botany
+% teaching page (a .edu-primary extension resource), so `trust authoritative`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

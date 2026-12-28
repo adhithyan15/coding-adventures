@@ -39,6 +39,9 @@ func requireBusy(t *testing.T, root *os.Root) {
 	if !errors.As(err, &busy) || busy.Unwrap() == nil {
 		t.Fatalf("busy error lacks raw cause: %#v", err)
 	}
+	if busy.Error() == "" {
+		t.Fatal("BusyError.Error returned an empty message")
+	}
 }
 
 func TestAcquireContentionCopyCloseAndReuse(t *testing.T) {
@@ -205,6 +208,31 @@ func TestOpenRefusalDoesNotPoisonLaterAcquire(t *testing.T) {
 	}
 }
 
+func TestAcquireWithReceiptOpenFailureHasNoHandleClaim(t *testing.T) {
+	root := openRoot(t, t.TempDir())
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	lease, receipt, err := AcquireWithReceipt(root)
+	if err == nil || lease.state != nil || receipt != (AcquisitionReceipt{}) {
+		t.Fatalf("closed-root acquire=(%v,%+v,%v), want error and zero receipt", lease.state, receipt, err)
+	}
+}
+
+func TestLinuxAcquisitionAdapterPreservesNonBusyLockError(t *testing.T) {
+	file, err := os.CreateTemp(t.TempDir(), "closed-lock-file-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	err = (&linuxAcquisitionFile{file: file}).acquireLock()
+	if err == nil || errors.Is(err, ErrBusy) || !errors.Is(err, syscall.EBADF) {
+		t.Fatalf("closed-file lock error=%v, want raw EBADF", err)
+	}
+}
+
 func TestChildProcessObservesBusyLock(t *testing.T) {
 	if path := os.Getenv("LEVELDB_LOCK_CHILD"); path != "" {
 		root, err := os.OpenRoot(path)
@@ -234,8 +262,38 @@ func TestNilAndZeroLease(t *testing.T) {
 	if _, err := Acquire(nil); !errors.Is(err, ErrNilRoot) {
 		t.Fatalf("nil root error=%v", err)
 	}
+	if lease, receipt, err := AcquireWithReceipt(nil); lease.state != nil || receipt != (AcquisitionReceipt{}) || err != ErrNilRoot {
+		t.Fatalf("receipt nil root=(%v,%+v,%v)", lease.state, receipt, err)
+	}
 	var lease Lease
 	if err := lease.Close(); err != nil {
 		t.Fatalf("zero Close=%v", err)
+	}
+}
+
+func TestAcquireWithReceiptProductionTransferAndBusyCleanup(t *testing.T) {
+	path := t.TempDir()
+	root := openRoot(t, path)
+	lease, receipt, err := AcquireWithReceipt(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := AcquisitionReceipt{HandleAcquired: true, LeaseTransferred: true}
+	if receipt != want {
+		t.Fatalf("success receipt=%+v, want %+v", receipt, want)
+	}
+	busyLease, busyReceipt, busyErr := AcquireWithReceipt(openRoot(t, path))
+	if busyLease.state != nil || !errors.Is(busyErr, ErrBusy) {
+		t.Fatalf("busy acquire=(%v,%+v,%v)", busyLease.state, busyReceipt, busyErr)
+	}
+	if busyReceipt != (AcquisitionReceipt{HandleAcquired: true, CloseAttempted: true}) {
+		t.Fatalf("busy receipt=%+v", busyReceipt)
+	}
+	var cause *BusyError
+	if !errors.As(busyErr, &cause) || (!errors.Is(busyErr, syscall.EAGAIN) && !errors.Is(busyErr, syscall.EACCES)) {
+		t.Fatalf("busy error lost its OS cause: %v", busyErr)
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
 	}
 }

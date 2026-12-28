@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/jni-bridge",
+  "capabilities": [
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "libjvm",
+      "justification": "Calls into the host JVM through the caller-supplied JNIEnv function-pointer table (class lookup, method/field IDs, string and array marshaling). The JVM pointer arrives from the caller; this crate loads no library and exports no Java_* symbols itself."
+    }
+  ],
+  "justification": "Zero-dependency JNI wrapper: safe-leaning unsafe wrappers over raw JNIEnv slots. No filesystem, network, process, environment, clock, randomness, thread, stdin, or stdout access."
+}

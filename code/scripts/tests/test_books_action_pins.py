@@ -24,8 +24,8 @@ class BooksActionPins(unittest.TestCase):
 
     def test_live_workflow_has_every_reviewed_immutable_identity(self):
         found = check(self.text, self.document)
-        self.assertEqual(sum(found.values()), 15)
-        self.assertEqual(len(found), 9)
+        self.assertEqual(sum(found.values()), 14)
+        self.assertEqual(len(found), 8)
 
     def test_mutable_short_changed_dynamic_and_unknown_actions_fail(self):
         for replacement in (
@@ -81,7 +81,7 @@ class BooksActionPins(unittest.TestCase):
         run: >-
           echo 'uses: more data'
 """
-        self.assertEqual(sum(check(self.text + data, self.document).values()), 15)
+        self.assertEqual(sum(check(self.text + data, self.document).values()), 14)
 
     def test_multiline_step_name_cannot_hide_sibling_action(self):
         # A name may itself be a scalar body. Its real sibling `uses` starts
@@ -130,7 +130,7 @@ class BooksActionPins(unittest.TestCase):
         )
         document = copy.deepcopy(self.document)
         document["actions"][0]["occurrences"] += 1
-        self.assertEqual(sum(check(self.text + data, document).values()), 16)
+        self.assertEqual(sum(check(self.text + data, document).values()), 15)
 
     def test_malformed_scalar_header_is_not_guessed(self):
         for header in ("|22", "|0", ">--", "|+2-", "| unsupported"):
@@ -210,7 +210,7 @@ class BooksActionPins(unittest.TestCase):
             ["python3", str(MODULE)], capture_output=True, text=True, check=False
         )
         self.assertEqual(good.returncode, 0, good.stderr)
-        self.assertIn("15 invocations, 9", good.stdout)
+        self.assertIn("14 invocations, 8", good.stdout)
         with tempfile.TemporaryDirectory() as root:
             fixture = Path(root) / "empty.yml"
             fixture.write_text("jobs: {}\n")
