@@ -808,6 +808,25 @@ def run_uci374_development_artifact_v1(
     )
 
 
+def prepare_uci374_development_gap_v1(
+    *,
+    role: str,
+    block: int,
+    start: int,
+    length: int,
+    rows: tuple[SensorRow, ...],
+    source_id: str,
+    projector: object,
+) -> DevelopmentGapWork:
+    """Prepare one owned development gap from caller-supplied synthetic rows."""
+    if type(role) is not str or role not in ("train", "validation"):
+        raise ValueError("role must be train or validation")
+    if type(start) is int and type(length) is int and type(rows) is tuple:
+        if len(rows) != start + length:
+            raise ValueError("rows must contain exactly start plus length entries")
+    raise NotImplementedError
+
+
 def _validate_owned_gap_roles(
     real_train_gaps: tuple[DevelopmentGapWork, ...],
     synthetic_train_gaps: tuple[DevelopmentGapWork, ...],

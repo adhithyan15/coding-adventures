@@ -27,6 +27,7 @@ from sensor_gap_comparison.artifact import (
 )
 from sensor_gap_comparison.uci import (
     DevelopmentGapWork,
+    prepare_uci374_development_gap_v1,
     run_uci374_comparison_v1,
     run_uci374_development_artifact_v1,
 )
@@ -336,6 +337,7 @@ __all__ = [
     "create_native_candidate",
     "encode_artifact",
     "export_artifact",
+    "prepare_uci374_development_gap_v1",
     "read_artifact",
     "read_validated_artifact",
     "replay_artifact",
