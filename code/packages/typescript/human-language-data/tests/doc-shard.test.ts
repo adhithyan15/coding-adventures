@@ -147,6 +147,8 @@ const MIN_SHARDABLE_ENTRIES = 10;
  * Spec: code/specs/site-changelog-sharding.md ("Below the usual floor").
  */
 const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
+  // One version section when sharded (#24106); a lost shard still fails.
+  "code/packages/starlark/program-rules/CHANGELOG.md": 0,
   // Keep all seven, five, and four existing version sections, respectively.
   "code/packages/typescript/grammar-tools/CHANGELOG.md": 6,
   "code/packages/typescript/lexer/CHANGELOG.md": 4,

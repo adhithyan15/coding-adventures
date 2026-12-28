@@ -220,6 +220,12 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 3,
     newestFirst: true,
   },
+  // Sharded before the #24106 rule fix, so later changes add separate files.
+  {
+    path: "code/packages/starlark/program-rules/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
   // Keep the TypeScript grammar front end's version histories in their
   // existing order and give future changes independent changelog shards.
   {
