@@ -39,6 +39,7 @@
  *
  *     make the link as DIR/.NAME.ln-RANDOM  --fails--> destination untouched
  *     rename it over DIR/NAME               --fails--> remove the temporary
+ *     remove the temporary if still there   (rename may succeed and do nothing)
  *
  * A rename within one directory is atomic: a reader sees the old entry or the
  * new one, never neither. `ln -sfn v2 cur` relies on that to retarget a link
@@ -170,7 +171,8 @@ export function run(host: ToolHost, ops: LnOps = nodeLnOps): void {
   } else {
     // Multiple targets: last must be a directory.
     const dir = targets[targets.length - 1];
-    if (!look(ops, dir, true)?.isDirectory()) {
+    // With `-n` a link to a directory is not one, as in the two-operand form.
+    if (!look(ops, dir, !noDereference)?.isDirectory()) {
       host.stderr.write(`ln: target '${dir}' is not a directory\n`);
       host.exit(1);
     }
@@ -291,12 +293,22 @@ function replaceWith(
   try {
     ops.renameSync(temporary, linkName);
   } catch (err: unknown) {
-    try {
-      ops.unlinkSync(temporary);
-    } catch {
-      host.stderr.write(`ln: could not remove temporary '${temporary}'\n`);
-    }
+    removeTemporary(host, ops, temporary);
     throw err; // The first failure is the one to report.
+  }
+  // Success does not mean the name moved: when both names are already one
+  // inode (another `ln -f` got there first), rename does nothing.
+  removeTemporary(host, ops, temporary);
+}
+
+/** Remove `temporary` if it is still there, and say so if it cannot be. */
+function removeTemporary(host: ToolHost, ops: LnOps, temporary: string): void {
+  try {
+    ops.unlinkSync(temporary);
+  } catch (err: unknown) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+    host.stderr.write(`ln: could not remove temporary '${temporary}'\n`);
+    host.exitCode = 1;
   }
 }
 

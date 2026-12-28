@@ -82,9 +82,14 @@ describe.skipIf(process.platform === "win32")("ln -f replaces atomically", () =>
   it.each([["-f"], ["-sf"]])("%s never unlinks the destination", (flag) => {
     const removed: string[] = [];
     const result = ln([flag, "-v", at("src"), at("dest")], {
-      unlinkSync: (file) => void removed.push(file),
+      unlinkSync: (file) => {
+        removed.push(file);
+        nodeLnOps.unlinkSync(file);
+      },
+      randomName: () => "tmp",
     });
-    expect([result.err, result.status, removed]).toEqual(["", 0, []]);
+    // The one unlink is of the temporary name, already renamed away.
+    expect([result.err, result.status, removed]).toEqual(["", 0, [at(".dest.ln-tmp")]]);
     expect(result.out).toContain(at("dest"));
     expect(fs.readFileSync(at("dest"), "utf-8")).toBe("new\n");
     expect(names()).toEqual(["dest", "src"]);
@@ -124,6 +129,25 @@ describe.skipIf(process.platform === "win32")("ln -f replaces atomically", () =>
       `ln: could not remove temporary '${at(".dest.ln-left")}'\n` +
         `ln: cannot replace '${at("dest")}': EPERM: injected\n`
     );
+    expect(result.status).toBe(1);
+  });
+
+  // rename(2) does nothing, and succeeds, when both names are one inode: what
+  // a concurrent `ln -f src dest` leaves between our check and our rename.
+  it.each([["-f"], ["-sf"]])("%s removes a temporary that the rename left", (flag) => {
+    const result = ln([flag, at("src"), at("dest")], { renameSync: () => {} });
+    expect([result.err, result.status]).toEqual(["", 0]);
+    expect(names()).toEqual(["dest", "src"]);
+    expect(fs.readFileSync(at("dest"), "utf-8")).toBe("old\n");
+  });
+
+  it("fails if a temporary is left after the rename and cannot be removed", () => {
+    const result = ln(["-f", at("src"), at("dest")], {
+      renameSync: () => {},
+      unlinkSync: fails("EACCES"),
+      randomName: () => "left",
+    });
+    expect(result.err).toBe(`ln: could not remove temporary '${at(".dest.ln-left")}'\n`);
     expect(result.status).toBe(1);
   });
 
@@ -174,6 +198,15 @@ describe.skipIf(process.platform === "win32")("ln -n with two operands", () => {
   });
 });
 
+describe.skipIf(process.platform === "win32")("ln -n with several operands", () => {
+  it("refuses a link to a directory as the target directory", () => {
+    versions();
+    const result = () => ln(["-sfn", at("src"), at("dest"), at("cur")]);
+    expect(result).toThrow("exit");
+    expect(fs.readdirSync(at("v1"))).toEqual([]);
+  });
+});
+
 describe.skipIf(process.platform === "win32")("the real CLI", () => {
   const real = (...words: string[]) =>
     spawnSync(process.execPath, ["--import", TSX, SCRIPT, ...words], {
@@ -189,6 +222,14 @@ describe.skipIf(process.platform === "win32")("the real CLI", () => {
     expect(fs.readlinkSync(at("cur"))).toBe("v2");
     expect(fs.readdirSync(at("v1"))).toEqual([]);
     expect(names()).toEqual(["cur", "dest", "src", "v1", "v2"]);
+  }, 40_000);
+
+  it("ln -sfn a b cur fails, and writes nothing into cur's target", () => {
+    versions();
+    const result = real("-sfn", "src", "dest", "cur");
+    expect([result.stderr, result.status]).toEqual(["ln: target 'cur' is not a directory\n", 1]);
+    expect(fs.readlinkSync(at("cur"))).toBe("v1");
+    expect(fs.readdirSync(at("v1"))).toEqual([]);
   }, 40_000);
 
   it("ln -f src dest replaces an ordinary file", () => {
