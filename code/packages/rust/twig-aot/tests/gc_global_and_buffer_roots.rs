@@ -243,27 +243,20 @@ fn run(exe: &std::path::Path) -> Output {
 }
 
 /// Keep only the selected #23858 fixture's generated native images under the
-/// Cargo-owned target temporary root. Cargo supplies this root to integration
-/// tests; the canonical containment check refuses an absent or redirected path.
+/// Cargo-owned target temporary root. Cargo supplies this compile-time root to
+/// integration tests; the phase runner binds it to the reviewed physical target.
 fn retained_fixture_dir() -> PathBuf {
-    let target = std::env::var_os("CARGO_TARGET_DIR")
-        .map(PathBuf::from)
-        .expect("Cargo supplied CARGO_TARGET_DIR for retained native fixtures");
-    assert!(target.is_absolute(), "CARGO_TARGET_DIR must be absolute");
-    let target = fs::canonicalize(&target).expect("canonicalize CARGO_TARGET_DIR");
-    assert!(target.is_dir(), "CARGO_TARGET_DIR is a directory");
-
-    let tmp = std::env::var_os("CARGO_TARGET_TMPDIR")
-        .map(PathBuf::from)
-        .expect("Cargo supplied CARGO_TARGET_TMPDIR for retained native fixtures");
+    // Cargo supplies this compile-time integration-test capability. The phase
+    // runner separately binds it to the reviewed physical --target-dir; do not
+    // assume Cargo also exports CARGO_TARGET_DIR to the running test process.
+    let tmp = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     assert!(tmp.is_absolute(), "CARGO_TARGET_TMPDIR must be absolute");
     let canonical_tmp = fs::canonicalize(&tmp).expect("canonicalize CARGO_TARGET_TMPDIR");
     assert_eq!(tmp, canonical_tmp, "CARGO_TARGET_TMPDIR must not be redirected by a symlink");
     assert!(canonical_tmp.is_dir(), "CARGO_TARGET_TMPDIR is a directory");
-    assert!(
-        canonical_tmp.starts_with(&target) && canonical_tmp != target,
-        "CARGO_TARGET_TMPDIR must be strictly inside CARGO_TARGET_DIR"
-    );
+    let parent = canonical_tmp.parent().expect("CARGO_TARGET_TMPDIR has a parent");
+    assert!(parent != Path::new("/"), "CARGO_TARGET_TMPDIR has a nontrivial parent");
+    assert!(parent.is_dir(), "CARGO_TARGET_TMPDIR parent exists");
 
     tempfile::Builder::new()
         .prefix("gc-global-buffer-roots-")
