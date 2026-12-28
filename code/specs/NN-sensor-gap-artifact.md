@@ -136,6 +136,31 @@ provenance authority. A sink failure propagates without a retry. This is an
 application-edge composition seam; an approved production authorizer and
 scoped storage capability remain separate work.
 
+## Caller-pinned build authorizer
+
+`sensor_gap_bench.artifact_export.bind_build_authorizer` accepts independent
+keyword-only `expected_source_sha256` and `expected_wheel_sha256` pins plus a
+required `permission(metadata, development_example) -> bool` callable. Each
+pin must be an exact lowercase 64-character SHA-256 string; malformed pins or
+a non-callable permission are rejected when binding is created. The function
+returns an authorizer with the same two-argument shape consumed by
+`export_to_sink`.
+
+For each authorization request, the returned callable first requires an exact
+`ArtifactExportMetadata` record, then requires its source and wheel digest
+claims to be exact lowercase SHA-256 strings equal to the two independently
+supplied pins. A malformed or mismatched claim returns `False` without calling
+`permission`. Only literal `True` from `permission` authorizes. The existing
+`export_to_sink` skips authorization for benchmark-only results, so no
+permission callback occurs in that case.
+
+The pins are caller-supplied trust inputs and remain separate from the
+metadata claims they check. This helper does not derive pins from metadata,
+hash arbitrary bytes, open paths, inspect wheels, or attest that supplied
+metadata describes a real build or dataset. A caller must establish the pin
+values and permission policy independently. No signing, network, clock, file,
+or other host capability is introduced.
+
 ## Pre-held-out run snapshot projection
 
 `sensor_gap_comparison.artifact_snapshot.snapshot_export_state` projects an
