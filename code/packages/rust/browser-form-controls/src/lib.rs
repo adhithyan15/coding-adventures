@@ -1,6 +1,8 @@
 //! Host-neutral browser form-control interaction semantics.
 
-use coding_adventures_html_parser::{BrowserDatalistOption, BrowserRenderNode, BrowserRenderTree};
+use coding_adventures_html_parser::{
+    BrowserDatalistOption, BrowserRenderNode, BrowserRenderTree, FORM_VALUE_UNAVAILABLE,
+};
 use layout_controls::{ControlAppearance, ControlKind, ControlState};
 use text_flow::{first_strong_direction, graphemes, Direction};
 use url_parser::Url;
@@ -782,6 +784,8 @@ pub struct BrowserControlModel {
     document_controls: Vec<DocumentControlBinding>,
     custom_elements: CustomElementInternalsRegistry,
     focused_key: Option<String>,
+    /// The render tree left a form value empty rather than cut it short.
+    values_unavailable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -938,7 +942,17 @@ impl BrowserControlModel {
             document_controls,
             custom_elements: CustomElementInternalsRegistry::from_render_tree(tree),
             focused_key,
+            values_unavailable: tree
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == FORM_VALUE_UNAVAILABLE),
         }
+    }
+
+    /// Whether some control here is empty because its value could not be given
+    /// whole. Nothing built from this model may be submitted then.
+    pub fn values_unavailable(&self) -> bool {
+        self.values_unavailable
     }
 
     pub fn controls(&self) -> &[ControlState] {

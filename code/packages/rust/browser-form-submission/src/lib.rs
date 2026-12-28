@@ -3,7 +3,9 @@
 use browser_form_controls::{
     BrowserControlModel, ControlBinding, CustomElementFormEntryValue, HostFileSelection,
 };
-use coding_adventures_html_parser::{BrowserDocument, BrowserForm, BrowserFormControl};
+use coding_adventures_html_parser::{
+    BrowserDocument, BrowserForm, BrowserFormControl, FORM_VALUE_UNAVAILABLE,
+};
 use layout_controls::{ControlKind, ControlState};
 use regex::Regex;
 use url_parser::Url;
@@ -234,8 +236,15 @@ pub enum FormPlanningError {
     InvalidAction(String),
     InvalidSubmitter(String),
     DisabledSubmitter(String),
-    TooManyEntries { limit: usize },
-    PayloadTooLarge { limit: usize },
+    /// A value of the page's forms could not be read whole, so submitting
+    /// would send something other than what the page holds.
+    ValueUnavailable,
+    TooManyEntries {
+        limit: usize,
+    },
+    PayloadTooLarge {
+        limit: usize,
+    },
 }
 
 impl std::fmt::Display for FormPlanningError {
@@ -252,6 +261,9 @@ impl std::fmt::Display for FormPlanningError {
             Self::InvalidAction(action) => write!(formatter, "invalid form action {action}"),
             Self::InvalidSubmitter(key) => write!(formatter, "invalid form submitter {key}"),
             Self::DisabledSubmitter(key) => write!(formatter, "disabled form submitter {key}"),
+            Self::ValueUnavailable => {
+                formatter.write_str("a form value is too large to be read whole")
+            }
             Self::TooManyEntries { limit } => {
                 write!(formatter, "form exceeds the {limit}-entry limit")
             }
@@ -316,9 +328,9 @@ where
     match binding.control_type.as_str() {
         "reset" => Ok(dispatch_reset(form, form_index, &mut dispatch)),
         "submit" | "image" => dispatch_submission(
+            document,
             controls,
-            form_index,
-            form,
+            (form_index, form),
             Some(binding),
             document_url,
             image_coordinates,
@@ -366,9 +378,9 @@ where
                 .is_some_and(|control| !control.disabled)
     });
     dispatch_submission(
+        document,
         controls,
-        form_index,
-        form,
+        (form_index, form),
         submitter,
         document_url,
         ImageSubmitCoordinates::KEYBOARD,
@@ -395,9 +407,9 @@ where
         .map(|key| request_submitter(controls, form, form_index, key))
         .transpose()?;
     dispatch_submission(
+        document,
         controls,
-        form_index,
-        form,
+        (form_index, form),
         submitter,
         document_url,
         ImageSubmitCoordinates::KEYBOARD,
@@ -556,9 +568,9 @@ fn request_submitter<'a>(
 }
 
 fn dispatch_submission<F>(
+    document: &BrowserDocument,
     controls: &BrowserControlModel,
-    form_index: usize,
-    form: &BrowserForm,
+    (form_index, form): (usize, &BrowserForm),
     submitter: Option<&ControlBinding>,
     document_url: &str,
     image_coordinates: ImageSubmitCoordinates,
@@ -567,6 +579,16 @@ fn dispatch_submission<F>(
 where
     F: FnMut(&mut FormLifecycleEvent),
 {
+    // The document and the control model are projected apart, so either may
+    // be the one that lost a value.
+    if controls.values_unavailable()
+        || document
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == FORM_VALUE_UNAVAILABLE)
+    {
+        return Err(FormPlanningError::ValueUnavailable);
+    }
     let mut events = Vec::new();
     let skip_validation =
         form.novalidate || submitter.is_some_and(|binding| binding.form_novalidate);
@@ -658,16 +680,36 @@ where
             FormDatum::Text(_) => None,
         })
         .collect::<Vec<_>>();
-    let action = submitter
-        .and_then(|binding| binding.resolved_form_action.as_deref())
-        .or(form.resolved_action.as_deref())
-        .or_else(|| submitter.and_then(|binding| binding.form_action.as_deref()))
-        .or(form.action.as_deref())
-        .unwrap_or(document_url);
-    let action = resolve_action(action, document_url)?;
+    // The submitter's own action comes before the form's. One the projection
+    // did not resolve is resolved here against the page's `<base>`, which it
+    // may have left unused to stay within its copy budget.
+    let resolved_or_written = |resolved: Option<&str>, written: Option<&str>| match resolved {
+        Some(url) => Some((url.to_string(), true)),
+        None => written.map(|url| (url.to_string(), false)),
+    };
+    let chosen = submitter
+        .and_then(|binding| {
+            resolved_or_written(
+                binding.resolved_form_action.as_deref(),
+                binding.form_action.as_deref(),
+            )
+        })
+        .or_else(|| resolved_or_written(form.resolved_action.as_deref(), form.action.as_deref()));
+    let action = match chosen {
+        Some((action, true)) => resolve_action(&action, document_url)?,
+        Some((action, false)) if !action.is_empty() => {
+            let base = match &document.base_href {
+                Some(base) => resolve_action(base.trim(), document_url)?,
+                None => document_url.to_string(),
+            };
+            resolve_action(&action, &base)?
+        }
+        _ => resolve_action(document_url, document_url)?,
+    };
     let target = submitter
         .and_then(|binding| binding.form_target.clone())
-        .or_else(|| form.effective_target.clone());
+        .or_else(|| form.effective_target.clone())
+        .or_else(|| document.base_target.clone());
     let (url, content_type, body) = match (method, encoding.as_str()) {
         (FormMethod::Get, _) => {
             let encoded = bounded_urlencoded(&entries)?;
@@ -2006,5 +2048,102 @@ mod tests {
             panic!("expected submitter navigation");
         };
         assert_eq!(blank.target.as_deref(), Some("_blank"));
+    }
+
+    /// Markup that uses up a projection's copy budget on text that is only
+    /// shown, before anything after it is read.
+    fn budget_spent() -> String {
+        "<label>".repeat(100) + &"shown ".repeat(20_000) + &"</label>".repeat(100)
+    }
+
+    fn refused(diagnostics: &[coding_adventures_html_parser::ParserDiagnostic]) -> bool {
+        diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "projection-copy-limit")
+    }
+
+    /// The one navigation that submitting `form` with its button makes.
+    fn submitted(source: &str, url: &str) -> (BrowserDocument, FormNavigation) {
+        let (model, document) = model_and_document(source, url);
+        let button = model
+            .bindings()
+            .iter()
+            .find(|binding| binding.control_type == "submit")
+            .expect("the form has a button")
+            .key
+            .clone();
+        match plan_activation(&document, &model, &button, url).unwrap() {
+            FormActivation::Navigate(navigation) => (document, navigation),
+            other => panic!("expected navigation, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn long_values_are_submitted_byte_for_byte_with_the_budget_spent() {
+        let long = "v".repeat(20_000);
+        let source = budget_spent()
+            + "<form action=/save method=post>"
+            + &"<fieldset><label>l".repeat(40)
+            + &format!(
+                "<textarea name=area>{long}</textarea>\
+                 <select name=text><option>{long}</select>\
+                 <select name=marked><option><b>{long}</b></select>\
+                 <select name=labelled><option label={long}></select>\
+                 <input name=hidden type=hidden value={long}>\
+                 <input name=typed value={long}>\
+                 <button>Go</button>"
+            );
+        let (document, navigation) = submitted(&source, "http://example.test/form");
+        assert!(refused(&document.diagnostics), "the budget was spent");
+        let parsed = parse_html(&source).unwrap();
+        let render = BrowserRenderTree::from_document(&parsed);
+        assert!(refused(&render.diagnostics), "for the control model too");
+        let names = ["area", "text", "marked", "labelled", "hidden", "typed"];
+        let expected: Vec<FormEntry> = names
+            .iter()
+            .map(|name| FormEntry {
+                name: name.to_string(),
+                value: long.clone(),
+            })
+            .collect();
+        assert_eq!(navigation.entries, expected);
+    }
+
+    #[test]
+    fn a_form_with_a_value_that_cannot_be_read_whole_is_not_submitted() {
+        // One option's text holds another's, at every level, so the outer
+        // ones cannot all be given whole.
+        let source = "<form action=/save>".to_string()
+            + &"<select name=s><option><object>".repeat(100)
+            + "<select name=s><option>"
+            + &"w".repeat(100_000)
+            + &"</select></object></select>".repeat(100)
+            + "<button>Go</button>";
+        let url = "http://example.test/form";
+        let (model, document) = model_and_document(&source, url);
+        assert!(model.values_unavailable());
+        let button = model
+            .bindings()
+            .iter()
+            .find(|binding| binding.control_type == "submit")
+            .expect("the form has a button")
+            .key
+            .clone();
+        assert_eq!(
+            plan_activation(&document, &model, &button, url),
+            Err(FormPlanningError::ValueUnavailable)
+        );
+    }
+
+    #[test]
+    fn a_base_left_unused_by_the_projection_still_says_where_a_form_goes() {
+        let base = format!("http://other.test/{}/", "b".repeat(10_000));
+        let source = format!("<base href={base} target=_blank>")
+            + &"<a href=x>a</a>".repeat(400)
+            + "<form action=save method=post><input name=q value=1><button>Go</button>";
+        let (document, navigation) = submitted(&source, "http://example.test/form");
+        assert!(document.forms[0].resolved_action.is_none(), "refused");
+        assert_eq!(navigation.url, format!("{base}save"));
+        assert_eq!(navigation.target.as_deref(), Some("_blank"));
     }
 }
