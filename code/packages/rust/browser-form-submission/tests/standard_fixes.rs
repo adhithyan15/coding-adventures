@@ -78,3 +78,46 @@ fn line_breaks_are_crlf_in_every_name_and_value() {
         "{multipart:?}"
     );
 }
+
+/// `readonly` does not apply to checkboxes, so a required, unchecked one is
+/// still validated; on a text field it does apply and bars the field.
+#[test]
+fn readonly_bars_only_the_controls_it_applies_to() {
+    let Ok(FormActivation::Invalid(diagnostics)) = activate(
+        "<form><input required readonly><input type=checkbox required readonly>\
+         <button id=go>go</button></form>",
+        "go",
+    ) else {
+        panic!("the checkbox is missing");
+    };
+    assert_eq!(
+        diagnostics,
+        vec![FormDiagnostic {
+            code: "value-missing",
+            key: Some("control:1".into()),
+            message: "required control has no value".into(),
+        }]
+    );
+}
+
+/// A checked but disabled radio still satisfies its group's `required`; a
+/// nameless radio is judged only by its own checkedness.
+#[test]
+fn radio_group_requiredness_counts_disabled_and_ignores_nameless_peers() {
+    let satisfied = activate(
+        "<form><input type=radio name=r required><input type=radio name=r checked disabled>\
+         <button id=go>go</button></form>",
+        "go",
+    );
+    assert_eq!(navigation(satisfied).entries, entries(&[]));
+
+    let Ok(FormActivation::Invalid(diagnostics)) = activate(
+        "<form><input type=radio required><input type=radio checked>\
+         <button id=go>go</button></form>",
+        "go",
+    ) else {
+        panic!("the first nameless radio is on its own");
+    };
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].key.as_deref(), Some("control:0"));
+}

@@ -804,7 +804,10 @@ fn validate_controls(
     for (control, binding) in model.controls().iter().zip(model.bindings()) {
         if !associated_with(binding, form_id, form_index)
             || control.disabled
-            || control.readonly
+            // `readonly` bars a control from validation only where the
+            // attribute applies: not on checkboxes, radios, selects or files.
+            || (control.readonly
+                && (control.kind.accepts_text() || control.kind.is_temporal()))
             || matches!(control.kind, ControlKind::Button)
         {
             continue;
@@ -812,15 +815,22 @@ fn validate_controls(
         if control.required {
             let missing = match control.kind {
                 ControlKind::Checkbox => !control.checked,
-                ControlKind::Radio => !model.controls().iter().zip(model.bindings()).any(
-                    |(candidate, candidate_binding)| {
-                        associated_with(candidate_binding, form_id, form_index)
-                            && candidate.kind == ControlKind::Radio
-                            && candidate.name == control.name
-                            && candidate.checked
-                            && !candidate.disabled
-                    },
-                ),
+                // A radio group needs a non-empty name; a nameless radio is
+                // alone. A checked member satisfies the group even when it is
+                // disabled.
+                ControlKind::Radio => {
+                    let grouped = control.name.as_deref().is_some_and(|name| !name.is_empty());
+                    !control.checked
+                        && !(grouped
+                            && model.controls().iter().zip(model.bindings()).any(
+                                |(candidate, candidate_binding)| {
+                                    associated_with(candidate_binding, form_id, form_index)
+                                        && candidate.kind == ControlKind::Radio
+                                        && candidate.name == control.name
+                                        && candidate.checked
+                                },
+                            ))
+                }
                 ControlKind::Select => model
                     .selected_values(&binding.key)
                     .is_none_or(|values| values.is_empty()),

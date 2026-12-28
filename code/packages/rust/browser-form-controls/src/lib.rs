@@ -2679,10 +2679,11 @@ impl BrowserControlModel {
                     Some(owner) => binding.form_owner.as_deref() == Some(owner),
                     None => binding.form_owner.is_none() && binding.form_index == form_index,
                 };
-                (same_form
-                    && control.kind == ControlKind::Radio
-                    && control.name == name
-                    && !control.disabled)
+                // Radios without a name belong to no group but their own.
+                let grouped = candidate == index
+                    || (control.name == name
+                        && name.as_deref().is_some_and(|name| !name.is_empty()));
+                (same_form && control.kind == ControlKind::Radio && grouped && !control.disabled)
                     .then_some(candidate)
             })
             .collect::<Vec<_>>();
@@ -2897,7 +2898,12 @@ impl BrowserControlModel {
                         Some(owner) => binding.form_owner.as_deref() == Some(owner),
                         None => binding.form_owner.is_none() && binding.form_index == form_index,
                     };
-                    if same_form && control.kind == ControlKind::Radio && control.name == name {
+                    // Radios without a name belong to no group.
+                    if same_form
+                        && control.kind == ControlKind::Radio
+                        && control.name == name
+                        && name.as_deref().is_some_and(|name| !name.is_empty())
+                    {
                         control.checked = false;
                         self.dirty_checkedness[candidate] = true;
                     }
