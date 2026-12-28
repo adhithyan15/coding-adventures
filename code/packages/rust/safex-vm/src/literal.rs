@@ -21,17 +21,17 @@ pub(crate) enum Rule {
     MissingLiveCheck,
 }
 
-pub(crate) fn run(
+pub(crate) fn run<const REPORT: bool>(
     plan: &BulkPlan,
     program: &Program,
     text: &str,
     limits: &Limits,
     meters: &mut Meters,
 ) -> Result<Option<Found>, MatchError> {
-    run_rule(plan, program, text, limits, meters, Rule::Sound)
+    run_rule::<REPORT>(plan, program, text, limits, meters, Rule::Sound)
 }
 
-fn run_rule(
+fn run_rule<const REPORT: bool>(
     plan: &BulkPlan,
     program: &Program,
     text: &str,
@@ -39,7 +39,9 @@ fn run_rule(
     meters: &mut Meters,
     _rule: Rule,
 ) -> Result<Option<Found>, MatchError> {
-    meters.execution.enter(ExecutionBackend::Bulk);
+    if REPORT {
+        meters.execution.enter(ExecutionBackend::Bulk);
+    }
     let needed = workspace_bytes(program)
         .filter(|&n| n <= limits.max_vm_workspace_bytes)
         .ok_or(MatchError::LimitExceeded {
@@ -78,7 +80,9 @@ fn run_rule(
             meters.decode()?;
             meters.charge(1)?;
         }
-        meters.execution.scalar_test();
+        if REPORT {
+            meters.execution.scalar_test();
+        }
         if c != char::from(expected) {
             return Ok(None);
         }
@@ -346,7 +350,7 @@ mod tests {
         )
         .unwrap();
         let mut meters = Meters::new(&limits, false);
-        let result = run_rule(&plan, reference.program(), text, &limits, &mut meters, rule)
+        let result = run_rule::<true>(&plan, reference.program(), text, &limits, &mut meters, rule)
             .map(|found| found.map(|one| one.start..one.end));
         (result, meters.usage)
     }
