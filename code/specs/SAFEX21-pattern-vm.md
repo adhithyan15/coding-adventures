@@ -608,8 +608,12 @@ The helper is iterative, uses checked indices and has an original-node-count
 walk cap. No new recognition map or persistent cache is retained.
 
 The additional logical compile price is explicit and conservative. Let `B` be
-the complete original compile total (lowering work `W`, direct-literal trie
-construction `Told` and scan construction). If no Choice has an immediate
+the original IR validator's compile-work subtotal (lowering work `W`,
+direct-literal trie construction `Told` and scan construction). This subtotal
+does not promise that every later program-validation, ambiguity or workspace
+admission stage fits at exactly `B`; all those independent checks remain. Exact
+constructor minima are claimed only where constructor boundary tests cover
+them. If no Choice has an immediate
 singleton-Seq arm, keep direct recognition and its original price exactly.
 Otherwise, with `N` original nodes, reserve `A = 4*N` units before two
 allocation-free administrative passes over the arena and its tree edges.

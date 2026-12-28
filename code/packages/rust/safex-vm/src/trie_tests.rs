@@ -761,6 +761,16 @@ fn singleton_probe_prices_stop_at_opaque_terminals() {
                 crate::trie::LiteralView::Direct,
             )
             .unwrap();
+            assert_eq!(
+                crate::validate::validate_with_view(
+                    &pattern,
+                    &limits(base_work + 2 * depth - 1),
+                    crate::trie::LiteralView::Direct,
+                )
+                .unwrap_err()
+                .id,
+                DiagnosticId::CompileLimit
+            );
             let shared = CheckedPattern::compile(&pattern, limits(price)).unwrap();
             let error = CheckedPattern::compile(&pattern, limits(price - 1)).unwrap_err();
             assert_eq!(error.id, DiagnosticId::CompileLimit);
