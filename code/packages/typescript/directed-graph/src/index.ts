@@ -35,6 +35,8 @@ export {
   type GraphPropertyBag,
   type GraphPropertyValue,
   type WeightedEdge,
+  type CondensationEdge,
+  type CondensationGraph,
 } from "./graph.js";
 export { LabeledDirectedGraph } from "./labeled-graph.js";
 export {
