@@ -218,6 +218,67 @@ finite values, fixed steps, ordered features, frozen scales, and the aggregate
 specimen. Exporting twice from the same immutable run and identities yields
 the same canonical bytes and digest.
 
+## Pure specimen export v1
+
+The pure export API is `export_artifact(state: ArtifactExportState) ->
+ArtifactExportResult`. The frozen `ArtifactExportState` contains these exact
+inputs: `attempts`, `validation_scores`, `arm_scalers`, `baseline_lock`,
+`development_example`, and `metadata`. `attempts` is an immutable tuple of
+the existing `UciCandidateAttempt` records, restricted to all three arms
+(`real`, `synthetic`, `mixed`) crossed with all fixed seeds `(7, 17, 27)` for
+candidate `tanh4`; a missing or duplicate arm/seed entry is invalid.
+`validation_scores` is an immutable tuple of existing `UciScoreRecord` values
+for the `validation` split and `tanh4` family only. Each score is tied to one
+arm and seed and has the existing 153-row `ScoreSummary`. Scores for a failed
+attempt are invalid, and every successful attempt has exactly one score.
+`arm_scalers` is the immutable ordered three-tuple of `(arm, FeatureScaler)`
+for those same arms. These are frozen training scalers from the run; export
+does not fit or modify them.
+
+`baseline_lock` is a frozen validation-only `{family, mae_c}` record for the
+strongest simple baseline, with family `carry-forward`, `neighbor-change`, or
+`linear` and a nonnegative finite validation MAE. It is passed separately so
+export does not inspect a comparison report or any test-role field.
+`development_example` is a frozen label-free record `{series_id,
+gap_start_step, anchor, features}`. `anchor` is one existing immutable
+`SensorRow`; `features` is an immutable three-tuple of existing
+`ModelFeatures`. It has no target or label-availability fields and is supplied
+independently of the comparison run's example trace. The envelope adapter
+serializes just the observed anchor channels, neighbors, preceding T4, and
+elapsed steps already described in the schema.
+
+`metadata` is a frozen record containing caller-supplied `source_sha256`,
+`wheel_sha256`, and one immutable dataset provenance record with exactly the
+dataset fields named in the envelope schema. The pure exporter validates the
+hash syntax and the pinned v1 attribution values through
+`read_validated_artifact`; it does not load or attest the source archive or
+installed wheel. These explicit values are provenance inputs, not proof of
+authorization or weight redistribution rights.
+
+An arm is eligible only when all three of its fixed `tanh4` seed attempts
+have status `success` and matching validation scores. Pooled arm MAE is the
+`math.fsum` of those three validation MAEs divided by three. Select the
+minimum using the existing UCI selection key `(pooled MAE, parameter count,
+family ASCII, arm ASCII)` with family `tanh4` and parameter count `41`, which
+preserves the runner's validation tie order. If no arm qualifies, return
+`ArtifactExportResult(status="benchmark-only", artifact=None)`; this path
+does not create a partial envelope. Otherwise export the selected arm's seed
+7 checkpoint triplet and its seed-7 validation MAE, selected arm's pooled
+family MAE, and separately supplied strongest simple baseline validation MAE.
+The seed-7 checkpoint slots must be existing `CheckpointSlot` instances at
+steps `0`, `128`, and `256`, with `parity="pass"`, matching canonical byte
+counts, and digests verified against their exact `document_json`. Preserve
+those exact standalone checkpoint bytes and digests in the envelope.
+
+Success returns `ArtifactExportResult(status="exported", artifact=...)`,
+including the selected arm and the distinct specimen and family validation
+MAEs. Export has no file, clock, network, or environment access; it performs
+no training, refitting, projection, model execution, or scoring. It builds the
+canonical envelope from these explicit inputs and calls
+`read_validated_artifact` on the bytes before returning. The operation is
+therefore a pure serialization and validation boundary, not a public source,
+wheel, selection-lock, or replay authorization gate.
+
 ## Read and replay contract
 
 Readback accepts bounded bytes and an independently supplied expected digest.
