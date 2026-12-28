@@ -2,8 +2,13 @@
 
 ## 0. Scope and status
 
-Specification and interface/test plan only. Implementation, generated grammar,
-new reference captures, coverage and performance qualification are pending.
+Uncompiled source checkpoint. Canonical grammar source, opt-in implementation
+and authored tests now exist. A finite official reference collection contains
+48 sources, 84 child invocations, 282 text observations and 846 scope cells;
+its independent data audit passed. These observations are not new SafeX
+frontend results. Native compilation, expected-red/functional test execution,
+grammar projection parity, coverage and performance qualification are pending.
+No execution/parity readiness or release claim is established.
 This is a NEW opt-in extension of [SAFEX27](SAFEX27-pomsky-frontend.md), pinned to
 Pomsky v0.12.0 commit `7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3`.
 Existing entry points, profile IDs, defaults, accepted inputs and refusals stay

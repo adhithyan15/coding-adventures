@@ -204,3 +204,52 @@ Exact source, reference, resource-control and source-line bindings are in
 [FIXED-WIDTH-CHOICE-QUALIFICATION.md](FIXED-WIDTH-CHOICE-QUALIFICATION.md).
 The [merged-parent qualification](P0D-RESTACK-QUALIFICATION.md) records fresh
 affected-package checks with the source, fixtures and historical coverage preserved.
+
+## Positive exact-count ASCII literals — source checkpoint
+
+The new, separate `pomsky-v0.12.0-exact-ascii` profile has source for
+`parse_exact_literal`, `translate_exact_literal` and `compile_exact_literal`,
+with `ExactLiteralOptions` and independent `ExactLiteralLimits`. This checkpoint
+has not been compiled or tested as a SafeX frontend. It is not execution,
+compatibility, coverage or release qualification. Existing qualified profiles,
+entry points, defaults and refusals above remain unchanged.
+
+The entire source is one nonempty quoted printable-ASCII literal followed by
+one canonical decimal count `{N}`, with N from 1 through 256. For example,
+`'ab'{2}` describes repetition of the whole body, `abab`. Single quotes are
+raw: backslashes stay literal. Double quotes are cooked and permit only escaped
+double quote and escaped backslash. SPACE, TAB, CR and LF may occur between
+or around tokens; comments and other trivia are refused. Decoded control or
+non-ASCII data, zero/leading-zero counts, ranges, stacked repetition, groups,
+choices, classes and captures are outside this initial profile.
+
+Source, lexical pieces/descriptors, pre-CST work, parser depth, CST visits,
+decoding work, semantic nodes/storage, count/product, lowering work and IR
+nodes/storage have separate admission checks. Decoding charges source-byte
+reads and decoded-byte copies in one pass; it does not reserve raw width while
+claiming decoded-width storage. Lowering admits all remaining candidate work
+and logical storage before IR reservations. Logical bytes are not allocator
+capacity or RSS guarantees. Syntax and translation remain inert data;
+`compile_exact_literal` always enters the normal `CheckedPattern` constructor
+with the complete Literal-plus-Repeat IR and caller VM limits. No fragment
+certificate bypasses whole-candidate checks. Scope is explicit, defaulting to
+WholeText, and preserves the existing AtStart/Search meanings.
+
+The checked core retains its capture, repetition-placement and joined-snippet
+safety checks. This profile adds no capture syntax, snippet-text adapter,
+loader, external fallback, target hint, SIMD or new executor selection. Broader
+operations reached through the immutable checked-pattern getter retain their
+core contract; no additional dialect parity is claimed.
+
+New retained official observations cover 48 sources, 84 child invocations,
+282 text observations and 846 scope cells. The public-safe fixture contains
+source and semantic observations only. Its independent data audit checked
+whole-body repetition, scopes and UTF-8 byte endpoints. Of those sources, 36
+are eligible here and 12 are deliberately excluded; the official compiler
+accepted 43 and refused five. Upstream acceptance does not widen this profile.
+These are official compiler/Rust-regex observations, **not results of the new
+SafeX frontend**. Its authored tests, expected-red controls, grammar projection
+parity, native compilation and coverage have not run. See
+[SAFEX36](../../../specs/SAFEX36-pomsky-positive-exact-count.md) for the precise
+source contract and pending qualification obligations. No performance result
+is claimed.
