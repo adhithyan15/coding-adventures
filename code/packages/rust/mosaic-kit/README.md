@@ -22,7 +22,9 @@ capabilities.
 
 | Item | What it is |
 |---|---|
-| `Kit` | one method per kernel primitive: `button`, `text`, `heading` |
+| `Kit` | one method per kernel primitive: `button`, `text`, `heading`, `column`, `row`, `group` |
+| `Column`, `Row`, `Group` | containers; a group may be named |
+| `Children`, `Nested`, `ContainerError` | children in reading order, within the bounds |
 | `Text`, `Heading` | the drawn text, which is the accessible name; a heading adds a level, 1 to 3 |
 | `authored_shown!`, `shown_from_host` | static content, and bound content from run-time text |
 | `Button` | a `Name` (required by type), `disabled`, `on_click` |
@@ -54,6 +56,28 @@ differ. `shown_from_host` cleans exactly as `name_from_host` does, through
 caps the result at 4,096 characters. Empty content is
 refused, so a host with nothing to show builds no node. It allocates nothing
 for input over 64 KiB.
+
+### Containers (UI97 brick 5)
+
+Contract:
+[`mosaic-kernel-containers.warrant`](../../../specs/contracts/mosaic-kernel-containers/README.md).
+The order given is the reading order, and a kit must keep it. `Children::new`
+is the only way to make the list, so the bounds hold by construction: at most
+1,024 children, 63 levels (a leaf is one) and 9,999 nodes. Those are one inside
+the semantic tree's default caps, which leaves room for a host's root. A column
+and a row take no name.
+
+```rust
+use mosaic_kit::{authored_name, authored_shown, Children, Group, Kit, Text};
+
+fn render<K: Kit>(kit: &K) -> Result<K::Node, mosaic_kit::ContainerError> {
+    let street = kit.text(Text { content: authored_shown!("Street") });
+    Ok(kit.group(Group {
+        name: Some(authored_name!("Delivery address")),
+        children: Children::new([street])?,
+    }))
+}
+```
 
 ### Host text
 

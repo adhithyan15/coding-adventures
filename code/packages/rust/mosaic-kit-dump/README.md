@@ -61,6 +61,14 @@ runs it when those files change.
 | 4,096 characters | at the cap |
 | Hostile | right-to-left letters, a bidirectional override, a newline and markup |
 
+**Column**, **Row** and **Group**
+
+| Story | What it holds |
+|---|---|
+| Column: text, children, empty, deep, wide | a column of text; one child and 100; an empty column and its finding; 63 levels and 64; 1,025 children |
+| Row: mixed, empty | text and a button; an empty row |
+| Group: named, unnamed, nested, empty, hostile name | authored and typed names; structure only; a group in a group; a name with nothing in it; markup, an override and invisible text |
+
 Run-time names and content go through `name_from_host` and `shown_from_host`, so each case shows what a kit does
 today: the text is cleaned, or refused with its reason.
 

@@ -45,6 +45,9 @@ Kernel / Text has five stories (plain, empty, 4,096 characters, right to left,
 hostile marks) and Kernel / Heading five (levels 1 to 3, outline, empty, 4,096
 characters, hostile). A heading's outline line shows its level.
 
+Kernel / Column, Row and Group show reading order, a named group's start and
+end, the empty-container finding and the depth and child bounds.
+
 Kernel / Button has four stories: enabled, disabled, long name and hostile
 name. No platform draws anything here.
 

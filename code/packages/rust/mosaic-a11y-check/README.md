@@ -40,7 +40,15 @@ It also reports, for text and headings (UI97 brick 4): a text with nothing to
 show (its label is gone), a heading with no text, a heading with no level, and
 a skipped level (a heading two or more levels below the one before it). Only
 presented headings count, and the first may be at any level, since a component
-is often part of a larger page. An empty result means version 0 found nothing, not that
+is often part of a larger page.
+
+For containers (UI97 brick 5) it reports an empty group, column or row, a named
+group whose name is gone, and an element nested past the default depth cap of
+64. A kit and the tree already refuse such depth; the finding is for a host that
+raised the tree's limit. The reader says a named group's start and end (`Name,
+group` and `Name, end of group`) and is silent for layout.
+
+An empty result means version 0 found nothing, not that
 the screen is accessible.
 
 **Why `check` takes the focus order.** The checker derives the expected order

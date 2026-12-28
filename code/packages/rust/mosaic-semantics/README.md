@@ -120,6 +120,15 @@ characters. A button cannot take it, so a button's name stays at 1,024 bytes.
 A heading is at `HeadingLevel` 1, 2 or 3; `HeadingLevel::new` returns a typed
 error for any other number. Neither element has a state or an action.
 
+## Containers
+
+`Column`, `Row` and `Group` are on the roster (UI97 brick 5). All three are
+`Role::Group` in the tree. A column and a row are layout only and are unnamed
+structure (`Node::container(ContainerRole::Group)`); `Role::Row` is a table's
+row and is not used for them. A named group is `Node::group(name)`. None has a
+state or an action. Children are kept in insertion order, which is the reading
+order, and depth and node count are bounded by `Limits`.
+
 ## Weakness matrix (UI96 F13)
 
 Each negative control was run: the check was removed and the named test failed.
@@ -176,7 +185,7 @@ The kit (`mosaic-kit`), checker and reader transcript (`mosaic-a11y-check`)
 are built on this crate (brick 7), and the agent surface with grants,
 budgets and audit (`mosaic-agent`, brick 8). Not here: language mirrors (brick 9), platform
 mappings, and the publish gate (brick 28). The roster holds `HostButton`,
-`Text` and `Heading`.
+`Text`, `Heading`, `Column`, `Row` and `Group`.
 
 ## Development
 

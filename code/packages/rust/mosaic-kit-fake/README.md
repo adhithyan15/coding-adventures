@@ -61,16 +61,24 @@ assert_eq!(ui.press(button)?, Press::Dispatched);
 
 ## Text and headings
 
-`text` and `heading` are recorded, mounted and read like buttons. `items()`
-lists everything mounted, `drawn_text(id)` says what an element draws (kept
+`text` and `heading` are recorded, mounted and read like buttons. `drawn_text(id)` says what an element draws (kept
 apart from the name in the tree, so a test can compare them) and
 `set_content(id, content)` renders new bound text; the element is replaced, so
 it returns a new id. Neither is a tab stop, and a press is `NotPressable`.
 
+## Containers
+
+`column`, `row` and `group` are recorded and mounted with their children in the
+order given. A column, a row and an unnamed group are unnamed `group` nodes.
+`items()` lists the top-level nodes; `tree().children(id)` lists what is inside
+one. `buttons()` is in reading order. A container cannot be pressed, focused or
+disabled; hiding or removing one takes its contents with it.
+
 ## Vectors
 
-Both drivers run `HostButton`, `Text` (`{content}`) and `Heading`
-(`{content, level}`) fixtures. A vector string is at most 1,024 bytes, so longer
+Both drivers run `HostButton`, `Text` (`{content}`), `Heading`
+(`{content, level}`), `Column` and `Row` (`{children}`) and `Group`
+(`{name?, children}`, each child `{component, props}`) fixtures. A vector string is at most 1,024 bytes, so longer
 content is tested directly, not by vector. Text and headings offer nothing: the
 input driver refuses a press or a focus on one, and the agent surface answers
 `out-of-grant`.
@@ -138,14 +146,15 @@ runner catches panics.
 ## Limits
 
 - `set_disabled` takes buttons only (`NotPressable` otherwise). `disabled` is
-  not inherited yet; containers must pass it down when they become primitives.
+  not inherited, and no container has a `disabled` prop.
 - `InputDriver` builds every tree with tree tag 1, so ids from two of its
   vectors are not told apart by their tag. Do not mix them. `AgentDriver`
   numbers its trees and grants.
 
 ## Not here yet
 
-Primitives other than `HostButton`, `Text` and `Heading`, layout, input and live-region primitives,
+Primitives other than `HostButton`, `Text`, `Heading`, `Column`, `Row` and
+`Group`, input and live-region primitives,
 `labelled-by` through the kit, `back`, lifecycle and clock steps, per-profile
 behaviour, and IME or pointer geometry.
 
