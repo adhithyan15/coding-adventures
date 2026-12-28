@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "id": "starlark/program-newline-injection",
+  "domain": "starlark",
+  "summary": "A program name carrying a second cmd.exe line is a fatal command error and renders nothing.",
+  "platforms": [
+    "darwin",
+    "linux",
+    "windows"
+  ],
+  "capabilities": [
+    "starlark"
+  ],
+  "workspace": {
+    "files": [
+      {
+        "path": "code/packages/python/demo/BUILD",
+        "content_utf8": "_targets = [{\n    \"rule\": \"ts_library\",\n    \"name\": \"demo\",\n    \"srcs\": [],\n    \"deps\": [],\n    \"commands\": [{\"type\": \"cmd\", \"program\": \"npm\\n& calc\", \"args\": [\"ci\"]}],\n}]\n"
+      }
+    ]
+  },
+  "input": {
+    "operation": "starlark",
+    "options": {
+      "entrypoint": "code/packages/python/demo/BUILD",
+      "context": {
+        "version": 1,
+        "os": "linux",
+        "arch": "amd64",
+        "cpu_count": 4,
+        "ci": true
+      },
+      "legacy_fallback": "error",
+      "evaluation_limits": {
+        "step_count": 100000,
+        "recursion_depth": 64,
+        "load_depth": 32,
+        "module_count": 128,
+        "value_items": 100000,
+        "output_bytes": 65536
+      }
+    }
+  },
+  "expected": {
+    "schema_version": 1,
+    "case_id": "starlark/program-newline-injection",
+    "domain": "starlark",
+    "outcome": "error",
+    "result": {},
+    "diagnostics": [
+      {
+        "code": "STARLARK_COMMAND_INVALID",
+        "severity": "error",
+        "path": "code/packages/python/demo/BUILD"
+      }
+    ]
+  },
+  "limits": {
+    "wall_time_ms": 1000,
+    "output_bytes": 1048576,
+    "workspace_bytes": 1048576,
+    "process_count": 1,
+    "memory_mib": 128,
+    "cpu_time_ms": 1000
+  }
+}

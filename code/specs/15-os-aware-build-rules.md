@@ -16,6 +16,14 @@ the work in slices:
 | 3 | Go wiring: inject `_ctx`, render `commands` through `cmdrender`, make the errors below fatal | remaining |
 | 4 | Ports: Python, then TypeScript, Rust, Elixir, Perl and Swift; check Ruby and C# for parity | remaining |
 
+Slice 3 must also handle these:
+
+- A rendered POSIX line starts with `'`. Code that rewrites BUILD lines or
+  inspects them by their first word, including the executor's script scanning in
+  `script_locks.go`, must recognise the quoted form.
+- `cmd.exe` searches the current directory before `PATH`, so a bare `program`
+  can be satisfied by a file in the package directory.
+
 Conformance is defined by
 [`build-tool-conformance.md`](build-tool-conformance.md).
 
@@ -199,9 +207,16 @@ For each target in `_targets`:
 | any other entry is not a valid command | fatal build error |
 
 A **valid command** is a dict with exactly the keys `type`, `program` and
-`args`, where `type` is the string `"cmd"`, `program` is a string matching
-`^[A-Za-z0-9._+-]+$`, and `args` is a list whose every item is a string.
-Nothing is converted: an integer argument is an error, not its decimal text.
+`args`, where `type` is the string `"cmd"`, `program` is a string whose
+**entire** text matches `[A-Za-z0-9._+-]+`, and `args` is a list whose every
+item is a string. Nothing is converted: an integer argument is an error, not
+its decimal text.
+
+Test `program` with a full match (`fullmatch`, or anchors `\A` and `\z`), never
+with `^...$`. In Python and Perl `$` also matches before a final newline, and in
+Ruby `^` and `$` are line anchors, so `"npm\n"` or `"npm\n& calc"` would pass.
+The `cmd.exe` renderer emits `program` bare, so that would run a second command.
+An invalid command is reported as `STARLARK_COMMAND_INVALID`.
 
 A parse, load or evaluation error is also fatal. After a file has been
 identified as Starlark, a build tool MUST NOT run its raw lines as shell, skip
@@ -226,7 +241,8 @@ program receives exactly the strings in `args`, and the shell performs no
 command substitution (`$(...)`, backticks), variable expansion, globbing, word
 splitting, or command separation or redirection (`;`, `&`, `|`, `<`, `>`,
 newline). The renderer is chosen by the target shell. It takes the operating
-system as an explicit parameter; it does not read it from the host.
+system as an explicit parameter; it does not read it from the host. A renderer
+MUST reject a shell it does not know or support; it never picks a default.
 
 For both shells the renderer first applies the validity rules above, and it
 rejects any argument that contains a NUL byte or is not valid UTF-8. Every
@@ -280,10 +296,12 @@ change.
 #### What quoting does not cover
 
 Quoting protects the shell that launches `program`. It cannot control how the
-program reads its own arguments: `sh -c`, `eval`, `cmd /C`, an option parser, a
-Windows batch file that re-expands `%~1`, or a Windows program whose ANSI code
-page maps a look-alike character to `"`. Choosing such a program is a decision
-of the rule author, and values from outside the rule must not be passed to it
+program reads its own arguments: `sh -c`, `eval`, `cmd /C`, an option parser, or
+a Windows program whose ANSI code page maps a look-alike character to `"`.
+Windows batch files (the "BatBadBut" class) are outside the guarantee when they
+re-read their arguments as command text, for example by re-expanding `%~1` or by
+re-wrapping them with `set "X=%*"`. Choosing such a program is a decision of the
+rule author, and values from outside the rule must not be passed to it
 as code.
 
 The conformance field `rendered_commands` is a separate, process-free

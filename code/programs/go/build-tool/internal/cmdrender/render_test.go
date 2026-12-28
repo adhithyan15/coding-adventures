@@ -134,6 +134,21 @@ func TestRenderCommands(t *testing.T) {
 	}
 }
 
+// TestProgramNameMatchesInFull rejects names that a `^...$` test would let
+// through in Python, Perl or Ruby.  cmd.exe gets the program bare, so the
+// second one would run a second command.
+func TestProgramNameMatchesInFull(t *testing.T) {
+	for _, program := range []string{"npm\n", "npm\n& calc"} {
+		for _, shell := range []Shell{POSIX, CmdExe} {
+			got, err := RenderCommand(command(program, "ci"), shell)
+			var failure *Error
+			if got != "" || !errors.As(err, &failure) || failure.Problem != ProblemProgramName {
+				t.Errorf("%q (shell %d): got %q, %v; want ProblemProgramName", program, shell, got, err)
+			}
+		}
+	}
+}
+
 // TestErrorValues pins what callers may branch on, and that every Problem has
 // a sentence.
 func TestErrorValues(t *testing.T) {

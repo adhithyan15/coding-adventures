@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "starlark/ts-binary-commands",
   "domain": "starlark",
-  "summary": "ts_binary installs from the lockfile and runs the local Vitest offline, without npm install or npx.",
+  "summary": "ts_binary installs from the lockfile and runs Vitest offline, without npm install or npx.",
   "platforms": [
     "darwin",
     "linux",

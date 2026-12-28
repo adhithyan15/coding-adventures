@@ -36,8 +36,11 @@ def ts_binary(name, srcs = [], deps = [], entry_point = "src/index.ts"):
     #     npm ci --quiet                                  — install exactly
     #                                                       what the lockfile says
     #     npm exec --offline -- vitest run --coverage     — run the tests with
-    #                                                       the locally installed
-    #                                                       Vitest only
+    #                                                       Vitest, downloading
+    #                                                       nothing
+    #
+    # `--offline` guarantees only that nothing is downloaded. If the lockfile
+    # does not install Vitest, npm may still run a copy from its local cache.
     #
     # `npm install` and `npx` are avoided on purpose: the first may rewrite the
     # lockfile, and the second may download a package that is not installed.
@@ -77,7 +80,7 @@ def ts_binary(name, srcs = [], deps = [], entry_point = "src/index.ts"):
     return {
         # "ts_binary" names the rule. "commands" is what runs:
         #   - npm ci for reproducible dependency installation
-        #   - tests through the lockfile-local Vitest, offline
+        #   - tests with Vitest, no download (npm may resolve it from its cache)
         "rule": "ts_binary",
         "name": name,
         "srcs": srcs,
