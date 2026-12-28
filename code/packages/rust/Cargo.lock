@@ -10823,6 +10823,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic-app-core"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_bounded_json",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "mosaic-app-runtime"
 version = "0.1.0"
 dependencies = [

@@ -722,6 +722,7 @@ members = [
     "mosaic-app-capi",
     "mosaic-app-bindings",
     "mosaic-app-conformance",
+    "mosaic-app-core",
     "mosaic-app-runtime",
     "mosaic-app-wasm",
     "mosaic-analyzer",

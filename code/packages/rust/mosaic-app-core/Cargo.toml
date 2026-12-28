@@ -1,0 +1,15 @@
+[package]
+name = "mosaic-app-core"
+version = "0.1.0"
+edition = "2021"
+description = "Serde-free seam for Mosaic app cores: events in and slots out as bounded JSON values."
+license = "MIT"
+
+# No crates.io dependency, and no Serde anywhere below. `tests/no_serde.rs`
+# reads this file and every path dependency's manifest and fails if either
+# stops being true.
+[dependencies]
+coding_adventures_bounded_json = { path = "../bounded-json" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
