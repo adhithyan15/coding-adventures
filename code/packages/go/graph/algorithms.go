@@ -613,8 +613,8 @@ func MinimumSpanningForest(g *Graph) (MinimumSpanningForestResult, error) {
 		return MinimumSpanningForestResult{}, err
 	}
 	edges := g.Edges()
-	// Graph.Edges preserves representation-specific endpoint orientation. Canonicalize
-	// here so equal-weight choices stay identical across adjacency list and matrix.
+	// Graph.Edges already returns canonical endpoints. Keep this defensive
+	// normalization so equal-weight choices stay identical across representations.
 	for i := range edges {
 		if edges[i].Right < edges[i].Left {
 			edges[i].Left, edges[i].Right = edges[i].Right, edges[i].Left
