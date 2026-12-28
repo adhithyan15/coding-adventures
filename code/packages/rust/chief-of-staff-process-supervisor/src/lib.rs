@@ -21,12 +21,30 @@
 //!           Exited ◀── host exited, or deadline passed ─ Stopping
 //! ```
 //!
-//! Nor does `start` do a broker's disk work (issue 22659): checking the secret
-//! directories, opening the key files, hashing the broker binary and running
-//! it all happen on the broker's relay thread. What stays under the lock for a
-//! broker is what reads or changes state the lock protects: resolving the
-//! binding, the one-live-broker-per-agent check, and abandoning the previous
-//! broker's reservations.
+//! Nor does `start` read the agent's package (issue 22681). Verifying it means
+//! reading and hashing every file in it, so the first `start` only hands that
+//! to a preparation thread and returns. The launch itself is made by a later
+//! `start`, which the reconciler calls for as long as the host is still wanted:
+//!
+//! ```text
+//!   start ──▶ preparing ── start again, verdict in ──▶ commit ──▶ Starting
+//!             (no process;      (under the lock: bindings, broker check,
+//!              a thread          spawn)
+//!              verifies)
+//!                 └── stop ──▶ nothing was ever spawned
+//! ```
+//!
+//! `inspect` never commits. It reports a host being prepared as `Starting`
+//! with no process id, so a query, or a tick for a host the operator has since
+//! stopped, cannot launch anything.
+//!
+//! Nor does `start` do a broker's disk work (issues 22659 and 22681): checking
+//! the secret directories, abandoning the previous broker's reservations,
+//! opening the key files, hashing the broker binary and running it all happen
+//! on the broker's relay thread. What stays under the lock is what must agree
+//! with state the lock protects: resolving the binding (so an unwire or rewire
+//! cannot slip between it and the spawn), the one-live-broker check, and the
+//! spawn of the host that those two authorise.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -40,9 +58,9 @@ use chief_of_staff_broker_launcher::{
 use chief_of_staff_channel_crypto::ChannelId;
 use chief_of_staff_channel_endpoints::MessageMetadataSource;
 use chief_of_staff_host_control_protocol::{
-    ChildControl, ChildEvent, CompletionCall, DataPlaneFailure, DataPlaneRequest,
-    DataPlaneResponse, LaunchBindings, ModelToolCall, OrchestratorControl, OrchestratorEvent,
-    PackageTrust, PackageTrustType, ToolCompletionCall,
+    ChannelBindingAccess, ChildControl, ChildEvent, CompletionCall, DataPlaneFailure,
+    DataPlaneRequest, DataPlaneResponse, LaunchBindings, ModelToolCall, OrchestratorControl,
+    OrchestratorEvent, PackageTrust, PackageTrustType, ToolCompletionCall,
 };
 use chief_of_staff_host_data_plane::HostDataPlaneDispatcher;
 use chief_of_staff_host_runtime::{
@@ -121,12 +139,12 @@ pub enum ProcessSupervisorError {
     /// The host was asked to stop and has not exited yet; try again later.
     StillStopping,
     /// The agent's broker could not be launched, or its keys did not match
-    /// its channel definitions (D18S P2.6d). `start` returns it only if the
-    /// pending reservations cannot be abandoned or a bound channel has no
-    /// key declared. A broker that cannot be started (secret directory, key
-    /// file, binary, confinement, spawn), misses its ready deadline, sends a
-    /// wrong `Ready` or exits is reported by the first call that looks at
-    /// the host afterwards.
+    /// its channel definitions (D18S P2.6d). `start` returns it only if a
+    /// bound channel has no key declared. A broker that cannot be started
+    /// (pending reservations, secret directory, key file, binary,
+    /// confinement, spawn), misses its ready deadline, sends a wrong `Ready`
+    /// or exits is reported by the first call that looks at the host
+    /// afterwards.
     BrokerLaunch,
     /// The agent's previous broker has not finished yet; try again later.
     BrokerBusy,
@@ -413,6 +431,88 @@ impl ChannelBrokers {
     }
 }
 
+/// Asked on the preparation thread before it reads an agent package.
+///
+/// It can only delay the verification or refuse it. It never sees or supplies
+/// a byte of the package, so it cannot make one pass: the same rule as the
+/// broker launcher's read gate. Tests use it to hold the verification open.
+/// Without one, verification starts at once.
+pub trait VerificationGate: Send + Sync {
+    /// Return once the package may be read; `false` refuses it.
+    fn admit(&self, registration: &HostRegistration) -> bool;
+}
+
+/// What verifying a package yields, carried from the preparation thread back to
+/// the control-plane lock. Everything here comes from the package and the
+/// (immutable) keyring; nothing from durable state, which is read at commit.
+struct PreparedPackage {
+    runtime: AgentPackageRuntime,
+    directory: PathBuf,
+    trust: PackageTrust,
+}
+
+/// One host between its first `start` and its spawn (issue 22681).
+///
+/// The thread only reads, so there is nothing to undo when its result is not
+/// wanted: the result is dropped. Two flags say what became of the request:
+///
+/// | `wanted` | `stale` | meaning                                        |
+/// |----------|---------|------------------------------------------------|
+/// | yes      | no      | commit the verdict at the next `start`         |
+/// | no       | yes     | stopped: nothing will be launched              |
+/// | yes      | yes     | stopped or changed, then asked again: verify   |
+/// |          |         | afresh once this thread has finished           |
+///
+/// The entry outlives a `stop` until a later `start` replaces it, so one host
+/// never has two preparation threads at once, however often it is stopped and
+/// started while its storage is slow.
+struct PendingLaunch {
+    registration: HostRegistration,
+    thread: JoinHandle<Result<PreparedPackage, ProcessSupervisorError>>,
+    wanted: bool,
+    stale: bool,
+}
+
+/// Verify one package. Runs on the preparation thread, off the control-plane
+/// lock: it reads the files at the registered path and hashes all of them.
+///
+/// Verifying early and spawning later opens no new hole. What runs is decided
+/// by the host, which verifies the package again for itself and must report
+/// the registered digest before it is `Ready`; a package changed after this
+/// check therefore fails that launch.
+fn prepare_package(
+    registration: &HostRegistration,
+    keyring: &PackageKeyring,
+    gate: Option<&dyn VerificationGate>,
+) -> Result<PreparedPackage, ProcessSupervisorError> {
+    if gate.is_some_and(|gate| !gate.admit(registration)) {
+        return Err(ProcessSupervisorError::PackageVerification);
+    }
+    let package_path = Path::new(registration.package_path().as_str());
+    let package = verify_agent_package(package_path, keyring)
+        .map_err(|_| ProcessSupervisorError::PackageVerification)?;
+    if package.digest() != *registration.package_hash() {
+        return Err(ProcessSupervisorError::PackageMismatch);
+    }
+    // D18V V-D2a. The signature proves who sealed these bytes, not that
+    // the signer may claim what they claim. Refuse here, before bindings
+    // are resolved, a broker launched or a host spawned: the host gets
+    // model and channel access from those, whatever tools it is offered.
+    check_package_manifest(&package).map_err(|error| match error {
+        HostRuntimeError::PackageTierExceeded { .. } => ProcessSupervisorError::PackageTierExceeded,
+        _ => ProcessSupervisorError::PackageManifest,
+    })?;
+    let trust = keyring
+        .trusted_key(package.key_id())
+        .ok_or(ProcessSupervisorError::PackageVerification)
+        .and_then(package_trust_record)?;
+    Ok(PreparedPackage {
+        runtime: package.runtime(),
+        directory: package.path().to_path_buf(),
+        trust,
+    })
+}
+
 /// Monotonic clock measured from one process-local `Instant` origin.
 pub struct SystemMonotonicClock {
     origin: Instant,
@@ -647,6 +747,9 @@ struct OwnedBroker {
     /// relay is stopped.
     relay: Arc<Mutex<BrokerRelay>>,
     identity: (PipelineId, Vec<u8>),
+    /// The channels it may write, and so whose reservations it, or the thread
+    /// still launching it, may abandon or commit.
+    write_channels: Vec<[u8; 16]>,
     /// Latched once an end is seen: the relay's report is consumed when it
     /// is read, and the host must still be ended on a later refresh if
     /// ending it failed this time (P2.6d-2b review round 1).
@@ -1603,6 +1706,12 @@ pub struct ProcessHostSupervisor {
     max_in_flight: Duration,
     pumps_running: Arc<AtomicUsize>,
     instances: BTreeMap<String, OwnedInstance>,
+    /// Hosts whose package is being verified (issue 22681).
+    launches: BTreeMap<String, PendingLaunch>,
+    /// Ended brokers whose relay thread had not finished when their host was
+    /// relaunched. Kept so the one-live-broker check still sees them.
+    retired_brokers: Vec<OwnedBroker>,
+    verification_gate: Option<Arc<dyn VerificationGate>>,
 }
 
 impl ProcessHostSupervisor {
@@ -1633,7 +1742,16 @@ impl ProcessHostSupervisor {
             max_in_flight: DEFAULT_MAX_IN_FLIGHT,
             pumps_running: Arc::new(AtomicUsize::new(0)),
             instances: BTreeMap::new(),
+            launches: BTreeMap::new(),
+            retired_brokers: Vec::new(),
+            verification_gate: None,
         }
+    }
+
+    /// Ask `gate` before each package verification. The default asks nobody.
+    pub fn with_verification_gate(mut self, gate: Arc<dyn VerificationGate>) -> Self {
+        self.verification_gate = Some(gate);
+        self
     }
 
     /// Set the per-host request budget (D18S S-K5). Applies to hosts
@@ -1734,6 +1852,15 @@ impl ProcessHostSupervisor {
         self
     }
 
+    /// Whether a host's package is still being verified, so that the next
+    /// `start` is what launches it (issue 22681): for the audit record and for
+    /// tests.
+    pub fn is_preparing(&self, host_name: &HostName) -> bool {
+        self.launches
+            .get(host_name.as_str())
+            .is_some_and(|pending| pending.wanted)
+    }
+
     /// The process id of a host's broker, while it runs: for the audit
     /// record and for tests. `None` for a moment after `start`, until the
     /// broker has been verified and started (issue 22659).
@@ -1755,52 +1882,116 @@ impl ProcessHostSupervisor {
         self
     }
 
-    fn spawn_verified(
+    /// Hand `registration`'s package to a preparation thread and return.
+    fn begin_launch(
         &mut self,
         registration: &HostRegistration,
-    ) -> Result<OwnedInstance, ProcessSupervisorError> {
-        let package_path = Path::new(registration.package_path().as_str());
-        let package = verify_agent_package(package_path, self.keyring.as_ref())
-            .map_err(|_| ProcessSupervisorError::PackageVerification)?;
-        if package.digest() != *registration.package_hash() {
-            return Err(ProcessSupervisorError::PackageMismatch);
+    ) -> Result<(), ProcessSupervisorError> {
+        let keyring = Arc::clone(&self.keyring);
+        let gate = self.verification_gate.clone();
+        let prepare = registration.clone();
+        let thread = thread::Builder::new()
+            .name("host-prepare".into())
+            .spawn(move || prepare_package(&prepare, &keyring, gate.as_deref()))
+            .map_err(|_| ProcessSupervisorError::ProcessIo)?;
+        self.launches.insert(
+            registration.host_name().as_str().to_owned(),
+            PendingLaunch {
+                registration: registration.clone(),
+                thread,
+                wanted: true,
+                stale: false,
+            },
+        );
+        Ok(())
+    }
+
+    /// Ask again for a host that is being prepared. Called by `start`, under
+    /// the control-plane lock, so what is checked here still holds when the
+    /// host is spawned.
+    ///
+    /// Without a finished verdict this only records that the host is still
+    /// wanted. With one, the launch is committed: once, since the entry is
+    /// taken out first.
+    fn advance_launch(
+        &mut self,
+        registration: &HostRegistration,
+    ) -> Result<(), ProcessSupervisorError> {
+        let name = registration.host_name().as_str();
+        let Some(pending) = self.launches.get_mut(name) else {
+            return self.begin_launch(registration);
+        };
+        if pending.wanted && pending.registration.package_hash() != registration.package_hash() {
+            return Err(ProcessSupervisorError::ActivePackageMismatch);
         }
-        // D18V V-D2a. The signature proves who sealed these bytes, not that
-        // the signer may claim what they claim. Refuse here, before bindings
-        // are resolved, a broker launched or a host spawned: the host gets
-        // model and channel access from those, whatever tools it is offered.
-        check_package_manifest(&package).map_err(|error| match error {
-            HostRuntimeError::PackageTierExceeded { .. } => {
-                ProcessSupervisorError::PackageTierExceeded
+        // Revalidation. A verdict is only for the registration it was asked
+        // for: a different one (a reload, a repaired record) is verified
+        // afresh.
+        if pending.registration != *registration {
+            pending.registration = registration.clone();
+            pending.stale = true;
+        }
+        pending.wanted = true;
+        if !pending.thread.is_finished() {
+            return Ok(());
+        }
+        let Some(pending) = self.launches.remove(name) else {
+            return Ok(());
+        };
+        if pending.stale {
+            return self.begin_launch(registration);
+        }
+        // A preparation that panicked verified nothing.
+        let prepared = pending
+            .thread
+            .join()
+            .unwrap_or(Err(ProcessSupervisorError::PackageVerification))?;
+        let instance = self.commit_launch(registration, prepared)?;
+        let replaced = self.instances.insert(name.to_owned(), instance);
+        self.retired_brokers.retain(OwnedBroker::is_live);
+        if let Some(broker) = replaced.and_then(|mut old| old.broker.take()) {
+            if broker.is_live() {
+                self.retired_brokers.push(broker);
             }
-            _ => ProcessSupervisorError::PackageManifest,
-        })?;
-        let package_trust = self
-            .keyring
-            .trusted_key(package.key_id())
-            .ok_or(ProcessSupervisorError::PackageVerification)
-            .and_then(package_trust_record)?;
+        }
+        Ok(())
+    }
+
+    /// Launch a verified package. Everything read from durable state is read
+    /// here, under the lock, and not on the preparation thread: a binding
+    /// unwired or rewired while the package was being hashed is seen.
+    fn commit_launch(
+        &mut self,
+        registration: &HostRegistration,
+        prepared: PreparedPackage,
+    ) -> Result<OwnedInstance, ProcessSupervisorError> {
         let launch_bindings = self
             .launch_bindings
-            .launch_bindings(registration, package.runtime())
+            .launch_bindings(registration, prepared.runtime)
             .map_err(|_| ProcessSupervisorError::LaunchBindings)?;
-        validate_runtime_bindings(package.runtime(), &launch_bindings)?;
+        validate_runtime_bindings(prepared.runtime, &launch_bindings)?;
 
         let broker = self.prepare_broker_for(registration, &launch_bindings)?;
+        // The spawn stays under the lock. It must follow the binding read and
+        // the broker check above in one critical section, or it could launch
+        // on authority since withdrawn. It waits on nothing but, briefly, the
+        // process-wide spawn lock.
         let mut instance = self.spawn_host(
             registration,
-            package.runtime(),
-            package.path().to_path_buf(),
-            package_trust,
+            prepared.runtime,
+            prepared.directory,
+            prepared.trust,
             launch_bindings,
         )?;
         if let Some((binding, identity)) = broker {
+            let write_channels = write_channels(binding.launch_bindings());
             match self.start_broker(registration, binding, &instance) {
                 Ok((process, relay)) => {
                     instance.broker = Some(OwnedBroker {
                         process,
                         relay: Arc::new(Mutex::new(relay)),
                         identity,
+                        write_channels,
                         ended: None,
                     });
                 }
@@ -1823,11 +2014,14 @@ impl ProcessHostSupervisor {
     /// lock protects, if brokers are configured and the agent has bound
     /// channels (D18S P2.6d-2b). No file of the broker's is touched here.
     ///
-    /// At most one live broker per agent: while a previous one, or its
-    /// relay, is still finishing, the launch is refused and the reconciler
-    /// retries. Only then are the agent's pending reservations abandoned, so
-    /// no late commit can race the abandon. The check and the abandon stay
-    /// together under the lock: both act on shared state.
+    /// At most one live broker per agent, and per writable channel: while a
+    /// previous one, or its relay thread, is still finishing, the launch is
+    /// refused and the reconciler retries. That claim is what lets the new
+    /// relay thread abandon pending reservations off the lock (issue 22681):
+    /// until it finishes, no other broker that could reserve on those
+    /// channels is launched. The channels are compared as well as the agent
+    /// because a rewire can hand a channel to another agent while the old
+    /// thread is still about to abandon on it.
     #[allow(clippy::type_complexity)]
     fn prepare_broker_for(
         &self,
@@ -1855,17 +2049,20 @@ impl ProcessHostSupervisor {
             binding.pipeline_id(),
             binding.agent_id().as_bytes().to_vec(),
         );
-        let busy = self.instances.values().any(|instance| {
-            instance
-                .broker
-                .as_ref()
-                .is_some_and(|broker| broker.identity == identity && broker.is_live())
-        });
+        let writes = write_channels(binding.launch_bindings());
+        let busy = self
+            .instances
+            .values()
+            .filter_map(|instance| instance.broker.as_ref())
+            .chain(&self.retired_brokers)
+            .any(|broker| {
+                (broker.identity == identity
+                    || broker.write_channels.iter().any(|id| writes.contains(id)))
+                    && broker.is_live()
+            });
         if busy {
             return Err(ProcessSupervisorError::BrokerBusy);
         }
-        abandon_pending_on_write_channels(brokers.backend.as_ref(), &binding)
-            .map_err(|_| ProcessSupervisorError::BrokerLaunch)?;
         // Which key goes where is a lookup in memory, so a channel with no
         // key declared is still refused before any process exists.
         brokers
@@ -1878,7 +2075,9 @@ impl ProcessHostSupervisor {
     /// Hand the launch to a relay thread for `instance`, without waiting for
     /// any of it (issues 22645 and 22659).
     ///
-    /// On that thread, one step after another: check the secret directories,
+    /// On that thread, one step after another: abandon the agent's pending
+    /// reservations (safe there because of the claim
+    /// [`Self::prepare_broker_for`] took), check the secret directories,
     /// open the key files, hash the broker binary through its open
     /// descriptor, execute that descriptor, Bootstrap, check `Ready`. None of
     /// it needs the control-plane lock, and because the hash and the exec are
@@ -1902,8 +2101,13 @@ impl ProcessHostSupervisor {
         );
         let program = Arc::clone(&brokers.program);
         let keys = brokers.keys.clone();
+        let storage = Arc::clone(&brokers.backend);
         start_relay_launching(
-            Box::new(move || spawn_broker(&program, &binding, &keys)),
+            Box::new(move || {
+                // Before the broker exists, so before it can reserve.
+                abandon_pending_on_write_channels(storage.as_ref(), &binding)?;
+                spawn_broker(&program, &binding, &keys)
+            }),
             Arc::clone(&brokers.backend),
             Arc::clone(&brokers.metadata),
             Box::new(resolver),
@@ -2079,6 +2283,16 @@ impl ProcessHostSupervisor {
     }
 }
 
+/// The channels a binding may write.
+fn write_channels(bindings: &LaunchBindings) -> Vec<[u8; 16]> {
+    bindings
+        .channels()
+        .iter()
+        .filter(|channel| channel.access() == ChannelBindingAccess::Write)
+        .map(|channel| channel.channel_id())
+        .collect()
+}
+
 fn package_runtime_label(runtime: AgentPackageRuntime) -> &'static str {
     match runtime {
         AgentPackageRuntime::Deno => "deno",
@@ -2150,6 +2364,13 @@ impl HostSupervisor for ProcessHostSupervisor {
         &mut self,
         registration: &HostRegistration,
     ) -> Result<SupervisorObservation, Self::Error> {
+        // A host being prepared has no process yet. Never committed here: a
+        // query must not launch anything.
+        let name = registration.host_name().as_str();
+        if let Some(pending) = self.launches.get(name).filter(|pending| pending.wanted) {
+            return SupervisorObservation::preparing(*pending.registration.package_hash())
+                .map_err(|_| ProcessSupervisorError::Control);
+        }
         let Some(instance) = self.instances.get_mut(registration.host_name().as_str()) else {
             return Ok(SupervisorObservation::absent());
         };
@@ -2181,16 +2402,19 @@ impl HostSupervisor for ProcessHostSupervisor {
                 return Err(ProcessSupervisorError::DispatchBusy);
             }
         }
-        let instance = self.spawn_verified(registration)?;
-        self.instances
-            .insert(registration.host_name().as_str().to_owned(), instance);
-        Ok(())
+        self.advance_launch(registration)
     }
 
     /// Ask a host to stop and return at once. It is `Stopping` until a later
     /// `inspect` finds that it exited, or kills it once the graceful-stop
     /// timeout has passed.
     fn stop(&mut self, host_name: &HostName) -> Result<(), Self::Error> {
+        // A host still being prepared has nothing to end. Its verdict, when
+        // it comes, is for a request that has been withdrawn.
+        if let Some(pending) = self.launches.get_mut(host_name.as_str()) {
+            pending.wanted = false;
+            pending.stale = true;
+        }
         let Some(instance) = self.instances.get_mut(host_name.as_str()) else {
             return Ok(());
         };
@@ -2205,6 +2429,13 @@ impl HostSupervisor for ProcessHostSupervisor {
     }
 
     fn is_active(&mut self, host_name: &HostName) -> Result<bool, Self::Error> {
+        if self
+            .launches
+            .get(host_name.as_str())
+            .is_some_and(|pending| pending.wanted)
+        {
+            return Ok(true);
+        }
         let Some(instance) = self.instances.get_mut(host_name.as_str()) else {
             return Ok(false);
         };

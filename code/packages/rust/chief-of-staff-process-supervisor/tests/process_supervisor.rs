@@ -12,7 +12,7 @@ use chief_of_staff_process_supervisor::{
     DenyHostLaunchBindings, FrameBudget, HostLaunchBindingProvider, HostProgram,
     LaunchBindingProviderError, MonotonicClock, Pacer, ProcessHostSupervisor,
     ProcessSupervisorConfig, ProcessSupervisorError, RequestBudget, SessionIdSource,
-    SystemMonotonicClock, ThreadPacer,
+    SystemMonotonicClock, ThreadPacer, VerificationGate,
 };
 use chief_of_staff_secure_host_channel::SessionId;
 use chief_of_staff_service_reconciler::{HostSupervisor, SupervisorObservation, SupervisorPhase};
@@ -23,8 +23,8 @@ use coding_adventures_sha256::Sha256Hasher;
 use coding_adventures_x3dh::generate_identity_keypair;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -331,7 +331,7 @@ fn assert_refused_before_launch(package: &TestPackage, expected: ProcessSupervis
         Box::new(CountingSessions(probe.sessions.clone(), TestSessions(0))),
     );
 
-    assert_eq!(supervisor.start(&registration), Err(expected));
+    assert_eq!(launch(&mut supervisor, &registration), Err(expected));
     assert_eq!(probe.bindings.load(Ordering::SeqCst), 0);
     assert_eq!(probe.sessions.load(Ordering::SeqCst), 0);
     assert_eq!(
@@ -464,6 +464,23 @@ fn new_supervisor_full(
     )
 }
 
+/// Start a host and keep asking until it is launched or refused. `start` only
+/// hands the package to a preparation thread; the reconciler makes the launch
+/// with later calls, and this stands in for it (issue 22681).
+fn launch(
+    supervisor: &mut ProcessHostSupervisor,
+    registration: &HostRegistration,
+) -> Result<(), ProcessSupervisorError> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    supervisor.start(registration)?;
+    while supervisor.is_preparing(registration.host_name()) {
+        assert!(Instant::now() < deadline, "the package was never prepared");
+        thread::sleep(Duration::from_millis(2));
+        supervisor.start(registration)?;
+    }
+    Ok(())
+}
+
 fn await_phase(
     supervisor: &mut ProcessHostSupervisor,
     registration: &HostRegistration,
@@ -499,13 +516,13 @@ fn real_child_reaches_running_and_stops_gracefully() {
         Duration::from_secs(1),
     );
 
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let starting = supervisor.inspect(&registration).unwrap();
     let first_pid = match starting {
         SupervisorObservation::Instance(instance) => instance.process_id().unwrap(),
         SupervisorObservation::Absent => panic!("spawned child was absent"),
     };
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let running = await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
     assert_eq!(running.process_id(), Some(first_pid));
     assert_eq!(running.package_hash(), &package.digest);
@@ -547,7 +564,7 @@ fn real_child_exchanges_all_authenticated_data_plane_operations() {
         ),
         Err(ProcessSupervisorError::HostNotFound)
     );
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
 
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut operations = Vec::new();
@@ -712,7 +729,7 @@ fn injected_dispatcher_answers_authenticated_requests_automatically() {
         Duration::from_secs(2),
     )
     .with_data_plane_dispatcher(dispatcher.clone());
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
 
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
@@ -791,7 +808,7 @@ fn host_requests_are_dispatched_without_anyone_inspecting() {
         Duration::from_secs(2),
     )
     .with_data_plane_dispatcher(dispatcher.clone());
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     while dispatcher.operations.lock().unwrap().len() < 7 {
         assert!(
@@ -828,7 +845,7 @@ fn a_host_busy_on_a_slow_request_is_not_stale_at_a_coarse_tick() {
         clock.clone(),
     )
     .with_data_plane_dispatcher(dispatcher.clone());
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let started = Instant::now();
     let deadline = started + Duration::from_secs(15);
     let mut observed_running = 0;
@@ -912,8 +929,8 @@ fn a_slow_dispatch_holds_only_its_own_host() {
         Duration::from_secs(2),
     )
     .with_data_plane_dispatcher(dispatcher.clone());
-    supervisor.start(&slow_host).unwrap();
-    supervisor.start(&fast_host).unwrap();
+    launch(&mut supervisor, &slow_host).unwrap();
+    launch(&mut supervisor, &fast_host).unwrap();
 
     // The fast host gets all seven of its answers while the slow host's
     // first request is still held.
@@ -973,7 +990,7 @@ fn a_response_the_worker_cannot_deliver_ends_its_host() {
         Duration::from_secs(2),
     )
     .with_data_plane_dispatcher(Arc::new(MisdirectedDispatcher));
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     let error = loop {
         if let Err(error) = supervisor.inspect(&registration) {
@@ -1018,7 +1035,7 @@ fn a_panicking_dispatcher_ends_its_host_instead_of_wedging_it() {
         Duration::from_secs(2),
     )
     .with_data_plane_dispatcher(Arc::new(PanickingDispatcher));
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     let error = loop {
         if let Err(error) = supervisor.inspect(&registration) {
@@ -1048,7 +1065,7 @@ fn a_restart_waits_for_the_previous_dispatch_to_finish() {
         Duration::from_millis(200),
     )
     .with_data_plane_dispatcher(dispatcher.clone());
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     // Its first request is now held in the dispatcher.
     let deadline = Instant::now() + Duration::from_secs(5);
     while !supervisor
@@ -1061,13 +1078,13 @@ fn a_restart_waits_for_the_previous_dispatch_to_finish() {
     supervisor.stop(registration.host_name()).unwrap();
     await_exited(&mut supervisor, &registration);
     assert_eq!(
-        supervisor.start(&registration),
+        launch(&mut supervisor, &registration),
         Err(ProcessSupervisorError::DispatchBusy)
     );
     // Released, the old dispatch finishes, and the host starts again.
     dispatcher.open();
     loop {
-        match supervisor.start(&registration) {
+        match launch(&mut supervisor, &registration) {
             Ok(()) => break,
             Err(ProcessSupervisorError::DispatchBusy) => {}
             Err(error) => panic!("{error}"),
@@ -1110,7 +1127,7 @@ fn a_host_over_its_request_budget_is_refused_not_dispatched() {
         burst: 5,
         per_second: 0,
     });
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let result = package.path.join("FLOOD_RESULT");
     let deadline = Instant::now() + Duration::from_secs(5);
     while !result.exists() {
@@ -1141,7 +1158,7 @@ fn a_host_that_never_becomes_ready_is_ended() {
         Duration::from_millis(500),
         Duration::from_secs(2),
     );
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     let error = loop {
         match supervisor.inspect(&registration) {
@@ -1181,7 +1198,7 @@ fn what_a_host_leaves_behind_dies_with_it() {
         Duration::from_secs(2),
         Duration::from_secs(2),
     );
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let pid_file = package.path.join("ORPHAN_PID");
     let deadline = Instant::now() + Duration::from_secs(5);
     while !pid_file.exists() {
@@ -1230,7 +1247,7 @@ fn signed_skill_package_receives_authenticated_runtime_dispatch() {
         Duration::from_secs(1),
     );
 
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let running = await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
     assert_eq!(running.package_hash(), &package.digest);
     supervisor.stop(registration.host_name()).unwrap();
@@ -1264,12 +1281,12 @@ fn exact_hash_is_checked_before_spawn_and_active_hash_cannot_change() {
         RestartPolicy::Always,
     );
     assert_eq!(
-        supervisor.start(&registration),
+        launch(&mut supervisor, &registration),
         Err(ProcessSupervisorError::PackageMismatch)
     );
 
     let registration = package.registration("identity-host");
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let different = HostRegistration::new(
         registration.host_name().clone(),
         registration.package_path().clone(),
@@ -1277,7 +1294,7 @@ fn exact_hash_is_checked_before_spawn_and_active_hash_cannot_change() {
         RestartPolicy::Always,
     );
     assert_eq!(
-        supervisor.start(&different),
+        launch(&mut supervisor, &different),
         Err(ProcessSupervisorError::ActivePackageMismatch)
     );
     supervisor.stop(registration.host_name()).unwrap();
@@ -1307,7 +1324,7 @@ fn bootstrap_timeout_and_oversized_record_are_cleaned_up() {
         // `start` does not wait for the hello (issue 22138): the failure is
         // found by a later `inspect`, and the host is then Exited, with no
         // exit code, as a failed launch.
-        supervisor.start(&registration).unwrap();
+        launch(&mut supervisor, &registration).unwrap();
         assert_eq!(await_error(&mut supervisor, &registration), expected);
         assert!(supervisor.launch_failed(registration.host_name()));
         let exited = await_phase(
@@ -1359,7 +1376,7 @@ fn wrong_ready_and_exit_before_ready_fail_closed() {
             Duration::from_secs(3),
             Duration::from_millis(100),
         );
-        supervisor.start(&registration).unwrap();
+        launch(&mut supervisor, &registration).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             if let Err(error) = supervisor.inspect(&registration) {
@@ -1391,7 +1408,7 @@ fn graceful_timeout_hard_kills_and_drop_reaps() {
         Duration::from_secs(3),
         Duration::from_millis(100),
     );
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
     let started = Instant::now();
     supervisor.stop(registration.host_name()).unwrap();
@@ -1406,7 +1423,7 @@ fn graceful_timeout_hard_kills_and_drop_reaps() {
         Duration::from_secs(3),
         Duration::from_millis(100),
     );
-    dropped.start(&second_registration).unwrap();
+    launch(&mut dropped, &second_registration).unwrap();
     await_phase(&mut dropped, &second_registration, SupervisorPhase::Running);
     drop(dropped);
 }
@@ -1430,7 +1447,7 @@ fn invalid_package_fails_before_process_creation() {
         Duration::from_secs(1),
     );
     assert_eq!(
-        supervisor.start(&registration),
+        launch(&mut supervisor, &registration),
         Err(ProcessSupervisorError::PackageVerification)
     );
 }
@@ -1447,7 +1464,7 @@ fn unavailable_launch_bindings_fail_before_process_creation() {
         Duration::from_secs(1),
     );
     assert_eq!(
-        supervisor.start(&registration),
+        launch(&mut supervisor, &registration),
         Err(ProcessSupervisorError::LaunchBindings)
     );
     assert_eq!(
@@ -1471,7 +1488,7 @@ fn a_host_bound_to_channels_is_not_launched_without_a_broker() {
     )
     .refusing_unbrokered_channels();
     assert_eq!(
-        supervisor.start(&registration),
+        launch(&mut supervisor, &registration),
         Err(ProcessSupervisorError::ChannelsNeedBroker)
     );
     assert_eq!(
@@ -1487,7 +1504,7 @@ fn a_host_bound_to_channels_is_not_launched_without_a_broker() {
         Duration::from_secs(3),
         Duration::from_secs(1),
     );
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
     supervisor.stop(registration.host_name()).unwrap();
 }
@@ -1528,7 +1545,7 @@ fn the_production_spawn_isolates_the_agents_descriptors() {
         Duration::from_secs(3),
         Duration::from_secs(1),
     );
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
     supervisor.stop(registration.host_name()).unwrap();
 
@@ -1574,7 +1591,7 @@ fn a_host_just_answered_after_a_long_request_is_not_stale() {
         clock.clone(),
     )
     .with_data_plane_dispatcher(dispatcher.clone());
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     while !supervisor
         .data_plane_request_in_flight(registration.host_name())
@@ -1642,7 +1659,7 @@ fn a_panicking_pump_ends_its_host_instead_of_reporting_it_alive() {
         burst: 0,
         per_second: 0,
     });
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     let error = loop {
         if let Err(error) = supervisor.inspect(&registration) {
@@ -1686,7 +1703,7 @@ fn each_host_has_one_pump_that_ends_with_it_across_restarts() {
     );
     assert_eq!(supervisor.running_host_pumps(), 0);
     for _ in 0..5 {
-        supervisor.start(&registration).unwrap();
+        launch(&mut supervisor, &registration).unwrap();
         assert_eq!(supervisor.running_host_pumps(), 1);
         await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
         supervisor.stop(registration.host_name()).unwrap();
@@ -1709,7 +1726,7 @@ fn a_hard_killed_host_leaves_no_pump() {
         Duration::from_secs(3),
         Duration::from_millis(100),
     );
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
     assert_eq!(supervisor.running_host_pumps(), 1);
     supervisor.stop(registration.host_name()).unwrap();
@@ -1731,7 +1748,7 @@ fn a_host_that_faults_or_exits_early_leaves_no_pump() {
             Duration::from_secs(3),
             Duration::from_millis(100),
         );
-        supervisor.start(&registration).unwrap();
+        launch(&mut supervisor, &registration).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         while supervisor.inspect(&registration).is_ok() {
             assert!(Instant::now() < deadline, "failure was not observed");
@@ -1754,7 +1771,7 @@ fn a_host_that_served_requests_then_stopped_leaves_no_pump() {
         Duration::from_secs(2),
     )
     .with_data_plane_dispatcher(dispatcher.clone());
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     while dispatcher.operations.lock().unwrap().len() < 7 {
         assert!(Instant::now() < deadline, "requests were not served");
@@ -1794,7 +1811,7 @@ fn a_manifest_tier_at_the_signing_keys_ceiling_still_spawns() {
         Duration::from_secs(3),
         Duration::from_secs(1),
     );
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
     supervisor.stop(registration.host_name()).unwrap();
 }
@@ -1822,7 +1839,7 @@ fn a_silent_host_does_not_hold_the_supervisors_lock() {
         thread::spawn(move || {
             let mut supervisor = supervisor.lock().unwrap();
             locked.send(()).unwrap();
-            supervisor.start(&registration).unwrap();
+            launch(&mut supervisor, &registration).unwrap();
         })
     };
     started_locking.recv().unwrap();
@@ -1861,7 +1878,7 @@ fn a_stop_before_the_handshake_is_not_a_launch_failure() {
         Duration::from_secs(60),
         Duration::from_secs(1),
     );
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let SupervisorObservation::Instance(instance) = supervisor.inspect(&registration).unwrap()
     else {
         panic!("the host is gone");
@@ -1891,7 +1908,7 @@ fn stop_returns_at_once_and_a_later_inspect_kills_a_host_that_ignores_it() {
         Duration::from_secs(3),
         graceful,
     );
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let running = await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
     let pid = running.process_id().unwrap();
 
@@ -1908,7 +1925,7 @@ fn stop_returns_at_once_and_a_later_inspect_kills_a_host_that_ignores_it() {
     assert!(supervisor.is_active(registration.host_name()).unwrap());
     // A stopping host is not a started one.
     assert_eq!(
-        supervisor.start(&registration),
+        launch(&mut supervisor, &registration),
         Err(ProcessSupervisorError::StillStopping)
     );
 
@@ -1951,8 +1968,8 @@ fn dropping_the_supervisor_ends_starting_and_stopping_hosts() {
         Duration::from_secs(60),
         Duration::from_secs(60),
     );
-    supervisor.start(&silent_host).unwrap();
-    supervisor.start(&stubborn_host).unwrap();
+    launch(&mut supervisor, &silent_host).unwrap();
+    launch(&mut supervisor, &stubborn_host).unwrap();
     let stubborn_pid = await_phase(&mut supervisor, &stubborn_host, SupervisorPhase::Running)
         .process_id()
         .unwrap();
@@ -1996,7 +2013,7 @@ fn liveness_of_a_held_request(
     )
     .with_data_plane_dispatcher(dispatcher.clone())
     .with_max_in_flight(max_in_flight);
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     while !supervisor
         .data_plane_request_in_flight(registration.host_name())
@@ -2086,7 +2103,7 @@ fn a_host_sending_heartbeats_over_its_frame_budget_is_paced() {
         burst: 4,
         per_second: 1000,
     });
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     while supervisor.paced_frames(registration.host_name()).unwrap() < 38 {
         supervisor.inspect(&registration).unwrap();
@@ -2110,7 +2127,7 @@ fn a_host_within_its_frame_budget_is_never_paced() {
     let (supervisor, pacer) = paced_supervisor(FrameBudget::DEFAULT);
     let mut supervisor =
         supervisor.with_data_plane_dispatcher(Arc::new(TestDataPlaneDispatcher::default()));
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     let result = package.path.join("FLOOD_RESULT");
     let deadline = Instant::now() + Duration::from_secs(5);
     while !result.exists() {
@@ -2135,7 +2152,7 @@ fn stopping_a_paced_host_ends_it_and_its_pump() {
         burst: 1,
         per_second: 0,
     });
-    supervisor.start(&registration).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
     await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
     let deadline = Instant::now() + Duration::from_secs(5);
     while supervisor.paced_frames(registration.host_name()).unwrap() == 0 {
@@ -2145,4 +2162,324 @@ fn stopping_a_paced_host_ends_it_and_its_pump() {
     supervisor.stop(registration.host_name()).unwrap();
     await_exited(&mut supervisor, &registration);
     assert_no_pumps_soon(&supervisor);
+}
+
+// ---- package verification, off the lock (issue 22681) ----------------------
+
+/// A verification held open. Each admission is announced, then waits for one
+/// `release`. It gives up on its own, so that a supervisor that verifies under
+/// its lock fails the assertions instead of hanging the test.
+struct HeldVerification {
+    entered: Mutex<mpsc::Sender<()>>,
+    released: Mutex<mpsc::Receiver<()>>,
+    admitted: AtomicU64,
+    allow: bool,
+}
+
+struct Held {
+    gate: Arc<HeldVerification>,
+    entered: mpsc::Receiver<()>,
+    release: mpsc::Sender<()>,
+}
+
+impl Held {
+    fn new(allow: bool) -> Self {
+        let (entered_tx, entered) = mpsc::channel();
+        let (release, released) = mpsc::channel();
+        Self {
+            gate: Arc::new(HeldVerification {
+                entered: Mutex::new(entered_tx),
+                released: Mutex::new(released),
+                admitted: AtomicU64::new(0),
+                allow,
+            }),
+            entered,
+            release,
+        }
+    }
+
+    fn await_entry(&self) {
+        self.entered
+            .recv_timeout(Duration::from_secs(30))
+            .expect("nothing was verified");
+    }
+
+    fn admitted(&self) -> u64 {
+        self.gate.admitted.load(Ordering::SeqCst)
+    }
+}
+
+impl VerificationGate for HeldVerification {
+    fn admit(&self, _registration: &HostRegistration) -> bool {
+        self.admitted.fetch_add(1, Ordering::SeqCst);
+        let _ = self.entered.lock().unwrap().send(());
+        let _ = self
+            .released
+            .lock()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(20));
+        self.allow
+    }
+}
+
+/// A supervisor whose verifications wait on `held`, and a probe counting what
+/// a commit reaches for: bindings and a session, which is one per spawn.
+fn held_supervisor(held: &Held) -> (ProcessHostSupervisor, Arc<LaunchProbe>) {
+    let probe = Arc::new(LaunchProbe::default());
+    let config = ProcessSupervisorConfig::new(
+        HostProgram::new(
+            env!("CARGO_BIN_EXE_process-supervisor-test-child"),
+            std::iter::empty::<&str>(),
+        )
+        .unwrap(),
+        Duration::from_secs(5),
+        Duration::from_secs(1),
+    )
+    .unwrap();
+    let supervisor = ProcessHostSupervisor::new(
+        config,
+        Arc::new(keyring()),
+        probe.clone(),
+        Arc::new(generate_identity_keypair()),
+        Arc::new(SystemMonotonicClock::new()),
+        Arc::new(ThreadPacer),
+        Box::new(CountingSessions(probe.sessions.clone(), TestSessions(0))),
+    )
+    .with_verification_gate(held.gate.clone());
+    (supervisor, probe)
+}
+
+fn committed(probe: &LaunchProbe) -> (u64, u64) {
+    (
+        probe.bindings.load(Ordering::SeqCst),
+        probe.sessions.load(Ordering::SeqCst),
+    )
+}
+
+#[test]
+fn a_query_is_answered_while_a_package_is_being_verified() {
+    let package = TestPackage::new("held", None);
+    let registration = package.registration("held-host");
+    let held = Held::new(true);
+    let (supervisor, probe) = held_supervisor(&held);
+    // The daemon's control-plane lock, around the supervisor.
+    let supervisor = Arc::new(Mutex::new(supervisor));
+    let began = Instant::now();
+    let starter = {
+        let supervisor = Arc::clone(&supervisor);
+        let registration = registration.clone();
+        thread::spawn(move || supervisor.lock().unwrap().start(&registration))
+    };
+    held.await_entry();
+    {
+        let mut supervisor = supervisor.lock().unwrap();
+        let observed = supervisor.inspect(&registration).unwrap();
+        assert!(
+            began.elapsed() < Duration::from_secs(10),
+            "the lock was held while the package was verified"
+        );
+        let SupervisorObservation::Instance(instance) = observed else {
+            panic!("a host being prepared is not absent");
+        };
+        assert_eq!(instance.phase(), SupervisorPhase::Starting);
+        assert_eq!(instance.process_id(), None);
+        assert_eq!(instance.package_hash(), &package.digest);
+        assert!(supervisor.is_active(registration.host_name()).unwrap());
+    }
+    starter.join().unwrap().unwrap();
+    assert_eq!(committed(&probe), (0, 0));
+
+    held.release.send(()).unwrap();
+    let mut supervisor = supervisor.lock().unwrap();
+    // A query never commits, however long the verdict has been waiting.
+    thread::sleep(Duration::from_millis(300));
+    supervisor.inspect(&registration).unwrap();
+    assert_eq!(committed(&probe), (0, 0));
+    launch(&mut supervisor, &registration).unwrap();
+    assert_eq!(committed(&probe), (1, 1));
+    await_phase(&mut supervisor, &registration, SupervisorPhase::Running);
+}
+
+#[test]
+fn a_double_start_verifies_once_and_spawns_once() {
+    let package = TestPackage::new("twice", None);
+    let registration = package.registration("twice-host");
+    let held = Held::new(true);
+    let (mut supervisor, probe) = held_supervisor(&held);
+    supervisor.start(&registration).unwrap();
+    held.await_entry();
+    supervisor.start(&registration).unwrap();
+    supervisor.start(&registration).unwrap();
+    assert_eq!(held.admitted(), 1);
+    held.release.send(()).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
+    supervisor.start(&registration).unwrap();
+    assert_eq!((held.admitted(), committed(&probe)), (1, (1, 1)));
+}
+
+#[test]
+fn a_stop_during_verification_launches_nothing() {
+    let package = TestPackage::new("revoked", None);
+    let registration = package.registration("revoked-host");
+    let held = Held::new(true);
+    let (mut supervisor, probe) = held_supervisor(&held);
+    supervisor.start(&registration).unwrap();
+    held.await_entry();
+    supervisor.stop(registration.host_name()).unwrap();
+    assert!(!supervisor.is_preparing(registration.host_name()));
+    assert!(!supervisor.is_active(registration.host_name()).unwrap());
+    held.release.send(()).unwrap();
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        supervisor.inspect(&registration).unwrap(),
+        SupervisorObservation::Absent
+    );
+    assert_eq!(committed(&probe), (0, 0));
+
+    // Asked again, it is verified afresh: the withdrawn verdict is not used.
+    supervisor.start(&registration).unwrap();
+    held.await_entry();
+    assert_eq!((held.admitted(), committed(&probe)), (2, (0, 0)));
+    held.release.send(()).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
+    assert_eq!(committed(&probe), (1, 1));
+}
+
+#[test]
+fn stopping_and_starting_again_never_runs_two_verifications_at_once() {
+    let package = TestPackage::new("flapping", None);
+    let registration = package.registration("flapping-host");
+    let held = Held::new(true);
+    let (mut supervisor, probe) = held_supervisor(&held);
+    supervisor.start(&registration).unwrap();
+    held.await_entry();
+    for _ in 0..3 {
+        supervisor.stop(registration.host_name()).unwrap();
+        supervisor.start(&registration).unwrap();
+    }
+    assert_eq!(held.admitted(), 1);
+    assert!(supervisor.is_preparing(registration.host_name()));
+    held.release.send(()).unwrap();
+    // The first thread's verdict is stale: a second verification follows.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while held.admitted() < 2 {
+        assert!(Instant::now() < deadline, "never verified again");
+        supervisor.start(&registration).unwrap();
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(committed(&probe), (0, 0));
+    held.release.send(()).unwrap();
+    launch(&mut supervisor, &registration).unwrap();
+    assert_eq!(committed(&probe), (1, 1));
+}
+
+#[test]
+fn a_registration_changed_during_verification_is_verified_again() {
+    let package = TestPackage::new("changed", None);
+    let registration = package.registration("changed-host");
+    let held = Held::new(true);
+    let (mut supervisor, probe) = held_supervisor(&held);
+    supervisor.start(&registration).unwrap();
+    held.await_entry();
+
+    // Another package hash under the same name is refused, as it is for a
+    // running host.
+    let mut other_hash = package.digest;
+    other_hash[0] ^= 0xff;
+    let with = |hash, policy| {
+        HostRegistration::new(
+            registration.host_name().clone(),
+            registration.package_path().clone(),
+            hash,
+            policy,
+        )
+    };
+    assert_eq!(
+        supervisor.start(&with(other_hash, RestartPolicy::Always)),
+        Err(ProcessSupervisorError::ActivePackageMismatch)
+    );
+
+    // The same hash, registered differently: the verdict under way is for the
+    // old registration, so it is dropped and the new one verified.
+    let changed = with(package.digest, RestartPolicy::Never);
+    supervisor.start(&changed).unwrap();
+    held.release.send(()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while held.admitted() < 2 {
+        assert!(Instant::now() < deadline, "never verified again");
+        supervisor.start(&changed).unwrap();
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(committed(&probe), (0, 0));
+    held.release.send(()).unwrap();
+    launch(&mut supervisor, &changed).unwrap();
+    assert_eq!(committed(&probe), (1, 1));
+}
+
+#[test]
+fn a_refused_or_panicking_verification_is_a_start_failure() {
+    struct Panics;
+    impl VerificationGate for Panics {
+        fn admit(&self, _registration: &HostRegistration) -> bool {
+            panic!("verification panicked");
+        }
+    }
+    let package = TestPackage::new("refused", None);
+    let registration = package.registration("refused-host");
+    // With its release sender gone, the refusing gate does not wait.
+    let Held { gate: refuses, .. } = Held::new(false);
+    for gate in [Arc::new(Panics) as Arc<dyn VerificationGate>, refuses] {
+        let (supervisor, probe) = held_supervisor(&Held::new(true));
+        let mut supervisor = supervisor.with_verification_gate(gate);
+        assert_eq!(
+            launch(&mut supervisor, &registration),
+            Err(ProcessSupervisorError::PackageVerification)
+        );
+        assert!(!supervisor.is_preparing(registration.host_name()));
+        assert_eq!(committed(&probe), (0, 0));
+    }
+}
+
+/// Bindings are read when the launch is committed, not when it is asked for:
+/// wiring withdrawn while the package is being hashed is not launched.
+#[test]
+fn bindings_withdrawn_during_verification_launch_nothing() {
+    #[derive(Default)]
+    struct Withdrawable(AtomicBool);
+    impl HostLaunchBindingProvider for Withdrawable {
+        fn launch_bindings(
+            &self,
+            registration: &HostRegistration,
+            runtime: AgentPackageRuntime,
+        ) -> Result<LaunchBindings, LaunchBindingProviderError> {
+            if self.0.load(Ordering::SeqCst) {
+                return Err(LaunchBindingProviderError);
+            }
+            TestLaunchBindings.launch_bindings(registration, runtime)
+        }
+    }
+    let package = TestPackage::new("withdrawn", None);
+    let registration = package.registration("withdrawn-host");
+    let held = Held::new(true);
+    let bindings = Arc::new(Withdrawable::default());
+    let mut supervisor = new_supervisor_with_bindings(
+        Arc::new(keyring()),
+        bindings.clone(),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(5),
+        Duration::from_secs(1),
+    )
+    .with_verification_gate(held.gate.clone());
+    supervisor.start(&registration).unwrap();
+    held.await_entry();
+    bindings.0.store(true, Ordering::SeqCst);
+    held.release.send(()).unwrap();
+    assert_eq!(
+        launch(&mut supervisor, &registration),
+        Err(ProcessSupervisorError::LaunchBindings)
+    );
+    assert_eq!(
+        supervisor.inspect(&registration).unwrap(),
+        SupervisorObservation::Absent
+    );
 }
