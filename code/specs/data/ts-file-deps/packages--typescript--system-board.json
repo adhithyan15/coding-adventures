@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "consumer": "code/packages/typescript/system-board",
+  "violations": [
+    "install-order BUILD code/packages/typescript/bootloader>code/packages/typescript/cpu-simulator",
+    "install-order BUILD code/packages/typescript/bootloader>code/packages/typescript/riscv-simulator",
+    "install-order BUILD code/packages/typescript/rom-bios>code/packages/typescript/riscv-simulator",
+    "install-order BUILD_windows code/packages/typescript/bootloader>code/packages/typescript/cpu-simulator",
+    "install-order BUILD_windows code/packages/typescript/bootloader>code/packages/typescript/riscv-simulator",
+    "install-order BUILD_windows code/packages/typescript/rom-bios>code/packages/typescript/riscv-simulator"
+  ]
+}

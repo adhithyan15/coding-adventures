@@ -1,0 +1,7 @@
+{
+  "description": "CI-S24: every TypeScript BUILD installs its file: dependency closure leaves first, and builds any dependency whose plain import entry is build output (#24083)",
+  "commands": [
+    ["code/scripts/check_ts_file_deps.py", "--base-ref", "origin/main"],
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_check_ts_file_deps.py"]
+  ]
+}

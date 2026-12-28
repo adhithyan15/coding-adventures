@@ -1,4 +1,5 @@
 # build-tool: deps=typescript/forme-manifest,typescript/forme-plugin-host
+cd ../test-bootstrap && npm ci --silent
 cd ../directed-graph && npm ci --silent
 cd ../state-machine && npm ci --silent
 cd ../cli-builder && npm ci --silent

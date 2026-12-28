@@ -1,8 +1,9 @@
-# build-tool: deps=typescript/test-bootstrap
+# build-tool: deps=typescript/test-bootstrap,typescript/matrix-rust-napi
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
 # matrix's lock materializes its shim; reference training never builds the addon.
 # matrix's compiled entry is built (its TypeScript source entry uses __dirname).
+npm --prefix ../matrix-rust-napi ci --ignore-scripts
 npm --prefix ../matrix ci --ignore-scripts
 npm run build --prefix ../matrix
 npm ci --ignore-scripts

@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "consumer": "code/programs/typescript/eniac-visualizer",
+  "violations": [
+    "install-order BUILD code/packages/typescript/logic-gates>code/packages/typescript/transistors",
+    "unbuilt-entry BUILD code/packages/typescript/eniac"
+  ]
+}

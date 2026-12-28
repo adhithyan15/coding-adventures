@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "consumer": "code/packages/typescript/sir-runtime-oop",
+  "violations": [
+    "install-order BUILD_windows code/packages/typescript/sir-runtime-core>code/packages/typescript/sir-runtime-exceptions",
+    "install-order BUILD_windows code/packages/typescript/sir-runtime-core>code/packages/typescript/sir-runtime-pairs"
+  ]
+}

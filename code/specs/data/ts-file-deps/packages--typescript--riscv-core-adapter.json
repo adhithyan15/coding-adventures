@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "consumer": "code/packages/typescript/riscv-core-adapter",
+  "violations": [
+    "install-order BUILD code/packages/typescript/arithmetic>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/branch-predictor>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/cache>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/logic-gates>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/transistors>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/arithmetic>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/branch-predictor>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/cache>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/logic-gates>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/transistors>code/packages/typescript/test-bootstrap"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "consumer": "code/packages/typescript/sir-runtime-symbolic",
+  "violations": [
+    "install-order BUILD_windows code/packages/typescript/cas-pattern-matching>code/packages/typescript/symbolic-ir",
+    "unbuilt-entry BUILD_windows code/packages/typescript/cas-pattern-matching",
+    "unbuilt-entry BUILD_windows code/packages/typescript/symbolic-ir"
+  ]
+}

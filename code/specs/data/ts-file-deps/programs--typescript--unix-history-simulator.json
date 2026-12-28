@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "consumer": "code/programs/typescript/unix-history-simulator",
+  "violations": [
+    "install-order BUILD code/packages/typescript/transistors>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/unix-history-simulator>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/transistors>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/unix-history-simulator>code/packages/typescript/test-bootstrap",
+    "unbuilt-entry BUILD code/packages/typescript/fuzz",
+    "unbuilt-entry BUILD_windows code/packages/typescript/fuzz"
+  ]
+}

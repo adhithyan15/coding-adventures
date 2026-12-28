@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "consumer": "code/packages/typescript/cas-matrix",
+  "violations": [
+    "install-order BUILD code/packages/typescript/cas-solve>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/symbolic-ir>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/cas-solve>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/symbolic-ir>code/packages/typescript/test-bootstrap"
+  ]
+}

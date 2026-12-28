@@ -37,8 +37,15 @@ Compare membership to an independent mutual-reachability oracle; check quotient
 edge completeness, acyclicity, and preservation of reachability between
 components. Exercise every loop-free four-node graph, every three-node graph
 with loops, seeded insertion/removal mutations, deliberately wrong edge and
-partition controls, and a deep graph. Package tests, build, coverage, and a
-packed strict NodeNext ESM type/runtime consumer verify the shipped API.
+partition controls, and a deep graph. The package's own build and the tests and
+coverage in `directed-graph-test-cli` verify the API from source.
+
+Divergence (#24070): this section first also required a packed strict NodeNext
+ESM type and runtime consumer. The package now declares `main: src/index.ts` and
+no `exports` map, because in-repo `file:` consumers load source and never build
+`dist/`. A packed install is therefore not verified at run time: plain Node will
+not strip types under `node_modules`. That waits for the repository-wide
+publishing issue.
 
 ## Delivery status
 

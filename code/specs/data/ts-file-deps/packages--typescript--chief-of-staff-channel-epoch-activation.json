@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "consumer": "code/packages/typescript/chief-of-staff-channel-epoch-activation",
+  "violations": [
+    "install-order BUILD code/packages/typescript/ed25519>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/hkdf>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/hmac>code/packages/typescript/md5",
+    "install-order BUILD code/packages/typescript/hmac>code/packages/typescript/sha1",
+    "install-order BUILD code/packages/typescript/hmac>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/ed25519>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/hkdf>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/hmac>code/packages/typescript/md5",
+    "install-order BUILD_windows code/packages/typescript/hmac>code/packages/typescript/sha1",
+    "install-order BUILD_windows code/packages/typescript/hmac>code/packages/typescript/test-bootstrap"
+  ]
+}

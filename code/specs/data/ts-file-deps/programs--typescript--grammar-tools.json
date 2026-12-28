@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "consumer": "code/programs/typescript/grammar-tools",
+  "violations": [
+    "install-order BUILD code/packages/typescript/grammar-tools>code/packages/typescript/cli-builder",
+    "install-order BUILD_windows code/packages/typescript/grammar-tools>code/packages/typescript/cli-builder"
+  ]
+}

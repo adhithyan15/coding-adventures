@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "consumer": "code/packages/typescript/forme-load-assets-fs",
+  "violations": [
+    "install-order BUILD code/packages/typescript/document-ast>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/forme-types>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/document-ast>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/forme-types>code/packages/typescript/test-bootstrap"
+  ]
+}

@@ -1,4 +1,4 @@
-call npm ci --quiet
 call npm ci --prefix ..\fuzz --quiet
+call npm ci --quiet
 call npm run build
 node --experimental-strip-types --test tests/sat.test.ts

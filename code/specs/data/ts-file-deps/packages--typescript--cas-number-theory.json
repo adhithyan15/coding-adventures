@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "consumer": "code/packages/typescript/cas-number-theory",
+  "violations": [
+    "install-order BUILD code/packages/typescript/symbolic-ir>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/symbolic-ir>code/packages/typescript/test-bootstrap"
+  ]
+}

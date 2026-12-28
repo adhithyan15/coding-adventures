@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "consumer": "code/packages/typescript/forme-parse-markdown",
+  "violations": [
+    "install-order BUILD code/packages/typescript/forme-errors>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/forme-stage>code/packages/typescript/test-bootstrap",
+    "install-order BUILD code/packages/typescript/forme-types>code/packages/typescript/document-ast",
+    "install-order BUILD code/packages/typescript/forme-types>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/forme-errors>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/forme-stage>code/packages/typescript/test-bootstrap",
+    "install-order BUILD_windows code/packages/typescript/forme-types>code/packages/typescript/document-ast",
+    "install-order BUILD_windows code/packages/typescript/forme-types>code/packages/typescript/test-bootstrap"
+  ]
+}

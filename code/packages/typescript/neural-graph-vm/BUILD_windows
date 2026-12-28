@@ -1,6 +1,7 @@
-# build-tool: deps=typescript/test-bootstrap
+# build-tool: deps=typescript/test-bootstrap,typescript/matrix-rust-napi
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
+npm ci --prefix ../matrix-rust-napi --quiet
 npm ci --prefix ../matrix --quiet
 npm run build --prefix ../matrix --silent
 npm ci --prefix ../multi-directed-graph --quiet

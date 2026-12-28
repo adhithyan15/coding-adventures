@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "consumer": "code/packages/typescript/nib-wasm-compiler",
+  "violations": [
+    "install-order BUILD code/packages/typescript/brainfuck-ir-compiler>code/packages/typescript/compiler-ir",
+    "install-order BUILD code/packages/typescript/brainfuck-ir-compiler>code/packages/typescript/compiler-source-map",
+    "install-order BUILD code/packages/typescript/brainfuck>code/packages/typescript/virtual-machine",
+    "install-order BUILD code/packages/typescript/cli-builder>code/packages/typescript/state-machine",
+    "install-order BUILD code/packages/typescript/lexer>code/packages/typescript/state-machine",
+    "install-order BUILD_windows code/packages/typescript/brainfuck-ir-compiler>code/packages/typescript/compiler-ir",
+    "install-order BUILD_windows code/packages/typescript/brainfuck-ir-compiler>code/packages/typescript/compiler-source-map",
+    "install-order BUILD_windows code/packages/typescript/brainfuck>code/packages/typescript/virtual-machine",
+    "install-order BUILD_windows code/packages/typescript/cli-builder>code/packages/typescript/state-machine",
+    "install-order BUILD_windows code/packages/typescript/lexer>code/packages/typescript/state-machine"
+  ]
+}

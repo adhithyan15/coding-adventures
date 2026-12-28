@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "consumer": "code/packages/typescript/compute-runtime",
+  "violations": [
+    "install-order BUILD code/packages/typescript/cache>code/packages/typescript/arithmetic",
+    "install-order BUILD_windows code/packages/typescript/cache>code/packages/typescript/arithmetic"
+  ]
+}

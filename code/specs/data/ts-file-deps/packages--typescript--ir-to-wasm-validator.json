@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "consumer": "code/packages/typescript/ir-to-wasm-validator",
+  "violations": [
+    "install-order BUILD code/packages/typescript/lexer>code/packages/typescript/grammar-tools",
+    "install-order BUILD_windows code/packages/typescript/lexer>code/packages/typescript/grammar-tools"
+  ]
+}
