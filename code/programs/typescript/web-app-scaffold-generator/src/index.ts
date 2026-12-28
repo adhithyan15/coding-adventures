@@ -624,7 +624,8 @@ function indent(text: string, prefix: string): string {
 function visualizationWorkflow(name: string, pagesSlug: string, packageDeps: string[]): string {
   const dependencyPaths = withLatticeChain(packageDeps);
   const pathLines = dependencyPaths.map((dep) => `      - "code/packages/typescript/${dep}/**"`).join("\n");
-  // This job holds a write token, so no dependency may run an install script.
+  // These run in the read-only build job.  What that job produces is what
+  // gets published, so dependencies still may not run install scripts.
   const installLines = workflowInstalls(packageDeps, " --ignore-scripts");
 
   return `name: Deploy ${titleFromKebab(name)}
@@ -643,14 +644,15 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "20"
 
@@ -675,18 +677,19 @@ ${installLines}
           node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist
 
       - name: Upload site
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${pagesSlug}-site
           path: code/programs/typescript/${name}/dist
           include-hidden-files: true
           if-no-files-found: error
-          # "Re-run failed jobs" works this long; after that re-run all jobs.
+          # "Re-run failed jobs" works this long; after that re-run all jobs (main unmoved).
           retention-days: 7
 
   # The only job that can write to the repository. It checks nothing out and
   # runs no npm: it takes the built files and pushes them with plain git.
   deploy:
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -698,8 +701,29 @@ ${installLines}
       cancel-in-progress: false
       queue: max
     steps:
+      # A re-run keeps the original github.sha, so it would publish that older
+      # commit over whatever main has published since.
+      - name: Refuse a stale re-run
+        if: github.run_attempt != '1'
+        env:
+          GH_TOKEN: \${{ github.token }}
+          RUN_SHA: \${{ github.sha }}
+          REMOTE_URL: \${{ github.server_url }}/\${{ github.repository }}.git
+          SERVER_URL: \${{ github.server_url }}
+        run: |
+          set -euo pipefail
+          # The token is a header for this one command, so it also works in a
+          # private repository and never appears in a URL or an argument.
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          tip="$(GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$SERVER_URL/.extraheader" GIT_CONFIG_VALUE_0="$auth" \\
+            git ls-remote "$REMOTE_URL" refs/heads/main | cut -f1)"
+          if [ "$tip" != "$RUN_SHA" ]; then
+            echo "::error::This re-run would publish an older commit than main; dispatch the workflow from main instead."
+            exit 1
+          fi
+
       - name: Download site
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: ${pagesSlug}-site
           path: site
@@ -945,12 +969,12 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
 
@@ -989,7 +1013,7 @@ ${rendererDepInstalls}
         run: npx electron-builder "--$PLATFORM" --publish never
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-\${{ matrix.platform }}
           path: |
@@ -1009,7 +1033,7 @@ ${rendererDepInstalls}
       contents: write
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: artifacts
           merge-multiple: true

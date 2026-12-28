@@ -105,8 +105,8 @@ describe("generateVisualizationApp", () => {
     expect(deployJob).not.toContain("npm ");
     expect(workflow).toContain('code/programs/typescript/code39-visualizer/**');
     expect(workflow).toContain('code/packages/typescript/lattice-transpiler/**');
-    expect(workflow).toContain('uses: actions/checkout@v7');
-    expect(workflow).toContain('uses: actions/setup-node@v7');
+    expect(workflow).toContain('uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1');
+    expect(workflow).toContain('uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0');
   });
 
   it("emits the node:test + test-bootstrap layout and no Vitest/Jest", async () => {
@@ -272,7 +272,7 @@ describe("generated app styles", () => {
     await generateVisualizationApp({ repoRoot, name: "a", description: "x", packageDeps: ["code39"] });
     const workflow = fs.readFileSync(path.join(repoRoot, ".github", "workflows", "deploy-a.yml"), "utf8");
 
-    expect(workflow).toContain("uses: actions/checkout@v7\n        with:\n          persist-credentials: false\n");
+    expect(workflow).toContain("uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n");
     const installs = workflow.split("\n").filter((line) => /npm (install|ci)\b/.test(line));
     expect(installs.length).toBe(12);
     expect(installs.filter((line) => !line.includes("--ignore-scripts"))).toEqual([]);
@@ -361,10 +361,10 @@ describe("generateElectronWrapper", () => {
     expect(workflow).toContain(`code/programs/typescript/code39-visualizer`);
     expect(workflow).toContain(`code/programs/typescript/code39-desktop/release/*.exe`);
     expect(workflow).toContain(`tags:\n      - "code39-desktop-v[0-9]*"`);
-    expect(workflow).toContain('uses: actions/checkout@v7');
-    expect(workflow).toContain('uses: actions/setup-node@v7');
-    expect(workflow).toContain('uses: actions/upload-artifact@v7');
-    expect(workflow).toContain('uses: actions/download-artifact@v8');
+    expect(workflow).toContain('uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1');
+    expect(workflow).toContain('uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0');
+    expect(workflow).toContain('uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7');
+    expect(workflow).toContain('uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8');
   });
 });
 
@@ -856,5 +856,80 @@ describe("generated Pages publishing script", () => {
     const server = await pagesServer();
 
     expect(server.publish({}).status).toBe(1);
+  });
+});
+
+/** `uses:` values that are not an action pinned to a full commit SHA. */
+function unpinnedUses(workflow: string): string[] {
+  return [...workflow.matchAll(/^[ -]*uses: (.*)$/gm)]
+    .map((match) => match[1]!)
+    .filter((use) => !/^actions\/[a-z-]+@[0-9a-f]{40} # v\d+(\.\d+)*$/.test(use));
+}
+
+describe("generated Pages workflow guards", () => {
+  async function pagesWorkflow(): Promise<string> {
+    const repoRoot = makeRepoRoot();
+    await generateVisualizationApp({ repoRoot, name: "a", description: "x", packageDeps: [] });
+    return fs.readFileSync(path.join(repoRoot, ".github", "workflows", "deploy-a.yml"), "utf8");
+  }
+
+  it("pins every action to a commit SHA", async () => {
+    for (const workflow of [await pagesWorkflow(), await releaseWorkflow()]) {
+      expect([...workflow.matchAll(/uses: /g)].length).toBeGreaterThan(3);
+      expect(unpinnedUses(workflow)).toEqual([]);
+    }
+    // Negative control: a tag, or a short SHA, is reported.
+    expect(unpinnedUses("      - uses: actions/checkout@v7\n")).toEqual(["actions/checkout@v7"]);
+    expect(unpinnedUses("        uses: actions/checkout@3d3c42e # v7\n").length).toBe(1);
+  });
+
+  it("publishes only from main, and limits both jobs", async () => {
+    const [build, deploy] = (await pagesWorkflow()).split("\n  deploy:\n");
+
+    expect(deploy).toContain("    if: github.ref == 'refs/heads/main'\n");
+    expect(build).toContain("    timeout-minutes: 30\n");
+    expect(deploy).toContain("    timeout-minutes: 10\n");
+    expect(deploy).toContain("      queue: max\n");
+  });
+
+  it("refuses a re-run once main has moved, before anything else", async () => {
+    const workflow = await pagesWorkflow();
+    const deploy = workflow.split("\n  deploy:\n")[1]!;
+    const step = deploy.split("    steps:\n")[1]!.split("\n      - name: Download site")[0]!;
+    expect(step).toContain("- name: Refuse a stale re-run\n        if: github.run_attempt != '1'\n");
+
+    // Run the step against a local repository standing in for the server.
+    const root = makeRepoRoot();
+    const bare = path.join(root, "r.git");
+    const config = path.join(root, "gitconfig");
+    fs.writeFileSync(config, "");
+    const env = { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: config };
+    const git = (...args: string[]): string =>
+      spawnSync("git", args, { encoding: "utf8", env, input: "" }).stdout.trim();
+    git("init", "--quiet", "--bare", bare);
+    const tree = git("-C", bare, "mktree");
+    const tip = git("-C", bare, "-c", "user.name=a", "-c", "user.email=a@x", "commit-tree", "-m", "m", tree);
+    git("-C", bare, "update-ref", "refs/heads/main", tip);
+    fs.writeFileSync(path.join(root, "step.sh"), runScripts(workflow).find((s) => s.includes("ls-remote \"$REMOTE_URL"))!);
+    const run = (sha: string) =>
+      spawnSync("bash", ["step.sh"], {
+        cwd: root,
+        encoding: "utf8",
+        env: {
+          ...env,
+          GH_TOKEN: "secret-token",
+          RUN_SHA: sha,
+          REMOTE_URL: pathToFileURL(bare).href,
+          SERVER_URL: "https://example.invalid",
+        },
+      });
+
+    expect(run(tip).status).toBe(0);
+    const stale = run("0".repeat(40));
+    expect(stale.status).toBe(1);
+    expect(stale.stdout).toContain(
+      "This re-run would publish an older commit than main; dispatch the workflow from main instead.",
+    );
+    expect(stale.stdout + stale.stderr).not.toContain("secret-token");
   });
 });

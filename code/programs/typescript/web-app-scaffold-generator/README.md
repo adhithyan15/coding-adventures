@@ -38,6 +38,11 @@ out and runs no npm: it pushes the site into `<slug>/` on `gh-pages` with plain
 deploy, retries if another writer moved the branch, and fails rather than
 overwrite a newer publish of the same directory. No third-party action.
 
+The publishing job runs only on `main`, and both jobs have a time limit. A
+re-run keeps the original commit, so before publishing it asks where `main` is
+now and fails if `main` has moved; dispatch the workflow from `main` instead.
+Every action in the Pages and release workflows is pinned to a full commit SHA.
+
 ### `electron-wrapper`
 
 Creates a thin Electron shell around an existing renderer app with:
