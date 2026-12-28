@@ -69,7 +69,7 @@ def test_shard_entry_points_reject_other_roles_before_rendering() -> None:
 
 
 def test_development_guard_rejects_reserved_and_noncanonical_coordinates() -> None:
-    reserved = "geometry-family-15"
+    reserved = "geometry-family-16"
     with pytest.raises(ValueError, match="^unknown-geometry-coordinate$"):
         next(shards.iter_development_style_shard(reserved, "upright"))
     with pytest.raises(ValueError, match="^unknown-geometry-coordinate$"):
@@ -82,3 +82,23 @@ def test_development_guard_rejects_reserved_and_noncanonical_coordinates() -> No
         shards.regenerate_development_shard_record(
             _item_id(_FAMILY).replace("digit-0", "digit-０")
         )
+
+
+def test_development_family_15_is_registered_and_has_original_geometry() -> None:
+    from procedural_digits_v1.registry import AUTHORED_DEVELOPMENT_GEOMETRY_FAMILY_IDS
+
+    family = "geometry-family-15"
+    assert AUTHORED_DEVELOPMENT_GEOMETRY_FAMILY_IDS[:2] == (_FAMILY, family)
+    assert family_split(family) == "development"
+    designs = tuple(family_centerlines(family, label) for label in range(10))
+    assert len(set(designs)) == 10
+    assert all(
+        len(stroke) >= 2 and all(0 <= x < 24 and 0 <= y < 24 for x, y in stroke)
+        for design in designs
+        for stroke in design
+    )
+    assert designs[0][0][0] == designs[0][0][-1] == (6, 10)
+    assert designs[7][1] == ((9, 13), (12, 11), (16, 10))
+    row = next(shards.iter_development_style_shard(family, "upright"))
+    assert (row.item_id, row.split) == (_item_id(family), "development")
+    assert shards.regenerate_development_shard_record(row.item_id) == row
