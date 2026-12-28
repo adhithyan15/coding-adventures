@@ -22,18 +22,20 @@ import textwrap
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from graph import (
     Graph,
     GraphRepr,
+    MinimumSpanningForest,
     bfs,
     connected_components,
     dfs,
     has_cycle,
     is_connected,
+    minimum_spanning_forest,
     minimum_spanning_tree,
     shortest_path,
 )
@@ -54,9 +56,7 @@ def _parametrize(
 
 
 @contextmanager
-def _raises(
-    exc_type: type[BaseException], match: str | None = None
-) -> Iterator[None]:
+def _raises(exc_type: type[BaseException], match: str | None = None) -> Iterator[None]:
     try:
         yield
     except exc_type as exc:
@@ -73,9 +73,7 @@ def _approx(expected: float, rel: float = 1e-6, abs_tol: float = 1e-12) -> objec
         def __eq__(self, other: object) -> bool:
             if not isinstance(other, int | float):
                 return False
-            return math.isclose(
-                float(other), expected, rel_tol=rel, abs_tol=abs_tol
-            )
+            return math.isclose(float(other), expected, rel_tol=rel, abs_tol=abs_tol)
 
     return _Approx()
 
@@ -901,6 +899,225 @@ class TestMinimumSpanningTree:
         g.add_node("C")  # isolated
         with _raises(ValueError, match="not connected"):
             minimum_spanning_tree(g)
+
+
+class TestMinimumSpanningForest:
+    @_parametrize("repr", list(GraphRepr))
+    def test_empty_isolated_loops_and_disconnected_components(
+        self, repr: GraphRepr
+    ) -> None:
+        empty: MinimumSpanningForest[str] = minimum_spanning_forest(Graph(repr=repr))
+        assert (empty.edges, empty.components, empty.total_weight) == ((), (), 0.0)
+        g: Graph[str] = Graph(repr=repr)
+        g.add_edge("b", "a", weight=-2.0)
+        g.add_edge("a", "a", weight=-100.0)
+        g.add_edge("c", "d", weight=3.0)
+        g.add_node("isolate")
+        result = minimum_spanning_forest(g)
+        assert result.edges == (("a", "b", -2.0), ("c", "d", 3.0))
+        assert result.components == (
+            frozenset({"a", "b"}),
+            frozenset({"c", "d"}),
+            frozenset({"isolate"}),
+        )
+        assert result.total_weight == 1.0
+        with _raises(ValueError, match="not connected"):
+            minimum_spanning_tree(g)
+
+    @_parametrize("repr", list(GraphRepr))
+    def test_equal_weight_ties_are_representation_independent(
+        self, repr: GraphRepr
+    ) -> None:
+        g: Graph[str] = Graph(repr=repr)
+        for edge in (("z", "x"), ("z", "y"), ("y", "x")):
+            g.add_edge(*edge, weight=1.0)
+        assert minimum_spanning_forest(g).edges == (("x", "y", 1.0), ("x", "z", 1.0))
+
+    @_parametrize("repr", list(GraphRepr))
+    def test_preflights_nonfinite_and_non_binary64_weights(
+        self, repr: GraphRepr
+    ) -> None:
+        for bad in (math.nan, math.inf, -math.inf, 10**400):
+            g: Graph[str] = Graph(repr=repr)
+            g.add_edge("a", "b", weight=1.0)
+            g.add_edge("x", "x", weight=bad)
+            with _raises(ValueError, match="finite"):
+                minimum_spanning_forest(g)
+            with _raises(ValueError, match="finite"):
+                minimum_spanning_tree(g)
+
+    @_parametrize("repr", list(GraphRepr))
+    def test_total_overflow_is_rejected(self, repr: GraphRepr) -> None:
+        g: Graph[int] = Graph(repr=repr)
+        g.add_edge(0, 1, weight=1.7e308)
+        g.add_edge(2, 3, weight=1.7e308)
+        with _raises(ValueError, match="total must be finite"):
+            minimum_spanning_forest(g)
+
+    @_parametrize("repr", list(GraphRepr))
+    def test_largest_finite_weight_is_accepted(self, repr: GraphRepr) -> None:
+        g: Graph[str] = Graph(repr=repr)
+        g.add_edge("a", "b", weight=sys.float_info.max)
+        result = minimum_spanning_forest(g)
+        assert result.total_weight == sys.float_info.max
+        assert result.edges == (("a", "b", sys.float_info.max),)
+
+    def test_result_constructor_validates_structure_and_total(self) -> None:
+        with _raises(ValueError, match="equal"):
+            MinimumSpanningForest(((1, 2, 1.0),), (frozenset({1, 2}),), 2.0)
+        with _raises(ValueError, match="acyclic"):
+            MinimumSpanningForest(
+                ((1, 2, 1.0), (2, 3, 1.0), (1, 3, 1.0)),
+                (frozenset({1, 2, 3}),),
+                3.0,
+            )
+        with _raises(ValueError, match="finite"):
+            MinimumSpanningForest(((1, 2, True),), (frozenset({1, 2}),), 1.0)
+        with _raises(ValueError, match="finite"):
+            MinimumSpanningForest((), (), True)
+
+    @_parametrize("repr", list(GraphRepr))
+    def test_k3_zero_weight_state_space_matches_mst_and_forest_oracle(
+        self, repr: GraphRepr
+    ) -> None:
+        """Exhaust absent, zero, and tied positive K3 edges, including loops."""
+        nodes = [0, 1, 2]
+        pairs = list(itertools.combinations_with_replacement(nodes, 2))
+        choices: tuple[float | None, ...] = (None, 0.0, 1.0)
+        for weights in itertools.product(choices, repeat=len(pairs)):
+            g: Graph[int] = Graph(repr=repr)
+            expected_components: set[frozenset[int]] = set()
+            for node in nodes:
+                g.add_node(node)
+            adjacency = {node: set() for node in nodes}
+            for (left, right), weight in zip(pairs, weights, strict=True):
+                if weight is not None:
+                    g.add_edge(left, right, weight=weight)
+                    adjacency[left].add(right)
+                    adjacency[right].add(left)
+            unseen = set(nodes)
+            while unseen:
+                seed = min(unseen)
+                reached = {seed}
+                pending = [seed]
+                while pending:
+                    current = pending.pop()
+                    for neighbor in adjacency[current] - reached:
+                        reached.add(neighbor)
+                        pending.append(neighbor)
+                expected_components.add(frozenset(reached))
+                unseen -= reached
+            edges = list(g.edges())
+            expected = _subset_forest_cost(nodes, edges)
+            result = minimum_spanning_forest(g)
+            assert result.total_weight == expected
+            assert len(result.edges) == len(nodes) - len(result.components)
+            assert set(result.components) == expected_components
+
+            # A connected K3 has a spanning tree with the same optimum as its
+            # forest. Isolates and disconnected cases remain forest-only.
+            if len(result.components) == 1:
+                tree = minimum_spanning_tree(g)
+                assert len(tree) == len(nodes) - 1
+                assert math.fsum(weight for _, _, weight in tree) == expected
+
+        # A heavier but valid K3 tree must fail the exact subset oracle.
+        edges = [(0, 1, 0.0), (1, 2, 1.0), (0, 2, 2.0)]
+        assert _subset_forest_cost(nodes, edges) == 1.0
+        assert math.fsum((0.0, 2.0)) != _subset_forest_cost(nodes, edges)
+
+    def test_seeded_mutations_match_independent_four_node_subset_oracle(self) -> None:
+        test_seeded_mutations_match_independent_four_node_subset_oracle()
+
+    def test_subset_oracle_rejects_valid_but_suboptimal_forest(self) -> None:
+        test_subset_oracle_rejects_valid_but_suboptimal_forest()
+
+    def test_result_constructor_copies_mutable_inputs(self) -> None:
+        edge = [1, 2, 1.0]
+        edge_list = [edge]
+        component = {1, 2}
+        component_list = [component]
+        result: MinimumSpanningForest[int] = MinimumSpanningForest(
+            cast(tuple[tuple[int, int, float], ...], edge_list),
+            cast(tuple[frozenset[int], ...], component_list),
+            1.0,
+        )
+
+        edge[2] = 99.0
+        edge_list.clear()
+        component.add(3)
+        component_list.clear()
+
+        assert result.edges == ((1, 2, 1.0),)
+        assert result.components == (frozenset({1, 2}),)
+        assert result.total_weight == 1.0
+
+
+def _subset_forest_cost(nodes: list[int], edges: list[tuple[int, int, float]]) -> float:
+    """Independent exhaustive oracle over every edge subset (bounded to K4)."""
+    original_components: set[frozenset[int]] = set()
+    unseen = set(nodes)
+    while unseen:
+        seed = min(unseen)
+        reached = {seed}
+        frontier = [seed]
+        while frontier:
+            current = frontier.pop()
+            for left, right, _ in edges:
+                other = right if left == current else left if right == current else None
+                if other is not None and other not in reached:
+                    reached.add(other)
+                    frontier.append(other)
+        original_components.add(frozenset(reached))
+        unseen -= reached
+
+    best: float | None = None
+    for mask in range(1 << len(edges)):
+        chosen = [edge for index, edge in enumerate(edges) if mask & (1 << index)]
+        parts = [{node} for node in nodes]
+        acyclic = True
+        for left, right, _ in chosen:
+            a = next(part for part in parts if left in part)
+            b = next(part for part in parts if right in part)
+            if a is b:
+                acyclic = False
+                break
+            a.update(b)
+            parts.remove(b)
+        if acyclic and {frozenset(part) for part in parts} == original_components:
+            cost = math.fsum(weight for _, _, weight in chosen)
+            if best is None or cost < best:
+                best = cost
+    assert best is not None
+    return best
+
+
+def test_seeded_mutations_match_independent_four_node_subset_oracle() -> None:
+    import random
+
+    rng = random.Random(731_029)
+    nodes = [0, 1, 2, 3]
+    possible = [(left, right) for left in nodes for right in nodes if left < right]
+    for _ in range(120):
+        g: Graph[int] = Graph()
+        for node in nodes:
+            g.add_node(node)
+        for left, right in possible:
+            if rng.random() < 0.58:
+                g.add_edge(left, right, weight=float(rng.randrange(-5, 8)))
+        edges = list(g.edges())
+        result = minimum_spanning_forest(g)
+        assert result.total_weight == _subset_forest_cost(nodes, edges)
+        assert len(result.edges) == len(nodes) - len(result.components)
+
+
+def test_subset_oracle_rejects_valid_but_suboptimal_forest() -> None:
+    nodes = [0, 1, 2]
+    edges = [(0, 1, 1.0), (1, 2, 2.0), (0, 2, 5.0)]
+    assert _subset_forest_cost(nodes, edges) == 3.0
+    # This alternative is a valid spanning tree, but it is not minimum.
+    mutant_total = 1.0 + 5.0
+    assert mutant_total != _subset_forest_cost(nodes, edges)
 
 
 # ---------------------------------------------------------------------------
