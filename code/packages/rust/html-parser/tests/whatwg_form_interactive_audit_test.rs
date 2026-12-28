@@ -225,7 +225,6 @@ const POST_PARSE_REPAIR_EVIDENCE: &[(&str, &str)] = &[
     ("tests26-dat-1251", "interactive-formatting"),
     ("tricky01-dat-5", "form-control"),
     ("tricky01-dat-7", "interactive-formatting"),
-    ("tricky01-dat-8", "interactive-formatting"),
     ("tricky01-dat-9", "interactive-formatting"),
 ];
 

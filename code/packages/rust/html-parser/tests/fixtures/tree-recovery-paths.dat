@@ -24,6 +24,16 @@ eof-in-table
 |     <font>
 |       "
 "
+|       <table>
+|       "
+"
+|     <p>
+|       <font>
+|     <a>
+|       <font>
+|     <font>
+|       "
+This page contains an insanely badly-nested tag sequence."
 |     <table>
 |       <colgroup>
 |         data-name="é"
@@ -35,19 +45,6 @@ eof-in-table
 |         aria-live="x"
 |         coords="x.js"
 |         storage-manager=""
-|     <table>
-|     <font>
-|       "
-"
-|       <p>
-|       "
-"
-|       <a>
-|     <a>
-|       <font>
-|     <font>
-|       "
-This page contains an insanely badly-nested tag sequence."
 
 #source recovery-paths.dat:2
 #data
@@ -2067,22 +2064,20 @@ eof-in-table
 |     <font>
 |       "
 "
-|     <table>
+|       <table>
 |       "
 "
-|     <table>
-|     <font>
-|       "
-"
-|       <p>
-|       "
-"
-|       <a>
+|     <p>
+|       <font>
 |     <a>
 |       <font>
 |     <font>
 |       "∉
 This page contains an insanely badly-nested tag sequence."
+|     <table>
+|       "
+
+"
 
 #source recovery-paths.dat:88
 #data

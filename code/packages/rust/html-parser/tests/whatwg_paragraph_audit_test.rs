@@ -225,7 +225,6 @@ const PARAGRAPH_CROSS_AXIS_CASES: &[ParagraphCrossAxisCase] = &[
 const POST_PARSE_REPAIR_EVIDENCE: &[(&str, &str)] = &[
     ("tricky01-dat-3", "paragraph-formatting-boundary"),
     ("tricky01-dat-7", "paragraph-table-boundary"),
-    ("tricky01-dat-8", "paragraph-table-boundary"),
 ];
 
 #[derive(Debug, Deserialize)]

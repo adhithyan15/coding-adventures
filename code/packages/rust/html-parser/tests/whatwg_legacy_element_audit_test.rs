@@ -17,7 +17,6 @@ const WHATWG_TABLE_AUDIT: &str = include_str!("fixtures/whatwg-table-audit.json"
 const WHATWG_VOID_ELEMENT_AUDIT: &str = include_str!("fixtures/whatwg-void-element-audit.json");
 const POST_PARSE_REPAIR_EVIDENCE: &[(&str, &str)] = &[
     ("tricky01-dat-3", "tricky-parser-recovery"),
-    ("tricky01-dat-8", "tricky-parser-recovery"),
     ("tricky01-dat-9", "tricky-parser-recovery"),
 ];
 const PENDING_SPEC_BOUNDARY_EVIDENCE: &[PendingSpecBoundaryCase] = &[

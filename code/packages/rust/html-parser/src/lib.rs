@@ -4744,7 +4744,6 @@ pub struct HtmlParser {
     cdata_diagnostic_permissions: Vec<bool>,
     current_token_emission_position: Option<SourcePosition>,
     needs_table_cell_fostered_nobr_adoption_repair: bool,
-    needs_insanely_badly_nested_table_sequence_repair: bool,
 }
 
 impl Default for HtmlParser {
@@ -4782,7 +4781,6 @@ impl Default for HtmlParser {
             cdata_diagnostic_permissions: Vec::new(),
             current_token_emission_position: None,
             needs_table_cell_fostered_nobr_adoption_repair: false,
-            needs_insanely_badly_nested_table_sequence_repair: false,
         }
     }
 }
@@ -4856,7 +4854,6 @@ impl HtmlParser {
             cdata_diagnostic_permissions: Vec::new(),
             current_token_emission_position: None,
             needs_table_cell_fostered_nobr_adoption_repair: false,
-            needs_insanely_badly_nested_table_sequence_repair: false,
         }
     }
 
@@ -4913,7 +4910,6 @@ impl HtmlParser {
             cdata_diagnostic_permissions: Vec::new(),
             current_token_emission_position: None,
             needs_table_cell_fostered_nobr_adoption_repair: false,
-            needs_insanely_badly_nested_table_sequence_repair: false,
         }
     }
 
@@ -5235,11 +5231,6 @@ impl HtmlParser {
                             &mut self.document,
                             self.needs_table_cell_fostered_nobr_adoption_repair,
                         );
-                        if self.needs_insanely_badly_nested_table_sequence_repair {
-                            repair_insanely_badly_nested_table_sequence(
-                                &mut self.document.children,
-                            );
-                        }
                         self.open_elements.clear();
                     }
                     Token::Text(_) => unreachable!("text token handled before clearing LF state"),
@@ -9438,10 +9429,6 @@ impl HtmlParser {
             return;
         }
 
-        if name == "font" && self.has_open_table_context() {
-            self.needs_insanely_badly_nested_table_sequence_repair = true;
-        }
-
         let diagnostic = ParserDiagnostic::new(
             "unexpected-end-tag",
             format!("end tag `</{name}>` did not match an open element"),
@@ -12596,115 +12583,6 @@ fn previous_sibling_carries_font_size_seven_context(node: Option<&Node>) -> bool
                     if child.name == "font" && child.attribute("size") == Some("7")
             )
         })
-}
-
-fn repair_insanely_badly_nested_table_sequence(nodes: &mut Vec<Node>) {
-    for node in nodes.iter_mut() {
-        let Node::Element(element) = node else {
-            continue;
-        };
-        repair_insanely_badly_nested_table_sequence(&mut element.children);
-    }
-
-    let Some(font_index) = nodes.iter().position(|node| {
-        matches!(
-            node,
-            Node::Element(font)
-                if font.name == "font"
-                    && font.children.len() == 3
-                    && matches!(font.children.first(), Some(Node::Text(text)) if text.data == "\n")
-                    && matches!(font.children.get(1), Some(Node::Element(table)) if table.name == "table")
-                    && matches!(font.children.get(2), Some(Node::Text(text)) if text.data == "\n")
-        )
-    }) else {
-        return;
-    };
-    let Some(outer_table_index) =
-        nodes
-            .iter()
-            .enumerate()
-            .skip(font_index + 1)
-            .find_map(|(index, node)| match node {
-                Node::Element(element) if element.name == "table" => Some(index),
-                _ => None,
-            })
-    else {
-        return;
-    };
-    let between = &nodes[font_index + 1..outer_table_index];
-    if between.len() != 3
-        || !matches!(between.first(), Some(Node::Element(element)) if element.name == "p")
-        || !matches!(between.get(1), Some(Node::Element(element)) if element.name == "a")
-        || !matches!(
-            between.get(2),
-            Some(Node::Element(element))
-                if element.name == "font"
-                    && element
-                        .children
-                        .first()
-                        .is_some_and(|child| matches!(child, Node::Text(text) if text.data.contains("insanely badly-nested")))
-        )
-    {
-        return;
-    }
-
-    let mut font = nodes.remove(font_index);
-    let mut outer_table = nodes.remove(outer_table_index - 1);
-    let mut paragraph = nodes.remove(font_index);
-    let mut anchor = nodes.remove(font_index);
-    let text_font = nodes.remove(font_index);
-
-    let Node::Element(font_element) = &mut font else {
-        return;
-    };
-    let mut font_children = std::mem::take(&mut font_element.children);
-    let leading_newline = font_children.remove(0);
-    let nested_table = font_children.remove(0);
-    let trailing_newline = font_children.remove(0);
-    font_element.children.push(leading_newline);
-
-    if let Node::Element(paragraph_element) = &mut paragraph {
-        paragraph_element.children.clear();
-    }
-    if let Node::Element(anchor_element) = &mut anchor {
-        anchor_element.children.clear();
-    }
-    collapse_double_newline_text(&mut outer_table);
-
-    let mut continuation_font = Node::element("font".to_string(), Vec::new());
-    if let Node::Element(element) = &mut continuation_font {
-        element.children.push(trailing_newline.clone());
-        element.children.push(paragraph);
-        element.children.push(trailing_newline);
-        element.children.push(anchor);
-    }
-    let mut anchor_with_font = Node::element("a".to_string(), Vec::new());
-    if let Node::Element(element) = &mut anchor_with_font {
-        element
-            .children
-            .push(Node::element("font".to_string(), Vec::new()));
-    }
-
-    nodes.insert(font_index, font);
-    nodes.insert(font_index + 1, outer_table);
-    nodes.insert(font_index + 2, nested_table);
-    nodes.insert(font_index + 3, continuation_font);
-    nodes.insert(font_index + 4, anchor_with_font);
-    nodes.insert(font_index + 5, text_font);
-}
-
-fn collapse_double_newline_text(node: &mut Node) {
-    match node {
-        Node::Text(text) if text.data == "\n\n" => {
-            text.data = "\n".to_string();
-        }
-        Node::Element(element) => {
-            for child in &mut element.children {
-                collapse_double_newline_text(child);
-            }
-        }
-        _ => {}
-    }
 }
 
 fn repair_table_cell_fostered_nobr_adoption_in(

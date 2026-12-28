@@ -17,7 +17,7 @@ re-audits against upstream (#16036).
 ## 1. The problem
 
 `html-parser`'s tree builder (`src/lib.rs`, about 63,000 lines) produces the
-expected tree for 2,654 of 2,655 corpus cases. It is not built the way the
+expected tree for 2,653 of 2,655 corpus cases. It is not built the way the
 WHATWG specification describes tree construction:
 
 - There is **no insertion-mode state machine.** State is about thirty booleans
@@ -28,15 +28,17 @@ WHATWG specification describes tree construction:
   and there is no list of active formatting elements as the specification
   defines it.
 - **Post-parse repair passes** reshape the finished tree to match particular
-  corpus shapes (`repair_insanely_badly_nested_table_sequence`,
-  `repair_table_cell_fostered_nobr_adoption`), and `normalize_document_shell`
-  rebuilds html/head/body afterwards.
+  corpus shapes (`repair_table_cell_fostered_nobr_adoption`), and
+  `normalize_document_shell` rebuilds html/head/body afterwards. A second
+  such pass, which recognised a test input's text, was removed on 2026-12-28
+  (BR02 §3), so `tricky01.dat:8` is now a declared expected failure.
 - **Fragment parsing** marks its context element with a synthetic
   `data-venture-fragment-context` attribute inside the document.
 
-So the corpus passes, but there is no evidence of correctness on input outside
-it. The one case it fails, `template.dat:124` (`</form>` in a template-context
-fragment), is the kind of case a specification-shaped builder gets right by
+So the corpus mostly passes, but there is no evidence of correctness on input
+outside it. The cases it fails, `template.dat:124` (`</form>` in a
+template-context fragment) and `tricky01.dat:8` (misnested `<font>` around
+tables), are the kind a specification-shaped builder gets right by
 construction.
 
 ## 2. Decision: a new crate, not an in-place rewrite
