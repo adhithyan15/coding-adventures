@@ -332,6 +332,14 @@ graph_properties: PropertyBag
 Both expose the same public API so every algorithm works on either representation
 without modification.
 
+Go `Graph.Edges()` exposes each undirected edge with lexically canonical
+string endpoints `(min(left,right), max(left,right))` in both adjacency-list
+and adjacency-matrix representations, independent of node insertion order.
+For finite weights, the public edge slice is sorted by weight and then those
+canonical endpoints. A self-loop appears once. The Go `AddEdge` zero-as-default
+behavior remains. Ordering stored non-finite weights is a separate contract;
+this finite-edge rule makes no total-order claim for NaN or infinities.
+
 Edge property keys for undirected graphs are canonicalized because `{u, v}` and `{v, u}`
 are the same edge. Implementations may use tuple keys, stable string keys, or internal
 edge IDs, but the public API must treat both endpoint orders identically.
