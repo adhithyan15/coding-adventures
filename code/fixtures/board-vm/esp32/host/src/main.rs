@@ -17,6 +17,8 @@ use board_vm_protocol::RunStatus;
 use board_vm_runtime::GpioMode;
 use board_vm_serial::{BoardSerialTransport, ClearBuffer, SerialConfig};
 
+mod native_arduino;
+
 fn prepare(path: &Path) {
     let pin = ESP32_DEVKIT_V1.onboard_led_pin.expect("profile LED");
     let descriptor = board_vm_esp32::digital_pin(&ESP32_DEVKIT_V1, pin.into()).expect("LED pin");
@@ -106,6 +108,12 @@ fn main() {
     let args: Vec<_> = std::env::args().collect();
     match args.as_slice() {
         [_, op, path] if op == "prepare" => prepare(Path::new(path)),
+        [_, op, module, output] if op == "native-arduino" => {
+            if let Err(error) = native_arduino::write_sketch(Path::new(module), Path::new(output)) {
+                eprintln!("native-arduino: {error}");
+                std::process::exit(1);
+            }
+        }
         [_, route, address] if route == "usb" => {
             let config = SerialConfig::new(address)
                 .baud_rate(115200)
@@ -131,6 +139,12 @@ fn main() {
                 .expect("open BLE GATT");
             session(BoardBleGattTransport::<_, 1024>::new(endpoint, link));
         }
-        _ => panic!("usage: board-vm-esp32-bench <prepare|usb|ble> <path or address>"),
+        _ => {
+            eprintln!(
+                "usage: board-vm-esp32-bench <prepare|usb|ble> <path or address>\n\
+                 \x20      board-vm-esp32-bench native-arduino <module.bvm> <output.ino>"
+            );
+            std::process::exit(2);
+        }
     }
 }

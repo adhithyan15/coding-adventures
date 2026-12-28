@@ -7,8 +7,13 @@ publish = false
 [dependencies]
 board-vm-bluetooth = { path = "../../../../packages/rust/board-vm-bluetooth" }
 board-vm-client = { path = "../../../../packages/rust/board-vm-client" }
+board-vm-eject = { path = "../../../../packages/rust/board-vm-eject" }
 board-vm-esp32 = { path = "../../../../packages/rust/board-vm-esp32" }
 board-vm-host = { path = "../../../../packages/rust/board-vm-host" }
 board-vm-protocol = { path = "../../../../packages/rust/board-vm-protocol" }
 board-vm-runtime = { path = "../../../../packages/rust/board-vm-runtime" }
 board-vm-serial = { path = "../../../../packages/rust/board-vm-serial" }
+
+[dev-dependencies]
+board-vm-ir = { path = "../../../../packages/rust/board-vm-ir" }
+board-vm-loopback = { path = "../../../../packages/rust/board-vm-loopback" }

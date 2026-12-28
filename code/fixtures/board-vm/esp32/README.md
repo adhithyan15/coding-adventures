@@ -22,3 +22,38 @@ The fixture's unit ID is `bvm32-` followed by the lower-case Wi-Fi-station MAC a
 ## Observed results
 
 On one ESP32-D0WD-V3 DevKit V1, the Mac received matching 36-byte Blink receipts with CRC32 `0x373CC204` over USB and BLE. Both sessions answered PING and reported zero handles after STOP. A job was also committed while the ESP32 was unplugged. A fresh process reopened the queue and delivered that exact artifact over BLE after reconnection. The operator saw GPIO2 Blink start and stop. The delivery record means the bytes reached VM RAM. It is distinct from standalone firmware installation.
+
+## First cross-language source artifacts
+
+With the existing Python and Ruby Board VM SDKs installed, generate the same
+finite GPIO2 write from each SDK. These examples exercise the language-native
+module builders.
+
+```sh
+python3 -c 'from pathlib import Path; from board_vm_native import Session; Path("python-high.bvm").write_bytes(Session().gpio_write_module(pin=2, value=True))'
+ruby -r coding_adventures/board_vm -e 'File.binwrite("ruby-high.bvm", CodingAdventures::BoardVM::Session.new(nil).gpio_write_module(pin: 2, value: true))'
+cmp python-high.bvm ruby-high.bvm
+```
+
+The two SDKs produced byte-identical modules for HIGH and for LOW. These
+artifacts provide shared inputs for the existing VM uploader and the
+[first native-ejection lane](../../../specs/BVM19-native-ejection-first-slice.md).
+
+## Native standalone build
+
+```sh
+mkdir -p native_high
+host/target/debug/board-vm-esp32-bench native-arduino python-high.bvm native_high/native_high.ino
+arduino-cli compile --fqbn esp32:esp32:esp32:FlashSize=4M,PartitionScheme=default \
+  --build-path native_high_build native_high
+```
+
+The emitter admits only the canonical finite write to the onboard GPIO2 and
+creates a new sketch file. The optimized Xtensa `setup` calls `pinMode` and
+`digitalWrite` with the independently expected pin, mode and level, then
+returns to the Arduino scheduler. The matching VM tests observe one open,
+one write, one close, and a halted VM with zero live handles. The close is VM
+handle bookkeeping on this board. The bench's Arduino app images for HIGH and
+LOW each measured 256,688 bytes, used `-Os`, and contained no Board VM
+symbols. This evidence covers the emitted image and the observed calls at its
+GPIO boundary. Native flashing and cold-boot observation are separate gates.
