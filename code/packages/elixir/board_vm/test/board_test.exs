@@ -431,12 +431,64 @@ defmodule CodingAdventures.BoardVm.BoardTest do
       assert {:board_link_failed, :timeout} = await_down(board)
     end
 
-    test "a board that refuses the upload is fatal too" do
+    test "a module past the board's max_program_bytes is refused before any byte is sent" do
       link = link()
       board = board(link)
-      # The virtual board holds 4,096 program bytes.
-      assert {:error, {:board, _}} = Board.upload(board, 1, big_module(5_000))
+      before = length(Link.requests(link))
+
+      # The virtual board advertises 4,096 program bytes. Sending it would
+      # get PAYLOAD_TOO_LARGE mid-upload, which is fatal; refusing it here
+      # keeps the board (and, retried, its supervisor) alive.
+      for call <- [
+            &Board.upload(&1, 1, big_module(5_000)),
+            &Board.load_and_run(&1, big_module(5_000))
+          ] do
+        assert call.(board) == {:error, {:invalid_program, {:too_large, 5_012, 4_096}}}
+      end
+
+      assert length(Link.requests(link)) == before
+      assert Board.ping(board) == :ok
+    end
+
+    test "upload checks the module as load_and_run does" do
+      link = link()
+      board = board(link)
+      before = length(Link.requests(link))
+
+      assert {:error, {:invalid_program, _}} = Board.upload(board, 1, "not a BVM1 module")
+      assert length(Link.requests(link)) == before
+      assert Board.ping(board) == :ok
+    end
+
+    test "a board that refuses the upload on its own is fatal too" do
+      link = link()
+      board = board(link)
+      # Upload's PROGRAM_BEGIN is request 3; the board answers it with
+      # ERROR PAYLOAD_TOO_LARGE although the module fits what it advertised.
+      Link.add_faults(link, [{:reply, reply(0x13, 3, error_payload(4, 3), 0x06)}])
+      assert {:error, {:board, _}} = Board.upload(board, 1, Workloads.pulse())
       assert {:board_link_failed, {:board, _}} = await_down(board)
+    end
+
+    test "an over-long frame after a good one in the same read fails the read" do
+      link = link()
+      board = board(link)
+      # PING is request 3. Its PONG arrives, then 2,000 bytes with no frame
+      # delimiter: past the Fake's 1,024-byte frame bound.
+      junk = :binary.copy(<<1>>, 2_000) <> <<0>>
+      Link.add_faults(link, [{:reply, reply(0x15, 3, <<>>) <> junk}])
+
+      assert {:error, :frame_too_large} = Board.ping(board)
+    end
+
+    test "a bad call_timeout is an error value, not a crash in the caller" do
+      board = board(link())
+      assert Board.ping(board, call_timeout: -1) == {:error, {:bad_option, :call_timeout, -1}}
+
+      assert Board.ping(board, call_timeout: :soon) ==
+               {:error, {:bad_option, :call_timeout, :soon}}
+
+      assert Board.ping(board, call_timeout: 5_000) == :ok
     end
 
     test "a RUN_REPORT for another program is refused" do

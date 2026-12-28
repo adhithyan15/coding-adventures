@@ -258,7 +258,10 @@ static FUNCS: Funcs = Funcs([
     // Dirty: a PROGRAM_BEGIN request computes a CRC-32 over the whole
     // module (up to 1 MiB), more than a normal scheduler should spend.
     func!("encode_request", 2, nif_encode_request, DIRTY),
-    func!("decode_response", 1, nif_decode_response, 0),
+    // Dirty: a peer controls this frame, and a 65 KB CAPS_REPORT or
+    // RUN_REPORT of minimal entries takes ~5 ms to decode (measured in
+    // security review round 2), past the ~1 ms normal-scheduler guideline.
+    func!("decode_response", 1, nif_decode_response, DIRTY),
     func!("encode_frame", 4, nif_encode_frame, 0),
     func!("sim_new", 1, nif_sim_new, 0),
     func!("sim_exchange", 2, nif_sim_exchange, DIRTY),

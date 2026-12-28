@@ -116,20 +116,24 @@ Its functions are the only way the package reaches Rust:
 | `decode_module(module)` | dirty CPU | `parse_module`, `decode_next` |
 | `stack_effect(instruction)` | normal | `stack_effect` |
 | `encode_request(next_request_id, request)` | dirty CPU | `build_*_wire_frame`; `HostSession::ping_frame` / `reset_vm_frame` + `encode_wire_frame` |
-| `decode_response(wire)` | normal | `decode_wire_frame` + `decode_frame` (header and payload), then `decode_raw_response` (body) |
+| `decode_response(wire)` | dirty CPU | `decode_wire_frame` + `decode_frame` (header and payload), then `decode_raw_response` (body) |
 | `encode_frame(flags, message_type, request_id, payload)` | normal | `encode_raw_frame` + `encode_wire_frame` |
 | `sim_new(opts)` | normal | `BoardVmDevice<SimHal, 4096, 32, 8>` + `DeviceStreamEndpoint` |
 | `sim_exchange(sim, bytes)`, `sim_poll(sim, budget)`, `sim_set_input(sim, pin, level)` | dirty CPU | the device, behind a `Mutex` |
 | `panic_probe()` | normal | none: a test probe that panics on purpose (§7) |
 | `sim_poison_probe(sim)` | dirty CPU | none: a test probe that panics while holding a board's lock (§7) |
 
-That is 13 functions: eight dirty (`assemble`, `validate`, `decode_module`,
-`encode_request`, `sim_exchange`, `sim_poll`, `sim_set_input`,
-`sim_poison_probe`) and five normal. `encode_request` is dirty because a
-`PROGRAM_BEGIN` computes a CRC-32 over a module of up to 1 MiB.
+That is 13 functions: nine dirty (`assemble`, `validate`, `decode_module`,
+`encode_request`, `decode_response`, `sim_exchange`, `sim_poll`,
+`sim_set_input`, `sim_poison_probe`) and four normal (`stack_effect`,
+`encode_frame`, `sim_new`, `panic_probe`). `encode_request` is dirty
+because a `PROGRAM_BEGIN` computes a CRC-32 over a module of up to 1 MiB.
+`decode_response` is dirty because a peer chooses its frame, and a 65 KB
+report of minimal entries takes about 5 ms to decode.
 `sim_set_input` and `sim_poison_probe` are dirty because they take the
 board's lock, which a long `sim_exchange` may hold. (Security review,
-2026-12-28: both were first registered normal.)
+2026-12-28: `encode_request`, `decode_response` and `sim_poison_probe`
+were first registered normal.)
 
 The probes exist because a panic cannot be injected from outside without
 patching Rust, which CI-S16 rules out. They panic inside the same
@@ -153,8 +157,10 @@ while holding a board's lock, to prove the poisoned-lock path.
    lock reports `{:error, :sim_poisoned}` from then on. It never unwinds into C.
 4. **Long work goes to dirty schedulers.** Any call whose cost grows with its
    input, and every call that runs bytecode, is flagged
-   `ERL_NIF_DIRTY_JOB_CPU_BOUND`, so it cannot stall a normal scheduler. The
-   rest do a bounded amount of work on at most 70,000 bytes.
+   `ERL_NIF_DIRTY_JOB_CPU_BOUND`, so it cannot stall a normal scheduler, and
+   so is every call that parses peer bytes. The four normal ones are O(1) or
+   encode one caller-built frame of at most 65,535 payload bytes (about
+   0.24 ms measured).
 5. **Bounded work per call.** The virtual board refuses a RUN whose
    `instruction_budget` exceeds `max_instruction_budget` (default 1,000,000,
    at most 100,000,000). The refusal goes through `board-vm-device`'s own
@@ -413,18 +419,28 @@ process unlinked, for IEx, scripts and Erlang shells.
 | --- | --- |
 | `info/1` | none (cached HELLO_ACK and CAPS_REPORT) |
 | `ping/1` | `PING` (empty: the Rust host builds no nonce form) |
-| `upload/3` | `PROGRAM_BEGIN`, `PROGRAM_CHUNK`×n (sized to `max_frame_payload`), `PROGRAM_END` |
+| `upload/3` | the same local check as `load_and_run/3`, then `PROGRAM_BEGIN`, `PROGRAM_CHUNK`×n (sized to `max_frame_payload`), `PROGRAM_END` |
 | `run/3` | `RUN` → `RUN_REPORT`; the flags come from `reset_vm:` (default `true`), `keep_handles:` and `background:`, or from a raw `flags:` byte |
 | `stop/1` | `STOP` → `RUN_REPORT` |
 | `reset_vm/1` | `RESET_VM` |
-| `load_and_run/3` | local validation (Rust) against the board's advertised callable capabilities and stack limit, then upload and run |
+| `load_and_run/3` | local validation (Rust) against the board's advertised `max_program_bytes`, callable capabilities and stack limit, then upload and run |
 
 Caller input is checked before anything is sent. A bad option is
 `{:error, {:bad_option, key, value}}`; an option the call does not take is
 `{:error, {:unknown_option, key}}`, so a misspelling is not silently
-ignored. The board process stays up. A `:nonce` function that returns a
-value outside `u32` stops `init/1` with `{:bad_option, :nonce, value}`
-before any link opens.
+ignored. The board process stays up. `:call_timeout` must be `:infinity`
+or a non-negative integer. Start options (`:transport`,
+`:response_timeout_ms`, `:nonce`, `:min_frame_payload`) are checked the
+same way before any link opens, and `init/1` stops with the error: a
+`:nonce` function that returns a value outside `u32` stops it with
+`{:bad_option, :nonce, value}`. `Transport.Tcp.connect/1` checks its own
+options (a keyword list or map; `:host` printable text or an address
+tuple; `:port` 1..65,535; timeouts 1..3,600,000 ms; `:max_wire_bytes`
+1..70,000) and returns the same two errors.
+
+A module is refused in the caller, before the call reaches the board
+process, if it is larger than the NIF's 1 MiB bound:
+`{:error, {:bad_option, :module, {:too_large, size}}}`.
 
 **Failure policy.** A correlated board `ERROR` to `CAPS_QUERY`, `RUN`, `STOP`,
 `PING` or `RESET_VM` is returned as `{:error, {:board, error}}`, and the process
@@ -436,8 +452,13 @@ Anything that leaves the link state ambiguous is returned to the caller as
 response that is malformed (the NIF refuses to decode it) or uncorrelated, an
 identity mismatch, and any error during upload. The supervisor restarts the
 process, which reconnects and re-handshakes. A program that would fail
-validation on the board is refused before any byte is sent:
-`{:error, {:invalid_program, reason}}`.
+validation on the board, or is larger than its `max_program_bytes`, is
+refused by both `upload/3` and `load_and_run/3` before any byte is sent:
+`{:error, {:invalid_program, reason}}`, with `{:too_large, size, max}` for
+size. The link stays up. (Security review, 2026-12-28: until then an
+oversized `upload/3` reached the board, got `PAYLOAD_TOO_LARGE`
+mid-upload and stopped the process, and a caller retrying it could
+exhaust the supervisor's restart intensity.)
 
 `BoardSupervisor` is a `Supervisor` (`:one_for_one`, configurable
 `max_restarts`/`max_seconds`) that owns one `Board`. Nothing is registered
@@ -573,6 +594,15 @@ transport, the nonce source and the simulated input levels are all injected.
   fault's own BVM01 code. The background poll keeps the kind. This is a
   finding about `board-vm-device`, not something this package can change.
 * No hardware is touched by the package tests.
+* An upload has no overall deadline. Each reply has `response_timeout_ms`,
+  and the chunk count is bounded by the board's `max_program_bytes` (at most
+  1 MiB) over its `max_frame_payload` (at least `:min_frame_payload`), so a
+  board that advertises a small frame and a large program can make one
+  upload take many round trips.
+* Request ids restart at 1 on every connection. TCP gives each connection
+  a fresh stream, and `HELLO` is tied to its nonce. A serial transport must
+  drain stale input when it connects, or a leftover reply from the last
+  session could be admitted for a request with the same id.
 * `SUBSCRIBE`, `EVENT` and `LOG` are not implemented, here or in the Rust
   device, and BVM01 does not define their payloads yet. Until they exist a
   board cannot send a process a message, so the API cannot offer

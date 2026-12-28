@@ -279,9 +279,9 @@ limit without knowing the payload layout.
    virtual board that panicked while locked answers `{:error,
    :sim_poisoned}` from then on; other boards are unaffected.
 3. **Long calls run on dirty schedulers.** Assembling, validating,
-   decoding modules, building requests (a `PROGRAM_BEGIN` checksums the
-   whole module), and every call that takes a virtual board's lock run on
-   dirty CPU schedulers.
+   decoding modules and replies (a peer chooses the reply), building
+   requests (a `PROGRAM_BEGIN` checksums the whole module), and every call
+   that takes a virtual board's lock run on dirty CPU schedulers.
    The tests measure this with `:erlang.statistics(:scheduler_wall_time)`.
    A 4-million-instruction run spends 98.6% of its time on dirty
    schedulers, and an Elixir loop of the same length serves as a negative
@@ -291,6 +291,11 @@ Each virtual board is a NIF resource, freed when nothing holds it. One
 board serves concurrent callers behind a mutex. Its work per call is
 bounded: at most 100,000,000 instructions per RUN, fewer than twice the
 board's RUN cap per `Sim.exchange/2`, and at most 1,000,000 recorded events.
+
+`Board.upload/4` and `Board.load_and_run/3` check a module against what the
+board advertised (`max_program_bytes`, callable capabilities, stack limit)
+before sending a byte, so a program the board would refuse is an
+`{:error, {:invalid_program, reason}}` and the board process stays up.
 
 `Transport.Tcp` is plain TCP. BVM01 has no authentication (the HELLO nonce
 correlates, it does not authenticate), so use it on a trusted network or
@@ -423,7 +428,7 @@ cp target/release/libboard_vm_native.dylib ../../priv/board_vm_native.so   # .so
 cd ../.. && mix deps.get && mix test --cover
 ```
 
-`BUILD` and `BUILD_windows` do the same. The suite has 272 tests and 7
+`BUILD` and `BUILD_windows` do the same. The suite has 277 tests and 7
 doctests.
 
 - **Coverage.** The Elixir library is at 96.7% of its lines. `Native` is

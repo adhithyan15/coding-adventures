@@ -40,13 +40,19 @@ defmodule CodingAdventures.BoardVm.Transport.Tcp do
   alias CodingAdventures.BoardVm.StreamDecoder
 
   @impl true
-  def connect(opts) do
-    opts = Map.new(opts)
-
+  def connect(opts) when is_map(opts) do
     with :ok <- check_options(opts) do
       open(opts)
     end
   end
+
+  def connect(opts) when is_list(opts) do
+    if Keyword.keyword?(opts),
+      do: connect(Map.new(opts)),
+      else: {:error, {:bad_option, :opts, opts}}
+  end
+
+  def connect(opts), do: {:error, {:bad_option, :opts, opts}}
 
   defp open(opts) do
     host = host(opts.host)
@@ -102,8 +108,18 @@ defmodule CodingAdventures.BoardVm.Transport.Tcp do
     end
   end
 
-  defp check_host(%{host: host}) when is_binary(host) or is_list(host) or is_tuple(host), do: :ok
-  defp check_host(opts), do: {:error, {:bad_option, :host, Map.get(opts, :host)}}
+  # A host name is printable text; an address is a tuple :inet can format.
+  # Anything else would crash inside to_charlist or :gen_tcp.connect.
+  defp check_host(%{host: host} = opts) do
+    if valid_host?(host), do: :ok, else: {:error, {:bad_option, :host, Map.get(opts, :host)}}
+  end
+
+  defp check_host(_opts), do: {:error, {:bad_option, :host, nil}}
+
+  defp valid_host?(host) when is_binary(host), do: host != "" and String.printable?(host)
+  defp valid_host?(host) when is_list(host), do: host != [] and List.ascii_printable?(host)
+  defp valid_host?(host) when is_tuple(host), do: is_list(:inet.ntoa(host))
+  defp valid_host?(_host), do: false
 
   # :port is required; the rest are optional.
   defp check_range(opts, key, range) do

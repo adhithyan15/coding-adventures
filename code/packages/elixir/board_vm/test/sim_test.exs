@@ -361,6 +361,25 @@ defmodule CodingAdventures.BoardVm.SimTest do
                Sim.run(Workloads.pulse(), budget: 0)
     end
 
+    test "simulate's other refusals are ArgumentErrors too" do
+      # Past the NIF's bound: an ArgumentError naming the size, not a
+      # MatchError holding the whole module.
+      big = :binary.copy(<<0>>, 1_048_577)
+      error = assert_raise ArgumentError, fn -> BoardVm.simulate(big) end
+      assert byte_size(Exception.message(error)) < 200
+
+      inputs = Map.new(0..4_096, &{&1, true})
+
+      assert_raise ArgumentError, ~r/too_many_inputs/, fn ->
+        BoardVm.simulate(Workloads.pulse(), inputs: inputs)
+      end
+
+      # Past the virtual board's 4,096 program bytes: the board refuses it
+      # (PROGRAM_BEGIN), which simulate reports as an ArgumentError.
+      {:ok, long} = Asm.assemble(List.duplicate(:nop, 5_000) ++ [:halt], max_stack: 1)
+      assert_raise ArgumentError, ~r/would load/, fn -> BoardVm.simulate(long) end
+    end
+
     test "unknown simulate options raise instead of being ignored" do
       assert_raise ArgumentError, ~r/unknown simulate options: \[:input\]/, fn ->
         BoardVm.simulate(Workloads.pulse(), input: %{4 => true})

@@ -64,10 +64,12 @@ defmodule CodingAdventures.BoardVm.Transport.Fake do
         {events, decoder} = StreamDecoder.push(state.decoder, bytes)
         state = %{state | decoder: decoder}
 
-        case events do
-          [{:error, reason} | _] -> {:error, reason}
-          [] -> {:error, :timeout}
-          frames -> deliver(state, Enum.map(frames, fn {:frame, f} -> f end))
+        # An error anywhere in the batch wins, as in Tcp: the stream can no
+        # longer be trusted.
+        case Enum.find(events, &match?({:error, _}, &1)) do
+          {:error, reason} -> {:error, reason}
+          nil when events == [] -> {:error, :timeout}
+          nil -> deliver(state, Enum.map(events, fn {:frame, f} -> f end))
         end
 
       {:error, reason} ->

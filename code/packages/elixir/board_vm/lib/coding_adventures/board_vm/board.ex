@@ -150,6 +150,13 @@ defmodule CodingAdventures.BoardVm.Board do
   @doc """
   Upload a module as `program_id`, in chunks sized to the board's
   `max_frame_payload`. Returns `{:ok, begin_echo}`.
+
+  The module is checked first as `load_and_run/3` checks it: against the
+  board's `max_program_bytes`, its callable capabilities and its stack
+  limit. A module the board would refuse returns `{:error,
+  {:invalid_program, reason}}` before any byte is sent, and the link stays
+  up. A refusal in the middle of an upload would leave the link mid-upload,
+  which the board process treats as fatal.
   """
   def upload(board, program_id, module, opts \\ []) do
     with :ok <- check_program_id(program_id),
@@ -269,8 +276,13 @@ defmodule CodingAdventures.BoardVm.Board do
 
   # A call's own deadline must outlast every reply it waits for, or the
   # caller would give up while the board process is still working.
+  # A bad :call_timeout is an error value, not a FunctionClauseError from
+  # GenServer.call in the caller.
   defp call(board, request, opts) do
-    GenServer.call(board, request, Keyword.get(opts, :call_timeout, :infinity))
+    case Keyword.get(opts, :call_timeout, :infinity) do
+      t when t == :infinity or (is_integer(t) and t >= 0) -> GenServer.call(board, request, t)
+      t -> {:error, {:bad_option, :call_timeout, t}}
+    end
   end
 
   # -- GenServer ---------------------------------------------------------------
@@ -392,8 +404,12 @@ defmodule CodingAdventures.BoardVm.Board do
     |> finish(:recoverable)
   end
 
-  def handle_call({:upload, program_id, module}, _from, state),
-    do: state |> do_upload(program_id, module) |> finish(:fatal)
+  def handle_call({:upload, program_id, module}, _from, state) do
+    case check_program(state, module) do
+      :ok -> state |> do_upload(program_id, module) |> finish(:fatal)
+      {:error, reason} -> {:reply, {:error, {:invalid_program, reason}}, state}
+    end
+  end
 
   def handle_call({:run, program_id, opts}, _from, state),
     do: state |> run_program(program_id, opts) |> finish(:recoverable)
@@ -438,10 +454,17 @@ defmodule CodingAdventures.BoardVm.Board do
   # upload (fatal: the link is mid-upload) into a clean local error. It is
   # the board's own check: Rust's validator, against the ids the board
   # advertised and its stack limit.
+  #
+  # Size first: a module past the board's advertised max_program_bytes gets
+  # PAYLOAD_TOO_LARGE on PROGRAM_BEGIN, and a module past the NIF's 1 MiB
+  # bound would make validate raise inside this process.
   defp check_program(state, module) when is_binary(module) do
-    case check_module(module) do
-      :ok -> Asm.validate(module, state.callable, state.caps.max_stack_values)
-      {:error, {:bad_option, :module, too_large}} -> {:error, too_large}
+    max = state.caps.max_program_bytes
+
+    cond do
+      byte_size(module) > max -> {:error, {:too_large, byte_size(module), max}}
+      check_module(module) != :ok -> {:error, {:too_large, byte_size(module), @max_module_bytes}}
+      true -> Asm.validate(module, state.callable, state.caps.max_stack_values)
     end
   end
 

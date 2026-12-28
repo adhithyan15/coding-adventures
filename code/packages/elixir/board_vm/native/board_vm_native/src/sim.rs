@@ -331,8 +331,10 @@ impl SimBoard {
         // Each pass consumes at least one byte or serves a frame, so the
         // loop ends; the frame cap and the admitted-budget cap bound the work
         // it can buy (each admitted RUN is at most max_budget, so a call runs
-        // fewer than 2 * max_budget instructions). The floor of 1 keeps a
-        // zero-budget board serving: its RUNs execute nothing.
+        // fewer than 2 * max_budget instructions, plus at most one per
+        // frame from background slices, which the device clamps to at least
+        // one instruction). The floor of 1 keeps a zero-budget board
+        // serving: its foreground RUNs execute nothing.
         let call_cap = u64::from(self.admission.max_budget).max(1);
         while frames < MAX_FRAMES_PER_CALL
             && self.admission.admitted < call_cap

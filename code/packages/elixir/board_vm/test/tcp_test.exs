@@ -40,6 +40,17 @@ defmodule CodingAdventures.BoardVm.TcpTest do
 
     assert Board.start(transport: {Tcp, host: "127.0.0.1", port: 1, x: 1}) ==
              {:error, {:unknown_option, :x}}
+
+    # Shapes that used to raise inside init (a restart loop under a
+    # supervisor) are option errors now.
+    assert Tcp.connect(:foo) == {:error, {:bad_option, :opts, :foo}}
+    assert Tcp.connect([:x]) == {:error, {:bad_option, :opts, [:x]}}
+
+    for host <- [{1, 2}, <<255>>, "", ~c"", [0x1F600], 42] do
+      assert Tcp.connect(host: host, port: 1) == {:error, {:bad_option, :host, host}}
+    end
+
+    assert Board.start(transport: {Tcp, :foo}) == {:error, {:bad_option, :opts, :foo}}
   end
 
   test "host may be a charlist or an address tuple" do

@@ -54,7 +54,7 @@ typo-safe errors.
 
 ### Security
 
-Two review rounds over the native route. One finding was MEDIUM, and the
+Three review rounds over the native route. One finding was MEDIUM, and the
 rest were LOW and INFO. All are fixed here, each with a regression test:
 
 - A module over the NIF's 1 MiB bound crashed the `Board` process (MEDIUM).
@@ -71,10 +71,21 @@ rest were LOW and INFO. All are fixed here, each with a regression test:
   at 70,000.
 - `Asm.assemble/2` raises the documented `ArgumentError` for an improper
   list.
+- Round 2: a module larger than the board's advertised
+  `max_program_bytes` still reached the board, failed mid-upload and
+  stopped the process (MEDIUM). `upload/4` and `load_and_run/3` now refuse
+  it, and any module the board would refuse, before sending a byte.
+- `:call_timeout` is validated. `Transport.Tcp.connect/1` refuses
+  non-keyword options and hosts that would crash `:gen_tcp`. `simulate/2`
+  raises `ArgumentError`, not `MatchError`, for oversized modules, too many
+  inputs and board refusals during an upload. The Fake link fails a read
+  whose batch holds an error after a good frame.
 - The virtual board caps `max_instruction_budget` at 100,000,000 and
   `max_events` at 1,000,000. An exchange stops serving once the RUN budgets
   it admitted reach the cap.
-- `encode_request` and `sim_poison_probe` run on dirty schedulers.
+- `encode_request`, `decode_response` and `sim_poison_probe` run on dirty
+  schedulers. A peer's 65 KB report could hold a normal scheduler for
+  about 5 ms.
 - The NIF crate builds with `--locked`.
 
 ### Removed

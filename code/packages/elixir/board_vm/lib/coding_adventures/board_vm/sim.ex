@@ -146,11 +146,19 @@ defmodule CodingAdventures.BoardVm.Sim do
       unknown -> raise ArgumentError, "unknown simulate options: #{inspect(unknown)}"
     end
 
+    # The NIF takes modules of at most 1 MiB; past that, say so rather than
+    # fail a match on a request that holds the whole module.
+    if byte_size(module) > 1_048_576,
+      do: raise(ArgumentError, "module is #{byte_size(module)} bytes; at most 1,048,576")
+
     budget = Keyword.get(opts, :budget, 1_000_000)
     sim = new(max_instruction_budget: budget, max_events: 1_000_000)
 
     Enum.each(Keyword.get(opts, :inputs, %{}), fn {pin, high} ->
-      :ok = set_input(sim, pin, high)
+      case set_input(sim, pin, high) do
+        :ok -> :ok
+        {:error, reason} -> raise ArgumentError, "input #{inspect(pin)}: #{inspect(reason)}"
+      end
     end)
 
     with {:ok, hello, s} <-
@@ -174,6 +182,9 @@ defmodule CodingAdventures.BoardVm.Sim do
     with {:ok, built, bytes, s} <- Session.program_chunk(s, 1, module, offset, room),
          {:ok, _, _events} <- send_built(sim, built, :program_chunk) do
       chunks(sim, s, module, offset + byte_size(bytes), room)
+    else
+      {:board_error, error, _events} -> {:error, {:board, error}}
+      {:error, reason} -> {:error, reason}
     end
   end
 
