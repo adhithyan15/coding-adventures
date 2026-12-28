@@ -76,6 +76,83 @@ fn hints_inside_a_word_are_removed() {
     }
 }
 
+/// Plain letters of any script join when a hint between them goes, exactly as
+/// `pass<soft hyphen>word` does.
+#[test]
+fn honest_text_in_any_script_keeps_its_hints_removed() {
+    for (left, right) in [
+        ("pass", "word"),
+        ("ин", "фор"),
+        ("λό", "γος"),
+        ("مر", "حبا"),
+        ("של", "ום"),
+        ("保", "存"),
+        ("é", "é"),
+        ("नम", "स"),
+        ("\u{1f3f4}", "\u{1f600}"),
+    ] {
+        for hint in ['\u{ad}', '\u{200e}', '\u{200f}'] {
+            assert_eq!(
+                text(&format!("{left}{hint}{right}"), &Limits::default()),
+                Ok(format!("{left}{right}")),
+                "{}",
+                left.escape_unicode()
+            );
+        }
+    }
+}
+
+/// One case for each class that would form something new.
+#[test]
+fn each_combining_class_is_still_refused() {
+    for (left, right) in [
+        // Flag.
+        ("\u{1f1fa}", "\u{1f1f8}"),
+        // Skin tone, even on ASCII.
+        ("\u{1f44d}", "\u{1f3fd}"),
+        ("a", "\u{1f3fd}"),
+        // Halfwidth sound mark, Thai SARA AM.
+        ("\u{ff76}", "\u{ff9e}"),
+        ("\u{e01}", "\u{e33}"),
+        // Joined emoji.
+        ("\u{1f468}\u{200d}", "\u{1f469}"),
+        // Prepending sign.
+        ("\u{600}", "a"),
+        // Conjuncts: Devanagari, Bengali, Khmer, and through a joiner or nukta.
+        ("\u{915}\u{94d}", "\u{937}"),
+        ("\u{995}\u{9cd}", "\u{9b7}"),
+        ("\u{1780}\u{17d2}", "\u{1780}"),
+        ("\u{915}\u{94d}\u{200d}", "\u{937}"),
+        ("\u{915}\u{94d}\u{93c}", "\u{937}"),
+        // Hangul L+L, L+V, L+syllable, V+T, syllable+T, T+T.
+        ("\u{1100}", "\u{1100}"),
+        ("\u{1100}", "\u{1161}"),
+        ("\u{1100}", "\u{ac00}"),
+        ("\u{1161}", "\u{11a8}"),
+        ("\u{ac00}", "\u{11a8}"),
+        ("\u{11a8}", "\u{11a8}"),
+        // Kirat Rai vowel signs.
+        ("\u{16d67}", "\u{16d67}"),
+    ] {
+        for hint in ['\u{ad}', '\u{200e}', '\u{200f}'] {
+            let raw = format!("{left}{hint}{right}");
+            assert!(
+                matches!(
+                    text(&raw, &Limits::default()),
+                    Err(IngestError::Forbidden {
+                        category: Category::Fusion,
+                        ..
+                    })
+                ),
+                "{}",
+                raw.escape_unicode()
+            );
+        }
+        // With nothing removed, the same pair is ordinary text.
+        assert!(text(&format!("{left}{right}"), &Limits::default()).is_ok());
+    }
+}
+
 /// The four cases of issue #23967, and a removal that would move a mark.
 #[test]
 fn a_removal_that_would_change_the_text_is_refused() {

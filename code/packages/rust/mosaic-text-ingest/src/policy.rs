@@ -71,16 +71,140 @@ pub(crate) fn verdict(c: char) -> Verdict {
     }
 }
 
-/// Whether two characters on either side of a removed one could combine into
-/// something else: two flag letters into a flag, a thumb and a skin tone, the
-/// parts of a Korean syllable, a consonant after a virama.
+/// Whether removing what stood between `previous` and `next` would form a new
+/// grapheme, flag, syllable or conjunct. (A mark, variation selector or joiner
+/// as `next` is checked separately, as `Reattach`.) `after_virama` says that
+/// the text ends in a virama, or one followed only by marks and joiners.
 ///
-/// Listing every such pair needs Unicode tables this crate does not carry, so
-/// the rule is stricter than it has to be: ASCII never combines with a
-/// neighbour (marks are checked separately), and white space keeps two
-/// characters apart. Anything else is assumed able to combine.
-pub(crate) fn could_combine(c: char) -> bool {
-    !c.is_ascii() && !c.is_whitespace()
+/// | What would form | `previous`, `next` |
+/// |---|---|
+/// | a flag | two regional indicators |
+/// | a skin-toned emoji | anything, an emoji modifier |
+/// | one grapheme | anything, a halfwidth sound mark or Thai/Lao SARA AM |
+/// | a joined emoji | ZWJ, anything not ASCII |
+/// | one grapheme | a prepending sign, anything |
+/// | a conjunct | after a virama, anything not ASCII |
+/// | a Korean syllable | conjoining jamo and syllables, as UAX 29 GB6 to GB8 |
+/// | a Kirat Rai vowel | two of its vowel signs |
+///
+/// White space on either side keeps them apart. Plain letters, of any script,
+/// are not in the table: they join, as `a` and `b` do.
+pub(crate) fn could_combine(previous: char, next: char, after_virama: bool) -> bool {
+    if previous.is_whitespace() || next.is_whitespace() {
+        return false;
+    }
+    (is_flag_letter(previous) && is_flag_letter(next))
+        || matches!(
+            next,
+            '\u{1f3fb}'..='\u{1f3ff}' | '\u{ff9e}' | '\u{ff9f}' | '\u{e33}' | '\u{eb3}'
+        )
+        || (previous == '\u{200d}' && !next.is_ascii())
+        || is_prepend(previous)
+        || (after_virama && !next.is_ascii())
+        || hangul_joins(previous, next)
+        || (matches!(previous, '\u{16d63}'..='\u{16d6a}')
+            && matches!(next, '\u{16d63}'..='\u{16d6a}'))
+}
+
+/// The Korean syllable rules: a leading consonant takes anything, a vowel or a
+/// syllable takes a vowel or a trailing consonant. (Slightly stricter than
+/// UAX 29, which does not let a trailing consonant take a vowel.)
+fn hangul_joins(previous: char, next: char) -> bool {
+    let leading = |c| matches!(c, '\u{1100}'..='\u{115f}' | '\u{a960}'..='\u{a97f}');
+    let syllable = |c| matches!(c, '\u{ac00}'..='\u{d7a3}');
+    let after_vowel = |c| matches!(c, '\u{1160}'..='\u{11ff}' | '\u{d7b0}'..='\u{d7ff}');
+    (leading(previous) && (leading(next) || after_vowel(next) || syllable(next)))
+        || ((after_vowel(previous) || syllable(previous)) && after_vowel(next))
+}
+
+/// `Grapheme_Cluster_Break=Prepend`: these attach to what **follows** them.
+fn is_prepend(c: char) -> bool {
+    matches!(
+        u32::from(c),
+        0x600..=0x605
+            | 0x6DD
+            | 0x70F
+            | 0x890
+            | 0x891
+            | 0x8E2
+            | 0xD4E
+            | 0x110BD
+            | 0x110CD
+            | 0x111C2
+            | 0x111C3
+            | 0x113D1
+            | 0x1193F
+            | 0x11941
+            | 0x11A3A
+            | 0x11A84..=0x11A89
+            | 0x11D46
+            | 0x11F02
+    )
+}
+
+/// Canonical combining class 9 (Unicode 15.1), and the two added in the
+/// Tulu-Tigalari block by 16.0 (virama, killer, conjoiner).
+pub(crate) fn is_virama(c: char) -> bool {
+    matches!(
+        u32::from(c),
+        0x94D
+            | 0x9CD
+            | 0xA4D
+            | 0xACD
+            | 0xB4D
+            | 0xBCD
+            | 0xC4D
+            | 0xCCD
+            | 0xD3B..=0xD3C
+            | 0xD4D
+            | 0xDCA
+            | 0xE3A
+            | 0xEBA
+            | 0xF84
+            | 0x1039..=0x103A
+            | 0x1714..=0x1715
+            | 0x1734
+            | 0x17D2
+            | 0x1A60
+            | 0x1B44
+            | 0x1BAA..=0x1BAB
+            | 0x1BF2..=0x1BF3
+            | 0x2D7F
+            | 0xA806
+            | 0xA82C
+            | 0xA8C4
+            | 0xA953
+            | 0xA9C0
+            | 0xAAF6
+            | 0xABED
+            | 0x10A3F
+            | 0x11046
+            | 0x11070
+            | 0x1107F
+            | 0x110B9
+            | 0x11133..=0x11134
+            | 0x111C0
+            | 0x11235
+            | 0x112EA
+            | 0x1134D
+            | 0x113CE..=0x113D0
+            | 0x11442
+            | 0x114C2
+            | 0x115BF
+            | 0x1163F
+            | 0x116B6
+            | 0x1172B
+            | 0x11839
+            | 0x1193D..=0x1193E
+            | 0x119E0
+            | 0x11A34
+            | 0x11A47
+            | 0x11A99
+            | 0x11C3F
+            | 0x11D44..=0x11D45
+            | 0x11D97
+            | 0x11F41..=0x11F42
+    )
 }
 
 /// Whether cutting the text between `previous` and `next` would split what a

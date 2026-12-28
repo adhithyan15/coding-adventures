@@ -25,13 +25,46 @@ impl Budget {
 }
 
 impl Memory for Budget {
-    fn reserve(&self, buffer: &mut String, bytes: usize) -> Result<(), OutOfMemory> {
+    fn grant(&self, bytes: usize) -> Result<(), OutOfMemory> {
         self.asked.borrow_mut().push(bytes);
         if bytes > self.bytes {
             return Err(OutOfMemory);
         }
-        Heap.reserve(buffer, bytes)
+        Ok(())
     }
+}
+
+/// Says yes and does nothing else: there is nothing else it could do.
+struct Approves;
+
+impl Memory for Approves {
+    fn grant(&self, _bytes: usize) -> Result<(), OutOfMemory> {
+        Ok(())
+    }
+}
+
+/// The control for the security finding: whoever grants the memory has no say
+/// in what is put in it.
+#[test]
+fn an_implementation_cannot_influence_the_text() {
+    let limits = Limits {
+        max_bytes: 4,
+        max_chars: 4,
+        overflow: Overflow::Truncate,
+        ..Limits::default()
+    };
+    for raw in [&b""[..], b"ab", b"abcdefgh", "é\u{ad}é".as_bytes()] {
+        let granted = ingest_with(&Approves, raw, Origin::Remote, &limits).unwrap();
+        let heap = ingest_with(&Heap, raw, Origin::Remote, &limits).unwrap();
+        assert_eq!(granted, heap);
+        assert!(granted.as_str().len() <= 4);
+    }
+    assert_eq!(
+        ingest_with(&Approves, b"ab", Origin::Remote, &limits)
+            .unwrap()
+            .as_str(),
+        "ab"
+    );
 }
 
 #[test]

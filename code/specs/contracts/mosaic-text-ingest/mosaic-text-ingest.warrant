@@ -1,8 +1,9 @@
 -- mosaic-text-ingest (UI97 brick 6): one bounded, tagged path for run-time text.
 --
 -- A string from a host, a person or an agent goes in as bytes.  What comes out is within the
--- caller's caps, holds no character that acts without being seen (ZWNJ, ZWJ and variation
--- selectors excepted), and carries who it came from.
+-- caller's caps, holds no character that acts without being seen, and carries who it came from.
+-- Excepted, and kept: ZWNJ, ZWJ, variation selectors, and the blank letters (the Hangul fillers
+-- U+115F, U+1160, U+3164 and U+FFA0, and the blank braille cell U+2800).
 --
 -- HOW TO READ THIS FILE.  The `--|` lines are the interface, in PROPOSED SYNTAX THAT NO
 -- WARRANT CHECKER READS YET (VER38 section 3).  The rest parses and type-checks today.  No
@@ -17,15 +18,18 @@
 --|   promise len(result.text) <= limits.max_bytes
 --|   promise chars(result.text) <= limits.max_chars
 --|   promise ingest(result.text, origin, limits).text == result.text
---|   promise no removal joins its neighbours
---|   allocates at most once, at most limits.max_bytes, through an injected Memory
+--|   promise a removal never forms a new grapheme, flag, syllable or conjunct; plain letters
+--|           on either side may join, matching how the text already renders (so any
+--|           deny-list runs AFTER ingest)
+--|   allocates at most once, at most limits.max_bytes, after an injected Memory approves the
+--|           size; the Memory is never given the buffer
 --
 -- ERRORS.  Numbers and closed vocabularies only; never any input (CWE-209).
 --     TING-001  INPUT_TOO_LONG   the raw input is over max_input_bytes; nothing is read
 --     TING-002  TOO_LONG         over max_bytes or max_chars and truncation was not asked for
 --     TING-003  NOT_UTF8         bad UTF-8 and replacement was not asked for
 --     TING-004  FORBIDDEN        a refused character, or a removal that would join text
---     TING-005  OUT_OF_MEMORY    the injected memory said no
+--     TING-005  OUT_OF_MEMORY    the injected Memory refused the size, or the allocation failed
 warrant mosaic_text_ingest v1
   error IngestError = INPUT_TOO_LONG | TOO_LONG | NOT_UTF8 | FORBIDDEN | OUT_OF_MEMORY
 
@@ -36,26 +40,27 @@ warrant mosaic_text_ingest v1
   model default_max_bytes() -> Nat = 16384
   model default_max_chars() -> Nat = 4096
 
-  -- The length rule.  No sum is formed, so nothing can wrap.
-  model admits(used: U32, add: U32, max: U32) -> Bool = used <= max and add <= max - used
+  -- The length rule.  No sum is formed, so nothing can wrap.  U64 is the code's usize.
+  model admits(used: U64, add: U64, max: U64) -> Bool = used <= max and add <= max - used
 
   -- The part of the character table that is plain ranges over ASCII.  The whole table is in
   -- the crate's policy.rs and README.
   model ascii_verdict(b: U8) -> Verdict = if b >= 10u8 and b <= 13u8 then Break else (if b == 9u8 then Tab else (if b < 32u8 or b == 127u8 then Control else Keep))
 
   example at_the_cap_is_admitted:
-    admits(3u32, 1u32, 4u32)
+    admits(3u64, 1u64, 4u64)
   example one_past_the_cap_is_not:
-    not admits(4u32, 1u32, 4u32)
+    not admits(4u64, 1u64, 4u64)
   example a_huge_step_does_not_wrap:
-    not admits(1u32, 4294967295u32, 4u32)
+    not admits(1u64, 18446744073709551615u64, 4u64)
   example nul_is_a_control:
     ascii_verdict(0u8) == Control
   example carriage_return_is_a_break:
     ascii_verdict(13u8) == Break
 
+  -- The sum is taken in the unbounded integers, where it cannot wrap.
   claim an_admitted_step_keeps_the_cap:
-    forall used: U32, add: U32, max: U32. if admits(used, add, max) then used <= max and add <= max - used else true
+    forall used: U64, add: U64, max: U64. if admits(used, add, max) then to_int(used) + to_int(add) <= to_int(max) else true
 
   -- Stand-in: `Bytes` for IngestedText.
   op ingest(raw: Bytes, max_input_bytes: U32, max_bytes: U32) -> Result<Bytes, IngestError>

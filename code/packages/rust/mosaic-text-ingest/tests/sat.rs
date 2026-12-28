@@ -2,8 +2,9 @@
 //!
 //! The output grows only by `push`, and only when `admits(used, add, max)`
 //! says so. If that rule keeps `used + add <= max`, computed one bit wider so
-//! that nothing wraps, then by induction from the empty string the output
-//! never passes its cap. So we ask the solver for a counterexample:
+//! that nothing wraps, then by induction from the empty string (which the
+//! crate creates itself; no caller touches the buffer) the output never passes
+//! its cap. So we ask the solver for a counterexample:
 //!
 //! ```text
 //!   used <= max  and  add <= max - used  and  used + add > max      (65 bits)

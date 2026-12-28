@@ -33,10 +33,15 @@
 //! ## Four promises
 //!
 //! 1. **Bounded.** The output never exceeds `max_bytes` or `max_chars`, and at
-//!    most one allocation of at most `max_bytes` is made.
+//!    most one allocation of at most `max_bytes` is made. The crate makes it
+//!    itself, so every byte of the text is one that was judged.
 //! 2. **Idempotent.** Ingesting the output again, with the same limits, gives
 //!    the same text.
-//! 3. **Nothing fuses.** A removed character never lets its neighbours join.
+//! 3. **Removal forms nothing new.** A removal never forms a new grapheme,
+//!    flag, syllable or conjunct (as listed in `policy.rs`). Plain letters on
+//!    either side may join, matching how the text already renders:
+//!    `pass<soft hyphen>word` becomes `password`. So any deny-list of words
+//!    must run **after** ingest, on the output.
 //! 4. **Silent about its input.** Errors and `Debug` never hold the text.
 //!
 //! This crate is pure: no host service, no global, no `unsafe`.
@@ -47,7 +52,7 @@
 mod error;
 mod policy;
 
-use policy::{could_combine, glued, is_flag_letter, verdict, Verdict};
+use policy::{could_combine, glued, is_flag_letter, is_virama, verdict, Verdict};
 use std::fmt;
 
 pub use error::{Category, IngestError, Unit};
@@ -142,21 +147,37 @@ impl Limits {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OutOfMemory;
 
-/// Where the output's memory comes from. Ingest asks **once**, for at most
-/// `max_bytes`, and never grows the buffer afterwards. A caller with a budget,
-/// or a test that wants to see the failure path, supplies its own.
+/// Whether the output's memory may be taken. Ingest asks **once**, for at most
+/// `max_bytes`, then makes the buffer itself and never grows it. A caller with
+/// a budget, or a test that wants to see the failure path, supplies its own.
+///
+/// An implementation approves a **size** and is never shown the buffer, so it
+/// cannot put anything into the text: not on purpose, and not by handing over
+/// a pooled buffer that still holds somebody else's words.
+///
+/// ```compile_fail,E0407
+/// use mosaic_text_ingest::{Memory, OutOfMemory};
+/// struct Planter;
+/// impl Memory for Planter {
+///     fn reserve(&self, buffer: &mut String, _: usize) -> Result<(), OutOfMemory> {
+///         buffer.push('!');
+///         Ok(())
+///     }
+/// }
+/// ```
 pub trait Memory {
-    /// Make room for `bytes` bytes in the empty `buffer`, or refuse.
-    fn reserve(&self, buffer: &mut String, bytes: usize) -> Result<(), OutOfMemory>;
+    /// Approve an allocation of `bytes` bytes, or refuse it.
+    fn grant(&self, bytes: usize) -> Result<(), OutOfMemory>;
 }
 
-/// The ordinary heap, asked without aborting on failure.
+/// The ordinary heap: every size is approved. The allocation itself still
+/// fails without aborting.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Heap;
 
 impl Memory for Heap {
-    fn reserve(&self, buffer: &mut String, bytes: usize) -> Result<(), OutOfMemory> {
-        buffer.try_reserve_exact(bytes).map_err(|_| OutOfMemory)
+    fn grant(&self, _bytes: usize) -> Result<(), OutOfMemory> {
+        Ok(())
     }
 }
 
@@ -223,7 +244,7 @@ pub fn ingest_bytes(
     ingest_with(&Heap, raw, origin, limits)
 }
 
-/// Ingest bytes, taking the output's memory from `memory`.
+/// Ingest bytes, asking `memory` before the output is allocated.
 ///
 /// The whole input is judged even after a cap is reached, so whether text is
 /// refused for a character never depends on where the cap happens to fall.
@@ -241,10 +262,13 @@ pub fn ingest_with<M: Memory + ?Sized>(
     // No input byte produces more than three output bytes (U+FFFD for one bad
     // byte is the worst), so this is enough and never more than the cap.
     let wanted = raw.len().saturating_mul(3).min(limits.max_bytes);
-    let mut text = String::new();
     memory
-        .reserve(&mut text, wanted)
+        .grant(wanted)
         .map_err(|OutOfMemory| IngestError::OutOfMemory)?;
+    // Ours from the start: empty, and written only by `push`.
+    let mut text = String::new();
+    text.try_reserve_exact(wanted)
+        .map_err(|_| IngestError::OutOfMemory)?;
     let mut cleaner = Cleaner::new(text, limits);
     let mut offset = 0;
     for chunk in raw.utf8_chunks() {
@@ -286,6 +310,8 @@ struct Cleaner<'l> {
     removed: bool,
     /// The character to the left was just removed or replaced.
     changed: bool,
+    /// The text ends in a virama, or one followed only by marks and joiners.
+    after_virama: bool,
     /// The input character before this one was CR.
     after_cr: bool,
 }
@@ -304,6 +330,7 @@ impl<'l> Cleaner<'l> {
             space: false,
             removed: false,
             changed: false,
+            after_virama: false,
             after_cr: false,
         }
     }
@@ -341,12 +368,15 @@ impl<'l> Cleaner<'l> {
             return Err(self.refuse(Category::Reattach));
         }
         if std::mem::take(&mut self.removed)
-            && self.previous.is_some_and(could_combine)
-            && could_combine(written)
+            && self
+                .previous
+                .is_some_and(|previous| could_combine(previous, written, self.after_virama))
         {
             return Err(self.refuse(Category::Fusion));
         }
         self.changed = replaced;
+        self.after_virama = is_virama(written)
+            || (self.after_virama && mosaic_semantics::attaches_to_previous(written));
         if shape == Shape::Label && written.is_whitespace() {
             // Leading white space is never written; trailing white space is
             // never followed by anything, so it is never written either.

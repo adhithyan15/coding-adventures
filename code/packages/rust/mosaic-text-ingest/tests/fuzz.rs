@@ -57,8 +57,9 @@ fn fuzz_arbitrary_bytes() {
     };
     let budgets = Budgets {
         max_steps: Some(8),
-        // Four ingests (the call, its second pass, the uncapped run and its
-        // reservation), each at most three times the input.
+        // Four ingests (the coverage call, the call, its second pass and the
+        // uncapped run), each making one buffer at most three times the input.
+        // Granting it (`Memory::grant`) allocates nothing.
         max_alloc_bytes: Some(32 * MAX_INPUT as u64),
         ..Budgets::default()
     };

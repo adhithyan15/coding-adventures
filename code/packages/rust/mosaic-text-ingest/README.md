@@ -63,10 +63,19 @@ and `truncated`; its `Debug` output does not show the text.
 | private use | refused `PrivateUse` | same | same |
 | everything else, including ZWNJ, ZWJ, variation selectors | kept | kept | kept |
 
-**Removal never fuses.** The input is refused (`Reattach`) if a removed or
-replaced character is followed by a mark, variation selector or joiner, and
-(`Fusion`) if a removed character stood between two characters that are neither
-ASCII nor white space. This is stricter than Unicode needs; it needs no tables.
+**Removal forms nothing new.** A removal never forms a new grapheme, flag,
+syllable or conjunct; plain letters on either side may join, matching how the
+text already renders (`pass<soft hyphen>word` is `password`, and so is the same
+in Cyrillic, Greek, Arabic or Hebrew). **Any deny-list must run after ingest**,
+on the output. (U+180E is the exception to "already renders": it shapes the
+letter before it in Mongolian.)
+
+The input is refused (`Reattach`) if a removed or replaced character is
+followed by a mark, variation selector or joiner, and (`Fusion`) if removing it
+would form one of: a flag, a skin-toned or ZWJ emoji, a Korean syllable, a
+conjunct after a virama, or a grapheme made by a prepending sign, a halfwidth
+sound mark or Thai/Lao SARA AM. The lists are in `src/policy.rs`; they are
+written from Unicode 15.1 and do not update themselves.
 
 ## Choices and their limits
 
@@ -81,8 +90,17 @@ ASCII nor white space. This is stricter than Unicode needs; it needs no tables.
 - **Not a name check.** A value may hold blank letters, stacked marks or
   look-alike letters. Names also pass `mosaic-semantics`'s rule. Look-alike
   names (#23967, parts 2 and 3) are not addressed here.
+- **The memory hook approves a size only.** `Memory::grant` never sees the
+  buffer; the crate allocates it, empty.
 - **Not an escaper.** A sink that builds markup, SQL or a shell command still
   has to encode for that sink (CWE-116).
+
+## Not yet
+
+Both become requirements with brick 7, the first consumer that is not a name:
+
+- a bound on invisible runs (variation selectors, joiners, stacked marks);
+- an option to require at least one visible character.
 
 ## Promises and how they are checked
 
@@ -96,7 +114,8 @@ ASCII nor white space. This is stricter than Unicode needs; it needs no tables.
 | 1284 specified quantity | caller's caps refuse at one past | `each_cap_refuses_at_one_past_and_accepts_at_the_cap` |
 
 `sat.rs` proves the admission rule for all 64-bit values and checks the proof
-with `drat-check`. The circuit is a hand transcription of `admits`; a second
+with `drat-check`. The induction starts from an empty string the crate creates
+itself. The circuit is a hand transcription of `admits`; a second
 test ties the two on a complete 8-bit domain. `exhaustive.rs` runs the real
 code on every string of up to three of 19 characters at every byte cap 0 to 13
 and character cap 0 to 4.
