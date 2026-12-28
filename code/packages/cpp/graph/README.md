@@ -27,7 +27,7 @@ Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 ## API
 
 ```cpp
-#include "graph.hpp"
+#include "graph_iterators.hpp"
 namespace g = ca::graph;
 
 g::Graph gr(g::Repr::AdjacencyList);
@@ -38,6 +38,11 @@ auto path = g::shortest_path(gr, "London", "Berlin");   // {London, Amsterdam, B
 auto mst  = g::minimum_spanning_tree(gr);
 auto forest = g::minimum_spanning_forest(gr);
 // forest.edges, forest.components, forest.total_weight
+
+for (const std::string& node : g::bfs_range(gr, "London")) {
+    // Nodes arrive in the same deterministic order as g::bfs.
+}
+auto depth_first = g::dfs_range(gr, "London");
 ```
 
 `minimum_spanning_tree` keeps its connected-only behavior and throws
@@ -48,6 +53,17 @@ non-finite stored weight, and throws `ErrorKind::WeightOverflow` if its
 deterministic `double` total becomes non-finite. See
 [`DT00-cpp-minimum-spanning-forest`](../../specs/DT00-cpp-minimum-spanning-forest.md)
 for the profile contract.
+
+`bfs_range` and `dfs_range` are additive C++17 range APIs; eager `bfs` and
+`dfs` remain available. Creating a range validates the start and copies the
+complete `Graph` value, including its property maps. This factory work and
+storage are proportional to the copied graph value; the adjacency matrix
+itself contributes O(V²) copy work and storage. Property payloads contribute to
+the copy cost, so no separate exact list-copy bound is promised. Traversal
+output is lazy: each `begin()` starts an independent traversal over the
+captured copy, and consumers can stop before exhausting it. Later source-graph
+edits do not affect the range, and the source graph need not outlive it.
+Concurrent mutation during the factory's copy is unsupported.
 
 ## Building
 

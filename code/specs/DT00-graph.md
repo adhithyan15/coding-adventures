@@ -449,6 +449,64 @@ Time: O(V + E). Space: O(V) for the visited set and call stack.
 DFS is the right algorithm for cycle detection, topological sorting, finding connected
 components, and maze solving.
 
+### Lazy traversal iterator contract
+
+Languages may add lazy BFS and DFS APIs while retaining the eager list APIs. The
+iterator API is additive: for a valid start, a complete traversal visits only
+nodes reachable from that start, yields the start, and yields each reachable
+node at most once, including graphs with cycles or self-loops. On an unchanged
+graph, consuming the iterator completely must produce exactly the reachable
+nodes, with `start` first, and produce the same sequence as that implementation's
+eager `bfs` or `dfs`, respectively. The Python candidate implements this after
+the equal-`repr` DFS tie fix. This is the portable cross-language baseline. It
+does not impose one universal neighbor ordering on languages with different
+node ordering or adjacency rules. Each implementation
+must document its eager traversal's order and make its iterator match it.
+
+A missing start must produce the same error category and value or message as the
+eager traversal, but validation time is profile-specific: a factory may validate
+at call time, at first enumeration, or (for a live range) again when a cursor
+begins. Each independently created traversal owns independent visitation state.
+Consumers may stop early; no later nodes need be yielded. These guarantees do
+not imply thread safety.
+
+Mutation, ownership, and startup costs are profiles, not shared guarantees. Each
+language/API must state which behavior it implements:
+
+| API profile | Graph mutation after factory returns | Ownership and lifetime | Startup behavior |
+| --- | --- | --- | --- |
+| TypeScript `bfsIterator` / `dfsIterator` | Later edits are invisible. | Detached topology; node values themselves are not cloned. | Validates immediately with `Error`, then synchronously copies and sorts every node's adjacency before returning; O(V+E) snapshot storage, O(V+E+Σd(v)log d(v)) list capture time, and O(V²+Σd(v)log d(v)) matrix capture time. Output traversal is lazy. |
+| Python `bfs_iter` / `dfs_iter` | Later edits are invisible. | Detached topology; node values themselves are not cloned. | Validates immediately with `KeyError`; copies every adjacency row, then sorts copied rows by `repr`; O(V+E) storage, O(V+E+Σd(v)log d(v)) list capture, O(V²+Σd(v)log d(v)) matrix capture. Output traversal is lazy. Hash/equality must remain stable while the iterator is in use; `repr` sort keys are captured at factory time. |
+| F# `GraphAlgorithms.bfsSeq` / `dfsSeq` (candidate) | Later edits are invisible. | Each enumeration has fresh traversal state over captured topology. | Validates immediately with `KeyNotFoundException`, then synchronously captures ordered neighbors; enumeration is replayable and lazy over the snapshot. |
+| Go DT00 `BFSIterator` / `DFSIterator` | Later sequential edits are invisible; concurrent mutation during capture is unsupported. | Detached all-row topology snapshot; the graph is not retained for traversal. | Validates immediately with `NodeNotFoundError`, then copies and sorts every adjacency row; list capture O(V+E+Σd(v)log d(v)), matrix capture O(V²+Σd(v)log d(v)). Returns reusable `iter.Seq`; each invocation has fresh traversal state. |
+| C++ `bfs_range` / `dfs_range` | Later edits are invisible; concurrent mutation during factory capture is unsupported. | Detached copy of the complete `Graph` value, including property maps; source graph need not outlive the range or cursors. | Throws `NodeNotFound` at factory call and copies the complete graph value. Copy work and storage scale with that value, including property payloads; the matrix itself contributes O(V²) copy work and storage. Each `begin()` then lazily produces traversal output using frontier and visited state rather than materializing the traversal result. |
+| Lua `bfs_iterator` / `dfs_iterator` | A sequential edit after a yield is observed when that yielded node is expanded on the next call. An already queued node still yields after removal; if still absent at expansion, it has no neighbors. Already expanded nodes are not re-expanded. | Iterator closure retains the graph reference and owns independent traversal state; no concurrent mutation guarantee. | Validates start at factory call; missing start returns `nil, NodeNotFoundError`; yields start before expanding it, with frontier-based incremental traversal. |
+
+The profiles do not require incompatible mutation or lifetime models to be made
+identical. A new API with different behavior must document it as a separate
+profile rather than relying on these examples.
+
+#### Acceptance examples
+
+For `A—B—C` with an isolated node `Z`, traversal from `A` yields exactly `A`,
+`B`, `C` in the implementation's eager order and never yields `Z`. Adding a
+self-loop at `B` or another path from `A` to `C` must not cause duplicate
+output. For Python labels with identical stable `repr` keys, the iterator
+preserves eager DFS tie order within each representation; cross-representation
+ordering is not promised for these labels. A missing start has the eager
+traversal's error category and payload; tests assert the profile's documented
+validation point.
+
+For mutation behavior, create a traversal on `A—B`, then add `A—C` before
+consuming it. Snapshot profiles, including C++, still yield only `A`, `B`; the
+Lua profile includes it if added after yielding `A` and before requesting the
+next value. These are acceptance checks for named profiles, not universal
+mutation rules.
+
+The profiles above are grounded in the current language candidates: TypeScript
+`7fff8095`, Python `7269747a` (equal-`repr` DFS tie fix), F# `44c52a87`, Go
+`10cfc992`, C++ `c3fd2a74`, and Lua `1f6a491b`.
+
 ### `is_connected(graph) → bool`
 
 A graph is connected if every node can reach every other node. Check by running BFS
@@ -771,6 +829,11 @@ The Graph class is the root of the DT hierarchy. All specializations build on it
 - Degree: verify degree(node) == number of neighbors.
 - BFS / DFS: use a known graph with a known expected traversal order.
   Test disconnected graphs (unreachable nodes should not appear).
+- Lazy BFS / DFS APIs: compare complete output to eager traversal and an
+  independent reachability oracle; cover cycles, self-loops, duplicate paths,
+  early stop, and independent cursors. Assert missing-start error and timing,
+  mutation visibility, replay behavior, ownership/lifetime, and startup cost
+  according to the named language/API profile above.
 - is_connected: test connected and disconnected graphs, including single-node graph.
 - connected_components: graph with 3 isolated clusters; verify 3 components returned.
 - has_cycle: triangle → True; path → False; single node → False.

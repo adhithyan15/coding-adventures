@@ -12,6 +12,14 @@ All notable changes to this package will be documented in this file.
   reports invalid weights or total overflow with dedicated `ErrorKind` values.
 - Add an exhaustive four-node edge-subset oracle, seeded graph mutation checks,
   and boundary regressions; preserve the existing connected-only tree API.
+- Add lazy C++17 `bfs_range` and `dfs_range` APIs in `graph_iterators.hpp`.
+  Range creation validates the start and copies the complete `Graph` value,
+  including property maps; traversal output advances lazily with independent,
+  repeatable cursors. Later graph edits are invisible, and the source need not
+  outlive the range. Factory capture/storage are proportional to the copied
+  graph value; the matrix itself contributes O(V²) copy work and storage, with
+  property payloads adding their own copy cost. Concurrent mutation during
+  capture is unsupported.
 
 ## [0.1.0] - 2026-07-13
 
