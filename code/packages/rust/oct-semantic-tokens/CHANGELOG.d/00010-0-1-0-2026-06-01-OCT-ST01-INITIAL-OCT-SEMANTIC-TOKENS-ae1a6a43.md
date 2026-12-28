@@ -1,11 +1,3 @@
-# Changelog — `oct-semantic-tokens`
-
-## Unreleased
-
-- Fixed: `semantic_tokens` no longer panics on a lexical error; it returns an empty list (issue #21901).
-- Add `try_semantic_tokens(&str) -> Result<Vec<SemanticToken>, LexerError>` for callers that want the error. Additive; no signature change.
-- Add `tests/hostile_input.rs` using the `hostile-input-mutations` dev-dependency.
-
 ## 0.1.0 — 2026-06-01 (OCT-ST01 — initial Oct semantic tokens)
 
 Initial release.  Sibling of `basic-semantic-tokens` 0.1.0
