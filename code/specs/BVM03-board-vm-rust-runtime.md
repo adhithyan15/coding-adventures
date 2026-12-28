@@ -83,18 +83,28 @@ pub struct RuntimeConfig {
 }
 ```
 
-The runtime stores:
+The runtime stores, in this order (`#[repr(C)]`):
 
 ```
-rx_frame_buffer: [u8; max_frame_payload]
-tx_frame_buffer: [u8; max_frame_payload]
-program_buffer: [u8; max_program_bytes]
+stack_len: usize
 stack: [Slot; max_stack_values]              8 bytes a slot
-stack_bytes: [ByteBuffer; max_stack_values]  the buffer of each Bytes slot
 locals: [Slot; MAX_LOCALS]
-local_bytes: [ByteBuffer; MAX_LOCALS]
 handles: [HandleSlot; max_handles]
+(cleanup flags, pending DNS exchange, the HAL)
+stack_bytes: [ByteBuffer; max_stack_values]  the buffer of each Bytes slot
+local_bytes: [ByteBuffer; MAX_LOCALS]
 ```
+
+The frame and program buffers belong to the device layer (`board-vm-device`),
+not to the runtime.
+
+The order is fixed because it is part of the interpreter's speed: the fields
+the dispatch loop touches on every instruction come first and the 36-byte
+side-table entries last. Left to the compiler, `stack_len` was placed after
+the side tables, 1,512 bytes into the struct, beyond the 1,020-byte offset an
+Xtensa load can encode, so every push and pop first built the field's
+address; fixing the order cut a GPIO write in BVM20's `toggle` from 1,508 to
+1,405 cycles on the ESP32.
 
 A `Slot` is a `Value` without its `ByteBuffer`: the tag and a payload of at
 most four bytes, eight bytes in all. A `Bytes` value keeps its tag in the slot
@@ -102,9 +112,45 @@ and its buffer in the matching side-table entry, at the same index. Storing
 `[Value; N]` directly made every slot as large as `Value`'s biggest variant
 (36 bytes), so every push, pop, `DUP` and `LOCAL_GET` moved 36 bytes, even for
 a `bool`; on the ESP32 that cost about a third of the interpreter's time per
-instruction (BVM21 profiling, 2026-12-28). The representation is internal:
-programs observe exactly the semantics of a `Value` stack, which
-`tests/slot_model.rs` checks against an independent `Vec<Value>` model.
+instruction (BVM21 profiling, 2026-12-28). `U8` and `U16` slots hold their
+value zero-extended to 32 bits, so every integer slot has its payload at the
+same offset and width, and reading one as a `u32` is one load whatever its
+width; the value is always in range for its variant, because only `PUSH_U8`,
+`PUSH_U16` and the conversion from `Value` create those slots. The
+representation is internal: programs observe exactly the semantics of a
+`Value` stack, which `tests/slot_model.rs` checks against an independent
+`Vec<Value>` model.
+
+The 32-bit binary operators and comparisons (`ADD_U32` … `LT_U32`) work in
+place when both operands are integers: the result overwrites the lower
+operand, the top slot is wiped, and the depth drops by one, which is exactly
+the state "pop `b`, pop `a`, push the result" leaves. Any other case (fewer
+than two slots, a non-integer operand) runs that pop, pop, push sequence
+itself, so every error keeps its kind, its instruction offset and the stack
+it leaves behind.
+
+The dispatch loop keeps the instruction offset and the remaining budget in
+locals and writes them back to the `RunCursor` once, when the slice ends; the
+executed count is the budget used, added (saturating) to the cursor's count.
+What a caller observes is unchanged, and `tests/cursor_exits.rs` pins it
+down for every ending:
+
+| Ending | `cursor.ip` | `instructions_executed` |
+| --- | --- | --- |
+| `HALT`, `RETURN_TOP`, end of code | after the last instruction | includes it |
+| budget exhausted | the next instruction | adds the whole budget |
+| undecodable instruction | that instruction | excludes it |
+| any other error | after the failing instruction | includes it |
+| failed jump | after the jump, not its target | includes it |
+
+With the cargo feature `hot-path-in-ram`, which a board crate enables, the
+dispatch loop and the GPIO/time capability dispatch are placed in RAM on
+chips that fetch flash through a cache (`.iram1.*` on Xtensa, `.data.*` on
+Arm). From cached flash the loop's speed depends on which other code and
+read-only data share its cache sets, which changes with anything else linked
+into the image: on the ESP32 (32 KB two-way cache, 32-byte lines) identical
+interpreter code measured 2,485 and 3,052 cycles per `toggle` write in two
+images. The feature is off by default.
 
 Side-table hygiene: a side-table entry is part of the VM's state only while
 its slot is `Bytes`. When a `Bytes` slot is popped (taken, dropped, or

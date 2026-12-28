@@ -494,8 +494,13 @@ impl Default for HandleSlot {
 enum Slot {
     Unit,
     Bool(bool),
-    U8(u8),
-    U16(u16),
+    // `U8` and `U16` hold their value zero-extended to 32 bits, so every
+    // integer slot keeps its payload at the same offset and width and reading
+    // one as a `u32` is a single load whatever its width. The value is always
+    // in range for the variant: only `split` and the PUSH instructions make
+    // these slots, from a `u8` or `u16`.
+    U8(u32),
+    U16(u32),
     U32(u32),
     I16(i16),
     Handle(Handle),
@@ -510,8 +515,8 @@ impl Slot {
         match value {
             Value::Unit => (Slot::Unit, None),
             Value::Bool(v) => (Slot::Bool(v), None),
-            Value::U8(v) => (Slot::U8(v), None),
-            Value::U16(v) => (Slot::U16(v), None),
+            Value::U8(v) => (Slot::U8(v as u32), None),
+            Value::U16(v) => (Slot::U16(v as u32), None),
             Value::U32(v) => (Slot::U32(v), None),
             Value::I16(v) => (Slot::I16(v), None),
             Value::Handle(v) => (Slot::Handle(v), None),
@@ -525,8 +530,8 @@ impl Slot {
         match self {
             Slot::Unit => Value::Unit,
             Slot::Bool(v) => Value::Bool(v),
-            Slot::U8(v) => Value::U8(v),
-            Slot::U16(v) => Value::U16(v),
+            Slot::U8(v) => Value::U8(v as u8),
+            Slot::U16(v) => Value::U16(v as u16),
             Slot::U32(v) => Value::U32(v),
             Slot::I16(v) => Value::I16(v),
             Slot::Handle(v) => Value::Handle(v),
@@ -535,26 +540,33 @@ impl Slot {
     }
 }
 
+// Field order is part of the interpreter's speed, so it is fixed with
+// `repr(C)`: the fields the dispatch loop touches on every instruction come
+// first, the byte-buffer side tables (36 bytes a slot) last. Ordered freely,
+// `stack_len` landed after the side tables, 1,512 bytes into the struct, past
+// the reach of an Xtensa load's offset (1,020 bytes), and every push and pop
+// first had to build its address.
+#[repr(C)]
 pub struct Runtime<H, const MAX_STACK: usize, const MAX_HANDLES: usize>
 where
     H: BoardHal,
 {
-    hal: H,
+    stack_len: usize,
     /// The operand stack, eight bytes a slot (see [`Slot`]).
     stack: [Slot; MAX_STACK],
-    /// The buffers of the stack's `Bytes` slots, at the same indexes.
-    stack_bytes: [ByteBuffer; MAX_STACK],
-    stack_len: usize,
     /// The run's local slots (`LOCAL_GET`/`LOCAL_SET`). They live beside the
     /// stack, not in `RunCursor`, so a paused background run keeps them while
     /// the cursor stays a small copyable value.
     locals: [Slot; MAX_LOCALS],
-    /// The buffers of the locals' `Bytes` slots, at the same indexes.
-    local_bytes: [ByteBuffer; MAX_LOCALS],
     handles: [HandleSlot; MAX_HANDLES],
     cleanup_pending: bool,
     cleanup_generation_bumped: bool,
     pending_dns_udp: Option<u32>,
+    hal: H,
+    /// The buffers of the stack's `Bytes` slots, at the same indexes.
+    stack_bytes: [ByteBuffer; MAX_STACK],
+    /// The buffers of the locals' `Bytes` slots, at the same indexes.
+    local_bytes: [ByteBuffer; MAX_LOCALS],
 }
 
 impl<H, const MAX_STACK: usize, const MAX_HANDLES: usize> Runtime<H, MAX_STACK, MAX_HANDLES>
@@ -742,6 +754,28 @@ where
         self.run_code_slice_with_const_pool(code, &[], cursor, instruction_budget)
     }
 
+    // The loop keeps the instruction pointer and the remaining budget in
+    // locals and writes them back to the cursor once, when the slice ends
+    // (budget, halt, return or error). Stored through `cursor` on every
+    // instruction they cost a load and a store per bytecode. The executed
+    // count is derived at the end: n saturating increments of a u32 equal one
+    // saturating add of n. On every exit the cursor ends exactly as the
+    // per-instruction version left it: a decode error before the ip moves, any
+    // other error after it (a failed jump leaves the next ip).
+    // With `hot-path-in-ram`, the dispatch loop (and `call`, below) run from
+    // RAM on chips that fetch flash through a cache: the ESP32's IRAM, the
+    // RP2040's SRAM. From cached flash the loop's speed depends on which other
+    // code and data share its cache sets, which changes with anything else
+    // linked into the image; from RAM it does not. A board crate turns the
+    // feature on; the section names are those its linker script maps to RAM.
+    #[cfg_attr(
+        all(feature = "hot-path-in-ram", target_arch = "xtensa"),
+        link_section = ".iram1.board_vm_run"
+    )]
+    #[cfg_attr(
+        all(feature = "hot-path-in-ram", target_arch = "arm"),
+        link_section = ".data.board_vm_run"
+    )]
     fn run_code_slice_with_const_pool(
         &mut self,
         code: &[u8],
@@ -749,44 +783,53 @@ where
         cursor: &mut RunCursor,
         instruction_budget: u32,
     ) -> Result<RunReport, RuntimeError> {
-        let mut remaining_instructions = instruction_budget;
         // A cursor that has executed nothing is a fresh run: give it clean
         // locals so a value left by a previous program can never leak in.
         if cursor.ip == 0 && cursor.instructions_executed == 0 {
             self.clear_locals();
         }
+        let mut ip = cursor.ip;
+        let mut remaining = instruction_budget;
+        let mut return_value = cursor.return_value;
+        let outcome = self.run_loop(code, const_pool, &mut ip, &mut remaining, &mut return_value);
+        cursor.ip = ip;
+        cursor.return_value = return_value;
+        cursor.instructions_executed = cursor
+            .instructions_executed
+            .saturating_add(instruction_budget - remaining);
+        let status = outcome?;
+        Ok(self.report(status, cursor.instructions_executed, cursor.return_value))
+    }
 
-        while cursor.ip < code.len() {
-            if remaining_instructions == 0 {
-                return Ok(self.report(
-                    RunStatus::BudgetExceeded,
-                    cursor.instructions_executed,
-                    cursor.return_value,
-                ));
+    #[inline(always)]
+    fn run_loop(
+        &mut self,
+        code: &[u8],
+        const_pool: &[u8],
+        ip: &mut usize,
+        remaining: &mut u32,
+        return_value: &mut Value,
+    ) -> Result<RunStatus, RuntimeError> {
+        while *ip < code.len() {
+            if *remaining == 0 {
+                return Ok(RunStatus::BudgetExceeded);
             }
 
-            let instruction_ip = cursor.ip;
-            let (op, next_ip) = decode_next(code, cursor.ip).map_err(|_| RuntimeError {
+            let instruction_ip = *ip;
+            let (op, next_ip) = decode_next(code, *ip).map_err(|_| RuntimeError {
                 ip: instruction_ip,
                 kind: RuntimeErrorKind::InvalidBytecode,
             })?;
-            cursor.ip = next_ip;
-            remaining_instructions -= 1;
-            cursor.instructions_executed = cursor.instructions_executed.saturating_add(1);
+            *ip = next_ip;
+            *remaining -= 1;
 
             match op {
-                Op::Halt => {
-                    return Ok(self.report(
-                        RunStatus::Halted,
-                        cursor.instructions_executed,
-                        cursor.return_value,
-                    ));
-                }
+                Op::Halt => return Ok(RunStatus::Halted),
                 Op::Nop => {}
                 Op::PushFalse => self.push_slot(Slot::Bool(false), instruction_ip)?,
                 Op::PushTrue => self.push_slot(Slot::Bool(true), instruction_ip)?,
-                Op::PushU8(value) => self.push_slot(Slot::U8(value), instruction_ip)?,
-                Op::PushU16(value) => self.push_slot(Slot::U16(value), instruction_ip)?,
+                Op::PushU8(value) => self.push_slot(Slot::U8(value as u32), instruction_ip)?,
+                Op::PushU16(value) => self.push_slot(Slot::U16(value as u32), instruction_ip)?,
                 Op::PushU32(value) => self.push_slot(Slot::U32(value), instruction_ip)?,
                 Op::PushI16(value) => self.push_slot(Slot::I16(value), instruction_ip)?,
                 Op::PushBytes { offset, len } => {
@@ -814,16 +857,16 @@ where
                 Op::Swap => self.swap(instruction_ip)?,
                 Op::Over => self.copy_to_top(2, instruction_ip)?,
                 Op::JumpS8(offset) => {
-                    cursor.ip = jump_target(cursor.ip, offset, code.len(), instruction_ip)?;
+                    *ip = jump_target(*ip, offset, code.len(), instruction_ip)?;
                 }
                 Op::JumpIfFalseS8(offset) => {
                     if !self.pop_bool(instruction_ip)? {
-                        cursor.ip = jump_target(cursor.ip, offset, code.len(), instruction_ip)?;
+                        *ip = jump_target(*ip, offset, code.len(), instruction_ip)?;
                     }
                 }
                 Op::JumpIfTrueS8(offset) => {
                     if self.pop_bool(instruction_ip)? {
-                        cursor.ip = jump_target(cursor.ip, offset, code.len(), instruction_ip)?;
+                        *ip = jump_target(*ip, offset, code.len(), instruction_ip)?;
                     }
                 }
                 Op::CallU8(capability_id) => self.call(capability_id as u16, instruction_ip)?,
@@ -840,16 +883,8 @@ where
                 // C lowering (`a << (b & 31)`), so no shift is undefined.
                 Op::ShlU32 => self.binary_u32(instruction_ip, |a, b| a << (b & 31))?,
                 Op::ShrU32 => self.binary_u32(instruction_ip, |a, b| a >> (b & 31))?,
-                Op::EqU32 => {
-                    let b = self.pop_u32(instruction_ip)?;
-                    let a = self.pop_u32(instruction_ip)?;
-                    self.push_slot(Slot::Bool(a == b), instruction_ip)?;
-                }
-                Op::LtU32 => {
-                    let b = self.pop_u32(instruction_ip)?;
-                    let a = self.pop_u32(instruction_ip)?;
-                    self.push_slot(Slot::Bool(a < b), instruction_ip)?;
-                }
+                Op::EqU32 => self.binary_to_slot(instruction_ip, |a, b| Slot::Bool(a == b))?,
+                Op::LtU32 => self.binary_to_slot(instruction_ip, |a, b| Slot::Bool(a < b))?,
                 Op::NezU32 => {
                     let a = self.pop_u32(instruction_ip)?;
                     self.push_slot(Slot::Bool(a != 0), instruction_ip)?;
@@ -859,21 +894,13 @@ where
                     self.push_slot(Slot::U32(a as u32), instruction_ip)?;
                 }
                 Op::ReturnTop => {
-                    cursor.return_value = self.pop(instruction_ip)?;
-                    return Ok(self.report(
-                        RunStatus::Halted,
-                        cursor.instructions_executed,
-                        cursor.return_value,
-                    ));
+                    *return_value = self.pop(instruction_ip)?;
+                    return Ok(RunStatus::Halted);
                 }
             }
         }
 
-        Ok(self.report(
-            RunStatus::Halted,
-            cursor.instructions_executed,
-            cursor.return_value,
-        ))
+        Ok(RunStatus::Halted)
     }
 
     fn report(
@@ -902,6 +929,14 @@ where
     /// past the Uno R4 WiFi's 1 KB main stack (measured by stack painting).
     /// `call_extended` is never inlined, so its frame exists only while one of
     /// its capabilities runs.
+    #[cfg_attr(
+        all(feature = "hot-path-in-ram", target_arch = "xtensa"),
+        link_section = ".iram1.board_vm_call"
+    )]
+    #[cfg_attr(
+        all(feature = "hot-path-in-ram", target_arch = "arm"),
+        link_section = ".data.board_vm_call"
+    )]
     fn call(&mut self, capability_id: u16, ip: usize) -> Result<(), RuntimeError> {
         match capability_id {
             CAP_GPIO_OPEN => {
@@ -1543,9 +1578,52 @@ where
     /// zero-extended `u8`/`u16`/`u32`; anything else is a `TypeMismatch`.
     #[inline(always)]
     fn binary_u32(&mut self, ip: usize, op: impl Fn(u32, u32) -> u32) -> Result<(), RuntimeError> {
+        self.binary_to_slot(ip, |a, b| Slot::U32(op(a, b)))
+    }
+
+    /// Replace the top two integer slots with `result(a, b)`, where `b` was
+    /// on top. When both are integers this works in place: the result
+    /// overwrites `a`, `b`'s slot is wiped, and the stack shrinks by one,
+    /// which is exactly the state pop, pop, push leaves. Anything else (too
+    /// few slots, a non-integer) takes [`Self::binary_slow`], the pop, pop,
+    /// push sequence itself, so every error, its kind, its ip and the stack
+    /// it leaves are unchanged.
+    #[inline(always)]
+    fn binary_to_slot(
+        &mut self,
+        ip: usize,
+        result: impl Fn(u32, u32) -> Slot,
+    ) -> Result<(), RuntimeError> {
+        let len = self.stack_len;
+        if let Some([a, b]) = len
+            .checked_sub(2)
+            .and_then(|below| self.stack.get_mut(below..len))
+            .and_then(|pair| <&mut [Slot; 2]>::try_from(pair).ok())
+        {
+            if let (
+                Slot::U8(x) | Slot::U16(x) | Slot::U32(x),
+                Slot::U8(y) | Slot::U16(y) | Slot::U32(y),
+            ) = (*a, *b)
+            {
+                *a = result(x, y);
+                *b = Slot::Unit;
+                self.stack_len = len - 1;
+                return Ok(());
+            }
+        }
+        self.binary_slow(ip, result)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn binary_slow(
+        &mut self,
+        ip: usize,
+        result: impl Fn(u32, u32) -> Slot,
+    ) -> Result<(), RuntimeError> {
         let b = self.pop_u32(ip)?;
         let a = self.pop_u32(ip)?;
-        self.push_slot(Slot::U32(op(a, b)), ip)
+        self.push_slot(result(a, b), ip)
     }
 
     /// Forget every local, and wipe any bytes they held. A fresh run starts
@@ -1734,15 +1812,14 @@ where
     #[inline(always)]
     fn pop_u16(&mut self, ip: usize) -> Result<u16, RuntimeError> {
         match self.pop_slot(ip)? {
-            Slot::U8(value) => Ok(value as u16),
-            Slot::U16(value) => Ok(value),
+            Slot::U8(value) | Slot::U16(value) => Ok(value as u16),
             other => Err(self.mismatch(other, ip)),
         }
     }
 
     fn pop_u8(&mut self, ip: usize) -> Result<u8, RuntimeError> {
         match self.pop_slot(ip)? {
-            Slot::U8(value) => Ok(value),
+            Slot::U8(value) => Ok(value as u8),
             other => Err(self.mismatch(other, ip)),
         }
     }
@@ -1750,9 +1827,7 @@ where
     #[inline(always)]
     fn pop_u32(&mut self, ip: usize) -> Result<u32, RuntimeError> {
         match self.pop_slot(ip)? {
-            Slot::U8(value) => Ok(value as u32),
-            Slot::U16(value) => Ok(value as u32),
-            Slot::U32(value) => Ok(value),
+            Slot::U8(value) | Slot::U16(value) | Slot::U32(value) => Ok(value),
             other => Err(self.mismatch(other, ip)),
         }
     }
@@ -2231,6 +2306,7 @@ fn require_dns_range(
     Ok(end)
 }
 
+#[inline(always)]
 fn jump_target(
     next_ip: usize,
     offset: i8,
@@ -2250,6 +2326,7 @@ fn jump_target(
     Ok(target)
 }
 
+#[inline(always)]
 fn checked_branch_target(next_ip: usize, offset: i8) -> Option<usize> {
     next_ip.checked_add_signed(offset as isize)
 }
