@@ -20,6 +20,14 @@ let f: extern "C" fn() -> u64 = unsafe { page.as_function() };
 assert_eq!(f(), 42);
 ```
 
+## The instruction-cache flush
+
+AArch64 keeps instructions and data in separate caches. `CodePage` writes the
+code, then calls `sys_icache_invalidate`, and only then lets you call it, so
+stale instructions never run. `CodePage::rewrite` replaces the code in place
+with the same guarantee for the calling thread (see its safety notes).
+`twig-aot`'s in-process execution uses this installer too.
+
 ## Where it sits
 
 ```

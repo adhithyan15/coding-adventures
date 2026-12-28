@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "python/medical-evidence-codec",
+  "capabilities": [],
+  "justification": "Pure bounded serialization and integrity checks. Ordinal lookup, already-scoped source acquisition and deterministic CPU replay are separate explicit consumer ports. No paths, SDK, credentials, native implementation or backend discovery. Providers own actual effects/provenance/scope; these interfaces do not grant authority or establish OS confinement."
+}

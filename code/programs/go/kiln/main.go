@@ -13,6 +13,7 @@
 //	kiln record prepare ...        the recorder's pre-BUILD phase (KILN04 section 4.8)
 //	kiln record-merge ...          join every shard and write the ledger (KILN04 section 7.1)
 //	kiln pilot run ...             run one package's declared actions (KILN22)
+//	kiln pilot validate|gate ...   the pilot's base-built CI gate (KILN22 section 9)
 package main
 
 import (
