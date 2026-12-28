@@ -420,8 +420,9 @@ and emits an `adjacency_predicate` element in compiled grammar data. Unknown
 names and bare `@` report their source line. The port reports `@asi` as
 unsupported.
 
-Use the existing token gap bits and cursor rules above. Record trivia on
-matched tokens in the standard and indentation lexers. Preserve pending
+Use the existing token gap bits and cursor rules above. In TypeScript,
+set `preserveTokenGaps: true` on the grammar lexer to record trivia on
+matched tokens in standard and indentation mode. Preserve pending
 gap flags when the incremental lexer snapshots and restores its state.
 For a lazy parser, read both positions through the token source so
 memoization accounts for the farthest token examined. Test repeated
