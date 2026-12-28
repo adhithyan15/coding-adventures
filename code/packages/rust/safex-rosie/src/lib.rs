@@ -14,6 +14,11 @@ mod _grammar;
 #[rustfmt::skip]
 mod _tokens;
 
+pub mod cpu;
+pub use cpu::{
+    compile, translate, CompileError, CompiledPattern, Options, Scope, Translation, MATCH_PROFILE,
+};
+
 use lexer::grammar_lexer::GrammarLexer;
 use lexer::lexical::{LexicalError, LexicalLimits, LexicalPieceKind};
 use lexer::token::{Token, TokenType};
@@ -75,6 +80,7 @@ pub enum Phase {
     Lexing,
     Parsing,
     Conversion,
+    Lowering,
 }
 
 /// Static messages and closed call-site identifiers never echo source/provider
