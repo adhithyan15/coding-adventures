@@ -572,6 +572,25 @@ Linking is bounded by these budgets and is not charged to `max_compile_steps`
      difference listed by `explain`;
    - provenance printed on the `CheckedPattern`.
 
+### 11.1 Independent admission is not composition authority
+
+Keep explicit regressions in addition to the independent-inliner properties:
+
+- Two independently linted optional fragments, captured on opposite sides of a
+  join, must still receive the combined ambiguity refusal.
+- Two fragments individually within an expansion limit must be refused if their
+  combined linked expansion exceeds that same call-wide limit.
+- Hiding a snippet's captures from returned results must not erase placement
+  checks when the snippet is composed inside repetition.
+- An injected loader refusal must terminate both compile and inert-IR paths,
+  with no fallback. Parameter admission runs before invoking that collaborator.
+
+`lower_ir` returns a public inert Pattern, not checked execution authority. A
+candidate that passes source linking must still enter CheckedPattern::compile;
+standalone snippet lint results cannot waive any of its validators or budgets.
+These finite regressions do not activate the proposed cross-frontend provenance
+composition in §8 and do not prove the absence of all composition bugs.
+
 ## 12. Evidence status
 
 Every claim here is held to the VER ladder exactly as SAFEX21 §12 describes.
