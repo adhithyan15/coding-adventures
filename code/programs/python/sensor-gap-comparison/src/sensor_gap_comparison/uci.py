@@ -821,10 +821,55 @@ def prepare_uci374_development_gap_v1(
     """Prepare one owned development gap from caller-supplied synthetic rows."""
     if type(role) is not str or role not in ("train", "validation"):
         raise ValueError("role must be train or validation")
-    if type(start) is int and type(length) is int and type(rows) is tuple:
-        if len(rows) != start + length:
-            raise ValueError("rows must contain exactly start plus length entries")
-    raise NotImplementedError
+    if type(block) is not int or block not in range(3):
+        raise ValueError("block must be an integer from zero through two")
+    if type(length) is not int or length not in (3, 12, 36):
+        raise ValueError("length must be one of the fixed gaps (3, 12, 36)")
+    if type(start) is not int or start < 36 or start + length > 10000:
+        raise ValueError("start and gap end are outside the development bounds")
+    stop = start + length
+    if type(rows) is not tuple or len(rows) != stop:
+        raise ValueError("rows must contain exactly start plus length entries")
+    if any(type(row) is not SensorRow for row in rows):
+        raise TypeError("rows must contain exact SensorRow records")
+
+    series_id = rows[0].series_id
+    id_pattern = r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
+    if (
+        type(series_id) is not str
+        or re.fullmatch(id_pattern, series_id) is None
+        or not series_id.startswith("owned-synthetic-")
+        or type(source_id) is not str
+        or re.fullmatch(id_pattern, source_id) is None
+        or not source_id.startswith("owned-synthetic-")
+    ):
+        raise ValueError("series and source identities must be owned synthetic IDs")
+    if any(
+        row.series_id != series_id or type(row.step) is not int or row.step != index
+        for index, row in enumerate(rows)
+    ):
+        raise ValueError("rows must be one contiguous zero-based owned series")
+    if not callable(getattr(projector, "project_gap", None)):
+        raise TypeError("projector must provide project_gap")
+
+    assignment = SplitAssignment(
+        series_id=series_id,
+        group=role,
+        first_step=0,
+        stop_step=stop,
+        valid_gap_start_min=36,
+        valid_gap_start_max=stop - 3,
+    )
+    return _make_gap(
+        role=role,
+        block=block,
+        start=start,
+        length=length,
+        rows=rows,
+        assignment=assignment,
+        projector=projector,
+        source_id=source_id,
+    )
 
 
 def _validate_owned_gap_roles(

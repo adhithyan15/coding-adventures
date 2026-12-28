@@ -163,6 +163,14 @@ artifact state before any held-out path. Its ownership prefixes are caller
 claims; it does not load a UCI profile, consume a comparison report, or attest
 that the values share provenance.
 
+`prepare_uci374_development_gap_v1` prepares one owned synthetic gap from a
+zero-based row tuple ending exactly at the gap boundary. It accepts only
+`train` or `validation`, builds a separate assignment with the standard
+36-step purge, and delegates masking, label scrubbing, projection, anchor
+selection, and simple baselines to the existing gap path. The owned ID prefix
+is a caller claim; this API does not load or generate a series or attest its
+origin.
+
 The pure exporter does not consume `UciComparisonReport` and does not attest
 source or wheel hashes. `replay_artifact` verifies the independent envelope
 digest, reconstructs only the stored owned label-free example, projects and
