@@ -87,6 +87,22 @@ included, is `outside-test` and is never credited. A campaign in a hook or at
 module scope is `outside-test` too. The wrapper keeps the body's parameter
 count (node picks the `done` style by it) and, for a `done` body, wraps `done`.
 
+**The name is read with a captured getter.** The preload takes the original
+`fullName` getter of node's `TestContext.prototype` (and the `name` getter, if
+it is used) before any module of the change loads, and the wrapper calls that
+captured getter, never the property. Node exports no `TestContext`, so the
+preload gets the prototype from the context of a root `before` hook that it
+registers itself: under 22.23.5 that hook runs as it is registered, during the
+preload's own evaluation (tried on Linux). If it has not run when registration
+returns, the preload refuses to connect.
+
+**The seam observes only the real `node:test` runner,** the one that
+`test-bootstrap` binds to `node:test`. `createRunner(host)` with a fake host is
+not observed: the fake's test names are never used, and a campaign run under it
+outside a real test is `outside-test`. A fake host that runs a body inside a
+real test's body is still in that test's async context, so its campaign counts
+as that real test's, under the one-campaign rule.
+
 **DECIDED (coordinator, 2026-12-28, from E0 Linux results).** **Tests in an evidence action may not
 overlap** in one process. While the seam is taken, the wrapper **refuses** a
 `concurrency` option on `describe`, `it` or `test` with any value other than
@@ -212,7 +228,7 @@ in [KILN23-e0-results.md](KILN23-e0-results.md).
 | in a staged tree, the `file:` links give the preload and the tests one instance of each engine | shown (a copied layout, not yet a run through `kiln pilot`) | the preload design is withdrawn. Proposed instead: `kiln-evidence` re-exports the engines and tests import them from it, so there is one resolution path. That is spiked and §3.2 amended before E1 |
 | with `node --test` and `--import`, the test files' child processes load the preload, have the directory variable and write the records | shown | the preload passes the directory another proven way (for example in the preload URL's query). §3.2 is amended before E1 |
 | under node 22.23.5 the body wrapper gives the full name, and `AsyncLocalStorage` keeps each campaign with its own test | shown | no fallback is known. §3.1 is redesigned before E1 |
-| the reader of §3.3 works, and on Windows the owner rule holds | the `os.Root` form, shown | §3.3 is amended before E3; a check is never dropped or made advisory |
+| the reader of §3.3 works, and on Windows the owner rule holds | **partly shown** (the `os.Root` form). Still to prove in Go: the other-owner check, the size bound, and `nlink` refusal of a hard link | §3.3 is amended before E3; a check is never dropped or made advisory |
 
 **DECIDED (coordinator, 2026-12-28, from E0 Linux results).** **E0 stays OPEN** until the Windows and
 macOS lists of §6 of the results file are proven. **E1 and every later step may
@@ -396,6 +412,10 @@ one use, and should be read that way when it is added.
 - anything an allowed package exports that reaches the host
   (`test-bootstrap` exports more than its test API), and a defect in one;
 - patching a built-in that base code reads after the change has loaded;
+- redefining `fullName` or `name` on `TestContext.prototype`, reached with
+  `Object.getPrototypeOf(t)`. The captured getter of §3.1 is not affected by
+  it; subverting the getter or the process by another route is the row
+  "subverts the runtime" of §4;
 - anything inside a file whose allowlist entry opens the construct;
 - a form nobody has thought of. The list is what is known, not what is possible.
 
@@ -449,6 +469,8 @@ base does. A pull request that changes `evidence` rules changes gate paths, so
 | a campaign from a timer or a timed-out body of another test, inside `try/catch` | `evidence-record` (`outside-test`); the other test is not credited |
 | `concurrency: true`, or `2`, on a `describe` or a test | `evidence-record` (`concurrency-option`) |
 | two tests of a file running concurrently despite the refusal (fake seam) | `evidence-record` (`concurrent-test`) |
+| a campaign under `createRunner` with a fake host, outside a real test, inside `try/catch` | `evidence-record` (`outside-test`); no record carries the fake's test name |
+| `fullName` redefined on `TestContext.prototype` by head code (fake seam) | records still carry the real names |
 | the preload loaded outside a `node --test` child | it connects nothing and creates no file |
 | `--preserve-symlinks` or `NODE_PRESERVE_SYMLINKS` asked for | refused or unset; a forced split gives `evidence-missing` |
 | a hard link to another file in place of an evidence file | `evidence-record` |

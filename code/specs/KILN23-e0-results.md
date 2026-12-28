@@ -233,6 +233,12 @@ E0 is open until these run. None of them was run here.
 - §3.3: `O_DIRECTORY|O_NOFOLLOW`, the `os.Root` form above (or another),
   FIFO with `O_NONBLOCK`, owner, `nlink`.
 
+**Linux, in Go**
+
+The reader is only partly shown. Still to prove in Go: refusing another user's
+file (tried in Node only), the size bound (Node only), and refusing a hard link
+by `nlink` (the hard link was seen to pass, in Node; no refusal was run).
+
 ## Follow-ups
 
 The decisions taken on these results are in KILN23 §9.2. Not decided there, and
