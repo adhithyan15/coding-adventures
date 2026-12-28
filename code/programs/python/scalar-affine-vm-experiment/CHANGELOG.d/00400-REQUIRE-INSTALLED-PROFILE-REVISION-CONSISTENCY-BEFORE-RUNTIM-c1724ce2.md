@@ -1,0 +1,1 @@
+- Require installed profile revision consistency before runtime observation or setup. The runner's explicit revision has precedence over the environment fallback.
