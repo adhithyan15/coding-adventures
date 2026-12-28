@@ -556,6 +556,20 @@ Components: [{A, B, C}, {D, E}, {F}]   ← three disconnected islands
 
 Time: O(V + E).
 
+### `bridges(graph) → List[Tuple[T, T]]`
+
+A bridge is an edge whose removal increases the number of connected components.
+The query considers every component of a disconnected graph and ignores edge
+weights. A self-loop is never a bridge. `Graph` stores at most one edge for a
+given endpoint pair; parallel-edge multigraph semantics are outside this API.
+Each result is reported once as a canonical endpoint pair, and the C++ profile
+sorts those pairs lexicographically for deterministic output.
+
+The independent definition oracle records the component count, removes each
+edge in turn from a copy, and reports edges for which the count increases. The
+C++ implementation uses an iterative low-link traversal, so path depth does
+not consume the native call stack.
+
 ### `has_cycle(graph) → bool`
 
 An undirected graph has a cycle if DFS finds a "back edge" — an edge to a node already
@@ -836,6 +850,8 @@ The Graph class is the root of the DT hierarchy. All specializations build on it
   according to the named language/API profile above.
 - is_connected: test connected and disconnected graphs, including single-node graph.
 - connected_components: graph with 3 isolated clusters; verify 3 components returned.
+- bridges: include paths, cycles, self-loops, disconnected components, canonical
+  order, and an independent edge-removal component-count oracle.
 - has_cycle: triangle → True; path → False; single node → False.
 - shortest_path: unweighted (BFS) and weighted (Dijkstra), including no-path case.
 - minimum_spanning_tree: verify result has exactly V-1 edges, all nodes covered,

@@ -20,6 +20,10 @@ All notable changes to this package will be documented in this file.
   graph value; the matrix itself contributes O(V²) copy work and storage, with
   property payloads adding their own copy cost. Concurrent mutation during
   capture is unsupported.
+- Add `bridges(const Graph&)`, returning sorted canonical endpoint pairs for
+  cut edges across disconnected components. Self-loops are excluded; parallel
+  edges are not representable by `Graph`. The iterative low-link walk avoids
+  recursion-depth dependence.
 
 ## [0.1.0] - 2026-07-13
 

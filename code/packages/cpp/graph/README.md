@@ -18,7 +18,8 @@ graph algorithms.
 - **Algorithms** — free functions `bfs`, `dfs`, `is_connected`,
   `connected_components`, `has_cycle`, `shortest_path` (BFS for unit weights,
   else Dijkstra), `minimum_spanning_tree` (Kruskal + union-find), and
-  `minimum_spanning_forest` for disconnected graphs and isolated nodes.
+  `minimum_spanning_forest` for disconnected graphs and isolated nodes, plus
+  `bridges` for deterministic bridge endpoint pairs.
 
 Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 (carrying an `ErrorKind`). Edge sorting uses a faithful `total_cmp` (Rust
@@ -28,6 +29,7 @@ Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 
 ```cpp
 #include "graph_iterators.hpp"
+#include "bridges.hpp"
 namespace g = ca::graph;
 
 g::Graph gr(g::Repr::AdjacencyList);
@@ -38,6 +40,7 @@ auto path = g::shortest_path(gr, "London", "Berlin");   // {London, Amsterdam, B
 auto mst  = g::minimum_spanning_tree(gr);
 auto forest = g::minimum_spanning_forest(gr);
 // forest.edges, forest.components, forest.total_weight
+auto bridge_edges = g::bridges(gr); // sorted vector<pair<string, string>>
 
 for (const std::string& node : g::bfs_range(gr, "London")) {
     // Nodes arrive in the same deterministic order as g::bfs.
@@ -64,6 +67,14 @@ output is lazy: each `begin()` starts an independent traversal over the
 captured copy, and consumers can stop before exhausting it. Later source-graph
 edits do not affect the range, and the source graph need not outlive it.
 Concurrent mutation during the factory's copy is unsupported.
+
+`bridges(gr)` returns sorted canonical endpoint pairs for edges whose removal
+increases the number of connected components. It handles disconnected graphs;
+self-loops are never bridges. The graph representation stores at most one edge
+per endpoint pair, so parallel edges are outside the API. The iterative
+low-link walk uses map-based discovery/low lookups: adjacency-list time is
+O((V+E) log V), while the adjacency matrix's row scans make worst-case time
+O(V² log V); auxiliary traversal state is O(V+E).
 
 ## Building
 
