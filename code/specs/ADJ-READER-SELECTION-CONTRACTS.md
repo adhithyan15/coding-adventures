@@ -48,3 +48,12 @@ policy criteria, not historical latency measurements repurposed as thresholds.
 Final report never changes weights, thresholds, tickets or policy, and never
 authorizes native operations. Ticket/source/audit truth and actual one-shot TEST
 execution/resource isolation remain separate application qualification.
+
+A separate pure confidence helper reconstructs the frozen decoder's minimum
+pooled-attribute/BIO posterior for an accepted raw span. It accepts only bounded
+finite logits, exact head shapes and the original argmax class indices; changed
+grounded attributes cannot be presented as original neural confidence. This is
+an audit diagnostic, not a calibrated probability or new threshold/decoder.
+Qualify it independently against frozen decoder withheld-at-threshold1 values on
+bounded exposed DEV fixtures; no fresh TEST predictions or active source edits.
+The absence of accepted-confidence trace coverage is tracked in #23880.
