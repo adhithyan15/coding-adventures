@@ -3003,6 +3003,11 @@ pub fn project_control(node: &BrowserRenderNode, key: impl Into<String>) -> Cont
     if kind == ControlKind::Select && state.selected_indices.is_empty() && !state.multiple {
         state.selected_indices.push(state.selected_index);
     }
+    // A select with nothing selected has the empty string as its value, not
+    // that of its first option.
+    if kind == ControlKind::Select && state.selected_indices.is_empty() {
+        state.value.clear();
+    }
     state.columns = node
         .cols
         .as_deref()

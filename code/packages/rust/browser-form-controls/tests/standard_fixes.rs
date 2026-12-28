@@ -25,3 +25,14 @@ fn nameless_radios_are_not_one_group() {
     );
     assert_eq!(model.control("control:0").map(|c| c.checked), Some(true));
 }
+
+/// `select.value` is the empty string when no option is selected.
+#[test]
+fn a_select_with_nothing_selected_has_an_empty_value() {
+    let parsed = parse_html("<select multiple><option>a</option></select>").unwrap();
+    let model = BrowserControlModel::from_render_tree(&BrowserRenderTree::from_document(&parsed));
+    assert_eq!(
+        model.control("control:0").map(|c| c.value.as_str()),
+        Some("")
+    );
+}
