@@ -1,0 +1,34 @@
+% Query the scoped H=8 observation and the intentionally overgeneralized reading.
+import "actor-1973.rulebook.adj"
+use actor_experiment_vocab
+
+observe workload_policy(h8_a_before_b, restart_first)
+    source "Actor experiment report sha256:deecd4ec7d0229fbd8547d6e400c46ef3ee4afed930c743a52cdd3e8ca8d05d3" trust empirical
+    quote "\"workload\": \"ab-n2-h8\"" at 585 snapshot "deecd4ec7d0229fbd8547d6e400c46ef3ee4afed930c743a52cdd3e8ca8d05d3"
+observe workload_policy(h8_a_before_b, snapshot_round)
+    source "Actor experiment report sha256:deecd4ec7d0229fbd8547d6e400c46ef3ee4afed930c743a52cdd3e8ca8d05d3" trust empirical
+    quote "\"workload\": \"ab-n2-h8\"" at 1185 snapshot "deecd4ec7d0229fbd8547d6e400c46ef3ee4afed930c743a52cdd3e8ca8d05d3"
+observe actor_turns(8, 1)
+    source "Actor experiment report sha256:deecd4ec7d0229fbd8547d6e400c46ef3ee4afed930c743a52cdd3e8ca8d05d3" trust empirical
+    quote "\"scripted_turns\": {\n        \"A\": 8,\n        \"B\": 1\n      }" at 519 snapshot "deecd4ec7d0229fbd8547d6e400c46ef3ee4afed930c743a52cdd3e8ca8d05d3"
+observe restart_rank(9)
+    source "Actor experiment report sha256:deecd4ec7d0229fbd8547d6e400c46ef3ee4afed930c743a52cdd3e8ca8d05d3" trust empirical
+    quote "\"b_first_dispatch_rank\": 9" at 116 snapshot "deecd4ec7d0229fbd8547d6e400c46ef3ee4afed930c743a52cdd3e8ca8d05d3"
+observe round_rank(2)
+    source "Actor experiment report sha256:deecd4ec7d0229fbd8547d6e400c46ef3ee4afed930c743a52cdd3e8ca8d05d3" trust empirical
+    quote "\"b_first_dispatch_rank\": 2" at 716 snapshot "deecd4ec7d0229fbd8547d6e400c46ef3ee4afed930c743a52cdd3e8ca8d05d3"
+observe workload_policy(h8_b_before_a, restart_first)
+    source "Actor experiment report sha256:deecd4ec7d0229fbd8547d6e400c46ef3ee4afed930c743a52cdd3e8ca8d05d3" trust empirical
+    quote "\"workload\": \"ba-n2-h8\"" at 1785 snapshot "deecd4ec7d0229fbd8547d6e400c46ef3ee4afed930c743a52cdd3e8ca8d05d3"
+observe workload_policy(h8_b_before_a, snapshot_round)
+    source "Actor experiment report sha256:deecd4ec7d0229fbd8547d6e400c46ef3ee4afed930c743a52cdd3e8ca8d05d3" trust empirical
+    quote "\"workload\": \"ba-n2-h8\"" at 2385 snapshot "deecd4ec7d0229fbd8547d6e400c46ef3ee4afed930c743a52cdd3e8ca8d05d3"
+observe reverse_baseline_rank(1)
+    source "Actor experiment report sha256:deecd4ec7d0229fbd8547d6e400c46ef3ee4afed930c743a52cdd3e8ca8d05d3" trust empirical
+    quote "\"b_first_dispatch_rank\": 1" at 1316 snapshot "deecd4ec7d0229fbd8547d6e400c46ef3ee4afed930c743a52cdd3e8ca8d05d3"
+observe reverse_candidate_rank(1)
+    source "Actor experiment report sha256:deecd4ec7d0229fbd8547d6e400c46ef3ee4afed930c743a52cdd3e8ca8d05d3" trust empirical
+    quote "\"b_first_dispatch_rank\": 1" at 1916 snapshot "deecd4ec7d0229fbd8547d6e400c46ef3ee4afed930c743a52cdd3e8ca8d05d3"
+
+? snapshot_reduces_b_rank
+? universal_fairness

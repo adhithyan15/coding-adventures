@@ -1,19 +1,26 @@
 """Deterministic checks for the bounded Actor scheduling comparison."""
 
+from dataclasses import replace
+
 from coding_adventures_test_bootstrap import PASS, Suite, raises, run_main
 
 from actor_scheduling_experiment import (
     ActorSpec,
     Policy,
+    Spawn,
     Workload,
     build_workloads,
     render_report,
     run,
+    validate_trace,
 )
 
 
 def pinned_h8_comparison(_ctx):
-    workload = Workload("a-before-b-h8-n2", ("A", "B"), {"A": 8, "B": 1})
+    workload = Workload(
+        "a-before-b-h8-n2",
+        (ActorSpec("A", (("A",),) * 7 + ((),)), ActorSpec("B", ((),))),
+    )
     baseline = run(workload, Policy.RESTART_FIRST)
     candidate = run(workload, Policy.SNAPSHOT_ROUND)
     assert baseline.order == tuple("A" * 8 + "B")
@@ -21,6 +28,7 @@ def pinned_h8_comparison(_ctx):
     assert baseline.first_rank["B"] == 9
     assert candidate.first_rank["B"] == 2
     assert baseline.deliveries == candidate.deliveries == 9
+    assert baseline.final_state == candidate.final_state
     assert baseline.copied_entries == 20
     assert baseline.eligibility_probes == 12
     assert candidate.copied_entries == 18
@@ -50,22 +58,74 @@ def workloads_keep_controls_and_counters_visible(_ctx):
 
 
 def semantics_and_negative_controls(_ctx):
-    workload = Workload("causal-fifo", ("A", "B"), {"A": 2, "B": 2})
+    workload = Workload(
+        "causal-fifo",
+        (ActorSpec("A", (("A",), ())), ActorSpec("B", ((),))),
+    )
     result = run(workload, Policy.SNAPSHOT_ROUND)
     sends = [event for event in result.event_log if event["kind"] == "send"]
     receives = [event for event in result.event_log if event["kind"] == "receive"]
-    assert len(sends) == len(receives) == 2
-    assert result.order == ("A", "B")
+    assert len(sends) == len(receives) == 3
+    assert result.order == ("A", "B", "A")
     assert result.final_state == (("A", 2), ("B", 1))
 
     unfair_restart = run(workload, Policy.RESTART_FIRST)
-    assert unfair_restart.first_rank["B"] == 2
-    assert unfair_restart.deliveries == 4
-    runaway = Workload("bounded-self-send", ("A", "B"), {"A": 100, "B": 1}, 3)
+    assert unfair_restart.first_rank["B"] == 3
+    assert unfair_restart.deliveries == 3
+    runaway = Workload(
+        "bounded-self-send",
+        (ActorSpec("A", (("A",),) * 99 + ((),)), ActorSpec("B", ((),))),
+        delivery_limit=3,
+    )
     with raises(RuntimeError):
         run(runaway, Policy.SNAPSHOT_ROUND)
     with raises(ValueError):
-        ActorSpec("bad", ("missing",))
+        Workload("bad-target", (ActorSpec("bad", (("missing",),)),))
+    empty = run(Workload("empty", (ActorSpec("idle", ()),)), Policy.SNAPSHOT_ROUND)
+    assert empty.deliveries == 0 and empty.rounds == 1 and not empty.event_log
+    return PASS
+
+
+def fifo_stop_and_next_round_creation(_ctx):
+    fifo = Workload(
+        "two-arrivals",
+        (
+            ActorSpec("A", (("B", "B"),)),
+            ActorSpec("B", ((), (), ())),
+        ),
+    )
+    result = run(fifo, Policy.SNAPSHOT_ROUND)
+    receives = [event for event in result.event_log if event["kind"] == "receive"]
+    b_messages = [event["message"] for event in receives if event["target"] == "B"]
+    validate_trace(result.event_log, result.final_mailboxes)
+    bad_events = list(result.event_log)
+    b_indices = [
+        index
+        for index, event in enumerate(bad_events)
+        if event["kind"] == "receive" and event["target"] == "B"
+    ]
+    bad_events[b_indices[1]], bad_events[b_indices[2]] = bad_events[b_indices[2]], bad_events[b_indices[1]]
+    with raises(ValueError):
+        validate_trace(tuple(bad_events), result.final_mailboxes)
+    assert len(b_messages) == 3
+
+    spawned = Workload(
+        "child-next-round",
+        (ActorSpec("A", ((),)), ActorSpec("B", ((),))),
+        spawns=(Spawn("A", 1, ActorSpec("C", ((),))),),
+    )
+    created = run(spawned, Policy.SNAPSHOT_ROUND)
+    order = [event["target"] for event in created.event_log if event["kind"] == "receive"]
+    assert order == ["A", "B", "C"]
+
+    stopped = Workload(
+        "stop-with-pending",
+        (ActorSpec("S", (("S",), ()), stop_after=1), ActorSpec("B", ((),))),
+    )
+    halted = run(stopped, Policy.SNAPSHOT_ROUND)
+    assert halted.final_state == (("S", 1), ("B", 1))
+    assert len(halted.final_mailboxes[0]) == 1
+    assert halted.order == ("S", "B")
     return PASS
 
 
@@ -81,5 +141,6 @@ if __name__ == "__main__":
     suite.add("actor/pinned-h8-comparison", pinned_h8_comparison)
     suite.add("actor/workload-counters", workloads_keep_controls_and_counters_visible)
     suite.add("actor/semantics-negative-controls", semantics_and_negative_controls)
+    suite.add("actor/fifo-stop-next-round-creation", fifo_stop_and_next_round_creation)
     suite.add("actor/deterministic-report", deterministic_bytes)
     raise SystemExit(run_main(suite))

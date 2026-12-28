@@ -1,0 +1,237 @@
+{
+  "cases": [
+    {
+      "active_actor_count": 2,
+      "actor_count": 2,
+      "actor_entries_copied": 20,
+      "b_first_dispatch_rank": 9,
+      "b_max_intervening_deliveries_while_ready": 8,
+      "deliveries": 9,
+      "delivery_limit": 100000,
+      "eligibility_probes": 12,
+      "order_prefix": [
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "B"
+      ],
+      "policy": "restart-first",
+      "rounds_including_final_empty_scan": 10,
+      "scripted_turns": {
+        "A": 8,
+        "B": 1
+      },
+      "workload": "ab-n2-h8"
+    },
+    {
+      "active_actor_count": 2,
+      "actor_count": 2,
+      "actor_entries_copied": 18,
+      "b_first_dispatch_rank": 2,
+      "b_max_intervening_deliveries_while_ready": 1,
+      "deliveries": 9,
+      "delivery_limit": 100000,
+      "eligibility_probes": 18,
+      "order_prefix": [
+        "A",
+        "B",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A"
+      ],
+      "policy": "snapshot-round",
+      "rounds_including_final_empty_scan": 9,
+      "scripted_turns": {
+        "A": 8,
+        "B": 1
+      },
+      "workload": "ab-n2-h8"
+    },
+    {
+      "active_actor_count": 2,
+      "actor_count": 2,
+      "actor_entries_copied": 20,
+      "b_first_dispatch_rank": 1,
+      "b_max_intervening_deliveries_while_ready": 0,
+      "deliveries": 9,
+      "delivery_limit": 100000,
+      "eligibility_probes": 19,
+      "order_prefix": [
+        "B",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A"
+      ],
+      "policy": "restart-first",
+      "rounds_including_final_empty_scan": 10,
+      "scripted_turns": {
+        "A": 8,
+        "B": 1
+      },
+      "workload": "ba-n2-h8"
+    },
+    {
+      "active_actor_count": 2,
+      "actor_count": 2,
+      "actor_entries_copied": 18,
+      "b_first_dispatch_rank": 1,
+      "b_max_intervening_deliveries_while_ready": 0,
+      "deliveries": 9,
+      "delivery_limit": 100000,
+      "eligibility_probes": 18,
+      "order_prefix": [
+        "B",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A"
+      ],
+      "policy": "snapshot-round",
+      "rounds_including_final_empty_scan": 9,
+      "scripted_turns": {
+        "A": 8,
+        "B": 1
+      },
+      "workload": "ba-n2-h8"
+    },
+    {
+      "active_actor_count": 2,
+      "actor_count": 128,
+      "actor_entries_copied": 1280,
+      "b_first_dispatch_rank": 9,
+      "b_max_intervening_deliveries_while_ready": 8,
+      "deliveries": 9,
+      "delivery_limit": 100000,
+      "eligibility_probes": 264,
+      "order_prefix": [
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "B"
+      ],
+      "policy": "restart-first",
+      "rounds_including_final_empty_scan": 10,
+      "scripted_turns": {
+        "A": 8,
+        "B": 1
+      },
+      "workload": "tail-only-n128-h8"
+    },
+    {
+      "active_actor_count": 2,
+      "actor_count": 128,
+      "actor_entries_copied": 1152,
+      "b_first_dispatch_rank": 2,
+      "b_max_intervening_deliveries_while_ready": 1,
+      "deliveries": 9,
+      "delivery_limit": 100000,
+      "eligibility_probes": 1152,
+      "order_prefix": [
+        "A",
+        "B",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A"
+      ],
+      "policy": "snapshot-round",
+      "rounds_including_final_empty_scan": 9,
+      "scripted_turns": {
+        "A": 8,
+        "B": 1
+      },
+      "workload": "tail-only-n128-h8"
+    },
+    {
+      "active_actor_count": 128,
+      "actor_count": 128,
+      "actor_entries_copied": 16512,
+      "b_first_dispatch_rank": null,
+      "b_max_intervening_deliveries_while_ready": null,
+      "deliveries": 128,
+      "delivery_limit": 100000,
+      "eligibility_probes": 8384,
+      "order_prefix": [
+        "R000",
+        "R001",
+        "R002",
+        "R003",
+        "R004",
+        "R005",
+        "R006",
+        "R007",
+        "R008",
+        "R009"
+      ],
+      "policy": "restart-first",
+      "rounds_including_final_empty_scan": 129,
+      "scripted_turns": {},
+      "workload": "all-ready-n128"
+    },
+    {
+      "active_actor_count": 128,
+      "actor_count": 128,
+      "actor_entries_copied": 256,
+      "b_first_dispatch_rank": null,
+      "b_max_intervening_deliveries_while_ready": null,
+      "deliveries": 128,
+      "delivery_limit": 100000,
+      "eligibility_probes": 256,
+      "order_prefix": [
+        "R000",
+        "R001",
+        "R002",
+        "R003",
+        "R004",
+        "R005",
+        "R006",
+        "R007",
+        "R008",
+        "R009"
+      ],
+      "policy": "snapshot-round",
+      "rounds_including_final_empty_scan": 2,
+      "scripted_turns": {},
+      "workload": "all-ready-n128"
+    }
+  ],
+  "format": "actor-scheduling-experiment/v1",
+  "matrix_cases_run": 51,
+  "measurement_boundary": "deterministic model operation counts; no wall-clock timings",
+  "policies": [
+    "restart-first",
+    "snapshot-round"
+  ],
+  "reported_workloads": [
+    "ab-n2-h8",
+    "all-ready-n128",
+    "ba-n2-h8",
+    "tail-only-n128-h8"
+  ]
+}
