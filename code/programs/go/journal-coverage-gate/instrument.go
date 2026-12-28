@@ -592,9 +592,29 @@ func instrumentFixtureSourceWithPool(source []byte, fset *token.FileSet, file *a
 	if walkErr != nil {
 		return "", walkErr
 	}
+	lineProbeExprs, err := collectLineProbeExpressions(file, fset, lineIndex, seenLine, info)
+	if err != nil {
+		return "", err
+	}
+	parents := parentMap(file)
+	for expr := range lineProbeExprs {
+		if hasLineProbeAncestor(expr, parents, lineProbeExprs) {
+			continue
+		}
+		text, err := rewriteLineProbeExpression(source, expr, lineProbeExprs, info, parents, fset)
+		if err != nil {
+			return "", err
+		}
+		start, end := fset.Position(expr.Pos()).Offset, fset.Position(expr.End()).Offset
+		edits = append(edits, sourceEdit{start: start, end: end, text: text})
+		seenLine[fset.Position(expr.Pos()).Line] = true
+	}
+	for expr := range lineProbeExprs {
+		seenLine[fset.Position(expr.Pos()).Line] = true
+	}
 	for _, id := range inv.Lines {
 		if !seenLine[id.Line] {
-			return "", fmt.Errorf("runtime line %d has no supported statement-entry probe", id.Line)
+			return "", fmt.Errorf("runtime line %d has no supported entry probe", id.Line)
 		}
 	}
 	for i, id := range inv.Branches {
@@ -603,6 +623,487 @@ func instrumentFixtureSourceWithPool(source []byte, fset *token.FileSet, file *a
 		}
 	}
 	return applySourceEdits(source, edits)
+}
+
+// collectLineProbeExpressions selects one typed expression entry per eligible
+// physical line that was not already covered by a statement or branch probe.
+// This bounded Phase L path admits only calls and call arguments, matching the
+// checked fixture shape; every other eligible expression fails closed.
+func collectLineProbeExpressions(file *ast.File, fset *token.FileSet, lineIndex map[int]int, seenLine map[int]bool, info *types.Info) (map[ast.Expr]int, error) {
+	byLine := map[int]ast.Expr{}
+	parents := parentMap(file)
+	positionalStructLines := map[int]bool{}
+	unsupportedSameLineStructValues := map[int]bool{}
+	// A keyed struct value, rather than its KeyValueExpr key, is the first
+	// runtime node on a continued field line. Several keyed fields can share a
+	// physical line; keep only the first value position for its one line ID.
+	firstStructValues := map[int]*ast.KeyValueExpr{}
+	firstValueOffsets := map[int]int{}
+	ast.Inspect(file, func(node ast.Node) bool {
+		literal, ok := node.(*ast.CompositeLit)
+		if !ok || info == nil {
+			return true
+		}
+		literalType := info.TypeOf(literal.Type)
+		if literalType == nil {
+			return true
+		}
+		_, isStruct := types.Unalias(literalType).Underlying().(*types.Struct)
+		if !isStruct {
+			return true
+		}
+		for _, element := range literal.Elts {
+			line := fset.Position(element.Pos()).Line
+			if pair, ok := element.(*ast.KeyValueExpr); ok {
+				line = fset.Position(pair.Value.Pos()).Line
+			}
+			if _, eligible := lineIndex[line]; !eligible || seenLine[line] {
+				continue
+			}
+			pair, keyed := element.(*ast.KeyValueExpr)
+			if !keyed {
+				positionalStructLines[line] = true
+				continue
+			}
+			offset := fset.Position(pair.Value.Pos()).Offset
+			if previous, found := firstValueOffsets[line]; !found || offset < previous {
+				firstStructValues[line], firstValueOffsets[line] = pair, offset
+			}
+		}
+		return true
+	})
+	keyedStructValues := map[int]ast.Expr{}
+	for line, pair := range firstStructValues {
+		key, isIdent := pair.Key.(*ast.Ident)
+		if !isIdent {
+			unsupportedSameLineStructValues[line] = true
+			continue
+		}
+		literal := parents[pair].(*ast.CompositeLit)
+		literalType := info.TypeOf(literal.Type)
+		structure := types.Unalias(literalType).Underlying().(*types.Struct)
+		if structureFieldByName(structure, key.Name) == nil {
+			unsupportedSameLineStructValues[line] = true
+			continue
+		}
+		switch pair.Value.(type) {
+		case *ast.CallExpr, *ast.BasicLit:
+			// Keep the pre-K L path only when the value begins on a later
+			// physical line than its KeyValueExpr key. A same-line call or
+			// literal is not a new K wrapper site.
+			if fset.Position(pair.Key.Pos()).Line == fset.Position(pair.Value.Pos()).Line {
+				unsupportedSameLineStructValues[line] = true
+			}
+			continue
+		case *ast.Ident, *ast.SelectorExpr, *ast.BinaryExpr:
+		default:
+			unsupportedSameLineStructValues[line] = true
+			continue
+		}
+		expr := pair.Value
+		if _, err := keyedFieldValueResultType(expr, parents, info); err != nil {
+			return nil, fmt.Errorf("runtime line %d: %w", line, err)
+		}
+		keyedStructValues[line] = expr
+		byLine[line] = expr
+	}
+	for line := range positionalStructLines {
+		if _, keyed := keyedStructValues[line]; !keyed {
+			return nil, errors.New("unsupported continued composite value: positional struct literal")
+		}
+	}
+	for line := range unsupportedSameLineStructValues {
+		if _, keyed := keyedStructValues[line]; !keyed {
+			return nil, fmt.Errorf("runtime line %d: unsupported continued keyed struct value", line)
+		}
+	}
+	ast.Inspect(file, func(node ast.Node) bool {
+		expr, ok := node.(ast.Expr)
+		if !ok {
+			return true
+		}
+		if _, isKeyValue := expr.(*ast.KeyValueExpr); isKeyValue {
+			return true
+		}
+		if pair, isKey := parents[expr].(*ast.KeyValueExpr); isKey && pair.Key == expr {
+			return true
+		}
+		if pair, isValue := parents[expr].(*ast.KeyValueExpr); isValue && pair.Value == expr && fset.Position(pair.Key.Pos()).Line == fset.Position(pair.Value.Pos()).Line {
+			return true
+		}
+		line := fset.Position(expr.Pos()).Line
+		if _, eligible := lineIndex[line]; !eligible || seenLine[line] {
+			return true
+		}
+		if _, alreadyChosen := byLine[line]; !alreadyChosen {
+			byLine[line] = expr
+		}
+		return true
+	})
+	probes := make(map[ast.Expr]int, len(byLine))
+	for line, expr := range byLine {
+		if _, err := continuedExpressionResultType(expr, parents, info); err != nil {
+			return nil, fmt.Errorf("runtime line %d: %w", line, err)
+		}
+		probes[expr] = lineIndex[line]
+	}
+	for line := range lineIndex {
+		if !seenLine[line] {
+			if _, ok := byLine[line]; !ok {
+				return nil, fmt.Errorf("runtime line %d has no supported continued-expression entry", line)
+			}
+		}
+	}
+	return probes, nil
+}
+
+func hasLineProbeAncestor(expr ast.Expr, parents map[ast.Node]ast.Node, probes map[ast.Expr]int) bool {
+	for parent := parents[expr]; parent != nil; parent = parents[parent] {
+		if parentExpr, ok := parent.(ast.Expr); ok {
+			if _, found := probes[parentExpr]; found {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func continuedExpressionResultType(expr ast.Expr, parents map[ast.Node]ast.Node, info *types.Info) (types.Type, error) {
+	if info == nil {
+		return nil, errors.New("continued-expression type information is unavailable")
+	}
+	tv, found := info.Types[expr]
+	if !found || tv.Type == nil {
+		return nil, errors.New("continued-expression type is unavailable")
+	}
+	if _, tuple := types.Unalias(tv.Type).(*types.Tuple); tuple {
+		return nil, errors.New("tuple-valued continuation expression is unsupported")
+	}
+	if _, ok := parents[expr].(*ast.KeyValueExpr); ok {
+		switch expr.(type) {
+		case *ast.Ident, *ast.SelectorExpr, *ast.BinaryExpr:
+			return keyedFieldValueResultType(expr, parents, info)
+		}
+	}
+	if _, call := expr.(*ast.CallExpr); call {
+		if err := validateContinuedCallContexts(expr, parents, info); err != nil {
+			return nil, err
+		}
+		return tv.Type, nil
+	}
+	literal, ok := expr.(*ast.BasicLit)
+	if !ok {
+		return nil, fmt.Errorf("continued-expression node %T is outside the bounded call fixture", expr)
+	}
+	call, ok := parents[literal].(*ast.CallExpr)
+	if !ok || call.Ellipsis.IsValid() {
+		return nil, errors.New("untyped continuation constant is not a direct non-variadic call argument")
+	}
+	if err := validateContinuedCallContexts(expr, parents, info); err != nil {
+		return nil, err
+	}
+	basic, isBasic := types.Unalias(tv.Type).(*types.Basic)
+	if !isBasic || basic.Info()&types.IsUntyped == 0 {
+		return tv.Type, nil
+	}
+	argIndex := -1
+	for i, arg := range call.Args {
+		if arg == literal {
+			argIndex = i
+			break
+		}
+	}
+	if argIndex < 0 {
+		return nil, errors.New("untyped continuation constant has no direct call-argument position")
+	}
+	funType := info.TypeOf(call.Fun)
+	sig, ok := types.Unalias(funType).(*types.Signature)
+	if !ok || sig.Variadic() || argIndex >= sig.Params().Len() {
+		return nil, errors.New("untyped continuation constant has no supported parameter context")
+	}
+	want := sig.Params().At(argIndex).Type()
+	if !types.AssignableTo(tv.Type, want) {
+		return nil, errors.New("untyped continuation constant is not assignable to its parameter context")
+	}
+	return want, nil
+}
+
+func structureFieldByName(structure *types.Struct, name string) *types.Var {
+	for index := 0; index < structure.NumFields(); index++ {
+		field := structure.Field(index)
+		if field.Name() == name {
+			return field
+		}
+	}
+	return nil
+}
+
+func keyedFieldValueResultType(expr ast.Expr, parents map[ast.Node]ast.Node, info *types.Info) (types.Type, error) {
+	if info == nil {
+		return nil, errors.New("keyed field continuation type information is unavailable")
+	}
+	pair, ok := parents[expr].(*ast.KeyValueExpr)
+	if !ok || pair.Value != expr {
+		return nil, errors.New("continued expression is not a keyed struct field value")
+	}
+	literal, ok := parents[pair].(*ast.CompositeLit)
+	if !ok {
+		return nil, errors.New("keyed field continuation has no composite literal")
+	}
+	literalType := info.TypeOf(literal.Type)
+	if literalType == nil {
+		return nil, errors.New("keyed field continuation has no checked struct type")
+	}
+	structure, ok := types.Unalias(literalType).Underlying().(*types.Struct)
+	if !ok {
+		return nil, errors.New("keyed field continuation is not a struct value")
+	}
+	key, ok := pair.Key.(*ast.Ident)
+	if !ok {
+		return nil, errors.New("keyed struct field name is not an identifier")
+	}
+	field := structureFieldByName(structure, key.Name)
+	if field == nil {
+		return nil, errors.New("keyed struct field is not present on the checked type")
+	}
+	fieldType := types.Unalias(field.Type())
+	valueType := info.TypeOf(expr)
+	if valueType == nil || !types.AssignableTo(valueType, fieldType) {
+		return nil, errors.New("keyed struct field value is not assignable to its checked field type")
+	}
+	switch value := expr.(type) {
+	case *ast.Ident:
+		object, ok := info.Uses[value].(*types.Const)
+		if !ok || !types.Identical(types.Unalias(object.Type()), types.Typ[types.Uint64]) || !types.Identical(fieldType, types.Typ[types.Uint64]) {
+			return nil, errors.New("continued keyed identifier must be a typed uint64 constant")
+		}
+	case *ast.SelectorExpr:
+		receiverIdent, ok := value.X.(*ast.Ident)
+		if !ok {
+			return nil, errors.New("continued keyed selector receiver must be a plain checked variable")
+		}
+		receiverVar, ok := info.Uses[receiverIdent].(*types.Var)
+		if !ok {
+			return nil, errors.New("continued keyed selector receiver must be a plain checked variable")
+		}
+		receiverExprType := info.TypeOf(receiverIdent)
+		if receiverExprType == nil || !types.Identical(types.Unalias(receiverVar.Type()), types.Unalias(receiverExprType)) {
+			return nil, errors.New("continued keyed selector receiver type is inconsistent")
+		}
+		selection := info.Selections[value]
+		if selection == nil || selection.Kind() != types.FieldVal || len(selection.Index()) != 1 {
+			return nil, errors.New("continued keyed selector must select one direct struct field")
+		}
+		receiver := types.Unalias(selection.Recv())
+		receiverIsPointer := false
+		if pointer, ok := receiver.(*types.Pointer); ok {
+			receiverIsPointer = true
+			receiver = types.Unalias(pointer.Elem())
+		}
+		named, ok := receiver.(*types.Named)
+		if !ok || named.TypeParams() != nil && named.TypeParams().Len() != 0 || !types.Identical(types.Unalias(receiverVar.Type()), types.Unalias(selection.Recv())) || !types.Identical(types.Unalias(selection.Obj().Type()), fieldType) || !types.Identical(fieldType, types.Typ[types.Uint64]) {
+			return nil, errors.New("continued keyed selector receiver or field type is outside the bounded fixture")
+		}
+		legacyLowercase := named.Obj().Name() == "limits"
+		directReceiverNamed, directNamed := receiverVar.Type().(*types.Named)
+		newUppercaseValue := named.Obj().Name() == "Limits" && !receiverIsPointer && directNamed && directReceiverNamed.Obj() == named.Obj() && types.Identical(named, types.Unalias(literalType))
+		if !legacyLowercase && !newUppercaseValue {
+			return nil, errors.New("continued keyed selector receiver or field type is outside the bounded fixture")
+		}
+	case *ast.BinaryExpr:
+		leftIdent, leftOK := value.X.(*ast.Ident)
+		rightIdent, rightOK := value.Y.(*ast.Ident)
+		leftVar, leftVarOK := info.Uses[leftIdent].(*types.Var)
+		rightVar, rightVarOK := info.Uses[rightIdent].(*types.Var)
+		if !leftOK || !rightOK || !leftVarOK || !rightVarOK || !types.Identical(types.Unalias(leftVar.Type()), types.Typ[types.Uint64]) || !types.Identical(types.Unalias(rightVar.Type()), types.Typ[types.Uint64]) {
+			return nil, errors.New("continued keyed binary operands must be plain checked uint64 variables")
+		}
+		leftType, rightType := info.TypeOf(value.X), info.TypeOf(value.Y)
+		if value.Op != token.SUB || leftType == nil || rightType == nil || !types.Identical(types.Unalias(leftType), types.Typ[types.Uint64]) || !types.Identical(types.Unalias(rightType), types.Typ[types.Uint64]) || !types.Identical(fieldType, types.Typ[types.Uint64]) {
+			return nil, errors.New("continued keyed binary value must be uint64 subtraction")
+		}
+	default:
+		return nil, fmt.Errorf("continued keyed field value %T is outside the bounded Phase K wrapper set", expr)
+	}
+	if err := validateContinuedCallContexts(expr, parents, info); err != nil {
+		return nil, err
+	}
+	return fieldType, nil
+}
+
+func validateContinuedCallContexts(expr ast.Expr, parents map[ast.Node]ast.Node, info *types.Info) error {
+	if info == nil {
+		return errors.New("continued-expression type information is unavailable")
+	}
+	contexts := make([]*ast.CallExpr, 0, 2)
+	seenContexts := map[*ast.CallExpr]bool{}
+	addContext := func(call *ast.CallExpr) {
+		if call != nil && !seenContexts[call] {
+			contexts = append(contexts, call)
+			seenContexts[call] = true
+		}
+	}
+	if call, ok := expr.(*ast.CallExpr); ok {
+		addContext(call)
+	}
+	for parent := parents[expr]; parent != nil; parent = parents[parent] {
+		if _, functionBody := parent.(*ast.FuncLit); functionBody {
+			break
+		}
+		if _, statementBoundary := parent.(ast.Stmt); statementBoundary {
+			break
+		}
+		if call, ok := parent.(*ast.CallExpr); ok {
+			addContext(call)
+		}
+	}
+	if len(contexts) == 0 {
+		return errors.New("continued-expression candidate is not inside an admitted call context")
+	}
+	checked := map[*ast.CallExpr]bool{}
+	for _, context := range contexts {
+		var walkErr error
+		ast.Inspect(context, func(node ast.Node) bool {
+			if node == nil || walkErr != nil {
+				return node != nil && walkErr == nil
+			}
+			if node != context {
+				if _, functionBody := node.(*ast.FuncLit); functionBody {
+					return false
+				}
+			}
+			call, ok := node.(*ast.CallExpr)
+			if !ok || checked[call] {
+				return true
+			}
+			checked[call] = true
+			walkErr = validateContinuedCall(call, info)
+			return walkErr == nil
+		})
+		if walkErr != nil {
+			return walkErr
+		}
+	}
+	return nil
+}
+
+func validateContinuedCall(call *ast.CallExpr, info *types.Info) error {
+	if info == nil {
+		return errors.New("continued-expression type information is unavailable")
+	}
+	callee := unparenthesizeCallTarget(call.Fun)
+	var target types.Object
+	switch node := callee.(type) {
+	case *ast.Ident:
+		target = info.Uses[node]
+	case *ast.SelectorExpr:
+		target = info.Uses[node.Sel]
+	default:
+		return fmt.Errorf("call target %T is outside the bounded continued-expression fixture", callee)
+	}
+	if target == nil {
+		return errors.New("continued-expression call target is unresolved")
+	}
+	if builtin, ok := target.(*types.Builtin); ok {
+		if builtin.Name() == "recover" {
+			return errors.New("built-in recover call is unsupported for continued-expression wrapping")
+		}
+		return errors.New("built-in call is unsupported for continued-expression wrapping")
+	}
+	if _, ok := target.(*types.Func); !ok {
+		if _, functionVariable := target.(*types.Var); !functionVariable {
+			return errors.New("continued-expression call target is not a checked function or function variable")
+		}
+	}
+	funType, found := info.Types[call.Fun]
+	if !found || funType.Type == nil {
+		return errors.New("continued-expression call target type is unavailable")
+	}
+	if funType.IsType() {
+		return errors.New("type conversion is unsupported for continued-expression wrapping")
+	}
+	signature, ok := types.Unalias(funType.Type).(*types.Signature)
+	if !ok {
+		return errors.New("continued-expression call has no checked function signature")
+	}
+	if signature.TypeParams() != nil && signature.TypeParams().Len() != 0 || signature.RecvTypeParams() != nil && signature.RecvTypeParams().Len() != 0 {
+		return errors.New("generic call context is unsupported for continued-expression wrapping")
+	}
+	if signature.Variadic() || call.Ellipsis.IsValid() {
+		return errors.New("variadic call is unsupported for continued-expression wrapping")
+	}
+	if _, found := info.Types[call]; !found {
+		return errors.New("continued-expression call result type is unavailable")
+	}
+	for identifier := range info.Instances {
+		insideCallee := false
+		ast.Inspect(call.Fun, func(node ast.Node) bool {
+			if node == identifier {
+				insideCallee = true
+				return false
+			}
+			return true
+		})
+		if insideCallee {
+			return errors.New("generic call context is unsupported for continued-expression wrapping")
+		}
+	}
+	if nestedCallInTarget(call.Fun) {
+		return errors.New("nested call in continued-expression callee is unsupported")
+	}
+	return nil
+}
+
+func unparenthesizeCallTarget(expr ast.Expr) ast.Expr {
+	for {
+		paren, ok := expr.(*ast.ParenExpr)
+		if !ok {
+			return expr
+		}
+		expr = paren.X
+	}
+}
+
+func nestedCallInTarget(expr ast.Expr) bool {
+	found := false
+	ast.Inspect(expr, func(node ast.Node) bool {
+		if node == nil || found {
+			return !found
+		}
+		if _, ok := node.(*ast.CallExpr); ok {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+func rewriteLineProbeExpression(source []byte, expr ast.Expr, probes map[ast.Expr]int, info *types.Info, parents map[ast.Node]ast.Node, fset *token.FileSet) (string, error) {
+	text := sourceText(source, expr, fset)
+	children := directExpressionChildren(expr)
+	for i := len(children) - 1; i >= 0; i-- {
+		child := children[i]
+		updated, err := rewriteLineProbeExpression(source, child, probes, info, parents, fset)
+		if err != nil {
+			return "", err
+		}
+		if updated != sourceText(source, child, fset) {
+			text, err = replaceSubrange(text, expr, child, updated, fset)
+			if err != nil {
+				return "", err
+			}
+		}
+	}
+	if id, found := probes[expr]; found {
+		typ, err := continuedExpressionResultType(expr, parents, info)
+		if err != nil {
+			return "", err
+		}
+		typeText := types.TypeString(typ, func(*types.Package) string { return "" })
+		text = fmt.Sprintf("(func() %s { covLine(%d); return (%s) })()", typeText, id, text)
+	}
+	return text, nil
 }
 
 func supportedRawBranchID(kind, edge string) bool {

@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -114,6 +116,9 @@ func compileRangeFixture(t *testing.T, name string) *rangeFixtureCandidate {
 		t.Fatal(err)
 	}
 	sourceSHA := DigestFixtureInputs(inputs)
+	if name == "line-values" {
+		logFixtureInputHashes(t, name, inputs, sourceSHA)
+	}
 	overlay, err := BuildFixtureOverlay(fixtureDataRootForTest(), root, rootFS, fixtureModulePath+"/"+name, sourceSHA)
 	closeErr := rootFS.Close()
 	if err != nil {
@@ -147,17 +152,27 @@ func compileRangeFixture(t *testing.T, name string) *rangeFixtureCandidate {
 	binary := filepath.Join(work, "fixture.test")
 	goBin := testGoBinary(t)
 	original := filepath.Join(work, "fixture.original.test")
-	originalCompile := (NativeCommandRunner{}).Run(context.Background(), CommandSpec{
+	originalEnv := testChildEnvironment(t, "linux", "amd64", work)
+	originalSpec := CommandSpec{
 		Path: goBin, Args: []string{"test", "-c", "-o", original}, Dir: root,
-		Env: testChildEnvironment(t, "linux", "amd64", work), Timeout: 3 * time.Minute, OutputLimit: 4 << 20,
-	})
+		Env: originalEnv, Timeout: 3 * time.Minute, OutputLimit: 4 << 20,
+	}
+	if name == "line-values" {
+		logLineFixtureCommand(t, "compile original", originalSpec)
+	}
+	originalCompile := (NativeCommandRunner{}).Run(context.Background(), originalSpec)
 	if !originalCompile.Started || originalCompile.ExitCode != 0 || originalCompile.StartErr != nil || originalCompile.WaitErr != nil || originalCompile.CleanupErr != nil {
 		t.Fatalf("compile original fixture %s: %#v\n%s", name, originalCompile, originalCompile.Stderr)
 	}
-	compile := (NativeCommandRunner{}).Run(context.Background(), CommandSpec{
+	overlaySpec := CommandSpec{
 		Path: goBin, Args: []string{"test", "-c", "-overlay", overlayPath, "-o", binary}, Dir: root,
 		Env: testChildEnvironment(t, "linux", "amd64", work), Timeout: 3 * time.Minute, OutputLimit: 4 << 20,
-	})
+	}
+	if name == "line-values" {
+		logLineFixtureCommand(t, "compile overlay", overlaySpec)
+		t.Logf("overlay fixture.go sha256=%s source_digest=%s overlay_path=%q generated_go=%q", sha256Hex([]byte(overlay.Overlay[filepath.Join(root, "fixture.go")])), sourceSHA, overlayPath, replacements[filepath.Join(root, "fixture.go")])
+	}
+	compile := (NativeCommandRunner{}).Run(context.Background(), overlaySpec)
 	if !compile.Started || compile.ExitCode != 0 || compile.StartErr != nil || compile.WaitErr != nil || compile.CleanupErr != nil {
 		t.Fatalf("compile range fixture %s: %#v\n%s", name, compile, compile.Stderr)
 	}
@@ -182,15 +197,22 @@ func compileRangeFixture(t *testing.T, name string) *rangeFixtureCandidate {
 
 func runOriginalFixtureTest(t *testing.T, candidate *rangeFixtureCandidate, testName string) {
 	t.Helper()
-	result := (NativeCommandRunner{}).Run(context.Background(), CommandSpec{
+	spec := CommandSpec{
 		Path: candidate.original, Args: []string{"-test.run=^" + testName + "$", "-test.v"}, Dir: candidate.root,
 		Env: testChildEnvironment(t, "linux", "amd64", candidate.work), Timeout: 30 * time.Second, OutputLimit: 4 << 20,
-	})
+	}
+	if filepath.Base(candidate.root) == "line-values" {
+		logLineFixtureCommand(t, "run original selected test", spec)
+	}
+	result := (NativeCommandRunner{}).Run(context.Background(), spec)
 	if !result.Started || result.ExitCode != 0 || result.StartErr != nil || result.WaitErr != nil || result.CleanupErr != nil {
 		t.Fatalf("original fixture test %s failed: %#v\nstdout=%s\nstderr=%s", testName, result, result.Stdout, result.Stderr)
 	}
 	if !bytes.Contains(result.Stdout, []byte("--- PASS: "+testName)) {
 		t.Fatalf("original fixture test %s did not execute: %s", testName, result.Stdout)
+	}
+	if filepath.Base(candidate.root) == "line-values" {
+		t.Logf("original selected test complete: name=%q exit=%d", testName, result.ExitCode)
 	}
 }
 
@@ -206,11 +228,16 @@ func runRangeFixtureTest(t *testing.T, candidate *rangeFixtureCandidate, testNam
 		_ = run.Close()
 		t.Fatal(err)
 	}
-	result := (NativeCommandRunner{}).Run(context.Background(), CommandSpec{
+	spec := CommandSpec{
 		Path: candidate.binary, Args: []string{"-test.run=^" + testName + "$", "-test.v"}, Dir: candidate.root,
 		Env: testChildEnvironment(t, "linux", "amd64", candidate.work), Timeout: 30 * time.Second,
 		OutputLimit: 4 << 20, Artifact: binding,
-	})
+	}
+	if filepath.Base(candidate.root) == "line-values" {
+		logLineFixtureCommand(t, "run overlay selected test", spec)
+		t.Logf("overlay artifact binding: run_id=%q source_sha=%s build_context=%s toolchain=%s binary_sha=%s binary_size=%d run_dir=%q", runID, candidate.sourceSHA, binding.buildCtx, binding.toolchain, binding.binarySHA, binding.binarySize, run.(*nativeArtifactRun).root)
+	}
+	result := (NativeCommandRunner{}).Run(context.Background(), spec)
 	status, validationErr := ValidateChildArtifactStatus(result, binding)
 	if validationErr != nil {
 		_ = run.Close()
@@ -231,6 +258,9 @@ func runRangeFixtureTest(t *testing.T, candidate *rangeFixtureCandidate, testNam
 	}
 	if artifact.RunID != runID || artifact.SourceSHA != candidate.sourceSHA || artifact.TestStatus != 0 {
 		t.Fatalf("range snapshot provenance/status mismatch: %#v", artifact)
+	}
+	if filepath.Base(candidate.root) == "line-values" {
+		t.Logf("overlay selected test complete: name=%q exit=%d status=%d hit_lines=%v", testName, result.ExitCode, artifact.TestStatus, hitLineNumbers(artifact, candidate.overlay))
 	}
 	return artifact
 }
@@ -556,6 +586,924 @@ func TestSwitchFixturesInventoryAndRuntimeHits(t *testing.T) {
 	}
 }
 
+func TestLineValueFixtureInventoryAndRuntimeHits(t *testing.T) {
+	candidate := compileRangeFixture(t, "line-values")
+	wantLines := []int{10, 14, 16, 17, 18, 21, 22, 23, 26}
+	assertRangeInventory(t, candidate, wantLines, nil)
+	if len(candidate.overlay.BranchIDs) != 0 {
+		t.Fatalf("line-value fixture unexpectedly has C1 branches: %#v", candidate.overlay.BranchIDs)
+	}
+	wantRoles := []string{
+		"binary-expr+return+typed-ident-runtime-use",
+		"assign+composite-literal+unary-expr",
+		"call-or-conversion-provisional+typed-ident-runtime-use",
+		"call-or-conversion-provisional+typed-ident-runtime-use",
+		"literal",
+		"call-or-conversion-provisional+typed-ident-runtime-use",
+		"call-or-conversion-provisional+typed-ident-runtime-use",
+		"literal",
+		"return+typed-ident-runtime-use",
+	}
+	if len(candidate.overlay.LineIDs) != len(wantRoles) {
+		t.Fatalf("line-value role inventory length = %d, want %d: %#v", len(candidate.overlay.LineIDs), len(wantRoles), candidate.overlay.LineIDs)
+	}
+	for index, id := range candidate.overlay.LineIDs {
+		if id.File != "fixture.go" || id.Line != wantLines[index] || id.Role != wantRoles[index] {
+			t.Fatalf("line-value ID[%d] = %#v, want fixture.go:%d role %q", index, id, wantLines[index], wantRoles[index])
+		}
+	}
+	cases := []struct {
+		name  string
+		lines []int
+	}{
+		{name: "TestBuildLow", lines: []int{10, 14, 16, 17, 18, 21, 22, 23, 26}},
+		{name: "TestBuildWide", lines: []int{10, 14, 16, 17, 18, 21, 22, 23, 26}},
+		{name: "TestFirstCallbackPanic", lines: []int{14, 16, 17}},
+		{name: "TestSecondCallbackPanic", lines: []int{10, 14, 16, 17, 18, 21, 22}},
+	}
+	for index, runCase := range cases {
+		runOriginalFixtureTest(t, candidate, runCase.name)
+		artifact := runRangeFixtureTest(t, candidate, runCase.name, 300+index)
+		assertRangeHits(t, artifact, candidate.overlay, runCase.lines, nil)
+	}
+}
+
+func TestKeyedFieldValueFixtureInventoryAndRuntimeHits(t *testing.T) {
+	candidate := compileRangeFixture(t, "line-fields")
+	wantIDs := []LineID{
+		{File: "fixture.go", Line: 14, Role: "call-or-conversion-provisional+composite-literal+return+typed-ident-runtime-use"},
+		{File: "fixture.go", Line: 15, Role: "call-or-conversion-provisional+literal+typed-ident-runtime-use"},
+		{File: "fixture.go", Line: 16, Role: "selector-access+typed-ident-runtime-use"},
+		{File: "fixture.go", Line: 17, Role: "binary-expr+typed-ident-runtime-use"},
+		{File: "fixture.go", Line: 21, Role: "return+typed-ident-runtime-use"},
+	}
+	wantLines := []int{14, 15, 16, 17, 21}
+	assertRangeInventory(t, candidate, wantLines, nil)
+	if !reflect.DeepEqual(candidate.overlay.LineIDs, wantIDs) {
+		t.Fatalf("keyed-field raw line IDs = %#v, want %#v", candidate.overlay.LineIDs, wantIDs)
+	}
+	if len(candidate.overlay.BranchIDs) != 0 {
+		t.Fatalf("keyed-field fixture unexpectedly has C1 branches: %#v", candidate.overlay.BranchIDs)
+	}
+	seen := map[int]bool{}
+	for _, id := range candidate.overlay.LineIDs {
+		if id.File != "fixture.go" || seen[id.Line] {
+			t.Fatalf("unexpected or duplicate keyed-field raw line ID: %#v", id)
+		}
+		seen[id.Line] = true
+	}
+	if len(seen) != 5 {
+		t.Fatalf("keyed-field raw line inventory = %#v, want five unique lines", candidate.overlay.LineIDs)
+	}
+	cases := []struct {
+		name  string
+		lines []int
+	}{
+		{name: "TestFieldValues", lines: []int{14, 15, 16, 17, 21}},
+		{name: "TestSameLinePanicFrontier", lines: []int{14, 15}},
+		{name: "TestSelectorPanicFrontier", lines: []int{14, 15, 16}},
+	}
+	for index, runCase := range cases {
+		runOriginalFixtureTest(t, candidate, runCase.name)
+		artifact := runRangeFixtureTest(t, candidate, runCase.name, 500+index)
+		assertRangeHits(t, artifact, candidate.overlay, runCase.lines, nil)
+	}
+}
+
+func TestKeyedNamedLimitsValueFixtureInventoryAndRuntimeHits(t *testing.T) {
+	candidate := compileRangeFixture(t, "line-field-limits")
+	wantIDs := []LineID{
+		{File: "fixture.go", Line: 9, Role: "call-or-conversion-provisional+composite-literal+return+typed-ident-runtime-use"},
+		{File: "fixture.go", Line: 10, Role: "call-or-conversion-provisional+selector-access+typed-ident-runtime-use"},
+		{File: "fixture.go", Line: 15, Role: "return+typed-ident-runtime-use"},
+	}
+	if !reflect.DeepEqual(candidate.overlay.LineIDs, wantIDs) {
+		t.Fatalf("named-Limits raw line IDs = %#v, want %#v", candidate.overlay.LineIDs, wantIDs)
+	}
+	if len(candidate.overlay.BranchIDs) != 0 {
+		t.Fatalf("named-Limits fixture unexpectedly has C1 branches: %#v", candidate.overlay.BranchIDs)
+	}
+	assertNamedLimitsSourceOffsets(t, candidate.root)
+	cases := []struct {
+		name  string
+		lines []int
+	}{
+		{name: "TestFieldValueAndLaterCall", lines: []int{9, 10, 15}},
+		{name: "TestLaterFieldPanic", lines: []int{9, 10}},
+	}
+	for index, runCase := range cases {
+		runOriginalFixtureTest(t, candidate, runCase.name)
+		artifact := runRangeFixtureTest(t, candidate, runCase.name, 900+index)
+		assertRangeHits(t, artifact, candidate.overlay, runCase.lines, nil)
+	}
+}
+
+func assertNamedLimitsSourceOffsets(t *testing.T, root string) {
+	t.Helper()
+	source, err := os.ReadFile(filepath.Join(root, "fixture.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "fixture.go", source, parser.AllErrors)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var returnOffsets []int
+	var selectorOffset = -1
+	ast.Inspect(file, func(node ast.Node) bool {
+		switch item := node.(type) {
+		case *ast.ReturnStmt:
+			returnOffsets = append(returnOffsets, fset.Position(item.Pos()).Offset)
+		case *ast.SelectorExpr:
+			if item.Sel.Name == "MaxEvents" {
+				if ident, ok := item.X.(*ast.Ident); ok && ident.Name == "limits" {
+					selectorOffset = fset.Position(item.Pos()).Offset
+				}
+			}
+		}
+		return true
+	})
+	if !reflect.DeepEqual(returnOffsets, []int{146, 277}) || selectorOffset != 187 {
+		t.Fatalf("named-Limits source offsets = returns %v selector %d, want returns [146 277] selector 187", returnOffsets, selectorOffset)
+	}
+}
+
+func TestKeyedNamedLimitsNestedReceiverCompilesThenPlannerRefuses(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("testdata", "fixtures", "line-field-limits-reject-nested"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := scratchTempDir(t, "line-field-limits-nested-original-")
+	original := filepath.Join(work, "fixture.original.test")
+	goBin := testGoBinary(t)
+	env := testChildEnvironment(t, "linux", "amd64", work)
+	compile := (NativeCommandRunner{}).Run(context.Background(), CommandSpec{
+		Path: goBin, Args: []string{"test", "-c", "-o", original}, Dir: root,
+		Env: env, Timeout: 3 * time.Minute, OutputLimit: 4 << 20,
+	})
+	if !compile.Started || compile.ExitCode != 0 || compile.StartErr != nil || compile.WaitErr != nil || compile.CleanupErr != nil {
+		t.Fatalf("compile original nested-selector fixture: %#v\n%s", compile, compile.Stderr)
+	}
+	run := (NativeCommandRunner{}).Run(context.Background(), CommandSpec{
+		Path: original, Args: []string{"-test.run=^TestRun$", "-test.v"}, Dir: root,
+		Env: env, Timeout: 30 * time.Second, OutputLimit: 4 << 20,
+	})
+	if !run.Started || run.ExitCode != 0 || run.StartErr != nil || run.WaitErr != nil || run.CleanupErr != nil || !bytes.Contains(run.Stdout, []byte("--- PASS: TestRun")) {
+		t.Fatalf("original nested-selector test did not pass: %#v\nstdout=%s\nstderr=%s", run, run.Stdout, run.Stderr)
+	}
+	rootFS, err := (NativeRootedFixtureFSOpener{}).OpenRoot(root, fixtureInputNames())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs, err := ReadFixtureInputs(rootFS)
+	if err != nil {
+		_ = rootFS.Close()
+		t.Fatal(err)
+	}
+	inputSHA := DigestFixtureInputs(inputs)
+	overlay, overlayErr := BuildFixtureOverlay(fixtureDataRootForTest(), root, rootFS, fixtureModulePath+"/line-field-limits-reject-nested", inputSHA)
+	closeErr := rootFS.Close()
+	if overlayErr == nil || !strings.HasSuffix(overlayErr.Error(), "continued keyed selector receiver must be a plain checked variable") {
+		t.Fatalf("nested selector refusal = %v, want K2 direct-receiver diagnostic", overlayErr)
+	}
+	if closeErr != nil {
+		t.Fatalf("close nested-selector root: %v", closeErr)
+	}
+	if overlay.Complete || overlay.Measured || len(overlay.Overlay) != 0 {
+		t.Fatalf("nested selector refusal returned emitted/qualified overlay: %#v", overlay)
+	}
+}
+
+func TestKeyedNamedLimitsAliasRefusesAfterValidTypecheck(t *testing.T) {
+	const source = `package fixture
+
+type Limits struct { MaxEvents uint64 }
+type limitsAlias = Limits
+var aliased limitsAlias
+func decode(value Limits) Limits { return value }
+func build() Limits {
+    return decode(Limits{
+        MaxEvents:
+            aliased.MaxEvents,
+    })
+}
+`
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "fixture.go", source, parser.AllErrors)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{Types: make(map[ast.Expr]types.TypeAndValue), Defs: make(map[*ast.Ident]types.Object), Uses: make(map[*ast.Ident]types.Object), Selections: make(map[*ast.SelectorExpr]*types.Selection), Implicits: make(map[ast.Node]types.Object), Scopes: make(map[ast.Node]*types.Scope), Instances: make(map[*ast.Ident]types.Instance)}
+	config := types.Config{}
+	if _, err := config.Check(fixtureModulePath+"/k2-alias", fset, []*ast.File{file}, info); err != nil {
+		t.Fatalf("valid alias receiver did not typecheck: %v", err)
+	}
+	var selected *ast.SelectorExpr
+	ast.Inspect(file, func(node ast.Node) bool {
+		if item, ok := node.(*ast.SelectorExpr); ok && item.Sel.Name == "MaxEvents" {
+			selected = item
+		}
+		return true
+	})
+	if selected == nil {
+		t.Fatal("typed alias selector candidate not found")
+	}
+	receiver, ok := selected.X.(*ast.Ident)
+	if !ok {
+		t.Fatalf("alias selector receiver has unexpected AST shape %T", selected.X)
+	}
+	variable, ok := info.Uses[receiver].(*types.Var)
+	if !ok {
+		t.Fatalf("alias receiver object has unexpected type %T", info.Uses[receiver])
+	}
+	if _, ok := variable.Type().(*types.Alias); !ok {
+		t.Fatalf("Go type checker did not preserve alias identity: %T %v", variable.Type(), variable.Type())
+	}
+	inventory := AnalyzeParsedSource("fixture.go", []byte(source), fset, file, info)
+	instrumented, err := instrumentFixtureSource([]byte(source), fset, file, inventory, info)
+	if err == nil || !strings.Contains(err.Error(), "continued keyed selector receiver or field type is outside the bounded fixture") {
+		t.Fatalf("typed alias selector refusal = %v, instrumented=%q", err, instrumented)
+	}
+	if instrumented != "" {
+		t.Fatalf("typed alias refusal emitted source: %q", instrumented)
+	}
+}
+
+func TestKeyedNamedLimitsPointerAndGenericFormsRefuseAfterValidTypecheck(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+	}{
+		{
+			name: "pointer",
+			source: `package fixture
+
+type Limits struct { MaxEvents uint64 }
+var limits *Limits
+func decode(value Limits) Limits { return value }
+func build() Limits {
+    return decode(Limits{
+        MaxEvents:
+            limits.MaxEvents,
+    })
+}
+`,
+		},
+		{
+			name: "generic",
+			source: `package fixture
+
+type Limits[T any] struct { MaxEvents uint64 }
+var limits Limits[int]
+func decode(value Limits[int]) Limits[int] { return value }
+func build() Limits[int] {
+    return decode(Limits[int]{
+        MaxEvents:
+            limits.MaxEvents,
+    })
+}
+`,
+		},
+	}
+	for _, item := range cases {
+		t.Run(item.name, func(t *testing.T) {
+			fset := token.NewFileSet()
+			file, err := parser.ParseFile(fset, "fixture.go", item.source, parser.AllErrors)
+			if err != nil {
+				t.Fatalf("valid %s receiver source did not parse: %v", item.name, err)
+			}
+			info := &types.Info{Types: make(map[ast.Expr]types.TypeAndValue), Defs: make(map[*ast.Ident]types.Object), Uses: make(map[*ast.Ident]types.Object), Selections: make(map[*ast.SelectorExpr]*types.Selection), Implicits: make(map[ast.Node]types.Object), Scopes: make(map[ast.Node]*types.Scope), Instances: make(map[*ast.Ident]types.Instance)}
+			config := types.Config{}
+			if _, err := config.Check(fixtureModulePath+"/k2-unsupported-"+item.name, fset, []*ast.File{file}, info); err != nil {
+				t.Fatalf("valid %s receiver source did not typecheck: %v", item.name, err)
+			}
+			inventory := AnalyzeParsedSource("fixture.go", []byte(item.source), fset, file, info)
+			instrumented, err := instrumentFixtureSource([]byte(item.source), fset, file, inventory, info)
+			if err == nil || !strings.Contains(err.Error(), "continued keyed selector receiver or field type is outside the bounded fixture") {
+				t.Fatalf("%s receiver refusal = %v, instrumented=%q", item.name, err, instrumented)
+			}
+			if instrumented != "" {
+				t.Fatalf("%s receiver refusal emitted source: %q", item.name, instrumented)
+			}
+		})
+	}
+}
+
+func TestKeyedNamedLimitsCompiledMutantsFailHandwrittenOracles(t *testing.T) {
+	candidate := compileRangeFixture(t, "line-field-limits")
+	lineIndex := -1
+	for index, id := range candidate.overlay.LineIDs {
+		if id.File == "fixture.go" && id.Line == 10 {
+			lineIndex = index
+		}
+	}
+	if lineIndex < 0 {
+		t.Fatal("named-Limits shared line 10 ID missing")
+	}
+	originalSource := candidate.overlay.Overlay[filepath.Join(candidate.root, "fixture.go")]
+	needle := "covLine(" + strconv.Itoa(lineIndex) + "); return (limits.MaxEvents)"
+	if strings.Count(originalSource, needle) != 1 {
+		t.Fatalf("named-Limits selector wrapper not unique in generated source: %q", needle)
+	}
+	mutants := []struct {
+		name   string
+		source string
+	}{
+		{
+			name:   "drop-shared-line-10-probe",
+			source: strings.Replace(originalSource, "covLine("+strconv.Itoa(lineIndex)+"); ", "", 1),
+		},
+		{
+			name: "narrow-Limits-field-through-temp",
+			source: strings.Replace(originalSource, needle,
+				"covLine("+strconv.Itoa(lineIndex)+"); temp := limits.MaxEvents; return uint64(uint32(temp))", 1),
+		},
+	}
+	for index, mutant := range mutants {
+		t.Run(mutant.name, func(t *testing.T) {
+			binary, work := compileLineOverlayMutation(t, candidate, mutant.name, mutant.source)
+			artifact, output := runLineOverlayMutation(t, candidate, binary, work, "TestFieldValueAndLaterCall", 950+index)
+			if mutant.name == "drop-shared-line-10-probe" {
+				if artifact.TestStatus != 0 {
+					t.Fatalf("drop-probe mutant changed fixture test status: %s", output)
+				}
+				if got := hitLineNumbers(artifact, candidate.overlay); !equalLineNumbers(got, []int{9, 15}) {
+					t.Fatalf("compiled drop-probe mutant hit set = %v, want [9 15]", got)
+				}
+			} else {
+				if artifact.TestStatus == 0 || !strings.Contains(output, "MaxEvents:0") {
+					t.Fatalf("compiled narrowing mutant did not fail wide field-value assertion: status=%d output=%s", artifact.TestStatus, output)
+				}
+			}
+		})
+	}
+}
+
+func TestKeyedFieldCompiledMutantsFailHandwrittenOracles(t *testing.T) {
+	candidate := compileRangeFixture(t, "line-fields")
+	lineIndex := func(line int) int {
+		for index, id := range candidate.overlay.LineIDs {
+			if id.File == "fixture.go" && id.Line == line {
+				return index
+			}
+		}
+		t.Fatalf("line ID for fixture.go:%d missing", line)
+		return -1
+	}
+	removeProbe := func(line int) func(string, []LineID) (string, error) {
+		return func(source string, _ []LineID) (string, error) {
+			needle := "covLine(" + strconv.Itoa(lineIndex(line)) + ");"
+			if strings.Count(source, needle) != 1 {
+				return "", fmt.Errorf("line %d probe token count is not one", line)
+			}
+			return strings.Replace(source, needle, "", 1), nil
+		}
+	}
+	moveSelectorAfterRead := func(source string, _ []LineID) (string, error) {
+		old := "covLine(" + strconv.Itoa(lineIndex(16)) + "); return (source.MaxSentinel)"
+		new := "value := (source.MaxSentinel); covLine(" + strconv.Itoa(lineIndex(16)) + "); return value"
+		if strings.Count(source, old) != 1 {
+			return "", errors.New("selector line probe wrapper text is not unique")
+		}
+		return strings.Replace(source, old, new, 1), nil
+	}
+	narrowFirstValue := func(source string, _ []LineID) (string, error) {
+		old := "covLine(" + strconv.Itoa(lineIndex(15)) + "); return (frameLimit)"
+		new := "covLine(" + strconv.Itoa(lineIndex(15)) + "); temp := frameLimit; return uint64(uint32(temp))"
+		if strings.Count(source, old) != 1 {
+			return "", errors.New("wide identifier line probe wrapper text is not unique")
+		}
+		return strings.Replace(source, old, new, 1), nil
+	}
+	tests := []struct {
+		name             string
+		testName         string
+		mutate           func(string, []LineID) (string, error)
+		wantOriginalHits []int
+		wantMutantHits   []int
+		wantFailure      string
+	}{
+		{name: "drop-shared-line-probe", testName: "TestSameLinePanicFrontier", mutate: removeProbe(15), wantOriginalHits: []int{14, 15}, wantMutantHits: []int{14}},
+		{name: "move-selector-probe-after-read", testName: "TestSelectorPanicFrontier", mutate: moveSelectorAfterRead, wantOriginalHits: []int{14, 15, 16}, wantMutantHits: []int{14, 15}},
+		{name: "narrow-typed-identifier-through-temp", testName: "TestFieldValues", mutate: narrowFirstValue, wantFailure: "got="},
+		{name: "drop-subtraction-probe", testName: "TestFieldValues", mutate: removeProbe(17), wantOriginalHits: []int{14, 15, 16, 17, 21}, wantMutantHits: []int{14, 15, 16, 21}},
+	}
+	for index, item := range tests {
+		t.Run(item.name, func(t *testing.T) {
+			mutantSource := candidate.overlay.Overlay[filepath.Join(candidate.root, "fixture.go")]
+			mutantSource, err := item.mutate(mutantSource, candidate.overlay.LineIDs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			binary, work := compileLineOverlayMutation(t, candidate, item.name, mutantSource)
+			artifact, output := runLineOverlayMutation(t, candidate, binary, work, item.testName, 600+index)
+			if item.wantFailure != "" {
+				if artifact.TestStatus == 0 || !strings.Contains(output, item.wantFailure) {
+					t.Fatalf("mutant did not fail the named wide-value assertion: status=%d output=%s", artifact.TestStatus, output)
+				}
+				return
+			}
+			if artifact.TestStatus != 0 {
+				t.Fatalf("hitset mutant unexpectedly changed the test result: status=%d output=%s", artifact.TestStatus, output)
+			}
+			got := hitLineNumbers(artifact, candidate.overlay)
+			if equalLineNumbers(got, item.wantOriginalHits) {
+				t.Fatalf("compiled mutant survived the handwritten hitset oracle: %v", got)
+			}
+			if !equalLineNumbers(got, item.wantMutantHits) {
+				t.Fatalf("mutant hitset = %v, want named missing-probe result %v", got, item.wantMutantHits)
+			}
+			t.Logf("compiled and ran mutant: generated fixture.go sha256=%s test=%s hit_lines=%v", sha256Hex([]byte(mutantSource)), item.testName, got)
+		})
+	}
+}
+
+func TestPositionalStructContinuationCompilesThenPlannerRefuses(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("testdata", "fixtures", "line-field-reject-positional"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := scratchTempDir(t, "line-field-positional-original-")
+	original := filepath.Join(work, "fixture.original.test")
+	goBin := testGoBinary(t)
+	env := testChildEnvironment(t, "linux", "amd64", work)
+	compileSpec := CommandSpec{
+		Path: goBin, Args: []string{"test", "-c", "-o", original}, Dir: root,
+		Env: env, Timeout: 3 * time.Minute, OutputLimit: 4 << 20,
+	}
+	compile := (NativeCommandRunner{}).Run(context.Background(), compileSpec)
+	if !compile.Started || compile.ExitCode != 0 || compile.StartErr != nil || compile.WaitErr != nil || compile.CleanupErr != nil {
+		t.Fatalf("compile original positional fixture: %#v\n%s", compile, compile.Stderr)
+	}
+	runSpec := CommandSpec{
+		Path: original, Args: []string{"-test.run=^TestRun$", "-test.v"}, Dir: root,
+		Env: env, Timeout: 30 * time.Second, OutputLimit: 4 << 20,
+	}
+	run := (NativeCommandRunner{}).Run(context.Background(), runSpec)
+	if !run.Started || run.ExitCode != 0 || run.StartErr != nil || run.WaitErr != nil || run.CleanupErr != nil || !bytes.Contains(run.Stdout, []byte("--- PASS: TestRun")) {
+		t.Fatalf("original positional fixture did not pass: %#v\nstdout=%s\nstderr=%s", run, run.Stdout, run.Stderr)
+	}
+	rootFS, err := (NativeRootedFixtureFSOpener{}).OpenRoot(root, fixtureInputNames())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs, err := ReadFixtureInputs(rootFS)
+	if err != nil {
+		if closeErr := rootFS.Close(); closeErr != nil {
+			t.Errorf("close positional fixture root after input failure: %v", closeErr)
+		}
+		t.Fatal(err)
+	}
+	inputSHA := DigestFixtureInputs(inputs)
+	overlay, overlayErr := BuildFixtureOverlay(fixtureDataRootForTest(), root, rootFS, fixtureModulePath+"/line-field-reject-positional", inputSHA)
+	closeErr := rootFS.Close()
+	if overlayErr == nil || overlayErr.Error() != "unsupported continued composite value: positional struct literal" {
+		t.Fatalf("positional fixture refusal = %v, want keyed-field planner diagnostic", overlayErr)
+	}
+	if closeErr != nil {
+		t.Fatalf("close positional fixture root: %v", closeErr)
+	}
+	if overlay.Complete || overlay.Measured || len(overlay.Overlay) != 0 {
+		t.Fatalf("positional fixture refusal returned an overlay: %#v", overlay)
+	}
+}
+
+func TestSameLineFirstCallAndLiteralRemainOutsidePhaseK(t *testing.T) {
+	for _, candidate := range []struct {
+		name  string
+		value string
+	}{
+		{name: "call", value: "step()"},
+		{name: "literal", value: "1"},
+	} {
+		t.Run(candidate.name, func(t *testing.T) {
+			source := []byte("package fixture\n\ntype limits struct { MaxBytes uint64 }\n\nfunc step() uint64 { return 1 }\n\nfunc build() limits {\n    return limits{\n        MaxBytes: " + candidate.value + ",\n    }\n}\n")
+			fset := token.NewFileSet()
+			file, err := parser.ParseFile(fset, "fixture.go", source, parser.AllErrors)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info := &types.Info{Types: make(map[ast.Expr]types.TypeAndValue), Defs: make(map[*ast.Ident]types.Object), Uses: make(map[*ast.Ident]types.Object), Selections: make(map[*ast.SelectorExpr]*types.Selection), Implicits: make(map[ast.Node]types.Object), Scopes: make(map[ast.Node]*types.Scope), Instances: make(map[*ast.Ident]types.Instance)}
+			config := types.Config{}
+			if _, err := config.Check(fixtureModulePath+"/phase-k-inmemory", fset, []*ast.File{file}, info); err != nil {
+				t.Fatalf("valid-Go same-line case did not type-check: %v", err)
+			}
+			inventory := AnalyzeParsedSource("fixture.go", source, fset, file, info)
+			instrumented, err := instrumentFixtureSource(source, fset, file, inventory, info)
+			if err == nil || err.Error() != "runtime line 9: unsupported continued keyed struct value" {
+				t.Fatalf("same-line first %s refusal = %v, instrumented=%q", candidate.name, err, instrumented)
+			}
+			if instrumented != "" {
+				t.Fatalf("refused same-line first %s returned emitted source", candidate.name)
+			}
+		})
+	}
+}
+
+func TestKeyedFieldKContextShapeRefusals(t *testing.T) {
+	const prefix = `package fixture
+
+type limits struct { MaxSentinel uint64; MaxRemaining uint64 }
+var source limits
+func decode(value limits) limits { return value }
+`
+	cases := []struct {
+		name      string
+		source    string
+		wantError string
+	}{
+		{
+			name: "call-return-selector",
+			source: prefix + `func getLimits() *limits { return &source }
+func build() limits { return decode(limits{
+    MaxSentinel:
+        getLimits().MaxSentinel,
+}) }
+`,
+			wantError: "continued keyed selector receiver must be a plain checked variable",
+		},
+		{
+			name: "type-assertion-selector",
+			source: prefix + `func getAny() any { return &source }
+func build() limits { return decode(limits{
+    MaxSentinel:
+        getAny().(*limits).MaxSentinel,
+}) }
+`,
+			wantError: "continued keyed selector receiver must be a plain checked variable",
+		},
+		{
+			name: "call-bearing-binary",
+			source: prefix + `func next() uint64 { return 1 }
+func build(max, used uint64) limits { return decode(limits{
+    MaxRemaining:
+        next() - used,
+}) }
+`,
+			wantError: "continued keyed binary operands must be plain checked uint64 variables",
+		},
+		{
+			name: "assertion-bearing-binary",
+			source: prefix + `func build(max, used uint64) limits { return decode(limits{
+    MaxRemaining:
+        any(max).(uint64) - used,
+}) }
+`,
+			wantError: "continued keyed binary operands must be plain checked uint64 variables",
+		},
+		{
+			name: "generic-ancestor",
+			source: `package fixture
+
+type limits struct { MaxRemaining uint64 }
+func decodeGeneric[T any](value T) T { return value }
+func build(max, used uint64) limits { return decodeGeneric(limits{
+    MaxRemaining:
+        max - used,
+}) }
+`,
+			wantError: "generic call context is unsupported for continued-expression wrapping",
+		},
+	}
+	for _, item := range cases {
+		t.Run(item.name, func(t *testing.T) {
+			source := []byte(item.source)
+			fset := token.NewFileSet()
+			file, err := parser.ParseFile(fset, "fixture.go", source, parser.AllErrors)
+			if err != nil {
+				t.Fatalf("witness did not parse: %v", err)
+			}
+			info := &types.Info{Types: make(map[ast.Expr]types.TypeAndValue), Defs: make(map[*ast.Ident]types.Object), Uses: make(map[*ast.Ident]types.Object), Selections: make(map[*ast.SelectorExpr]*types.Selection), Implicits: make(map[ast.Node]types.Object), Scopes: make(map[ast.Node]*types.Scope), Instances: make(map[*ast.Ident]types.Instance)}
+			config := types.Config{}
+			if _, err := config.Check(fixtureModulePath+"/phase-k-refusal-"+item.name, fset, []*ast.File{file}, info); err != nil {
+				t.Fatalf("valid-Go witness did not type-check: %v", err)
+			}
+			inventory := AnalyzeParsedSource("fixture.go", source, fset, file, info)
+			instrumented, err := instrumentFixtureSource(source, fset, file, inventory, info)
+			if err == nil || !strings.HasSuffix(err.Error(), item.wantError) {
+				t.Fatalf("planner refusal = %v, want %q (output=%q)", err, item.wantError, instrumented)
+			}
+			if instrumented != "" {
+				t.Fatalf("refusal returned partially emitted source: %q", instrumented)
+			}
+		})
+	}
+}
+
+type lineOverlayMutation struct {
+	name        string
+	testName    string
+	mutate      func(string, []LineID) (string, error)
+	missingLine []int
+	wantStatus  int
+	wantFailure string
+}
+
+func TestLineValueCompiledMutantsFailHandwrittenOracles(t *testing.T) {
+	candidate := compileRangeFixture(t, "line-values")
+	lineIndex := func(line int) int {
+		for index, id := range candidate.overlay.LineIDs {
+			if id.Line == line {
+				return index
+			}
+		}
+		t.Fatalf("line ID for fixture.go:%d missing", line)
+		return -1
+	}
+	removeLines := func(lines ...int) func(string, []LineID) (string, error) {
+		return func(source string, ids []LineID) (string, error) {
+			for _, line := range lines {
+				index := lineIndex(line)
+				needle := "covLine(" + strconv.Itoa(index) + ");"
+				if strings.Count(source, needle) != 1 {
+					return "", fmt.Errorf("line %d probe token count is not one", line)
+				}
+				source = strings.Replace(source, needle, "", 1)
+			}
+			return source, nil
+		}
+	}
+	moveFirstProbeAfterEval := func(source string, _ []LineID) (string, error) {
+		old := "covLine(" + strconv.Itoa(lineIndex(17)) + "); return (first())"
+		new := "value := (first()); covLine(" + strconv.Itoa(lineIndex(17)) + "); return value"
+		if strings.Count(source, old) != 1 {
+			return "", errors.New("line 17 wrapper text is not unique")
+		}
+		return strings.Replace(source, old, new, 1), nil
+	}
+	narrowCallbacks := func(source string, _ []LineID) (string, error) {
+		firstOld, firstNew := "return (first())", "return (Count(uint32(first())))"
+		secondOld, secondNew := "return (second())", "return (Count(uint32(second())))"
+		if strings.Count(source, firstOld) != 1 || strings.Count(source, secondOld) != 1 {
+			return "", errors.New("callback wrapper text is not unique")
+		}
+		source = strings.Replace(source, firstOld, firstNew, 1)
+		return strings.Replace(source, secondOld, secondNew, 1), nil
+	}
+	allLines := []int{10, 14, 16, 17, 18, 21, 22, 23, 26}
+	mutations := []lineOverlayMutation{
+		{name: "drop-call-entry-16-21", testName: "TestBuildLow", mutate: removeLines(16, 21), missingLine: []int{16, 21}},
+		{name: "drop-callback-entry-17-22", testName: "TestBuildLow", mutate: removeLines(17, 22), missingLine: []int{17, 22}},
+		{name: "drop-runtime-constant-entry-18-23", testName: "TestBuildLow", mutate: removeLines(18, 23), missingLine: []int{18, 23}},
+		{name: "move-line-17-after-callback", testName: "TestFirstCallbackPanic", mutate: moveFirstProbeAfterEval, missingLine: []int{17}},
+		{name: "narrow-both-callback-results", testName: "TestBuildWide", mutate: narrowCallbacks, wantStatus: 1, wantFailure: "wide Build result"},
+	}
+	for index, mutation := range mutations {
+		t.Run(mutation.name, func(t *testing.T) {
+			mutantSource := candidate.overlay.Overlay[filepath.Join(candidate.root, "fixture.go")]
+			mutantSource, err := mutation.mutate(mutantSource, candidate.overlay.LineIDs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			binary, mutantWork := compileLineOverlayMutation(t, candidate, mutation.name, mutantSource)
+			artifact, output := runLineOverlayMutation(t, candidate, binary, mutantWork, mutation.testName, 400+index)
+			if artifact.TestStatus != mutation.wantStatus {
+				t.Fatalf("mutant test status = %d, want %d; output=%s", artifact.TestStatus, mutation.wantStatus, output)
+			}
+			if mutation.wantFailure != "" && !strings.Contains(output, mutation.wantFailure) {
+				t.Fatalf("mutant did not reach expected value assertion %q; output=%s", mutation.wantFailure, output)
+			}
+			if mutation.wantFailure == "" {
+				baseline := allLines
+				if mutation.testName == "TestFirstCallbackPanic" {
+					baseline = []int{14, 16, 17}
+				}
+				actual := make([]int, 0, len(artifact.Lines))
+				for index, hit := range artifact.Lines {
+					if hit == 1 {
+						actual = append(actual, candidate.overlay.LineIDs[index].Line)
+					}
+				}
+				wantAfterMutation := make([]int, 0, len(baseline)-len(mutation.missingLine))
+				for _, line := range baseline {
+					missing := false
+					for _, dropped := range mutation.missingLine {
+						missing = missing || line == dropped
+					}
+					if !missing {
+						wantAfterMutation = append(wantAfterMutation, line)
+					}
+				}
+				if equalLineNumbers(actual, baseline) {
+					t.Fatalf("compiled mutant survived the original handwritten hitset oracle: %v", actual)
+				}
+				if !equalLineNumbers(actual, wantAfterMutation) {
+					t.Fatalf("mutant failed for an unexpected hitset: got %v, expected original oracle to miss only %v (result %v)", actual, mutation.missingLine, wantAfterMutation)
+				}
+			}
+			lineDigest := sha256.Sum256([]byte(mutantSource))
+			t.Logf("compiled and ran mutant; generated fixture.go sha256=%x; source-test=%s; status=%d; expectedMissingLines=%v; expectedFailure=%q", lineDigest, mutation.testName, artifact.TestStatus, mutation.missingLine, mutation.wantFailure)
+		})
+	}
+}
+
+func equalLineNumbers(left, right []int) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		if left[index] != right[index] {
+			return false
+		}
+	}
+	return true
+}
+
+func compileLineOverlayMutation(t *testing.T, candidate *rangeFixtureCandidate, name, mutantSource string) (string, string) {
+	t.Helper()
+	work := scratchTempDir(t, "line-mutant-build-")
+	replacements := make(map[string]string, len(candidate.overlay.Overlay))
+	for target, body := range candidate.overlay.Overlay {
+		if target == filepath.Join(candidate.root, "fixture.go") {
+			body = mutantSource
+		}
+		generated := filepath.Join(work, filepath.Base(target)+".generated.go")
+		if err := os.WriteFile(generated, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		replacements[target] = generated
+	}
+	encoded, err := json.Marshal(struct {
+		Replace map[string]string `json:"Replace"`
+	}{Replace: replacements})
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlayPath := filepath.Join(work, "overlay.json")
+	if err := os.WriteFile(overlayPath, encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(work, "fixture.test")
+	compileSpec := CommandSpec{
+		Path: testGoBinary(t), Args: []string{"test", "-c", "-overlay", overlayPath, "-o", binary}, Dir: candidate.root,
+		Env: testChildEnvironment(t, "linux", "amd64", work), Timeout: 3 * time.Minute, OutputLimit: 4 << 20,
+	}
+	logLineFixtureCommand(t, "compile mutated overlay", compileSpec)
+	t.Logf("mutated overlay material: fixture.go sha256=%s overlay-json=%q overlay-json-sha256=%s binary=%q", sha256Hex([]byte(mutantSource)), overlayPath, sha256Hex(encoded), binary)
+	compile := (NativeCommandRunner{}).Run(context.Background(), compileSpec)
+	if !compile.Started || compile.ExitCode != 0 || compile.StartErr != nil || compile.WaitErr != nil || compile.CleanupErr != nil {
+		t.Fatalf("compile line mutant %s: %#v\nstdout=%s\nstderr=%s", name, compile, compile.Stdout, compile.Stderr)
+	}
+	return binary, work
+}
+
+func runLineOverlayMutation(t *testing.T, candidate *rangeFixtureCandidate, binary, work, testName string, serial int) (rangeFixtureArtifact, string) {
+	t.Helper()
+	runID := "line-mutant-run-" + strconv.Itoa(serial)
+	run, err := candidate.parentRoot.CreateRun(runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, err := InspectExecutable(binary)
+	if err != nil {
+		_ = run.Close()
+		t.Fatal(err)
+	}
+	binding, err := NewRunArtifactBinding(run, runID, candidate.sourceSHA, "linux/amd64", "go1.26.1", identity)
+	if err != nil {
+		_ = run.Close()
+		t.Fatal(err)
+	}
+	commandSpec := CommandSpec{
+		Path: binary, Args: []string{"-test.run=^" + testName + "$", "-test.v"}, Dir: candidate.root,
+		Env: testChildEnvironment(t, "linux", "amd64", work), Timeout: 30 * time.Second, OutputLimit: 4 << 20, Artifact: binding,
+	}
+	logLineFixtureCommand(t, "run mutated overlay test", commandSpec)
+	t.Logf("mutated child binding: run_id=%q run_dir=%q source_sha=%s binary=%q binary_sha=%s", runID, run.(*nativeArtifactRun).root, candidate.sourceSHA, binary, identity.SHA256)
+	result := (NativeCommandRunner{}).Run(context.Background(), commandSpec)
+	if !result.Started || result.StartErr != nil || result.WaitErr != nil || result.CleanupErr != nil || result.ArtifactStatusErr != nil {
+		_ = run.Close()
+		t.Fatalf("run line mutant %s: %#v\nstdout=%s\nstderr=%s", testName, result, result.Stdout, result.Stderr)
+	}
+	var artifact rangeFixtureArtifact
+	if result.ExitCode == 0 {
+		if _, err := ValidateChildArtifactStatus(result, binding); err != nil {
+			_ = run.Close()
+			t.Fatalf("successful line mutant child status: %v", err)
+		}
+		read := ReadSnapshot(run.Reader(), "snapshot.json", 1<<20)
+		closeErr := run.Close()
+		if read.Err != nil || closeErr != nil {
+			t.Fatalf("read/close line mutant snapshot: read=%v close=%v", read.Err, closeErr)
+		}
+		if err := json.Unmarshal(read.Bytes, &artifact); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		// A nonzero child status is invalid and is never registered as a
+		// qualifying snapshot. Inspect only the bounded received status record
+		// to prove the intended child assertion failed.
+		var status ChildArtifactStatus
+		if err := json.Unmarshal(result.ArtifactStatus, &status); err != nil {
+			_ = run.Close()
+			t.Fatalf("decode expected failing-mutant status: %v", err)
+		}
+		if status.ReportedMRunStatus == nil {
+			_ = run.Close()
+			t.Fatal("failing mutant did not report a test status")
+		}
+		artifact = rangeFixtureArtifact{RunID: status.RunID, SourceSHA: status.SourceSHA, TestStatus: *status.ReportedMRunStatus}
+		if closeErr := run.Close(); closeErr != nil {
+			t.Fatal(closeErr)
+		}
+	}
+	if artifact.RunID != runID || artifact.SourceSHA != candidate.sourceSHA || artifact.TestStatus != result.ExitCode {
+		t.Fatalf("mutant artifact/process status mismatch: artifact=%#v process=%#v", artifact, result)
+	}
+	return artifact, string(result.Stdout) + string(result.Stderr)
+}
+
+func TestLineTupleFixtureCompilesRunsThenPlannerRefuses(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("testdata", "fixtures", "line-tuple"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := scratchTempDir(t, "line-tuple-original-")
+	original := filepath.Join(work, "fixture.original.test")
+	goBin := testGoBinary(t)
+	env := testChildEnvironment(t, "linux", "amd64", work)
+	sourceInputs, inputErr := os.ReadFile(filepath.Join(root, "fixture.go"))
+	if inputErr != nil {
+		t.Fatal(inputErr)
+	}
+	t.Logf("tuple fixture inputs: fixture.go sha256=%s bytes=%d", sha256Hex(sourceInputs), len(sourceInputs))
+	compileSpec := CommandSpec{
+		Path: goBin, Args: []string{"test", "-c", "-o", original}, Dir: root,
+		Env: env, Timeout: 3 * time.Minute, OutputLimit: 4 << 20,
+	}
+	logLineFixtureCommand(t, "compile original tuple fixture", compileSpec)
+	compile := (NativeCommandRunner{}).Run(context.Background(), compileSpec)
+	if !compile.Started || compile.ExitCode != 0 || compile.StartErr != nil || compile.WaitErr != nil || compile.CleanupErr != nil {
+		t.Fatalf("compile original tuple fixture: %#v\n%s", compile, compile.Stderr)
+	}
+	runSpec := CommandSpec{
+		Path: original, Args: []string{"-test.run=^TestTuple$", "-test.v"}, Dir: root,
+		Env: env, Timeout: 30 * time.Second, OutputLimit: 4 << 20,
+	}
+	logLineFixtureCommand(t, "run original tuple test", runSpec)
+	run := (NativeCommandRunner{}).Run(context.Background(), runSpec)
+	if !run.Started || run.ExitCode != 0 || run.StartErr != nil || run.WaitErr != nil || run.CleanupErr != nil || !bytes.Contains(run.Stdout, []byte("--- PASS: TestTuple")) {
+		t.Fatalf("original tuple test did not pass: %#v\nstdout=%s\nstderr=%s", run, run.Stdout, run.Stderr)
+	}
+	rootFS, err := (NativeRootedFixtureFSOpener{}).OpenRoot(root, fixtureInputNames())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs, readErr := ReadFixtureInputs(rootFS)
+	if readErr != nil {
+		_ = rootFS.Close()
+		t.Fatal(readErr)
+	}
+	logFixtureInputHashes(t, "line-tuple", inputs, DigestFixtureInputs(inputs))
+	overlay, overlayErr := BuildFixtureOverlay(fixtureDataRootForTest(), root, rootFS, fixtureModulePath+"/line-tuple", DigestFixtureInputs(inputs))
+	closeErr := rootFS.Close()
+	if closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if overlayErr == nil || !strings.Contains(overlayErr.Error(), "tuple-valued continuation expression is unsupported") {
+		t.Fatalf("tuple-specific planner refusal missing: overlay=%#v err=%v", overlay, overlayErr)
+	}
+	if overlay.Overlay != nil {
+		t.Fatalf("tuple refusal returned overlay output: %#v", overlay.Overlay)
+	}
+	t.Logf("tuple planner refusal: %q", overlayErr)
+}
+
+func logLineFixtureCommand(t *testing.T, label string, spec CommandSpec) {
+	t.Helper()
+	t.Logf("%s argv=%q dir=%q env=%q timeout=%s output_limit=%d", label, append([]string{spec.Path}, spec.Args...), spec.Dir, spec.Env, spec.Timeout, spec.OutputLimit)
+}
+
+func logFixtureInputHashes(t *testing.T, name string, inputs map[string][]byte, sourceSHA string) {
+	t.Helper()
+	names := make([]string, 0, len(inputs))
+	for filename := range inputs {
+		names = append(names, filename)
+	}
+	sort.Strings(names)
+	for _, filename := range names {
+		body := inputs[filename]
+		t.Logf("fixture %s input %s bytes=%d sha256=%s", name, filename, len(body), sha256Hex(body))
+	}
+	t.Logf("fixture %s complete input digest=%s", name, sourceSHA)
+}
+
+func sha256Hex(body []byte) string {
+	digest := sha256.Sum256(body)
+	return fmt.Sprintf("%x", digest)
+}
+
+func hitLineNumbers(artifact rangeFixtureArtifact, overlay FixtureOverlay) []int {
+	var lines []int
+	for index, hit := range artifact.Lines {
+		if hit == 1 {
+			lines = append(lines, overlay.LineIDs[index].Line)
+		}
+	}
+	return lines
+}
+
 func TestSwitchGeneratedTempAvoidsWholeFixtureIdentifiers(t *testing.T) {
 	root := filepath.Join("testdata", "fixtures", "switch-hygiene")
 	abs := mustAbsPath(t, root)
@@ -749,6 +1697,175 @@ func mustAbsPath(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return absolute
+}
+
+func TestContinuedCallAdmissionRejectsBuiltinRecover(t *testing.T) {
+	source := "package fixture\n\nfunc Catch(out *any) {\n    *out = (\n        recover())\n}\n"
+	fset, file, info, inv := checkedContinuedAdmissionSource(t, source)
+	call := continuedAdmissionCallAtLine(t, file, fset, 5, "recover")
+	identifier, ok := call.Fun.(*ast.Ident)
+	if !ok {
+		t.Fatal("recover call target is not an identifier")
+	}
+	if _, ok := info.Uses[identifier].(*types.Builtin); !ok {
+		t.Fatalf("recover target object = %T, want *types.Builtin", info.Uses[identifier])
+	}
+	if !types.Identical(types.Unalias(info.TypeOf(call)), types.Unalias(types.Universe.Lookup("any").Type())) {
+		t.Fatalf("recover result type = %v, want any", info.TypeOf(call))
+	}
+	assertContinuedAdmissionRefusal(t, source, fset, file, info, inv, call, "built-in recover call is unsupported")
+}
+
+func TestContinuedCallAdmissionRejectsNestedRecoverInOuterCall(t *testing.T) {
+	source := "package fixture\n\nfunc passthrough(value any) any { return value }\n\nfunc Catch(out *any) {\n    *out = (\n        passthrough(recover()))\n}\n"
+	fset, file, info, inv := checkedContinuedAdmissionSource(t, source)
+	outer := continuedAdmissionCallAtLine(t, file, fset, 7, "passthrough")
+	outerID := outer.Fun.(*ast.Ident)
+	if _, ok := info.Uses[outerID].(*types.Func); !ok {
+		t.Fatalf("outer call target object = %T, want *types.Func", info.Uses[outerID])
+	}
+	foundRecover := false
+	ast.Inspect(outer, func(node ast.Node) bool {
+		identifier, ok := node.(*ast.Ident)
+		if !ok || identifier.Name != "recover" {
+			return true
+		}
+		_, foundRecover = info.Uses[identifier].(*types.Builtin)
+		return false
+	})
+	if !foundRecover {
+		t.Fatal("nested recover was not resolved to the predeclared builtin object")
+	}
+	assertContinuedAdmissionRefusal(t, source, fset, file, info, inv, outer, "built-in recover call is unsupported")
+}
+
+func TestContinuedCallAdmissionRejectsInferredGenericCall(t *testing.T) {
+	source := "package fixture\n\nfunc identity[T any](value T) T { return value }\n\nfunc Use(input int) int {\n    result := (\n        identity(input))\n    return result\n}\n"
+	fset, file, info, inv := checkedContinuedAdmissionSource(t, source)
+	call := continuedAdmissionCallAtLine(t, file, fset, 7, "identity")
+	identifier := call.Fun.(*ast.Ident)
+	instance, ok := info.Instances[identifier]
+	if !ok || instance.TypeArgs == nil || instance.TypeArgs.Len() != 1 || !types.Identical(types.Unalias(instance.TypeArgs.At(0)), types.Typ[types.Int]) {
+		t.Fatalf("generic call instance = %#v, want one inferred int type argument", instance)
+	}
+	assertContinuedAdmissionRefusal(t, source, fset, file, info, inv, call, "generic call context is unsupported")
+}
+
+func TestContinuedLiteralAdmissionRejectsGenericParent(t *testing.T) {
+	source := "package fixture\n\nfunc identity[T ~int](value T) T { return value }\n\nfunc Use() int {\n    result := (\n        identity(\n            7))\n    return result\n}\n"
+	fset, file, info, inv := checkedContinuedAdmissionSource(t, source)
+	literal := continuedAdmissionLiteralAtLine(t, file, fset, 8)
+	typeAndValue, ok := info.Types[literal]
+	if !ok || !types.Identical(types.Unalias(typeAndValue.Type), types.Typ[types.Int]) {
+		t.Fatalf("generic argument literal type = %v, want checked int", typeAndValue.Type)
+	}
+	parentCall, ok := parentMap(file)[literal].(*ast.CallExpr)
+	if !ok {
+		t.Fatal("generic argument literal does not have a direct call parent")
+	}
+	identifier := parentCall.Fun.(*ast.Ident)
+	instance, ok := info.Instances[identifier]
+	if !ok || instance.TypeArgs == nil || instance.TypeArgs.Len() != 1 || !types.Identical(types.Unalias(instance.TypeArgs.At(0)), types.Typ[types.Int]) {
+		t.Fatalf("generic parent instance = %#v, want one inferred int type argument", instance)
+	}
+	assertContinuedAdmissionRefusal(t, source, fset, file, info, inv, literal, "generic call context is unsupported")
+}
+
+func TestContinuedCallAdmissionAllowsDefinedRecoverFunction(t *testing.T) {
+	source := "package fixture\n\nfunc recover() int { return 1 }\n\nfunc Use() int {\n    result := (\n        recover())\n    return result\n}\n"
+	fset, file, info, inv := checkedContinuedAdmissionSource(t, source)
+	call := continuedAdmissionCallAtLine(t, file, fset, 7, "recover")
+	identifier := call.Fun.(*ast.Ident)
+	if _, ok := info.Uses[identifier].(*types.Func); !ok {
+		t.Fatalf("defined recover target object = %T, want *types.Func", info.Uses[identifier])
+	}
+	if _, ok := info.Uses[identifier].(*types.Builtin); ok {
+		t.Fatal("defined recover function resolved to the predeclared builtin")
+	}
+	got, err := continuedExpressionResultType(call, parentMap(file), info)
+	if err != nil || !types.Identical(types.Unalias(got), types.Typ[types.Int]) {
+		t.Fatalf("defined recover admission = (%v, %v), want int and nil error", got, err)
+	}
+	rewritten, err := instrumentFixtureSourceWithPool([]byte(source), fset, file, inv, info, map[string]bool{})
+	if err != nil || !strings.Contains(rewritten, "covLine(") {
+		t.Fatalf("defined recover was not admitted by the production planner: rewritten=%q err=%v", rewritten, err)
+	}
+}
+
+func checkedContinuedAdmissionSource(t *testing.T, source string) (*token.FileSet, *ast.File, *types.Info, FileInventory) {
+	t.Helper()
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "fixture.go", source, parser.ParseComments|parser.AllErrors)
+	if err != nil {
+		t.Fatalf("parse valid continued-admission source: %v", err)
+	}
+	info := &types.Info{
+		Types: make(map[ast.Expr]types.TypeAndValue), Defs: make(map[*ast.Ident]types.Object), Uses: make(map[*ast.Ident]types.Object),
+		Selections: make(map[*ast.SelectorExpr]*types.Selection), Implicits: make(map[ast.Node]types.Object),
+		Scopes: make(map[ast.Node]*types.Scope), Instances: make(map[*ast.Ident]types.Instance),
+	}
+	config := types.Config{Sizes: types.SizesFor("gc", "amd64")}
+	if _, err := config.Check("fixture.local/continued-admission", fset, []*ast.File{file}, info); err != nil {
+		t.Fatalf("typecheck valid continued-admission source: %v", err)
+	}
+	inv := AnalyzeParsedSource("fixture.go", []byte(source), fset, file, info)
+	if inv.ParseError != "" || !inv.TypeAware || len(inv.UnmappedNodes) != 0 {
+		t.Fatalf("continued-admission source inventory is incomplete: %#v", inv)
+	}
+	return fset, file, info, inv
+}
+
+func continuedAdmissionCallAtLine(t *testing.T, file *ast.File, fset *token.FileSet, line int, name string) *ast.CallExpr {
+	t.Helper()
+	var found *ast.CallExpr
+	ast.Inspect(file, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if !ok || fset.Position(call.Pos()).Line != line {
+			return true
+		}
+		identifier, ok := unparenthesizeCallTarget(call.Fun).(*ast.Ident)
+		if ok && identifier.Name == name {
+			if found != nil {
+				t.Fatalf("multiple %q calls on physical line %d", name, line)
+			}
+			found = call
+		}
+		return true
+	})
+	if found == nil {
+		t.Fatalf("no %q call found on physical line %d", name, line)
+	}
+	return found
+}
+
+func continuedAdmissionLiteralAtLine(t *testing.T, file *ast.File, fset *token.FileSet, line int) *ast.BasicLit {
+	t.Helper()
+	var found *ast.BasicLit
+	ast.Inspect(file, func(node ast.Node) bool {
+		literal, ok := node.(*ast.BasicLit)
+		if ok && fset.Position(literal.Pos()).Line == line {
+			if found != nil {
+				t.Fatalf("multiple basic literals on physical line %d", line)
+			}
+			found = literal
+		}
+		return true
+	})
+	if found == nil {
+		t.Fatalf("no basic literal found on physical line %d", line)
+	}
+	return found
+}
+
+func assertContinuedAdmissionRefusal(t *testing.T, source string, fset *token.FileSet, file *ast.File, info *types.Info, inv FileInventory, candidate ast.Expr, diagnostic string) {
+	t.Helper()
+	if _, err := continuedExpressionResultType(candidate, parentMap(file), info); err == nil || !strings.Contains(err.Error(), diagnostic) {
+		t.Fatalf("continued-expression helper refusal = %v, want diagnostic containing %q", err, diagnostic)
+	}
+	rewritten, err := instrumentFixtureSourceWithPool([]byte(source), fset, file, inv, info, map[string]bool{})
+	if err == nil || !strings.Contains(err.Error(), diagnostic) || rewritten != "" {
+		t.Fatalf("planner refusal = rewritten %q, err %v; want empty source and diagnostic containing %q", rewritten, err, diagnostic)
+	}
 }
 
 func TestRangeInstrumentRejectsUnemittedBranchIDs(t *testing.T) {

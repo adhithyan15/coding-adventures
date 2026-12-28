@@ -3,7 +3,7 @@
   "version": 1,
   "package": "go/journal-coverage-gate",
   "capabilities": [
-    {"category":"fs","action":"read","target":"*","justification":"Tests compile and inspect the 31 direct-child fixture modules and the current package source using the pinned Go toolchain."},
+    {"category":"fs","action":"read","target":"*","justification":"Tests compile and inspect the 37 direct-child fixture modules and the current package source using the pinned Go toolchain."},
     {"category":"fs","action":"create","target":"*","justification":"Tests create isolated scratch modules, compiler overlays, binaries, and fault-injection artifact runs beneath the launcher-owned scratch root."},
     {"category":"fs","action":"write","target":"*","justification":"Tests write temporary fixture variants, overlays, and snapshots only beneath unique scratch children."},
     {"category":"fs","action":"delete","target":"*","justification":"Tests remove only their own unique scratch children through testing cleanup."},
