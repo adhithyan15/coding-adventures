@@ -251,11 +251,15 @@ def test_wide_style_preserves_ink_and_increases_glyph_width() -> None:
             i % 24 for i, channel in enumerate(src.data[::4]) if channel == 0
         ]
         left, right = min(visible_columns), max(visible_columns)
-        numerator, denominator, source_left, start, width = wide_row.source_payload[-5:]
+        numerator, denominator, source_left, start, width = wide_row.source_payload[
+            -6:-1
+        ]
         assert (numerator, denominator, source_left) == (6, 5, left)
         assert right - left + 1 < width <= 24
         assert 0 <= start <= 24 - width
-        sample = [left + (10 * (x - start) + 7) // 12 for x in range(24)]
+        phase = int.from_bytes(wide_row.source_payload[-1:], signed=True)
+        assert phase == 2 * (left % 5) - 5
+        sample = [left + (10 * (x - start) + phase + 6) // 12 for x in range(24)]
         assert set(visible_columns).issubset(sample)
 
         for y in range(24):
@@ -284,7 +288,8 @@ def test_wide_clamp_preserves_distinct_upright_placements() -> None:
         regenerate_shard_record(f"{prefix}/wide/digit-0/variant-{variant}")
         for variant in (3, 4)
     )
-    assert decode_png(left_upright.png_bytes).data != decode_png(
-        right_upright.png_bytes
-    ).data
+    assert (
+        decode_png(left_upright.png_bytes).data
+        != decode_png(right_upright.png_bytes).data
+    )
     assert decode_png(left_wide.png_bytes).data != decode_png(right_wide.png_bytes).data

@@ -94,14 +94,15 @@ def _record(
             raise ValueError("wide-style-empty-ink")
         left = min(ink_columns)
         ink_width = max(ink_columns) - left + 1
-        output_width = (12 * ink_width + 2) // 10
+        phase = 2 * (left % 5) - 5
+        output_width = (12 * ink_width - phase + 3) // 10
         if not ink_width < output_width <= _WIDTH:
             raise ValueError("wide-style-cannot-fit")
         offset = (output_width - ink_width) // 2
         start = min(max(0, left - offset), _WIDTH - output_width)
-        source.extend((6, 5, left, start, output_width))
+        source.extend((6, 5, left, start, output_width, phase & 0xFF))
         padded = pad(image, 0, 3, 0, 3, fill=_BACKGROUND)
-        inverse_tx = left + 3 - (5 * start) / 6 + 1 / 12
+        inverse_tx = left + 3 - (5 * start) / 6 + phase / 12
         image = affine(
             padded,
             [[5 / 6, 0.0, inverse_tx], [0.0, 1.0, 0.0]],
