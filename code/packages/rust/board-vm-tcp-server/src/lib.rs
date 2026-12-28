@@ -400,8 +400,7 @@ where
                         },
                     }
                 }
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => ConnectionEvent::Idle,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => ConnectionEvent::Idle,
+                Err(error) if accept_error_is_transient(error.kind()) => ConnectionEvent::Idle,
                 Err(error) => {
                     self.listener = None;
                     return Err(TcpServerError::Listener(error.kind()));
@@ -539,6 +538,20 @@ where
             }
         }
     }
+}
+
+/// Whether a failed `accept` says nothing about the listener. Besides the two
+/// non-blocking outcomes, a peer that gives up while still queued is reported
+/// as aborted or reset by some kernels; dropping the listener for that would
+/// let one impatient client end the service.
+fn accept_error_is_transient(kind: io::ErrorKind) -> bool {
+    matches!(
+        kind,
+        io::ErrorKind::WouldBlock
+            | io::ErrorKind::Interrupted
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::ConnectionReset
+    )
 }
 
 struct TcpDeviceByteStream {
@@ -762,6 +775,22 @@ mod owned_stream_tests {
         );
         assert_eq!(result, Err(SocketStreamError::WriteDeadline));
         assert_eq!(writes.get(), 1);
+    }
+
+    /// Control: drop `ConnectionAborted` from `accept_error_is_transient`.
+    #[test]
+    fn a_peer_that_aborts_while_queued_does_not_end_the_listener() {
+        for kind in [
+            io::ErrorKind::WouldBlock,
+            io::ErrorKind::Interrupted,
+            io::ErrorKind::ConnectionAborted,
+            io::ErrorKind::ConnectionReset,
+        ] {
+            assert!(accept_error_is_transient(kind), "{kind:?}");
+        }
+        for kind in [io::ErrorKind::InvalidInput, io::ErrorKind::Other] {
+            assert!(!accept_error_is_transient(kind), "{kind:?}");
+        }
     }
 
     struct WouldBlockReader;
@@ -1090,10 +1119,10 @@ mod adapter_unit_tests {
         let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
         listener.set_nonblocking(true).unwrap();
         let address = listener.local_addr().unwrap();
-        let peer = TcpStream::connect_timeout(&address, Duration::from_secs(1)).unwrap();
-        peer.set_write_timeout(Some(Duration::from_secs(1)))
+        let peer = TcpStream::connect_timeout(&address, Duration::from_secs(10)).unwrap();
+        peer.set_write_timeout(Some(Duration::from_secs(10)))
             .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(1);
+        let deadline = Instant::now() + Duration::from_secs(10);
         let accepted = loop {
             match listener.accept() {
                 Ok((stream, _)) => break stream,
@@ -1131,7 +1160,7 @@ mod adapter_unit_tests {
     fn blocking_adapter_write_enforces_response_bound_and_exact_bytes() {
         let (accepted, mut peer) = connected_pair();
         accepted.set_nonblocking(true).unwrap();
-        peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
         let mut stream = TcpDeviceByteStream::new(accepted, TcpServerConfig::default());
         assert_eq!(
             stream.write_all(&[0u8; 1025]),

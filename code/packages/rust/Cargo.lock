@@ -1311,6 +1311,7 @@ dependencies = [
  "board-vm-device",
  "board-vm-host",
  "board-vm-ir",
+ "board-vm-link-faults",
  "board-vm-loopback",
  "board-vm-protocol",
  "board-vm-runtime",
