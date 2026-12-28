@@ -100,6 +100,59 @@ Syntax-only evidence establishes neither
 upstream differential matching nor full P0 support. Those remain separate
 required evidence before direct IR compilation is exposed.
 
+### 2.2 P0b: first portable CPU semantic profile
+
+P0b compiles unchanged P0a source containing only nonempty exact literals and
+sequence to public, target-independent Pattern IR. Unicode literal data retain
+exact scalar/UTF-8 semantics. Empty literals are a deliberate profile refusal;
+grouping, sets, names, alternation, repetition and other source features remain
+outside this first semantic slice. No full P0 or general Pomsky claim follows.
+
+Expose explicit `Scope::{WholeText, AtStart, Search}` plus source limits, an IR
+node limit and the existing VM limits. Scope is lowered into IR, never applied
+by rejecting a completed first match afterwards. Keep Rust-flavor leftmost-first
+and report-only ambiguity policies local to this frontend; SafeX source still
+uses its own stricter checks. No cross-frontend snippet composition is exposed.
+Retain literal source spans and the enclosing root span in IR. Translation is
+an inert candidate; compilation always calls `CheckedPattern::compile`, including
+its validators, lowering, workspace and ambiguity accounting. A syntax-tree
+constructor or passing a snippet lint cannot authorize executable instructions.
+
+The frontend's IR-node budget defaults to 4,096 and has hard ceiling 65,536;
+count literals and a sequence root before materializing candidate nodes. VM
+limits independently apply at the checked boundary and at runtime. Only Boolean
+and selected-span queries are qualified here. An explicit read-only core accessor
+has the generic VM contract, not additional Pomsky operation compatibility.
+Frontend refusals retain static diagnostic IDs/profile/phase/source range;
+core refusals retain their typed VM diagnostic and source span. No failure becomes
+a negative match, and no compiler or matcher process runs inside the library.
+
+#### Reference and parity contract
+
+Use official Pomsky v0.12.0 GNU release archive SHA256
+`4081b2f172a62b001c23f924c01cb575fe1447096188168f745546abcef89c60`, verified
+archive/ELF/executable identities and notices. Its inspected ELF dynamically
+requires PCRE2-8, libgcc and libc; do not assume the release-note static-linkage
+claim. The application-boundary reference invokes the absolute pinned executable
+with `--flavor rust --json`, exact source on stdin, no shell and closed stdin.
+Bound source, output, descriptors, process resources and elapsed time; kill/reap
+on refusal. Resource limits are not filesystem/network sandboxing. Retain version,
+source/output/executable/helper hashes, raw protocol and compilation failures.
+No executable, dynamic loader grant or external compiler is shipped by this crate.
+
+Compare retained official compiler output through the repository's already
+approved Rust regex engine (the initial evidence uses regex 1.13.1, explicitly
+not the upstream CLI test-runner's 1.12.2). Pin actual lock/compiler inputs for
+each evidence run; this does not reproduce that upstream test-engine build.
+Search uses the emitted regex, AtStart uses `\A(?:OUTPUT)`, and WholeText uses
+`\A(?:OUTPUT)\z`. Compile scope before matching: a short first alternative is
+not a reason to discard a later whole-input alternative. Compare Boolean and
+half-open UTF-8 spans against both this reference and an independently written
+finite literal/sequence model. Every offered scope, Unicode/escape/comment case,
+budget refusal and source map has explicit evidence. Owned negative controls
+must catch wrong scope/order, omitted admission and malformed IR at the core.
+Fixtures are synthetic/source-derived finite evidence, not mined usage coverage.
+
 ## 3. Proposed boundary and limits
 
 A proposed `safex-pomsky` library exposes parse, translate, compile, and explain
