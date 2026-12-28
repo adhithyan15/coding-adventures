@@ -513,6 +513,114 @@ function rendererBuild(name: string, packageDeps: string[]): string {
   return `${lines.join("\n")}\n`;
 }
 
+// The publishing step of a generated Pages workflow. It is written out inline
+// because a generated app may live in a repository that has no publisher script.
+//
+//   clone gh-pages (or start it) -> copy site/ into DESTINATION_DIR, keeping
+//   what is there -> commit "deploy: <sha>" -> push
+//
+// A failed push is checked against the server: it may have landed anyway, or
+// another writer got there first (start again from the new tip, unless that
+// writer changed our directory: two builds cannot be merged), or it was a blip.
+// The token reaches git as a header, only on the commands that talk to the
+// server, so it is never in a URL, an argument or .git/config. No hooks run,
+// and ignore or attribute files in the site neither drop nor rewrite anything.
+const PAGES_PUBLISH_SCRIPT = `set -euo pipefail
+remote="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+# Only the commands that talk to the server see the token.
+unset GH_TOKEN
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null
+export GIT_CONFIG_KEY_1=core.autocrlf GIT_CONFIG_VALUE_1=false
+online() {
+  GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_2="http.$GITHUB_SERVER_URL/.extraheader" GIT_CONFIG_VALUE_2="$auth" git "$@"
+}
+
+# A link in the build could publish any file on the machine.
+if [ -n "$(find site -type l -print -quit)" ]; then
+  echo "::error::the site contains a symbolic link"
+  exit 1
+fi
+find site -name .git -prune -exec rm -rf -- {} +
+rm -rf site/.github
+if [ -z "$(find site -type f -print -quit)" ]; then
+  echo "::error::the site is empty"
+  exit 1
+fi
+
+found=0
+online ls-remote --exit-code --heads "$remote" gh-pages > /dev/null || found=$?
+if [ "$found" = 0 ]; then
+  online clone --quiet --depth=1 --single-branch --no-tags --no-checkout --branch gh-pages "$remote" pages
+elif [ "$found" = 2 ]; then
+  git init --quiet pages
+  git -C pages symbolic-ref HEAD refs/heads/gh-pages
+  git -C pages remote add origin "$remote"
+else
+  exit "$found"
+fi
+cd pages
+mkdir -p .git/info
+echo '* -text -filter -diff -ident -working-tree-encoding' > .git/info/attributes
+if [ "$found" = 0 ]; then
+  git reset --quiet --hard
+fi
+
+ours=""
+for attempt in 1 2 3 4 5; do
+  if [ -z "$ours" ]; then
+    # A link already on the branch could carry the copy outside this directory.
+    if [ -n "$(find . -path ./.git -prune -o -type l -print -quit)" ]; then
+      echo "::error::gh-pages contains a symbolic link"
+      exit 1
+    fi
+    # Before the first commit the base is git's empty tree.
+    base="$(git rev-parse --quiet --verify HEAD || git hash-object -t tree /dev/null)"
+    mkdir -p "$DESTINATION_DIR"
+    cp -R ../site/. "$DESTINATION_DIR/"
+    touch .nojekyll
+    git add --all --force
+    if git diff --cached --quiet; then
+      echo "Nothing new to publish."
+      exit 0
+    fi
+    git -c user.name="$GITHUB_ACTOR" -c user.email="$GITHUB_ACTOR@users.noreply.github.com" commit --quiet -m "deploy: $GITHUB_SHA"
+    ours="$(git rev-parse HEAD)"
+  fi
+  if online push --quiet origin HEAD:refs/heads/gh-pages; then
+    exit 0
+  fi
+  tip=""
+  if online fetch --quiet --depth=1 --no-tags origin gh-pages; then
+    tip="$(git rev-parse FETCH_HEAD)"
+  fi
+  if [ "$tip" = "$ours" ]; then
+    exit 0
+  fi
+  if [ -n "$tip" ] && [ "$tip" != "$base" ]; then
+    if [ "$(git ls-tree "$base" -- "$DESTINATION_DIR")" != "$(git ls-tree "$tip" -- "$DESTINATION_DIR")" ]; then
+      echo "::error::another deploy changed $DESTINATION_DIR/"
+      exit 1
+    fi
+    git reset --quiet --hard "$tip"
+    git clean --quiet -ffdx
+    ours=""
+  fi
+  if [ "$attempt" -lt 5 ]; then
+    sleep "$attempt"
+  fi
+done
+echo "::error::gave up after 5 failed pushes"
+exit 1`;
+
+function indent(text: string, prefix: string): string {
+  return text
+    .split("\n")
+    .map((line) => (line === "" ? "" : `${prefix}${line}`))
+    .join("\n");
+}
+
 function visualizationWorkflow(name: string, pagesSlug: string, packageDeps: string[]): string {
   const dependencyPaths = withLatticeChain(packageDeps);
   const pathLines = dependencyPaths.map((dep) => `      - "code/packages/typescript/${dep}/**"`).join("\n");
@@ -530,10 +638,10 @@ ${pathLines === "" ? "" : `${pathLines}\n`}      - ".github/workflows/deploy-${p
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-and-deploy:
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -566,13 +674,42 @@ ${installLines}
           cd code/programs/typescript/${name}
           node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist
 
-      - name: Deploy to GitHub Pages (${pagesSlug}/ subdirectory)
-        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
+      - name: Upload site
+        uses: actions/upload-artifact@v7
         with:
-          github_token: \${{ secrets.GITHUB_TOKEN }}
-          publish_dir: code/programs/typescript/${name}/dist
-          destination_dir: ${pagesSlug}
-          keep_files: true
+          name: ${pagesSlug}-site
+          path: code/programs/typescript/${name}/dist
+          include-hidden-files: true
+          if-no-files-found: error
+          # "Re-run failed jobs" works this long; after that re-run all jobs.
+          retention-days: 7
+
+  # The only job that can write to the repository. It checks nothing out and
+  # runs no npm: it takes the built files and pushes them with plain git.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    # Shared by every gh-pages deploy so they take turns.
+    concurrency:
+      group: gh-pages-deployment
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - name: Download site
+        uses: actions/download-artifact@v8
+        with:
+          name: ${pagesSlug}-site
+          path: site
+
+      - name: Deploy to GitHub Pages (${pagesSlug}/ subdirectory)
+        env:
+          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+          DESTINATION_DIR: ${pagesSlug}
+        run: |
+${indent(PAGES_PUBLISH_SCRIPT, "          ")}
 `;
 }
 

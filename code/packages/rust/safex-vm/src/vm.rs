@@ -183,6 +183,9 @@ pub(crate) struct Meters {
     /// start skip did something.
     #[cfg(test)]
     pub(crate) skipped: u64,
+    /// Test-only count of post-match scalar-width requests, not VM decodes.
+    #[cfg(test)]
+    pub(crate) scalar_peeks: usize,
     /// One byte of [`did`] bits per instruction, when a trace was asked for.
     #[cfg(feature = "trace")]
     pub(crate) trace: Vec<u8>,
@@ -209,6 +212,8 @@ impl Meters {
             decode_limit: limits.max_decode_steps,
             #[cfg(test)]
             skipped: 0,
+            #[cfg(test)]
+            scalar_peeks: 0,
             #[cfg(feature = "trace")]
             trace: Vec::new(),
         }

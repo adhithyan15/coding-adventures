@@ -9018,6 +9018,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingot8-isa"
+version = "0.1.0"
+dependencies = [
+ "coding-adventures-intel8008-gatelevel",
+ "coding-adventures-intel8008-simulator",
+ "ingot8-isa-table-check",
+]
+
+[[package]]
 name = "ingot8-isa-table-check"
 version = "0.1.0"
 dependencies = [

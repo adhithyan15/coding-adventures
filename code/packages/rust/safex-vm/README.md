@@ -333,6 +333,12 @@ Known limits:
   the default budgets; other branches are tried only against branches that can
   start with the same character. A list of a few hundred branches that are not
   plain literals (a keyword followed by a set, say) can still run out.
+- **Window membership during compilation.** Without any `after` or `before`
+  nodes, validation already tells the compiler that every choice is outside
+  a window. Sizing and emission can use that fact without building maps.
+  Patterns with windows still mark descendants so choices inside a window
+  stay out of keyword tries and ambiguity site numbering. This leaves
+  compile budgets unchanged. No timing improvement is assumed.
 - **Keyword lists share their prefixes when matching.** A choice's literal
   branches are lowered as a trie: a search for 5,000 keywords of 3 to 12
   letters costs about 16 steps per character (it was about 10,000), measured
@@ -531,13 +537,13 @@ A search whose every successful path requires the start of the text is executed
 only at offset zero. It remains a search for API purposes: `find_all`, `split`
 and `replace` retain their behavior. Mixed alternatives and line-start tests
 still search later positions. The anchored-search regression checks metered
-work on a short miss and a 1 MiB miss; the full M8 H1 target needs a separate
+work on a short miss and a 1 MiB miss; broader H1 throughput needs a separate
 benchmark run and is not implied by this optimization.
 
 Run `cargo run --release -p safex-vm --example anchored_search` for a small,
 repeatable work-count demonstration. It compares 1 byte, 1 KiB and 1 MiB misses
 and prints the charged steps and decoded characters, while retaining the Search
-operation permissions. It measures this optimization, not the H1 corpus target.
+operation permissions. Its work counts describe this optimization; broader H1 throughput is measured separately.
 
 The interpreter keeps straight closure continuations locally and uses its
 pending-branch stack for alternatives. Closure dispatch and ordinary state
@@ -566,3 +572,11 @@ checks and their limits.
 
 The [memo bookkeeping profile](performance/memo-staging-20261227.md) records
 focused repeated measurements, broader diagnostics and accounting comparisons.
+
+Reference scanning looks up a following scalar width only when an empty
+unanchored match continues. First-result visitors and nonempty continuation
+need no post-match width lookup. Logical resource charges, errors, captures,
+empty-match suppression and execution receipts retain their behavior. The
+[functional qualification](DEFERRED-PEEK-QUALIFICATION.md) records the owned
+comparison controls, phase-continuation evidence and coverage limits; it makes
+no performance claim.
