@@ -97,10 +97,10 @@ iteration is lazy. Only pre-authored TRAIN families may render: reserved or
 non-TRAIN families fail closed. This is a small generator increment, not a
 full corpus qualification or release.
 
-The bounded shard APIs accept only the built-in string `upright` style ID
-(seven characters) and validate that length before comparison. Shard record IDs
-have canonical length 65; regeneration validates exact built-in string type and
-length before splitting or numeric conversion. Invalid lengths raise
+The bounded shard APIs validate exact built-in string type and supported ID
+length before style comparison. Each style has a fixed canonical item ID length.
+Regeneration validates built-in string type and length before splitting or
+numeric conversion. Invalid item lengths raise
 `ValueError("invalid-shard-item-id-length")`.
 
 The `forward-slant` pair renders the same family/label/variant as `upright`
@@ -109,7 +109,8 @@ using the same source geometry, translation, and effective width. It pads the
 then calls repository IMG04 `affine` with inverse matrix `((1, 0.25, 0.125),
 (0, 1, 0))`, nearest interpolation, and opaque background to return 24×24.
 Slant IDs and source payloads include the style; upright IDs and bytes remain
-unchanged. Style iteration accepts `upright`, `forward-slant`, `backward-slant`, and `narrow`.
+unchanged. Style iteration accepts `upright`, `forward-slant`, `backward-slant`,
+`narrow`, and `wide`.
 
 Families 03 and 04 add ten complete original digit centerlines each, with
 independent topology and point placement. The family registry split remains
@@ -134,10 +135,17 @@ nearest affine inverse `[[1.25, 0, 0.125], [0, 1, 0]]` to a 24×24 output.
 Its six-character style ID and 64-character item ID are distinct, and its
 source payload carries a style marker without changing any existing style.
 
-The `wide` paired style uses IMG04 nearest affine scaling by 6/5 around each
-rendered glyph's opaque ink bounding-box center. Its deterministic horizontal
-translation is clamped to keep the expanded ink bounds within the 24px canvas.
-If an input occupies the full horizontal canvas and cannot gain width while
-preserving every ink column, rendering fails with `ValueError` rather than
-silently emitting a duplicate. The source payload records the selected scale
-and translation; prior styles remain byte-identical.
+The `wide` paired style uses the same upright source raster and three opaque
+background columns of padding on each side. Given left ink column `left` and
+inclusive source ink width `n`, the expanded width is `(12*n + 2)//10`. The
+integer output start centers the added width around the upright ink bounds
+and clamps to the 24-pixel canvas. IMG04 nearest affine uses horizontal inverse
+coordinate `left + 3 + 5*(x - start)/6 + 1/12` and keeps vertical positions.
+This phase avoids half-pixel ties and samples all source ink columns. If the
+expanded width cannot fit or cannot grow, the style raises
+`ValueError("wide-style-cannot-fit")`.
+
+The four-character style ID has a 62-character item ID. Its source payload
+adds `WIDE` as the style marker and appends five one-byte values after the
+geometry: scale numerator and denominator, source left ink column, output
+start column, and expanded width. Existing style IDs and bytes remain unchanged.

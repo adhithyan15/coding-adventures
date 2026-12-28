@@ -234,20 +234,37 @@ def test_narrow_shard_matches_independent_centered_scale_oracle() -> None:
 
 def test_wide_style_preserves_ink_and_increases_glyph_width() -> None:
     from image_codec_png import decode_png
+
     from procedural_digits_v1.shards import iter_style_shard, regenerate_shard_record
 
     upright = tuple(iter_style_shard("geometry-family-00", "upright"))
     wide = tuple(iter_style_shard("geometry-family-00", "wide"))
     assert len(wide) == 100
     assert all(regenerate_shard_record(row.item_id) == row for row in wide)
+    background = bytes((255, 255, 255, 255))
     for source_row, wide_row in zip(upright, wide, strict=True):
         src, out = decode_png(source_row.png_bytes), decode_png(wide_row.png_bytes)
-        assert len(wide_row.item_id) == 63
-        assert max(png := len(wide_row.png_bytes) for _ in (0,)) <= 4096
-        source_ink = {(x, y) for y in range(24) for x in range(24) if src.data[(y * 24 + x) * 4] == 0}
-        output_ink = {(x, y) for y in range(24) for x in range(24) if out.data[(y * 24 + x) * 4] == 0}
-        assert output_ink
-        assert min(x for x, _ in output_ink) <= min(x for x, _ in source_ink)
-        assert max(x for x, _ in output_ink) >= max(x for x, _ in source_ink)
-        if max(x for x, _ in source_ink) - min(x for x, _ in source_ink) < 23:
-            assert max(x for x, _ in output_ink) - min(x for x, _ in output_ink) > max(x for x, _ in source_ink) - min(x for x, _ in source_ink)
+        assert len(wide_row.item_id) == 62
+        assert 0 < len(wide_row.png_bytes) <= 4096
+        assert (out.width, out.height) == (24, 24)
+        visible_columns = [
+            i % 24 for i, channel in enumerate(src.data[::4]) if channel == 0
+        ]
+        left, right = min(visible_columns), max(visible_columns)
+        numerator, denominator, source_left, start, width = wide_row.source_payload[-5:]
+        assert (numerator, denominator, source_left) == (6, 5, left)
+        assert right - left + 1 < width <= 24
+        assert 0 <= start <= 24 - width
+        sample = [left + (10 * (x - start) + 7) // 12 for x in range(24)]
+        assert set(visible_columns).issubset(sample)
+
+        for y in range(24):
+            for x, source_x in enumerate(sample):
+                source_offset = (y * 24 + source_x) * 4
+                expected = (
+                    bytes(src.data[source_offset : source_offset + 4])
+                    if 0 <= source_x < 24
+                    else background
+                )
+                output_offset = (y * 24 + x) * 4
+                assert bytes(out.data[output_offset : output_offset + 4]) == expected

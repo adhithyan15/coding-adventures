@@ -27,6 +27,7 @@ _STYLE_ID = "upright"
 _SLANT_ID = "forward-slant"
 _BACKWARD_SLANT_ID = "backward-slant"
 _NARROW_ID = "narrow"
+_WIDE_ID = "wide"
 _VARIANT_COUNT = 10
 
 
@@ -74,6 +75,8 @@ def _record(
         source.extend(b"\x00SLANT-1")
     elif style_id == _NARROW_ID:
         source.extend(b"\x00NARROW")
+    elif style_id == _WIDE_ID:
+        source.extend(b"\x00WIDE")
     source.extend(
         (0, label, variant, shift_x & 0xFF, shift_y & 0xFF, width, len(strokes))
     )
@@ -81,7 +84,33 @@ def _record(
         source.append(len(stroke))
         for x, y in stroke:
             source.extend((x, y))
-    if style_id == _NARROW_ID:
+    if style_id == _WIDE_ID:
+        ink_columns = [
+            offset % _WIDTH
+            for offset, red in enumerate(image.data[::4])
+            if red != _BACKGROUND[0]
+        ]
+        if not ink_columns:
+            raise ValueError("wide-style-empty-ink")
+        left = min(ink_columns)
+        ink_width = max(ink_columns) - left + 1
+        output_width = (12 * ink_width + 2) // 10
+        if not ink_width < output_width <= _WIDTH:
+            raise ValueError("wide-style-cannot-fit")
+        offset = (output_width - ink_width) // 2
+        start = min(max(0, left - offset), _WIDTH - output_width)
+        source.extend((6, 5, left, start, output_width))
+        padded = pad(image, 0, 3, 0, 3, fill=_BACKGROUND)
+        inverse_tx = left + 3 - (5 * start) / 6 + 1 / 12
+        image = affine(
+            padded,
+            [[5 / 6, 0.0, inverse_tx], [0.0, 1.0, 0.0]],
+            _WIDTH,
+            _HEIGHT,
+            mode=Interpolation.NEAREST,
+            oob=OutOfBounds.REPLICATE,
+        )
+    elif style_id == _NARROW_ID:
         padded = pad(image, 0, 3, 0, 3, fill=_BACKGROUND)
         image = affine(
             padded,
@@ -123,13 +152,14 @@ def iter_style_shard(family_id: str, style_id: str):
     """Yield one 100-image label-major TRAIN shard without retaining the shard."""
     if type(style_id) is not str:
         raise TypeError("style_id must be a built-in string")
-    if len(style_id) not in (6, 7, 13, 14):
+    if len(style_id) not in (4, 6, 7, 13, 14):
         raise ValueError("invalid-style-id-length")
     if family_split(family_id) != "train" or style_id not in (
         _STYLE_ID,
         _SLANT_ID,
         _BACKWARD_SLANT_ID,
         _NARROW_ID,
+        _WIDE_ID,
     ):
         raise ValueError("unsupported-train-style-shard")
     family_centerlines(family_id, 0)
@@ -142,13 +172,14 @@ def regenerate_shard_record(item_id: str) -> ShardRecord:
     """Regenerate one shard row from its canonical ID with strict bounds."""
     if type(item_id) is not str:
         raise TypeError("item_id must be a built-in string")
-    if len(item_id) not in (64, 65, 71, 72):
+    if len(item_id) not in (62, 64, 65, 71, 72):
         raise ValueError("invalid-shard-item-id-length")
     parts = item_id.split("/")
     if (
         len(parts) != 5
         or parts[0] != "procedural-digits-v1"
-        or parts[2] not in (_STYLE_ID, _SLANT_ID, _BACKWARD_SLANT_ID, _NARROW_ID)
+        or parts[2]
+        not in (_STYLE_ID, _SLANT_ID, _BACKWARD_SLANT_ID, _NARROW_ID, _WIDE_ID)
     ):
         raise ValueError("invalid-shard-item-id")
     family_id, digit_part, variant_part = parts[1], parts[3], parts[4]
