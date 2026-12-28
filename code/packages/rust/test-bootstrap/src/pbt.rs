@@ -764,6 +764,11 @@ struct Shrunk<T> {
 /// or returned a value that no longer fails, gives way to the last candidate
 /// the engine accepted (verified again), and failing that to the original
 /// (unshrunk, zero steps).
+///
+/// Cost when the failure is a `property-timeout`: every candidate that still
+/// times out spends a whole evaluation budget, so shrinking one can cost up to
+/// about `2 * max_steps + 2` evaluation budgets (the accepted candidates, the
+/// free re-asks about the witness, and the verification).
 fn shrink_bounded<T: Clone + std::fmt::Debug, S>(
     candidate: &T,
     max_steps: usize,
