@@ -247,6 +247,7 @@ const V1_BUILTINS: &[BuiltinSig] = &[
     BuiltinSig { name: "str_concat", n_args: 3, returns: true },
     // Length-prefixed substring handle; the shared helper checks [start, end).
     BuiltinSig { name: "str_slice", n_args: 3, returns: true },
+    BuiltinSig { name: "str_len", n_args: 1, returns: true },
     // Checked byte read from a length-prefixed string and a live integer index.
     BuiltinSig { name: "str_index", n_args: 2, returns: true },
     // TWIG-GC (native-aot-substrate PR-1) — GC-managed allocation and safepoint.
@@ -285,7 +286,7 @@ const V1_BUILTINS: &[BuiltinSig] = &[
     // that attestation at the shared entry point itself (`__gc_collect_minor_precise`'s
     // own doc) — a safe no-op without it. Not exposed to Twig source; test-only, letting a
     // hand-built end-to-end differential drive a real minor collection and prove the
-    // `field_store` write barrier above keeps a remembered-set edge alive.
+    // The checked field store keeps a remembered-set edge alive.
     BuiltinSig { name: "gc_set_auto_minor",         n_args: 1, returns: false },
     BuiltinSig { name: "gc_collect_minor_precise",  n_args: 0, returns: true  },
     // AOT00-T5 — declare a variable-length reference-array layout so the collector traces (and
@@ -1617,31 +1618,9 @@ fn emit_instr(
 
     // `array_set <handle>, <idx>, <val>` (no dest, ty = element). Bounds-check, store.
     //
-    // AOT00-T8 follow-up (mirrors `field_store`'s own lowering above, and the
-    // finding flagged by that PR's own security review): every store also calls
-    // the generational write barrier, `__twig_gc_write_barrier(parent, child)`.
-    // Unconditional, deliberately, for the same reason `field_store` is: this op
-    // carries no static type information distinguishing a reference element from
-    // a non-reference one — see `field_store`'s own comment for the full
-    // soundness argument (the barrier never dereferences `child`, only inspects
-    // `parent`'s generation, so a non-reference element is a harmless
-    // over-approximation).
-    //
-    // **`parent` must be the array's exact base handle, NOT the computed element
-    // address.** Unlike `field_store` (where `ptr` stays untouched in X0 the
-    // whole time), this op overwrites X0 with `base + idx*elem_size` — an
-    // *interior* pointer — to address the store. `write_barrier`'s own contract
-    // trusts its `parent` argument unconditionally (it reads `parent -
-    // HEADER_SIZE` with no validation that `parent` is actually a base address,
-    // unlike the precise-tracing machinery elsewhere in this codebase that
-    // explicitly guards against interior pointers) — passing the interior
-    // element address here would read the wrong byte as the generation flag,
-    // silently corrupting the remembered set. So `h_src`/`v_src` are reloaded
-    // fresh from their own stack slots after the store (this backend's register
-    // allocator never keeps a CIR value live in a register across an instruction
-    // boundary — see `field_store`'s own comment — so both are still exactly
-    // their original values, unaffected by X0/X2 having been repurposed for the
-    // address computation above).
+    // Reload the original array handle and value for the write barrier.
+    // The element address in X0 is interior to the array. The barrier
+    // needs the exact allocation base and accepts arbitrary child words.
     if op == "array_set" {
         if instr.dest.is_some() {
             return Err(BackendError::MalformedInstr("array_set: must not have a dest".into()));
@@ -1695,14 +1674,8 @@ fn emit_instr(
 
     // `alloc [<size>] -> <dest>` — allocate a GC-managed heap object.
     //
-    // `srcs[0]` is an optional compile-time integer specifying the payload size
-    // in bytes.  If absent (legacy IIR that omits the size), we default to 16
-    // (two 8-byte words — the original LispyPair size).
-    //
-    // Calls `__twig_gc_alloc` (TWIG-GC, twig_gc.c) instead of the old
-    // `__twig_alloc_bytes` so that the allocation is tracked by the GC and
-    // freed when it becomes unreachable.  `__twig_gc_alloc` has the same
-    // signature: one i64 argument (byte count), returns i64 pointer.
+    // Pairs keep their precise two-word tracing layout. Other native
+    // cells carry the same access class and keep conservative tracing.
     if op == "alloc" {
         let dest = require_dest(instr)?;
         let explicit_size: Option<u64> = match instr.srcs.first() {
@@ -1723,7 +1696,7 @@ fn emit_instr(
             }
             Some(size_bytes) => {
                 asm.mov_imm64(Reg::X0, size_bytes);
-                asm.bl_external("__twig_gc_alloc"); // kind-0 conservative fallback
+                asm.bl_external("__twig_gc_alloc_cell");
             }
         }
         let slot = alloc.slot_of(dest);
@@ -1731,30 +1704,7 @@ fn emit_instr(
         return Ok(());
     }
 
-    // `field_store <ptr>, <idx>, <value>` — `[ptr + idx*8] = value`.  No dest.
-    //
-    // AOT00-T8 follow-up (mirrors `iir-to-llvm`'s `lower_field_store`, 0.50.0): every
-    // store also calls the generational write barrier, `__twig_gc_write_barrier(parent,
-    // child)` — the mechanism that lets a real minor (young-generation-only) collection
-    // eventually be turned on for this backend's output. Unconditional, deliberately:
-    // this op carries no static type information distinguishing a reference store from
-    // a non-reference one, so there is no way to skip the call only for genuine
-    // reference stores. Per the barrier's own contract
-    // (`gc_core::FlatHeap::write_barrier`'s doc) that's sound: it never dereferences
-    // `child`, only inspects `parent`'s generation, and recording an old parent that
-    // stored no young child is a harmless over-approximation — the alternative (a
-    // missed call on a genuine reference store) is a real use-after-free once minor
-    // collection is enabled, so unconditional is the only sound choice.
-    //
-    // Zero register shuffling needed: `ptr`/`value` are already in X0/X1 immediately
-    // before the store above, which is exactly the barrier's own `(parent, child)`
-    // AAPCS64 argument order — `STR` doesn't clobber its source registers, so both stay
-    // live in X0/X1 across the store, ready for the call. Like `safepoint` above, no
-    // save/restore around the call is needed: the frame allocator has already spilled
-    // every live value this instruction doesn't itself own, and `field_store` (like
-    // every other op here) reloads its own operands from stack slots fresh, with no
-    // cross-instruction register-liveness assumption for anything the barrier call
-    // might clobber.
+    // The checked store owns both the write and the collector barrier.
     if op == "field_store" {
         if instr.dest.is_some() {
             return Err(BackendError::MalformedInstr(
@@ -1764,26 +1714,26 @@ fn emit_instr(
         let ptr_src = instr.srcs.first().ok_or_else(|| {
             BackendError::MalformedInstr("field_store: needs srcs[0]=ptr".into())
         })?;
-        let off = field_offset(instr, 1)?;
+        let index = field_index(instr, 1)?;
         let val_src = instr.srcs.get(2).ok_or_else(|| {
             BackendError::MalformedInstr("field_store: needs srcs[2]=value".into())
         })?;
         load_operand(asm, alloc, Reg::X0, ptr_src)?;
-        load_operand(asm, alloc, Reg::X1, val_src)?;
-        asm.str_(Reg::X1, Reg::X0, off)?;
-        asm.bl_external("__twig_gc_write_barrier");
+        asm.mov_imm64(Reg::X1, index);
+        load_operand(asm, alloc, Reg::X2, val_src)?;
+        asm.bl_external("__twig_store_field");
         return Ok(());
     }
 
-    // `field_load <ptr>, <idx> -> <dest>` — `dest = [ptr + idx*8]`.
     if op == "field_load" {
         let dest = require_dest(instr)?;
         let ptr_src = instr.srcs.first().ok_or_else(|| {
             BackendError::MalformedInstr("field_load: needs srcs[0]=ptr".into())
         })?;
-        let off = field_offset(instr, 1)?;
+        let index = field_index(instr, 1)?;
         load_operand(asm, alloc, Reg::X0, ptr_src)?;
-        asm.ldr(Reg::X0, Reg::X0, off)?;
+        asm.mov_imm64(Reg::X1, index);
+        asm.bl_external("__twig_load_field");
         let slot = alloc.slot_of(dest);
         asm.str_(Reg::X0, Reg::Sp, slot)?;
         return Ok(());
@@ -1821,29 +1771,14 @@ fn emit_instr(
     Err(BackendError::UnsupportedOp(op.to_string()))
 }
 
-/// Largest field byte-offset the heap ops accept.  Matches the LDR/STR
-/// unsigned-immediate ceiling (`0x7FF8`, a multiple of 8), so the bound is
-/// enforced **here** rather than relying on the lowering pass only ever
-/// emitting field index 0/1 — a future producer with a larger index gets a
-/// clean `MalformedInstr`, never a wrapped offset or out-of-bounds access.
-const MAX_FIELD_OFFSET: u64 = 0x7FF8;
-
-/// Read a `field_load`/`field_store` field-index operand — a compile-time
-/// `Int` — and convert it to a byte offset (`idx * 8`).  Pair fields are
-/// word-sized, so index 0 → offset 0 (car), index 1 → offset 8 (cdr).  A
-/// negative, non-literal, or out-of-range index is a `MalformedInstr`.
-fn field_offset(instr: &CIRInstr, i: usize) -> Result<u32, BackendError> {
+/// Validate the native lowerer's existing literal field-index form.
+fn field_index(instr: &CIRInstr, i: usize) -> Result<u64, BackendError> {
     match instr.srcs.get(i) {
-        Some(CIROperand::Int(n)) if *n >= 0 => (*n as u64)
-            .checked_mul(8)
-            .filter(|off| *off <= MAX_FIELD_OFFSET)
-            .map(|off| off as u32)
-            .ok_or_else(|| {
-                BackendError::MalformedInstr(format!(
-                    "{}: field index {n} is out of range",
-                    instr.op
-                ))
-            }),
+        Some(CIROperand::Int(n)) if (0..=4095).contains(n) => Ok(*n as u64),
+        Some(CIROperand::Int(n)) if *n >= 0 => Err(BackendError::MalformedInstr(format!(
+            "{}: field index {n} is out of range",
+            instr.op
+        ))),
         _ => Err(BackendError::MalformedInstr(format!(
             "{}: field index at srcs[{i}] must be a non-negative integer literal",
             instr.op
@@ -2909,13 +2844,8 @@ mod tests {
                 "must NOT use the kind-0 conservative allocator for a pair: {symbols:?}");
     }
 
-    /// AOT00-T8 follow-up: every `field_store` must also call the generational write
-    /// barrier, unconditionally — see `field_store`'s own lowering comment for why no
-    /// reference/non-reference discrimination is attempted. One `field_store` must
-    /// produce exactly one `__twig_gc_write_barrier` relocation, alongside the store's
-    /// own allocator relocation.
     #[test]
-    fn field_store_calls_the_generational_write_barrier() {
+    fn field_store_calls_checked_runtime() {
         let cir = vec![
             heap("alloc", Some("cell"), vec![], "ref<LispyPair>"),
             const_u64("v", 42),
@@ -2925,18 +2855,15 @@ mod tests {
         ];
         let (_bytes, ext) = compile_with_relocs(&ctx("fs_barrier", &[], "u64"), &cir)
             .unwrap_or_else(|e| panic!("field_store must lower: {e}"));
-        let count = ext.iter().filter(|r| r.symbol == "__twig_gc_write_barrier").count();
+        let count = ext.iter().filter(|r| r.symbol == "__twig_store_field").count();
         assert_eq!(
             count, 1,
-            "exactly one field_store must emit exactly one write-barrier relocation, got {count} in {ext:?}"
+            "exactly one field_store must emit exactly one checked store relocation, got {count} in {ext:?}"
         );
     }
 
-    /// Two `field_store`s in the same function must each get their own barrier call —
-    /// proving the relocation isn't accidentally deduplicated/memoized like the
-    /// pair-kind allocator registration is.
     #[test]
-    fn field_store_write_barrier_is_emitted_per_store_not_deduplicated() {
+    fn field_store_emits_one_checked_call_per_instruction() {
         let cir = vec![
             heap("alloc", Some("cell"), vec![], "ref<LispyPair>"),
             const_u64("h", 7),
@@ -2949,8 +2876,8 @@ mod tests {
         ];
         let (_bytes, ext) = compile_with_relocs(&ctx("fs_barrier_twice", &[], "u64"), &cir)
             .unwrap_or_else(|e| panic!("field_store must lower: {e}"));
-        let count = ext.iter().filter(|r| r.symbol == "__twig_gc_write_barrier").count();
-        assert_eq!(count, 2, "two field_stores must emit two write-barrier relocations, got {count} in {ext:?}");
+        let count = ext.iter().filter(|r| r.symbol == "__twig_store_field").count();
+        assert_eq!(count, 2, "two field_stores must emit two checked store relocations, got {count} in {ext:?}");
     }
 
     /// AOT00-T8 follow-up: the two new test-only builtins (`gc_set_auto_minor`,

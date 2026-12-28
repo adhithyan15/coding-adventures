@@ -170,6 +170,206 @@ describe("edge operations", () => {
   }
 });
 
+describe("object node identity", () => {
+  type ObjectLabel = { readonly label: string };
+  type ModelEdge = { readonly left: number; readonly right: number; readonly weight: number };
+
+  const sameShapeNodes = (count: number): ObjectLabel[] =>
+    Array.from({ length: count }, () => ({ label: "same-json-label" }));
+
+  const modelOutput = (
+    nodes: ObjectLabel[],
+    edges: ModelEdge[],
+    reverseNodeOrder: boolean
+  ): Array<readonly [ObjectLabel, ObjectLabel, number]> => {
+    const registrationOrder = reverseNodeOrder
+      ? Array.from({ length: nodes.length }, (_, index) => nodes.length - index - 1)
+      : Array.from({ length: nodes.length }, (_, index) => index);
+    const rank = new Map(registrationOrder.map((nodeIndex, orderIndex) => [nodeIndex, orderIndex]));
+    return edges
+      .map(({ left, right, weight }) =>
+        rank.get(left)! < rank.get(right)!
+          ? [nodes[left], nodes[right], weight] as const
+          : [nodes[right], nodes[left], weight] as const
+      )
+      .sort((left, right) => left[2] - right[2]);
+  };
+
+  const assertIdentityEdges = (
+    actual: Array<readonly [ObjectLabel, ObjectLabel, number]>,
+    expected: Array<readonly [ObjectLabel, ObjectLabel, number]>,
+    context: string
+  ): void => {
+    assert.equal(actual.length, expected.length, `${context}: edge count`);
+    for (let index = 0; index < expected.length; index++) {
+      assert.strictEqual(actual[index][0], expected[index][0], `${context}: edge ${index} left identity`);
+      assert.strictEqual(actual[index][1], expected[index][1], `${context}: edge ${index} right identity`);
+      assert.equal(actual[index][2], expected[index][2], `${context}: edge ${index} weight`);
+    }
+  };
+
+  const buildModelGraph = (
+    repr: GraphRepr,
+    nodes: ObjectLabel[],
+    edges: ModelEdge[],
+    reverseNodeOrder: boolean,
+    reverseEdgeOrder: boolean
+  ): Graph<ObjectLabel> => {
+    const graph = new Graph<ObjectLabel>(repr);
+    const orderedNodes = reverseNodeOrder ? [...nodes].reverse() : nodes;
+    for (const node of orderedNodes) graph.addNode(node);
+    const orderedEdges = reverseEdgeOrder ? [...edges].reverse() : edges;
+    for (const edge of orderedEdges) {
+      graph.addEdge(nodes[edge.left], nodes[edge.right], edge.weight);
+    }
+    return graph;
+  };
+
+  it("keeps equal-JSON object labels distinct in edge enumeration", () => {
+    const first = { label: "same-json-label" };
+    const root = { label: "same-json-label" };
+    const second = { label: "same-json-label" };
+    assert.notStrictEqual(first, second);
+    assert.equal(JSON.stringify(first), JSON.stringify(second));
+
+    const outputs: Array<ReturnType<Graph<ObjectLabel>["edges"]>> = [];
+    for (const repr of representations) {
+      const graph = new Graph<ObjectLabel>(repr);
+      graph.addEdge(first, root, 3, { role: "first-branch" });
+      graph.addEdge(second, root, 4, { role: "second-branch" });
+      graph.addEdge(first, first, 5, { role: "first-loop" });
+      graph.addEdge(second, second, 6, { role: "second-loop" });
+
+      const expected = [
+        [first, root, 3],
+        [root, second, 4],
+        [first, first, 5],
+        [second, second, 6],
+      ] as const;
+      assertIdentityEdges(graph.edges(), [...expected], `representation=${repr}`);
+      outputs.push(graph.edges());
+    }
+
+    assertIdentityEdges(outputs[0], outputs[1], "representation parity");
+  });
+
+  it("keeps equal-JSON object edge-property bags distinct", () => {
+    const first = { label: "same-json-label" };
+    const root = { label: "same-json-label" };
+    const second = { label: "same-json-label" };
+
+    for (const repr of representations) {
+      const graph = new Graph<ObjectLabel>(repr);
+      graph.addEdge(first, root, 3, { role: "first-branch" });
+      graph.addEdge(second, root, 4, { role: "second-branch" });
+      graph.addEdge(first, first, 5, { role: "first-loop" });
+      graph.addEdge(second, second, 6, { role: "second-loop" });
+
+      assert.deepEqual(graph.edgeProperties(first, root), {
+        role: "first-branch",
+        weight: 3,
+      });
+      assert.deepEqual(graph.edgeProperties(root, second), {
+        role: "second-branch",
+        weight: 4,
+      });
+      assert.deepEqual(graph.edgeProperties(first, first), {
+        role: "first-loop",
+        weight: 5,
+      });
+      assert.deepEqual(graph.edgeProperties(second, second), {
+        role: "second-loop",
+        weight: 6,
+      });
+
+      graph.setEdgeProperty(root, first, "role", "updated-first");
+      assert.equal(graph.edgeProperties(first, root).role, "updated-first");
+      assert.equal(graph.edgeProperties(second, root).role, "second-branch");
+      graph.removeEdgeProperty(first, root, "role");
+      assert.deepEqual(graph.edgeProperties(first, root), { weight: 3 });
+      assert.equal(graph.edgeProperties(second, root).role, "second-branch");
+
+      graph.removeEdge(first, root);
+      assert.equal(graph.hasEdge(first, root), false);
+      assert.equal(graph.hasEdge(second, root), true);
+      assert.deepEqual(graph.edgeProperties(second, root), {
+        role: "second-branch",
+        weight: 4,
+      });
+      assert.deepEqual(graph.edgeProperties(second, second), {
+        role: "second-loop",
+        weight: 6,
+      });
+      graph.removeNode(first);
+      assert.equal(graph.hasNode(first), false);
+      assert.equal(graph.hasEdge(second, root), true);
+      assert.deepEqual(graph.edgeProperties(second, root), {
+        role: "second-branch",
+        weight: 4,
+      });
+    }
+  });
+
+  it("matches an identity-aware model for every four-node simple graph", () => {
+    const nodes = sameShapeNodes(4);
+    const possibleEdges: ModelEdge[] = [];
+    for (let left = 0; left < nodes.length; left++) {
+      for (let right = left + 1; right < nodes.length; right++) {
+        possibleEdges.push({
+          left,
+          right,
+          weight: possibleEdges.length + 1,
+        });
+      }
+    }
+
+    for (let mask = 0; mask < 1 << possibleEdges.length; mask++) {
+      const edges = possibleEdges.filter((_, index) => (mask & (1 << index)) !== 0);
+      for (const reverseNodeOrder of [false, true]) {
+        for (const reverseEdgeOrder of [false, true]) {
+          const expected = modelOutput(nodes, edges, reverseNodeOrder);
+          const outputs = representations.map((repr) =>
+            buildModelGraph(repr, nodes, edges, reverseNodeOrder, reverseEdgeOrder).edges()
+          );
+          const context = `mask=${mask}, reverseNodes=${reverseNodeOrder}, reverseEdges=${reverseEdgeOrder}`;
+          assertIdentityEdges(outputs[0], expected, context);
+          assertIdentityEdges(outputs[1], expected, `matrix ${context}`);
+        }
+      }
+    }
+  });
+
+  it("replays bounded byte histories with at most five object labels", () => {
+    let state = 0x1d3a7;
+    const nextByte = (): number => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state >>> 24;
+    };
+
+    for (let sample = 0; sample < 256; sample++) {
+      const nodeCount = 2 + (nextByte() % 4);
+      const nodes = sameShapeNodes(nodeCount);
+      const possibleEdges: ModelEdge[] = [];
+      for (let left = 0; left < nodeCount; left++) {
+        for (let right = left + 1; right < nodeCount; right++) {
+          const present = (nextByte() & 1) !== 0;
+          const weight = possibleEdges.length * 4 + 1 + (nextByte() % 3);
+          if (present) possibleEdges.push({ left, right, weight });
+        }
+      }
+      const reverseNodeOrder = (nextByte() & 1) !== 0;
+      const reverseEdgeOrder = (nextByte() & 1) !== 0;
+      const expected = modelOutput(nodes, possibleEdges, reverseNodeOrder);
+      const outputs = representations.map((repr) =>
+        buildModelGraph(repr, nodes, possibleEdges, reverseNodeOrder, reverseEdgeOrder).edges()
+      );
+      const context = `byte replay seed=0x1d3a7 sample=${sample}`;
+      assertIdentityEdges(outputs[0], expected, context);
+      assertIdentityEdges(outputs[1], expected, `matrix ${context}`);
+    }
+  });
+});
+
 describe("invalid edge-weight insertion atomicity", () => {
   for (const repr of representations) {
     const startingStates = [
