@@ -662,10 +662,25 @@ run_until_idle() → stats
   is a future enhancement. The sequential model is simpler to test,
   debug, and reason about.
 
+  The Python implementation defines one round-robin pass as an insertion-order
+  snapshot of actors taken at the start of the pass. It processes at most one
+  message from each eligible actor in that snapshot. An actor whose mailbox
+  gains a message before its slot is visited can process that message in the
+  current pass; a self-send or a message to an actor whose slot has already
+  passed waits for the next pass. Actors created during a pass are appended to
+  registration order and join the next pass. Each public run invocation starts
+  with the first registered actor. This describes Python's sequential runtime;
+  another implementation must verify the same cases before claiming parity.
+
 run_until_done() → stats
   1. Call run_until_idle() repeatedly until no messages remain
      in any mailbox and no new messages are being generated.
-  2. Return statistics.
+  2. Return the same statistics shape as run_until_idle(): messages_processed
+     counts one dequeued behavior invocation (including one that dead-letters
+     after an exception), and actors_created is the number registered during
+     this public invocation. Stopping an actor preserves FIFO by draining its
+     remaining mailbox to dead_letters; later sends to a stopped or missing
+     actor are appended there as well.
 
 create_channel(id, name) → channel_id
   1. Create a new Channel with empty log.

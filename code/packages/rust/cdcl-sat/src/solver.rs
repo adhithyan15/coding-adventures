@@ -48,7 +48,7 @@
 use crate::heap::VarHeap;
 use crate::lit::{LBool, Lit, Var};
 use crate::luby::luby;
-use crate::proof::{DratProof, ProofStep};
+use crate::proof::{ClauseId, DratProof, LratProof, ProofStep};
 
 // ---------------------------------------------------------------------------
 // Public result and statistics types
@@ -115,7 +115,13 @@ struct Clause {
     activity: f64,
     /// Tombstone: the slot is free and must not be used.
     deleted: bool,
+    /// The clause's identity in the LRAT proof (VER11 section 8). Meaningful
+    /// only while LRAT recording is on.
+    id: ClauseId,
 }
+
+/// The id given to clauses when LRAT recording is off. It is never read.
+const NO_ID: ClauseId = ClauseId::Original(0);
 
 /// An entry in a watch list.
 ///
@@ -242,6 +248,21 @@ pub struct Solver {
     // --- proof logging (VER11 §4) ---
     /// The DRAT proof being recorded, if logging is on.
     proof: Option<DratProof>,
+    /// The LRAT proof being recorded, if LRAT logging is on (VER11 section 8).
+    lrat: Option<LratProof>,
+    /// LRAT: the id of each variable's level-0 unit clause, once one exists.
+    /// A unit is never a stored clause, but a hint needs a number for it.
+    /// Empty while LRAT is off.
+    unit_ids: Vec<Option<ClauseId>>,
+    /// LRAT: position of each assigned variable on the trail, to put hints
+    /// in propagation order. Empty while LRAT is off.
+    trail_pos: Vec<u32>,
+    /// LRAT: variables whose reason clause the current analysis used.
+    lrat_used: Vec<usize>,
+    /// LRAT: level-0 variables the current analysis met.
+    lrat_units: Vec<usize>,
+    /// LRAT: hints for the lemma `analyze` just derived.
+    lrat_pending: Vec<ClauseId>,
     /// Whether any clause has ever been added. Logging must start before
     /// the first one, or level-0 simplifications would go unrecorded.
     touched: bool,
@@ -285,6 +306,12 @@ impl Solver {
             work_limit: None,
             stats: Stats::default(),
             proof: None,
+            lrat: None,
+            unit_ids: Vec::new(),
+            trail_pos: Vec::new(),
+            lrat_used: Vec::new(),
+            lrat_units: Vec::new(),
+            lrat_pending: Vec::new(),
             touched: false,
         }
     }
@@ -302,6 +329,10 @@ impl Solver {
         self.activity.push(0.0);
         self.saved_negated.push(true);
         self.seen.push(false);
+        if self.lrat.is_some() {
+            self.unit_ids.push(None);
+            self.trail_pos.push(0);
+        }
         self.watches.push(Vec::new());
         self.watches.push(Vec::new());
         self.order.insert(v.index(), &self.activity);
@@ -409,6 +440,49 @@ impl Solver {
         self.proof.as_mut().map(std::mem::take)
     }
 
+    /// Start recording an LRAT proof (VER11 section 8): the same refutation
+    /// as the DRAT proof, with, for every lemma, the ids of the clauses that
+    /// make it RUP. Independent of [`Solver::enable_proof`]; either or both
+    /// may be on. Like it, this must be called before the first clause is
+    /// added and returns `false` (recording nothing) otherwise.
+    ///
+    /// The ids come from conflict analysis (see `analyze`). The proof is
+    /// **untrusted**: `lrat-check` verifies every hint. Memory grows with the
+    /// search, as for DRAT; pair it with [`Solver::set_conflict_budget`] on
+    /// hostile input.
+    ///
+    /// ```
+    /// use cdcl_sat::{Solver, SolveResult, Var};
+    ///
+    /// let mut s = Solver::new();
+    /// assert!(s.enable_lrat());
+    /// let x = Var::from_index(0);
+    /// s.add_clause(&[x.positive()]);
+    /// s.add_clause(&[x.negative()]);
+    /// assert_eq!(s.solve(), SolveResult::Unsat);
+    /// // clauses 1 and 2 are the formula; clause 3 is the empty clause.
+    /// assert_eq!(s.lrat_proof().unwrap().to_lrat_text(), "3 0 1 2 0\n");
+    /// ```
+    pub fn enable_lrat(&mut self) -> bool {
+        if self.touched {
+            return false;
+        }
+        if self.lrat.is_none() {
+            self.lrat = Some(LratProof::default());
+            self.unit_ids = vec![None; self.assigns.len()];
+            self.trail_pos = vec![0; self.assigns.len()];
+        }
+        true
+    }
+
+    /// The LRAT proof recorded so far, if LRAT logging was enabled. Its
+    /// `num_original` counts the `add_clause` calls, in call order: the
+    /// DIMACS numbering of the formula, if the caller added the formula's
+    /// clauses in file order and added no others.
+    pub fn lrat_proof(&self) -> Option<&LratProof> {
+        self.lrat.as_ref()
+    }
+
     /// Record a lemma, if logging.
     fn log_add(&mut self, lits: &[Lit]) {
         if let Some(p) = self.proof.as_mut() {
@@ -453,6 +527,16 @@ impl Solver {
         // Clauses are only added between searches, at level 0.
         self.cancel_until(0);
         self.touched = true;
+        // LRAT numbers the formula's clauses by call order, including calls
+        // that turn out to need no clause (tautologies, satisfied clauses,
+        // calls after UNSAT): this is the numbering of the DIMACS file.
+        let original_id = match self.lrat.as_mut() {
+            Some(l) => {
+                l.num_original += 1;
+                ClauseId::Original(l.num_original)
+            }
+            None => NO_ID,
+        };
         if !self.ok {
             return false;
         }
@@ -480,9 +564,27 @@ impl Solver {
         // it, the shorter clause is a lemma (RUP: the dropped literals are
         // false by units the checker can propagate too). An empty result is
         // the empty clause, whether or not anything was dropped.
-        if kept.len() < c.len() || kept.is_empty() {
+        let shortened = kept.len() < c.len() || kept.is_empty();
+        if shortened {
             self.log_add(&kept);
         }
+        // LRAT: the id the solver's version of this clause has. If level-0
+        // facts shortened it, that is a new lemma, refuted by the units that
+        // falsified the dropped literals and then the clause as given.
+        let id = if shortened && self.lrat.is_some() {
+            let mut hints: Vec<ClauseId> = Vec::new();
+            for &l in &c {
+                if lit_value(&self.assigns, l) == LBool::False {
+                    hints.push(self.lrat_unit_id(l.var().index()));
+                }
+            }
+            hints.push(original_id);
+            self.lrat
+                .as_mut()
+                .map_or(NO_ID, |p| p.add(kept.clone(), hints))
+        } else {
+            original_id
+        };
 
         match kept.len() {
             0 => {
@@ -490,17 +592,21 @@ impl Solver {
                 false
             }
             1 => {
+                if self.lrat.is_some() {
+                    self.unit_ids[kept[0].var().index()] = Some(id);
+                }
                 self.enqueue(kept[0], NO_REASON);
                 // Propagate now, so a contradiction among units is found
                 // before the next clause is simplified against them.
-                if self.propagate().is_some() {
+                if let Some(confl) = self.propagate() {
                     self.ok = false;
                     self.log_add(&[]);
+                    self.lrat_log_level0_conflict(confl);
                 }
                 self.ok
             }
             _ => {
-                let cref = self.alloc_clause(kept, false, 0);
+                let cref = self.alloc_clause(kept, false, 0, id);
                 self.attach(cref);
                 self.num_original += 1;
                 true
@@ -509,8 +615,8 @@ impl Solver {
     }
 
     /// Put a clause in the arena, reusing a freed slot if there is one.
-    fn alloc_clause(&mut self, lits: Vec<Lit>, learnt: bool, lbd: u32) -> ClauseRef {
-        let clause = Clause { lits, learnt, lbd, activity: 0.0, deleted: false };
+    fn alloc_clause(&mut self, lits: Vec<Lit>, learnt: bool, lbd: u32, id: ClauseId) -> ClauseRef {
+        let clause = Clause { lits, learnt, lbd, activity: 0.0, deleted: false, id };
         if let Some(slot) = self.free_slots.pop() {
             self.clauses[slot as usize] = clause;
             slot
@@ -550,7 +656,114 @@ impl Solver {
         self.assigns[v] = LBool::from_bool(!lit.is_negated());
         self.level[v] = self.decision_level() as u32;
         self.reason[v] = reason;
+        if self.lrat.is_some() {
+            self.trail_pos[v] = self.trail.len() as u32;
+        }
         self.trail.push(lit);
+    }
+
+    // -----------------------------------------------------------------------
+    // 2b. LRAT hints (VER11 section 8). Untrusted: lrat-check verifies them.
+    // -----------------------------------------------------------------------
+
+    /// The id of the unit clause `(l)` for a level-0 variable, deriving and
+    /// recording it on first use.
+    ///
+    /// The solver never stores units: it assigns them at level 0. LRAT hints
+    /// name clauses, so a level-0 literal that was *propagated* gets a unit
+    /// lemma `(l)` whose hints are the unit lemmas of the other literals of its
+    /// reason clause (all false at level 0, so all have units, earlier on the
+    /// trail) and then the reason clause itself. The walk uses an explicit
+    /// stack: chains of level-0 propagation can be long.
+    fn lrat_unit_id(&mut self, var: usize) -> ClauseId {
+        let mut stack = vec![var];
+        while let Some(&top) = stack.last() {
+            if self.unit_ids[top].is_some() {
+                stack.pop();
+                continue;
+            }
+            let reason = self.reason[top];
+            if reason == NO_REASON {
+                // Cannot happen: a level-0 decision-free unit gets its id
+                // where it is enqueued. A bad id makes the checker reject.
+                debug_assert!(false, "level-0 variable with no reason and no unit id");
+                self.unit_ids[top] = Some(NO_ID);
+                stack.pop();
+                continue;
+            }
+            let len = self.clauses[reason as usize].lits.len();
+            let mut ready = true;
+            for k in 1..len {
+                let u = self.clauses[reason as usize].lits[k].var().index();
+                if self.unit_ids[u].is_none() {
+                    stack.push(u);
+                    ready = false;
+                }
+            }
+            if !ready {
+                continue;
+            }
+            let mut hints: Vec<ClauseId> = (1..len)
+                .map(|k| {
+                    self.unit_ids[self.clauses[reason as usize].lits[k].var().index()]
+                        .unwrap_or(NO_ID)
+                })
+                .collect();
+            hints.push(self.clauses[reason as usize].id);
+            let implied = self.clauses[reason as usize].lits[0];
+            let id = self
+                .lrat
+                .as_mut()
+                .map_or(NO_ID, |p| p.add(vec![implied], hints));
+            self.unit_ids[top] = Some(id);
+            stack.pop();
+        }
+        self.unit_ids[var].unwrap_or(NO_ID)
+    }
+
+    /// LRAT: a conflict at level 0 ends the proof with the empty clause. Its
+    /// hints are the units that falsified every literal of the conflicting
+    /// clause, then that clause.
+    fn lrat_log_level0_conflict(&mut self, confl: ClauseRef) {
+        if self.lrat.is_none() {
+            return;
+        }
+        let len = self.clauses[confl as usize].lits.len();
+        let mut hints = Vec::with_capacity(len + 1);
+        for k in 0..len {
+            let v = self.clauses[confl as usize].lits[k].var().index();
+            hints.push(self.lrat_unit_id(v));
+        }
+        hints.push(self.clauses[confl as usize].id);
+        if let Some(p) = self.lrat.as_mut() {
+            p.add(Vec::new(), hints);
+        }
+    }
+
+    /// LRAT: turn what the analysis collected into the hint list of the
+    /// lemma it derived: level-0 units first (in any order), then the reason
+    /// clauses in the order their literals were assigned (so each is unit when
+    /// reached), then the conflict clause, which is falsified.
+    ///
+    /// `uip` is the asserting literal's variable: it is true under the
+    /// lemma's negation already, so its own reason is never a hint.
+    fn lrat_collect_hints(&mut self, conflict_id: ClauseId, uip: usize) {
+        let mut units = std::mem::take(&mut self.lrat_units);
+        units.sort_unstable();
+        units.dedup();
+        let mut hints: Vec<ClauseId> = units.iter().map(|&v| self.lrat_unit_id(v)).collect();
+        let mut used = std::mem::take(&mut self.lrat_used);
+        used.retain(|&v| v != uip);
+        used.sort_unstable_by_key(|&v| self.trail_pos[v]);
+        used.dedup();
+        hints.extend(
+            used.iter()
+                .map(|&v| self.clauses[self.reason[v] as usize].id),
+        );
+        hints.push(conflict_id);
+        self.lrat_pending = hints;
+        self.lrat_units = units;
+        self.lrat_used = used;
     }
 
     fn new_decision_level(&mut self) {
@@ -689,6 +902,10 @@ impl Solver {
     /// because they are false in every assignment the solver will consider.
     fn analyze(&mut self, conflict: ClauseRef) -> (Vec<Lit>, usize, u32) {
         let current = self.decision_level() as u32;
+        let lrat = self.lrat.is_some();
+        let conflict_id = self.clauses[conflict as usize].id;
+        self.lrat_used.clear();
+        self.lrat_units.clear();
         // out_learnt[0] is a placeholder for the UIP literal.
         let mut learnt: Vec<Lit> = vec![Lit::from_code(0)];
         let mut path_count = 0usize; // current-level literals still to resolve
@@ -713,6 +930,8 @@ impl Solver {
                     } else {
                         learnt.push(q);
                     }
+                } else if lrat && self.level[v] == 0 {
+                    self.lrat_units.push(v);
                 }
             }
             // Next: the newest trail literal marked as seen.
@@ -731,6 +950,9 @@ impl Solver {
             }
             confl = self.reason[p.var().index()];
             debug_assert_ne!(confl, NO_REASON, "a non-UIP current-level literal has a reason");
+            if lrat {
+                self.lrat_used.push(p.var().index());
+            }
         }
         learnt[0] = !uip.expect("analysis visits at least one literal");
 
@@ -775,6 +997,9 @@ impl Solver {
             self.level[learnt[1].var().index()] as usize
         };
 
+        if lrat {
+            self.lrat_collect_hints(conflict_id, learnt[0].var().index());
+        }
         let lbd = self.compute_lbd(&learnt);
         (learnt, backjump, lbd)
     }
@@ -793,14 +1018,24 @@ impl Solver {
         self.analyze_stack.clear();
         self.analyze_stack.push(p);
         let top = self.analyze_toclear.len();
+        // LRAT: what this call adds to the hint material is kept only if the
+        // answer is yes.
+        let lrat = self.lrat.is_some();
+        let (used_top, units_top) = (self.lrat_used.len(), self.lrat_units.len());
         while let Some(q) = self.analyze_stack.pop() {
             let cref = self.reason[q.var().index()];
             debug_assert_ne!(cref, NO_REASON);
+            if lrat {
+                self.lrat_used.push(q.var().index());
+            }
             let len = self.clauses[cref as usize].lits.len();
             for k in 1..len {
                 let l = self.clauses[cref as usize].lits[k];
                 let v = l.var().index();
                 if self.seen[v] || self.level[v] == 0 {
+                    if lrat && self.level[v] == 0 {
+                        self.lrat_units.push(v);
+                    }
                     continue;
                 }
                 if self.reason[v] != NO_REASON && (self.abstract_level(l.var()) & abstract_levels) != 0 {
@@ -813,6 +1048,8 @@ impl Solver {
                         self.seen[tv] = false;
                     }
                     self.analyze_toclear.truncate(top);
+                    self.lrat_used.truncate(used_top);
+                    self.lrat_units.truncate(units_top);
                     return false;
                 }
             }
@@ -833,11 +1070,22 @@ impl Solver {
     fn record_learnt(&mut self, learnt: Vec<Lit>, lbd: u32) {
         self.stats.learned += 1;
         self.log_add(&learnt);
+        let id = if self.lrat.is_some() {
+            let hints = std::mem::take(&mut self.lrat_pending);
+            self.lrat
+                .as_mut()
+                .map_or(NO_ID, |p| p.add(learnt.clone(), hints))
+        } else {
+            NO_ID
+        };
         if learnt.len() == 1 {
+            if self.lrat.is_some() {
+                self.unit_ids[learnt[0].var().index()] = Some(id);
+            }
             self.enqueue(learnt[0], NO_REASON);
         } else {
             let first = learnt[0];
-            let cref = self.alloc_clause(learnt, true, lbd);
+            let cref = self.alloc_clause(learnt, true, lbd, id);
             self.attach(cref);
             self.learnts.push(cref);
             self.bump_clause(cref);
@@ -972,6 +1220,9 @@ impl Solver {
                 if let Some(p) = self.proof.as_mut() {
                     p.steps.push(ProofStep::Delete(self.clauses[cref as usize].lits.clone()));
                 }
+                if let Some(p) = self.lrat.as_mut() {
+                    p.delete(self.clauses[cref as usize].id);
+                }
                 self.clauses[cref as usize].deleted = true;
                 removed += 1;
             } else {
@@ -1018,6 +1269,7 @@ impl Solver {
                     // A conflict with nothing guessed: the formula is UNSAT.
                     self.ok = false;
                     self.log_add(&[]);
+                    self.lrat_log_level0_conflict(confl);
                     return LBool::False;
                 }
                 let (learnt, backjump, lbd) = self.analyze(confl);

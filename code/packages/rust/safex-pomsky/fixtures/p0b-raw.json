@@ -1,0 +1,594 @@
+{
+  "ascii-001": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x01\",\"diagnostics\":[],\"timings\":{\"all\":35,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-002": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x02\",\"diagnostics\":[],\"timings\":{\"all\":29,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-003": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x03\",\"diagnostics\":[],\"timings\":{\"all\":26,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-004": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x04\",\"diagnostics\":[],\"timings\":{\"all\":25,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-005": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x05\",\"diagnostics\":[],\"timings\":{\"all\":26,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-006": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x06\",\"diagnostics\":[],\"timings\":{\"all\":24,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-007": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x07\",\"diagnostics\":[],\"timings\":{\"all\":24,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-008": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x08\",\"diagnostics\":[],\"timings\":{\"all\":210,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-009": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\t\",\"diagnostics\":[],\"timings\":{\"all\":23,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-010": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\n\",\"diagnostics\":[],\"timings\":{\"all\":25,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-011": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x0B\",\"diagnostics\":[],\"timings\":{\"all\":26,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-012": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\f\",\"diagnostics\":[],\"timings\":{\"all\":26,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-013": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\n\",\"diagnostics\":[],\"timings\":{\"all\":25,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-014": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x0E\",\"diagnostics\":[],\"timings\":{\"all\":31,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-015": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x0F\",\"diagnostics\":[],\"timings\":{\"all\":59,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-016": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x10\",\"diagnostics\":[],\"timings\":{\"all\":38,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-017": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x11\",\"diagnostics\":[],\"timings\":{\"all\":50,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-018": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x12\",\"diagnostics\":[],\"timings\":{\"all\":29,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-019": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x13\",\"diagnostics\":[],\"timings\":{\"all\":27,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-020": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x14\",\"diagnostics\":[],\"timings\":{\"all\":45,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-021": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x15\",\"diagnostics\":[],\"timings\":{\"all\":100,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-022": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x16\",\"diagnostics\":[],\"timings\":{\"all\":41,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-023": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x17\",\"diagnostics\":[],\"timings\":{\"all\":26,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-024": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x18\",\"diagnostics\":[],\"timings\":{\"all\":41,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-025": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x19\",\"diagnostics\":[],\"timings\":{\"all\":38,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-026": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x1A\",\"diagnostics\":[],\"timings\":{\"all\":32,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-027": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x1B\",\"diagnostics\":[],\"timings\":{\"all\":22,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-028": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x1C\",\"diagnostics\":[],\"timings\":{\"all\":26,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-029": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x1D\",\"diagnostics\":[],\"timings\":{\"all\":32,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-030": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x1E\",\"diagnostics\":[],\"timings\":{\"all\":32,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-031": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x1F\",\"diagnostics\":[],\"timings\":{\"all\":34,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-032": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\" \",\"diagnostics\":[],\"timings\":{\"all\":29,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-033": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"!\",\"diagnostics\":[],\"timings\":{\"all\":31,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-034": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\"\",\"diagnostics\":[],\"timings\":{\"all\":24,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-035": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"#\",\"diagnostics\":[],\"timings\":{\"all\":26,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-036": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\$\",\"diagnostics\":[],\"timings\":{\"all\":24,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-037": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"%\",\"diagnostics\":[],\"timings\":{\"all\":30,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-038": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"&\",\"diagnostics\":[],\"timings\":{\"all\":22,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-039": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"'\",\"diagnostics\":[],\"timings\":{\"all\":23,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-040": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\(\",\"diagnostics\":[],\"timings\":{\"all\":25,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-041": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\)\",\"diagnostics\":[],\"timings\":{\"all\":31,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-042": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\*\",\"diagnostics\":[],\"timings\":{\"all\":26,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-043": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\+\",\"diagnostics\":[],\"timings\":{\"all\":22,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-044": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\",\",\"diagnostics\":[],\"timings\":{\"all\":21,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-045": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"-\",\"diagnostics\":[],\"timings\":{\"all\":89,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-046": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\.\",\"diagnostics\":[],\"timings\":{\"all\":23,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-047": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"/\",\"diagnostics\":[],\"timings\":{\"all\":32,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-048": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"0\",\"diagnostics\":[],\"timings\":{\"all\":67,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-049": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"1\",\"diagnostics\":[],\"timings\":{\"all\":28,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-050": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"2\",\"diagnostics\":[],\"timings\":{\"all\":123,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-051": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"3\",\"diagnostics\":[],\"timings\":{\"all\":23,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-052": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"4\",\"diagnostics\":[],\"timings\":{\"all\":3704,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-053": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"5\",\"diagnostics\":[],\"timings\":{\"all\":30,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-054": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"6\",\"diagnostics\":[],\"timings\":{\"all\":39,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-055": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"7\",\"diagnostics\":[],\"timings\":{\"all\":22,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-056": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"8\",\"diagnostics\":[],\"timings\":{\"all\":26,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-057": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"9\",\"diagnostics\":[],\"timings\":{\"all\":32,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-058": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\":\",\"diagnostics\":[],\"timings\":{\"all\":35,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-059": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\";\",\"diagnostics\":[],\"timings\":{\"all\":22,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-060": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"<\",\"diagnostics\":[],\"timings\":{\"all\":63,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-061": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"=\",\"diagnostics\":[],\"timings\":{\"all\":27,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-062": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\">\",\"diagnostics\":[],\"timings\":{\"all\":32,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-063": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\?\",\"diagnostics\":[],\"timings\":{\"all\":26,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-064": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"@\",\"diagnostics\":[],\"timings\":{\"all\":23,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-065": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"A\",\"diagnostics\":[],\"timings\":{\"all\":41,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-066": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"B\",\"diagnostics\":[],\"timings\":{\"all\":28,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-067": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"C\",\"diagnostics\":[],\"timings\":{\"all\":25,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-068": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"D\",\"diagnostics\":[],\"timings\":{\"all\":36,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-069": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"E\",\"diagnostics\":[],\"timings\":{\"all\":24,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-070": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"F\",\"diagnostics\":[],\"timings\":{\"all\":22,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-071": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"G\",\"diagnostics\":[],\"timings\":{\"all\":25,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-072": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"H\",\"diagnostics\":[],\"timings\":{\"all\":38,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-073": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"I\",\"diagnostics\":[],\"timings\":{\"all\":31,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-074": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"J\",\"diagnostics\":[],\"timings\":{\"all\":34,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-075": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"K\",\"diagnostics\":[],\"timings\":{\"all\":24,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-076": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"L\",\"diagnostics\":[],\"timings\":{\"all\":23,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-077": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"M\",\"diagnostics\":[],\"timings\":{\"all\":22,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-078": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"N\",\"diagnostics\":[],\"timings\":{\"all\":23,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-079": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"O\",\"diagnostics\":[],\"timings\":{\"all\":156,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-080": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"P\",\"diagnostics\":[],\"timings\":{\"all\":85,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-081": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"Q\",\"diagnostics\":[],\"timings\":{\"all\":23,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-082": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"R\",\"diagnostics\":[],\"timings\":{\"all\":33,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-083": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"S\",\"diagnostics\":[],\"timings\":{\"all\":29,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-084": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"T\",\"diagnostics\":[],\"timings\":{\"all\":27,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-085": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"U\",\"diagnostics\":[],\"timings\":{\"all\":31,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-086": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"V\",\"diagnostics\":[],\"timings\":{\"all\":133,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-087": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"W\",\"diagnostics\":[],\"timings\":{\"all\":41,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-088": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"X\",\"diagnostics\":[],\"timings\":{\"all\":43,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-089": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"Y\",\"diagnostics\":[],\"timings\":{\"all\":121,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-090": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"Z\",\"diagnostics\":[],\"timings\":{\"all\":43,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-091": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\[\",\"diagnostics\":[],\"timings\":{\"all\":40,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-092": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\\\\\\",\"diagnostics\":[],\"timings\":{\"all\":27,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-093": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\]\",\"diagnostics\":[],\"timings\":{\"all\":25,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-094": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\^\",\"diagnostics\":[],\"timings\":{\"all\":82,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-095": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"_\",\"diagnostics\":[],\"timings\":{\"all\":25,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-096": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"`\",\"diagnostics\":[],\"timings\":{\"all\":21,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-097": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"a\",\"diagnostics\":[],\"timings\":{\"all\":23,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-098": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"b\",\"diagnostics\":[],\"timings\":{\"all\":20,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-099": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"c\",\"diagnostics\":[],\"timings\":{\"all\":24,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-100": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"d\",\"diagnostics\":[],\"timings\":{\"all\":22,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-101": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"e\",\"diagnostics\":[],\"timings\":{\"all\":26,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-102": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"f\",\"diagnostics\":[],\"timings\":{\"all\":26,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-103": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"g\",\"diagnostics\":[],\"timings\":{\"all\":33,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-104": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"h\",\"diagnostics\":[],\"timings\":{\"all\":32,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-105": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"i\",\"diagnostics\":[],\"timings\":{\"all\":26,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-106": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"j\",\"diagnostics\":[],\"timings\":{\"all\":24,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-107": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"k\",\"diagnostics\":[],\"timings\":{\"all\":22,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-108": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"l\",\"diagnostics\":[],\"timings\":{\"all\":109,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-109": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"m\",\"diagnostics\":[],\"timings\":{\"all\":24,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-110": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"n\",\"diagnostics\":[],\"timings\":{\"all\":25,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-111": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"o\",\"diagnostics\":[],\"timings\":{\"all\":30,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-112": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"p\",\"diagnostics\":[],\"timings\":{\"all\":32,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-113": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"q\",\"diagnostics\":[],\"timings\":{\"all\":22,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-114": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"r\",\"diagnostics\":[],\"timings\":{\"all\":22,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-115": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"s\",\"diagnostics\":[],\"timings\":{\"all\":21,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-116": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"t\",\"diagnostics\":[],\"timings\":{\"all\":27,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-117": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"u\",\"diagnostics\":[],\"timings\":{\"all\":22,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-118": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"v\",\"diagnostics\":[],\"timings\":{\"all\":30,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-119": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"w\",\"diagnostics\":[],\"timings\":{\"all\":21,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-120": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"x\",\"diagnostics\":[],\"timings\":{\"all\":30,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-121": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"y\",\"diagnostics\":[],\"timings\":{\"all\":24,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-122": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"z\",\"diagnostics\":[],\"timings\":{\"all\":24,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-123": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\{\",\"diagnostics\":[],\"timings\":{\"all\":63,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-124": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\|\",\"diagnostics\":[],\"timings\":{\"all\":21,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-125": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\}\",\"diagnostics\":[],\"timings\":{\"all\":26,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-126": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"~\",\"diagnostics\":[],\"timings\":{\"all\":21,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "ascii-127": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x7F\",\"diagnostics\":[],\"timings\":{\"all\":22,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "unicode-accent": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\u00e9\",\"diagnostics\":[],\"timings\":{\"all\":19,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "unicode-greek": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\u03bb\",\"diagnostics\":[],\"timings\":{\"all\":21,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "unicode-emoji": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\u{1F642}\",\"diagnostics\":[],\"timings\":{\"all\":23,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "unicode-nel": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x85\",\"diagnostics\":[],\"timings\":{\"all\":23,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "unicode-nbsp": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\xA0\",\"diagnostics\":[],\"timings\":{\"all\":24,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "unicode-line-separator": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\u2028\",\"diagnostics\":[],\"timings\":{\"all\":25,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "unicode-max-scalar": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\u{10FFFF}\",\"diagnostics\":[],\"timings\":{\"all\":24,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "unicode-han": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\u6f22\",\"diagnostics\":[],\"timings\":{\"all\":24,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "raw-backslash-n": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\\\\\n\",\"diagnostics\":[],\"timings\":{\"all\":25,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "raw-hash": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"a#b\",\"diagnostics\":[],\"timings\":{\"all\":26,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "raw-multiline": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"a\\\\nb\",\"diagnostics\":[],\"timings\":{\"all\":28,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "raw-backslash": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"a\\\\\\\\b\",\"diagnostics\":[],\"timings\":{\"all\":26,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "sequence-space": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"abcd\",\"diagnostics\":[],\"timings\":{\"all\":27,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "sequence-adjacent": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"abcd\",\"diagnostics\":[],\"timings\":{\"all\":25,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "sequence-line-comment": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"abcd\",\"diagnostics\":[],\"timings\":{\"all\":30,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "sequence-crlf-comment": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"a\",\"diagnostics\":[],\"timings\":{\"all\":28,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "sequence-unicode-trivia": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"a\u03bb\\\\u{1F642}\",\"diagnostics\":[],\"timings\":{\"all\":44,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "sequence-escape-and-raw": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"a\\\"b\\\\\\\\n\",\"diagnostics\":[],\"timings\":{\"all\":316,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "sequence-escaped-slash": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"a\\\\\\\\bc\",\"diagnostics\":[],\"timings\":{\"all\":29,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "sequence-hash-in-literal": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"#not a commentz\",\"diagnostics\":[],\"timings\":{\"all\":25,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "sequence-multiline": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"a\\\\nb\u00e9\",\"diagnostics\":[],\"timings\":{\"all\":23,\"tests\":0}}\n",
+    "stderr": ""
+  }
+}
