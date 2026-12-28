@@ -54,6 +54,45 @@ are initially refused. A valid but unsupported construct receives a semantic
 refusal, not an approximate translation. Missing implementation is distinguished
 from a deliberate policy restriction and from exhausted analysis budgets.
 
+### 2.1 First delivery slice: P0a syntax only
+
+Before P0 matching is activated, deliver a bounded syntax-only `safex-pomsky`
+package using the canonical grammar pair and generated native tables. P0a
+recognizes one or more quoted literals, separated by optional upstream whitespace
+or `#` line comments. Single quotes preserve their contents, including backslashes;
+double quotes decode only `\\` and `\"`. Empty strings may be represented by
+the syntax tree; P0's nonempty/matching restrictions belong to later lowering.
+No matcher, VM instruction emitter, external compiler or fallback is exposed.
+Grouping, sets, repetition, names, options and alternatives remain outside this
+first recognized syntax profile, without judging their upstream validity.
+
+The pinned upstream evidence is `pomsky-syntax/src/lexer/tokenize.rs` (whitespace,
+comments and quote termination), `parse/parser_impl.rs::parse_literal`, and
+`parse/helper.rs::parse_quoted_text` at the reference commit. The grammar and a
+companion inert fixture ledger record source URLs/hashes and independent expected
+literal values/spans. The existing twelve-family language-frontends-v1 corpus is
+specific to its Dart/Swift migration; do not silently widen that schema or its
+consumer coverage. P0a uses a separate companion ledger and the same checksum,
+full-input and independent expected-result principles. This refines §1's generic
+fixture-registration requirement for this slice.
+
+Use the shared lexer's bounded exact-range capture before parser recursion.
+Bound source bytes, emitted pieces (including trivia and EOF), tokens, retained
+range descriptors, coordinate work, decoded literal bytes and parser depth.
+The source/token hard ceilings remain §3's; P0a's flat grammar needs no recursive
+source nesting. Diagnostics have closed identifiers, phase/category and a UTF-8
+byte range, with static bounded messages and pinned profile identity. Unsupported
+profile syntax is not claimed invalid Pomsky. The public AST is a description,
+not a checked or executable VM artifact.
+
+Release requires canonical-pair validation, generated projection identity,
+source-hash/fixture checks, quote/escape/comment/newline/Unicode and EOF cases,
+limits at/under boundaries and owned fault-injection controls for decoding,
+spans and dropped trailing input. A shared-lexer token hook is never used to
+mutate another component's state. Syntax-only evidence establishes neither
+upstream differential matching nor full P0 support. Those remain separate
+required evidence before direct IR compilation is exposed.
+
 ## 3. Proposed boundary and limits
 
 A proposed `safex-pomsky` library exposes parse, translate, compile, and explain
