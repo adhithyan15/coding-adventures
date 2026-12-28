@@ -78,8 +78,9 @@ ROOT = Path(__file__).resolve().parents[2]
 ALLOWLIST = ROOT / "code/scripts/config/release-third-party-actions.json"
 
 FIRST_PARTY_OWNERS = {"actions", "github"}
-#: Removed on purpose (replaced by publish_github_release.py); never re-listable.
-FORBIDDEN = {"softprops/action-gh-release"}
+#: Removed on purpose and never re-listable: publish_github_release.py replaced
+#: the first, deploy_gh_pages.py the second.
+FORBIDDEN = {"softprops/action-gh-release", "peaceiris/actions-gh-pages"}
 PUBLISH_SCOPES = {"contents", "packages", "id-token", "pages", "attestations"}
 PUBLISH_WORDS = ("release", "deploy", "publish")
 FULL_SHA = re.compile(r"[0-9a-fA-F]{40}")
