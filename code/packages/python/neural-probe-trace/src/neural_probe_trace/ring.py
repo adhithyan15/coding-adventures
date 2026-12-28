@@ -11,6 +11,9 @@ import struct
 from collections.abc import Iterator
 
 _HEADER = struct.Struct("<4sBBHIHHHH16s16s")
+# Head and count follow the v1 header fields through capacity.
+_CURSORS = struct.Struct("<HH")
+_CURSORS_OFFSET = 16
 _MAGIC = b"NPRG"
 _VERSION = 1
 _MAX_CAPACITY = 65535
@@ -59,12 +62,10 @@ class ProbeRing:
         self._slot_width = 8 + self._bitmap_width
         self._wire_size = _HEADER.size + capacity * self._slot_width
         self._buffer = bytearray(self._wire_size)
-        self._run_id = run
-        self._probe_set_id = probe_set
         self._head = 0
         self._count = 0
         self._last_step: int | None = None
-        self._write_header()
+        self._write_header(run, probe_set)
 
     @property
     def capacity(self) -> int:
@@ -82,7 +83,7 @@ class ProbeRing:
     def budget_bytes(self) -> int:
         return self._budget
 
-    def _write_header(self) -> None:
+    def _write_header(self, run: bytes, probe_set: bytes) -> None:
         _HEADER.pack_into(
             self._buffer,
             0,
@@ -95,8 +96,8 @@ class ProbeRing:
             self._capacity,
             self._head,
             self._count,
-            self._run_id,
-            self._probe_set_id,
+            run,
+            probe_set,
         )
 
     def _slot_offset(self, index: int) -> int:
@@ -126,7 +127,7 @@ class ProbeRing:
         self._head = (self._head + 1) % self._capacity
         self._count = min(self._count + 1, self._capacity)
         self._last_step = step
-        self._write_header()
+        _CURSORS.pack_into(self._buffer, _CURSORS_OFFSET, self._head, self._count)
 
     def reset(self, run_id: bytes, probe_set_id: bytes) -> None:
         run = _identity(run_id, "run_id")
@@ -136,12 +137,10 @@ class ProbeRing:
             for start in range(_HEADER.size, self._wire_size, chunk_size):
                 stop = min(start + chunk_size, self._wire_size)
                 target[start:stop] = _RESET_ZEROS[: stop - start]
-        self._run_id = run
-        self._probe_set_id = probe_set
         self._head = 0
         self._count = 0
         self._last_step = None
-        self._write_header()
+        self._write_header(run, probe_set)
 
     def iter_entries(self) -> Iterator[tuple[int, bytes]]:
         start = (self._head - self._count) % self._capacity

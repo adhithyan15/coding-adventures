@@ -23,7 +23,8 @@ is measured separately. This reference codec is a partial implementation of
 #23772; its hard total incremental-memory requirement remains open. A logical
 payload budget is not a total Python memory cap. `iter_entries` yields one result at a time; callers
 that retain yielded objects own those additional allocations. Run and probe set
-identities are opaque 16-byte labels, not authentication credentials.
+identities are opaque 16-byte labels, not authentication credentials. The canonical
+header stores their bytes without retaining the caller’s identity objects.
 
 `ProbeRing` accepts a u32 byte budget, 1–256 probes and exact 16-byte IDs.
 Budget capacity is computed from the v1 wire format and reserves two wire
