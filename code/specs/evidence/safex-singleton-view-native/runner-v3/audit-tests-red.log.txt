@@ -1,0 +1,19 @@
+test_audit_rows (unittest.loader._FailedTest.test_audit_rows) ... ERROR
+
+======================================================================
+ERROR: test_audit_rows (unittest.loader._FailedTest.test_audit_rows)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_audit_rows
+Traceback (most recent call last):
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/unittest/loader.py", line 137, in loadTestsFromName
+    module = __import__(module_name)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/safex-research/cpu-kernel-probe/singleton-view-native-20261228/test_audit_rows.py", line 6, in <module>
+    from audit_rows import audit_preflight, audit_timed, sample_key
+ModuleNotFoundError: No module named 'audit_rows'
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)

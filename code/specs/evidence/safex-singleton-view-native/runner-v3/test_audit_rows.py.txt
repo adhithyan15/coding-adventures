@@ -1,0 +1,115 @@
+"""Synthetic protocol faults; these rows are never native measurements."""
+
+import copy
+import unittest
+
+from audit_rows import audit_preflight, audit_timed, sample_key
+
+
+FIXTURE = {
+    "pattern_count": 1,
+    "scope_text_cells": 2,
+    "patterns": [{"id": "utf8", "nodes": 3, "cells": [
+        {"id": "hit", "span": [4, 6]}, {"id": "miss", "span": None}
+    ]}],
+}
+DIGEST = "a" * 64
+
+
+def envelope(mode, body):
+    return [
+        {"kind": "header", "fixture_sha256": DIGEST, "patterns": 1,
+         "scope_text_cells": 2, "mode": mode, "scope": "synthetic test only"},
+        *body, {"kind": "complete", "mode": mode},
+    ]
+
+
+def preflight_rows():
+    return envelope("preflight", [
+        {"kind": "inspection", "case": "utf8", "ir_nodes": 3, "isa": 1,
+         "instructions": 1, "selection": "ExecutionInfo { backend: Reference }",
+         "opcodes": [{"pc": 0, "opcode": "Match", "weight": 1, "thread_charge": 1}]},
+        *[{"kind": "cell", "case": "utf8", "text": c["id"], "span": c["span"],
+           "find_usage": "Usage { steps: 1 }", "is_match_usage": "Usage { steps: 1 }",
+           "find_execution": "ExecutionReport { backend: Some(Reference) }",
+           "is_match_execution": "ExecutionReport { backend: Some(Reference) }"}
+          for c in FIXTURE["patterns"][0]["cells"]],
+    ])
+
+
+def timed_rows():
+    body = []
+    for sample in range(7):
+        body.append({"kind": "sample", "phase": "compile", "case": "utf8",
+                     "backend": "safex", "api": "compile", "sample": sample,
+                     "iterations": 8, "elapsed_ns": 80})
+        for text in ("hit", "miss"):
+            for api in ("find", "is_match", "find_usage", "is_match_usage",
+                        "find_reported", "is_match_reported"):
+                for backend in (("safex", "regex") if api in ("find", "is_match")
+                                else ("safex",)):
+                    body.append({"kind": "sample", "phase": "match", "case": "utf8",
+                                 "text": text, "backend": backend, "api": api,
+                                 "sample": sample, "iterations": 8, "elapsed_ns": 80})
+    return envelope("timed", body)
+
+
+class AuditTests(unittest.TestCase):
+    def test_complete_valid_protocol_and_per_call_units(self):
+        self.assertEqual(audit_preflight(preflight_rows(), FIXTURE, DIGEST)["cells"], 2)
+        values = audit_timed(timed_rows(), FIXTURE, DIGEST)
+        self.assertEqual(len(values), 17)
+        self.assertTrue(all(value == [10.0] * 7 for value in values.values()))
+
+    def test_truncation_duplicate_and_wrong_envelope_are_refused(self):
+        good = timed_rows()
+        corruptions = [good[:-1], good[:2] + good[3:], good[:2] + [good[1]] + good[2:],
+                       good + [good[-1]], [good[0], good[0], *good[1:]]]
+        wrong = copy.deepcopy(good)
+        wrong[0]["fixture_sha256"] = "b" * 64
+        corruptions.append(wrong)
+        for rows in corruptions:
+            with self.assertRaises(ValueError):
+                audit_timed(rows, FIXTURE, DIGEST)
+
+    def test_semantic_and_instruction_faults_are_refused(self):
+        for field, bad in (("span", [1, 2]), ("text", "unknown")):
+            rows = preflight_rows()
+            rows[2][field] = bad
+            with self.assertRaises(ValueError):
+                audit_preflight(rows, FIXTURE, DIGEST)
+        rows = preflight_rows()
+        rows[1]["instructions"] = 2
+        with self.assertRaises(ValueError):
+            audit_preflight(rows, FIXTURE, DIGEST)
+        rows = preflight_rows()
+        rows[1]["opcodes"][0]["pc"] = 1
+        with self.assertRaises(ValueError):
+            audit_preflight(rows, FIXTURE, DIGEST)
+
+    def test_unknown_backend_api_case_and_numeric_faults_are_refused(self):
+        for field, bad in (("backend", "gpu"), ("api", "find_usage"),
+                           ("case", "unknown"), ("sample", 7), ("iterations", True),
+                           ("iterations", 100001), ("elapsed_ns", 0),
+                           ("elapsed_ns", float("nan"))):
+            rows = timed_rows()
+            rows[1][field] = bad
+            with self.assertRaises(ValueError):
+                audit_timed(rows, FIXTURE, DIGEST)
+        rows = timed_rows()
+        rows[2]["backend"] = "regex"
+        rows[2]["api"] = "find_reported"
+        with self.assertRaises(ValueError):
+            audit_timed(rows, FIXTURE, DIGEST)
+
+    def test_sample_identity_includes_text_and_has_no_compile_text(self):
+        a, b = timed_rows()[1:3]
+        self.assertNotEqual(sample_key(a), sample_key(b))
+        rows = timed_rows()
+        rows[1]["text"] = "hit"
+        with self.assertRaises(ValueError):
+            audit_timed(rows, FIXTURE, DIGEST)
+
+
+if __name__ == "__main__":
+    unittest.main()
