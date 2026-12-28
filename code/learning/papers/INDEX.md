@@ -55,6 +55,7 @@ within the active thread.
 | 1978 | Backus, Can programming be liberated from the von Neumann style? | FP critique; combinators |
 | 1981 | Byte Smalltalk issue (Goldberg et al.) | Live objects; the image |
 | 1983 | Goldberg and Robson, Smalltalk-80 (book) | Citable OO reference |
+| 1984 | Birrell and Nelson, Implementing Remote Procedure Calls [read](./1984-01-rpc.md) | Lost replies, duplicate effects, and retained results |
 | 1984 | Milner, A proposal for Standard ML | Typed FP standard |
 | 1985 | Cardelli and Wegner, On understanding types | Types, ADTs, polymorphism survey |
 | 1987 | Ungar and Smith, Self | Prototypes; maps; JIT roots |
