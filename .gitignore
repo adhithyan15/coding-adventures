@@ -172,10 +172,14 @@ build_output.txt
 /code/learning/human-languages/urdu/roadmap.md
 /code/learning/human-languages/urdu/session-map.md
 /code/packages/typescript/human-language-data/CHANGELOG.md
+/code/packages/typescript/grammar-tools/CHANGELOG.md
+/code/packages/typescript/lexer/CHANGELOG.md
+/code/packages/typescript/parser/CHANGELOG.md
 /code/programs/typescript/language-ladder/CHANGELOG.md
 /code/programs/python/scalar-affine-vm-experiment/CHANGELOG.md
 /code/packages/rust/lang-aot/CHANGELOG.md
 /code/packages/rust/aarch64-backend/CHANGELOG.md
+/code/packages/rust/board-vm-client/CHANGELOG.md
 /code/packages/rust/gc-core-capi/CHANGELOG.md
 /code/packages/rust/gc-core/CHANGELOG.md
 /code/packages/rust/x86-64-gatelevel/CHANGELOG.md

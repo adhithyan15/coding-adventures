@@ -10,6 +10,10 @@ use safex_vm::ir::{
 };
 use safex_vm::{CheckedPattern, Extent, Limits, MatchError, NodeId, NodeKind, Pattern};
 use std::ops::Range;
+mod choice;
+pub use choice::{
+    compile_choices, translate_choices, ChoiceCompileError, ChoiceOptions, CHOICE_MATCH_PROFILE,
+};
 
 pub const MATCH_PROFILE: &str = "rosie-v1.4.1-r0c-ascii-class-cpu";
 pub const MAX_LOWERING_WORK: usize = 4 * MAX_PIECES;
@@ -150,6 +154,13 @@ fn compile_under(
     rule: Rule,
 ) -> Result<CompiledPattern, CompileError> {
     let translation = translate_under(source, options, rule)?;
+    checked_translation(source, options, translation)
+}
+fn checked_translation(
+    source: &str,
+    options: &Options,
+    translation: Translation,
+) -> Result<CompiledPattern, CompileError> {
     let checked = CheckedPattern::compile(&translation.pattern, options.vm).map_err(|mut e| {
         e.span.get_or_insert(Span {
             start: 0,
@@ -190,6 +201,12 @@ enum Rule {
     NoncanonicalClass,
     #[cfg(test)]
     RefuseClassStorage,
+    #[cfg(test)]
+    SkipWidthCheck,
+    #[cfg(test)]
+    OmitWidthWork,
+    #[cfg(test)]
+    OmitChoiceBudget,
 }
 struct Work {
     spent: usize,
@@ -239,7 +256,8 @@ fn size(
     if let ExpressionKind::AsciiClass(class) = &expression.kind {
         work.charge(class.item_count(), expression.span.clone())?;
     }
-    if let ExpressionKind::RawGroup(children) = &expression.kind {
+    if let ExpressionKind::RawGroup(children) | ExpressionKind::Choice(children) = &expression.kind
+    {
         for child in children {
             work.charge(1, child.span.clone())?;
             size(child, count, cap, work, _rule)?;
@@ -254,12 +272,22 @@ fn translate_under(
     _rule: Rule,
 ) -> Result<Translation, CompileError> {
     let ast = parse(source, &options.source).map_err(frontend)?;
-    let mut count = 0usize;
-    let mut work = Work {
+    let work = Work {
         spent: 0,
         bound: options.max_lowering_work.min(MAX_LOWERING_WORK),
         _rule,
     };
+    lower(ast, options, _rule, work, MATCH_PROFILE)
+}
+fn lower(
+    ast: crate::Syntax,
+    options: &Options,
+    _rule: Rule,
+    mut work: Work,
+    profile: &'static str,
+) -> Result<Translation, CompileError> {
+    let mut count = 0usize;
+    let before_size = work.spent;
     size(
         &ast.root,
         &mut count,
@@ -268,12 +296,12 @@ fn translate_under(
         _rule,
     )?;
     if count == 0 {
-        return Err(storage(0..source.len()));
+        return Err(storage(ast.root.span.clone()));
     }
     // The sizing cost includes all nodes/edges/class items. Admit its matching
     // emission cost before reserving any candidate node/link/class storage.
     // Literals move; classes never expand into a node per possible codepoint.
-    work.charge(work.spent, ast.root.span.clone())?;
+    work.charge(work.spent - before_size, ast.root.span.clone())?;
     let reserve = count;
     #[cfg(test)]
     let reserve = if _rule == Rule::RefuseNodes {
@@ -306,7 +334,7 @@ fn translate_under(
                 ..Policies::default()
             },
         },
-        profile: MATCH_PROFILE,
+        profile,
         scope: options.scope,
     })
 }
@@ -379,34 +407,51 @@ fn emit(
             NodeKind::Set { ranges }
         }
         ExpressionKind::RawGroup(children) => {
-            let reserve = children.len();
-            #[cfg(test)]
-            let reserve = if _rule == Rule::RefuseLinks {
-                usize::MAX
-            } else {
-                reserve
-            };
-            let mut links = Vec::new();
-            links
-                .try_reserve_exact(reserve)
-                .map_err(|_| storage(span.start..span.end))?;
-            for child in children {
-                links.push(emit(child, nodes, _rule)?);
-            }
-            #[cfg(test)]
-            if _rule == Rule::ReverseChildren {
-                links.reverse();
-            }
-            #[cfg(test)]
-            if _rule == Rule::BadChild {
-                links[0] = NodeId(usize::MAX);
-            }
-            NodeKind::Seq(links)
+            emit_links(children, nodes, span.start..span.end, false, _rule)?
+        }
+        ExpressionKind::Choice(children) => {
+            emit_links(children, nodes, span.start..span.end, true, _rule)?
         }
     };
     let id = NodeId(nodes.len());
     nodes.push(Node { span, kind });
     Ok(id)
+}
+
+fn emit_links(
+    children: Vec<Expression>,
+    nodes: &mut Vec<Node>,
+    span: Range<usize>,
+    choice: bool,
+    _rule: Rule,
+) -> Result<NodeKind, CompileError> {
+    let reserve = children.len();
+    #[cfg(test)]
+    let reserve = if _rule == Rule::RefuseLinks {
+        usize::MAX
+    } else {
+        reserve
+    };
+    let mut links = Vec::new();
+    links
+        .try_reserve_exact(reserve)
+        .map_err(|_| storage(span.clone()))?;
+    for child in children {
+        links.push(emit(child, nodes, _rule)?);
+    }
+    #[cfg(test)]
+    if _rule == Rule::ReverseChildren {
+        links.reverse();
+    }
+    #[cfg(test)]
+    if _rule == Rule::BadChild {
+        links[0] = NodeId(usize::MAX);
+    }
+    Ok(if choice {
+        NodeKind::Choice(links)
+    } else {
+        NodeKind::Seq(links)
+    })
 }
 
 #[cfg(test)]
