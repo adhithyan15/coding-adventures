@@ -54,3 +54,35 @@ Real UCI worker execution, separate fit and inference stage events, distinct
 size accounting, and paired warm lanes on a fixed masked validation gap
 remain open. The startup probe measures only process launch/import and the
 worker's reported peak through its ready signal.
+
+## Pinned validation-gap workload
+
+On Linux, the installed `measure uci374 --member FILE` command binds a
+second mode of the same fixed worker. The caller opens one regular file and
+reads bounded bytes. The parent waits for the complete ready record before
+sending that member through the child's input pipe, then closes the pipe.
+Both directions observe the direct-child deadline and sampled RSS ceiling.
+The worker receives no pathname, inherited environment, or caller-defined
+launch arguments. It provides one bounded canonical JSON measurement after
+ready. Reject missing, malformed, oversized or extra response data and
+failed worker exit before writing any success report.
+
+The workload uses the pinned canonical member and the previously
+validation-locked neighbor-change and real tanh4 specimens. The learned
+specimen fits once with seed 7 on the fixed real training profile, then
+restores its final checkpoint. Measure fit separately from preparation and
+restore. Observe the first prediction on each prepared slice separately
+from warm measurements. Use the fixed 36-step validation mask starting at
+step 5328 for both lanes. No test targets participate in fitting, locking,
+or measurement.
+
+Warm probes compare preprocessing, prediction on already prepared inputs,
+and end-to-end on the same masked gap. Keep one gap per work unit, forty
+paired observations, order seed 23807, batch size one, and a one-nanosecond
+calibration target. Each lane must return and verify its own ordered
+numeric output before counting a sample. Record median and rank 38 of 40,
+with each phase's inclusions and exclusions. Record logical preprocessing,
+scaler, model weights and checkpoint payload sizes independently of the
+direct-child RSS. Include startup/import time, fit time, first predictions,
+local host/build observations and scope. Report unknown provenance
+explicitly. Preserve ordinary comparison command bytes.
