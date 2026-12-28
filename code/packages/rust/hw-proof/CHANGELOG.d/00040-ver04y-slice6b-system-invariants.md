@@ -1,6 +1,6 @@
 ### Added (VER04y slice 6b: what a system built from Warrant machines needs)
 
-- `prove_system` now proves the invariant of a claim over a system with no reset pin: rows
+- `prove_system` now checks the invariant of a claim over a system with no reset pin: rows
   `<id>/inv/base` (every `Inv` conjunct holds at every state `I.init` allows) and
   `<id>/inv/step` (from a state satisfying `Inv`, one clock keeps it). The `refine` row cites
   `init`, `inv/base` and `inv/step`. Slice 6a refused such a claim, so the premise is still never

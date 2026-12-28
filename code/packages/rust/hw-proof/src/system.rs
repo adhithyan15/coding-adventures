@@ -606,7 +606,7 @@ impl NetlistSystem<'_> {
                 v
             }
             // A netlist has no `init` row and no invariant rows of this driver: its starting
-            // point is `Rst`, and `induct` proves its invariant.
+            // point is `Rst`, and `induct` checks its invariant.
             Form::Init | Form::InvBase | Form::InvStep => Vec::new(),
         }
     }

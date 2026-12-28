@@ -2775,6 +2775,12 @@ chip inherits it without a new crate.
   no setup and no hold violation, but a `Max Slew violations` warning in the ss and tt corners (see `ingot4-proofs/README.md`);
   that belongs to the wrapper slice, not to this section.
 
+A second reading that differs from the first (graph, concrete predicates, engines) in a `refine`
+build is `Failure::Disagreement`, not an `HW06` finding or `Internal`: `code()` and the message
+text are unchanged, and a caller can tell it from a control that did not fire by its kind. A
+conjunct list that names a conjunct of another obligation reads as **violated**, never as nothing
+to violate.
+
 ## 15. Amendments to other specifications
 
 Proposals; made by the PRs that implement the corresponding slices. The review amendments to *this* document are listed in section 14.1.

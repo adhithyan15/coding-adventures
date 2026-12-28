@@ -820,21 +820,19 @@ fn a_second_engine_that_lies_is_caught_and_never_trusted() {
     let lim = Limits::default();
     // Every lie ends in a refusal: never Ok and never a panic. A lie about the state or the
     // output of a clock is met first by a control's model replay, which then differs from the
-    // graph (HW06, "does not replay"), or by the driver's own cross-check (Internal); both are
-    // correct, because which of the two engines' answers is read first is not part of the
-    // contract, only that the disagreement is never accepted.
+    // graph, or by the driver's own cross-check; both are a disagreement, whichever of the two
+    // engines' answers is read first.
     for lie in [Lie::WrongNext, Lie::WrongOutput, Lie::WrongInit] {
         let e = prove_system(&claim(&r), &Toy::lying(lie), &lim).unwrap_err();
-        assert!(
-            matches!(
-                &e,
-                Failure::Finding {
-                    code: Code::Hw06,
-                    ..
-                }
-            ) || matches!(&e, Failure::Internal(_)),
-            "{e}"
-        );
+        match &e {
+            Failure::Disagreement { code, message } => {
+                // The kind is new; the code and the words are what they were.
+                assert_eq!(e.code(), *code);
+                let want = code.map_or("internal error".to_string(), |c| c.to_string());
+                assert_eq!(e.to_string(), format!("{want}: {message}"));
+            }
+            other => panic!("not a disagreement: {other}"),
+        }
     }
     // Too few states or outputs, or ones of the wrong width: an internal error, not a panic.
     for lie in [Lie::Short, Lie::Narrow, Lie::ShortOuts, Lie::NarrowOuts] {
@@ -1449,5 +1447,44 @@ fn the_warrant_labels_are_exactly_the_two_and_their_shared_forms() {
         &label_warrant(true, &["a"]),
     ] {
         assert_eq!(forbidden_word_in(l), None, "{l}");
+    }
+}
+
+/// Two audit checks of system rows that no other check stands in front of: the message says
+/// which one refused.
+#[test]
+fn an_init_row_and_an_invariant_row_are_refused_for_what_is_theirs_alone() {
+    let (m, p0, vok) = (ToyMachine { excluded: 3 }, Phase0, VOk);
+    let inv = VNot(Some(3));
+    let r = refinement(&m, 2, &p0, &vok).inv(&inv);
+    let rep = prove_system(&claim(&r), &Toy::new(Bug::None), &Limits::default()).unwrap();
+    let refused = |row: &Row, needle: &str| {
+        let e = row.render().unwrap_err().to_string();
+        assert!(e.contains(needle), "{e}");
+    };
+
+    // An init row under another exact label (one no earlier check refuses).
+    let mut bad = rep.rows[2].clone();
+    bad.label = hw_proof::labels::LABEL_SAT_DRAT.to_string();
+    refused(&bad, "the init label belongs to an init row");
+
+    // An invariant row (base and step) carrying the group of parts only a refine row has,
+    // where the iface grammar allows that group: after `mach` and `ainv`.
+    let refine = rep.rows[3].iface.as_deref().unwrap();
+    let group: Vec<&str> = refine
+        .split(',')
+        .skip_while(|p| !p.starts_with("ext="))
+        .scan(false, |done, p| {
+            let keep = !*done;
+            *done |= p.starts_with("mem=");
+            keep.then_some(p)
+        })
+        .collect();
+    assert!(group.len() >= 8, "{group:?}");
+    for row in &rep.rows[..2] {
+        let iface = row.iface.as_deref().unwrap();
+        let mut bad = row.clone();
+        bad.iface = Some(format!("{iface},{}", group.join(",")));
+        refused(&bad, "without its ext, done, obs and mem parts");
     }
 }

@@ -132,6 +132,16 @@ pub enum Failure {
     },
     /// `HW03`: the obligation is SAT and the model replays.
     Counterexample(Box<Counterexample>),
+    /// Two readings of one refinement obligation differ: the graph, the concrete predicates
+    /// and the engines do not agree on a model. It is a kind of its own so that a caller can
+    /// tell it from a control that did not fire without reading the message.
+    Disagreement {
+        /// `HW06` for a control's model, `None` for an internal error (as [`Failure::code`]
+        /// and the message text say).
+        code: Option<Code>,
+        /// What happened.
+        message: String,
+    },
     /// A bug in this crate, the encoder or the solver. Never a verdict about the chip.
     Internal(String),
 }
@@ -150,6 +160,7 @@ impl Failure {
         match self {
             Failure::Finding { code, .. } => Some(*code),
             Failure::Counterexample(_) => Some(Code::Hw03),
+            Failure::Disagreement { code, .. } => *code,
             Failure::Internal(_) => None,
         }
     }
@@ -217,6 +228,15 @@ impl fmt::Display for Failure {
                 c.groups.iter().map(|g| echo(g)).collect::<Vec<_>>().join(","),
             )
             }
+            // Worded as the finding or internal error it is.
+            Failure::Disagreement {
+                code: Some(code),
+                message,
+            } => write!(f, "{code}: {message}"),
+            Failure::Disagreement {
+                code: None,
+                message,
+            } => write!(f, "internal error: {message}"),
             Failure::Internal(m) => write!(f, "internal error: {m}"),
         }
     }

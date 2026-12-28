@@ -1101,8 +1101,8 @@ fn refine_conj_bad<D: BvDomain>(
             Some(v) => return viol(d, &v.clone(), flipped),
             None => return d.constant(1, 1),
         },
-        // Not a conjunct of a refine obligation: a malformed list reads as no violation.
-        Conj::Init => {}
+        // Not a conjunct of a refine obligation: a malformed list fails closed.
+        Conj::Init => return d.constant(1, 1),
     }
     or_all(d, &terms)
 }
@@ -1129,7 +1129,8 @@ fn state_conj_bad<D: BvDomain>(
             Some(i) => viol(d, &i.clone(), flipped),
             None => d.constant(1, 1),
         },
-        _ => d.constant(1, 0),
+        // Not a conjunct of this obligation: a malformed list fails closed.
+        _ => d.constant(1, 1),
     }
 }
 
@@ -2501,6 +2502,14 @@ struct ObOut {
     conj: (usize, usize),
 }
 
+/// Two readings of one obligation differ (see [`Failure::Disagreement`]).
+fn disagreement(code: Option<Code>, message: &str) -> Failure {
+    Failure::Disagreement {
+        code,
+        message: message.to_string(),
+    }
+}
+
 /// A SAT model of a non-vacuity set is trusted only when the solver's model satisfies its own
 /// formula, the graph agrees, and the concrete predicates agree.
 fn witness_concrete(role: Role, c: &Conc) -> bool {
@@ -2542,9 +2551,9 @@ fn nonvacuity(ctx: &Ctx<'_, '_>, rb: &Rb) -> Result<(), Failure> {
                 let edges_hold = edges.iter().all(|&e| rb.aig.eval(e, &all));
                 let conc = conc_eval(ctx.rf, ctx.plan, ctx.form, ctx.sys, &pt)?;
                 if !(formula_ok & edges_hold & witness_concrete(*role, &conc)) {
-                    return Err(Failure::Internal(
-                        "the non-vacuity model does not satisfy the constraints when replayed (the solver, the graph and the concrete predicates disagree)"
-                            .to_string(),
+                    return Err(disagreement(
+                        None,
+                        "the non-vacuity model does not satisfy the constraints when replayed (the solver, the graph and the concrete predicates disagree)",
                     ));
                 }
             }
@@ -2582,9 +2591,9 @@ fn counterexample(
     // The constraints hold and a conjunct is violated, by the graph and by the concrete
     // engines alike; any other reading of the solver's model is an internal error.
     if !(conc.holds(ctx.form) & holds & bad & conc.real.iter().any(|&b| b)) {
-        return Failure::Internal(
-            "the solver's counterexample does not replay: the constraints or the violation differ between the graph, the concrete predicates and the engines"
-                .to_string(),
+        return disagreement(
+            None,
+            "the solver's counterexample does not replay: the constraints or the violation differ between the graph, the concrete predicates and the engines",
         );
     }
     Failure::Counterexample(Box::new(Counterexample {
@@ -2661,13 +2670,13 @@ fn attempt(
     let conc = conc_eval(ctx.rf, ctx.plan, ctx.form, sys, &pt)?;
     let (holds, bad) = rb.edges_say(&pt);
     let said = match mode {
-        RMode::Real => conc.real.iter().any(|&b| b),
         RMode::Flip(j) => conc.flipped.get(j).copied().unwrap_or(false),
-        RMode::Only(j) => conc.real.get(j).copied().unwrap_or(false),
+        // (A control is never built as `Only`, which reads the same conjuncts.)
+        RMode::Real | RMode::Only(_) => conc.real.iter().any(|&b| b),
     };
     if !(conc.holds(ctx.form) & holds & said & bad) {
-        return Err(hw(
-            Code::Hw06,
+        return Err(disagreement(
+            Some(Code::Hw06),
             "the control is SAT but its model does not replay: the constraints, or the violation of the sabotaged obligation, differ between the graph, the concrete predicates and the engines",
         ));
     }
@@ -2688,8 +2697,8 @@ fn attempt(
         !real.holds(ctx.form) || violated
     };
     if original_fails {
-        return Err(hw(
-            Code::Hw06,
+        return Err(disagreement(
+            Some(Code::Hw06),
             "the unmutated obligation also fails at the control's model: the mutation did not cause it",
         ));
     }
@@ -3487,6 +3496,35 @@ mod tests {
         b.dff_into(n, clk, q);
         b.output_sig("o", q);
         hnl_flat::from_netlist(&b.finish().unwrap()).unwrap()
+    }
+
+    /// No list the builder makes pairs a conjunct with the wrong obligation; if one ever did,
+    /// it must read as violated, never as nothing to violate.
+    #[test]
+    fn a_conjunct_of_the_wrong_obligation_is_a_violation() {
+        let mut d = crate::domain::Concrete::new();
+        let empty = Frame {
+            k: 0,
+            bnd: vec![Vec::new()],
+            inv: vec![Vec::new()],
+            done: Vec::new(),
+            abs: Vec::new(),
+            step: Vec::new(),
+            obs: Vec::new(),
+            out: Vec::new(),
+            init: None,
+            spec_inv: None,
+        };
+        let g = guards(&mut d, &[]);
+        let violated = d.constant(1, 1);
+        for flipped in [false, true] {
+            let v = refine_conj_bad(&mut d, &empty, &g, Conj::Init, flipped);
+            assert_eq!(v, violated);
+            for c in [Conj::Done, Conj::Mid, Conj::Field(0), Conj::Port(0)] {
+                let v = state_conj_bad(&mut d, &empty, 0, c, flipped);
+                assert_eq!(v, violated);
+            }
+        }
     }
 
     // ---- the four structural checks of `Rb::build` (VER18 5.6, INFO hardening) ----------
