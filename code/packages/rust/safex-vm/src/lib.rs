@@ -38,6 +38,7 @@ mod class;
 pub mod conformance;
 mod cost;
 mod error;
+mod execution;
 pub mod generate;
 pub mod ir;
 mod limits;
@@ -62,6 +63,10 @@ pub use ambiguity::{Ambiguity, AmbiguityAnalysis, AmbiguousStep, Captures};
 pub use checked::{AllowedOperations, CheckedPattern, Match, TemplatePart};
 pub use cost::{modelled_iteration_step_bound, modelled_step_bound};
 pub use error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation};
+pub use execution::{
+    BackendSelector, BackendSupport, DefaultBackendSelector, ExecutionBackend, ExecutionError,
+    ExecutionFailure, ExecutionInfo, ExecutionMode, ExecutionReason,
+};
 pub use ir::{Extent, Ir, NodeId, NodeKind, Pattern};
 pub use limits::Limits;
 pub use skip_scan::{LeadSet, SafeScan, Scanned, StartScan};
