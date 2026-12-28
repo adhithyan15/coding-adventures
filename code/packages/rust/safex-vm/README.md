@@ -164,6 +164,11 @@ scalar-test count is separate from VM logical usage and hardware instructions;
 it does not count reference interpreter work. `visited` explicitly runs the
 reference instruction diagnostic regardless of selected matching backend.
 
+Queries returning only a result or logical usage omit private execution-report
+bookkeeping. Their workspace, work, decode, live-thread and result admission
+checks remain identical. Reported queries retain actual executor entry and
+scalar-test counts; iteration and trace routes retain their report collection.
+
 K1 retains input/result limits, the reference workspace model, live-thread
 admission and ordered decode/work failures. Actual thread allocations are
 avoided; this does not promise identical allocator/OOM outcomes. Execution
