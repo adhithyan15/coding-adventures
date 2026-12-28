@@ -613,13 +613,22 @@ construction `Told` and scan construction). If no Choice has an immediate
 singleton-Seq arm, keep direct recognition and its original price exactly.
 Otherwise, with `N` original nodes, reserve `A = 4*N` units before two
 allocation-free administrative passes over the arena and its tree edges.
-The first pass computes `r(choice)` as the sum of original `depth(arm)` for
-its immediate singleton-Seq arms and zero elsewhere. Let `R` sum those local
-bounds. Propagate `E` through the original tree: Seq/Choice sum their children's
+After original admission, the first pass reuses the exhausted original depth
+buffer for `probe_depth`: a singleton Seq has checked `1 + probe_depth(child)`;
+every other node, including Literal and opaque terminals, has value 1. Children
+precede parents in the validated arena, so this counts exactly the production
+view helper's node visits through Seq wrappers to a Literal or opaque terminal.
+The original full depth checks have already completed and are never replaced
+by these probe bounds. In the same pass, compute `r(choice)` as the sum of
+`probe_depth(arm)` for its immediate singleton-Seq arms and zero elsewhere. Let
+`R` sum those local bounds. Compute each Seq's child `E` and probe depth in one
+child-edge visit, and each Choice's child `E` and local `r` in one arm fold:
+there is no additional edge walk hidden in `A`. Propagate `E` through the
+original tree: Seq/Choice sum their children's
 values plus local `r`; Capture/Context forward their child's value; Repeat
 multiplies by its maximum copy count, or `min+1` when unbounded; other leaves
 are zero. The completed original work buffer is reused for this propagation;
-no extra vector is allocated and the original depth buffer remains available.
+no extra vector, persistent cache or administrative pass is introduced.
 
 Require `B + A + 2*R + E <= max_compile_steps` before any new wrapper follow.
 The second pass walks the allocation-free view, counts words and bytes and
@@ -639,7 +648,14 @@ For the seven-node grouped `a|b` shape with two singleton arm wrappers and two
 outer singleton wrappers, `B=9`, `A=28`, `R=4`, `E=4`, `delta=8`: the price is
 57, with 56 refused. The direct three-node choice keeps its old price 13;
 explicit Off compilation retains the grouped legacy price. These are logical
-model units, not CPU instruction counts or elapsed-time bounds.
+model units, not CPU instruction counts or elapsed-time bounds. Probe chains
+stop at opaque nodes: deep content below a Repeat, Choice, Capture, Context or
+multi-child Seq does not increase that terminal's probe depth. In the existing
+million-level Seq/Choice/Repeat(1,1) stack fixture, `N=1,000,001`,
+`B=1,000,002`, `R=E=666,666` and `delta=0`, giving price `7,000,004`, which fits
+its original ten-million compile allowance. The previous full-subtree-depth
+bound needlessly refused that cheap-to-probe tree; its failed qualification
+and diagnostic maximal-budget fixture are retained as superseded evidence.
 
 Additional retained compiler storage is one private view-mode value in
 `Validated`; borrowed views and price counters are constant-size values.
