@@ -10,7 +10,7 @@ use coding_adventures_test_bootstrap::pbt::{check_property, PbtOptions};
 use coding_adventures_test_bootstrap::prng::SplitMix64;
 use coding_adventures_test_bootstrap::verdict::Verdict;
 use counter::Counter;
-use mosaic_app_core::{AppCore, Caps, Limits, SeamError, Slots};
+use mosaic_app_core::{dispatch_bytes, encode_slots, AppCore, Caps, Limits, SeamError, Slots};
 use mosaic_app_core_adapter::CoreAdapter;
 use mosaic_app_runtime::{
     Event, MosaicApp, MosaicRuntime, Platform, RuntimeError, Snapshot, StartContext,
@@ -141,6 +141,137 @@ fn payload_caps_are_typed_refusals() {
         Err(RuntimeError::Application(SeamError::BadName))
     );
     assert_eq!(runtime.app().core().count, 3);
+}
+
+/// Answers every event with `count` copies of `number`, and counts its steps.
+#[derive(Clone)]
+struct Numbers {
+    number: f64,
+    count: usize,
+    steps: usize,
+}
+
+impl AppCore for Numbers {
+    fn start(&mut self) -> Result<Slots, SeamError> {
+        self.steps += 1;
+        let mut slots = Slots::new();
+        slots.set("n", vec![self.number; self.count])?;
+        Ok(slots)
+    }
+
+    fn dispatch(&mut self, _: &mosaic_app_core::Event) -> Result<Slots, SeamError> {
+        self.start()
+    }
+}
+
+#[test]
+fn slots_over_the_byte_cap_are_refused_as_on_the_byte_path() {
+    // Within the depth, value and text caps, and far over the byte cap.
+    let mut core = Numbers {
+        number: f64::MAX,
+        count: 16_000,
+        steps: 0,
+    };
+    let event = br#"{"name":"go","payload":null}"#;
+    assert_eq!(
+        dispatch_bytes(&mut core, event, &Caps::default()),
+        Err(SeamError::TooLarge)
+    );
+    let mut adapter = CoreAdapter::new(core);
+    assert_eq!(
+        adapter.dispatch(Event::new(1, "go", Value::Null)),
+        Err(SeamError::TooLarge)
+    );
+    assert_eq!(
+        adapter.start(StartContext::new("en", Platform::Web)),
+        Err(SeamError::TooLarge)
+    );
+    assert_eq!(adapter.core().steps, 0, "a refused step is rolled back");
+}
+
+#[test]
+fn the_props_as_serde_writes_them_are_capped_too() {
+    // Serde spells this float in exponent form, longer than the digits.
+    let number = 1.234_567_890_123_456_8e16;
+    let core = Numbers {
+        number,
+        count: 8,
+        steps: 0,
+    };
+    let encoded = encode_slots(&core.clone().start().unwrap(), &Limits::SLOTS)
+        .unwrap()
+        .len();
+    let sent = serde_json::to_vec(&json!({"n": vec![number; 8]}))
+        .unwrap()
+        .len();
+    assert!(sent > encoded, "{sent} {encoded}");
+    let capped = |max_bytes| {
+        let caps = Caps {
+            slots: Limits {
+                max_bytes,
+                ..Limits::SLOTS
+            },
+            ..Caps::default()
+        };
+        CoreAdapter::with_caps(core.clone(), caps).dispatch(Event::new(1, "go", Value::Null))
+    };
+    assert_eq!(capped(sent - 1), Err(SeamError::TooLarge));
+    assert!(capped(sent).is_ok());
+}
+
+#[test]
+fn events_over_the_byte_cap_are_refused_at_the_exact_size() {
+    // Control characters: within the text cap, six bytes each on the wire.
+    let payload = json!({"value": "\u{0}".repeat(4_000)});
+    let mut adapter = CoreAdapter::new(Echo);
+    assert_eq!(
+        adapter.dispatch(Event::new(1, "onEcho", payload)),
+        Err(SeamError::TooLarge)
+    );
+
+    let payload = json!("abc");
+    let size = serde_json::to_vec(&json!({"name": "onEcho", "payload": payload}))
+        .unwrap()
+        .len();
+    let capped = |max_bytes| {
+        let caps = Caps {
+            event: Limits {
+                max_bytes,
+                ..Limits::EVENT
+            },
+            ..Caps::default()
+        };
+        CoreAdapter::with_caps(Echo, caps).dispatch(Event::new(1, "onEcho", payload.clone()))
+    };
+    assert!(capped(size).is_ok());
+    assert_eq!(capped(size - 1), Err(SeamError::TooLarge));
+    assert_eq!(capped(0), Err(SeamError::TooLarge));
+}
+
+/// The two documented differences between the paths: what the bridge's parser
+/// has already done to a request cannot be judged behind it.
+#[test]
+fn the_adapter_sees_what_the_bridge_parsed_not_what_was_sent() {
+    let mut bridge: Bridge<CoreAdapter<Echo>> = Bridge::default();
+    let mut call = |request: String| bridge.request(request.as_bytes(), || CoreAdapter::new(Echo));
+    call(
+        r#"{"op":"create","context":{"protocolVersion":1,"locale":"en","colorScheme":"system",
+           "textScale":1.0,"platform":"web","restoredSnapshot":null}}"#
+            .to_owned(),
+    );
+    let digits = "1".repeat(30);
+    let padding = " ".repeat(1024 * 1024);
+    let answer = call(format!(
+        r#"{{"op":"dispatch","handle":1,"event":{{"protocolVersion":1,"sequence":1,
+           "name":"onEcho",{padding}"payload":{digits}}}}}"#
+    ));
+    // A float, and only approximately the digits sent.
+    assert!(answer["value"]["props"]["echo"].is_f64(), "{answer}");
+    let bytes = format!(r#"{{"name":"onEcho","payload":{digits}}}"#);
+    assert_eq!(
+        dispatch_bytes(&mut Echo, bytes.as_bytes(), &Caps::default()),
+        Err(SeamError::Malformed)
+    );
 }
 
 #[test]

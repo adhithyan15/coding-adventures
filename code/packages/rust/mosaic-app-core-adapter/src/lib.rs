@@ -33,6 +33,33 @@
 //! assert!(runtime.start(StartContext::new("en", Platform::Web)).is_ok());
 //! ```
 //!
+//! # Which caps hold here
+//!
+//! Depth, values and text hold as on the byte path. The byte caps are judged
+//! on what the adapter can measure:
+//!
+//! - **Slots.** Both the encoding `dispatch_bytes` would produce and the
+//!   compact `serde_json` encoding of the props must be within
+//!   `caps.slots.max_bytes`. The runtime's envelope around the props (revision
+//!   and so on) is not counted.
+//! - **Events.** The compact `serde_json` encoding of
+//!   `{"name": ..., "payload": ...}` must be within `caps.event.max_bytes`.
+//!   The request as the host sent it cannot be measured: the bridge parsed it
+//!   before the runtime called, so whitespace, escape spellings, number
+//!   spellings and dropped duplicate members are gone. A bridge's own limit is
+//!   what bounds the raw request.
+//!
+//! # Numbers
+//!
+//! `dispatch_bytes` refuses an integer too large for 64 bits as `Malformed`.
+//! A bridge's Serde parser reads the same digits as a float, so here it
+//! arrives as a float.
+//!
+//! # Panics
+//!
+//! A panicking core is left unchanged, but the panic is not caught here. The C
+//! bridge catches it; on `wasm32` it is an abort.
+//!
 //! # What an app gives up
 //!
 //! No snapshot (a restart starts afresh), no effects, no announcements, and
@@ -44,6 +71,7 @@
 use mosaic_app_core::{AppCore, Caps, JsonNumber, JsonValue, Limits, SeamError, Slots};
 use mosaic_app_runtime::{AppUpdate, Event, MosaicApp, Snapshot, StartContext};
 use serde_json::{Map, Number, Value};
+use std::io::{self, Write};
 
 /// A [`MosaicApp`] made from an [`AppCore`].
 #[derive(Debug, Clone)]
@@ -67,6 +95,25 @@ impl<C: AppCore> CoreAdapter<C> {
     pub fn core(&self) -> &C {
         &self.core
     }
+
+    /// Run one step on a copy of the core, and keep the copy only if the
+    /// slots fit on the wire too. The core crate's `start` and `dispatch`
+    /// hand back values, so the byte cap is this crate's to judge.
+    fn commit(
+        &mut self,
+        step: impl FnOnce(&mut C, &Caps) -> Result<Slots, SeamError>,
+    ) -> Result<AppUpdate, SeamError> {
+        let mut draft = self.core.clone();
+        let slots = step(&mut draft, &self.caps)?;
+        // The refusal `dispatch_bytes` would give.
+        mosaic_app_core::encode_slots(&slots, &self.caps.slots)?;
+        let update = to_runtime(slots);
+        // What is actually sent is Serde's spelling, which for some floats is
+        // a little longer.
+        check_size(&update.props, self.caps.slots.max_bytes)?;
+        self.core = draft;
+        Ok(update)
+    }
 }
 
 impl<C: AppCore> MosaicApp for CoreAdapter<C> {
@@ -76,13 +123,18 @@ impl<C: AppCore> MosaicApp for CoreAdapter<C> {
     /// adapter never makes one, and refusing a stale one would leave the app
     /// unable to start at all.
     fn start(&mut self, _context: StartContext) -> Result<AppUpdate, SeamError> {
-        mosaic_app_core::start(&mut self.core, &self.caps).map(to_runtime)
+        self.commit(mosaic_app_core::start)
     }
 
     fn dispatch(&mut self, event: Event) -> Result<AppUpdate, SeamError> {
         let payload = from_runtime(&event.payload, &self.caps.event)?;
-        let event = mosaic_app_core::Event::new(&event.name, payload)?;
-        mosaic_app_core::dispatch(&mut self.core, &event, &self.caps).map(to_runtime)
+        let checked = mosaic_app_core::Event::new(&event.name, payload)?;
+        // After the copy above, so the depth is already bounded. A good name
+        // needs no escaping, so the envelope is a fixed frame around it.
+        let frame = r#"{"name":"","payload":}"#.len() + event.name.len();
+        let room = self.caps.event.max_bytes.checked_sub(frame);
+        check_size(&event.payload, room.ok_or(SeamError::TooLarge)?)?;
+        self.commit(|draft, caps| mosaic_app_core::dispatch(draft, &checked, caps))
     }
 
     fn snapshot(&self) -> Result<Option<Snapshot>, SeamError> {
@@ -94,12 +146,33 @@ impl<C: AppCore> MosaicApp for CoreAdapter<C> {
     }
 }
 
+/// Refuse a value whose compact Serde encoding is over `max_bytes`, counting
+/// the bytes as they are written and keeping none.
+fn check_size(value: &Value, max_bytes: usize) -> Result<(), SeamError> {
+    struct Room(usize);
+    impl Write for Room {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0 = self
+                .0
+                .checked_sub(bytes.len())
+                .ok_or(io::ErrorKind::WriteZero)?;
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    // Writing a `Value` can only fail if the writer does.
+    serde_json::to_writer(Room(max_bytes), value).map_err(|_| SeamError::TooLarge)
+}
+
 /// Copy a payload out of the runtime, giving up as soon as it passes a cap, so
 /// that a huge payload is not held twice (CWE-770). The core's own check of
 /// the whole event still follows and is the authority.
 ///
-/// Duplicate member names cannot be seen here: the host bridge's parser has
-/// already kept one of them.
+/// This judges depth, values and text only; the byte cap is judged afterwards
+/// by `check_size`. Duplicate member names cannot be seen here: the host
+/// bridge's parser has already kept one of them.
 fn from_runtime(value: &Value, limits: &Limits) -> Result<JsonValue, SeamError> {
     struct Budget {
         depth: usize,
@@ -191,6 +264,7 @@ fn to_runtime(slots: Slots) -> AppUpdate {
             JsonValue::Number(JsonNumber::UInteger(number)) => Value::from(*number),
             // Finite: the slots passed `check`, which refuses the rest.
             JsonValue::Number(JsonNumber::Float(number)) => {
+                debug_assert!(number.is_finite(), "slots passed the check");
                 Number::from_f64(*number).map_or(Value::Null, Value::Number)
             }
             JsonValue::Array(items) => Value::Array(items.iter().map(value).collect()),
