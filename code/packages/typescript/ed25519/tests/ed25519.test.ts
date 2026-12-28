@@ -261,3 +261,26 @@ describe("Ed25519 round-trip", () => {
     expect(bytesToHex(sig1)).toBe(bytesToHex(sig2));
   });
 });
+
+// ─── The stored public-key half is not trusted ──────────────────────────────
+//
+// If secretKey[32..64] fed the challenge hash, swapping it would keep the nonce
+// (and so R) but change S, and the two signatures together would reveal the
+// private scalar.
+
+describe("Ed25519 secret key handling", () => {
+  it("ignores a substituted public-key half when signing", () => {
+    const { publicKey, secretKey } = generateKeypair(new Uint8Array(32).fill(1));
+    const other = generateKeypair(new Uint8Array(32).fill(2));
+    const substituted = secretKey.slice();
+    substituted.set(other.publicKey, 32);
+
+    const message = new Uint8Array([1, 2, 3]);
+    const genuine = sign(message, secretKey);
+    const tampered = sign(message, substituted);
+
+    expect(bytesToHex(tampered)).toBe(bytesToHex(genuine));
+    expect(verify(message, tampered, publicKey)).toBe(true);
+    expect(verify(message, tampered, other.publicKey)).toBe(false);
+  });
+});
