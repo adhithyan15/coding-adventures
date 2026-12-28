@@ -1,0 +1,60 @@
+-- IC19 -- the differential oracle: rust/image-oracle.
+--
+-- CWE classes and their exploit tests: image-oracle.hardening.json.
+-- Operation: `from_raster`, the point where raw samples written by a
+-- reference decoder become a picture.
+-- No evidence bindings: this document is parsed and type-checked, and
+-- rust/image-oracle/tests/warrant_claims.rs states each row below by hand.
+-- No Warrant harness has run it against the code.
+-- Recorded, not faked: `channels` is a `usize` in Rust; the returned picture
+-- is here its RGBA bytes.
+warrant image_oracle v1
+  error PnmError = SIZE | LENGTH
+
+  model pixels(w: U32, h: U32) -> Int = to_nat(w) * to_nat(h)
+  model admitted(w: U32, h: U32, max: U64) -> Bool = pixels(w, h) > 0 and pixels(w, h) <= to_nat(max)
+  model known(channels: U32) -> Bool = channels == 1u32 or channels == 3u32 or channels == 4u32
+
+  op from_raster(width: U32, height: U32, channels: U32, raster: Bytes, max_pixels: U64) -> Result<Bytes, PnmError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels from_raster:
+    width public
+    height public
+    channels public
+    raster public
+    max_pixels public
+
+  input from_raster.width:
+    hostile
+    rejects not admitted(width, height, max_pixels) with PnmError.SIZE
+    ensures no_panic, terminates
+
+  input from_raster.height:
+    hostile
+    ensures no_panic, terminates
+
+  input from_raster.channels:
+    hostile
+    rejects admitted(width, height, max_pixels) and not known(channels) with PnmError.LENGTH
+    ensures no_panic, terminates
+
+  input from_raster.raster:
+    hostile
+    rejects admitted(width, height, max_pixels) and len(raster) != pixels(width, height) * to_nat(channels) with PnmError.LENGTH
+    ensures no_panic, terminates
+
+  example one_grey_pixel:
+    from_raster(1u32, 1u32, 1u32, b"07", 1u64) == Ok(b"070707ff")
+  example one_colour_pixel:
+    from_raster(1u32, 1u32, 3u32, b"010203", 1u64) == Ok(b"010203ff")
+  example one_pixel_with_alpha:
+    from_raster(1u32, 1u32, 4u32, b"01020300", 1u64) == Ok(b"01020300")
+  example over_the_limit:
+    from_raster(2u32, 1u32, 1u32, b"0000", 1u64) == Err(PnmError.SIZE)
+  example a_short_raster:
+    from_raster(1u32, 1u32, 3u32, b"0102", 1u64) == Err(PnmError.LENGTH)
