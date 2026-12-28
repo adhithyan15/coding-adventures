@@ -2,7 +2,7 @@
 
 The sibling test reads a deploy workflow's *shape*.  This one runs its
 *behaviour*: every fault in the catalogue, then invariants I1-I10 (spec
-CI-S18), plus SAT proofs.
+CI-S25), plus SAT proofs.
 
 Three groups of workflows, and every workflow that runs
 ``deploy_gh_pages.py`` is in exactly one (a test checks that):

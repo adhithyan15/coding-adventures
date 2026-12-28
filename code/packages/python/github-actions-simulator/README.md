@@ -4,7 +4,7 @@ A fake GitHub Actions runner for deploy workflows. It reads a workflow's text,
 runs its job graph on a virtual clock with faults injected through fakes, and
 checks what was published. Nothing real is executed. The model, its limits and
 the invariants I1-I10 are specified in
-[CI-S18](../../../specs/CI-S18-github-runner-simulator.md).
+[CI-S25](../../../specs/CI-S25-github-runner-simulator.md).
 
 ## Where it fits
 

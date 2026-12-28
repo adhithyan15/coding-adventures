@@ -2,7 +2,7 @@
 
 ### Added
 
-- A deterministic fake GitHub Actions runner (spec CI-S18): strict workflow
+- A deterministic fake GitHub Actions runner (spec CI-S25): strict workflow
   loader, bounded `if:` parser, discrete-event engine covering needs, status
   functions, continue-on-error, timeouts, permissions, concurrency groups,
   artifacts and re-runs.

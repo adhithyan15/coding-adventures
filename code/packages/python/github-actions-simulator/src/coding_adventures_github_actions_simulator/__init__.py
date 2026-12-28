@@ -1,4 +1,4 @@
-"""A deterministic, in-process fake of a GitHub Actions runner (spec CI-S18)."""
+"""A deterministic, in-process fake of a GitHub Actions runner (spec CI-S25)."""
 
 from .errors import Unresolved, WorkflowError
 from .expressions import evaluate, parse
