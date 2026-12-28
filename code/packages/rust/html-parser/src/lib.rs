@@ -25870,8 +25870,13 @@ fn browser_structured_properties(
             continue;
         };
         // Every item that names this element repeats its properties: its
-        // own names and value as much as those below it.
-        if !body.budget.copy(body.referenced_cost(referenced_element)) {
+        // own names and value as much as those below it, and each of its URLs
+        // is resolved again, which copies the base URL again.
+        let base_len = base_href.map_or(0, str::len);
+        if !body
+            .budget
+            .copy(body.referenced_cost(referenced_element, base_len))
+        {
             break;
         }
         collect_browser_structured_properties_from_element(
@@ -26380,13 +26385,22 @@ impl<'d> BodyIndex<'d> {
 
     /// What one more copy of `element` and everything under it would hold.
     /// The element is counted too: one with no children still has attributes
-    /// that each reference repeats.
-    fn referenced_cost(&self, element: &'d Element) -> usize {
+    /// that each reference repeats. A URL value is also resolved once per
+    /// reference, so each is charged `base_len` for the base it may take in.
+    /// One projection has one base, so the first answer can be remembered.
+    fn referenced_cost(&self, element: &'d Element, base_len: usize) -> usize {
         *self
             .referenced_costs
             .borrow_mut()
             .entry(element as *const Element)
-            .or_insert_with(|| CopyBudget::element_subtree_cost(element))
+            .or_insert_with(|| {
+                let links = std::iter::once(element)
+                    .chain(projection::elements(&element.children))
+                    .filter(|element| browser_item_value_url(element).is_some())
+                    .count();
+                CopyBudget::element_subtree_cost(element)
+                    .saturating_add(links.saturating_mul(base_len))
+            })
     }
 
     /// The form that `element`'s `form=` names, or the one around it.

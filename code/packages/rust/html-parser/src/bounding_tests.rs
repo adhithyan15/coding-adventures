@@ -929,3 +929,22 @@ fn a_childless_element_named_by_many_items_is_charged_for_its_own_attributes() {
     assert!(held <= 4 << 20, "{held} bytes of values");
     assert!(held >= long.len(), "the first references still have theirs");
 }
+
+#[test]
+fn each_item_that_names_a_link_is_charged_for_the_base_it_resolves_against() {
+    // Short enough to fit once, long enough that 2000 copies do not.
+    let source = format!("<head><base href=\"{}\"></head>", long_base())
+        + "<body><a id=a itemprop=p href=x>y</a>"
+        + &"<div itemscope itemref=a></div>".repeat(2000);
+    let facts = extract_browser_document(&page(&source));
+    assert!(refused(&facts.diagnostics));
+    let held: usize = facts
+        .structured_items
+        .iter()
+        .flat_map(|item| &item.properties)
+        .filter_map(|property| property.resolved_value_url.as_deref())
+        .map(str::len)
+        .sum();
+    assert!(held > 0, "the first references are still resolved");
+    assert!(held <= 4 << 20, "{held} bytes of resolved URLs");
+}
