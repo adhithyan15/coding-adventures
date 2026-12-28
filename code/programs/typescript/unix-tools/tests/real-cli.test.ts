@@ -80,6 +80,10 @@ describe("childEnvironment", () => {
   });
 });
 
+// This catches accidental imports only: `from` or `import()` of
+// `child_process` in a `.ts` file under `tests/`. It misses
+// `createRequire(...)("child_process")`, `process.getBuiltinModule`,
+// `vi.importActual`, a bare side-effect import, and files that are not `.ts`.
 describe("no test starts a process by another route", () => {
   it("only real-cli.ts imports child_process", () => {
     const here = fileURLToPath(new URL(".", import.meta.url));
