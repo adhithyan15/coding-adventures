@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import json
 import sys
 import tempfile
 import unittest
@@ -48,11 +47,22 @@ class DeclaredEdgeTests(unittest.TestCase):
         receipt.check_metadata_edges(edges, self.metadata, self.root)
 
     def test_dev_to_normal_role_drift_is_specific_even_with_same_lock_name(self) -> None:
+        dev_document = {
+            "dev-dependencies": {
+                "manchester-baby-simulator": {"path": "../manchester-baby-simulator"}
+            }
+        }
         document = {
             "dependencies": {
                 "manchester-baby-simulator": {"path": "../manchester-baby-simulator"}
             }
         }
+        lock_projection = lambda doc: sorted(
+            key
+            for section in ("dependencies", "build-dependencies", "dev-dependencies")
+            for key in doc.get(section, {})
+        )
+        self.assertEqual(lock_projection(dev_document), lock_projection(document))
         edges = receipt.collect_declared_edges(document, self.manifest_path)
         self.assertEqual(edges[0]["package_name"], "manchester-baby-simulator")
         with self.assertRaisesRegex(receipt.ReceiptError, "role.*normal.*dev"):
@@ -102,11 +112,17 @@ class DeclaredEdgeTests(unittest.TestCase):
         }
         metadata = copy.deepcopy(self.metadata)
         metadata[0]["req"] = "^0.1.0"
+        metadata[0]["kind"] = None
         edges = receipt.collect_declared_edges(document, self.manifest_path)
         self.assertIs(edges[0]["version_requirement_explicit"], True)
         self.assertEqual(edges[0]["version_requirement"], "0.1.0")
         receipt.check_metadata_edges(edges, metadata, self.root)
-        self.assertEqual(receipt.shipping_edges_from_manifest(document), ["dependencies: manchester-baby-simulator"])
+        self.assertEqual(
+            receipt.shipping_edges_from_manifest(
+                '[dependencies]\nmanchester-baby-simulator = { path = "../manchester-baby-simulator", version = "0.1.0" }\n'
+            ),
+            ["dependencies: manchester-baby-simulator"],
+        )
 
 
 class ReceiptValidationTests(unittest.TestCase):

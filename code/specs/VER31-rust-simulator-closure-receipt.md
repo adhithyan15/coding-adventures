@@ -36,7 +36,7 @@ the scoped lock projection. Target-specific dependency tables are included
 without evaluating the host. Both `build-dependencies` and
 `build_dependencies` are recognized.
 
-Edges sort by package, role, target, key, and resolved identity. The JSON uses
+Edges sort by role, target, manifest key, and package name. The JSON uses
 sorted keys and a final newline and contains no absolute paths, timestamps, or
 machine-specific values. `--check` compares the current source-derived
 receipt and reports the first differing field or edge. An unsupported or
@@ -80,5 +80,5 @@ python3 -B code/scripts/rust_dependency_closure_receipt.py --check
 The mutation suite is:
 
 ```sh
-python3 -B -m unittest code/scripts/tests/test_rust_dependency_closure_receipt.py
+python3 -B code/scripts/tests/test_rust_dependency_closure_receipt.py
 ```
