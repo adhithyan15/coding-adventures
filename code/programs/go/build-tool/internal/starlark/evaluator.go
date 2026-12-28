@@ -38,6 +38,7 @@ package starlark
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -134,6 +135,53 @@ func panicText(value any) string {
 	return "unprintable panic value"
 }
 
+// readRepositoryFile reads one load()ed file. The label comes from a file a
+// pull request author controls, so it is confined in three ways:
+//
+//   - The file is opened through os.Root, which refuses a path that leaves the
+//     repository, lexically or through a symlink. (filepath.IsLocal alone only
+//     looks at the text: a committed "up -> .." walks straight out.)
+//   - It must be a regular file. A device never ends and a FIFO never starts.
+//   - At most maxBytes are read, however large the file claims to be.
+func readRepositoryFile(repoRoot, label string, maxBytes int) ([]byte, error) {
+	name := filepath.FromSlash(label)
+	if !filepath.IsLocal(name) {
+		return nil, errors.New("label must stay inside the repository")
+	}
+	root, err := os.OpenRoot(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+
+	// Looked at before opening, because opening some things has effects, and
+	// again on the open file, which may have been swapped in between.
+	notRegular := errors.New("not a regular file")
+	if info, err := root.Stat(name); err != nil {
+		return nil, err
+	} else if !info.Mode().IsRegular() {
+		return nil, notRegular
+	}
+	file, err := root.OpenFile(name, os.O_RDONLY|openNonBlocking, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	if info, err := file.Stat(); err != nil {
+		return nil, err
+	} else if !info.Mode().IsRegular() {
+		return nil, notRegular
+	}
+	data, err := io.ReadAll(io.LimitReader(file, int64(maxBytes)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxBytes {
+		return nil, errors.New("file is larger than " + strconv.Itoa(maxBytes) + " bytes")
+	}
+	return data, nil
+}
+
 // BuildContext is the _ctx dict BUILD files and rules read (spec 15). The
 // caller supplies what it knows about the host, so this package reads nothing
 // ambient to build it.
@@ -177,18 +225,10 @@ func EvaluateBuildFile(buildFilePath, pkgDir, repoRoot string, buildContext map[
 	// Create a file resolver that resolves load() paths relative to repoRoot.
 	// load("code/packages/starlark/library-rules/python_library.star", "py_library")
 	// resolves to <repoRoot>/code/packages/starlark/library-rules/python_library.star
+	maxBytes := starlarkvm.DefaultLimits().MaxSourceBytes
 	fileResolver := func(label string) (string, error) {
-		// The label is a real filesystem path relative to the repo root,
-		// and may not leave it.
-		if !filepath.IsLocal(filepath.FromSlash(label)) {
-			return "", errors.New("load(" + strconv.Quote(label) + "): label must stay inside the repository")
-		}
-		fullPath := filepath.Join(repoRoot, label)
-		data, err := os.ReadFile(fullPath)
-		if err != nil {
-			return "", fmt.Errorf("load(%q): %w", label, err)
-		}
-		return string(data), nil
+		data, err := readRepositoryFile(repoRoot, label, maxBytes)
+		return string(data), err
 	}
 
 	// Create the interpreter with the file resolver.
