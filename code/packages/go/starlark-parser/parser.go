@@ -6,18 +6,18 @@
 //
 // The parsing pipeline has two stages:
 //
-//   1. Lexing (starlark-lexer): Source code is tokenized into a stream of tokens.
-//      The lexer handles indentation tracking, keyword recognition, comment
-//      skipping, and reserved keyword rejection.
+//  1. Lexing (starlark-lexer): Source code is tokenized into a stream of tokens.
+//     The lexer handles indentation tracking, keyword recognition, comment
+//     skipping, and reserved keyword rejection.
 //
-//   2. Parsing (this package): The token stream is parsed according to the
-//      starlark.grammar rules using recursive descent with backtracking and
-//      packrat memoization. The grammar defines Starlark's full syntax including:
-//        - Statements: assignment, return, break, continue, pass, load
-//        - Compound statements: if/elif/else, for, def
-//        - Expressions: full precedence chain from lambda down to primary
-//        - Comprehensions: list, dict, and generator comprehensions
-//        - Function calls with positional, keyword, *args, **kwargs arguments
+//  2. Parsing (this package): The token stream is parsed according to the
+//     starlark.grammar rules using recursive descent with backtracking and
+//     packrat memoization. The grammar defines Starlark's full syntax including:
+//     - Statements: assignment, return, break, continue, pass, load
+//     - Compound statements: if/elif/else, for, def
+//     - Expressions: full precedence chain from lambda down to primary
+//     - Comprehensions: list, dict, and generator comprehensions
+//     - Function calls with positional, keyword, *args, **kwargs arguments
 //
 // The grammar file (starlark.grammar) uses EBNF notation:
 //   - UPPERCASE names reference tokens from the lexer (NAME, NUMBER, STRING, etc.)
@@ -29,12 +29,12 @@
 //
 // Usage:
 //
-//   // One-shot parsing: source code in, AST out
-//   ast, err := starlarkparser.ParseStarlark(`x = 1 + 2`)
+//	// One-shot parsing: source code in, AST out
+//	ast, err := starlarkparser.ParseStarlark(`x = 1 + 2`)
 //
-//   // Or create a reusable parser for more control
-//   p, err := starlarkparser.CreateStarlarkParser(`def f():\n    return 1\n`)
-//   ast, err := p.Parse()
+//	// Or create a reusable parser for more control
+//	p, err := starlarkparser.CreateStarlarkParser(`def f():\n    return 1\n`)
+//	ast, err := p.Parse()
 package starlarkparser
 
 import (
@@ -67,8 +67,8 @@ func tokenize(source string) (tokens []lexer.Token, err error) {
 // ready to produce an AST.
 //
 // The two-step process:
-//   1. TokenizeStarlark(source) -- produces a token stream with INDENT/DEDENT
-//   2. Create a GrammarParser from the tokens and the embedded grammar
+//  1. TokenizeStarlark(source) -- produces a token stream with INDENT/DEDENT
+//  2. Create a GrammarParser from the tokens and the embedded grammar
 //
 // The parser grammar is embedded at compile time as native Go in grammar_data.go
 // (ParserGrammarData); nothing is read from disk at run time, so the parser
@@ -106,20 +106,20 @@ func CreateStarlarkParser(source string) (*parser.GrammarParser, error) {
 //
 // Example AST for `x = 1 + 2`:
 //
-//   file
-//     statement
-//       simple_stmt
-//         assign_stmt
-//           expression_list
-//             expression
-//               atom: NAME("x")
-//           assign_op: EQUALS("=")
-//           expression_list
-//             expression
-//               arith
-//                 atom: INT("1")
-//                 PLUS("+")
-//                 atom: INT("2")
+//	file
+//	  statement
+//	    simple_stmt
+//	      assign_stmt
+//	        expression_list
+//	          expression
+//	            atom: NAME("x")
+//	        assign_op: EQUALS("=")
+//	        expression_list
+//	          expression
+//	            arith
+//	              atom: INT("1")
+//	              PLUS("+")
+//	              atom: INT("2")
 //
 // Returns an error if lexing or parsing fails.
 func ParseStarlark(source string) (*parser.ASTNode, error) {
