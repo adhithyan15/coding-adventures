@@ -412,8 +412,21 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
     committing `start`, so it is classed `start` and recorded exactly as
     before. It now arrives one or more ticks after the claim, and a launch
     takes at least one tick longer.
-  - There is no deadline on the verification itself. A stalled one leaves its
-    host `Starting` until it is stopped, and holds nothing else.
+  - **At most four packages are verified at once** by default
+    (`DEFAULT_MAX_CONCURRENT_VERIFICATIONS`,
+    `with_max_concurrent_verifications`). A verification holds its whole
+    package in memory, and at daemon start every wanted host asks at once. A
+    host waiting for a slot is reported as any host being prepared, and slots
+    go to the oldest request. A withdrawn request is removed as soon as it has
+    no thread running.
+  - There is no deadline on the verification itself, and a thread blocked in a
+    read cannot be cancelled. A verification that never returns (a FIFO in
+    place of `PUBKEY_ID` or `SIGNATURE`, a dead mount) leaves its host
+    `Starting`. Stopping the host withdraws the request, but **the name cannot
+    be started again until the daemon restarts**, because its thread is still
+    running. It also keeps its verification slot: as many stuck packages as
+    there are slots stop every later launch. The remedy is to remove the FIFO
+    or repair the mount, then restart the daemon.
 
 - **Nor for a broker** (issues 22645 and 22659). The commit spawns the host and
   hands the broker's launch (P2.6d-2b) to the broker's relay thread, then
