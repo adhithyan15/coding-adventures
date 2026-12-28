@@ -20,7 +20,8 @@ without claiming a sandbox or generated/runtime enforcement.
 4. Under both leases, re-run the decision with observed storage. Only new or
    completed-checkpoint-resume eligibility permits spawning.
 5. Scheduler.spawn_blocked returns only this invocation's child, blocked before work,
-   with the worker lease transferred. Verify its exact command and non-zombie state.
+   with the worker lease and explicit fresh/resume mode transferred. Verify its exact
+   command and non-zombie state; persist the same mode in the conditional record.
 6. Conditionally publish PID/start ticks/command/qualification against the snapshot
    version. Release work only after publication succeeds. Any failure before release
    aborts only this owned blocked child, then unwinds the leases.
@@ -28,7 +29,9 @@ without claiming a sandbox or generated/runtime enforcement.
 ## Provider obligations and limits
 
 The decision service owns source/runtime qualification, exact prior PID/start/command
-validation, failure diagnosis, checkpoint eligibility and storage budgets. Records own
+validation, failure diagnosis, checkpoint eligibility and storage budgets. Resume must require a
+complete validated checkpoint; fresh work must prove an unused namespace and persist
+a marker before first gradient. Missing latest state alone never proves freshness. Records own
 atomic durable compare-and-swap; leases own real exclusion and transfer; scheduler owns
 blocking, exact identity, release/abort semantics and cleanup. Providers must attenuate
 resources before injection. Neither a hash nor an interface authenticates providers.
