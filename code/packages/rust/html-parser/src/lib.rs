@@ -927,6 +927,10 @@ pub fn parse_html_with_diagnostics_and_options(
         let mut buffer = [0; 4];
         lexer.push(ch.encode_utf8(&mut buffer))?;
         drain_parser_tokens(&mut lexer, &mut parser, false)?;
+        // The document has ended; the rest of the source is not read.
+        if parser.halted {
+            break;
+        }
     }
 
     lexer.finish()?;
@@ -962,6 +966,10 @@ pub fn parse_html_fragment_with_diagnostics_and_options(
         let mut buffer = [0; 4];
         lexer.push(ch.encode_utf8(&mut buffer))?;
         drain_parser_tokens(&mut lexer, &mut parser, false)?;
+        // The document has ended; the rest of the source is not read.
+        if parser.halted {
+            break;
+        }
     }
 
     lexer.finish()?;
@@ -1034,6 +1042,10 @@ fn parse_html_fragment_for_context_parts_with_diagnostics_and_options(
         let mut buffer = [0; 4];
         lexer.push(ch.encode_utf8(&mut buffer))?;
         drain_parser_tokens(&mut lexer, &mut parser, false)?;
+        // The document has ended; the rest of the source is not read.
+        if parser.halted {
+            break;
+        }
     }
 
     lexer.finish()?;
@@ -4792,8 +4804,11 @@ pub struct HtmlParser {
     /// Facts about `html` and `body` kept so that no token has to search for
     /// them. See [`shell_index`].
     shell: ShellIndex,
-    /// Whether the depth limit has been reported.
-    depth_limit_reported: bool,
+    /// Set when the tree reached the depth limit: the document ends there and
+    /// every later token except end-of-file is ignored. Never cleared, so a
+    /// caller that keeps feeding the same parser cannot resume past the cut.
+    /// See [`Self::halt_at_depth_limit`].
+    halted: bool,
     options: HtmlParseOptions,
     is_fragment: bool,
     initial_insertion_mode: bool,
@@ -4813,11 +4828,6 @@ pub struct HtmlParser {
     cdata_diagnostic_permissions: Vec<bool>,
     current_token_emission_position: Option<SourcePosition>,
     needs_table_cell_fostered_nobr_adoption_repair: bool,
-    /// Elements dropped at the depth limit inside an inert holder and not yet
-    /// closed, counted by name. See [`Self::close_elements_at_depth`].
-    dropped_open: HashMap<String, usize>,
-    /// Whether the token in hand is a start tag that was dropped.
-    start_tag_dropped: bool,
 }
 
 impl Default for HtmlParser {
@@ -4835,7 +4845,7 @@ impl Default for HtmlParser {
             diagnostics: Diagnostics::default(),
             copies: CopyBudget::new(limits::DEFAULT_MAX_COPY_BYTES),
             shell: ShellIndex::default(),
-            depth_limit_reported: false,
+            halted: false,
             options: HtmlParseOptions::default(),
             is_fragment: false,
             initial_insertion_mode: true,
@@ -4855,8 +4865,6 @@ impl Default for HtmlParser {
             cdata_diagnostic_permissions: Vec::new(),
             current_token_emission_position: None,
             needs_table_cell_fostered_nobr_adoption_repair: false,
-            dropped_open: HashMap::new(),
-            start_tag_dropped: false,
         }
     }
 }
@@ -4910,7 +4918,7 @@ impl HtmlParser {
             prunable_empty_reconstructed_formatting_paths: Vec::new(),
             diagnostics: Diagnostics::new(options.limits.max_diagnostics),
             copies: CopyBudget::new(options.limits.max_copy_bytes),
-            depth_limit_reported: false,
+            halted: false,
             options,
             is_fragment: true,
             initial_insertion_mode: false,
@@ -4930,8 +4938,6 @@ impl HtmlParser {
             cdata_diagnostic_permissions: Vec::new(),
             current_token_emission_position: None,
             needs_table_cell_fostered_nobr_adoption_repair: false,
-            dropped_open: HashMap::new(),
-            start_tag_dropped: false,
         }
     }
 
@@ -4965,7 +4971,7 @@ impl HtmlParser {
             prunable_empty_reconstructed_formatting_paths: Vec::new(),
             diagnostics: Diagnostics::new(options.limits.max_diagnostics),
             copies: CopyBudget::new(options.limits.max_copy_bytes),
-            depth_limit_reported: false,
+            halted: false,
             options,
             is_fragment: true,
             initial_insertion_mode: false,
@@ -4988,8 +4994,6 @@ impl HtmlParser {
             cdata_diagnostic_permissions: Vec::new(),
             current_token_emission_position: None,
             needs_table_cell_fostered_nobr_adoption_repair: false,
-            dropped_open: HashMap::new(),
-            start_tag_dropped: false,
         }
     }
 
@@ -5152,7 +5156,9 @@ impl HtmlParser {
         let mut document =
             normalize_document_shell(std::mem::take(&mut self.document), self.options.scripting);
         // The shell can add `html` and `body` above what was there.
-        depth::flatten(&mut document.children, self.options.limits.tree_depth());
+        if depth::cut(&mut document.children, self.options.limits.tree_depth()) {
+            self.halt_at_depth_limit();
+        }
         document
     }
 
@@ -5174,15 +5180,9 @@ impl HtmlParser {
     }
 
     fn dispatch_token(&mut self, token: Token) {
-        self.start_tag_dropped = false;
-        // Once the `<template>` or `<datalist>` that held them has closed, the
-        // dropped elements are over too.
-        if !self.dropped_open.is_empty() && !self.has_open_inert_holder() {
-            self.dropped_open.clear();
-        }
-        // The text of a dropped element goes with it, so that a dropped
-        // `<script>` cannot turn into text of the element around it.
-        if !self.dropped_open.is_empty() && matches!(token, Token::Text(_)) {
+        // Past the depth limit only end-of-file is read, and it runs as usual
+        // over the tree as it stood at the cut.
+        if self.halted && !matches!(token, Token::Eof) {
             return;
         }
         self.bound_pending_formatting();
@@ -5202,10 +5202,10 @@ impl HtmlParser {
                         self_closing,
                     } => {
                         let is_frameset = name == "frameset";
-                        // A new element may go at most one level below the
-                        // current one, so make room for it first.
-                        if !self.close_elements_at_depth(self.options.limits.tree_depth()) {
-                            self.drop_start_tag(name);
+                        // Before anything is inserted: the document ends
+                        // rather than grow past the depth limit.
+                        if self.would_pass_depth_limit(implied_levels(&name)) {
+                            self.halt_at_depth_limit();
                             return;
                         }
                         self.append_start_tag(name, attributes, self_closing);
@@ -5215,9 +5215,17 @@ impl HtmlParser {
                         }
                     }
                     Token::EndTag { name } => {
-                        if !self.consume_dropped_end_tag(&name) {
-                            self.handle_end_tag(&name);
+                        // `</br>`, and `</p>` with no paragraph to close, each
+                        // insert an element, so the limit applies to them too.
+                        if (name == "br"
+                            || name == "p"
+                                && self.open_html_element_in_button_scope_index("p").is_none())
+                            && self.would_pass_depth_limit(0)
+                        {
+                            self.halt_at_depth_limit();
+                            return;
                         }
+                        self.handle_end_tag(&name);
                     }
                     Token::Comment(comment) => self.append_comment(comment),
                     Token::ProcessingInstruction { target, data } => {
@@ -5337,144 +5345,72 @@ impl HtmlParser {
         }
     }
 
-    /// Pop open elements until fewer than `depth` are open and the current one
-    /// is shallower than `depth`. What would have nested inside a popped
-    /// element becomes its sibling.
-    ///
-    /// This bounds the *stack*, which bounds the work each token costs. The
-    /// *tree* is bounded again in [`Self::bound_tree`], since formatting
-    /// reconstruction and the adoption agency also add levels.
-    ///
-    /// Inside a `<template>` or `<datalist>` nothing is closed to make room.
-    /// What such an element holds is inert — never rendered, never submitted —
-    /// and only its ancestry says so. Closing an element there could close the
-    /// holder itself, or unbalance its end tags, and the content that follows
-    /// would become live page content. So the answer is `false` and the caller
-    /// drops the new element:
+    /// Whether a new element here could land deeper than the limit, where
+    /// `html` is depth 1.
     ///
     /// ```text
-    ///   limit reached inside <template>    <input>
-    ///   sibling placement (elsewhere)      template, input     <- now live
-    ///   drop (here)                        template            <- still inert
+    ///   levels already there    the open elements, or the current one's depth
+    /// + missing shell           `html` and `body` not made yet: finishing the
+    ///                           document wraps what is there in them
+    /// + implied                 `<td>` straight into a table adds its
+    ///                           `tbody` and `tr` as well
+    /// + pending formatting      reopened around or inside the new element
+    /// + 1                       the element itself
     /// ```
-    fn close_elements_at_depth(&mut self, depth: usize) -> bool {
-        if self
+    ///
+    /// The sum may overestimate by the levels that turn out not to be needed;
+    /// the document then ends a little short of the limit, never beyond it.
+    fn would_pass_depth_limit(&self, implied: usize) -> bool {
+        let shell = usize::from(!self.has_document_element())
+            + usize::from(!self.document_has_body_element());
+        let levels = self
             .open_elements
             .len()
             .max(self.current_parent_path().len())
-            < depth
-        {
-            return true;
-        }
-        if self.has_open_inert_holder() {
-            self.report_depth_limit();
-            return false;
-        }
-        let mut popped = false;
-        while (self.open_elements.len() >= depth || self.current_parent_path().len() >= depth)
-            && !self.open_elements.is_empty()
-        {
-            self.open_elements.pop();
-            popped = true;
-        }
-        if popped {
-            self.report_depth_limit();
-        }
-        true
+            .saturating_add(shell)
+            .saturating_add(implied)
+            .saturating_add(self.pending_formatting_reconstruction.len())
+            .saturating_add(1);
+        levels > self.options.limits.tree_depth()
     }
 
-    /// Whether a `<template>` or `<datalist>` is open.
-    fn has_open_inert_holder(&self) -> bool {
-        self.open_elements
-            .resolve(&self.document)
-            .iter()
-            .any(|open| open.element.is_some_and(depth::is_inert_holder))
-    }
-
-    /// Leave a start tag out of the tree. An element that would have stayed
-    /// open is counted, so that its own end tag closes it and not a real
-    /// element of the same name further out. A count per name, not a stack,
-    /// keeps each end tag a constant-time lookup.
-    fn drop_start_tag(&mut self, name: String) {
-        self.start_tag_dropped = true;
-        // Void elements have no end tag to wait for.
-        if !is_void_element(&name) {
-            let open = self.dropped_open.entry(name).or_insert(0);
-            *open = open.saturating_add(1);
+    /// End the document here: keep the tree as it stands, and ignore every
+    /// later token but end-of-file.
+    ///
+    /// Making room instead - closing elements so that a new one becomes a
+    /// sibling, or leaving single elements out - changes what contains what.
+    /// Containment is what keeps the controls of a disabled `fieldset` and the
+    /// contents of a `template` or `datalist` out of a form, and decides where
+    /// script text ends. A prefix of the page changes none of that:
+    ///
+    /// ```text
+    ///   page      a b c | d e f          | = the limit is reached
+    ///   parsed    a b c <end of file>
+    /// ```
+    fn halt_at_depth_limit(&mut self) {
+        if !self.halted {
+            self.halted = true;
+            self.diagnostics.push(
+                ParserDiagnostic::new(
+                    "tree-depth-limit",
+                    "the document was ended at the depth limit; the content after it was left out",
+                )
+                .at_emission(self.current_token_emission_position),
+            );
         }
     }
 
-    /// Whether the end tag `name` goes no further because of the depth limit.
-    /// It does if it closes a dropped element. It also does if, inside a
-    /// `<template>` or `<datalist>`, it could only close something outside:
-    /// once the limit has closed or dropped elements, the one that would have
-    /// stopped such a tag may be gone. The `object` in
-    /// `<div><datalist><object></div>` keeps `</div>` from closing the list;
-    /// drop the `object` and nothing else would.
-    fn consume_dropped_end_tag(&mut self, name: &str) -> bool {
-        if let Some(open) = self.dropped_open.get_mut(name) {
-            *open -= 1;
-            if *open == 0 {
-                self.dropped_open.remove(name);
-            }
-            return true;
-        }
-        // An open element that keeps `</datalist>` from closing the list keeps
-        // doing so when it was dropped.
-        if name == "datalist"
-            && self
-                .dropped_open
-                .keys()
-                .any(|dropped| is_special_scope_boundary_element(dropped))
-        {
-            return true;
-        }
-        if !self.depth_limit_reported || matches!(name, "template" | "datalist") {
-            return false;
-        }
-        let open = self.open_elements.resolve(&self.document);
-        open.iter()
-            .position(|open| open.element.is_some_and(depth::is_inert_holder))
-            .is_some_and(|holder| {
-                !open[holder..]
-                    .iter()
-                    .any(|inside| inside.name() == Some(name))
-            })
-    }
-
-    /// Whether the start tag just dropped still needs the tokenizer switched to
-    /// its text mode. Its content must be read the same way as if it were kept,
-    /// or a `</template>` written inside a script would end the template.
-    /// Inside `<svg>` or `<math>` these names are ordinary elements.
-    fn dropped_html_start_tag(&self) -> bool {
-        self.start_tag_dropped
-            && self.current_namespace().is_none()
-            && !self.dropped_open.contains_key("svg")
-            && !self.dropped_open.contains_key("math")
-    }
-
-    /// Flatten whatever part of the tree is deeper than the limit.
+    /// Cut off whatever part of the tree is deeper than the limit. Start tags
+    /// are stopped before they get there; this catches the levels that tree
+    /// repairs add on their own.
     fn bound_tree(&mut self) {
-        if depth::flatten(
+        if depth::cut(
             &mut self.document.children,
             self.options.limits.tree_depth(),
         ) {
             // Every path into the old tree is now stale.
             self.open_elements.clear();
-            self.report_depth_limit();
-        }
-    }
-
-    fn report_depth_limit(&mut self) {
-        if !self.depth_limit_reported {
-            self.depth_limit_reported = true;
-            self.diagnostics.push(
-                ParserDiagnostic::new(
-                    "tree-depth-limit",
-                    "elements past the depth limit were placed as siblings, or dropped inside template and datalist",
-                )
-                .at_emission(self.current_token_emission_position),
-            );
+            self.halt_at_depth_limit();
         }
     }
 
@@ -5647,6 +5583,10 @@ impl HtmlParser {
         final_drain: bool,
         has_new_cdata_diagnostic: bool,
     ) -> bool {
+        // Nothing past the cut reaches the tree, CDATA text included.
+        if self.halted {
+            return false;
+        }
         self.current_token_emission_position = Some(token.position);
         let token = token.token;
 
@@ -10604,7 +10544,9 @@ impl HtmlParser {
             return;
         };
         if select.namespace.is_none() && select.name == "select" {
-            populate_select_selectedcontent(select, &self.copies);
+            // The `select` is `path.len()` deep; its children may use the rest.
+            let room = self.options.limits.tree_depth().saturating_sub(path.len());
+            populate_select_selectedcontent(select, &self.copies, room);
         }
     }
 
@@ -12349,6 +12291,17 @@ impl HtmlParser {
     }
 }
 
+/// The most elements a start tag may imply above its own: `<td>` in a bare
+/// table brings `tbody` and `tr`, `<tr>` brings `tbody`, `<col>` brings
+/// `colgroup`.
+fn implied_levels(name: &str) -> usize {
+    match name {
+        "td" | "th" => 2,
+        "tr" | "col" => 1,
+        _ => 0,
+    }
+}
+
 fn drain_parser_tokens(
     lexer: &mut HtmlLexer,
     parser: &mut HtmlParser,
@@ -12371,16 +12324,19 @@ fn drain_parser_tokens(
             > parser.cdata_diagnostic_permissions.len();
         let entered_cdata_section =
             parser.process_lexer_token(positioned_token, final_drain, has_new_cdata_diagnostic);
+        // Once the document has ended the other tokens have nowhere to go.
+        if parser.halted {
+            break;
+        }
 
         let next_context = if entered_cdata_section {
             Some(HtmlLexContext::cdata_section())
         } else if let Some(name) = start_tag_name {
-            ((parser.current_namespace().is_none() && parser.current_element_is(&name))
-                || parser.dropped_html_start_tag())
-            .then(|| {
-                HtmlLexContext::for_element_text_with_scripting(&name, parser.options.scripting)
-            })
-            .flatten()
+            (parser.current_namespace().is_none() && parser.current_element_is(&name))
+                .then(|| {
+                    HtmlLexContext::for_element_text_with_scripting(&name, parser.options.scripting)
+                })
+                .flatten()
         } else if resets_to_data {
             Some(HtmlLexContext::data())
         } else {
@@ -12498,7 +12454,10 @@ fn foo_chain_depth(element: &Element) -> usize {
         .unwrap_or(0)
 }
 
-fn populate_select_selectedcontent(select: &mut Element, copies: &CopyBudget) {
+/// Copy the selected option's content into each `<selectedcontent>` of
+/// `select`. `room` is how many levels of elements may follow the `select`: a
+/// copy lands below its `selectedcontent`, so it is cut to what still fits.
+fn populate_select_selectedcontent(select: &mut Element, copies: &CopyBudget, room: usize) {
     if select.attribute("multiple").is_some() {
         return;
     }
@@ -12561,6 +12520,7 @@ fn populate_select_selectedcontent(select: &mut Element, copies: &CopyBudget) {
         option_children: &[Node],
         cost: usize,
         copies: &CopyBudget,
+        room: usize,
     ) {
         for node in nodes {
             let Node::Element(element) = node else {
@@ -12569,6 +12529,8 @@ fn populate_select_selectedcontent(select: &mut Element, copies: &CopyBudget) {
             if element.namespace.is_none() && element.name == "selectedcontent" {
                 if copies.charge(cost) {
                     element.children = option_children.to_vec();
+                    // This element is one of the levels of `room`.
+                    depth::cut(&mut element.children, room.saturating_sub(1));
                 }
                 continue;
             }
@@ -12577,12 +12539,18 @@ fn populate_select_selectedcontent(select: &mut Element, copies: &CopyBudget) {
             {
                 continue;
             }
-            populate_enabled_selectedcontent(&mut element.children, option_children, cost, copies);
+            populate_enabled_selectedcontent(
+                &mut element.children,
+                option_children,
+                cost,
+                copies,
+                room.saturating_sub(1),
+            );
         }
     }
 
     let cost = CopyBudget::subtree_cost(&option_children);
-    populate_enabled_selectedcontent(&mut select.children, &option_children, cost, copies);
+    populate_enabled_selectedcontent(&mut select.children, &option_children, cost, copies, room);
 }
 
 fn select_display_size(select: &Element) -> usize {

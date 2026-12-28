@@ -9,7 +9,7 @@
 //! | limit | default | what happens past it |
 //! |---|---|---|
 //! | [`HtmlParserLimits::max_input_bytes`] | 64 MiB | [`crate::ParseError::InputTooLarge`], before anything is read |
-//! | [`HtmlParserLimits::max_tree_depth`] | 512 | deeper elements become siblings |
+//! | [`HtmlParserLimits::max_tree_depth`] | 512 | the document ends there: see `depth.rs` |
 //! | [`HtmlParserLimits::max_diagnostics`] | 4,096 | further diagnostics are counted, not stored |
 //! | [`HtmlParserLimits::max_copy_bytes`] | 8 MiB | the parser stops copying elements, with one diagnostic |
 //!

@@ -1087,3 +1087,38 @@ fn repeated_area_shapes_and_item_roles_are_each_listed_once_in_order() {
         assert_eq!(once, collection.item_roles);
     }
 }
+
+/// Start tags are stopped before the limit, so the cut over the finished tree
+/// is a backstop. It is given a tree no token built: one that is too deep, and
+/// one that only becomes so when `html` and `body` are put around it.
+#[test]
+fn a_tree_that_is_too_deep_when_finished_is_cut_and_ends_the_document() {
+    let nested = |levels: usize| {
+        (1..levels).fold(Node::element("div", Vec::new()), |child, _| {
+            let mut parent = Node::element("div", Vec::new());
+            parent.children_mut().expect("an element").push(child);
+            parent
+        })
+    };
+    // 20 levels are cut by the tree walk; 8 fit until the shell adds two.
+    for levels in [20, 8] {
+        let mut parser = crate::HtmlParser::with_options(crate::HtmlParseOptions {
+            limits: crate::HtmlParserLimits {
+                max_tree_depth: 8,
+                ..crate::HtmlParserLimits::default()
+            },
+            ..crate::HtmlParseOptions::default()
+        });
+        parser.document.push_child(nested(levels));
+        let document = parser.parse_tokens([]);
+        assert!(crate::depth::cut(&mut document.children.clone(), 7));
+        assert!(!crate::depth::cut(&mut document.children.clone(), 8));
+        assert!(parser.halted);
+        let codes: Vec<&str> = parser
+            .diagnostics()
+            .iter()
+            .map(|diagnostic| diagnostic.code.as_str())
+            .collect();
+        assert_eq!(codes, ["tree-depth-limit"], "{levels}");
+    }
+}

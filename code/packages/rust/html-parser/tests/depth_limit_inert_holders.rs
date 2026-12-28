@@ -1,242 +1,249 @@
-//! What a `<template>` or `<datalist>` holds is inert only because of where it
-//! is. The depth limit moves elements, so these tests check that it never moves
-//! one out of such a holder, at limits just below, at and past the boundary.
+//! The depth limit around the elements whose contents are inert or disabled.
+//! Each case pushes such a holder to just below, at and past the limit, and
+//! asks that nothing held becomes live and that what is parsed is a prefix of
+//! the page (see `truncation/mod.rs`).
 
-use coding_adventures_html_parser::{
-    parse_html_with_diagnostics_and_options, BrowserDocument, HtmlParseOptions, HtmlParserLimits,
-    ParseOutput, MAX_TREE_DEPTH,
-};
+mod truncation;
+
+use coding_adventures_html_parser::{BrowserDocument, MAX_TREE_DEPTH};
 use dom_core::{Document, Element, Node};
+use truncation::{check, parse};
 
-fn parse(source: &str, max_tree_depth: usize) -> ParseOutput {
-    let options = HtmlParseOptions {
+/// A small limit and the default one.
+const LIMITS: [usize; 2] = [16, MAX_TREE_DEPTH];
+
+/// `source(n)` for `n` from eight below each limit to eight above it, where
+/// `n` counts the wrappers outside the case. No control named `secret*` may
+/// ever be live.
+fn sweep(source: impl Fn(usize) -> String) {
+    for limit in LIMITS {
+        for n in limit - 8..=limit + 8 {
+            let source = source(n);
+            let found = check(&source, limit);
+            assert!(
+                !found.live.iter().any(|name| name.starts_with("secret")),
+                "limit {limit} n {n}: {source}"
+            );
+            assert!(
+                !found.words.iter().any(|word| word.contains("secret")),
+                "limit {limit} n {n}: {source}"
+            );
+        }
+    }
+}
+
+fn in_form(n: usize, body: &str) -> String {
+    format!("<form>{}{body}<input name=after></form>", "<div>".repeat(n))
+}
+
+#[test]
+fn a_disabled_fieldset_stays_disabled() {
+    for inner in 0..4 {
+        sweep(|n| {
+            in_form(
+                n,
+                &format!(
+                    "<fieldset disabled><legend><input name=legend></legend>{}\
+                     <input type=hidden name=secret>{}</fieldset>",
+                    "<div>".repeat(inner),
+                    "</div>".repeat(inner),
+                ),
+            )
+        });
+    }
+}
+
+#[test]
+fn a_datalist_keeps_what_follows_an_object_and_a_stray_end_tag() {
+    sweep(|n| {
+        in_form(
+            n,
+            "<datalist><span><object></span><div><input name=secret></datalist>",
+        )
+    });
+    sweep(|n| {
+        in_form(
+            n,
+            "<ul><li><datalist><span><object></span></li><li><input name=secret></datalist></ul>",
+        )
+    });
+    sweep(|n| {
+        in_form(
+            n,
+            "<datalist><object></div></div></datalist><input name=secret></object></datalist>",
+        )
+    });
+}
+
+#[test]
+fn a_template_end_tag_inside_script_data_stays_data() {
+    sweep(|n| {
+        in_form(
+            n,
+            "<template><svg><foreignObject><script>'</template><input name=secret>'</script>\
+             </foreignObject></svg><input name=secret2></template>",
+        )
+    });
+}
+
+#[test]
+fn self_closing_foreign_elements_leave_text_modes_as_they_were() {
+    for holder in ["template", "datalist"] {
+        for foreign in ["<svg/>", "<math/>", "<svg><g/></svg>"] {
+            for element in ["script", "style"] {
+                sweep(|n| {
+                    in_form(
+                        n,
+                        &format!(
+                            "<{holder}>{foreign}<{element}>'</{holder}><input name=secret>'\
+                             </{element}><input name=secret2></{holder}>"
+                        ),
+                    )
+                });
+            }
+        }
+    }
+}
+
+#[test]
+fn cdata_in_foreign_content_in_a_template_stays_data() {
+    sweep(|n| {
+        in_form(
+            n,
+            "<template><svg><![CDATA[</template><input name=secret>]]></svg>\
+             <input name=secret2></template>",
+        )
+    });
+}
+
+#[test]
+fn holders_reached_through_reopened_formatting_stay_inert() {
+    for holder in ["template", "datalist"] {
+        for n in 0..=16 {
+            for limit in 8..=16 {
+                let source = format!(
+                    "<p><b><i><u><s></p>{}<{holder}><input name=secret></{holder}>\
+                     <input name=after>",
+                    "<div>".repeat(n)
+                );
+                let found = check(&source, limit);
+                assert!(!found.live.contains("secret"), "{source}");
+            }
+        }
+    }
+}
+
+#[test]
+fn tags_that_insert_more_than_themselves_stay_within_the_limit() {
+    for tail in [
+        "<table><td>a",
+        "<table><th>a",
+        "<table><tr>a",
+        "<table><col>",
+        "</p><input name=after>",
+        "</br><input name=after>",
+        "<p>a</p><input name=after>",
+    ] {
+        for limit in 8..=16 {
+            for n in 0..=16 {
+                check(&format!("{}{tail}", "<div>".repeat(n)), limit);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_copy_of_the_selected_option_is_cut_to_fit() {
+    // The copy lands below `selectedcontent`, deeper than what it copies.
+    for limit in 8..=20 {
+        for n in 0..=16 {
+            let source = format!(
+                "{}<select><button><selectedcontent></selectedcontent></button>\
+                 <option>a<span><b>b</b></span></option></select><input name=after>",
+                "<div>".repeat(n)
+            );
+            let found = truncation::found(&parse(&source, limit));
+            assert!(
+                found.deepest <= limit,
+                "{} > {limit}: {source}",
+                found.deepest
+            );
+        }
+    }
+}
+
+#[test]
+fn a_tree_the_caller_built_past_the_limit_is_cut_in_document_order() {
+    let element = |name: &str, children| {
+        Node::Element(Element {
+            namespace: None,
+            name: name.to_string(),
+            attributes: Vec::new(),
+            children,
+        })
+    };
+    // `form` is level 1 and the holder's `input` is `wrappers + 3`.
+    for holder in ["template", "datalist", "div"] {
+        for wrappers in MAX_TREE_DEPTH - 6..=MAX_TREE_DEPTH + 2 {
+            let mut node = element(holder, vec![element("input", Vec::new())]);
+            for _ in 0..wrappers {
+                node = element("div", vec![node]);
+            }
+            let form = element("form", vec![node, element("input", Vec::new())]);
+            let summary = BrowserDocument::from_document(&Document {
+                children: vec![form],
+            });
+            let controls: usize = summary.forms.iter().map(|form| form.controls.len()).sum();
+            // Past the limit, the later sibling goes with the deep element.
+            // `template` contents are no form's; `datalist` ones are listed.
+            let fits = wrappers + 3 <= MAX_TREE_DEPTH;
+            let expected = usize::from(fits) * (1 + usize::from(holder != "template"));
+            assert_eq!(controls, expected, "{holder} under {wrappers}");
+        }
+    }
+}
+
+#[test]
+fn a_parser_that_is_fed_again_stays_ended() {
+    use coding_adventures_html_lexer::Token;
+    use coding_adventures_html_parser::{HtmlParseOptions, HtmlParser, HtmlParserLimits};
+
+    let start = |name: &str| Token::StartTag {
+        name: name.into(),
+        attributes: Vec::new(),
+        self_closing: false,
+    };
+    let mut parser = HtmlParser::with_options(HtmlParseOptions {
         limits: HtmlParserLimits {
-            max_tree_depth,
+            max_tree_depth: 8,
             ..HtmlParserLimits::default()
         },
         ..HtmlParseOptions::default()
-    };
-    parse_html_with_diagnostics_and_options(source, options).expect("parses")
-}
-
-/// The `name` of every `input` in the tree, split into those outside any
-/// holder (`live`) and those inside one, plus the depth of the deepest element
-/// and all text outside `script` elements.
-#[derive(Default)]
-struct Found {
-    live: Vec<String>,
-    inert: Vec<String>,
-    deepest: usize,
-    text: String,
-}
-
-fn walk(nodes: &[Node], depth: usize, held: bool, found: &mut Found) {
-    for node in nodes {
-        match node {
-            Node::Element(element) => {
-                found.deepest = found.deepest.max(depth);
-                if element.name == "input" {
-                    let name = element.attribute("name").unwrap_or_default().to_string();
-                    if held {
-                        found.inert.push(name);
-                    } else {
-                        found.live.push(name);
-                    }
-                }
-                let held = held || matches!(element.name.as_str(), "template" | "datalist");
-                walk(&element.children, depth + 1, held, found);
-            }
-            Node::Text(text) => found.text.push_str(&text.data),
-            _ => {}
-        }
-    }
-}
-
-fn found(source: &str, limit: usize) -> Found {
-    let mut found = Found::default();
-    walk(
-        &parse(source, limit).document.children,
-        1,
-        false,
-        &mut found,
-    );
-    assert!(found.deepest <= limit, "{} > {limit}", found.deepest);
-    found
-}
-
-/// Depths for the holder from well inside the limit to well past it. `html`,
-/// `body` and `form` are levels 1 to 3.
-fn around(limit: usize) -> impl Iterator<Item = usize> {
-    limit - 8..limit + 4
-}
-
-#[test]
-fn holder_contents_stay_inert_at_every_depth() {
-    for limit in [16, MAX_TREE_DEPTH] {
-        for holder in ["template", "datalist"] {
-            for divs in around(limit) {
-                for inner in [0, 1, 3] {
-                    let source = format!(
-                        "<form>{}<{holder}>{}<input type=hidden name=secret>\
-                         <input type=checkbox checked name=box></{holder}>\
-                         <input name=after></form>",
-                        "<div>".repeat(divs),
-                        "<p><span>".repeat(inner),
-                    );
-                    let found = found(&source, limit);
-                    let context = format!("{holder} limit {limit} divs {divs} inner {inner}");
-                    // Ordinary content after the holder is kept.
-                    assert_eq!(found.live, ["after"], "{context}");
-                    assert!(found.inert.len() <= 2, "{context}");
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn a_holder_that_overflows_inside_keeps_what_follows_its_end_tags_inert() {
-    let limit = 16;
-    let deep = "<div>".repeat(limit);
-    let close = "</div>".repeat(limit);
-    for holder in ["template", "datalist"] {
-        for body in [
-            // Balanced: the surplus end tags belong to dropped elements.
-            format!("{deep}{close}<input name=secret>"),
-            // A script is still read as a script when it is dropped.
-            format!(
-                "{deep}<script>'</{holder}><input name=secret>'</script>{close}<input name=secret>"
-            ),
-            // A nested holder that is dropped takes its own end tag with it.
-            format!("{deep}<{holder}></{holder}>{close}<input name=secret>"),
-            // Foreign names are not text-mode elements.
-            format!("{deep}<svg><style></style></svg><math><style></style></math>{close}<input name=secret>"),
-        ] {
-            for outer in [0, 2, limit - 4] {
-                let source = format!(
-                    "<form>{}<{holder}>{body}</{holder}><input name=after>",
-                    "<div>".repeat(outer)
-                );
-                let found = found(&source, limit);
-                assert_eq!(found.live, ["after"], "{source}");
-                assert!(!found.text.contains("secret"), "{source}");
-            }
-        }
-    }
-}
-
-#[test]
-fn elements_dropped_in_one_holder_are_forgotten_when_it_closes() {
-    let limit = 16;
-    // The dropped paragraphs are never closed. After the holder, text and end
-    // tags behave as usual.
-    let source = format!(
-        "<datalist>{}<p><p>{}</datalist><p>shown</p><input name=after>",
-        "<div>".repeat(limit),
-        "</div>".repeat(limit)
-    );
-    let found = found(&source, limit);
-    assert_eq!(found.live, ["after"]);
-    assert!(found.text.contains("shown"), "{}", found.text);
-}
-
-#[test]
-fn a_holder_pushed_past_the_limit_by_reconstruction_loses_its_elements() {
-    // Reopened formatting elements add levels that the open-stack bound does
-    // not see; the final flattening drops rather than hoists.
-    for limit in [8, 9, 10, 11, 12] {
-        for divs in 0..8 {
-            let source = format!(
-                "<p><b><i><u><s></p>{}<template><input name=secret></template><input name=after>",
-                "<div>".repeat(divs)
-            );
-            assert_eq!(found(&source, limit).live, ["after"], "{source}");
-        }
-    }
-}
-
-#[test]
-fn an_end_tag_that_a_dropped_element_would_have_stopped_is_ignored() {
-    let limit = 16;
-    // `div`s above the list, then enough inside it that the `object` is
-    // dropped. The stray `</div>`s must not close the list from outside.
-    for inside in [limit - 6, limit] {
-        let source = format!(
-            "<form><div><datalist>{}<object>{}<input name=secret></object></datalist><input name=after>",
-            "<span>".repeat(inside),
-            "</div>".repeat(2),
-        );
-        assert!(
-            !found(&source, limit).live.contains(&"secret".to_string()),
-            "{source}"
-        );
-    }
-}
-
-#[test]
-fn a_dropped_element_still_keeps_the_list_from_closing_early() {
-    // Below the limit an open `div` makes the parser ignore `</datalist>`.
-    // Dropping the `div` must not change that, while a dropped `span`, which
-    // would not have stopped it, lets the list close.
-    let limit = 16;
-    for (inner, live) in [("<div>", vec![]), ("<span>", vec!["next"])] {
-        let source = format!(
-            "<datalist>{}{inner}</datalist><input name=next>",
-            "<b></b><s>".repeat(limit)
-        );
-        assert_eq!(found(&source, 512).live.is_empty(), inner == "<div>");
-        assert_eq!(found(&source, limit).live, live, "{source}");
-    }
-}
-
-#[test]
-fn the_drop_is_reported() {
-    let source = format!("<template>{}", "<div>".repeat(40));
-    let output = parse(&source, 16);
-    let reports = output
-        .parser_diagnostics
+    });
+    let first = parser.parse_tokens(std::iter::repeat_n(start("div"), 20));
+    assert!(!first.children.is_empty());
+    let second = parser.parse_tokens([start("input"), Token::Text("late".into())]);
+    let summary = BrowserDocument::from_document(&second);
+    assert!(summary.body_text.is_empty(), "{}", summary.body_text);
+    assert!(summary.forms.is_empty());
+    let codes: Vec<&str> = parser
+        .diagnostics()
         .iter()
-        .filter(|diagnostic| diagnostic.code == "tree-depth-limit")
-        .count();
-    assert_eq!(reports, 1);
+        .map(|diagnostic| diagnostic.code.as_str())
+        .collect();
+    assert_eq!(codes, ["missing-doctype", "tree-depth-limit"]);
 }
 
 #[test]
-fn a_tree_the_caller_built_past_the_limit_keeps_holder_contents_out() {
-    // The projections flatten a deep tree before reading it, and must not
-    // lift a control out of a holder while doing so.
-    for holder in ["template", "datalist", "div"] {
-        let element = |name: &str, children| {
-            Node::Element(Element {
-                namespace: None,
-                name: name.to_string(),
-                attributes: Vec::new(),
-                children,
-            })
-        };
-        let mut node = element(holder, vec![element("input", Vec::new())]);
-        for _ in 1..MAX_TREE_DEPTH {
-            node = element("div", vec![node]);
-        }
-        let form = element("form", vec![node]);
-        let summary = BrowserDocument::from_document(&Document {
-            children: vec![form],
-        });
-        let controls: usize = summary.forms.iter().map(|form| form.controls.len()).sum();
-        assert_eq!(controls, usize::from(holder == "div"), "{holder}");
-    }
-}
-
-#[test]
-fn a_style_dropped_inside_foreign_content_is_not_read_as_text() {
-    // With the `svg` kept and its `style` dropped, what is inside is markup as
-    // usual, so the input is an element that gets dropped, not text.
-    let limit = 16;
-    for spans in 0..limit {
-        let source = format!(
-            "<template>{}<svg><style></template><input name=after>",
-            "<span>".repeat(spans)
-        );
-        assert_eq!(found(&source, limit).live, ["after"], "{source}");
-    }
+fn many_unknown_elements_before_many_stray_list_end_tags() {
+    let names: String = (0..40).map(|index| format!("<x-{index}>")).collect();
+    sweep(|n| {
+        in_form(
+            n,
+            &format!(
+                "<datalist>{names}{}<input name=secret></datalist>",
+                "</datalist>".repeat(40)
+            ),
+        )
+    });
 }

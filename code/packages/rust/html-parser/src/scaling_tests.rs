@@ -130,3 +130,54 @@ fn cwe_407_records_sharing_a_long_handler_list_cost_linear_time() {
         "{small} units grew to {large}"
     );
 }
+
+/// The document ends at the depth limit: the rest of the source is not even
+/// read, however long it is (the count is the same, not merely proportional).
+#[test]
+fn cwe_407_nothing_after_the_depth_limit_costs_anything() {
+    let names: String = (0..2000).map(|index| format!("<x-{index}>")).collect();
+    let page = "<datalist>".to_string() + &names;
+    let tail = "</datalist>".repeat(20_000) + &"<p>a</p>".repeat(20_000);
+    let alone = units(&page);
+    assert!(alone > 0, "the counter is not wired to the parser");
+    assert_eq!(units(&(page + &tail)), alone);
+}
+
+/// A caller feeding tokens cannot be stopped from sending more, so each one
+/// after the cut is turned away before any work.
+#[test]
+fn cwe_407_tokens_after_the_depth_limit_are_ignored_without_work() {
+    use crate::{HtmlParser, PositionedToken, SourcePosition, Token};
+
+    let start = || Token::StartTag {
+        name: "div".into(),
+        attributes: Vec::new(),
+        self_closing: false,
+    };
+    let mut parser = HtmlParser::new();
+    for _ in 0..600 {
+        parser.process_token(start());
+    }
+    assert!(parser.halted);
+    let tree = parser.document.clone();
+    work::take();
+    for _ in 0..10_000 {
+        parser.process_token(start());
+        parser.process_token(Token::EndTag { name: "div".into() });
+        parser.process_token(Token::Text("late".into()));
+        parser.process_token(Token::Comment("late".into()));
+    }
+    // CDATA text reaches the tree by its own path, which is closed as well.
+    let cdata = PositionedToken {
+        token: Token::Comment("[CDATA[late]]".into()),
+        position: SourcePosition {
+            byte_offset: 0,
+            char_offset: 0,
+            line: 1,
+            column: 1,
+        },
+    };
+    assert!(!parser.process_lexer_token(cdata, false, true));
+    assert_eq!(work::take(), 0);
+    assert_eq!(parser.document, tree);
+}

@@ -127,30 +127,30 @@ fn with_limits(limits: HtmlParserLimits) -> HtmlParseOptions {
 }
 
 #[test]
-fn the_depth_limit_keeps_every_element_and_its_text() {
+fn the_depth_limit_ends_the_document_there() {
     let options = with_limits(HtmlParserLimits {
         max_tree_depth: 10,
         ..HtmlParserLimits::default()
     });
-    let source = "<div>".repeat(40) + "<script>alert(1)</script>";
+    let source = "<div>".repeat(40) + "<script>alert(1)</script><input name=after>";
     let output = parse_html_with_diagnostics_and_options(&source, options).expect("parses");
     let (deepest, elements) = shape(&output.document.children);
-    assert!(deepest <= 10, "{deepest}");
-    // html, head, body, forty divs and the script.
-    assert_eq!(elements, 44);
-    // The script's text stays inside the script, never loose in the page.
-    let summary = BrowserDocument::from_document(&output.document);
-    assert!(
-        !summary.body_text.contains("alert"),
-        "{}",
-        summary.body_text
+    assert_eq!(deepest, 10);
+    // html, head, body and the eight divs that fit. Nothing after the ninth.
+    assert_eq!(elements, 11);
+    assert_eq!(
+        output.document,
+        parse_html(&"<div>".repeat(8)).expect("parses")
     );
-    let depth_reports = output
+    let depth_reports: Vec<_> = output
         .parser_diagnostics
         .iter()
         .filter(|diagnostic| diagnostic.code == "tree-depth-limit")
-        .count();
-    assert_eq!(depth_reports, 1);
+        .collect();
+    assert_eq!(depth_reports.len(), 1);
+    // The position is that of the `>` closing the tag the document ended at.
+    let position = depth_reports[0].position.expect("a position");
+    assert_eq!(position.byte_offset, "<div>".len() * 9 - 1);
 }
 
 #[test]
