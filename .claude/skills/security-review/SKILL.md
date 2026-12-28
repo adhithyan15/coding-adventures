@@ -19,11 +19,17 @@ pushing. Iterate on fixes until the review passes, then push.
 
 ### Step 1: Gather the diff
 
-Determine what code is being pushed by running:
+Record the exact commit under review, then gather what it publishes:
 
 ```
-git diff origin/main...HEAD
+reviewed=$(git rev-parse HEAD)
+git diff origin/main...$reviewed
+git log -p --cc origin/main..$reviewed
 ```
+
+The per-commit log matters: a secret added in one commit and removed in a
+later one is absent from the net diff, yet a push publishes it. A review
+covers `$reviewed` and nothing else; a later commit needs its own review.
 
 If there's no diff (nothing to push), tell the user and stop.
 
@@ -32,8 +38,8 @@ Also detect the primary language(s) in the diff by looking at file extensions.
 ### Step 2: Launch the security review sub-agent
 
 Use the `Agent` tool to launch a sub-agent with the following prompt.
-Substitute `<LANGUAGE>` with the detected language(s) and `<DIFF>` with
-the actual diff content.
+Substitute `<LANGUAGE>` with the detected language(s), `<SHA>` with
+`$reviewed`, and `<DIFF>` with the net diff and the per-commit log.
 
 **Sub-agent prompt:**
 
@@ -103,7 +109,7 @@ Review the following code changes for security vulnerabilities. Focus on:
 5. **Suggested fix**: concrete code change to remediate
 
 **If no security issues are found**, respond with exactly:
-"SECURITY REVIEW PASSED — no vulnerabilities found."
+"SECURITY REVIEW PASSED at <SHA> — no vulnerabilities found."
 
 **Important**: Only flag real security issues. Do not flag:
 - Style issues, naming conventions, or formatting
@@ -141,13 +147,18 @@ stop and ask the user for guidance. Don't loop forever.
 
 ### Step 5: Push
 
-For a warehouse branch (CI-S19), push with `wpush`, or `release_push` for an open PR, never a bare `git push`.
-
-Once the security review passes:
+Once the security review passes, push exactly the SHA named in the
+reviewer's verdict line, never a fresh `git rev-parse HEAD`, and never with a
+bare `git push`:
 
 ```
-git push
+wpush <sha from the verdict line>          # a warehouse branch (no open PR)
+release_push <sha from the verdict line>   # a branch with an open PR
 ```
+
+Both are defined in [CI-S19](../../../code/specs/CI-S19-warehouse-pattern.md);
+they refuse unless HEAD is that SHA, then scan and check triggers before
+pushing.
 
 Report to the user:
 - That the security review passed

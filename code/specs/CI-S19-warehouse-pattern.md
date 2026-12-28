@@ -301,7 +301,7 @@ also know what you committed. Known false positives include a variable named
 tests, and `/home/...` paths in fixtures. Read every hit. **If a hit is or
 might be real, do not push.** Only when you have read every hit and each one is
 a false positive may you say so, for that exact commit, with
-`WPUSH_HITS_READ=$(git rev-parse HEAD) wpush <reviewed sha>` (the same for
+`WPUSH_HITS_READ=<reviewed sha> wpush <reviewed sha>` (the same for
 `release_push`). Every other check still runs, and a scan that could not look is
 never overridden.
 
@@ -403,7 +403,7 @@ push_reviewed() (   # usage: push_reviewed warehouse|release <reviewed sha>
     release) [ -n "$open" ] || die "$b has no open PR; use wpush" ;;
     *) die "unknown mode" ;;
   esac
-  git push origin "$reviewed:refs/heads/$b" || die "push failed"
+  git push --no-follow-tags --no-recurse-submodules origin "$reviewed:refs/heads/$b" || die "push failed"
   [ "$(git ls-remote origin "refs/heads/$b" | cut -f1)" = "$reviewed" ] || die "NOT CONFIRMED"
   echo pushed
 )
@@ -997,11 +997,12 @@ cd .claude/worktrees/lexer
 # ... commit (first message carries Warehouse-Branch: $lexer and
 #     Warehouse-Parent: main@<git rev-parse origin/main>) ...
 # ... /security-review passes, clean, at HEAD ...
-wpush "$(git rev-parse HEAD)"        # the SHA the reviewer passed; no PR, so no CI
+reviewed=<sha from the reviewer's "SECURITY REVIEW PASSED at <sha>" line>   # never a fresh rev-parse
+wpush "$reviewed"                    # no PR, so no CI
 # ... implement, test, commit; review; wpush ...
 
 # enqueue: body.md (kept outside the worktree) holds the PR body
-preflight "$(git rev-parse HEAD)" "feat(lexer): tokenize arithmetic" ../lexer-body.md "#101"
+preflight "$reviewed" "feat(lexer): tokenize arithmetic" ../lexer-body.md "#101"
 # then post the queue-request v1 comment on #23732
 
 # 2. parser, on the pushed lexer head (same worktree is fine)
