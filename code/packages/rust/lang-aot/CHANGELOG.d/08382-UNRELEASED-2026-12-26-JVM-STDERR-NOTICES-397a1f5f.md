@@ -1,3 +1,5 @@
+## Unreleased — 2026-12-26 JVM stderr notices
+
 ### Fixed
 
 - The `lang_matrix` JVM column no longer fails when the host sets
