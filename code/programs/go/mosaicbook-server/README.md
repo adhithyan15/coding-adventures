@@ -374,8 +374,10 @@ go test ./... -v
 ```
 
 Tests cover story discovery, title derivation, API handlers, and error paths.
-The `mosaic-compile` binary is not required for tests — the compiler error path
-is exercised using a deliberately nonexistent compiler path.
+The `mosaic-compile` binary is not required for tests. The test binary doubles
+as a fake compiler (`fake_compiler_test.go`): its path is passed as the
+injected compiler path, so the preview, `--check`, degradation and fixture
+paths run a real subprocess on any platform.
 
 ## How it fits in the stack
 

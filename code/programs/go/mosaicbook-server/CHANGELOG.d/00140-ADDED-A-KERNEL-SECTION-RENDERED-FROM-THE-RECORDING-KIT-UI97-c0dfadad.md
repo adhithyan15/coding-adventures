@@ -9,3 +9,5 @@
 - `--check` fails when a primitive on the roster has no Kernel entry, when a
   dump does not parse, and when a file is there that the roster does not name.
 - Below 640 CSS pixels the sidebar and preview stack and the backend tabs wrap.
+- Tests run the compiler paths against a fake compiler (the test binary
+  itself), so `mosaic-compile` is not needed.

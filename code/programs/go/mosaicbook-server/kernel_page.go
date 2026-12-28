@@ -17,6 +17,7 @@ import (
 	"bytes"
 	"fmt"
 	"html/template"
+	"io"
 	"io/fs"
 	"log"
 	"net/http"
@@ -87,12 +88,24 @@ func (s *Server) handleKernelStory(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no such kernel story", http.StatusNotFound)
 		return
 	}
+	writeKernelPage(w, kernelPageTemplate, kernelPageData{primitive, story})
+}
+
+type kernelPageData struct {
+	Primitive kernelPrimitive
+	Story     kernelStory
+}
+
+// pageRenderer is the one thing writeKernelPage needs of a template.
+type pageRenderer interface {
+	Execute(io.Writer, any) error
+}
+
+// writeKernelPage renders into a buffer first, so a template that fails part
+// way sends an error and not half a page.
+func writeKernelPage(w http.ResponseWriter, renderer pageRenderer, data kernelPageData) {
 	var page bytes.Buffer
-	err := kernelPageTemplate.Execute(&page, struct {
-		Primitive kernelPrimitive
-		Story     kernelStory
-	}{primitive, story})
-	if err != nil {
+	if err := renderer.Execute(&page, data); err != nil {
 		log.Printf("kernel page: %v", err)
 		http.Error(w, "cannot render the page", http.StatusInternalServerError)
 		return
