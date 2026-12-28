@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "profile": "rosie-v1.4.1-r0d-fixed-width-choice-cpu",
+  "published_feature_head": "65b9bb0d15487e2f35367da83b8660594f12c937",
+  "parent_pr": 24087,
+  "published_parent_head": "f328d19cec1629108f026b3e03c780aa4260fac2",
+  "actual_parent_squash": "d6cee914dcf15674b568f1917e3da620f55bcc56",
+  "integrated_main": "466d81d8cd033a57afad711bd3c98a837e942e37",
+  "complete_feature_patch_byte_identical": true,
+  "source_bindings": {
+    "code/packages/rust/safex-rosie/src": "fd2436c0982a69949e6244ca9e2c28c45357d1fb",
+    "code/packages/rust/safex-rosie/tests": "cdaf0a8fbe83e2b8e4fd8a775106436ac900f412",
+    "code/packages/rust/safex-rosie/fixtures": "c866d243244d3c443fbe44e81c3d568eaa33f864",
+    "code/packages/rust/safex-rosie/Cargo.toml": "e6eaaf03d211af3d11368b1f9706d9494c9ffc35",
+    "code/packages/rust/safex-rosie/BUILD": "b6f8bb0c68e46ed9d606f4852fd076b42dcd6d9e",
+    "code/packages/rust/safex-rosie/BUILD_windows": "b6f8bb0c68e46ed9d606f4852fd076b42dcd6d9e",
+    "code/packages/rust/safex-rosie/required_capabilities.json": "3fe683cb46631b5123cb4367552add4b1eb87d1e",
+    "code/grammars/rosie": "20c3aacbf873ca158b3b055741c4e15c67429e35",
+    "code/specs/SAFEX28-rosie-frontend.md": "d44c4a0f54c5b9830802db2e63c17ab135b3f968",
+    "code/packages/rust/safex-vm": "f8c2fc9092a7809ec410cf26d031902f39834a11",
+    "code/packages/rust/grammar-tools": "9b7e63c8e36f4413e822dd399f191ca6da4bffc9",
+    "code/packages/rust/lexer": "fc467462e1d0909fa3d36e536c8ef7539c733e90",
+    "code/packages/rust/parser": "9b0103a0346587290773d2d88358e655b55391fa",
+    "code/packages/rust/state-machine": "0afbc9781b1f0825d04010c28f260b0ba183d4a2",
+    "code/packages/rust/graph": "9bf80efb5e28e2d510725cb7804819fccd1045ab",
+    "code/packages/rust/directed-graph": "3f340e225746553f9114c1031c9e8e81d9f92547",
+    "code/packages/rust/sha256": "d57d9aa22b96abca76bc6cab9c82684090b4f139",
+    "code/packages/rust/zeroize": "b8da82646abe76fd4a061b29e6fd60b034191ded",
+    "code/packages/rust/test-bootstrap": "635f6179c6ae8f5a7dd1b9acd88336637b3f971b"
+  },
+  "qualification": {
+    "BUILD": {
+      "exit": 0,
+      "unit_tests": 32,
+      "integration_tests": 13,
+      "doctests": 3,
+      "total_tests": 48,
+      "suites": 9,
+      "ignored_tests": 0
+    },
+    "format": "package-only check passed",
+    "clippy": "all targets, warnings denied, passed",
+    "shipping_library": "check passed",
+    "direct_capability": {
+      "files": 13,
+      "bytes": 113844,
+      "unanalyzed_dependency_gaps": 4
+    },
+    "dependency_inventory": {
+      "approved_names": 71,
+      "manifests": 1898,
+      "exception_scope": "existing safex-lang test-only regex-syntax exception unchanged; no new grant"
+    },
+    "CI_S17": {
+      "result": "passed",
+      "inherited_allowlisted_findings": 7
+    },
+    "mutation_policy": {
+      "result": "passed",
+      "scanned_files": 23,
+      "findings": 0
+    },
+    "lessons": "passed"
+  },
+  "finite_reference_scope": {
+    "choice_patterns": 21,
+    "scope_text_cells": 9546,
+    "upstream_prefix_queries_in_retained_observations": 7341,
+    "fresh_upstream_execution_during_requalification": false,
+    "contract": "Finite capture-free Boolean/selected-span comparisons; no general dialect compatibility claim."
+  },
+  "limits": [
+    "Fixed positive equal ASCII byte widths remain mandatory for each ordered choice; general PEG operators remain outside the profile.",
+    "Default literal and class profiles retain their existing acceptance and refusals.",
+    "Historical coverage and native/profile identities retain their original source/run; no fresh coverage or performance measurement.",
+    "Four dependency capability-analysis gaps remain; no transitive certificate.",
+    "Windows command parity was inspected; Windows checks were not locally executed.",
+    "The ordinary main integration changed unrelated Pomsky inputs; all 19 selected identities, root manifest/lock and governing policy inputs remained byte-identical to the tested source."
+  ],
+  "record_scope": "Public source identities and functional check outcomes only. Full operational records are retained privately and are not part of this public summary."
+}
