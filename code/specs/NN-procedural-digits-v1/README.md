@@ -177,3 +177,8 @@ Geometry family 08 adds ten original TRAIN integer centerlines with distinct top
 Geometry family 08 adds ten original TRAIN centerlines, registered with a distinct geometry fingerprint and literal anchors. It inherits the existing five style transforms, fixed split allocation and bounded regeneration; families 09–19 remain reserved. Existing family and renderer outputs are unchanged.
 
 Family 08 registry validation counts all nine authored families; previous family fingerprints remain pinned, and family 09 remains the first reserved TRAIN ID. The frozen-parent public RED for family 08 is retained as historical evidence; this later correction also updates inherited family-count assertions.
+
+Family 08 corrective validation: every authored TRAIN design is required to be
+unique across the complete authored set, not only within its own family. The
+suite also pins registry count updates so adding a family cannot silently leave
+an earlier family-count assertion stale.

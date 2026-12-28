@@ -1,7 +1,7 @@
 """Public readback and independent uniqueness checks for authored geometry."""
 
 from procedural_digits_v1.geometry import family_centerlines, geometry_fingerprint
-from procedural_digits_v1.registry import AUTHORED_GEOMETRY_FAMILY_IDS
+from procedural_digits_v1.registry import AUTHORED_GEOMETRY_FAMILY_IDS, family_split
 
 
 def _independent_signature(strokes: object) -> tuple[object, ...]:
@@ -153,7 +153,7 @@ def test_families_03_and_04_have_complete_distinct_original_designs() -> None:
 
 def test_registry_lists_every_authored_train_family() -> None:
     from procedural_digits_v1.geometry import family_centerlines
-    from procedural_digits_v1.registry import AUTHORED_GEOMETRY_FAMILY_IDS
+    from procedural_digits_v1.registry import AUTHORED_GEOMETRY_FAMILY_IDS, family_split
 
     assert AUTHORED_GEOMETRY_FAMILY_IDS == tuple(
         f"geometry-family-{index:02}" for index in range(9)
@@ -321,7 +321,7 @@ def test_family_07_binds_ten_original_train_designs() -> None:
     designs = tuple(family_centerlines(family, label) for label in range(10))
     assert len(set(designs)) == 10
     assert (
-        len({geometry_fingerprint(name) for name in AUTHORED_GEOMETRY_FAMILY_IDS}) == 8
+        len({geometry_fingerprint(name) for name in AUTHORED_GEOMETRY_FAMILY_IDS}) == 9
     )
     assert designs[0][0][0] == designs[0][0][-1] == (7, 11)
     assert len(designs[7]) == 1
@@ -363,3 +363,12 @@ def test_family_08_registry_count_and_all_prior_fingerprints() -> None:
         {geometry_fingerprint(family) for family in AUTHORED_GEOMETRY_FAMILY_IDS}
     ) == 9
     assert family_split("geometry-family-09") == "train"
+
+
+def test_all_nine_train_families_have_independent_original_designs() -> None:
+    signatures = {
+        (family_id, label): _independent_signature(family_centerlines(family_id, label))
+        for family_id in AUTHORED_GEOMETRY_FAMILY_IDS
+        for label in range(10)
+    }
+    assert len(set(signatures.values())) == 90
