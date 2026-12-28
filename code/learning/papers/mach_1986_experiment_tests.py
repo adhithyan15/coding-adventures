@@ -120,6 +120,25 @@ def _serialized_matrix_has_independent_cost_and_counterexamples(_ctx):
     ]
     assert ids == expected_ids
     assert len(set(ids)) == 18
+    expected_cases = [
+        (page_size, name, a_offsets, b_offsets)
+        for page_size in EXPECTED_PAGE_SIZES
+        for name, a_offsets, b_offsets in EXPECTED_SCHEDULES
+    ]
+    for row, (page_size, name, a_offsets, b_offsets) in zip(
+        report["cases"], expected_cases
+    ):
+        assert type(row["case_id"]) is str
+        assert row["case_id"] == f"p{page_size}-{name}"
+        assert type(row["page_size"]) is int and row["page_size"] == page_size
+        assert type(row["schedule"]) is str
+        assert row["schedule"] == name
+        assert type(row["writes_a"]) is list
+        assert type(row["writes_b"]) is list
+        assert all(type(offset) is int for offset in row["writes_a"])
+        assert all(type(offset) is int for offset in row["writes_b"])
+        assert row["writes_a"] == list(a_offsets)
+        assert row["writes_b"] == list(b_offsets)
     assert report["totals"] == {
         "cases": 18,
         "initial_shared_pages": 126,
@@ -152,14 +171,17 @@ def _serialized_matrix_has_independent_cost_and_counterexamples(_ctx):
             == MESSAGE_BYTES
         )
 
-    for row in report["cases"]:
-        p = row["page_size"]
+    for row, (p, _schedule_name, a_offsets, b_offsets) in zip(
+        report["cases"], expected_cases
+    ):
         n = MESSAGE_BYTES // p
-        expected_s = _expected_split_count(
-            p, tuple(row["writes_a"]), tuple(row["writes_b"])
-        )
+        expected_s = _expected_split_count(p, a_offsets, b_offsets)
         assert row["initial_shared_pages"] == n
         assert row["split_pages"] == expected_s
+        assert row["eager"]["payload_bytes_copied"] == MESSAGE_BYTES
+        assert row["copy_on_write"]["payload_bytes_copied"] == expected_s * p
+        assert row["eager"]["peak_live_payload_frames"] == 2 * n
+        assert row["copy_on_write"]["peak_live_payload_frames"] == n + expected_s
         saved = MESSAGE_BYTES - expected_s * p
         assert row["copy_bytes_saved"] == saved
         cost = row["unit_cost_scenario"]
@@ -176,10 +198,7 @@ def _serialized_matrix_has_independent_cost_and_counterexamples(_ctx):
         assert cost["strict_win"] is (lhs > rhs)
         assert cost["eager_cost"] == MESSAGE_BYTES * cost["cost_per_byte"]
         assert cost["cow_cost"] == expected_s * p * cost["cost_per_byte"] + rhs
-        schedule = next(
-            item for item in EXPECTED_SCHEDULES if item[0] == row["schedule"]
-        )
-        expected_states = _flat_oracle(schedule[1], schedule[2])
+        expected_states = _flat_oracle(a_offsets, b_offsets)
         expected_views = [
             {
                 "event": state["event"],
