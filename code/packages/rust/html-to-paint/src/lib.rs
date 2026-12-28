@@ -3141,4 +3141,929 @@ mod tests {
             .iter()
             .any(|region| region.key == "focus:id:skipped"));
     }
+
+    // ---------------------------------------------------------------------
+    // Hit geometry
+    //
+    // A CSS border box is half open: the left and top edges belong to it, the
+    // right and bottom edges belong to whatever is next to it. Every region
+    // type follows the same rule, so one table of probes serves all five.
+    //
+    //        x=10          x=30
+    //   y=20  +-------------+      (10, 20) inside
+    //         |             |      (30, 20) outside: right edge
+    //   y=40  +-------------+      (10, 40) outside: bottom edge
+    // ---------------------------------------------------------------------
+
+    const PROBES: &[(f64, f64, bool)] = &[
+        (10.0, 20.0, true),
+        (29.9, 39.9, true),
+        (9.9, 25.0, false),
+        (30.0, 25.0, false),
+        (15.0, 19.9, false),
+        (15.0, 40.0, false),
+        (f64::NAN, 25.0, false),
+        (15.0, f64::INFINITY, false),
+    ];
+
+    /// A clip that keeps only the left half of the probe box.
+    fn left_half_clip() -> LinkClip {
+        LinkClip {
+            x: 10.0,
+            y: 20.0,
+            width: 10.0,
+            height: 20.0,
+            corners: [(0.0, 0.0); 4],
+            inverse_transform: IDENTITY,
+        }
+    }
+
+    fn link_at(fixed: bool, clips: Vec<LinkClip>) -> LinkRegion {
+        let mut region = extract_link_regions(&positioned_link(
+            10.0,
+            20.0,
+            20.0,
+            20.0,
+            "https://example.test/",
+        ))
+        .remove(0);
+        region.fixed = fixed;
+        region.clips = clips;
+        region
+    }
+
+    fn control_at(fixed: bool, clips: Vec<LinkClip>) -> ControlRegion {
+        ControlRegion {
+            x: 10.0,
+            y: 20.0,
+            width: 20.0,
+            height: 20.0,
+            key: "c".into(),
+            accessible_name: None,
+            access_keys: Vec::new(),
+            access_order: None,
+            focus_order: None,
+            tab_index: 0,
+            top_layer_index: None,
+            kind: ControlKind::Checkbox,
+            disabled: false,
+            label_activation: false,
+            fixed,
+            clips,
+        }
+    }
+
+    fn disclosure_at(fixed: bool, clips: Vec<LinkClip>) -> DisclosureRegion {
+        DisclosureRegion {
+            x: 10.0,
+            y: 20.0,
+            width: 20.0,
+            height: 20.0,
+            key: "d".into(),
+            access_keys: Vec::new(),
+            access_order: None,
+            focus_order: None,
+            tab_index: 0,
+            top_layer_index: None,
+            disclosure_index: 0,
+            open: false,
+            fixed,
+            clips,
+        }
+    }
+
+    fn top_layer_at(fixed: bool, clips: Vec<LinkClip>) -> TopLayerRegion {
+        TopLayerRegion {
+            x: 10.0,
+            y: 20.0,
+            width: 20.0,
+            height: 20.0,
+            key: "t".into(),
+            top_layer_index: 0,
+            kind: "dialog".into(),
+            modal: true,
+            fixed,
+            clips,
+        }
+    }
+
+    fn focus_at(clips: Vec<LinkClip>) -> FocusRegion {
+        FocusRegion {
+            x: 10.0,
+            y: 20.0,
+            width: 20.0,
+            height: 20.0,
+            key: "f".into(),
+            role: "button".into(),
+            accessible_name: None,
+            access_keys: Vec::new(),
+            access_order: None,
+            activation_target: None,
+            activation_command: None,
+            editing_mode: None,
+            editing_host: false,
+            focus_order: None,
+            tab_index: 0,
+            top_layer_index: None,
+            fixed: false,
+            clips,
+        }
+    }
+
+    #[test]
+    fn every_region_type_is_half_open_and_honours_its_ancestor_clips() {
+        for &(x, y, inside) in PROBES {
+            assert_eq!(link_at(false, vec![]).contains(x, y), inside, "{x},{y}");
+            assert_eq!(control_at(false, vec![]).contains(x, y), inside, "{x},{y}");
+            assert_eq!(disclosure_at(false, vec![]).contains(x, y), inside);
+            assert_eq!(top_layer_at(false, vec![]).contains(x, y), inside);
+            assert_eq!(focus_at(vec![]).contains(x, y), inside, "{x},{y}");
+        }
+        // Inside the box but outside the clipping ancestor: not hit-testable,
+        // because overflow clipping removes it from hit testing as well.
+        let clips = || vec![left_half_clip()];
+        for (x, inside) in [(15.0, true), (25.0, false)] {
+            assert_eq!(link_at(false, clips()).contains(x, 25.0), inside);
+            assert_eq!(control_at(false, clips()).contains(x, 25.0), inside);
+            assert_eq!(disclosure_at(false, clips()).contains(x, 25.0), inside);
+            assert_eq!(top_layer_at(false, clips()).contains(x, 25.0), inside);
+            assert_eq!(focus_at(clips()).contains(x, 25.0), inside);
+        }
+    }
+
+    /// `position: fixed` boxes are placed against the viewport, so document
+    /// scroll must not move their hit area; everything else scrolls.
+    #[test]
+    fn hit_testing_scrolls_document_boxes_and_pins_fixed_ones() {
+        for fixed in [false, true] {
+            // With 100px of scroll, a viewport point at y=25 is document y=125.
+            let found = |viewport_y: f64| {
+                [
+                    hit_test_link(&[link_at(fixed, vec![])], 15.0, viewport_y, 100.0).is_some(),
+                    hit_test_control(&[control_at(fixed, vec![])], 15.0, viewport_y, 100.0)
+                        .is_some(),
+                    hit_test_disclosure(&[disclosure_at(fixed, vec![])], 15.0, viewport_y, 100.0)
+                        .is_some(),
+                    hit_test_top_layer(&[top_layer_at(fixed, vec![])], 15.0, viewport_y, 100.0)
+                        .is_some(),
+                ]
+            };
+            assert_eq!(found(25.0), [fixed; 4]);
+            assert_eq!(found(-75.0), [!fixed; 4]);
+        }
+        // A nonsensical scroll offset counts as no scroll at all.
+        assert!(hit_test_link(&[link_at(false, vec![])], 15.0, 25.0, f64::NAN).is_some());
+    }
+
+    /// The point-in-shape tests behind HTML's circle and polygon areas,
+    /// including the inputs that describe no area at all.
+    #[test]
+    fn empty_shapes_and_empty_radii_contain_nothing() {
+        let line = LinkRegionShape::Polygon {
+            points: vec![(0.0, 0.0), (10.0, 10.0)],
+            inverse_transform: IDENTITY,
+        };
+        assert!(!line.contains(5.0, 5.0));
+        for (radius_x, radius_y) in [(0.0, 4.0), (4.0, 0.0)] {
+            let flat = LinkRegionShape::Ellipse {
+                center_x: 0.0,
+                center_y: 0.0,
+                radius_x,
+                radius_y,
+                inverse_transform: IDENTITY,
+            };
+            assert!(!flat.contains(0.0, 0.0));
+        }
+        assert_eq!(point_bounds(&[]), None);
+    }
+
+    /// CSS Backgrounds 3 section 5.3: content is clipped to the curved inner
+    /// border, so a corner with both radii positive cuts its tip off, while a
+    /// corner with either radius zero is square.
+    #[test]
+    fn rounded_clips_cut_only_corners_with_two_positive_radii() {
+        let tips = [(0.5, 0.5), (99.5, 0.5), (99.5, 99.5), (0.5, 99.5)];
+        let hit = |corner: usize, radii: (f64, f64), tip: (f64, f64)| {
+            let mut corners = [(0.0, 0.0); 4];
+            corners[corner] = radii;
+            rounded_rect_contains(tip.0, tip.1, 0.0, 0.0, 100.0, 100.0, corners)
+        };
+        for (corner, tip) in tips.into_iter().enumerate() {
+            assert!(!hit(corner, (20.0, 20.0), tip), "corner {corner}");
+            assert!(hit(corner, (0.0, 0.0), tip));
+        }
+        // A zero radius on one axis leaves the corner square. The test point
+        // must lie inside the corner's test quadrant, which needs a radius on
+        // the other axis only, so these probe the guard on each axis.
+        assert!(hit(0, (20.0, 0.0), (0.5, 0.5)));
+        assert!(hit(0, (0.0, 20.0), (0.5, 0.5)));
+        for outside in [(-1.0, 5.0), (100.0, 5.0), (5.0, -1.0), (5.0, 100.0)] {
+            assert!(!hit(0, (0.0, 0.0), outside));
+        }
+    }
+
+    /// A singular or non-finite matrix flattens the box, so there is no inverse
+    /// with which to map a pointer back into it.
+    #[test]
+    fn a_matrix_that_cannot_be_undone_has_no_inverse() {
+        assert_eq!(invert_transform([0.0; 6]), None);
+        assert_eq!(invert_transform([f64::NAN, 0.0, 0.0, 1.0, 0.0, 0.0]), None);
+        assert_eq!(
+            invert_transform(IDENTITY),
+            Some([1.0, -0.0, -0.0, 1.0, 0.0, 0.0])
+        );
+    }
+
+    // ---------------------------------------------------------------------
+    // Region extraction from hand-built geometry
+    //
+    // `extract_interactive_regions` reads only positioned boxes and their
+    // `html` extension, so small trees can isolate each rule.
+    // ---------------------------------------------------------------------
+
+    fn text(value: &str) -> ExtValue {
+        ExtValue::Str(value.into())
+    }
+
+    fn boxed(
+        (x, y, width, height): (f64, f64, f64, f64),
+        html: &[(&str, ExtValue)],
+        children: Vec<PositionedNode>,
+    ) -> PositionedNode {
+        let mut ext = layout_ir::Ext::new();
+        ext.insert(
+            "html".into(),
+            ExtValue::Map(
+                html.iter()
+                    .map(|(key, value)| (key.to_string(), value.clone()))
+                    .collect(),
+            ),
+        );
+        PositionedNode {
+            x,
+            y,
+            width,
+            height,
+            id: None,
+            content: None,
+            children,
+            ext,
+        }
+    }
+
+    fn checkbox(key: &str, mut node: PositionedNode) -> PositionedNode {
+        node.ext.insert(
+            "control".into(),
+            ExtValue::Map(
+                [("key", key), ("kind", "checkbox")]
+                    .into_iter()
+                    .map(|(name, value)| (name.to_string(), text(value)))
+                    .collect(),
+            ),
+        );
+        node
+    }
+
+    fn clipping(mut node: PositionedNode) -> PositionedNode {
+        node.ext.insert(
+            "positioned".into(),
+            PositionedStyle {
+                overflow_x: layout_positioned::Overflow::Hidden,
+                overflow_y: layout_positioned::Overflow::Hidden,
+                ..PositionedStyle::default()
+            }
+            .to_ext(),
+        );
+        node
+    }
+
+    /// Something scrolled or positioned wholly outside an `overflow: hidden`
+    /// ancestor is not painted, so no kind of region may remain for it. A box
+    /// with no area is likewise not a target.
+    #[test]
+    fn clipped_away_and_empty_boxes_yield_no_region_of_any_kind() {
+        let everything = |rect: (f64, f64, f64, f64)| {
+            boxed(
+                (0.0, 0.0, 50.0, 50.0),
+                &[("disclosureKind", text("details"))],
+                vec![
+                    boxed(
+                        rect,
+                        &[
+                            ("disclosureKind", text("summary")),
+                            ("topLayerKind", text("dialog")),
+                            ("topLayerIndex", ExtValue::Int(0)),
+                        ],
+                        vec![],
+                    ),
+                    boxed(rect, &[("focusOrder", ExtValue::Int(0))], vec![]),
+                    boxed(
+                        rect,
+                        &[("role", text("link")), ("href", text("a.html"))],
+                        vec![],
+                    ),
+                    checkbox("c", boxed(rect, &[], vec![])),
+                    boxed(
+                        rect,
+                        &[("role", text("label")), ("labelFor", text("nowhere"))],
+                        vec![],
+                    ),
+                ],
+            )
+        };
+        // Outside the clip on each axis, and zero-sized without any clip.
+        for tree in [
+            clipping(everything((60.0, 0.0, 10.0, 10.0))),
+            clipping(everything((0.0, 60.0, 10.0, 10.0))),
+            everything((0.0, 0.0, 0.0, 10.0)),
+            everything((0.0, 0.0, 10.0, 0.0)),
+            everything((f64::NAN, 0.0, 10.0, 10.0)),
+            everything((0.0, f64::NAN, 10.0, 10.0)),
+            everything((0.0, 0.0, f64::INFINITY, 10.0)),
+            everything((0.0, 0.0, 10.0, f64::INFINITY)),
+        ] {
+            let regions = extract_interactive_regions(&tree);
+            assert!(regions.links.is_empty());
+            assert!(regions.controls.is_empty());
+            assert!(regions.disclosures.is_empty());
+            assert!(regions.focus_regions.is_empty());
+            assert!(regions.top_layers.is_empty());
+        }
+    }
+
+    /// Keys must be stable across repaints: the authored id when there is one,
+    /// otherwise a document-order index from the adapter.
+    #[test]
+    fn region_keys_fall_back_from_id_to_document_order() {
+        let square = (0.0, 0.0, 10.0, 10.0);
+        let link = |extra: &[(&str, ExtValue)]| {
+            let mut html = vec![("role", text("link")), ("href", text("a.html"))];
+            html.extend_from_slice(extra);
+            boxed(square, &html, vec![])
+        };
+        let tree = boxed(
+            square,
+            &[("disclosureKind", text("details"))],
+            vec![
+                boxed(square, &[("disclosureKind", text("summary"))], vec![]),
+                boxed(
+                    square,
+                    &[
+                        ("topLayerKind", text("popover")),
+                        ("topLayerIndex", ExtValue::Int(3)),
+                        ("id", text("")),
+                    ],
+                    vec![],
+                ),
+                boxed(square, &[("accessOrder", ExtValue::Int(7))], vec![]),
+                link(&[("focusOrder", ExtValue::Int(2))]),
+                link(&[("accessOrder", ExtValue::Int(5)), ("id", text(""))]),
+                link(&[]),
+                // HTML: `href=""` is a link to the current document, but the
+                // adapter always resolves it, so an empty URL means no target.
+                boxed(
+                    square,
+                    &[("role", text("link")), ("href", text(""))],
+                    vec![],
+                ),
+                // A control with no key cannot be addressed by the host.
+                checkbox("", boxed(square, &[], vec![])),
+            ],
+        );
+        let regions = extract_interactive_regions(&tree);
+        assert_eq!(extract_disclosure_regions(&tree)[0].key, "disclosure:0");
+        assert!(!regions.disclosures[0].open);
+        assert_eq!(extract_top_layer_regions(&tree)[0].key, "top-layer:3");
+        assert!(!regions.top_layers[0].modal);
+        assert_eq!(extract_focus_regions(&tree)[0].key, "focus:7");
+        let keys: Vec<_> = regions.links.iter().map(|link| link.key.clone()).collect();
+        assert_eq!(
+            keys,
+            [Some("link:2".into()), Some("link:access:5".into()), None]
+        );
+        assert!(extract_control_regions(&tree).is_empty());
+    }
+
+    /// HTML's `contenteditable=false` ends the editable subtree, so a
+    /// descendant that turns editing back on is a new editing host, while one
+    /// nested directly in an editable ancestor is not.
+    #[test]
+    fn contenteditable_false_starts_a_new_editing_host_below_it() {
+        let square = (0.0, 0.0, 10.0, 10.0);
+        let editable = |id: &str, mode: &str, order: i64, children| {
+            boxed(
+                square,
+                &[
+                    ("id", text(id)),
+                    ("editingMode", text(mode)),
+                    ("focusOrder", ExtValue::Int(order)),
+                ],
+                children,
+            )
+        };
+        let tree = editable(
+            "outer",
+            "richtext",
+            0,
+            vec![
+                editable("nested", "plaintext", 1, vec![]),
+                editable(
+                    "off",
+                    "false",
+                    2,
+                    vec![editable("again", "plaintext", 3, vec![])],
+                ),
+            ],
+        );
+        let hosts: Vec<_> = extract_focus_regions(&tree)
+            .into_iter()
+            .map(|region| (region.key, region.editing_host))
+            .collect();
+        assert_eq!(
+            hosts,
+            [
+                ("focus:id:outer".to_string(), true),
+                ("focus:id:nested".to_string(), false),
+                ("focus:id:off".to_string(), false),
+                ("focus:id:again".to_string(), true),
+            ]
+        );
+    }
+
+    /// An ancestor collapsed by `scale(0)` still has a bounding box for its
+    /// children to be clipped against, but cannot contribute a pointer clip.
+    #[test]
+    fn a_singular_clipping_ancestor_adds_no_pointer_clip() {
+        let mut root = clipping(boxed(
+            (0.0, 0.0, 20.0, 20.0),
+            &[],
+            vec![checkbox("c", boxed((0.0, 0.0, 10.0, 10.0), &[], vec![]))],
+        ));
+        root.ext.insert(
+            "effects".into(),
+            EffectStyle {
+                transform: layout_effects::scale(0.0, 0.0),
+                ..EffectStyle::default()
+            }
+            .to_ext(),
+        );
+        assert!(extract_control_regions(&root).is_empty());
+    }
+
+    /// HTML labelled control: without `for`, it is the first labelable
+    /// descendant in tree order, however deeply wrapped.
+    #[test]
+    fn a_wrapping_label_finds_its_control_through_intermediate_boxes() {
+        let square = (0.0, 0.0, 10.0, 10.0);
+        let label = boxed(
+            square,
+            &[("role", text("label"))],
+            vec![
+                boxed(square, &[], vec![]),
+                boxed(
+                    square,
+                    &[],
+                    vec![checkbox("deep", boxed(square, &[], vec![]))],
+                ),
+            ],
+        );
+        let regions = extract_control_regions(&label);
+        assert_eq!(regions.len(), 2);
+        assert!(regions[0].label_activation);
+        assert_eq!(regions[0].key, "deep");
+    }
+
+    // ---------------------------------------------------------------------
+    // Client-side image maps (UI80 and HTML "image maps")
+    // ---------------------------------------------------------------------
+
+    fn area(pairs: &[(&str, ExtValue)]) -> ExtValue {
+        ExtValue::Map(
+            pairs
+                .iter()
+                .map(|(key, value)| (key.to_string(), value.clone()))
+                .collect(),
+        )
+    }
+
+    fn shaped(shape: &str, coords: &str) -> ExtValue {
+        area(&[
+            ("key", text(shape)),
+            ("shape", text(shape)),
+            ("coords", text(coords)),
+            ("href", text("a.html")),
+            ("areaIndex", ExtValue::Int(0)),
+        ])
+    }
+
+    fn mapped_image(size: (f64, f64), map: &[(&str, ExtValue)]) -> PositionedNode {
+        let mut node = boxed(
+            (0.0, 0.0, size.0, size.1),
+            &[("role", text("image"))],
+            vec![],
+        );
+        node.ext.insert("imageMap".into(), area(map));
+        node
+    }
+
+    fn map_links(areas: Vec<ExtValue>) -> Vec<LinkRegion> {
+        extract_link_regions(&mapped_image(
+            (100.0, 100.0),
+            &[
+                ("imageIndex", ExtValue::Int(0)),
+                ("areas", ExtValue::List(areas)),
+            ],
+        ))
+    }
+
+    /// HTML: too few coordinates, a non-positive radius, or a zero-area
+    /// rectangle all give an empty shape, and a rectangle's corners may be
+    /// given in either order.
+    #[test]
+    fn degenerate_areas_are_inert_and_reversed_rectangles_are_not() {
+        for (shape, coords) in [
+            ("circle", "5,5"),
+            ("circle", "5,5,0"),
+            ("circ", "5,5,-1"),
+            ("poly", "0,0,10,0"),
+            ("rect", "0,0,10"),
+            ("rect", "5,0,5,10"),
+            ("rect", "0,5,10,5"),
+            // Entirely beyond the image, so clipped away by it.
+            ("rect", "200,200,300,300"),
+        ] {
+            assert!(
+                map_links(vec![shaped(shape, coords)]).is_empty(),
+                "{shape} {coords}"
+            );
+        }
+        for shape in ["rect", "rectangle", ""] {
+            let links = map_links(vec![shaped(shape, "30 40 10 20")]);
+            assert_eq!(
+                (links[0].x, links[0].y, links[0].width, links[0].height),
+                (10.0, 20.0, 20.0, 20.0)
+            );
+        }
+        assert_eq!(map_links(vec![shaped("polygon", "0,0,10,0,0,10")]).len(), 1);
+        // No `coords` attribute at all.
+        let bare = area(&[
+            ("key", text("k")),
+            ("shape", text("rect")),
+            ("href", text("a.html")),
+            ("areaIndex", ExtValue::Int(0)),
+        ]);
+        assert!(map_links(vec![bare]).is_empty());
+    }
+
+    /// The map metadata crosses a crate boundary as dynamic values. Anything
+    /// of the wrong type is ignored rather than guessed at.
+    #[test]
+    fn malformed_image_map_metadata_is_inert() {
+        let good = || ("areas", ExtValue::List(vec![shaped("default", "")]));
+        let index = || ("imageIndex", ExtValue::Int(0));
+        for map in [
+            vec![good()],
+            vec![("imageIndex", ExtValue::Int(-1)), good()],
+            vec![("imageIndex", text("0")), good()],
+            vec![index()],
+            vec![index(), ("areas", text("none"))],
+        ] {
+            assert!(extract_link_regions(&mapped_image((10.0, 10.0), &map)).is_empty());
+        }
+        let mut not_a_map = mapped_image((10.0, 10.0), &[]);
+        not_a_map.ext.insert("imageMap".into(), text("no"));
+        assert!(extract_link_regions(&not_a_map).is_empty());
+
+        // An area that is not a map, or lacks a required member, is skipped
+        // without discarding its siblings.
+        let missing = |name: &str| {
+            let ExtValue::Map(mut values) = shaped("default", "") else {
+                unreachable!()
+            };
+            values.remove(name);
+            ExtValue::Map(values)
+        };
+        let links = map_links(vec![
+            text("junk"),
+            missing("key"),
+            missing("shape"),
+            missing("href"),
+            missing("areaIndex"),
+            shaped("default", ""),
+        ]);
+        assert_eq!(links.len(), 1);
+
+        // An image with no extent, or one flattened by a transform, has no
+        // clickable surface.
+        for size in [(0.0, 10.0), (10.0, 0.0)] {
+            assert!(extract_link_regions(&mapped_image(size, &[index(), good()])).is_empty());
+        }
+        let mut flat = mapped_image((10.0, 10.0), &[index(), good()]);
+        flat.ext.insert(
+            "effects".into(),
+            EffectStyle {
+                transform: layout_effects::scale(0.0, 0.0),
+                ..EffectStyle::default()
+            }
+            .to_ext(),
+        );
+        assert!(extract_link_regions(&flat).is_empty());
+    }
+
+    /// UI80: the source coordinate space is the authored width and height when
+    /// present, else the laid-out size. Optional area members keep their
+    /// types: integers may arrive for the dimensions, and ill-typed values
+    /// fall back to "absent".
+    #[test]
+    fn image_map_coordinate_space_and_optional_members_are_typed() {
+        let ExtValue::Map(mut values) = shaped("rect", "0,0,10,10") else {
+            unreachable!()
+        };
+        values.insert("name".into(), ExtValue::Int(1));
+        values.insert(
+            "accessKeys".into(),
+            ExtValue::List(vec![text("a"), ExtValue::Int(1)]),
+        );
+        values.insert("relOpener".into(), text("true"));
+        values.insert("relNoopener".into(), ExtValue::Bool(true));
+        values.insert("tabIndex".into(), text("1"));
+        values.insert("focusOrder".into(), text("1"));
+        let node = |width: ExtValue, height: ExtValue| {
+            mapped_image(
+                (100.0, 100.0),
+                &[
+                    ("imageIndex", ExtValue::Int(0)),
+                    ("coordinateWidth", width),
+                    ("coordinateHeight", height),
+                    ("areas", ExtValue::List(vec![ExtValue::Map(values.clone())])),
+                ],
+            )
+        };
+        // A 20 by 50 coordinate space stretched to 100 by 100.
+        let link = &extract_link_regions(&node(ExtValue::Int(20), ExtValue::Float(50.0)))[0];
+        assert_eq!((link.width, link.height), (50.0, 20.0));
+        assert_eq!(link.accessible_name, None);
+        assert_eq!(link.access_keys, ["a"]);
+        assert!(!link.rel_opener && link.rel_noopener);
+        assert_eq!((link.tab_index, link.focus_order), (0, None));
+        // Unusable dimensions leave the laid-out size as the space.
+        let link = &extract_link_regions(&node(text("20"), ExtValue::Float(f64::NAN)))[0];
+        assert_eq!((link.width, link.height), (10.0, 10.0));
+    }
+
+    #[test]
+    fn ill_typed_html_metadata_reads_as_absent() {
+        let node = boxed(
+            (0.0, 0.0, 1.0, 1.0),
+            &[("n", ExtValue::Int(1)), ("s", text("x"))],
+            vec![],
+        );
+        assert_eq!(positioned_html_string(&node, "n"), None);
+        assert_eq!(positioned_html_bool(&node, "n"), None);
+        assert_eq!(positioned_html_int(&node, "s"), None);
+        assert!(positioned_html_strings(&node, "s").is_empty());
+        for ext in [None, Some(text("not a map"))] {
+            let mut node = node.clone();
+            node.ext.clear();
+            if let Some(value) = ext {
+                node.ext.insert("html".into(), value);
+            }
+            assert_eq!(positioned_html_string(&node, "s"), None);
+            assert_eq!(positioned_html_bool(&node, "s"), None);
+            assert_eq!(positioned_html_int(&node, "n"), None);
+            assert!(positioned_html_strings(&node, "s").is_empty());
+        }
+    }
+
+    /// Accessible name computation collapses whitespace and skips parts that
+    /// are empty once collapsed.
+    #[test]
+    fn accessible_names_ignore_blank_labels_and_blank_text() {
+        let square = (0.0, 0.0, 1.0, 1.0);
+        let mut words = boxed(square, &[], vec![]);
+        words.content = Some(Content::Text(layout_ir::TextContent {
+            value: "  two \n words ".into(),
+            font: layout_ir::font_spec("serif", 12.0),
+            color: Color {
+                r: 0,
+                g: 0,
+                b: 0,
+                a: 255,
+            },
+            max_lines: None,
+            decoration: None,
+            wrap: true,
+            text_align: layout_ir::TextAlign::Start,
+        }));
+        let mut blank = words.clone();
+        if let Some(Content::Text(content)) = &mut blank.content {
+            content.value = " \n ".into();
+        }
+        let tree = boxed(
+            square,
+            &[("accessibleName", text("  "))],
+            vec![blank, words],
+        );
+        assert_eq!(
+            positioned_accessible_name(&tree).as_deref(),
+            Some("two words")
+        );
+        assert_eq!(
+            positioned_accessible_name(&boxed(square, &[], vec![])),
+            None
+        );
+    }
+
+    // ---------------------------------------------------------------------
+    // Image resources
+    // ---------------------------------------------------------------------
+
+    fn pixel() -> PixelContainer {
+        PixelContainer::from_data(1, 1, vec![0, 0, 0, 255])
+    }
+
+    /// A URI image buried in each of the three container instructions, next to
+    /// an already decoded one and a non-image, which must pass through.
+    fn nested_scene() -> PaintScene {
+        let image = scene_with_uri_image("a.gif").instructions.remove(0);
+        let mut decoded = image.clone();
+        if let PaintInstruction::Image(image) = &mut decoded {
+            image.src = ImageSrc::Pixels(pixel());
+        }
+        let rect = mosaic_broken_image_fallback(first_image(std::slice::from_ref(&image)).unwrap());
+        let mut scene = PaintScene::new(8.0, 8.0);
+        scene.instructions = vec![
+            PaintInstruction::Group(paint_instructions::PaintGroup {
+                base: PaintBase::default(),
+                children: vec![image.clone(), decoded.clone()],
+                transform: None,
+                opacity: None,
+            }),
+            PaintInstruction::Layer(paint_instructions::PaintLayer {
+                base: PaintBase::default(),
+                children: vec![image.clone()],
+                filters: None,
+                blend_mode: None,
+                opacity: None,
+                transform: None,
+            }),
+            PaintInstruction::Clip(PaintClip {
+                base: PaintBase::default(),
+                x: 0.0,
+                y: 0.0,
+                width: 8.0,
+                height: 8.0,
+                path: None,
+                children: vec![image, decoded, rect],
+            }),
+        ];
+        scene
+    }
+
+    #[test]
+    fn every_resolution_path_reaches_images_inside_containers() {
+        let scene = nested_scene();
+        assert_eq!(scene_image_resource_uris(&scene), ["a.gif"]);
+
+        let gif = |_: &str| -> Result<FetchedImage, String> {
+            Ok(FetchedImage::new(
+                image_codec_gif::encode_gif(&pixel()),
+                None,
+            ))
+        };
+        let strict = resolve_scene_image_resources(&scene, &gif).unwrap();
+        assert!(!contains_uri_image(&strict.instructions));
+        let tolerant = resolve_scene_image_resources_with_mosaic_fallback(&scene, &gif);
+        assert!(tolerant.failures.is_empty());
+        assert!(!contains_uri_image(&tolerant.scene.instructions));
+
+        let offline = |_: &str| -> Result<FetchedImage, String> { Err("offline".into()) };
+        let failed = resolve_scene_image_resources_with_mosaic_fallback(&scene, &offline);
+        assert_eq!(failed.failures.len(), 3);
+        assert!(!contains_uri_image(&failed.scene.instructions));
+
+        let ready = |_: &str| HtmlImageResource::Ready(pixel());
+        let done = resolve_scene_image_resources_incrementally(&scene, &ready);
+        assert!(!contains_uri_image(&done.scene.instructions));
+        assert!(done.pending.is_empty());
+
+        let broken = |uri: &str| {
+            HtmlImageResource::Failed(HtmlImageResourceError::Fetch {
+                uri: uri.into(),
+                message: "gone".into(),
+            })
+        };
+        let failed = resolve_scene_image_resources_incrementally(&scene, &broken);
+        assert_eq!(failed.failures.len(), 3);
+        assert!(!contains_uri_image(&failed.scene.instructions));
+    }
+
+    /// The bytes are authoritative; the declared media type (parameters and
+    /// case ignored, per MIME Sniffing) and then the path extension are only
+    /// consulted when the signature says nothing.
+    #[test]
+    fn image_formats_are_detected_by_signature_then_type_then_extension() {
+        use SupportedImageFormat::{Gif, Jpeg};
+        let detect = |uri: &str, bytes: &[u8], media_type: Option<&str>| {
+            detect_image_format(
+                uri,
+                &FetchedImage::new(bytes.to_vec(), media_type.map(str::to_string)),
+            )
+        };
+        assert_eq!(detect("x.jpg", b"GIF87a", Some("image/jpeg")), Some(Gif));
+        assert_eq!(detect("x", b"GIF89a", None), Some(Gif));
+        assert_eq!(detect("x.gif", &[0xff, 0xd8, 0xff], None), Some(Jpeg));
+        assert_eq!(detect("x", b"", Some(" IMAGE/GIF ; q=1")), Some(Gif));
+        for media_type in ["image/jpeg", "image/jpg", "image/pjpeg"] {
+            assert_eq!(detect("x", b"", Some(media_type)), Some(Jpeg));
+        }
+        assert_eq!(detect("a.GIF?v=1", b"", Some("text/plain")), Some(Gif));
+        assert_eq!(detect("a.jpg#top", b"", None), Some(Jpeg));
+        assert_eq!(detect("a.jpeg", b"", None), Some(Jpeg));
+        assert_eq!(detect("a.png", b"", None), None);
+    }
+
+    #[test]
+    fn resource_errors_say_which_image_failed_and_why() {
+        let decode = |uri: &str| {
+            decode_image_resource(uri, FetchedImage::new(Vec::new(), None))
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(decode("a.gif").starts_with("failed to decode GIF image a.gif: "));
+        assert!(decode("a.jpg").starts_with("failed to decode JPEG image a.jpg: "));
+        assert_eq!(decode("a.png"), "unsupported image format for a.png");
+        assert_eq!(
+            decode_image_resource("a", FetchedImage::new(Vec::new(), Some("image/png".into())))
+                .unwrap_err()
+                .to_string(),
+            "unsupported image format for a (image/png)"
+        );
+        let fetch = HtmlImageResourceError::Fetch {
+            uri: "a".into(),
+            message: "offline".into(),
+        };
+        assert_eq!(fetch.to_string(), "failed to fetch image a: offline");
+    }
+
+    /// HTML rendering: a broken image shows its alternative text; an empty
+    /// `alt` marks the image as decorative, so nothing is written.
+    #[test]
+    fn broken_image_fallback_writes_only_non_empty_alt_text() {
+        for (alt, texts) in [(None, 0), (Some(""), 0), (Some("Map"), 1)] {
+            let mut scene = scene_with_uri_image("a.gif");
+            if let (PaintInstruction::Image(image), Some(alt)) = (&mut scene.instructions[0], alt) {
+                image.base.metadata = Some(
+                    [(HTML_IMAGE_ALT_METADATA.to_string(), alt.to_string())]
+                        .into_iter()
+                        .collect(),
+                );
+            }
+            let PaintInstruction::Image(image) = &scene.instructions[0] else {
+                unreachable!()
+            };
+            let PaintInstruction::Clip(clip) = mosaic_broken_image_fallback(image) else {
+                panic!("the fallback is clipped to the image box");
+            };
+            assert_eq!(clip.children.len(), 1 + texts);
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Composition entry points
+    // ---------------------------------------------------------------------
+
+    /// A pre-parsed style context must compose exactly as the theme it holds.
+    #[test]
+    fn a_style_context_composes_like_its_theme() {
+        let render = parse_browser_render_tree(
+            "<p><a href='a.html'>go</a></p><img src='x.gif'><img src='y.gif' alt='Y'>",
+        )
+        .unwrap();
+        let theme = mosaic_html_theme();
+        let viewport = HtmlPaintViewport::new(200.0, 100.0, 1.0);
+        let by_theme = html_render_tree_to_paint(
+            &render,
+            &theme,
+            viewport,
+            &MonoMeasurer,
+            &FakeShaper,
+            &FakeMetrics,
+            &FakeResolver,
+        );
+        let context = HtmlStyleContext::new(theme.clone());
+        let by_context = html_render_tree_to_paint_with_style_context(
+            &render,
+            &context,
+            &never_visited,
+            viewport,
+            &MonoMeasurer,
+            &FakeShaper,
+            &FakeMetrics,
+            &FakeResolver,
+        );
+        assert_eq!(by_context.links, by_theme.links);
+        assert_eq!(by_context.scene.background, by_theme.scene.background);
+        assert_eq!(by_context.scene.height, by_theme.scene.height);
+    }
 }
