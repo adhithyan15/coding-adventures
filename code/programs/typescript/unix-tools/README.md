@@ -47,6 +47,12 @@ npx tsx src/sort.ts -o data data              # in place
   failure can leave it cut short.
 - `--check=quiet` and the `R` key option are not supported, and are refused.
 
+### ln
+
+`-f` never removes what the link is made from: `ln -f d/g d` and
+`ln -sf d/g d/.` fail with "are the same file" and change nothing. This is
+stricter than GNU, which lets `-f` replace another hard link to the source.
+
 ### realpath
 
 Print the resolved absolute name of each file.

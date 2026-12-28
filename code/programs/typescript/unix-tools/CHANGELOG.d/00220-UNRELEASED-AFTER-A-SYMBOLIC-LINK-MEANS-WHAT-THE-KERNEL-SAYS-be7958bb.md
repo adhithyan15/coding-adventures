@@ -13,3 +13,9 @@
   a directory.
 - `ln`, `diff -r`, `du` and `ls -l` joined names to a directory operand with
   `path.join`, which rewrote `l/..` in the same way.
+- `ln -f` and `ln -sf` no longer destroy what they link from, as in
+  `ln -f d/g d` or `ln -sf d/g d/.`: they refuse with "are the same file"
+  before removing anything. Unlike GNU, they also refuse another hard link to
+  the source, and `-s` reads the source from the destination's directory too.
+  A hard link whose source is missing or is a directory is refused before the
+  destination is removed.

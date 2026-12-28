@@ -574,6 +574,10 @@ describe("tools that change files", () => {
     await invoke("ln", ["-s", "-f", at("second"), at("soft")]);
     expect(read("soft")).toBe("2");
     expect((await invoke("ln", ["-n", at("target"), at("links")])).code).toBe(0);
+    // `-f` refuses to replace another hard link to its source, so put a
+    // different file in the way first.
+    fs.rmSync(at("links/target"));
+    write("links/target", "old");
     expect((await invoke("ln", ["-s", "-f", at("target"), at("second"), at("links")])).code).toBe(0);
     expect(fs.readdirSync(at("links")).sort()).toEqual(["second", "target"]);
   });

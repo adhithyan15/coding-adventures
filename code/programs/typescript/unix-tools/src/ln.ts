@@ -165,6 +165,69 @@ export function run(host: ToolHost): void {
 }
 
 // ---------------------------------------------------------------------------
+// Business Logic: When `-f` must not remove the destination.
+// ---------------------------------------------------------------------------
+
+/** What is at `file`, or null if it cannot be looked at. */
+function look(file: string, follow: boolean): fs.BigIntStats | null {
+  try {
+    return (follow ? fs.statSync : fs.lstatSync)(file, { bigint: true });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `-f` removes the destination and then makes the link. If the destination is
+ * what the link is made *from*, the removal destroys it:
+ *
+ *     ln -f  d/g d       unlink d/g, then link d/g: nothing left to link
+ *     ln -sf d/g d/.     d/g becomes a link to a name that leads nowhere
+ *     ln -sf g d/g       d/g becomes a link to itself
+ *
+ * "The same file" is decided by device and inode, never by comparing text,
+ * because `d/g`, `d/./g` and `l/../g` are all one entry.
+ *
+ * Where can the source be?
+ *
+ *     link   the text of the source is read from    why
+ *     -----  -------------------------------------  --------------------------
+ *     hard   the working directory                  that is what link(2) does
+ *     -s     the destination's directory            that is where the new link
+ *                                                   will be read from
+ *     -s     the working directory, too             what the user most likely
+ *                                                   meant by it (GNU's check)
+ *
+ * At each place both the entry itself and, if it is a symbolic link, what it
+ * leads to are protected. Another hard link to the source is refused as well:
+ * that is more careful than GNU.
+ *
+ * @returns the message to print, or null if the destination may be removed.
+ */
+function whyNotReplace(target: string, linkName: string, symbolic: boolean): string | null {
+  const destination = look(linkName, false);
+  if (destination === null) return null; // Nothing there to lose.
+
+  const sources = [target];
+  if (symbolic) sources.push(joinPath(path.dirname(linkName), target));
+  const same = sources.some((source) =>
+    [look(source, false), look(source, true)].some(
+      (found) => found?.dev === destination.dev && found.ino === destination.ino
+    )
+  );
+  if (same) return `'${target}' and '${linkName}' are the same file`;
+
+  // A hard link needs a source that can be linked. Find out now, not after the
+  // destination has gone.
+  if (!symbolic) {
+    const source = look(target, false);
+    if (source === null) return `failed to access '${target}'`;
+    if (source.isDirectory()) return `'${target}': hard link not allowed for directory`;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
 // Business Logic: Create a single link.
 // ---------------------------------------------------------------------------
 
@@ -201,8 +264,15 @@ function createLink(
     // Doesn't exist -- that's fine.
   }
 
-  // Remove existing file if force is set.
+  // Remove existing file if force is set, once it is safe to.
   if (force) {
+    const refusal = whyNotReplace(target, finalLinkName, symbolic);
+    if (refusal !== null) {
+      host.stderr.write(`ln: ${refusal}\n`);
+      host.exitCode = 1;
+      return;
+    }
+
     try {
       fs.unlinkSync(finalLinkName);
     } catch {

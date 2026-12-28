@@ -174,7 +174,13 @@ describe.skipIf(process.platform === "win32")("tar", () => {
     expect(fs.existsSync(`${dir}/deep/b/f`)).toBe(true);
   });
 
-  it.each(["dangling", "dangling/..", "loop/x", "f/x", "f/.."])("refuses -C %s", (name) => {
+  it.each([
+    "dangling",
+    "dangling/..",
+    "loop/x",
+    "f/x",
+    "f/..",
+  ])("refuses -C %s", (name) => {
     fs.symlinkSync("nowhere/x", `${dir}/dangling`);
     fs.symlinkSync("loop", `${dir}/loop`);
     const before = fs.readdirSync(dir).sort();
@@ -239,5 +245,97 @@ describe.skipIf(process.platform === "win32")("other tools that build a path und
 
   it("ls -l describes the files in the directory the kernel finds", () => {
     expect(inTree(ls, "-l", `${dir}/l/..`).out).toMatch(/ 5 .* f\n/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// `ln -f` removes the destination first, so it must not be the source.
+// ---------------------------------------------------------------------------
+
+/** Words for `ln`, and the file that must still hold what it held. */
+const SELF: Array<[string[], string]> = [
+  [["-f", "deep/f", "l/.."], "deep/f"],
+  [["-sf", "deep/f", "l/.."], "deep/f"],
+  [["-f", "d2/g", "d2"], "d2/g"],
+  [["-sf", "d2/g", "d2/."], "d2/g"],
+];
+
+/** The tree `ln` is run in: `dir` plus `d2/g`. */
+function addD2(): void {
+  fs.mkdirSync(`${dir}/d2`);
+  fs.writeFileSync(`${dir}/d2/g`, "g\n");
+}
+
+/** `name` is still the same plain file, with the same content. */
+function survives(name: string, run: () => void): void {
+  const before = [fs.lstatSync(`${dir}/${name}`).ino, fs.readFileSync(`${dir}/${name}`, "utf-8")];
+  run();
+  expect(fs.lstatSync(`${dir}/${name}`).isFile()).toBe(true);
+  expect([fs.lstatSync(`${dir}/${name}`).ino, fs.readFileSync(`${dir}/${name}`, "utf-8")]).toEqual(before);
+}
+
+describe.skipIf(process.platform === "win32")("ln -f never removes what it links from", () => {
+  it.each(SELF)("the real CLI: ln %j", (words, file) => {
+    addD2();
+    survives(file, () => {
+      const result = spawnSync(process.execPath, ["--import", TSX, at("src/ln.ts"), ...words], {
+        cwd: dir,
+        encoding: "utf-8",
+        timeout: 30_000,
+      });
+      expect(result.stderr).toMatch(/^ln: '.*' and '.*' are the same file\n$/);
+      expect(result.status).toBe(1);
+    });
+  }, 40_000);
+
+  // In-process, so every operand is absolute but the text of a symbolic link.
+  const absolute = (words: string[]) =>
+    words.map((w) => (w.startsWith("-") ? w : `${dir}/${w}`));
+
+  it.each(SELF)("in process: ln %j", (words, file) => {
+    addD2();
+    survives(file, () => {
+      const result = inTree(ln, ...absolute(words));
+      expect(result.err).toContain("are the same file");
+      expect(result.status).toBe(1);
+    });
+  });
+
+  it("-s reads the source from the destination's directory too", () => {
+    addD2();
+    fs.symlinkSync("g", `${dir}/d2/alias`);
+    for (const source of ["g", "alias", "./g"]) {
+      survives("d2/g", () => {
+        expect(inTree(ln, "-sf", source, `${dir}/d2/g`).err).toContain("are the same file");
+      });
+    }
+  });
+
+  it("does not hard link a symbolic link over the file it leads to", () => {
+    fs.symlinkSync(`${dir}/f`, `${dir}/sym`);
+    survives("f", () => {
+      expect(inTree(ln, "-f", `${dir}/sym`, `${dir}/f`).err).toContain("are the same file");
+    });
+  });
+
+  it.each([
+    ["nope", "failed to access"],
+    ["deep", "hard link not allowed for directory"],
+  ])("keeps the destination when %s cannot be hard linked", (source, message) => {
+    survives("f", () => {
+      const result = inTree(ln, "-f", `${dir}/${source}`, `${dir}/f`);
+      expect(result.err).toContain(message);
+      expect(result.status).toBe(1);
+    });
+  });
+
+  it("still replaces another file, and a link that points at the source", () => {
+    fs.symlinkSync(`${dir}/f`, `${dir}/sym`);
+    expect(inTree(ln, "-f", `${dir}/f`, `${dir}/sym`).status).toBe(0);
+    expect(fs.lstatSync(`${dir}/sym`).ino).toBe(fs.lstatSync(`${dir}/f`).ino);
+    expect(inTree(ln, "-sf", `${dir}/f`, `${dir}/deep/f`).status).toBe(0);
+    expect(fs.readlinkSync(`${dir}/deep/f`)).toBe(`${dir}/f`);
+    expect(inTree(ln, "-sf", "nowhere", `${dir}/deep/f`).status).toBe(0);
+    expect(fs.readlinkSync(`${dir}/deep/f`)).toBe("nowhere");
   });
 });
