@@ -24,6 +24,9 @@ All notable changes to this package will be documented in this file.
   cut edges across disconnected components. Self-loops are excluded; parallel
   edges are not representable by `Graph`. The iterative low-link walk avoids
   recursion-depth dependence.
+- Add `articulation_points(const Graph&)`, returning sorted cut vertices under
+  original-component-count removal semantics. The iterative low-link walk
+  handles disconnected graphs, isolated vertices, loops, and long paths.
 
 ## [0.1.0] - 2026-07-13
 

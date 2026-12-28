@@ -19,7 +19,8 @@ graph algorithms.
   `connected_components`, `has_cycle`, `shortest_path` (BFS for unit weights,
   else Dijkstra), `minimum_spanning_tree` (Kruskal + union-find), and
   `minimum_spanning_forest` for disconnected graphs and isolated nodes, plus
-  `bridges` for deterministic bridge endpoint pairs.
+  `bridges` and `articulation_points` for deterministic cut-edge and cut-vertex
+  queries.
 
 Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 (carrying an `ErrorKind`). Edge sorting uses a faithful `total_cmp` (Rust
@@ -30,6 +31,7 @@ Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 ```cpp
 #include "graph_iterators.hpp"
 #include "bridges.hpp"
+#include "articulation_points.hpp"
 namespace g = ca::graph;
 
 g::Graph gr(g::Repr::AdjacencyList);
@@ -41,6 +43,7 @@ auto mst  = g::minimum_spanning_tree(gr);
 auto forest = g::minimum_spanning_forest(gr);
 // forest.edges, forest.components, forest.total_weight
 auto bridge_edges = g::bridges(gr); // sorted vector<pair<string, string>>
+auto cut_vertices = g::articulation_points(gr); // sorted node IDs
 
 for (const std::string& node : g::bfs_range(gr, "London")) {
     // Nodes arrive in the same deterministic order as g::bfs.
@@ -75,6 +78,13 @@ per endpoint pair, so parallel edges are outside the API. The iterative
 low-link walk uses map-based discovery/low lookups: adjacency-list time is
 O((V+E) log V), while the adjacency matrix's row scans make worst-case time
 O(V² log V); auxiliary traversal state is O(V+E).
+
+`articulation_points(gr)` returns sorted node IDs whose removal increases the
+original component count. It applies the root child-count and non-root low-link
+rules across every connected component; isolated vertices and self-loops do
+not create cut vertices. The walk is iterative. Map lookups cost O(log V):
+adjacency-list time is O((V+E) log V), while matrix row scans give O(V² log V)
+worst-case time and O(V+E) auxiliary traversal storage.
 
 ## Building
 

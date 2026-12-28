@@ -570,6 +570,19 @@ edge in turn from a copy, and reports edges for which the count increases. The
 C++ implementation uses an iterative low-link traversal, so path depth does
 not consume the native call stack.
 
+### `articulation_points(graph) → List[T]`
+
+A vertex is an articulation point when removing it and all incident edges
+increases the original number of connected components. This definition handles
+disconnected graphs directly: unaffected components remain in both counts, and
+removing an isolated vertex decreases the count rather than creating a cut
+vertex. Self-loops do not affect the result.
+
+The C++ implementation reports sorted node IDs. Its iterative low-link walk
+uses the root child-count rule (`children > 1`) and the non-root threshold
+`low(child) >= discovery(parent)`; it does not use recursion proportional to
+path depth.
+
 ### `has_cycle(graph) → bool`
 
 An undirected graph has a cycle if DFS finds a "back edge" — an edge to a node already
@@ -852,6 +865,9 @@ The Graph class is the root of the DT hierarchy. All specializations build on it
 - connected_components: graph with 3 isolated clusters; verify 3 components returned.
 - bridges: include paths, cycles, self-loops, disconnected components, canonical
   order, and an independent edge-removal component-count oracle.
+- articulation_points: include DFS roots with zero, one, and multiple children,
+  a non-root equality-threshold case, loops, disconnected components, sorted
+  results, and an independent vertex-removal component-count oracle.
 - has_cycle: triangle → True; path → False; single node → False.
 - shortest_path: unweighted (BFS) and weighted (Dijkstra), including no-path case.
 - minimum_spanning_tree: verify result has exactly V-1 edges, all nodes covered,

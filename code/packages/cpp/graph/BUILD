@@ -2,3 +2,4 @@
 sh tools/run.sh
 sh tools/run_iterators.sh
 sh tools/run_bridges.sh
+sh tools/run_articulation_points.sh
