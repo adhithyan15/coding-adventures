@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use dom_core::{Document, Element};
+use dom_core::{Document, Element, Node};
 
 use crate::projection::{self, IdTextIndex, ProjectionBudget};
 use crate::*;
@@ -614,4 +614,175 @@ fn a_datalist_without_an_id_counts_for_no_control() {
     datalists[0].id = None;
     form.datalists = datalists;
     assert!(FormRelations::new(&form).option_counts.is_empty());
+}
+
+#[test]
+fn any_one_of_these_attributes_makes_an_element_interactive() {
+    for attribute in [
+        "aria-owns",
+        "aria-activedescendant",
+        "aria-current",
+        "aria-haspopup",
+        "aria-modal",
+        "aria-pressed",
+        "aria-selected",
+        "aria-invalid",
+        "aria-live",
+        "aria-busy",
+        "aria-disabled",
+        "aria-required",
+        "accesskey",
+        "draggable",
+        "popovertargetaction",
+    ] {
+        let facts = facts(&format!("<p {attribute}=a>x</p>"));
+        assert_eq!(facts.interactive_elements.len(), 1, "{attribute}");
+    }
+    assert!(facts("<p title=a>x</p>").interactive_elements.is_empty());
+}
+
+#[test]
+fn editing_and_focus_attributes_are_read_word_by_word() {
+    let first = |source: &str| {
+        let document = page(source);
+        let p = element(&document, "p");
+        (browser_editing_mode(p), browser_focusable(p))
+    };
+    for (value, mode, focusable) in [
+        ("TRUE", Some("richtext"), true),
+        ("plaintext-only", Some("plaintext"), true),
+        ("false", Some("false"), false),
+        ("other", Some("inherit"), false),
+    ] {
+        let (found, can_focus) = first(&format!("<p contenteditable={value}>x</p>"));
+        assert_eq!(can_focus, Some(focusable), "{value}");
+        assert_eq!(found.as_deref(), mode, "{value}");
+    }
+    for attribute in ["disabled", "inert"] {
+        let source = format!("<p tabindex=0 {attribute}>x</p>");
+        assert_eq!(first(&source).1, Some(false), "{attribute}");
+    }
+    for attribute in ["disabled", "inert", "aria-hidden=true"] {
+        let document = page(&format!("<a href=x {attribute}>x</a>"));
+        assert!(!browser_command_focusable(element(&document, "a")));
+    }
+    let document = page("<a href=x>x</a>");
+    assert!(browser_command_focusable(element(&document, "a")));
+}
+
+#[test]
+fn aria_pressed_or_current_alone_is_command_state() {
+    for attribute in ["aria-pressed", "aria-current"] {
+        for kind in ["submit", "reset", "button"] {
+            let source = format!("<input type={kind} {attribute}=true>");
+            let document = page(&source);
+            let input = element(&document, "input");
+            assert_eq!(browser_command_kind(input).as_deref(), Some(kind));
+        }
+    }
+    for kind in ["submit", "reset", "button"] {
+        let document = page(&format!("<input type={kind}>"));
+        assert_eq!(browser_command_kind(element(&document, "input")), None);
+    }
+}
+
+#[test]
+fn a_disabled_or_inert_element_says_so_for_every_interaction() {
+    let plain = interactive("<button onclick=f>b</button>");
+    let changes: [(Change, &str); 2] = [
+        (|element| element.disabled = true, "disabled"),
+        (|element| element.inert = true, "inert"),
+    ];
+    for (change, name) in changes {
+        let mut element = plain.clone();
+        change(&mut element);
+        for reasons in [
+            browser_clipboard_block_reasons_for_interactive(&element),
+            browser_selection_block_reasons_for_interactive(&element),
+            browser_composition_block_reasons_for_interactive(&element),
+            browser_scroll_block_reasons_for_interactive(&element),
+        ] {
+            assert_eq!(reasons, vec![name]);
+        }
+    }
+}
+
+#[test]
+fn the_head_lists_its_slots_custom_elements_and_canvases() {
+    // Only a hand-built tree puts these in the head.
+    let source = page("<slot name=a></slot><x-a></x-a><canvas></canvas><base><link>");
+    let body = element(&source, "body").children.clone();
+    let mut summary = facts("");
+    collect_head_browser_facts(&body, &mut summary);
+    assert_eq!(summary.slot_descriptors.len(), 1);
+    assert_eq!(summary.custom_element_descriptors.len(), 1);
+    assert_eq!(summary.canvas_descriptors.len(), 1);
+    assert_eq!(summary.metadata.canonical_url, None);
+}
+
+#[test]
+fn option_lists_skip_what_is_not_an_option() {
+    let facts = facts(
+        "<form><select name=a multiple><!--c-->text<optgroup disabled label=g>\
+         <option>1</option></optgroup><div><option selected>2</option></div></select>\
+         <select name=b multiple><option>3</option></select>\
+         <datalist id=d><!--c--><span>s</span><option>4</option></datalist>\
+         <input name=c list=d></form>",
+    );
+    let controls = &facts.forms[0].controls;
+    assert_eq!(controls[0].option_items.len(), 2);
+    assert!(controls[0].option_items[0].disabled);
+    assert_eq!(controls[1].value.as_deref(), Some("3"));
+    assert!(controls[1].selected_options.is_empty());
+    assert_eq!(&controls[2].datalist_options[..], ["4"]);
+}
+
+#[test]
+fn a_table_row_counts_only_its_cells() {
+    let facts = facts(
+        "<table><colgroup><!--c--><col span=0></colgroup>\
+         <tr><!--c--><td rowspan=2>a</td><template></template></tr><tr><td>b</td></tr></table>",
+    );
+    let table = &facts.tables[0];
+    assert_eq!((table.row_count, table.cell_count), (2, 2));
+    // The second row's only cell sits beside the one spanning into it.
+    let columns: Vec<usize> = facts
+        .table_cells
+        .iter()
+        .map(|cell| cell.column_index)
+        .collect();
+    assert_eq!(columns[1], columns[0] + 1);
+}
+
+#[test]
+fn a_module_graph_is_named_by_what_it_imports() {
+    let kind = |script: &str| {
+        facts(&format!("<script type=module>{script}</script>"))
+            .script_module_graph_descriptors
+            .remove(0)
+            .module_graph_kind
+    };
+    let both = kind("import a from 'b'; import('c')");
+    let static_only = kind("import a from 'b'");
+    let dynamic_only = kind("import('c')");
+    let neither = kind("run()");
+    let all = [both, static_only, dynamic_only, neither];
+    for (index, name) in all.iter().enumerate() {
+        assert!(!all[..index].contains(name), "{all:?}");
+    }
+}
+
+#[test]
+fn urls_paths_and_candidates_with_nothing_in_them_stay_empty() {
+    assert_eq!(resolve_browser_url(" ", None), None);
+    assert_eq!(resolve_browser_srcset_candidate(" ", None), "");
+    assert_eq!(normalize_browser_path(""), "/");
+    assert_eq!(normalize_browser_path("/"), "/");
+    assert_eq!(normalize_browser_path("./"), "/");
+    assert_eq!(normalize_browser_path("a/b/"), "a/b/");
+    let nodes = page("<p>x</p><p></p>");
+    let paragraphs: Vec<&Node> = element(&nodes, "body").children.iter().collect();
+    assert!(!is_empty_element_named(paragraphs[0], "p"));
+    assert!(!is_empty_element_named(paragraphs[1], "div"));
+    assert!(is_empty_element_named(paragraphs[1], "p"));
 }
