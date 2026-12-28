@@ -102,3 +102,18 @@ fn fullscreen_menu_policy_and_validation_kinds() {
     assert!(!parsed.fetch_policy_descriptors.is_empty());
     assert!(!parsed.form_validation_descriptors.is_empty());
 }
+
+/// A value element holding another is charged for the text they share, and is
+/// given whole when the budget covers it.
+#[test]
+fn a_shared_form_value_within_budget_is_whole() {
+    let text = "v".repeat(1000);
+    let parsed = document(&format!(
+        "<form><output name=o><textarea name=t>{text}</textarea></output></form>"
+    ));
+    assert_eq!(parsed.forms[0].controls[0].value.as_deref(), Some(&*text));
+    assert!(parsed
+        .diagnostics
+        .iter()
+        .all(|diagnostic| diagnostic.code != FORM_VALUE_UNAVAILABLE));
+}

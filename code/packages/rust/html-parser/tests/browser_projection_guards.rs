@@ -217,6 +217,7 @@ fn aria_ranges_and_collections() {
         .scroll_interaction_descriptors
         .iter()
         .any(|d| has(&d.scroll_block_reasons, "aria-disabled")));
+    assert!(!parsed.aria_ranges.is_empty());
     assert!(parsed.aria_ranges.iter().all(|r| !r.range_value_complete));
     assert!(parsed
         .aria_collection_descriptors
@@ -373,6 +374,7 @@ fn collections_ranges_and_repeated_reference_text() {
         parsed.aria_collection_descriptors[0].selection_mode,
         "multiple"
     );
+    assert!(!parsed.scroll_interaction_descriptors.is_empty());
     assert!(parsed
         .scroll_interaction_descriptors
         .iter()
@@ -411,8 +413,66 @@ fn nested_and_empty_form_labels() {
 #[test]
 fn an_enabled_scrollbar_can_scroll() {
     let parsed = document("<div role=scrollbar aria-valuenow=1 aria-controls=x>s</div>");
+    assert!(!parsed.scroll_interaction_descriptors.is_empty());
     assert!(parsed
         .scroll_interaction_descriptors
         .iter()
         .all(|d| !d.scroll_blocked));
+}
+
+/// A navigation whose only item has no text is not an empty group.
+#[test]
+fn a_navigation_group_with_a_textless_item_is_not_empty() {
+    let parsed = document("<ul role=navigation><li></li></ul>");
+    let group = &parsed.navigation_group_descriptors[0];
+    assert_eq!(group.item_count, 1);
+    assert!(!has(
+        &group.navigation_block_reasons,
+        "empty-navigation-group"
+    ));
+}
+
+/// A control that cannot be focused is not focusable by script either, unless
+/// its `tabindex` is negative.
+#[test]
+fn a_disabled_control_with_a_tab_order_takes_no_focus() {
+    let parsed = document("<button disabled tabindex=1>b</button>");
+    assert!(!parsed.focus_navigation_descriptors[0].programmatic_focus);
+    assert!(!parsed.keyboard_interaction_descriptors[0].programmatic_focus);
+}
+
+/// A reference that resolves to nothing is reported, but an authored label or
+/// description still gives the element one.
+#[test]
+fn an_authored_name_covers_an_unresolved_reference() {
+    let parsed = document(
+        "<div id=d aria-labelledby=missing aria-label=Name>d</div>\
+         <div id=e aria-describedby=missing aria-description=Text>e</div>",
+    );
+    assert!(!has(
+        &parsed.aria_name_descriptors[0].name_block_reasons,
+        "empty-name"
+    ));
+    assert!(!has(
+        &parsed.aria_description_descriptors[0].description_block_reasons,
+        "empty-description"
+    ));
+}
+
+/// A `template` among a column group's children adds no column.
+#[test]
+fn a_template_in_a_column_group_is_not_a_column() {
+    let parsed =
+        document("<table><colgroup><col><template></template></colgroup><tr><td>a</table>");
+    assert_eq!(parsed.tables[0].column_count, 1);
+}
+
+/// A blank slot name, and an empty one.
+#[test]
+fn empty_and_blank_slot_names() {
+    let parsed = document("<slot name=''></slot><slot name=' '></slot>");
+    assert!(parsed
+        .slot_descriptors
+        .iter()
+        .any(|d| has(&d.slot_block_reasons, "blank-slot-name")));
 }
