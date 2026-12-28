@@ -1,0 +1,173 @@
+"""Mutation controls for the offline Rust simulator closure receipt."""
+
+from __future__ import annotations
+
+import copy
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO / "code" / "scripts"))
+
+import rust_dependency_closure_receipt as receipt
+
+
+class DeclaredEdgeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = Path("/repo")
+        self.manifest_path = Path(
+            "code/packages/rust/manchester-baby-gatelevel/Cargo.toml"
+        )
+        self.metadata = [
+            {
+                "name": "manchester-baby-simulator",
+                "rename": None,
+                "kind": "dev",
+                "target": None,
+                "optional": False,
+                "req": "*",
+                "path": "/repo/code/packages/rust/manchester-baby-simulator",
+            }
+        ]
+
+    def test_baby_simulator_edge_is_direct_dev_only(self) -> None:
+        document = {
+            "dev-dependencies": {
+                "manchester-baby-simulator": {"path": "../manchester-baby-simulator"}
+            }
+        }
+        edges = receipt.collect_declared_edges(document, self.manifest_path)
+        self.assertEqual(len(edges), 1)
+        self.assertEqual(edges[0]["role"], "dev")
+        self.assertEqual(edges[0]["relative_sibling_path"], "../manchester-baby-simulator")
+        self.assertIsNone(edges[0]["version_requirement"])
+        self.assertIs(edges[0]["version_requirement_explicit"], False)
+        receipt.check_metadata_edges(edges, self.metadata, self.root)
+
+    def test_dev_to_normal_role_drift_is_specific_even_with_same_lock_name(self) -> None:
+        document = {
+            "dependencies": {
+                "manchester-baby-simulator": {"path": "../manchester-baby-simulator"}
+            }
+        }
+        edges = receipt.collect_declared_edges(document, self.manifest_path)
+        self.assertEqual(edges[0]["package_name"], "manchester-baby-simulator")
+        with self.assertRaisesRegex(receipt.ReceiptError, "role.*normal.*dev"):
+            receipt.check_metadata_edges(edges, self.metadata, self.root)
+
+    def test_wrong_sibling_path_is_specific(self) -> None:
+        document = {
+            "dependencies": {"arithmetic": {"path": "../wrong-package"}}
+        }
+        metadata = [
+            {
+                "name": "arithmetic",
+                "rename": None,
+                "kind": None,
+                "target": None,
+                "optional": False,
+                "req": "*",
+                "path": "/repo/code/packages/rust/arithmetic",
+            }
+        ]
+        edges = receipt.collect_declared_edges(document, self.manifest_path)
+        with self.assertRaisesRegex(receipt.ReceiptError, "path.*wrong-package"):
+            receipt.check_metadata_edges(edges, metadata, self.root)
+
+    def test_target_specific_build_edge_cannot_be_ignored(self) -> None:
+        document = {
+            "target": {
+                'cfg(target_os = "not-the-host")': {
+                    "build-dependencies": {"transistors": {"path": "../transistors"}}
+                }
+            }
+        }
+        edges = receipt.collect_declared_edges(document, self.manifest_path)
+        self.assertEqual(edges[0]["role"], "build")
+        self.assertEqual(edges[0]["target"], 'cfg(target_os = "not-the-host")')
+        with self.assertRaisesRegex(receipt.ReceiptError, "missing metadata edge.*build"):
+            receipt.check_metadata_edges(edges, [], self.root)
+
+    def test_matching_path_with_explicit_version_changes_only_requirement_finding(self) -> None:
+        document = {
+            "dependencies": {
+                "manchester-baby-simulator": {
+                    "path": "../manchester-baby-simulator",
+                    "version": "0.1.0",
+                }
+            }
+        }
+        metadata = copy.deepcopy(self.metadata)
+        metadata[0]["req"] = "^0.1.0"
+        edges = receipt.collect_declared_edges(document, self.manifest_path)
+        self.assertIs(edges[0]["version_requirement_explicit"], True)
+        self.assertEqual(edges[0]["version_requirement"], "0.1.0")
+        receipt.check_metadata_edges(edges, metadata, self.root)
+        self.assertEqual(receipt.shipping_edges_from_manifest(document), ["dependencies: manchester-baby-simulator"])
+
+
+class ReceiptValidationTests(unittest.TestCase):
+    def test_resolved_version_must_match_scoped_lock_identity(self) -> None:
+        metadata_package = {"name": "arithmetic", "version": "0.1.0", "source": None}
+        lock_entry = {"name": "arithmetic", "version": "0.2.0", "source": None}
+        with self.assertRaisesRegex(receipt.ReceiptError, "lock identity.*version"):
+            receipt.check_lock_identity(metadata_package, lock_entry)
+
+    def test_missing_edge_fields_report_the_specific_receipt_path(self) -> None:
+        expected = {
+            "edges": [
+                {
+                    "role": "dev",
+                    "relative_sibling_path": "../simulator",
+                    "version_requirement": None,
+                    "version_requirement_explicit": False,
+                }
+            ]
+        }
+        for missing in ("role", "relative_sibling_path", "version_requirement_explicit"):
+            actual = copy.deepcopy(expected)
+            del actual["edges"][0][missing]
+            with self.subTest(missing=missing), self.assertRaisesRegex(
+                receipt.ReceiptError, f"edges\\[0\\]\\.{missing}"
+            ):
+                receipt.check_receipt_equal(expected, actual)
+
+    def test_reproducible_receipt_and_current_gate_reporting(self) -> None:
+        first = receipt.build_receipt(REPO)
+        second = receipt.build_receipt(REPO)
+        self.assertEqual(receipt.serialize_receipt(first), receipt.serialize_receipt(second))
+        with tempfile.TemporaryDirectory() as left, tempfile.TemporaryDirectory() as right:
+            left_path = Path(left) / "receipt.json"
+            right_path = Path(right) / "receipt.json"
+            left_path.write_bytes(receipt.serialize_receipt(first))
+            right_path.write_bytes(receipt.serialize_receipt(second))
+            self.assertEqual(left_path.read_bytes(), right_path.read_bytes())
+            self.assertNotIn(left.encode(), left_path.read_bytes())
+            self.assertNotIn(right.encode(), right_path.read_bytes())
+
+        self.assertEqual(len(first["packages"]), 7)
+        self.assertEqual(first["edge_counts"], {"normal": 7, "build": 0, "dev": 7})
+        packages = {item["name"]: item for item in first["packages"]}
+        for name in (
+            "edsac-gatelevel",
+            "manchester-baby-gatelevel",
+            "arithmetic",
+            "logic-gates",
+        ):
+            self.assertEqual(packages[name]["f8"]["status"], "fail")
+        for name in ("transistors", "edsac-simulator", "manchester-baby-simulator"):
+            self.assertEqual(packages[name]["f8"]["status"], "pass")
+        self.assertTrue(all(item["f8b"]["status"] == "not-run" for item in first["packages"]))
+
+    def test_both_functional_builds_keep_the_offline_artifact_smoke(self) -> None:
+        command = "python3 ../../../scripts/rust_package_artifact_smoke.py --manifest-path Cargo.toml"
+        for package in ("manchester-baby-simulator", "edsac-simulator"):
+            build = (REPO / "code/packages/rust" / package / "BUILD").read_text()
+            self.assertEqual(sum(line.strip() == command for line in build.splitlines()), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
