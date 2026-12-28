@@ -89,7 +89,12 @@ Admission stages remain independent and ordered:
    ceilings; they do not grant broader source or host authority.
 2. An independently priced pre-CST token traversal admits token ranges and
    punctuation nesting before GrammarParser. Each visit is charged before its
-   work. Whitespace eligibility is checked as part of this charged token
+   work. The grammar has exactly four significant terminals plus EOF. A derived
+   hard ceiling of five significant tokens bounds fixed stack metadata before
+   parser construction; longer token streams are outside this profile. This is
+   an admission ceiling, not a replacement recognizer: every accepted source
+   must still pass the shared GrammarParser and terminal EOF check.
+   Whitespace eligibility is checked as part of this charged token
    visit. Count tokens have an independent digit bound at most three; quoted
    digit/brace contents are not punctuation/count tokens. Decimal accumulation
    is checked and bounded. A very long digit token is refused before integer,
