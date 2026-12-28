@@ -25,9 +25,10 @@ zero-weight API change is included here.
 ## Verification boundary
 
 The package check compares both representations against an independently
-written sign-and-raw-bits comparator over all three-edge assignments from ten
-representative nonzero patterns, six edge insertion orders, and two node
-insertion orders. It compares returned weight bits, repeats enumeration, and
+written sign-and-raw-bits comparator over all three-edge assignments from
+twelve representative nonzero patterns, including quiet and signaling NaNs
+of both signs, six edge insertion orders, two node insertion orders and two
+representations: 41,472 graph instances. It compares returned weight bits, repeats enumeration, and
 checks original edge weight bits afterward. A replayable Go byte fuzz target
 covers these properties with further inputs. An installed external Go consumer
 checks public output and NaN payload retention. Pinned Go vet/build/race and
