@@ -167,8 +167,8 @@ continues to grow.
 
 The Rust `state-machine-tokenizer` package is the first runtime wrapper over
 that primitive. It owns the lexer loop, source positions, text buffer,
-current token, diagnostics, trace entries, a bounded non-consuming step budget,
-and a fixed portable action vocabulary. The Rust `html-lexer` package owns the
+current token, diagnostics, opt-in capped trace entries, a bounded
+non-consuming step budget, and a fixed portable action vocabulary. The Rust `html-lexer` package owns the
 HTML-specific machine constructors and browser-facing lexer API.
 
 ## File Format
@@ -690,9 +690,33 @@ Tracing is off by default. It is required for tests and debugging because
 declarative machines are otherwise hard to inspect when a single transition is
 wrong.
 
-A runtime that records a trace must let the caller cap it, because its size is
-set by the input. In Rust, `Tokenizer::with_trace(max_entries)` turns tracing
-on; further transitions are only counted (`trace_dropped`).
+A trace grows with the input, and lexer input is often hostile, so an
+always-on trace is uncontrolled memory consumption (CWE-770, issue #23015). The
+rules for every runtime:
+
+- **Opt-in by explicit injection.** The consumer asks for a trace when it builds
+  or configures the lexer (a builder method, constructor option or setter).
+  There is no global, environment or build-time switch.
+- **The default path costs nothing per code point.** With tracing off, the
+  runtime builds no trace entry and allocates nothing for tracing, and retained
+  memory does not grow with the number of transitions. This covers every layer:
+  a wrapper that steps an engine which records its own trace must switch that
+  trace off too.
+- **An enabled trace is still bounded.** The caller chooses the cap; there is no
+  unlimited default. Transitions past the cap are counted rather than recorded,
+  so a truncated trace is never mistaken for a complete one.
+- **Reset keeps the configuration.** `reset()` empties the trace and the count,
+  and leaves tracing as the caller configured it.
+
+In the Rust `state-machine-tokenizer` these are `with_trace(max_entries)` and
+`set_trace_limit(max_entries)` (a cap of zero is off), `trace()`, which keeps the
+first `max_entries` transitions, and `trace_dropped()`.
+
+The Rust `state-machine` engine, `EffectfulStateMachine`, is a lower layer: for
+direct users it records every step by default, with no cap. A wrapper that steps
+it and does not read that trace must build it with `without_trace()`, as the
+Ruby lexer does. Each step is still returned by `process`. The tokenizer runtime
+only reads the machine's definition and never steps it.
 
 ## Runtime Cost
 
@@ -801,7 +825,7 @@ Minimum operations:
 - `next_token()`
 - `drain_tokens()`
 - `diagnostics()`
-- `trace()`
+- `trace()` (empty unless tracing was requested; see Tracing)
 - `set_state(state)`
 - `current_state()`
 - `reset()`

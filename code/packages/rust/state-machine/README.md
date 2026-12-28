@@ -131,6 +131,11 @@ This is the primitive we use for HTML-shaped tokenizer work: definitions name
 portable effects, while wrapper packages interpret those effects into concrete
 tokens and diagnostics.
 
+`EffectfulStateMachine` keeps a copy of every step for `trace()`, so its memory
+grows with its input. A wrapper that never reads the trace, or that handles
+untrusted input, should build the machine with `.without_trace()`; `process`
+still returns each step.
+
 ## Building and testing
 
 ```bash

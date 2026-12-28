@@ -153,6 +153,8 @@ pub struct EffectfulStateMachine {
     final_states: HashSet<String>,
     current: String,
     trace: Vec<EffectfulStep>,
+    /// Whether [`Self::process`] keeps a copy of each step in `trace`.
+    record_trace: bool,
 }
 
 impl EffectfulStateMachine {
@@ -211,6 +213,7 @@ impl EffectfulStateMachine {
             initial,
             final_states,
             trace: Vec::new(),
+            record_trace: true,
         })
     }
 
@@ -413,7 +416,47 @@ impl EffectfulStateMachine {
         self.final_states.contains(&self.current)
     }
 
-    /// Execution trace.
+    /// Stop recording an execution trace, and free any entries already held.
+    ///
+    /// A machine records every step by default:
+    ///
+    /// | built with          | `process` returns the step | `trace()` after n steps | retained memory |
+    /// |---------------------|----------------------------|-------------------------|-----------------|
+    /// | (default)           | yes                        | n entries               | grows with n    |
+    /// | `.without_trace()`  | yes                        | empty                   | constant        |
+    ///
+    /// A wrapper that feeds the machine unbounded or hostile input and never
+    /// reads [`Self::trace`] (a lexer takes one step per code point) should
+    /// build it with this, or it retains memory for every input (CWE-770).
+    /// The choice survives [`Self::reset`] and `clone`.
+    ///
+    /// ```
+    /// use state_machine::{EffectfulMatcher, EffectfulStateMachine, EffectfulTransition};
+    /// use state_machine::EffectfulInput;
+    /// use std::collections::HashSet;
+    ///
+    /// let mut machine = EffectfulStateMachine::new(
+    ///     HashSet::from(["s".to_string()]),
+    ///     HashSet::new(),
+    ///     vec![EffectfulTransition::new("s", EffectfulMatcher::Any, "s")],
+    ///     "s".to_string(),
+    ///     HashSet::new(),
+    /// )?
+    /// .without_trace();
+    ///
+    /// let step = machine.process(EffectfulInput::event("a"))?;
+    /// assert_eq!(step.to, "s");
+    /// assert!(machine.trace().is_empty());
+    /// # Ok::<(), String>(())
+    /// ```
+    pub fn without_trace(mut self) -> Self {
+        self.record_trace = false;
+        // A new `Vec`, not `clear`, so the old buffer is released.
+        self.trace = Vec::new();
+        self
+    }
+
+    /// Execution trace. Empty on a machine built with [`Self::without_trace`].
     pub fn trace(&self) -> &[EffectfulStep] {
         &self.trace
     }
@@ -458,7 +501,11 @@ impl EffectfulStateMachine {
             consume: transition.consume,
         };
         self.current = transition.target;
-        self.trace.push(step.clone());
+        // The copy is made only when it will be kept: with recording off a
+        // step costs no allocation beyond the value handed back.
+        if self.record_trace {
+            self.trace.push(step.clone());
+        }
         Ok(step)
     }
 

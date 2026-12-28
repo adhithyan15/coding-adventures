@@ -482,39 +482,23 @@ fn linear_passes_match_reference_on_fragment_soups() {
 }
 
 // ---------------------------------------------------------------------------
-// Dropping the engine's step trace (`forget_engine_trace`).
+// The engine keeps no step trace (#23015).
 // ---------------------------------------------------------------------------
 
-/// Lex `source` to completion with the engine trace dropped after every
-/// `limit` steps; return the tokens and diagnostics.
-fn lex_with_trace_limit(
-    source: &str,
-    limit: usize,
-) -> (Result<Vec<Token>, String>, Vec<super::Diagnostic>) {
-    let mut lexer = RubyLexer::new("3.3").unwrap();
-    lexer.engine_trace_limit = limit;
-    let result = lexer
-        .push(source)
-        .map_err(|e| e.to_string())
-        .and_then(|()| lexer.finish())
-        .map(|()| lexer.drain_tokens());
-    (result, lexer.diagnostics.clone())
-}
-
-/// Dropping the trace after EVERY step — so in every engine state, inside
-/// strings, interpolations, heredoc openers, regexes and comments — lexes
-/// exactly what never dropping it does.
+/// Whatever is lexed — strings, interpolations, heredoc openers, regexes,
+/// comments — the engine underneath records no step, so its memory does not
+/// grow with the source. That turning the trace off changes no step is the
+/// engine's own test (`state-machine`, `transducer_test.rs`).
 #[test]
-fn dropping_the_engine_trace_never_changes_the_stream() {
+fn the_engine_records_no_trace() {
     let mut inputs: Vec<String> = lib_rs_literals();
     inputs.extend(corpus_files().into_iter().map(|(_, src)| src));
     inputs.extend((0..100).map(soup));
     for src in &inputs {
-        assert_eq!(
-            lex_with_trace_limit(src, 1),
-            lex_with_trace_limit(src, usize::MAX),
-            "dropping the engine trace changed the lexing of {src:?}"
-        );
+        let mut lexer = RubyLexer::new("3.3").unwrap();
+        // A refused or failed lex has still stepped the engine.
+        let _ = lexer.push(src).map_err(|e| e.to_string()).and_then(|()| lexer.finish());
+        assert!(lexer.machine.trace().is_empty(), "a trace was kept for {src:?}");
     }
 }
 

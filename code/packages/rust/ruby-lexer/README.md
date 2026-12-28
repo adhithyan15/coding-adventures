@@ -114,6 +114,9 @@ rather than calling `Vec::remove` once per fusion, which made them
 quadratic until #18814 (80 000 lines of `a&.b` took ~153 s; they now take
 ~2 s in a debug build, and a whole megabyte ~6.5 s).
 
+The engine is built with `without_trace()`: the lexer never reads a step
+trace, so none is kept and engine memory does not grow with the source.
+
 ```rust
 use coding_adventures_ruby_lexer::{tokenize_ruby_for_version, RubyLexError, MAX_SOURCE_BYTES};
 
