@@ -284,7 +284,7 @@ pub unsafe extern "C" fn __twig_gc_collect_minor_precise() -> i64 {
 pub unsafe extern "C" fn __twig_gc_collect_minor_compacting() -> i64 {
     anchor_trampoline!(
         __twig_gc_collect_minor_compacting,
-        crate::stack_scan::collect_minor_compacting_from
+        crate::stack_scan::collect_minor_compacting_entry_from
     )
 }
 

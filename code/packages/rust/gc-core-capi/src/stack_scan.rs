@@ -611,7 +611,8 @@ pub unsafe extern "C" fn __gc_safepoint() -> i64 {
 /// The body of [`__gc_safepoint`]: runs below the frame record its trampoline built
 /// at `fp`, which is the precise walk's anchor (see section 2b). Linux x86-64
 /// additionally receives the pre-prologue snapshot; its ordinary full and
-/// full compacting branches consume it. Minor branches retain their own bodies.
+/// full compacting and moving-minor branches consume it. Non-moving minor
+/// collection retains its existing body.
 #[inline(never)]
 pub(crate) unsafe extern "C" fn safepoint_from(
     fp: usize,
@@ -623,7 +624,14 @@ pub(crate) unsafe extern "C" fn safepoint_from(
     }
     if with_heap(|h| h.should_collect_minor()) {
         if with_heap(|h| h.should_compact_minor()) {
-            collect_minor_compacting_from(fp)
+            #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+            {
+                collect_minor_compacting_from_entry_snapshot(fp, snapshot, count)
+            }
+            #[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
+            {
+                collect_minor_compacting_from(fp)
+            }
         } else {
             collect_minor_precise_from(fp)
         }
@@ -713,7 +721,7 @@ pub(crate) unsafe extern "C" fn collect_precise_from_entry_snapshot(
     with_heap(|h| h.collect_mixed(&slots, &regions).freed as i64)
 }
 
-/// Construct a full precise entry's roots only when the anchor, stack bounds,
+/// Construct precise entry roots only when the anchor, stack bounds,
 /// and pre-prologue register snapshot match the trampoline contract. Validation
 /// happens before any stack or snapshot word is read.
 ///
@@ -1237,11 +1245,42 @@ pub(crate) unsafe extern "C" fn collect_compacting_from(fp: usize) -> i64 {
 #[no_mangle]
 #[unsafe(naked)]
 pub unsafe extern "C" fn __gc_collect_minor_compacting() -> i64 {
-    anchor_trampoline!(__gc_collect_minor_compacting, collect_minor_compacting_from)
+    anchor_trampoline!(__gc_collect_minor_compacting, collect_minor_compacting_entry_from)
 }
 
-/// The body of [`__gc_collect_minor_compacting`]: runs below the frame record its trampoline built
-/// at `fp`, which is the precise walk's anchor (see section 2b).
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+pub(crate) use collect_minor_compacting_from_entry_snapshot as collect_minor_compacting_entry_from;
+
+#[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
+pub(crate) use collect_minor_compacting_from as collect_minor_compacting_entry_from;
+
+/// Linux x86-64 moving-minor roots come from the initialized incoming snapshot,
+/// caller frames and registered globals, excluding collector-owned scratch.
+/// The existing barrier attestation is checked before discovering or reading
+/// stack roots. Snapshot/caller conservative roots remain pinned by the existing
+/// moving collector; precise global slots retain its existing rewrite behavior.
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+#[inline(never)]
+pub(crate) unsafe extern "C" fn collect_minor_compacting_from_entry_snapshot(
+    anchor: usize,
+    snapshot: *const usize,
+    count: usize,
+) -> i64 {
+    if !with_heap(|h| h.auto_minor()) {
+        return 0;
+    }
+    let base = stack_base();
+    let mut slots = Vec::new();
+    let mut regions = Vec::new();
+    if !build_entry_precise_roots(anchor, base, snapshot, count, &mut slots, &mut regions) {
+        return 0;
+    }
+    with_heap(|h| h.collect_minor_compacting(&slots, &regions).freed as i64)
+}
+
+/// The non-Linux body of [`__gc_collect_minor_compacting`], preserving its
+/// existing late spill and precise walk beneath the trampoline's frame record.
+#[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
 #[inline(never)]
 pub(crate) unsafe extern "C" fn collect_minor_compacting_from(fp: usize) -> i64 {
     if !with_heap(|h| h.auto_minor()) {

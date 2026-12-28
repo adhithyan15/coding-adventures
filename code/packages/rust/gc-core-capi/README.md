@@ -212,6 +212,25 @@ initialized snapshot region. This excludes collector-frame scratch while
 preserving incoming live words and the existing moving, pinning, and
 pointer-rewrite behavior.
 
-Minor collection, incremental collection, allocation pacing, and non-Linux
+This full-collection change leaves the minor and incremental families separate;
+the moving-minor extension is described below. Allocation pacing and non-Linux
 entry paths are unchanged. SysV x86-64 has no callee-saved floating-point
 registers; this does not make claims about FP registers or other platforms.
+
+
+## Linux x86-64 moving-minor entry snapshots
+
+The direct GC/Twig minor compacting exports and their moving-minor safepoint
+branch also consume the early six-word integer snapshot. They retain the
+`auto_minor` barrier-coverage attestation, policy precedence, caller roots and
+registered global slots. Snapshot and caller conservative roots are pinned;
+precise global slots can move and are rewritten by the existing collector.
+
+LANG46h pairs live R12 membership checks with young-object reclamation through
+four native routes under the real minor policy. Separate owned synthetic inputs
+check caller/snapshot pinning, precise-global relocation, and cold-word
+reclamation; unattested direct entries remain no-ops. Diagnostic addresses are
+not registered roots, and the native fixture makes no whole-thread sole-root
+claim. Non-moving minor, incremental, non-Linux and FP behavior is outside this
+extension. Finite native tests do not establish package coverage or release
+qualification.
