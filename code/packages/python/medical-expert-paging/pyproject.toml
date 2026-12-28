@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "coding-adventures-medical-expert-paging"
+version = "0.1.0"
+description = "Explicit one-resident expert paging over immutable resource streams"
+requires-python = ">=3.12"
+dependencies = ["coding-adventures-medical-artifact-transport==0.1.0"]
+license = "MIT"
+authors = [{name = "Adhithya Rajasekaran"}]
+readme = "README.md"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/medical_expert_paging"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+
+[tool.coverage.run]
+source = ["src/medical_expert_paging"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 95
+show_missing = true
