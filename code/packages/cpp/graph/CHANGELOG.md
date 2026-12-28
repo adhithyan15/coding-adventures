@@ -6,6 +6,9 @@ All notable changes to this package will be documented in this file.
 
 ### Added
 
+- Add standalone `biconnected_components(const Graph&)` returning sorted
+  vertex-biconnected edge blocks, including bridge and singleton blocks.
+
 - Add deterministic Stoer–Wagner `edge_connectivity(const Graph&)` for global
   unit-edge cuts, ignoring loops and weights and returning zero if disconnected.
 

@@ -20,7 +20,8 @@ graph algorithms.
   else Dijkstra), `minimum_spanning_tree` (Kruskal + union-find), and
   `minimum_spanning_forest` for disconnected graphs and isolated nodes. The
   separate `vertex_connectivity.hpp` and `edge_connectivity.hpp` headers add
-  global unit-vertex and unit-edge cut queries.
+  global unit-vertex and unit-edge cut queries. The standalone
+  `biconnected_components.hpp` header adds vertex-biconnected edge blocks.
 
 Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 (carrying an `ErrorKind`). Edge sorting uses a faithful `total_cmp` (Rust
@@ -32,6 +33,7 @@ Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 #include "graph.hpp"
 #include "vertex_connectivity.hpp"
 #include "edge_connectivity.hpp"
+#include "biconnected_components.hpp"
 namespace g = ca::graph;
 
 g::Graph gr(g::Repr::AdjacencyList);
@@ -43,6 +45,7 @@ auto mst  = g::minimum_spanning_tree(gr);
 auto forest = g::minimum_spanning_forest(gr);
 auto vertex_cut = g::vertex_connectivity(gr);
 auto edge_cut = g::edge_connectivity(gr);
+auto blocks = g::biconnected_components(gr);
 // forest.edges, forest.components, forest.total_weight
 ```
 
@@ -69,6 +72,15 @@ nontrivial vertex cut. Deterministic Stoer–Wagner phases break ties by sorted
 node IDs. Empty, singleton, and disconnected graphs return zero; loops and
 weights are ignored, and this Graph has no parallel edges. The capacity matrix
 uses O(V²) storage, and the algorithm runs in O(V³) time.
+
+`biconnected_components(gr)` returns sorted vertex sets for each
+vertex-biconnected edge block. An articulation vertex may occur in multiple
+blocks; a bridge gives a two-vertex block, and vertices with no non-loop edges
+give singleton blocks. Loops and weights are ignored; parallel edges are not
+representable. The iterative low-link traversal avoids recursion depth limits.
+Its frame and edge-stack traversal uses O(V+E) time and auxiliary storage
+after edge indexing; sorting edges, adjacency rows, and returned blocks adds
+ordering costs.
 
 `minimum_spanning_tree` keeps its connected-only behavior and throws
 `ErrorKind::NotConnected` when the graph is disconnected. The additive forest
