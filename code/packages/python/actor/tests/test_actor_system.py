@@ -533,7 +533,52 @@ class TestStopDrainsMailboxOnBehaviorStop:
 class TestRoundRobinScheduling:
     """D19 promises per-pass fairness while preserving actor-local FIFO."""
 
-    def test_self_sends_yield_to_ready_peer_in_both_orders_and_run_methods(self) -> None:
+    def test_pass_snapshot_defers_visited_and_created_actors(self) -> None:
+        observed: list[str] = []
+        system = ActorSystem()
+
+        def child(state: tuple[str, ...], message: Message) -> ActorResult:
+            observed.append(f"C:{message.payload_text}")
+            return ActorResult(state + (message.payload_text,))
+
+        def first(state: int, message: Message) -> ActorResult:
+            observed.append(f"A:{message.payload_text}")
+            if message.payload_text == "a0":
+                return ActorResult(
+                    state + 1,
+                    messages_to_send=[("B", Message.text("A", "from-A"))],
+                    actors_to_create=[ActorSpec("C", (), child)],
+                )
+            return ActorResult(state + 1)
+
+        def second(state: tuple[str, ...], message: Message) -> ActorResult:
+            observed.append(f"B:{message.payload_text}")
+            if message.payload_text == "b0":
+                return ActorResult(
+                    state + (message.payload_text,),
+                    messages_to_send=[
+                        ("A", Message.text("B", "from-B")),
+                        ("C", Message.text("B", "from-B")),
+                    ],
+                )
+            return ActorResult(state + (message.payload_text,))
+
+        system.create_actor("A", 0, first)
+        system.create_actor("B", (), second)
+        system.send("A", Message.text("seed", "a0"))
+        system.send("B", Message.text("seed", "b0"))
+
+        stats = system.run_until_idle()
+
+        assert observed == ["A:a0", "B:b0", "A:from-B", "B:from-A", "C:from-B"]
+        assert stats == {"messages_processed": 5, "actors_created": 1}
+        assert system._actors["A"].state == 2
+        assert system._actors["B"].state == ("b0", "from-A")
+        assert system._actors["C"].state == ("from-B",)
+
+    def test_self_sends_yield_to_ready_peer_in_both_orders_and_run_methods(
+        self,
+    ) -> None:
         expected = {
             ("A", "B"): [
                 "A:a0",
@@ -615,7 +660,9 @@ class TestRoundRobinScheduling:
                     ],
                 )
 
-            def stop_with_mailbox(state: tuple[str, ...], message: Message) -> ActorResult:
+            def stop_with_mailbox(
+                state: tuple[str, ...], message: Message
+            ) -> ActorResult:
                 return ActorResult(state + (message.payload_text,), stop=True)
 
             system.create_actor("spawner", 0, spawner)
