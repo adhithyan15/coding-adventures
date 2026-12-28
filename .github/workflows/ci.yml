@@ -1622,6 +1622,10 @@ jobs:
           # the pre-disable base (54742e1e276) and justify each interim entry.
           # python3 code/scripts/monkey_patch_policy.py check --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_monkey_patch_policy.py'
+          # No app may ship the Lattice compiler to the browser; stylesheets are
+          # compiled at build time by vite-plugin-lattice.
+          python3 code/scripts/browser_lattice_policy.py --base-ref origin/main
+          python3 -m unittest discover -s code/scripts/tests -p 'test_browser_lattice_policy.py'
           # LANG106 phase 0: Route A (compiler-IR) is frozen. No package may
           # gain a dependency on compiler-ir, ir-optimizer, ir-to-* or a
           # Route-A *-ir-compiler; stale allowlist entries fail; and the
