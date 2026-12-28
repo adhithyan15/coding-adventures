@@ -111,3 +111,10 @@ then calls repository IMG04 `affine` with inverse matrix `((1, 0.25, 0.125),
 (0, 1, 0))`, nearest interpolation, and opaque background to return 24×24.
 Slant IDs and source payloads include the style; upright IDs and bytes remain
 unchanged. Style iteration accepts `upright` and `forward-slant` only.
+
+Geometry families 03 and 04 are additional TRAIN-only source tables. Each adds
+ten complete original digit centerlines with independent topology and point
+placement, and must have a distinct geometry fingerprint from families 00–04.
+The family registry split remains unchanged; families 05–19 are still reserved.
+No style, split, renderer, or generated record change is implied by adding these
+source tables.
