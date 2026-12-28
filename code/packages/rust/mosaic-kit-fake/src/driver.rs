@@ -1,24 +1,28 @@
 //! # The input driver: shared vectors against the recording kit
 //!
 //! This is the `input` mode of `mosaic-host-vectors`: what a person with a
-//! pointer and a keyboard would do. There is deliberately **no agent driver
-//! here**. The agent surface is UI96 brick 8; until then the agent mode of
-//! every UI vector is `NotLive`, and relabelling this driver as an agent would
-//! be a false pass.
+//! pointer and a keyboard would do. The `agent` mode is `agent.rs`; the two
+//! share how a fixture is built, how a target is found and how the screen is
+//! observed, and nothing about how a step is performed.
 //!
 //! | Vector says | The driver does |
 //! |---|---|
 //! | `fixture: HostButton {label, onClick, disabled?}` | builds a `Button` through the kit and mounts it |
 //! | `act invoke` | finds the one presented node with that role and name, and presses it |
 //! | `act focus` | presses Tab until focus is on it |
+//! | `remove` | takes the element off the screen, as the app would |
 //! | any other action or step | `Unsupported`, so the vector is `NotLive` |
 //!
 //! A target that matches no node, or more than one, is `Refused`: a driver
-//! never guesses which element a vector meant.
+//! never guesses which element a vector meant. One exception makes staleness
+//! testable: an element found earlier in the same vector is remembered, so a
+//! later step naming it still means **that** element, gone or not.
 //!
 //! The label enters as `Remote` text (it comes from a file), through
 //! `name_from_host`. A label with nothing to say is a failure, never a button
 //! with a made-up name.
+//!
+//! The actor in an observation is read from the recorder's log, never assumed.
 //!
 //! A platform profile changes nothing here: the recorder has no platform.
 
@@ -29,12 +33,15 @@ use mosaic_host_vectors::json::JsonValue;
 use mosaic_host_vectors::run::{Actor, Dispatch, DriveError, Driver, Observation, Progress};
 use mosaic_host_vectors::schema::{
     Action, DriveMode, Fixture, Node as VectorNode, Profile, Role as VectorRole, State, Step,
-    Target,
+    StepOutcome, Target, VectorGrant,
 };
-use mosaic_kit::{name_from_host, name_slot, Button, DispatchSink, EventName, Kit, Origin};
-use mosaic_semantics::{Checked, Limits, NodeId, Role, SemanticTree};
+use mosaic_kit::{
+    eligibility, name_from_host, name_slot, Button, DispatchSink, EventName, Ineligible as Ignored,
+    Kit, NoAgent, Origin,
+};
+use mosaic_semantics::{Checked, Limits, NodeId, Role, SemanticTree, States};
 
-use crate::kit::{Ignored, Key, Mounted, Press, RecordClock, RecordKind, RecordingKit};
+use crate::kit::{Key, Mounted, Press, RecordClock, RecordKind, RecordedBy, RecordingKit};
 
 /// The one component this driver can build.
 const COMPONENT: &str = "HostButton";
@@ -47,15 +54,55 @@ pub struct InputDriver<C, S> {
     clock: C,
     sink: S,
     mounted: Option<Mounted<C, S>>,
+    held: Held,
 }
 
-impl<C: RecordClock + Clone, S: DispatchSink + Clone> InputDriver<C, S> {
+/// The elements found so far in this vector.
+#[derive(Default)]
+pub(crate) struct Held(Vec<(Target, NodeId)>);
+
+impl Held {
+    /// The element `target` names on `screen`, or the one it named before.
+    pub(crate) fn resolve<C: RecordClock, S>(
+        &mut self,
+        screen: &Mounted<C, S>,
+        target: &Target,
+    ) -> Result<NodeId, DriveError> {
+        if let Some(id) = screen.target(target) {
+            self.0.retain(|(known, _)| known != target);
+            self.0.push((target.clone(), id));
+            return Ok(id);
+        }
+        let known = self.0.iter().find(|(known, _)| known == target);
+        known.map(|&(_, id)| id).ok_or(DriveError::Refused)
+    }
+}
+
+/// The screen a fixture describes, mounted under `tree_tag`.
+pub(crate) fn mount<C: RecordClock, S>(
+    fixture: &Fixture,
+    tree_tag: u32,
+    clock: C,
+    sink: S,
+) -> Result<Mounted<C, S>, DriveError> {
+    let Fixture::Component { component, props } = fixture else {
+        return Err(DriveError::Unsupported);
+    };
+    if component != COMPONENT {
+        return Err(DriveError::Unsupported);
+    }
+    let node = RecordingKit.button(button_from(props).ok_or(DriveError::Failed)?);
+    Mounted::new(tree_tag, Limits::default(), [node], clock, sink).map_err(|_| DriveError::Failed)
+}
+
+impl<C: RecordClock + Clone, S: DispatchSink<NoAgent> + Clone> InputDriver<C, S> {
     /// A driver that has mounted nothing yet.
     pub fn new(clock: C, sink: S) -> InputDriver<C, S> {
         InputDriver {
             clock,
             sink,
             mounted: None,
+            held: Held::default(),
         }
     }
 }
@@ -86,7 +133,7 @@ fn button_from(props: &JsonValue) -> Option<Button> {
 }
 
 /// The vector format spells roles its own way. Exhaustive on purpose.
-fn vector_role(role: Role) -> VectorRole {
+pub(crate) fn vector_role(role: Role) -> VectorRole {
     match role {
         Role::Button => VectorRole::Button,
         Role::Link => VectorRole::Link,
@@ -117,12 +164,9 @@ fn name_of(tree: &SemanticTree, id: NodeId) -> Option<String> {
     Some(text.as_str().to_owned())
 }
 
-/// One node as the vector format describes it. Sensitive nodes report only
-/// that they are sensitive, never the states that follow from the value.
-fn vector_node(tree: &SemanticTree, id: NodeId, presented: bool) -> Option<VectorNode> {
-    let node = tree.get(id).ok()?;
-    let states = node.states();
-    let secret = node.is_sensitive();
+/// The states as the vector format lists them. A sensitive node reports only
+/// that it is sensitive, never the states that follow from its value.
+pub(crate) fn vector_states(states: States, secret: bool, presented: bool) -> Vec<State> {
     let flags = [
         (states.disabled, State::Disabled),
         (states.selected == Some(true) && !secret, State::Selected),
@@ -144,19 +188,60 @@ fn vector_node(tree: &SemanticTree, id: NodeId, presented: bool) -> Option<Vecto
         (states.focused, State::Focused),
         (secret, State::Sensitive),
     ];
+    flags.iter().filter(|f| f.0).map(|f| f.1).collect()
+}
+
+/// One node as the vector format describes it.
+fn vector_node(tree: &SemanticTree, id: NodeId, presented: bool) -> Option<VectorNode> {
+    let node = tree.get(id).ok()?;
     Some(VectorNode {
         role: vector_role(node.role()),
         name: name_of(tree, id),
         // No primitive on the roster has a value yet.
         value: None,
-        states: flags.iter().filter(|f| f.0).map(|f| f.1).collect(),
+        states: vector_states(node.states(), node.is_sensitive(), presented),
     })
 }
 
-impl<C: RecordClock, S: DispatchSink> Mounted<C, S> {
+/// What the harness sees of a screen: the recorder's log and its tree. The
+/// same for both modes, and none of it comes from a driver's own account.
+pub(crate) fn observe<C: RecordClock, S>(screen: &Mounted<C, S>) -> Observation {
+    let tree = screen.tree();
+    let dispatched = screen
+        .log()
+        .iter()
+        .filter_map(|record| match &record.kind {
+            RecordKind::Dispatched(event) => Some(Dispatch {
+                name: event.as_str().to_owned(),
+                payload: JsonValue::Object(Vec::new()),
+                actor: match record.by {
+                    RecordedBy::Person | RecordedBy::PersonAtAgentFocus(_) => Actor::Person,
+                    RecordedBy::Agent(_) => Actor::Agent,
+                },
+            }),
+            RecordKind::DispatchFailed(_) | RecordKind::Ignored(_) => None,
+        })
+        .collect();
+    let presented: BTreeSet<NodeId> = visible(tree).into_iter().collect();
+    Observation {
+        dispatched,
+        port_calls: Vec::new(),
+        props: None,
+        tree: tree
+            .preorder()
+            .into_iter()
+            .filter_map(|id| vector_node(tree, id, presented.contains(&id)))
+            .collect(),
+        transcript: lines(tree),
+        snapshot: None,
+        outcomes: None,
+    }
+}
+
+impl<C: RecordClock, S> Mounted<C, S> {
     /// The one presented node with this role and name, if there is exactly
     /// one.
-    fn target(&self, target: &Target) -> Option<NodeId> {
+    pub(crate) fn target(&self, target: &Target) -> Option<NodeId> {
         let tree = self.tree();
         let mut matches = visible(tree).into_iter().filter(|&id| {
             tree.get(id)
@@ -166,103 +251,92 @@ impl<C: RecordClock, S: DispatchSink> Mounted<C, S> {
         let first = matches.next()?;
         matches.next().is_none().then_some(first)
     }
+}
 
+impl<C: RecordClock, S: DispatchSink<NoAgent>> Mounted<C, S> {
     /// Tab until `id` has focus; at most one full cycle.
     fn tab_to(&mut self, id: NodeId) -> Result<(), DriveError> {
         for _ in 0..=self.focus_order().len() {
             if self.focused() == Some(id) {
                 return Ok(());
             }
-            self.key(Key::Tab).map_err(|_| DriveError::Failed)?;
+            self.key::<NoAgent>(Key::Tab)
+                .map_err(|_| DriveError::Failed)?;
         }
         // Not a tab stop: a person cannot focus it either.
         Err(DriveError::Refused)
     }
 }
 
-impl<C: RecordClock + Clone, S: DispatchSink + Clone> Driver for InputDriver<C, S> {
+/// How a person finds out the same thing an agent is told.
+fn met(why: Ignored) -> StepOutcome {
+    match why {
+        Ignored::Disabled => StepOutcome::RefusedDisabled,
+        Ignored::Hidden => StepOutcome::Stale,
+        Ignored::Unnamed | Ignored::Blocked => StepOutcome::Blocked,
+    }
+}
+
+impl<C: RecordClock + Clone, S: DispatchSink<NoAgent> + Clone> Driver for InputDriver<C, S> {
     fn mode(&self) -> DriveMode {
         DriveMode::Input
     }
 
-    fn start(&mut self, fixture: &Fixture, _: Profile) -> Result<Progress, DriveError> {
+    fn start(
+        &mut self,
+        fixture: &Fixture,
+        _: Profile,
+        _: &VectorGrant,
+    ) -> Result<Progress, DriveError> {
         // Whatever happens next, nothing of the last vector survives.
         self.mounted = None;
-        let Fixture::Component { component, props } = fixture else {
-            return Err(DriveError::Unsupported);
-        };
-        if component != COMPONENT {
-            return Err(DriveError::Unsupported);
-        }
-        let node = RecordingKit.button(button_from(props).ok_or(DriveError::Failed)?);
-        let mounted = Mounted::new(
-            1,
-            Limits::default(),
-            [node],
-            self.clock.clone(),
-            self.sink.clone(),
-        )
-        .map_err(|_| DriveError::Failed)?;
-        self.mounted = Some(mounted);
-        Ok(Progress::Done)
+        self.held = Held::default();
+        self.mounted = Some(mount(fixture, 1, self.clock.clone(), self.sink.clone())?);
+        Ok(Progress::Done(StepOutcome::Done))
     }
 
     fn perform(&mut self, step: &Step) -> Result<Progress, DriveError> {
         let mounted = self.mounted.as_mut().ok_or(DriveError::Failed)?;
-        let Step::Act {
-            target,
-            action: action @ (Action::Invoke | Action::Focus),
-            value: None,
-        } = step
-        else {
-            return Err(DriveError::Unsupported);
-        };
-        let id = mounted.target(target).ok_or(DriveError::Refused)?;
-        if *action == Action::Focus {
-            mounted.tab_to(id)?;
-        } else {
-            match mounted.press(id) {
-                // A person's press on a disabled button does nothing. That is
-                // the behaviour under test, not an error.
-                Ok(Press::Dispatched | Press::Ignored(Ignored::Disabled)) => {}
-                Ok(Press::Ignored(Ignored::Hidden)) => return Err(DriveError::Refused),
-                Err(_) => return Err(DriveError::Failed),
+        let (target, action) = match step {
+            Step::Remove { target } => {
+                let id = self.held.resolve(mounted, target)?;
+                mounted.remove(id).map_err(|_| DriveError::Refused)?;
+                return Ok(Progress::Done(StepOutcome::Done));
             }
-        }
-        Ok(Progress::Done)
+            Step::Act {
+                target,
+                action: action @ (Action::Invoke | Action::Focus),
+                value: None,
+                ..
+            } => (target, *action),
+            _ => return Err(DriveError::Unsupported),
+        };
+        let id = self.held.resolve(mounted, target)?;
+        let outcome = match eligibility(mounted.tree(), id) {
+            // The element is gone: there is nothing to press.
+            Err(_) => StepOutcome::Stale,
+            // A press is delivered even when it will be ignored, so that the
+            // recorder's own refusal is what is tested.
+            Ok(_) if action == Action::Invoke => match mounted.press::<NoAgent>(id) {
+                Ok(Press::Dispatched) => StepOutcome::Done,
+                Ok(Press::Ignored(why)) => met(why),
+                Err(_) => return Err(DriveError::Failed),
+            },
+            Ok(Err(why)) => met(why),
+            Ok(Ok(())) => {
+                mounted.tab_to(id)?;
+                StepOutcome::Done
+            }
+        };
+        Ok(Progress::Done(outcome))
     }
 
     fn poll(&mut self) -> Result<Progress, DriveError> {
-        Ok(Progress::Done)
+        Ok(Progress::Done(StepOutcome::Done))
     }
 
     fn observe(&mut self) -> Result<Observation, DriveError> {
-        let mounted = self.mounted.as_ref().ok_or(DriveError::Failed)?;
-        let tree = mounted.tree();
-        let dispatched = mounted
-            .log()
-            .iter()
-            .filter_map(|record| match &record.kind {
-                RecordKind::Dispatched(event) => Some(Dispatch {
-                    name: event.as_str().to_owned(),
-                    payload: JsonValue::Object(Vec::new()),
-                    actor: Actor::Person,
-                }),
-                RecordKind::DispatchFailed(_) | RecordKind::Ignored(_) => None,
-            })
-            .collect();
-        let presented: BTreeSet<NodeId> = visible(tree).into_iter().collect();
-        Ok(Observation {
-            dispatched,
-            port_calls: Vec::new(),
-            props: None,
-            tree: tree
-                .preorder()
-                .into_iter()
-                .filter_map(|id| vector_node(tree, id, presented.contains(&id)))
-                .collect(),
-            transcript: lines(tree),
-        })
+        self.mounted.as_ref().map(observe).ok_or(DriveError::Failed)
     }
 }
 
@@ -270,7 +344,7 @@ impl<C: RecordClock + Clone, S: DispatchSink + Clone> Driver for InputDriver<C, 
 mod tests {
     use super::*;
     use crate::kit::ClockFault;
-    use mosaic_kit::{authored_name, SinkRefused};
+    use mosaic_kit::{authored_name, Actor, SinkRefused};
 
     #[derive(Clone)]
     struct Still;
@@ -281,8 +355,8 @@ mod tests {
     }
     #[derive(Clone)]
     struct Never;
-    impl DispatchSink for Never {
-        fn dispatch(&mut self, _: &EventName) -> Result<(), SinkRefused> {
+    impl DispatchSink<NoAgent> for Never {
+        fn dispatch(&mut self, _: &EventName, _: &Actor<NoAgent>) -> Result<(), SinkRefused> {
             Err(SinkRefused)
         }
     }
@@ -304,6 +378,7 @@ mod tests {
             clock: Still,
             sink: Never,
             mounted: Some(mounted),
+            held: Held::default(),
         };
         let press = Step::Act {
             target: Target {
@@ -312,8 +387,20 @@ mod tests {
             },
             action: Action::Invoke,
             value: None,
+            outcome: StepOutcome::Done,
         };
         assert_eq!(input.perform(&press), Err(DriveError::Refused));
+    }
+
+    /// A person meets the same reasons an agent is told. No primitive on the
+    /// roster can put a button behind a modal or lose its label yet, so this
+    /// is all that checks these two.
+    #[test]
+    fn each_reason_for_ignoring_has_its_outcome() {
+        assert_eq!(met(Ignored::Disabled), StepOutcome::RefusedDisabled);
+        assert_eq!(met(Ignored::Hidden), StepOutcome::Stale);
+        assert_eq!(met(Ignored::Unnamed), StepOutcome::Blocked);
+        assert_eq!(met(Ignored::Blocked), StepOutcome::Blocked);
     }
 
     /// Every role has its own vector spelling.

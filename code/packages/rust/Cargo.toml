@@ -262,6 +262,7 @@ members = [
     "mosaic-text-ingest",
     "mosaic-a11y-check",
     "mosaic-kit-fake",
+    "mosaic-agent",
     "html-lexer",
     "html-parser",
     "html-tree-builder",

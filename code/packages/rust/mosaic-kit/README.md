@@ -25,7 +25,9 @@ capabilities.
 | `Kit` | one method per kernel primitive: `button` |
 | `Button` | a `Name` (required by type), `disabled`, `on_click` |
 | `EventName` | a checked identifier, at most 64 bytes |
-| `DispatchSink` | where a press goes; supplied by the composition root |
+| `DispatchSink<A>` | where a press or an agent's invoke goes, with its `Actor<A>`; supplied by the composition root |
+| `Actor<A>`, `NoAgent` | who caused an event. `A` is the agent's stamp, a type only `mosaic-agent` can construct; `NoAgent` for a host with no agent. `PersonAtAgentFocus` is any key activation after an agent placed focus, until the person places it absolutely: an app needing real confirmation must refuse it |
+| `eligibility`, `Eligibility`, `is_presented` | the one rule for whether an element may be operated (hidden, disabled, lost label, behind a modal), asked by a press and by the agent surface |
 | `name_from_host`, `name_slot!` | the sanctioned way to name an element from run-time text |
 
 ```rust
@@ -81,6 +83,7 @@ Each negative control was run: the check was removed and the named test failed.
 | 117, 150 forged log lines | event names | `event::tests::event_names_are_spelled_or_refused` | allow any byte |
 | 248, 129 panics | the helper | `fuzz_the_helper_is_total` | none of its own: no indexing |
 | 345 forged provenance | `name_from_host` | `Origin` has no `Authored` member (enforced by the type) | |
+| 862 operating what must not be operated | `eligibility` | `eligibility.rs` | drop any of its four checks |
 | 532 data in logs | slot identifiers | `name_slot!` takes a literal (compile-fail test) | accept an expression |
 
 Not applicable: 22 and 59 (no paths); 79 and 94 (nothing is emitted as markup

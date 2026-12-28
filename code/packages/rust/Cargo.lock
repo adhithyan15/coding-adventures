@@ -10778,6 +10778,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic-agent"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "mosaic-kit",
+ "mosaic-semantics",
+]
+
+[[package]]
 name = "mosaic-analyzer"
 version = "0.1.0"
 dependencies = [
@@ -11011,6 +11020,7 @@ version = "0.1.0"
 dependencies = [
  "coding_adventures_test_bootstrap",
  "mosaic-a11y-check",
+ "mosaic-agent",
  "mosaic-host-vectors",
  "mosaic-kit",
  "mosaic-semantics",

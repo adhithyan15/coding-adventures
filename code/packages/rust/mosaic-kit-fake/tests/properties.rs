@@ -9,7 +9,7 @@ use common::*;
 use mosaic_a11y_check::check;
 use mosaic_host_vectors::json::JsonValue;
 use mosaic_host_vectors::run::Driver;
-use mosaic_host_vectors::schema::{Fixture, Profile};
+use mosaic_host_vectors::schema::{Fixture, Profile, VectorGrant};
 use mosaic_kit::{authored_name, name_from_host, name_slot, Origin};
 use mosaic_kit_fake::{InputDriver, Key, KitError, Press};
 
@@ -89,7 +89,7 @@ fn fixture_holds(label: &str, event: &str, disabled: bool) -> bool {
     };
     let mut input = InputDriver::new(Clock::default(), Sink::default());
     let named = name_from_host(name_slot!("label"), label, Origin::Remote).is_ok();
-    match input.start(&fixture, Profile::Macos) {
+    match input.start(&fixture, Profile::Macos, &VectorGrant::default()) {
         Ok(_) => {
             let seen = input.observe();
             named

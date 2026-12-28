@@ -36,6 +36,10 @@ pub enum Fault {
     Frozen,
     /// Pending for ever while the clock runs backwards.
     Backwards,
+    /// `perform` claims every step ended this way.
+    Claims(StepOutcome),
+    /// `start` claims it ended this way.
+    StartClaims(StepOutcome),
     /// `perform` panics.
     Panic,
     /// `perform` answers with this error.
@@ -61,6 +65,12 @@ pub struct FakeDriver {
     /// cannot be cloned on a small stack.
     pub surrender: bool,
     waiting: u32,
+    /// What `perform` claims for every `act`, whatever it would report.
+    pub claim: Option<StepOutcome>,
+    /// How the step being polled is to end.
+    expected: StepOutcome,
+    /// `act` steps performed since the last start.
+    acts: usize,
 }
 
 impl FakeDriver {
@@ -74,6 +84,9 @@ impl FakeDriver {
             starts: 0,
             surrender: false,
             waiting: 0,
+            claim: None,
+            expected: StepOutcome::Done,
+            acts: 0,
         }
     }
 
@@ -100,20 +113,33 @@ impl Driver for FakeDriver {
         self.mode
     }
 
-    fn start(&mut self, _: &Fixture, _: Profile) -> Result<Progress, DriveError> {
+    fn start(&mut self, _: &Fixture, _: Profile, _: &VectorGrant) -> Result<Progress, DriveError> {
         self.starts += 1;
+        self.acts = 0;
         match self.fault {
             Fault::Start(error) => Err(error),
+            Fault::StartClaims(outcome) => Ok(Progress::Done(outcome)),
             Fault::SlowStart(millis) => {
                 self.tick(millis);
-                Ok(Progress::Done)
+                Ok(Progress::Done(StepOutcome::Done))
             }
-            _ => Ok(Progress::Done),
+            _ => Ok(Progress::Done(StepOutcome::Done)),
         }
     }
 
     fn perform(&mut self, step: &Step) -> Result<Progress, DriveError> {
         self.performed.push(step.clone());
+        // The step no longer says how it ends, so the fake answers from the
+        // observation it was built to report.
+        self.expected = match step {
+            Step::Act { .. } => {
+                let answers = self.observation.outcomes.as_ref();
+                let next = answers.and_then(|all| all.get(self.acts).copied());
+                self.acts += 1;
+                self.claim.or(next).unwrap_or_default()
+            }
+            _ => StepOutcome::Done,
+        };
         match self.fault {
             Fault::Slow(millis) => self.tick(millis),
             Fault::Pending(polls) => {
@@ -123,9 +149,10 @@ impl Driver for FakeDriver {
             Fault::Frozen | Fault::Backwards | Fault::Poll(_) => return Ok(Progress::Pending),
             Fault::Panic => panic!("driver fault"),
             Fault::Perform(error) => return Err(error),
+            Fault::Claims(outcome) => return Ok(Progress::Done(outcome)),
             _ => {}
         }
-        Ok(Progress::Done)
+        Ok(Progress::Done(self.expected))
     }
 
     fn poll(&mut self) -> Result<Progress, DriveError> {
@@ -141,7 +168,7 @@ impl Driver for FakeDriver {
         self.tick(1);
         self.waiting = self.waiting.saturating_sub(1);
         Ok(if self.waiting == 0 {
-            Progress::Done
+            Progress::Done(self.expected)
         } else {
             Progress::Pending
         })
@@ -180,6 +207,20 @@ pub fn faithful(vector: &Vector, mode: DriveMode) -> Observation {
         port_calls: vector.expect.port_calls.clone(),
         props: vector.expect.props.clone(),
         transcript: vector.expect.transcript.clone().unwrap_or_default(),
+        outcomes: Some(
+            vector
+                .steps
+                .iter()
+                .filter_map(|step| match step {
+                    Step::Act { outcome, .. } => Some(*outcome),
+                    _ => None,
+                })
+                .collect(),
+        ),
+        snapshot: match mode {
+            DriveMode::Agent => vector.expect.snapshot.clone(),
+            _ => None,
+        },
         tree: vector
             .expect
             .tree

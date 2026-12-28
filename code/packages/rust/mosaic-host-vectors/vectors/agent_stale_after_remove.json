@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "vector": "agent_stale_after_remove",
+  "profiles": ["all"],
+  "fixture": {
+    "component": "HostButton",
+    "props": { "label": "Save", "onClick": "onSave" }
+  },
+  "grant": { "maxRisk": "irreversible" },
+  "steps": [
+    { "remove": { "role": "button", "name": "Save" } },
+    { "act": { "role": "button", "name": "Save", "action": "invoke", "outcome": "stale" } },
+    { "act": { "role": "button", "name": "Save", "action": "focus", "outcome": "stale" } }
+  ],
+  "expect": {
+    "dispatched": [],
+    "portCalls": [],
+    "tree": [ { "present": { "role": "group" } }, { "absent": { "role": "button" } } ],
+    "snapshot": [ { "role": "group" } ]
+  },
+  "realizable": true,
+  "origin": "profile"
+}

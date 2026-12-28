@@ -7,9 +7,10 @@
 //! | `profiles`   | where it applies: platform profiles, or `["all"]`        |
 //! | `fixture`    | an app core and its start state, or a component and props|
 //! | `steps`      | what is done, in order                                   |
-//! | `expect`     | dispatched events, port calls, props, tree, transcript   |
+//! | `expect`     | dispatched events, port calls, props, tree, transcript, snapshot |
 //! | `realizable` | whether a real device can be driven through the steps    |
 //! | `drive`      | `input`, `agent` or `both` (the default)                 |
+//! | `grant`      | what the agent driver may ask ([`VectorGrant`])          |
 //! | `origin`     | `profile`, or `escape #<issue>`                          |
 //!
 //! ## Closed vocabularies
@@ -437,6 +438,154 @@ pub enum Fixture {
     },
 }
 
+/// How an `act` step ends (UI96 section 5.7). Closed. `done` unless the file
+/// says otherwise, so a refusal nobody expected fails the vector.
+///
+/// A person can meet only `done`, `refused-disabled` (the press is ignored),
+/// `blocked` and `stale`. The others are answers to an agent.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[allow(missing_docs)] // each variant is documented by its spelling
+pub enum StepOutcome {
+    #[default]
+    Done,
+    RefusedDisabled,
+    Stale,
+    Blocked,
+    NeedsConfirmation,
+    OutOfGrant,
+    BudgetExceeded,
+}
+
+impl StepOutcome {
+    /// Every member, in declaration order.
+    pub const ALL: &'static [StepOutcome] = &[
+        StepOutcome::Done,
+        StepOutcome::RefusedDisabled,
+        StepOutcome::Stale,
+        StepOutcome::Blocked,
+        StepOutcome::NeedsConfirmation,
+        StepOutcome::OutOfGrant,
+        StepOutcome::BudgetExceeded,
+    ];
+
+    /// The spelling used in vector files.
+    pub const fn text(self) -> &'static str {
+        match self {
+            StepOutcome::Done => "done",
+            StepOutcome::RefusedDisabled => "refused-disabled",
+            StepOutcome::Stale => "stale",
+            StepOutcome::Blocked => "blocked",
+            StepOutcome::NeedsConfirmation => "needs-confirmation",
+            StepOutcome::OutOfGrant => "out-of-grant",
+            StepOutcome::BudgetExceeded => "budget-exceeded",
+        }
+    }
+
+    /// The member spelt exactly `text`, if there is one.
+    pub fn from_text(text: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|item| item.text() == text)
+    }
+}
+
+/// Text an agent may read beyond what the developer wrote.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[allow(missing_docs)] // each variant is documented by its spelling
+pub enum TextClass {
+    User,
+    Remote,
+}
+
+impl TextClass {
+    /// Every member, in declaration order.
+    pub const ALL: &'static [TextClass] = &[TextClass::User, TextClass::Remote];
+
+    /// The spelling used in vector files.
+    pub const fn text(self) -> &'static str {
+        match self {
+            TextClass::User => "user",
+            TextClass::Remote => "remote",
+        }
+    }
+
+    /// The member spelt exactly `text`, if there is one.
+    pub fn from_text(text: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|item| item.text() == text)
+    }
+}
+
+/// The risk classes of UI96 section 5.5.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[allow(missing_docs)] // each variant is documented by its spelling
+pub enum Risk {
+    Safe,
+    Mutating,
+    Irreversible,
+}
+
+impl Risk {
+    /// Every member, in declaration order.
+    pub const ALL: &'static [Risk] = &[Risk::Safe, Risk::Mutating, Risk::Irreversible];
+
+    /// The spelling used in vector files.
+    pub const fn text(self) -> &'static str {
+        match self {
+            Risk::Safe => "safe",
+            Risk::Mutating => "mutating",
+            Risk::Irreversible => "irreversible",
+        }
+    }
+
+    /// The member spelt exactly `text`, if there is one.
+    pub fn from_text(text: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|item| item.text() == text)
+    }
+}
+
+/// The authority the agent driver is to ask under. A person holds no grant, so
+/// the input driver ignores it.
+///
+/// The default is the least that can still ask for something: authored text
+/// only, `invoke` and `focus`, and a risk ceiling of `safe`. A vector that
+/// needs more says so where a reviewer reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VectorGrant {
+    /// Text classes beyond authored.
+    pub text: Vec<TextClass>,
+    /// Actions that may be requested.
+    pub actions: Vec<Action>,
+    /// The riskiest class that may be requested.
+    pub max_risk: Risk,
+    /// Requests to act in the window of the whole run.
+    pub acts: u32,
+}
+
+impl Default for VectorGrant {
+    fn default() -> Self {
+        VectorGrant {
+            text: Vec::new(),
+            actions: vec![Action::Invoke, Action::Focus],
+            max_risk: Risk::Safe,
+            acts: 64,
+        }
+    }
+}
+
+/// One node of an agent's snapshot, as a vector describes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SnapshotNode {
+    /// Role.
+    pub role: Role,
+    /// The name, when the agent was shown it.
+    pub name: Option<String>,
+    /// Whether there is a name the grant does not cover.
+    pub withheld: bool,
+    /// States, sorted and without repeats.
+    pub states: Vec<State>,
+}
+
 /// Which node an action is aimed at: by meaning, never by position (UI96
 /// rule F16, "agents never use coordinates").
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -467,6 +616,14 @@ pub enum Step {
         action: Action,
         /// The new value, present exactly when `action` is `setValue`.
         value: Option<JsonValue>,
+        /// How it is expected to end.
+        outcome: StepOutcome,
+    },
+    /// The application takes an element off the screen. An agent that held a
+    /// reference to it still holds it, which is how a stale one is made.
+    Remove {
+        /// The element.
+        target: Target,
     },
     /// Advance the fixture's virtual clock.
     Advance {
@@ -542,6 +699,9 @@ pub struct Expect {
     /// The reader transcript (UI96 section 5.7), exactly, when given: one
     /// sentence per spoken element, in reading order.
     pub transcript: Option<Vec<String>>,
+    /// What an agent's snapshot holds after the steps, exactly and in order,
+    /// when given. Only the agent mode has a snapshot.
+    pub snapshot: Option<Vec<SnapshotNode>>,
 }
 
 /// Why a vector exists.
@@ -570,6 +730,8 @@ pub struct Vector {
     pub realizable: bool,
     /// How the steps are applied.
     pub drive: Drive,
+    /// The authority the agent asks under.
+    pub grant: VectorGrant,
     /// Why it exists.
     pub origin: Origin,
 }
@@ -590,7 +752,7 @@ impl Vector {
     ///
     /// | steps include            | class                                   |
     /// |--------------------------|-----------------------------------------|
-    /// | `act` or `back`          | `Ui`                                    |
+    /// | `act`, `remove`, `back`  | `Ui`                                    |
     /// | `event`                  | `Core`                                  |
     /// | neither (or none at all) | `Ui` for a component, `Core` for an app |
     ///
@@ -628,9 +790,19 @@ impl Vector {
 }
 
 impl Step {
+    /// The step as a driver is given it: the same, without the answer. An
+    /// `act` reads `done`, whatever the vector expects.
+    pub fn blinded(&self) -> Step {
+        let mut step = self.clone();
+        if let Step::Act { outcome, .. } = &mut step {
+            *outcome = StepOutcome::Done;
+        }
+        step
+    }
+
     /// Only a user interface can do this.
     pub(crate) fn needs_ui(&self) -> bool {
-        matches!(self, Step::Act { .. } | Step::Back)
+        matches!(self, Step::Act { .. } | Step::Remove { .. } | Step::Back)
     }
 
     /// Only an app core can be given this.
@@ -644,7 +816,7 @@ mod tests {
     use std::collections::BTreeSet;
     use std::fmt::Debug;
 
-    use super::{Action, DriveMode, Lifecycle, Profile, Role, State};
+    use super::{Action, DriveMode, Lifecycle, Profile, Risk, Role, State, StepOutcome, TextClass};
 
     /// No member is listed twice, no two share a spelling, and each spelling
     /// leads back to its own member.
@@ -684,6 +856,13 @@ mod tests {
     #[test]
     fn every_lifecycle_round_trips_once() {
         holds_together(Lifecycle::ALL, Lifecycle::text, Lifecycle::from_text);
+    }
+
+    #[test]
+    fn every_agent_vocabulary_round_trips_once() {
+        holds_together(StepOutcome::ALL, StepOutcome::text, StepOutcome::from_text);
+        holds_together(TextClass::ALL, TextClass::text, TextClass::from_text);
+        holds_together(Risk::ALL, Risk::text, Risk::from_text);
     }
 
     #[test]

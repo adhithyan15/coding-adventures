@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "vector": "agent_disabled_is_refused_by_either_path",
+  "profiles": ["all"],
+  "fixture": {
+    "component": "HostButton",
+    "props": { "label": "Save", "onClick": "onSave", "disabled": true }
+  },
+  "grant": { "maxRisk": "irreversible" },
+  "steps": [
+    { "act": { "role": "button", "name": "Save", "action": "invoke", "outcome": "refused-disabled" } },
+    { "act": { "role": "button", "name": "Save", "action": "focus", "outcome": "refused-disabled" } }
+  ],
+  "expect": {
+    "dispatched": [],
+    "portCalls": [],
+    "tree": [ { "present": { "role": "button", "name": "Save", "states": ["disabled"] } } ],
+    "snapshot": [ { "role": "group" }, { "role": "button", "withheld": true, "states": ["disabled"] } ]
+  },
+  "realizable": true,
+  "origin": "profile"
+}
