@@ -304,3 +304,26 @@ fn a_call_of_an_absent_prelude_function_is_a_typed_error() {
         assert_eq!(m.functions.len(), count, "a refused module is left alone");
     }
 }
+
+/// The already-lowered path asks "is this callee in the module?" for every
+/// `call`. Both counts are unbounded input, so the answer comes from a set
+/// built once (#24003). Many functions and many calls: the shape that made a
+/// per-call scan quadratic.
+#[test]
+fn a_lowered_module_with_many_functions_and_calls_is_checked() {
+    use interpreter_ir::core_prelude::{function, PRINT_I64, WRITE_I64};
+    const FUNCTIONS: usize = 4_000;
+    let call = || IIRInstr::new("call", None, vec![var(PRINT_I64), var("x")], "void");
+
+    let mut m = module((0..20_000).map(|_| call()).collect());
+    for i in 0..FUNCTIONS {
+        let body = vec![IIRInstr::new("ret_void", None, vec![], "void")];
+        m.add_or_replace(IIRFunction::new(&format!("f{i}"), vec![], "void", body));
+    }
+    m.add_or_replace(function(PRINT_I64).unwrap());
+    m.add_or_replace(function(WRITE_I64).unwrap());
+
+    let before = m.functions.len();
+    assert_eq!(lower_core_io(&mut m), Ok(()));
+    assert_eq!(m.functions.len(), before, "an already-lowered module is left as it was");
+}

@@ -149,23 +149,26 @@ fn check_reserved(module: &IIRModule, lowered: bool) -> Result<(), CoreIoError> 
         reserved(&export.function_name)?;
         reserved(export.alias.as_deref().unwrap_or_default())?;
     }
+    // Built once: every `call` asks it, and a module's calls and functions are
+    // both unbounded input.
+    let held: BTreeSet<&str> = module.functions.iter().map(|f| f.name.as_str()).collect();
     for func in &module.functions {
         // The shipped bodies use prelude globals and call each other.
         // `is_lowered` has already compared them byte for byte, so only the
         // presence of their callees is left to check.
         if lowered && func.name.starts_with(prelude::PRELUDE_PREFIX) {
             for instr in &func.instructions {
-                require_present(module, func, instr)?;
+                require_present(&held, func, instr)?;
             }
             continue;
         }
         reserved(&func.name)?;
         for instr in &func.instructions {
             if lowered {
-                require_present(module, func, instr)?;
+                require_present(&held, func, instr)?;
             }
             let named = match (instr.op.as_str(), instr.srcs.first()) {
-                ("call", Some(Operand::Var(n))) if lowered && prelude::function(n).is_some() => None,
+                ("call", Some(Operand::Var(n))) if lowered && is_shipped(n) => None,
                 ("call" | "call_builtin", Some(Operand::Var(n))) => Some(n),
                 ("global_load" | "global_store", Some(Operand::Str(n) | Operand::Var(n))) => Some(n),
                 _ => None,
@@ -178,17 +181,22 @@ fn check_reserved(module: &IIRModule, lowered: bool) -> Result<(), CoreIoError> 
     Ok(())
 }
 
+/// Is `name` one of the shipped prelude functions? Asked per `call`, so it
+/// compares names instead of building the function.
+fn is_shipped(name: &str) -> bool {
+    prelude::ALL.contains(&name)
+}
+
 /// If `instr` is a `call` of a shipped prelude function, the module must hold
-/// that function.
+/// that function. `held` is the set of the module's function names.
 fn require_present(
-    module: &IIRModule,
+    held: &BTreeSet<&str>,
     caller: &IIRFunction,
     instr: &IIRInstr,
 ) -> Result<(), CoreIoError> {
     match (instr.op.as_str(), instr.srcs.first()) {
         ("call", Some(Operand::Var(name)))
-            if prelude::function(name).is_some()
-                && !module.functions.iter().any(|f| &f.name == name) =>
+            if is_shipped(name) && !held.contains(name.as_str()) =>
         {
             Err(CoreIoError::MissingPrelude { function: caller.name.clone(), name: name.clone() })
         }

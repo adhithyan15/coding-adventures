@@ -4114,7 +4114,7 @@ mod tests {
     fn number_prelude_evidence_covers_each_prelude_function() {
         use interpreter_ir::core_prelude::*;
         use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
-        for (name, wide) in [
+        let table = [
             (WRITE_I64, true),
             (PRINT_I64, true),
             (INPUT_I64, true),
@@ -4123,7 +4123,12 @@ mod tests {
             (PRINT_STR, false),
             (NEXT_BYTE, false),
             (INPUT_STR, false),
-        ] {
+        ];
+        // A function added to the prelude must be classified here.
+        let listed: std::collections::BTreeSet<&str> = table.iter().map(|(n, _)| *n).collect();
+        assert_eq!(listed, ALL.into_iter().collect(), "the table covers exactly the prelude");
+        assert_eq!(table.len(), ALL.len(), "each prelude function is listed once");
+        for (name, wide) in table {
             let mut defined = IIRModule::new("m", "test");
             defined.add_or_replace(function(name).expect("shipped prelude function"));
             assert_eq!(reaches_number_prelude(&defined), wide, "definition of {name}");

@@ -67,6 +67,20 @@ pub const INPUT_I64: &str = "__prelude_input_i64";
 /// `input_str`: one line, as a string.
 pub const INPUT_STR: &str = "__prelude_input_str";
 
+/// Every function this file ships: exactly the names [`function`] answers.
+/// A table that must cover the whole prelude checks itself against this list,
+/// so a new function cannot be left out of it unnoticed.
+pub const ALL: [&str; 8] = [
+    PUTCHAR,
+    WRITE_I64,
+    PRINT_I64,
+    PRINT_STR,
+    NEXT_BYTE,
+    INPUT_MORE,
+    INPUT_I64,
+    INPUT_STR,
+];
+
 /// The rich I/O forms (LANG83 A3's `rich` tier). A frontend may write them;
 /// the lowering layer turns each into a prelude call before an engine sees the
 /// module, so **no engine implements any of these names**.

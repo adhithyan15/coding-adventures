@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # Evidence for a width decision must say what a value means, not only its declared type
 
 The JVM path narrows a module to `int` unless something shows it needs `long`.
