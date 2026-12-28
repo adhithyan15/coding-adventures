@@ -46,7 +46,7 @@ use hw_proof::{
 };
 use std::rc::Rc;
 use warrant_bitblast::sabotage::{Mutant, Sabotaged};
-use warrant_bitblast::{lower_flat, AigBackend, BlastError, BlastLimits};
+use warrant_bitblast::{lower_flat, AigBackend, BlastCode, BlastError, BlastLimits};
 
 /// The graph edits of the second kind of control, at most this many bits of each sort.
 const MAX_EDITED_BITS: usize = 64;
@@ -205,6 +205,31 @@ fn candidate(name: &str, what: String, forms: &'static [Form], built: Rc<Built>)
     }
 }
 
+/// The thirteen backend mutants of the machine, each in its own place. `lower` builds one.
+///
+/// A mutant the blaster refuses (`W0812`: the mutation broke a precondition of the backend)
+/// keeps its place as the unbroken machine, which survives as a control, so that the others do
+/// not move. A budget that ran out (`W0813`) is not a refusal of the mutant: it is the claim's
+/// error.
+fn mutants(
+    real: &Built,
+    lower: impl Fn(Mutant) -> Result<Built, BlastError>,
+) -> Result<Vec<Candidate>, Diagnostic> {
+    let one = |m: Mutant| {
+        let name = m.name();
+        let (built, what) = match lower(m) {
+            Ok(built) => (built, format!("lowering with the `{name}` backend mutant")),
+            Err(e) if e.code == BlastCode::W0812 => {
+                let what = format!("the `{name}` mutant could not be built: the unbroken machine");
+                (real.clone(), what)
+            }
+            Err(e) => return Err(blast_diagnostic(e)),
+        };
+        Ok(candidate(name, what, ALL_FORMS, Rc::new(built)))
+    };
+    Mutant::ALL.into_iter().map(one).collect()
+}
+
 /// The implementation machine as a [`TransitionSystem`].
 pub struct WarrantSystem<'r> {
     t: Transition,
@@ -228,14 +253,7 @@ impl<'r> WarrantSystem<'r> {
         let t = real
             .transition()
             .map_err(|e| Diagnostic::new("W0821", format!("the engine cannot run: {e}")))?;
-        let mut broken = Vec::new();
-        for m in Mutant::ALL {
-            // A mutant the blaster itself refuses (a broken precondition) keeps its place,
-            // as the unbroken machine, so that the others do not move.
-            let built = build(p, limits, Some(m)).unwrap_or(real.clone());
-            let what = format!("lowering with the `{}` backend mutant", m.name());
-            broken.push(candidate(m.name(), what, ALL_FORMS, Rc::new(built)));
-        }
+        let mut broken = mutants(&real, |m| build(p, limits, Some(m)))?;
         let edited = |f: &dyn Fn(&mut Built)| {
             let mut b = real.clone();
             f(&mut b);
@@ -340,6 +358,7 @@ impl TransitionSystem for WarrantSystem<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use warrant_bitblast::BudgetKind;
 
     /// hw-proof asks a sabotaged copy for nothing but its transition; what it would answer is
     /// still what a system with no reset pin must answer.
@@ -367,6 +386,19 @@ mod tests {
                 };
                 let system = WarrantSystem::new(p, limits.blast, identity, description, &judge)?;
                 // 11 state bits and 5 output bits.
+                // Past the thirteen mutants the lists differ by form, and `control_id` must
+                // read the list of the row's own kind.
+                for (kind, index, id) in [
+                    (RowKind::Init, 13, "M-warrant-init-freed"),
+                    (RowKind::InvariantBase, 13, "M-warrant-init-freed"),
+                    (RowKind::InvariantStep, 13, "M-warrant-next-inverted-0"),
+                    (RowKind::InvariantStep, 24, ""),
+                    (RowKind::Refine, 13, "M-warrant-next-inverted-0"),
+                    (RowKind::Refine, 24, "M-warrant-out-inverted-0"),
+                    (RowKind::Init, 14, ""),
+                ] {
+                    assert_eq!(system.control_id(Some(kind), Some(index)), id, "{kind:?}");
+                }
                 for (form, edits, freed) in [
                     (Form::Init, 0, true),
                     (Form::InvBase, 0, true),
@@ -398,6 +430,52 @@ mod tests {
         })
         .unwrap()
         .unwrap();
+    }
+
+    #[test]
+    fn a_refused_mutant_keeps_its_place_and_a_budget_error_is_passed_on() {
+        let real = Built {
+            aig: Aig::new(),
+            i: Vec::new(),
+            s: Vec::new(),
+            d: Vec::new(),
+            o: Vec::new(),
+            init: Edge::FALSE,
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+        };
+        let built = |m| {
+            if m == Mutant::SubIsAdd {
+                return Err(BlastError::precondition("refused"));
+            }
+            let mut other = real.clone();
+            other.init = !Edge::FALSE;
+            Ok(other)
+        };
+        let list = mutants(&real, built).unwrap();
+        assert_eq!(list.len(), 13);
+        for (c, m) in list.iter().zip(Mutant::ALL) {
+            assert_eq!(c.id, format!("M-warrant-{}", m.name()));
+        }
+        let refused = &list[1];
+        assert!(
+            refused.what.contains("could not be built"),
+            "{}",
+            refused.what
+        );
+        assert_eq!(refused.built.init, real.init);
+        assert!(
+            list[0].what.starts_with("lowering with"),
+            "{}",
+            list[0].what
+        );
+
+        let out_of_budget = |_| {
+            let kind = BudgetKind::AndGates;
+            Err(BlastError::budget("step", kind, 1, (0, 0)))
+        };
+        let e = mutants(&real, out_of_budget).err().unwrap();
+        assert_eq!(e.code, "W0813", "{e}");
     }
 
     #[test]

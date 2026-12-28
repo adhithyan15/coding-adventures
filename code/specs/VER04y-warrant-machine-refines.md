@@ -1083,7 +1083,8 @@ is what the code does.
    (b'), (c), (d), (e). The counterexample is the solver's: for the dropped-carry edit of 6.4 it
    need not be `acc = 3, b = 1, cy = 0`.
 5. **Controls.** As in 7.4. The `Sabotaged` backends moved into `warrant_bitblast::sabotage`; a
-   mutant the blaster refuses keeps its place as the unbroken machine; at most 64 next-state and
+   mutant the blaster refuses keeps its place as the unbroken machine; a mutant lowering that runs
+   out of budget is the claim's W0813; at most 64 next-state and
    64 output bits are edited. Every candidate copy is built before the first solve. That should be
    made lazy before Ingot-4, whose machines are much larger.
 6. **Codes.** `HW01`, `HW05` are W0819; `HW06`, `HW07` are W0820; `HW04` and engine faults are
