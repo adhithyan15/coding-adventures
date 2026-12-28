@@ -32,9 +32,9 @@ program's `BUILD` in `publish.yml` and passes that file to the release gate.
 
 | File | What it does |
 |---|---|
-| `tests/` | the tests; they import `@coding-adventures/directed-graph/src/...` |
+| `tests/` | the tests; they import source files by relative path for exact coverage |
 | `hooks/resolve-ts.mjs` | lets Node follow a `.js` import to the `.ts` source |
-| `hooks/load-package.mjs` | loads the package entry point, so an untested module is still counted |
+| `hooks/load-package.mjs` | loads the source entry point, so an untested module is still counted |
 | `hooks/coverage-guard.mjs` | fails the run if any listed source file is missing from the coverage report, or is below 95 % |
 | `hooks/refuse-coverage-directives.mjs` | fails the run if a source of the package holds a `node:coverage` comment, which would hide code from the figures |
 | `tests/coverage-guard.test.ts` | shows that both gates can fail |
