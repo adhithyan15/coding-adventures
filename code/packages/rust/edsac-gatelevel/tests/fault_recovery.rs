@@ -6,6 +6,7 @@ use std::fmt::Debug;
 use edsac_gatelevel::EdsacGateLevel;
 use edsac_simulator::{
     encode_order, EdsacError, EdsacSimulator, EdsacState, ExecutionResult, Length, Opcode,
+    MEMORY_CELLS,
 };
 
 const FIRST_INPUT: u8 = 0x15;
@@ -216,6 +217,176 @@ fn replacement_after_tape_exhaustion_preserves_committed_output() {
     assert_eq!(recovered.traces[0].io_code, Some(SECOND_INPUT));
     assert_eq!(recovered.final_state.input_cursor, 1);
     assert_eq!(recovered.final_state.output, [FIRST_OUTPUT, SECOND_OUTPUT]);
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ScheduledFault {
+    InvalidSnapshotCursor,
+    RunBudgetAfterOneOrder,
+}
+
+fn generated_fault_order(seed: u32) -> [ScheduledFault; 2] {
+    // One fixed LCG draw chooses order; the seed and resulting pair are logged
+    // in each assertion, so a failure can be replayed without ambient entropy.
+    let draw = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+    if draw & 1 == 0 {
+        [
+            ScheduledFault::InvalidSnapshotCursor,
+            ScheduledFault::RunBudgetAfterOneOrder,
+        ]
+    } else {
+        [
+            ScheduledFault::RunBudgetAfterOneOrder,
+            ScheduledFault::InvalidSnapshotCursor,
+        ]
+    }
+}
+
+fn independent_recovered_state() -> EdsacState {
+    // These raw orders are the literal five-bit EDSAC codes plus ten-bit
+    // addresses. The expected frame does not call the instruction encoder or
+    // either simulator to derive its memory or I/O values.
+    let raw_order = |code: u32, address: u32| (code << 12) | (address << 1);
+    let mut memory = Box::new([0; MEMORY_CELLS]);
+    for (index, (code, address)) in [
+        (8, 100),  // I 100
+        (9, 101),  // O 101
+        (8, 102),  // I 102
+        (9, 103),  // O 103
+        (17, 104), // F 104
+        (13, 0),   // Z 0
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        memory[index] = raw_order(code, address);
+    }
+    memory[100] = u32::from(FIRST_INPUT);
+    memory[101] = u32::from(FIRST_OUTPUT) << 12;
+    memory[102] = u32::from(SECOND_INPUT);
+    memory[103] = u32::from(SECOND_OUTPUT) << 12;
+    memory[104] = u32::from(SECOND_OUTPUT) << 12;
+
+    EdsacState {
+        memory,
+        scr: 6,
+        order_tank: 0xd000,
+        accumulator: [0; 5],
+        multiplier: [0; 3],
+        // Z 0 leaves the short operand from raw I 100 (0x80c8) in the tank.
+        multiplicand: [0x2032, 0, 0],
+        multiplicand_length: Length::Short,
+        input: vec![FIRST_INPUT, SECOND_INPUT],
+        input_cursor: 2,
+        output: vec![FIRST_OUTPUT, SECOND_OUTPUT],
+        last_output: SECOND_OUTPUT,
+        halted: true,
+        loaded_origin: 0,
+        loaded_words: ORDER_COUNT,
+    }
+}
+
+#[test]
+fn seeded_fault_orders_restore_a_complete_checkpoint_and_replay() {
+    const REPLAY: &str = "cargo test --locked -p edsac-gatelevel --test fault_recovery seeded_fault_orders_restore_a_complete_checkpoint_and_replay -- --exact";
+    const SEEDS: [u32; 2] = [0xed5a_0000, 0xed5a_0001];
+    assert_ne!(
+        generated_fault_order(SEEDS[0]),
+        generated_fault_order(SEEDS[1]),
+        "the replay corpus must exercise both fault orders"
+    );
+
+    for seed in SEEDS {
+        let schedule = generated_fault_order(seed);
+        let mut machines = Machines::new(&[FIRST_INPUT, SECOND_INPUT]);
+        machines.step(0, Some(FIRST_INPUT));
+        machines.step(1, Some(FIRST_OUTPUT));
+        let checkpoint = machines.state();
+        assert_eq!(checkpoint.scr, 2, "seed={seed:#010x} replay={REPLAY}");
+        assert_eq!(
+            checkpoint.input_cursor, 1,
+            "seed={seed:#010x} replay={REPLAY}"
+        );
+        assert_eq!(
+            checkpoint.output,
+            [FIRST_OUTPUT],
+            "seed={seed:#010x} replay={REPLAY}"
+        );
+
+        let checkpoint_summary = format!(
+            "scr={} input={:?} input_cursor={} output={:?} memory[0..6]={:?} image=I100/O101/I102/O103/F104/Z0",
+            checkpoint.scr,
+            checkpoint.input,
+            checkpoint.input_cursor,
+            checkpoint.output,
+            &checkpoint.memory[..6]
+        );
+        for action in schedule {
+            let context = format!(
+                "seed={seed:#010x} order={schedule:?} action={action:?} checkpoint=({checkpoint_summary}) replay={REPLAY}"
+            );
+            match action {
+                ScheduledFault::InvalidSnapshotCursor => {
+                    let mut malformed = checkpoint.clone();
+                    malformed.input_cursor = malformed.input.len() + 1;
+                    machines.expect_atomic_error(
+                        &context,
+                        EdsacError::InvalidInputCursor {
+                            cursor: 3,
+                            length: 2,
+                        },
+                        |machine| machine.restore(&malformed),
+                        |machine| machine.restore(&malformed),
+                    );
+                }
+                ScheduledFault::RunBudgetAfterOneOrder => machines.expect_atomic_error(
+                    &context,
+                    EdsacError::MaxStepsExceeded { max_steps: 1 },
+                    |machine| machine.run(1),
+                    |machine| machine.run(1),
+                ),
+            }
+        }
+
+        // Advance beyond the checkpoint through another read and output. A
+        // restore that silently does nothing must fail the exact-frame check
+        // below before replay can hide the stale state.
+        machines.step(2, Some(SECOND_INPUT));
+        machines.step(3, Some(SECOND_OUTPUT));
+        let diverged = machines.state();
+        assert_ne!(
+            diverged, checkpoint,
+            "seed={seed:#010x} did not leave the checkpoint"
+        );
+        assert_eq!(
+            diverged.input_cursor, 2,
+            "seed={seed:#010x} read did not advance"
+        );
+        assert_eq!(
+            diverged.output,
+            [FIRST_OUTPUT, SECOND_OUTPUT],
+            "seed={seed:#010x} output did not diverge"
+        );
+
+        machines.functional.restore(&checkpoint).unwrap();
+        machines.gate.restore(&checkpoint).unwrap();
+        assert_eq!(
+            machines.state(),
+            checkpoint,
+            "seed={seed:#010x} restore failed to roll back changed state; order={schedule:?} replay={REPLAY}"
+        );
+        let replay = machines.run(ORDER_COUNT - 2);
+        assert_eq!(
+            replay.traces.len(),
+            ORDER_COUNT - 2,
+            "seed={seed:#010x} incomplete replay; order={schedule:?} replay={REPLAY}"
+        );
+        assert_eq!(
+            replay.final_state,
+            independent_recovered_state(),
+            "seed={seed:#010x} end-state divergence; order={schedule:?} replay={REPLAY}"
+        );
+    }
 }
 
 #[test]
