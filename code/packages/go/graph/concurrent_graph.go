@@ -20,7 +20,8 @@ type concurrentGraphState struct {
 }
 
 // NewConcurrentGraph creates an empty concurrent graph using repr. An empty
-// representation selects the same adjacency-list default as New.
+// representation selects the same adjacency-list default as New. Other
+// non-list values retain New's legacy matrix fallback and original Repr value.
 func NewConcurrentGraph(repr GraphRepr) *ConcurrentGraph {
 	return &ConcurrentGraph{state: &concurrentGraphState{graph: New(repr)}}
 }

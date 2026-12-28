@@ -20,6 +20,15 @@ mst, _ := graph.MinimumSpanningTree(g)
 forest, _ := graph.MinimumSpanningForest(g)
 ```
 
+`New(repr)` selects adjacency-list storage for `""` or `AdjacencyList`.
+`AdjacencyMatrix` selects matrix storage. For compatibility, an unknown
+`GraphRepr` string also uses matrix storage while `Repr()` reports that
+original string. `NewConcurrentGraph` inherits this same legacy behavior.
+Use `NewChecked(repr)` when a caller needs to reject typos: it accepts the
+empty list alias and the two constants, and otherwise returns a nil graph
+and an error wrapping `ErrInvalidGraphRepr`. This additive constructor does
+not change either legacy API. See the [representation contract](../../../specs/DS-GRAPH-GO-REPR-CONTRACT.md).
+
 `Edges` returns canonical `(min endpoint, max endpoint)` pairs for finite
 weights in both representations, even if matrix nodes were inserted in reverse
 lexical order. Its output sorts by weight and then endpoint labels. A
