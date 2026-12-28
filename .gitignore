@@ -173,11 +173,18 @@ build_output.txt
 /code/learning/human-languages/urdu/session-map.md
 /code/packages/typescript/human-language-data/CHANGELOG.md
 /code/programs/typescript/language-ladder/CHANGELOG.md
+/code/programs/python/scalar-affine-vm-experiment/CHANGELOG.md
 /code/packages/rust/lang-aot/CHANGELOG.md
+/code/packages/rust/aarch64-backend/CHANGELOG.md
+/code/packages/rust/gc-core-capi/CHANGELOG.md
+/code/packages/rust/x86-64-gatelevel/CHANGELOG.md
+/code/packages/rust/interpreter-ir/CHANGELOG.md
+/code/packages/rust/iir-to-llvm/CHANGELOG.md
+/code/packages/rust/x86-simulator/CHANGELOG.md
+/code/packages/rust/x86_64-backend/CHANGELOG.md
 /code/packages/rust/algol-iir-compiler/CHANGELOG.md
 /code/packages/rust/vm-core/CHANGELOG.md
 /code/packages/rust/jit-core/CHANGELOG.md
-/code/packages/rust/interpreter-ir/CHANGELOG.md
 /code/specs/data/adj-facts-stdlib/CHANGELOG.md
 /code/specs/data/medical-shorthand/CHANGELOG.md
 /code/packages/rust/mermaid-parser/CHANGELOG.md
@@ -200,6 +207,11 @@ build_output.txt
 /code/packages/rust/moslayout-compiler/CHANGELOG.md
 /code/packages/rust/html-parser/CHANGELOG.md
 /code/packages/rust/image-codec-gif/CHANGELOG.md
+/code/packages/rust/wasm-execution/CHANGELOG.md
+/code/packages/rust/wasm-validator/CHANGELOG.md
+/code/packages/rust/wasm-wast-parser/CHANGELOG.md
+/code/packages/rust/wasm-module-encoder/CHANGELOG.md
+/code/packages/rust/iir-to-wasm/CHANGELOG.md
 /code/programs/mosaic/engram-app/CHANGELOG.md
 /code/programs/mosaic/journal-app/CHANGELOG.md
 /code/programs/mosaic/venture-browser/CHANGELOG.md
@@ -294,8 +306,12 @@ build_output.txt
 /code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md
 /code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md
 /code/packages/typescript/forme-plugin-host/CHANGELOG.md
+/code/programs/typescript/engram-electron/CHANGELOG.md
 /code/packages/rust/jit-loader-macos/CHANGELOG.md
 /code/packages/rust/twig-aot/CHANGELOG.md
+/code/packages/rust/html-lexer/CHANGELOG.md
+/code/packages/rust/html-tree-builder/CHANGELOG.md
+/code/packages/rust/state-machine-tokenizer/CHANGELOG.md
 # The monorepo changelog. `CHANGELOG.d/_meta.md` at the repository root is now
 # its entry point, the same rule the repo standard already applies to packages.
 /CHANGELOG.md

@@ -35,14 +35,14 @@
  */
 
 import * as path from "node:path";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 // ---------------------------------------------------------------------------
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser } from "./unix-parser.js";
+import { Parser, operands } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -144,24 +144,23 @@ export function getFilesystemInfo(
   si: boolean = false,
   showType: boolean = false
 ): FsInfo[] {
-  // Build the df command.
+  // The system's df is started directly, with no shell, so a path is only ever
+  // a path: quoting one into a command string let `$(...)` in a file name run.
   // -P: POSIX output format (single-line per filesystem).
   // -k: 1K-blocks.
-  let cmd = "df -Pk";
-  if (showType) {
-    // On macOS, -T shows type in different format. Use -Y on macOS.
-    // For simplicity, we'll parse type separately if needed.
-    cmd = "df -Pk";
-  }
-
-  if (paths && paths.length > 0) {
-    cmd += " " + paths.map((p) => `"${p}"`).join(" ");
-  }
-
+  // --: everything after it is a path, even if it begins with a dash.
+  // `showType` changes nothing here yet.
   let output: string;
   try {
-    output = execSync(cmd, { encoding: "utf-8" });
-  } catch {
+    output = execFileSync("df", ["-Pk", "--", ...(paths ?? [])], {
+      encoding: "utf-8",
+    });
+  } catch (err: unknown) {
+    // No df at all is worth saying. When df itself fails it has already
+    // written why to standard error.
+    if ((err as { code?: string }).code === "ENOENT") {
+      throw new Error("df: command not found");
+    }
     return [];
   }
 
@@ -299,7 +298,7 @@ function main(): void {
   }
 
   const flags = (result as { flags: Record<string, unknown> }).flags;
-  const args = (result as { arguments: Record<string, unknown> }).arguments;
+  const args = operands(result);
 
   const humanReadable = !!flags["human_readable"];
   const si = !!flags["si"];
@@ -310,12 +309,18 @@ function main(): void {
     files = [files];
   }
 
-  const infos = getFilesystemInfo(
-    files as string[] | undefined,
-    humanReadable,
-    si,
-    showType
-  );
+  let infos: FsInfo[];
+  try {
+    infos = getFilesystemInfo(
+      files as string[] | undefined,
+      humanReadable,
+      si,
+      showType
+    );
+  } catch (err: unknown) {
+    process.stderr.write(`df: ${(err as Error).message}\n`);
+    process.exit(1);
+  }
 
   process.stdout.write(formatDfTable(infos, humanReadable || si));
 }
