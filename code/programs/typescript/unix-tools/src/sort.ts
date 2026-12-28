@@ -7,6 +7,30 @@
  * reads lines from files (or stdin), sorts them according to various
  * criteria, and writes the result to stdout (or a file).
  *
+ * === Bytes, not text ===
+ *
+ * Every input is read as latin1, which maps each byte to the one character of
+ * the same number, and every output is written back the same way. So no byte
+ * is ever lost or replaced, whatever the encoding, and comparing strings is
+ * comparing unsigned bytes: the order of GNU sort in the C locale. Only ASCII
+ * letters fold under `-f`, and only space and tab count as blanks.
+ *
+ * === Exit status ===
+ *
+ *     0   done; with -c or -C, the input is in order
+ *     1   -c or -C found a line out of order
+ *     2   trouble: a bad command line, an unreadable input, a failed output
+ *
+ * === All the input, or no output ===
+ *
+ * Nothing is written until every input has been read. A sort that is missing
+ * some of its lines looks just like a whole one, and `-o` often names one of
+ * the inputs (`sort -o data data`), so writing it would replace the only copy:
+ *
+ *     read every input --> all there? --yes--> sort --> replace output
+ *                               |
+ *                               +------no----> report each failure, exit 2
+ *
  * === How sort Works ===
  *
  * By default, sort performs a lexicographic (dictionary) comparison of
@@ -21,7 +45,7 @@
  *
  * sort supports several comparison modes:
  *
- * - **Lexicographic** (default): Compare lines as strings using locale.
+ * - **Lexicographic** (default): Compare lines byte by byte.
  * - **Numeric** (`-n`): Compare according to string numerical value.
  *   Leading whitespace is ignored. Lines that don't start with a number
  *   are treated as 0.
@@ -43,11 +67,17 @@
  * - `-b` (ignore-leading-blanks): Ignore leading whitespace.
  * - `-u` (unique): Output only the first line of an equal run.
  * - `-s` (stable): Preserve original order of equal elements.
+ * - `-k`, `-t`: Compare parts of each line (see `sort-keys.ts`).
+ *
+ * === Other than sorting ===
+ *
+ * - `-c`, `-C`: Only check the order; `-C` without saying where it fails.
+ * - `-m`: Merge inputs that are each already in order.
  *
  * @module sort
  */
 
-import * as fs from "node:fs";
+import { isUtf8 } from "node:buffer";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -56,8 +86,9 @@ import { fileURLToPath } from "node:url";
 // ---------------------------------------------------------------------------
 
 import { Parser, operands } from "./unix-parser.js";
-import { runAsTool } from "./node-io.js";
-import { asText, readStandardInput, type ToolHost } from "./tool-io.js";
+import { nodeSortFiles, runAsTool } from "./node-io.js";
+import { printable, readStandardInput, type ToolHost } from "./tool-io.js";
+import { extractKey, parseKeyDef, parseSeparator, type KeyDef } from "./sort-keys.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -92,6 +123,66 @@ export interface SortOptions {
   stable: boolean;
   fieldSeparator?: string;
   key?: string[];
+}
+
+// ---------------------------------------------------------------------------
+// Types: the files sort may touch.
+// ---------------------------------------------------------------------------
+
+/**
+ * The two things `sort` does to the filesystem, and nothing else: take in a
+ * whole input, and create or replace the `-o` output. `runSort` must be handed
+ * one of these, so a test can give it files that fail on demand. The real one
+ * is `nodeSortFiles` in `node-io.ts`, and only `run` names it.
+ *
+ * Both throw when they cannot do what was asked.
+ */
+export interface SortFiles {
+  /** All of the file at `path`, byte for byte. */
+  read(path: string): Buffer;
+  /**
+   * Make `path` hold exactly `data`. Where `path` is a new name, or a regular
+   * file with no other links, it changes all at once, and if this throws it is
+   * as it was. Anything else is written in place, as GNU `sort` does.
+   */
+  replaceAtomically(path: string, data: Uint8Array): void;
+}
+
+// ---------------------------------------------------------------------------
+// The C locale.
+// ---------------------------------------------------------------------------
+
+// JavaScript's `trim`, `\s` and `toUpperCase` know Unicode. A line here holds
+// bytes, so byte 0xA0 is not a space and byte 0xE9 has no capital.
+
+const withoutLeadingBlanks = (s: string): string => s.replace(/^[ \t\n]+/, "");
+
+/**
+ * Blanks off both ends. The far end is walked by hand: `/[ \t\n]+$/` tries
+ * again from every blank, which on a long run is quadratic.
+ */
+function withoutBlankEnds(s: string): string {
+  const rest = withoutLeadingBlanks(s);
+  let end = rest.length;
+  while (end > 0 && " \t\n".includes(rest[end - 1])) end--;
+  return rest.slice(0, end);
+}
+
+const foldCase = (s: string): string => s.replace(/[a-z]+/g, (run) => run.toUpperCase());
+
+/** -1, 0 or 1, for strings and for numbers (even two infinities). */
+const order = <T extends string | number>(a: T, b: T): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** The number a line starts with for -n: no exponent sign games, or 0. */
+function numberOf(s: string): number {
+  const rest = withoutLeadingBlanks(s);
+  return /^[+\-.0-9]/.test(rest) ? parseFloat(rest) || 0 : 0;
+}
+
+/** The same for -g, which also reads `Infinity`. */
+function generalNumberOf(s: string): number {
+  const rest = withoutLeadingBlanks(s);
+  return /^[!-~]/.test(rest) ? parseFloat(rest) || 0 : 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -153,8 +244,9 @@ const HUMAN_SUFFIXES: Record<string, number> = {
  * @returns The numeric value, or 0 if unparseable.
  */
 export function parseHumanNumber(s: string): number {
-  const trimmed = s.trim();
-  const match = trimmed.match(/^([+-]?\d*\.?\d+)\s*([KMGTPE])?$/i);
+  const trimmed = withoutBlankEnds(s);
+  // Each run of digits has one way to match, so a long one is read once.
+  const match = trimmed.match(/^([+-]?(?:\d+(?:\.\d+)?|\.\d+))[ \t\n]*([KMGTPE])?$/i);
   if (!match) return 0;
   const num = parseFloat(match[1]);
   const suffix = match[2]?.toUpperCase();
@@ -178,7 +270,7 @@ export function parseHumanNumber(s: string): number {
  * @returns A number 0-12 for sorting.
  */
 export function getMonthValue(s: string): number {
-  const trimmed = s.trim().slice(0, 3).toUpperCase();
+  const trimmed = foldCase(withoutLeadingBlanks(s).slice(0, 3));
   return MONTHS[trimmed] ?? 0;
 }
 
@@ -283,21 +375,21 @@ export function transformForComparison(
   let result = line;
 
   if (opts.ignoreLeadingBlanks) {
-    result = result.replace(/^\s+/, "");
-  }
-
-  if (opts.ignoreCase) {
-    result = result.toUpperCase();
+    result = withoutLeadingBlanks(result);
   }
 
   if (opts.dictionaryOrder) {
     // Keep only blanks and alphanumeric characters.
-    result = result.replace(/[^a-zA-Z0-9\s]/g, "");
+    result = result.replace(/[^a-zA-Z0-9 \t\n]/g, "");
   }
 
   if (opts.ignoreNonprinting) {
     // Keep only printable ASCII characters (0x20-0x7E).
     result = result.replace(/[^\x20-\x7e]/g, "");
+  }
+
+  if (opts.ignoreCase) {
+    result = foldCase(result);
   }
 
   return result;
@@ -307,12 +399,85 @@ export function transformForComparison(
 // Business Logic: Build comparator from options.
 // ---------------------------------------------------------------------------
 
+/** Compare two keys in the one mode, and direction, that `opts` asks for. */
+function compareText(a: string, b: string, opts: SortOptions): number {
+  const ta = transformForComparison(a, opts);
+  const tb = transformForComparison(b, opts);
+
+  let result: number;
+
+  if (opts.numeric) {
+    // Numeric sort: parse as float, non-numeric lines become 0.
+    result = order(numberOf(ta), numberOf(tb));
+  } else if (opts.generalNumeric) {
+    // General numeric: like numeric but handles scientific notation.
+    result = order(generalNumberOf(ta), generalNumberOf(tb));
+  } else if (opts.humanNumeric) {
+    // Human numeric: parse SI suffixes.
+    result = order(parseHumanNumber(ta), parseHumanNumber(tb));
+  } else if (opts.monthSort) {
+    // Month sort: compare month abbreviations.
+    result = order(getMonthValue(ta), getMonthValue(tb));
+  } else if (opts.versionSort) {
+    // Version sort: natural sort of numbers within text.
+    result = versionCompare(ta, tb);
+  } else {
+    // Default: byte by byte.
+    result = order(ta, tb);
+  }
+
+  // Apply reverse if requested; `|| 0` keeps a tie from becoming -0.
+  return opts.reverse ? -result || 0 : result;
+}
+
 /**
- * Build a comparison function from the given sort options.
+ * The options one key is compared with. A key with no option letters of its
+ * own takes all the global ones; a key with any takes none of them.
  *
- * This is a higher-order function that returns a comparator suitable
- * for Array.sort(). The comparator applies the appropriate sort mode
- * (numeric, month, version, etc.) and modifiers (reverse, ignore-case).
+ *     -r -k2     the key is reversed
+ *     -r -k2n    the key is numeric, and not reversed
+ *
+ * `b` moves the key's positions (see `sort-keys.ts`), so once the key is cut
+ * out there are no blanks left to drop.
+ */
+function keyOptions(key: KeyDef, opts: SortOptions): [KeyDef, SortOptions] {
+  const own = key.letters !== "" || key.skipStartBlanks || key.skipEndBlanks;
+  if (!own) {
+    const skip = opts.ignoreLeadingBlanks;
+    return [
+      { ...key, skipStartBlanks: skip, skipEndBlanks: skip },
+      { ...opts, ignoreLeadingBlanks: false },
+    ];
+  }
+  const has = (letter: string): boolean => key.letters.includes(letter);
+  return [
+    key,
+    {
+      ...opts,
+      reverse: has("r"),
+      numeric: has("n"),
+      generalNumeric: has("g"),
+      humanNumeric: has("h"),
+      monthSort: has("M"),
+      versionSort: has("V"),
+      ignoreCase: has("f"),
+      dictionaryOrder: has("d"),
+      ignoreNonprinting: has("i"),
+      ignoreLeadingBlanks: false,
+    },
+  ];
+}
+
+/**
+ * Build a comparison function from the given sort options. Sorting, `-u`,
+ * `-c` and `-m` all use this one, so they cannot disagree about order.
+ *
+ * The keys are tried in turn (the whole line, if there is no `-k`). If they
+ * all tie, the lines themselves decide, byte by byte, reversed under `-r`.
+ * That "last resort" is turned off by `-s`, and by `-u`, for which a tie
+ * means a duplicate.
+ *
+ * Throws on a KEYDEF or separator that cannot be honoured.
  *
  * @param opts - Sort options.
  * @returns A comparison function (a, b) => number.
@@ -320,42 +485,19 @@ export function transformForComparison(
 export function buildComparator(
   opts: SortOptions
 ): (a: string, b: string) => number {
+  const separator = parseSeparator(opts.fieldSeparator);
+  const keys = (opts.key ?? []).map((text) => keyOptions(parseKeyDef(text), opts));
+
   return (a: string, b: string): number => {
-    const ta = transformForComparison(a, opts);
-    const tb = transformForComparison(b, opts);
-
-    let result: number;
-
-    if (opts.numeric) {
-      // Numeric sort: parse as float, non-numeric lines become 0.
-      const na = parseFloat(ta) || 0;
-      const nb = parseFloat(tb) || 0;
-      result = na - nb;
-    } else if (opts.generalNumeric) {
-      // General numeric: like numeric but handles scientific notation.
-      const na = parseFloat(ta) || 0;
-      const nb = parseFloat(tb) || 0;
-      result = na - nb;
-    } else if (opts.humanNumeric) {
-      // Human numeric: parse SI suffixes.
-      result = parseHumanNumber(ta) - parseHumanNumber(tb);
-    } else if (opts.monthSort) {
-      // Month sort: compare month abbreviations.
-      result = getMonthValue(ta) - getMonthValue(tb);
-    } else if (opts.versionSort) {
-      // Version sort: natural sort of numbers within text.
-      result = versionCompare(ta, tb);
-    } else {
-      // Default: lexicographic comparison.
-      result = ta < tb ? -1 : ta > tb ? 1 : 0;
+    let result = 0;
+    if (keys.length === 0) result = compareText(a, b, opts);
+    for (const [key, own] of keys) {
+      result = compareText(extractKey(a, key, separator), extractKey(b, key, separator), own);
+      if (result !== 0) break;
     }
-
-    // Apply reverse if requested.
-    if (opts.reverse) {
-      result = -result;
-    }
-
-    return result;
+    if (result !== 0 || opts.unique || opts.stable) return result;
+    const last = order(a, b);
+    return opts.reverse ? -last || 0 : last;
   };
 }
 
@@ -373,10 +515,9 @@ export function buildComparator(
  *
  * === Stability ===
  *
- * JavaScript's Array.sort() is guaranteed stable as of ES2019. The
- * `-s` (stable) flag in GNU sort disables a "last resort" comparison
- * that breaks ties using the original string. Since JS sort is already
- * stable, we don't need to do anything special for `-s`.
+ * JavaScript's Array.sort() is guaranteed stable as of ES2019, so under `-s`
+ * and `-u`, where the comparator stops at the keys, tied lines keep the order
+ * they came in.
  *
  * @param lines - The lines to sort.
  * @param opts  - Sort options.
@@ -386,14 +527,112 @@ export function sortLines(lines: string[], opts: SortOptions): string[] {
   const comparator = buildComparator(opts);
   const sorted = [...lines].sort(comparator);
 
-  if (opts.unique) {
-    // Remove adjacent duplicates (lines that compare as equal).
-    return sorted.filter(
-      (line, i) => i === 0 || comparator(sorted[i - 1], line) !== 0
-    );
-  }
+  return opts.unique ? withoutDuplicates(sorted, comparator) : sorted;
+}
 
-  return sorted;
+type Comparator = (a: string, b: string) => number;
+
+/** For -u: the first line of each run that compares equal. */
+function withoutDuplicates(sorted: string[], comparator: Comparator): string[] {
+  return sorted.filter((line, i) => i === 0 || comparator(sorted[i - 1], line) !== 0);
+}
+
+// ---------------------------------------------------------------------------
+// Business Logic: Check and merge.
+// ---------------------------------------------------------------------------
+
+/**
+ * For -c and -C: the index of the first line out of order, or -1. With -u a
+ * line that equals the one before it is out of order too.
+ */
+export function firstDisorder(lines: string[], opts: SortOptions): number {
+  const comparator = buildComparator(opts);
+  const limit = opts.unique ? 0 : 1;
+  return lines.findIndex((line, i) => i > 0 && comparator(lines[i - 1], line) >= limit);
+}
+
+/**
+ * For -m: merge inputs that are each already in order, without sorting them.
+ * An input that is not in order comes out as it went in, interleaved.
+ *
+ * The next line of every input waits in a binary heap, smallest on top:
+ *
+ *              [a]              take the top, put that input's next line
+ *             /   \             there, and let it sink to its place
+ *          [c]     [b]
+ *
+ * Between equal lines the earlier input goes first.
+ */
+export function mergeLines(inputs: string[][], opts: SortOptions): string[] {
+  const comparator = buildComparator(opts);
+  interface Head { lines: string[]; next: number; input: number }
+  const before = (a: Head, b: Head): boolean =>
+    (comparator(a.lines[a.next], b.lines[b.next]) || a.input - b.input) < 0;
+
+  const heap: Head[] = inputs
+    .map((lines, input) => ({ lines, next: 0, input }))
+    .filter((head) => head.lines.length > 0);
+
+  const sink = (at: number): void => {
+    for (;;) {
+      let least = at;
+      for (const child of [2 * at + 1, 2 * at + 2]) {
+        if (child < heap.length && before(heap[child], heap[least])) least = child;
+      }
+      if (least === at) return;
+      [heap[at], heap[least]] = [heap[least], heap[at]];
+      at = least;
+    }
+  };
+  for (let at = (heap.length >> 1) - 1; at >= 0; at--) sink(at);
+
+  const merged: string[] = [];
+  while (heap.length > 0) {
+    const top = heap[0];
+    merged.push(top.lines[top.next++]);
+    if (top.next === top.lines.length) {
+      const last = heap.pop()!;
+      if (heap.length === 0) break;
+      heap[0] = last;
+    }
+    sink(0);
+  }
+  return opts.unique ? withoutDuplicates(merged, comparator) : merged;
+}
+
+// ---------------------------------------------------------------------------
+// Errors.
+// ---------------------------------------------------------------------------
+
+/** The exit status for trouble, as opposed to 1 for "out of order". */
+const TROUBLE = 2;
+
+/** Refuse the command line, or one of its values. */
+function refuse(host: ToolHost, message: string): void {
+  host.stderr.write(`sort: ${printable(message)}\n`);
+  host.exitCode = TROUBLE;
+}
+
+/**
+ * A line as it goes into a message. Valid UTF-8 is shown as the text it is;
+ * otherwise each byte outside ASCII is shown as \xNN. Control characters are
+ * escaped either way, so the line cannot drive the terminal.
+ */
+function shown(line: string): string {
+  const bytes = Buffer.from(line, "latin1");
+  if (isUtf8(bytes)) return printable(bytes.toString("utf-8"));
+  return printable(line).replace(/[\x80-\xff]/g, (c) => `\\x${c.charCodeAt(0).toString(16)}`);
+}
+
+/**
+ * Say which file failed and why, and set the exit status to 2.
+ *
+ * Both the name and the system's message (which repeats the name) come from
+ * outside, so control characters are escaped before they reach a terminal.
+ */
+function complain(host: ToolHost, file: string, err: unknown): void {
+  const message = err instanceof Error ? err.message : String(err);
+  refuse(host, `${file}: ${message}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -401,15 +640,16 @@ export function sortLines(lines: string[], opts: SortOptions): string[] {
 // ---------------------------------------------------------------------------
 
 /**
- * Entry point.
+ * The whole program, on the host and files it is given.
  *
  * 1. Parse arguments with CLI Builder.
  * 2. Handle --help and --version.
- * 3. Read input from files or stdin.
- * 4. Sort the lines.
- * 5. Write the output.
+ * 3. Refuse options that do not go together, or cannot be honoured.
+ * 4. Read input from files or stdin; stop here if any of it could not be had.
+ * 5. Check the order (-c, -C), or merge (-m), or sort.
+ * 6. Write the output.
  */
-export function run(host: ToolHost): void {
+export function runSort(host: ToolHost, fileSystem: SortFiles): void {
   // --- Step 1: Parse arguments ---------------------------------------------
 
   let result;
@@ -421,9 +661,9 @@ export function run(host: ToolHost): void {
     if (err && typeof err === "object" && "errors" in err) {
       const errors = (err as { errors: Array<{ message: string }> }).errors;
       for (const error of errors) {
-        host.stderr.write(`sort: ${error.message}\n`);
+        host.stderr.write(`sort: ${printable(error.message)}\n`);
       }
-      host.exit(1);
+      host.exit(TROUBLE);
     }
     throw err;
   }
@@ -458,38 +698,61 @@ export function run(host: ToolHost): void {
     ignoreNonprinting: !!flags["ignore_nonprinting"],
     ignoreLeadingBlanks: !!flags["ignore_leading_blanks"],
     stable: !!flags["stable"],
-    fieldSeparator: flags["field_separator"] as string | undefined,
+    fieldSeparator: (flags["field_separator"] ?? undefined) as string | undefined,
     key: flags["key"] as string[] | undefined,
   };
 
-  const outputFile = flags["output"] as string | undefined;
+  // Any name at all counts: the parser has already refused an empty one.
+  const outputFile = typeof flags["output"] === "string" ? flags["output"] : undefined;
   const zeroTerminated = !!flags["zero_terminated"];
   const delimiter = zeroTerminated ? "\0" : "\n";
 
-  // --- Step 4: Read input --------------------------------------------------
+  const operand = args["files"] as string[] | string | undefined;
+  const files = !operand || operand.length === 0 ? ["-"] : [operand].flat();
 
-  let files = args["files"] as string[] | string | undefined;
-  if (!files) {
-    files = ["-"];
-  } else if (typeof files === "string") {
-    files = [files];
+  // --- Step 4: Refuse what cannot be done ----------------------------------
+
+  // -C is -c without the message, so either one means "check, do not sort".
+  const check = flags["check_silent"] ? "C" : flags["check"] ? "c" : null;
+  if (check) {
+    if (flags["check"] && flags["check_silent"]) {
+      return refuse(host, "options '-cC' are incompatible");
+    }
+    // A check writes nothing, so an -o beside it is a mistake that could cost
+    // the file it names.
+    if (outputFile !== undefined) return refuse(host, `options '-${check}o' are incompatible`);
+    if (files.length > 1) {
+      return refuse(host, `extra operand '${files[1]}' not allowed with -${check}`);
+    }
+  }
+  try {
+    buildComparator(opts);
+  } catch (err: unknown) {
+    return refuse(host, (err as Error).message);
   }
 
-  let allLines: string[] = [];
+  // --- Step 5: Read input --------------------------------------------------
+
+  const inputs: string[][] = [];
+  // A failed input does not stop the loop, so that every one gets named.
+  let failed = false;
 
   for (const file of files) {
     let content: string;
     if (file === "-") {
-      const input = readStandardInput("sort", host, asText);
-      if (input === null) continue;
+      const input = readStandardInput("sort", host, (bytes) => bytes.toString("latin1"));
+      if (input === null) {
+        host.exitCode = TROUBLE;
+        failed = true;
+        continue;
+      }
       content = input;
     } else {
       try {
-        content = fs.readFileSync(file, "utf-8");
+        content = fileSystem.read(file).toString("latin1");
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err);
-        host.stderr.write(`sort: ${file}: ${message}\n`);
-        host.exitCode = 1;
+        complain(host, file, err);
+        failed = true;
         continue;
       }
     }
@@ -499,19 +762,43 @@ export function run(host: ToolHost): void {
     if (lines[lines.length - 1] === "") {
       lines.pop();
     }
-    allLines = allLines.concat(lines);
+    inputs.push(lines);
   }
 
-  // --- Step 5: Sort --------------------------------------------------------
+  // Some lines are missing, so there is no result to give. The output has not
+  // been opened yet, and now it will not be: what FILE held, it still holds.
+  if (failed) return;
 
-  const sorted = sortLines(allLines, opts);
+  // --- Step 6: Check, merge or sort ----------------------------------------
 
-  // --- Step 6: Output ------------------------------------------------------
+  if (check) {
+    const [lines] = inputs;
+    const bad = firstDisorder(lines, opts);
+    if (bad < 0) return;
+    if (check === "c") {
+      host.stderr.write(
+        `sort: ${printable(files[0])}:${bad + 1}: disorder: ${shown(lines[bad])}\n`
+      );
+    }
+    host.exitCode = 1;
+    return;
+  }
 
-  const output = sorted.join(delimiter) + (sorted.length > 0 ? delimiter : "");
+  const sorted = flags["merge"] ? mergeLines(inputs, opts) : sortLines(inputs.flat(), opts);
 
-  if (outputFile) {
-    fs.writeFileSync(outputFile, output, "utf-8");
+  // --- Step 7: Output ------------------------------------------------------
+
+  const text = sorted.join(delimiter) + (sorted.length > 0 ? delimiter : "");
+  const output = Buffer.from(text, "latin1");
+
+  // This is the first moment FILE is touched. An ordinary file changes all at
+  // once, so a disk that fills part way through leaves it as it was.
+  if (outputFile !== undefined) {
+    try {
+      fileSystem.replaceAtomically(outputFile, output);
+    } catch (err: unknown) {
+      complain(host, outputFile, err);
+    }
   } else {
     host.stdout.write(output);
   }
@@ -520,6 +807,15 @@ export function run(host: ToolHost): void {
 // ---------------------------------------------------------------------------
 // Run the program.
 // ---------------------------------------------------------------------------
+
+/**
+ * The application boundary: the one place where `sort` is joined to the real
+ * filesystem. `runSort` has no default, so nothing gets at real files without
+ * asking for them by name.
+ */
+export function run(host: ToolHost): void {
+  runSort(host, nodeSortFiles);
+}
 
 // Run only when this file is the program: decided by the command line, never
 // by the environment (see `isEntry`). An import does nothing.

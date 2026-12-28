@@ -202,8 +202,8 @@ const CASES: Case[] = [
   ["tail", ["-f"], { out: "z\n" }, { stdin: "z\n" }],
   ["sort", ["@/abc"], { out: "a\nb\nc\n" }],
   ["sort", ["-r", "-", "@/abc"], { out: "d\nc\nb\na\n" }, { stdin: "d\n" }],
-  ["sort", ["@/missing"], { code: 1, err: /sort: / }],
-  ["sort", [], unreadable("sort"), { noStdin: true }],
+  ["sort", ["@/missing"], { code: 2, err: /sort: / }],
+  ["sort", [], { ...unreadable("sort"), code: 2 }, { noStdin: true }],
   // No flags: one line for each run of equal *adjacent* lines.
   ["uniq", [], { out: "a\nb\n" }, { stdin: "a\nb\nb\n" }],
   ["uniq", ["@/dups"], { out: "a\nb\nc\n" }],
@@ -462,7 +462,9 @@ describe("standard input that cannot be had", () => {
 
   it.each(DECODERS)("%s %j reports a failed decode", async (tool, args) => {
     const got = await invoke(tool, args, { read: undecodable });
-    expect(got).toMatchObject({ code: 1, out: "", err: `${tool}: -: too long\\x1b[2J\n` });
+    // `sort` keeps 1 for "out of order"; trouble is 2.
+    const code = tool === "sort" ? 2 : 1;
+    expect(got).toMatchObject({ code, out: "", err: `${tool}: -: too long\\x1b[2J\n` });
   });
 
   // Not everything thrown is an Error; the reason is still given.
@@ -474,6 +476,7 @@ describe("standard input that cannot be had", () => {
   });
 
   // One operand is lost; the others are still done, and the status says so.
+  // Not `sort`: its output is one result made of every input (#23996).
   it.each<[string, string[], RegExp | string]>([
     ["cat", ["-", "@/abc"], "c\na\nb\n"],
     ["cut", ["-c", "1", "-", "@/abc"], "c\na\nb\n"],
@@ -485,7 +488,6 @@ describe("standard input that cannot be had", () => {
     ["paste", ["-", "@/abc"], "\tc\n\ta\n\tb\n"],
     ["rev", ["-", "@/abc"], "c\na\nb\n"],
     ["sha256sum", ["-", "@/abc"], /^[0-9a-f]{64} {2}\S*abc\n$/],
-    ["sort", ["-", "@/abc"], "a\nb\nc\n"],
     ["tail", ["-q", "-", "@/abc"], "c\na\nb\n"],
     ["unexpand", ["-", "@/abc"], "c\na\nb\n"],
     ["wc", ["-l", "-", "@/abc"], /^3 \S*abc\n$/],

@@ -88,7 +88,7 @@ describe("positional operands take effect", { timeout: 60_000 }, () => {
     ["rev", [], 1, "rev: -: "],
     ["sha256sum", [], 1, "sha256sum: -: "],
     ["sha256sum", ["-c"], 1, "sha256sum: -: "],
-    ["sort", [], 1, "sort: -: "],
+    ["sort", [], 2, "sort: -: "],
     ["tail", [], 1, "tail: -: "],
     ["tee", [], 1, "tee: -: "],
     ["tr", ["a", "b"], 1, "tr: -: "],

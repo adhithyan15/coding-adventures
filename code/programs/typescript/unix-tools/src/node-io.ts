@@ -6,9 +6,31 @@
  * @module node-io
  */
 
-import { existsSync, fstatSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import {
+  accessSync,
+  closeSync,
+  constants,
+  existsSync,
+  fchmodSync,
+  fchownSync,
+  fstatSync,
+  fsyncSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  type Stats,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createNodeFs } from "./node-safe-fs.js";
+import type { SortFiles } from "./sort.js";
 import type { SplitIo } from "./split.js";
 import type { Exit, OpenFs, ToolHost } from "./tool-io.js";
 
@@ -61,6 +83,194 @@ export function createNodeIo(host: Process, stdin: Stdin = realStdin): SplitIo {
     },
   });
 }
+
+/** The host calls behind `sort`'s files. A test hands in ones that fail. */
+export interface SortOps {
+  readFileSync(path: string): Buffer;
+  lstatSync(path: string): Stats;
+  fstatSync(fd: number): Stats;
+  accessSync(path: string, mode: number): void;
+  openSync(path: string, flags: "wx" | number, mode: number): number;
+  writeFileSync(file: number | string, data: Uint8Array): void;
+  fchownSync(fd: number, uid: number, gid: number): void;
+  fchmodSync(fd: number, mode: number): void;
+  fsyncSync(fd: number): void;
+  closeSync(fd: number): void;
+  renameSync(from: string, to: string): void;
+  unlinkSync(path: string): void;
+  /** The effective user id, or null where there is none (Windows). */
+  euid(): number | null;
+  /** Something nobody can guess, for the temporary file's name. */
+  randomName(): string;
+}
+
+export const nodeSortOps: SortOps = Object.freeze({
+  readFileSync: (file: string) => readFileSync(file),
+  lstatSync: (file: string) => lstatSync(file),
+  fstatSync: (fd: number) => fstatSync(fd),
+  accessSync,
+  openSync,
+  writeFileSync,
+  fchownSync,
+  fchmodSync,
+  fsyncSync,
+  closeSync,
+  renameSync,
+  unlinkSync,
+  euid: () => process.geteuid?.() ?? null,
+  randomName: () => randomBytes(12).toString("hex"),
+});
+
+/**
+ * What `name` is right now, not following a final symbolic link; null if
+ * there is nothing there. The name goes to the kernel exactly as given.
+ *
+ * `sort` never resolves links or `..` itself. Done as text, `l/../data` means
+ * `data`; to the kernel, with `l` a link, it means a file somewhere else.
+ */
+function look(ops: SortOps, name: string): Stats | null {
+  try {
+    return ops.lstatSync(name);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+}
+
+/**
+ * May `name` be replaced by renaming a new file over it? Only when that does
+ * what writing to it would:
+ *
+ *     nothing there                  yes
+ *     our own regular file, one name yes
+ *     another user's file            no: the kernel must judge the write, as
+ *                                    `fs.protected_regular` does in /tmp
+ *     a symbolic link                no: the kernel must follow it, and apply
+ *                                    `fs.protected_symlinks` as it does
+ *     a file with other hard links   no: they would keep the old contents
+ *     a device, a FIFO, a directory  no: it must not be swapped for a file
+ *     it cannot be examined          no: let `open` say why
+ */
+const renamable = (stats: Stats | null, euid: number | null): boolean =>
+  stats === null ||
+  (stats.isFile() && stats.nlink === 1 && (euid === null || stats.uid === euid));
+
+/**
+ * Write to `name` where it is, as GNU `sort` does. The kernel resolves the
+ * name, and checks permissions and protected links, in the one `open`.
+ */
+function writeInPlace(ops: SortOps, name: string, data: Uint8Array): void {
+  const fd = ops.openSync(name, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC, 0o666);
+  try {
+    ops.writeFileSync(fd, data);
+  } finally {
+    ops.closeSync(fd);
+  }
+}
+
+/**
+ * Give the new file the old one's owner, group and mode, as far as we may.
+ * `old` must come from `lstat`, so it describes the file being replaced and
+ * not whatever a link might lead to.
+ *
+ * Set-user-ID and set-group-ID are never copied: the contents are new, and
+ * often someone else's. The owner is already us (see `renamable`), except
+ * where there are no user ids; where the group cannot be kept, the new group
+ * gets no more than everybody else had.
+ */
+function keepAttributes(ops: SortOps, fd: number, old: Stats): void {
+  try {
+    ops.fchownSync(fd, old.uid, old.gid);
+  } catch {
+    try {
+      ops.fchownSync(fd, -1, old.gid);
+    } catch {
+      // Judged below, by what the file ended up with.
+    }
+  }
+  let mode = old.mode & 0o1777;
+  if (ops.fstatSync(fd).gid !== old.gid) mode = (mode & ~0o070) | ((mode & 0o007) << 3);
+  ops.fchmodSync(fd, mode);
+}
+
+/** Is `now` still the thing that was examined as `before`? */
+function unchanged(before: Stats | null, now: Stats | null, euid: number | null): boolean {
+  if (before === null || now === null) return before === now;
+  return renamable(now, euid) && now.dev === before.dev && now.ino === before.ino;
+}
+
+/**
+ * The real files behind `sort`: each input whole, and the `-o` output.
+ *
+ * Where `renamable` allows, the output is written to a new file beside the
+ * target and then renamed over it. A rename within a directory is atomic, so
+ * a reader, or a full disk, sees the old contents or the new, never part of
+ * either:
+ *
+ *     lstat the target
+ *     open DIR/.sort-RANDOM.tmp (wx)  fails if the name exists, even as a link
+ *     write, owner, mode, fsync
+ *     lstat the target again          it must be what it was
+ *     rename over the target          any failure above: remove the temporary
+ *
+ * Everything else is written in place (`writeInPlace`), without that promise.
+ *
+ * What a rename cannot keep: ACLs and extended attributes are not copied.
+ * With an ACL, the group bits of the mode are its mask, so dropping it can give
+ * the owning group more than it had; group-write is kept as the mode says.
+ *
+ * A signal that kills the process part way (SIGINT, SIGTERM) leaves the
+ * temporary file behind. The target is still whole. A library must not take
+ * over the process's signals to tidy that up.
+ */
+export function createSortFiles(ops: SortOps = nodeSortOps): SortFiles {
+  return Object.freeze({
+    read: (file: string) => ops.readFileSync(file),
+    replaceAtomically(file: string, data: Uint8Array): void {
+      const euid = ops.euid();
+      let old: Stats | null;
+      try {
+        old = look(ops, file);
+      } catch {
+        return writeInPlace(ops, file, data);
+      }
+      // A trailing slash names a directory; `open` will refuse it.
+      if (!renamable(old, euid) || file.endsWith("/")) return writeInPlace(ops, file, data);
+      // A rename needs only the directory. Writing in place would have needed
+      // the file too, and `chmod a-w FILE` must go on protecting it.
+      if (old) ops.accessSync(file, constants.W_OK);
+
+      // Joined as text: `path.join` would rewrite any `..` in the directory.
+      const temporary = `${path.dirname(file)}/.sort-${ops.randomName()}.tmp`;
+      // Private until it has the old mode; a new file gets 0666 less umask.
+      // If this throws, the name is not ours, and nothing is removed.
+      let fd: number | null = ops.openSync(temporary, "wx", old ? 0o600 : 0o666);
+      try {
+        ops.writeFileSync(fd, data);
+        if (old) keepAttributes(ops, fd, old);
+        ops.fsyncSync(fd);
+        const open = fd;
+        fd = null;
+        ops.closeSync(open);
+        if (!unchanged(old, look(ops, file), euid)) {
+          throw new Error("changed while it was being written; left as it is");
+        }
+        ops.renameSync(temporary, file);
+      } catch (err) {
+        // The first failure is the one to report.
+        try {
+          if (fd !== null) ops.closeSync(fd);
+        } catch {}
+        try {
+          ops.unlinkSync(temporary);
+        } catch {}
+        throw err;
+      }
+    },
+  });
+}
+
+export const nodeSortFiles: SortFiles = createSortFiles();
 
 /**
  * Is the module at `moduleUrl` the program being run? Asked of the command

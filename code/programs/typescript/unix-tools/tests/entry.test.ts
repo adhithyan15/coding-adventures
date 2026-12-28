@@ -148,8 +148,47 @@ describe("entryProblems", () => {
     ["a helper from another module", `import path from "./other.js";\n${GUARD}`],
     ["a star re-export", `export * from "./other.js";\n${GUARD}`],
     ["a named re-export", `export { x } from "./other.js";\n${GUARD}`],
+    // `\u0061` is `a`: the same name, spelled so that raw text does not match.
+    ["an escaped name shadowing a helper", `const p\\u0061th = { resolve: run };\nconst v = path.resolve();\n${GUARD}`],
+    ["an escaped function name shadowing a helper", `function fileURLToP\\u0061th() { run(); }\nconst a = fileURLToPath("x");\n${GUARD}`],
+    ["a getter run by a helper", `const a = fileURLToPath({ get href() { run(); return ""; } });\n${GUARD}`],
+    ["a getter run by a constructor", `const m = new Map([{ get "0"() { run(); return 1; } }]);\n${GUARD}`],
+    ["a static getter", `class A { static get href() { run(); return ""; } }\nconst a = fileURLToPath(A);\n${GUARD}`],
+    ["a setter", `const o = { set a(v) { run(); } };\n${GUARD}`],
+    ["a method run by a helper", `const a = fileURLToPath({ href: "x", protocol: "file:", hostname: "", pathname: { toString() { run(); return ""; } } });\n${GUARD}`],
+    ["an arrow as a method", `const a = fileURLToPath({ codePointAt: () => run() });\n${GUARD}`],
+    ["a method in a helper's argument", `const m = new Set([{ next() { run(); } }]);\n${GUARD}`],
+    ["a function lent to a conversion", `const o = { toString: run };\n${GUARD}`],
+    ["a shorthand conversion", `const o = { valueOf };\n${GUARD}`],
+    ["a quoted conversion", `const o = { "toString": run };\n${GUARD}`],
+    ["a static conversion", `class A { static toString() { run(); return ""; } }\n${GUARD}`],
+    ["a static conversion field", `class A { static valueOf = () => run(); }\n${GUARD}`],
+    ["a disposer called on load", `using x = run;\n${GUARD}`],
+    ["an async disposer called on load", `await using x = run;\n${GUARD}`],
+    // The guard's arguments are syntax, not names: a string is not one.
+    ["a string in place of import.meta.url", 'runAsTool("import.meta.url", run);\n'],
+    ["a string in place of run", 'runAsTool(import.meta.url, "run");\n'],
+    ["a string posing as import.meta", 'runAsTool("import.meta".url, run);\n'],
+    ["a member of a string posing as import.meta", `const a = "import.meta".url;\n${GUARD}`],
+    // A wrapper around a function does not stop a helper calling it.
+    ["a parenthesised arrow as a method", `const m = new Set([{ next: (() => run()) }]);\n${GUARD}`],
+    ["a cast arrow as a method", `const a = fileURLToPath({ codePointAt: (() => run()) as never });\n${GUARD}`],
+    ["a conditional arrow as a method", `const m = new Set([{ next: flag ? () => run() : 0 }]);\n${GUARD}`],
+    ["a satisfies arrow as a method", `const m = new Set([{ next: (() => run()) satisfies unknown }]);\n${GUARD}`],
+    ["a wrapped function expression as a method", `const m = new Set([{ next: (function () { run(); }) }]);\n${GUARD}`],
   ])("rejects %s", (_, body) => {
     expect(entryProblems(HEAD + body)).not.toEqual([]);
+  });
+
+  // An escape changes how a name is spelled, not which name it is.
+  it("reads an allowed helper's name however it is spelled", () => {
+    const body = `import * as path from "node:path";\nconst a = p\\u0061th.join("a");\n`;
+    expect(entryProblems(HEAD + body + GUARD)).toEqual([]);
+  });
+
+  it("accepts plain data, and methods no helper is handed", () => {
+    const body = `const o = Object.freeze({ a: [1] });\nconst p = { m() {} };\nclass A { m() {} }\n`;
+    expect(entryProblems(HEAD + body + GUARD)).toEqual([]);
   });
 
   it("rejects a guard that is not the one from node-io", () => {

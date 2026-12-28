@@ -18,6 +18,35 @@ npx tsx src/pwd.ts -P       # physical path (resolve symlinks)
 npx tsx src/pwd.ts --help   # show usage
 ```
 
+### sort
+
+Sort, check or merge lines.
+
+```bash
+npx tsx src/sort.ts -t : -k3,3n /etc/passwd   # by the third field, as a number
+npx tsx src/sort.ts -c names                  # check the order; -C is silent
+npx tsx src/sort.ts -m a.sorted b.sorted      # merge, without sorting
+npx tsx src/sort.ts -o data data              # in place
+```
+
+- Order is that of the C locale: by byte. Input need not be UTF-8, and every
+  byte comes out as it went in.
+- Exit status is 0, or 1 when `-c` or `-C` finds disorder, or 2 for trouble (a
+  bad command line, an unreadable input, a failed output).
+- `-o FILE`, where `FILE` is new, or a regular file of your own with one name,
+  writes a temporary file beside it and renames that over it, so a failure
+  leaves `FILE` as it was. Permission bits are kept, and the group where
+  permitted;
+  set-user-ID and set-group-ID are always cleared. ACLs and extended
+  attributes are not copied (group-write stays as the mode bits say, which
+  under an ACL can be more than the group had), and the directory must be
+  writable. A signal such as Ctrl-C part way can leave a `.sort-*.tmp` file.
+- Any other `FILE` (another user's file, so that the kernel's
+  `fs.protected_regular` still applies; a symbolic link, a hard-linked file, a device, a FIFO,
+  `/dev/stdout`) is written in place, as GNU does, so it is not atomic: a
+  failure can leave it cut short.
+- `--check=quiet` and the `R` key option are not supported, and are refused.
+
 ### tar
 
 Create, list and extract tar archives.

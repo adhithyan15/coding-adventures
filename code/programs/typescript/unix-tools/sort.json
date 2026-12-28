@@ -124,6 +124,12 @@
       "type": "boolean"
     },
     {
+      "id": "check_silent",
+      "short": "C",
+      "description": "Like -c, but do not report the first bad line",
+      "type": "boolean"
+    },
+    {
       "id": "merge",
       "short": "m",
       "long": "merge",

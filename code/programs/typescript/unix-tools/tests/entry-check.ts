@@ -12,6 +12,10 @@
  *      nothing but the few path helpers below. It reads no member (a getter is
  *      a call), destructures and spreads nothing, assigns nothing, and has no
  *      computed name or decorator. `import.meta.url` is the one exception.
+ *      Nor is anything built that an allowed helper could call back into: no
+ *      getter or setter, no object or static member named `toString` or
+ *      `valueOf`, no method written inside a helper's arguments, and no
+ *      `using`, whose disposer runs when the module finishes loading.
  *   3. No top-level name stands in for one of those helpers or guards, and no
  *      re-export loads a further module.
  *   4. The file never names `process` or `globalThis`, so it has no
@@ -19,9 +23,16 @@
  *   5. A file that does not parse is a problem in itself: the parser recovers
  *      quietly, and the tree it guesses at proves nothing.
  *
- * Not covered: operators that convert an object to a primitive (`${o}`, `o + 1`,
- * `instanceof`) can run its methods, and an imported module's own load is that
- * module's business.
+ * Names are compared as the language reads them, not as they are typed:
+ * `p\u0061th` is `path`.
+ *
+ * Not covered: an object with methods may be declared and then handed to a
+ * helper by name (`const o = { codePointAt() {} }`), since tools do hold such
+ * objects; and a function lent by name (`{ next: run }`) is not recognised as
+ * a method. Only `toString` and `valueOf` are caught in both. Operators that
+ * convert an object to a primitive (`${o}`, `o + 1`, `instanceof`) can run
+ * what it inherits or imports, iterating an imported value runs its iterator,
+ * and an imported module's own load is that module's business.
  *
  * It proves nothing about `node-io.ts`, where the decision is made; that is
  * what the subprocess tests are for.
@@ -41,6 +52,9 @@ const PURE = new Set([
 ]);
 
 const GUARDS = ["runAsTool", "runAsProgram"];
+
+/** What the language calls, unasked, to turn an object into a primitive. */
+const CONVERSIONS = ["toString", "valueOf"];
 
 /**
  * The names those rest on, and where each may come from. `null` is a global,
@@ -73,6 +87,67 @@ export function entryProblems(text: string): string[] {
     problems.push(`${line + 1}: ${why}`);
   };
 
+  /**
+   * The name a node stands for. Source text is only a spelling of it: the
+   * parser has already turned `p\u0061th` into `path` in an identifier's
+   * `text`, and in a quoted member name's. A dotted chain is read the same
+   * way, link by link; anything else is left as written, and matches nothing.
+   * A string is unquoted only where it names a member or a declaration:
+   * elsewhere `"run"` is a value, not the function `run`.
+   */
+  const spelled = (node: ts.Node): string => {
+    if (ts.isIdentifier(node)) return node.text;
+    if (ts.isStringLiteral(node) && (node.parent as { name?: ts.Node }).name === node) {
+      return node.text;
+    }
+    if (ts.isPropertyAccessExpression(node) && !node.questionDotToken) {
+      return `${spelled(node.expression)}.${node.name.text}`;
+    }
+    return node.getText(source);
+  };
+
+  /**
+   * Whether a function is written anywhere in an expression. Parentheses, a
+   * cast, `satisfies` or a conditional hand on the function they wrap, so
+   * looking only at the outermost node would miss it.
+   */
+  const holdsFunction = (node: ts.Node): boolean =>
+    ts.isArrowFunction(node) ||
+    ts.isFunctionExpression(node) ||
+    (ts.forEachChild(node, (child) => holdsFunction(child) || undefined) ?? false);
+
+  /**
+   * Whether a member is one an allowed helper may run. A helper only computes
+   * a value, but computing it can call back into its argument:
+   * `fileURLToPath` converts `pathname` to a string, so a `toString` there
+   * runs. A conversion is refused on anything that exists on load. Another
+   * method is refused only where it is written inside a call's arguments (the
+   * call being an allowed one, or already reported). An instance method is
+   * harmless, since nothing on load makes an instance.
+   */
+  const callable = (node: ts.Node): boolean => {
+    const inObject = ts.isObjectLiteralExpression(node.parent);
+    const isStatic =
+      ts.isClassElement(node) &&
+      (ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Static) !== 0;
+    if (!inObject && !isStatic) return false;
+    if (
+      !ts.isMethodDeclaration(node) &&
+      !ts.isPropertyAssignment(node) &&
+      !ts.isShorthandPropertyAssignment(node) &&
+      !ts.isPropertyDeclaration(node)
+    ) {
+      return false;
+    }
+    if (CONVERSIONS.includes(spelled(node.name))) return true;
+    if (!ts.findAncestor(node, (a) => ts.isCallExpression(a) || ts.isNewExpression(a))) {
+      return false;
+    }
+    if (ts.isMethodDeclaration(node)) return true;
+    const value = ts.isShorthandPropertyAssignment(node) ? undefined : node.initializer;
+    return !!value && holdsFunction(value);
+  };
+
   /** What runs while `node` is evaluated; function bodies wait to be called. */
   const onLoad = (node: ts.Node): void => {
     // Types are erased. A class's `extends` clause looks like one but is not.
@@ -81,6 +156,12 @@ export function entryProblems(text: string): string[] {
     // Both run when a class or object is built, even on a method.
     if (ts.isComputedPropertyName(node)) return report(node, "computed name runs on load");
     if (ts.isDecorator(node)) return report(node, "decorator runs on load");
+    // An accessor is a call spelled as a read, and a helper reads its argument.
+    // So these come before the rule that lets a function's body wait.
+    if (ts.isGetAccessorDeclaration(node) || ts.isSetAccessorDeclaration(node)) {
+      return report(node, "accessor may run on load");
+    }
+    if (callable(node)) return report(node, "method may run on load");
     if (ts.isFunctionLike(node)) {
       // The body waits; the name and the decorators do not.
       if (node.name) onLoad(node.name);
@@ -89,7 +170,7 @@ export function entryProblems(text: string): string[] {
       return;
     }
     if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
-      const name = (ts.isNewExpression(node) ? "new " : "") + node.expression.getText(source);
+      const name = (ts.isNewExpression(node) ? "new " : "") + spelled(node.expression);
       if (!PURE.has(name)) report(node, `calls ${name} on load`);
       // An allowed callee has been judged; only its arguments are left.
       else return node.arguments?.forEach(onLoad);
@@ -130,7 +211,7 @@ export function entryProblems(text: string): string[] {
       }
       return;
     }
-    const text = name.getText(source);
+    const text = spelled(name);
     if (RESERVED.has(text) && (from === null || RESERVED.get(text) !== from)) {
       report(name, `redeclares ${text}`);
     }
@@ -174,6 +255,10 @@ export function entryProblems(text: string): string[] {
       ts.isExportAssignment(statement)
     ) {
       if (ts.isVariableStatement(statement)) {
+        // `using` and `await using` call the value's disposer on the way out.
+        if (statement.declarationList.flags & ts.NodeFlags.Using) {
+          report(statement, "disposes of a value on load");
+        }
         for (const d of statement.declarationList.declarations) declares(d.name);
       } else if (!ts.isExportAssignment(statement)) {
         declares(statement.name);
