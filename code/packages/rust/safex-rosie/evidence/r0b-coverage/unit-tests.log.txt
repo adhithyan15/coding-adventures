@@ -1,0 +1,19 @@
+
+running 14 tests
+test cpu::tests::defaults_and_raw_node_spans_are_explicit ... ok
+test cpu::tests::core_compilation_and_query_errors_are_not_negative_matches ... ok
+test cpu::tests::independent_controls_detect_wrong_scope_order_spans_and_owned_refusals ... ok
+test cpu::tests::all_source_refusals_still_pass_through_shared_r0a_syntax ... ok
+test cpu::tests::node_and_two_walk_work_limits_admit_before_ir_reservation ... ok
+test tests::decoded_nodes_and_conversion_work_use_exact_limits ... ok
+test tests::independent_observations_detect_owned_wrong_decoding_structure_spans_and_eof ... ok
+test tests::nesting_is_admitted_before_recursive_parsing_and_has_a_hard_ceiling ... ok
+test tests::cooked_ambient_sequences_and_every_unoffered_feature_are_refusals ... ok
+test tests::owned_provider_and_storage_failures_have_static_typed_diagnostics ... ok
+test tests::typed_conversion_rejects_owned_malformed_stage_outputs ... ok
+test tests::data_outside_profile_is_not_claimed_invalid_upstream ... ok
+test tests::source_and_shared_lexical_limits_are_finite_and_independent ... ok
+test tests::printable_ascii_quotes_backslashes_and_raw_structure_are_exact ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.52s
+
