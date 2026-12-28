@@ -440,3 +440,31 @@ long records, batch sizes, residency assumptions, divergence, memory efficiency,
 register pressure/spills and scalar/CPU fallback where applicable. A fast kernel
 does not establish an end-to-end improvement. GPU regex execution and capture
 extraction already have precedents; no novelty follows merely from this target.
+
+## 9. Retaining finite accounting/receipt investigations
+
+An accounting optimization is not permission to remove a resource check. For
+the scalar K1 profile, a workspace cache may retain the existing pure sizing
+function's result beside the immutable owning program, but must preserve the
+per-call workspace limit comparison, typed failure and subsequent event order.
+An omitted sizing overflow must not become an earlier compile-time refusal.
+Receipt specialization may omit only metadata that the selected public API
+does not return. All work/decode/live/result admission and Usage accounting
+remain mandatory, and reported operations retain their complete receipts.
+
+Finite development experiments must pin their source commit and package tree,
+patches, commands, dependency/native hashes, functional observations, event-model
+controls and exact budget-boundary scope. Keep raw timing rows, paired run order,
+affinity, per-run ranges and unchanged controls. Separate these scalar-only
+experiments from held SIMD/length-rejection stacks and forced-inlining probes.
+Record object/code-size costs and evidence that an intended call/store was
+actually removed. Source deletion alone is neither observed acceleration nor
+evidence of SIMD execution.
+
+Preserve mixed cases and control drift. A receipt path that remains enabled is
+useful as a control when an unreported specialization changes layout. Diagnostic
+improvements, finite functional equivalence and a coordinated quiet interval do
+not establish statistical significance, complete safety, corpus coverage or a
+release recommendation. An evidence-only warehouse slice changes no runtime
+default. This retention protocol documents development experiments; it is not a
+claim that their performance hypotheses were preregistered.
