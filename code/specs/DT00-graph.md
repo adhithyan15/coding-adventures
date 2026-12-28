@@ -406,6 +406,13 @@ The bounded verification domain is every `2^15` five-node loop-inclusive
 edge mask for each representation, compared with an independent raw-edge DSU
 cycle oracle. This is finite evidence, not a general graph proof.
 
+The Go cycle query uses iterative DFS frames. Each frame keeps the current
+node, its parent value and presence bit, a sorted neighbor snapshot and a
+cursor. A node becomes visited when its frame is pushed. This preserves the
+recursive traversal semantics while bounding call-stack depth independently
+of graph depth. A 100,000-node adjacency-list path is a regression bound;
+finite tests do not prove arbitrary graph-size resource safety.
+
 ### Go `EulerianTrail(graph) → (List[string], bool)`
 
 For an undirected simple graph, the returned node walk must consume every
