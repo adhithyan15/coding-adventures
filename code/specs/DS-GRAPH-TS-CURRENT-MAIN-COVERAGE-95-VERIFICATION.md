@@ -40,7 +40,8 @@ packages under the consumer's `node_modules`. Tarball SHA-256 values:
 
 This is local build, coverage, and installed-consumer evidence. It makes no
 SAT/SMT or general correctness claim; SAT is not applicable to this coverage
-accounting item. No PR, push, merge, hosted-CI, or registry-publication action
-was performed for this coverage item. Keep the older coverage-95 receipt as history, but mark its target
-superseded by the current-main evidence above. Reprioritize the next graph item
-after independent review.
+accounting item. This local coverage evidence is carried in PR #23953; hosted
+workflow state is tracked separately on that PR. This receipt makes no hosted
+CI-pass, merge, or registry-publication claim. Keep the older coverage-95
+receipt as history, but mark its target superseded by the current-main evidence
+above. Reprioritize the next graph item after independent review.

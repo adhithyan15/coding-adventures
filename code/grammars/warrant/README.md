@@ -75,3 +75,26 @@ authored verdicts and subtree shapes against both the loaded grammar and the
 Rust embedding. The
 [generated front-end plan](../../specs/VER04za-warrant-generated-parsers.md)
 covers the later code generation and consumer checks.
+
+### Numbered interface errors
+
+Declare numbered codes in an `error` block with optional typed payload
+fields. A line can contain multiple codes. An operation's `errors` list
+sits one indentation level below its signature.
+
+```text
+warrant tally v2 profile interface
+
+error CountError
+  MISSING = 1   LIMIT = 2 (limited: Bool, retryable: Bool)
+  INVALID = 3
+
+port Counter
+  op change(amount: Nat) -> Result<Nat, CountError> async
+    errors MISSING, LIMIT, INVALID
+  op current() -> Nat
+```
+
+The [interface checker rules](../../specs/VER37-contract-packages-shattering-test-kits-and-action-rebuilds.md#35-checker-rules-for-the-interface-profile)
+cover ordinal uniqueness, references to declared error codes, and allowed
+payload types.
