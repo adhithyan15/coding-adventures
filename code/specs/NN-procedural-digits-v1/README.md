@@ -222,3 +222,14 @@ The 500 new decoded rasters must be distinct from one another and the existing
 6,000 TRAIN rasters. Keep earlier source and PNG identities, the smoke API,
 and the 14/3/3 split stable. Check each new design against previous designs
 for exact and ordered affine equivalence. Families 13–19 stay reserved.
+
+## TRAIN family 13 geometry
+
+Author ten integer centerline designs in the final assigned TRAIN family,
+using angular contours, a split 3 and a continuous crossing stroke for 8.
+Render five existing styles across ten variants per label. Verify that
+all 500 new decoded rasters differ from one another and the prior 6,500.
+Compare the ten new designs against earlier geometry and one another for
+ordered affine equivalence. Earlier images, source payloads and smoke
+records keep their identities. The 14/3/3 assignment stays fixed and the
+remaining six family slots stay reserved.
