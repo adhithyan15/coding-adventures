@@ -8,8 +8,7 @@ use crate::ExecutionReport;
 fn checked(extent: Extent, build: impl FnOnce(&mut Ir) -> NodeId) -> CheckedPattern {
     let mut ir = Ir::new();
     let root = build(&mut ir);
-    let mut pattern = ir.finish(root, extent);
-    pattern.policies.ambiguity = AmbiguityPolicy::Report;
+    let pattern = ir.finish(root, extent);
     CheckedPattern::compile(&pattern, Limits::default()).expect("bounded checked fixture")
 }
 
