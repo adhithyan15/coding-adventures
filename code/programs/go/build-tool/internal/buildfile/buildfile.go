@@ -14,6 +14,7 @@ package buildfile
 import (
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -32,6 +33,31 @@ func ReadPath(root, path string) ([]byte, error) {
 	return Read(root, name, MaxBytes)
 }
 
+// tree is the part of *os.Root the reader needs. It is a parameter of
+// readFrom so that a test can supply the failures, and the changes between
+// two looks at a file, that a real filesystem does not produce on demand.
+type tree interface {
+	Stat(name string) (fs.FileInfo, error)
+	open(name string) (openFile, error)
+}
+
+// openFile is what the reader does with a file once it has one.
+type openFile interface {
+	io.ReadCloser
+	Stat() (fs.FileInfo, error)
+}
+
+// rootTree is the tree on disk.
+type rootTree struct{ *os.Root }
+
+func (r rootTree) open(name string) (openFile, error) {
+	file, err := r.OpenFile(name, os.O_RDONLY|openNonBlocking, 0)
+	if err != nil {
+		return nil, err // not a nil *os.File inside a non-nil interface
+	}
+	return file, nil
+}
+
 // Read reads at most maxBytes of the regular file name, relative to root.
 //
 // The file is opened through os.Root. (filepath.IsLocal alone only looks at
@@ -41,21 +67,25 @@ func Read(root, name string, maxBytes int) ([]byte, error) {
 	if !filepath.IsLocal(name) {
 		return nil, errors.New("path must stay inside the repository")
 	}
-	tree, err := os.OpenRoot(root)
+	opened, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, err
 	}
-	defer tree.Close()
+	defer opened.Close()
+	return readFrom(rootTree{opened}, name, maxBytes)
+}
 
+// readFrom is Read on an already opened tree.
+func readFrom(files tree, name string, maxBytes int) ([]byte, error) {
 	// Looked at before opening, because opening some things has effects, and
 	// again on the open file, which may have been swapped in between.
 	notRegular := errors.New("not a regular file")
-	if info, err := tree.Stat(name); err != nil {
+	if info, err := files.Stat(name); err != nil {
 		return nil, err
 	} else if !info.Mode().IsRegular() {
 		return nil, notRegular
 	}
-	file, err := tree.OpenFile(name, os.O_RDONLY|openNonBlocking, 0)
+	file, err := files.open(name)
 	if err != nil {
 		return nil, err
 	}
