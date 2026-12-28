@@ -1122,3 +1122,6 @@ impl CheckedPattern {
         Ok(out)
     }
 }
+
+#[cfg(test)]
+mod setup_tests;
