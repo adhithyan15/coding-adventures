@@ -1,0 +1,146 @@
+{
+  "profile": "pomsky-p0d-unicode-reference-evidence",
+  "positive_patterns": 12,
+  "positive_scope_cells": 5454,
+  "outside_profile_compiled_controls": 2,
+  "control_matching_queries": 0,
+  "raw_files": 84,
+  "projection_sha256": "0969e3955b29044f96712a9225e88a5010379fb6472d080a66d22ff95f3cf514",
+  "outside_profile_sha256": "cd5669b2ce40e635d62e1d71c2d41b64ef6444057637e71ee50ee3a9d46026f1",
+  "members": {
+    "cases.py.txt.gz": {
+      "sha256": "12a959460651099c08713626f4c8f0038e4d3c463fc54dbf3a0cc5d25e7e8f18",
+      "bytes": 1888,
+      "source_path": "/workspace/safex-research/pomsky-unicode-choice-parity/cases.py",
+      "source_sha256": "cde455fcf1a4828b1be5dae7219e47cdf46809b5ad86188f14676c86ea9b7634",
+      "source_encoding": "raw-original"
+    },
+    "model.py.txt.gz": {
+      "sha256": "f01b83cd75e3c10b24ba1da4029852442d6aeccab28ab84fc6079a6a615852ec",
+      "bytes": 2363,
+      "source_path": "/workspace/safex-research/pomsky-unicode-choice-parity/model.py",
+      "source_sha256": "fad45537ece8fb1377537cfedbb7f7d11601742cc502063e7e5c42f45c73a4fa",
+      "source_encoding": "raw-original"
+    },
+    "collect.py.txt.gz": {
+      "sha256": "6eb8ecba0a8b374a437ade3e2e06c327d91c46ae25c381fb73822ae7d74eb3a0",
+      "bytes": 3734,
+      "source_path": "/workspace/safex-research/pomsky-unicode-choice-parity/collect.py",
+      "source_sha256": "b6577d23bc532240a08b176f4df4af026b54ebf8923ec20b2d593d674681b307",
+      "source_encoding": "raw-original"
+    },
+    "host.py.txt.gz": {
+      "sha256": "2d48901d5cd2d32151a6c54cdbc21d326dfe15b2e517ca7e7eab15eaa6a2f205",
+      "bytes": 1304,
+      "source_path": "/workspace/safex-research/pomsky-unicode-choice-parity/host.py",
+      "source_sha256": "fa6cadef1b462fd3484332d487705d98f84303f40c0a133859ec0c8357ec481a",
+      "source_encoding": "raw-original"
+    },
+    "collector-adapter.py.txt.gz": {
+      "sha256": "68f247e6d5258d9b87995c77ec5bc148a97ddbfba76a56cdc5f545680b43c9d0",
+      "bytes": 1665,
+      "source_path": "/workspace/safex-research/pomsky-unicode-choice-parity/collector-adapter.py.txt",
+      "source_sha256": "569b387b233cab1a92f31cad515b884fee67c350b1df2ce4deb262a34bdc205d",
+      "source_encoding": "raw-original"
+    },
+    "input-manifest.json.gz": {
+      "sha256": "6e5d1668b3d09f40cd208a88c55603fc7f7ff6d668040543b350389fdf520f00",
+      "bytes": 352,
+      "source_path": "/workspace/safex-research/pomsky-unicode-choice-parity/input-manifest.json",
+      "source_sha256": "ab90322cf9b11b3805e7b5f894b781271a9d438a59d68c0d464e092b35a0599e",
+      "source_encoding": "raw-original"
+    },
+    "source-manifest.json.gz": {
+      "sha256": "5bd00d011f9ad98f8477324636838240295f081a6ed3f80aa5444b59ff804c79",
+      "bytes": 1331,
+      "source_path": "/workspace/safex-research/pomsky-unicode-choice-parity/source-manifest.json",
+      "source_sha256": "09e40ba4a759825f0eb6551a2262cc9072eebb2456af612a29c9a6881cbfa24f",
+      "source_encoding": "raw-original"
+    },
+    "protocol-copy.json.gz": {
+      "sha256": "225aa6335e0d5e37cc428279967f6809c9b818e3d99c6fa92ee336fab79f9a08",
+      "bytes": 241,
+      "source_path": "/workspace/safex-research/pomsky-unicode-choice-parity/protocol-copy.json",
+      "source_sha256": "4e233c12a3a7da2424306aaf9c8b0f88702e2188428779a52278cbec0cf7569a",
+      "source_encoding": "raw-original"
+    },
+    "independent-source-review.json.gz": {
+      "sha256": "0bdda12371b4c219d949cd4cc64a43cca0411f3fa99c96f80eca83747b67d8c5",
+      "bytes": 1120,
+      "source_path": "/workspace/safex-research/pomsky-unicode-choice-parity/independent-source-review.json",
+      "source_sha256": "71df051c9f39e0f937f3cafc4848f0e07b1027b44fa883598a9bd3dcd630facf",
+      "source_encoding": "raw-original"
+    },
+    "postflight.json.gz": {
+      "sha256": "dd417b66d646c4a8a178bfb63f1972ddcc0b43d7444725b94adbecfb65864729",
+      "bytes": 270,
+      "source_path": "/workspace/safex-research/pomsky-unicode-choice-parity/postflight.json",
+      "source_sha256": "6d41e714a58dfbc3eba2ac8fdb8e01a380a219d253a9ef9e68b8e7aa87d98ad7",
+      "source_encoding": "raw-original"
+    },
+    "initial.json.gz": {
+      "sha256": "1229401f1b60aff8c27ae90813f67451df70318f71502853a951b8394734dae8",
+      "bytes": 5750,
+      "source_path": "/workspace/safex-research/pomsky-unicode-choice-parity/initial.json.gz",
+      "source_sha256": "1229401f1b60aff8c27ae90813f67451df70318f71502853a951b8394734dae8",
+      "source_encoding": "gzip-original"
+    },
+    "observations.json.gz": {
+      "sha256": "e1fb59bbd9fc6ebe582947f41e4764471bb2ab17f0780ccbbe2c742118c86505",
+      "bytes": 8853,
+      "source_path": "/workspace/safex-research/pomsky-unicode-choice-parity/observations.json.gz",
+      "source_sha256": "e1fb59bbd9fc6ebe582947f41e4764471bb2ab17f0780ccbbe2c742118c86505",
+      "source_encoding": "gzip-original"
+    },
+    "raw-frames.json.gz": {
+      "sha256": "ad0dfbb0e37e662579fa0f252f4ed28053a26a9e4b82a9f3598b05ab18a40109",
+      "bytes": 6605,
+      "source_path": "/workspace/safex-research/pomsky-unicode-choice-parity/raw-frames.json.gz",
+      "source_sha256": "ad0dfbb0e37e662579fa0f252f4ed28053a26a9e4b82a9f3598b05ab18a40109",
+      "source_encoding": "gzip-original"
+    },
+    "outside-profile.json.gz": {
+      "sha256": "a899f1ee72b22be7dcd5dbcfbb47abb0ef676463e441041538b93dabb3b1270f",
+      "bytes": 344,
+      "source_path": "/workspace/safex-research/pomsky-unicode-choice-parity/outside-profile.json",
+      "source_sha256": "cd5669b2ce40e635d62e1d71c2d41b64ef6444057637e71ee50ee3a9d46026f1",
+      "source_encoding": "raw-original"
+    },
+    "parity.json.gz": {
+      "sha256": "e5bf63f4dfed876d9783cdae1ea862346ee618457cf177ca2e60a54c04689f9e",
+      "bytes": 3599,
+      "source_path": "/workspace/safex-research/pomsky-unicode-choice-parity/parity.json",
+      "source_sha256": "0969e3955b29044f96712a9225e88a5010379fb6472d080a66d22ff95f3cf514",
+      "source_encoding": "raw-original"
+    },
+    "collection.stdout.log.gz": {
+      "sha256": "ae05d809836717afee8b89c0d166912e74cafe9079094b5c2f477ec51776570b",
+      "bytes": 290,
+      "source_path": "/workspace/safex-research/pomsky-unicode-choice-parity/collection.stdout.log",
+      "source_sha256": "a49e4155c78135e22f618675fbb64d4bb70d5bba886db214b3069d03fda3c364",
+      "source_encoding": "raw-original"
+    },
+    "collection.stderr.log.gz": {
+      "sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec",
+      "bytes": 20,
+      "source_path": "/workspace/safex-research/pomsky-unicode-choice-parity/collection.stderr.log",
+      "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "source_encoding": "raw-original"
+    },
+    "independent-audit.py.txt.gz": {
+      "sha256": "4f870cacc2aad803be3ed916df4debe7edbfab8a624612b4cf2a9f11da713da0",
+      "bytes": 3125,
+      "source_path": "/workspace/safex-research/pomsky-unicode-choice-independent-audit/audit.py",
+      "source_sha256": "395f3b0e10d060771a4630c37edb383c9a6d7cfe5124d9944af84c82fa538a95",
+      "source_encoding": "raw-original"
+    },
+    "independent-raw-audit.json.gz": {
+      "sha256": "382bd00b07e0325ad4a1d09f16982376962cce02a508e85a0c12d44b43842b3f",
+      "bytes": 3405,
+      "source_path": "/workspace/safex-research/pomsky-unicode-choice-independent-audit/raw-audit.json",
+      "source_sha256": "5e5f5c158def09e8a5d785e70c99952139c63919ffed0bd9eb05971c6dc339dc",
+      "source_encoding": "raw-original"
+    }
+  },
+  "scope": "Frozen independently authored synthetic source/model inputs, bounded official compiler/generated-regex observations and independent offline raw audit. All original bytes retained; no native binaries or source archives. Controls compiled upstream with zero matching queries and are typed fixed-byte-profile refusals, not observed no-match. Native tool/dependency identities remain original recorded provenance, not full loader attestation, portable full source reproduction, performance, population or safety proof."
+}

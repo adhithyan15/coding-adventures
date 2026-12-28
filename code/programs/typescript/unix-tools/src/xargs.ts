@@ -23,13 +23,31 @@
  *
  *     $ find . -name "*.tmp" -exec rm {} \;
  *
+ * === Whose Options? ===
+ *
+ * Options for xargs come before the command. Its first operand is the command
+ * name, and everything from there on belongs to that command, dashes and all:
+ *
+ *     xargs -n 2 grep -n x
+ *           ^^^^      ^^^^
+ *           xargs's   grep's
+ *
+ * That is the POSIX rule, and `"parsing_mode": "posix"` in xargs.json.
+ *
  * === Input Parsing ===
  *
- * By default, xargs splits input on whitespace (spaces, tabs, newlines).
- * Items can be quoted with single or double quotes:
+ * By default, xargs splits input on spaces, tabs and newlines, and nothing
+ * else.
+ * Items can be quoted with single or double quotes, inside which every
+ * character, a backslash included, stands for itself. Outside quotes a
+ * backslash takes the next character literally.
  *
  *     $ echo '"hello world" foo bar' | xargs echo
  *     hello world foo bar
+ *
+ * A quote must be closed on the line it opens on. `it's here` is an error,
+ * "unmatched single quote", and nothing is run: reading on would drop the
+ * apostrophe and take the following lines into the same name.
  *
  * The -0 flag changes the delimiter to NUL (\\0), which is useful
  * for filenames that contain spaces:
@@ -46,6 +64,18 @@
  *
  * This runs echo twice: once with "a b" and once with "c d".
  *
+ * === Exit Status ===
+ *
+ * The status is GNU xargs's, so a script can tell what went wrong:
+ *
+ *     0     every command succeeded
+ *     123   a command exited with a status from 1 to 254; the rest still run
+ *     124   a command exited with status 255; no more are run
+ *     125   a command was killed by a signal; no more are run
+ *     126   a command could not be run; no more are tried
+ *     127   a command was not found; no more are tried
+ *     1     anything else, such as an unmatched quote
+ *
  * === Replacement ===
  *
  * The -I flag enables replacement mode. Each input item replaces
@@ -61,13 +91,13 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 
 // ---------------------------------------------------------------------------
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser } from "./unix-parser.js";
+import { Parser, flagValues, givenFlags, operands } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -106,6 +136,14 @@ export interface XargsOptions {
   verbose: boolean;
   /** Don't run the command if input is empty (-r). */
   noRunIfEmpty: boolean;
+  /**
+   * Let each command write straight to this process's standard output and
+   * error, so there is no limit on how much it writes. The command line does
+   * this. Left off, output is captured and returned, up to 1 MiB a command.
+   */
+  inheritOutput?: boolean;
+  /** Where diagnostics go; standard error unless a caller says otherwise. */
+  warn?: (message: string) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -117,17 +155,21 @@ export interface XargsOptions {
  *
  * The parsing behavior depends on the delimiter mode:
  *
- * **Default mode** (whitespace splitting with quote handling):
+ * **Default mode** (splitting on space, tab and newline, with quotes):
  *
  *     "hello world 'foo bar' baz"
  *     => ["hello", "world", "foo bar", "baz"]
  *
- * Supports single quotes, double quotes, and backslash escaping.
+ * Supports single quotes, double quotes, and backslash escaping outside them.
  *
  * **NUL mode** (-0):
  *
  *     "hello\0world\0"
  *     => ["hello", "world"]
+ *
+ * **Replacement mode** (-I): an item is a whole line, so `my file` stays one
+ * name. Blanks at the start of a line are dropped; quotes and backslashes
+ * work as above.
  *
  * **Custom delimiter** (-d):
  *
@@ -137,6 +179,7 @@ export interface XargsOptions {
  * @param input      The raw input text.
  * @param opts       xargs options (delimiter mode).
  * @returns          Array of parsed items.
+ * @throws           If a quote is not closed on its line.
  *
  * @example
  * ```ts
@@ -171,6 +214,8 @@ export function parseItems(input: string, opts: XargsOptions): string[] {
   let inDoubleQuote = false;
   let escaped = false;
 
+  const byLine = opts.replaceStr !== null;
+
   for (let i = 0; i < input.length; i++) {
     const ch = input[i];
 
@@ -180,7 +225,13 @@ export function parseItems(input: string, opts: XargsOptions): string[] {
       continue;
     }
 
-    if (ch === "\\") {
+    // A quote ends with its line.
+    if (ch === "\n" && (inSingleQuote || inDoubleQuote)) {
+      break;
+    }
+
+    // Outside quotes only: inside them a backslash is an ordinary character.
+    if (ch === "\\" && !inSingleQuote && !inDoubleQuote) {
       escaped = true;
       continue;
     }
@@ -195,7 +246,17 @@ export function parseItems(input: string, opts: XargsOptions): string[] {
       continue;
     }
 
-    if (!inSingleQuote && !inDoubleQuote && /\s/.test(ch)) {
+    const unquoted = !inSingleQuote && !inDoubleQuote;
+    if (byLine && unquoted && current === "" && (ch === " " || ch === "\t")) {
+      continue;
+    }
+
+    // Not /\s/, which also matches characters a file name may well contain,
+    // such as the no-break space.
+    const separates = byLine
+      ? ch === "\n"
+      : ch === " " || ch === "\t" || ch === "\n";
+    if (unquoted && separates) {
       if (current.length > 0) {
         items.push(current);
         current = "";
@@ -204,6 +265,11 @@ export function parseItems(input: string, opts: XargsOptions): string[] {
     }
 
     current += ch;
+  }
+
+  // Nothing is run for input that cannot be read as it was meant.
+  if (inSingleQuote || inDoubleQuote) {
+    throw new Error(`unmatched ${inSingleQuote ? "single" : "double"} quote`);
   }
 
   // Don't forget the last item if input doesn't end with whitespace.
@@ -249,46 +315,46 @@ export function buildBatches(items: string[], maxArgs: number): string[][] {
 }
 
 // ---------------------------------------------------------------------------
-// Business Logic: Build command strings.
+// Business Logic: Build command lines.
 // ---------------------------------------------------------------------------
 
 /**
- * Build the command string for a batch of items.
+ * Build the argument vectors for a batch of items.
+ *
+ * A command line here is a list, never a string: the program's name followed
+ * by one element per argument. Nothing needs quoting, and an item cannot turn
+ * into two arguments, or into a second command.
  *
  * In normal mode, items are appended to the base command:
  *
- *     command: ["echo"], items: ["hello", "world"]
- *     => "echo hello world"
+ *     command: ["echo"], items: ["hello world", "$(id)"]
+ *     => [["echo", "hello world", "$(id)"]]
  *
  * In replacement mode (-I), each item replaces the placeholder:
  *
- *     command: ["echo", "item: {}"], replaceStr: "{}", item: "foo"
- *     => "echo item: foo"
+ *     command: ["echo", "item: {}"], replaceStr: "{}", items: ["foo"]
+ *     => [["echo", "item: foo"]]
  *
  * @param baseCommand  The base command and its initial arguments.
  * @param items        The items to append or substitute.
  * @param replaceStr   The replacement string (null for normal mode).
- * @returns            Array of command strings to execute.
+ * @returns            One argument vector per command to execute.
  */
 export function buildCommands(
   baseCommand: string[],
   items: string[],
   replaceStr: string | null
-): string[] {
+): string[][] {
   if (replaceStr !== null) {
-    // Replacement mode: one command per item.
-    return items.map(item => {
-      const args = baseCommand.map(arg => arg.split(replaceStr).join(item));
-      return args.map(a => a.includes(" ") ? `"${a}"` : a).join(" ");
-    });
+    // Replacement mode: one command per item. split/join takes both the
+    // placeholder and the item literally.
+    return items.map(item =>
+      baseCommand.map(arg => arg.split(replaceStr).join(item))
+    );
   }
 
   // Normal mode: append all items to the command.
-  const quotedItems = items.map(item =>
-    item.includes(" ") ? `"${item}"` : item
-  );
-  const cmd = [...baseCommand, ...quotedItems].join(" ");
-  return [cmd];
+  return [[...baseCommand, ...items]];
 }
 
 // ---------------------------------------------------------------------------
@@ -296,32 +362,80 @@ export function buildCommands(
 // ---------------------------------------------------------------------------
 
 /**
- * Execute a single command string and return the result.
+ * Execute one command and return the result.
  *
- * @param cmdStr    The command string to execute.
- * @param verbose   Whether to print the command to stderr.
- * @returns         An object with stdout and exit code.
+ * The program is started directly, as `execvp` does, with no shell in
+ * between. Items come from standard input, often as file names somebody else
+ * chose; a shell would run whatever `$(...)` or `;` they contained.
+ *
+ * The command reads nothing from standard input: xargs has used it up.
+ *
+ * @param command   The program's name followed by its arguments.
+ * @param opts      Whether to announce the command, and where output goes.
+ * @returns         Captured stdout (empty when inherited), the exit code xargs
+ *                  should report for this command, and whether to stop there.
  */
 export function executeCommand(
-  cmdStr: string,
-  verbose: boolean
-): { stdout: string; exitCode: number } {
-  if (verbose) {
-    process.stderr.write(cmdStr + "\n");
+  command: readonly string[],
+  opts: Pick<XargsOptions, "verbose" | "inheritOutput" | "warn">
+): { stdout: string; exitCode: number; stop: boolean } {
+  const warn = opts.warn ?? ((message: string) => process.stderr.write(message));
+  if (opts.verbose) {
+    warn(command.join(" ") + "\n");
   }
 
+  const [program, ...args] = command;
+
   try {
-    const output = execSync(cmdStr, { encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"] });
-    return { stdout: output, exitCode: 0 };
+    const output = execFileSync(program, args, {
+      encoding: "utf-8",
+      stdio: opts.inheritOutput
+        ? ["ignore", "inherit", "inherit"]
+        : ["ignore", "pipe", "pipe"],
+    });
+    // Inherited output was never ours, and execFileSync returns null for it.
+    return { stdout: output ?? "", exitCode: 0, stop: false };
   } catch (err: unknown) {
-    if (err && typeof err === "object" && "status" in err) {
-      const execErr = err as { status: number; stdout?: string };
-      return {
-        stdout: execErr.stdout || "",
-        exitCode: execErr.status || 1,
-      };
+    const { code, status, signal, stdout } = err as {
+      code?: string;
+      status?: number | null;
+      signal?: string | null;
+      stdout?: string;
+    };
+    const failed = (exitCode: number, why?: string) => {
+      if (why) warn(`xargs: ${program}: ${why}\n`);
+      // Only an ordinary failure lets the remaining commands run.
+      return { stdout: stdout || "", exitCode, stop: exitCode !== 123 };
+    };
+
+    if (code === "ENOENT") {
+      // `echo` is the default command, and on Windows it exists only inside
+      // the shell, so stand in for it when there is no program of that name.
+      if (program === "echo") {
+        return { stdout: args.join(" ") + "\n", exitCode: 0, stop: false };
+      }
+      return failed(127, "No such file or directory");
     }
-    return { stdout: "", exitCode: 1 };
+    // Past about a hundred thousand arguments node itself gives up, with a
+    // stack overflow and no code, before the system is ever asked.
+    const tooMany = code === undefined && err instanceof RangeError;
+    if (code === "E2BIG" || code === "ENAMETOOLONG" || tooMany) {
+      return failed(126, "argument list too long; use -n to pass fewer items");
+    }
+    // Checked before the signal: node kills a command whose output overflows.
+    if (code === "ENOBUFS") {
+      return failed(126, "too much output to capture");
+    }
+    // A status means the command ran and failed, and has said why itself.
+    if (typeof status === "number") {
+      return status === 255
+        ? failed(124, "exited with status 255; aborting")
+        : failed(123);
+    }
+    if (signal) {
+      return failed(125, `terminated by signal ${signal}`);
+    }
+    return failed(126, code ?? "could not be run");
   }
 }
 
@@ -338,7 +452,7 @@ export function executeCommand(
  * 1. Parse the input into items.
  * 2. If no items and -r is set, do nothing.
  * 3. Build batches based on -n.
- * 4. Build command strings for each batch.
+ * 4. Build an argument vector for each command.
  * 5. Execute each command.
  *
  * @param input        The raw input text.
@@ -353,7 +467,14 @@ export function runXargs(
 ): { output: string; exitCode: number } {
   // --- Step 1: Parse items from input ----------------------------------
 
-  const items = parseItems(input, opts);
+  let items: string[];
+  try {
+    items = parseItems(input, opts);
+  } catch (err: unknown) {
+    const warn = opts.warn ?? ((message: string) => process.stderr.write(message));
+    warn(`xargs: ${(err as Error).message}\n`);
+    return { output: "", exitCode: 1 };
+  }
 
   // --- Step 2: Check for empty input -----------------------------------
 
@@ -368,43 +489,29 @@ export function runXargs(
     }
   }
 
-  // --- Step 3: Handle replacement mode ---------------------------------
+  // --- Step 3: Work out every command to run ---------------------------
 
-  if (opts.replaceStr !== null) {
-    const commands = buildCommands(baseCommand, items, opts.replaceStr);
-    let output = "";
-    let exitCode = 0;
+  // Replacement mode makes one command per item; otherwise one per batch, and
+  // the bare command once when there is nothing to add to it.
+  const commands =
+    opts.replaceStr !== null
+      ? buildCommands(baseCommand, items, opts.replaceStr)
+      : items.length === 0
+        ? [baseCommand]
+        : buildBatches(items, opts.maxArgs).flatMap((batch) =>
+            buildCommands(baseCommand, batch, null)
+          );
 
-    for (const cmd of commands) {
-      const result = executeCommand(cmd, opts.verbose);
-      output += result.stdout;
-      if (result.exitCode !== 0) exitCode = result.exitCode;
-    }
-
-    return { output, exitCode };
-  }
-
-  // --- Step 4: Build batches and execute -------------------------------
-
-  const batches = buildBatches(items, opts.maxArgs);
-
-  if (batches.length === 0) {
-    // No items, but we should still run the command once.
-    const cmd = baseCommand.join(" ");
-    const result = executeCommand(cmd, opts.verbose);
-    return { output: result.stdout, exitCode: result.exitCode };
-  }
+  // --- Step 4: Execute them --------------------------------------------
 
   let output = "";
   let exitCode = 0;
 
-  for (const batch of batches) {
-    const commands = buildCommands(baseCommand, batch, null);
-    for (const cmd of commands) {
-      const result = executeCommand(cmd, opts.verbose);
-      output += result.stdout;
-      if (result.exitCode !== 0) exitCode = result.exitCode;
-    }
+  for (const command of commands) {
+    const result = executeCommand(command, opts);
+    output += result.stdout;
+    if (result.exitCode !== 0) exitCode = result.exitCode;
+    if (result.stop) break;
   }
 
   return { output, exitCode };
@@ -441,8 +548,29 @@ function main(): void {
     process.exit(0);
   }
 
-  const flags = result.flags || {};
-  const baseCommand: string[] = result.args?.command || ["echo"];
+  // These are in the spec but not implemented. Running without them would do
+  // something other than what was asked: -p, for one, is a request to be
+  // asked before anything happens.
+  const given = givenFlags(result);
+  for (const [id, name] of [
+    ["interactive", "-p (--interactive)"],
+    ["eof", "-E (--eof)"],
+    ["max_lines", "-L (--max-lines)"],
+    ["max_procs", "-P (--max-procs)"],
+    ["max_chars", "-s (--max-chars)"],
+    ["exit", "-x (--exit)"],
+  ]) {
+    if (given.has(id)) {
+      process.stderr.write(`xargs: ${name} is not supported\n`);
+      process.exitCode = 2;
+      return;
+    }
+  }
+
+  const flags = flagValues(result);
+  // With no command named the list is empty, and xargs runs `echo`.
+  const command = operands(result).command as string[];
+  const baseCommand = command.length > 0 ? command : ["echo"];
 
   const opts: XargsOptions = {
     nullDelimiter: flags.null || false,
@@ -451,6 +579,7 @@ function main(): void {
     replaceStr: (flags.replace as string) || null,
     verbose: flags.verbose || false,
     noRunIfEmpty: flags.no_run_if_empty || false,
+    inheritOutput: true,
   };
 
   // Read from stdin or arg-file.
@@ -465,7 +594,8 @@ function main(): void {
   if (output) {
     process.stdout.write(output);
   }
-  process.exit(exitCode);
+  // Not process.exit(), which can drop output still on its way down a pipe.
+  process.exitCode = exitCode;
 }
 
 // ---------------------------------------------------------------------------

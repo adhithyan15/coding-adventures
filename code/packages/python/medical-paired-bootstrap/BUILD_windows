@@ -1,0 +1,4 @@
+uv venv --quiet --clear
+uv pip install --no-deps -e . --quiet
+.venv\Scripts\python.exe -c "import medical_paired_bootstrap"
+set PYTHONPATH=src&& .venv\Scripts\python.exe -S -m unittest discover -s tests -v

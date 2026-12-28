@@ -37,6 +37,58 @@ It is the first step of the [VER26](../../../specs/VER26-ct-compare-pilot.md)
 | `fuzz`    | Level 2 coverage-guided fuzz engine (VER06): mutators, 65,536-bit bitmap, power schedule, crash deduplication |
 | `bench`   | Level 5 microbenchmark harness (VER07): warmup/calibration, robust statistics, deterministic cost counters, budgets |
 
+## Guarded fuzzing
+
+`fuzz::fuzz_target` trusts its target: a panic fails the test and a hang hangs
+it. `fuzz::fuzz_target_guarded` takes the same corpus and options plus
+`fuzz::Budgets`, and hands the target a `StepCounter`:
+
+```rust
+let budgets = Budgets {
+    max_steps: Some(10_000),          // hang            -> Timeout
+    max_alloc_bytes: Some(1 << 20),   // runaway memory  -> Oom
+    wall_clock: Some((30_000, &clock)), // campaign limit, caller's Clock
+    max_crash_records: NonZeroUsize::new(32), // distinct crashes kept
+};
+let found = fuzz_target_guarded(&corpus, &opts, &budgets, |input, cov, steps| {
+    for byte in input {
+        steps.tick(); // once per unit of work
+        // ...
+    }
+    FuzzOutcome::Pass
+})?;
+assert!(found.is_clean(), "{:?}", found.failure_lines("my-target"));
+```
+
+- Panics become `Crash` findings and are minimized. All budgets default to
+  off; panic capture is always on in this runner.
+- The panic message is only used as a 32-bit hash, after numbers, hex runs,
+  quoted text and bracketed lists are collapsed, so one defect usually stays
+  one finding. Panic sites with the same message shape share a signature.
+  Messages that still vary with the input make many signatures;
+  `max_crash_records` bounds them, and the excess is counted in
+  `unrecorded_crashes`.
+- `GuardedReport::is_clean()` is false if the clock cut the campaign short.
+  Use it rather than `found.report.is_clean()`.
+- `CrashRecord`'s `Debug` output redacts the input.
+- **Your CI log can still leak input.** The standard panic hook prints every
+  panic message to stderr, and std's own panics quote input-derived data:
+  char-boundary errors quote the string, and index and slice errors quote
+  positions and lengths. So a crash found by the fuzzer can publish part of
+  the crashing input even though the report does not. The engine does not
+  replace the process-global hook; keep such logs private.
+- Step and allocation budgets are checked inside `tick`, which unwinds out of
+  an over-budget input. A loop that never ticks cannot be stopped. A `tick`
+  made while the thread is already unwinding only records the trip.
+- An allocation budget counts bytes requested on the calling thread and needs
+  `install_counting_allocator!()`; without it the campaign refuses to start.
+  It detects an overrun, it does not prevent the allocation.
+- The wall clock is checked between executions and is injected through
+  `fuzz::Clock`; the library reads no host time for it.
+- A panic may leave the target's captured state half-updated, so build state
+  afresh per input. Aborts, stack overflows, failed allocations and
+  `panic = "abort"` builds cannot be caught.
+
 ## Rust source snapshots
 
 `manifest::source_tree_framing` provides the stable `warrant-src-v1` frame
@@ -154,6 +206,8 @@ being tested, so the harness is not the thing reporting on itself.
 - `tests/prng_contracts.rs`: published SplitMix64 and FNV-1a vectors, an
   independent `u128` reference, `bounded` against the spec sampler, sub-seed
   independence.
+- `tests/fuzz_guard.rs`: panic, step, allocation and wall-clock guards, each
+  with a negative control.
 - `tests/pbt_properties.rs`, `tests/fuzz_properties.rs`,
   `tests/bench_statistics.rs`: verdict honesty, generator distributions,
   exhaustive shrinking, campaign determinism and dedup, coverage feedback,
