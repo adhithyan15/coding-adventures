@@ -128,7 +128,7 @@ function bvm__launch_text(dir, argv, limit,    child, dog) {
         "exec cat <&3 3<&- >/dev/null\n" \
         ") &\n"
     dog = "( stop() { [ -f \"$D/status\" ] && return; read p < \"$D/pid\" && " \
-        "case $p in \"\"|*[!0-9]*|0|1) false;; esac && { kill $p; sleep 1; [ -f \"$D/status\" ] || kill -9 $p; }; }\n" \
+        "case $p in \"\"|*[!0-9]*|0*|1) false;; esac && { kill $p; sleep 1; [ -f \"$D/status\" ] || kill -9 $p; }; }\n" \
         "seen= n=0\n" \
         "while sleep 1; do\n" \
         "[ -d \"$D\" ] || exit 0\n" \
@@ -276,7 +276,7 @@ function bvm_close(    line, extra, status, path, kind, message) {
     } else {
         # A session we can no longer talk to is not asked to leave.
         system("cd " bvm__quote(BVM__DIR) " && [ ! -f status ] && read p < pid && " \
-            "case $p in \"\"|*[!0-9]*|0|1) false;; esac && { kill $p; sleep 1; [ -f status ] || kill -9 $p; } 2>/dev/null")
+            "case $p in \"\"|*[!0-9]*|0*|1) false;; esac && { kill $p; sleep 1; [ -f status ] || kill -9 $p; } 2>/dev/null")
     }
     close(BVM__IN)
     close(BVM__OUT)
@@ -285,8 +285,8 @@ function bvm_close(    line, extra, status, path, kind, message) {
     # directory the caller is in.
     system("cd " bvm__quote(BVM__DIR) " || exit 0; i=0; while [ ! -f status ] && [ $i -lt 100 ]; do " \
         "sleep 0.05 2>/dev/null || sleep 1; i=$((i+1)); done; " \
-        "[ -f status ] || { read p < pid && case $p in \"\"|*[!0-9]*|0|1) false;; esac && kill -9 $p; }; " \
-        "read w < watchdog && case $w in \"\"|*[!0-9]*|0|1) false;; esac && kill $w 2>/dev/null")
+        "[ -f status ] || { read p < pid && case $p in \"\"|*[!0-9]*|0*|1) false;; esac && kill -9 $p; }; " \
+        "read w < watchdog && case $w in \"\"|*[!0-9]*|0*|1) false;; esac && kill $w 2>/dev/null")
     path = BVM__DIR "/status"
     status = ""
     getline status < path

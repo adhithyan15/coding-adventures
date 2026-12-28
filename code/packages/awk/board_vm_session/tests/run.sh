@@ -220,7 +220,9 @@ AWK
 printf '%s\n%s\n' 'ok session version=1 connection=f board=f runtime=f max_frame_payload=1' 'garbage' >"$work/lost.script"
 (cd "$work/caller" && limit 60 "$AWK" -v fake="$here/fake_session.sh" -v tmp="$work/tmp" \
     -v script="$work/lost.script" -f "$library" -f "$work/lost.awk" >/dev/null 2>&1)
-[ $? -ne 3 ] || fail "lost-dir: the garbage reply did not lose the session"
+# Exit 0 only: anything else (open failed, the reply did not lose the
+# session, a timeout) means the cleanup under test never ran.
+[ $? -eq 0 ] || fail "lost-dir: the case did not reach close"
 kill -0 "$victim" 2>/dev/null || fail "close killed a process named in the caller's directory"
 kill "$victim" 2>/dev/null
 wait "$victim" 2>/dev/null

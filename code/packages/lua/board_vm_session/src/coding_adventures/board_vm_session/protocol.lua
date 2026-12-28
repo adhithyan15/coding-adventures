@@ -26,9 +26,13 @@ end
 --- `decode`, for text meant to be shown: a message, a board or capability
 --- name. A board is untrusted, and a control character in such text (an
 --- escape sequence, a newline) would act on the terminal or forge a log
---- line, so each becomes `?`. Returned `string:` values stay as sent.
+--- line. Every byte outside printable ASCII becomes `?`, as in the AWK
+--- client: in UTF-8, controls also hide in multi-byte forms (U+009B is a
+--- one-character CSI to some terminals; U+202E reverses text), and a
+--- byte-level filter cannot tell those from harmless letters without a
+--- UTF-8 decoder. Returned `string:` values stay as sent.
 function protocol.display(text)
-    return (protocol.decode(text):gsub("[%c\127]", "?"))
+    return (protocol.decode(text):gsub("[^\32-\126]", "?"))
 end
 
 --- Parse one response line into `{ ok = bool, verb = str, fields = {..} }`.

@@ -108,13 +108,21 @@ describe("client", function()
         -- a second log line. Returned strings keep every byte.
         local board = open(
             "ok hello board=x%1B%5D0%3Bpwn%07y runtime=r%0Aforged protocol=1 max_frame_payload=256",
-            "err ping kind=board code=1024 message=bad%1B%5B2Jthing",
+            "err ping kind=board code=1024 message=bad%1B%5B2Jthing%C2%9Bx%E2%80%AEy",
+            "ok caps board=b%07 runtime=r%C2%9B max_program_bytes=512 max_stack=8 "
+                .. "max_handles=4 store_program=false capabilities=1:1:gpio%1B.open",
             "ok ping")
         local hello = board:hello()
         assert.are.equal("x?]0;pwn?y", hello.board)
         assert.are.equal("r?forged", hello.runtime)
         local failure = fake.failure(board.ping, board)
-        assert.are.equal("bad?[2Jthing", failure.message)
+        -- C1 CSI (U+009B) and right-to-left override (U+202E) are bytes
+        -- outside printable ASCII too.
+        assert.are.equal("bad?[2Jthing??x???y", failure.message)
+        local caps = board:caps()
+        assert.are.equal("b?", caps.board)
+        assert.are.equal("r??", caps.runtime)
+        assert.are.equal("gpio?.open", caps.capabilities[1].name)
         assert.is_true(board:ping())
         assert.are.same({ type = "string", value = "a\27b" },
             require("coding_adventures.board_vm_session.protocol").value("string:a%1Bb"))

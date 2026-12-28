@@ -7,8 +7,11 @@
   working directory and killed whatever its `pid` and `watchdog` files named.
   It is now `cd DIR || exit 0; ...`.
 - Every PID read from a file (in `bvm_close` and in the watchdog's `stop`) is
-  used only if it is a plain number above 1: never empty, text, or negative
-  (`kill -1` is every process the user owns).
+  used only if it is a plain number above 1 with no leading zero: never
+  empty, text, negative (`kill -1` is every process the user owns) or
+  zero-led (`kill 00` is the whole process group, `01` is PID 1). Re-review
+  found the first version let `00` and `01` through.
 - Test `lost-dir`: a lost session whose directory has vanished is closed from
   a directory holding `pid` and `watchdog` files that name a live process;
-  the process must survive. Negative control: with `&&` it is killed.
+  the process must survive, and the case must exit 0, so a run that never
+  reached close cannot pass. Negative control: with `&&` it is killed.
