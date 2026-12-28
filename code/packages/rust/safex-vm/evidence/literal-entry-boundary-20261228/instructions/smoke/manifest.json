@@ -1,0 +1,48 @@
+{
+  "records": [
+    {
+      "variant": "control",
+      "command": [
+        "/workspace/task-tools/valgrind-prefix/usr/bin/valgrind.bin",
+        "--tool=callgrind",
+        "--collect-atstart=no",
+        "--toggle-collect=*profile_calls*",
+        "--cache-sim=yes",
+        "--branch-sim=yes",
+        "--I1=32768,8,64",
+        "--D1=32768,8,64",
+        "--LL=8388608,16,64",
+        "--dump-instr=yes",
+        "--collect-jumps=yes",
+        "--callgrind-out-file=/workspace/safex-research/cpu-kernel-probe/literal-entry-instructions-20261228/smoke/control.out",
+        "/workspace/safex-research/cpu-kernel-probe/literal-entry-instructions-20261228/control/profile",
+        "bulk-four-early-reported",
+        "100"
+      ],
+      "stdout_sha256": "f8350127328b058de0dece7912d110dcbc9907fbd84d500c01aa07c4755f7ce8"
+    },
+    {
+      "variant": "entry-boundary",
+      "command": [
+        "/workspace/task-tools/valgrind-prefix/usr/bin/valgrind.bin",
+        "--tool=callgrind",
+        "--collect-atstart=no",
+        "--toggle-collect=*profile_calls*",
+        "--cache-sim=yes",
+        "--branch-sim=yes",
+        "--I1=32768,8,64",
+        "--D1=32768,8,64",
+        "--LL=8388608,16,64",
+        "--dump-instr=yes",
+        "--collect-jumps=yes",
+        "--callgrind-out-file=/workspace/safex-research/cpu-kernel-probe/literal-entry-instructions-20261228/smoke/entry-boundary.out",
+        "/workspace/safex-research/cpu-kernel-probe/literal-entry-instructions-20261228/entry-boundary/profile",
+        "bulk-four-early-reported",
+        "100"
+      ],
+      "stdout_sha256": "f8350127328b058de0dece7912d110dcbc9907fbd84d500c01aa07c4755f7ce8"
+    }
+  ],
+  "coordinator_seconds": 0.6117605280014686,
+  "maxrss_KiB": 29764
+}

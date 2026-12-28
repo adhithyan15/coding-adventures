@@ -1,0 +1,13 @@
+{
+  "status": "Prepared separate supplement; original16-case harness/artifacts unchanged.",
+  "runtime_source_commit": "30f2fb933ebdf39b1b0b2dfc53cc26c3ca5c069c",
+  "source_base": "40bd392b4f67fb31944404b062a1cf8d62d88a33",
+  "cases": [
+    "bulk-one-hit-usage",
+    "bulk-one-hit-reported",
+    "ref-one-hit-usage",
+    "ref-one-hit-reported"
+  ],
+  "harness_sha256": "01fffbf0ed0ca1c9e4cfc7c39ae3c66f55e42410051bad461f8eab124d58f2d8",
+  "purpose": "One-byte find Usage/result/report materialization attribution after both reported candidate process medians exceeded control process medians. Usage gap was not present in both candidate runs.100/200calls\u00d72variants\u00d74cases +4repeats; no guestcounts\u2192hardware/wall inference."
+}

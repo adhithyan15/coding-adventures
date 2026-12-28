@@ -1,0 +1,4 @@
+{
+  "non_metadata_run_rule_body_whitespace_equal": true,
+  "scope": "Narrow source audit only after flattening two exact metadata guards and generic declaration; not a correctness or machine-code proof."
+}

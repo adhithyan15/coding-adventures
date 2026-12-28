@@ -1,0 +1,22 @@
+{
+  "benchmark": {
+    "fresh": "85133f5ad4a70a4db5cb04190d7448a3b1d0f3e9a6c902a1040feaf1e6c1e1d6",
+    "previous": "85133f5ad4a70a4db5cb04190d7448a3b1d0f3e9a6c902a1040feaf1e6c1e1d6",
+    "equal": true
+  },
+  "differential": {
+    "fresh": "86bd86ae05ec75fdb0bbac370c74a6c5235752b4057517703444d36290b1a98c",
+    "previous": "86bd86ae05ec75fdb0bbac370c74a6c5235752b4057517703444d36290b1a98c",
+    "equal": true
+  },
+  "focused-tests": {
+    "fresh": "421766a7ad66cdf3ab0813d67bb566f5e8f74dbc3f6da8d614e6751af710ab04",
+    "previous": "421766a7ad66cdf3ab0813d67bb566f5e8f74dbc3f6da8d614e6751af710ab04",
+    "equal": true
+  },
+  "differential.txt": {
+    "fresh": "32e98dedbedbe4fe619d1a0ef68dd77f192dde54865b2eaa1096d7bde71c608e",
+    "previous": "32e98dedbedbe4fe619d1a0ef68dd77f192dde54865b2eaa1096d7bde71c608e",
+    "equal": true
+  }
+}

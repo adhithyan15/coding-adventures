@@ -1,0 +1,14 @@
+{
+  "commits": [
+    "fcaec18898fa535a438cc851ff638360c665513f",
+    "02d9462e171beb69c6d9a6878922e22294488d38",
+    "a3087544c83b720e9a25d10b18121ea1c3e4e163"
+  ],
+  "text_and_gzip_members_checked": {
+    "fcaec18898fa535a438cc851ff638360c665513f": 73,
+    "02d9462e171beb69c6d9a6878922e22294488d38": 78,
+    "a3087544c83b720e9a25d10b18121ea1c3e4e163": 304
+  },
+  "matches": [],
+  "scope": "Historical prose/text JSON searched, including decompressed evidence .txt/.json.gz. Frozen artifacts unchanged. No report_tests orphan/baseline assertion found."
+}

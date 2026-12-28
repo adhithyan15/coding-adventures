@@ -1,0 +1,22 @@
+"""Offline collection total slopes; no native execution or hardware inference."""
+from pathlib import Path
+import json,re
+OUT=Path(__file__).resolve().parent
+m=json.loads((OUT/'profile-manifest.json').read_text());main={};repeats=[]
+for job in m['jobs']:
+ text=(OUT/job['path']).read_text();totals=list(map(int,re.search(r'^totals: (.+)$',text,re.M)[1].split()));assert totals==list(job['metrics'].values())
+ key=(job['case'],job['variant'],job['rounds'])
+ if job['label']=='main':assert key not in main;main[key]=job
+ else:repeats.append(job)
+for job in repeats:
+ original=main[(job['case'],job['variant'],job['rounds'])];assert job['metrics']==original['metrics'];assert job['stdout_sha256']==original['stdout_sha256']
+rows=[]
+for case in dict.fromkeys(j['case']for j in m['jobs']):
+ row={'case':case,'variants':{}}
+ for variant in ['control','entry-boundary']:
+  a=main[(case,variant,100)];b=main[(case,variant,200)];row['variants'][variant]={event:(b['metrics'][event]-a['metrics'][event])/100 for event in a['metrics']}
+ for rounds in [100,200]:assert main[(case,'control',rounds)]['stdout_sha256']==main[(case,'entry-boundary',rounds)]['stdout_sha256']
+ rows.append(row)
+result={'method':'Collected totals slope (events200-events100)/100; includes host loop/black_box. Fixed modeled cache/branch events do not establish hardware latency.','all_summary_totals_equal':True,'repeats_exact':len(repeats),'all_variant_stdout_pairs_identical':True,'cases':rows}
+(OUT/'slopes.json').write_text(json.dumps(result,indent=2)+'\n')
+for r in rows:print(r['case'],r['variants']['control']['Ir'],r['variants']['entry-boundary']['Ir'])

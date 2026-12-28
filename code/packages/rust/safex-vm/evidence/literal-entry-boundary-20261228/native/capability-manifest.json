@@ -1,0 +1,18 @@
+{
+  "tool": "/workspace/safex-research/cpu-kernel-probe/report-helper-only-20261228/capability-analyzer",
+  "tool_sha256": "5368e37bf1a14eec9dba21000f5f9e4ed2ce1f2df6a54c814d83565f76cc2b25",
+  "runs": [
+    {
+      "variant": "control",
+      "exit_code": 1,
+      "stdout_sha256": "2bdb19c70306417cd87c849f5c11f9fabff3aaaf2f73ea791931002438a9a44f"
+    },
+    {
+      "variant": "entry-boundary",
+      "exit_code": 1,
+      "stdout_sha256": "2bdb19c70306417cd87c849f5c11f9fabff3aaaf2f73ea791931002438a9a44f"
+    }
+  ],
+  "full_output_equal": true,
+  "scope": "Additional lexical analyzer remains FAIL32, no waiver or clean/transitive certificate."
+}

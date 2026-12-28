@@ -1,0 +1,116 @@
+{
+  "captured_at": "2026-12-28T13:06:45.959489+00:00",
+  "outputs": [
+    {
+      "variant": "control",
+      "case": "bulk-one-hit-usage",
+      "command": [
+        "/workspace/safex-research/cpu-kernel-probe/literal-entry-one-byte-instructions-20261228/control/profile",
+        "bulk-one-hit-usage",
+        "100"
+      ],
+      "stdout": "case=bulk-one-hit-usage; rounds=100; api=FindUsage; find=ExecutionOutcome { result: Ok(Some(Match { span: 0..1, captures: [] })), usage: Usage { steps: 4, decode_steps: 1, peak_threads: 1, workspace_bytes: 432, memo_bytes: 0 }, execution: ExecutionReport { backend: Some(Bulk), bulk_scalar_tests: 1 } }; boolean=ExecutionOutcome { result: Ok(true), usage: Usage { steps: 4, decode_steps: 1, peak_threads: 1, workspace_bytes: 432, memo_bytes: 0 }, execution: ExecutionReport { backend: Some(Bulk), bulk_scalar_tests: 1 } }\n",
+      "stdout_sha256": "36fb67d8ec0cd9df24b3ce840a2b84407dd3fe33eed7033fdf3ca02d2dff4fc0"
+    },
+    {
+      "variant": "entry-boundary",
+      "case": "bulk-one-hit-usage",
+      "command": [
+        "/workspace/safex-research/cpu-kernel-probe/literal-entry-one-byte-instructions-20261228/entry-boundary/profile",
+        "bulk-one-hit-usage",
+        "100"
+      ],
+      "stdout": "case=bulk-one-hit-usage; rounds=100; api=FindUsage; find=ExecutionOutcome { result: Ok(Some(Match { span: 0..1, captures: [] })), usage: Usage { steps: 4, decode_steps: 1, peak_threads: 1, workspace_bytes: 432, memo_bytes: 0 }, execution: ExecutionReport { backend: Some(Bulk), bulk_scalar_tests: 1 } }; boolean=ExecutionOutcome { result: Ok(true), usage: Usage { steps: 4, decode_steps: 1, peak_threads: 1, workspace_bytes: 432, memo_bytes: 0 }, execution: ExecutionReport { backend: Some(Bulk), bulk_scalar_tests: 1 } }\n",
+      "stdout_sha256": "36fb67d8ec0cd9df24b3ce840a2b84407dd3fe33eed7033fdf3ca02d2dff4fc0"
+    },
+    {
+      "variant": "control",
+      "case": "bulk-one-hit-reported",
+      "command": [
+        "/workspace/safex-research/cpu-kernel-probe/literal-entry-one-byte-instructions-20261228/control/profile",
+        "bulk-one-hit-reported",
+        "100"
+      ],
+      "stdout": "case=bulk-one-hit-reported; rounds=100; api=FindReported; find=ExecutionOutcome { result: Ok(Some(Match { span: 0..1, captures: [] })), usage: Usage { steps: 4, decode_steps: 1, peak_threads: 1, workspace_bytes: 432, memo_bytes: 0 }, execution: ExecutionReport { backend: Some(Bulk), bulk_scalar_tests: 1 } }; boolean=ExecutionOutcome { result: Ok(true), usage: Usage { steps: 4, decode_steps: 1, peak_threads: 1, workspace_bytes: 432, memo_bytes: 0 }, execution: ExecutionReport { backend: Some(Bulk), bulk_scalar_tests: 1 } }\n",
+      "stdout_sha256": "bf5fcddda4bf77ed6669df0f5b348a21b0978da6a57f5225d483dbe775d3106e"
+    },
+    {
+      "variant": "entry-boundary",
+      "case": "bulk-one-hit-reported",
+      "command": [
+        "/workspace/safex-research/cpu-kernel-probe/literal-entry-one-byte-instructions-20261228/entry-boundary/profile",
+        "bulk-one-hit-reported",
+        "100"
+      ],
+      "stdout": "case=bulk-one-hit-reported; rounds=100; api=FindReported; find=ExecutionOutcome { result: Ok(Some(Match { span: 0..1, captures: [] })), usage: Usage { steps: 4, decode_steps: 1, peak_threads: 1, workspace_bytes: 432, memo_bytes: 0 }, execution: ExecutionReport { backend: Some(Bulk), bulk_scalar_tests: 1 } }; boolean=ExecutionOutcome { result: Ok(true), usage: Usage { steps: 4, decode_steps: 1, peak_threads: 1, workspace_bytes: 432, memo_bytes: 0 }, execution: ExecutionReport { backend: Some(Bulk), bulk_scalar_tests: 1 } }\n",
+      "stdout_sha256": "bf5fcddda4bf77ed6669df0f5b348a21b0978da6a57f5225d483dbe775d3106e"
+    },
+    {
+      "variant": "control",
+      "case": "ref-one-hit-usage",
+      "command": [
+        "/workspace/safex-research/cpu-kernel-probe/literal-entry-one-byte-instructions-20261228/control/profile",
+        "ref-one-hit-usage",
+        "100"
+      ],
+      "stdout": "case=ref-one-hit-usage; rounds=100; api=FindUsage; find=ExecutionOutcome { result: Ok(Some(Match { span: 0..1, captures: [] })), usage: Usage { steps: 4, decode_steps: 1, peak_threads: 1, workspace_bytes: 432, memo_bytes: 0 }, execution: ExecutionReport { backend: Some(Reference), bulk_scalar_tests: 0 } }; boolean=ExecutionOutcome { result: Ok(true), usage: Usage { steps: 4, decode_steps: 1, peak_threads: 1, workspace_bytes: 432, memo_bytes: 0 }, execution: ExecutionReport { backend: Some(Reference), bulk_scalar_tests: 0 } }\n",
+      "stdout_sha256": "7d1636b7784d6a1095fe29f56398c5363ca06d9d0f87b6ab9a79b2aa0e5a727a"
+    },
+    {
+      "variant": "entry-boundary",
+      "case": "ref-one-hit-usage",
+      "command": [
+        "/workspace/safex-research/cpu-kernel-probe/literal-entry-one-byte-instructions-20261228/entry-boundary/profile",
+        "ref-one-hit-usage",
+        "100"
+      ],
+      "stdout": "case=ref-one-hit-usage; rounds=100; api=FindUsage; find=ExecutionOutcome { result: Ok(Some(Match { span: 0..1, captures: [] })), usage: Usage { steps: 4, decode_steps: 1, peak_threads: 1, workspace_bytes: 432, memo_bytes: 0 }, execution: ExecutionReport { backend: Some(Reference), bulk_scalar_tests: 0 } }; boolean=ExecutionOutcome { result: Ok(true), usage: Usage { steps: 4, decode_steps: 1, peak_threads: 1, workspace_bytes: 432, memo_bytes: 0 }, execution: ExecutionReport { backend: Some(Reference), bulk_scalar_tests: 0 } }\n",
+      "stdout_sha256": "7d1636b7784d6a1095fe29f56398c5363ca06d9d0f87b6ab9a79b2aa0e5a727a"
+    },
+    {
+      "variant": "control",
+      "case": "ref-one-hit-reported",
+      "command": [
+        "/workspace/safex-research/cpu-kernel-probe/literal-entry-one-byte-instructions-20261228/control/profile",
+        "ref-one-hit-reported",
+        "100"
+      ],
+      "stdout": "case=ref-one-hit-reported; rounds=100; api=FindReported; find=ExecutionOutcome { result: Ok(Some(Match { span: 0..1, captures: [] })), usage: Usage { steps: 4, decode_steps: 1, peak_threads: 1, workspace_bytes: 432, memo_bytes: 0 }, execution: ExecutionReport { backend: Some(Reference), bulk_scalar_tests: 0 } }; boolean=ExecutionOutcome { result: Ok(true), usage: Usage { steps: 4, decode_steps: 1, peak_threads: 1, workspace_bytes: 432, memo_bytes: 0 }, execution: ExecutionReport { backend: Some(Reference), bulk_scalar_tests: 0 } }\n",
+      "stdout_sha256": "5d290fc4a88188a6bf5ca6fb3f285cfbf0b02a489397b72dce95ec87478bb080"
+    },
+    {
+      "variant": "entry-boundary",
+      "case": "ref-one-hit-reported",
+      "command": [
+        "/workspace/safex-research/cpu-kernel-probe/literal-entry-one-byte-instructions-20261228/entry-boundary/profile",
+        "ref-one-hit-reported",
+        "100"
+      ],
+      "stdout": "case=ref-one-hit-reported; rounds=100; api=FindReported; find=ExecutionOutcome { result: Ok(Some(Match { span: 0..1, captures: [] })), usage: Usage { steps: 4, decode_steps: 1, peak_threads: 1, workspace_bytes: 432, memo_bytes: 0 }, execution: ExecutionReport { backend: Some(Reference), bulk_scalar_tests: 0 } }; boolean=ExecutionOutcome { result: Ok(true), usage: Usage { steps: 4, decode_steps: 1, peak_threads: 1, workspace_bytes: 432, memo_bytes: 0 }, execution: ExecutionReport { backend: Some(Reference), bulk_scalar_tests: 0 } }\n",
+      "stdout_sha256": "5d290fc4a88188a6bf5ca6fb3f285cfbf0b02a489397b72dce95ec87478bb080"
+    }
+  ],
+  "all4_output_pairs_identical": true,
+  "harness_identical_to_prior_profile": false,
+  "pre_run_tool_inventory": [
+    {
+      "role": "launcher",
+      "path": "/workspace/task-tools/valgrind-prefix/usr/bin/valgrind.bin",
+      "bytes": 22888,
+      "sha256": "333955eab1162f0b5031e7f238e0aece3ee5c6e1ea00f1b93cdb52baa3242179"
+    },
+    {
+      "role": "engine",
+      "path": "/workspace/task-tools/valgrind-prefix/usr/libexec/valgrind/callgrind-amd64-linux",
+      "bytes": 2532128,
+      "sha256": "340065228e4a322aacbc4e11fcd39162a3e20fba4b4aa965708e50012175a8c5"
+    },
+    {
+      "role": "core_preload",
+      "path": "/workspace/task-tools/valgrind-prefix/usr/libexec/valgrind/vgpreload_core-amd64-linux.so",
+      "bytes": 18288,
+      "sha256": "065bd6808a42f8011c01fc7714c0bf025ebf209f652b5269e0a0d76fb92ce20f"
+    }
+  ],
+  "scope": "Pre-run file inventory, not complete runtime attestation. Dynamic loader/kernel/glibc trust remains. Separate host caller layout; frozen rlib bytes equal timed artifacts. Fixed guest counts and modeled branch/cache events are not hardware latency."
+}

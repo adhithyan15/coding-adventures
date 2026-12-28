@@ -551,6 +551,11 @@ These execution changes preserve the order and amount of charges, thread
 priority and typed budget errors. H1 throughput evidence is measured separately
 in the benchmark harness; the functional tests contain no timing gate.
 
+The independent [optional literal entry experiment](LITERAL-ENTRY-EXPERIMENT.md)
+is functionally qualified and held for mixed native performance. It retains all
+budget checks and records tiny regressions, unchanged-control drift and separate
+fixed-work instruction attribution. It is not a default or release acceptance.
+
 See [the closure-dispatch profile](performance/closure-dispatch-20261227.md) for
 the same-corpus diagnostic, accounting checks and remaining slow paths.
 

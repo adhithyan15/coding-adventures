@@ -1,0 +1,24 @@
+"""Bound fixed-work outputs, emitted boundaries and tool files before profiling."""
+from pathlib import Path
+from datetime import datetime,timezone
+import hashlib,json,os,re,subprocess,time
+OUT=Path(__file__).resolve().parent
+OLD=OUT.parent/'receipt-instructions-20261228'
+sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+cases=re.findall(r'^ "([a-z-]+)"=>',(OUT/'profile.rs').read_text(),re.M);assert len(cases)==4
+records=[]
+for case in cases:
+ outputs=[]
+ for variant in ['control','entry-boundary']:
+  binary=OUT/variant/'profile';result=subprocess.check_output([str(binary),case,'100']);outputs.append(result);records.append({'variant':variant,'case':case,'command':[str(binary),case,'100'],'stdout':result.decode(),'stdout_sha256':hashlib.sha256(result).hexdigest()})
+ assert outputs[0]==outputs[1],case
+for variant in ['control','entry-boundary']:
+ work=OUT/variant;symbols=(work/'symbols.txt').read_text().splitlines();wanted=[line for line in symbols if any(s in line for s in ['literal::run','CheckedPattern>::scan','workspace_bytes'])];parts=[]
+ for line in wanted:
+  address,size,*_=line.split();start=int(address,16);end=start+int(size,16);parts.append(line+'\n'+subprocess.check_output(['objdump','-d','-C',f'--start-address={start}',f'--stop-address={end}',str(work/'profile')],text=True))
+ (work/'hot-disassembly.txt').write_text('\n'.join(parts))
+files=[]
+for role,path in [('launcher','usr/bin/valgrind.bin'),('engine','usr/libexec/valgrind/callgrind-amd64-linux'),('core_preload','usr/libexec/valgrind/vgpreload_core-amd64-linux.so')]:
+ p=Path('/workspace/task-tools/valgrind-prefix')/path;files.append({'role':role,'path':str(p),'bytes':p.stat().st_size,'sha256':sha(p)})
+manifest={'captured_at':datetime.now(timezone.utc).isoformat(),'outputs':records,'all4_output_pairs_identical':True,'harness_identical_to_prior_profile':sha(OUT/'profile.rs')==sha(OLD/'profile.rs'),'pre_run_tool_inventory':files,'scope':'Pre-run file inventory, not complete runtime attestation. Dynamic loader/kernel/glibc trust remains. Separate host caller layout; frozen rlib bytes equal timed artifacts. Fixed guest counts and modeled branch/cache events are not hardware latency.'}
+(OUT/'preflight.json').write_text(json.dumps(manifest,indent=2)+'\n');print('all4 outputs equal; tool files pre-bound; hot disassembly retained')

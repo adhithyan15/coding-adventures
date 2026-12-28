@@ -1,0 +1,28 @@
+"""Fixed-work guest counts and modeled events; never wall-latency evidence."""
+from pathlib import Path
+from datetime import datetime,timezone
+import hashlib,json,os,re,resource,subprocess,time
+OUT=Path(__file__).resolve().parent
+TOOL=Path('/workspace/task-tools/valgrind-prefix/usr/bin/valgrind.bin')
+LIB=Path('/workspace/task-tools/valgrind-prefix/usr/libexec/valgrind')
+sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+m=json.loads((OUT/'build-manifest.json').read_text());assert sha(OUT/'profile.rs')==m['harness_sha256']
+for v in m['variants']:
+ assert sha(OUT/v['variant']/'profile')==v['profile_sha256'];assert sha(OUT/v['variant']/'libsafex_vm.rlib')==v['rlib_sha256']
+cases=re.findall(r'^ "([a-z-]+)"=>',(OUT/'profile.rs').read_text(),re.M);assert len(cases)==16
+DEST=OUT/'profiles';DEST.mkdir()
+options=['--tool=callgrind','--collect-atstart=no','--toggle-collect=*profile_calls*','--cache-sim=yes','--branch-sim=yes','--I1=32768,8,64','--D1=32768,8,64','--LL=8388608,16,64','--dump-instr=yes','--collect-jumps=yes']
+env=os.environ.copy();env['VALGRIND_LIB']=str(LIB)
+jobs=[(case,n,v,'main')for case in cases for n in [100,200]for v in ['control','entry-boundary']]
+jobs += [('bulk-four-early-reported',100,v,'repeat')for v in ['control','entry-boundary']]
+jobs += [('bulk-long-hit-usage',100,v,'repeat')for v in ['control','entry-boundary']]
+records=[];begin=datetime.now(timezone.utc).isoformat();before=time.monotonic()
+for i,(case,n,variant,label)in enumerate(jobs):
+ stem=f'{i:02}-{variant}-{case}-{n}-{label}';path=DEST/(stem+'.out');command=[str(TOOL),*options,'--callgrind-out-file='+str(path),str(OUT/variant/'profile'),case,str(n)]
+ with(DEST/(stem+'.stdout.txt')).open('wb')as output,(DEST/(stem+'.stderr.txt')).open('wb')as error:subprocess.run(command,env=env,stdout=output,stderr=error,check=True,preexec_fn=lambda:os.sched_setaffinity(0,{0}))
+ text=path.read_text();assert 'receipt_profile::profile_calls'in text
+ events=re.search(r'^events: (.+)$',text,re.M)[1].split();values=list(map(int,re.search(r'^summary: (.+)$',text,re.M)[1].split()));assert len(events)==len(values);metrics=dict(zip(events,values));assert metrics['Ir']>0
+ records.append({'case':case,'rounds':n,'variant':variant,'label':label,'path':str(path.relative_to(OUT)),'command':command,'metrics':metrics,'profile_sha256':sha(path),'stdout_sha256':sha(DEST/(stem+'.stdout.txt'))})
+ print(json.dumps({'completed':i+1,'jobs':len(jobs),'case':case,'rounds':n,'variant':variant,'Ir':metrics['Ir']}),flush=True)
+usage=resource.getrusage(resource.RUSAGE_CHILDREN);manifest={'source_commit':m['runtime_source_commit'],'baseline':m['baseline'],'build_manifest_sha256':sha(OUT/'build-manifest.json'),'runner_sha256':sha(Path(__file__)),'tool':str(TOOL),'tool_sha256':sha(TOOL),'tool_lib':str(LIB),'version':subprocess.check_output([str(TOOL),'--tool=callgrind','--version'],env=env,text=True).strip(),'environment':{'VALGRIND_LIB':str(LIB)},'cpu_affinity':[0],'begin':begin,'end':datetime.now(timezone.utc).isoformat(),'batch_stage_wall_seconds':time.monotonic()-before,'children_user_cpu_seconds':usage.ru_utime,'children_system_cpu_seconds':usage.ru_stime,'children_maxrss_KiB':usage.ru_maxrss,'jobs':records,'scope':'Separate host fixed-work profile; no native latency timing. batch_stage_wall_seconds is orchestration through collection/parsing, not API time. Ir is guest instruction references; cache/branch events use declared fixed models, not measured hardware. Collection marker includes host loop/black_box and descendants; setup/validation/printing outside collection. Timed benchmark artifacts and core source untouched.'}
+(OUT/'profile-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n');print(json.dumps({'status':'PROFILE END','jobs':len(records),'batch_stage_wall_seconds':manifest['batch_stage_wall_seconds'],'maxrss_KiB':usage.ru_maxrss,'output_bytes':sum(p.stat().st_size for p in DEST.iterdir())}),flush=True)

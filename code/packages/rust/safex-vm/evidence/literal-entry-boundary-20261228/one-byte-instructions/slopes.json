@@ -1,0 +1,148 @@
+{
+  "method": "Collected totals slope (events200-events100)/100; includes host loop/black_box. Fixed modeled cache/branch events do not establish hardware latency.",
+  "all_summary_totals_equal": true,
+  "repeats_exact": 4,
+  "all_variant_stdout_pairs_identical": true,
+  "cases": [
+    {
+      "case": "bulk-one-hit-usage",
+      "variants": {
+        "control": {
+          "Ir": 407.0,
+          "Dr": 112.0,
+          "Dw": 116.0,
+          "I1mr": 0.0,
+          "D1mr": 0.0,
+          "D1mw": 0.0,
+          "ILmr": 0.0,
+          "DLmr": 0.0,
+          "DLmw": 0.0,
+          "Bc": 40.0,
+          "Bcm": 0.0,
+          "Bi": 2.0,
+          "Bim": 0.0
+        },
+        "entry-boundary": {
+          "Ir": 403.0,
+          "Dr": 114.0,
+          "Dw": 115.0,
+          "I1mr": 0.0,
+          "D1mr": 0.0,
+          "D1mw": 0.0,
+          "ILmr": 0.0,
+          "DLmr": 0.0,
+          "DLmw": 0.0,
+          "Bc": 41.0,
+          "Bcm": 0.0,
+          "Bi": 2.0,
+          "Bim": 0.0
+        }
+      }
+    },
+    {
+      "case": "bulk-one-hit-reported",
+      "variants": {
+        "control": {
+          "Ir": 411.0,
+          "Dr": 113.0,
+          "Dw": 116.0,
+          "I1mr": 0.0,
+          "D1mr": 0.0,
+          "D1mw": 0.0,
+          "ILmr": 0.0,
+          "DLmr": 0.0,
+          "DLmw": 0.0,
+          "Bc": 39.0,
+          "Bcm": 0.0,
+          "Bi": 2.0,
+          "Bim": 0.0
+        },
+        "entry-boundary": {
+          "Ir": 415.0,
+          "Dr": 115.0,
+          "Dw": 118.0,
+          "I1mr": 0.0,
+          "D1mr": 0.0,
+          "D1mw": 0.0,
+          "ILmr": 0.0,
+          "DLmr": 0.0,
+          "DLmw": 0.0,
+          "Bc": 40.0,
+          "Bcm": 0.0,
+          "Bi": 2.0,
+          "Bim": 0.0
+        }
+      }
+    },
+    {
+      "case": "ref-one-hit-usage",
+      "variants": {
+        "control": {
+          "Ir": 2450.0,
+          "Dr": 751.0,
+          "Dw": 581.0,
+          "I1mr": 0.0,
+          "D1mr": 0.0,
+          "D1mw": 0.0,
+          "ILmr": 0.0,
+          "DLmr": 0.0,
+          "DLmw": 0.0,
+          "Bc": 298.0,
+          "Bcm": 3.0,
+          "Bi": 36.0,
+          "Bim": 6.0
+        },
+        "entry-boundary": {
+          "Ir": 2450.0,
+          "Dr": 751.0,
+          "Dw": 582.0,
+          "I1mr": 0.0,
+          "D1mr": 0.0,
+          "D1mw": 0.0,
+          "ILmr": 0.0,
+          "DLmr": 0.0,
+          "DLmw": 0.0,
+          "Bc": 298.0,
+          "Bcm": 2.0,
+          "Bi": 36.0,
+          "Bim": 6.0
+        }
+      }
+    },
+    {
+      "case": "ref-one-hit-reported",
+      "variants": {
+        "control": {
+          "Ir": 2454.0,
+          "Dr": 752.0,
+          "Dw": 581.0,
+          "I1mr": 0.0,
+          "D1mr": 0.0,
+          "D1mw": 0.0,
+          "ILmr": 0.0,
+          "DLmr": 0.0,
+          "DLmw": 0.0,
+          "Bc": 297.0,
+          "Bcm": 3.0,
+          "Bi": 36.0,
+          "Bim": 6.0
+        },
+        "entry-boundary": {
+          "Ir": 2454.0,
+          "Dr": 752.0,
+          "Dw": 582.0,
+          "I1mr": 0.0,
+          "D1mr": 0.0,
+          "D1mw": 0.0,
+          "ILmr": 0.0,
+          "DLmr": 0.0,
+          "DLmw": 0.0,
+          "Bc": 297.0,
+          "Bcm": 2.0,
+          "Bi": 36.0,
+          "Bim": 6.0
+        }
+      }
+    }
+  ]
+}

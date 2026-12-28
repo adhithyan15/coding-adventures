@@ -1,0 +1,57 @@
+{
+  "status": "SECURITY REVIEW PASSED — no vulnerabilities found.",
+  "reviewer": "/root/review_policy",
+  "commit": "30f2fb933ebdf39b1b0b2dfc53cc26c3ca5c069c",
+  "tree": "818f6390e17de74b57f602dc78b121a004317bcb",
+  "base": "b6c0ece33df37e94ac28bb236f43f77a732148b9",
+  "scope": "Independent read-only static review of full six-path source/spec/docs/test delta and per-commit git log -p --cc. No builds/tests/native execution or repository mutation.",
+  "changed_blob_ids": {
+    "code/packages/rust/safex-vm/CHANGELOG.d/00560-ISOLATE-OPTIONAL-LITERAL-ENTRY-BOUNDARIES-9c75a1d8.md": "7c4b042a695cead9ceb2a792d133bf97ad35e00e",
+    "code/packages/rust/safex-vm/README.md": "cbe0485098054c4572cdd292b6c04904cf348939",
+    "code/packages/rust/safex-vm/src/checked.rs": "cbaa0a7d2e0d82bcf1e881de7b3a335ab9b55037",
+    "code/packages/rust/safex-vm/src/checked/literal_entry_tests.rs": "c8f3334a943cdf1052db5a02b12158ba54ad930c",
+    "code/packages/rust/safex-vm/src/literal.rs": "45fad7d8aab5f346ad5b20e672ca514fcb9d1a26",
+    "code/specs/SAFEX26-execution-plans-and-simd-compilation.md": "969fda51eefa45dda6cbef487e53ef6a98967e9b"
+  },
+  "findings": [],
+  "evidence": {
+    "scan_callers": 8,
+    "omit_routes": [
+      "is_match_with_usage",
+      "is_match_within",
+      "find_admitted"
+    ],
+    "record_routes": [
+      "probe_into",
+      "visited",
+      "is_match_reported",
+      "find_reported",
+      "each_match"
+    ],
+    "literal_body_identity": "After erasing only the two const REPORT guards around ExecutionReport.enter/scalar_test, run_rule body is byte-identical to baseline. All other resource/accounting/matching statements and private fault controls remain.",
+    "reference_body_identity": "Shared Reference branch from unconditional execution.enter(Reference) through scan end is byte-identical to baseline.",
+    "checked_boundaries": [
+      "Input/operation admission unchanged",
+      "Workspace recomputation and comparison precede workspace Usage and first work charge",
+      "Live-thread admission preserved",
+      "Decode-before-work pairs and first typed refusal preserved",
+      "End and Match charges preserved",
+      "ResultBytes admission and conversion preserved",
+      "Narrow internal work limits remain in actual Meters",
+      "Private checked plan/header ownership and eligibility unchanged",
+      "No metadata reads influence matching, dispatch or resource billing",
+      "No public option/dependency/capability/default/inline attribute added"
+    ],
+    "tests_reviewed": [
+      "Owned wrong report choices detect missing required or retained unrequested metadata while result/Usage remain equal",
+      "Required and omitted modes compare on empty/hit/short/long/Unicode mismatch inputs",
+      "Adjacent work/decode/workspace/result and input/live limits plus simultaneous decode/work refusal",
+      "Narrowed find_within/is_match_within controls",
+      "Conservative iteration and trace Reference receipts"
+    ]
+  },
+  "limitations": [
+    "This is source/security review only. No full functional qualification, coverage, emitted-call-graph verification, speedup, release or Ready approval is asserted.",
+    "Parent reported initial focused test result; reviewer did not rerun tests."
+  ]
+}

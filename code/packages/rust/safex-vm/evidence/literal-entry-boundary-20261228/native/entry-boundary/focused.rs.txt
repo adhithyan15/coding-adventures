@@ -1,0 +1,2 @@
+#[path="source/tests/scalar_literal.rs"] mod scalar_literal;
+#[path="source/tests/literal_plan.rs"] mod literal_plan;

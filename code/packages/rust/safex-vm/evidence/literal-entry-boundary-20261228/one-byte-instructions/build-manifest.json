@@ -1,0 +1,72 @@
+{
+  "runtime_source_commit": "30f2fb933ebdf39b1b0b2dfc53cc26c3ca5c069c",
+  "baseline": "40bd392b4f67fb31944404b062a1cf8d62d88a33",
+  "frozen_native_manifest": "/workspace/safex-research/cpu-kernel-probe/literal-entry-boundary-20261228/final-pair/build-manifest.json",
+  "frozen_native_manifest_sha256": "86343225fc917c29018fce9510d5fa114900ffca4ce39389998b8fa774282cce",
+  "harness_sha256": "01fffbf0ed0ca1c9e4cfc7c39ae3c66f55e42410051bad461f8eab124d58f2d8",
+  "compiler": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.0\nLLVM version: 23.1.5\n",
+  "variants": [
+    {
+      "variant": "control",
+      "rlib_sha256": "acd54f501b1d801c3d9094587e1f28601a34850bc2b1b703c145ed2d89e1d56a",
+      "profile_sha256": "730aa727620daefcf3b8b53c2592abdd86ed36eba07d461fffad365bb58a0162",
+      "command": [
+        "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/bin/rustc",
+        "profile.rs",
+        "--crate-name",
+        "receipt_profile",
+        "--edition=2021",
+        "-C",
+        "opt-level=3",
+        "-C",
+        "target-cpu=x86-64",
+        "-C",
+        "overflow-checks=yes",
+        "-C",
+        "debug-assertions=no",
+        "-o",
+        "profile",
+        "--extern",
+        "safex_vm=libsafex_vm.rlib"
+      ],
+      "selected_symbols": [
+        "000000000002a630 0000000000000525 t receipt_profile::profile_calls",
+        "000000000002e8f0 0000000000000c14 t <safex_vm::checked::CheckedPattern>::scan",
+        "000000000006de80 00000000000002dd t safex_vm::vm::workspace_bytes",
+        "000000000006e360 000000000000037c t safex_vm::literal::run"
+      ]
+    },
+    {
+      "variant": "entry-boundary",
+      "rlib_sha256": "b7925c60a86362c2f8abbdacf7a050f201f22e1d382ee149e7737f275e3c8172",
+      "profile_sha256": "4564366ac0c0cd1011a797773eb6246f584cb7c24c95f50dde75667cb4cc25e7",
+      "command": [
+        "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/bin/rustc",
+        "profile.rs",
+        "--crate-name",
+        "receipt_profile",
+        "--edition=2021",
+        "-C",
+        "opt-level=3",
+        "-C",
+        "target-cpu=x86-64",
+        "-C",
+        "overflow-checks=yes",
+        "-C",
+        "debug-assertions=no",
+        "-o",
+        "profile",
+        "--extern",
+        "safex_vm=libsafex_vm.rlib"
+      ],
+      "selected_symbols": [
+        "000000000002a660 0000000000000525 t receipt_profile::profile_calls",
+        "000000000002e860 0000000000000c54 t <safex_vm::checked::CheckedPattern>::scan",
+        "000000000006c9d0 00000000000002dd t safex_vm::vm::workspace_bytes",
+        "000000000006ceb0 000000000000037c t safex_vm::literal::run_recorded",
+        "000000000006d230 0000000000000332 t safex_vm::literal::run_unreported"
+      ]
+    }
+  ],
+  "scope": "Separate clock-free host profiling executables, exact frozen rlibs. Host noinline marker only; no core/default/check changes. Layout/caller code can differ from timed benchmarks. No wall latency inference."
+}

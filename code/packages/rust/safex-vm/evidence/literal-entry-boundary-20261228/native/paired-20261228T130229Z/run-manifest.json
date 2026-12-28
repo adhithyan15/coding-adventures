@@ -1,0 +1,103 @@
+{
+  "source_commit": "30f2fb933ebdf39b1b0b2dfc53cc26c3ca5c069c",
+  "base_commit": "40bd392b4f67fb31944404b062a1cf8d62d88a33",
+  "build_manifest_sha256": "86343225fc917c29018fce9510d5fa114900ffca4ce39389998b8fa774282cce",
+  "runner_sha256": "54e5b1139eff3c1cf4e799550b9512d9b5a20b04fe32857d514510d096ad6d4f",
+  "cpu_affinity": [
+    0
+  ],
+  "coordinator_affinity": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "order": [
+    {
+      "run": "b1",
+      "variant": "entry-boundary",
+      "begin": "2026-12-28T13:02:29.737194+00:00",
+      "end": "2026-12-28T13:02:41.680261+00:00",
+      "child_user_cpu_seconds": 11.818028,
+      "child_system_cpu_seconds": 0.06775999999999999,
+      "child_stage_wall_seconds": 11.918029145999753,
+      "run_stage_wall_seconds": 11.943075160001172,
+      "rows": 2408,
+      "host_load_before": [
+        0.4091796875,
+        3.228515625,
+        3.41357421875
+      ],
+      "host_load_after": [
+        0.54052734375,
+        3.11865234375,
+        3.3740234375
+      ]
+    },
+    {
+      "run": "a1",
+      "variant": "control",
+      "begin": "2026-12-28T13:02:41.691487+00:00",
+      "end": "2026-12-28T13:02:54.446509+00:00",
+      "child_user_cpu_seconds": 12.656970000000001,
+      "child_system_cpu_seconds": 0.053231,
+      "child_stage_wall_seconds": 12.71384622700134,
+      "run_stage_wall_seconds": 12.755033444002038,
+      "rows": 2408,
+      "host_load_before": [
+        0.54052734375,
+        3.11865234375,
+        3.3740234375
+      ],
+      "host_load_after": [
+        0.61181640625,
+        3.04833984375,
+        3.34814453125
+      ]
+    },
+    {
+      "run": "a2",
+      "variant": "control",
+      "begin": "2026-12-28T13:02:54.468473+00:00",
+      "end": "2026-12-28T13:03:07.596236+00:00",
+      "child_user_cpu_seconds": 12.618986,
+      "child_system_cpu_seconds": 0.1731,
+      "child_stage_wall_seconds": 13.060349939005391,
+      "run_stage_wall_seconds": 13.127806533004332,
+      "rows": 2408,
+      "host_load_before": [
+        0.61181640625,
+        3.04833984375,
+        3.34814453125
+      ],
+      "host_load_after": [
+        0.6982421875,
+        2.947265625,
+        3.31005859375
+      ]
+    },
+    {
+      "run": "b2",
+      "variant": "entry-boundary",
+      "begin": "2026-12-28T13:03:07.686619+00:00",
+      "end": "2026-12-28T13:03:20.095488+00:00",
+      "child_user_cpu_seconds": 12.175027999999998,
+      "child_system_cpu_seconds": 0.10112700000000002,
+      "child_stage_wall_seconds": 12.38873155899637,
+      "run_stage_wall_seconds": 12.408871943996928,
+      "rows": 2408,
+      "host_load_before": [
+        0.6982421875,
+        2.947265625,
+        3.31005859375
+      ],
+      "host_load_after": [
+        0.7451171875,
+        2.88232421875,
+        3.28466796875
+      ]
+    }
+  ],
+  "scope": "Local paired native diagnostic. Child user/system CPU deltas are taken immediately around the single subprocess, including child setup/validation/calibration/query loops/output, not API-only CPU time or per-cell correction. child_stage_wall_seconds spans output-file setup, subprocess launch/execution/wait and stream close; run_stage_wall_seconds additionally includes JSON read/grouping, excluding later record serialization and summary output. Per-call elapsed_ns is measured inside the child timed loop. Separate untimed reported queries do not trace timed ordinary queries. Raw medians/ranges and per-run controls retained. No controlled frequency, hardware counters, significance, universal rank, broad speedup or release approval."
+}

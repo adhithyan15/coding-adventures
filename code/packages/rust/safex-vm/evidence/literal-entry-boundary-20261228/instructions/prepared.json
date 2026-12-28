@@ -1,0 +1,13 @@
+{
+  "status": "Prepared only; no compile/profile executed yet.",
+  "source_commit": "30f2fb933ebdf39b1b0b2dfc53cc26c3ca5c069c",
+  "baseline": "40bd392b4f67fb31944404b062a1cf8d62d88a33",
+  "purpose": "Compare fixed guest counts for exact16-case historical host harness under frozen control/entry rlibs; verify extra-argument prefix removed without interpreting counts as latency.",
+  "host_harness_sha256": "9f0914ec788b52f103c1f53045c43ffc62d0dcb85f623f641483847440d478b4",
+  "historical_host_harness_byte_identical": true,
+  "variants": [
+    "control",
+    "entry-boundary"
+  ],
+  "plan": "After wall pair, fresh host-only executables and all16 preflight outputs. Inspect hot symbol boundaries against timed artifacts, then one bounded two-case smoke. If feasible,68 profiles:16cases\u00d7100/200\u00d72 plus4 repeats. Cache/branch model is not hardware measurement."
+}

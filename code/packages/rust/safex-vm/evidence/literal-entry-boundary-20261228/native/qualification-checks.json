@@ -1,0 +1,96 @@
+{
+  "source_commit": "30f2fb933ebdf39b1b0b2dfc53cc26c3ca5c069c",
+  "tree": "818f6390e17de74b57f602dc78b121a004317bcb",
+  "commands_exit_zero": [
+    "bash -e BUILD",
+    "cargo fmt -p safex-vm --check",
+    "cargo clippy --locked -p safex-vm --all-targets --features trace -- -D warnings",
+    "cargo check --locked -p safex-regex -p safex-lang",
+    "cargo dependency policy",
+    "CI-S17 ratchet",
+    "monkey patch policy",
+    "lessons validate"
+  ],
+  "build_test_results": [
+    "175 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 245.98s",
+    "4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+    "10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+    "10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.95s",
+    "21 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 27.54s",
+    "4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+    "11 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 54.92s",
+    "2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s",
+    "53 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.63s",
+    "5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+    "6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.98s",
+    "4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.86s",
+    "4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+    "10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 48.90s",
+    "10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s",
+    "7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.46s",
+    "0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+    "3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.22s",
+    "1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.65s",
+    "15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.28s",
+    "5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+    "14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.76s",
+    "1 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+    "14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.83s",
+    "173 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 447.74s",
+    "11 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 27.96s"
+  ],
+  "logs": {
+    "build": {
+      "path": "/workspace/safex-work/literal-entry-boundary-build.log",
+      "sha256": "035af4ba1459348a24d7b8b5b81bc1c0b350660deaa810878d76991de292dc12",
+      "bytes": 116315
+    },
+    "fmt": {
+      "path": "/workspace/safex-work/literal-entry-boundary-fmt.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "clippy": {
+      "path": "/workspace/safex-work/literal-entry-boundary-clippy.log",
+      "sha256": "efe53f48af435bfcfe2d64a3a4fc5f7ebc9913d2c40d1dffe26b7c2112d074aa",
+      "bytes": 357
+    },
+    "frontends": {
+      "path": "/workspace/safex-work/literal-entry-boundary-frontends.log",
+      "sha256": "b76f49e771596f8e6c5b9e82e40bba4c2db5079fcfd453d62b451544a371a500",
+      "bytes": 469
+    },
+    "cargo-policy": {
+      "path": "/workspace/safex-work/literal-entry-boundary-cargo-policy.log",
+      "sha256": "0254ce810d92551452cd57abc5a27b67b34383f5756adb836fe38dbb6f2116cd",
+      "bytes": 125
+    },
+    "ci-s17": {
+      "path": "/workspace/safex-work/literal-entry-boundary-ci-s17.log",
+      "sha256": "ffcfb84f6ee7d4277cbe4dbe792c3f25254b6f5dccfec890903395ff68c977c7",
+      "bytes": 57
+    },
+    "monkey": {
+      "path": "/workspace/safex-work/literal-entry-boundary-monkey.log",
+      "sha256": "c16bc2afaa0881cb4a666909fbbe797b48ac41c19655c080672718b4d3edcc83",
+      "bytes": 79
+    },
+    "lessons": {
+      "path": "/workspace/safex-work/literal-entry-boundary-lessons.log",
+      "sha256": "faae6d6c5e28d557b5fefbdb0fc5be38f535e3b95166385823cb779dfac7d3b2",
+      "bytes": 35
+    }
+  },
+  "coverage": {
+    "manifest": "coverage/manifest.json",
+    "sha256": "ec91de9c226dd4a9f8eb9f38460531e05c8e809f48f62ed3d8cece8099f6e36a",
+    "scope": "Selected trace unit binary with two unchanged expensive checker-vs-bruteforce campaigns filtered; complete BUILD runs those independently. Count-bearing production row evidence is not branch/proof evidence. checked.rs940\u2013943 inherited each_match downstream refusal remains uncovered in reflowed hunk."
+  },
+  "additional_capability_analyzer": "Baseline/current exit1 FAIL32 full outputs byte-identical; unresolved, no certificate or waiver. See capability-manifest.json.",
+  "independent_source_review": {
+    "path": "independent-audits/source-review-30f2.json",
+    "sha256": "7bce03a648057011050b25355100a1e8ea2bc6e2ebd0312f69f5c28dc789bcf5"
+  },
+  "native_scope": "Fresh frozen direct-rustc control/entry binaries, eight focused public tests each;1604observations+20compile refusals identical. Timings pending.",
+  "status": "Functionality qualified; no performance or release acceptance."
+}

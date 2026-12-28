@@ -1,0 +1,166 @@
+{
+  "base_commit": "40bd392b4f67fb31944404b062a1cf8d62d88a33",
+  "source_commit": "30f2fb933ebdf39b1b0b2dfc53cc26c3ca5c069c",
+  "warehouse_parent": "b6c0ece33df37e94ac28bb236f43f77a732148b9",
+  "warehouse_branch": "warehouse/safex-literal-entry-boundary-0d96f00c-aa81-4478-9c17-05c6349c35ea",
+  "variants": [
+    {
+      "name": "control",
+      "commit": "40bd392b4f67fb31944404b062a1cf8d62d88a33",
+      "tree": "a401e68e76fff05bbf2aad9c1255fd5ca5a47af0",
+      "source_tree": "f8c2fc9092a7809ec410cf26d031902f39834a11"
+    },
+    {
+      "name": "entry-boundary",
+      "commit": "30f2fb933ebdf39b1b0b2dfc53cc26c3ca5c069c",
+      "tree": "818f6390e17de74b57f602dc78b121a004317bcb",
+      "source_tree": "07a57cb5386b92f7932111a095691976c2ca5539"
+    }
+  ],
+  "dependencies": [
+    {
+      "path": "deps/libaho_corasick-28f66866f79cb7da.rlib",
+      "sha256": "4a66b91803fe125f78fc8cdd8bbf33a90bf00f19fb5753d8e7c7ff6d2cc9ebc8"
+    },
+    {
+      "path": "deps/libaho_corasick-28f66866f79cb7da.rmeta",
+      "sha256": "d4253f69d857681bdded3f743d25a46b996e9880d242675790d6f464b075e1bd"
+    },
+    {
+      "path": "deps/libcoding_adventures_test_bootstrap-eeb5dd77a80f7f5c.rlib",
+      "sha256": "8c0ac610a3abf55f21907a04d295dceeec661c53fdb6ccb3025c2311b499ed58"
+    },
+    {
+      "path": "deps/libcoding_adventures_test_bootstrap-eeb5dd77a80f7f5c.rmeta",
+      "sha256": "5d1b67797ae790397067b573912bb0d5e99840b583900698003f0df4735f2c5f"
+    },
+    {
+      "path": "deps/libmemchr-a4a7fcf649f99fb9.rlib",
+      "sha256": "b41113857267630e74925b68c4ee85e9e8b17ed098187d0f438759ec5ad805c8"
+    },
+    {
+      "path": "deps/libmemchr-a4a7fcf649f99fb9.rmeta",
+      "sha256": "4cf2a4f2cb12ae4d843fd11d6c842ce63d3d70cecfd455a4c9539bd8541767b4"
+    },
+    {
+      "path": "deps/libregex-1f74bd7959a565f7.rlib",
+      "sha256": "3505a40e02f243488aaad2571b68683df60548b130d9b2889bde0dc7667a7154"
+    },
+    {
+      "path": "deps/libregex-1f74bd7959a565f7.rmeta",
+      "sha256": "a32f5c89e801ed859c8a50a316f43ee1229af7ea77385390e470ca3f2cd2523a"
+    },
+    {
+      "path": "deps/libregex_automata-dfab2ac464cca8ad.rlib",
+      "sha256": "4e8136258b639e6c5aaab9cf255f690f35c3f6a1242533fa50a58d22adbf9bae"
+    },
+    {
+      "path": "deps/libregex_automata-dfab2ac464cca8ad.rmeta",
+      "sha256": "49efb93e66ba1ebf77a301711e68da60bdbcab7d69c003b51dc17f0a7de8d899"
+    },
+    {
+      "path": "deps/libregex_syntax-de51a334c1360aaf.rlib",
+      "sha256": "0558f02ff7c71f5c7628cc89f8f524bd78376b1898f4d9ee79e24049b0b37af9"
+    },
+    {
+      "path": "deps/libregex_syntax-de51a334c1360aaf.rmeta",
+      "sha256": "146f0920be213a06c07bea4bd98ca669c81a4c3985ee121bf0e436ba688321bc"
+    }
+  ],
+  "dependency_manifest": "/workspace/safex-research/cpu-kernel-probe/report-helper-only-20261228/build-manifest.json",
+  "dependency_manifest_sha256": "4709b08cd1ef5cd5e924a7b90ae5e82abed0b018d05a73ae42fb18d5709eba80",
+  "harnesses": {
+    "benchmark.rs": "781464790b91f70e6434833c93177e29202ddf2a1c746138c336aea8a7bbdebe",
+    "differential.rs": "db05a5c44815ec0172ec1177f5571293cc81b812f36947e4e589061a82519146"
+  },
+  "main_closure_proof": {
+    "worktree": "/workspace/coding-adventures/.codex/worktrees/safex-report-specialization",
+    "branch": "warehouse/safex-literal-entry-boundary-0d96f00c-aa81-4478-9c17-05c6349c35ea",
+    "base": "b6c0ece33df37e94ac28bb236f43f77a732148b9",
+    "baseline": "40bd392b4f67fb31944404b062a1cf8d62d88a33",
+    "target": "/workspace/safex-work/target-report-specialization",
+    "held_profile_head": "a3087544c83b720e9a25d10b18121ea1c3e4e163",
+    "closure": {
+      "code/packages/rust/safex-vm": {
+        "baseline": "f8c2fc9092a7809ec410cf26d031902f39834a11",
+        "new_main": "f8c2fc9092a7809ec410cf26d031902f39834a11",
+        "equal": true
+      },
+      "code/packages/rust/test-bootstrap": {
+        "baseline": "635f6179c6ae8f5a7dd1b9acd88336637b3f971b",
+        "new_main": "635f6179c6ae8f5a7dd1b9acd88336637b3f971b",
+        "equal": true
+      },
+      "code/packages/rust/Cargo.toml": {
+        "baseline": "f88a9fa3c6f83522056c9c5504b48d3961d0059c",
+        "new_main": "54dcb892b9cabcefec9fba5464b363fb04d39dca",
+        "equal": false
+      },
+      "code/packages/rust/Cargo.lock": {
+        "baseline": "b4d33ab883f2a292d0cefaa597281538a6c9f655",
+        "new_main": "58010dd1a4b1b0c12e20fa37ea25aebc623776a6",
+        "equal": false
+      }
+    },
+    "VM_locked_dependency_closure_equal": true,
+    "VM_locked_dependency_closure": [
+      {
+        "name": "aho-corasick",
+        "version": "1.1.5",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "checksum": "c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba",
+        "dependencies": [
+          "memchr"
+        ]
+      },
+      {
+        "name": "coding_adventures_test_bootstrap",
+        "version": "0.5.2"
+      },
+      {
+        "name": "memchr",
+        "version": "2.8.3",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "checksum": "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+      },
+      {
+        "name": "regex",
+        "version": "1.13.1",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "checksum": "f020237b6c8eed93db2e2cb53c00c60a8e1bc73da7d073199a1180401450218d",
+        "dependencies": [
+          "aho-corasick",
+          "memchr",
+          "regex-automata",
+          "regex-syntax"
+        ]
+      },
+      {
+        "name": "regex-automata",
+        "version": "0.4.18",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "checksum": "ad8553b9b26413251cbf30e620595c7a41b3887f03da04579c0e6b0d6a06b4b2",
+        "dependencies": [
+          "aho-corasick",
+          "memchr",
+          "regex-syntax"
+        ]
+      },
+      {
+        "name": "regex-syntax",
+        "version": "0.8.11",
+        "source": "registry+https://github.com/rust-lang/crates.io-index",
+        "checksum": "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
+      },
+      {
+        "name": "safex-vm",
+        "version": "0.1.0",
+        "dependencies": [
+          "coding_adventures_test_bootstrap",
+          "regex"
+        ]
+      }
+    ]
+  },
+  "scope": "Independent five-argument entry-boundary candidate. Fresh control/candidate builds use identical flags and unchanged six-API/tiny/non-K1 matrix. Core/bootstrap and locked VM dependency closure equal40bd; unrelated workspace addition is safex-pomsky. No inlining attributes, cache, decoder/length shortcut or default changes. Timings not run."
+}

@@ -1,0 +1,38 @@
+"""Copy inert evidence only; native and binary coverage artifacts stay outside Git."""
+from pathlib import Path
+import gzip,hashlib,json,shutil
+WORK=Path('/workspace/coding-adventures/.codex/worktrees/safex-report-specialization')
+OUT=WORK/'code/packages/rust/safex-vm/evidence/literal-entry-boundary-20261228'
+NATIVE=Path('/workspace/safex-research/cpu-kernel-probe/literal-entry-boundary-20261228/final-pair')
+OUT.mkdir(parents=True,exist_ok=True)
+records={}
+def copy(source, relative):
+    data=source.read_bytes();target=OUT/relative
+    if source.suffix in {'.py','.rs'}:target=target.with_name(target.name+'.txt')
+    if (len(data)>12000 or source.suffix in {'.txt','.log','.out'}) and target.suffix not in {'.gz'} and source.suffix not in {'.py','.rs'}:
+        target=target.with_name(target.name+'.gz');data=gzip.compress(data,mtime=0)
+    target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(data)
+    records[str(target.relative_to(OUT))]={'sha256':hashlib.sha256(data).hexdigest(),'bytes':len(data),'source':str(source),'source_sha256':hashlib.sha256(source.read_bytes()).hexdigest()}
+for name in ['prepared.json','build.py','CALLGRAPH.md','source-delta-check.json','REPORT.md','benchmark.rs','coverage.py','control-identity.json','source-identities.json','run.py','build-manifest.json','capability-manifest.json','differential.rs','qualification-checks.json','analyze-timing.py','historical-prose-check.json']:
+    copy(NATIVE/name,Path('native')/name)
+for variant in ['control','entry-boundary']:
+    for source in (NATIVE/variant).iterdir():
+        if source.is_file() and source.suffix in {'.log','.txt','.rs'}:copy(source,Path('native')/variant/source.name)
+for source in (NATIVE/'paired-20261228T130229Z').iterdir():
+    if source.is_file():copy(source,Path('native')/'paired-20261228T130229Z'/source.name)
+for source in (NATIVE/'coverage').iterdir():
+    if source.is_file() and source.suffix not in {'.profdata'} and source.name!='unit-tests':copy(source,Path('source-lines')/source.name)
+for source in (NATIVE/'independent-audits').iterdir():
+    if source.is_file():copy(source,Path('independent-audits')/source.name)
+for source in Path('/workspace/safex-work').glob('literal-entry-boundary-*.log'):copy(source,Path('checks')/source.name)
+for folder,section in [('literal-entry-instructions-20261228','instructions'),('literal-entry-one-byte-instructions-20261228','one-byte-instructions')]:
+    origin=NATIVE.parent.parent/folder
+    for source in origin.rglob('*'):
+        if not source.is_file()or'__pycache__'in source.parts:continue
+        if source.name in {'profile','libsafex_vm.rlib'}:continue
+        if source.suffix not in {'.md','.json','.py','.rs','.txt','.out','.log'}:continue
+        copy(source,Path(section)/source.relative_to(origin))
+copy(Path(__file__),Path('producer')/Path(__file__).name)
+manifest={'source_commit':'30f2fb933ebdf39b1b0b2dfc53cc26c3ca5c069c','source_tree':'818f6390e17de74b57f602dc78b121a004317bcb','status':'HELD; mixed performance, no Ready/PR/release.','members':records,'scope':'Inert historical scripts/harness as text, raw native rows and text Callgrind profiles compressed where useful. Native executables/rlibs/tool binaries, source archives and binary LLVM profiles stay outside Git at hash-bound paths. Original inner manifests/commands retain original absolute paths and hashes; this outer manifest describes retained bytes and source copies. Source-line folder renamed from coverage to avoid generic Git ignore. No transitive capability/proof/performance acceptance.'}
+(OUT/'MANIFEST.json').write_text(json.dumps(manifest,indent=2)+'\n')
+print(OUT,len(records),sum(r['bytes']for r in records.values()))

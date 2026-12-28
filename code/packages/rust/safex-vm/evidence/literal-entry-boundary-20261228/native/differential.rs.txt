@@ -1,0 +1,93 @@
+// Local functional comparison only; no clock, timing loop, oracle or fallback.
+use safex_vm::{CheckedPattern, ExecutionMode, Extent, Ir, Limits, Match, PlanLimits};
+
+fn prepare(literal: &str, limits: Limits, mode: ExecutionMode) -> Result<CheckedPattern, safex_vm::CompileError> {
+    let mut ir = Ir::new();
+    let root = ir.literal(literal);
+    let mut pattern = CheckedPattern::compile(&ir.finish(root, Extent::WholeText), limits)?;
+    pattern.prepare_bulk_plan(PlanLimits::default()).unwrap();
+    pattern.set_execution_mode(mode).unwrap();
+    Ok(pattern)
+}
+fn main() {
+    let mut index = 0;
+    for n in [1, 8, 17, 1024] {
+        let literal = "a".repeat(n);
+        let baseline = prepare(&literal, Limits::default(), ExecutionMode::Reference).unwrap();
+        let workspace = baseline.find_reported("").usage.workspace_bytes;
+        let mut limits = vec![Limits::default()];
+        for steps in [0, 1, n as u64, n as u64 + 1, n as u64 + 2, n as u64 + 3, n as u64 + 4, u64::MAX] {
+            limits.push(Limits { max_match_steps: steps, ..Limits::default() });
+        }
+        for decodes in [0, n as u64 - 1, n as u64, n as u64 + 1, u64::MAX] {
+            limits.push(Limits { max_decode_steps: decodes, ..Limits::default() });
+        }
+        limits.push(Limits { max_live_threads: 0, ..Limits::default() });
+        for bytes in [0, workspace - 1, workspace, workspace + 1] {
+            limits.push(Limits { max_vm_workspace_bytes: bytes, ..Limits::default() });
+        }
+        for bytes in [0, n - 1, n, n + 1] {
+            limits.push(Limits { max_input_bytes: bytes, ..Limits::default() });
+        }
+        for bytes in [0, std::mem::size_of::<Match>() - 1, std::mem::size_of::<Match>(), std::mem::size_of::<Match>() + 1] {
+            limits.push(Limits { max_result_bytes: bytes, ..Limits::default() });
+        }
+        let texts = [String::new(), literal.clone(), literal[..n - 1].to_owned(),
+            format!("{literal}a"), format!("Z{}", &literal[1..]),
+            format!("{}Z", &literal[..n - 1]), format!("é{}", &literal[1..])];
+        for (policy, cap) in limits.into_iter().enumerate() {
+            for mode in [ExecutionMode::Reference, ExecutionMode::BulkRequired] {
+                let p = match prepare(&literal, cap, mode) {
+                    Ok(p) => p,
+                    Err(e) => { println!("compile:{n}:{policy}:{mode:?}:{:?}:{:?}", e.id, e.span); continue; }
+                };
+                for (input, text) in texts.iter().enumerate() {
+                    let find = p.find(text);
+                    let yes = p.is_match(text);
+                    let fu = p.find_with_usage(text);
+                    let yu = p.is_match_with_usage(text);
+                    let fr = p.find_reported(text);
+                    let yr = p.is_match_reported(text);
+                    assert_eq!(find, fr.result);
+                    assert_eq!(yes, yr.result);
+                    assert_eq!(fu, fr.result.clone().map(|m| (m, fr.usage)));
+                    assert_eq!(yu, yr.result.clone().map(|m| (m, yr.usage)));
+                    println!("{index}:{n}:{policy}:{mode:?}:{input}:{find:?}:{yes:?}:{fu:?}:{yu:?}:{fr:?}:{yr:?}");
+                    index += 1;
+                }
+            }
+        }
+    }
+    outside_k1(&mut index);
+    eprintln!("functional observations={index}; no timing run");
+}
+
+// Reference-only shapes exercise the same no-report call sites outside K1.
+fn outside_k1(index: &mut usize) {
+    for kind in ["class", "alternation"] {
+        let make_ir = || {
+            let mut ir = Ir::new();
+            let root = if kind == "class" { ir.set(&[('a','z')]) } else {
+                let a=ir.literal("ab"); let b=ir.literal("cd"); ir.choice(&[a,b])
+            };
+            ir.finish(root, Extent::WholeText)
+        };
+        let pattern = make_ir();
+        let base = CheckedPattern::compile(&pattern, Limits::default()).unwrap();
+        let full=base.find_reported(if kind=="class" {"a"} else {"cd"});
+        let mut limits=vec![Limits::default()];
+        for n in [0,1,full.usage.steps-1,full.usage.steps,full.usage.steps+1] { limits.push(Limits{max_match_steps:n,..Limits::default()}); }
+        for n in [0,full.usage.decode_steps-1,full.usage.decode_steps,full.usage.decode_steps+1] { limits.push(Limits{max_decode_steps:n,..Limits::default()}); }
+        for n in [0,full.usage.workspace_bytes-1,full.usage.workspace_bytes,full.usage.workspace_bytes+1] { limits.push(Limits{max_vm_workspace_bytes:n,..Limits::default()}); }
+        for n in [0,std::mem::size_of::<Match>()-1,std::mem::size_of::<Match>(),std::mem::size_of::<Match>()+1] { limits.push(Limits{max_result_bytes:n,..Limits::default()}); }
+        limits.push(Limits{max_live_threads:0,..Limits::default()});
+        for (policy,cap) in limits.into_iter().enumerate() {
+            let p=match CheckedPattern::compile(&pattern,cap) { Ok(p)=>p, Err(e)=>{println!("compile:{kind}:{policy}:{:?}:{:?}",e.id,e.span);continue;} };
+            for text in ["", "a", "cd", "Z", "cda", "é"] {
+                let find=p.find(text);let yes=p.is_match(text);let fu=p.find_with_usage(text);let yu=p.is_match_with_usage(text);let fr=p.find_reported(text);let yr=p.is_match_reported(text);
+                assert_eq!(find,fr.result);assert_eq!(yes,yr.result);assert_eq!(fu,fr.result.clone().map(|m|(m,fr.usage)));assert_eq!(yu,yr.result.clone().map(|m|(m,yr.usage)));
+                println!("{}:{kind}:{policy}:{text:?}:{find:?}:{yes:?}:{fu:?}:{yu:?}:{fr:?}:{yr:?}",*index);*index+=1;
+            }
+        }
+    }
+}

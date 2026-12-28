@@ -1,0 +1,59 @@
+// Local host harness: all setup, assertions and printing are outside timed loops.
+use safex_vm::{CheckedPattern, ExecutionMode, Extent, Ir, Limits, PlanLimits};
+use std::{hint::black_box, time::{Duration, Instant}};
+fn prepare(literal: &str, mode: ExecutionMode) -> CheckedPattern {
+    let mut ir=Ir::new(); let root=ir.literal(literal);
+    let mut p=CheckedPattern::compile(&ir.finish(root,Extent::WholeText),Limits::default()).unwrap();
+    p.prepare_bulk_plan(PlanLimits::default()).unwrap(); p.set_execution_mode(mode).unwrap(); p
+}
+fn timed(n:u64,mut f:impl FnMut())->Duration {let start=Instant::now();for _ in 0..n{f();}start.elapsed()}
+fn run(p:&CheckedPattern,text:&str,n:u64,api:usize)->Duration {
+    match api {
+        0=>timed(n,||{black_box(black_box(p).find(black_box(text)).unwrap());}),
+        1=>timed(n,||{black_box(black_box(p).is_match(black_box(text)).unwrap());}),
+        2=>timed(n,||{black_box(black_box(p).find_with_usage(black_box(text)).unwrap());}),
+        3=>timed(n,||{black_box(black_box(p).find_reported(black_box(text)));}),
+        4=>timed(n,||{black_box(black_box(p).is_match_with_usage(black_box(text)).unwrap());}),
+        5=>timed(n,||{black_box(black_box(p).is_match_reported(black_box(text)));}),
+        _=>unreachable!(),
+    }
+}
+fn run_regex(p:&regex::Regex,text:&str,n:u64,api:usize)->Duration {
+    match api {0=>timed(n,||{black_box(black_box(p).find(black_box(text)));}),1=>timed(n,||{black_box(black_box(p).is_match(black_box(text)));}),_=>unreachable!()}
+}
+fn bench(kind:&str,length:usize,patterns:Vec<(&str,CheckedPattern)>,regex:regex::Regex,inputs:Vec<(&str,String)>) {
+    for(case,text)in inputs {
+        let expected=patterns[0].1.find_reported(&text);
+        for(_,p)in &patterns {
+            let detailed=p.find_reported(&text);assert_eq!((&expected.result,expected.usage),(&detailed.result,detailed.usage));
+            assert_eq!(p.find(&text),detailed.result);assert_eq!(p.find_with_usage(&text),detailed.result.map(|v|(v,detailed.usage)));
+            let boolean=p.is_match_reported(&text);assert_eq!(p.is_match(&text),boolean.result);assert_eq!(p.is_match_with_usage(&text),boolean.result.map(|v|(v,boolean.usage)));
+        }
+        assert_eq!(regex.find(&text).map(|m|m.range()),expected.result.as_ref().unwrap().as_ref().map(|m|m.span.clone()));
+        for api in 0..6 {
+            let count=patterns.len()+usize::from(api<2);let mut iterations=vec![0;count];
+            for backend in 0..count {
+                let measure=|n|if backend<patterns.len(){run(&patterns[backend].1,&text,n,api)}else{run_regex(&regex,&text,n,api)};
+                measure(100);iterations[backend]=((4_000_000u128*256/measure(256).as_nanos().max(1))as u64).clamp(64,500_000);
+            }
+            for sample in 0..7 {for i in 0..count {
+                let backend=if sample%2==0{i}else{count-i-1};let elapsed=if backend<patterns.len(){run(&patterns[backend].1,&text,iterations[backend],api)}else{run_regex(&regex,&text,iterations[backend],api)};
+                let scalar=if backend<patterns.len(){patterns[backend].1.find_reported(&text).execution.bulk_scalar_tests()}else{0};
+                let name=if backend<patterns.len(){patterns[backend].0}else{"regex"};
+                println!("{{\"kind\":\"{kind}\",\"length\":{length},\"case\":\"{case}\",\"api\":\"{}\",\"backend\":\"{name}\",\"sample\":{sample},\"iterations\":{},\"elapsed_ns\":{},\"separate_detailed_scalar_tests\":{scalar}}}",["find","is_match","find_usage","find_reported","is_match_usage","is_match_reported"][api],iterations[backend],elapsed.as_nanos());
+            }}
+        }
+    }
+}
+fn main(){
+    for length in [1,2,4,8,1024] {
+        let literal="a".repeat(length);
+        bench("k1",length,vec![("reference",prepare(&literal,ExecutionMode::Reference)),("scalar",prepare(&literal,ExecutionMode::BulkRequired))],regex::Regex::new(&format!(r"\A{literal}\z")).unwrap(),vec![("hit",literal.clone()),("empty",String::new()),("early",format!("Z{}",&literal[1..])),("long",format!("{literal}a"))]);
+    }
+    let mut ir=Ir::new();let root=ir.set(&[('a','z')]);
+    let p=CheckedPattern::compile(&ir.finish(root,Extent::WholeText),Limits::default()).unwrap();
+    bench("class",1,vec![("reference",p)],regex::Regex::new(r"\A[a-z]\z").unwrap(),vec![("hit","a".into()),("empty","".into()),("early","Z".into()),("long","aa".into())]);
+    let mut ir=Ir::new();let a=ir.literal("ab");let b=ir.literal("cd");let root=ir.choice(&[a,b]);
+    let p=CheckedPattern::compile(&ir.finish(root,Extent::WholeText),Limits::default()).unwrap();
+    bench("alternation",2,vec![("reference",p)],regex::Regex::new(r"\A(?:ab|cd)\z").unwrap(),vec![("hit","cd".into()),("empty","".into()),("early","Zb".into()),("long","cda".into())]);
+}

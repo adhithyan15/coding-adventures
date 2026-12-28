@@ -1,0 +1,24 @@
+"""Offline flat self-cost slopes, no execution or hardware inference."""
+from pathlib import Path
+import hashlib,json,re,subprocess
+OUT=Path(__file__).resolve().parent;TOOL=Path('/workspace/task-tools/valgrind-prefix/usr/bin/callgrind_annotate');m=json.loads((OUT/'profile-manifest.json').read_text());dest=OUT/'annotations';dest.mkdir(exist_ok=True);events=['Ir','Dr','Dw','Bc','Bcm'];tables={}
+for job in m['jobs']:
+ if job['label']!='main':continue
+ p=OUT/job['path'];command=[str(TOOL),'--threshold=100','--show-percs=no','--inclusive=no','--tree=none','--show='+','.join(events),'--auto=no',str(p)];text=subprocess.check_output(command,text=True);(dest/(p.stem+'.txt')).write_text(text);table={}
+ for line in text.splitlines():
+  match=re.match(r'^\s*([0-9,.]+)\s+([0-9,.]+)\s+([0-9,.]+)\s+([0-9,.]+)\s+([0-9,.]+)\s+(.+)$',line)
+  if not match or ':'not in match[6]:continue
+  name=re.sub(r' \[[^]]+\]$','',match[6]);table[name]=dict(zip(events,[0 if value=='.'else int(value.replace(',',''))for value in match.groups()[:5]]))
+ tables[(job['case'],job['variant'],job['rounds'])]=table
+results=[]
+for case in dict.fromkeys(j['case']for j in m['jobs']):
+ row={'case':case,'functions':{}}
+ for variant in ['control','entry-boundary']:
+  a=tables[(case,variant,100)];b=tables[(case,variant,200)];row['functions'][variant]={name:{event:(b.get(name,{}).get(event,0)-a.get(name,{}).get(event,0))/100 for event in events}for name in sorted(set(a)|set(b))}
+ results.append(row)
+(OUT/'function-slopes.json').write_text(json.dumps({'annotator':str(TOOL),'annotator_sha256':hashlib.sha256(TOOL.read_bytes()).hexdigest(),'method':'Flat self costs: (events200-events100)/100, collection marker inclusive total separately in slopes.json. No hardware or latency claim.','cases':results},indent=2)+'\n')
+for row in results:
+ if row['case']in ['bulk-four-early-reported','bulk-four-long-find','bulk-four-early-usage','bulk-long-hit-usage','bulk-long-hit-reported','ref-four-early-reported']:
+  print(row['case'])
+  for variant in ['control','entry-boundary']:
+   print(variant,[(name,counts)for name,counts in row['functions'][variant].items()if any(t in name for t in ['literal::run','>::scan','workspace_bytes','profile_calls'])])

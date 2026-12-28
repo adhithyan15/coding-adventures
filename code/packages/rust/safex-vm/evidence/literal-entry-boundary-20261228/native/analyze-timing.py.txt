@@ -1,0 +1,20 @@
+"""Offline descriptive timing analysis. Raw samples remain authoritative."""
+import json
+import statistics
+from pathlib import Path
+
+OUT = Path(__file__).resolve().parent / 'paired-20261228T130229Z'
+rows = json.loads((OUT / 'summary.json').read_text())
+result = {}
+for backend in ['scalar', 'reference', 'regex']:
+    result[backend] = {}
+    for api in sorted({r['api'] for r in rows if r['backend'] == backend}):
+        selected = [r for r in rows if r['api'] == api and r['backend'] == backend]
+        ratios = [r['candidate_over_control'] for r in selected]
+        drift = [r['control']['run_medians_ns']['a2'] / r['control']['run_medians_ns']['a1'] for r in selected]
+        result[backend][api] = {'cells': len(selected), 'ratio_median': statistics.median(ratios), 'ratio_range': [min(ratios), max(ratios)], 'A2_A1_drift_median': statistics.median(drift), 'A2_A1_drift_range': [min(drift), max(drift)]}
+keys = [(4, 'early', 'is_match_reported'), (4, 'long', 'find'), (4, 'early', 'find_usage'), (1024, 'hit', 'find_usage'), (1024, 'hit', 'find'), (1024, 'hit', 'is_match_usage'), (1024, 'hit', 'find_reported'), (1, 'empty', 'is_match'), (1, 'hit', 'find_usage')]
+result['selected'] = [next(r for r in rows if r['kind'] == 'k1' and r['backend'] == 'scalar' and tuple(r[q] for q in ['length', 'case', 'api']) == key) for key in keys]
+result['unfavorable'] = {'median_regressions': sum(r['candidate_over_control'] > 1 for r in rows), 'both_candidate_run_medians_above_both_controls': [r for r in rows if min(r['entry-boundary']['run_medians_ns'].values()) > max(r['control']['run_medians_ns'].values())]}
+result['CPU_wall'] = [{**r, 'CPU_over_child_wall': (r['child_user_cpu_seconds'] + r['child_system_cpu_seconds']) / r['child_stage_wall_seconds']} for r in json.loads((OUT / 'run-manifest.json').read_text())['order']]
+(OUT / 'analysis.json').write_text(json.dumps(result, indent=2) + '\n')
