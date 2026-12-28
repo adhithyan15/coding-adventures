@@ -701,8 +701,10 @@ impl CheckedPattern {
             };
             let (start, end) = (found.start, found.end);
             let empty = start == end;
-            // One scalar past `end`, or past the text to finish.
-            let step = self.scalar_step(text, end, meters);
+            // Keep the old read placement only as an owned test comparison.
+            #[cfg(test)]
+            let eager_step =
+                (self.peek_mode == PeekMode::Eager).then(|| self.scalar_step(text, end, meters));
             if !(empty && previous_end == Some(end)) {
                 if visit(found, meters)?.is_break() {
                     return Ok(());
@@ -712,10 +714,19 @@ impl CheckedPattern {
             if !unanchored {
                 return Ok(());
             }
-            from = match (empty, step) {
-                (false, _) => end,
-                (true, Some(width)) => end + width,
-                (true, None) => return Ok(()),
+            from = if empty {
+                // Only an empty unanchored continuation needs this scalar.
+                // The visitor has continued; it cannot mutate the shared &str.
+                #[cfg(test)]
+                let step = eager_step.unwrap_or_else(|| self.scalar_step(text, end, meters));
+                #[cfg(not(test))]
+                let step = self.scalar_step(text, end, meters);
+                match step {
+                    Some(width) => end + width,
+                    None => return Ok(()),
+                }
+            } else {
+                end
             };
         }
     }
