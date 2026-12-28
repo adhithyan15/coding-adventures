@@ -5,14 +5,16 @@
   - The CWE-1104 test failed on Windows with `NotFound`. It cut
     `CARGO_MANIFEST_DIR` at `/`, so a `\` path was one part, and the first `..`
     removed all of it. Directories are now `Path`s.
-  - A `path =` with a backslash in its text is a finding and is not followed.
-    Cargo reads `\` as a filename character on Unix and as a separator on
-    Windows, and the walker does not decode TOML escapes, so a guess could
-    walk a different directory from the one Cargo builds.
+  - The walker now reads a strict subset of TOML, listed in the module docs.
+    What is outside it is a finding or a panic. Before, each of these let
+    Cargo build a crate the walker did not look at: quotes or a backslash
+    inside a `path`; a TOML escape in a path or a key; `=` inside a quoted
+    key; a header with leading or trailing space; `target` written as one
+    value; a quoted key such as `"'path'"`; and a `path` under
+    `build_dependencies` covering for `build-dependencies`.
   - A manifest the walker cannot read was a panic. It is now a finding that
     names the directory, so the test still fails.
 
   ### Added
 
-  - Controls for CRLF manifests, paths with a backslash or a TOML escape, and a
-    missing manifest.
+  - Controls for CRLF manifests, a missing manifest, and each refusal above.

@@ -27,3 +27,7 @@ walked `../low` while Cargo built something else, and passed.
   the output.
 - Do not normalise input in a security check unless the tool it models does the
   same on every platform. Refuse what you cannot read the way that tool does.
+- A hand-written reader in a security check needs a stated subset and a refusal
+  for everything else. Trimming every quote, splitting at the first `=` and
+  skipping unrecognised lines were each a guess, and each let the check pass
+  over a dependency. Compare with `cargo metadata` on the awkward spelling.
