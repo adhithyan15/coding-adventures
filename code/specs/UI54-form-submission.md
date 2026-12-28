@@ -16,6 +16,8 @@ remain replaceable adapters.
 
 - Pointer or keyboard activation of a submit control validates its associated
   form unless the form or submitter disables validation.
+- A disabled button's activation behaviour does nothing, and a disabled
+  control cannot be the submitter.
 - Enter in a single-line text control activates the first enabled submitter in
   the associated form, or submits without a submitter when none exists.
 - Reset restores initial values, checked states, and selected options, then
@@ -23,7 +25,9 @@ remain replaceable adapters.
 
 ## Successful Controls
 
-Controls are serialized in document order. Disabled and unnamed controls are
+Controls are serialized in document order, each with its own value; live state
+is paired with a source control by document position, never by name alone.
+Disabled and unnamed controls are
 excluded. Checkboxes and radios contribute only when checked; select controls
 contribute selected option values; only the activated submitter contributes
 its name and value. A hidden field named `_charset_` sends `UTF-8`. Every name
