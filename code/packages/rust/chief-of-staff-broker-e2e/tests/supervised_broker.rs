@@ -47,7 +47,7 @@ use chief_of_staff_pipeline_bindings::{HostPipelineBinding, PipelineId};
 use chief_of_staff_process_supervisor::{
     ChannelBrokers, HostLaunchBindingProvider, HostProgram, LaunchBindingProviderError,
     MonotonicClock, ProcessHostSupervisor, ProcessSupervisorConfig, ProcessSupervisorError,
-    SessionIdSource,
+    SessionIdSource, ThreadPacer,
 };
 use chief_of_staff_secure_host_channel::SessionId;
 use chief_of_staff_service_reconciler::{HostSupervisor, SupervisorObservation, SupervisorPhase};
@@ -413,6 +413,7 @@ impl World {
             bindings,
             Arc::new(coding_adventures_x3dh::generate_identity_keypair()),
             Arc::new(Clock::default()),
+            Arc::new(ThreadPacer),
             Box::new(Sessions(0)),
         )
         .with_channel_brokers(ChannelBrokers::new(

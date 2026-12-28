@@ -5,8 +5,8 @@
 // undirected, weighted graph that stores its edges in one of two classic
 // representations — an **adjacency list** or an **adjacency matrix** — behind a
 // single API, plus the standard graph algorithms (BFS, DFS, connectivity,
-// connected components, cycle detection, shortest path, and a minimum spanning
-// tree).
+// connected components, cycle detection, shortest path, and minimum spanning
+// tree / forest algorithms).
 //
 // The two representations produce identical observable results; the crate keeps
 // both to show the trade-off (a matrix costs O(V^2) space but answers
@@ -45,7 +45,13 @@ namespace graph {
 enum class Repr { AdjacencyList, AdjacencyMatrix };
 
 // ── Errors ───────────────────────────────────────────────────────────────────
-enum class ErrorKind { NodeNotFound, EdgeNotFound, NotConnected };
+enum class ErrorKind {
+    NodeNotFound,
+    EdgeNotFound,
+    NotConnected,
+    InvalidWeight,
+    WeightOverflow
+};
 
 class Error : public std::runtime_error {
   public:
@@ -124,6 +130,15 @@ struct WeightedEdge {
     bool operator==(const WeightedEdge& o) const noexcept {
         return left == o.left && right == o.right && weight == o.weight;
     }
+};
+
+// A minimum spanning forest is one minimum tree per connected component.
+// Components and edges are sorted deterministically; total_weight is summed in
+// the same order as edges and is finite for every successful result.
+struct MinimumSpanningForest {
+    std::vector<WeightedEdge> edges;
+    std::vector<std::vector<std::string>> components;
+    double total_weight = 0.0;
 };
 
 // Rust f64::total_cmp: a total order over all doubles (used to sort edges
@@ -891,6 +906,70 @@ inline std::vector<WeightedEdge> minimum_spanning_tree(const Graph& graph) {
             }
         }
     }
+    return result;
+}
+
+// Return a minimum spanning tree for each connected component. Unlike
+// minimum_spanning_tree, disconnected graphs are valid; isolated nodes are
+// represented as singleton components and an empty graph returns empty lists.
+// Non-finite weights are rejected over the whole graph, even when an edge
+// would not be selected. Finite negative weights are supported.
+inline MinimumSpanningForest minimum_spanning_forest(const Graph& graph) {
+    MinimumSpanningForest result;
+    const std::vector<std::string> nodes = graph.nodes();
+    std::vector<WeightedEdge> all_edges = graph.edges();
+    // The matrix representation lists endpoints in insertion order, while the
+    // list representation uses canonical endpoint order. Normalize here so
+    // edge identity and equal-weight choices agree across representations.
+    for (auto& edge : all_edges) {
+        if (edge.right < edge.left) std::swap(edge.left, edge.right);
+    }
+    std::sort(all_edges.begin(), all_edges.end(),
+              [](const WeightedEdge& left, const WeightedEdge& right) {
+                  const int order = total_cmp(left.weight, right.weight);
+                  if (order != 0) return order < 0;
+                  if (left.left != right.left) return left.left < right.left;
+                  return left.right < right.right;
+              });
+
+    const double largest = std::numeric_limits<double>::max();
+    for (const auto& edge : all_edges) {
+        if (edge.weight != edge.weight || edge.weight > largest ||
+            edge.weight < -largest) {
+            throw Error(ErrorKind::InvalidWeight,
+                        "minimum spanning forest requires finite weights");
+        }
+    }
+
+    detail::UnionFind uf(nodes);
+    for (const auto& edge : all_edges) {
+        // A self-loop has the same representative at both endpoints and thus
+        // cannot belong to a forest.
+        if (uf.find(edge.left) != uf.find(edge.right)) {
+            uf.unite(edge.left, edge.right);
+            result.edges.push_back(edge);
+            result.total_weight += edge.weight;
+            if (result.total_weight != result.total_weight ||
+                result.total_weight > largest ||
+                result.total_weight < -largest) {
+                throw Error(ErrorKind::WeightOverflow,
+                            "minimum spanning forest total is not finite");
+            }
+        }
+    }
+
+    std::map<std::string, std::vector<std::string>> by_root;
+    for (const auto& node : nodes) {
+        by_root[uf.find(node)].push_back(node);
+    }
+    for (auto& entry : by_root) {
+        result.components.push_back(std::move(entry.second));
+    }
+    std::sort(result.components.begin(), result.components.end(),
+              [](const std::vector<std::string>& left,
+                 const std::vector<std::string>& right) {
+                  return left.front() < right.front();
+              });
     return result;
 }
 

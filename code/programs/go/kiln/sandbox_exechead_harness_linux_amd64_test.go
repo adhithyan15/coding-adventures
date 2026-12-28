@@ -49,8 +49,9 @@ type ehOpt struct {
 	// noOption passes the socket to strace but NOT --exec-notify-fd to the
 	// sandbox: the hand-over is lost, and strace's copy of the socket keeps it open.
 	noOption bool
-	// abortAt, when positive, calls Abort() on the supervisor after that long.
-	abortAt time.Duration
+	// abortBeforeRelease closes the listener after this executable is confirmed,
+	// before afterLine releases its completion gate. No startup timer is used.
+	abortBeforeRelease string
 	// limit bounds the whole run (default 60 s).
 	limit time.Duration
 }
@@ -169,7 +170,19 @@ func (f *sandboxFixture) ehArgv(t *testing.T, r *ehRun, argv []string, o ehOpt) 
 		}
 	}
 	sup.SetKillStrace(killGroup)
-	stopObserver, err := observeExecHeadLines(ehPath, o.afterLine, killGroup)
+	visit := o.afterLine
+	if o.abortBeforeRelease != "" {
+		visit = func(line exechead.Line) error {
+			if line.Path == o.abortBeforeRelease {
+				sup.Abort()
+			}
+			if o.afterLine != nil {
+				return o.afterLine(line)
+			}
+			return nil
+		}
+	}
+	stopObserver, err := observeExecHeadLines(ehPath, visit, killGroup)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,9 +209,6 @@ func (f *sandboxFixture) ehArgv(t *testing.T, r *ehRun, argv []string, o ehOpt) 
 		return done
 	}
 	doneOut, doneErr := read(outR, &r.stdout), read(errR, &r.stderr)
-	if o.abortAt > 0 {
-		time.AfterFunc(o.abortAt, sup.Abort)
-	}
 	deadline := time.AfterFunc(limit, killGroup)
 	defer deadline.Stop()
 	waitErr := cmd.Wait()

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added deterministic `MinimumSpanningForest` results with components and total weight, including isolates, disconnected and empty graphs; finite negative weights remain supported, while non-finite weights and non-finite intermediate totals are rejected.
+- Added exhaustive four-node edge-subset oracle coverage and a dedicated native fuzz lane for minimum spanning forests.
+
 - The five native fuzz passes in `BUILD` and `BUILD_windows` are now bounded
   by execution count (`-fuzztime=Nx`) instead of a 5 s clock. When a
   time-bounded fuzz run's deadline expired in the middle of an execution,

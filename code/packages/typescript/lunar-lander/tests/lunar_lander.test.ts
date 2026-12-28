@@ -219,12 +219,16 @@ describe("isqrtU128 exactness", () => {
   });
 });
 
-describe("cases.json full 39-vector conformance suite", () => {
-  const casesJsonPath = findCasesJson();
-  const corpus: CorpusFile = JSON.parse(
-    fs.readFileSync(casesJsonPath, "utf8")
-  );
+// Loaded at module top level on purpose. Node 22's `node:test` reports a
+// `describe` callback that throws as `not ok` yet counts `fail 0` and exits 0,
+// so a missing or broken fixture read inside one silently drops its tests. A
+// throw during import fails the whole file instead.
+const casesJsonPath = findCasesJson();
+const corpus: CorpusFile = JSON.parse(
+  fs.readFileSync(casesJsonPath, "utf8")
+);
 
+describe("cases.json full 39-vector conformance suite", () => {
   it("verifies suite metadata and case count", () => {
     assert.equal(corpus.version, 1);
     assert.equal(corpus.suite, "lunar_lander_deterministic_flight");

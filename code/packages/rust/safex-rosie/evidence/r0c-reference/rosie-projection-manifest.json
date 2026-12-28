@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "profile": "rosie-v1.4.1-r0c-ascii-class-raw-groups",
+  "path": "rosie-parity.json",
+  "bytes": 1010453,
+  "sha256": "38448055c619a54023c70ea1da18677c40233ebd64c00536ed57c2797fcd92d3",
+  "patterns": 79,
+  "scope_cells": 36669,
+  "native_prefix_queries": 27609,
+  "originals": {
+    "initial": {
+      "path": "rosie-initial.json.gz",
+      "compressed_sha256": "dd616d9f74f6e5151ffb79c568f31c179c6675fa7313619fd682b7efa5efdef1",
+      "original_sha256": "5bc2cbd8a03ba7a4200dc78a1c06196876b44a02c7f3e33a4e5b14961921729b",
+      "expanded_bytes": 2258655
+    },
+    "observed": {
+      "path": "rosie-observed.json.gz",
+      "compressed_sha256": "c1517fd9afdba829c994f36773a36eb50abbafb31146eb6b41b8473b48203f37",
+      "original_sha256": "8760165c6fbafc67138cea993550fd29d89509cdc78ffa265248d2d997ad1498",
+      "expanded_bytes": 7382474
+    }
+  },
+  "raw_frames": {
+    "path": "rosie-raw-frames.json.gz",
+    "bytes": 53336,
+    "expanded_bytes": 1182895,
+    "sha256": "b98b2bfb6c82fbd7996c6b52b84478d85e524439c2040b33388dad83ead7819c",
+    "files": 237
+  }
+}

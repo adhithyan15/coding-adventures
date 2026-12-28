@@ -1,0 +1,22 @@
+{
+  "supplementary-cooked-nul": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"\\\\x00\",\"diagnostics\":[],\"timings\":{\"all\":42,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "bare-cr-comment": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"a\",\"diagnostics\":[],\"timings\":{\"all\":48,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "crlf-in-literal": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"a\\\\nb\",\"diagnostics\":[],\"timings\":{\"all\":135,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "cr-lf-across-literals": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"a\\\\n\\\\nb\",\"diagnostics\":[],\"timings\":{\"all\":47,\"tests\":0}}\n",
+    "stderr": ""
+  },
+  "consecutive-cr-in-literal": {
+    "stdout": "{\"version\":\"1\",\"success\":true,\"path\":null,\"output\":\"a\\\\n\\\\rb\",\"diagnostics\":[],\"timings\":{\"all\":46,\"tests\":0}}\n",
+    "stderr": ""
+  }
+}
