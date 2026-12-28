@@ -158,15 +158,43 @@ fn limits_are_typed() {
     assert_eq!(run(&big).report.outcome, Outcome::Limit(Limit::Memory));
     let global = main_with("@g = internal global [100000000 x i64] 0", "  ret i64 0");
     unmodelled(&global);
-    // A heap that fills the ceiling is the memory limit like any other. This
-    // machine never collects (SM30), so a program that only churns garbage
-    // ends here too.
+    // A heap that fills the ceiling has its own limit. This machine never
+    // collects (SM30), so a program that only churns garbage ends here too.
     let heap = main_with(
         "declare i64 @__twig_gc_alloc(i64)",
         "  br label %l\nl:\n  %p = call i64 @__twig_gc_alloc(i64 4096)\n  br label %l",
     );
     let roomy = Limits { steps: 1_000_000, ..LIMITS };
-    assert_eq!(run_with(&heap, b"", roomy).report.outcome, Outcome::Limit(Limit::Memory));
+    assert_eq!(run_with(&heap, b"", roomy).report.outcome, Outcome::Limit(Limit::Heap));
+}
+
+/// Only the heap ending is `Heap`: every other charge against the same ceiling
+/// is `Memory` (SM30).
+#[test]
+fn only_a_heap_request_ends_in_the_heap_limit() {
+    let roomy = Limits { steps: 1_000_000, ..LIMITS };
+    let end = |text: &str, limits| run_with(text, b"", limits).report.outcome;
+    // A heap block through each kind of shim path: raw, pair and string.
+    for (declare, call) in [
+        ("declare i64 @__twig_alloc_bytes(i64)", "%p = call i64 @__twig_alloc_bytes(i64 2097152)"),
+        ("declare i64 @__twig_gc_alloc(i64)", "%p = call i64 @__twig_gc_alloc(i64 2097152)"),
+    ] {
+        let text = main_with(declare, &format!("  {call}\n  ret i64 0"));
+        assert_eq!(end(&text, roomy), Outcome::Limit(Limit::Heap), "{call}");
+    }
+    // `alloca` in a loop, which a back end that leaks its slots would do.
+    let leak = main_with("", "  br label %l\nl:\n  %p = alloca [4096 x i8]\n  br label %l");
+    assert_eq!(end(&leak, roomy), Outcome::Limit(Limit::Memory));
+    // A frame too large for the ceiling: 2000 registers.
+    let values: String = (0..2000).map(|i| format!("  %v{i} = add i64 1, 1\n")).collect();
+    let frame = main_with("", &format!("{values}  ret i64 0"));
+    assert_eq!(end(&frame, Limits { memory: 32 << 10, ..roomy }), Outcome::Limit(Limit::Memory));
+    assert_eq!(end(&frame, roomy), Outcome::Returned(0));
+    // A global too large for the ceiling.
+    let bytes = "a".repeat(20_000);
+    let global = main_with(&format!("@g = internal global [20000 x i8] c\"{bytes}\""), "  ret i64 0");
+    assert_eq!(end(&global, Limits { memory: 32 << 10, ..roomy }), Outcome::Limit(Limit::Memory));
+    assert_eq!(end(&global, roomy), Outcome::Returned(0));
 }
 
 /// A format shorter than `%lld` is read only up to where it differs: it is a
