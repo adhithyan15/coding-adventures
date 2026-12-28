@@ -956,6 +956,12 @@ or `null` for a declared-absent path) and `uses` (action name to **that
 action's digest**). The file is canonical JSON with no timestamp, host or
 author, and **its name is the SHA-256 of its bytes**: that is `digest(a)`.
 
+The argv is recorded **unexpanded**: a value that differs between machines is a
+placeholder. From [KILN23](KILN23-engine-evidence-records.md) §3.2 that
+includes the preloads' absolute `file:` URLs, recorded as
+`<kiln-evidence-preload>` and `<never-pass-preload>`, so that a digest matches
+across machines.
+
 Because `uses` carries digests, a change anywhere below an action changes its
 digest: `tsconfig.json` changes `build`, which changes `integration`; a
 dependency's source changes its `dep:` action, which changes every user.
