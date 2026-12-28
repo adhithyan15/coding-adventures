@@ -1,0 +1,210 @@
+# SAFEX28: A semantics-preserving Rosie subset frontend
+
+## 0. Status and reference
+
+Proposed; this is not an implementation or full-Rosie compatibility claim.
+Reference Rosie `v1.4.1`, commit
+`24dd25e12e650595bb9d37e2d4d12eb45408487a`, verified from the upstream tag API:
+<https://gitlab.com/rosie-pattern-language/rosie/-/tree/24dd25e12e650595bb9d37e2d4d12eb45408487a>.
+The project describes its PEG foundation at <https://rosie-lang.org/about/>.
+
+Rosie ordered choice and repetition MUST NOT be relabeled as ordinary regex
+alternation/repetition. A semantics-preserving adapter to
+[SAFEX21](SAFEX21-pattern-vm.md) is possible only for an admitted subset or a
+future specifically implemented PEG execution contract.
+
+## 1. Shared tools, independent semantics
+
+Add `code/grammars/rosie/rosie.tokens` and `rosie.grammar`; use `grammar-tools`,
+`GrammarLexer`, and `GrammarParser` through a bounded wrapper. The
+[grammar authoring guide](../grammars/README.md), generated projection checks,
+frontend fixture registration, full-input parsing, and typed AST conversion
+apply. There is no handwritten parallel parser and no substitution of regex
+parsing for RPL syntax. Whitespace, implicit token rules, escapes, entry mode,
+and match/output semantics must be taken from the pinned upstream version.
+
+Before activation, commit the normative subset grammar, option table, and
+reference invocation contract. Recognizing a token spelling is not semantic
+support. No source construct may be silently discarded.
+
+## 2. R0 profile
+
+Initial R0 supports closed expressions containing nonempty exact ASCII literals,
+explicit ASCII sets, grouping and sequence, with span/Boolean output only.
+It refuses captures, recursive rules, imports, predicates/lookaround, embedded
+actions, boundary-sensitive token rules without established equivalence, and
+other unsupported semantics. Output encoders and extraction functions are not
+silently treated as matchers. Source outside R0 is refused with a spanned reason.
+
+R0 may admit ordered choices and repetitions only after a committed eligibility
+checker establishes all of the following for their actual call sites:
+
+- Alternatives consume input and their first-character sets are disjoint.
+- Repeated bodies consume input, have an established unique decomposition,
+  and cannot consume a first character needed by a following expression.
+- Follow facts include enclosing continuations and the entry scope; checking
+  only adjacent syntax is insufficient.
+- No capture, predicate, history, or implicit-token effect invalidates the facts.
+
+The checker is conservative and bounded. A failure to establish these sufficient
+conditions returns `UnsupportedSemantics` or `AnalysisLimit`; it does not claim
+the source is invalid Rosie. Uncertain or nullable choices/repetitions are
+initially refused. Supporting general PEG commitment requires a separate VM
+extension; ordinary Pike ordering alone is insufficient.
+
+The conformance suite MUST contain these abstract semantic distinctions (they
+are AST descriptions, not assertions about RPL surface punctuation):
+
+1. `Sequence(OrderedChoice("ab", "a"), "b")` on `"ab"`: a committed first
+   alternative can make the sequence fail, whereas regex backtracking could
+   revisit the shorter alternative.
+2. `Sequence(PossessiveRepeat("a"), "a")` on `"a"`: PEG repetition need not
+   surrender input to the continuation as a regex repetition might.
+
+Neither may pass through an unsound generic lowering. Additional nested and
+nullable controls must detect incorrect FIRST/FOLLOW eligibility checks.
+
+### 2.1 First delivery slice: R0a syntax only
+
+Before matching is activated, `safex-rosie` recognizes only a solitary
+double-quoted literal or an explicit raw brace group containing one or more
+literals/raw groups. Raw-group structure and every literal/group UTF-8 byte
+range remain in the inert public syntax tree. An unbraced multi-element
+sequence, parentheses, names, sets, comments, PEG choices/repetition, imports,
+predicates, bindings and denote strings are outside this slice. It emits no
+Pattern IR, VM instructions, matcher or upstream subprocess.
+
+Literal data is initially nonempty printable ASCII (`0x20..=0x7e`), with only
+escaped double quote and backslash decoded. Other upstream escapes, empty
+literals, controls and non-ASCII data receive a profile refusal, not a claim
+that upstream Rosie rejects them. Source trivia is only ASCII space, tab, CR
+and LF. Full-input recognition uses the canonical shared grammar and generated
+native projections. Typed AST conversion follows recognition; it is not an
+alternative syntax parser.
+
+The pinned `rpl/rosie/rpl_1_3.rpl`, `src/lua/ast.lua`, `expand.lua`,
+`compile.lua` and `ustring.lua` establish quote syntax and decoding, raw groups,
+and the important distinction that **ambient/top-level sequences and parenthetic
+groups are cooked**: boundaries are inserted between their elements. Explicit
+raw braces suppress insertion, but nested parentheses restore cooked behavior.
+R0a refuses those parentheses rather than approximating their semantics.
+The upstream `doc/rpl.md` is titled RPL 1.2; the pinned grammar file says RPL
+1.3. These are source-derived observations, not executable conformance results.
+
+Admission precedes lexer ownership: source bytes have a 1 MiB hard ceiling and
+64 KiB default. Bound all emitted pieces including trivia/EOF (65,536 hard,
+16,384 default), retained lexical descriptors, coordinate work, decoded bytes,
+AST nodes/conversion work and shared-parser depth. A flat pass over the shared
+token stream caps raw-brace nesting before parser recursion (32 hard/default);
+quoted braces never count as nesting. There is no source-recursive pre-parser.
+The shared parser also opts into a finite rule-depth cap (128 hard/default).
+Allocator exhaustion inside shared providers is not claimed recoverable.
+
+An independent companion fixture ledger pins upstream source URLs/hashes and
+canonical grammar hashes with hand-authored expected structure, values, byte
+ranges and refusals. It is separate from the twelve-family frontend migration
+corpus. Release checks require projection identity, full input, ASCII/data and
+Unicode refusals, quote/escape/trivia rules, exact/under limits, nesting, raw
+versus cooked groups and EOF. Private owned fault choices exercise incorrect
+decoding, shifted spans, flattened raw groups, dropped suffixes, disabled
+nesting admission, inconsistent provider ordinals/ranges/kinds and refused
+storage. Typed provider errors map to bounded static diagnostics. No global
+provider/allocator mutation or default host capability is introduced.
+
+R0a syntax evidence grants neither general Rosie compatibility nor permission
+to lower PEG constructs to regex semantics. Official executable reference
+conformance and operation/result contracts remain required before matching.
+
+### 2.2 R0b: bounded literal/raw-group CPU translation
+
+The next development slice translates exactly the R0a syntax profile, with no
+grammar or data widening. A literal becomes an exact-case public IR literal;
+each raw group becomes an ordered sequence node, including one-child groups.
+The original quote/brace byte spans remain on their corresponding nodes. No
+cooked sequence, token boundary, choice, repetition or foreign frontend source
+is admitted through this path. A public candidate IR description is not an
+executable certificate: compilation always calls `CheckedPattern::compile`.
+
+`Scope` is explicit: `AtStart` (the default, matching the upstream prefix entry),
+`WholeText` (complete input), or `Search` (first occurrence). These constrain
+execution before matching, not by filtering an unconstrained returned match.
+Only Boolean and selected half-open UTF-8 byte spans are offered as R0b
+operations. Input text may contain Unicode or NUL even though pattern literal
+data is printable ASCII. There is no normalization, case folding, extraction,
+iteration qualification, external runner or implicit compatibility fallback.
+
+Caller options independently supply source limits, VM limits, scope, maximum
+IR nodes (4,096 default; 65,536 hard) and lowering work (16,384 default;
+262,144 hard). A bounded sizing walk charges each AST node and child edge,
+checks the node cap, then admits the entire emission walk before allocating
+IR storage. A nonempty N-node tree costs `4N - 2` such work units across both
+walks. Literal values move into IR without an extra byte-copy/normalization
+pass. Parent child-id vectors are bounded by the already sized tree. Checked
+core compilation separately enforces all of its own limits and operation
+permissions. Frontend/core refusals remain typed errors with source locations;
+none is converted into no-match. Generic checked-core access grants no extra
+Rosie semantic qualification.
+
+Development evidence compares admitted source against independently authored
+literal values and a finite string model in all three scopes, plus separately
+constructed checked VM IR. Include source trivia and nested group spans,
+UTF-8/NUL input, exact and one-under node/work/core limits, and private owned
+controls for scope/order/spans, omitted limits, malformed child ids and storage
+refusal. Production calls expose no control switch or host authority. The
+canonical grammar and R0a companion ledger stay unchanged; CPU cases use a
+separate schema/provenance. Cross-frontend snippets are not registered here.
+
+R0b remains an experimental development profile until its separately pinned
+official reference cases are recorded. Synthetic model/VM agreement is not
+official Rosie executable conformance, broad compatibility or a performance
+claim. Section 4's reference evidence remains a release obligation for any
+claimed qualified matching semantics.
+
+## 3. Boundary, policies, and refusal
+
+A proposed `safex-rosie` exposes parse, translate, compile, and explain. It emits
+public `Pattern` IR and always uses `CheckedPattern::compile`; it never injects
+native code or raw bytecode. Entry mode is explicit and paired with the exact
+upstream API invocation used for comparison; prefix matching is not silently
+changed to whole-input or unanchored matching. Native outputs are compared only
+under the offered span/Boolean contract.
+
+Use independently bounded source, tokens, syntax depth, semantic work, FIRST/
+FOLLOW facts, expansion, diagnostic bytes, and VM compile budgets. Initial
+source ceilings/defaults follow SAFEX27. Imports are disabled in R0; a future
+resolver must be injected, bounded, and cycle checked, without ambient file
+access. The library starts no upstream matcher subprocess and has no implicit
+external-engine fallback.
+
+Explain names the profile, scope and relevant commitment semantics, eligibility
+facts/refusals, and the underlying VM plan. Diagnostics distinguish syntax,
+unsupported semantics, missing implementation, analysis exhaustion, and core
+refusal. Unsupported complexity is not automatically a reason to recommend a
+specific parser; guidance must follow the concrete requirement observed.
+
+## 4. Conformance and accelerated execution
+
+Pin upstream source/build/license and reference executable identity. An
+application-boundary test runner may invoke the official Rosie reference through
+scoped interfaces; production libraries do not acquire its authority. Use actual
+upstream acceptance and match behavior plus an independently written finite PEG
+model. Compare admitted expressions over bounded alphabets and texts, including
+whole/prefix modes and input suffixes that distinguish commitment behavior.
+
+Grammar tests, FIRST/FOLLOW controls, memory/work boundaries, EOF, Unicode
+refusals, and malformed source are required. Every admitted lowered expression
+must agree under VM reference and [SAFEX26](SAFEX26-execution-plans-and-simd-compilation.md)
+accelerated modes. An optimization must not require rewriting RPL source.
+
+Synthetic equivalence cases demonstrate interoperability only. Real upstream
+examples, synthetic samples, and mined source have separate provenance and
+coverage denominators. No general compatibility percentage or parsing-language
+coverage is inferred from R0 tests.
+
+## 5. Release
+
+R0 requires its grammar/profile contracts, independent conformance, package
+BUILD/fmt/Clippy/policy/security checks, capability/dependency review, README,
+and changelog. Broader profiles are separate spec-first changes. See
+[SAFEX30](SAFEX30-simd-frontends-implementation-plan.md) for sequence and
+[SAFEX29](SAFEX29-paper-evidence-and-corpus-study.md) for publication evidence.
