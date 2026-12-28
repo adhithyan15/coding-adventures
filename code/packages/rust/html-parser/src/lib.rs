@@ -7451,12 +7451,11 @@ impl HtmlParser {
             return None;
         }
 
-        let mut reconstructed_i = Node::element("i".to_string(), pending_attributes.clone());
-        if let Node::Element(element) = &mut reconstructed_i {
-            element
-                .children
-                .push(Node::element("nobr".to_string(), attributes.to_vec()));
-        }
+        let reconstructed_i = element_holding(
+            "i",
+            pending_attributes.clone(),
+            vec![Node::element("nobr", attributes.to_vec())],
+        );
 
         let i_path = self.insert_node_before_open_table(reconstructed_i)?;
         let mut nobr_path = i_path.clone();
@@ -7474,12 +7473,7 @@ impl HtmlParser {
             return None;
         }
 
-        let mut subtree = node;
-        for (name, attributes) in self.pending_formatting_reconstruction.iter().rev() {
-            let mut wrapper = Node::element(name.clone(), attributes.clone());
-            wrapper.children_mut()?.push(subtree);
-            subtree = wrapper;
-        }
+        let subtree = wrap_in_formatting(node, &self.pending_formatting_reconstruction);
 
         let mut path = self.insert_node_before_open_table(subtree)?;
         let mut paths = Vec::with_capacity(self.pending_formatting_reconstruction.len() + 1);
@@ -7580,14 +7574,7 @@ impl HtmlParser {
                 .insert_node_before_open_table(Node::text(text))
                 .is_some();
         }
-        let mut subtree = Node::text(text);
-        for (name, attributes) in self.pending_formatting_reconstruction.iter().rev() {
-            let mut wrapper = Node::element(name.clone(), attributes.clone());
-            if let Some(children) = wrapper.children_mut() {
-                children.push(subtree);
-            }
-            subtree = wrapper;
-        }
+        let subtree = wrap_in_formatting(Node::text(text), &self.pending_formatting_reconstruction);
 
         self.insert_node_before_open_table(subtree).is_some()
     }
@@ -7819,10 +7806,7 @@ impl HtmlParser {
             return None;
         }
 
-        let mut font = Node::element("font".to_string(), Vec::new());
-        if let Node::Element(font_element) = &mut font {
-            font_element.children.push(node);
-        }
+        let font = element_holding("font", Vec::new(), vec![node]);
         self.insert_node_before_open_table(font)
     }
 
@@ -7869,12 +7853,7 @@ impl HtmlParser {
             return false;
         };
 
-        let mut marker = Node::element("nobr".to_string(), Vec::new());
-        if let Node::Element(marker_element) = &mut marker {
-            marker_element
-                .children
-                .push(Node::element("i".to_string(), Vec::new()));
-        }
+        let marker = element_holding("nobr", Vec::new(), vec![Node::element("i", Vec::new())]);
         div.children.insert(0, marker);
         increment_open_element_paths_after_insert(&mut self.open_elements, div_path, 0);
         true
@@ -7913,16 +7892,9 @@ impl HtmlParser {
             return false;
         };
 
-        let mut reconstructed_b = Node::element("b".to_string(), b_attributes);
-        if let Node::Element(reconstructed_b_element) = &mut reconstructed_b {
-            reconstructed_b_element
-                .children
-                .push(Node::element("nobr".to_string(), Vec::new()));
-        }
-        let mut div = Node::element("div".to_string(), attributes.to_vec());
-        if let Node::Element(div_element) = &mut div {
-            div_element.children.push(reconstructed_b);
-        }
+        let reconstructed_b =
+            element_holding("b", b_attributes, vec![Node::element("nobr", Vec::new())]);
+        let div = element_holding("div", attributes.to_vec(), vec![reconstructed_b]);
 
         let Some(parent_children) =
             children_at_path_mut(&mut self.document.children, b_parent_path)
@@ -10391,11 +10363,7 @@ impl HtmlParser {
         };
         let mut moved_div = cite_children.remove(div_index);
         if let Node::Element(div) = &mut moved_div {
-            let mut reconstructed_b = Node::element("b".to_string(), b_attributes);
-            if let Node::Element(reconstructed_b) = &mut reconstructed_b {
-                reconstructed_b.children = std::mem::take(&mut div.children);
-            }
-            div.children.push(reconstructed_b);
+            move_children_into(div, "b", b_attributes);
         } else {
             return false;
         }
@@ -10729,10 +10697,9 @@ impl HtmlParser {
     }
 
     fn adopt_formatting_end_tag_across_paragraph(&mut self, formatting_index: usize) -> bool {
-        let Some(formatting_path) = self.open_elements.get(formatting_index).cloned() else {
-            return false;
-        };
-        let Some(formatting_element) = element_ref_at_path(&self.document, &formatting_path) else {
+        let Some((formatting_path, formatting_element)) =
+            open_element_at(&self.open_elements, &self.document, formatting_index)
+        else {
             return false;
         };
         let formatting_name = formatting_element.name.clone();
@@ -10790,12 +10757,7 @@ impl HtmlParser {
 
         let mut paragraph = formatting_element.children.remove(paragraph_child_index);
         if let Node::Element(paragraph_element) = &mut paragraph {
-            let mut reconstructed_formatting =
-                Node::element(formatting_name, formatting_attributes);
-            if let Node::Element(reconstructed_element) = &mut reconstructed_formatting {
-                reconstructed_element.children = std::mem::take(&mut paragraph_element.children);
-            }
-            paragraph_element.children.push(reconstructed_formatting);
+            move_children_into(paragraph_element, formatting_name, formatting_attributes);
         }
         formatting_parent_children.insert(formatting_child_index + 1, paragraph);
 
@@ -10814,10 +10776,9 @@ impl HtmlParser {
         &mut self,
         formatting_index: usize,
     ) -> bool {
-        let Some(formatting_path) = self.open_elements.get(formatting_index).cloned() else {
-            return false;
-        };
-        let Some(formatting_element) = element_ref_at_path(&self.document, &formatting_path) else {
+        let Some((formatting_path, formatting_element)) =
+            open_element_at(&self.open_elements, &self.document, formatting_index)
+        else {
             return false;
         };
         let formatting_name = formatting_element.name.clone();
@@ -10855,10 +10816,6 @@ impl HtmlParser {
             wrapper_elements.push(wrapper);
         }
 
-        let Some((&formatting_child_index, formatting_parent_path)) = formatting_path.split_last()
-        else {
-            return false;
-        };
         let Some(mut paragraph) = remove_node_at_path(&mut self.document.children, &paragraph_path)
         else {
             return false;
@@ -10867,35 +10824,19 @@ impl HtmlParser {
             return false;
         };
 
-        let mut reconstructed_formatting = Node::element(formatting_name, formatting_attributes);
-        if let Node::Element(reconstructed_element) = &mut reconstructed_formatting {
-            reconstructed_element.children = std::mem::take(&mut paragraph_element.children);
-        }
-        paragraph_element.children.push(reconstructed_formatting);
+        move_children_into(paragraph_element, formatting_name, formatting_attributes);
 
-        let mut adopted_subtree = paragraph;
-        for (wrapper_name, wrapper_attributes) in wrapper_elements.iter().rev() {
-            let mut wrapper = Node::element(wrapper_name.clone(), wrapper_attributes.clone());
-            if let Node::Element(wrapper_element) = &mut wrapper {
-                wrapper_element.children.push(adopted_subtree);
-            }
-            adopted_subtree = wrapper;
-        }
+        let adopted_subtree = wrap_in_formatting(paragraph, &wrapper_elements);
 
-        let Some(formatting_parent_children) =
-            children_at_path_mut(&mut self.document.children, formatting_parent_path)
-        else {
+        let Some(mut adopted_path) = insert_after_path(
+            &mut self.document.children,
+            &formatting_path,
+            adopted_subtree,
+        ) else {
             return false;
         };
-        let insert_index = formatting_child_index + 1;
-        if insert_index > formatting_parent_children.len() {
-            return false;
-        }
-        formatting_parent_children.insert(insert_index, adopted_subtree);
 
         self.truncate_open_elements(formatting_index);
-        let mut adopted_path = formatting_parent_path.to_vec();
-        adopted_path.push(insert_index);
         for _ in &wrapper_elements {
             self.open_elements.push(adopted_path.clone());
             adopted_path.push(0);
@@ -10905,10 +10846,9 @@ impl HtmlParser {
     }
 
     fn adopt_formatting_end_tag_across_mixed_div(&mut self, formatting_index: usize) -> bool {
-        let Some(formatting_path) = self.open_elements.get(formatting_index).cloned() else {
-            return false;
-        };
-        let Some(formatting_element) = element_ref_at_path(&self.document, &formatting_path) else {
+        let Some((formatting_path, formatting_element)) =
+            open_element_at(&self.open_elements, &self.document, formatting_index)
+        else {
             return false;
         };
         let formatting_name = formatting_element.name.clone();
@@ -10979,33 +10919,17 @@ impl HtmlParser {
 
         let wrappers_to_clone =
             self.adoption_inner_loop_formatting_wrappers(formatting_index, first_div_index);
-        let mut adopted_subtree = div;
-        for (wrapper_name, wrapper_attributes) in wrappers_to_clone.iter().rev() {
-            let mut wrapper = Node::element(wrapper_name.clone(), wrapper_attributes.clone());
-            if let Node::Element(wrapper_element) = &mut wrapper {
-                wrapper_element.children.push(adopted_subtree);
-            }
-            adopted_subtree = wrapper;
-        }
+        let adopted_subtree = wrap_in_formatting(div, &wrappers_to_clone);
 
-        let Some((&formatting_child_index, formatting_parent_path)) = formatting_path.split_last()
-        else {
+        let Some(mut inserted_path) = insert_after_path(
+            &mut self.document.children,
+            &formatting_path,
+            adopted_subtree,
+        ) else {
             return false;
         };
-        let insertion = (formatting_parent_path.to_vec(), formatting_child_index + 1);
-
-        let Some(parent_children) = children_at_path_mut(&mut self.document.children, &insertion.0)
-        else {
-            return false;
-        };
-        if insertion.1 > parent_children.len() {
-            return false;
-        }
-        parent_children.insert(insertion.1, adopted_subtree);
 
         self.truncate_open_elements(formatting_index);
-        let mut inserted_path = insertion.0;
-        inserted_path.push(insertion.1);
         for _ in &wrappers_to_clone {
             self.open_elements.push(inserted_path.clone());
             inserted_path.push(0);
@@ -11024,10 +10948,9 @@ impl HtmlParser {
         report_repeated_iteration: bool,
         is_target_block: fn(&str) -> bool,
     ) -> bool {
-        let Some(formatting_path) = self.open_elements.get(formatting_index).cloned() else {
-            return false;
-        };
-        let Some(formatting_element) = element_ref_at_path(&self.document, &formatting_path) else {
+        let Some((formatting_path, formatting_element)) =
+            open_element_at(&self.open_elements, &self.document, formatting_index)
+        else {
             return false;
         };
         let formatting_name = formatting_element.name.clone();
@@ -11124,10 +11047,6 @@ impl HtmlParser {
             None
         };
 
-        let Some((&formatting_child_index, formatting_parent_path)) = formatting_path.split_last()
-        else {
-            return false;
-        };
         let Some(mut div) = remove_node_at_path(&mut self.document.children, &first_div_path)
         else {
             return false;
@@ -11151,31 +11070,19 @@ impl HtmlParser {
                 &formatting_attributes,
             );
         }
-        let mut adopted_subtree = div;
         let cloned_wrappers =
             self.adoption_inner_loop_formatting_wrappers(formatting_index, first_div_index);
-        for (wrapper_name, wrapper_attributes) in cloned_wrappers.iter().rev() {
-            let mut wrapper = Node::element(wrapper_name.clone(), wrapper_attributes.clone());
-            if let Node::Element(wrapper_element) = &mut wrapper {
-                wrapper_element.children.push(adopted_subtree);
-            }
-            adopted_subtree = wrapper;
-        }
+        let adopted_subtree = wrap_in_formatting(div, &cloned_wrappers);
 
-        let Some(formatting_parent_children) =
-            children_at_path_mut(&mut self.document.children, formatting_parent_path)
-        else {
+        let Some(mut moved_div_path) = insert_after_path(
+            &mut self.document.children,
+            &formatting_path,
+            adopted_subtree,
+        ) else {
             return false;
         };
-        let insert_index = formatting_child_index + 1;
-        if insert_index > formatting_parent_children.len() {
-            return false;
-        }
-        formatting_parent_children.insert(insert_index, adopted_subtree);
 
         self.truncate_open_elements(formatting_index);
-        let mut moved_div_path = formatting_parent_path.to_vec();
-        moved_div_path.push(insert_index);
         for _ in &cloned_wrappers {
             self.open_elements.push(moved_div_path.clone());
             moved_div_path.push(0);
@@ -11214,10 +11121,9 @@ impl HtmlParser {
     }
 
     fn adopt_formatting_end_tag_across_special_block(&mut self, formatting_index: usize) -> bool {
-        let Some(formatting_path) = self.open_elements.get(formatting_index).cloned() else {
-            return false;
-        };
-        let Some(formatting_element) = element_ref_at_path(&self.document, &formatting_path) else {
+        let Some((formatting_path, formatting_element)) =
+            open_element_at(&self.open_elements, &self.document, formatting_index)
+        else {
             return false;
         };
         let formatting_name = formatting_element.name.clone();
@@ -11266,40 +11172,23 @@ impl HtmlParser {
             return false;
         };
 
-        let mut reconstructed_formatting =
-            Node::element(formatting_name.clone(), formatting_attributes);
-        if let Node::Element(reconstructed_element) = &mut reconstructed_formatting {
-            reconstructed_element.children = std::mem::take(&mut block_element.children);
-        }
-        block_element.children.push(reconstructed_formatting);
+        move_children_into(
+            block_element,
+            formatting_name.clone(),
+            formatting_attributes,
+        );
 
-        let mut adopted_subtree = block;
-        for (wrapper_name, wrapper_attributes) in formatting_wrappers.iter().rev() {
-            let mut wrapper = Node::element(wrapper_name.clone(), wrapper_attributes.clone());
-            if let Node::Element(wrapper_element) = &mut wrapper {
-                wrapper_element.children.push(adopted_subtree);
-            }
-            adopted_subtree = wrapper;
-        }
+        let adopted_subtree = wrap_in_formatting(block, &formatting_wrappers);
 
-        let Some((&formatting_child_index, formatting_parent_path)) = formatting_path.split_last()
-        else {
+        let Some(mut moved_path) = insert_after_path(
+            &mut self.document.children,
+            &formatting_path,
+            adopted_subtree,
+        ) else {
             return false;
         };
-        let Some(formatting_parent_children) =
-            children_at_path_mut(&mut self.document.children, formatting_parent_path)
-        else {
-            return false;
-        };
-        let insert_index = formatting_child_index + 1;
-        if insert_index > formatting_parent_children.len() {
-            return false;
-        }
-        formatting_parent_children.insert(insert_index, adopted_subtree);
 
         self.truncate_open_elements(formatting_index);
-        let mut moved_path = formatting_parent_path.to_vec();
-        moved_path.push(insert_index);
         for _ in &formatting_wrappers {
             self.open_elements.push(moved_path.clone());
             moved_path.push(0);
@@ -12928,6 +12817,68 @@ fn remove_node_at_path(nodes: &mut Vec<Node>, path: &[usize]) -> Option<Node> {
     Some(parent_children.remove(remove_index))
 }
 
+/// The open element at `index` of the stack, with its path in the tree.
+fn open_element_at<'a>(
+    open_elements: &OpenElementStack,
+    document: &'a Document,
+    index: usize,
+) -> Option<(Vec<usize>, &'a Element)> {
+    let path = open_elements.get(index).cloned()?;
+    let element = element_ref_at_path(document, &path)?;
+    Some((path, element))
+}
+
+/// Make `subtree` the next sibling of the node at `path`, and return the path
+/// it now has. `None`, with nothing changed, if `path` names no such place.
+///
+/// ```text
+///   [.., i]  the formatting element
+///   [.., i+1]  <- subtree
+/// ```
+fn insert_after_path(nodes: &mut Vec<Node>, path: &[usize], subtree: Node) -> Option<Vec<usize>> {
+    let (&index, parent_path) = path.split_last()?;
+    let siblings = children_at_path_mut(nodes, parent_path)?;
+    let at = index + 1;
+    (at <= siblings.len()).then(|| siblings.insert(at, subtree))?;
+    let mut inserted = parent_path.to_vec();
+    inserted.push(at);
+    Some(inserted)
+}
+
+/// An HTML element that is born holding `children`.
+fn element_holding(
+    name: impl Into<String>,
+    attributes: Vec<Attribute>,
+    children: Vec<Node>,
+) -> Node {
+    Node::Element(Element {
+        namespace: None,
+        name: name.into(),
+        attributes,
+        children,
+    })
+}
+
+/// Put `subtree` inside fresh copies of `wrappers`, the first one outermost:
+/// `[b, i]` around `x` gives `<b><i>x</i></b>`.
+fn wrap_in_formatting(subtree: Node, wrappers: &[(String, Vec<Attribute>)]) -> Node {
+    wrappers
+        .iter()
+        .rev()
+        .fold(subtree, |inner, (name, attributes)| {
+            element_holding(name.clone(), attributes.clone(), vec![inner])
+        })
+}
+
+/// The adoption agency's "clone inside the furthest block": everything the
+/// element held now sits in one new formatting element, its only child.
+fn move_children_into(element: &mut Element, name: impl Into<String>, attributes: Vec<Attribute>) {
+    let children = std::mem::take(&mut element.children);
+    element
+        .children
+        .push(element_holding(name, attributes, children));
+}
+
 fn wrap_formatting_along_path(
     node: &mut Node,
     relative_path: &[usize],
@@ -12970,12 +12921,7 @@ fn wrap_element_children_in_formatting(
     if element.children.is_empty() && !preserve_empty_wrapper {
         return;
     }
-    let mut reconstructed_formatting =
-        Node::element(formatting_name.to_string(), formatting_attributes.to_vec());
-    if let Node::Element(reconstructed_element) = &mut reconstructed_formatting {
-        reconstructed_element.children = std::mem::take(&mut element.children);
-    }
-    element.children.push(reconstructed_formatting);
+    move_children_into(element, formatting_name, formatting_attributes.to_vec());
 }
 
 fn seed_formatting_around_boundary_child(
@@ -12993,11 +12939,11 @@ fn seed_formatting_around_boundary_child(
 
     if boundary_child_index > 0 {
         let wrapped_children = element.children.drain(..boundary_child_index).collect();
-        let mut reconstructed_formatting =
-            Node::element(formatting_name.to_string(), formatting_attributes.to_vec());
-        if let Node::Element(reconstructed_element) = &mut reconstructed_formatting {
-            reconstructed_element.children = wrapped_children;
-        }
+        let reconstructed_formatting = element_holding(
+            formatting_name,
+            formatting_attributes.to_vec(),
+            wrapped_children,
+        );
         element.children.insert(0, reconstructed_formatting);
     } else {
         element.children.insert(
