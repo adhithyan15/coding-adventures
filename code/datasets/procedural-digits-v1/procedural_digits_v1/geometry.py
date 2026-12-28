@@ -1309,3 +1309,130 @@ _FAMILY_12: Family = (
     ),
 )
 _FAMILIES["geometry-family-12"] = _FAMILY_12
+
+
+# Family 13 combines long oblique sides with short corner cuts. The split
+# strokes of the 3 meet at a single vertex, while the 8 traces both bowls
+# as one continuous path through its crossover.
+_FAMILY_13: Family = (
+    # 0: a chamfered loop with a flat center on the lower edge.
+    (
+        (
+            (8, 5),
+            (13, 3),
+            (16, 4),
+            (17, 7),
+            (17, 14),
+            (15, 18),
+            (12, 20),
+            (9, 20),
+            (6, 17),
+            (5, 12),
+            (6, 8),
+            (8, 5),
+        ),
+    ),
+    # 1: a bent flag and stem with a compact angled footing.
+    (
+        ((7, 7), (10, 7), (12, 5), (14, 4), (13, 13), (13, 19)),
+        ((8, 20), (12, 19), (16, 19)),
+    ),
+    # 2: an angular crown and a baseline that rises toward the right.
+    (
+        (
+            (7, 7),
+            (8, 5),
+            (12, 4),
+            (16, 5),
+            (18, 8),
+            (15, 11),
+            (12, 13),
+            (9, 16),
+            (6, 20),
+            (11, 19),
+            (15, 19),
+            (17, 18),
+        ),
+    ),
+    # 3: two open bowls meet at the middle vertex.
+    (
+        ((7, 5), (10, 4), (15, 4), (17, 6), (16, 9), (11, 10)),
+        ((11, 10), (16, 12), (17, 15), (15, 19), (11, 20), (7, 19), (6, 17)),
+    ),
+    # 4: opposed diagonals and a crossbar with a short terminal.
+    (
+        ((12, 4), (9, 6), (7, 10), (6, 13), (10, 14), (15, 13), (18, 13)),
+        ((16, 5), (15, 9), (15, 17), (14, 20)),
+    ),
+    # 5: a long shoulder and a lower bowl with a flat base.
+    (
+        ((17, 4), (15, 5), (9, 4), (7, 5), (6, 11)),
+        (
+            (6, 11),
+            (9, 10),
+            (13, 10),
+            (16, 12),
+            (17, 15),
+            (15, 18),
+            (12, 20),
+            (8, 20),
+            (6, 17),
+        ),
+    ),
+    # 6: a cut-in shoulder feeding a low, angular closed bowl.
+    (
+        ((16, 5), (14, 4), (10, 5), (8, 8), (6, 13)),
+        (
+            (6, 13),
+            (10, 11),
+            (14, 11),
+            (17, 13),
+            (17, 16),
+            (13, 20),
+            (9, 19),
+            (6, 16),
+            (6, 13),
+        ),
+    ),
+    # 7: an angled cap feeds a long downstroke through a short crossbar.
+    (
+        ((6, 6), (9, 4), (14, 4), (17, 5), (15, 8), (13, 12), (11, 15), (10, 20)),
+        ((8, 12), (11, 12), (15, 11), (16, 11)),
+    ),
+    # 8: the centerline passes through the waist between unequal bowls.
+    (
+        (
+            (12, 11),
+            (9, 9),
+            (7, 6),
+            (10, 4),
+            (14, 4),
+            (16, 6),
+            (16, 8),
+            (12, 11),
+            (8, 13),
+            (6, 16),
+            (9, 20),
+            (14, 19),
+            (17, 16),
+            (15, 13),
+            (12, 11),
+        ),
+    ),
+    # 9: a sealed high bowl and an inclined returning stem.
+    (
+        (
+            (16, 10),
+            (12, 12),
+            (8, 11),
+            (6, 9),
+            (7, 5),
+            (11, 4),
+            (15, 5),
+            (17, 7),
+            (16, 10),
+        ),
+        ((16, 10), (17, 13), (15, 17), (12, 20), (8, 19)),
+    ),
+)
+_FAMILIES["geometry-family-13"] = _FAMILY_13
