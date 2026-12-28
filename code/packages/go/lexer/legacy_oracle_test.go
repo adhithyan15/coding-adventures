@@ -793,10 +793,12 @@ func (l *oracleLexer) tokenizeIndentation() []Token {
 		}
 
 		// Try token patterns
+		start := l.pos
 		tok := l.tryMatchToken()
 		if tok != nil {
-			// Deliberate change (#24128): a string is never a bracket.
-			if !strings.Contains(tok.TypeName, "STRING") {
+			// Deliberate change (#24128): only a bracket in the source counts,
+			// not a string whose value is one.
+			if l.source[start:l.pos] == tok.Value {
 				// Track bracket depth (legacy single counter for indentation logic)
 				switch tok.Value {
 				case "(", "[", "{":

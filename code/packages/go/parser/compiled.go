@@ -198,6 +198,14 @@ type Options struct {
 
 	// PostParse hooks transform the finished AST, left to right.
 	PostParse []PostParseHook
+
+	// NonLiteralTokens names the token types (Token.TypeName) whose text
+	// never matches a grammar literal. A literal otherwise matches any token
+	// with that text, so in a language whose string tokens carry their
+	// content without quotes, the string "return" would be the keyword. The
+	// caller lists the types; none is assumed from a name. Such tokens are
+	// still matched by token references. Empty, the default, changes nothing.
+	NonLiteralTokens []string
 }
 
 func (o Options) maxDepth() int {
@@ -674,6 +682,8 @@ type memoSlot struct {
 }
 
 type parseState struct {
+	nonLiteral []string // Options.NonLiteralTokens
+
 	c      *Compiled
 	tokens []lexer.Token
 	pos    int
@@ -741,7 +751,18 @@ const maxPooledSlots = 1 << 20
 // tokens) is well below it and reuses its buffers.
 const maxPooledFlat = 1 << 17
 
+// isNonLiteral reports whether Options.NonLiteralTokens covers t.
+func (s *parseState) isNonLiteral(t *lexer.Token) bool {
+	for _, name := range s.nonLiteral {
+		if t.TypeName == name {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *parseState) reset(tokens []lexer.Token, opts Options) {
+	s.nonLiteral = opts.NonLiteralTokens
 	s.tokens = tokens
 	s.pos = 0
 	s.depth, s.frames, s.maxDepth = 0, 0, opts.maxDepth()
@@ -1638,7 +1659,7 @@ func (s *parseState) match(n *node) bool {
 		// F12: a LEX_ERROR token's Value is raw text the lexer could not
 		// lex, so with `enum` reserved, `x.enum` would otherwise satisfy a
 		// "enum" literal. It must never be consumed (see isLexError).
-		if t.Value == n.value && !isLexError(t) {
+		if t.Value == n.value && !isLexError(t) && !s.isNonLiteral(t) {
 			s.stack = append(s.stack, int32(s.pos))
 			s.advance()
 			return true

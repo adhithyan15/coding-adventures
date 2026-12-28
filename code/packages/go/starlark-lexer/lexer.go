@@ -90,3 +90,28 @@ func TokenizeStarlark(source string) ([]lexer.Token, error) {
 	}
 	return starlarkLexer.Tokenize(), nil
 }
+
+// TokenizeStarlarkChecked is TokenizeStarlark with bad input returned as a
+// *lexer.LexError. Only that is recovered: any other panic is a bug in a lexer
+// and keeps going, so that a host does not mistake it for a mistake in the
+// source.
+func TokenizeStarlarkChecked(source string) ([]lexer.Token, error) {
+	l, err := CreateStarlarkLexer(source)
+	if err != nil {
+		return nil, err
+	}
+	return tokenizeChecked(l)
+}
+
+func tokenizeChecked(l *lexer.GrammarLexer) (tokens []lexer.Token, err error) {
+	defer func() {
+		switch r := recover().(type) {
+		case nil:
+		case *lexer.LexError:
+			tokens, err = nil, r
+		default:
+			panic(r)
+		}
+	}()
+	return l.TokenizeChecked()
+}

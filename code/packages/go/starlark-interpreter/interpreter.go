@@ -149,6 +149,7 @@ import (
 	starlarkcompiler "github.com/adhithyan15/coding-adventures/code/packages/go/starlark-ast-to-bytecode-compiler"
 	starlarklexer "github.com/adhithyan15/coding-adventures/code/packages/go/starlark-lexer"
 	starlarkvm "github.com/adhithyan15/coding-adventures/code/packages/go/starlark-vm"
+	vm "github.com/adhithyan15/coding-adventures/code/packages/go/virtual-machine"
 )
 
 // ============================================================================
@@ -226,6 +227,13 @@ func DictResolver(files map[string]string) FileResolver {
 // InterpreterOption configures a StarlarkInterpreter.
 type InterpreterOption func(*StarlarkInterpreter)
 
+// WithCompiler replaces the function that turns a source text into bytecode,
+// for the source and every loaded file. The default is
+// starlarkcompiler.CompileStarlark.
+func WithCompiler(compile func(source string) (vm.CodeObject, error)) InterpreterOption {
+	return func(interp *StarlarkInterpreter) { interp.compile = compile }
+}
+
 // WithFileResolver says where load() finds its files.
 func WithFileResolver(resolver FileResolver) InterpreterOption {
 	return func(i *StarlarkInterpreter) {
@@ -272,6 +280,9 @@ type StarlarkInterpreter struct {
 	Limits            starlarkvm.Limits
 	// loadCache holds each loaded module; nil marks one still being loaded.
 	loadCache map[string]*starlarkvm.Module
+
+	// compile overrides the compiler; nil means the default.
+	compile func(source string) (vm.CodeObject, error)
 }
 
 // NewInterpreter creates an interpreter.
@@ -333,7 +344,11 @@ func (e *evaluation) run(source string) (*starlarkvm.Module, error) {
 	if countTokens(source) > e.limits.MaxTokens {
 		return nil, limitError("source has more than %d tokens", e.limits.MaxTokens)
 	}
-	code, err := starlarkcompiler.CompileStarlark(source)
+	compile := e.interp.compile
+	if compile == nil {
+		compile = starlarkcompiler.CompileStarlark
+	}
+	code, err := compile(source)
 	if err != nil {
 		return nil, starlarkvm.SyntaxFailure(err)
 	}
@@ -348,7 +363,7 @@ func countTokens(source string) (count int) {
 			count = 0
 		}
 	}()
-	tokens, err := starlarklexer.TokenizeStarlark(source)
+	tokens, err := starlarklexer.TokenizeStarlarkChecked(source)
 	if err != nil {
 		return 0
 	}

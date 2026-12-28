@@ -16,6 +16,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/adhithyan15/coding-adventures/code/packages/go/lexer"
 	"github.com/adhithyan15/coding-adventures/code/packages/go/parser"
 	starlarkcompiler "github.com/adhithyan15/coding-adventures/code/packages/go/starlark-ast-to-bytecode-compiler"
 )
@@ -92,7 +93,6 @@ func exceeded(format string, args ...interface{}) {
 	panic(&EvalError{Kind: LimitError, Msg: fmt.Sprintf(format, args...)})
 }
 
-// badSyntax rejects the program before it runs.
 // guard runs fn and turns anything it panics with into an *EvalError.
 //
 // The recover is what makes "the interpreter never panics" true even for a bug
@@ -120,17 +120,27 @@ func guard(fn func()) (err error) {
 
 // syntaxError classifies what the lexer or parser reported.
 func syntaxError(cause error) *EvalError {
-	e := &EvalError{Kind: SyntaxError, Msg: clip(cause.Error()), Err: cause}
-	if errors.Is(cause, parser.ErrMaxDepth) || errors.Is(cause, parser.ErrMaxTokens) {
-		e.Kind = LimitError
-	}
-	var ce *starlarkcompiler.SyntaxError
-	if errors.As(cause, &ce) {
-		e.Line, e.Column, e.Msg = ce.Line, ce.Column, clip(ce.Msg)
+	// The three types below mean "this text is not Starlark". Anything else
+	// is a bug or a recovered panic somewhere under us, and must not pass for
+	// a syntax error: a host may treat those leniently (the build tool falls
+	// back to reading the file as shell).
+	e := &EvalError{Kind: InternalError, Msg: clip(cause.Error()), Err: cause}
+	var le *lexer.LexError
+	if errors.As(cause, &le) {
+		e.Kind, e.Line, e.Column = SyntaxError, le.Line, le.Column
 	}
 	var pe *parser.GrammarParseError
 	if errors.As(cause, &pe) {
-		e.Line, e.Column = pe.Tok.Line, pe.Tok.Column
+		e.Kind, e.Line, e.Column = SyntaxError, pe.Tok.Line, pe.Tok.Column
+	}
+	var ce *starlarkcompiler.SyntaxError
+	if errors.As(cause, &ce) {
+		e.Kind, e.Line, e.Column, e.Msg = SyntaxError, ce.Line, ce.Column, clip(ce.Msg)
+	}
+	for _, limit := range []error{parser.ErrMaxDepth, parser.ErrMaxTokens, parser.ErrMaxMemoSlots} {
+		if errors.Is(cause, limit) {
+			e.Kind = LimitError
+		}
 	}
 	return e
 }

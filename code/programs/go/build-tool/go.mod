@@ -5,23 +5,23 @@ go 1.26.1
 require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/diagnostics v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/directed-graph v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/parser v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/progress-bar v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/source-control v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/source-control-git v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/starlark-ast-to-bytecode-compiler v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/starlark-interpreter v0.0.0-00010101000000-000000000000
 	github.com/adhithyan15/coding-adventures/code/packages/go/starlark-vm v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/virtual-machine v0.0.0
 	golang.org/x/text v0.41.0
 )
 
 require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/grammar-tools v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/lexer v0.0.0 // indirect
-	github.com/adhithyan15/coding-adventures/code/packages/go/parser v0.0.0 // indirect
-	github.com/adhithyan15/coding-adventures/code/packages/go/starlark-ast-to-bytecode-compiler v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/starlark-lexer v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/starlark-parser v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/state-machine v0.0.0 // indirect
-	github.com/adhithyan15/coding-adventures/code/packages/go/virtual-machine v0.0.0 // indirect
 )
 
 replace (

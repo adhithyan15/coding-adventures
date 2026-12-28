@@ -56,7 +56,7 @@ func decodeStrings(source string) lexer.PostTokenizeHook {
 			value, bytes, problem := decodeLiteral(source[at:])
 			switch {
 			case problem != "":
-				panic(fmt.Sprintf("LexerError at %d:%d: %s", t.Line, t.Column, problem))
+				panic(&lexer.LexError{Line: t.Line, Column: t.Column, Message: problem})
 			case bytes:
 				t.TypeName = "BYTES"
 			default:

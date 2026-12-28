@@ -1,6 +1,7 @@
 package starlarklexer
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -8,7 +9,7 @@ import (
 func values(source string) (out []string, problem string) {
 	defer func() {
 		if r := recover(); r != nil {
-			problem = r.(string)
+			problem = fmt.Sprint(r)
 		}
 	}()
 	tokens, _ := TokenizeStarlark(source)

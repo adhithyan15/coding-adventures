@@ -848,6 +848,12 @@ func (l *GrammarLexer) Tokenize() []Token {
 	return result
 }
 
+// TokenizeChecked is Tokenize for callers that must tell bad input from a bug:
+// input the grammar rejects is returned as a *LexError, not a panic.
+func (l *GrammarLexer) TokenizeChecked() ([]Token, error) {
+	return l.tokenizeAll()
+}
+
 // tokenizeAll runs the whole pipeline (pre-hooks, core, post-hooks) and
 // returns an error instead of panicking. It is the single engine behind both
 // GrammarLexer.Tokenize and Compiled.Tokenize.
@@ -1193,14 +1199,17 @@ func (l *GrammarLexer) tokenizeIndentation() ([]Token, error) {
 
 		// Try token patterns (indentation mode does not use groups, so this
 		// is always the default group).
+		start := l.pos
 		tok, matched, _, err := l.matchToken(l.c.table("default"))
 		if err != nil {
 			return nil, err
 		}
 		if matched {
-			// A string's value has lost its quotes, so "(" must not be read
-			// as a bracket (#24128).
-			if !strings.Contains(tok.TypeName, "STRING") {
+			// A bracket is a bracket only if the source says so: the value of
+			// a string token has lost its quotes, and "(" must not open one
+			// (#24128). This compares text and assumes nothing from the
+			// token's name.
+			if l.source[start:l.pos] == tok.Value {
 				// Track bracket depth (legacy single counter for indentation logic)
 				switch tok.Value {
 				case "(", "[", "{":

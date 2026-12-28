@@ -162,10 +162,16 @@ func (c *StarlarkCompiler) code() vm.CodeObject {
 //
 // Lexing, parsing and compiling failures are all returned as errors.
 func CompileStarlark(source string) (vm.CodeObject, error) {
+	return CompileStarlarkWith(source, starlarkparser.ParseStarlark)
+}
+
+// CompileStarlarkWith is CompileStarlark with the parser supplied by the
+// caller. An error from it is wrapped, so its type still says what it was.
+func CompileStarlarkWith(source string, parse func(string) (*parser.ASTNode, error)) (vm.CodeObject, error) {
 	return StartNew[vm.CodeObject]("starlark-ast-to-bytecode-compiler.CompileStarlark", vm.CodeObject{},
 		func(op *Operation[vm.CodeObject], rf *ResultFactory[vm.CodeObject]) *OperationResult[vm.CodeObject] {
 			op.AddProperty("sourceLen", len(source))
-			ast, err := starlarkparser.ParseStarlark(source)
+			ast, err := parse(source)
 			if err != nil {
 				return rf.Fail(vm.CodeObject{}, fmt.Errorf("parse error: %w", err))
 			}

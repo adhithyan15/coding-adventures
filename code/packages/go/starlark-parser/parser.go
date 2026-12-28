@@ -39,27 +39,32 @@ package starlarkparser
 
 import (
 	"errors"
-	"fmt"
-	"strings"
 
 	"github.com/adhithyan15/coding-adventures/code/packages/go/lexer"
 	"github.com/adhithyan15/coding-adventures/code/packages/go/parser"
 	starlarklexer "github.com/adhithyan15/coding-adventures/code/packages/go/starlark-lexer"
 )
 
-// LexError is a source text the lexer refused.
-type LexError struct{ Message string }
+// LexError is a source text the lexer refused. Unwrap gives the
+// *lexer.LexError with the position.
+type LexError struct {
+	Message string
+	Err     error
+}
 
 func (e *LexError) Error() string { return e.Message }
 
-// tokenize turns the lexer's panic on bad input into an error.
-func tokenize(source string) (tokens []lexer.Token, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			tokens, err = nil, &LexError{Message: fmt.Sprint(r)}
-		}
-	}()
-	return starlarklexer.TokenizeStarlark(source)
+// Unwrap exposes the lexer's own error.
+func (e *LexError) Unwrap() error { return e.Err }
+
+// tokenize wraps a refusal of the lexer. A panic is not caught here.
+func tokenize(source string) ([]lexer.Token, error) {
+	tokens, err := starlarklexer.TokenizeStarlarkChecked(source)
+	var refused *lexer.LexError
+	if errors.As(err, &refused) {
+		return nil, &LexError{Message: err.Error(), Err: err}
+	}
+	return tokens, err
 }
 
 // CreateStarlarkParser tokenizes the source code using the Starlark lexer,
@@ -88,10 +93,13 @@ func CreateStarlarkParser(source string) (*parser.GrammarParser, error) {
 		return nil, err
 	}
 
-	p := parser.NewGrammarParser(tokens, ParserGrammarData)
-	p.AddPreParse(shieldStringsOnce())
-	p.AddPostParse(unshieldStrings)
-	return p, nil
+	// A grammar literal such as "not" matches a token by its text alone, and
+	// a string token's text is its content: without this option "not" + x is
+	// read as not (+x). The grammar is shared by other languages' ports, so
+	// the parser is told instead.
+	return parser.NewGrammarParserWithOptions(tokens, ParserGrammarData, parser.Options{
+		NonLiteralTokens: []string{"STRING"},
+	}), nil
 }
 
 // ParseStarlark is a convenience function that parses Starlark source code
@@ -127,12 +135,5 @@ func ParseStarlark(source string) (*parser.ASTNode, error) {
 	if err != nil {
 		return nil, err
 	}
-	tree, err := starlarkParser.Parse()
-	var parseErr *parser.GrammarParseError
-	if errors.As(err, &parseErr) {
-		// An error can quote the string token it stopped at; drop the mark.
-		parseErr.Tok.Value = strings.TrimPrefix(parseErr.Tok.Value, mark)
-		parseErr.Message = strings.ReplaceAll(parseErr.Message, `"\x00`, `"`)
-	}
-	return tree, err
+	return starlarkParser.Parse()
 }

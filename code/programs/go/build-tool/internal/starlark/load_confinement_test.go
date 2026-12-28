@@ -114,3 +114,17 @@ func TestLoadRefusesAnOversizedFile(t *testing.T) {
 		t.Errorf("read allocated %d bytes", grew)
 	}
 }
+
+func TestReadRepositoryFileRefusals(t *testing.T) {
+	root := confinedRepo(t)
+	for name, c := range map[string]struct{ root, label, want string }{
+		"lexical escape": {root, "../secret.star", "stay inside"},
+		"absolute":       {root, "/etc/passwd", "stay inside"},
+		"missing file":   {root, "none.star", "none.star"},
+		"missing root":   {filepath.Join(root, "none"), "a.star", "none"},
+	} {
+		if _, err := readRepositoryFile(c.root, c.label, 10); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

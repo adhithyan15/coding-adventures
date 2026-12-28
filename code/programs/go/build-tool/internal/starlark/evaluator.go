@@ -205,7 +205,13 @@ func BuildContext(goos, goarch string, cpus int, ci bool, repoRoot string) map[s
 // Returns an error if the file cannot be read, parsed, or evaluated. A
 // *PanicError means the run must not continue; any other error says the file is
 // not Starlark that this interpreter can read.
-func EvaluateBuildFile(buildFilePath, pkgDir, repoRoot string, buildContext map[string]interface{}) (built *BuildResult, failure error) {
+func EvaluateBuildFile(buildFilePath, pkgDir, repoRoot string, buildContext map[string]interface{}) (*BuildResult, error) {
+	return evaluateBuildFile(buildFilePath, repoRoot, buildContext)
+}
+
+// evaluateBuildFile is EvaluateBuildFile with extra interpreter options, the
+// seam tests use to stand in a broken compiler.
+func evaluateBuildFile(buildFilePath, repoRoot string, buildContext map[string]interface{}, options ...interpreter.InterpreterOption) (built *BuildResult, failure error) {
 	// Errors are returned, but should the interpreter ever panic, the message
 	// can hold text from the BUILD file. Unrecovered, Go would print it raw,
 	// where the CI runner reads it as commands.
@@ -232,10 +238,10 @@ func EvaluateBuildFile(buildFilePath, pkgDir, repoRoot string, buildContext map[
 	}
 
 	// Create the interpreter with the file resolver.
-	interp := interpreter.NewInterpreter(
+	interp := interpreter.NewInterpreter(append([]interpreter.InterpreterOption{
 		interpreter.WithFileResolver(fileResolver),
 		interpreter.WithGlobals(map[string]interface{}{"_ctx": buildContext}),
-	)
+	}, options...)...)
 
 	// Execute the BUILD file.
 	result, err := interp.Interpret(source)
