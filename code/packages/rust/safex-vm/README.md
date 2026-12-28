@@ -164,6 +164,11 @@ scalar-test count is separate from VM logical usage and hardware instructions;
 it does not count reference interpreter work. `visited` explicitly runs the
 reference instruction diagnostic regardless of selected matching backend.
 
+Result-only and usage-only literal queries omit unreturned bulk report metadata
+while retaining every logical budget and admission check. Reported queries keep
+actual entry and comparison counts. Reference, iteration and trace routes keep
+their conservative report collection; backend defaults are unchanged.
+
 K1 retains input/result limits, the reference workspace model, live-thread
 admission and ordered decode/work failures. Actual thread allocations are
 avoided; this does not promise identical allocator/OOM outcomes. Execution

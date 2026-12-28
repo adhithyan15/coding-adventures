@@ -47,6 +47,7 @@ use crate::inspection::{
 use crate::ir::MatchPolicy;
 use crate::ir::{AmbiguityPolicy, CapturePath, Extent, Pattern, Policies};
 use crate::limits::Limits;
+use crate::literal::LiteralReporting;
 use crate::lower::{lower, lower_for_check};
 use crate::memo::Rule;
 use crate::plan::{
@@ -443,10 +444,17 @@ impl CheckedPattern {
                     Operation::Find
                 };
                 self.admit(operation, text)?;
-                self.scan(text, meters, yes_no, Rule::Off, &mut |one, _| {
-                    found.push(self.to_match(&one, &mut total)?);
-                    Ok(ControlFlow::Break(()))
-                })?;
+                self.scan(
+                    text,
+                    meters,
+                    yes_no,
+                    Rule::Off,
+                    LiteralReporting::Record,
+                    &mut |one, _| {
+                        found.push(self.to_match(&one, &mut total)?);
+                        Ok(ControlFlow::Break(()))
+                    },
+                )?;
                 if yes_no {
                     return Ok(format!("{}", !found.is_empty()));
                 }
@@ -589,9 +597,14 @@ impl CheckedPattern {
         meters.trace = vec![0; self.program.insts.len()];
         if text.len() <= self.limits.max_input_bytes {
             // The outcome is beside the point: a budget error still traced.
-            let _ = self.scan(text, &mut meters, false, Rule::Off, &mut |_, _| {
-                Ok(ControlFlow::Continue(()))
-            });
+            let _ = self.scan(
+                text,
+                &mut meters,
+                false,
+                Rule::Off,
+                LiteralReporting::Record,
+                &mut |_, _| Ok(ControlFlow::Continue(())),
+            );
         }
         self.program
             .insts
@@ -602,13 +615,16 @@ impl CheckedPattern {
     }
 
     /// Visit matches left to right until the visitor says stop. This is the
-    /// one place that knows about extents and iteration.
+    /// one place that knows about extents and iteration. Only the literal helper
+    /// varies optional report work; Reference entry and every Usage charge stay
+    /// enabled in this shared nongeneric body.
     fn scan(
         &self,
         text: &str,
         meters: &mut Meters,
         first_is_enough: bool,
         memo: Rule,
+        literal_reporting: LiteralReporting,
         visit: &mut Visit<'_, ControlFlow<()>>,
     ) -> Result<(), MatchError> {
         #[cfg(feature = "trace")]
@@ -617,9 +633,14 @@ impl CheckedPattern {
         let reference_trace = false;
         if self.execution.backend() == ExecutionBackend::Bulk && !reference_trace {
             let plan = self.bulk_plan.as_ref().ok_or(MatchError::Invariant)?;
-            if let Some(found) =
-                crate::literal::run(plan, &self.program, text, &self.limits, meters)?
-            {
+            if let Some(found) = crate::literal::run(
+                plan,
+                &self.program,
+                text,
+                &self.limits,
+                meters,
+                literal_reporting,
+            )? {
                 let _ = visit(found, meters)?;
             }
             return Ok(());
@@ -755,10 +776,17 @@ impl CheckedPattern {
         let result = self
             .admit(Operation::Matches, text)
             .and_then(|()| {
-                self.scan(text, &mut meters, true, Rule::Off, &mut |_, _| {
-                    found = true;
-                    Ok(ControlFlow::Break(()))
-                })
+                self.scan(
+                    text,
+                    &mut meters,
+                    true,
+                    Rule::Off,
+                    LiteralReporting::Record,
+                    &mut |_, _| {
+                        found = true;
+                        Ok(ControlFlow::Break(()))
+                    },
+                )
             })
             .map(|()| found);
         ExecutionOutcome {
@@ -773,10 +801,17 @@ impl CheckedPattern {
         self.admit(Operation::Matches, text)?;
         let mut meters = Meters::new(&self.limits, false);
         let mut answer = false;
-        self.scan(text, &mut meters, true, Rule::Off, &mut |_, _| {
-            answer = true;
-            Ok(ControlFlow::Break(()))
-        })?;
+        self.scan(
+            text,
+            &mut meters,
+            true,
+            Rule::Off,
+            LiteralReporting::Omit,
+            &mut |_, _| {
+                answer = true;
+                Ok(ControlFlow::Break(()))
+            },
+        )?;
         Ok((answer, meters.usage))
     }
 
@@ -792,10 +827,17 @@ impl CheckedPattern {
         limits.max_match_steps = limits.max_match_steps.min(steps);
         let mut meters = Meters::new(&limits, false);
         let mut answer = false;
-        self.scan(text, &mut meters, true, Rule::Off, &mut |_, _| {
-            answer = true;
-            Ok(ControlFlow::Break(()))
-        })?;
+        self.scan(
+            text,
+            &mut meters,
+            true,
+            Rule::Off,
+            LiteralReporting::Omit,
+            &mut |_, _| {
+                answer = true;
+                Ok(ControlFlow::Break(()))
+            },
+        )?;
         Ok((answer, meters.usage))
     }
 
@@ -817,10 +859,17 @@ impl CheckedPattern {
         let result = self
             .admit(Operation::Find, text)
             .and_then(|()| {
-                self.scan(text, &mut meters, false, Rule::Off, &mut |one, _| {
-                    found = Some(self.to_match(&one, &mut total)?);
-                    Ok(ControlFlow::Break(()))
-                })
+                self.scan(
+                    text,
+                    &mut meters,
+                    false,
+                    Rule::Off,
+                    LiteralReporting::Record,
+                    &mut |one, _| {
+                        found = Some(self.to_match(&one, &mut total)?);
+                        Ok(ControlFlow::Break(()))
+                    },
+                )
             })
             .map(|()| found);
         ExecutionOutcome {
@@ -856,10 +905,17 @@ impl CheckedPattern {
         let mut meters = Meters::new(limits, false);
         let mut first = None;
         let mut total = 0;
-        self.scan(text, &mut meters, false, Rule::Off, &mut |found, _| {
-            first = Some(self.to_match(&found, &mut total)?);
-            Ok(ControlFlow::Break(()))
-        })?;
+        self.scan(
+            text,
+            &mut meters,
+            false,
+            Rule::Off,
+            LiteralReporting::Omit,
+            &mut |found, _| {
+                first = Some(self.to_match(&found, &mut total)?);
+                Ok(ControlFlow::Break(()))
+            },
+        )?;
         Ok((first, meters.usage))
     }
 
@@ -872,17 +928,24 @@ impl CheckedPattern {
         visit: &mut Visit<'_, ()>,
     ) -> Result<(), MatchError> {
         let mut count = 0_usize;
-        self.scan(text, meters, false, memo, &mut |found, meters| {
-            if count >= self.limits.max_matches {
-                return Err(MatchError::LimitExceeded {
-                    resource: MatchResource::Matches,
-                    limit: self.limits.max_matches as u64,
-                });
-            }
-            count += 1;
-            visit(found, meters)?;
-            Ok(ControlFlow::Continue(()))
-        })
+        self.scan(
+            text,
+            meters,
+            false,
+            memo,
+            LiteralReporting::Record,
+            &mut |found, meters| {
+                if count >= self.limits.max_matches {
+                    return Err(MatchError::LimitExceeded {
+                        resource: MatchResource::Matches,
+                        limit: self.limits.max_matches as u64,
+                    });
+                }
+                count += 1;
+                visit(found, meters)?;
+                Ok(ControlFlow::Continue(()))
+            },
+        )
     }
 
     /// Every non-overlapping match.

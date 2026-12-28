@@ -10,6 +10,14 @@ use crate::plan::BulkPlan;
 use crate::program::Program;
 use crate::vm::{workspace_bytes, Found, Meters};
 
+/// This choice affects only optional metadata in the bulk literal helper.
+/// A distinct type cannot be swapped with scan's first-match Boolean.
+#[derive(Clone, Copy)]
+pub(crate) enum LiteralReporting {
+    Record,
+    Omit,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Rule {
     Sound,
@@ -27,11 +35,21 @@ pub(crate) fn run(
     text: &str,
     limits: &Limits,
     meters: &mut Meters,
+    reporting: LiteralReporting,
 ) -> Result<Option<Found>, MatchError> {
-    run_rule(plan, program, text, limits, meters, Rule::Sound)
+    // Choose once before the character loop. Neither specialization omits any
+    // resource check or logical Usage update; only unreturned metadata differs.
+    match reporting {
+        LiteralReporting::Record => {
+            run_rule::<true>(plan, program, text, limits, meters, Rule::Sound)
+        }
+        LiteralReporting::Omit => {
+            run_rule::<false>(plan, program, text, limits, meters, Rule::Sound)
+        }
+    }
 }
 
-fn run_rule(
+fn run_rule<const REPORT: bool>(
     plan: &BulkPlan,
     program: &Program,
     text: &str,
@@ -39,7 +57,9 @@ fn run_rule(
     meters: &mut Meters,
     _rule: Rule,
 ) -> Result<Option<Found>, MatchError> {
-    meters.execution.enter(ExecutionBackend::Bulk);
+    if REPORT {
+        meters.execution.enter(ExecutionBackend::Bulk);
+    }
     let needed = workspace_bytes(program)
         .filter(|&n| n <= limits.max_vm_workspace_bytes)
         .ok_or(MatchError::LimitExceeded {
@@ -78,7 +98,9 @@ fn run_rule(
             meters.decode()?;
             meters.charge(1)?;
         }
-        meters.execution.scalar_test();
+        if REPORT {
+            meters.execution.scalar_test();
+        }
         if c != char::from(expected) {
             return Ok(None);
         }
@@ -346,7 +368,7 @@ mod tests {
         )
         .unwrap();
         let mut meters = Meters::new(&limits, false);
-        let result = run_rule(&plan, reference.program(), text, &limits, &mut meters, rule)
+        let result = run_rule::<true>(&plan, reference.program(), text, &limits, &mut meters, rule)
             .map(|found| found.map(|one| one.start..one.end));
         (result, meters.usage)
     }
