@@ -34,12 +34,12 @@ provide authored ten-digit integer centerline tables through
 family and style at a time. The separate smoke API still provides its original
 100 images.
 
-Development families 14 and 15 have original geometry and use
+Development families 14–16 have original geometry and use
 `iter_development_style_shard` and `regenerate_development_shard_record` from
 the same module. These entry points accept only authored development families
 and mark every record as development. Earlier rotation and perspective
 experiments used separately versioned fixtures from development roles 14–16.
 The production specimens have distinct source and image identities. The
 assigned roles remain previously exposed and are suitable for exploratory
-assessment. The other four IDs remain reserved. Full corpus qualification and public
-release remain open under #23849.
+assessment. The three test family IDs remain reserved. Full corpus
+qualification and public release remain open under #23849.

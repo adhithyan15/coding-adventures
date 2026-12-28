@@ -1754,3 +1754,181 @@ _DEVELOPMENT_FAMILY_15: Family = (
     ),
 )
 _FAMILIES["geometry-family-15"] = _DEVELOPMENT_FAMILY_15
+
+
+# Family 16 uses flatter bowl edges and lower joins. The 7 has a single
+# angular stroke, while the 5 lifts the pen between its cap and stem.
+_DEVELOPMENT_FAMILY_16: Family = (
+    # 0: low, short base and flat upper edge with cut corners.
+    (
+        (
+            (9, 20),
+            (7, 18),
+            (6, 14),
+            (6, 9),
+            (7, 6),
+            (10, 4),
+            (14, 4),
+            (17, 6),
+            (18, 11),
+            (17, 15),
+            (16, 18),
+            (13, 20),
+            (9, 20),
+        ),
+    ),
+    # 1: a low flag rising to a squared tip above the stem.
+    (
+        (
+            (7, 9),
+            (10, 8),
+            (11, 6),
+            (13, 5),
+            (14, 5),
+            (14, 8),
+            (13, 12),
+            (13, 16),
+            (12, 20),
+        ),
+        ((8, 19), (11, 20), (15, 19), (17, 20)),
+    ),
+    # 2: an angled cap above a concave tail and a long terminal.
+    (
+        (
+            (7, 8),
+            (8, 5),
+            (11, 4),
+            (15, 4),
+            (17, 6),
+            (17, 9),
+            (16, 11),
+            (12, 13),
+            (10, 16),
+            (7, 18),
+            (8, 20),
+            (12, 19),
+            (16, 19),
+            (18, 18),
+        ),
+    ),
+    # 3: the flatter top bowl joins the rounded bottom at a low waist.
+    (
+        ((6, 6), (8, 5), (12, 4), (16, 5), (17, 7), (17, 9), (14, 11), (10, 12)),
+        (
+            (10, 12),
+            (13, 12),
+            (17, 14),
+            (18, 16),
+            (16, 18),
+            (12, 20),
+            (9, 20),
+            (7, 19),
+            (6, 17),
+        ),
+    ),
+    # 4: the fork closes near the baseline and leaves a short right arm.
+    (
+        ((11, 5), (9, 7), (7, 11), (6, 14), (8, 15), (13, 15), (18, 14)),
+        ((15, 4), (16, 6), (15, 11), (14, 15), (15, 20)),
+    ),
+    # 5: straight cap and a lower bowl with a squared lip.
+    (
+        ((7, 5), (10, 4), (15, 4), (18, 5)),
+        (
+            (7, 5),
+            (8, 8),
+            (7, 11),
+            (11, 11),
+            (14, 10),
+            (17, 12),
+            (18, 15),
+            (17, 18),
+            (14, 20),
+            (10, 19),
+            (7, 19),
+            (6, 17),
+        ),
+    ),
+    # 6: hooked shoulder above a low bowl that returns to its left tip.
+    (
+        ((17, 6), (16, 4), (13, 4), (9, 7), (7, 10), (6, 14)),
+        (
+            (6, 14),
+            (7, 17),
+            (9, 20),
+            (13, 20),
+            (16, 18),
+            (18, 15),
+            (16, 12),
+            (12, 11),
+            (8, 12),
+            (6, 14),
+        ),
+    ),
+    # 7: an uncrossed diagonal with a small offset step in its stem.
+    (
+        (
+            (6, 6),
+            (8, 5),
+            (11, 4),
+            (15, 5),
+            (18, 4),
+            (17, 7),
+            (15, 10),
+            (12, 14),
+            (12, 16),
+            (10, 18),
+            (10, 20),
+        ),
+    ),
+    # 8: the upper loop has a flat cap and the lower loop closes at a low join.
+    (
+        (
+            (11, 12),
+            (8, 10),
+            (7, 8),
+            (8, 5),
+            (11, 4),
+            (15, 4),
+            (17, 6),
+            (16, 10),
+            (13, 12),
+            (11, 12),
+        ),
+        (
+            (11, 12),
+            (8, 13),
+            (6, 15),
+            (6, 17),
+            (8, 19),
+            (11, 20),
+            (15, 20),
+            (17, 18),
+            (18, 15),
+            (15, 13),
+            (13, 12),
+            (11, 12),
+        ),
+    ),
+    # 9: a flat-topped oval bends into a long right stem.
+    (
+        (
+            (17, 10),
+            (15, 12),
+            (12, 13),
+            (8, 12),
+            (6, 9),
+            (7, 6),
+            (9, 4),
+            (14, 4),
+            (16, 6),
+            (18, 8),
+            (17, 10),
+            (17, 15),
+            (15, 18),
+            (12, 20),
+            (9, 20),
+        ),
+    ),
+)
+_FAMILIES["geometry-family-16"] = _DEVELOPMENT_FAMILY_16

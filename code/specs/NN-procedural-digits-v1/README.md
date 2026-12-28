@@ -75,8 +75,8 @@ All fourteen TRAIN family IDs (`geometry-family-00` through
 `geometry-family-13`) bind to complete, newly authored integer centerline tables
 for labels 0–9. The geometry API returns immutable nested tuples and can return
 a canonical family fingerprint. It emits source geometry only; it does not
-expand styles or add records to the 100-row smoke API. Development families 14
-and 15 have separate authored bindings. Families 16–19 remain reserved
+expand styles or add records to the 100-row smoke API. Development families
+14–16 have separate authored bindings. Families 17–19 remain reserved
 until their ten-label tables and geometry uniqueness checks are present.
 Simple translation, reflection, scaling, or other affine copies do not
 create a distinct family.
@@ -264,7 +264,7 @@ new geometry and pixels with prior production and acquisition specimens.
 Preserve all 7,000 TRAIN and 500 development family 14 PNG and source digests.
 The earlier acquisition experiment already exposed development roles 14–16.
 Keep those fixture identities separate from the new production specimens.
-Families 16–19 stay reserved and no test observations are accessed.
+Families 16–19 were reserved after that increment.
 
 ## Development family 16 geometry
 
