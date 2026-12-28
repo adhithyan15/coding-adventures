@@ -1719,6 +1719,8 @@ a test that prints a false number, or a target that does no real work per call
 trust boundary, until base-built `pbt` and `fuzz` engines emit the records.**
 That is the tracked follow-up "engine-emitted evidence records": a tool-first
 change, due before the gate is relied on and before slice 6.
+Its design, and the decisions it leaves to the owner, are proposed in
+[KILN23](KILN23-engine-evidence-records.md).
 
 ### Slice 5: the flip, in two pull requests
 
@@ -1878,6 +1880,10 @@ job with no step data.
 
 **Precondition (P17, P20):** the guard of §5.5 is merged, "CI gate" reads it,
 and its negative controls below have been run against the real repository.
+
+**Proposed precondition ([KILN23](KILN23-engine-evidence-records.md) §5, not
+yet decided):** engine-emitted evidence records are required, `fuzz` declares
+the Warrant contract, and a run record holds the effective floors.
 
 **Conditions from the spike (§4.4),** checked again before any skip: output
 directories are created first; the classifier's tree includes the staged
