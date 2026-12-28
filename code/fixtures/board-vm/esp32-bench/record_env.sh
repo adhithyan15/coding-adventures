@@ -13,6 +13,17 @@ run=$(cd "${1:?usage: record_env.sh <run-dir>}" && pwd) || exit 1
 here=$(cd "$(dirname "$0")" && pwd) || exit 1
 [[ -f "$run/meta.json" ]] || { echo "$run has no meta.json: not a bench.py run" >&2; exit 1; }
 board=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["board"])' "$run/meta.json") || exit 1
+# The source section below describes this checkout, so it must be the one
+# the run was built from. Recorded later, from a checkout that has moved on,
+# it would name the wrong commit and fixture tree: refuse, and say where to
+# run it from instead.
+run_commit=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["commit"])' "$run/meta.json") || exit 1
+head_commit=$(git -C "$here" rev-parse HEAD) || exit 1
+if [[ "$run_commit" != "$head_commit" ]]; then
+    echo "$run was built from $run_commit but this checkout is at $head_commit;" >&2
+    echo "run record_env.sh from a checkout of $run_commit" >&2
+    exit 1
+fi
 cli="${BVM_ARDUINO_CLI:-arduino-cli}"
 
 version() { # <label> <command...>: first line of its version output
@@ -28,7 +39,7 @@ version() { # <label> <command...>: first line of its version output
 
 {
     echo "## source"
-    echo "commit=$(git -C "$here" rev-parse HEAD)"
+    echo "commit=$head_commit"
     echo "fixture_tree=$(git -C "$here" rev-parse "HEAD:$(git -C "$here" rev-parse --show-prefix)" 2>/dev/null)"
     echo "dirty_files=$(git -C "$here" status --porcelain -- "$here" "$here/../../../packages/rust" | wc -l | tr -d ' ')"
     echo
