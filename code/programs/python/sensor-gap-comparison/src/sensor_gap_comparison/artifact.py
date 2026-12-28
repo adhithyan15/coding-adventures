@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import math
+import sys
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -37,7 +38,17 @@ def read_validated_artifact(
     data: bytes, *, expected_sha256: str
 ) -> ValidatedArtifactEnvelope:
     """Read one fully validated artifact after checking its outer identity."""
-    raise NotImplementedError
+    document = read_artifact(data, expected_sha256=expected_sha256)
+    _validate_envelope_document(document)
+    slots = document["checkpoints"]
+    expected_checkpoint_digests = tuple(slot["sha256"] for slot in slots)
+    checkpoints = validate_checkpoint_triplet(
+        slots,
+        expected_sha256s=expected_checkpoint_digests,  # type: ignore[arg-type]
+    )
+    return ValidatedArtifactEnvelope(
+        data, hashlib.sha256(data).hexdigest(), checkpoints
+    )
 
 
 def validate_checkpoint_triplet(
@@ -150,6 +161,339 @@ def _require_finite_checkpoint_number(value: object) -> None:
         raise ValueError("checkpoint weights and biases must be finite") from error
     if not finite:
         raise ValueError("checkpoint weights and biases must be finite")
+
+
+def _require_array(value: object, count: int, name: str) -> list[Any]:
+    if type(value) is not list or len(value) != count:
+        raise ValueError(f"{name} must contain exactly {count} entries")
+    return value
+
+
+def _require_number(
+    value: object,
+    name: str,
+    *,
+    minimum: float | None = None,
+    maximum: float | None = None,
+    normal_positive: bool = False,
+) -> float:
+    if type(value) not in (int, float):
+        raise ValueError(f"{name} must be a finite non-boolean number")
+    try:
+        converted = float(value)
+    except OverflowError as error:
+        raise ValueError(f"{name} must be finite") from error
+    if not math.isfinite(converted):
+        raise ValueError(f"{name} must be finite")
+    if minimum is not None and converted < minimum:
+        raise ValueError(f"{name} is below its allowed range")
+    if maximum is not None and converted > maximum:
+        raise ValueError(f"{name} is above its allowed range")
+    if normal_positive and converted < sys.float_info.min:
+        raise ValueError(f"{name} must be a positive normal number")
+    return converted
+
+
+def _require_optional_number(
+    value: object,
+    name: str,
+    minimum: float,
+    maximum: float,
+) -> None:
+    if value is not None:
+        _require_number(value, name, minimum=minimum, maximum=maximum)
+
+
+def _valid_series_id(value: object) -> bool:
+    if type(value) is not str or not 1 <= len(value) <= 64:
+        return False
+    first = value[0]
+    if not ("A" <= first <= "Z" or "a" <= first <= "z" or "0" <= first <= "9"):
+        return False
+    return all(
+        "A" <= char <= "Z" or "a" <= char <= "z" or "0" <= char <= "9" or char in "._-"
+        for char in value
+    )
+
+
+def _validate_envelope_document(document: object) -> None:
+    """Validate the exact v1 envelope after generic bounded wire readback."""
+    root_fields = {
+        "artifact_version",
+        "source",
+        "dataset",
+        "split",
+        "generator",
+        "masked_channels",
+        "feature_order",
+        "feature_units",
+        "scaler",
+        "residual",
+        "specimen",
+        "comparison",
+        "evaluation",
+        "development_example",
+        "checkpoints",
+    }
+    _require_exact_fields(document, root_fields, "artifact")
+    if (
+        type(document["artifact_version"]) is not int
+        or document["artifact_version"] != 1
+    ):
+        raise ValueError("artifact version is unsupported")
+
+    source = document["source"]
+    _require_exact_fields(
+        source,
+        {
+            "comparison_identity",
+            "preprocessing_identity",
+            "source_sha256",
+            "wheel_sha256",
+        },
+        "source",
+    )
+    if (
+        source["comparison_identity"] != "uci-374/indoor-v1/real-synthetic-mixed-v1"
+        or source["preprocessing_identity"]
+        != "sensor-gap-baseline/features-v1/population-v1/residual-v1"
+    ):
+        raise ValueError("source identities differ from the fixed comparison")
+    _checked_digest(source["source_sha256"], "source digest")
+    _checked_digest(source["wheel_sha256"], "wheel digest")
+
+    dataset = document["dataset"]
+    _require_exact_fields(
+        dataset,
+        {
+            "dataset_id",
+            "member_name",
+            "member_bytes",
+            "member_sha256",
+            "archive_sha256",
+            "citation",
+            "article_doi",
+            "source_uri",
+            "license_uri",
+            "timezone",
+            "modifications",
+        },
+        "dataset",
+    )
+    dataset_strings = {
+        "member_name": "energydata_complete.csv",
+        "citation": "Candanedo (2017), UCI DOI 10.24432/C5VC8G",
+        "article_doi": "10.1016/j.enbuild.2017.01.083",
+        "source_uri": "https://archive.ics.uci.edu/dataset/374/appliances+energy+prediction",
+        "license_uri": "https://creativecommons.org/licenses/by/4.0/",
+        "timezone": "UNKNOWN",
+    }
+    if type(dataset["dataset_id"]) is not int or dataset["dataset_id"] != 374:
+        raise ValueError("dataset ID is not UCI 374")
+    if (
+        type(dataset["member_bytes"]) is not int
+        or dataset["member_bytes"] != 11_979_363
+    ):
+        raise ValueError("dataset member size is not pinned")
+    for key, expected in dataset_strings.items():
+        if type(dataset[key]) is not str or dataset[key] != expected:
+            raise ValueError(f"dataset {key} is not pinned")
+    if (
+        dataset["member_sha256"]
+        != "2820bf712ad0275cb18b85a05250926100d8e65ebb9f4d2d016ca91ea152a25d"
+        or dataset["archive_sha256"]
+        != "2fccf354445d886e7917620b0195db1f3e3e34d5a067a93b844694a4c561255a"
+    ):
+        raise ValueError("dataset archive or member digest is not pinned")
+    modifications = _require_array(dataset["modifications"], 5, "modifications")
+    if modifications != [
+        "Canonical CSV member bytes verified before parsing.",
+        "Loaded source rows [0, 8640) in original order without rounding.",
+        "Excluded outdoor T6 and RH_6 from indoor sensor rows.",
+        "Excluded weather, appliance and lights columns from task features.",
+        "Source timestamps are naive text; timezone is unknown.",
+    ]:
+        raise ValueError("dataset modifications differ from the fixed profile")
+
+    split = document["split"]
+    _require_exact_fields(split, {"training", "selection", "development"}, "split")
+    if split != {
+        "training": "train",
+        "selection": "validation",
+        "development": "development",
+    }:
+        raise ValueError("split roles differ from the fixed comparison")
+    generator = document["generator"]
+    _require_exact_fields(generator, {"identity", "version"}, "generator")
+    if (
+        type(generator["identity"]) is not str
+        or generator["identity"] != "sensor-gap-task/synthetic-v1/panel-v1"
+        or type(generator["version"]) is not int
+        or generator["version"] != 1
+    ):
+        raise ValueError("generator identity or version is invalid")
+
+    masked_channels = _require_array(document["masked_channels"], 2, "masked_channels")
+    if masked_channels != ["T4", "RH_4"]:
+        raise ValueError("mask order differs from the fixed task")
+    feature_order = _require_array(document["feature_order"], 8, "feature_order")
+    feature_units = _require_array(document["feature_units"], 8, "feature_units")
+    if feature_order != [
+        "preceding_T4",
+        "elapsed_steps",
+        "median_temperature_change",
+        "median_humidity_change",
+        "T5_change",
+        "T3_change",
+        "RH_5_change",
+        "temperature_change_mad",
+    ]:
+        raise ValueError("feature order differs from the projection")
+    if feature_units != [
+        "degC",
+        "steps",
+        "degC",
+        "percent",
+        "degC",
+        "degC",
+        "percent",
+        "degC",
+    ]:
+        raise ValueError("feature units differ from the projection")
+
+    scaler = document["scaler"]
+    _require_exact_fields(scaler, {"means", "scales"}, "scaler")
+    means = _require_array(scaler["means"], 8, "scaler means")
+    scales = _require_array(scaler["scales"], 8, "scaler scales")
+    for index, value in enumerate(means):
+        _require_number(value, f"scaler mean {index}")
+    for index, value in enumerate(scales):
+        _require_number(value, f"scaler scale {index}", normal_positive=True)
+
+    residual = document["residual"]
+    _require_exact_fields(residual, {"formula", "anchor", "unit"}, "residual")
+    if residual != {
+        "formula": "T4 - preceding_T4",
+        "anchor": "preceding_T4",
+        "unit": "degC",
+    }:
+        raise ValueError("residual definition differs from the fixed target")
+    specimen = document["specimen"]
+    _require_exact_fields(
+        specimen, {"family", "arm", "seed", "widths", "activations"}, "specimen"
+    )
+    widths = _require_array(specimen["widths"], 3, "specimen widths")
+    activations = _require_array(specimen["activations"], 2, "specimen activations")
+    if (
+        type(specimen["family"]) is not str
+        or specimen["family"] != "tanh4"
+        or type(specimen["arm"]) is not str
+        or specimen["arm"] not in ("real", "synthetic", "mixed")
+        or type(specimen["seed"]) is not int
+        or specimen["seed"] != 7
+        or any(type(width) is not int for width in widths)
+        or widths != [8, 4, 1]
+        or any(type(activation) is not str for activation in activations)
+        or activations != ["tanh", "linear"]
+    ):
+        raise ValueError("specimen identity or topology is invalid")
+
+    comparison = document["comparison"]
+    _require_exact_fields(
+        comparison,
+        {"specimen_mae_c", "family_mean_mae_c", "strongest_simple_baseline"},
+        "comparison",
+    )
+    _require_number(comparison["specimen_mae_c"], "specimen MAE", minimum=0.0)
+    _require_number(comparison["family_mean_mae_c"], "family mean MAE", minimum=0.0)
+    baseline = comparison["strongest_simple_baseline"]
+    _require_exact_fields(baseline, {"family", "mae_c"}, "simple baseline")
+    if type(baseline["family"]) is not str or baseline["family"] not in (
+        "carry-forward",
+        "neighbor-change",
+        "linear",
+    ):
+        raise ValueError("strongest simple baseline family is invalid")
+    _require_number(baseline["mae_c"], "simple baseline MAE", minimum=0.0)
+
+    evaluation = document["evaluation"]
+    _require_exact_fields(evaluation, {"identity", "split"}, "evaluation")
+    if evaluation != {
+        "identity": "owned-synthetic-development-v1",
+        "split": "development",
+    }:
+        raise ValueError("evaluation identity is not the owned development fixture")
+    _validate_development_example(document["development_example"], masked_channels)
+
+    slots = _require_array(document["checkpoints"], 3, "checkpoints")
+    for slot in slots:
+        _require_exact_fields(slot, {"checkpoint", "sha256", "step"}, "slot")
+
+
+def _validate_development_example(example: object, mask: list[Any]) -> None:
+    _require_exact_fields(
+        example,
+        {
+            "series_id",
+            "gap_start_step",
+            "gap_steps",
+            "masked_channels",
+            "anchor",
+            "features",
+        },
+        "development example",
+    )
+    series_id = example["series_id"]
+    if not _valid_series_id(series_id) or not series_id.startswith("owned-synthetic-"):
+        raise ValueError("development example series ID is invalid")
+    gap_start = example["gap_start_step"]
+    if type(gap_start) is not int or not 36 <= gap_start <= 9997:
+        raise ValueError("development gap start is outside the task bounds")
+    if type(example["gap_steps"]) is not int or example["gap_steps"] != 3:
+        raise ValueError("development gap must contain three steps")
+    if _require_array(example["masked_channels"], 2, "example mask") != mask:
+        raise ValueError("development example mask differs from the artifact mask")
+
+    anchor = example["anchor"]
+    _require_exact_fields(
+        anchor,
+        {"series_id", "step", "temperatures_c", "humidities_percent"},
+        "anchor",
+    )
+    if anchor["series_id"] != series_id:
+        raise ValueError("anchor and development example series IDs differ")
+    anchor_step = anchor["step"]
+    if type(anchor_step) is not int or not gap_start - 36 <= anchor_step < gap_start:
+        raise ValueError("anchor step is outside the preceding 36 steps")
+    temperatures = _require_array(anchor["temperatures_c"], 9, "anchor temperatures")
+    humidities = _require_array(anchor["humidities_percent"], 9, "anchor humidities")
+    for index, value in enumerate(temperatures):
+        _require_optional_number(value, f"anchor temperature {index}", -50.0, 60.0)
+    for index, value in enumerate(humidities):
+        _require_optional_number(value, f"anchor humidity {index}", 0.0, 100.0)
+    anchor_t4 = temperatures[3]
+    if anchor_t4 is None:
+        raise ValueError("anchor T4 must be observed")
+
+    features = _require_array(example["features"], 3, "development features")
+    for index, feature in enumerate(features):
+        _require_exact_fields(
+            feature, {"neighbors", "preceding_t4_c", "elapsed_steps"}, "feature input"
+        )
+        neighbors = _require_array(feature["neighbors"], 14, "feature neighbors")
+        for neighbor_index, value in enumerate(neighbors):
+            if neighbor_index < 7:
+                _require_optional_number(value, "temperature neighbor", -50.0, 60.0)
+            else:
+                _require_optional_number(value, "humidity neighbor", 0.0, 100.0)
+        preceding = _require_number(
+            feature["preceding_t4_c"], "preceding T4", minimum=-50.0, maximum=60.0
+        )
+        if preceding != float(anchor_t4):
+            raise ValueError("preceding T4 differs from the owned anchor")
+        elapsed = feature["elapsed_steps"]
+        if type(elapsed) is not int or elapsed != gap_start - anchor_step + index:
+            raise ValueError("feature elapsed distance differs from its anchor")
 
 
 def _bounded_utf8_size(value: str) -> int:

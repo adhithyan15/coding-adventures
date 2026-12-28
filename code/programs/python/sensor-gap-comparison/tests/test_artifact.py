@@ -93,12 +93,29 @@ def _owned_envelope() -> dict:
     series_id = "owned-synthetic-development-0"
     anchor_temperatures = [20.0, 21.0, 22.0, 19.5, 23.0, 24.0, 25.0, 26.0, 27.0]
     anchor_humidities = [30.0, 31.0, 32.0, 33.0, 34.0, 35.0, 36.0, 37.0, 38.0]
-    neighbors = [20.0, 21.0, 22.0, 23.0, 24.0, 25.0, 26.0, 30.0, 31.0, 32.0, 33.0, 34.0, 35.0, 36.0]
+    neighbors = [
+        20.0,
+        21.0,
+        22.0,
+        23.0,
+        24.0,
+        25.0,
+        26.0,
+        30.0,
+        31.0,
+        32.0,
+        33.0,
+        34.0,
+        35.0,
+        36.0,
+    ]
     return {
         "artifact_version": 1,
         "source": {
             "comparison_identity": "uci-374/indoor-v1/real-synthetic-mixed-v1",
-            "preprocessing_identity": "sensor-gap-baseline/features-v1/population-v1/residual-v1",
+            "preprocessing_identity": (
+                "sensor-gap-baseline/features-v1/population-v1/residual-v1"
+            ),
             "source_sha256": "0" * 64,
             "wheel_sha256": "1" * 64,
         },
@@ -106,8 +123,12 @@ def _owned_envelope() -> dict:
             "dataset_id": 374,
             "member_name": "energydata_complete.csv",
             "member_bytes": 11_979_363,
-            "member_sha256": "2820bf712ad0275cb18b85a05250926100d8e65ebb9f4d2d016ca91ea152a25d",
-            "archive_sha256": "2fccf354445d886e7917620b0195db1f3e3e34d5a067a93b844694a4c561255a",
+            "member_sha256": (
+                "2820bf712ad0275cb18b85a05250926100d8e65ebb9f4d2d016ca91ea152a25d"
+            ),
+            "archive_sha256": (
+                "2fccf354445d886e7917620b0195db1f3e3e34d5a067a93b844694a4c561255a"
+            ),
             "citation": "Candanedo (2017), UCI DOI 10.24432/C5VC8G",
             "article_doi": "10.1016/j.enbuild.2017.01.083",
             "source_uri": "https://archive.ics.uci.edu/dataset/374/appliances+energy+prediction",
@@ -141,7 +162,16 @@ def _owned_envelope() -> dict:
             "RH_5_change",
             "temperature_change_mad",
         ],
-        "feature_units": ["degC", "steps", "degC", "percent", "degC", "degC", "percent", "degC"],
+        "feature_units": [
+            "degC",
+            "steps",
+            "degC",
+            "percent",
+            "degC",
+            "degC",
+            "percent",
+            "degC",
+        ],
         "scaler": {"means": [0.0] * 8, "scales": [1.0] * 8},
         "residual": {
             "formula": "T4 - preceding_T4",
@@ -221,9 +251,10 @@ def test_canonical_emission_matches_json_for_escapes_unicode_and_numbers():
         separators=(",", ":"),
     ).encode("utf-8")
     assert encoded == expected
-    assert read_artifact(
-        encoded, expected_sha256=hashlib.sha256(encoded).hexdigest()
-    ) == document
+    assert (
+        read_artifact(encoded, expected_sha256=hashlib.sha256(encoded).hexdigest())
+        == document
+    )
 
 
 def test_readback_rejects_digest_mismatch_and_noncanonical_bytes():
@@ -255,9 +286,10 @@ def test_exact_size_is_accepted_and_one_byte_over_is_rejected():
     }
     exact = encode_artifact(exact_document)
     assert len(exact) == MAX_ARTIFACT_BYTES
-    assert read_artifact(
-        exact, expected_sha256=hashlib.sha256(exact).hexdigest()
-    ) == exact_document
+    assert (
+        read_artifact(exact, expected_sha256=hashlib.sha256(exact).hexdigest())
+        == exact_document
+    )
     with pytest.raises(ValueError, match="32 KiB"):
         encode_artifact(
             {"kind": fixed["kind"], "fixture": {"payload": "x" * (payload_size + 1)}}
@@ -311,9 +343,7 @@ def test_readback_checks_valid_leaf_types_and_rejects_truncation():
     assert read_artifact(encoded, expected_sha256=digest) == document
     truncated = encoded[:-1]
     with pytest.raises(ValueError, match="JSON"):
-        read_artifact(
-            truncated, expected_sha256=hashlib.sha256(truncated).hexdigest()
-        )
+        read_artifact(truncated, expected_sha256=hashlib.sha256(truncated).hexdigest())
 
 
 def test_readback_rejects_invalid_utf8_and_excessive_nesting():
@@ -334,9 +364,12 @@ def test_readback_rejects_invalid_utf8_and_excessive_nesting():
     for _ in range(15):
         exact_depth = {"nested": exact_depth}
     exact_bytes = encode_artifact(exact_depth)
-    assert read_artifact(
-        exact_bytes, expected_sha256=hashlib.sha256(exact_bytes).hexdigest()
-    ) == exact_depth
+    assert (
+        read_artifact(
+            exact_bytes, expected_sha256=hashlib.sha256(exact_bytes).hexdigest()
+        )
+        == exact_depth
+    )
 
     too_deep = {"nested": exact_depth}
     with pytest.raises(ValueError, match="depth"):
@@ -346,15 +379,19 @@ def test_readback_rejects_invalid_utf8_and_excessive_nesting():
 def test_structural_scan_counts_containers_and_ignores_quoted_delimiters():
     string_document = {"payload": '"{}[],:\\ not structure ' + ("{" * 80)}
     encoded = encode_artifact(string_document)
-    assert read_artifact(
-        encoded, expected_sha256=hashlib.sha256(encoded).hexdigest()
-    ) == string_document
+    assert (
+        read_artifact(encoded, expected_sha256=hashlib.sha256(encoded).hexdigest())
+        == string_document
+    )
 
     exact_items = {"items": [0] * 512}
     exact_bytes = encode_artifact(exact_items)
-    assert read_artifact(
-        exact_bytes, expected_sha256=hashlib.sha256(exact_bytes).hexdigest()
-    ) == exact_items
+    assert (
+        read_artifact(
+            exact_bytes, expected_sha256=hashlib.sha256(exact_bytes).hexdigest()
+        )
+        == exact_items
+    )
 
     too_many_array_items = b"[" + b",".join([b"0"] * 513) + b"]"
     with pytest.raises(ValueError, match="array exceeds the item limit"):
@@ -422,17 +459,13 @@ def test_parsed_float_overflow_and_escaped_surrogate_are_rejected():
 
 def test_tanh4_checkpoint_triplet_accepts_owned_docs_and_literal_digests():
     checkpoints, expected = _accepted_wire_triplet()
-    validated = validate_checkpoint_triplet(
-        checkpoints, expected_sha256s=expected
-    )
+    validated = validate_checkpoint_triplet(checkpoints, expected_sha256s=expected)
 
     assert len(validated) == 3
     assert all(type(item) is ValidatedCheckpoint for item in validated)
     assert tuple(item.step for item in validated) == (0, 128, 256)
     assert tuple(item.sha256 for item in validated) == _OWNED_CHECKPOINT_DIGESTS
-    assert tuple(
-        item.document_json for item in validated
-    ) == tuple(
+    assert tuple(item.document_json for item in validated) == tuple(
         json.dumps(
             _owned_checkpoint_document(step),
             ensure_ascii=False,
@@ -457,9 +490,7 @@ def test_tanh4_triplet_rejects_wrong_order_and_independent_digest():
     wrong_slot_digest = deepcopy(checkpoints)
     wrong_slot_digest[0]["sha256"] = "0" * 64
     with pytest.raises(ValueError, match="digest"):
-        validate_checkpoint_triplet(
-            wrong_slot_digest, expected_sha256s=expected
-        )
+        validate_checkpoint_triplet(wrong_slot_digest, expected_sha256s=expected)
 
     with pytest.raises(ValueError, match="exactly three"):
         validate_checkpoint_triplet(checkpoints[:2], expected_sha256s=expected)
@@ -543,7 +574,7 @@ def test_read_validated_artifact_rejects_outer_digest_and_schema_drift():
     wrong_order = _owned_envelope()
     wrong_order["feature_order"][0] = "elapsed_steps"
     encoded, digest = _owned_envelope_wire(wrong_order)
-    with pytest.raises(ValueError, match="feature_order"):
+    with pytest.raises(ValueError, match="feature order"):
         read_validated_artifact(encoded, expected_sha256=digest)
 
     invalid_scale = _owned_envelope()
@@ -556,4 +587,88 @@ def test_read_validated_artifact_rejects_outer_digest_and_schema_drift():
     labeled_example["development_example"]["targets"] = [19.0, 19.1, 19.2]
     encoded, digest = _owned_envelope_wire(labeled_example)
     with pytest.raises(ValueError, match="fields"):
+        read_validated_artifact(encoded, expected_sha256=digest)
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "message"),
+    [
+        (("artifact_version",), True, "version"),
+        (("source", "comparison_identity"), "other", "source identities"),
+        (("source", "source_sha256"), "A" * 64, "lowercase SHA-256"),
+        (("dataset", "dataset_id"), True, "dataset ID"),
+        (("dataset", "member_bytes"), 1, "member size"),
+        (("dataset", "citation"), "other", "dataset citation"),
+        (("dataset", "archive_sha256"), "0" * 64, "archive or member"),
+        (("dataset", "modifications", 0), "changed", "modifications"),
+        (("split", "selection"), "test", "split roles"),
+        (("generator", "version"), True, "generator identity"),
+        (("masked_channels", 0), "T3", "mask order"),
+        (("feature_units", 0), "steps", "feature units"),
+        (("residual", "unit"), "percent", "residual definition"),
+        (("specimen", "seed"), True, "specimen identity"),
+        (("specimen", "arm"), "unknown", "specimen identity"),
+        (("comparison", "specimen_mae_c"), -0.1, "below its allowed range"),
+        (("comparison", "strongest_simple_baseline", "family"), 3, "baseline family"),
+        (("evaluation", "split"), "test", "evaluation identity"),
+        (("development_example", "series_id"), "owned-synthetic-bad id", "series ID"),
+        (("development_example", "gap_start_step"), 35, "gap start"),
+        (("development_example", "gap_steps"), True, "three steps"),
+        (("development_example", "anchor", "series_id"), "other", "series IDs"),
+        (("development_example", "anchor", "step"), 48, "anchor step"),
+        (("development_example", "anchor", "temperatures_c", 3), None, "T4"),
+        (
+            ("development_example", "features", 0, "preceding_t4_c"),
+            20.0,
+            "preceding T4",
+        ),
+        (
+            ("development_example", "features", 0, "elapsed_steps"),
+            3,
+            "elapsed distance",
+        ),
+    ],
+)
+def test_read_validated_artifact_rejects_owned_schema_mutations(path, value, message):
+    document = _owned_envelope()
+    target = document
+    for component in path[:-1]:
+        target = target[component]
+    target[path[-1]] = value
+    encoded, digest = _owned_envelope_wire(document)
+
+    with pytest.raises(ValueError, match=message):
+        read_validated_artifact(encoded, expected_sha256=digest)
+
+
+@pytest.mark.parametrize(
+    ("mutation", "message"),
+    [
+        ("wrong_layers", "exactly two layers"),
+        ("wrong_row", "weight shape"),
+        ("overflow_number", "finite"),
+        ("nonfinite_number", "finite"),
+        ("invalid_slot_digest", "lowercase SHA-256"),
+    ],
+)
+def test_read_validated_artifact_rejects_invalid_checkpoint_records(mutation, message):
+    document = _owned_envelope()
+    checkpoint = document["checkpoints"][0]
+    if mutation == "wrong_layers":
+        checkpoint["checkpoint"]["layers"].pop()
+    elif mutation == "wrong_row":
+        checkpoint["checkpoint"]["layers"][0]["weights"][0].pop()
+    elif mutation == "invalid_slot_digest":
+        checkpoint["sha256"] = "A" * 64
+    elif mutation in ("overflow_number", "nonfinite_number"):
+        value = 10**400 if mutation == "overflow_number" else float("inf")
+        checkpoint["checkpoint"]["layers"][0]["biases"][0] = value
+        with pytest.raises(ValueError, match=message):
+            validate_checkpoint_triplet(
+                document["checkpoints"], expected_sha256s=_OWNED_CHECKPOINT_DIGESTS
+            )
+        return
+    encoded, digest = _owned_envelope_wire(document)
+
+    with pytest.raises(ValueError, match=message):
         read_validated_artifact(encoded, expected_sha256=digest)

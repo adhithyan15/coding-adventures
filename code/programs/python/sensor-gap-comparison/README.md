@@ -128,9 +128,16 @@ not instantiate or run a model.
 The field contract is recorded in the [checkpoint artifact
 specification](../../../specs/NN-sensor-gap-artifact.md#tanh4-checkpoint-triplet-v1).
 
-The wire slice does not yet export a selected comparison checkpoint, enforce
-the artifact-wide semantic field schema, bind public source or wheel
-provenance, or replay a model against an example and oracle. The installed
-command and offline wheel consumer are also pending. The pure artifact API
-does not read `UciComparisonReport.example` or any report test-role values.
+`read_validated_artifact` first verifies the canonical envelope bytes against
+the caller's expected SHA-256, then checks the exact v1 field schema, pinned
+UCI attribution metadata, model identity, frozen scaler, and one explicit
+owned synthetic development projection input. It returns immutable envelope
+bytes and validated checkpoint records. The development input is supplied
+independently; readback never falls back to a comparison report example or
+test-role values.
+
+Selection and export from a completed comparison, verified source and wheel
+identity binding, model replay against an independent oracle, and installed
+command/offline wheel consumer integration remain pending. The pure artifact
+API does not read `UciComparisonReport.example` or any report test-role values.
 This package change does not complete issue #23808.
