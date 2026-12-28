@@ -431,7 +431,7 @@ cd ../.. && mix deps.get && mix test --cover
 `BUILD` and `BUILD_windows` do the same. The suite has 280 tests and 7
 doctests.
 
-- **Coverage.** The Elixir library is at 96.7% of its lines. `Native` is
+- **Coverage.** The Elixir library is at 96.8% of its lines. `Native` is
   left out because its function bodies are stubs that the NIF replaces when
   the module loads, so no test can run them. To cover the Rust behind it,
   the NIF crate is built with `-C instrument-coverage` and the same suite
