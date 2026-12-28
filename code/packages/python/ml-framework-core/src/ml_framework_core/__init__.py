@@ -31,6 +31,8 @@ Usage:
 ================================================================
 """
 
+from ._default_accel import DEFAULT_ACCEL
+from ._rust_backend import RustAccel, load_rust_extension
 from .autograd import Function, is_grad_enabled, no_grad
 from .device import DeviceManager
 from .functions import (
@@ -68,6 +70,10 @@ __all__ = [
     "is_grad_enabled",
     # Device
     "DeviceManager",
+    # Rust acceleration (MX10)
+    "RustAccel",
+    "DEFAULT_ACCEL",
+    "load_rust_extension",
     # Functions (for extension/testing)
     "AbsFunction",
     "AddFunction",

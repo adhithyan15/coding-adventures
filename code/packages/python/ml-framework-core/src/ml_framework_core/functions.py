@@ -43,42 +43,7 @@ from __future__ import annotations
 
 import math
 
-from ._rust_backend import (
-    abs_via_rust,
-    add_via_rust,
-    div_backward_via_rust,
-    div_via_rust,
-    gelu_backward_via_rust,
-    gelu_via_rust,
-    matmul_via_rust,
-    mean_axis_via_rust,
-    mean_backward_axis_via_rust,
-    mean_backward_reduce_all_via_rust,
-    mean_via_rust,
-    mul_backward_via_rust,
-    mul_via_rust,
-    neg_via_rust,
-    pow_backward_via_rust,
-    pow_via_rust,
-    relu_backward_via_rust,
-    relu_via_rust,
-    should_use_rust_for_activation,
-    should_use_rust_for_backward_broadcast,
-    should_use_rust_for_elementwise,
-    should_use_rust_for_matmul,
-    should_use_rust_for_reduction,
-    sigmoid_backward_via_rust,
-    sigmoid_via_rust,
-    softmax_backward_via_rust,
-    softmax_via_rust,
-    sub_via_rust,
-    sum_axis_via_rust,
-    sum_backward_axis_via_rust,
-    sum_backward_reduce_all_via_rust,
-    sum_via_rust,
-    tanh_backward_via_rust,
-    tanh_via_rust,
-)
+from ._rust_backend import RustAccel
 from .autograd import Function
 from .tensor import Tensor, _compute_strides, _numel
 
@@ -97,8 +62,8 @@ class AddFunction(Function):
     def forward(self, a: Tensor, b: Tensor) -> Tensor:
         self.save_for_backward(a, b)
         # MX10 Phase 2 — optional Rust fast path (elementwise).
-        if should_use_rust_for_elementwise(len(a.data)):
-            return add_via_rust(a, b)
+        if self.accel.should_use_rust_for_elementwise(len(a.data)):
+            return self.accel.add_via_rust(a, b)
         data = [x + y for x, y in zip(a.data, b.data, strict=False)]
         return Tensor(data, a.shape, device=a.device)
 
@@ -118,8 +83,8 @@ class SubFunction(Function):
     def forward(self, a: Tensor, b: Tensor) -> Tensor:
         self.save_for_backward(a, b)
         # MX10 Phase 2 — optional Rust fast path (elementwise).
-        if should_use_rust_for_elementwise(len(a.data)):
-            return sub_via_rust(a, b)
+        if self.accel.should_use_rust_for_elementwise(len(a.data)):
+            return self.accel.sub_via_rust(a, b)
         data = [x - y for x, y in zip(a.data, b.data, strict=False)]
         return Tensor(data, a.shape, device=a.device)
 
@@ -144,8 +109,8 @@ class MulFunction(Function):
     def forward(self, a: Tensor, b: Tensor) -> Tensor:
         self.save_for_backward(a, b)
         # MX10 Phase 2 — optional Rust fast path (elementwise).
-        if should_use_rust_for_elementwise(len(a.data)):
-            return mul_via_rust(a, b)
+        if self.accel.should_use_rust_for_elementwise(len(a.data)):
+            return self.accel.mul_via_rust(a, b)
         data = [x * y for x, y in zip(a.data, b.data, strict=False)]
         return Tensor(data, a.shape, device=a.device)
 
@@ -159,10 +124,10 @@ class MulFunction(Function):
         # compute both grads even when only one is needed), but the
         # FFI round-trip cost dominates, so one round-trip > two
         # round-trips even when half the work is discarded.
-        if (a.requires_grad or b.requires_grad) and should_use_rust_for_elementwise(
-            len(a.data)
-        ):
-            grad_a_rust, grad_b_rust = mul_backward_via_rust(
+        if (
+            a.requires_grad or b.requires_grad
+        ) and self.accel.should_use_rust_for_elementwise(len(a.data)):
+            grad_a_rust, grad_b_rust = self.accel.mul_backward_via_rust(
                 grad_output.data, a.data, b.data, a.shape, device=a.device
             )
             return (
@@ -200,8 +165,8 @@ class DivFunction(Function):
     def forward(self, a: Tensor, b: Tensor) -> Tensor:
         self.save_for_backward(a, b)
         # MX10 Phase 2 — optional Rust fast path (elementwise).
-        if should_use_rust_for_elementwise(len(a.data)):
-            return div_via_rust(a, b)
+        if self.accel.should_use_rust_for_elementwise(len(a.data)):
+            return self.accel.div_via_rust(a, b)
         data = [x / y for x, y in zip(a.data, b.data, strict=False)]
         return Tensor(data, a.shape, device=a.device)
 
@@ -211,10 +176,10 @@ class DivFunction(Function):
         # envelope with 5 ops and two outputs computes ``g/b`` and
         # ``-g*a/b²`` together.  Same requires_grad handling as
         # MulFunction.backward above.
-        if (a.requires_grad or b.requires_grad) and should_use_rust_for_elementwise(
-            len(a.data)
-        ):
-            grad_a_rust, grad_b_rust = div_backward_via_rust(
+        if (
+            a.requires_grad or b.requires_grad
+        ) and self.accel.should_use_rust_for_elementwise(len(a.data)):
+            grad_a_rust, grad_b_rust = self.accel.div_backward_via_rust(
                 grad_output.data, a.data, b.data, a.shape, device=a.device
             )
             return (
@@ -254,8 +219,8 @@ class NegFunction(Function):
     def forward(self, a: Tensor) -> Tensor:
         self.save_for_backward(a)
         # MX10 Phase 2 — optional Rust fast path (unary elementwise).
-        if should_use_rust_for_elementwise(len(a.data)):
-            return neg_via_rust(a)
+        if self.accel.should_use_rust_for_elementwise(len(a.data)):
+            return self.accel.neg_via_rust(a)
         data = [-x for x in a.data]
         return Tensor(data, a.shape, device=a.device)
 
@@ -282,8 +247,8 @@ class PowFunction(Function):
         # MX10 Phase 2b — optional Rust fast path.  Broadcasts the
         # scalar exponent to a full-shape constant tensor in Python
         # then routes through matrix-cpu's binary Pow op.
-        if should_use_rust_for_elementwise(len(a.data)):
-            return pow_via_rust(a, exponent)
+        if self.accel.should_use_rust_for_elementwise(len(a.data)):
+            return self.accel.pow_via_rust(a, exponent)
         data = [x**exponent for x in a.data]
         return Tensor(data, a.shape, device=a.device)
 
@@ -293,9 +258,9 @@ class PowFunction(Function):
         # MX10 Phase 2b — optional Rust fast path.  Power-rule
         # backward composed as Pow → Mul → Mul with two scalar
         # constants broadcast to full shape (n-1 and n).
-        if should_use_rust_for_elementwise(len(a.data)):
+        if self.accel.should_use_rust_for_elementwise(len(a.data)):
             return (
-                pow_backward_via_rust(
+                self.accel.pow_backward_via_rust(
                     grad_output.data, a.data, n, a.shape, device=a.device
                 ),
             )
@@ -337,9 +302,7 @@ class MatMulFunction(Function):
                 f"matmul requires 2-D tensors, got {a.ndim}-D and {b.ndim}-D"
             )
         if a.shape[1] != b.shape[0]:
-            raise ValueError(
-                f"matmul shape mismatch: {a.shape} @ {b.shape}"
-            )
+            raise ValueError(f"matmul shape mismatch: {a.shape} @ {b.shape}")
         m, k = a.shape
         _, n = b.shape
         # MX10 Phase 1 — optional fast path through matrix-rust-python.
@@ -347,8 +310,8 @@ class MatMulFunction(Function):
         # installed AND (b) M*K*N is large enough that the FFI
         # round-trip is cheaper than the pure-Python triple loop.
         # See _rust_backend.py for the full rationale.
-        if should_use_rust_for_matmul(m, k, n):
-            return matmul_via_rust(a, b)
+        if self.accel.should_use_rust_for_matmul(m, k, n):
+            return self.accel.matmul_via_rust(a, b)
         # ── Pure-Python fallback (unchanged from pre-MX10) ────────
         # Used when the C extension isn't installed OR when the
         # matmul is too small for the FFI overhead to amortise.
@@ -369,12 +332,12 @@ class MatMulFunction(Function):
 
         if a.requires_grad:
             # grad_A = grad_output @ B.T
-            grad_a = _matmul_2d(grad_output, _transpose_2d(b))
+            grad_a = _matmul_2d(grad_output, _transpose_2d(b), self.accel)
             grad_a._device = a.device
 
         if b.requires_grad:
             # grad_B = A.T @ grad_output
-            grad_b = _matmul_2d(_transpose_2d(a), grad_output)
+            grad_b = _matmul_2d(_transpose_2d(a), grad_output, self.accel)
             grad_b._device = b.device
 
         return (grad_a, grad_b)
@@ -452,7 +415,8 @@ class TransposeFunction(Function):
         dim0 = self.saved_metadata["dim0"]
         dim1 = self.saved_metadata["dim1"]
         # Transpose is its own inverse
-        return (TransposeFunction.apply(grad_output, dim0, dim1),)
+        grad = TransposeFunction.apply(grad_output, dim0, dim1, accel=self.accel)
+        return (grad,)
 
 
 # =========================================================================
@@ -468,9 +432,7 @@ class SumFunction(Function):
     We expand it back by repeating along that dimension.
     """
 
-    def forward(
-        self, a: Tensor, dim: int | None, keepdim: bool
-    ) -> Tensor:
+    def forward(self, a: Tensor, dim: int | None, keepdim: bool) -> Tensor:
         self.save_for_backward(a)
         self.saved_metadata["dim"] = dim
         self.saved_metadata["keepdim"] = keepdim
@@ -480,8 +442,8 @@ class SumFunction(Function):
             # Axis-specific reductions (dim != None) stay pure-Python
             # in Phase 3; broadcasting + output-shape computation
             # differ enough to warrant their own sub-phase.
-            if should_use_rust_for_reduction(len(a.data)):
-                return sum_via_rust(a)
+            if self.accel.should_use_rust_for_reduction(len(a.data)):
+                return self.accel.sum_via_rust(a)
             # Sum all elements → scalar
             total = sum(a.data)
             return Tensor([total], (1,), device=a.device)
@@ -495,8 +457,8 @@ class SumFunction(Function):
         # ``keep_dims=keepdim`` flag.  Pure-Python axis loop below
         # is the fallback for small tensors or when the extension
         # isn't installed.
-        if should_use_rust_for_reduction(len(a.data)):
-            return sum_axis_via_rust(a, dim, keepdim)
+        if self.accel.should_use_rust_for_reduction(len(a.data)):
+            return self.accel.sum_axis_via_rust(a, dim, keepdim)
 
         # Sum along a specific dimension
         list(a.shape)
@@ -552,9 +514,9 @@ class SumFunction(Function):
             # MX10 Phase 3c — optional Rust fast path.  Same scalar
             # broadcast via matrix-cpu's Broadcast op (input shape
             # (1,) → target_shape).
-            if should_use_rust_for_backward_broadcast(a.numel):
+            if self.accel.should_use_rust_for_backward_broadcast(a.numel):
                 return (
-                    sum_backward_reduce_all_via_rust(
+                    self.accel.sum_backward_reduce_all_via_rust(
                         grad_output.data[0], a.shape, device=a.device
                     ),
                 )
@@ -574,9 +536,9 @@ class SumFunction(Function):
         # declares grad_output with shape "input shape with size 1
         # at dim" — which works regardless of the user's keepdim
         # flag because the flat data ordering matches either way.
-        if should_use_rust_for_backward_broadcast(a.numel):
+        if self.accel.should_use_rust_for_backward_broadcast(a.numel):
             return (
-                sum_backward_axis_via_rust(
+                self.accel.sum_backward_axis_via_rust(
                     grad_output.data, a.shape, dim, device=a.device
                 ),
             )
@@ -613,17 +575,15 @@ class MeanFunction(Function):
     Backward: grad / count (each element contributes equally).
     """
 
-    def forward(
-        self, a: Tensor, dim: int | None, keepdim: bool
-    ) -> Tensor:
+    def forward(self, a: Tensor, dim: int | None, keepdim: bool) -> Tensor:
         self.save_for_backward(a)
         self.saved_metadata["dim"] = dim
 
         if dim is None:
             # MX10 Phase 3 — optional Rust fast path (reduce-all).
             # Axis-specific path stays pure-Python in Phase 3.
-            if should_use_rust_for_reduction(len(a.data)):
-                return mean_via_rust(a)
+            if self.accel.should_use_rust_for_reduction(len(a.data)):
+                return self.accel.mean_via_rust(a)
             total = sum(a.data)
             return Tensor([total / a.numel], (1,), device=a.device)
 
@@ -635,11 +595,11 @@ class MeanFunction(Function):
         # the dim to non-negative first because matrix-ir-json's
         # axes are unsigned.
         norm_dim = dim if dim >= 0 else a.ndim + dim
-        if should_use_rust_for_reduction(len(a.data)):
-            return mean_axis_via_rust(a, norm_dim, keepdim)
+        if self.accel.should_use_rust_for_reduction(len(a.data)):
+            return self.accel.mean_axis_via_rust(a, norm_dim, keepdim)
 
         # Use SumFunction then divide
-        sum_result = SumFunction.apply(a, dim, keepdim)
+        sum_result = SumFunction.apply(a, dim, keepdim, accel=self.accel)
         count = a.shape[dim] if dim < a.ndim else 1
         return Tensor(
             [x / count for x in sum_result.data],
@@ -657,9 +617,9 @@ class MeanFunction(Function):
             # the scalar once in Python, then broadcast via matrix-cpu
             # (same single Broadcast op as Sum.backward; the Mean
             # /n is folded into the scalar before dispatch).
-            if should_use_rust_for_backward_broadcast(n):
+            if self.accel.should_use_rust_for_backward_broadcast(n):
                 return (
-                    mean_backward_reduce_all_via_rust(
+                    self.accel.mean_backward_reduce_all_via_rust(
                         grad_output.data[0], a.shape, n, device=a.device
                     ),
                 )
@@ -679,15 +639,15 @@ class MeanFunction(Function):
         # grad cell by ``count`` in Python (cheap — len(grad_data)
         # divisions, where grad_data is the reduced shape) then
         # broadcasts.  Same single-op Broadcast graph as Sum.
-        if should_use_rust_for_backward_broadcast(a.numel):
+        if self.accel.should_use_rust_for_backward_broadcast(a.numel):
             return (
-                mean_backward_axis_via_rust(
+                self.accel.mean_backward_axis_via_rust(
                     grad_output.data, a.shape, dim, device=a.device
                 ),
             )
 
         # Expand gradient (same as SumFunction) then divide by count
-        sum_grad_fn = SumFunction()
+        sum_grad_fn = SumFunction(self.accel)
         sum_grad_fn.saved_tensors = [a]
         sum_grad_fn.saved_metadata = {"dim": dim, "keepdim": False}
         (expanded,) = sum_grad_fn.backward(grad_output)
@@ -747,9 +707,7 @@ class LogFunction(Function):
             Tensor(
                 [
                     g / x if x != 0 else 0.0
-                    for g, x in zip(
-                        grad_output.data, a.data, strict=False
-                    )
+                    for g, x in zip(grad_output.data, a.data, strict=False)
                 ],
                 a.shape,
                 device=a.device,
@@ -766,8 +724,8 @@ class AbsFunction(Function):
     def forward(self, a: Tensor) -> Tensor:
         self.save_for_backward(a)
         # MX10 Phase 2 — optional Rust fast path (unary elementwise).
-        if should_use_rust_for_elementwise(len(a.data)):
-            return abs_via_rust(a)
+        if self.accel.should_use_rust_for_elementwise(len(a.data)):
+            return self.accel.abs_via_rust(a)
         data = [abs(x) for x in a.data]
         return Tensor(data, a.shape, device=a.device)
 
@@ -837,8 +795,8 @@ class ReLUFunction(Function):
         # MX10 Phase 4 — optional Rust fast path.  ReLU is composed
         # as max(x, 0) via matrix-cpu's Max op with a zero-constant
         # tensor of the same shape.
-        if should_use_rust_for_activation(len(a.data)):
-            return relu_via_rust(a)
+        if self.accel.should_use_rust_for_activation(len(a.data)):
+            return self.accel.relu_via_rust(a)
         data = [max(0.0, x) for x in a.data]
         return Tensor(data, a.shape, device=a.device)
 
@@ -849,9 +807,9 @@ class ReLUFunction(Function):
         # (Greater → Cast → Mul) using matrix-cpu's u8-output
         # comparison op plus a Cast back to f32.  Reuses Phase 4's
         # activation predicate and 100_000-cell threshold.
-        if should_use_rust_for_activation(len(a.data)):
+        if self.accel.should_use_rust_for_activation(len(a.data)):
             return (
-                relu_backward_via_rust(
+                self.accel.relu_backward_via_rust(
                     grad_output.data,
                     a.data,
                     a.shape,
@@ -862,9 +820,7 @@ class ReLUFunction(Function):
             Tensor(
                 [
                     g * (1.0 if x > 0 else 0.0)
-                    for g, x in zip(
-                        grad_output.data, a.data, strict=False
-                    )
+                    for g, x in zip(grad_output.data, a.data, strict=False)
                 ],
                 a.shape,
                 device=a.device,
@@ -888,8 +844,8 @@ class SigmoidFunction(Function):
         # Output is saved for backward via the same metadata key the
         # pure-Python path uses (backward formula: y * (1 - y) only
         # depends on the output, not the input).
-        if should_use_rust_for_activation(len(a.data)):
-            result = sigmoid_via_rust(a)
+        if self.accel.should_use_rust_for_activation(len(a.data)):
+            result = self.accel.sigmoid_via_rust(a)
             self.saved_metadata["output"] = result.data
             return result
         data = [1.0 / (1.0 + math.exp(-x)) for x in a.data]
@@ -902,9 +858,9 @@ class SigmoidFunction(Function):
         # is ``g * y * (1 - y)`` — a 3-op composed graph on (grad, y)
         # with a ones-constant tensor at target_shape.  Same threshold
         # as forward (the per-cell cost is two muls plus a sub).
-        if should_use_rust_for_activation(len(output)):
+        if self.accel.should_use_rust_for_activation(len(output)):
             return (
-                sigmoid_backward_via_rust(
+                self.accel.sigmoid_backward_via_rust(
                     grad_output.data,
                     output,
                     grad_output.shape,
@@ -915,9 +871,7 @@ class SigmoidFunction(Function):
             Tensor(
                 [
                     g * y * (1.0 - y)
-                    for g, y in zip(
-                        grad_output.data, output, strict=False
-                    )
+                    for g, y in zip(grad_output.data, output, strict=False)
                 ],
                 grad_output.shape,
                 device=grad_output.device,
@@ -937,8 +891,8 @@ class TanhFunction(Function):
         # MX10 Phase 4 — optional Rust fast path (direct unary Tanh).
         # The output is saved into saved_metadata for backward; we
         # extract it from the returned Tensor either way.
-        if should_use_rust_for_activation(len(a.data)):
-            result = tanh_via_rust(a)
+        if self.accel.should_use_rust_for_activation(len(a.data)):
+            result = self.accel.tanh_via_rust(a)
             self.saved_metadata["output"] = result.data
             return result
         data = [math.tanh(x) for x in a.data]
@@ -951,9 +905,9 @@ class TanhFunction(Function):
         # is ``g * (1 - y²)`` — a 3-op composed graph on (grad, y)
         # with a ones-constant tensor at target_shape.  Same threshold
         # as forward.
-        if should_use_rust_for_activation(len(output)):
+        if self.accel.should_use_rust_for_activation(len(output)):
             return (
-                tanh_backward_via_rust(
+                self.accel.tanh_backward_via_rust(
                     grad_output.data,
                     output,
                     grad_output.shape,
@@ -964,9 +918,7 @@ class TanhFunction(Function):
             Tensor(
                 [
                     g * (1.0 - y * y)
-                    for g, y in zip(
-                        grad_output.data, output, strict=False
-                    )
+                    for g, y in zip(grad_output.data, output, strict=False)
                 ],
                 grad_output.shape,
                 device=grad_output.device,
@@ -1000,8 +952,8 @@ class GELUFunction(Function):
         # recomputes ``inner`` and ``tanh(inner)`` from the input
         # ``a`` (saved via save_for_backward above), so backward
         # works the same regardless of which forward path ran.
-        if should_use_rust_for_activation(len(a.data)):
-            return gelu_via_rust(a)
+        if self.accel.should_use_rust_for_activation(len(a.data)):
+            return self.accel.gelu_via_rust(a)
         data = []
         for x in a.data:
             inner = self._SQRT_2_PI * (x + self._COEFF * x * x * x)
@@ -1016,9 +968,9 @@ class GELUFunction(Function):
         # ``d_inner = sqrt(2/π) * (1 + 3 * 0.044715 * x²)``.  Composed
         # as an 18-op graph (the heaviest activation backward by op
         # count) with 5 full-shape constants; same threshold as forward.
-        if should_use_rust_for_activation(len(a.data)):
+        if self.accel.should_use_rust_for_activation(len(a.data)):
             return (
-                gelu_backward_via_rust(
+                self.accel.gelu_backward_via_rust(
                     grad_output.data,
                     a.data,
                     a.shape,
@@ -1032,9 +984,7 @@ class GELUFunction(Function):
             # Derivative of GELU using chain rule
             sech2 = 1.0 - tanh_val * tanh_val
             d_inner = self._SQRT_2_PI * (1.0 + 3.0 * self._COEFF * x * x)
-            grad_data.append(
-                g * (0.5 * (1.0 + tanh_val) + 0.5 * x * sech2 * d_inner)
-            )
+            grad_data.append(g * (0.5 * (1.0 + tanh_val) + 0.5 * x * sech2 * d_inner))
         return (Tensor(grad_data, a.shape, device=a.device),)
 
 
@@ -1063,8 +1013,8 @@ class SoftmaxFunction(Function):
         #
         # The 1-D and n-D pure-Python branches below are byte-for-byte
         # unchanged in the fallback path.
-        if should_use_rust_for_activation(len(a.data)):
-            result = softmax_via_rust(a, dim)
+        if self.accel.should_use_rust_for_activation(len(a.data)):
+            result = self.accel.softmax_via_rust(a, dim)
             self.saved_metadata["output"] = result.data
             return result
 
@@ -1133,9 +1083,9 @@ class SoftmaxFunction(Function):
         # via a 5-op composed graph (Mul → ReduceSum → Broadcast →
         # Sub → Mul) reusing Phase 3b/3d axis-reduction and broadcast
         # building blocks.  Same threshold as forward.
-        if should_use_rust_for_activation(len(output)):
+        if self.accel.should_use_rust_for_activation(len(output)):
             return (
-                softmax_backward_via_rust(
+                self.accel.softmax_backward_via_rust(
                     grad_output.data,
                     output,
                     a.shape,
@@ -1196,12 +1146,12 @@ class SoftmaxFunction(Function):
 # =========================================================================
 
 
-def _matmul_2d(a: Tensor, b: Tensor) -> Tensor:
+def _matmul_2d(a: Tensor, b: Tensor, accel: RustAccel) -> Tensor:
     """Simple 2-D matrix multiply without autograd tracking.
 
     Used by ``MatMulFunction.backward`` to compute ``grad @ B.T`` and
-    ``A.T @ grad``.  Picks up the same Rust fast path as the forward
-    pass so backward dispatch is automatic — important because
+    ``A.T @ grad``.  ``accel`` is the forward pass's accelerator, so
+    both passes make the same Rust-or-Python choice — important because
     backward is typically run many times per training step.
     """
     m, k = a.shape
@@ -1210,8 +1160,8 @@ def _matmul_2d(a: Tensor, b: Tensor) -> Tensor:
     # The backward pass for matmul is itself a matmul (twice), so
     # routing through the same predicate gives the backward path
     # the same FFI-vs-pure-Python tradeoff.
-    if should_use_rust_for_matmul(m, k, n):
-        return matmul_via_rust(a, b)
+    if accel.should_use_rust_for_matmul(m, k, n):
+        return accel.matmul_via_rust(a, b)
     data = [0.0] * (m * n)
     for i in range(m):
         for j in range(n):

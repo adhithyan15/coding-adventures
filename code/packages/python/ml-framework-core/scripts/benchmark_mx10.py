@@ -46,50 +46,27 @@ import random
 import statistics
 import sys
 import time
-from contextlib import contextmanager
 
 from ml_framework_core import (
+    DEFAULT_ACCEL,
+    DivFunction,
     GELUFunction,
     MatMulFunction,
     MeanFunction,
+    MulFunction,
     PowFunction,
     ReLUFunction,
+    RustAccel,
     SigmoidFunction,
     SoftmaxFunction,
     SumFunction,
     TanhFunction,
     Tensor,
-    _rust_backend,
 )
-
-try:
-    import coding_adventures_matrix_rust_python  # noqa: F401
-
-    EXTENSION_AVAILABLE = True
-except ImportError:
-    EXTENSION_AVAILABLE = False
-
 
 # ──────────────────────────────────────────────────────────────────
 # Timing harness
 # ──────────────────────────────────────────────────────────────────
-
-
-@contextmanager
-def _path(use_rust: bool):
-    """Force the dispatch predicate to pick ``use_rust`` for one block.
-
-    Toggles ``_rust_backend._RUST_AVAILABLE`` so every dispatch
-    predicate (matmul, elementwise, reduction, activation, backward
-    broadcast) all see the same flag.  Restores on exit even if the
-    block raises.
-    """
-    saved = _rust_backend._RUST_AVAILABLE
-    try:
-        _rust_backend._RUST_AVAILABLE = use_rust and EXTENSION_AVAILABLE
-        yield
-    finally:
-        _rust_backend._RUST_AVAILABLE = saved
 
 
 def _measure(fn, *, warmup: int, iters: int) -> float:
@@ -134,20 +111,27 @@ def _make_matmul_inputs(seed: int):
     return a, b
 
 
-def _benchmarks():
-    """Yield (op-name, callable) pairs.  Each callable runs one op."""
+def _benchmarks(accel: RustAccel):
+    """Yield (op-name, callable) pairs.  Each callable runs one op on ``accel``.
+
+    Backward follows the forward pass's accelerator, so passing it to
+    ``apply`` is enough.
+    """
 
     # ── matmul forward ──
     a_mm, b_mm = _make_matmul_inputs(seed=1)
-    yield "MatMul 200×200 @ 200×200", lambda: MatMulFunction.apply(a_mm, b_mm)
+    yield (
+        "MatMul 200×200 @ 200×200",
+        lambda: MatMulFunction.apply(a_mm, b_mm, accel=accel),
+    )
 
     # ── elementwise activations forward ──
     a_act = _make_rand(seed=2, lo=-3.0, hi=3.0)
-    yield "ReLU forward", lambda: ReLUFunction.apply(a_act)
-    yield "Sigmoid forward", lambda: SigmoidFunction.apply(a_act)
-    yield "Tanh forward", lambda: TanhFunction.apply(a_act)
-    yield "GELU forward", lambda: GELUFunction.apply(a_act)
-    yield "Softmax(dim=1) forward", lambda: SoftmaxFunction.apply(a_act, 1)
+    yield "ReLU forward", lambda: ReLUFunction.apply(a_act, accel=accel)
+    yield "Sigmoid forward", lambda: SigmoidFunction.apply(a_act, accel=accel)
+    yield "Tanh forward", lambda: TanhFunction.apply(a_act, accel=accel)
+    yield "GELU forward", lambda: GELUFunction.apply(a_act, accel=accel)
+    yield "Softmax(dim=1) forward", lambda: SoftmaxFunction.apply(a_act, 1, accel=accel)
 
     # ── activation backwards ──
     # For each, run forward once to get the saved-output Function instance
@@ -159,7 +143,7 @@ def _benchmarks():
     def _relu_back():
         x = _make_rand(seed=3, lo=-3.0, hi=3.0)
         x.requires_grad = True
-        y = ReLUFunction.apply(x)
+        y = ReLUFunction.apply(x, accel=accel)
         y.backward(grad)
 
     yield "ReLU forward+backward", _relu_back
@@ -167,7 +151,7 @@ def _benchmarks():
     def _sigmoid_back():
         x = _make_rand(seed=4, lo=-3.0, hi=3.0)
         x.requires_grad = True
-        y = SigmoidFunction.apply(x)
+        y = SigmoidFunction.apply(x, accel=accel)
         y.backward(grad)
 
     yield "Sigmoid forward+backward", _sigmoid_back
@@ -175,7 +159,7 @@ def _benchmarks():
     def _tanh_back():
         x = _make_rand(seed=5, lo=-3.0, hi=3.0)
         x.requires_grad = True
-        y = TanhFunction.apply(x)
+        y = TanhFunction.apply(x, accel=accel)
         y.backward(grad)
 
     yield "Tanh forward+backward", _tanh_back
@@ -183,7 +167,7 @@ def _benchmarks():
     def _gelu_back():
         x = _make_rand(seed=6, lo=-3.0, hi=3.0)
         x.requires_grad = True
-        y = GELUFunction.apply(x)
+        y = GELUFunction.apply(x, accel=accel)
         y.backward(grad)
 
     yield "GELU forward+backward", _gelu_back
@@ -191,23 +175,23 @@ def _benchmarks():
     def _softmax_back():
         x = _make_rand(seed=7, lo=-3.0, hi=3.0)
         x.requires_grad = True
-        y = SoftmaxFunction.apply(x, 1)
+        y = SoftmaxFunction.apply(x, 1, accel=accel)
         y.backward(grad)
 
     yield "Softmax forward+backward", _softmax_back
 
     # ── reductions ──
     a_red = _make_rand(seed=8)
-    yield "Sum reduce-all", lambda: SumFunction.apply(a_red, None, False)
-    yield "Mean reduce-all", lambda: MeanFunction.apply(a_red, None, False)
-    yield "Sum axis (dim=0)", lambda: SumFunction.apply(a_red, 0, False)
-    yield "Mean axis (dim=0)", lambda: MeanFunction.apply(a_red, 0, False)
+    yield "Sum reduce-all", lambda: SumFunction.apply(a_red, None, False, accel=accel)
+    yield "Mean reduce-all", lambda: MeanFunction.apply(a_red, None, False, accel=accel)
+    yield "Sum axis (dim=0)", lambda: SumFunction.apply(a_red, 0, False, accel=accel)
+    yield "Mean axis (dim=0)", lambda: MeanFunction.apply(a_red, 0, False, accel=accel)
 
     # ── reduction backwards ──
     def _sum_reduce_all_back():
         x = _make_rand(seed=9)
         x.requires_grad = True
-        y = SumFunction.apply(x, None, False)
+        y = SumFunction.apply(x, None, False, accel=accel)
         y.backward(Tensor([1.0], (1,)))
 
     yield "Sum reduce-all forward+backward", _sum_reduce_all_back
@@ -215,7 +199,7 @@ def _benchmarks():
     def _sum_axis_back():
         x = _make_rand(seed=10)
         x.requires_grad = True
-        y = SumFunction.apply(x, 0, False)
+        y = SumFunction.apply(x, 0, False, accel=accel)
         y.backward(Tensor([1.0] * SHAPE_2D[1], (SHAPE_2D[1],)))
 
     yield "Sum axis(dim=0) forward+backward", _sum_axis_back
@@ -226,7 +210,7 @@ def _benchmarks():
         b = _make_rand(seed=12)
         a.requires_grad = True
         b.requires_grad = True
-        c = a * b
+        c = MulFunction.apply(a, b, accel=accel)
         c.backward(grad)
 
     yield "Mul forward+backward", _mul_back
@@ -238,7 +222,7 @@ def _benchmarks():
         b = Tensor([rng.uniform(0.3, 2.0) for _ in range(NUMEL)], SHAPE_2D)
         a.requires_grad = True
         b.requires_grad = True
-        c = a / b
+        c = DivFunction.apply(a, b, accel=accel)
         c.backward(grad)
 
     yield "Div forward+backward", _div_back
@@ -249,7 +233,7 @@ def _benchmarks():
         rng = random.Random(15)
         x = Tensor([rng.uniform(0.1, 2.0) for _ in range(NUMEL)], SHAPE_2D)
         x.requires_grad = True
-        y = PowFunction.apply(x, 2.5)
+        y = PowFunction.apply(x, 2.5, accel=accel)
         y.backward(grad)
 
     yield "Pow(2.5) forward+backward", _pow_back
@@ -269,7 +253,8 @@ def _format_seconds(s: float) -> str:
     return f"{s * 1e6:.1f} µs"
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, accel: RustAccel = DEFAULT_ACCEL) -> int:
+    """Benchmark ``accel`` against pure Python and print a markdown table."""
     parser = argparse.ArgumentParser(
         prog="benchmark_mx10",
         description=__doc__,
@@ -307,7 +292,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Auto-fall-back to fallback-only if extension missing.
     effective_mode = args.mode
-    if effective_mode in ("rust", "both") and not EXTENSION_AVAILABLE:
+    if effective_mode in ("rust", "both") and not accel.available:
         print(
             "[warning] coding_adventures_matrix_rust_python C extension "
             "is not installed; falling back to --mode fallback.  See "
@@ -317,14 +302,13 @@ def main(argv: list[str] | None = None) -> int:
         )
         effective_mode = "fallback"
 
-    measure_paths: list[tuple[str, bool]] = []
-    if effective_mode == "fallback":
-        measure_paths.append(("Pure-Python", False))
-    elif effective_mode == "rust":
-        measure_paths.append(("Rust", True))
-    else:  # both
-        measure_paths.append(("Pure-Python", False))
-        measure_paths.append(("Rust", True))
+    python = ("Pure-Python", RustAccel(None))
+    rust = ("Rust", accel)
+    measure_paths = {
+        "fallback": [python],
+        "rust": [rust],
+        "both": [python, rust],
+    }[effective_mode]
 
     print(
         f"# MX10 dispatch benchmark — "
@@ -343,12 +327,14 @@ def main(argv: list[str] | None = None) -> int:
     print(header)
     print(sep)
 
-    for name, fn in _benchmarks():
+    # The same op list, built once per accelerator.
+    cases = [(label, list(_benchmarks(chosen))) for label, chosen in measure_paths]
+
+    for row, (name, _) in enumerate(cases[0][1]):
         timings: dict[str, float] = {}
-        for path_label, use_rust in measure_paths:
-            with _path(use_rust):
-                t = _measure(fn, warmup=args.warmup, iters=args.iters)
-            timings[path_label] = t
+        for label, benchmarks in cases:
+            fn = benchmarks[row][1]
+            timings[label] = _measure(fn, warmup=args.warmup, iters=args.iters)
 
         if len(measure_paths) == 2:
             py_t = timings["Pure-Python"]
@@ -359,7 +345,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"{_format_seconds(rust_t)} | {speedup:.1f}× |"
             )
         else:
-            (label, _), = [(l, u) for l, u in measure_paths]
+            label = measure_paths[0][0]
             print(f"| {name} | {_format_seconds(timings[label])} |")
 
     return 0

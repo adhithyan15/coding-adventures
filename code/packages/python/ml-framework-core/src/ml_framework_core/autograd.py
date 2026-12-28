@@ -44,6 +44,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from ._default_accel import DEFAULT_ACCEL
+from ._rust_backend import RustAccel
 from .tensor import Tensor
 
 
@@ -66,10 +68,17 @@ class Function:
 
     Subclasses store saved tensors in self.saved_tensors and any
     other metadata they need for backward.
+
+    Every node also carries ``self.accel``, the accelerator it was applied
+    with (see ``_rust_backend.RustAccel``).  ``forward`` and ``backward``
+    both ask it whether to use Rust, so one node never mixes two answers.
+    An operation applied *inside* forward or backward must pass it on:
+    ``OtherFunction.apply(x, accel=self.accel)``.
     ================================================================
     """
 
-    def __init__(self) -> None:
+    def __init__(self, accel: RustAccel = DEFAULT_ACCEL) -> None:
+        self.accel = accel
         self.saved_tensors: list[Tensor] = []
         self.saved_metadata: dict[str, Any] = {}
         self._input_requires_grad: list[bool] = []
@@ -79,7 +88,7 @@ class Function:
         self.saved_tensors = list(tensors)
 
     @classmethod
-    def apply(cls, *args: Any) -> Tensor:
+    def apply(cls, *args: Any, accel: RustAccel = DEFAULT_ACCEL) -> Tensor:
         """
         Run the forward pass and wire up the computation graph.
 
@@ -87,8 +96,15 @@ class Function:
         1. Creates a Function instance
         2. Calls forward() to compute the result
         3. If gradient tracking is needed, sets result._grad_fn
+
+        ``accel`` chooses who runs the kernels.  Leave it out to get the
+        package default (what ``a @ b`` and friends use); pass
+        ``RustAccel(None)`` to force pure Python.
         """
         fn = cls()
+        # Set after construction, not passed to it, so that a subclass with
+        # its own zero-argument ``__init__`` keeps working.
+        fn.accel = accel
 
         # Separate tensor inputs from non-tensor args
         tensor_inputs = [a for a in args if isinstance(a, Tensor)]
