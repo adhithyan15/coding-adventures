@@ -36,7 +36,9 @@ region. Registered globals and the existing mapped/unmapped caller-frame
 classification remain roots. Compiled collector-body scratch is excluded only
 because the incoming nonvolatile register values were captured before any
 compiled prologue. Internal safepoint dispatch and other collection families
-retain their prior conservative bodies in this bounded slice.
+retain their prior conservative bodies in this initial slice. LANG46e extends
+only the Linux x86-64 ordinary full safepoint branch to this snapshot contract;
+minor and compacting branches retain their existing discovery.
 
 Missing/invalid stack bounds or an invalid snapshot contract must refuse the
 cycle without freeing anything. This is not permission to skip a live mutator

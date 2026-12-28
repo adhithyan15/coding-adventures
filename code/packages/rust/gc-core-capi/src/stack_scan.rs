@@ -609,9 +609,15 @@ pub unsafe extern "C" fn __gc_safepoint() -> i64 {
 }
 
 /// The body of [`__gc_safepoint`]: runs below the frame record its trampoline built
-/// at `fp`, which is the precise walk's anchor (see section 2b).
+/// at `fp`, which is the precise walk's anchor (see section 2b). Linux x86-64
+/// additionally receives the pre-prologue snapshot; only its ordinary full
+/// branch consumes it. Minor and compacting branches retain their own bodies.
 #[inline(never)]
-pub(crate) unsafe extern "C" fn safepoint_from(fp: usize) -> i64 {
+pub(crate) unsafe extern "C" fn safepoint_from(
+    fp: usize,
+    #[cfg(all(target_arch = "x86_64", target_os = "linux"))] snapshot: *const usize,
+    #[cfg(all(target_arch = "x86_64", target_os = "linux"))] count: usize,
+) -> i64 {
     if !with_heap(|h| h.should_collect()) {
         return 0;
     }
@@ -624,7 +630,14 @@ pub(crate) unsafe extern "C" fn safepoint_from(fp: usize) -> i64 {
     } else if with_heap(|h| h.should_compact()) {
         collect_compacting_from(fp)
     } else {
-        collect_precise_from(fp)
+        #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+        {
+            collect_precise_from_entry_snapshot(fp, snapshot, count)
+        }
+        #[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
+        {
+            collect_precise_from(fp)
+        }
     }
 }
 
@@ -807,8 +820,9 @@ fn observe_entry_root_inputs(
     });
 }
 
-/// The body of [`__gc_collect_precise`]: runs below the frame record its trampoline built
-/// at `fp`, which is the precise walk's anchor (see section 2b).
+/// Full precise collection on platforms without the early entry snapshot.
+/// Runs below the trampoline's frame record at `fp` (section 2b).
+#[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
 #[inline(never)]
 pub(crate) unsafe extern "C" fn collect_precise_from(fp: usize) -> i64 {
     // Spill callee-saved registers into a stack buffer (in this frame), then SP.

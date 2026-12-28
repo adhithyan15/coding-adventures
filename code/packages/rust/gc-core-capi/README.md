@@ -103,6 +103,10 @@ Invalid entry bounds refuse the cycle. SysV x86-64 has no callee-saved SIMD
 registers. Other platforms and collection entry families retain their existing
 scan paths; this change does not establish their qualification. See
 [LANG46d](../../../specs/LANG46d-linux-entry-register-snapshots.md).
+The ordinary full nonmoving branch of both paced safepoint exports also consumes
+that snapshot. Pacing and minor/compacting policy selection stay unchanged;
+other policies and platforms retain their existing root discovery. See
+[LANG46e](../../../specs/LANG46e-linux-full-safepoint-snapshots.md).
 
 Stack-map registration accepts readable byte-packed element arrays, including
 inline tables placed directly after emitted instructions. It reads each PC,
