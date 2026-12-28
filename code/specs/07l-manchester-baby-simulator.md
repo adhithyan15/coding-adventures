@@ -142,6 +142,15 @@ so the next fetch is from `CI_current + Store[S] + 1`.
 For **CMP skip**: the extra CI++ is applied after the normal increment, so
 the skip advances by 2 total from the current CI.
 
+### Trace address provenance
+
+A step trace's `pc_before` is the CI value before the cycle's normal
+pre-increment. The instruction is fetched from `(pc_before + 1) mod 32`,
+then executes. `pc_after` is the CI value after execution, which can differ
+from the fetched line because JMP, JRP, or CMP changes CI. A trace description
+that includes `@ line N` identifies the line fetched for that step, not the
+post-execution CI and not the next line that will be fetched.
+
 ---
 
 ## Signed Arithmetic
