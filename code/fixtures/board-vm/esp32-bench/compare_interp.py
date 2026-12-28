@@ -69,7 +69,12 @@ def compare(bvm20: Path, bvm21: Path):
                 try:
                     cell = analyze.analyse_cell(path, mode, wl)
                 except SystemExit as e:  # analyse_cell refuses a file it cannot time
-                    problems.append(f"{mode} {wl}: {e}")
+                    # Its message names the file by the path it was given,
+                    # which may be absolute; reports name it by run and file.
+                    why = str(e).replace(
+                        str(path), f"{path.parent.parent.name}/raw/{path.name}"
+                    )
+                    problems.append(f"{mode} {wl}: {why}")
                     continue
                 boot = cell["boot"]
                 boards.add(boot.get("board"))

@@ -19,7 +19,11 @@ commit, the files of the bench and the Rust crates that differed from it,
 the SHA-256 of the image flashed (<image-dir>/firmware.sha256, from
 build_mpy.sh) and of the host tool, and the status: "running" until the
 end, then "complete" only if every cell succeeded. compare_interp.py
-refuses a run that is not complete or was made from a dirty tree.
+refuses a run that is not complete or was made from a dirty tree. The
+record names no port and holds no tool output: a port's path can carry
+the adapter's serial number. Why a cell failed, in full, goes to standard
+output only. <run-dir> must be new or empty, as for bench.py, so a run's
+raw files are all from that run.
 
 Exits non-zero if any cell fails; the other cells still run.
 """
@@ -58,8 +62,10 @@ def boot_cpu_hz(path: Path) -> int | None:
     return None
 
 
-def run_cell(host, board, port, cpu_hz, trials, raw, workload, variant) -> str | None:
-    """None on success, else why the cell failed."""
+def run_cell(
+    host, board, port, cpu_hz, trials, raw, workload, variant
+) -> tuple[str, str] | None:
+    """None on success, else (kind of failure, its full text)."""
     main = raw.parent / "main.py"
     main.write_text(main_py(workload, variant, cpu_hz))
     source = HERE / "workloads" / f"{workload}.py"
@@ -76,7 +82,7 @@ def run_cell(host, board, port, cpu_hz, trials, raw, workload, variant) -> str |
             put, capture_output=True, text=True, timeout=120, check=False
         )
         if r.returncode:
-            return f"upload failed: {r.stderr.strip()[-300:]}"
+            return "upload failed", r.stderr.strip()[-300:]
         out = raw / f"mpy_{variant}-{workload}.txt"
         collect = [
             host,
@@ -92,12 +98,12 @@ def run_cell(host, board, port, cpu_hz, trials, raw, workload, variant) -> str |
             collect, capture_output=True, text=True, timeout=600, check=False
         )
         if r.returncode:
-            return f"collect failed: {r.stderr.strip()[-300:]}"
+            return "collect failed", r.stderr.strip()[-300:]
     except subprocess.TimeoutExpired as e:
-        return f"timed out: {e.cmd[1]}"
+        return "timed out", e.cmd[1]
     got = boot_cpu_hz(out)
     if got != cpu_hz:
-        return f"ran at {got} Hz, not {cpu_hz}"
+        return f"ran at {got} Hz, not {cpu_hz}", ""
     return None
 
 
@@ -125,6 +131,12 @@ def main(argv: list[str]) -> int:
     if not host:
         print("set BVM_BENCH_HOST to the bvm-bench binary", file=sys.stderr)
         return 2
+    if run_dir.exists() and any(run_dir.iterdir()):
+        print(
+            f"{run_dir.name}: not empty; a run never adds to an old one",
+            file=sys.stderr,
+        )
+        return 2
     raw = run_dir / "raw"
     raw.mkdir(parents=True, exist_ok=True)
     # The same scope bench.py records: this bench and the Rust crates.
@@ -133,7 +145,6 @@ def main(argv: list[str]) -> int:
     ).splitlines()
     meta = {
         "board": board,
-        "port": port,
         "cpu_hz": cpu_hz,
         "trials": trials,
         "commit": git("rev-parse", "HEAD"),
@@ -150,9 +161,12 @@ def main(argv: list[str]) -> int:
     for workload in WORKLOADS:
         for variant in VARIANTS:
             why = run_cell(host, board, port, cpu_hz, trials, raw, workload, variant)
-            print(f"{board} mpy_{variant} {workload}: {why or 'ok'}", flush=True)
-            if why is not None:
-                failures.append(f"mpy_{variant} {workload}: {why}")
+            if why is None:
+                print(f"{board} mpy_{variant} {workload}: ok", flush=True)
+                continue
+            kind, detail = why
+            print(f"{board} mpy_{variant} {workload}: {kind}: {detail}", flush=True)
+            failures.append(f"mpy_{variant} {workload}: {kind}")
     meta["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     meta["status"] = "failed" if failures else "complete"
     meta["failures"] = failures

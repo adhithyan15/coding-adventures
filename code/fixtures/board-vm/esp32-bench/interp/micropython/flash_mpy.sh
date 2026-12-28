@@ -11,14 +11,25 @@
 #           the Arduino bootloader; <port> is usb:2341:1002, the bridge.
 #           $BVM_UNO_R4_ARDUINO as for flash.sh.
 #
-# The image's SHA-256 is checked against <out-dir>/firmware.sha256 first.
+# The image's own SHA-256 is compared with the one build_mpy.sh wrote in
+# <out-dir>/firmware.sha256 before anything is flashed.
 # $BVM_BENCH_HOST is the bvm-bench binary.
 set -euo pipefail
 board=$1 out=$(cd "$2" && pwd) port=$3
 here=$(cd "$(dirname "$0")" && pwd)
 bench=$(cd "$here/../.." && pwd)
 host="${BVM_BENCH_HOST:?}"
-(cd "$out" && shasum -a 256 -c firmware.sha256 >&2)
+case "$board" in
+pico) image="$out/firmware.uf2" ;;
+*) image="$out/firmware.bin" ;;
+esac
+# Hash the file that will be flashed, not whichever file the .sha256 names.
+want=$(cut -d' ' -f1 "$out/firmware.sha256")
+have=$(shasum -a 256 < "$image" | cut -d' ' -f1)
+if [[ "$have" != "$want" ]]; then
+    echo "$image: SHA-256 $have, but firmware.sha256 says $want" >&2
+    exit 1
+fi
 case "$board" in
 esp32)
     tools=$(cd "${BVM_ESP32_TOOLS:?}" && pwd)

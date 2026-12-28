@@ -122,6 +122,26 @@ class CompareInterp(unittest.TestCase):
             any(p.startswith("mpy_bytecode pulse: 2 of 3") for p in problems), problems
         )
 
+    def test_a_refused_file_is_named_without_its_absolute_path(self):
+        # Reports may be published; the operator's run directory (a home
+        # path, a user name) must not be in them.
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            a, b = write_runs(root)
+            path = b / "raw" / "mpy_viper-pulse.txt"
+            path.write_text("no boot chunk here\n")
+            _, problems = ci.compare(a, b)
+            out = root / "report.md"
+            self.assertEqual(ci.main(["x", str(a), str(b), "--out", str(out)]), 1)
+            report = out.read_text() + out.with_suffix(".json").read_text()
+        self.assertIn(
+            "mpy_viper pulse: bvm21/raw/mpy_viper-pulse.txt: no intact #BVMBOOT chunk,"
+            " so no clock to time it by",
+            problems,
+        )
+        self.assertIn("mpy_viper-pulse.txt", report)
+        self.assertNotIn(str(root), report)
+
     def test_a_run_without_its_record_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
             a, b = write_runs(Path(d))

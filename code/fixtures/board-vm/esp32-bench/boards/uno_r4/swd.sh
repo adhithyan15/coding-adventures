@@ -21,6 +21,11 @@
 # $openocd and $bossac (its tools).
 
 swd_set_stay_and_reset() { # <VBTBKR[0] value>
+    # The value goes into an OpenOCD Tcl command: accept a hex word only.
+    if [[ ! "$1" =~ ^(0|0x[0-9a-fA-F]{1,8})$ ]]; then
+        echo "swd_set_stay_and_reset: not a 32-bit hex value: $1" >&2
+        return 1
+    fi
     "$openocd/bin/openocd" -s "$openocd/share/openocd/scripts" \
         -f interface/cmsis-dap.cfg -f "$core/debugger/select_swd.cfg" \
         -f "$core/debugger/R7FA4M1AB.cfg" \
