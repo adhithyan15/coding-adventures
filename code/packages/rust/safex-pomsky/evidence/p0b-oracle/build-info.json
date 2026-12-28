@@ -1,0 +1,69 @@
+{
+  "scope": "Pinned release metadata plus actual selected binary ELF inspection, not a reproduced build or exhaustive loader audit.",
+  "dist_manifest_path": "/workspace/safex-research/frontend-profiles/upstream-reference-sources/pomsky-dist-manifest.json",
+  "dist_manifest_sha256": "4d8685324c034b9de86c499b5df2afe170fbf2bab8cf0c353c9abb94bf2788d7",
+  "dist_version": "0.30.2",
+  "release_system_record": {
+    "id": "build:local:x86_64-unknown-linux-gnu",
+    "cargo_version_line": "cargo 1.91.0 (ea2d97820 2025-10-10)",
+    "build_environment": {
+      "linux": {
+        "glibc_version": {
+          "major": 2,
+          "series": 35
+        }
+      }
+    }
+  },
+  "release_artifact_record": {
+    "name": "pomsky-bin-x86_64-unknown-linux-gnu.tar.xz",
+    "kind": "executable-zip",
+    "target_triples": [
+      "x86_64-unknown-linux-gnu"
+    ],
+    "assets": [
+      {
+        "name": "CHANGELOG.md",
+        "path": "CHANGELOG.md",
+        "kind": "changelog"
+      },
+      {
+        "name": "LICENSE-APACHE",
+        "path": "LICENSE-APACHE",
+        "kind": "license"
+      },
+      {
+        "name": "LICENSE-MIT",
+        "path": "LICENSE-MIT",
+        "kind": "license"
+      },
+      {
+        "name": "README.md",
+        "path": "README.md",
+        "kind": "readme"
+      },
+      {
+        "id": "pomsky-bin-x86_64-unknown-linux-gnu-exe-pomsky",
+        "name": "pomsky",
+        "path": "pomsky",
+        "kind": "executable"
+      }
+    ],
+    "checksum": "pomsky-bin-x86_64-unknown-linux-gnu.tar.xz.sha256",
+    "checksums": {
+      "sha256": "4081b2f172a62b001c23f924c01cb575fe1447096188168f745546abcef89c60"
+    }
+  },
+  "elf_inspection_path": "/workspace/safex-research/pomsky-official-v0.12.0/elf-inspection.txt",
+  "elf_inspection_sha256": "255a7649fba7d706900572851614e9fde23b14352a427dc92133a7971c9e3902",
+  "actual_elf_needed": [
+    "libpcre2-8.so.0",
+    "libgcc_s.so.1",
+    "libc.so.6"
+  ],
+  "caveats": [
+    "Release notes claiming static PCRE2 do not override actual GNU ELF dynamic PCRE2 NEEDED entry.",
+    "Release metadata reports Cargo version and build environment, not a locally reconstructed rustc/feature/flag identity.",
+    "Runtime selected library hashes are in p0b-oracle.json; no filesystem or network sandbox is claimed."
+  ]
+}

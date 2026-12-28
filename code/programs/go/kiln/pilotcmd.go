@@ -139,6 +139,9 @@ func writeReport(name string, data []byte) error {
 
 // runPilot is `kiln pilot run`.  It exits 0 only if every action passed.
 func runPilot(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && (args[0] == "validate" || args[0] == "gate") {
+		return runGate(args, stdout, stderr, realGateHost())
+	}
 	return runPilotWith(args, stdout, stderr, pilotPacks(), pilothost.NewRunner())
 }
 
