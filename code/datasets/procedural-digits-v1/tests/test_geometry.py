@@ -15,7 +15,7 @@ def test_three_train_families_read_back_ten_complete_digit_designs() -> None:
         "geometry-family-01",
         "geometry-family-02",
     )
-    assert len(AUTHORED_GEOMETRY_FAMILY_IDS) == 5
+    assert len(AUTHORED_GEOMETRY_FAMILY_IDS) == 6
     for family_id in AUTHORED_GEOMETRY_FAMILY_IDS:
         assert len({family_centerlines(family_id, digit) for digit in range(10)}) == 10
         assert len(geometry_fingerprint(family_id)) == 64
@@ -37,14 +37,14 @@ def test_authored_families_are_distinct_under_independent_geometry_oracle() -> N
     fingerprints = {
         geometry_fingerprint(family_id) for family_id in AUTHORED_GEOMETRY_FAMILY_IDS
     }
-    assert len(fingerprints) == 5
+    assert len(fingerprints) == 6
     assert geometry_fingerprint("geometry-family-00") == (
         "0f444b48dc2b154e0abe3d251da90f8976bbe211e9abb373e2405fb3c166879e"
     )
 
 
 def test_geometry_lookup_rejects_unknown_family_and_label() -> None:
-    for family_id, digit in (("geometry-family-05", 0), ("geometry-family-00", 10)):
+    for family_id, digit in (("geometry-family-06", 0), ("geometry-family-00", 10)):
         try:
             family_centerlines(family_id, digit)
         except ValueError as error:
@@ -145,8 +145,8 @@ def test_families_03_and_04_have_complete_distinct_original_designs() -> None:
         for digit in range(10)
     }
     assert len(set(designs.values())) == 20
-    all_train_ids = tuple(f"geometry-family-{index:02}" for index in range(5))
-    assert len({geometry_fingerprint(family_id) for family_id in all_train_ids}) == 5
+    all_train_ids = tuple(f"geometry-family-{index:02}" for index in range(6))
+    assert len({geometry_fingerprint(family_id) for family_id in all_train_ids}) == 6
     assert designs[("geometry-family-03", 0)][0][0] == (5, 4)
     assert designs[("geometry-family-04", 0)][0][0] == (12, 2)
 
@@ -156,7 +156,7 @@ def test_registry_lists_every_authored_train_family() -> None:
     from procedural_digits_v1.registry import AUTHORED_GEOMETRY_FAMILY_IDS
 
     assert AUTHORED_GEOMETRY_FAMILY_IDS == tuple(
-        f"geometry-family-{index:02}" for index in range(5)
+        f"geometry-family-{index:02}" for index in range(6)
     )
     assert all(
         family_centerlines(family_id, 0) for family_id in AUTHORED_GEOMETRY_FAMILY_IDS
@@ -197,6 +197,8 @@ def test_family_05_is_registered_and_has_ten_original_designs() -> None:
     designs = [family_centerlines("geometry-family-05", digit) for digit in range(10)]
     signatures = {_independent_signature(design) for design in designs}
     assert len(signatures) == 10
-    all_fingerprints = {geometry_fingerprint(family_id) for family_id in AUTHORED_GEOMETRY_FAMILY_IDS}
+    all_fingerprints = {
+        geometry_fingerprint(family_id) for family_id in AUTHORED_GEOMETRY_FAMILY_IDS
+    }
     assert len(all_fingerprints) == 6
     assert designs[0][0][0] == (3, 12)

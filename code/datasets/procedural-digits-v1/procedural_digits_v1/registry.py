@@ -78,4 +78,5 @@ AUTHORED_GEOMETRY_FAMILY_IDS: tuple[str, ...] = (
     "geometry-family-02",
     "geometry-family-03",
     "geometry-family-04",
+    "geometry-family-05",
 )
