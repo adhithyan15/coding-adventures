@@ -29,8 +29,12 @@ identities are opaque 16-byte labels, not authentication credentials.
 Budget capacity is computed from the v1 wire format and reserves two wire
 images. `append` accepts a u64 strictly increasing step and either a packed
 bitmap integer or exact-width bytes. `reset` validates replacement IDs before
-clearing the existing storage. `encode_into` requires an exact-size writable
-contiguous buffer. `decode` rejects malformed and noncanonical wire images.
+clearing the existing storage in chunks of at most 1,024 bytes. `encode_into`
+requires an exact-size writable contiguous buffer. `decode` rejects malformed
+and noncanonical wire images and transfers validated bytes into the reserved
+output buffer without a third wire-sized temporary. The allocation regression
+measures operation scratch separately from the existing buffer and decode
+output reservation.
 
 The package has no host capabilities or runtime dependencies. It fits beside
 the neural network and graph VM Python packages as a compact trace utility.

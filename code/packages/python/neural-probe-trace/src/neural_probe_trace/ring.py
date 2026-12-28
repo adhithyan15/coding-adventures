@@ -17,6 +17,7 @@ _MAX_CAPACITY = 65535
 _MAX_PROBES = 256
 _MAX_U32 = (1 << 32) - 1
 _MAX_U64 = (1 << 64) - 1
+_RESET_ZEROS = bytes(1024)
 
 
 def _strict_int(value: object, name: str, low: int, high: int) -> int:
@@ -130,7 +131,11 @@ class ProbeRing:
     def reset(self, run_id: bytes, probe_set_id: bytes) -> None:
         run = _identity(run_id, "run_id")
         probe_set = _identity(probe_set_id, "probe_set_id")
-        self._buffer[_HEADER.size :] = bytes(self._wire_size - _HEADER.size)
+        with memoryview(self._buffer) as target:
+            chunk_size = len(_RESET_ZEROS)
+            for start in range(_HEADER.size, self._wire_size, chunk_size):
+                stop = min(start + chunk_size, self._wire_size)
+                target[start:stop] = _RESET_ZEROS[: stop - start]
         self._run_id = run
         self._probe_set_id = probe_set
         self._head = 0
@@ -196,7 +201,9 @@ def decode(data: bytes | bytearray | memoryview) -> ProbeRing:
     if head >= capacity or count > capacity or (count < capacity and head != count):
         raise ValueError("head or count is invalid")
     ring = ProbeRing(budget, probes, run, probe_set)
-    ring._buffer[:] = raw
+    # A bytearray slice assignment can copy a memoryview before assigning it.
+    with memoryview(ring._buffer) as target:
+        target[:] = raw
     ring._head = head
     ring._count = count
     start = (head - count) % capacity
