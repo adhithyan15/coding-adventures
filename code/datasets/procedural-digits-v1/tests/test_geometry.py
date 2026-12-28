@@ -165,6 +165,7 @@ def test_registry_lists_every_authored_train_family() -> None:
 
 def test_backward_slant_pairs_and_matches_opposite_shear_oracle() -> None:
     from image_codec_png import decode_png
+
     from procedural_digits_v1.shards import iter_style_shard, regenerate_shard_record
 
     upright = tuple(iter_style_shard("geometry-family-00", "upright"))
@@ -181,7 +182,7 @@ def test_backward_slant_pairs_and_matches_opposite_shear_oracle() -> None:
             expected = (
                 bytes(source.data[(y * 24 + sx) * 4 : (y * 24 + sx) * 4 + 4])
                 if 0 <= sx < 24
-                else b"\\xff\\xff\\xff\\xff"
+                else bytes((255, 255, 255, 255))
             )
             got = bytes(actual.data[(y * 24 + x) * 4 : (y * 24 + x) * 4 + 4])
             assert got == expected
