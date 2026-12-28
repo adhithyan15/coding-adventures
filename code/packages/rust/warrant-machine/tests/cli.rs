@@ -198,3 +198,25 @@ fn a_document_with_no_claim_or_a_bad_one_has_no_receipt() {
     assert_eq!(names, ["again", "same"]);
     verify_receipt(two.as_bytes(), "counter", g.text.as_bytes(), &limits).unwrap();
 }
+
+/// The header and every row name the same document: the bytes that were given.
+#[test]
+fn every_row_of_a_receipt_names_the_digest_of_the_bytes() {
+    for source in [TWO_CLOCK, COUNTER] {
+        let sha = coding_adventures_sha256::sha256_hex(source.as_bytes());
+        let id = format!("warrant:{sha}");
+        let text = generate(source.as_bytes(), "doc", &DischargeLimits::default())
+            .unwrap()
+            .text;
+        // Five header lines, then the rows.
+        let rows: Vec<&str> = text.lines().skip(5).collect();
+        assert!(rows.len() >= 2, "{text}");
+        for row in rows {
+            assert!(row.contains(&id), "{row}");
+        }
+        // No other document is named anywhere.
+        for (at, _) in text.match_indices("warrant:") {
+            assert!(text[at..].starts_with(&id), "{}", &text[at..]);
+        }
+    }
+}

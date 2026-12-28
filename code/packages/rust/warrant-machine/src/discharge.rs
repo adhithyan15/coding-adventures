@@ -66,7 +66,7 @@ pub type WitnessHook = dyn for<'x> Fn(&'x dyn Replay) -> Box<dyn Replay + 'x>;
 /// Parse, check and discharge one claim of the document `bytes`.
 ///
 /// This is the only way in: the rows name the document by a SHA-256 that is computed here,
-/// from the same bytes that are parsed, so no caller can name one document and prove another.
+/// from the same bytes that are parsed, so no caller can name one document and check another.
 ///
 /// (VER04y 7.1 sketched a `discharge(file, checked, claim, limits)`; a parsed file does not
 /// carry its bytes.)
@@ -91,9 +91,29 @@ pub fn discharge_document_with(
     })?
 }
 
+/// Every claim of the document `bytes`, in claim-name order, and the digest their rows name
+/// (for the receipt's header).
+pub(crate) fn discharge_every_claim(
+    bytes: &[u8],
+    limits: &DischargeLimits,
+) -> Result<(String, Vec<(String, ClaimReport)>), Diagnostic> {
+    let sha = sha256_hex(bytes);
+    let claims = with_document(bytes, |file, checked| {
+        checked
+            .refinements
+            .keys()
+            .map(|name| {
+                discharge_checked(file, checked, name, &sha, limits, None)
+                    .map(|r| (name.clone(), r))
+            })
+            .collect::<Result<Vec<_>, _>>()
+    })??;
+    Ok((sha, claims))
+}
+
 /// One claim of an already checked document. `document_sha` must be the digest of the bytes
-/// `file` was parsed from, which is why only this crate can call it.
-pub(crate) fn discharge_checked(
+/// `file` was parsed from, which is why only the two functions above call it.
+fn discharge_checked(
     file: &WarrantFile<'_>,
     checked: &CheckedWarrantModule,
     claim: &str,

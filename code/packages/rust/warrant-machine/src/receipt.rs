@@ -18,10 +18,8 @@
 //! (A receipt stores no certificate, so there is nothing stored to re-check.)
 
 use crate::diag::Diagnostic;
-use crate::discharge::{discharge_checked, ClaimReport, ASSUMPTIONS};
+use crate::discharge::{discharge_every_claim, ClaimReport, ASSUMPTIONS};
 use crate::limits::DischargeLimits;
-use crate::load::with_document;
-use coding_adventures_sha256::sha256_hex;
 use hw_proof::Rung;
 
 /// The first line of a receipt.
@@ -60,17 +58,7 @@ pub fn generate(
     limits: &DischargeLimits,
 ) -> Result<Generated, Diagnostic> {
     check_stem(stem)?;
-    let sha = sha256_hex(bytes);
-    let claims = with_document(bytes, |file, checked| {
-        checked
-            .refinements
-            .keys()
-            .map(|name| {
-                discharge_checked(file, checked, name, &sha, limits, None)
-                    .map(|r| (name.clone(), r))
-            })
-            .collect::<Result<Vec<_>, _>>()
-    })??;
+    let (sha, claims) = discharge_every_claim(bytes, limits)?;
     let text = render(stem, &sha, limits, &claims)?;
     Ok(Generated { text, claims })
 }

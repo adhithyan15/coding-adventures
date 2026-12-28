@@ -14,7 +14,7 @@
 //! the assumptions of [`discharge::ASSUMPTIONS`]. It is a statement about two Warrant machines
 //! and about no netlist.
 //!
-//! Start at [`discharge::discharge`] and [`receipt`].
+//! Start at [`discharge::discharge_document`] and [`receipt`].
 
 pub mod cli;
 mod confirm;

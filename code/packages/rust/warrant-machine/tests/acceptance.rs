@@ -677,3 +677,27 @@ fn every_invariant_conjunct_is_an_obligation() {
     let d = run_with(&src, "same", &DischargeLimits::default()).unwrap_err();
     expect(&d, "W0818", &["row `inv/step`", "inv.1"]);
 }
+
+/// What gives the `init` row something to conclude: each of the three arms on its own.
+#[test]
+fn each_conclusion_of_the_init_row_is_enough_and_a_constant_one_is_not() {
+    let limits = DischargeLimits::default();
+    let spec = "    init init\n    step step\n    inv in_range\n\n  machine Impl:";
+    let anything = "  model anything(s: C) -> Bool = true\n\n  machine Spec:";
+    let with_spec = |rows: &str| {
+        let src = edit(COUNTER, "  machine Spec:", anything);
+        edit(&src, spec, &format!("    {rows}\n\n  machine Impl:"))
+    };
+    // `A.inv` is there and cannot fail, `A.init` neither: nothing to check.
+    let src = with_spec("init anything\n    step step\n    inv anything");
+    let d = run_with(&src, "same", &limits).unwrap_err();
+    expect(&d, "W0820", &["the `init` row has nothing to check"]);
+    // An `A.inv` that could fail is a conclusion, and so is an `A.init` that could.
+    for rows in [
+        "init anything\n    step step\n    inv in_range",
+        "init init\n    step step",
+    ] {
+        let r = run_with(&with_spec(rows), "same", &limits).unwrap();
+        assert_eq!(r.rung, Rung::Checked, "{rows}");
+    }
+}
