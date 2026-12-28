@@ -1,0 +1,1 @@
+- Add a one-callback LOCAL-only output checker with no separately supplied payload map. Reuse existing ten-file crosslinks, checkpoint restoration and frozen inference while checking actual command identities,400 observed affine transitions,137/263 continuity and online/frozen metrics.

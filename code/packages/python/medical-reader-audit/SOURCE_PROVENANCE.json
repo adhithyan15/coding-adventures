@@ -1,0 +1,14 @@
+{
+  "source_epoch": "reader-inference-audit-v1",
+  "source_sha256": "1b99778cbae12591ca408ed2929e24523a8c7903976a51d34422858cb21c7810",
+  "component_receipt_sha256": "1270dfca7377eb1f9275eecac2f8ff2f87b484c8118efaf23a05732e79a99e8b",
+  "method_scope": "Four exposed accepted MYCIN DEV notes x fixed0/.7; raw/grounded scores and completions match legacy; nine accepted confidence spans.",
+  "secondary_compatibility": "Separate actual medication session: six TRAIN controls x fixed0/.3;10accepted spans, raw/ground/normalization legacy parity.",
+  "tests": {
+    "stdlib": 6,
+    "combined_line_and_branch_coverage": 99
+  },
+  "candidate_or_TEST_evaluated": false,
+  "full_finisher_qualified": false,
+  "clinical_validation": false
+}
