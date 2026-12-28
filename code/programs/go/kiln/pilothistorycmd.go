@@ -80,7 +80,7 @@ func historyOnly(a gateArgs, config pilotgate.Config, host gateHost, out console
 		if err != nil {
 			return err
 		}
-		evidence, err := pilotgate.Prove(ctx, history, pkg, config.Judge.Head, host.now().Unix())
+		evidence, err := pilotgate.Prove(ctx, history, pkg, config.Judge.Head, config.Judge.Base, host.now().Unix())
 		for _, e := range evidence {
 			say(pkg + " " + e.String())
 		}

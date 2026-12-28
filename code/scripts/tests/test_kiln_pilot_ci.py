@@ -198,24 +198,42 @@ class CiGateRequiresThePilot(unittest.TestCase):
 class HistoryJob(unittest.TestCase):
     """KILN22 section 11, slice 5b: `kiln-pilot-history` (job id kiln-history).
 
-    `kiln pilot validate` holds the job's text; what is checked here is that
-    the text it holds grants no more than it should.
+    `kiln pilot validate` holds the calling job and the called workflow; what
+    is checked here is that what it holds grants no more than it should.
     """
 
     def setUp(self) -> None:
         ci = read("ci.yml")
-        job = ci[ci.index("\n  kiln-history:\n") + 1 :]
-        job = job[: re.search(r"\n\n  #", job).start()]
-        self.job = job
-        self.steps = steps(job)
+        caller = ci[ci.index("\n  kiln-history:\n") + 1 :]
+        self.caller = caller[: re.search(r"\n\n  #", caller).start()]
+        text = read("kiln-history.yml")
+        self.job = "\n".join(
+            line for line in text.splitlines() if not line.strip().startswith("#")
+        )
+        self.steps = steps(text)
+
+    def test_the_caller_only_calls_with_two_reads(self) -> None:
+        self.assertEqual(
+            self.caller.splitlines()[1:],
+            [
+                "    name: kiln-pilot-history",
+                "    permissions:",
+                "      contents: read",
+                "      actions: read",
+                "    uses: ./.github/workflows/kiln-history.yml",
+            ],
+        )
 
     def test_its_authority_is_two_reads(self) -> None:
+        self.assertIn("on:\n  workflow_call:\n", self.job)
         self.assertIn(
-            "    permissions:\n      contents: read\n      actions: read\n    defaults:", self.job
+            "    permissions:\n      contents: read\n      actions: read\n    defaults:",
+            self.job,
         )
         self.assertNotIn("write", self.job)
         self.assertNotIn("secrets", self.job)
         self.assertNotIn("\n    if:", self.job)
+        self.assertNotIn("\nenv:", self.job)
         self.assertEqual(self.job.count("persist-credentials: false"), 2)
 
     def test_every_action_is_pinned_to_a_commit(self) -> None:
@@ -238,27 +256,44 @@ class HistoryJob(unittest.TestCase):
         return textwrap.dedent(step.split("run: |\n", 1)[1])
 
     def test_nothing_of_the_change_runs(self) -> None:
-        self.assertNotIn("cd head", self.job)
+        self.assertNotIn('cd "$GITHUB_WORKSPACE/head', self.job)
         self.assertEqual(self.script().count("go build"), 1)
-        self.assertIn("cd base/code/programs/go/kiln && go build", self.script())
+        self.assertIn(
+            'source="$GITHUB_WORKSPACE/base/code/programs/go/kiln"', self.script()
+        )
 
     @unittest.skipUnless(shutil.which("bash") and os.name == "posix", "needs bash")
-    def test_it_passes_without_building_only_when_base_has_no_check(self) -> None:
-        for has_check in (False, True):
-            with self.subTest(has_check=has_check), tempfile.TemporaryDirectory() as tmp:
+    def test_it_passes_unbuilt_only_for_a_base_from_before_the_check(self) -> None:
+        # (base has the gate, base has the check) -> exit status.  7 is the
+        # stand-in `go`, so it shows that a build was attempted.
+        for gate, check, want in (
+            (True, False, 0),
+            (True, True, 7),
+            (False, False, 1),
+            (False, True, 1),
+        ):
+            with self.subTest(gate=gate, check=check), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
-                (root / "base/code/programs/go/kiln").mkdir(parents=True)
-                if has_check:
-                    (root / "base/code/programs/go/kiln/pilothistorycmd.go").touch()
-                # A `go` that fails, so a build that is attempted shows.
+                source = root / "base/code/programs/go/kiln"
+                source.mkdir(parents=True)
+                for present, name in (
+                    (gate, "pilotgatecmd.go"),
+                    (check, "pilothistorycmd.go"),
+                ):
+                    if present:
+                        (source / name).touch()
                 (root / "go").write_text("#!/bin/sh\nexit 7\n", encoding="utf-8")
                 (root / "go").chmod(0o755)
                 (root / "step.sh").write_text(self.script(), encoding="utf-8")
-                env = {"PATH": tmp + os.pathsep + os.environ["PATH"], "RUNNER_TEMP": tmp}
+                env = {
+                    "PATH": tmp + os.pathsep + os.environ["PATH"],
+                    "RUNNER_TEMP": tmp,
+                    "GITHUB_WORKSPACE": tmp,
+                }
                 done = subprocess.run(
                     ["bash", "step.sh"], cwd=tmp, env=env, capture_output=True, check=False
                 )
-                self.assertEqual(done.returncode, 7 if has_check else 0)
+                self.assertEqual(done.returncode, want)
 
     def run_gate(self, history: str) -> subprocess.CompletedProcess[str]:
         return CiGateRequiresThePilot("run_gate").run_gate("success", history)

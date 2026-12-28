@@ -19,14 +19,15 @@ import (
 )
 
 // DeferToHistoryJob is the Retirement of the job that cannot read the
-// history: yes only if head's ci.yml wires the job that can, exactly.
+// history: yes only if head's ci.yml and the workflow it calls wire the job
+// that can, exactly.
 func DeferToHistoryJob(head Tree) func(string) error {
 	return func(string) error {
 		text, err := read(head, ciWorkflow, maxWorkflow)
 		if err != nil {
 			return errors.New(ciWorkflow + " cannot be read")
 		}
-		if wrong := checkHistoryWiring(jobBlocks(string(text))); len(wrong) > 0 {
+		if wrong := append(checkHistoryWiring(jobBlocks(string(text))), checkHistoryFile(head)...); len(wrong) > 0 {
 			return errors.New("nothing would read the history: " + wrong[0])
 		}
 		return nil

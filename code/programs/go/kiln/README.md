@@ -332,7 +332,9 @@ Windows and macOS, spanning at least 7 days, the newest at most 72 hours old
 SHA --repository OWNER/NAME` decides it from the gate reports of past `push`
 and `schedule` runs of `ci.yml` on `main`, read through GitHub's API by the `gh` program with the
 token in `KILN_HISTORY_TOKEN`. It runs as the `kiln-pilot-history` job (job id
-`kiln-history`, `actions: read`), which "CI gate" requires. Anything that
+`kiln-history`, `actions: read`, calling `.github/workflows/kiln-history.yml`),
+which "CI gate" requires. Clean runs count only if their commit is the base
+commit or an ancestor of it. Anything that
 cannot be read is "not proven".
 
 `validate` and `gate` cannot read the history, so they accept the move only

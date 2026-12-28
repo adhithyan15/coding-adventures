@@ -4,12 +4,13 @@ package pilothost
 // 11, slice 5b).  It is the adapter behind [pilotgate.History]; the decision
 // about what the answers mean is there.
 //
-// Four kinds of request, all GET:
+// Five kinds of request, all GET:
 //
 //	.../actions/workflows/ci.yml/runs?branch=main&event=E   the runs
 //	.../actions/runs/ID/jobs?filter=all                     their jobs
 //	.../actions/runs/ID/artifacts?name=N                    the reports kept
 //	.../actions/artifacts/ID/zip                            one report
+//	.../compare/BASE...SHA                                  is SHA on main
 //
 // The answers are data from a service, so each is size-limited, and anything
 // unexpected is an error, which the caller takes as "not proven".
@@ -31,15 +32,18 @@ import (
 )
 
 const (
-	ciRunsPath   = ".github/workflows/ci.yml"
-	gateStep     = "Run the pilot gate"
-	reportName   = "kiln-pilot-report-"
-	reportFile   = "kiln-pilot-report.json"
-	maxAnswer    = 8 << 20
-	maxZip       = 1 << 20
-	maxReport    = 4 << 20
-	maxJobPages  = 10
-	pageSize     = 100
+	ciRunsPath  = ".github/workflows/ci.yml"
+	gateStep    = "Run the pilot gate"
+	reportName  = "kiln-pilot-report-"
+	reportFile  = "kiln-pilot-report.json"
+	maxAnswer   = 8 << 20
+	maxZip      = 1 << 20
+	maxReport   = 4 << 20
+	maxJobPages = 10
+	pageSize    = 100
+	// maxListed is where the service stops listing a filtered set of runs,
+	// whatever it counts.
+	maxListed    = 1000
 	maxArtifacts = 10
 )
 
@@ -110,12 +114,17 @@ func (g *GitHubHistory) Runs(ctx context.Context, event string, page int) ([]pil
 		return nil, errors.New("only push and schedule runs are evidence")
 	}
 	var answer struct {
-		Runs []struct {
-			ID         int64     `json:"id"`
-			Event      string    `json:"event"`
-			Branch     string    `json:"head_branch"`
-			HeadSHA    string    `json:"head_sha"`
-			Path       string    `json:"path"`
+		Total *int `json:"total_count"`
+		Runs  []struct {
+			ID      int64  `json:"id"`
+			Event   string `json:"event"`
+			Branch  string `json:"head_branch"`
+			HeadSHA string `json:"head_sha"`
+			Path    string `json:"path"`
+			Called  []struct {
+				Path string `json:"path"`
+				Ref  string `json:"ref"`
+			} `json:"referenced_workflows"`
 			Created    time.Time `json:"created_at"`
 			Repository struct {
 				ID int64 `json:"id"`
@@ -130,8 +139,15 @@ func (g *GitHubHistory) Runs(ctx context.Context, event string, page int) ([]pil
 	if err := g.getJSON(ctx, "/actions/workflows/ci.yml/runs?"+query.Encode(), &answer); err != nil {
 		return nil, err
 	}
-	if answer.Runs == nil {
-		return nil, errors.New("the answer lists no runs field")
+	if answer.Runs == nil || answer.Total == nil {
+		return nil, errors.New("the answer does not list and count the runs")
+	}
+	// A page shorter than the count allows would look like the end of the
+	// list, or leave runs out of the middle of it.
+	listed := (page-1)*pageSize + len(answer.Runs)
+	if len(answer.Runs) < pageSize && listed < min(*answer.Total, maxListed) {
+		return nil, errors.New("page " + strconv.Itoa(page) + " of the " + event + " runs is short: " +
+			strconv.Itoa(listed) + " listed of " + strconv.Itoa(*answer.Total))
 	}
 	out := []pilotgate.HistoryRun{}
 	for _, r := range answer.Runs {
@@ -141,9 +157,47 @@ func (g *GitHubHistory) Runs(ctx context.Context, event string, page int) ([]pil
 			// trusted to hold all that should.
 			return nil, errors.New("run " + strconv.FormatInt(r.ID, 10) + " is not a " + event + " run of " + ciRunsPath + " on main")
 		}
+		// The run itself names no ref.  A workflow of this repository that
+		// it called does, and there a tag called main shows.
+		for _, c := range r.Called {
+			if strings.HasPrefix(c.Path, g.repository+"/") && c.Ref != "refs/heads/main" {
+				return nil, errors.New("run " + strconv.FormatInt(r.ID, 10) + " is not of the branch main")
+			}
+		}
 		out = append(out, pilotgate.HistoryRun{ID: r.ID, HeadSHA: r.HeadSHA, Created: seconds(r.Created)})
 	}
 	return out, nil
+}
+
+var fullCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// Ancestor asks the service to compare of...sha.  The status describes sha as
+// seen from of: "behind" says sha is an ancestor of it, "identical" that they
+// are one; "ahead" and "diverged" say it is not on of's history.
+func (g *GitHubHistory) Ancestor(ctx context.Context, sha, of string) (bool, error) {
+	if !fullCommit.MatchString(sha) || !fullCommit.MatchString(of) {
+		return false, errors.New("not full commit ids")
+	}
+	var answer struct {
+		Status    string `json:"status"`
+		MergeBase struct {
+			SHA string `json:"sha"`
+		} `json:"merge_base_commit"`
+	}
+	// The second page of commits is all but empty, and has no file list.
+	if err := g.getJSON(ctx, "/compare/"+of+"..."+sha+"?per_page=1&page=2", &answer); err != nil {
+		return false, err
+	}
+	switch answer.Status {
+	case "behind", "identical":
+		if answer.MergeBase.SHA != sha {
+			return false, errors.New("the comparison contradicts itself")
+		}
+		return true, nil
+	case "ahead", "diverged":
+		return false, nil
+	}
+	return false, errors.New("the comparison has no known status")
 }
 
 func runPath(run pilotgate.HistoryRun) string {
@@ -184,6 +238,7 @@ func (g *GitHubHistory) Legs(ctx context.Context, run pilotgate.HistoryRun) ([]p
 			}
 			leg := pilotgate.Leg{Host: m[1], Conclusion: j.Conclusion, Started: seconds(j.Started), Finished: seconds(j.Finished)}
 			for _, s := range j.Steps {
+				leg.Steps = true
 				if s.Name == gateStep && s.Conclusion != "skipped" {
 					leg.GateRan = true
 				}

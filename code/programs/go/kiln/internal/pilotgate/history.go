@@ -65,7 +65,10 @@ type Leg struct {
 	// Conclusion is the job's.
 	Conclusion string
 	// GateRan says the step that runs the gate was reached.
-	GateRan           bool
+	GateRan bool
+	// Steps says the service listed the job's steps.  Without them nothing
+	// shows where a job stopped.
+	Steps             bool
 	Started, Finished int64
 }
 
@@ -75,6 +78,8 @@ type History interface {
 	// Runs gives one page, numbered from 1, of the CI workflow's runs on
 	// main for one event, newest first.  An empty page is the end.
 	Runs(ctx context.Context, event string, page int) ([]HistoryRun, error)
+	// Ancestor says whether sha is the commit of, or an ancestor of it.
+	Ancestor(ctx context.Context, sha, of string) (bool, error)
 	// Legs gives the pilot's jobs of a run, every attempt included.
 	Legs(ctx context.Context, run HistoryRun) ([]Leg, error)
 	// Reports gives the gate reports the run kept for a host.  An expired or
@@ -171,16 +176,22 @@ func (s *stream) next(ctx context.Context, h History) (*HistoryRun, error) {
 }
 
 // Prove says whether the history shows that pkg may be retired.  tested is
-// the commit under judgement, whose own runs are not evidence.  A nil error
-// is the only yes.  The evidence counted so far is returned either way.
-func Prove(ctx context.Context, h History, pkg, tested string, now int64) ([]Evidence, error) {
+// the commit under judgement, whose own runs are not evidence.  base is the
+// commit it is judged from, on main: a clean comparison counts only if its
+// commit is base or an ancestor of it, since a run can call itself "main"
+// (a tag of that name does) on a commit main never had.  An unclean one stops
+// the count wherever its commit is.  A nil error is the only yes.  The
+// evidence counted so far is returned either way.
+func Prove(ctx context.Context, h History, pkg, tested, base string, now int64) ([]Evidence, error) {
 	counts := make([]Evidence, len(pilotHosts))
 	for i, host := range pilotHosts {
 		counts[i].Host = host.label
 	}
-	if h == nil || now <= 0 {
+	if h == nil || now <= 0 || !commitID.MatchString(base) {
 		return counts, errors.New("there is no history to read")
 	}
+	// Three hosts share a run's commit, so each is asked about once.
+	onMain := map[string]bool{}
 	streams := map[string]*stream{}
 	for _, event := range historyEvents {
 		streams[event] = &stream{event: event, seen: map[int64]bool{}}
@@ -239,6 +250,16 @@ func Prove(ctx context.Context, h History, pkg, tested string, now int64) ([]Evi
 				return counts, errors.New(host.label + ": run " + runID(at) + " is not clean, after " + itoa(counts[i].Clean) +
 					" clean comparisons of the " + itoa(NeededRuns) + " needed: " + err.Error())
 			}
+			on, asked := onMain[at.HeadSHA]
+			if !asked {
+				if on, err = h.Ancestor(ctx, at.HeadSHA, base); err != nil {
+					return counts, errors.New("run " + runID(at) + ": whether its commit is on main cannot be read: " + err.Error())
+				}
+				onMain[at.HeadSHA] = on
+			}
+			if !on {
+				continue
+			}
 			if counts[i].Clean == 0 {
 				counts[i].Newest = at.Created
 				if now-at.Created > MaxAge {
@@ -259,9 +280,15 @@ func attempts(legs []Leg, host string) []Leg {
 	var out []Leg
 	seen := map[Leg]bool{}
 	for _, l := range legs {
-		// A job that succeeded without reaching its gate step is not "nothing
-		// compared": it is something this check does not understand.
-		if l.Host != host || (!l.GateRan && l.Conclusion != "success") {
+		if l.Host != host {
+			continue
+		}
+		// "Nothing was compared" needs a reason: the job was skipped or
+		// cancelled, or its steps show it stopped before the gate.  A job
+		// that succeeded without the gate, or that lists no steps, is
+		// something this check does not understand, and is kept as unclean.
+		stopped := l.Conclusion == "skipped" || l.Conclusion == "cancelled" || (l.Steps && l.Conclusion != "success")
+		if !l.GateRan && stopped {
 			continue
 		}
 		if !seen[l] {
@@ -277,6 +304,8 @@ func clean(ctx context.Context, h History, run HistoryRun, ran []Leg, pkg, host,
 	switch {
 	case len(ran) > 1:
 		return errors.New("the gate ran in more than one attempt, and an earlier report may be gone")
+	case !ran[0].Steps:
+		return errors.New("the job lists no steps")
 	case !ran[0].GateRan:
 		return errors.New("the job succeeded without running the gate")
 	case ran[0].Conclusion != "success":

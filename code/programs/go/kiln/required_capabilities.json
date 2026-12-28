@@ -235,7 +235,7 @@
       "category": "proc",
       "action": "exec",
       "target": "gh",
-      "justification": "`kiln pilot history` reads the CI workflow's runs on main, their jobs and their report artifacts with `gh api --method GET`, argument vector and no shell, in an environment built from nothing. gh follows the artifact download's redirect. Hand-written bridge; to be generated from Warrant capability contracts."
+      "justification": "`kiln pilot history` reads the CI workflow's runs on main, their jobs, their report artifacts and whether their commits are on main with `gh api --method GET`, argument vector and no shell, in an environment built from nothing. gh follows the artifact download's redirect. Hand-written bridge; to be generated from Warrant capability contracts."
     },
     {
       "category": "net",

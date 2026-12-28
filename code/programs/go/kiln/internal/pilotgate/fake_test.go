@@ -80,7 +80,7 @@ func repository(t testing.TB) tree {
 		"code/packages/typescript/fuzz", "code/specs/contracts/lz77", "code/kiln/owners",
 		"code/packages/typescript/tsconfig.base.json", ciWorkflow, gateWorkflow,
 		"code/programs/go/kiln/go.mod", gateSources[0], gateSources[1],
-		gateSources[3], gateSources[4]} {
+		gateSources[3], gateSources[4], historyWorkflow} {
 		err := filepath.WalkDir(filepath.Join(repo, root), func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err

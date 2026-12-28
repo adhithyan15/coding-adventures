@@ -57,6 +57,8 @@ func (d daily) Runs(_ context.Context, event string, page int) ([]pilotgate.Hist
 	return out, nil
 }
 
+func (d daily) Ancestor(context.Context, string, string) (bool, error) { return true, nil }
+
 func (d daily) Legs(context.Context, pilotgate.HistoryRun) ([]pilotgate.Leg, error) {
 	var out []pilotgate.Leg
 	for _, h := range []string{"ubuntu-latest", "windows-2025", "macos-latest"} {

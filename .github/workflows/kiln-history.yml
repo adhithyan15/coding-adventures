@@ -1,0 +1,102 @@
+name: Kiln pilot history
+
+# KILN22 slice 5b, kiln-pilot-history: may a pilot package be retired? It is
+# decided from the reports of earlier runs of main by a judge built from the
+# base commit, and no code of the change runs. With no retirement proposed it
+# asks nothing and passes.
+#
+# Called only by the kiln-history job of ci.yml. It is a file of its own so
+# that no top-level env or defaults of ci.yml reaches it. "kiln pilot
+# validate" holds this whole file byte for byte: change the accepted form in
+# internal/pilotgate/workflow.go first, in its own pull request.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  prove:
+    name: prove
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the tree under test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: head
+          fetch-depth: 2
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout: |
+            .github
+            code/kiln
+            code/programs/go/kiln
+            code/packages/go
+
+      - name: Find the base commit
+        id: base
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          sha="$(git -C "$GITHUB_WORKSPACE/head" rev-parse 'HEAD^1')"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          if [ "$EVENT" = push ] && [ "$BEFORE" != "$sha" ]; then
+            echo "::error::this push did not add exactly one first-parent commit, so the judge has no trusted base"
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the base commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.base.outputs.sha }}
+          path: base
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout: |
+            .github
+            code/kiln
+            code/programs/go/kiln
+            code/packages/go
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.26.1'
+          cache: false
+
+      - name: Prove any retirement from the history of main
+        env:
+          GOWORK: 'off'
+          GOFLAGS: -mod=readonly
+          GOPROXY: 'off'
+          GOTOOLCHAIN: local
+          CGO_ENABLED: '0'
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+          REPOSITORY: ${{ github.repository }}
+          KILN_HISTORY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source="$GITHUB_WORKSPACE/base/code/programs/go/kiln"
+          if [ ! -f "$source/pilotgatecmd.go" ]; then
+            echo "::error::base holds no pilot gate, so there is no judge to build"
+            exit 1
+          fi
+          if [ ! -f "$source/pilothistorycmd.go" ]; then
+            echo "::notice::base has no history check; its validator refuses every retirement"
+            exit 0
+          fi
+          cd "$source"
+          go build -buildvcs=true -o "$RUNNER_TEMP/kiln-history/kiln" .
+          "$RUNNER_TEMP/kiln-history/kiln" pilot history --head "$GITHUB_WORKSPACE/head" --base "$GITHUB_WORKSPACE/base" --base-commit "$BASE_SHA" --repository "$REPOSITORY" --summary "$GITHUB_STEP_SUMMARY"

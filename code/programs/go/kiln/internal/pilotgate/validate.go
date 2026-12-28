@@ -42,7 +42,7 @@ var gateSources = []string{"code/programs/go/kiln/pilotgatecmd.go",
 	"code/programs/go/kiln/internal/pilotgate/gate.go", gateWorkflow,
 	// Without these a later base would have no history check, and its job
 	// would take that for the time before there was one.
-	historyCommand, "code/programs/go/kiln/internal/pilotgate/history.go"}
+	historyCommand, "code/programs/go/kiln/internal/pilotgate/history.go", historyWorkflow}
 
 // historyCommand is the file the history job looks for in base.
 const historyCommand = "code/programs/go/kiln/pilothistorycmd.go"
@@ -142,7 +142,7 @@ func Validate(in Input) (Validation, error) {
 		if err != nil {
 			v.fail("job-wiring", ciWorkflow+" cannot be read")
 		} else {
-			for _, w := range checkWorkflow(string(text)) {
+			for _, w := range append(checkWorkflow(string(text)), checkHistoryFile(in.Head)...) {
 				v.fail("job-wiring", w)
 			}
 		}

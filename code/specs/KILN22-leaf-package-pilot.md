@@ -1780,6 +1780,21 @@ run's jobs and its `kiln-pilot-report-<runner>` artifacts. A `pull_request` or
 `workflow_dispatch` run is never evidence. A record file in the repository was
 rejected: any self-merged pull request could write it.
 
+**A run that says `main` may not be of main.** A tag named `main` gives a run
+the same `head_branch`, and such a tag can point at a commit whose `ci.yml`
+uploads made-up reports. So:
+
+- a clean comparison counts only if the run's commit is the base commit of the
+  change being judged, or an ancestor of it. The check asks
+  `compare/<base>...<run's commit>` and takes `identical` or `behind` (with the
+  run's commit as the merge base); `ahead` and `diverged` are not counted. This
+  holds for push and schedule runs alike, one request per commit;
+- an **unclean** comparison stops the count wherever its commit is, so a main
+  run newer than the base still cannot be hidden;
+- the run list names no ref, but it gives the ref of each reusable workflow the
+  run called. One of this repository that is not `refs/heads/main` fails the
+  check.
+
 The requests are made with the runner's `gh` program, not Go's HTTP client:
 the kiln binary is also the sandbox's helper, and linking `net` would make it
 depend on the C library.
@@ -1788,19 +1803,26 @@ depend on the C library.
 (The id differs from §8.1's name because the base validator of slice 5a reads
 any "CI gate" line holding both `kiln-pilot` and `.result` as a misuse of the
 pilot's result, so it would refuse the pull request that adds the job.) It has
-no `if:`, holds `contents: read` and `actions: read`, checks out head as data
-and base, builds Kiln from base, and runs `kiln pilot history`. It runs no head
-code. Its whole text is fixed, like the calling job's (§8.2 rule 6), so
-changing it takes two pull requests. "CI gate" requires `success`. When no
-marker moves to `retired` it asks the service nothing and passes. While base
-has no history check, the job passes, because that base's validator refuses
-every retirement.
+no `if:`, holds `contents: read` and `actions: read`, and only calls the
+reusable workflow `.github/workflows/kiln-history.yml`. That checks out head as
+data and base, builds Kiln from base, and runs `kiln pilot history`, with
+absolute paths under `$GITHUB_WORKSPACE`. It runs no head code. The calling job
+is fixed like the pilot's (§8.2 rule 6) and the called file is fixed byte for
+byte, so changing either takes two pull requests. It is a file of its own
+because steps written in `ci.yml` would take `ci.yml`'s top-level `env`
+(`BASH_ENV` among them) and `defaults`, which a called workflow does not.
+"CI gate" requires `success`. When no marker moves to `retired` it asks the
+service nothing and passes. The one case in which it passes without building
+anything is a base that has the pilot gate and no history check, because that
+base's validator refuses every retirement; a base with no gate fails.
 
 **What one run says about one host.** The hosts are `ubuntu-latest`,
 `windows-2025` and `macos-latest`; all three are required. A run is a
 *comparison* for a host if its pilot job for that host reached the gate step.
-A run whose job was never created, was skipped, or stopped before the gate
-step compared nothing: it neither counts nor breaks the count. A comparison is
+A run whose job was never created, was skipped, was cancelled before the gate
+step, or has steps showing it failed before that step compared nothing: it
+neither counts nor breaks the count. A completed job that is neither skipped
+nor cancelled and lists **no steps** may have run the gate, and is unclean. A comparison is
 **clean** only if all of this holds, and is **unclean** otherwise:
 
 - the job's conclusion is `success`, and it ran the gate in one attempt only
@@ -1821,31 +1843,36 @@ counted (a shadow report is unclean), so the count starts at the native move.
 Runs of the commit under judgement are left out.
 
 **Fail closed.** Any request that fails, any answer that does not parse, a list
-out of order, a list that ends first, or more than 2,500 runs looked at is
+out of order, a page of runs that is empty or short while fewer than the
+service's `total_count` (or the 1,000 it will list) have been seen, a list that ends first, or more than 2,500 runs looked at is
 "not proven". So is a missing token.
 
-**Cost.** One request per run looked at, plus the reports. `macos-latest`
+**Cost.** One request per run looked at, plus the reports and one comparison
+per counted commit. `macos-latest`
 runs only on the daily schedule, so push runs are asked for only while Linux or
-Windows is undecided. About 700 requests today, against the job token's 1,000
+Windows is undecided. About 800 requests today, against the job token's 1,000
 an hour; over that the check fails and is re-run later.
 
 **How `validate` and the job meet.** The validator runs in the pilot's job,
 which has no `actions: read`. It accepts a move to `retired` only when head's
-`ci.yml` wires the history job exactly, and "CI gate" then needs both. In the
+`ci.yml` and `kiln-history.yml` wire the history job exactly, and "CI gate" then needs both. In the
 history job the same rule is decided by the evidence itself. Without either,
 it refuses. The `gate-removed` rule covers the history command's source.
 
 **Not held by this.** The report is written on a machine that has run `main`'s
 package code, which can alter it (§5.4). Someone with write access can delete
-runs, and with them their findings. The check does not ask whether the package
+runs, and with them their findings, or make a tag run that stops the check.
+`ci.yml`'s top-level `env` still reaches "CI gate" itself. The check does not ask whether the package
 or Kiln changed during the counted runs. As §5.4 says, a pull request can still
 edit "CI gate" itself, and an earlier one can weaken `main`.
 
 **Negative controls** (tests on a fake service): 19 clean runs; 20 runs inside
 7 days; a finding, a failed job or a missing, expired or foreign report among
 them; a re-run; a stale newest run; one host missing; any failed request; no
-token; a retirement that also edits `.github/`; the history job removed,
-edited or dropped from "CI gate".
+token; a retirement that also edits `.github/`; the history job or its workflow
+removed, edited or dropped from "CI gate"; clean runs of commits not on main; a
+run that called a workflow by a tag; a short or empty page of runs; a failed
+job with no step data.
 
 ### Slice 6: records, then skips
 

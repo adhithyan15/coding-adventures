@@ -49,7 +49,7 @@ func github(t *testing.T, a answers) *GitHubHistory {
 const runsPath = "/actions/workflows/ci.yml/runs"
 
 func runJSON(event, branch, path, headRepository string) string {
-	return `{"workflow_runs":[{"id":7,"event":"` + event + `","head_branch":"` + branch + `","head_sha":"abc","path":"` + path +
+	return `{"total_count":1,"workflow_runs":[{"id":7,"event":"` + event + `","head_branch":"` + branch + `","head_sha":"abc","path":"` + path +
 		`","created_at":"2027-01-01T00:00:00Z","repository":{"id":1},"head_repository":{"id":` + headRepository + `}}]}`
 }
 
@@ -95,7 +95,13 @@ func TestLegs(t *testing.T) {
 	run := pilotgate.HistoryRun{ID: 7, HeadSHA: "abc"}
 	path := "/actions/runs/7/jobs"
 	got, err := github(t, answers{by: map[string]string{path: body}}).Legs(context.Background(), run)
-	if err != nil || len(got) != 2 || !got[0].GateRan || got[0].Host != "ubuntu-latest" || got[1].GateRan {
+	if err != nil || len(got) != 2 || !got[0].GateRan || !got[0].Steps || got[0].Host != "ubuntu-latest" || got[1].GateRan {
+		t.Fatal(got, err)
+	}
+	// No step data is passed on as such.
+	bare := `{"total_count":1,"jobs":[{"name":"` + linux + `","status":"completed","conclusion":"failure"}]}`
+	got, err = github(t, answers{by: map[string]string{path: bare}}).Legs(context.Background(), run)
+	if err != nil || len(got) != 1 || got[0].Steps || got[0].GateRan {
 		t.Fatal(got, err)
 	}
 	for _, bad := range []string{`{"jobs":[]}`, `{"total_count":3,"jobs":[]}`, "x"} {
@@ -215,5 +221,102 @@ func TestGhStartsAProgram(t *testing.T) {
 	// `go api --method ...` is refused by go: a nonzero exit.
 	if _, err := NewGh("go", "t", os.Getenv).Get(ctx, "x", 10); err == nil {
 		t.Fatal("a failed program passed")
+	}
+}
+
+// A page that holds fewer runs than the count allows is not the end.
+func TestAShortPageFails(t *testing.T) {
+	ctx := context.Background()
+	one := `{"id":7,"event":"push","head_branch":"main","head_sha":"abc","path":"` + ciRunsPath +
+		`","created_at":"2027-01-01T00:00:00Z","repository":{"id":1},"head_repository":{"id":1}}`
+	page := func(total string, rows int) string {
+		return `{` + total + `"workflow_runs":[` + strings.TrimSuffix(strings.Repeat(one+",", rows), ",") + `]}`
+	}
+	for _, c := range []struct {
+		total      string
+		rows, page int
+		ok         bool
+	}{
+		{`"total_count":0,`, 0, 1, true},
+		{`"total_count":1,`, 1, 1, true},
+		{`"total_count":2,`, 1, 1, false},
+		{`"total_count":150,`, 0, 1, false},
+		{`"total_count":150,`, 99, 1, false},
+		{`"total_count":150,`, 100, 1, true},
+		{`"total_count":150,`, 50, 2, true},
+		{`"total_count":150,`, 0, 2, false},
+		{`"total_count":150,`, 0, 3, true},
+		// The service lists at most 1,000, whatever it counts.
+		{`"total_count":2500,`, 99, 10, false},
+		{`"total_count":2500,`, 100, 10, true},
+		{`"total_count":0,`, 0, 11, true},
+		{`"total_count":2500,`, 0, 11, true},
+		{``, 1, 1, false},
+	} {
+		g := github(t, answers{by: map[string]string{runsPath: page(c.total, c.rows)}})
+		if _, err := g.Runs(ctx, "push", c.page); (err == nil) != c.ok {
+			t.Error(c.total, c.rows, "rows, page", c.page, err)
+		}
+	}
+}
+
+func TestATagCalledMainIsNotTheBranch(t *testing.T) {
+	body := func(path, ref string) string {
+		return strings.Replace(runJSON("push", "main", ciRunsPath, "1"), `"id":7,`,
+			`"id":7,"referenced_workflows":[{"path":"`+path+`","ref":"`+ref+`"}],`, 1)
+	}
+	const local = "o/r/.github/workflows/kiln-pilot.yml@abc"
+	for _, c := range []struct {
+		path, ref string
+		ok        bool
+	}{
+		{local, "refs/heads/main", true},
+		{local, "refs/tags/main", false},
+		{local, "", false},
+		{"other/repo/.github/workflows/x.yml@v1", "refs/tags/v1", true},
+	} {
+		g := github(t, answers{by: map[string]string{runsPath: body(c.path, c.ref)}})
+		if _, err := g.Runs(context.Background(), "push", 1); (err == nil) != c.ok {
+			t.Error(c.path, c.ref, err)
+		}
+	}
+}
+
+func TestAncestor(t *testing.T) {
+	sha, of := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	// of first: the status then describes sha as seen from it.
+	path := "/compare/" + of + "..." + sha
+	ask := func(body string) (bool, error) {
+		return github(t, answers{by: map[string]string{path: body}}).Ancestor(context.Background(), sha, of)
+	}
+	answer := func(status, mergeBase string) string {
+		return `{"status":"` + status + `","merge_base_commit":{"sha":"` + mergeBase + `"}}`
+	}
+	for _, c := range []struct {
+		status, mergeBase string
+		on, ok            bool
+	}{
+		{"behind", sha, true, true},
+		{"identical", sha, true, true},
+		{"ahead", of, false, true},
+		{"diverged", "c", false, true},
+		{"behind", of, false, false},
+		{"", sha, false, false},
+		{"odd", sha, false, false},
+	} {
+		on, err := ask(answer(c.status, c.mergeBase))
+		if on != c.on || (err == nil) != c.ok {
+			t.Error(c.status, c.mergeBase, on, err)
+		}
+	}
+	if on, err := ask("x"); on || err == nil {
+		t.Error("not JSON")
+	}
+	g := github(t, answers{err: errors.New("down")})
+	if on, err := g.Ancestor(context.Background(), sha, of); on || err == nil {
+		t.Error("a failed request passed")
+	}
+	if _, err := g.Ancestor(context.Background(), "main", of); err == nil {
+		t.Error("not a commit id")
 	}
 }
