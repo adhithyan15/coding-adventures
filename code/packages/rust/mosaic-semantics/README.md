@@ -110,6 +110,16 @@ Strings from a bundled translation catalog are not literals. Brick 7 needs a
 route of their own for them (for example a `Bundled` provenance); they must not
 be laundered into `authored`.
 
+## Text and headings
+
+`Node::text` and `Node::heading` take a `ShownText`: the run of text that is
+drawn, which is also the accessible name. It is static
+(`authored_shown!("Title")`) or bound (`NameSlot::shown`), keeps its
+provenance, follows the character rules of a name, and is at most 4,096
+characters. A button cannot take it, so a button's name stays at 1,024 bytes.
+A heading is at `HeadingLevel` 1, 2 or 3; `HeadingLevel::new` returns a typed
+error for any other number. Neither element has a state or an action.
+
 ## Weakness matrix (UI96 F13)
 
 Each negative control was run: the check was removed and the named test failed.
@@ -165,7 +175,8 @@ are what keep a tree from reaching it.
 The kit (`mosaic-kit`), checker and reader transcript (`mosaic-a11y-check`)
 are built on this crate (brick 7). Not here: the agent surface with
 grants, budgets and audit (brick 8), language mirrors (brick 9), platform
-mappings, and the publish gate (brick 28). The roster holds `HostButton` only.
+mappings, and the publish gate (brick 28). The roster holds `HostButton`,
+`Text` and `Heading`.
 
 ## Development
 

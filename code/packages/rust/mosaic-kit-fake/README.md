@@ -56,9 +56,19 @@ assert_eq!(ui.press(button)?, Press::Dispatched);
 | A refused dispatch | recorded, returned, never retried |
 | A failed clock, or a full log (`MAX_RECORDS`) | nothing happens |
 
+## Text and headings
+
+`text` and `heading` are recorded, mounted and read like buttons. `items()`
+lists everything mounted, `drawn_text(id)` says what an element draws (kept
+apart from the name in the tree, so a test can compare them) and
+`set_content(id, content)` renders new bound text; the element is replaced, so
+it returns a new id. Neither is a tab stop, and a press is `NotPressable`.
+
 ## Vectors
 
-`InputDriver` runs `HostButton` vectors in `input` mode. **There is no agent
+`InputDriver` runs `HostButton`, `Text` (`{content}`) and `Heading`
+(`{content, level}`) vectors in `input` mode. A vector string is at most 1,024
+bytes, so longer content is tested directly, not by vector. **There is no agent
 driver.** The agent surface is brick 8, so the agent mode of every vector here
 is `NotLive(NoDriver)` and none passes overall. The driver says `input` and is
 refused in the agent slot.
@@ -110,7 +120,7 @@ runner catches panics.
 
 ## Not here yet
 
-The agent surface and driver (brick 8), primitives other than `HostButton`,
+The agent surface and driver (brick 8), layout, input and live-region primitives,
 `labelled-by` through the kit, `back`, lifecycle and clock steps, per-profile
 behaviour, and IME or pointer geometry.
 

@@ -54,7 +54,7 @@ JSON, read by the repository's own bounded parser.
 | `steps` | each has one key: `event` {name, payload?}, `act` {role, name, action, value?}, `advance` {millis}, `back` {}, `lifecycle` (a transition name). Environment changes and fault-plan entries are not in the format yet |
 | `expect.dispatched`, `expect.portCalls` | required, exact and in order |
 | `expect.props` | optional, the whole object |
-| `expect.transcript` | optional: the reader transcript (UI96 section 5.7), exact and in order; each line passes the name rule's characters, with its own cap (1024 bytes of name and 92 of role and states) |
+| `expect.transcript` | optional: the reader transcript (UI96 section 5.7), exact and in order; each line passes the name rule's characters, with its own cap (1024 bytes of name and 96 of role and states) |
 | `expect`, as a whole | needs something positive: `props`, a `present` node, a transcript line, or a dispatched event or port call. `absent` alone is refused, and so is a UI vector whose only positive one is a transcript (`TranscriptOnly`): a line does not prove a role |
 | `expect.tree` | optional: `{present: {role, name?, value?, states?}}` (an exact node; an omitted field means the node has none) or `{absent: {role, name?}}` |
 | `realizable` | boolean |

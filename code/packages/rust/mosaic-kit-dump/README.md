@@ -15,7 +15,7 @@ recording kit and records three things for each story:
  Primitive::ALL ──► stories ──► mosaic-kit-fake ──► SemanticTree ──► mosaic-a11y-check
                                                         │
                                                         ▼
-                       mosaicbook-server/kernel/{roster.kroster, HostButton.kdump}
+                       mosaicbook-server/kernel/{roster.kroster, <Primitive>.kdump}
 ```
 
 ## Usage
@@ -32,6 +32,8 @@ runs it when those files change.
 
 ## The stories
 
+**Button**
+
 | Story | What it holds |
 |---|---|
 | Enabled | an authored name |
@@ -39,7 +41,27 @@ runs it when those files change.
 | Long name | a name at the 1,024-byte cap, and one byte over it |
 | Hostile name | markup, quotes, newlines, a path, right-to-left text, direction marks, a bidirectional override and isolate, invisible text, and a 100,000-byte string |
 
-Run-time names go through `name_from_host`, so each case shows what a kit does
+**Text**
+
+| Story | What it holds |
+|---|---|
+| Plain | static text, and text bound to user and remote values |
+| Empty | nothing, and only white space: both refused |
+| 4,096 characters | at the cap, one over, and a 100,000-byte string |
+| Right to left | Hebrew, and Arabic with digits |
+| Hostile marks | bidirectional override, zero-width characters, a stack of combining marks, a newline, `<script>` |
+
+**Heading**
+
+| Story | What it holds |
+|---|---|
+| Levels 1 to 3 | each level, and 0 and 4 refused |
+| Outline | levels in order, and a skipped level with its finding |
+| Empty | refused |
+| 4,096 characters | at the cap |
+| Hostile | right-to-left letters, a bidirectional override, a newline and markup |
+
+Run-time names and content go through `name_from_host` and `shown_from_host`, so each case shows what a kit does
 today: the text is cleaned, or refused with its reason.
 
 Adding a primitive to `Primitive::ALL` stops this crate compiling until the
@@ -49,8 +71,9 @@ primitive has stories (the `match` in `catalogue` is exhaustive).
 
 Version 1, documented at the top of `src/lib.rs`: lines of TAB-separated
 fields in pure ASCII, with every other character written as `\u{hex}`. It holds
-no path. It is bounded: 256 KiB and 4,096 lines a file, 8 KiB a line, 1,280
-bytes a field.
+no path. A heading's `node` line has a seventh field, its level. It is bounded:
+256 KiB and 4,096 lines a file, 64 KiB a line, 16,480 bytes a field (a
+4,096-character text and what a reader says after it).
 
 ## What it does not claim
 

@@ -41,6 +41,10 @@ instead, taken from the recording kit (UI97 brick 3):
 - the checker's **findings** (`mosaic-a11y-check`, version 0). "None" means
   version 0 found nothing, not that the primitive is accessible.
 
+Kernel / Text has five stories (plain, empty, 4,096 characters, right to left,
+hostile marks) and Kernel / Heading five (levels 1 to 3, outline, empty, 4,096
+characters, hostile). A heading's outline line shows its level.
+
 Kernel / Button has four stories: enabled, disabled, long name and hostile
 name. No platform draws anything here.
 

@@ -34,7 +34,13 @@ assert!(check(&tree, &[save]).is_empty()); // the order the host walks
 `check` reports: unnamed, role and actions that disagree, a button or link
 with no `invoke`, an operable element without `focus`, and a focus order that
 misses, adds, repeats or misorders an element. Disabled and hidden elements are
-not tab stops (UI81). An empty result means version 0 found nothing, not that
+not tab stops (UI81).
+
+It also reports, for text and headings (UI97 brick 4): a text with nothing to
+show (its label is gone), a heading with no text, a heading with no level, and
+a skipped level (a heading two or more levels below the one before it). Only
+presented headings count, and the first may be at any level, since a component
+is often part of a larger page. An empty result means version 0 found nothing, not that
 the screen is accessible.
 
 **Why `check` takes the focus order.** The checker derives the expected order
@@ -53,7 +59,8 @@ still names, as on the web). The transcript is not a parsable format.
 - `transcript` and `lines` read every name, user and remote text included, so
   their output must never be served through the agent surface.
 - The role and action pairing check covers `invoke` only in version 0.
-- A transcript line is at most a name plus `MAX_SUFFIX_BYTES` (92) long.
+- A transcript line is at most a name plus `MAX_SUFFIX_BYTES` (96) long. A text or heading name may
+  be 4,096 characters.
 
 ## Weakness matrix (UI96 F13)
 
@@ -69,6 +76,9 @@ Each negative control was run: the check was removed and the named test failed.
 | 674 recursion | deep tree | `properties.rs`: `a_tree_at_its_limits...` (128 KiB stack) | none of its own: both walk `preorder`, which the tree's tests cover |
 | 400, 770 exhaustion | a huge observed order | `every_way_a_focus_order_can_be_wrong_is_found` | remove the length bound |
 | 248 panics on any tree | both | `fuzz_checker_and_reader_are_total` | none of its own: no indexing |
+
+| 451 headings that mislead navigation | skipped or missing levels | `checker.rs`: `a_skipped_heading_level...`, `a_heading_with_no_level...`, `a_hidden_heading...` | none of its own: each has a failing fixture and a clean control |
+| 451 text nobody hears | lost label on text or heading | `text_with_nothing_to_show...`, `a_heading_with_no_text...` | same |
 
 Not applicable: 22, 59 (no paths); 20 and 502 (nothing is parsed; the input is
 an already-validated tree); 74, 79, 94 (nothing is emitted as code; a name in a

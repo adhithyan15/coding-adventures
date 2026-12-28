@@ -22,7 +22,9 @@ capabilities.
 
 | Item | What it is |
 |---|---|
-| `Kit` | one method per kernel primitive: `button` |
+| `Kit` | one method per kernel primitive: `button`, `text`, `heading` |
+| `Text`, `Heading` | the drawn text, which is the accessible name; a heading adds a level, 1 to 3 |
+| `authored_shown!`, `shown_from_host` | static content, and bound content from run-time text |
 | `Button` | a `Name` (required by type), `disabled`, `on_click` |
 | `EventName` | a checked identifier, at most 64 bytes |
 | `DispatchSink` | where a press goes; supplied by the composition root |
@@ -39,6 +41,16 @@ fn render<K: Kit>(kit: &K, label: &str) -> Option<K::Node> {
     }))
 }
 ```
+
+### Text and headings (UI97 brick 4)
+
+Contract:
+[`mosaic-kernel-text.warrant`](../../../specs/contracts/mosaic-kernel-text/README.md).
+There is one content field, so what is drawn and what is announced cannot
+differ. `shown_from_host` cleans exactly as `name_from_host` does (a line break
+becomes a space) and caps the result at 4,096 characters. Empty content is
+refused, so a host with nothing to show builds no node. It allocates nothing
+for input over 64 KiB.
 
 ### Host text
 
