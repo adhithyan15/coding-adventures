@@ -69,3 +69,9 @@ within the active thread.
 | 2006 | Leroy, Formal verification of a realistic compiler (CompCert) | Verified compilation |
 | 2014 | Ongaro and Ousterhout — see Distributed | (Raft listed once) |
 | 2018 | Jung et al., RustBelt: securing the foundations of Rust | Unsafe, verified |
+
+## Operating systems and IPC
+
+| Year | Paper | Why it matters here |
+|------|-------|---------------------|
+| 1986 | Accetta et al., Mach [read and synthetic experiment](./1986-mach.md) | Send-time message snapshots, page-copy assumptions, and a bounded dense-write counterexample |

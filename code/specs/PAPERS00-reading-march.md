@@ -123,6 +123,10 @@ writes after receive. It does not call a kernel or measure throughput. The
 expected 18 rows, independent byte oracle, split formula, density counterexample,
 and Adj proof-versus-semantics controls are specified in
 [`PAPERS00-mach-1986-experiment.md`](PAPERS00-mach-1986-experiment.md).
+The citation-only reading note is
+[`1986-mach.md`](../learning/papers/1986-mach.md). Its reproducible report,
+byte-addressed snapshot, and generated Adj inputs live together under
+[`experiments/mach-1986/`](data/papers/experiments/mach-1986/).
 
 Keep the paper's VM design and reported measurements separate from this IPC
 cost model. Compare only the bounded send-time snapshot question with the

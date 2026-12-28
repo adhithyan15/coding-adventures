@@ -1,0 +1,37 @@
+{
+  "paper_id": "paper_mach_1986",
+  "title": "Mach: A New Kernel Foundation for UNIX Development",
+  "authors": [
+    "Mike Accetta",
+    "Robert Baron",
+    "William Bolosky",
+    "David Golub",
+    "Richard Rashid",
+    "Avadis Tevanian",
+    "Michael Young"
+  ],
+  "venue": "USENIX Summer Conference Proceedings",
+  "location": "Atlanta, Georgia",
+  "date": "1986-06-09/1986-06-13",
+  "pages": [93, 112],
+  "source_urls": {
+    "proceedings": "https://archive.org/details/1986-proceedings-summer-tech-atlanta/page/n105/mode/1up",
+    "rights_verso": "https://archive.org/details/1986-proceedings-summer-tech-atlanta/page/n4/mode/1up",
+    "external_ocr_identity": "https://archive.org/download/1986-proceedings-summer-tech-atlanta/1986ProceedingsSummerTechAtlanta_djvu.txt"
+  },
+  "rights_status": "citation-only; no redistribution clearance",
+  "full_text_included": false,
+  "external_ocr_identity": {
+    "bytes": 1385368,
+    "sha256": "2085dd60ce1e39ef03f6834fafefeb267131dd2830f27be059e5365a056b9f22",
+    "stored": false
+  },
+  "later_practice": {
+    "accent_prior_art": "Fitzgerald and Rashid, Accent, reference 2 in the 1986 paper; cited as prior art only",
+    "apple_vm_documentation": "https://developer.apple.com/library/archive/documentation/Darwin/Conceptual/KernelProgramming/vm/vm.html",
+    "xnu_revision": "f6217f891ac0bb64f3d375211650a4c1ff8ca1ea",
+    "xnu_ool_copy_path": "https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/osfmk/ipc/ipc_kmsg.c#L2314-L2376",
+    "scope_note": "The inspected XNU helper selects physical-copy or vm_map_copyin paths based on size, copy mode, and deallocation; it is not evidence that every Mach message uses this path."
+  },
+  "claims": []
+}

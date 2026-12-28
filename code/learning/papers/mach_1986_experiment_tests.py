@@ -13,7 +13,6 @@ from mach_1986_experiment import (
     PAGE_SIZES,
     REPORT_DIR,
     WRITE_SCHEDULES,
-    build_report,
     render_report,
     simulate_policy,
     write_report,
@@ -65,7 +64,9 @@ def _flat_oracle(a_offsets: tuple[int, ...], b_offsets: tuple[int, ...]):
     return states
 
 
-def _expected_split_count(page_size: int, a_offsets: tuple[int, ...], b_offsets: tuple[int, ...]) -> int:
+def _expected_split_count(
+    page_size: int, a_offsets: tuple[int, ...], b_offsets: tuple[int, ...]
+) -> int:
     return len({offset // page_size for offset in (*a_offsets, *b_offsets)})
 
 
@@ -121,7 +122,8 @@ def _serialized_matrix_has_independent_cost_and_counterexamples(_ctx):
     }
 
     boundary = next(
-        row for row in report["cases"]
+        row
+        for row in report["cases"]
         if row["page_size"] == 4_096 and row["schedule"] == "page-boundary"
     )
     assert boundary["initial_shared_pages"] == 4
@@ -136,22 +138,50 @@ def _serialized_matrix_has_independent_cost_and_counterexamples(_ctx):
         expected_splits = MESSAGE_BYTES // row["page_size"]
         assert row["split_pages"] == expected_splits
         assert row["copy_bytes_saved"] == 0
-        assert row["eager"]["payload_bytes_copied"] == row["copy_on_write"]["payload_bytes_copied"] == MESSAGE_BYTES
+        assert (
+            row["eager"]["payload_bytes_copied"]
+            == row["copy_on_write"]["payload_bytes_copied"]
+            == MESSAGE_BYTES
+        )
 
     for row in report["cases"]:
         p = row["page_size"]
         n = MESSAGE_BYTES // p
-        expected_s = _expected_split_count(p, tuple(row["writes_a"]), tuple(row["writes_b"]))
+        expected_s = _expected_split_count(
+            p, tuple(row["writes_a"]), tuple(row["writes_b"])
+        )
         assert row["initial_shared_pages"] == n
         assert row["split_pages"] == expected_s
         saved = MESSAGE_BYTES - expected_s * p
         assert row["copy_bytes_saved"] == saved
         cost = row["unit_cost_scenario"]
+        assert cost["cost_per_byte_unit"] == "synthetic cost units per payload byte"
+        assert (
+            cost["extra_mapping_cost_unit"]
+            == "synthetic cost units per initially shared page"
+        )
+        assert cost["split_cost_unit"] == "synthetic cost units per split page"
+        for key in ("cost_per_byte", "extra_mapping_cost", "split_cost"):
+            assert type(cost[key]) is int and cost[key] >= 0
         lhs = saved * cost["cost_per_byte"]
         rhs = n * cost["extra_mapping_cost"] + expected_s * cost["split_cost"]
         assert cost["strict_win"] is (lhs > rhs)
         assert cost["eager_cost"] == MESSAGE_BYTES * cost["cost_per_byte"]
         assert cost["cow_cost"] == expected_s * p * cost["cost_per_byte"] + rhs
+        schedule = next(
+            item for item in EXPECTED_SCHEDULES if item[0] == row["schedule"]
+        )
+        expected_states = _flat_oracle(schedule[1], schedule[2])
+        expected_views = [
+            {
+                "event": state["event"],
+                "sender_sha256": hashlib.sha256(state["sender"]).hexdigest(),
+                "message_sha256": hashlib.sha256(state["message"]).hexdigest(),
+            }
+            for state in expected_states
+        ]
+        assert row["eager"]["event_views"] == expected_views
+        assert row["copy_on_write"]["event_views"] == expected_views
     return PASS
 
 
@@ -175,9 +205,28 @@ def _citation_and_adj_inputs_use_synthetic_bytes_only(_ctx):
     citation_path = REPORT_DIR.parents[1] / "citations" / "1986-mach.json"
     citation = json.loads(citation_path.read_text(encoding="utf-8"))
     assert citation["paper_id"] == "paper_mach_1986"
+    assert citation["title"] == "Mach: A New Kernel Foundation for UNIX Development"
+    assert citation["authors"] == [
+        "Mike Accetta",
+        "Robert Baron",
+        "William Bolosky",
+        "David Golub",
+        "Richard Rashid",
+        "Avadis Tevanian",
+        "Michael Young",
+    ]
     assert citation["claims"] == []
     assert citation["rights_status"] == "citation-only; no redistribution clearance"
     assert citation["full_text_included"] is False
+    assert citation["external_ocr_identity"] == {
+        "bytes": 1_385_368,
+        "sha256": "2085dd60ce1e39ef03f6834fafefeb267131dd2830f27be059e5365a056b9f22",
+        "stored": False,
+    }
+    assert (
+        citation["later_practice"]["xnu_revision"]
+        == "f6217f891ac0bb64f3d375211650a4c1ff8ca1ea"
+    )
 
     report_bytes = render_report()
     dictionary, rulebook, query = render_from(report_bytes)
@@ -185,27 +234,63 @@ def _citation_and_adj_inputs_use_synthetic_bytes_only(_ctx):
     for output in (dictionary, rulebook, query):
         assert digest in output
         assert "A New Kernel Foundation" not in output
-    assert "boundary_4k_saved_bytes" in query
+    assert "boundary_copy_saving" in query
     assert "cow_saves_in_every_case" in query
     assert "dense" in rulebook
 
     document = json.loads(report_bytes.decode("utf-8"))
     changed = json.loads(json.dumps(document))
     boundary = next(
-        row for row in changed["cases"]
+        row
+        for row in changed["cases"]
         if row["page_size"] == 4_096 and row["schedule"] == "page-boundary"
     )
     boundary["copy_on_write"]["payload_bytes_copied"] = 16_384
-    mutated = (json.dumps(changed, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode()
+    mutated = (
+        json.dumps(changed, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    ).encode()
     with raises(ValueError):
         render_from(mutated)
+
+    for mutate in (
+        lambda value: value["cases"][0].__setitem__("case_id", "relabeled"),
+        lambda value: value["cases"].append(value["cases"][0]),
+        lambda value: value["cases"][0].__setitem__("initial_shared_pages", True),
+    ):
+        changed = json.loads(report_bytes.decode("utf-8"))
+        mutate(changed)
+        altered = (
+            json.dumps(changed, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        ).encode()
+        with raises(ValueError):
+            render_from(altered)
+
+    with raises(ValueError):
+        render_from(
+            report_bytes.replace(
+                b'"format": "mach-message-copy-experiment/v1"',
+                b'"format": "mach-message-copy-experiment/v1", "format": "mach-message-copy-experiment/v1"',
+                1,
+            )
+        )
     return PASS
 
 
 if __name__ == "__main__":
     suite = Suite()
-    suite.add("mach/matrix-byte-oracle-and-counts", _matrix_matches_independent_bytes_and_counts)
-    suite.add("mach/serialized-matrix-cost-and-dense-control", _serialized_matrix_has_independent_cost_and_counterexamples)
-    suite.add("mach/report-snapshot-reproducibility", _report_and_snapshot_are_byte_stable)
-    suite.add("mach/citation-rights-and-adj-scope", _citation_and_adj_inputs_use_synthetic_bytes_only)
+    suite.add(
+        "mach/matrix-byte-oracle-and-counts",
+        _matrix_matches_independent_bytes_and_counts,
+    )
+    suite.add(
+        "mach/serialized-matrix-cost-and-dense-control",
+        _serialized_matrix_has_independent_cost_and_counterexamples,
+    )
+    suite.add(
+        "mach/report-snapshot-reproducibility", _report_and_snapshot_are_byte_stable
+    )
+    suite.add(
+        "mach/citation-rights-and-adj-scope",
+        _citation_and_adj_inputs_use_synthetic_bytes_only,
+    )
     raise SystemExit(run_main(suite))
