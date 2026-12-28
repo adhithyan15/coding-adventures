@@ -5,6 +5,12 @@ use core::convert::TryFrom;
 pub const MODULE_MAGIC: [u8; 4] = *b"BVM1";
 pub const MODULE_VERSION: u8 = 1;
 pub const MAX_BYTE_BUFFER_LEN: usize = 32;
+/// Number of local slots a run owns (`LOCAL_GET`/`LOCAL_SET` index range).
+///
+/// Eight slots hold a loop counter, a few pieces of state and the handles of a
+/// small program. Fixing the count keeps the runtime's memory static: the
+/// interpreter reserves exactly this many values, whatever the module says.
+pub const MAX_LOCALS: usize = 8;
 
 pub const FLAG_PROGRAM_MAY_RUN_FOREVER: u8 = 0b0000_0001;
 pub const FLAG_PROGRAM_USES_EVENTS: u8 = 0b0000_0010;
@@ -144,6 +150,25 @@ pub enum Op {
     CallU8(u8),
     CallU16(u16),
     ReturnTop,
+    // Locals: copy a slot onto the stack, or pop the stack into a slot.
+    LocalGet(u8),
+    LocalSet(u8),
+    // Unsigned 32-bit operations. Operands may be u8/u16/u32 and are
+    // zero-extended; arithmetic wraps modulo 2^32 like `u32::wrapping_*`.
+    AddU32,
+    SubU32,
+    MulU32,
+    AndU32,
+    OrU32,
+    XorU32,
+    ShlU32,
+    ShrU32,
+    // Comparisons produce `bool`, which `JUMP_IF_*` and `gpio.write` consume.
+    EqU32,
+    LtU32,
+    NezU32,
+    // `false` -> 0, `true` -> 1, so a GPIO read can feed arithmetic.
+    BoolToU32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,6 +201,9 @@ pub enum ValidateError {
     ConstPoolOutOfBounds(usize),
     ByteBufferTooLarge(usize),
     UnsupportedCapability(u16),
+    /// A `LOCAL_GET`/`LOCAL_SET` at this instruction names a slot at or above
+    /// [`MAX_LOCALS`].
+    LocalOutOfRange(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -412,8 +440,96 @@ pub fn decode_next(code: &[u8], ip: usize) -> Result<(Op, usize), DecodeError> {
         0x40 => Ok((Op::CallU8(read_u8(code, next)?), next + 1)),
         0x41 => Ok((Op::CallU16(read_u16(code, next)?), next + 2)),
         0x50 => Ok((Op::ReturnTop, next)),
+        0x24 => Ok((Op::LocalGet(read_u8(code, next)?), next + 1)),
+        0x25 => Ok((Op::LocalSet(read_u8(code, next)?), next + 1)),
+        0x60 => Ok((Op::AddU32, next)),
+        0x61 => Ok((Op::SubU32, next)),
+        0x62 => Ok((Op::MulU32, next)),
+        0x63 => Ok((Op::AndU32, next)),
+        0x64 => Ok((Op::OrU32, next)),
+        0x65 => Ok((Op::XorU32, next)),
+        0x66 => Ok((Op::ShlU32, next)),
+        0x67 => Ok((Op::ShrU32, next)),
+        0x68 => Ok((Op::EqU32, next)),
+        0x69 => Ok((Op::LtU32, next)),
+        0x6A => Ok((Op::NezU32, next)),
+        0x6B => Ok((Op::BoolToU32, next)),
         unknown => Err(DecodeError::UnknownOpcode(unknown)),
     }
+}
+
+/// Encode one instruction, the exact inverse of [`decode_next`].
+///
+/// Returns the number of bytes written. `out` must hold at least
+/// [`encoded_len`] bytes; a shorter buffer returns `None` and writes nothing,
+/// so a builder can grow its buffer and retry.
+pub fn encode_op(op: Op, out: &mut [u8]) -> Option<usize> {
+    let len = encoded_len(op);
+    if out.len() < len {
+        return None;
+    }
+    let (opcode, operand): (u8, [u8; 4]) = match op {
+        Op::Halt => (0x00, [0; 4]),
+        Op::Nop => (0x01, [0; 4]),
+        Op::PushFalse => (0x10, [0; 4]),
+        Op::PushTrue => (0x11, [0; 4]),
+        Op::PushU8(v) => (0x12, [v, 0, 0, 0]),
+        Op::PushU16(v) => (0x13, widen(&v.to_le_bytes())),
+        Op::PushU32(v) => (0x14, v.to_le_bytes()),
+        Op::PushI16(v) => (0x15, widen(&v.to_le_bytes())),
+        Op::PushBytes { offset, len } => {
+            let o = offset.to_le_bytes();
+            (0x16, [o[0], o[1], len, 0])
+        }
+        Op::Dup => (0x20, [0; 4]),
+        Op::Drop => (0x21, [0; 4]),
+        Op::Swap => (0x22, [0; 4]),
+        Op::Over => (0x23, [0; 4]),
+        Op::LocalGet(i) => (0x24, [i, 0, 0, 0]),
+        Op::LocalSet(i) => (0x25, [i, 0, 0, 0]),
+        Op::JumpS8(o) => (0x30, [o as u8, 0, 0, 0]),
+        Op::JumpIfFalseS8(o) => (0x31, [o as u8, 0, 0, 0]),
+        Op::JumpIfTrueS8(o) => (0x32, [o as u8, 0, 0, 0]),
+        Op::CallU8(id) => (0x40, [id, 0, 0, 0]),
+        Op::CallU16(id) => (0x41, widen(&id.to_le_bytes())),
+        Op::ReturnTop => (0x50, [0; 4]),
+        Op::AddU32 => (0x60, [0; 4]),
+        Op::SubU32 => (0x61, [0; 4]),
+        Op::MulU32 => (0x62, [0; 4]),
+        Op::AndU32 => (0x63, [0; 4]),
+        Op::OrU32 => (0x64, [0; 4]),
+        Op::XorU32 => (0x65, [0; 4]),
+        Op::ShlU32 => (0x66, [0; 4]),
+        Op::ShrU32 => (0x67, [0; 4]),
+        Op::EqU32 => (0x68, [0; 4]),
+        Op::LtU32 => (0x69, [0; 4]),
+        Op::NezU32 => (0x6A, [0; 4]),
+        Op::BoolToU32 => (0x6B, [0; 4]),
+    };
+    out[0] = opcode;
+    out[1..len].copy_from_slice(&operand[..len - 1]);
+    Some(len)
+}
+
+/// Encoded size of an instruction: one opcode byte plus its immediate.
+pub const fn encoded_len(op: Op) -> usize {
+    match op {
+        Op::PushU8(_)
+        | Op::LocalGet(_)
+        | Op::LocalSet(_)
+        | Op::JumpS8(_)
+        | Op::JumpIfFalseS8(_)
+        | Op::JumpIfTrueS8(_)
+        | Op::CallU8(_) => 2,
+        Op::PushU16(_) | Op::PushI16(_) | Op::CallU16(_) => 3,
+        Op::PushBytes { .. } => 4,
+        Op::PushU32(_) => 5,
+        _ => 1,
+    }
+}
+
+const fn widen(two: &[u8; 2]) -> [u8; 4] {
+    [two[0], two[1], 0, 0]
 }
 
 pub fn parse_module(bytes: &[u8]) -> Result<Module<'_>, ModuleError> {
@@ -497,6 +613,7 @@ pub fn validate(
         let instruction_start = ip;
         let (op, next_ip) = decode_next(module.code, ip).map_err(ValidateError::Decode)?;
         validate_stack_effect(op, instruction_start, &mut depth, module.max_stack)?;
+        validate_local_index(op, instruction_start)?;
         validate_capability(op, board_caps)?;
         validate_const_pool_access(module.const_pool, op, instruction_start)?;
         validate_jump_target(module.code, op, next_ip)?;
@@ -537,6 +654,17 @@ fn validate_stack_effect(
         return Err(ValidateError::StackOverflow(instruction_start));
     }
     Ok(())
+}
+
+/// Reject a local slot the runtime does not have *before* execution, so the
+/// interpreter never needs a bounds check that could fault mid-program.
+fn validate_local_index(op: Op, instruction_start: usize) -> Result<(), ValidateError> {
+    match op {
+        Op::LocalGet(index) | Op::LocalSet(index) if index as usize >= MAX_LOCALS => {
+            Err(ValidateError::LocalOutOfRange(instruction_start))
+        }
+        _ => Ok(()),
+    }
 }
 
 fn validate_capability(op: Op, board_caps: CapabilitySet) -> Result<(), ValidateError> {
@@ -628,7 +756,12 @@ fn is_instruction_boundary(code: &[u8], target: usize) -> bool {
     target == code.len()
 }
 
-fn stack_effect(op: Op) -> (i16, i16) {
+/// How many values an instruction pops and then pushes, as `(pops, pushes)`.
+///
+/// Branches report the effect on the fall-through path; a conditional jump pops
+/// its condition on both paths. Unknown capability ids report `(0, 0)` because
+/// validation rejects them separately.
+pub fn stack_effect(op: Op) -> (i16, i16) {
     match op {
         Op::Halt | Op::Nop | Op::JumpS8(_) => (0, 0),
         Op::PushFalse
@@ -714,6 +847,20 @@ fn stack_effect(op: Op) -> (i16, i16) {
         | Op::CallU16(CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK) => (8, 1),
         Op::CallU8(_) | Op::CallU16(_) => (0, 0),
         Op::ReturnTop => (1, 0),
+        //                      pops pushes
+        Op::LocalGet(_) => (0, 1),
+        Op::LocalSet(_) => (1, 0),
+        Op::AddU32
+        | Op::SubU32
+        | Op::MulU32
+        | Op::AndU32
+        | Op::OrU32
+        | Op::XorU32
+        | Op::ShlU32
+        | Op::ShrU32
+        | Op::EqU32
+        | Op::LtU32 => (2, 1),
+        Op::NezU32 | Op::BoolToU32 => (1, 1),
     }
 }
 
@@ -770,6 +917,141 @@ mod tests {
         0x12, 0x0d, 0x12, 0x01, 0x40, 0x01, 0x20, 0x11, 0x40, 0x02, 0x13, 0xfa, 0x00, 0x40, 0x10,
         0x20, 0x10, 0x40, 0x02, 0x13, 0xfa, 0x00, 0x40, 0x10, 0x30, 0xec,
     ];
+
+    // --- Locals and u32 operations (BVM02 "Locals and unsigned integer
+    // operations"). Each opcode byte below is written out by hand from the
+    // spec table, so these tests check the decoder against the spec rather
+    // than against the encoder.
+    const NEW_OPS: &[(u8, Op)] = &[
+        (0x60, Op::AddU32),
+        (0x61, Op::SubU32),
+        (0x62, Op::MulU32),
+        (0x63, Op::AndU32),
+        (0x64, Op::OrU32),
+        (0x65, Op::XorU32),
+        (0x66, Op::ShlU32),
+        (0x67, Op::ShrU32),
+        (0x68, Op::EqU32),
+        (0x69, Op::LtU32),
+        (0x6A, Op::NezU32),
+        (0x6B, Op::BoolToU32),
+    ];
+
+    fn module_with(code: &[u8], max_stack: u8) -> std::vec::Vec<u8> {
+        let mut bytes = vec![b'B', b'V', b'M', b'1', 1, 0, max_stack, 0, code.len() as u8];
+        bytes.extend_from_slice(code);
+        bytes.push(0);
+        bytes
+    }
+
+    #[test]
+    fn decodes_u32_operations_from_spec_bytes() {
+        for &(byte, op) in NEW_OPS {
+            assert_eq!(decode_next(&[byte], 0), Ok((op, 1)), "opcode {byte:#04x}");
+        }
+        assert_eq!(decode_next(&[0x24, 7], 0), Ok((Op::LocalGet(7), 2)));
+        assert_eq!(decode_next(&[0x25, 0], 0), Ok((Op::LocalSet(0), 2)));
+        assert_eq!(decode_next(&[0x24], 0), Err(DecodeError::UnexpectedEof));
+        assert_eq!(decode_next(&[0x6C], 0), Err(DecodeError::UnknownOpcode(0x6C)));
+    }
+
+    #[test]
+    fn encode_op_inverts_decode_for_every_instruction_shape() {
+        let ops = [
+            Op::Halt,
+            Op::Nop,
+            Op::PushFalse,
+            Op::PushTrue,
+            Op::PushU8(0xA5),
+            Op::PushU16(0xBEEF),
+            Op::PushU32(0xDEAD_BEEF),
+            Op::PushI16(-2),
+            Op::PushBytes { offset: 0x0102, len: 3 },
+            Op::Dup,
+            Op::Drop,
+            Op::Swap,
+            Op::Over,
+            Op::LocalGet(3),
+            Op::LocalSet(7),
+            Op::JumpS8(-128),
+            Op::JumpIfFalseS8(127),
+            Op::JumpIfTrueS8(-1),
+            Op::CallU8(0x02),
+            Op::CallU16(0x0123),
+            Op::ReturnTop,
+        ];
+        for op in ops.iter().copied().chain(NEW_OPS.iter().map(|&(_, op)| op)) {
+            let mut buf = [0xFFu8; 8];
+            let len = encode_op(op, &mut buf).unwrap();
+            assert_eq!(len, encoded_len(op));
+            assert_eq!(decode_next(&buf[..len], 0), Ok((op, len)), "{op:?}");
+            // A one-byte-short buffer is refused without writing.
+            let mut short = [0xEEu8; 8];
+            assert_eq!(encode_op(op, &mut short[..len - 1]), None);
+            assert!(short.iter().all(|&b| b == 0xEE));
+        }
+    }
+
+    #[test]
+    fn validates_counted_loop_with_locals_and_arithmetic() {
+        // l0 = 3; loop: l0 = l0 - 1; if l0 != 0 goto loop; return l0
+        let code = [
+            0x12, 3, 0x25, 0, // PUSH_U8 3; LOCAL_SET 0
+            0x24, 0, 0x12, 1, 0x61, 0x25, 0, // LOCAL_GET 0; PUSH_U8 1; SUB; LOCAL_SET 0
+            0x24, 0, 0x6A, 0x32, 0xF4, // LOCAL_GET 0; NEZ; JUMP_IF_TRUE -12 (back to 4)
+            0x24, 0, 0x50, // LOCAL_GET 0; RETURN_TOP
+        ];
+        let bytes = module_with(&code, 2);
+        let module = parse_module(&bytes).unwrap();
+        assert_eq!(validate(&module, CapabilitySet::empty(), 8), Ok(()));
+    }
+
+    #[test]
+    fn rejects_local_index_at_max_locals_before_execution() {
+        let bytes = module_with(&[0x12, 1, 0x25, MAX_LOCALS as u8], 1);
+        let module = parse_module(&bytes).unwrap();
+        assert_eq!(
+            validate(&module, CapabilitySet::empty(), 8),
+            Err(ValidateError::LocalOutOfRange(2))
+        );
+        let bytes = module_with(&[0x24, 0xFF, 0x21], 1);
+        let module = parse_module(&bytes).unwrap();
+        assert_eq!(
+            validate(&module, CapabilitySet::empty(), 8),
+            Err(ValidateError::LocalOutOfRange(0))
+        );
+        // The last valid slot is accepted.
+        let bytes = module_with(&[0x24, MAX_LOCALS as u8 - 1, 0x21], 1);
+        let module = parse_module(&bytes).unwrap();
+        assert_eq!(validate(&module, CapabilitySet::empty(), 8), Ok(()));
+    }
+
+    #[test]
+    fn binary_u32_operation_needs_two_operands() {
+        let bytes = module_with(&[0x12, 1, 0x60], 2);
+        let module = parse_module(&bytes).unwrap();
+        assert_eq!(
+            validate(&module, CapabilitySet::empty(), 8),
+            Err(ValidateError::StackUnderflow(2))
+        );
+        let bytes = module_with(&[0x6A], 1);
+        let module = parse_module(&bytes).unwrap();
+        assert_eq!(
+            validate(&module, CapabilitySet::empty(), 8),
+            Err(ValidateError::StackUnderflow(0))
+        );
+    }
+
+    #[test]
+    fn new_operations_have_documented_stack_effects() {
+        for &(_, op) in &NEW_OPS[..10] {
+            assert_eq!(stack_effect(op), (2, 1), "{op:?}");
+        }
+        assert_eq!(stack_effect(Op::NezU32), (1, 1));
+        assert_eq!(stack_effect(Op::BoolToU32), (1, 1));
+        assert_eq!(stack_effect(Op::LocalGet(0)), (0, 1));
+        assert_eq!(stack_effect(Op::LocalSet(0)), (1, 0));
+    }
 
     #[test]
     fn decodes_push_u16() {

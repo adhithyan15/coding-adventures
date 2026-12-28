@@ -21,6 +21,17 @@ board:
 
 ## Deployment modes
 
+There is one Board VM: the `board-vm-runtime` interpreter. The experiment
+deploys that same interpreter in two places, and compares it with code that
+has no interpreter at all:
+
+* **Live VM** — the interpreter is resident in firmware and the module arrives
+  over the link at runtime. This build also links the protocol endpoint.
+* **Embedded VM** — the same interpreter, with the module bytes compiled into
+  the image at build time and run at boot. No protocol endpoint.
+* **Native ejection** — the module is translated to C and compiled; no VM is
+  linked.
+
 | Mode | What runs on the board | How it is produced |
 | --- | --- | --- |
 | Live VM | Protocol endpoint + runtime; the host uploads the module and sends RUN | `bench live` over USB-UART |

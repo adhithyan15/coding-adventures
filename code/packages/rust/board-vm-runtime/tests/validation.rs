@@ -409,9 +409,12 @@ fn byte_buffer_empty_and_capacity_edges_preserve_exact_bytes() {
 
 #[test]
 fn all_opcode_bytes_have_an_independent_known_or_reserved_disposition() {
-    const KNOWN: [u8; 19] = [
+    // BVM02 core opcodes, then the locals (0x24, 0x25) and u32 operations
+    // (0x60..=0x6B) from "Locals and unsigned integer operations".
+    const KNOWN: [u8; 33] = [
         0x00, 0x01, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x20, 0x21, 0x22, 0x23, 0x30, 0x31,
-        0x32, 0x40, 0x41, 0x50,
+        0x32, 0x40, 0x41, 0x50, 0x24, 0x25, 0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68,
+        0x69, 0x6A, 0x6B,
     ];
 
     for opcode in 0..=u8::MAX {
@@ -447,7 +450,9 @@ fn all_opcode_bytes_have_an_independent_known_or_reserved_disposition() {
 fn every_operand_instruction_rejects_each_strict_truncated_prefix() {
     // Opcode bytes and operand widths are transcribed from BVM02, not queried
     // from the decoder under test.
-    const OPERANDS: [(u8, usize); 11] = [
+    const OPERANDS: [(u8, usize); 13] = [
+        (0x24, 1),
+        (0x25, 1),
         (0x12, 1),
         (0x13, 2),
         (0x14, 4),

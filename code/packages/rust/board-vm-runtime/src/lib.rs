@@ -14,7 +14,7 @@ use board_vm_ir::{
     CAP_NETWORK_WIFI_STATUS, CAP_PWM_WRITE, CAP_RTC_NOW, CAP_RTC_SET, CAP_SPI_OPEN,
     CAP_SPI_TRANSFER, CAP_STORAGE_READ, CAP_STORAGE_SIZE, CAP_STORAGE_WRITE, CAP_TIME_NOW_MS,
     CAP_TIME_SLEEP_MS, CAP_UART_OPEN, CAP_UART_READ, CAP_UART_WRITE, CAP_WATCHDOG_CONFIGURE,
-    CAP_WATCHDOG_KICK, MAX_BYTE_BUFFER_LEN,
+    CAP_WATCHDOG_KICK, MAX_BYTE_BUFFER_LEN, MAX_LOCALS,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -449,6 +449,10 @@ where
     hal: H,
     stack: [Value; MAX_STACK],
     stack_len: usize,
+    /// The run's local slots (`LOCAL_GET`/`LOCAL_SET`). They live beside the
+    /// stack, not in `RunCursor`, so a paused background run keeps them while
+    /// the cursor stays a small copyable value.
+    locals: [Value; MAX_LOCALS],
     handles: [HandleSlot; MAX_HANDLES],
     cleanup_pending: bool,
     cleanup_generation_bumped: bool,
@@ -464,6 +468,7 @@ where
             hal,
             stack: [Value::Unit; MAX_STACK],
             stack_len: 0,
+            locals: [Value::Unit; MAX_LOCALS],
             handles: [HandleSlot::default(); MAX_HANDLES],
             cleanup_pending: false,
             cleanup_generation_bumped: false,
@@ -485,6 +490,7 @@ where
     /// subsequent reset succeeds.
     pub fn reset_vm(&mut self) -> Result<(), RuntimeError> {
         self.stack_len = 0;
+        self.locals = [Value::Unit; MAX_LOCALS];
         self.mark_cleanup_pending();
         let mut first_error = None;
         if let Some(token) = self.pending_dns_udp {
@@ -605,6 +611,11 @@ where
         instruction_budget: u32,
     ) -> Result<RunReport, RuntimeError> {
         let mut remaining_instructions = instruction_budget;
+        // A cursor that has executed nothing is a fresh run: give it clean
+        // locals so a value left by a previous program can never leak in.
+        if cursor.ip == 0 && cursor.instructions_executed == 0 {
+            self.locals = [Value::Unit; MAX_LOCALS];
+        }
 
         while cursor.ip < code.len() {
             if remaining_instructions == 0 {
@@ -690,6 +701,42 @@ where
                 }
                 Op::CallU8(capability_id) => self.call(capability_id as u16, instruction_ip)?,
                 Op::CallU16(capability_id) => self.call(capability_id, instruction_ip)?,
+                Op::LocalGet(index) => {
+                    let value = *self.local(index, instruction_ip)?;
+                    self.push(value, instruction_ip)?;
+                }
+                Op::LocalSet(index) => {
+                    let value = self.pop(instruction_ip)?;
+                    *self.local(index, instruction_ip)? = value;
+                }
+                Op::AddU32 => self.binary_u32(instruction_ip, u32::wrapping_add)?,
+                Op::SubU32 => self.binary_u32(instruction_ip, u32::wrapping_sub)?,
+                Op::MulU32 => self.binary_u32(instruction_ip, u32::wrapping_mul)?,
+                Op::AndU32 => self.binary_u32(instruction_ip, |a, b| a & b)?,
+                Op::OrU32 => self.binary_u32(instruction_ip, |a, b| a | b)?,
+                Op::XorU32 => self.binary_u32(instruction_ip, |a, b| a ^ b)?,
+                // Shift counts are taken modulo 32, matching the spec and the
+                // C lowering (`a << (b & 31)`), so no shift is undefined.
+                Op::ShlU32 => self.binary_u32(instruction_ip, |a, b| a << (b & 31))?,
+                Op::ShrU32 => self.binary_u32(instruction_ip, |a, b| a >> (b & 31))?,
+                Op::EqU32 => {
+                    let b = self.pop_u32(instruction_ip)?;
+                    let a = self.pop_u32(instruction_ip)?;
+                    self.push(Value::Bool(a == b), instruction_ip)?;
+                }
+                Op::LtU32 => {
+                    let b = self.pop_u32(instruction_ip)?;
+                    let a = self.pop_u32(instruction_ip)?;
+                    self.push(Value::Bool(a < b), instruction_ip)?;
+                }
+                Op::NezU32 => {
+                    let a = self.pop_u32(instruction_ip)?;
+                    self.push(Value::Bool(a != 0), instruction_ip)?;
+                }
+                Op::BoolToU32 => {
+                    let a = self.pop_bool(instruction_ip)?;
+                    self.push(Value::U32(a as u32), instruction_ip)?;
+                }
                 Op::ReturnTop => {
                     cursor.return_value = self.pop(instruction_ip)?;
                     return Ok(self.report(
@@ -1349,6 +1396,25 @@ where
                 kind: RuntimeErrorKind::UnsupportedCapability,
             }),
         }
+    }
+
+    /// Pop `b`, then `a`, and push `op(a, b)` as a `u32`. Operands are
+    /// zero-extended `u8`/`u16`/`u32`; anything else is a `TypeMismatch`.
+    fn binary_u32(&mut self, ip: usize, op: impl Fn(u32, u32) -> u32) -> Result<(), RuntimeError> {
+        let b = self.pop_u32(ip)?;
+        let a = self.pop_u32(ip)?;
+        self.push(Value::U32(op(a, b)), ip)
+    }
+
+    /// A local slot. Validation already rejects out-of-range indexes; this
+    /// check keeps `run_code`, which executes unvalidated code, memory safe.
+    fn local(&mut self, index: u8, ip: usize) -> Result<&mut Value, RuntimeError> {
+        self.locals
+            .get_mut(index as usize)
+            .ok_or(RuntimeError {
+                ip,
+                kind: RuntimeErrorKind::InvalidBytecode,
+            })
     }
 
     fn push(&mut self, value: Value, ip: usize) -> Result<(), RuntimeError> {
@@ -2449,6 +2515,142 @@ mod tests {
             0x01, 0x00, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3C, 0x00, 0x04,
             ip0, ip1, ip2, ip3,
         ]
+    }
+
+    // --- Locals and u32 operations -------------------------------------
+    // Expected values come from Rust's own wrapping arithmetic on literals,
+    // independent of the interpreter's dispatch.
+
+    fn run_u32(code: &[u8]) -> Result<RunReport, RuntimeError> {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        runtime.run_code(code, 100)
+    }
+
+    fn push_u32(value: u32) -> [u8; 5] {
+        let b = value.to_le_bytes();
+        [0x14, b[0], b[1], b[2], b[3]]
+    }
+
+    #[test]
+    fn u32_binary_operations_wrap_and_zero_extend() {
+        let cases: [(u8, u32, u32, u32); 8] = [
+            (0x60, u32::MAX, 2, 1),                       // ADD wraps
+            (0x61, 1, 2, u32::MAX),                       // SUB wraps
+            (0x62, 0x1000_0001, 0x10, 0x0000_0010),       // MUL wraps
+            (0x63, 0xF0F0_F0F0, 0xFF00_FF00, 0xF000_F000), // AND
+            (0x64, 0xF000_0000, 0x0000_000F, 0xF000_000F), // OR
+            (0x65, 0xFFFF_0000, 0x0F0F_0F0F, 0xF0F0_0F0F), // XOR
+            (0x66, 1, 33, 2),                             // SHL counts mod 32
+            (0x67, 0x8000_0000, 63, 1),                   // SHR counts mod 32
+        ];
+        for (opcode, a, b, expected) in cases {
+            let mut code = std::vec::Vec::new();
+            code.extend_from_slice(&push_u32(a));
+            code.extend_from_slice(&push_u32(b));
+            code.extend_from_slice(&[opcode, 0x50]);
+            let report = run_u32(&code).unwrap();
+            assert_eq!(report.return_value, Value::U32(expected), "opcode {opcode:#04x}");
+        }
+        // u8 and u16 operands are zero-extended, and the result is a u32.
+        let report = run_u32(&[0x12, 0xFF, 0x13, 0x01, 0x01, 0x60, 0x50]).unwrap();
+        assert_eq!(report.return_value, Value::U32(0xFF + 0x0101));
+    }
+
+    #[test]
+    fn u32_comparisons_and_conversions_produce_bools_and_ints() {
+        let report = run_u32(&[0x12, 3, 0x12, 3, 0x68, 0x50]).unwrap();
+        assert_eq!(report.return_value, Value::Bool(true));
+        let report = run_u32(&[0x12, 2, 0x12, 3, 0x69, 0x50]).unwrap();
+        assert_eq!(report.return_value, Value::Bool(true));
+        let report = run_u32(&[0x12, 3, 0x12, 2, 0x69, 0x50]).unwrap();
+        assert_eq!(report.return_value, Value::Bool(false));
+        let report = run_u32(&[0x12, 0, 0x6A, 0x50]).unwrap();
+        assert_eq!(report.return_value, Value::Bool(false));
+        let report = run_u32(&[0x11, 0x6B, 0x50]).unwrap();
+        assert_eq!(report.return_value, Value::U32(1));
+        let report = run_u32(&[0x10, 0x6B, 0x50]).unwrap();
+        assert_eq!(report.return_value, Value::U32(0));
+    }
+
+    #[test]
+    fn u32_operations_reject_non_integer_operands() {
+        for code in [
+            &[0x11, 0x12, 1, 0x60, 0x50][..], // bool + u8
+            &[0x12, 1, 0x15, 1, 0, 0x60, 0x50], // u8 + i16
+            &[0x11, 0x6A, 0x50],              // NEZ of bool
+            &[0x12, 1, 0x6B, 0x50],           // BOOL_TO_U32 of u8
+        ] {
+            let error = run_u32(code).unwrap_err();
+            assert_eq!(error.kind, RuntimeErrorKind::TypeMismatch, "{code:?}");
+        }
+    }
+
+    #[test]
+    fn locals_round_trip_and_start_each_run_as_unit() {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        // LOCAL_SET 7 <- 42; LOCAL_GET 7; RETURN_TOP
+        let report = runtime.run_code(&[0x12, 42, 0x25, 7, 0x24, 7, 0x50], 10).unwrap();
+        assert_eq!(report.return_value, Value::U8(42));
+        // A new run must not see the previous run's local.
+        let report = runtime.run_code(&[0x24, 7, 0x50], 10).unwrap();
+        assert_eq!(report.return_value, Value::Unit);
+        // Unvalidated code naming a slot past MAX_LOCALS faults, not panics.
+        let error = runtime.run_code(&[0x24, MAX_LOCALS as u8, 0x50], 10).unwrap_err();
+        assert_eq!(error.kind, RuntimeErrorKind::InvalidBytecode);
+    }
+
+    #[test]
+    fn background_slices_keep_locals_between_slices() {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        // l0 = 5; then (in a later slice) return l0 + 1.
+        let code = [0x12, 5, 0x25, 0, 0x24, 0, 0x12, 1, 0x60, 0x50];
+        let mut cursor = RunCursor::new();
+        let first = runtime.run_code_slice(&code, &mut cursor, 2).unwrap();
+        assert_eq!(first.status, RunStatus::BudgetExceeded);
+        let second = runtime.run_code_slice(&code, &mut cursor, 10).unwrap();
+        assert_eq!(second.return_value, Value::U32(6));
+    }
+
+    #[test]
+    fn reset_vm_clears_locals() {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let code = [0x12, 9, 0x25, 1, 0x24, 1, 0x50];
+        let mut cursor = RunCursor::new();
+        runtime.run_code_slice(&code, &mut cursor, 2).unwrap();
+        runtime.reset_vm().unwrap();
+        // Resuming the same cursor after a reset sees a cleared slot.
+        let report = runtime.run_code_slice(&code, &mut cursor, 10).unwrap();
+        assert_eq!(report.return_value, Value::Unit);
+    }
+
+    #[test]
+    fn counted_loop_of_gpio_writes_follows_the_counter() {
+        // open(2, output) -> l1; l0 = 3
+        // loop: write(l1, l0 & 1 != 0); l0 -= 1; if l0 != 0 goto loop
+        // close(l1); return l0
+        let code = [
+            0x12, 2, 0x12, 1, 0x40, 0x01, 0x25, 1, // 0..8
+            0x12, 3, 0x25, 0, // 8..12
+            0x24, 1, 0x24, 0, 0x12, 1, 0x63, 0x6A, 0x40, 0x02, // 12..22 write
+            0x24, 0, 0x12, 1, 0x61, 0x25, 0, // 22..29 l0 -= 1
+            0x24, 0, 0x6A, 0x32, 0xEA, // 29..34 back to 12 (34 - 22)
+            0x24, 1, 0x40, 0x04, 0x24, 0, 0x50,
+        ];
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let report = runtime.run_code(&code, 200).unwrap();
+        assert_eq!(report.status, RunStatus::Halted);
+        assert_eq!(report.open_handles, 0);
+        assert_eq!(report.return_value, Value::U32(0));
+        assert_eq!(
+            runtime.hal().events,
+            vec![
+                Event::Open(2, GpioMode::Output),
+                Event::Write(2, Level::High),
+                Event::Write(2, Level::Low),
+                Event::Write(2, Level::High),
+                Event::GpioClose(2),
+            ]
+        );
     }
 
     #[test]
