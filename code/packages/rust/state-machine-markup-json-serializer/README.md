@@ -52,11 +52,15 @@ assert!(json.contains("\"kind\": \"dfa\""));
 bash BUILD
 ```
 
-## Guards and transition order
+## What a round trip keeps
 
-Guard declarations and each transition's `guard` are written out, so a
-re-imported guarded machine is still refused by `from_definition` and needs
-`from_definition_with_guards` and an evaluator.
+Every field the deserializer reads is written, so reading a document back does
+not change what the machine accepts.
 
-Transducer transitions keep definition order, because the first one that fires
-wins. The other machine kinds are sorted for canonical output.
+- Guard declarations and each transition's `guard` are written, so a
+  re-imported guarded machine is still refused by `from_definition` and needs
+  `from_definition_with_guards` and an evaluator.
+- A transition's `matcher` is written in place of `on`. `to_definition` labels a
+  `range` or `one_of` edge `$any`; the label alone would widen it.
+- Transducer transitions keep definition order, because the first one that fires
+  wins. The other machine kinds are sorted for canonical output.

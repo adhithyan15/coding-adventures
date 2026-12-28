@@ -713,6 +713,11 @@ A guarded transition never fires unconditionally. The rule is fail closed:
 - The TOML and JSON serializers write the guard declarations (sorted by id) and
   every transition's `guard`, and keep transducer transitions in definition
   order, so a round trip neither removes a guard nor shadows a guarded edge.
+
+The serializers write every field the deserializers read. A transition with a
+`matcher` is written with the `matcher` and without the `on` label that
+`to_definition` derives from it (`$any` for `range` and `one_of`), because a
+document carries one or the other and the label alone would widen the edge.
 - Generated Rust source for a guarded transducer takes the evaluator as a
   parameter of its constructor function.
 

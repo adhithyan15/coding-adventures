@@ -9,7 +9,10 @@
 //! format-agnostic runtime boundary and leaves JSON parsing to a separate,
 //! defensive deserializer package.
 
-use state_machine::{MachineKind, StateMachineDefinition};
+use state_machine::{
+    MachineKind, MatcherDefinition, StateMachineDefinition, TransitionDefinition, ANY_INPUT,
+    END_INPUT,
+};
 
 /// The current State Machine Markup document version.
 pub const STATE_MACHINE_MARKUP_FORMAT: &str = "state-machine/v1";
@@ -37,9 +40,21 @@ pub fn to_states_json(definition: &StateMachineDefinition) -> String {
         json_string(STATE_MACHINE_MARKUP_FORMAT),
     ));
     fields.push(json_property("name", json_string(&definition.name)));
+    if let Some(version) = &definition.version {
+        fields.push(json_property("version", json_string(version)));
+    }
+    if let Some(profile) = &definition.profile {
+        fields.push(json_property("profile", json_string(profile)));
+    }
     fields.push(json_property("kind", json_string(definition.kind.as_str())));
+    if let Some(runtime_min) = &definition.runtime_min {
+        fields.push(json_property("runtime_min", json_string(runtime_min)));
+    }
     if let Some(initial) = &definition.initial {
         fields.push(json_property("initial", json_string(initial)));
+    }
+    if let Some(done) = &definition.done {
+        fields.push(json_property("done", json_string(done)));
     }
     if !definition.alphabet.is_empty() {
         fields.push(json_property(
@@ -56,11 +71,28 @@ pub fn to_states_json(definition: &StateMachineDefinition) -> String {
     if let Some(initial_stack) = &definition.initial_stack {
         fields.push(json_property("initial_stack", json_string(initial_stack)));
     }
+    if !definition.includes.is_empty() {
+        fields.push(json_property("includes", json_array(&definition.includes)));
+    }
+    push_profile_declarations(&mut fields, definition);
     // Guard declarations. Dropping these (or a transition's `guard`) would turn
     // a guarded edge into an unconditional one after a round trip, because the
     // importer can only refuse a guard it can see.
     if !definition.guards.is_empty() {
         fields.push(json_property("guards", json_guard_array(definition)));
+    }
+    if !definition.fixtures.is_empty() {
+        let fixtures = definition.fixtures.iter().map(|fixture| {
+            let mut entry = vec![
+                json_property("name", json_string(&fixture.name)),
+                json_property("input", json_string(&fixture.input)),
+            ];
+            if !fixture.tokens.is_empty() {
+                entry.push(json_property("tokens", json_array(&fixture.tokens)));
+            }
+            entry
+        });
+        fields.push(json_property("fixtures", json_objects(fixtures)));
     }
     fields.push(json_property("states", json_state_array(definition)));
     fields.push(json_property(
@@ -77,6 +109,90 @@ pub fn to_states_json(definition: &StateMachineDefinition) -> String {
     lines.push("}".to_string());
     lines.push(String::new());
     lines.join("\n")
+}
+
+/// Lexer-profile declarations, in the order they were declared.
+fn push_profile_declarations(fields: &mut Vec<String>, definition: &StateMachineDefinition) {
+    if !definition.tokens.is_empty() {
+        let tokens = definition.tokens.iter().map(|token| {
+            let mut entry = vec![json_property("name", json_string(&token.name))];
+            if !token.fields.is_empty() {
+                entry.push(json_property("fields", json_array(&token.fields)));
+            }
+            entry
+        });
+        fields.push(json_property("tokens", json_objects(tokens)));
+    }
+    if !definition.inputs.is_empty() {
+        let inputs = definition.inputs.iter().map(|input| {
+            vec![
+                json_property("id", json_string(&input.id)),
+                json_property("matcher", json_matcher(&input.matcher)),
+            ]
+        });
+        fields.push(json_property("inputs", json_objects(inputs)));
+    }
+    if !definition.registers.is_empty() {
+        let registers = definition.registers.iter().map(|register| {
+            vec![
+                json_property("id", json_string(&register.id)),
+                json_property("type", json_string(&register.type_name)),
+            ]
+        });
+        fields.push(json_property("registers", json_objects(registers)));
+    }
+}
+
+/// A one-line array of objects, each given as its already-rendered properties.
+fn json_objects(objects: impl Iterator<Item = Vec<String>>) -> String {
+    let parts: Vec<String> = objects
+        .map(|properties| format!("{{{}}}", properties.join(", ")))
+        .collect();
+    format!("[{}]", parts.join(", "))
+}
+
+/// Whether a transition's `matcher` already says everything, so `on` must not
+/// be written. A document may carry one or the other, never both.
+///
+/// `to_definition` fills both, with `on` as a coarse label: a `range` or
+/// `one_of` edge is labelled `$any`. Writing that label instead of the matcher
+/// would let the edge accept any input. A label that is not the one derived
+/// from the matcher is a contradiction; it is written too, so that reading the
+/// document fails instead of one of the two being silently chosen.
+fn event_is_redundant(kind: &MachineKind, transition: &TransitionDefinition) -> bool {
+    let Some(matcher) = &transition.matcher else {
+        return false;
+    };
+    let Some(on) = &transition.on else {
+        return true;
+    };
+    *kind == MachineKind::Transducer
+        && match matcher {
+            MatcherDefinition::Literal(value) => on == value,
+            MatcherDefinition::OneOf(_)
+            | MatcherDefinition::Range { .. }
+            | MatcherDefinition::Anything => on == ANY_INPUT,
+            MatcherDefinition::Eof => on == END_INPUT,
+            _ => false,
+        }
+}
+
+/// A matcher as the one-key object the deserializer reads.
+fn json_matcher(matcher: &MatcherDefinition) -> String {
+    let (key, value) = match matcher {
+        MatcherDefinition::Literal(value) => ("literal", json_string(value)),
+        MatcherDefinition::Eof => ("eof", "true".to_string()),
+        MatcherDefinition::Anything => ("anything", "true".to_string()),
+        MatcherDefinition::Class(id) => ("class", json_string(id)),
+        MatcherDefinition::OneOf(values) => ("one_of", json_string(values)),
+        MatcherDefinition::Range { start, end } => (
+            "range",
+            format!("[{}, {}]", json_string(start), json_string(end)),
+        ),
+        MatcherDefinition::AnyOfClasses(ids) => ("any_of_classes", json_array(ids)),
+        MatcherDefinition::Lookahead(inner) => ("lookahead", json_matcher(inner)),
+    };
+    format!("{{{}}}", json_property(key, value))
 }
 
 fn json_guard_array(definition: &StateMachineDefinition) -> String {
@@ -128,7 +244,7 @@ fn json_transition_array(definition: &StateMachineDefinition) -> String {
     let mut transitions: Vec<JsonTransition> = definition
         .transitions
         .iter()
-        .map(JsonTransition::from_definition)
+        .map(|transition| JsonTransition::from_definition(&definition.kind, transition))
         .collect();
     // A transducer tries its transitions in source order and takes the first
     // that fires (F08, "Transition Tables"), so that order is part of the
@@ -167,7 +283,12 @@ fn json_transition_array(definition: &StateMachineDefinition) -> String {
     for (index, transition) in transitions.iter().enumerate() {
         let mut fields = Vec::new();
         fields.push(json_property("from", json_string(&transition.from)));
-        fields.push(json_property("on", json_event(&transition.on)));
+        if transition.write_on {
+            fields.push(json_property("on", json_event(&transition.on)));
+        }
+        if let Some(matcher) = &transition.matcher {
+            fields.push(json_property("matcher", json_matcher(matcher)));
+        }
         if transition.to.len() == 1 {
             fields.push(json_property("to", json_string(&transition.to[0])));
         } else {
@@ -206,6 +327,8 @@ struct JsonTransition {
     from: String,
     on: Option<String>,
     on_sort: String,
+    write_on: bool,
+    matcher: Option<MatcherDefinition>,
     to: Vec<String>,
     guard: Option<String>,
     stack_pop: Option<String>,
@@ -215,7 +338,7 @@ struct JsonTransition {
 }
 
 impl JsonTransition {
-    fn from_definition(transition: &state_machine::TransitionDefinition) -> Self {
+    fn from_definition(kind: &MachineKind, transition: &TransitionDefinition) -> Self {
         let mut to = transition.to.clone();
         if to.len() > 1 {
             to.sort();
@@ -225,6 +348,8 @@ impl JsonTransition {
             from: transition.from.clone(),
             on: transition.on.clone(),
             on_sort: transition.on.clone().unwrap_or_default(),
+            write_on: !event_is_redundant(kind, transition),
+            matcher: transition.matcher.clone(),
             to,
             guard: transition.guard.clone(),
             stack_pop: transition.stack_pop.clone(),

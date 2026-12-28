@@ -8,7 +8,10 @@
 //! Markup text.  Keeping the writer here prevents the runtime automata layer
 //! from growing TOML, JSON, SCXML, or source-code output responsibilities.
 
-use state_machine::{MachineKind, StateMachineDefinition};
+use state_machine::{
+    MachineKind, MatcherDefinition, StateMachineDefinition, TransitionDefinition, ANY_INPUT,
+    END_INPUT,
+};
 
 /// The current State Machine Markup document version.
 pub const STATE_MACHINE_MARKUP_FORMAT: &str = "state-machine/v1";
@@ -34,9 +37,21 @@ pub fn to_states_toml(definition: &StateMachineDefinition) -> String {
         toml_string(STATE_MACHINE_MARKUP_FORMAT)
     ));
     lines.push(format!("name = {}", toml_string(&definition.name)));
+    if let Some(version) = &definition.version {
+        lines.push(format!("version = {}", toml_string(version)));
+    }
+    if let Some(profile) = &definition.profile {
+        lines.push(format!("profile = {}", toml_string(profile)));
+    }
     lines.push(format!("kind = {}", toml_string(definition.kind.as_str())));
+    if let Some(runtime_min) = &definition.runtime_min {
+        lines.push(format!("runtime_min = {}", toml_string(runtime_min)));
+    }
     if let Some(initial) = &definition.initial {
         lines.push(format!("initial = {}", toml_string(initial)));
+    }
+    if let Some(done) = &definition.done {
+        lines.push(format!("done = {}", toml_string(done)));
     }
     if !definition.alphabet.is_empty() {
         lines.push(format!("alphabet = {}", toml_array(&definition.alphabet)));
@@ -51,6 +66,32 @@ pub fn to_states_toml(definition: &StateMachineDefinition) -> String {
         lines.push(format!("initial_stack = {}", toml_string(initial_stack)));
     }
 
+    if !definition.includes.is_empty() {
+        lines.push(format!("includes = {}", toml_array(&definition.includes)));
+    }
+
+    // Lexer-profile declarations, in the order they were declared.
+    for token in &definition.tokens {
+        lines.push(String::new());
+        lines.push("[[tokens]]".to_string());
+        lines.push(format!("name = {}", toml_string(&token.name)));
+        if !token.fields.is_empty() {
+            lines.push(format!("fields = {}", toml_array(&token.fields)));
+        }
+    }
+    for input in &definition.inputs {
+        lines.push(String::new());
+        lines.push("[[inputs]]".to_string());
+        lines.push(format!("id = {}", toml_string(&input.id)));
+        lines.push(format!("matcher = {}", toml_matcher(&input.matcher)));
+    }
+    for register in &definition.registers {
+        lines.push(String::new());
+        lines.push("[[registers]]".to_string());
+        lines.push(format!("id = {}", toml_string(&register.id)));
+        lines.push(format!("type = {}", toml_string(&register.type_name)));
+    }
+
     // Guard declarations. Dropping these (or the `guard` on a transition below)
     // would turn a guarded edge into an unconditional one after a round trip,
     // because the importer can only refuse a guard it can see.
@@ -60,6 +101,16 @@ pub fn to_states_toml(definition: &StateMachineDefinition) -> String {
         lines.push(String::new());
         lines.push("[[guards]]".to_string());
         lines.push(format!("id = {}", toml_string(&guard.id)));
+    }
+
+    for fixture in &definition.fixtures {
+        lines.push(String::new());
+        lines.push("[[fixtures]]".to_string());
+        lines.push(format!("name = {}", toml_string(&fixture.name)));
+        lines.push(format!("input = {}", toml_string(&fixture.input)));
+        if !fixture.tokens.is_empty() {
+            lines.push(format!("tokens = {}", toml_array(&fixture.tokens)));
+        }
     }
 
     let mut states = definition.states.clone();
@@ -114,10 +165,15 @@ pub fn to_states_toml(definition: &StateMachineDefinition) -> String {
         lines.push(String::new());
         lines.push("[[transitions]]".to_string());
         lines.push(format!("from = {}", toml_string(&transition.from)));
-        lines.push(format!(
-            "on = {}",
-            toml_string(transition.on.as_deref().unwrap_or("epsilon"))
-        ));
+        if !event_is_redundant(&definition.kind, &transition) {
+            lines.push(format!(
+                "on = {}",
+                toml_string(transition.on.as_deref().unwrap_or("epsilon"))
+            ));
+        }
+        if let Some(matcher) = &transition.matcher {
+            lines.push(format!("matcher = {}", toml_matcher(matcher)));
+        }
         if transition.to.len() == 1 {
             lines.push(format!("to = {}", toml_string(&transition.to[0])));
         } else {
@@ -145,6 +201,50 @@ pub fn to_states_toml(definition: &StateMachineDefinition) -> String {
 
     lines.push(String::new());
     lines.join("\n")
+}
+
+/// Whether a transition's `matcher` already says everything, so `on` must not
+/// be written. A document may carry one or the other, never both.
+///
+/// `to_definition` fills both, with `on` as a coarse label: a `range` or
+/// `one_of` edge is labelled `$any`. Writing that label instead of the matcher
+/// would let the edge accept any input. A label that is not the one derived
+/// from the matcher is a contradiction; it is written too, so that reading the
+/// document fails instead of one of the two being silently chosen.
+fn event_is_redundant(kind: &MachineKind, transition: &TransitionDefinition) -> bool {
+    let Some(matcher) = &transition.matcher else {
+        return false;
+    };
+    let Some(on) = &transition.on else {
+        return true;
+    };
+    *kind == MachineKind::Transducer
+        && match matcher {
+            MatcherDefinition::Literal(value) => on == value,
+            MatcherDefinition::OneOf(_)
+            | MatcherDefinition::Range { .. }
+            | MatcherDefinition::Anything => on == ANY_INPUT,
+            MatcherDefinition::Eof => on == END_INPUT,
+            _ => false,
+        }
+}
+
+/// A matcher as the one-key inline table the deserializer reads.
+fn toml_matcher(matcher: &MatcherDefinition) -> String {
+    let (key, value) = match matcher {
+        MatcherDefinition::Literal(value) => ("literal", toml_string(value)),
+        MatcherDefinition::Eof => ("eof", "true".to_string()),
+        MatcherDefinition::Anything => ("anything", "true".to_string()),
+        MatcherDefinition::Class(id) => ("class", toml_string(id)),
+        MatcherDefinition::OneOf(values) => ("one_of", toml_string(values)),
+        MatcherDefinition::Range { start, end } => (
+            "range",
+            format!("[{}, {}]", toml_string(start), toml_string(end)),
+        ),
+        MatcherDefinition::AnyOfClasses(ids) => ("any_of_classes", toml_array(ids)),
+        MatcherDefinition::Lookahead(inner) => ("lookahead", toml_matcher(inner)),
+    };
+    format!("{{ {key} = {value} }}")
 }
 
 fn toml_array(values: &[String]) -> String {

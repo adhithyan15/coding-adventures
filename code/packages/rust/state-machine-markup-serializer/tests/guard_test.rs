@@ -131,6 +131,8 @@ fn a_guarded_dfa_definition_is_still_refused_after_a_round_trip() {
     let mut definition = guarded("never", false);
     definition.kind = MachineKind::Dfa;
     definition.states.retain(|state| state.id != "public");
+    // A DFA names its event and has no matcher; the export above set both.
+    definition.transitions[0].matcher = None;
 
     let parsed = round_trip(&definition);
 
