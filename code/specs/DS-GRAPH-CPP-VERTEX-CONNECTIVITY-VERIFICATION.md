@@ -58,3 +58,5 @@ copied-header consumers, 20,000-input ASan/UBSan replays, and actual mutant
 controls. Clang, native Windows, hosted CI, SAT/SMT, and a
 general proof are not claimed. The bounded oracle and replay evidence are not a
 proof over arbitrary graph sizes.
+
+Independent review passed for staged tree `48a41b83916e9f2bcd7045d43bae16a8a594a761`; implementation commit `3f0505f7646bf33183cdb1abeb0211d1cc8d7613` is durable on `codex/cpp-graph-vertex-connectivity-current-main`. No PR was opened.
