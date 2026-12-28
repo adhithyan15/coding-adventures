@@ -12,6 +12,8 @@ import math
 from collections.abc import Callable
 
 from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+from pixel_container import PixelContainer, create_pixel_container, pixel_at, set_pixel
+
 from image_geometric_transforms import (
     Interpolation,
     OutOfBounds,
@@ -28,7 +30,6 @@ from image_geometric_transforms import (
     rotate_180,
     scale,
 )
-from pixel_container import PixelContainer, create_pixel_container, pixel_at, set_pixel
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -415,6 +416,76 @@ def test_bilinear_midpoint_blend_horizontal_gradient() -> None:
     # The middle output pixels should be blended, not pure black or pure red
     r_mid, _, _, _ = pixel_at(out, 2, 0)
     assert 0 < r_mid < 255
+
+
+def _sample_row(
+    pixels: list[tuple[int, int, int, int]],
+    u: float,
+    mode: Interpolation,
+    oob: OutOfBounds = OutOfBounds.REPLICATE,
+) -> tuple[int, int, int, int]:
+    """Apply the public affine sampler at (u, 0) on a short row."""
+    source = create_pixel_container(len(pixels), 1)
+    for x, pixel in enumerate(pixels):
+        set_pixel(source, x, 0, *pixel)
+    output = affine(
+        source, [[1.0, 0.0, u], [0.0, 1.0, 0.0]], 1, 1, mode=mode, oob=oob
+    )
+    return pixel_at(output, 0, 0)
+
+
+def test_affine_blends_ignore_fully_transparent_rgb() -> None:
+    for mode in (Interpolation.BILINEAR, Interpolation.BICUBIC):
+        for hidden in ((255, 0, 0, 0), (0, 255, 0, 0), (0, 0, 0, 0)):
+            actual = _sample_row([hidden, (0, 0, 255, 255)], 0.5, mode)
+            assert actual == (0, 0, 255, 128), (mode.value, hidden, actual)
+
+
+def test_affine_blends_weight_partial_alpha_in_linear_light() -> None:
+    # At the midpoint, alpha 64 and 192 contribute 1/4 and 3/4 of
+    # the straight linear color. Their sRGB bytes are 137 and 225.
+    for mode in (Interpolation.BILINEAR, Interpolation.BICUBIC):
+        actual = _sample_row([(255, 0, 0, 64), (0, 0, 255, 192)], 0.5, mode)
+        assert actual == (137, 0, 225, 128), (mode.value, actual)
+
+
+def test_affine_blends_clear_rgb_when_alpha_quantizes_to_zero() -> None:
+    for mode in (Interpolation.BILINEAR, Interpolation.BICUBIC):
+        for first_alpha in (0, 1):
+            actual = _sample_row([(255, 0, 255, first_alpha), (0, 255, 0, 0)], 0.75, mode)
+            assert actual == (0, 0, 0, 0), (mode.value, first_alpha, actual)
+
+
+def test_affine_blends_preserve_opaque_gamma_and_nearest_bytes() -> None:
+    pixels = [(0, 0, 0, 255), (255, 255, 255, 255)]
+    for mode in (Interpolation.BILINEAR, Interpolation.BICUBIC):
+        assert _sample_row(pixels, 0.5, mode) == (188, 188, 188, 255)
+    hidden = (19, 77, 218, 0)
+    assert _sample_row([hidden, pixels[1]], 0.25, Interpolation.NEAREST) == hidden
+
+
+def test_affine_blends_treat_zero_padding_as_transparent() -> None:
+    source = [(0, 0, 255, 255)]
+    for mode, alpha in ((Interpolation.BILINEAR, 128), (Interpolation.BICUBIC, 143)):
+        actual = _sample_row(source, -0.5, mode, OutOfBounds.ZERO)
+        assert actual == (0, 0, 255, alpha), (mode.value, actual)
+
+
+def test_bicubic_affine_bounds_signed_alpha_and_color() -> None:
+    mode = Interpolation.BICUBIC
+    clear = (42, 141, 73, 0)
+    # At x=1.5 the four Catmull-Rom weights are (-1, 9, 9, -1)/16.
+    # The negative-only alpha is -1/16, while two opaque inner
+    # taps give 18/16 and must retain their straight color.
+    assert _sample_row([(255, 0, 0, 255), clear, clear, clear], 1.5, mode) == (0, 0, 0, 0)
+    color = (128, 64, 192, 255)
+    actual = _sample_row([clear, color, color, clear], 1.5, mode)
+    assert actual == color, actual
+    # Alpha byte is round((9*64 - 255)/16) = 20. The same signed
+    # weights make red negative and straight blue above one.
+    source = [(255, 0, 0, 255), (0, 0, 255, 64), clear, clear]
+    actual = _sample_row(source, 1.5, mode)
+    assert actual == (0, 0, 255, 20), actual
 
 
 def test_all_oob_modes_run_without_error() -> None:
