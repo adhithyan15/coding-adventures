@@ -324,13 +324,15 @@ fn an_example_that_contradicts_its_own_postcondition_is_w0601() {
 }
 
 #[test]
-fn an_ensures_row_that_uses_a_wxd1_form_is_refused_at_generation_not_skipped() {
-    // VER04k section 4.13 item 9: the forms type-check but are not emitted yet.
+fn an_ensures_row_that_uses_an_ungenerated_wxd1_form_is_refused_at_generation_not_skipped() {
+    // VER04k section 4.13 item 9: `range` and `to_list` type-check but are not
+    // emitted yet.
     let spec = SPEC.replace(
         "    len(result) == len(buf)\n    result == zeros(len(buf))\n",
-        "    result == to_bytes(replicate(0u8, len(buf)))\n",
+        "    len(to_list(result)) == len(buf)\n",
     );
-    refused(&spec, BINDINGS, "W0701", "replicate");
+    assert_ne!(spec, SPEC);
+    refused(&spec, BINDINGS, "W0701", "to_list");
 }
 
 #[test]

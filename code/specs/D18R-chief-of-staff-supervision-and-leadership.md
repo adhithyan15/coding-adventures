@@ -268,6 +268,48 @@ outage failed every host with no signal at all. So:
   broken and the last one alternating) stays in force, with per-host events
   held, until that changes.
 
+**R2d — an operator can repair a corrupt record, and nothing else can be harmed
+by the repair.** R2a keeps a corrupt record from stopping the daemon and R2c
+reports it, but every ordinary operation on a record has to decode it first:
+`register` (which reads the existing record on conflict), `set_desired_state`,
+`reload` and `deregister` all fail on it, and the strict listing failed
+altogether. So:
+
+- **Seeing it.** `list_hosts` (`agents` on the command line) lists every record.
+  A corrupt one appears as `host_name` (null when its key is unusable),
+  `corrupt: true`, the same bounded and sanitised diagnostic as R2c, and the
+  record's storage `revision`. Never its bytes or an unusable key.
+- **Two explicit repairs.** `deregister_corrupt_host(name, revision)` removes
+  the record (`deregister HOST --corrupt-revision REV`).
+  `replace_corrupt_host(registration, desired_state, revision)` overwrites it
+  (`register ... --replace-corrupt REV`). Each is authorized as its own
+  operation. `register` and `deregister` without a revision are unchanged and
+  still refuse a corrupt record.
+- **Why replace is explicit.** A `register` that silently overwrote whatever it
+  could not decode would discard a record on the strength of this binary's
+  inability to read it, which includes a record written by a newer version
+  before a downgrade. Naming the revision is the operator saying which bytes
+  they looked at and mean to discard.
+- **Fail closed.** The record is read first. If it is missing the repair is
+  `not found`; if its revision differs from the one named, or it decodes, the
+  repair is refused with `conflict` before anything is stopped or written. The
+  delete or write then carries the revision, so a writer that gets in between
+  wins. A valid record can therefore never be removed or replaced by a repair.
+- **No orphaned process.** Both repairs ask the supervisor to stop whatever runs
+  under the name, and while it has not been reaped they fail with `conflict` and
+  leave the record. The operator repeats the command; the repeat is also what
+  reaps the exit or enforces the graceful-stop timeout, because the reconciler
+  never inspects a corrupt host. Desired state is not consulted: it is part of
+  what cannot be read.
+- **What is lost.** A replacement starts from nothing: observation, restart
+  ledger and quarantine are reset.
+- **History.** A repair forgets the host's backoff. Reporting deduplication
+  needs no separate action: the next scheduled tick reports the replaced host as
+  recovered, or drops the deregistered one.
+- **Not covered.** A record whose key is not a valid host name cannot be
+  addressed by either operation and needs repair in the store itself, as does
+  damage that makes the storage backend fail the whole listing.
+
 **R3 — restarting an agent host re-verifies the package.** `spawn_verified`
 already checks the signature and re-checks `package.digest()` against
 `registration.package_hash()`. A restart is a spawn and takes the same path. A
@@ -305,7 +347,8 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
 - **Pump.** Each owned instance has its own *host-request pump*, a thread
   started with the instance and ended with it. It alone reads the instance's
   record queue, authenticates each frame, applies the per-host request budget
-  and hands the request to the broker relay or the dispatch worker. Request
+  and hands the request to the broker relay or the dispatch worker. It reads
+  no faster than the host's frame budget allows (see **Frame budget**). Request
   service no longer depends on the reconcile cadence. The pump never takes the
   daemon's control-plane lock and never waits on a dispatcher.
 - **No waiting under the control-plane lock** (issue 22138). The daemon calls
@@ -372,6 +415,27 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
   (`READER_JOIN_DEADLINE`, 2 s each) and stops its broker's relay (2 s), after
   the processes are killed, so they normally finish in milliseconds. A thread
   still running at its bound is left behind.
+- **Frame budget** (issue 22506). The request budget bounds what a host is
+  *served*, not what it costs to listen to it: heartbeats were not charged, and
+  an over-budget request was still decrypted, refused and encrypted again, as
+  fast as the host could write. So every frame the pump reads, of any kind, is
+  also charged to a second token bucket, before it is decrypted (its kind is
+  not known until then). The default is a burst of 256 frames, refilled at 128
+  a second, on the supervisor's clock: twice the request budget, and far above
+  a legitimate host (idle, about five frames a second). A frame over it is not
+  refused and its host is not ended. The pump holds it and waits, through an
+  injected pacer, until a token is there. The bounded queue fills, the reader
+  blocks, the pipe fills and the host's own write blocks.
+  - The wait is taken in slices no longer than the stop flag's poll, so
+    stopping the pump does not wait for a token. Once the host is gone the
+    pump reads what is left unpaced, so ending a host is not held up.
+  - It cannot deadlock against the supervisor's writes, which are only queued
+    to the writer thread, and no deadline depends on the pump: `refresh` ends
+    a host by killing it.
+  - The handshake's one record (the hello) is not charged.
+  - The budget counts frames, not bytes. A host sending frames of the maximum
+    size is bounded to the frame rate, not to a byte rate.
+  - The supervisor counts each host's paced frames, for the audit record.
 - **Bounds preserved.** Record size, queue capacity, the request budget, one
   outstanding request per host and per-host ordering are unchanged: the pump is
   one thread per host reading one FIFO queue, and the request budget is owned
@@ -386,8 +450,9 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
   left reported alive.
 - **Liveness.** The supervisor reports as a host's last heartbeat the latest of
   its last heartbeat and its last authenticated frame (a request is proof of
-  life), and *now* while a request of that host is in flight. A host waiting for
-  its answer is blocked on the supervisor, not hung. The supervisor also stamps
+  life), and *now* while a request of that host is in flight, up to a bound
+  (below). A host waiting for its answer is blocked on the supervisor, not hung.
+  The supervisor also stamps
   its own clock when it answers, and counts that "last answered" time: otherwise
   liveness would fall back to the request's arrival as soon as the answer was
   sent, and a tick before the host's next frame would stop a healthy host after
@@ -396,11 +461,21 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
   tick, a liveness stamp may be a little later than the tick's own clock
   reading, so the reconciler tolerates a heartbeat ahead of `now` by up to the
   maximum heartbeat age (more than that is still a `FutureObservation`).
-- **Residual risk.** An in-flight request counts as liveness only for as long
-  as it is unanswered, which the dispatcher's own timeouts bound. A request an
-  external adapter never answers (the manual `pending_data_plane_request`
-  path, tests only) would keep a host alive; production always has a
-  dispatcher.
+- **In-flight bound** (issue 22506). A request counts as *now* only for
+  `max_in_flight` after it arrived, on the supervisor's clock. The
+  dispatcher's own timeouts are not enough: the Ollama timeout applies to each
+  socket step, not to the whole request, so a wedged or trickling dispatch kept
+  its host `Running` for good. Past the bound the reading stays at the arrival
+  plus `max_in_flight` (beside the other readings), so the host ages and goes
+  stale through the ordinary check; there is no separate kill. The default is
+  15 minutes: three times the five minutes an operator may give one Ollama
+  socket step (connect, write and the unstreamed reply), and far above any tool
+  call.
+- **Residual risk.** A dispatch that never returns still occupies its host's
+  dispatch worker after the host is ended, so that host's restart is refused
+  (`DispatchBusy`) until it returns. A tool call does not do this: the
+  dispatch worker waits for it no longer than the tool's deadline (D18S P2.6d-4
+  "Tool deadlines"), though the abandoned handler may keep its tool worker.
 
 ---
 

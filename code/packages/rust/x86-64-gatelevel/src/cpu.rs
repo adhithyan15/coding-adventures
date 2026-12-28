@@ -288,5 +288,23 @@ fn map_exec_error(trap: Trap, rip: u64) -> X86Error {
         Trap::StepLimitExceeded => X86Error::StepLimitExceeded { max_steps: 0 },
         Trap::UnresolvedExternal(_) => X86Error::UnsupportedCall { rip },
         Trap::MemoryFault(_) => X86Error::InvalidState("architectural memory fault".into()),
+        Trap::LanguageTrap(kind) => X86Error::InvalidState(format!(
+            "unexpected runtime trap in architectural execution: {kind}"
+        )),
+    }
+}
+
+#[cfg(test)]
+mod trap_tests {
+    use super::*;
+
+    #[test]
+    fn runtime_language_traps_map_to_an_architectural_state_error() {
+        let error = map_exec_error(Trap::LanguageTrap("Trap.Bounds"), 0);
+        assert!(matches!(
+            error,
+            X86Error::InvalidState(message)
+                if message == "unexpected runtime trap in architectural execution: Trap.Bounds"
+        ));
     }
 }
