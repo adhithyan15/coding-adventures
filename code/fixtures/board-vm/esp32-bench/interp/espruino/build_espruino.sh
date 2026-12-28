@@ -84,14 +84,20 @@ if [[ ! -e "$marker" ]]; then
 fi
 
 tree="$out/espruino-src"
-# The checkout this clones from must not be the clone this deletes, or
-# inside it.
-src_real=$(cd "$src" && pwd -P)
-case "$src_real/" in
-    "$(cd "$out" && pwd -P)/espruino-src/"*)
-        echo "build_espruino.sh: BVM_ESPRUINO_DIR is inside $tree, which this build deletes" >&2
-        exit 2 ;;
-esac
+# The checkout this clones from must not be anywhere inside <out-dir>,
+# where this build deletes (espruino-src/ and espruino, a natural name for
+# a checkout). Walk up from the source, comparing each directory with
+# <out-dir> by file identity (-ef), not by spelling: symlinks, `..` and the
+# case-insensitive macOS file system cannot make a match look different.
+p=$(cd -P "$src" && pwd -P)
+while :; do
+    if [[ $p -ef $out ]]; then
+        echo "build_espruino.sh: BVM_ESPRUINO_DIR is inside $out, where this build deletes" >&2
+        exit 2
+    fi
+    [[ $p == / ]] && break
+    p=$(dirname "$p")
+done
 rm -rf "$tree" "$out/firmware.bin" "$out/firmware.sha256" "$out/espruino"
 git clone -q --no-hardlinks "$src" "$tree" 2>/dev/null
 git -C "$tree" -c advice.detachedHead=false checkout -q "$commit"
