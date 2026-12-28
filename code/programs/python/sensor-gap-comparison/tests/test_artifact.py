@@ -356,6 +356,19 @@ def test_tanh4_triplet_rejects_wrong_order_and_independent_digest():
         validate_checkpoint_triplet(checkpoints, expected_sha256s=list(expected))
 
 
+def test_tanh4_triplet_rejects_wrong_slot_mapping_shape_before_field_compare():
+    checkpoints, expected = _accepted_wire_triplet()
+    wrong_count = deepcopy(checkpoints)
+    wrong_count[0]["padding"] = None
+    with pytest.raises(ValueError, match="slot fields"):
+        validate_checkpoint_triplet(wrong_count, expected_sha256s=expected)
+
+    non_string_key = deepcopy(checkpoints)
+    non_string_key[0][1] = non_string_key[0].pop("step")
+    with pytest.raises(ValueError, match="slot fields"):
+        validate_checkpoint_triplet(non_string_key, expected_sha256s=expected)
+
+
 def test_tanh4_triplet_rejects_rehashed_wrong_shape_and_extra_field():
     checkpoints, expected = _accepted_wire_triplet()
     malformed = deepcopy(checkpoints)

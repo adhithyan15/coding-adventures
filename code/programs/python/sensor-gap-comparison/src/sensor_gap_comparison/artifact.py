@@ -107,7 +107,11 @@ def validate_checkpoint_triplet(
 
 
 def _require_exact_fields(value: object, fields: set[str], name: str) -> None:
-    if type(value) is not dict or set(value) != fields:
+    if type(value) is not dict or len(value) != len(fields):
+        raise ValueError(f"{name} fields must be exact")
+    if any(type(key) is not str for key in value):
+        raise ValueError(f"{name} fields must be exact")
+    if set(value) != fields:
         raise ValueError(f"{name} fields must be exact")
 
 
