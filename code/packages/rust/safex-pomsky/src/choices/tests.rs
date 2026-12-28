@@ -346,3 +346,99 @@ fn public_choice_contracts_cover_scopes_widths_refusals_and_core_metadata() {
     assert!(error.span().end <= 11);
     assert_eq!(error.profile(), CHOICE_MATCH_PROFILE);
 }
+
+#[test]
+fn public_syntax_depth_byte_boundary_and_translation_contracts_are_typed() {
+    for source in ["", "(", "('a' |)", "'a' | 'b'"] {
+        let d = parse_choices(source, &ChoiceOptions::default()).unwrap_err();
+        assert_eq!(d.phase, Phase::Parsing);
+        assert_eq!(d.category, Category::NotImplemented);
+    }
+    let mut options = ChoiceOptions::default();
+    options.cpu.source.max_parser_depth = 1;
+    let d = parse_choices("('a')", &options).unwrap_err();
+    assert_eq!(d.phase, Phase::Parsing);
+    assert_eq!(d.code, "SFX-POM-007");
+    let mut options = ChoiceOptions::default();
+    options.cpu.source.max_source_bytes = 2;
+    let d = parse_choices("'é'", &options).unwrap_err();
+    assert_eq!(d.span, 1..1);
+    assert_eq!(d.phase, Phase::Admission);
+    let d = parse_choices("('é' | 'a')", &ChoiceOptions::default()).unwrap_err();
+    assert_eq!(d.code, "SFX-POM-014");
+    assert_eq!(d.phase, Phase::Decoding);
+    let mut options = ChoiceOptions::default();
+    options.limits.max_semantic_nodes = 1;
+    let d = parse_choices("'a' 'b'", &options).unwrap_err();
+    assert_eq!(d.phase, Phase::Decoding);
+    let candidate = translate_choices("'a'", &ChoiceOptions::default()).unwrap();
+    assert_eq!(candidate.pattern.nodes.len(), 2);
+    assert_eq!(candidate.profile, CHOICE_MATCH_PROFILE);
+    assert_eq!(
+        compile_choices("'a'", &ChoiceOptions::default())
+            .unwrap()
+            .checked()
+            .is_match("a"),
+        Ok(true)
+    );
+}
+
+#[test]
+fn owned_empty_buffers_missing_descriptors_and_counter_overflow_fail_closed() {
+    let mut options = ChoiceOptions::default();
+    options.limits.max_branch_arms = 2;
+    let mut ledger = Ledger::new(&options, Fault::Sound);
+    ledger.phase = Phase::Decoding;
+    assert!(ledger.arms(3, 0..0).is_err());
+    ledger.arms = usize::MAX;
+    assert!(ledger.arms(1, 0..0).is_err());
+    let expr = ChoiceExpression {
+        kind: ChoiceExpressionKind::Literal("a".into()),
+        span: 0..1,
+    };
+    assert_eq!(
+        ledger
+            .push(&mut Vec::new(), expr.clone())
+            .unwrap_err()
+            .category,
+        Category::CoreRefusal
+    );
+    let snapshot = GrammarLexer::tokenize_source_with_ranges(
+        "'a'",
+        &_choice_tokens::token_grammar(),
+        LexicalLimits::default(),
+    )
+    .unwrap();
+    let d = guard(snapshot.tokens(), &[], &mut ledger).unwrap_err();
+    assert_eq!(d.category, Category::CoreRefusal);
+    assert_eq!(d.phase, Phase::Admission);
+    let mut ledger = Ledger::new(&options, Fault::Sound);
+    ledger.work = usize::MAX;
+    assert!(ledger.charge(1, 0..0).is_err());
+    let mut ledger = Ledger::new(&options, Fault::Sound);
+    ledger.storage = usize::MAX;
+    assert!(ledger.bytes(1, 0..0).is_err());
+    let mut ledger = Ledger::new(&options, Fault::Sound);
+    ledger.nodes = usize::MAX;
+    assert!(ledger.node(0..0).is_err());
+    let mut ledger = Ledger::new(&options, Fault::Sound);
+    ledger.phase = Phase::Lowering;
+    assert!(ir_size(
+        &expr,
+        &mut IrSize {
+            nodes: usize::MAX,
+            bytes: 0
+        },
+        &mut ledger
+    )
+    .is_err());
+    assert!(ir_size(
+        &expr,
+        &mut IrSize {
+            nodes: 0,
+            bytes: usize::MAX
+        },
+        &mut ledger
+    )
+    .is_err());
+}
