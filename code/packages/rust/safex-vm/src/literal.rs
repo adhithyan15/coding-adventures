@@ -463,6 +463,40 @@ mod tests {
             bulk.with_limits(limits),
             blocked,
         ] {
+            // Each statically selected legacy receipt must keep the same
+            // successful counters. Errors expose no Usage through these APIs,
+            // but their exact type and first failing resource still matter.
+            let expected_find = modelled.0.clone().map(|found| (found, modelled.1));
+            assert_eq!(pattern.find_with_usage(text), expected_find);
+            let expected_yes = reference_yes
+                .result
+                .clone()
+                .map(|yes| (yes, reference_yes.usage));
+            assert_eq!(pattern.is_match_with_usage(text), expected_yes);
+            // The internal operation wrappers attenuate a caller's work budget.
+            // Derive their independent model from min(caller, wrapper), keeping
+            // the original pattern limits unchanged for the remaining calls.
+            for steps in [0, 1, limits.max_match_steps.saturating_sub(1), u64::MAX] {
+                let narrowed = Limits {
+                    max_match_steps: limits.max_match_steps.min(steps),
+                    ..limits
+                };
+                let (found, usage) = model(literal, text, narrowed, workspace);
+                assert_eq!(
+                    pattern.find_within(text, steps),
+                    found.map(|one| (one, usage))
+                );
+                // Boolean matching has no result-materialization allocation.
+                let boolean_limits = Limits {
+                    max_result_bytes: usize::MAX,
+                    ..narrowed
+                };
+                let (found, usage) = model(literal, text, boolean_limits, workspace);
+                assert_eq!(
+                    pattern.is_match_within(text, steps),
+                    found.map(|one| (one.is_some(), usage))
+                );
+            }
             let observed = pattern.find_observed(text);
             assert_eq!(
                 observed.result, modelled.0,
