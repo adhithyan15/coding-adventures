@@ -11,7 +11,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { spawnSync } from "node:child_process";
+import { spawnReal } from "./real-cli.js";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -55,7 +55,7 @@ function invoke(run: (host: ToolHost) => void, args: string[], stdin = "") {
 /** Start the real program. */
 function cli(tool: string, args: string[], cwd: string, input = "") {
   const tsx = path.join(root, "node_modules", "tsx", "dist", "cli.mjs");
-  const got = spawnSync(process.execPath, [tsx, path.join(root, "src", `${tool}.ts`), ...args], {
+  const got = spawnReal(process.execPath, [tsx, path.join(root, "src", `${tool}.ts`), ...args], {
     cwd,
     input,
     encoding: "utf-8",

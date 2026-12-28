@@ -8,7 +8,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { spawnSync } from "node:child_process";
+import { spawnReal } from "./real-cli.js";
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as os from "node:os";
@@ -120,7 +120,7 @@ const TSX = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
  */
 function real(cwd: string, tool: string, words: string[]) {
   const line = words.map((w) => (w === "BADNAME" ? '"$bad"' : `'${w}'`)).join(" ");
-  return spawnSync(
+  return spawnReal(
     "sh",
     ["-c", `bad="$(printf 'caf\\351')"; exec "$0" --import "$1" "$2" ${line}`,
       process.execPath, TSX, at(`src/${tool}.ts`)],
@@ -201,7 +201,7 @@ describe.skipIf(process.platform !== "linux")("xargs never splits at a lossy del
     fs.writeFileSync(path.join(dir, "caf"), "keep\n");
     fs.writeFileSync(path.join(dir, "other"), "keep\n");
     // stdin: caf, E9, FE, other. Decoded, both bytes are U+FFFD.
-    const result = spawnSync(
+    const result = spawnReal(
       "sh",
       ["-c", `printf 'caf\\351\\376other' | "$0" --import "$1" "$2" -d "$(printf '\\376')" rm`,
         process.execPath, TSX, at("src/xargs.ts")],
@@ -293,7 +293,7 @@ describe.skipIf(process.platform !== "linux")("the real CLI in a directory named
 
   /** Run a tool from inside the real directory, or from `dir` itself. */
   const real = (tool: string, words: string[], inside = true) =>
-    spawnSync(
+    spawnReal(
       "sh",
       ["-c", `${inside ? `cd "$(printf 'caf\\351.d')" && ` : ""}exec "$0" --import "$@"`,
         process.execPath, TSX, at(`src/${tool}.ts`), ...words],

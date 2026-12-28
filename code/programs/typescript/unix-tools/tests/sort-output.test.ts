@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { spawnSync } from "node:child_process";
+import { spawnReal } from "./real-cli.js";
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as os from "node:os";
@@ -176,7 +176,7 @@ describe("the real program", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sort-output-"));
     const file = path.join(tmp, "data");
     const start = (...args: string[]) =>
-      spawnSync(process.execPath, ["--import", TSX, SORT, ...args], {
+      spawnReal(process.execPath, ["--import", TSX, SORT, ...args], {
         cwd: tmp,
         input: "",
         encoding: "utf-8",

@@ -9,7 +9,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { spawnSync } from "node:child_process";
+import { spawnReal } from "./real-cli.js";
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as os from "node:os";
@@ -78,7 +78,7 @@ const TSX = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
 
 /** `script` runs in `dir`; `"$@"` in it starts the tool. */
 function sh(script: string, tool: string) {
-  return spawnSync(
+  return spawnReal(
     "sh",
     ["-c", `bad="$(printf 'caf\\351')"\n${script}`, "sh", process.execPath, "--import", TSX,
       at(`src/${tool}.ts`)],

@@ -14,7 +14,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { spawnSync } from "node:child_process";
+import { spawnReal } from "./real-cli.js";
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as os from "node:os";
@@ -42,7 +42,7 @@ const get = (name: string) => fs.readFileSync(at(name), "latin1");
 
 /** Start the real `sort` in `tmp`. */
 function start(args: string[], input = "") {
-  const child = spawnSync(process.execPath, ["--import", TSX, SORT, ...args], {
+  const child = spawnReal(process.execPath, ["--import", TSX, SORT, ...args], {
     cwd: tmp,
     input: Buffer.from(input, "latin1"),
     timeout: 30_000,
@@ -97,7 +97,7 @@ describe("the real program", { timeout: 60_000 }, () => {
     expect(get("real")).toBe("a\nb\n");
     expect(start(["-o", "/dev/null", "real"])).toEqual({ status: 0, out: "", err: "" });
     // A shell pipe: Node's own are sockets, which cannot be opened by name.
-    const piped = spawnSync(
+    const piped = spawnReal(
       "sh",
       ["-c", '"$0" --import "$1" "$2" -o /dev/stdout real | cat', process.execPath, TSX, SORT],
       { cwd: tmp, encoding: "utf-8", timeout: 30_000 },

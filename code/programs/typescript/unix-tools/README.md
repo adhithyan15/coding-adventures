@@ -430,3 +430,11 @@ refused, is a possible future enhancement.
 npm install
 npx tsx src/pwd.ts
 ```
+
+A test that starts a real process does so with `spawnReal` from
+`tests/real-cli.ts`, never with `node:child_process` (a test enforces this).
+The child gets `PATH=/usr/local/bin:/usr/bin:/bin`, `HOME` set to the
+directory it runs in, `LC_ALL=C`, `TZ=UTC` and what the case passes; nothing
+is inherited from your shell except `SystemRoot` on Windows. Tests that run a
+tool in-process still use the test runner's own environment, so `df` there is
+whatever `df` is on your `PATH`.

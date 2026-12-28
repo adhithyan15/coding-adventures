@@ -12,7 +12,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { spawnSync } from "node:child_process";
+import { spawnReal } from "./real-cli.js";
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as os from "node:os";
@@ -79,7 +79,7 @@ function inTree(run: (host: ToolHost) => void, ...args: string[]) {
 
 describe.skipIf(process.platform === "win32")("the real CLI", () => {
   const real = (tool: string, ...words: string[]) =>
-    spawnSync(process.execPath, ["--import", TSX, at(`src/${tool}.ts`), ...words], {
+    spawnReal(process.execPath, ["--import", TSX, at(`src/${tool}.ts`), ...words], {
       cwd: dir,
       encoding: "utf-8",
       timeout: 30_000,
@@ -285,7 +285,7 @@ describe.skipIf(process.platform === "win32")("ln -f never removes what it links
   it.each(SELF)("the real CLI: ln %j", (words, file) => {
     addD2();
     survives(file, () => {
-      const result = spawnSync(process.execPath, ["--import", TSX, at("src/ln.ts"), ...words], {
+      const result = spawnReal(process.execPath, ["--import", TSX, at("src/ln.ts"), ...words], {
         cwd: dir,
         encoding: "utf-8",
         timeout: 30_000,

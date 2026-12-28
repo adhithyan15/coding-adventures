@@ -8,7 +8,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { spawnSync } from "node:child_process";
+import { spawnReal } from "./real-cli.js";
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as os from "node:os";
@@ -95,7 +95,7 @@ const TAR = fileURLToPath(new URL("../src/tar.ts", import.meta.url));
 
 const tar = (bytes: Buffer, ...args: string[]) => {
   fs.writeFileSync(`${dir}/in.tar`, bytes);
-  return spawnSync(process.execPath, ["--import", TSX, TAR, ...args, "-f", "in.tar"], {
+  return spawnReal(process.execPath, ["--import", TSX, TAR, ...args, "-f", "in.tar"], {
     cwd: dir,
     encoding: "utf-8",
     timeout: 30_000,
@@ -162,7 +162,7 @@ describe("the real CLI", () => {
   it("-c refuses a time it cannot write, and writes no archive", () => {
     fs.writeFileSync(`${dir}/old`, "");
     fs.utimesSync(`${dir}/old`, new Date(-1_000_000), new Date(-1_000_000));
-    const result = spawnSync(process.execPath, ["--import", TSX, TAR, "-cf", "a.tar", "old"], {
+    const result = spawnReal(process.execPath, ["--import", TSX, TAR, "-cf", "a.tar", "old"], {
       cwd: dir,
       encoding: "utf-8",
       timeout: 30_000,

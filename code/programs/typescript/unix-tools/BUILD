@@ -18,6 +18,8 @@ npx vitest run tests/tar.test.ts tests/tar-security.test.ts
 npx vitest run tests/tar-prefix.test.ts
 # A header's checksum and numbers must hold, or nothing is believed (#24047).
 npx vitest run tests/tar-header.test.ts
+# Tests start real programs with a fixed environment, not the caller's (#24045).
+npx vitest run tests/real-cli.test.ts
 # Every tool, in-process, with a fake host.
 npx vitest run tests/tool-run.test.ts
 # No option is accepted and then ignored (#23990).

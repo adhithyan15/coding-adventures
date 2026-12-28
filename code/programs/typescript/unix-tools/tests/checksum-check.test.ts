@@ -12,7 +12,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { spawnSync } from "node:child_process";
+import { spawnReal } from "./real-cli.js";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -95,7 +95,7 @@ function invoke(
 
 /** Start the real program, ours or the system's. */
 function spawn(command: string, args: string[], cwd: string, input: string | Buffer) {
-  const got = spawnSync(command, args, { cwd, input, encoding: "utf-8", env: { ...process.env, LC_ALL: "C" } });
+  const got = spawnReal(command, args, { cwd, input, encoding: "utf-8" });
   return { code: got.status, out: got.stdout, err: got.stderr };
 }
 
@@ -105,7 +105,7 @@ function cli(tool: string, args: string[], cwd: string, input: string | Buffer =
 }
 
 const hasGnu = (tool: string) =>
-  spawnSync(tool, ["--version"], { encoding: "utf-8" }).stdout?.includes("GNU coreutils") ?? false;
+  spawnReal(tool, ["--version"], { cwd: os.tmpdir(), encoding: "utf-8" }).stdout?.includes("GNU coreutils") ?? false;
 
 /** A name given byte by byte: `bytes("caf", 0xe9)`. */
 const bytes = (...parts: Array<string | number>) =>

@@ -10,7 +10,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { spawnSync } from "node:child_process";
+import { spawnReal } from "./real-cli.js";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -33,17 +33,15 @@ afterEach(() => {
 
 /** Run a tool as a user would: `tool arg1 arg2 ...` inside `tmp`. */
 function run(tool: string, args: string[], overrides: NodeJS.ProcessEnv = {}, input?: string) {
-  // The child inherits this environment, VITEST and all: a tool decides
-  // whether to run from its command line. This process's environment is not
-  // touched.
+  // The child gets the fixed environment of `real-cli.ts` and `overrides`.
   const script = fileURLToPath(new URL(`../src/${tool}.ts`, import.meta.url));
-  const child = spawnSync(
+  const child = spawnReal(
     process.execPath,
     ["--import", TSX, script, ...args],
     {
       cwd: tmp,
       input,
-      env: { ...process.env, ...overrides },
+      env: overrides,
       encoding: "utf-8",
       timeout: 30_000,
       maxBuffer: 16 * 1024 * 1024,
@@ -102,7 +100,7 @@ describe("positional operands take effect", { timeout: 60_000 }, () => {
     const script = fileURLToPath(new URL(`../src/${tool}.ts`, import.meta.url));
     const directory = fs.openSync(tmp, "r");
     try {
-      const child = spawnSync(process.execPath, ["--import", TSX, script, ...args], {
+      const child = spawnReal(process.execPath, ["--import", TSX, script, ...args], {
         cwd: tmp,
         stdio: [directory, "pipe", "pipe"],
         encoding: "utf-8",
@@ -798,14 +796,8 @@ describe("df hands a path to df, never to a shell", { timeout: 60_000 }, () => {
   });
 
   it("says so when there is no df to run", () => {
-    // A search path holding only the empty temporary directory. Windows
-    // spells the variable `Path`, so every spelling is replaced.
-    const noSearchPath = Object.fromEntries(
-      Object.keys(process.env)
-        .filter((name) => name.toUpperCase() === "PATH")
-        .concat("PATH")
-        .map((name) => [name, tmp]),
-    );
+    // A search path holding only the empty temporary directory.
+    const noSearchPath = { PATH: tmp };
 
     for (const args of [[], ["."]]) {
       const result = run("df", args, noSearchPath);

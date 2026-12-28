@@ -10,7 +10,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { spawnSync } from "node:child_process";
+import { spawnReal } from "./real-cli.js";
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as os from "node:os";
@@ -54,7 +54,7 @@ const TSX = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
 const TAR = fileURLToPath(new URL("../src/tar.ts", import.meta.url));
 
 const tar = (...args: string[]) =>
-  spawnSync(process.execPath, ["--import", TSX, TAR, ...args], {
+  spawnReal(process.execPath, ["--import", TSX, TAR, ...args], {
     cwd: dir,
     encoding: "utf-8",
     timeout: 30_000,

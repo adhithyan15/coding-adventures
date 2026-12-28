@@ -21,7 +21,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as fs from "node:fs";
-import { execFileSync } from "node:child_process";
+import { spawnReal } from "./real-cli.js";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -290,7 +290,7 @@ describe.skipIf(!posix)("CWE-59: what is already on disk is replaced, not writte
 
   it("replaces a planted FIFO instead of blocking on it", () => {
     const fifo = path.join(out, "f");
-    execFileSync("mkfifo", [fifo], { timeout: 10_000 });
+    expect(spawnReal("mkfifo", [fifo], { cwd: out, timeout: 10_000 }).status).toBe(0);
     // Opening a FIFO for writing blocks until there is a reader, and a blocked
     // synchronous call cannot be timed out. Being that reader ourselves means
     // an extractor that does open it returns, and the assertion below fails.
@@ -388,13 +388,15 @@ describe("CWE-460: a filesystem conflict is not all-or-nothing", () => {
 describe("CWE-20: the tar command acts on exactly what it was given", () => {
   const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-  /** Run the real program. */
+  /** Run the real program; a failure throws what it said. */
   function tar(...args: string[]): string {
-    return execFileSync(
+    const got = spawnReal(
       process.execPath,
       [path.join(packageDir, "node_modules/tsx/dist/cli.mjs"), path.join(packageDir, "src/tar.ts"), ...args],
-      { encoding: "utf-8", stdio: "pipe", timeout: 20_000 },
+      { cwd: sandbox, encoding: "utf-8", timeout: 20_000 },
     );
+    if (got.status !== 0) throw new Error(got.stderr);
+    return got.stdout;
   }
 
   it("archives the operand, and extracts only what the filter names", () => {

@@ -9,7 +9,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { spawnSync } from "node:child_process";
+import { spawnReal } from "./real-cli.js";
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as os from "node:os";
@@ -287,7 +287,7 @@ describe.skipIf(process.platform === "win32")("ln enters a directory operand onl
 
 describe.skipIf(process.platform === "win32")("the real CLI", () => {
   const real = (...words: string[]) =>
-    spawnSync(process.execPath, ["--import", TSX, SCRIPT, ...words], {
+    spawnReal(process.execPath, ["--import", TSX, SCRIPT, ...words], {
       cwd: dir,
       encoding: "utf-8",
       timeout: 30_000,

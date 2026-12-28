@@ -8,7 +8,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { spawnSync } from "node:child_process";
+import { spawnReal } from "./real-cli.js";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -228,7 +228,7 @@ describe("from the command line", () => {
 
   const cli = (tool: string, args: string[], input = "") => {
     const tsx = path.join(root, "node_modules", "tsx", "dist", "cli.mjs");
-    const got = spawnSync(process.execPath, [tsx, path.join(root, "src", `${tool}.ts`), ...args], {
+    const got = spawnReal(process.execPath, [tsx, path.join(root, "src", `${tool}.ts`), ...args], {
       cwd: tmp,
       input,
       encoding: "utf-8",
