@@ -78,6 +78,30 @@ pub enum LatticeError {
     // Real user-visible errors
     // ------------------------------------------------------------------
 
+    /// The source did not lex or did not parse.
+    ///
+    /// Why a variant of its own: the compiler's entry points run on whatever
+    /// text they are given (an editor buffer, an uploaded theme), so "this is
+    /// not Lattice" has to be an ordinary `Err` and not a panic.  The message
+    /// comes from the lexer or parser and includes the position.
+    ///
+    /// Example: `h1 {` (unclosed block) or a stray NUL byte.
+    Parse {
+        message: String,
+    },
+
+    /// Compiling would exceed one of the compiler's fixed resource limits.
+    ///
+    /// A short hostile stylesheet can ask for unbounded recursion (a mixin
+    /// chain, or `@content` inside its own content block) or unbounded output
+    /// (`@for $i from 1 through 999999999`).  Both would otherwise end the
+    /// process (stack overflow or out of memory), which no caller can catch.
+    /// See the `MAX_*` constants in [`crate::transformer`].
+    LimitExceeded {
+        what: &'static str,
+        limit: usize,
+    },
+
     /// `@return` appeared outside a `@function` body.
     ///
     /// Example: `@return 42;` at the top level (not inside `@function`).
@@ -243,6 +267,10 @@ impl fmt::Display for LatticeError {
             LatticeError::Return { value } => {
                 // Internal signal — should never be displayed to users.
                 write!(f, "@return {value}")
+            }
+            LatticeError::Parse { message } => f.write_str(message),
+            LatticeError::LimitExceeded { what, limit } => {
+                write!(f, "Lattice {what} exceeds the limit of {limit}")
             }
             LatticeError::ReturnOutsideFunction { line, column } => {
                 write!(f, "@return outside @function at line {line}, column {column}")

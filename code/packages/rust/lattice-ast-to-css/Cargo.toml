@@ -1,6 +1,6 @@
 [package]
 name = "coding-adventures-lattice-ast-to-css"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2021"
 description = "Three-pass compiler: Lattice AST to clean CSS AST"
 
@@ -10,3 +10,6 @@ coding-adventures-lattice-lexer = { path = "../lattice-lexer" }
 grammar-tools = { path = "../grammar-tools" }
 parser = { path = "../parser" }
 lexer = { path = "../lexer" }
+
+[dev-dependencies]
+hostile-input-mutations = { path = "../hostile-input-mutations" }

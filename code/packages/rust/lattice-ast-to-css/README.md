@@ -92,6 +92,19 @@ match transform_lattice("p { color: $missing; }") {
 }
 ```
 
+`transform_lattice` is safe on untrusted text. It returns errors rather than
+panicking:
+
+| Error           | When                                                          |
+|-----------------|---------------------------------------------------------------|
+| `Parse`         | the text does not lex or parse                                |
+| `LimitExceeded` | expansion nests deeper than 192, does more than 2,000,000 units of work, or builds a value over 64 KiB |
+| `Range`         | among others, an `@for ... through` bound too large to count to |
+
+The limits are the `MAX_*` constants in `transformer`. They bound recursion and
+memory, not running time: a very large stylesheet with many variables and many
+blocks can still be slow.
+
 ## Supported Lattice features
 
 ### v1 Features

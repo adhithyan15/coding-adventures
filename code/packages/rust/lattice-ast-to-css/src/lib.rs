@@ -145,14 +145,22 @@ pub fn transform_lattice_minified(source: &str) -> Result<String, LatticeError> 
 /// - `source`: Lattice source code
 /// - `indent`: Indentation string per level (e.g., `"  "` or `"\t"`)
 /// - `minified`: If `true`, emit compact CSS
+///
+/// # Errors
+///
+/// Safe on untrusted text: bad syntax is [`LatticeError::Parse`], and a
+/// stylesheet that would recurse or expand without bound is
+/// [`LatticeError::LimitExceeded`].  Neither panics.
 pub fn transform_lattice_with_options(
     source: &str,
     indent: &str,
     minified: bool,
 ) -> Result<String, LatticeError> {
-    // Parse the source (panics on syntax errors — the transformer's domain
-    // is semantic errors, not parse errors)
-    let ast = coding_adventures_lattice_parser::parse_lattice(source);
+    // Parse with the fallible entry point.  `parse_lattice` panics on the
+    // first bad byte; this function's callers hand it untrusted text, so a
+    // lex or parse failure must come back as `LatticeError::Parse`.
+    let ast = coding_adventures_lattice_parser::try_parse_lattice(source)
+        .map_err(|message| LatticeError::Parse { message })?;
     transform_ast_to_css(ast, indent, minified)
 }
 

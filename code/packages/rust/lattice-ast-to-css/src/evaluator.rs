@@ -427,6 +427,9 @@ impl<'a> ExpressionEvaluator<'a> {
                 Ok(LatticeValue::Percentage(l + r))
             }
             (LatticeValue::String(l), LatticeValue::String(r)) => {
+                // `$a + $a` doubles a string; a handful of such lines would
+                // exhaust memory, so the result size is bounded.
+                crate::transformer::check_value_len(l.len().saturating_add(r.len()))?;
                 Ok(LatticeValue::String(format!("{}{}", l, r)))
             }
             _ => Err(LatticeError::type_error("add",
@@ -1008,7 +1011,10 @@ fn extract_percentage_or_number(val: &LatticeValue) -> f64 {
 /// Extract RGBA components from a color value.
 fn extract_color(val: &LatticeValue) -> Result<(u8, u8, u8, f64), LatticeError> {
     match val {
-        LatticeValue::Color(hex) => Ok(hex_to_rgba(hex)),
+        // A "colour" is any argument text that starts with `#`, so it can be
+        // hostile (`"#€"`).  Report non-ASCII as a type error rather than
+        // quietly computing with black.
+        LatticeValue::Color(hex) if hex.is_ascii() => Ok(hex_to_rgba(hex)),
         _ => Err(LatticeError::type_error("color function", val.type_name(), "color", 0, 0)),
     }
 }

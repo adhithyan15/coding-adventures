@@ -3341,7 +3341,7 @@ dependencies = [
 
 [[package]]
 name = "coding-adventures-css-parser"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "coding-adventures-css-lexer",
  "grammar-tools",
@@ -3804,11 +3804,12 @@ dependencies = [
 
 [[package]]
 name = "coding-adventures-lattice-ast-to-css"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "coding-adventures-lattice-lexer",
  "coding-adventures-lattice-parser",
  "grammar-tools",
+ "hostile-input-mutations",
  "lexer",
  "parser",
 ]
@@ -3824,7 +3825,7 @@ dependencies = [
 
 [[package]]
 name = "coding-adventures-lattice-parser"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "coding-adventures-lattice-lexer",
  "grammar-tools",

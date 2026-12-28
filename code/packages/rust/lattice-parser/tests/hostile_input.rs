@@ -1,6 +1,9 @@
 //! Hostile-input sweep for the Lattice parser (through `try_parse_lattice`) (issue #21902, slice LP-4b of the
 //! lexer/parser hostile-input epic #21869; harness from slice LP-4a, #21873).
 //!
+//! This sweep stops at the AST.  The end-to-end sweep, Lattice text through to
+//! CSS, is `lattice-ast-to-css/tests/hostile_input.rs`.
+//!
 //! # Contract under test
 //!
 //! > any input yields `Ok` or `Err`; never a panic, never a stack overflow,

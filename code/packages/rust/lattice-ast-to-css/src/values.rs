@@ -358,6 +358,12 @@ fn split_dimension(s: &str) -> (&str, &str) {
 /// Handles #RGB (3-char), #RRGGBB (6-char), and #RRGGBBAA (8-char) formats.
 pub fn hex_to_rgba(hex: &str) -> (u8, u8, u8, f64) {
     let h = hex.trim_start_matches('#');
+    // The lengths below are BYTE lengths and the arms slice by byte offset, so
+    // a non-ASCII string such as `#€` (3 bytes, 1 char) would slice inside a
+    // character and panic.  Treat it like any other invalid colour.
+    if !h.is_ascii() {
+        return (0, 0, 0, 1.0);
+    }
     match h.len() {
         3 => {
             let r = u8::from_str_radix(&h[0..1].repeat(2), 16).unwrap_or(0);
