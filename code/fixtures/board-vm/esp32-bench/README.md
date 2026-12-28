@@ -246,6 +246,33 @@ bench_stack_bytes=2048 bench_stack_used=1164
 must be 0. Measured: native 728, embedded 876 and live 1,164 bytes of the
 bench stack.
 
+### Images that do not depend on the machine
+
+The live VM's cost per GPIO write on the ESP32 depends on where its code and
+read-only data sit in flash, because the ESP32 runs code through a flash
+cache shared with read-only data. Measured on 2026-12-28: identical code,
+built from two checkouts whose paths differed by 57 characters, cost
+`mix` 3,946 vs 2,821 cycles per write and `toggle` 2,485 vs 3,052. Absolute
+source paths in panic strings had moved the dispatch tables by 160 bytes.
+
+So `build.sh` rewrites every machine-specific path to a fixed one (Rust's
+`--remap-path-prefix`, GCC's `-ffile-prefix-map`, and the Uno R4 core's
+`PROJECT_NAME`), pins `__DATE__`/`__TIME__` to the commit with
+`SOURCE_DATE_EPOCH`, and refuses an image that still contains `$HOME`, the
+repo path or the output directory. Each footprint records
+`interpreter_loop_bytes`, and `footprint.txt` the image's SHA-256.
+
+Built from two checkouts at different paths, one commit gives:
+
+| Board | Result |
+| --- | --- |
+| Pico | byte-identical images |
+| ESP32 | identical layout; only the app descriptor's ELF hash and the image checksum differ (64 bytes) |
+| Uno R4 | one 28-byte generic instance can be shared or emitted, because Cargo derives each path crate's ID from its location; `.text` can differ by 32 bytes |
+
+A replicator should compare `image_sha256` (Pico), and the section sizes and
+`interpreter_loop_bytes` (ESP32, Uno R4), with the published run's.
+
 ## Publishing a run
 
 A run directory identifies the hardware and the host it ran on: the ESP32's

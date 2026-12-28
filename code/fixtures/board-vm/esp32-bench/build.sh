@@ -102,6 +102,12 @@ for toolchain in 1.100.0 bvm-esp; do
         remap="$remap --remap-path-prefix=$sysroot=/rustc/$toolchain"
 done
 export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$remap"
+# __DATE__ and __TIME__ (the ESP32 core prints its compile time) follow the
+# commit, not the clock, so two builds of one commit are byte-identical.
+if [[ -z "${SOURCE_DATE_EPOCH:-}" ]]; then
+    SOURCE_DATE_EPOCH=$(git -C "$repo" log -1 --format=%ct 2>/dev/null) || SOURCE_DATE_EPOCH=0
+fi
+export SOURCE_DATE_EPOCH
 
 # Keep a Rust static library's weak C-library helpers private, so the board
 # SDK's own libc is the one linked (the ESP32 needs its cache-safe copies).
