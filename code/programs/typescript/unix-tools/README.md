@@ -33,12 +33,16 @@ npx tsx src/sort.ts -o data data              # in place
   byte comes out as it went in.
 - Exit status is 0, or 1 when `-c` or `-C` finds disorder, or 2 for trouble (a
   bad command line, an unreadable input, a failed output).
-- `-o FILE` writes a temporary file beside `FILE` and renames it over `FILE`,
-  so a failure leaves `FILE` as it was. It keeps the mode, and the owner and
-  group where permitted, and writes through symbolic links. Unlike GNU, other
-  hard links keep the old contents, ACLs and extended attributes are not
-  copied, and the directory must be writable. Devices, FIFOs and `/dev/stdout`
-  are written in place.
+- `-o FILE`, where `FILE` is new or a regular file with one name, writes a
+  temporary file beside it and renames that over it, so a failure leaves `FILE`
+  as it was. Permission bits are kept, and the owner and group where permitted;
+  set-user-ID and set-group-ID are always cleared. ACLs and extended
+  attributes are not copied (group-write stays as the mode bits say, which
+  under an ACL can be more than the group had), and the directory must be
+  writable. A signal such as Ctrl-C part way can leave a `.sort-*.tmp` file.
+- Any other `FILE` (a symbolic link, a hard-linked file, a device, a FIFO,
+  `/dev/stdout`) is written in place, as GNU does, so it is not atomic: a
+  failure can leave it cut short.
 - `--check=quiet` and the `R` key option are not supported, and are refused.
 
 ### tar

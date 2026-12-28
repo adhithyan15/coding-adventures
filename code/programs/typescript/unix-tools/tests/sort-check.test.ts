@@ -391,14 +391,185 @@ describe("replaceAtomically", () => {
     fs.chmodSync(at("f"), mode);
     const files = createSortFiles({
       ...nodeSortOps,
-      statSync: (file) => {
-        const stats = nodeSortOps.statSync(file);
-        const real = nodeSortOps.statSync(at("f"));
-        return Object.assign(stats, lost === "uid" ? { uid: real.uid + 1 } : { gid: real.gid + 1 });
+      lstatSync: (file) => {
+        const stats = nodeSortOps.lstatSync(file);
+        return Object.assign(stats, lost === "uid" ? { uid: stats.uid + 1 } : { gid: stats.gid + 1 });
       },
       fchownSync: failing("fchown"),
     });
     files.replaceAtomically(at("f"), Buffer.from("new\n"));
     expect(fs.statSync(at("f")).mode & 0o7777).toBe(expected);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The security review's findings. sort never resolves a symbolic link itself.
+// ---------------------------------------------------------------------------
+
+/**
+ *     work/l -> ../real/sub        `work/l/../data` is `real/data`, because
+ *     work/data                    the kernel follows `l` before it applies
+ *     real/data                    the `..`; the text alone says `work/data`
+ */
+function dotDotLayout(): void {
+  fs.mkdirSync(at("work"));
+  fs.mkdirSync(at("real/sub"), { recursive: true });
+  fs.symlinkSync("../real/sub", at("work/l"));
+  put("real/data", "b\na\n");
+  put("work/data", "bystander\n");
+}
+
+describe("-o resolves names as the kernel does", { timeout: 60_000 }, () => {
+  it("the real program: l/../data changes the file it names, and no other", () => {
+    dotDotLayout();
+    expect(start(["-o", "work/l/../data", "work/l/../data"])).toMatchObject({ status: 0, err: "" });
+    expect(get("real/data")).toBe("a\nb\n");
+    expect(get("work/data")).toBe("bystander\n");
+    expect(fs.readdirSync(at("real")).sort()).toEqual(["data", "sub"]);
+  });
+
+  it("the writer: the same, for a new file too", () => {
+    dotDotLayout();
+    // Not `path.join`, which would collapse the `..` in the test itself.
+    createSortFiles().replaceAtomically(`${tmp}/work/l/../new`, Buffer.from("n\n"));
+    expect(get("real/new")).toBe("n\n");
+    expect(fs.existsSync(at("work/new"))).toBe(false);
+  });
+
+  /** The ops, noting every name that was opened or renamed onto. */
+  function watched() {
+    const opened: Array<[string, string | number]> = [];
+    const renamed: string[] = [];
+    const files = createSortFiles({
+      ...nodeSortOps,
+      openSync: (file, flags, mode) => {
+        opened.push([file, flags]);
+        return nodeSortOps.openSync(file, flags, mode);
+      },
+      renameSync: (from, to) => {
+        renamed.push(to);
+        nodeSortOps.renameSync(from, to);
+      },
+    });
+    return { files, opened, renamed };
+  }
+  const inPlace = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC;
+
+  // Opening the name the user gave leaves `fs.protected_symlinks` and the
+  // permission checks to the kernel.
+  it("a symbolic link is opened by its own name", () => {
+    put("real", "old\n");
+    fs.symlinkSync("real", at("link"));
+    const { files, opened, renamed } = watched();
+    files.replaceAtomically(at("link"), Buffer.from("new\n"));
+    expect(opened).toEqual([[at("link"), inPlace]]);
+    expect(renamed).toEqual([]);
+    expect(fs.lstatSync(at("link")).isSymbolicLink()).toBe(true);
+    expect(get("real")).toBe("new\n");
+  });
+
+  it("a hard-linked file is written in place, so both names agree", () => {
+    put("f", "old, and longer\n");
+    fs.linkSync(at("f"), at("g"));
+    const { files, opened, renamed } = watched();
+    files.replaceAtomically(at("f"), Buffer.from("new\n"));
+    expect(opened).toEqual([[at("f"), inPlace]]);
+    expect(renamed).toEqual([]);
+    expect(get("g")).toBe("new\n");
+  });
+
+  it("a name that cannot be examined is left to open to judge", () => {
+    put("f", "old\n");
+    const files = createSortFiles({
+      ...nodeSortOps,
+      lstatSync: () => {
+        throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+      },
+    });
+    files.replaceAtomically(at("f"), Buffer.from("new\n"));
+    expect(get("f")).toBe("new\n");
+  });
+});
+
+/** Ops that run `change` just after the target is first examined. */
+function racing(target: string, change: () => void) {
+  let changed = false;
+  return createSortFiles({
+    ...nodeSortOps,
+    lstatSync: (file) => {
+      try {
+        return nodeSortOps.lstatSync(file);
+      } finally {
+        if (file === target && !changed) {
+          changed = true;
+          change();
+        }
+      }
+    },
+  });
+}
+
+describe("a target that changes while it is being replaced", () => {
+  it("swapped for a link to a set-id file: abort, and copy nothing from it", () => {
+    put("f", "old\n");
+    put("victim", "precious\n");
+    fs.chmodSync(at("victim"), 0o4755);
+    const files = racing(at("f"), () => {
+      fs.unlinkSync(at("f"));
+      fs.symlinkSync("victim", at("f"));
+    });
+    expect(() => files.replaceAtomically(at("f"), Buffer.from("evil\n"))).toThrow(/changed/);
+    expect(fs.lstatSync(at("f")).isSymbolicLink()).toBe(true);
+    expect(get("victim")).toBe("precious\n");
+    expect(fs.readdirSync(tmp).sort()).toEqual(["f", "victim"]);
+  });
+
+  it.each<[string, () => void]>([
+    ["another file", () => (put("other", "theirs\n"), fs.renameSync(at("other"), at("f")))],
+    ["a second link", () => fs.linkSync(at("f"), at("g"))],
+  ])("given %s: abort", (_, change) => {
+    put("f", "old\n");
+    const files = racing(at("f"), change);
+    expect(() => files.replaceAtomically(at("f"), Buffer.from("new\n"))).toThrow(/changed/);
+    expect(get("f")).not.toBe("new\n");
+    expect(fs.readdirSync(tmp).filter((n) => n.startsWith(".sort-"))).toEqual([]);
+  });
+
+  it("created where there was none: abort, and leave it", () => {
+    const files = racing(at("f"), () => put("f", "theirs\n"));
+    expect(() => files.replaceAtomically(at("f"), Buffer.from("new\n"))).toThrow(/changed/);
+    expect(get("f")).toBe("theirs\n");
+    expect(fs.readdirSync(tmp)).toEqual(["f"]);
+  });
+});
+
+describe("-o never copies set-id bits", { timeout: 60_000 }, () => {
+  it.each([
+    [0o4755, 0o755],
+    [0o2775, 0o775],
+    [0o6711, 0o711],
+    [0o1755, 0o1755],
+  ])("the real program: mode %o becomes %o", (mode, expected) => {
+    put("f", "b\na\n");
+    fs.chmodSync(at("f"), mode);
+    expect(start(["-o", "f", "f"])).toMatchObject({ status: 0 });
+    expect(fs.statSync(at("f")).mode & 0o7777).toBe(expected);
+  });
+});
+
+/**
+ * A pattern that can start a match at every position, or split a run of digits
+ * two ways, takes time in the square of the line: seconds at this length,
+ * where a linear one takes a millisecond.
+ */
+describe("a long line is read in linear time", () => {
+  const blanks = " ".repeat(80_000);
+  const digits = "1".repeat(80_000);
+  it.each(["-h", "-g", "-n"])("%s", (flag) => {
+    for (const line of [`1${blanks}x`, `${blanks}x`, `${digits}x`, `.${digits}x`]) {
+      const before = performance.now();
+      expect(sort(["-c", flag], `${line}\n${line}\n`).err).toBe("");
+      expect(performance.now() - before).toBeLessThan(500);
+    }
   });
 });

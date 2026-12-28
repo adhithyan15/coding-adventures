@@ -19,11 +19,9 @@ import {
   lstatSync,
   openSync,
   readFileSync,
-  readlinkSync,
   readSync,
   realpathSync,
   renameSync,
-  statSync,
   type Stats,
   unlinkSync,
   writeFileSync,
@@ -89,12 +87,9 @@ export function createNodeIo(host: Process, stdin: Stdin = realStdin): SplitIo {
 export interface SortOps {
   readFileSync(path: string): Buffer;
   lstatSync(path: string): Stats;
-  statSync(path: string): Stats;
   fstatSync(fd: number): Stats;
-  readlinkSync(path: string): string;
-  realpathSync(path: string): string;
   accessSync(path: string, mode: number): void;
-  openSync(path: string, flags: "wx", mode: number): number;
+  openSync(path: string, flags: "wx" | number, mode: number): number;
   writeFileSync(file: number | string, data: Uint8Array): void;
   fchownSync(fd: number, uid: number, gid: number): void;
   fchmodSync(fd: number, mode: number): void;
@@ -109,10 +104,7 @@ export interface SortOps {
 export const nodeSortOps: SortOps = Object.freeze({
   readFileSync: (file: string) => readFileSync(file),
   lstatSync: (file: string) => lstatSync(file),
-  statSync: (file: string) => statSync(file),
   fstatSync: (fd: number) => fstatSync(fd),
-  readlinkSync: (file: string) => readlinkSync(file, "utf-8"),
-  realpathSync: (file: string) => realpathSync(file),
   accessSync,
   openSync,
   writeFileSync,
@@ -126,40 +118,57 @@ export const nodeSortOps: SortOps = Object.freeze({
 });
 
 /**
- * The file that writing to `name` would change, or null if it must be written
- * where it is. Symbolic links are followed, so that a link stays a link:
+ * What `name` is right now, not following a final symbolic link; null if
+ * there is nothing there. The name goes to the kernel exactly as given.
  *
- *     link -> data       rename over `data`
- *     link -> nothing    create `nothing`
- *     /dev/stdout        leads into /proc: an open descriptor, not a name
- *     /dev/null, a FIFO  not a regular file: replacing it would destroy it
+ * `sort` never resolves links or `..` itself. Done as text, `l/../data` means
+ * `data`; to the kernel, with `l` a link, it means a file somewhere else.
  */
-function replaceable(ops: SortOps, name: string): string | null {
-  let current = name;
-  // Linux gives up after 40 links too.
-  for (let hops = 0; hops <= 40; hops++) {
-    if (current === "" || current.endsWith("/")) return null;
-    const dir = ops.realpathSync(path.dirname(current));
-    if (dir === "/proc" || dir.startsWith("/proc/")) return null;
-    const real = path.join(dir, path.basename(current));
-    let stats: Stats;
-    try {
-      stats = ops.lstatSync(real);
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return real;
-      throw err;
-    }
-    if (!stats.isSymbolicLink()) return stats.isFile() ? real : null;
-    current = path.resolve(dir, ops.readlinkSync(real));
+function look(ops: SortOps, name: string): Stats | null {
+  try {
+    return ops.lstatSync(name);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
   }
-  throw new Error(`ELOOP: too many symbolic links encountered, open '${name}'`);
+}
+
+/**
+ * May `name` be replaced by renaming a new file over it? Only when that does
+ * what writing to it would:
+ *
+ *     nothing there                  yes
+ *     a regular file with one name   yes
+ *     a symbolic link                no: the kernel must follow it, and apply
+ *                                    `fs.protected_symlinks` as it does
+ *     a file with other hard links   no: they would keep the old contents
+ *     a device, a FIFO, a directory  no: it must not be swapped for a file
+ *     it cannot be examined          no: let `open` say why
+ */
+const renamable = (stats: Stats | null): boolean =>
+  stats === null || (stats.isFile() && stats.nlink === 1);
+
+/**
+ * Write to `name` where it is, as GNU `sort` does. The kernel resolves the
+ * name, and checks permissions and protected links, in the one `open`.
+ */
+function writeInPlace(ops: SortOps, name: string, data: Uint8Array): void {
+  const fd = ops.openSync(name, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC, 0o666);
+  try {
+    ops.writeFileSync(fd, data);
+  } finally {
+    ops.closeSync(fd);
+  }
 }
 
 /**
  * Give the new file the old one's owner, group and mode, as far as we may.
- * Only root can give a file away. Where the owner or group cannot be kept, the
- * mode is narrowed: no set-id bits, and a different group gets no more than
- * everybody else had.
+ * `old` must come from `lstat`, so it describes the file being replaced and
+ * not whatever a link might lead to.
+ *
+ * Set-user-ID and set-group-ID are never copied: the contents are new, and
+ * often someone else's. Only root can give a file away; where the group cannot
+ * be kept, the new group gets no more than everybody else had.
  */
 function keepAttributes(ops: SortOps, fd: number, old: Stats): void {
   try {
@@ -171,46 +180,59 @@ function keepAttributes(ops: SortOps, fd: number, old: Stats): void {
       // Judged below, by what the file ended up with.
     }
   }
-  const made = ops.fstatSync(fd);
-  let mode = old.mode & 0o7777;
-  if (made.uid !== old.uid || made.gid !== old.gid) mode &= ~0o6000;
-  if (made.gid !== old.gid) mode = (mode & ~0o070) | ((mode & 0o007) << 3);
-  // After the change of owner, which clears set-id bits.
+  let mode = old.mode & 0o1777;
+  if (ops.fstatSync(fd).gid !== old.gid) mode = (mode & ~0o070) | ((mode & 0o007) << 3);
   ops.fchmodSync(fd, mode);
+}
+
+/** Is `now` still the thing that was examined as `before`? */
+function unchanged(before: Stats | null, now: Stats | null): boolean {
+  if (before === null || now === null) return before === now;
+  return renamable(now) && now.dev === before.dev && now.ino === before.ino;
 }
 
 /**
  * The real files behind `sort`: each input whole, and the `-o` output.
  *
- * The output is written to a new file beside the target and then renamed over
- * it. A rename within a directory is atomic, so a reader, or a full disk,
- * sees the old contents or the new, never part of either:
+ * Where `renamable` allows, the output is written to a new file beside the
+ * target and then renamed over it. A rename within a directory is atomic, so
+ * a reader, or a full disk, sees the old contents or the new, never part of
+ * either:
  *
- *     open .sort-RANDOM.tmp (wx)   fails if the name exists, even as a link
+ *     lstat the target
+ *     open DIR/.sort-RANDOM.tmp (wx)  fails if the name exists, even as a link
  *     write, owner, mode, fsync
- *     rename over the target       any failure above: remove the temporary
+ *     lstat the target again          it must be what it was
+ *     rename over the target          any failure above: remove the temporary
  *
- * What a rename cannot keep: other hard links go on naming the old contents,
- * and ACLs and extended attributes are not copied.
+ * Everything else is written in place (`writeInPlace`), without that promise.
+ *
+ * What a rename cannot keep: ACLs and extended attributes are not copied.
+ * With an ACL, the group bits of the mode are its mask, so dropping it can give
+ * the owning group more than it had; group-write is kept as the mode says.
+ *
+ * A signal that kills the process part way (SIGINT, SIGTERM) leaves the
+ * temporary file behind. The target is still whole. A library must not take
+ * over the process's signals to tidy that up.
  */
 export function createSortFiles(ops: SortOps = nodeSortOps): SortFiles {
   return Object.freeze({
     read: (file: string) => ops.readFileSync(file),
     replaceAtomically(file: string, data: Uint8Array): void {
-      const target = replaceable(ops, file);
-      if (target === null) return ops.writeFileSync(file, data);
-
-      let old: Stats | null = null;
+      let old: Stats | null;
       try {
-        old = ops.statSync(target);
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+        old = look(ops, file);
+      } catch {
+        return writeInPlace(ops, file, data);
       }
+      // A trailing slash names a directory; `open` will refuse it.
+      if (!renamable(old) || file.endsWith("/")) return writeInPlace(ops, file, data);
       // A rename needs only the directory. Writing in place would have needed
       // the file too, and `chmod a-w FILE` must go on protecting it.
-      if (old) ops.accessSync(target, constants.W_OK);
+      if (old) ops.accessSync(file, constants.W_OK);
 
-      const temporary = path.join(path.dirname(target), `.sort-${ops.randomName()}.tmp`);
+      // Joined as text: `path.join` would rewrite any `..` in the directory.
+      const temporary = `${path.dirname(file)}/.sort-${ops.randomName()}.tmp`;
       // Private until it has the old mode; a new file gets 0666 less umask.
       // If this throws, the name is not ours, and nothing is removed.
       let fd: number | null = ops.openSync(temporary, "wx", old ? 0o600 : 0o666);
@@ -221,7 +243,10 @@ export function createSortFiles(ops: SortOps = nodeSortOps): SortFiles {
         const open = fd;
         fd = null;
         ops.closeSync(open);
-        ops.renameSync(temporary, target);
+        if (!unchanged(old, look(ops, file))) {
+          throw new Error("changed while it was being written; left as it is");
+        }
+        ops.renameSync(temporary, file);
       } catch (err) {
         // The first failure is the one to report.
         try {

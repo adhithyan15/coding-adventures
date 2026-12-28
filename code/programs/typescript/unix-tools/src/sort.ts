@@ -141,8 +141,9 @@ export interface SortFiles {
   /** All of the file at `path`, byte for byte. */
   read(path: string): Buffer;
   /**
-   * Make `path` hold exactly `data`, all at once. If this throws, what `path`
-   * held it still holds.
+   * Make `path` hold exactly `data`. Where `path` is a new name, or a regular
+   * file with no other links, it changes all at once, and if this throws it is
+   * as it was. Anything else is written in place, as GNU `sort` does.
    */
   replaceAtomically(path: string, data: Uint8Array): void;
 }
@@ -155,6 +156,17 @@ export interface SortFiles {
 // bytes, so byte 0xA0 is not a space and byte 0xE9 has no capital.
 
 const withoutLeadingBlanks = (s: string): string => s.replace(/^[ \t\n]+/, "");
+
+/**
+ * Blanks off both ends. The far end is walked by hand: `/[ \t\n]+$/` tries
+ * again from every blank, which on a long run is quadratic.
+ */
+function withoutBlankEnds(s: string): string {
+  const rest = withoutLeadingBlanks(s);
+  let end = rest.length;
+  while (end > 0 && " \t\n".includes(rest[end - 1])) end--;
+  return rest.slice(0, end);
+}
 
 const foldCase = (s: string): string => s.replace(/[a-z]+/g, (run) => run.toUpperCase());
 
@@ -232,8 +244,9 @@ const HUMAN_SUFFIXES: Record<string, number> = {
  * @returns The numeric value, or 0 if unparseable.
  */
 export function parseHumanNumber(s: string): number {
-  const trimmed = withoutLeadingBlanks(s).replace(/[ \t\n]+$/, "");
-  const match = trimmed.match(/^([+-]?\d*\.?\d+)\s*([KMGTPE])?$/i);
+  const trimmed = withoutBlankEnds(s);
+  // Each run of digits has one way to match, so a long one is read once.
+  const match = trimmed.match(/^([+-]?(?:\d+(?:\.\d+)?|\.\d+))[ \t\n]*([KMGTPE])?$/i);
   if (!match) return 0;
   const num = parseFloat(match[1]);
   const suffix = match[2]?.toUpperCase();
@@ -778,8 +791,8 @@ export function runSort(host: ToolHost, fileSystem: SortFiles): void {
   const text = sorted.join(delimiter) + (sorted.length > 0 ? delimiter : "");
   const output = Buffer.from(text, "latin1");
 
-  // This is the first moment FILE is touched, and it changes all at once: a
-  // disk that fills part way through leaves it as it was.
+  // This is the first moment FILE is touched. An ordinary file changes all at
+  // once, so a disk that fills part way through leaves it as it was.
   if (outputFile !== undefined) {
     try {
       fileSystem.replaceAtomically(outputFile, output);
