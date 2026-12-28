@@ -773,6 +773,10 @@ The Graph class is the root of the DT hierarchy. All specializations build on it
   Test disconnected graphs (unreachable nodes should not appear).
 - is_connected: test connected and disconnected graphs, including single-node graph.
 - connected_components: graph with 3 isolated clusters; verify 3 components returned.
+- vertex_connectivity: return zero for empty/singleton or disconnected graphs;
+  otherwise return the minimum number of non-endpoint vertices whose removal
+  separates a surviving pair. Complete graphs return V-1 (including K2=1).
+  Ignore weights and loops and state that parallel edges are unsupported.
 - has_cycle: triangle → True; path → False; single node → False.
 - shortest_path: unweighted (BFS) and weighted (Dijkstra), including no-path case.
   C++ validates every stored weight as finite and non-negative before missing
