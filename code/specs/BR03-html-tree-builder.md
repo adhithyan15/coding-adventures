@@ -205,11 +205,15 @@ text below each element, into their records. Each projection bounds that:
 | a control's id, name and type in each label | one shared copy per control | |
 | an `optgroup` label in each option | the same budget | a prefix of at most 256 bytes |
 | a value under each further `itemprop` name | the same budget | left out, never shortened |
+| what an `itemref` target says, itself and below, in each item that names it, with the base URL for each URL there | the same budget | the item takes no further referenced properties |
+| handlers, classes or authored role taken from another record with the same element and id, or the same id | the same budget | left out; the record keeps what is its own |
+| a table's id and caption in each cell | the same budget | left out |
 | records derived from a form's controls, which repeat the form's attributes | the same budget | left out; the controls themselves are all kept |
 | a form's submitter ids in each control's validation record | the same budget | the lists are empty |
 | the text of an `option`, `textarea` or `output` that holds another of these | a separate 8 MiB budget | empty, with `form-value-unavailable` |
 | other text read a second time, and all other text below an element that has element children | eight times the tree's size, then a second 8 MiB budget | a short prefix is kept |
 
+A repeat is charged before it is made, so a refused one is never built.
 Every refusal is reported as `projection-copy-limit`. The first read of the
 text of an element with no element children is free: that is the text's own
 copy. The projections take a parsed `Document`, not the options it was parsed
@@ -229,6 +233,15 @@ summarised by its own `summary` child, a `fieldset` named by its own `legend`
 child, a `table` captioned by its own `caption` child, and a `select` lists no
 options of a `select` nested inside it.
 
+Spans are clamped as the standard clamps them: `colspan` and `span` to
+1..=1000 and `rowspan` to at most 65534, read by its rules for numbers and
+with saturating arithmetic. The columns that earlier rows still take are kept
+as ranges, so what that costs does not follow the value of a span. The table
+projection does not model row groups: a `rowspan` of zero counts as one, and a
+cell's rows are not cut off at the end of its group. The `rowspan` and
+`colspan` strings in the records are as the page wrote them, so a consumer
+must apply its own limits.
+
 What this bounds is memory, as a constant times the input plus a constant. The
 constant factor is large. Uncharged are one copy of the text, the allowance,
 and up to 256 bytes for each copy, so a page of many tiny references can hold
@@ -247,9 +260,11 @@ Time is not bounded as tightly, and is not claimed as discharged:
   since the scope questions are asked of the whole stack and not cached.
 - Some projection collectors walk a subtree once for each enclosing element
   that asks: the searches for a first heading or labelable descendant, the
-  table row, cell and column walks, the control lists of nested fieldsets and
-  the reading of nested `select`s. Time grows with the input times the depth
-  limit.
+  control lists of nested fieldsets, the reading of nested `select`s, and the
+  measuring of nested `itemref` targets. Time grows with the input times the
+  depth limit.
+- A table cell with a `rowspan` costs up to its clamped width in column
+  ranges: linear in the input, with a large constant.
 
 After the tokenizer refuses input with `LimitExceeded`, it refuses every later
 chunk until `reset`, so the token stream never has a hole.

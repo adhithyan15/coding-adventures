@@ -44,8 +44,7 @@ fn cwe_407_twice_the_siblings_cost_about_twice_as_much() {
 
 /// Each of these made every token search what the tokens before it had built:
 /// the whole tree for a `<body>`, the document's children for `<html>`, a list
-/// of comments for anything that was not one (issue #23739). Now each is
-/// linear.
+/// of comments for anything that was not one. Now each is linear.
 fn assert_linear(prefix: &str, unit: &str) {
     let page = |count: usize| prefix.to_string() + &unit.repeat(count);
     assert_growth(&page(1000), &page(2000), 250);

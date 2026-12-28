@@ -3,8 +3,7 @@
 //! Tree construction keeps asking the same questions about the top of the
 //! tree. Is there an `<html>` element? Has a `<body>` been made? Does the body
 //! hold anything yet? Each was answered by searching the document, once or
-//! more per token, so a page of `n` tokens cost `n²` visits (CWE-407,
-//! issue #23739).
+//! more per token, so a page of `n` tokens cost `n²` visits (CWE-407).
 //!
 //! Two facts make the answers cheap.
 //!

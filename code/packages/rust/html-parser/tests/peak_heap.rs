@@ -333,7 +333,7 @@ fn cwe_407_a_refused_copy_is_never_made() {
         let requested = REQUESTED.load(Ordering::Relaxed) - before;
         println!("{name}: {} input, {requested} requested", source.len());
         drop(facts);
-        // A thousand copies of the long string would be 64 MB.
+        // Far less than one copy of the long string for each repeat.
         assert!(requested <= 24 << 20, "{name}: {requested} bytes requested");
     }
 }

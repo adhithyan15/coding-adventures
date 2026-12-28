@@ -939,7 +939,7 @@ fn a_childless_element_named_by_many_items_is_charged_for_its_own_attributes() {
         .filter_map(|property| property.value.as_deref())
         .map(str::len)
         .sum();
-    // What the 8 MiB budget allows, not the 64 MB of one copy per item.
+    // What the budget allows, far less than one copy per item.
     assert!(held <= 4 << 20, "{held} bytes of values");
     assert!(held >= long.len(), "the first references still have theirs");
 }
