@@ -1,0 +1,13 @@
+[package]
+name = "isolated-run"
+version = "0.1.0"
+edition = "2021"
+description = "TF02: run one named test case in a child process, on a stated stack size and under a wall-clock limit, so a stack overflow, abort or hang becomes a typed result. Test infrastructure: a dev-dependency only."
+publish = false
+
+# No dependencies, on purpose: this crate sits under other crates' tests.
+[dependencies]
+
+# In-repo property and fuzz engines, used by this crate's own tests.
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

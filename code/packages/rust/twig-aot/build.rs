@@ -56,6 +56,7 @@ const HOST_KEYS: &[&str] = &[
 fn main() {
     // Re-run this build script if any C runtime source changes.
     println!("cargo:rerun-if-changed=runtime/twig_runtime.c");
+    println!("cargo:rerun-if-changed=runtime/array_layout.h");
     println!("cargo:rerun-if-changed=runtime/dynval_runtime.c");
     // twig_gc.c has been retired (#118b-2b): the GC now comes from the
     // gc-core-capi crate, built below by a nested `cargo build` whose archive is
@@ -63,24 +64,6 @@ fn main() {
     // for the paths listed here, so the list must cover everything that archive
     // is compiled from, or an edit leaves a stale collector baked in:
     //
-    // | path                      | why                                         |
-    // |---------------------------|---------------------------------------------|
-    // | ../gc-core-capi/src       | the C-ABI shim itself                        |
-    // | ../gc-core-capi/Cargo.toml| its features, dependencies, version          |
-    // | ../gc-core/src            | the collector the shim links in              |
-    // | ../gc-core/Cargo.toml     | the collector's own manifest                 |
-    //
-    // (gc-core has no further path dependencies; extend this table if it grows
-    // one.)
-    for path in [
-        "../gc-core-capi/src",
-        "../gc-core-capi/Cargo.toml",
-        "../gc-core/src",
-        "../gc-core/Cargo.toml",
-    ] {
-        println!("cargo:rerun-if-changed={path}");
-    }
-
     let out_dir: PathBuf = std::env::var("OUT_DIR")
         .expect("OUT_DIR not set by cargo")
         .into();
@@ -93,12 +76,20 @@ fn main() {
     // (e.g. linux on aarch64, freebsd, etc.) — in that case the build
     // proceeds with all three archives as stubs and the developer
     // gets a clear AOT-time error if they try to use `twig-aot`.
-    let host_key: Option<&str> = match (target_os.as_str(), target_arch.as_str()) {
-        ("macos",   "aarch64") => Some("MACOS_ARM64"),
-        ("linux",   "x86_64")  => Some("LINUX_X86_64"),
-        ("windows", "x86_64")  => Some("WINDOWS_X86_64"),
+    let host = match (target_os.as_str(), target_arch.as_str()) {
+        ("macos", "aarch64") => Some(("MACOS_ARM64", "gc-native-abi-aarch64", "gc-native-os-macos")),
+        ("linux", "x86_64") => Some(("LINUX_X86_64", "gc-native-abi-x86-64-sysv", "gc-native-os-linux")),
+        ("windows", "x86_64") => Some(("WINDOWS_X86_64", "gc-native-abi-x86-64-win64", "gc-native-os-windows")),
         _ => None,
     };
+    let host_key = host.map(|(key, _, _)| key);
+    if let Some((_, abi, os)) = host {
+        for package in ["gc-core", "gc-core-capi", "gc-native-contracts", abi, os] {
+            println!("cargo:rerun-if-changed=../{package}/src");
+            println!("cargo:rerun-if-changed=../{package}/Cargo.toml");
+        }
+        println!("cargo:rerun-if-changed=../Cargo.lock");
+    }
 
     // Compile the runtime for the host (and only the host).
     //

@@ -11,9 +11,9 @@
 //!    giving them meaning is the checker's job, see `tests/wxd_checker.rs`);
 //! 2. the canonical grammar engine accepts the same text, from the loaded and
 //!    from the embedded artifact alike;
-//! 3. the canonical token and grammar files are byte-for-byte the files
-//!    wave 3 shipped (their SHA-256 is pinned below).  A WX-D slice that needed
-//!    a grammar change would fail here first.
+//! 3. the canonical token and grammar files match the reviewed revision
+//!    pinned below. Subsequent grammar slices update the pin and retain
+//!    these compatibility checks.
 
 use coding_adventures_sha256::sha256_hex;
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
@@ -191,16 +191,10 @@ fn the_canonical_grammar_accepts_every_form_from_both_artifacts() {
 }
 
 #[test]
-fn the_canonical_token_and_grammar_files_are_unchanged_by_wx_d() {
-    // Pinned on origin/main before WX-D1 (wave 3 plus WX-H/E).  VER04k section
-    // 1.2: "no new reserved words, no new tokens, no new multi-character
-    // operators".  A change here is a grammar change and needs the
-    // specification first.
-    //
-    // Re-pinned by ADL-001a (VER33 section 4.9, owner decision Q8): the one
-    // reserved word `profile` and the one rule `profile_clause` of the header
-    // `warrant NAME [ v1 ] [ profile NAME ]`.  WX-D adds nothing; the pin moves
-    // only for the profile header, with VER33 as the specification.
+fn the_canonical_token_and_grammar_files_match_the_reviewed_revision() {
+    // VER04k left the canonical grammar unchanged. ADL-001a moved the pins
+    // for the profile header. VER37 W1 adds v2 interface productions and
+    // keeps the tokenizer pin from ADL-001a.
     let tokens = include_str!("../../../../grammars/warrant/warrant.tokens");
     let grammar = include_str!("../../../../grammars/warrant/warrant.grammar");
     assert_eq!(
@@ -209,6 +203,6 @@ fn the_canonical_token_and_grammar_files_are_unchanged_by_wx_d() {
     );
     assert_eq!(
         sha256_hex(grammar.as_bytes()),
-        "88b6aa656af2c587915658153a921026e82781a06462e598744e8dce58d14057"
+        "181453e76df45157b93a02c7d170d134d21c3970bfda5b6de3f74b14de030b9a"
     );
 }
