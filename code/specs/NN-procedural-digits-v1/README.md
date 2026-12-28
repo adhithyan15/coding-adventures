@@ -202,3 +202,13 @@ decoded pixels across the increment and the retained TRAIN preview.
 Check the ten authored designs independently against preceding TRAIN
 families for exact and ordered affine equivalence. Families 11–19 remain
 reserved after this increment. The 14/3/3 split stays fixed.
+
+## TRAIN family 11 geometry
+
+Family 11 adds an original ten-label integer centerline table in its assigned
+TRAIN slot. It inherits the five existing styles, deterministic seed and item
+identity rules, and PNG bounds. Verify all 500 decoded variants against the
+retained TRAIN preview and compare each new source design against preceding
+authored geometry for exact and ordered affine equivalence. Families 12–19
+remain reserved after this increment. Keep earlier geometry, split ownership,
+and the smoke API stable.
