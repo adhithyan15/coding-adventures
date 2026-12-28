@@ -28,7 +28,7 @@ defmodule CodingAdventures.BoardVm.SerialFilterTest do
           {["text before #BVM\0"], ""},
           {[<<5, 1, 2, 0>>], <<5, 1, 2, 0>>},
           {["#BVM a\0", <<5, 1, 0>>, "#BVM b\0", <<6, 2, 0>>], <<5, 1, 0, 6, 2, 0>>},
-          {["\0\0\0"], ""},
+          {["\0\0\0", <<5, 0>>], <<5, 0>>},
           {["#BV\0", "#bvm\0"], "#BV\0#bvm\0"},
           {["#B", "VM split", " text", <<0, 7>>, <<8>>, <<0>>], <<7, 8, 0>>},
           {[<<7, 8>>], ""},
@@ -56,9 +56,10 @@ defmodule CodingAdventures.BoardVm.SerialFilterTest do
     assert {:ok, "", filter} = feed(text)
     assert feed(["#BVM x\0"], filter) == {:error, :too_many_console_chunks}
 
-    # An empty chunk neither counts nor forgives.
-    assert {:ok, "", filter} = feed(["\0"], filter)
-    assert feed(["#BVM x\0"], filter) == {:error, :too_many_console_chunks}
+    # An empty chunk is counted like console text, and does not forgive.
+    assert feed(["\0"], filter) == {:error, :too_many_console_chunks}
+    assert feed([String.duplicate("\0", 17)]) == {:error, :too_many_console_chunks}
+    assert {:ok, "", _} = feed([String.duplicate("\0", 16)])
 
     # A frame starts the count again, within one push or across several.
     assert {:ok, <<1, 0>>, filter} = feed([<<1, 0>>], filter)

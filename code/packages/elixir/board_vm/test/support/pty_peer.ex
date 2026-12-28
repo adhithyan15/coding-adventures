@@ -36,10 +36,25 @@ defmodule CodingAdventures.BoardVm.Test.PtyPeer do
       pass
   """
 
+  # A far end that never stops talking.
+  @chatter """
+  import os, pty, select, time, tty
+  far, near = pty.openpty()
+  tty.setraw(near)
+  os.write(1, os.ttyname(near).encode() + b"\\n")
+  while True:
+      ready, room, _ = select.select([0], [far], [], 0.05)
+      if ready and not os.read(0, 4096):
+          break
+      if room:
+          os.write(far, b"x")
+          time.sleep(0.005)
+  """
+
   @doc "Start a pair. Returns `{peer, path}`; the peer ends with its owner."
   def start(mode \\ :relay) do
     python = System.find_executable("python3") || raise "these tests need python3"
-    script = if mode == :deaf, do: @deaf, else: @script
+    script = %{relay: @script, deaf: @deaf, chatter: @chatter}[mode]
     peer = Port.open({:spawn_executable, python}, [:binary, args: ["-c", script]])
     {peer, read_path(peer, <<>>)}
   end

@@ -26,6 +26,16 @@
 - A port used by two processes at once answers `{:error, :busy}` to read,
   write and clear instead of parking a dirty thread on its lock.
 
+### Fixed before release (hardware diagnosis, ESP32 with a CP210x on macOS)
+
+- **A dirty line broke the next session** (`hello_nonce_mismatch`). Opening
+  now synchronises: `00` and a HELLO with a fresh nonce, everything else
+  discarded, retried, then quiet (`Transport.Serial.Sync`). Closing waits for
+  quiet on every path (`Transport.Serial.Line`), and the NIF does the same for
+  a port dropped without close.
+- The console filter counts lone `00` chunks under its 16-chunk bound.
+- New options `sync_timeout_ms`, `clock` and `nonce`.
+
 ### Tests
 
 - A scripted port with a virtual board injects open, clear, write, short

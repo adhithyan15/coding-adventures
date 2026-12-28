@@ -9,7 +9,7 @@ defmodule CodingAdventures.BoardVm.SerialNativeTest do
   alias CodingAdventures.BoardVm.{Board, Native, Sim, Workloads}
   alias CodingAdventures.BoardVm.Test.PtyPeer
   alias CodingAdventures.BoardVm.Transport.Serial
-  alias CodingAdventures.BoardVm.Transport.Serial.NativePort
+  alias CodingAdventures.BoardVm.Transport.Serial.{Line, NativePort}
 
   # NativePort at the pseudo-terminal's line speed: Transport.Serial rightly
   # refuses the 0 that macOS needs here.
@@ -116,26 +116,29 @@ defmodule CodingAdventures.BoardVm.SerialNativeTest do
   end
 
   # The write timeout against a board that stops reading. A blocking write(2)
-  # would sit in the NIF for ever, so the send runs in its own process and a
+  # would sit in the NIF for ever, so the write runs in its own process and a
   # watchdog unplugs the pty (which frees a stuck write) and fails the test.
+  # `Line.write_all` is what `Transport.Serial.send_frame/2` calls; connecting
+  # would need a board that answers HELLO first.
   test "a write to a peer that stops reading gives up at the deadline" do
     {peer, path} = PtyPeer.start(:deaf)
-    opts = [path: path, backend: {PtyBackend, PtyPeer.baud()}, settle_ms: 0]
     test = self()
 
     {_, monitor} =
       spawn_monitor(fn ->
-        {:ok, state} = Serial.connect(opts ++ [write_timeout_ms: 200])
-        started = System.monotonic_time(:millisecond)
-        result = Serial.send_frame(state, :binary.copy(<<1>>, 66_000))
-        took = System.monotonic_time(:millisecond) - started
-        :ok = Serial.close(state)
+        {:ok, port} = open(path)
+        clock = fn -> System.monotonic_time(:millisecond) end
+        started = clock.()
+        bytes = :binary.copy(<<1>>, 66_000)
+        result = Line.write_all(NativePort, port, bytes, started + 200, clock)
+        took = clock.() - started
+        :ok = NativePort.close(port)
         send(test, {:sent, result, took})
       end)
 
     receive do
       {:sent, result, took} ->
-        assert result == {:error, {:send_failed, :short_write}}
+        assert result == {:error, :short_write}
         assert took >= 200 and took < 2_000, "took #{took} ms"
     after
       3_000 ->
@@ -146,6 +149,31 @@ defmodule CodingAdventures.BoardVm.SerialNativeTest do
     assert_receive {:DOWN, ^monitor, _, _, :normal}
     assert {:ok, again} = open(path)
     assert NativePort.close(again) == :ok
+    PtyPeer.stop(peer)
+  end
+
+  # The port a supervisor's brutal kill leaves behind: nobody closes it, the
+  # garbage collector drops it, and the drop drains a talking line first.
+  test "a dropped port is held until its line is quiet or the limit passes" do
+    {peer, path} = PtyPeer.start(:chatter)
+    test = self()
+
+    {pid, monitor} =
+      spawn_monitor(fn ->
+        {:ok, _port} = open(path)
+        send(test, :opened)
+
+        receive do
+          :done -> :ok
+        end
+      end)
+
+    assert_receive :opened, 5_000
+    send(pid, :done)
+    assert_receive {:DOWN, ^monitor, _, _, :normal}
+    Process.sleep(300)
+    assert {:error, _} = probe(path), "closed while the board was still sending"
+    wait_until(fn -> probe(path) == :ok end)
     PtyPeer.stop(peer)
   end
 
@@ -247,16 +275,20 @@ defmodule CodingAdventures.BoardVm.SerialNativeTest do
 
   defp serve(peer, sim, buffer) do
     receive do
-      {^peer, {:data, bytes}} ->
-        case :binary.split(buffer <> bytes, <<0>>) do
-          [partial] ->
-            serve(peer, sim, partial)
+      {^peer, {:data, bytes}} -> serve(peer, sim, answer(peer, sim, buffer <> bytes))
+    end
+  end
 
-          [frame, rest] ->
-            {:ok, %{reply: reply}} = Sim.exchange(sim, frame <> <<0>>)
-            PtyPeer.send_bytes(peer, "#BVM working\0" <> reply)
-            serve(peer, sim, rest)
-        end
+  # Answer every complete frame; returns what is left over.
+  defp answer(peer, sim, buffer) do
+    case :binary.split(buffer, <<0>>) do
+      [partial] ->
+        partial
+
+      [frame, rest] ->
+        {:ok, %{reply: reply}} = Sim.exchange(sim, frame <> <<0>>)
+        if reply != <<>>, do: PtyPeer.send_bytes(peer, "#BVM working\0" <> reply)
+        answer(peer, sim, rest)
     end
   end
 end

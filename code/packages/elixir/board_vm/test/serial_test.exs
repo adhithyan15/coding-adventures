@@ -84,7 +84,8 @@ defmodule CodingAdventures.BoardVm.SerialTest do
       port = port()
       sleep = fn _ -> flunk("slept") end
       assert {:ok, state} = Serial.connect(opts(port, sleep: sleep, baud: 9_600))
-      assert Port.log(port) == [{:open, "/dev/fake", 9_600}, :clear_input]
+      assert [{:open, "/dev/fake", 9_600}, :clear_input, {:write, _} | _] = Port.log(port)
+      assert Enum.count(Port.log(port), &(&1 == :clear_input)) == 1
       assert Serial.close(state) == :ok
     end
 
@@ -228,7 +229,8 @@ defmodule CodingAdventures.BoardVm.SerialTest do
 
     test "a write that trickles past its deadline fails" do
       port = port()
-      assert {:ok, state} = Serial.connect(opts(port, write_timeout_ms: 1))
+      assert {:ok, state} = Serial.connect(opts(port))
+      state = %{state | write_timeout_ms: 1}
       Port.fault(port, :write, List.duplicate({:ok, 1}, 100_000))
 
       assert Serial.send_frame(state, :binary.copy(<<1>>, 100_000)) ==

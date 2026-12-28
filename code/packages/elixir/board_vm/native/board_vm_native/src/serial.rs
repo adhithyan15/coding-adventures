@@ -34,13 +34,17 @@
 //!   `serial_close` does wait for the call in progress, which that call's own
 //!   timeout bounds.
 //!
-//! A port is a BEAM resource. `serial_close` releases it at once; a resource
-//! nobody holds any more is dropped by the garbage collector, which releases
-//! it too.
+//! A port is a BEAM resource. `serial_close` releases it at once: the Elixir
+//! transport has waited for the line to go quiet first. A resource nobody
+//! closed is dropped by the garbage collector; closing a USB serial adapter
+//! while input is arriving can break its driver for the next open, so the
+//! drop hands the port to a short-lived thread that reads and discards until
+//! `QUIET`, for at most `QUIET_LIMIT`, and then closes it. (A dtor runs on a
+//! normal scheduler and must not wait.)
 
 use std::io::{ErrorKind, Read, Write};
 use std::sync::{Mutex, MutexGuard, TryLockError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use board_vm_serial::{ClearBuffer, SerialConfig, SerialPort};
 use erl_nif_bridge::{unwrap_resource, wrap_resource, ErlNifEnv, ERL_NIF_TERM};
@@ -59,6 +63,33 @@ const MAX_TIMEOUT_MS: i64 = 60_000;
 const MAX_WRITE: usize = 70_000;
 /// Largest single read.
 const MAX_READ: i64 = 65_536;
+
+/// A line with nothing on it for this long is quiet.
+const QUIET: Duration = Duration::from_millis(50);
+/// Longest a dropped port is drained before it is closed anyway.
+const QUIET_LIMIT: Duration = Duration::from_millis(1_000);
+
+/// Close a port nobody closed, once its line is quiet.
+fn drain_and_close(mut port: Box<dyn SerialPort>) {
+    let start = Instant::now();
+    let mut last_byte = start;
+    let mut buffer = [0u8; 256];
+    if port.set_timeout(Duration::from_millis(10)).is_ok() {
+        while start.elapsed() < QUIET_LIMIT {
+            match port.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(_) => last_byte = Instant::now(),
+                Err(err) if retryable(&err) => {
+                    if last_byte.elapsed() >= QUIET {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+    }
+    let _ = port.clear(ClearBuffer::Output);
+}
 
 /// An open port, or `None` once closed.
 pub struct SerialResource(Mutex<Option<Box<dyn SerialPort>>>);
@@ -94,7 +125,13 @@ impl SerialResource {
 
 impl Drop for SerialResource {
     fn drop(&mut self) {
-        self.close();
+        if let Some(port) = self.lock().take() {
+            // If no thread can be had, the closure is dropped, and the port
+            // with it: closed at once.
+            let _ = std::thread::Builder::new()
+                .name("board-vm-serial-close".into())
+                .spawn(move || drain_and_close(port));
+        }
     }
 }
 

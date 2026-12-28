@@ -19,14 +19,14 @@ defmodule CodingAdventures.BoardVm.Transport.Serial.ConsoleFilter do
   | `#BVM ready` | dropped |
   | `~~~noise#BVM ready` | dropped |
   | `\\x05\\x01\\x02` | passed |
-  | (empty) | dropped silently, counts for nothing |
+  | (empty: a lone `00`) | dropped, counted like console text |
 
   The other side of the wire is not trusted, so two limits apply, and passing
   either one is an error that ends the link:
 
   * a chunk longer than `max_chunk_bytes/0` (65,536), terminated or not;
-  * more than `max_discarded/0` (16) console chunks with no other chunk
-    between them: a board that only chatters is not answering.
+  * more than `max_discarded/0` (16) console or empty chunks with no other
+    chunk between them: a board that only chatters is not answering.
 
   A protocol frame that happened to contain the prefix bytes would be
   dropped too, so choose a prefix your payloads do not carry.
@@ -84,11 +84,9 @@ defmodule CodingAdventures.BoardVm.Transport.Serial.ConsoleFilter do
   defp judge(_filter, chunk, _kept) when byte_size(chunk) > @max_chunk_bytes,
     do: {:error, :console_chunk_too_large}
 
-  defp judge(filter, <<>>, kept), do: {:ok, filter, kept}
-
   defp judge(filter, chunk, kept) do
     cond do
-      :binary.match(chunk, filter.prefix) == :nomatch ->
+      chunk != <<>> and :binary.match(chunk, filter.prefix) == :nomatch ->
         {:ok, %{filter | discarded: 0}, [[chunk, 0] | kept]}
 
       filter.discarded >= @max_discarded ->

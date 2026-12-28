@@ -121,11 +121,24 @@ alias CodingAdventures.BoardVm.Transport.Serial
 Names differ by system: `/dev/cu.usbmodem...` on macOS, `/dev/ttyACM0` on
 Linux, `COM3` on Windows.
 
-**Settle.** Many boards reset when their port opens. The transport opens the
-port (8N1, DTR asserted), clears the input, waits `settle_ms` (default 2,000;
-0 to skip), clears again, and only then writes. The second clear also removes
-replies left from an earlier session, which could otherwise answer a new
-request with the same id.
+**Starting in step.** Many boards reset when their port opens, and a freshly
+opened port may still be delivering an earlier session's replies, half a
+frame, the tail of a console line, or (seen on macOS with a CP210x bridge)
+old input replayed by the driver. So the transport opens the port (8N1, DTR
+asserted), clears the input, waits `settle_ms` (default 2,000; 0 to skip),
+clears again, and then **synchronises**: it sends `00` and a HELLO with a
+fresh random nonce, discards everything that is not a `HELLO_ACK` echoing one
+of this start-up's nonces, asks again after 250 ms, doubling, at most 8
+times, and waits for the line to go quiet. A failure says what was seen:
+`{:sync_failed, {:silent, seen}}`, `{:unanswered, seen}` or
+`{:never_quiet, seen}`; `seen.faster_than_line` means more arrived than the
+baud rate can carry.
+
+**Closing** waits until nothing has arrived for 50 ms, for at most a second,
+on every way out, a failed start included. Closing a USB serial adapter while
+the board is still sending can leave the macOS driver replaying input to the
+next open. A port that is never closed (its process was killed) is drained
+the same way when it is garbage collected.
 
 **Console text.** Some firmware, the BVM20 bench firmware among them, prints
 text on the same wire, each piece ended by `0x00` like a frame. With
@@ -137,8 +150,9 @@ be discarded too.
 
 **Limits.** A path is 1..1024 printable bytes, a baud rate 300..4,000,000, a
 prefix 1..32 printable ASCII characters. With a prefix, a chunk over 65,536
-bytes, or more than 16 console chunks with no frame between them, ends the
-link. A reply frame is at most `max_wire_bytes` (default 1,024). One frame
+bytes, or more than 16 console or empty chunks with no frame between them,
+ends the link. A first answer must come within `sync_timeout_ms` (default
+3,000). A reply frame is at most `max_wire_bytes` (default 1,024). One frame
 must be written within `write_timeout_ms` (default 5,000). A bad or unknown
 option is a typed error and nothing is opened. No port call waits longer than
 its timeout: a board that stops reading gives `{:send_failed, :short_write}`.
@@ -150,7 +164,8 @@ supervisor opens the port again.
 
 The port operations are a behaviour, `Transport.Serial.Port`, handed in
 through `backend:`. The tests give it a scripted port with a virtual board
-behind it, and run the real one on a pseudo-terminal.
+behind it, script every dirty-line fault above against an injected `clock`
+and `nonce`, and run the real one on a pseudo-terminal.
 
 ## The benchmark workloads
 
@@ -483,14 +498,14 @@ cp target/release/libboard_vm_native.dylib ../../priv/board_vm_native.so   # .so
 cd ../.. && mix deps.get && mix test --cover
 ```
 
-`BUILD` and `BUILD_windows` do the same. The suite has 315 tests and 7
+`BUILD` and `BUILD_windows` do the same. The suite has 335 tests and 7
 doctests. It needs `python3` on Unix, to make a pseudo-terminal.
 
-- **Coverage.** The Elixir library is at 97.1% of its lines. `Native` is
+- **Coverage.** The Elixir library is at 97.4% of its lines. `Native` is
   left out because its function bodies are stubs that the NIF replaces when
   the module loads, so no test can run them. To cover the Rust behind it,
   the NIF crate is built with `-C instrument-coverage` and the same suite
-  runs against it. The crate's own lines (1,339, in `src/`) are 94.8%
+  runs against it. The crate's own lines (1,386, in `src/`) are 94.7%
   covered. What is missed is mostly exhaustive error-mapping arms that no
   entry point can reach: errors from encoders given buffers that are always
   large enough, and the load-failure path.

@@ -345,25 +345,43 @@ the NIF to the listed fields.
 * **`Transport.Serial`**: a serial port by path. Options: `path`, `baud`
   (300..4,000,000, default 115,200), `console_prefix` (1..32 printable
   ASCII), `settle_ms` (0..60,000, default 2,000), `write_timeout_ms`,
-  `max_wire_bytes`, `backend` and `sleep`; anything else, or a value out of
-  range, is a typed error and nothing is opened. Connect opens the port (8N1,
-  DTR asserted), clears the input, waits `settle_ms`, clears again, and only
-  then writes. The port operations are the `Transport.Serial.Port` behaviour
-  (`open`, `clear_input`, `write`, `read`, `close`); the default,
-  `NativePort`, is the NIF over `board-vm-serial`, on dirty I/O schedulers. A
-  port resource dropped without `close` releases the port. Reads wait in
-  slices of at most 100 ms under one deadline per reply. A write never blocks
-  past its timeout: on Unix the NIF keeps the descriptor non-blocking
-  (`serialport` would leave it blocking, and a blocking `write(2)` to a board
-  that stopped reading never returns), and unsent bytes are offered again
-  until `write_timeout_ms`. A port in use by another process answers
-  `:busy` to read, write and clear.
+  `sync_timeout_ms` (1..60,000, default 3,000), `max_wire_bytes`, `backend`,
+  `sleep`, `clock` (milliseconds) and `nonce`; anything else, or a value out
+  of range, is a typed error and nothing is opened. Connect opens the port
+  (8N1, DTR asserted), clears the input, waits `settle_ms`, clears again and
+  synchronises (below). The port operations are the `Transport.Serial.Port`
+  behaviour (`open`, `clear_input`, `write`, `read`, `close`); the default,
+  `NativePort`, is the NIF over `board-vm-serial`'s settings, on dirty I/O
+  schedulers. Reads wait in slices of at most 100 ms under one deadline per
+  reply. A write never blocks past its timeout: on Unix the NIF keeps the
+  descriptor non-blocking (`serialport` would leave it blocking, and a
+  blocking `write(2)` to a board that stopped reading never returns), and
+  unsent bytes are offered again until `write_timeout_ms`. A port in use by
+  another process answers `:busy` to read, write and clear.
+* **Synchronising** (`Transport.Serial.Sync`, after `board-vm-session`'s
+  `sync.rs`). A newly opened line may carry answers to an aborted session, a
+  half frame, a console tail, or input replayed by the host driver; clearing
+  does not remove what is still on its way. The host sends `00` and a `HELLO`
+  with a fresh nonce (request id `0xB000` upward, which the board process
+  never uses) and discards everything that is not a `HELLO_ACK` echoing a
+  nonce of this start-up. It waits 250 ms, doubling, for at most 8 `HELLO`s;
+  `sync_timeout_ms` bounds the wait for a first answer. Then the line must be
+  quiet for 50 ms within 200 ms, or it asks again. Failures are
+  `{:sync_failed, reason}`: `silent`, `unanswered` or `never_quiet`, each with
+  the time, HELLOs, bytes, stale frames and whether input came faster than the
+  line can carry, or the port's own error.
+* **Quiet close** (`Transport.Serial.Line`). Closing a CP210x adapter while
+  bytes are arriving was measured to leave the macOS driver replaying old
+  input to the next open, which `tcflush` does not clear. Every way out of the
+  transport first reads and discards until 50 ms of silence, for at most 1 s.
+  A port resource dropped without `close` is handed to a thread that does the
+  same before closing it (a NIF destructor must not wait).
 * **Console filtering** (`Transport.Serial.ConsoleFilter`, a pure module).
   Some firmware prints `0x00`-terminated text on the protocol's wire. With a
   `console_prefix`, a chunk that *contains* it is discarded before the
   `StreamDecoder` sees the bytes (boot noise has no terminator and arrives
   glued to the first chunk). A chunk over 65,536 bytes, or more than 16
-  discarded chunks with no frame between them, is a transport error. The
+  discarded or empty chunks with no frame between them, is a transport error. The
   filter sits below the decoder because a console chunk may be far longer
   than `max_wire_bytes`.
 

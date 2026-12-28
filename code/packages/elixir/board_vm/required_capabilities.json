@@ -34,6 +34,12 @@
       "justification": "Tests only: a short python3 script makes and relays a pseudo-terminal, so the native port code runs without a device."
     },
     {
+      "category": "rand",
+      "action": "read",
+      "target": "*",
+      "justification": "Transport.Serial draws a fresh u32 HELLO nonce while synchronising a line (the nonce source can be injected)."
+    },
+    {
       "category": "net",
       "action": "connect",
       "target": "*:*",

@@ -7,17 +7,21 @@ defmodule CodingAdventures.BoardVm.Transport.Serial do
                     path: "/dev/cu.usbmodem101", baud: 115_200, console_prefix: "#BVM"}
       )
 
-  Opening a port does four things, in order:
+  Opening a port does five things, in order:
 
-  1. open it (8N1, no flow control, DTR asserted);
+  1. open it (8N1, no flow control, DTR asserted: opening an ESP32 DevKit
+     with DTR off while RTS is on resets it);
   2. clear the input buffer;
   3. **settle**: wait `:settle_ms`. Many boards reset when their port opens,
      and bytes sent while the boot loader runs are lost;
-  4. clear the input again, so boot noise and replies left over from an
-     earlier session are never read as answers to this one (request ids
-     restart at 1 on every connection).
+  4. clear the input again;
+  5. **get in step** (`Serial.Sync`): send `00` and a HELLO with a fresh
+     nonce, discard everything that is not the answer, repeat if need be,
+     and wait for quiet. Clearing alone does not remove what is still on its
+     way, so this is what keeps an earlier session's replies out of this one.
 
-  Only then does the first write happen.
+  Closing waits for the line to go quiet first (`Serial.Line`), on every way
+  out, a failed start included.
 
   ## Options
 
@@ -28,6 +32,9 @@ defmodule CodingAdventures.BoardVm.Transport.Serial do
   | `:console_prefix` | none | 1..32 printable ASCII; see `Serial.ConsoleFilter` |
   | `:settle_ms` | 2,000 | 0..60,000 |
   | `:write_timeout_ms` | 5,000 | 1..60,000, for one whole frame |
+  | `:sync_timeout_ms` | 3,000 | 1..60,000, to hear a first answer |
+  | `:clock` | monotonic ms | a zero-argument function returning milliseconds |
+  | `:nonce` | random | a zero-argument function returning a fresh `u32` |
   | `:max_wire_bytes` | 1,024 | 2..70,000, for one reply frame |
   | `:backend` | `Serial.NativePort` | a `Serial.Port` module, or `{module, arg}` |
   | `:sleep` | `&Process.sleep/1` | the settle's clock, a one-argument function |
@@ -37,8 +44,9 @@ defmodule CodingAdventures.BoardVm.Transport.Serial do
 
   ## Errors
 
-  `{:open_failed, reason}`, `{:configure_failed, reason}` (the port is closed
-  again), `{:send_failed, reason}` (`:short_write` when the frame is not all
+  `{:open_failed, reason}`, `{:configure_failed, reason}`, `{:sync_failed,
+  reason}` (see `Serial.Sync`; in both the port is closed again, quietly),
+  `{:send_failed, reason}` (`:short_write` when the frame is not all
   taken within `:write_timeout_ms`, as when the board stops reading), `:timeout`, `:closed` (the device has gone), `{:recv_failed,
   reason}`, `:frame_too_large`, `:console_chunk_too_large` and
   `:too_many_console_chunks`. A `Board` treats every one as a lost link: it
@@ -51,7 +59,7 @@ defmodule CodingAdventures.BoardVm.Transport.Serial do
   @behaviour CodingAdventures.BoardVm.Transport
 
   alias CodingAdventures.BoardVm.StreamDecoder
-  alias CodingAdventures.BoardVm.Transport.Serial.{ConsoleFilter, NativePort}
+  alias CodingAdventures.BoardVm.Transport.Serial.{ConsoleFilter, Line, NativePort, Sync}
 
   # One read waits at most this long, so no dirty scheduler thread is held
   # for a whole response timeout and the deadline is checked often.
@@ -64,6 +72,9 @@ defmodule CodingAdventures.BoardVm.Transport.Serial do
     console_prefix: nil,
     settle_ms: 2_000,
     write_timeout_ms: 5_000,
+    sync_timeout_ms: 3_000,
+    clock: &__MODULE__.default_clock/0,
+    nonce: &__MODULE__.default_nonce/0,
     max_wire_bytes: 1024,
     backend: NativePort,
     sleep: &Process.sleep/1
@@ -73,8 +84,15 @@ defmodule CodingAdventures.BoardVm.Transport.Serial do
     baud: 300..4_000_000,
     settle_ms: 0..60_000,
     write_timeout_ms: 1..60_000,
+    sync_timeout_ms: 1..60_000,
     max_wire_bytes: 2..70_000
   }
+
+  @doc false
+  def default_clock, do: System.monotonic_time(:millisecond)
+
+  @doc false
+  def default_nonce, do: :rand.uniform(0x1_0000_0000) - 1
 
   @impl true
   def connect(opts) do
@@ -89,12 +107,13 @@ defmodule CodingAdventures.BoardVm.Transport.Serial do
   end
 
   defp prepare(backend, handle, opts) do
-    with :ok <- backend.clear_input(handle),
-         :ok <- settle(backend, handle, opts) do
+    with :ok <- configure(backend, handle, opts),
+         :ok <- synchronise(backend, handle, opts) do
       {:ok,
        %{
          backend: backend,
          handle: handle,
+         clock: opts.clock,
          filter: opts.console_prefix && ConsoleFilter.new(opts.console_prefix),
          decoder: StreamDecoder.new(opts.max_wire_bytes),
          ready: [],
@@ -102,8 +121,17 @@ defmodule CodingAdventures.BoardVm.Transport.Serial do
        }}
     else
       {:error, reason} ->
-        _ = backend.close(handle)
-        {:error, {:configure_failed, reason}}
+        Line.quiet_close(backend, handle, opts.clock)
+        {:error, reason}
+    end
+  end
+
+  defp configure(backend, handle, opts) do
+    with :ok <- backend.clear_input(handle),
+         :ok <- settle(backend, handle, opts) do
+      :ok
+    else
+      {:error, reason} -> {:error, {:configure_failed, reason}}
     end
   end
 
@@ -113,6 +141,24 @@ defmodule CodingAdventures.BoardVm.Transport.Serial do
   defp settle(backend, handle, opts) do
     opts.sleep.(opts.settle_ms)
     backend.clear_input(handle)
+  end
+
+  defp synchronise(backend, handle, opts) do
+    port = %{
+      backend: backend,
+      handle: handle,
+      clock: opts.clock,
+      nonce: opts.nonce,
+      baud: opts.baud,
+      timeout_ms: opts.sync_timeout_ms,
+      write_timeout_ms: opts.write_timeout_ms
+    }
+
+    case Sync.run(port) do
+      :ok -> :ok
+      {:error, {:bad_option, _, _} = reason} -> {:error, reason}
+      {:error, reason} -> {:error, {:sync_failed, reason}}
+    end
   end
 
   # -- options -----------------------------------------------------------------
@@ -164,6 +210,9 @@ defmodule CodingAdventures.BoardVm.Transport.Serial do
 
   defp option(:sleep, sleep), do: if(is_function(sleep, 1), do: {:ok, sleep}, else: :error)
 
+  defp option(key, value) when key in [:clock, :nonce],
+    do: if(is_function(value, 0), do: {:ok, value}, else: :error)
+
   defp option(key, value) do
     if is_integer(value) and value in Map.fetch!(@ranges, key), do: {:ok, value}, else: :error
   end
@@ -178,40 +227,12 @@ defmodule CodingAdventures.BoardVm.Transport.Serial do
 
   @impl true
   def send_frame(state, wire) do
-    deadline = now() + state.write_timeout_ms
+    deadline = state.clock.() + state.write_timeout_ms
+    bytes = IO.iodata_to_binary(wire)
 
-    case write_all(state, IO.iodata_to_binary(wire), deadline) do
+    case Line.write_all(state.backend, state.handle, bytes, deadline, state.clock) do
       :ok -> {:ok, state}
       {:error, reason} -> {:error, {:send_failed, reason}}
-    end
-  end
-
-  # A port may take part of a frame, or for a moment nothing; offer it the
-  # rest until the deadline. A frame still unsent then is a failed send: half
-  # a frame is on the wire and the link cannot be trusted.
-  defp write_all(_state, <<>>, _deadline), do: :ok
-
-  defp write_all(state, bytes, deadline) do
-    remaining = deadline - now()
-
-    if remaining <= 0 do
-      {:error, :short_write}
-    else
-      case state.backend.write(state.handle, bytes, remaining) do
-        {:ok, n} when n > 0 and n <= byte_size(bytes) ->
-          write_all(state, binary_part(bytes, n, byte_size(bytes) - n), deadline)
-
-        {:ok, 0} ->
-          # Full. Pause, so a port that answers at once is not spun on.
-          Process.sleep(1)
-          write_all(state, bytes, deadline)
-
-        {:ok, _nonsense} ->
-          {:error, :short_write}
-
-        {:error, reason} ->
-          {:error, reason}
-      end
     end
   end
 
@@ -221,10 +242,10 @@ defmodule CodingAdventures.BoardVm.Transport.Serial do
   def recv_frame(%{ready: [frame | rest]} = state, _timeout_ms),
     do: {:ok, frame, %{state | ready: rest}}
 
-  def recv_frame(state, timeout_ms), do: await(state, now() + timeout_ms)
+  def recv_frame(state, timeout_ms), do: await(state, state.clock.() + timeout_ms)
 
   defp await(state, deadline) do
-    case deadline - now() do
+    case deadline - state.clock.() do
       remaining when remaining <= 0 ->
         {:error, :timeout}
 
@@ -265,10 +286,6 @@ defmodule CodingAdventures.BoardVm.Transport.Serial do
   end
 
   @impl true
-  def close(%{backend: backend, handle: handle}) do
-    _ = backend.close(handle)
-    :ok
-  end
-
-  defp now, do: System.monotonic_time(:millisecond)
+  def close(%{backend: backend, handle: handle, clock: clock}),
+    do: Line.quiet_close(backend, handle, clock)
 end
