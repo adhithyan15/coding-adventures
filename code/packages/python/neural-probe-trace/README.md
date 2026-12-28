@@ -33,7 +33,10 @@ bitmap integer or exact-width bytes. `reset` validates replacement IDs before
 clearing the existing storage in chunks of at most 1,024 bytes. `encode_into`
 requires an exact-size writable contiguous buffer. `decode` rejects malformed
 and noncanonical wire images and transfers validated bytes into the reserved
-output buffer without a third wire-sized temporary. The allocation regression
+output buffer without a third wire-sized temporary. Its optional keyword-only
+`max_budget_bytes` ceiling rejects images whose declared logical budget exceeds
+the supplied strict u32 limit; this restart admission check is not a total
+interpreter-memory cap. The allocation regression
 measures operation scratch separately from the existing buffer and decode
 output reservation.
 

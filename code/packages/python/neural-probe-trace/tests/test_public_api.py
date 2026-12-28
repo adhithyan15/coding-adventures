@@ -191,7 +191,9 @@ class PublicApiTests(unittest.TestCase):
 
 
 class DecodeBudgetCeilingTests(unittest.TestCase):
-    def test_reader_ceiling_checks_declared_budget_independent_of_wire_size(self) -> None:
+    def test_reader_ceiling_checks_declared_budget_independent_of_wire_size(
+        self,
+    ) -> None:
         run_id, probe_id = b"r" * 16, b"p" * 16
         equal_wire = reference_encode(122, 1, run_id, probe_id, [])
         over_wire = reference_encode(123, 1, run_id, probe_id, [])
