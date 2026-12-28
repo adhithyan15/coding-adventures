@@ -231,6 +231,48 @@ Complete BUILD/lint/frontend/policy/security qualification precedes release.
 This slice establishes no SIMD emission or performance improvement. Vector
 blocks are a separate M3 implementation under this same computation profile.
 
+### 3.1.1 Five-argument optional-report literal entries
+
+An independent main-based experiment may omit unreturned literal metadata while
+keeping one nongeneric scanner and conservative Reference receipts. Pass a
+private `LiteralReporting::{Record, Omit}` choice to the scanner, distinct from
+its Boolean first-match control. Select the corresponding private literal entry
+at the bulk call site. Each entry keeps the original five arguments (plan,
+program, text, limits, meter); do not forward an extra report argument into the
+kernel. A shared implementation may statically specialize optional metadata.
+No public option, provider, execution authority or semantic IR field is added.
+
+Only `is_match_with_usage`, `is_match_within` and `find_admitted` request Omit;
+ordinary result-only and generation routes inherit them. Reported, iteration,
+trace and other scan routes select Record. Reference entry remains unconditional
+under either choice. Required reports describe their own actual execution and
+retain Usage/error prefixes. Source and emitted call graphs must be inspected
+when adding a report consumer.
+
+Preserve every workspace recomputation/comparison and Usage assignment, input
+and result admission, live check, ordered decode/work/end/Match charge and first
+typed failure. Narrower internal work caps remain in the actual meter. Keep
+checked plan/header ownership and eligibility unchanged. No workspace cache,
+forced inline, decoder or length shortcut, extra executor, target probe, default,
+dependency or capability change belongs in this slice.
+
+Earlier held experiments do not supply performance acceptance. A separate fixed
+work profile of held `bdf6f657dd3f8be9e4e6f21702edc8ede6525269` observed a five
+guest-instruction early-report prefix increase, attributed to argument forwarding
+and helper dispatch. That motivates this boundary hypothesis but does not
+explain all native regressions or establish hardware latency. Inspect the first
+artifact before imposing a boundary: a private entry may receive an explicit
+noinline constraint only if emitted code otherwise defeats the intended entry,
+with the reason and exact artifact recorded. No mandatory check may be omitted.
+
+Owned controls must distinguish required/omitted bulk receipts and retained
+Reference/trace receipts. Compare exact results, Usage and first refusals at
+adjacent resource limits, Unicode mismatch and narrowed internal work caps.
+Qualify the exact source and emitted bodies, then separately profile all affected
+APIs, repeated tiny regressions and Reference/reported controls. Keep outcomes
+held when evidence remains mixed; guest instruction or modeled cache/branch
+events are not a broad speedup, hardware-cause or release certificate.
+
 ## 4. Three distinct execution implementations
 
 1. The scalar reference establishes semantics and logical accounting.
