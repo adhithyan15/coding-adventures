@@ -175,6 +175,60 @@ budget refusal and source map has explicit evidence. Owned negative controls
 must catch wrong scope/order, omitted admission and malformed IR at the core.
 Fixtures are synthetic/source-derived finite evidence, not mined usage coverage.
 
+
+### 2.3 P0c: positive ASCII character sets on the portable CPU
+
+The next explicitly named profile, `pomsky-v0.12.0-p0c-ascii-set-cpu`, extends
+P0b CPU translation to flat sequences of nonempty literals and positive ASCII
+sets. P0a's public `parse` API and grammar remain syntax-only and unchanged.
+CPU recognition uses a separate canonical grammar pair and generated native
+projections, consumed through the shared lexer/parser rather than a handwritten
+source parser. Examples are `['abc']`, `['a'-'z']`, and
+`'id:' ['A'-'Z' '0'-'9' '_']`. A quoted set item contributes its decoded ASCII
+characters; a range has exactly one ASCII scalar at each endpoint and requires
+strictly ascending endpoints. Ranges include both endpoints. Duplicate and
+overlapping members form a union. Empty items/sets, non-ASCII set members,
+negation, named/Unicode classes, code-point syntax, intersection, grouping,
+alternation and repetition remain profile refusals. Unicode literal atoms keep
+the P0b contract. No full P0/Pomsky or cross-frontend composition claim follows.
+
+The pinned `CharGroup::try_from_range` rejects equal as well as descending
+endpoints. Pinned class compilation canonicalizes its members, and a singleton
+class becomes a literal before regex emission. Consequently the singleton CR
+set follows the P0b literal emission rule and matches LF; a multi-member set
+retains CR through class escaping. Qualification must compare these cases to the
+pinned official Rust-flavor compiler output, with observations and authored
+expectations retained separately. Do not apply the literal rewrite to an entire
+set, the entire source, comments, or adjacent atoms.
+
+A set lowers to canonical sorted, disjoint, non-touching inclusive `Set` IR
+ranges with its complete original bracket span. All atoms and any sequence root
+are globally admitted against `max_ir_nodes` before candidate IR storage is
+reserved. The checked VM constructor remains mandatory and independently
+rechecks the whole expression, including total class ranges and compile/runtime
+limits; foreign profile policies do not weaken SafeX source checks.
+
+Three additional caller limits are global to one CPU call: `max_class_items`
+(default 4,096, hard ceiling 65,536), `max_class_ranges` (default 4,096, hard
+ceiling 65,536), and `max_translation_work` (default 262,144, hard ceiling
+4,194,304). Count written set items before decoding, normalized ranges before
+storage, and conversion/lowering visits plus decoded-source bytes and bounded
+ASCII membership work before performing them. Existing source/lexical/parser
+limits still apply. One decoded-byte counter covers literal atoms and every
+quoted class endpoint/member across the entire expression, including duplicates.
+No per-class reset admits an aggregate over budget. Logical limits do not
+promise recovery from process allocator exhaustion in shared dependencies.
+
+Independent tests must compare all three scopes against an authored finite
+membership model and separately constructed checked IR, including UTF-8 byte
+spans, ASCII controls, duplicates, overlap, strict endpoint ordering and source
+comments. Owned bad-choice controls must detect wrong union/endpoints/scope,
+missing aggregate checks, and malformed stage/IR children; faults do not patch
+providers, process state or allocators. Source/IR/work/range/storage refusals and
+checked-core failures retain typed errors and never become negative matches.
+Native reference processes remain bounded development application code, absent
+from the reusable library. Existing dependency/capability grants are unchanged.
+
 ## 3. Proposed boundary and limits
 
 A proposed `safex-pomsky` library exposes parse, translate, compile, and explain
