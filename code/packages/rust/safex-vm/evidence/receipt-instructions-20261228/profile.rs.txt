@@ -1,0 +1,49 @@
+// Host-only fixed-work Callgrind driver. No clocks or production source changes.
+#![forbid(unsafe_code)]
+use safex_vm::{CheckedPattern,ExecutionMode,Extent,Ir,Limits,PlanLimits};
+use std::hint::black_box;
+#[derive(Clone,Copy,Debug)]
+enum Api {Find,Boolean,FindUsage,FindReported,BooleanUsage,BooleanReported}
+fn pattern(n:usize,class:bool,mode:ExecutionMode)->CheckedPattern {
+ let mut ir=Ir::new();let root=if class{ir.set(&[('a','z')])}else{ir.literal(&"a".repeat(n))};let mut p=CheckedPattern::compile(&ir.finish(root,Extent::WholeText),Limits::default()).unwrap();
+ if !class{p.prepare_bulk_plan(PlanLimits::default()).unwrap();p.set_execution_mode(mode).unwrap();}p
+}
+// Host wrapper only: loop/black_box costs remain visible in collection.
+#[inline(never)]
+fn profile_calls(p:&CheckedPattern,t:&str,n:usize,api:Api){match api{
+ Api::Find=>for _ in 0..n{black_box(black_box(p).find(black_box(t)).unwrap());},
+ Api::Boolean=>for _ in 0..n{black_box(black_box(p).is_match(black_box(t)).unwrap());},
+ Api::FindUsage=>for _ in 0..n{black_box(black_box(p).find_with_usage(black_box(t)).unwrap());},
+ Api::FindReported=>for _ in 0..n{black_box(black_box(p).find_reported(black_box(t)));},
+ Api::BooleanUsage=>for _ in 0..n{black_box(black_box(p).is_match_with_usage(black_box(t)).unwrap());},
+ Api::BooleanReported=>for _ in 0..n{black_box(black_box(p).is_match_reported(black_box(t)));},
+}}
+fn main(){
+ let args:Vec<String>=std::env::args().collect();assert_eq!(args.len(),3);let case=args[1].as_str();let rounds:usize=args[2].parse().unwrap();assert!((1..=1000).contains(&rounds));
+ let(n,input,class,mode,api)=match case{
+ "bulk-four-early-reported"=>(4,"early",false,ExecutionMode::BulkRequired,Api::BooleanReported),
+ "bulk-four-long-find"=>(4,"long",false,ExecutionMode::BulkRequired,Api::Find),
+ "bulk-four-early-usage"=>(4,"early",false,ExecutionMode::BulkRequired,Api::FindUsage),
+ "bulk-long-hit-usage"=>(1024,"hit",false,ExecutionMode::BulkRequired,Api::FindUsage),
+ "bulk-long-hit-bool-usage"=>(1024,"hit",false,ExecutionMode::BulkRequired,Api::BooleanUsage),
+ "bulk-long-hit-reported"=>(1024,"hit",false,ExecutionMode::BulkRequired,Api::FindReported),
+ "ref-four-early-reported"=>(4,"early",false,ExecutionMode::Reference,Api::BooleanReported),
+ "ref-four-long-find"=>(4,"long",false,ExecutionMode::Reference,Api::Find),
+ "ref-four-early-usage"=>(4,"early",false,ExecutionMode::Reference,Api::FindUsage),
+ "ref-long-hit-usage"=>(1024,"hit",false,ExecutionMode::Reference,Api::FindUsage),
+ "ref-class-hit-bool-usage"=>(1,"hit",true,ExecutionMode::Reference,Api::BooleanUsage),
+ "bulk-one-empty-bool-usage"=>(1,"empty",false,ExecutionMode::BulkRequired,Api::BooleanUsage),
+ "bulk-one-empty-bool"=>(1,"empty",false,ExecutionMode::BulkRequired,Api::Boolean),
+ "bulk-four-long-reported"=>(4,"long",false,ExecutionMode::BulkRequired,Api::FindReported),
+ "bulk-long-hit-bool"=>(1024,"hit",false,ExecutionMode::BulkRequired,Api::Boolean),
+ "bulk-long-hit-find"=>(1024,"hit",false,ExecutionMode::BulkRequired,Api::Find),
+ _=>panic!("unknown owned case"),};
+ let literal="a".repeat(n);let text=match input{"early"=>format!("Z{}",&literal[1..]),"long"=>format!("{literal}a"),"empty"=>String::new(),_=>literal};
+ let p=pattern(n,class,mode);let reference=pattern(n,class,ExecutionMode::Reference);let d=p.find_reported(&text);let r=reference.find_reported(&text);assert_eq!((&d.result,d.usage),(&r.result,r.usage));let hit=input=="hit";
+ assert_eq!(d.result.as_ref().unwrap().as_ref().map(|m|m.span.clone()),hit.then_some(0..n));assert_eq!(p.find(&text),d.result);assert_eq!(p.find_with_usage(&text),d.result.clone().map(|m|(m,d.usage)));
+ let b=p.is_match_reported(&text);assert_eq!(b.result,Ok(hit));assert_eq!(p.is_match(&text),b.result);assert_eq!(p.is_match_with_usage(&text),b.result.clone().map(|v|(v,b.usage)));assert_eq!(d.execution.backend(),Some(p.execution_info().backend()));
+ let tests=if mode==ExecutionMode::BulkRequired{match input{"early"=>1,"empty"=>0,_=>n as u64}}else{0};assert_eq!(d.execution.bulk_scalar_tests(),tests);
+ for _ in 0..20{black_box(p.find_reported(&text));}
+ profile_calls(&p,&text,rounds,api);
+ println!("case={case}; rounds={rounds}; api={api:?}; find={d:?}; boolean={b:?}");
+}

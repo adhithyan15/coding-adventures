@@ -1,0 +1,20 @@
+"""Fresh host-only fixed-work executables; no core edits or timing."""
+from pathlib import Path
+import hashlib,json,os,subprocess,shutil
+OUT=Path(__file__).resolve().parent
+ORIGIN=OUT.parent/'report-helper-only-20261228'
+RUSTC='/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/bin/rustc'
+FLAGS=['--edition=2021','-C','opt-level=3','-C','target-cpu=x86-64','-C','overflow-checks=yes','-C','debug-assertions=no']
+sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+assert not(OUT/'build-manifest.json').exists()
+original=json.loads((ORIGIN/'build-manifest.json').read_text());records=[]
+for name in ['control','helper-only']:
+ work=OUT/name;work.mkdir();source=ORIGIN/name/'libsafex_vm.rlib';expected=next(v for v in original['variants']if v['name']==name)['artifacts']['libsafex_vm.rlib'];assert sha(source)==expected
+ os.link(source,work/'libsafex_vm.rlib');shutil.copy2(OUT/'profile.rs',work/'profile.rs')
+ command=[RUSTC,'profile.rs','--crate-name','receipt_profile',*FLAGS,'-o','profile','--extern','safex_vm=libsafex_vm.rlib']
+ with(work/'build.log').open('wb')as log:subprocess.run(command,cwd=work,stdout=log,stderr=subprocess.STDOUT,check=True)
+ symbols=subprocess.check_output(['nm','-S','-C',str(work/'profile')],text=True);(work/'symbols.txt').write_text(symbols)
+ selected=[line for line in symbols.splitlines()if any(t in line for t in ['profile_calls','safex_vm::literal::run','CheckedPattern>::scan','workspace_bytes'])];(work/'selected-symbols.txt').write_text('\n'.join(selected)+'\n')
+ records.append({'variant':name,'rlib_sha256':sha(work/'libsafex_vm.rlib'),'profile_sha256':sha(work/'profile'),'command':command,'selected_symbols':selected})
+assert records[0]['command']==records[1]['command']
+manifest={'runtime_source_commit':'bdf6f657dd3f8be9e4e6f21702edc8ede6525269','baseline':'40bd392b4f67fb31944404b062a1cf8d62d88a33','frozen_native_manifest':str(ORIGIN/'build-manifest.json'),'frozen_native_manifest_sha256':sha(ORIGIN/'build-manifest.json'),'harness_sha256':sha(OUT/'profile.rs'),'compiler':subprocess.check_output([RUSTC,'-Vv'],text=True),'variants':records,'scope':'Separate clock-free host profiling executables, exact frozen rlibs. Host noinline marker only; no core/default/check changes. Layout/caller code can differ from timed benchmarks. No wall latency inference.'};(OUT/'build-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n');print(json.dumps(records,indent=2))
