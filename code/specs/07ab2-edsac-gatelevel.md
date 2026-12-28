@@ -97,6 +97,27 @@ current order available to retry and preserves side effects from earlier
 successful steps. Invalid transport, tape replacement, and snapshot restore
 leave the entire current state intact.
 
+One terminal-output overflow schedule proves these are distinct public
+rollback boundaries. Install short orders O 101 (`0x90ca`), I 100 (`0x80c8`),
+and O 102 (`0x90cc`) at sequence locations 1021–1023; provide tape byte
+`0x15`; and seed cells 100–102 with `0x00100`, `0x1b000`, and `0x0e000`.
+The last O first prepares output code `0x0e`, then reports
+`SequenceControlOverflow` because its sequential successor is outside the
+store. From a fresh full image, `run(3)` rolls back both successful-prefix
+effects and the failed O, including tape consumption, cell 100, and output.
+From a second fresh image, two successful `step()` calls commit O 101 and I
+100; the failed final `step()` leaves that prefix intact, including exactly one
+output code `0x1b`, last-output `0x1b`, input cursor 1, and cell 100 `0x00115`.
+Neither failed boundary publishes the terminal O's `0x0e`.
+
+Patch only cell 1023 to Z 0 (`0xd000`) in both schedules. Retrying with `run(3)`
+for the first and `run(1)` for the second must halt with the same complete
+literal frame and the same three successful traces: O 101, I 100, and Z 0.
+The regression compares both `EdsacSimulator` and `EdsacGateLevel` with
+independent literal frames and trace values. A negative control that changes
+only `last_output` to `0x0e` must be rejected at that field. This is a finite
+software sequence-control fault and recovery check, not a hardware claim.
+
 A deterministic recovery scenario uses a small synthetic input/output program.
 It tries malformed inputs at instruction boundaries, exhausts a run budget
 after speculative tape and teleprinter effects, and retries a tape read after

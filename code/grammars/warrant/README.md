@@ -187,3 +187,27 @@ defines the permitted dimensions and values. The grammar reads an identifier
 after `ordered_by` and between `input` and the colon. `deterministic` and
 `display` are bare forms. For float tolerance, this grammar reads
 `tolerance: exact`. The numeric bounds for `within` need their own syntax.
+
+### Text predicates
+
+Use `refine Name = Text where <predicate>` to name a text refinement.
+`x` denotes the checked text. Predicates can include quoted text and calls
+to pure model functions. A chain of ordering comparisons such as
+`1 <= len_utf8(x) <= 255` stays within the v2 refinement predicate.
+Continue a predicate on indented rows beginning with `and` or `or`.
+
+```text
+warrant filesystem v2 profile interface
+
+refine Name = Text where 1 <= len_utf8(x) <= 255 and not contains(x, "/")
+                         and x != "." and x != ".." and not contains(x, "\u0000")
+refine Path = Text where len_utf8(x) <= 4096 and absolute_portable_path(x)
+
+port FileSystem
+  op read(path: Path) -> List<Name>
+```
+
+The scanner keeps the spelling of a quoted token, including its delimiters
+and escapes. A quote must close before the physical line ends. See the
+[refinement rules](../../specs/VER37-contract-packages-shattering-test-kits-and-action-rebuilds.md#34-refinements-twig-style)
+for the permitted model functions and how runtime guards use predicates.

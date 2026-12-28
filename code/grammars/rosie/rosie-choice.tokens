@@ -1,0 +1,15 @@
+# Rosie v1.4.1, opt-in R0d equal-width raw choices (SAFEX28 section 2.4).
+# Preserve quotes and escapes for separate profile decoding after recognition.
+escapes: none
+
+skip:
+  SPACE = /[ \t\r\n]+/
+
+TEXT = /"([^"\\]|\\[\s\S])*"/
+# Preserve a whole class spelling for typed, bounded profile validation.
+CLASS = /\[[^\]\r\n]*\]/
+LBRACE = "{"
+RBRACE = "}"
+SLASH = "/"
+# Unsupported input is never silently discarded by the full-input check.
+OTHER = /[\s\S]/

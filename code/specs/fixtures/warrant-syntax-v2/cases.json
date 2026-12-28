@@ -501,6 +501,147 @@
       "source": "warrant file_index v2 profile interface\nport FileIndex\n  op find() -> List<Bytes>\npromise result: fresh\n",
       "accept": false,
       "witnesses": []
+    },
+    {
+      "id": "text-refinements/quoted-path-and-continued-name",
+      "feature": "declarations",
+      "source": "warrant filesystem v2 profile interface\n\nrefine Name = Text where 1 <= len_utf8(x) <= 255 and not contains(x, \"/\")\n                         and x != \".\" and x != \"..\" and not contains(x, \"\\u0000\")\nrefine Path = Text where len_utf8(x) <= 4096 and absolute_portable_path(x)\n\nport FileSystem\n  op read(path: Path) -> List<Name>\n",
+      "accept": true,
+      "witnesses": [
+        "refinement_comparison=1 <= len_utf8 ( x ) <= 255",
+        "refinement_reference=contains ( x , \"/\" )",
+        "refinement_continuation=and x != \".\" and x != \"..\" and not contains ( x , \"\\u0000\" )",
+        "refinement_reference=absolute_portable_path ( x )",
+        "interface_operation=op read ( path : Path ) -> List < Name >"
+      ]
+    },
+    {
+      "id": "text-refinements/quoted-markers-and-unicode",
+      "feature": "lexical",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where if contains(x, \"--\") then x != \"\\\"\" else contains(x, \"雪\")\n                          or x == \"\\\\\" -- a comment outside the quoted text\nport Labels\n  op current() -> Label\n",
+      "accept": true,
+      "witnesses": [
+        "refinement_conditional=if contains ( x , \"--\" ) then x != \"\\\"\" else contains ( x , \"雪\" )",
+        "refinement_continuation=or x == \"\\\\\""
+      ]
+    },
+    {
+      "id": "text-refinements/quantifier-list-and-parentheses",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where forall n: Int 0 8 . (n < len_utf8(x) => marks(x, [\"é\", \"\"]))\nport Labels\n  op current() -> Label\n",
+      "accept": true,
+      "witnesses": [
+        "refinement_binder=n : Int 0 8",
+        "refinement_list=[ \"é\" , \"\" ]",
+        "refinement_implication=n < len_utf8 ( x ) => marks ( x , [ \"é\" , \"\" ] )"
+      ]
+    },
+    {
+      "id": "text-refinements/typed-call-and-ordered-chain",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where (score < 2 < 5) and 0 < length_as<U64>(x) <= 32\nport Labels\n  op current() -> Label\n",
+      "accept": true,
+      "witnesses": [
+        "refinement_comparison=score < 2 < 5",
+        "refinement_comparison=0 < length_as < U64 > ( x ) <= 32"
+      ]
+    },
+    {
+      "id": "compatibility/where-contextual-word",
+      "feature": "lexical",
+      "source": "warrant where v1\n  example where:\n    where(1) == 1\n",
+      "accept": true,
+      "witnesses": [
+        "example=example where : where ( 1 ) == 1"
+      ]
+    },
+    {
+      "id": "compatibility/v1-quoted-expression",
+      "feature": "lexical",
+      "source": "warrant labels_v1 v1\n  example quoted:\n    \"x\" == \"x\"\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "compatibility/v1-chained-comparison",
+      "feature": "declarations",
+      "source": "warrant labels_v1 v1\n  example chain:\n    1 < 2 < 3\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "text-refinements/missing-predicate",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where\nport Labels\n  op current() -> Label\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "text-refinements/continuation-without-predicate",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where true\n                          and\nport Labels\n  op current() -> Label\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "text-refinements/unindented-continuation",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where true\nand false\nport Labels\n  op current() -> Label\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "text-refinements/non-predicate-in-continuation",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where true\n                          op extra() -> Label\nport Labels\n  op current() -> Label\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "text-refinements/dangling-comparator",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where 1 <= len_utf8(x) <=\nport Labels\n  op current() -> Label\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "text-refinements/assignment-instead-of-comparison",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where x = \"label\"\nport Labels\n  op current() -> Label\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "text-refinements/unterminated-quote",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where x != \"never closed\nport Labels\n  op current() -> Label\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "text-refinements/quote-crossing-newline",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where x != \"first\n                          second\"\nport Labels\n  op current() -> Label\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "text-refinements/chained-equalities",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where x == \"a\" == \"b\"\nport Labels\n  op current() -> Label\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "text-refinements/match-arms-and-arithmetic",
+      "feature": "declarations",
+      "source": "warrant labels_v2 v2 profile interface\nrefine Label = Text where match mark(x) with None -> len_utf8(x) + 2 * 3 < 12 | Some(value) -> x != value\nport Labels\n  op current() -> Label\n",
+      "accept": true,
+      "witnesses": [
+        "refinement_match_arm=None -> len_utf8 ( x ) + 2 * 3 < 12",
+        "refinement_match_arm=Some ( value ) -> x != value",
+        "refinement_product=2 * 3"
+      ]
     }
   ]
 }
