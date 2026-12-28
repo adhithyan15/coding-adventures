@@ -110,3 +110,19 @@ The result is immutable and keeps source attribution, arm source IDs and
 scalers, every candidate attempt and checkpoint digest, validation locks,
 per-seed test scores, horizon tails, paired differences, and one fixed
 reconstruction trace. No training history or raw member bytes are retained.
+
+## Canonical artifact wire slice
+
+The pure `sensor_gap_comparison.artifact` API currently provides a bounded
+canonical JSON wire seam for package-owned documents. `encode_artifact`
+produces sorted compact UTF-8 bytes; `read_artifact` checks the 32 KiB cap,
+bounded JSON shape, canonical byte spelling, and an independently supplied
+SHA-256 digest. The owned synthetic tests exercise byte determinism and the
+exact size boundary.
+
+This wire slice does not yet export a selected comparison checkpoint, enforce
+the full semantic field schema, validate checkpoint topology and steps, bind
+public source or wheel provenance, or replay a model against an example and
+oracle. The installed command and offline wheel consumer are also pending.
+The pure wire API does not read `UciComparisonReport.example` or any report
+test-role values. This package change does not complete issue #23808.
