@@ -17,7 +17,6 @@
 use crate::backend::Backend;
 use crate::error::BlastError;
 
-
 /// The mutants of 13.3 item 1.  Each is a plausible wiring bug.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mutant {
@@ -149,7 +148,10 @@ impl<B: Backend> Backend for Sabotaged<B> {
         }
         // Replace the top bit by `a_top ^ b_top`: the carry into it is dropped.
         let n = self.inner.width(a);
-        let (ta, tb) = (self.inner.slice(a, n - 1, n - 1), self.inner.slice(b, n - 1, n - 1));
+        let (ta, tb) = (
+            self.inner.slice(a, n - 1, n - 1),
+            self.inner.slice(b, n - 1, n - 1),
+        );
         let top = self.inner.xor(&ta, &tb);
         if n == 1 {
             return top;
@@ -242,19 +244,31 @@ impl<B: Backend> Backend for Sabotaged<B> {
 
     fn shl_const(&mut self, a: &B::V, n: u32) -> Result<B::V, BlastError> {
         let n = self.wrap(a, n);
-        let n = if self.is(Mutant::ShlOffByOne) { n.saturating_add(1) } else { n };
+        let n = if self.is(Mutant::ShlOffByOne) {
+            n.saturating_add(1)
+        } else {
+            n
+        };
         self.inner.shl_const(a, n)
     }
 
     fn shr_const(&mut self, a: &B::V, n: u32) -> Result<B::V, BlastError> {
         let n = self.wrap(a, n);
-        let n = if self.is(Mutant::ShrOffByOne) { n.saturating_add(1) } else { n };
+        let n = if self.is(Mutant::ShrOffByOne) {
+            n.saturating_add(1)
+        } else {
+            n
+        };
         self.inner.shr_const(a, n)
     }
 
     fn sar_const(&mut self, a: &B::V, n: u32) -> Result<B::V, BlastError> {
         let n = self.wrap(a, n);
-        let n = if self.is(Mutant::SarOffByOne) { n.saturating_add(1) } else { n };
+        let n = if self.is(Mutant::SarOffByOne) {
+            n.saturating_add(1)
+        } else {
+            n
+        };
         self.inner.sar_const(a, n)
     }
 
