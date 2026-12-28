@@ -816,18 +816,21 @@ fn price_literal_views(
     let admin = admitted(nodes.checked_mul(4).and_then(|n| base.checked_add(n)))?;
     let mut walks = 0_u64;
     for (index, node) in pattern.nodes.iter().enumerate() {
-        let mut local = 0_u64;
-        if let NodeKind::Choice(arms) = &node.kind {
-            for arm in arms {
-                if matches!(&pattern.nodes[arm.0].kind, NodeKind::Seq(c) if c.len() == 1) {
-                    local = local
-                        .checked_add(u64::try_from(depth[arm.0]).map_err(|_| fail())?)
-                        .ok_or_else(fail)?;
-                }
+        let (below, local) = match &node.kind {
+            NodeKind::Choice(arms) => {
+                // One visit per Choice edge, not separate r/E walks: A pays
+                // for exactly two administrative node/edge passes overall.
+                arms.iter().try_fold((0_u64, 0_u64), |(below, local), arm| {
+                    let below = below.checked_add(extra[arm.0]).ok_or_else(fail)?;
+                    let local = if matches!(&pattern.nodes[arm.0].kind, NodeKind::Seq(c) if c.len() == 1) {
+                        local.checked_add(u64::try_from(depth[arm.0]).map_err(|_| fail())?)
+                            .ok_or_else(fail)?
+                    } else {
+                        local
+                    };
+                    Ok::<_, CompileError>((below, local))
+                })?
             }
-        }
-        walks = walks.checked_add(local).ok_or_else(fail)?;
-        let below = match &node.kind {
             NodeKind::Repeat {
                 child, min, max, ..
             } => {
@@ -835,21 +838,27 @@ fn price_literal_views(
                     Some(max) => u64::from(*max),
                     None => u64::from(*min).checked_add(1).ok_or_else(fail)?,
                 };
-                extra[child.0].checked_mul(copies).ok_or_else(fail)?
+                (extra[child.0].checked_mul(copies).ok_or_else(fail)?, 0)
             }
-            NodeKind::Capture { child, .. } | NodeKind::Context { child, .. } => extra[child.0],
-            NodeKind::Seq(children) | NodeKind::Choice(children) => children
-                .iter()
-                .try_fold(0_u64, |sum, child| sum.checked_add(extra[child.0]))
-                .ok_or_else(fail)?,
+            NodeKind::Capture { child, .. } | NodeKind::Context { child, .. } => {
+                (extra[child.0], 0)
+            }
+            NodeKind::Seq(children) => (
+                children
+                    .iter()
+                    .try_fold(0_u64, |sum, child| sum.checked_add(extra[child.0]))
+                    .ok_or_else(fail)?,
+                0,
+            ),
             NodeKind::Literal { .. }
             | NodeKind::Set { .. }
             | NodeKind::Position(_)
             | NodeKind::ScanUpTo { .. }
             | NodeKind::SameText { .. }
             | NodeKind::Nested { .. }
-            | NodeKind::NotInM1(_) => 0,
+            | NodeKind::NotInM1(_) => (0, 0),
         };
+        walks = walks.checked_add(local).ok_or_else(fail)?;
         extra[index] = below.checked_add(local).ok_or_else(fail)?;
     }
     let prepaid = admitted(
