@@ -1,0 +1,7 @@
+warrant corpus
+  assume platform:
+    none
+  assume environment:
+    none
+  labels eq:
+    a.contents

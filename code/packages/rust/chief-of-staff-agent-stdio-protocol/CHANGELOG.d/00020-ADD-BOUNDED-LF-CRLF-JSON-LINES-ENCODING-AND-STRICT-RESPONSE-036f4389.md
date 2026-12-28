@@ -1,0 +1,1 @@
+- Add bounded LF/CRLF JSON-lines encoding and strict response decoding.

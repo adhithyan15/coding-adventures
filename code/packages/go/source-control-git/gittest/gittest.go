@@ -23,6 +23,18 @@ var ErrTooMuchOutput error = gitadapter.ProblemOutputTooLarge
 //   - Stdout and ExitCode answer the diff.
 //   - Shallow and ShallowExitCode answer the shallow check that runs first.
 //     A nil Shallow answers as git does for a full repository.
+//   - SharedPoint and SharedPointExitCode answer the shared-point check,
+//     which runs only after the diff exits non-zero. A nil SharedPoint with
+//     exit code 0 answers as git does when the revisions share a point
+//     (SharedPointFound); use NoSharedPoint for unrelated histories.
+//   - History and HistoryExitCode answer the readable-history check, which
+//     runs only after "no shared point". A nil History with exit code 0
+//     answers as git does when both histories can be read
+//     (HistoryReadable).
+//   - Direct and DirectExitCode answer the direct diff, which runs only
+//     when the revisions share no point and both histories can be read.
+//   - Noisy marks steps whose git writes to standard error. Every other
+//     step reports Quiet, as a watching Runner does.
 //   - Err fails every command.
 //   - Hang makes Run block until the context ends, like a stuck git.
 //   - IgnoreLimit returns output even when it is too large, to test that
@@ -32,9 +44,18 @@ type Runner struct {
 	ExitCode        int
 	Shallow         []byte
 	ShallowExitCode int
-	Err             error
-	Hang            bool
-	IgnoreLimit     bool
+	// SharedPoint, History and Direct (and their exit codes) answer the
+	// steps that run only after a failed diff (see above).
+	SharedPoint         []byte
+	SharedPointExitCode int
+	History             []byte
+	HistoryExitCode     int
+	Direct              []byte
+	DirectExitCode      int
+	Noisy               map[gitadapter.Step]bool
+	Err                 error
+	Hang                bool
+	IgnoreLimit         bool
 
 	mu       sync.Mutex
 	commands []gitadapter.Command
@@ -43,6 +64,18 @@ type Runner struct {
 // FullRepository is git's answer to the shallow check in a repository
 // with its whole history.
 var FullRepository = []byte("false\n")
+
+// SharedPointFound is git's answer to the shared-point check when the two
+// revisions have a merge base: its object id and a newline.
+var SharedPointFound = []byte("0123456789abcdef0123456789abcdef01234567\n")
+
+// HistoryReadable is git's answer to the readable-history check when every
+// commit reachable from both revisions can be read: their count.
+var HistoryReadable = []byte("3\n")
+
+// NoSharedPoint is git's exit status for the shared-point check when the
+// revisions share no history; it prints nothing.
+const NoSharedPoint = 1
 
 // Run returns the scripted result for the command's step.
 func (r *Runner) Run(ctx context.Context, cmd gitadapter.Command) (gitadapter.Result, error) {
@@ -57,16 +90,33 @@ func (r *Runner) Run(ctx context.Context, cmd gitadapter.Command) (gitadapter.Re
 		return gitadapter.Result{}, r.Err
 	}
 	out, code := r.Stdout, r.ExitCode
-	if cmd.Step == gitadapter.StepShallowCheck {
+	switch cmd.Step {
+	case gitadapter.StepShallowCheck:
 		out, code = r.Shallow, r.ShallowExitCode
 		if out == nil {
 			out = FullRepository
 		}
+	case gitadapter.StepSharedPoint:
+		out, code = r.SharedPoint, r.SharedPointExitCode
+		if out == nil && code == 0 {
+			out = SharedPointFound
+		}
+	case gitadapter.StepReadableHistory:
+		out, code = r.History, r.HistoryExitCode
+		if out == nil && code == 0 {
+			out = HistoryReadable
+		}
+	case gitadapter.StepDirectDiff:
+		out, code = r.Direct, r.DirectExitCode
 	}
 	if len(out) > cmd.MaxStdoutBytes && !r.IgnoreLimit {
 		return gitadapter.Result{}, ErrTooMuchOutput
 	}
-	return gitadapter.Result{Stdout: append([]byte(nil), out...), ExitCode: code}, nil
+	return gitadapter.Result{
+		Stdout:   append([]byte(nil), out...),
+		ExitCode: code,
+		Quiet:    !r.Noisy[cmd.Step],
+	}, nil
 }
 
 // Commands returns a copy of every command received, in order.

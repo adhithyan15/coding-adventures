@@ -1,0 +1,6 @@
+{
+  "description": "VER35bl pure pinned line-only LCOV summary data: fixed source role, bounded canonical integer counts, raw source identities, zero-denominator/unsupported-branch refusals and immutable unqualified results; no authenticated native measurement.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_native_coverage_summary.py"]
+  ]
+}

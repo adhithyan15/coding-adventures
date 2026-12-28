@@ -133,7 +133,7 @@ func runProbe(in ProbeInput, probeDir string, spec ProbeSpec, deadline time.Dura
 	if !run.started || run.timedOut || run.signal != 0 || run.code != 0 || sink.reason != "" {
 		return ProbeRunRecord{}, diag(CheckProbeRun(spec, obs, nil))
 	}
-	tr, why, line, call := parseHelperTraceCall(tracePath, in.KilnExe, in.Cfg.PackageDir(in.Action), in.ConfigSHA256, run.code, false, probeLimits())
+	tr, why, line, call := parseHelperTraceCall(tracePath, in.KilnExe, in.Cfg.PackageDir(in.Action), in.ConfigSHA256, run.code, false, probeLimits(), in.TraceOptions)
 	if why != "" {
 		// " (line N)" tells a human which line of the (otherwise lost) trace was
 		// refused.  It is appended to the DISPLAY text only; why is unchanged.

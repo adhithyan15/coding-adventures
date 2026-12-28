@@ -21,7 +21,7 @@ import "acids-bases.adj"
 ? acid_or_base(hydrochloric_acid, $Class)    % expect acid
 ? acid_or_base(sodium_hydroxide, $Class)     % expect base
 ? acid_or_base(sulfuric_acid, $Class)        % expect acid
-? acid_or_base($S, base)                      % expect lithium_hydroxide — reverse recall into the bases
+? acid_or_base($S, base)                      % expect lithium_hydroxide and the other bases — reverse recall
 ? acid_or_base(vinegar, $Class)              % expect abstain — vinegar is not in the table
 ? acid_or_base(chloric_acid, $Class)         % expect acid — added this cycle
 ? acid_or_base(rubidium_hydroxide, $Class)   % expect base — added this cycle

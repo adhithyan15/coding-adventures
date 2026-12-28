@@ -1,0 +1,7 @@
+{
+  "manifest": "code/packages/typescript/starlark-interpreter/package.json",
+  "legacy_names": [
+    "@vitest/coverage-v8",
+    "vitest"
+  ]
+}

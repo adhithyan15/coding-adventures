@@ -505,8 +505,12 @@ console.log(prose, nested);
         # config (it sets its own rootDir/outDir, so the inherited counts hold).
         # +1: forme-style-lattice (FM04 9.7) is another such package.
         # +1: daw-studio-web is a standalone DAW07 studio session & browser host package.
-        self.assertEqual(summary.total_projects, 546)
-        self.assertEqual(summary.shared_projects, 311)
+        # +1: capability-ts-generator owns a standalone, isolated compiler config.
+        # +1: dom-port (BR04) is a compiled package extending the shared config
+        # with its own rootDir/outDir, so the inherited counts hold.
+        # +1: disjoint-set is a compiled shared-config package used by graph.
+        self.assertEqual(summary.total_projects, 550)
+        self.assertEqual(summary.shared_projects, 313)
         self.assertEqual(summary.inherited_root_dir, 139)
         self.assertEqual(summary.inherited_out_dir, 142)
         adapter_config_path = (
@@ -557,8 +561,9 @@ console.log(prose, nested);
         # +1: TypeScript microbenchmark is an isolated standalone emitter.
         # +1: aes-modes is an isolated standalone emitter (`outDir: ./dist`).
         # +1: daw-studio-web is an isolated standalone emitter (`outDir: dist`).
-        self.assertEqual(summary.standalone_emit_projects, 202)
-        self.assertEqual(summary.isolated_standalone_projects, 202)
+        # +1: capability-ts-generator keeps all emitted source under dist/.
+        self.assertEqual(summary.standalone_emit_projects, 204)
+        self.assertEqual(summary.isolated_standalone_projects, 204)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node
@@ -621,7 +626,8 @@ console.log(prose, nested);
         # +1: board-vm-client's Node TCP adapter and node:test suite use Node APIs.
         # -1: sql-csv-source reads tables through an injected CsvTableReader
         # instead of node:fs, so neither src nor tests use Node APIs.
-        self.assertEqual(summary.node_api_projects, 91)
+        # +1: test-bootstrap's never-pass mode imports node:async_hooks.
+        self.assertEqual(summary.node_api_projects, 92)
         # +1: script-ductus owns `@types/node` directly, because its tests
         # read the shipped fonts off disk to verify the pen paths.
         # +1: chief-of-staff-channel-store owns the test-only Node provider.
@@ -662,7 +668,8 @@ console.log(prose, nested);
         # +1: unix-history-simulator directly owns @types/node for its test fixture reader.
         # +1: board-vm-client owns its Node compiler types for the TCP adapter.
         # -1: see node_api_projects -- sql-csv-source no longer uses Node APIs.
-        self.assertEqual(summary.node_provider_projects, 91)
+        # +1: test-bootstrap owns @types/node for that import.
+        self.assertEqual(summary.node_provider_projects, 92)
         self.assertEqual(summary.missing_node_provider_projects, 0)
         self.assertEqual(summary.stale_node_provider_locks, 0)
         # 0: matrix-rust-napi's lock exemption is retired; it commits a lock.
@@ -755,7 +762,13 @@ console.log(prose, nested);
         # +1: mermaid-diagram-image locks its own TypeScript compiler.
         # +1: forme-style-lattice (FM04 9.7) locks its compiler and test graph.
         # +1: daw-studio-web locks its standalone compiler and test-bootstrap graph.
-        self.assertEqual(summary.locked_compilers, 558)
+        # +1: capability-ts-generator pins its standalone compiler and test types.
+        # +1: state-machine-test-cli locks its standalone compiler and test-bootstrap graph (P24).
+        # +1: directed-graph-test-cli locks its standalone compiler and test-bootstrap graph (P24).
+        # +1: cli-builder-test-cli locks its standalone compiler and test-bootstrap graph (P24).
+        # +1: dom-port (BR04) locks its shared TypeScript compiler.
+        # +1: disjoint-set locks its shared TypeScript compiler.
+        self.assertEqual(summary.locked_compilers, 565)
 
 
 if __name__ == "__main__":

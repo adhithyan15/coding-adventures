@@ -51,8 +51,8 @@ mutation(
 )
 mutation(
     "table-binding-refusal-precedes-WAL-selection",
-    "if err != nil {\n\t\treturn Discovery{}, nil, err\n\t}\n\tlogs, err := storageleveldbwalcatalog.Select",
-    "if false {\n\t\treturn Discovery{}, nil, err\n\t}\n\tlogs, err := storageleveldbwalcatalog.Select",
+    "if err != nil {\n\t\treturn Discovery{}, err\n\t}\n\tlogs, err := storageleveldbwalcatalog.Select",
+    "if false {\n\t\treturn Discovery{}, err\n\t}\n\tlogs, err := storageleveldbwalcatalog.Select",
     "TestLiveTableBindingRefusalPrecedesWALOpen",
     "Recover=",
 )
@@ -74,15 +74,15 @@ mutation(
 )
 mutation(
     "file-name-api-preserves-unbound-names",
-    "return Discovery{Manifest: manifest, Tables: tables, Logs: logs}, names, nil",
-    "return Discovery{Manifest: manifest, Tables: tables, Logs: logs}, nil, nil",
+    "return discovery, names, nil\n}\n\n// DiscoverBounded",
+    "return discovery, nil, nil\n}\n\n// DiscoverBounded",
     "TestDiscoverWithFileNamesPreservesFullListingAndCatalog",
     "names=[]",
 )
 mutation(
     "file-name-api-refusal-does-not-publish-partial-names",
-    "return Discovery{}, nil, ErrInvalidEntryBasename",
-    "return Discovery{}, names, ErrInvalidEntryBasename",
+    "name := entry.Name()\n\t\tif !validBasename(name) {\n\t\t\treturn Discovery{}, nil, ErrInvalidEntryBasename\n\t\t}",
+    "name := entry.Name()\n\t\tif !validBasename(name) {\n\t\t\treturn Discovery{}, names, ErrInvalidEntryBasename\n\t\t}",
     "TestDiscoverWithFileNamesRefusalReturnsNoNames",
     "DiscoverWithFileNames=",
 )

@@ -14,9 +14,10 @@
 %
 % A native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
 % relation `speleothem_substrate(speleothem, substrate)` carrying the
-% source citation, so the lookup above is the ordinary SLD binding query.
-% The query also runs BACKWARD — "what grows on cave walls?" is a question
-% nothing in this stdlib could answer before.
+% provenance that row states in its own `{ … }` block, and the envelope's for
+% whatever the row does not state, so the lookup above is the ordinary SLD
+% binding query. The query also runs BACKWARD — "what grows on cave walls?" is
+% a question nothing in this stdlib could answer before.
 %
 % *** THIS IS A DIFFERENT RELATION FROM `speleothem_growth_surface`, AND
 % THE DIFFERENCE IS THE WHOLE REASON IT EXISTS. ***

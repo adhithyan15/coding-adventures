@@ -1,0 +1,101 @@
+-- host-report (VER38): line-oriented information and problem output.
+--
+-- It replaces console.log and console.error.  A program that holds a Reporter can add lines to
+-- one diagnostic stream and nothing else: it cannot choose a file descriptor, write raw bytes,
+-- or start a line with text of its own choosing.
+--
+-- HOW TO READ THIS FILE.  The interface is in the `--|` lines below.  Today's Warrant grammar
+-- has no `host port` (VER38 section 3), so those lines are PROPOSED SYNTAX AND NOT CHECKED BY
+-- ANY WARRANT CHECKER.  Everything from `warrant host_report v1` down is checked today: it
+-- declares the same operations (with stand-in types, VER38 section 3.4), the errors, and the
+-- rules for which characters are escaped.
+--
+--| host port Reporter
+--|   grant sink: stream
+--|   op info(line: Text) -> Result<Unit, ReportError>
+--|     needs stdout.write(sink)
+--|     errors WRITE_FAILED
+--|   op problem(line: Text) -> Result<Unit, ReportError>
+--|     needs stdout.write(sink)
+--|     errors WRITE_FAILED
+--|   op limited(budget: Int 0 10001) -> Result<Reporter, ReportError>
+--|     attenuates sink
+--|     errors INVALID_LIMIT
+--
+-- ERRORS.  No error carries the line, a byte of it, or a count taken from it (CWE-209).
+--     HRPT-001  WRITE_FAILED    the underlying stream refused the line
+--     HRPT-002  INVALID_LIMIT   `limited` asked for more lines than the parent still has
+--
+-- ONE CALL IS ONE LINE (CWE-117, CWE-93).  `info` and `problem` never refuse a line for its
+-- content, because a reporter that fails while reporting a failure loses it.  They escape:
+--
+--     backslash                                   \\
+--     C0 (U+0000..U+001F, so also TAB, CR, LF)    \uXXXX
+--     DEL and C1 (U+007F..U+009F)                 \uXXXX
+--     U+2028, U+2029                              \uXXXX
+--     bidi controls U+061C, U+200E, U+200F,
+--       U+202A..U+202E, U+2066..U+2069            \uXXXX
+--     a lone surrogate                            \uXXXX
+--     the two characters "##" before "["          #\u0023    (GitHub Actions legacy command)
+--
+-- NO FORGED LINES.  The composer binds a fixed prefix for each of `info` and `problem`, for
+-- example "gate: " and "gate FAILED: ".  A prefix matches  [a-z][A-Za-z0-9 ._-]{0,62}": "
+-- and does not begin "ok", "not ok" or "pragma".  So no reported line can be read as a TAP
+-- test point, plan, version line, comment or YAML fence, or as a "::" workflow command.
+--
+-- LIMITS.  A rendered line is cut at a code point boundary to 8192 bytes and ends
+-- " [truncated]".  `info` and `problem` each have their own budget of 10000 lines; the first
+-- line over it is replaced by "[more lines dropped]" and the rest are dropped.  A flood of
+-- `info` cannot silence `problem`.  A verdict is never carried by a report: it is a value.
+warrant host_report v1
+  error ReportError = WRITE_FAILED | INVALID_LIMIT
+
+  model max_line_bytes() -> Nat = 8192
+  model max_lines() -> Nat = 10000
+
+  -- One code point: must it be written as an escape?
+  model is_control(c: U32) -> Bool = c < 32u32 or (c >= 127u32 and c <= 159u32)
+  model is_line_break(c: U32) -> Bool = c == 10u32 or c == 13u32 or c == 133u32 or c == 8232u32 or c == 8233u32
+  model is_bidi(c: U32) -> Bool = c == 1564u32 or c == 8206u32 or c == 8207u32 or (c >= 8234u32 and c <= 8238u32) or (c >= 8294u32 and c <= 8297u32)
+  model is_surrogate(c: U32) -> Bool = c >= 55296u32 and c <= 57343u32
+  model must_escape(c: U32) -> Bool = c == 92u32 or is_control(c) or is_line_break(c) or is_bidi(c) or is_surrogate(c)
+
+  example newline_is_escaped:
+    must_escape(10u32)
+  example carriage_return_is_escaped:
+    must_escape(13u32)
+  example escape_character_is_escaped:
+    must_escape(27u32)
+  example next_line_is_escaped:
+    must_escape(133u32)
+  example line_separator_is_escaped:
+    must_escape(8232u32)
+  example right_to_left_override_is_escaped:
+    must_escape(8238u32)
+  example letter_is_not_escaped:
+    not must_escape(65u32)
+
+  claim no_line_break_survives:
+    forall c: U32. if is_line_break(c) then must_escape(c) else true
+
+  -- Stand-ins: `Bytes` for Text, `Bool` (always true) for Unit and for a narrowed Reporter.
+  op info(line: Bytes) -> Result<Bool, ReportError>
+  op problem(line: Bytes) -> Result<Bool, ReportError>
+  op limited(budget: Nat) -> Result<Bool, ReportError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+  labels info:
+    line public
+  labels problem:
+    line public
+  labels limited:
+    budget public
+  input info.line:
+    hostile
+    ensures no_panic, terminates
+  input problem.line:
+    hostile
+    ensures no_panic, terminates

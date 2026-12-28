@@ -577,9 +577,15 @@ ref.is_null       : 0xD1
 i31.new           : 0xFB 0x1C
 struct.new $T     : 0xFB 0x00 <typeindex:u32>
 struct.get $T $F  : 0xFB 0x02 <typeindex:u32> <fieldidx:u32>
-struct.set $T $F  : 0xFB 0x04 <typeindex:u32> <fieldidx:u32>
+struct.set $T $F  : 0xFB 0x05 <typeindex:u32> <fieldidx:u32>
 any.convert_extern: 0xFB 0x1A  (for externref ↔ anyref conversion if needed)
 ```
+
+**Correction (2026-12-26):** this table first gave `struct.set` as `0xFB 0x04`.
+That is `struct.get_u` in the GC proposal; `struct.set` is `0xFB 0x05`. The
+encoder and every in-repo decoder followed the wrong number, so in-repo tests
+passed while V8 rejected the output. See W33's struct opcode numbering
+addendum.
 
 The `iir-to-wasm` lowering will define helper constants for these byte sequences.
 

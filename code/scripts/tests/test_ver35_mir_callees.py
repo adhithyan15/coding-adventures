@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import copy
 import dataclasses
-import importlib.util
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ver35_mir_callees as callees
@@ -23,6 +21,23 @@ def fixture(profile="fixed-fixture"):
     return callees.CONTEXT | {"crate_name": crate, "mir": nested, "definitions": [
         {"crate": 2, "index": 42, "definition_kind": "function", "stable_crate_id": "0123456789abcdef", "local_path_hash": "1"*16},
         {"crate": 3, "index": 1, "definition_kind": "associated_function", "stable_crate_id": "fedcba9876543210", "local_path_hash": "2"*16}]}
+
+
+def catalog_population(count, profile="fixed-fixture"):
+    value = fixture(profile)
+    nested = value["mir"]
+    nested["external_crates"] = [{"index": 2, "stable_crate_id": "0123456789abcdef"}]
+    nested["unavailable_functions"] = [2, 3]
+    nested["bodies"] = [{"owner": 1, "blocks": [
+        {"index": index-1, "statement_count": 0, "terminator": "tail-call", "successors": [],
+         "callee": {"kind": "definition", "crate": 2, "index": index,
+                    "generic_arguments": "not-projected", "instance": "not-resolved"}}
+        for index in range(1, count+1)]}]
+    # Literal structural labels only; no hash function or collision search.
+    value["definitions"] = [{"crate": 2, "index": index, "definition_kind": "function",
+                             "stable_crate_id": "0123456789abcdef", "local_path_hash": f"{index:016x}"}
+                            for index in range(1, count+1)]
+    return value
 
 
 class MirCalleesTests(unittest.TestCase):
@@ -98,10 +113,36 @@ class MirCalleesTests(unittest.TestCase):
         value = copy.deepcopy(self.value)
         value["definitions"][0]["index"] = 41
         self.refuse(value)
-        with patch.object(callees, "MAX_DEFINITIONS", 2):
-            self.check()
-        with patch.object(callees, "MAX_DEFINITIONS", 1):
-            self.refuse(self.value)
+        self.assertEqual(callees.MAX_DEFINITIONS, 2048)
+        callees.mir.decode_projection(encode(self.value["mir"]), profile="fixed-fixture")
+        for count, message in ((2048, "MIR external definition coverage or order differs"),
+                               (2049, "MIR external definition table exceeds bounds")):
+            # Repeated pairs with distinct literal labels are NOT complete
+            # valid catalogs, even though they fit the transport envelope.
+            rows = [original[0] | {"local_path_hash": f"{index:016x}"} for index in range(count)]
+            value = self.value | {"definitions": rows}
+            self.assertLess(len(encode(value)), 512*1024)
+            with self.assertRaisesRegex(callees.CalleeError, "^"+message+"$"):
+                self.check(value)
+
+    def test_large_complete_catalog_and_nested_maximum_have_distinct_scopes(self):
+        for profile in ("fixed-fixture", "installed-codec"):
+            value = catalog_population(1024, profile)
+            self.assertLess(len(encode(value)), 512*1024)
+            result = self.check(value, profile=profile)
+            pairs = tuple((2, index) for index in range(1, 1025))
+            self.assertEqual(tuple((row.crate, row.index) for row in result.definitions), pairs)
+            self.assertEqual(tuple((block.callee.crate, block.callee.index) for block in result.mir.bodies[0].blocks), pairs)
+            self.assertEqual(result.canonical, encode(value))
+            self.assertEqual(result.describe()["external_definition_count"], 1024)
+            self.assertEqual(result.describe()["eligibility"], "not-evaluated")
+            larger = catalog_population(2048, profile)
+            self.assertLess(len(encode(larger["mir"])), 512*1024)
+            snapshot = callees.mir.decode_projection(encode(larger["mir"]), profile=profile)
+            self.assertEqual(sum(len(body.blocks) for body in snapshot.bodies), 2048)
+            self.assertGreater(len(encode(larger)), 512*1024)
+            with self.assertRaisesRegex(callees.CalleeError, "^MIR external definition JSON refused$"):
+                self.check(larger, profile=profile)
 
     def test_typed_callable_fields_exact_integer_and_fixed_hash_encodings(self):
         for key, values in {"crate": (None, True, -1, 2**32), "index": (None, True, -1, 2**32),
@@ -170,24 +211,40 @@ class MirCalleesTests(unittest.TestCase):
             with self.assertRaises(callees.CalleeError) as error:
                 callees.decode_callees(raw, profile="fixed-fixture")
             self.assertNotIn("private-marker", str(error.exception))
-        for limit in ("MAX_BYTES", "MAX_DEPTH", "MAX_NODES"):
-            with patch.object(callees, limit, 1):
-                self.refuse(self.value)
+        self.assertEqual((callees.MAX_BYTES, callees.MAX_DEPTH, callees.MAX_NODES), (512*1024, 16, 100000))
+        depth = b"["*16+b"0"+b"]"*16
+        nodes = b"["+b",".join([b"0"]*100000)+b"]"
+        for at_cap, over in ((depth, b"["+depth+b"]"), (nodes, nodes[:-1]+b",0]")):
+            self.assertLess(len(over), 512*1024)
+            with self.assertRaisesRegex(callees.CalleeError, "^MIR external definition fields differ$"):
+                callees.decode_callees(at_cap, profile="fixed-fixture")
+            with self.assertRaisesRegex(callees.CalleeError, "^MIR external definition JSON refused$"):
+                callees.decode_callees(over, profile="fixed-fixture")
+        padded = payload[:-1]+b" "*(512*1024-len(payload))+b"\n"
+        self.assertEqual(len(padded), 512*1024)
+        with self.assertRaisesRegex(callees.CalleeError, "^MIR external definition encoding is noncanonical$"):
+            callees.decode_callees(padded, profile="fixed-fixture")
+        with self.assertRaisesRegex(callees.CalleeError, "^MIR external definition JSON refused$"):
+            callees.decode_callees(padded+b" ", profile="fixed-fixture")
         with self.assertRaises(TypeError):
             callees.decode_callees(payload, profile="fixed-fixture", metadata_override={})
 
-    def test_cold_import_and_decode_need_no_host_backend(self):
-        name = "ver35_mir_callees_pure_import"
-        spec = importlib.util.spec_from_file_location(name, callees.__file__)
-        module = importlib.util.module_from_spec(spec)
-        self.addCleanup(sys.modules.pop, name, None)
-        sys.modules[name] = module
+    def test_closed_original_byte_api_has_no_provider_or_callback_hooks(self):
+        class Trap:
+            def __len__(self):
+                raise AssertionError("caller length callback")
+
+            def __bytes__(self):
+                raise AssertionError("caller bytes callback")
+
         payload = encode(self.value)
-        with patch("pathlib.Path.resolve", side_effect=AssertionError("no resolve")), patch(
-            "os.open", side_effect=AssertionError("no file")
-        ), patch("builtins.open", side_effect=AssertionError("no file")), patch("subprocess.Popen", side_effect=AssertionError("no process")):
-            spec.loader.exec_module(module)
-            self.assertEqual(module.decode_callees(payload, profile="fixed-fixture").describe()["eligibility"], "not-evaluated")
+        self.assertEqual(self.check().describe()["eligibility"], "not-evaluated")
+        for raw in (Trap(), memoryview(payload), True):
+            with self.assertRaisesRegex(callees.CalleeError, "^MIR external definition JSON refused$"):
+                callees.decode_callees(raw, profile="fixed-fixture")
+        for key in ("provider", "backend", "parser", "source", "environment", "max_bytes", "max_definitions", "metadata_override"):
+            with self.assertRaises(TypeError):
+                callees.decode_callees(payload, profile="fixed-fixture", **{key: object()})
 
 
 if __name__ == "__main__":

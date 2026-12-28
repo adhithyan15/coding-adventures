@@ -1,0 +1,7 @@
+warrant corpus
+  assume platform:
+    none
+  assume environment:
+    none
+  example bad:
+    b"0" == b"0"

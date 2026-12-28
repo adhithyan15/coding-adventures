@@ -53,3 +53,16 @@ intrinsic/assembly/drop/panic/allocation and dependency effects remain unresolve
 Generated narrow interfaces, independent declared/static/observed agreement,
 Warrant/evidence/policy/source/artifact binding and hardware approval are still
 required. F13 unavailable; no registry/account/key operation. #21236.
+
+[VER35eo](../specs/VER35eo-direct-definition-cli-controls.md) replaces imported
+limit/host/sys.modules/argv/stream substitutions with direct original bytes.
+Both profiles admit complete4096-definition data and refuse4097. Real depth8/
+node65536 arrays and512KiB padded transport witnesses retain distinct field/
+JSON/noncanonical refusal scopes; those structural witnesses are not complete
+canonical inventories. Closed providers/callback objects refuse without hooks.
+The unchanged trusted Python CLI runs explicitly with isolated interpreter
+flags, fixed argv and owned inert fixtures, checking metadata/privacy/exit/error
+precedence with a deadline and small output expectations. This is functional
+application validation, not a generic bounded executor, host/kernel isolation,
+compiler origin or effect proof. Core and actual CLI coverage are measured
+separately because parent coverage does not measure ordinary child interpreters.

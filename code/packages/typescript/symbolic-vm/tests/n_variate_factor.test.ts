@@ -11,14 +11,14 @@
  * order, and integer-content can be pulled out separately.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ADD,
   FACTOR,
-  IRApply,
-  IRInteger,
-  IRNode,
-  IRSymbol,
+  type IRApply,
+  type IRInteger,
+  type IRNode,
+  type IRSymbol,
   MUL,
   NEG,
   POW,

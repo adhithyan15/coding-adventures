@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_directed_graph.py`).
 - Canonical and Windows BUILD fronts now recreate a pinned Python 3.13
   package-local environment, install DT00 before DT01, and run Ruff,
   formatting, strict MyPy, and pytest through the explicit interpreter.

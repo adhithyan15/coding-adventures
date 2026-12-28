@@ -1,0 +1,7 @@
+warrant corpus
+  assume platform:
+    none
+  assume environment:
+    none
+  example sample:
+    9 - 3 - 1 == 5

@@ -59,6 +59,32 @@ the ordinary test deadline; implementations may optimize parser bookkeeping
 only when they can prove that the resulting element tree is unchanged.
 Neither the renderer nor the AOT layer imports executable code while deciding.
 
+#### Parsing limits for element-reference resolution
+
+The rendered body is untrusted input to the HTML5 parser, so the check is
+bounded while the tree is built, not after. The body is at most 8 MiB, and one
+parse may create at most:
+
+| Budget | Limit | Charged |
+|---|---|---|
+| nodes | 250,000 | every element (rebuilt and cloned ones too), comment and new text node |
+| attributes | 1,000,000 | the length of an element's attribute list, each time an element is created |
+| attribute text | 16,777,216 UTF-16 code units | the names and values in that list, each time an element is created |
+
+The two attribute budgets are cumulative over a parse. HTML5's adoption agency
+clones formatting elements with all their attributes, and the parser rebuilds a
+key from every name and value for each clone, so the cost is attributes x clones
+even when bytes and nodes are both within their limits. A body without clones
+cannot reach the attribute text limit, which is twice the byte limit. Exceeding
+a budget fails closed with a typed error: `HtmlNodeBudgetExceededError` or
+`HtmlAttributeBudgetExceededError`.
+
+The node limit was 1,000,000. A parse at that size peaked between 1.2 and 1.5 GB
+of resident memory; at 250,000 it peaks near 400 MB. The largest document
+measured in this repository (every tracked HTML file, and every Markdown file
+rendered to HTML) builds 39,993 nodes, so the limit leaves a factor of six. It
+binds before the byte limit for a body averaging under 34 bytes per node.
+
 `RenderedPage` carries the exact `IslandId` to script-asset and digest bindings.
 The static-site emitter verifies that list against `usedIslands`, recomputes the
 reviewed digest, fingerprints only the referenced script assets, emits one

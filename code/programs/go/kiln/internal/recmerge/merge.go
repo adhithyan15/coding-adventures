@@ -58,7 +58,6 @@ package recmerge
 
 import (
 	"encoding/hex"
-	"fmt"
 	mbits "math/bits"
 	"sort"
 	"strings"
@@ -364,17 +363,19 @@ type merger struct {
 	tainted   pathSet
 }
 
-// void records a cause that voids the run in BOTH verdicts.
-func (m *merger) void(format string, args ...any) {
-	c := traced.Sanitize(fmt.Sprintf(format, args...))
+// void records a cause that voids the run in BOTH verdicts.  The cause is
+// one of messages.go's constants or a causes.go builder's result: the words
+// come from the catalog and the values are joined in without fmt.
+func (m *merger) void(cause string) {
+	c := traced.Sanitize(cause)
 	m.causes.add(c)
 	m.relaxed.add(c)
 }
 
 // voidStrict records a cause of the M-1 / M-3 classes: it voids the run in the
 // strict verdict and only costs the action in the relaxed one.
-func (m *merger) voidStrict(action, class, format string, args ...any) {
-	m.causes.add(traced.Sanitize(fmt.Sprintf(format, args...)))
+func (m *merger) voidStrict(action, class, cause string) {
+	m.causes.add(traced.Sanitize(cause))
 	if m.relaxLost[action] == "" {
 		m.relaxLost[action] = class
 	}
@@ -403,7 +404,7 @@ func Merge(in Input) Result {
 	}
 	if m.tooBig() {
 		// Nothing below can be trusted to finish in bounded memory.
-		m.void("size: the records hold more than the retained-text cap")
+		m.void(msgSizeRetained)
 		return m.finish()
 	}
 	m.buildActions()
@@ -418,7 +419,7 @@ func Merge(in Input) Result {
 	m.taintedMetadata()
 	m.orderDependence()
 	if m.mt.over() {
-		m.void("size: the overlap walks exceeded the work budget")
+		m.void(msgSizeBudget)
 	}
 	return m.finish()
 }
@@ -433,31 +434,31 @@ func (m *merger) checkPlan() {
 	plan := m.in.Expected.Plan
 	m.n = len(plan)
 	if m.n == 0 {
-		m.void("plan: no shards")
+		m.void(msgPlanNoShards)
 		return
 	}
 	m.planPkgs = make([]map[string]bool, m.n)
 	seen := make([]bool, m.n)
 	for _, p := range plan {
 		if p.Index < 0 || p.Index >= m.n || seen[p.Index] {
-			m.void("plan: shard indexes are not 0..%d (index %d)", m.n-1, p.Index)
+			m.void(causePlanIndexes(m.n-1, p.Index))
 			return
 		}
 		seen[p.Index] = true
 		set := map[string]bool{}
 		for _, pkg := range p.Packages {
 			if err := key.ValidatePath(pkg); err != nil || set[pkg] {
-				m.void("plan: shard %d names package %q invalidly or twice", p.Index, pkg)
+				m.void(causePlanNamesInvalidly(p.Index, pkg))
 			}
 			set[pkg] = true
 		}
 		m.planPkgs[p.Index] = set
 		for _, pkg := range p.Assigned {
 			if !set[pkg] {
-				m.void("plan: shard %d is assigned %q, which it does not run", p.Index, pkg)
+				m.void(causePlanAssignedNotRun(p.Index, pkg))
 			}
 			if prev, dup := m.assigned[pkg]; dup {
-				m.void("plan: %q is assigned to shards %d and %d", pkg, prev, p.Index)
+				m.void(causePlanAssignedTwice(pkg, prev, p.Index))
 			}
 			m.assigned[pkg] = p.Index
 		}
@@ -465,7 +466,7 @@ func (m *merger) checkPlan() {
 	for _, p := range plan {
 		for _, pkg := range p.Packages {
 			if _, ok := m.assigned[pkg]; !ok {
-				m.void("plan: %q is run by shard %d but assigned to none", pkg, p.Index)
+				m.void(causePlanUnassigned(pkg, p.Index))
 			}
 		}
 	}
@@ -477,7 +478,7 @@ func (m *merger) checkPlan() {
 func (m *merger) collectShards() {
 	for _, s := range m.in.Shards {
 		if s == nil {
-			m.void("binding: a nil shard was supplied")
+			m.void(msgNilShard)
 			continue
 		}
 		m.shards = append(m.shards, s)
@@ -491,14 +492,14 @@ func (m *merger) collectShards() {
 	})
 	for _, s := range m.shards {
 		if _, dup := m.byIndex[s.ArtifactIndex]; dup {
-			m.void("binding B2: shard %d was supplied more than once", s.ArtifactIndex)
+			m.void(causeShardTwice(s.ArtifactIndex))
 			continue
 		}
 		m.byIndex[s.ArtifactIndex] = s
 	}
 	for i := 0; i < m.n; i++ {
 		if m.byIndex[i] == nil {
-			m.void("binding B2: shard %d is missing", i)
+			m.void(causeShardMissing(i))
 		}
 	}
 }
@@ -507,29 +508,29 @@ func (m *merger) checkBindings() {
 	exp, run := m.in.Expected, m.in.Run
 	partition, err := recfmt.PartitionDigest(exp.Plan)
 	if err != nil {
-		m.void("plan: %v", err)
+		m.void(causePlanError(err))
 	}
 	if exp.PlanOutsideSelection > 0 {
-		m.void("plan: %d package(s) are not of the sealed language selection", exp.PlanOutsideSelection)
+		m.void(causePlanOutside(exp.PlanOutsideSelection))
 	}
 	if exp.PlanNotClosed > 0 {
-		m.void("plan: %d package(s) have a prerequisite the plan does not run", exp.PlanNotClosed)
+		m.void(causePlanNotClosed(exp.PlanNotClosed))
 	}
 	// With every language recorded the plan must be every package: a
 	// language-restricted plan is never to be read as `all`.
 	if exp.Language == "" && len(exp.Foreign) > 0 {
-		m.void("plan: the default (all languages) selection, but the plan leaves out %d graph package(s)", len(exp.Foreign))
+		m.void(causePlanLeavesOut(len(exp.Foreign)))
 	}
 	m.buildForeign()
 	for _, s := range m.shards {
 		i, b := s.ArtifactIndex, &s.Binding
-		bad := func(what string) { m.void("binding shard %d: %s", i, what) }
+		bad := func(what string) { m.void(causeBinding(i, what)) }
 		// The selection each shard sealed must be the one the merge acts on.
 		if b.Language != exp.Language {
-			bad("B3 the language selection differs from the one the merge declared")
+			bad(msgB3Language)
 		}
 		if i < 0 || i >= m.n {
-			bad("the artifact index is outside the plan")
+			bad(msgOutsidePlan)
 			// Nothing of this shard has been validated: never analyse it.
 			m.malformed = true
 			continue
@@ -542,45 +543,45 @@ func (m *merger) checkBindings() {
 		}
 		switch {
 		case b.ShardIndex != i:
-			bad(fmt.Sprintf("B2 the binding says it is shard %d", b.ShardIndex))
+			bad(whatBindingSays(b.ShardIndex))
 		case s.Header.ShardIndex != i:
-			bad(fmt.Sprintf("B2 the header says it is shard %d", s.Header.ShardIndex))
+			bad(whatHeaderSays(s.Header.ShardIndex))
 		}
 		if b.ShardCount != m.n || s.Header.ShardCount != m.n {
-			bad(fmt.Sprintf("B2 shard_count %d/%d, the plan has %d", b.ShardCount, s.Header.ShardCount, m.n))
+			bad(whatShardCount(b.ShardCount, s.Header.ShardCount, m.n))
 		}
 		if s.Header.BindingID != s.BindingID {
-			bad("B4 the header names another binding")
+			bad(msgB4OtherHeader)
 		}
 		if b.Repository != run.Repository {
-			bad("B3 another repository")
+			bad(msgB3Repository)
 		}
 		if b.Run != run.ID {
-			bad("B3 another run")
+			bad(msgB3Run)
 		}
 		if b.Attempt > run.Attempt {
-			bad("B3 a later attempt")
+			bad(msgB3Attempt)
 		}
 		if b.Revision != run.Revision {
-			bad("B3 another revision")
+			bad(msgB3Revision)
 		}
 		if b.Recorder != legacy.RecorderVersion {
-			bad(fmt.Sprintf("B3 recorder %d, this merge is for %d", b.Recorder, legacy.RecorderVersion))
+			bad(whatRecorder(b.Recorder, legacy.RecorderVersion))
 		}
 		if b.GraphSHA256 != exp.GraphSHA256 {
-			bad("B3 the graph differs from the regenerated one")
+			bad(msgB3Graph)
 		}
 		if b.StepsSHA256 != exp.StepsSHA256 {
-			bad("B3 the steps differ from the regenerated ones")
+			bad(msgB3Steps)
 		}
 		if b.PartitionSHA256 != partition {
-			bad("B3 the partition differs from the regenerated one")
+			bad(msgB3Partition)
 		}
 		if b.HostFactsSHA256 != s.HostFactsSHA256 {
-			bad("B3 host-facts.json is not the file the binding names")
+			bad(msgB3HostFacts)
 		}
 		if b.InventorySHA256 != s.InventorySHA256 {
-			bad("B3 inventory.json is not the file the binding names")
+			bad(msgB3Inventory)
 		}
 		m.checkRecordSet(s)
 	}
@@ -637,23 +638,23 @@ func (m *merger) checkRecordSet(s *recfmt.Shard) {
 	for k := range s.Records {
 		r := &s.Records[k]
 		if err := r.Validate(); err != nil {
-			m.void("binding shard %d: B4 %v", i, err)
+			m.void(causeBinding(i, whatRecordInvalid(err)))
 			m.malformed = true
 			continue
 		}
 		switch {
 		case r.BindingID != s.BindingID:
-			m.void("binding shard %d: B4 a record of another binding: %s", i, r.Action)
+			m.void(causeBinding(i, whatOtherBinding(r.Action)))
 		case seen[r.Action]:
-			m.void("binding shard %d: B4 two records for %s", i, r.Action)
+			m.void(causeBinding(i, whatTwoRecords(r.Action)))
 		case !m.planPkgs[i][r.Action]:
-			m.void("binding shard %d: B4 a record for %s, which the shard does not run", i, r.Action)
+			m.void(causeBinding(i, whatRecordNotRun(r.Action)))
 		}
 		seen[r.Action] = true
 	}
 	for pkg := range m.planPkgs[i] {
 		if !seen[pkg] {
-			m.void("binding shard %d: B4 no record for %s", i, pkg)
+			m.void(causeBinding(i, whatNoRecord(pkg)))
 		}
 	}
 }
@@ -731,7 +732,7 @@ func keys(m map[string]bool) []string {
 // shard's is ever used.
 func (m *merger) checkWeakKeys() {
 	if m.in.Keys == nil {
-		m.void("keys: the merge has no key source")
+		m.void(msgNoKeySource)
 		return
 	}
 	for _, a := range m.ordered {
@@ -740,13 +741,13 @@ func (m *merger) checkWeakKeys() {
 			k, refusal, err := m.in.Keys.Weak(c.sh.Facts, a.name)
 			switch {
 			case err != nil:
-				m.void("keys: %s: %v", a.name, err)
+				m.void(causeKeys(a.name, err))
 			case r.Weak != "" && refusal != "":
-				m.void("binding shard %d: B5 the merge refuses %s (%s), the shard keyed it", i, a.name, refusal)
+				m.void(causeBinding(i, whatMergeRefuses(a.name, refusal)))
 			case r.Weak != "" && r.Weak != hex.EncodeToString(k[:]):
-				m.void("binding shard %d: B5 the weak key of %s differs", i, a.name)
+				m.void(causeBinding(i, whatWeakKeyDiffers(a.name)))
 			case r.Refusal != "" && refusal != r.Refusal:
-				m.void("binding shard %d: B5 the shard refused %s (%s), the merge says %q", i, a.name, r.Refusal, refusal)
+				m.void(causeBinding(i, whatShardRefused(a.name, r.Refusal, refusal)))
 			}
 		}
 	}
@@ -775,22 +776,22 @@ func (m *merger) checkHeaders() {
 	for _, s := range m.shards {
 		i, h := s.ArtifactIndex, &s.Header
 		if h.PostInventoryUnexplained > 0 { // M3
-			m.void("M3 shard %d: %d paths on the disk after the build are explained by no trace", i, h.PostInventoryUnexplained)
+			m.void(causeUnexplainedPaths(i, h.PostInventoryUnexplained))
 		}
 		if h.TrackedChangedUnexplained > 0 { // M-2
-			m.void("M2b shard %d: %d changed tracked paths are covered by no tracked_writes", i, h.TrackedChangedUnexplained)
+			m.void(causeUncoveredTracked(i, h.TrackedChangedUnexplained))
 		}
 		for _, tok := range h.Void {
 			switch tok {
 			case "survivor", "records-too-large": // M3
-				m.void("M3 shard %d: %s", i, tok)
+				m.void(causeHeaderVoid(i, tok))
 			case "tracked-changed", "state-preloaded": // M4
 				if m.shardVoid[i] == nil {
 					m.shardVoid[i] = map[string]bool{}
 				}
 				m.shardVoid[i][tok] = true
 			default:
-				m.void("shard %d: unknown void token %q", i, tok)
+				m.void(causeUnknownToken(i, tok))
 			}
 		}
 	}
@@ -873,40 +874,40 @@ func (m *merger) unknown(c *copyRec) (string, int) {
 	r := c.rec
 	switch {
 	case r.Unknown != "":
-		return "unknown_writes " + r.Unknown, unkHard
+		return msgWhyUnknownWrites + r.Unknown, unkHard
 	case r.Complete == nil && (r.Status == recfmt.StatusBuilt || r.StepsRun > 0):
 		// Recorder version 2 requires the key (M3).  A built record that lacks
 		// it, by whatever route it got here, never proved its write set
 		// complete, and the absence of a trace-incomplete reason proves
 		// nothing.  (A record that did not run to completion was never
 		// classified: it is a truncated execution below, L6.)
-		return "writes_complete is missing", unkHard
+		return msgWhyCompleteMissing, unkHard
 	case r.Complete != nil && !*r.Complete && (r.Status == recfmt.StatusBuilt || r.StepsRun > 0):
-		return "writes_complete is false", unkHard
+		return msgWhyCompleteFalse, unkHard
 	case c.recipeBad || hasReason(r.Record.Reasons, "trace-incomplete:recipe-mismatch"):
 		// The steps that ran are not the steps the weak key's recipe covers, so
 		// what was traced says nothing about what the recipe writes.  No
 		// writes_complete claim can repair that (L-1).
-		return "recipe-mismatch", unkHard
+		return msgWhyRecipeMismatch, unkHard
 	case hasKind(r.Record.Reasons, "trace-incomplete"):
 		if !m.in.HonourWritesComplete {
-			return "trace-incomplete (the classifier does not report writes_complete yet)", unkHard
+			return msgWhyTraceIncomplete, unkHard
 		}
 	}
 	for _, st := range r.Steps {
 		if !st.Clean {
-			return "a step's tracer did not finish cleanly", unkHard
+			return msgWhyUnclean, unkHard
 		}
 	}
 	switch {
 	case r.Status != recfmt.StatusBuilt:
 		// A failed action stopped part way, whatever steps_run says: the build
 		// on main, which does not fail here, would have run the rest (M-1).
-		return "status " + r.Status, unkTruncated
+		return msgWhyStatus + r.Status, unkTruncated
 	case r.StepsRun < r.StepsTotal:
-		return "steps-missing", unkTruncated
+		return msgWhyStepsMissing, unkTruncated
 	case hasKind(r.Record.Reasons, "daemon-left"):
-		return "daemon-left", unkTruncated
+		return msgWhyDaemonLeft, unkTruncated
 	}
 	return "", unkNone
 }
@@ -925,9 +926,9 @@ func (m *merger) completeness() {
 		for _, c := range a.copies {
 			switch why, class := m.unknown(c); class { // M1
 			case unkHard:
-				m.void("M1 shard %d: %s: %s", c.sh.ArtifactIndex, why, a.name)
+				m.void(causeUnknownWrites(c.sh.ArtifactIndex, why, a.name))
 			case unkTruncated:
-				m.voidStrict(a.name, "truncated", "M1 shard %d: %s: %s", c.sh.ArtifactIndex, why, a.name)
+				m.voidStrict(a.name, "truncated", causeUnknownWrites(c.sh.ArtifactIndex, why, a.name))
 			}
 			// M2: an untracked path the action observed and did not make must be
 			// explained by the pre-BUILD inventory or by another record's write
@@ -947,7 +948,7 @@ func (m *merger) completeness() {
 					})
 				}
 				if !explained {
-					m.void("M2 shard %d: %s observed %s, which nothing explains", c.sh.ArtifactIndex, a.name, u)
+					m.void(causeUnexplainedObservation(c.sh.ArtifactIndex, a.name, u))
 				}
 			}
 		}
@@ -1196,7 +1197,7 @@ func (m *merger) taintedMetadata() {
 func (m *merger) orderDependence() {
 	for _, a := range m.ordered {
 		if a.rs.order {
-			m.voidStrict(a.name, "order", "M3 order-dependent: %s read another action's output or listing", a.name)
+			m.voidStrict(a.name, "order", causeOrderDependent(a.name))
 		}
 	}
 }
@@ -1288,19 +1289,19 @@ func (m *merger) emit(a *act, at time.Time) (ledger.Manifest, ledger.Record, str
 		}
 	}
 	if c == nil {
-		return ledger.Manifest{}, ledger.Record{}, "manifest-invalid:no record in the assigned shard"
+		return ledger.Manifest{}, ledger.Record{}, reasonManifestNoRecord
 	}
 	names := c.rec.Record.Entries
 	if len(names) > ledger.MaxManifestEntries {
-		return ledger.Manifest{}, ledger.Record{}, "manifest-too-large"
+		return ledger.Manifest{}, ledger.Record{}, reasonManifestTooLarge
 	}
 	own := false
 	for _, n := range names {
 		if len(n) > ledger.MaxManifestNameBytes {
-			return ledger.Manifest{}, ledger.Record{}, "manifest-too-large"
+			return ledger.Manifest{}, ledger.Record{}, reasonManifestTooLarge
 		}
 		if err := key.CheckEntryName(n); err != nil {
-			return ledger.Manifest{}, ledger.Record{}, "manifest-invalid:" + traced.Sanitize(err.Error())
+			return ledger.Manifest{}, ledger.Record{}, reasonManifestInvalid + traced.Sanitize(err.Error())
 		}
 		own = own || n == key.EntryPackage+a.name
 	}
@@ -1308,27 +1309,27 @@ func (m *merger) emit(a *act, at time.Time) (ledger.Manifest, ledger.Record, str
 		// Without pkg:<action> a change to the action's own sources would still
 		// hit.  The classifier always adds it, so its absence means a record
 		// the classifier did not write.
-		return ledger.Manifest{}, ledger.Record{}, "manifest-invalid:no pkg entry for the action itself"
+		return ledger.Manifest{}, ledger.Record{}, reasonManifestNoOwnEntry
 	}
 	raw, err := hex.DecodeString(c.rec.Weak)
 	if err != nil || len(raw) != 32 {
-		return ledger.Manifest{}, ledger.Record{}, "manifest-invalid:weak key"
+		return ledger.Manifest{}, ledger.Record{}, reasonManifestWeakKey
 	}
 	var weak [32]byte
 	copy(weak[:], raw)
 	strong, err := m.in.Keys.Strong(c.sh.Facts, a.name, names)
 	if err != nil {
-		return ledger.Manifest{}, ledger.Record{}, "manifest-invalid:strong key: " + traced.Sanitize(err.Error())
+		return ledger.Manifest{}, ledger.Record{}, reasonManifestStrongKey + traced.Sanitize(err.Error())
 	}
 	man := ledger.Manifest{Weak: weak, Target: a.name, OS: osName, Arch: archName,
 		Entries: append([]string(nil), names...), Revision: m.in.Run.Revision, Run: m.in.Run.ID, At: at}
 	pass := ledger.Record{Key: strong, Target: a.name, OS: osName, Arch: archName, Kiln: m.in.Kiln,
 		Revision: m.in.Run.Revision, Run: m.in.Run.ID, At: at, Kind: ledger.KindPass}
 	if err := man.Validate(); err != nil {
-		return ledger.Manifest{}, ledger.Record{}, "manifest-invalid:" + traced.Sanitize(err.Error())
+		return ledger.Manifest{}, ledger.Record{}, reasonManifestInvalid + traced.Sanitize(err.Error())
 	}
 	if err := pass.Validate(); err != nil {
-		return ledger.Manifest{}, ledger.Record{}, "manifest-invalid:" + traced.Sanitize(err.Error())
+		return ledger.Manifest{}, ledger.Record{}, reasonManifestInvalid + traced.Sanitize(err.Error())
 	}
 	return man, pass, ""
 }

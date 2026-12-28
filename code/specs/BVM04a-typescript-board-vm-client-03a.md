@@ -188,6 +188,14 @@ exact SDK input because the package build and isolated mutants inherit it. This
 is an analyzer scope limit, not a runtime capability claim. No exemption or
 verification-tier claim is made.
 
+### Capability accounting for builds and tests
+
+Schema v1 of `required_capabilities.json` has no phase field. The SDK uses `net:connect` and `net:dns` for the caller-selected TCP endpoint. The shared-fixture `fs:read` entry and `proc:exec` entry for `python3` describe BVM09 validation. The current justification omits other build and test operations. `BUILD_windows` invokes `python` where `BUILD` invokes `python3`.
+
+Both build files run `npm ci` and `npm run test:coverage`. Installation may fetch locked dependencies and run lifecycle scripts where present. Coverage runs the TypeScript compiler and Node test runner. TCP tests listen and connect on loopback. The external Python controller uses the repository process supervisor to run Node for compilation and selected TAP tests. It creates temporary mutant projects and can retain evidence in a designated directory.
+
+Review and bound these operations separately in the build and test environment. This clarification leaves the manifest unchanged, grants no additional SDK authority and makes no claim about sandbox enforcement or provider qualification.
+
 ### Strict CWE-1321 source-form cleanup
 
 At pre-cleanup source head

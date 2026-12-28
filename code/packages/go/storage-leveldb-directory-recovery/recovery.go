@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 
+	storageboundeddirectorylisting "github.com/adhithyan15/coding-adventures/code/packages/go/storage-bounded-directory-listing"
 	storageleveldbcurrentrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-current-recovery"
 	storageleveldbheldversionrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-held-version-recovery"
 	storageleveldbtablecatalog "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-table-catalog"
@@ -90,15 +91,65 @@ func DiscoverWithFileNames(directory Directory, comparatorName string, limits st
 		}
 		names = append(names, name)
 	}
-	tables, err := storageleveldbtablecatalog.Bind(manifest.Snapshot.Files, names)
+	discovery, err := bindCatalogs(manifest, names)
 	if err != nil {
 		return Discovery{}, nil, err
+	}
+	return discovery, names, nil
+}
+
+// DiscoverBounded recovers CURRENT and its held manifest, then collects one
+// bounded directory stream. The caller supplies a filesystem view for the
+// manifest and an opener for a stream over the same stable directory. The
+// collector owns and closes any stream it acquires. Catalogs and returned
+// names all come from the one sorted snapshot returned by Collect.
+func DiscoverBounded(directory fs.FS, comparatorName string, limits storageleveldbheldversionrecovery.Limits, open storageboundeddirectorylisting.OpenFunc, maxEntries uint64) (Discovery, []string, error) {
+	if absentFS(directory) {
+		return Discovery{}, nil, ErrNilDirectory
+	}
+	manifest, err := storageleveldbcurrentrecovery.Recover(directory, comparatorName, limits)
+	if err != nil {
+		return Discovery{}, nil, err
+	}
+	names, err := storageboundeddirectorylisting.Collect(open, maxEntries)
+	if err != nil {
+		return Discovery{}, nil, err
+	}
+	for _, name := range names {
+		if !validBasename(name) {
+			return Discovery{}, nil, ErrInvalidEntryBasename
+		}
+	}
+	discovery, err := bindCatalogs(manifest, names)
+	if err != nil {
+		return Discovery{}, nil, err
+	}
+	return discovery, names, nil
+}
+
+func absentFS(directory fs.FS) bool {
+	if directory == nil {
+		return true
+	}
+	reflected := reflect.ValueOf(directory)
+	switch reflected.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Ptr, reflect.Slice:
+		return reflected.IsNil()
+	default:
+		return false
+	}
+}
+
+func bindCatalogs(manifest storageleveldbheldversionrecovery.Recovered, names []string) (Discovery, error) {
+	tables, err := storageleveldbtablecatalog.Bind(manifest.Snapshot.Files, names)
+	if err != nil {
+		return Discovery{}, err
 	}
 	logs, err := storageleveldbwalcatalog.Select(names, manifest.Snapshot.Counters.LogNumber, manifest.Snapshot.Counters.PrevLogNumber)
 	if err != nil {
-		return Discovery{}, nil, err
+		return Discovery{}, err
 	}
-	return Discovery{Manifest: manifest, Tables: tables, Logs: logs}, names, nil
+	return Discovery{Manifest: manifest, Tables: tables, Logs: logs}, nil
 }
 
 // Recover reads CURRENT and its held manifest, obtains one root listing,

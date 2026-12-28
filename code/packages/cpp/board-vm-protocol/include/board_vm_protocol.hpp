@@ -554,6 +554,10 @@ private:
 // Decoder                                                            //
 // ------------------------------------------------------------------ //
 
+// Decoder borrows input storage: NULL is valid only when input length is zero.
+// A nonnull pointer must identify a valid position with the declared readable
+// extent remaining; a zero-size input may point one past its live byte object.
+// Keep that storage alive while any returned ByteView is used.
 class Decoder {
 public:
     Decoder() : input_(nullptr), input_len_(0), offset_(0) {}
@@ -637,6 +641,9 @@ public:
         }
     }
 
+    // read_slice returns a borrowed view; input storage must outlive it. A zero-
+    // length read preserves the cursor and yields a zero-width view. C++17 permits
+    // adding zero to a null pointer ([expr.add]/7); no runtime guard is needed.
     ByteView read_slice(std::size_t len) {
         if (len > static_cast<std::size_t>(-1) - offset_) {
             detail::fail(Error::PayloadTooLarge);

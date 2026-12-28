@@ -20,7 +20,7 @@ compiler evidence or release approval.
 
     python3 -S -m unittest discover -s code/scripts/tests -p test_ver35_loader_journal.py
 
-The journal is capped at256KiB/1024 requests with explicit depth/structural
+The journal is capped at 256 KiB/1,024 requests with explicit depth/structural
 bounds. Budget exhaustion records a full captured prefix and leaves subsequent
 requests unknown. Frozen descriptions expose identities and fixed counts only,
 preserving unauthenticated origin and unestablished source-loader/dependency/
@@ -32,3 +32,13 @@ installed composition follow separately. Existing source/import snapshots are
 not upgraded. No capability/eligibility evaluation or qualified package; F13
 stays unavailable, with no registry/key action. See
 [VER35bc](../specs/VER35bc-confined-source-loader-journal.md) and #21274.
+
+The direct-input controls exercise both 8 MiB source roles in both profiles and
+8 MiB+1 in each position, including source-budget error precedence over malformed
+JSON. They preserve a complete 1,024-request required-read journal separately from
+a full exhausted prefix, and distinguish actual JSON limits from canonical
+journal validity. Exact-type caller objects and unsupported provider/parser/limit
+hooks are rejected by the existing closed API. No host-function or module-limit
+replacement is needed. These are data outcomes, not cold-import, host/kernel
+isolation, complete-effect, source-loader or authenticated-origin proofs. See
+[VER35er](../specs/VER35er-direct-loader-journal-controls.md) and #22028.

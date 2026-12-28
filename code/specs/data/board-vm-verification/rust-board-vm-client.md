@@ -72,3 +72,12 @@ Receipt results, tool versions, and run-specific metadata belong in the PR/CI re
 ## Shared finite-domain evidence
 
 Every row citing these tests inherits the following finite domains: the count matrix is 16 pairs: declared count 0..=3 × present values 0..=3, under capacities 256/512/512. The oversized transport length case is 65 against capacity 64. Blink fixture uses program ID 1 and budget 100. The nine value variants are Unit, true, U8(7), U16(8), U32(9), I16(-10), Handle(11), Bytes("xy"), and String("z"). The envelope loop is 256 flag bytes × 4 types (PONG, ERROR, PING, 0x80) × outer IDs 7/8 × inner IDs 7/8 = 4096 iterations; inner ID variation applies only to ERROR. `exchange_checked` is private, so this is not end-to-end public API coverage. These are finite scripted source-level domains, not runtime results.
+
+
+## Upload reply transcript follow-up
+
+The integration oracle records each outbound frame as literal flags, message type, request ID, and payload bytes. Its successful upload assertion fixes the upload request flags at 0x01, request IDs 3, 4, and 5, and independently specified BEGIN, CHUNK, and END payloads. This verifies the wire transcript sent by the client rather than only the message-type sequence.
+
+A coherent short CHUNK echo declares 35 bytes and carries exactly the first 35 bytes of the 36-byte Blink module. The client must reject that same-tag PROGRAM_CHUNK reply with UnexpectedMessage. The adapter prequeues a valid PROGRAM_END response for request ID 5 before the CHUNK exchange; the refusal must leave that response queued and no END request may be sent or consumed.
+
+Two separately compiled one-site controls remove only the CHUNK program-ID comparison or only the CHUNK offset comparison. Each control must compile and make the named CHUNK mismatch assertion fail because the client accepts the altered echo and proceeds. These controls test reachability of those two validation branches for the integration oracle; they do not establish exhaustive upload-field coverage.

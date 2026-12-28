@@ -28,7 +28,10 @@ package main
 //     by that pid's own exit): any other refusal is a shape the parser does not
 //     know and fails the test with the lines around it.
 //     unparsable-line happens when a resumed newfstatat or getdents64 glues to a
-//     pending prefix that ends in a comma.  The `(errno N)` form was first seen
+//     pending prefix that ends in a comma.  A WHOLE openat, newfstatat or
+//     getdents64 ending `= ? <unavailable>` is a dying shape too, when that
+//     pid's next line is its exit (laterUnavailableReadExit, which says why
+//     those three).  The `(errno N)` form was first seen
 //     on ubuntu-24.04 (PR #19750's kiln-sandbox run): a worker killed between
 //     its openat's kernel return and strace's exit stop resumed with
 //     `= -1 (errno 18446744073709551544)` (-72 read as unsigned) and then
@@ -224,14 +227,14 @@ func TestSandboxStraceDyingThreads(t *testing.T) {
 					safeDyingRefusalReason(r.refusal.Reason), r.refusal.Line, dyingRefusalDiagnostic(raw, r.refusal.Line, pid))
 			}
 			shape = fmt.Sprintf("bare resumed openat result, later same-pid terminal exit at line %d", terminalLine)
-		case bareGetdentsUnknown.MatchString(text):
-			terminalLine := laterBareGetdentsExit(raw, r.refusal)
+		case bareUnavailableRead.MatchString(text):
+			terminalLine := laterUnavailableReadExit(raw, r.refusal)
 			if terminalLine == 0 {
-				pid, _ := strconv.Atoi(bareGetdentsUnknown.FindStringSubmatch(text)[1])
-				t.Fatalf("refused as %s at line %d: unavailable getdents64 result has no unambiguous later same-pid terminal exit\n--- refusal and terminal candidate ---\n%s",
+				pid, _ := strconv.Atoi(bareUnavailableRead.FindStringSubmatch(text)[1])
+				t.Fatalf("refused as %s at line %d: unavailable result of a reading call has no unambiguous later same-pid terminal exit\n--- refusal and terminal candidate ---\n%s",
 					safeDyingRefusalReason(r.refusal.Reason), r.refusal.Line, dyingRefusalDiagnostic(raw, r.refusal.Line, pid))
 			}
-			shape = fmt.Sprintf("unavailable getdents64 result, later same-pid terminal exit at line %d", terminalLine)
+			shape = fmt.Sprintf("unavailable result of a reading call, later same-pid terminal exit at line %d", terminalLine)
 		default:
 			t.Fatalf("refused as %s at line %d, which is not a recognized dying shape\n%s", safeDyingRefusalReason(r.refusal.Reason), r.refusal.Line, dyingRefusalDiagnostic(raw, r.refusal.Line, linePID([]byte(text))))
 		}

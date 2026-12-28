@@ -29,18 +29,10 @@ pip install coding-adventures-directed-graph
 For development:
 
 ```bash
-uv venv .venv --quiet --no-project --clear --python 3.13
-uv pip install --python .venv -e ../graph --quiet
-uv pip install --python .venv -e .[dev] --quiet
-.venv/bin/python -m ruff check src tests
-.venv/bin/python -m ruff format --check src tests
-.venv/bin/python -m mypy --strict src tests
-.venv/bin/python -m pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src:../graph/src" python3 tests/test_directed_graph.py
 ```
 
-`BUILD_windows` preserves the same DT00-before-DT01 order and invokes the same
-gates through `.venv\Scripts\python.exe`. Both fronts may be repeated
-immediately because they clear and recreate the package-local environment.
+`BUILD_windows` preserves the same DT00-before-DT01 order via `PYTHONPATH`.
 
 ## Quick Start
 
@@ -198,7 +190,5 @@ bfs(g, "A")   # ["A", "B", "C"]  — follows forward edges only
 ## Running Tests
 
 ```bash
-.venv/bin/python -m pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src:../graph/src" python3 tests/test_directed_graph.py
 ```
-
-Tests require 95%+ coverage (enforced by pytest-cov configuration).

@@ -32,3 +32,12 @@ rule may reject known std imports but cannot certify purity from absence in
 this projection. Full native and installed evidence/coverage/policy/owner
 closure remains under #21262/#21256/#21161. F13 stays unavailable. See
 [VER35at](../specs/VER35at-resolved-extern-data.md).
+
+[VER35ek](../specs/VER35ek-direct-extern-import-controls.md) uses original-byte
+fixtures without imported host or limit replacement. Complete3000-binding
+vectors are admitted in both profiles. The4096-definition bound includes the
+module root; a literal4095-binding vector independently admits that inventory
+but exceeds the outer512KiB cap. This is not a general maximum-population proof.
+Repeated4096-entry lists reach later declaration-coverage refusal;4097 reaches
+the count guard. Those repeated lists are not complete valid contexts. Closed
+APIs and callback-object refusal are separate from host-isolation evidence.
