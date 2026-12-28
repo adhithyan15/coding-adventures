@@ -70,6 +70,7 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, flagValues, givenFlags, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
+import { joinPath } from "./physical-path.js";
 import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
@@ -819,8 +820,9 @@ export function diffDirectories(
   const output: string[] = [];
 
   for (const entry of allEntries) {
-    const pathA = path.join(dirA, entry);
-    const pathB = path.join(dirB, entry);
+    // Joined as text: `path.join` would rewrite `l/..` (#24031).
+    const pathA = joinPath(dirA, entry);
+    const pathB = joinPath(dirB, entry);
 
     const inA = entriesA.has(entry);
     const inB = entriesB.has(entry);

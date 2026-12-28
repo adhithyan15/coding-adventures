@@ -43,6 +43,7 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
+import { joinPath } from "./physical-path.js";
 import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
@@ -230,7 +231,8 @@ export function diskUsage(
   try {
     const children = fs.readdirSync(dirPath);
     for (const child of children) {
-      const childPath = path.join(dirPath, child);
+      // Joined as text: `path.join` would rewrite `l/..` (#24031).
+      const childPath = joinPath(dirPath, child);
       totalSize += diskUsage(childPath, opts, entries, depth + 1);
     }
   } catch {

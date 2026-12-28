@@ -64,6 +64,7 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, flagValues, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
+import { joinPath } from "./physical-path.js";
 import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
@@ -201,7 +202,7 @@ export function listDirectory(
     const fullPath =
       name === "." || name === ".."
         ? dirPath
-        : path.join(dirPath, name);
+        : joinPath(dirPath, name); // never `path.join`: `l/..` (#24031)
 
     try {
       // Use lstat to detect symlinks (stat follows them).

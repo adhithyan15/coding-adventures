@@ -45,6 +45,7 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
+import { joinPath } from "./physical-path.js";
 import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
@@ -133,7 +134,8 @@ export function run(host: ToolHost): void {
     if (isDir) {
       // Create link inside the directory.
       const target = targets[0];
-      const linkName = path.join(last, path.basename(target));
+      // Joined as text: `path.join` would rewrite `l/..` (#24031).
+      const linkName = joinPath(last, path.basename(target));
       createLink(host, target, linkName, symbolic, force, verbose, noDereference);
     } else {
       // Two-argument form: target and link name.
@@ -156,7 +158,7 @@ export function run(host: ToolHost): void {
 
     for (let i = 0; i < targets.length - 1; i++) {
       const target = targets[i];
-      const linkName = path.join(dir, path.basename(target));
+      const linkName = joinPath(dir, path.basename(target));
       createLink(host, target, linkName, symbolic, force, verbose, noDereference);
     }
   }
@@ -193,7 +195,7 @@ function createLink(
       ? fs.lstatSync(linkName)
       : fs.statSync(linkName);
     if (stat.isDirectory()) {
-      finalLinkName = path.join(linkName, path.basename(target));
+      finalLinkName = joinPath(linkName, path.basename(target));
     }
   } catch {
     // Doesn't exist -- that's fine.

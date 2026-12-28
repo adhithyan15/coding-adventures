@@ -47,13 +47,8 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import {
-  Parser,
-  operands,
-  isLossy,
-  shownLossy,
-  workingDirectory,
-} from "./unix-parser.js";
+import { Parser, operands, workingDirectory } from "./unix-parser.js";
+import { faithfulName, joinPath, resolveAllowingMissing } from "./physical-path.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
 
@@ -73,10 +68,12 @@ const SPEC_FILE = path.resolve(__dirname, "..", "realpath.json");
  * Resolve a path to its canonical form.
  *
  * The behavior depends on the mode:
- * - Default / `-e`: Use fs.realpathSync, which requires all components to
- *   exist and resolves symlinks.
- * - `-m`: Resolve what we can, normalize the rest. No component needs to exist.
- * - `-s`: Don't resolve symlinks, just normalize with path.resolve.
+ * - Default / `-e`: libc's realpath, which requires all components to exist
+ *   and follows each link before it applies a later `..` (#24031).
+ * - `-m`: as GNU: the existing part is resolved the same way, and only the
+ *   missing rest is normalized as text (see `resolveAllowingMissing`).
+ * - `-s`: Don't resolve symlinks: `..` is removed from the text. That is the
+ *   one mode where `l/..` means the directory holding `l`.
  */
 function resolvePath(
   operand: string,
@@ -86,42 +83,27 @@ function resolvePath(
   noSymlinks: boolean
 ): string {
   // Made absolute here, on a working directory that has been checked: with a
-  // relative path `resolve` and `realpathSync` would use it unchecked (#24007).
-  // `..` is removed from the text first, as `fs.realpathSync` does.
+  // relative path libc would use it unchecked (#24007). The two are joined as
+  // text and NOT normalised, so that libc sees every `..` the user typed.
   const filePath = path.isAbsolute(operand)
-    ? path.resolve(operand)
-    : path.resolve(workingDirectory(cwd), operand);
+    ? operand
+    : joinPath(workingDirectory(cwd), operand);
+
   // A link may still lead to a name that is not UTF-8. Links are followed by
   // libc (`realpathSync.native`), on the names' own bytes, and the answer is
   // decoded once. Plain `realpathSync` decodes each link target and walks on
   // from there, which can end elsewhere with no U+FFFD left to see.
-  const faithful = (result: string): string => {
-    if (isLossy(result)) {
-      throw new Error(`unsupported file name (not UTF-8): '${shownLossy(result)}'`);
-    }
-    return result;
-  };
-
   if (noSymlinks) {
     // Just normalize the path without resolving symlinks.
-    return faithful(path.resolve(filePath));
+    return faithfulName(path.resolve(filePath));
   }
 
   if (canonicalizeMissing) {
-    // Resolve as much as possible. For missing components, just normalize.
-    // We try realpathSync first; if it fails, fall back to path.resolve.
-    let found: string;
-    try {
-      found = fs.realpathSync.native(filePath);
-    } catch {
-      found = path.resolve(filePath);
-    }
-    return faithful(found);
+    return resolveAllowingMissing(filePath, "lenient");
   }
 
   // Default and -e: all components must exist.
-  // fs.realpathSync throws if any component is missing.
-  return faithful(fs.realpathSync.native(filePath));
+  return faithfulName(fs.realpathSync.native(filePath));
 }
 
 // ---------------------------------------------------------------------------

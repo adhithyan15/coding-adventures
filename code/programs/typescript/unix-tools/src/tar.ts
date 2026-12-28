@@ -73,10 +73,9 @@ import {
   Parser,
   flagValues,
   operands,
-  isLossy,
-  shownLossy,
   workingDirectory,
 } from "./unix-parser.js";
+import { faithfulName, joinPath, resolveAllowingMissing } from "./physical-path.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
 import {
@@ -407,7 +406,12 @@ export function createArchive(
   const entries: string[] = [];
 
   function addFile(filePath: string, archiveName: string): void {
-    const fullPath = path.resolve(baseDir, filePath);
+    // Joined as text: `path.resolve` would turn `l/..` into "." even when
+    // `l` is a link into another directory (#24031). Trailing slashes are
+    // dropped, as GNU tar does, so that `link/` is archived as the link.
+    let end = filePath.length;
+    while (end > 1 && filePath[end - 1] === "/") end--;
+    const fullPath = joinPath(baseDir, filePath.slice(0, end));
     // lstat, not stat: ask about this entry, not about what it points to.
     const stat = fs.lstatSync(fullPath);
 
@@ -448,7 +452,7 @@ export function createArchive(
       // Recurse into directory contents.
       const contents = fs.readdirSync(fullPath).sort();
       for (const child of contents) {
-        addFile(path.join(filePath, child), dirName + child);
+        addFile(joinPath(filePath, child), dirName + child);
       }
     } else if (stat.isFile()) {
       // Add file entry.
@@ -677,16 +681,14 @@ export function extractArchive(
     data: Buffer | null;
   }> = [];
   // Resolve links in the output directory itself once; every entry is then
-  // judged against the real location.
-  const absolute = path.resolve(outputDir);
-  // `.native` has libc follow the links, on the names' own bytes, and decodes
-  // once at the end. Plain `realpathSync` decodes each link target and walks
-  // on from there, which can end in another directory with no U+FFFD to see.
-  const root = fs.existsSync(outputDir) ? fs.realpathSync.native(absolute) : absolute;
-  // A link may lead to a name that is not UTF-8 (#24007).
-  if (isLossy(root)) {
-    throw new Error(`unsupported file name (not UTF-8): '${shownLossy(root)}'`);
-  }
+  // judged against the real location. The name reaches libc unnormalised, so
+  // `-C l/..` is the parent of where `l` leads, as for the kernel (#24031).
+  // It need not exist yet. libc follows the links on the names' own bytes and
+  // a name that is not UTF-8 is refused (#24007).
+  const absolute = path.isAbsolute(outputDir)
+    ? outputDir
+    : joinPath(faithfulName(fs.realpathSync.native(".")), outputDir);
+  const root = resolveAllowingMissing(absolute, "strict");
   let offset = 0;
 
   while (offset + BLOCK_SIZE <= archiveData.length) {
@@ -805,7 +807,7 @@ const UNIMPLEMENTED_FLAGS: ReadonlyArray<[string, string]> = [
 function baseDirectory(directory: string | null, cwd: () => string): string {
   if (directory && path.isAbsolute(directory)) return directory;
   const here = workingDirectory(cwd);
-  return directory ? path.resolve(here, directory) : here;
+  return directory ? joinPath(here, directory) : here;
 }
 
 // ---------------------------------------------------------------------------

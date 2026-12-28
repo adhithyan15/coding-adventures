@@ -47,6 +47,22 @@ npx tsx src/sort.ts -o data data              # in place
   failure can leave it cut short.
 - `--check=quiet` and the `R` key option are not supported, and are refused.
 
+### realpath
+
+Print the resolved absolute name of each file.
+
+```bash
+npx tsx src/realpath.ts l/..      # l -> deep/sub:  .../deep
+npx tsx src/realpath.ts -s l/..   # text only:      the directory holding l
+npx tsx src/realpath.ts -m a/b    # a/b need not exist
+```
+
+A symbolic link is followed *before* a later `..` is applied, as the kernel
+does. `-s` removes `..` from the text instead. `-m` resolves what exists, as
+GNU does, and treats `..` as text only across the part that is missing. Without
+`-m`, every component must exist (GNU's default also lets the last be missing;
+this tool does not).
+
 ### tar
 
 Create, list and extract tar archives.
@@ -62,6 +78,10 @@ it. The result is a valid tar archive, but `unix-tools` will not extract one
 that contains links; GNU or BSD tar will (see #23044). `-c` also fails, rather
 than truncate or alter anything, on a name or link target that is longer than
 100 bytes or is not ASCII. Long names and UTF-8 are tracked in #23044.
+
+`-C DIR` is read as the kernel reads it: with `l -> deep/sub`, `-C l/..` is
+`deep`, not the directory that holds `l` (#24031). `-x` creates `DIR` if it is
+missing, but does not follow a link that leads nowhere.
 
 These options are accepted by the parser but not implemented, and are refused
 with exit status 2: `-r`, `-u`, `-z`, `-j`, `-J`, `-h`/`--dereference`,
