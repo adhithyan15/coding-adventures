@@ -65,7 +65,9 @@ link to a directory, the link itself is replaced, with or without `-n`. The
 one-operand form (`ln -sf sub/x`) treats `./x` the same way. All as GNU does,
 except that the self-link check below still applies: `ln -sf x d` with `d/x`
 present is refused, since `d/x -> x` would point at itself. Give the target as
-it is read from `d` (`ln -sf ../x d`).
+it is read from `d` (`ln -sf ../x d`). The refusal also covers a `d/x` that is a
+regular file: GNU replaces it with a link to itself and its contents are lost;
+this tool refuses and keeps the file.
 
 `-f` also never replaces what the link is made from: `ln -f d/g d` and
 `ln -sf d/g d/.` fail with "are the same file" and change nothing.
