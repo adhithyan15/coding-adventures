@@ -18,6 +18,14 @@ mst, _ := graph.MinimumSpanningTree(g)
 forest, _ := graph.MinimumSpanningForest(g)
 ```
 
+`Edges` returns canonical `(min endpoint, max endpoint)` pairs for finite
+weights in both representations, even if matrix nodes were inserted in reverse
+lexical order. Its output sorts by weight and then endpoint labels. A
+self-loop appears once. `AddEdge` still treats zero as a request for default
+weight one. Non-finite weight ordering is a separate pending contract.
+The parity tests compare 768 bounded four-node cases with an independent
+edge-slice model and run a replayable native fuzz campaign.
+
 Graph, node, and edge property bags are copied on read. The canonical edge
 property `weight` is kept in sync with `EdgeWeight` and weighted algorithms.
 Edge identity uses the exact unordered pair of endpoint strings, including
@@ -77,6 +85,7 @@ go test -run=^$ -fuzz=FuzzShortestPathDistanceOverflow -fuzztime=5s -parallel=1 
 go test -run=^$ -fuzz=FuzzCheckedEdgeMutationClasses -fuzztime=5s -parallel=1 .
 go test -run=^$ -fuzz=FuzzMinimumSpanningForest -fuzztime=300x -parallel=1 .
 go test -run=^$ -fuzz=FuzzBridgesDeletionOracle -fuzztime=30000x -parallel=1 .
+go test -run=^$ -fuzz=FuzzEdgesCanonicalParity -fuzztime=30000x -parallel=1 .
 ```
 
 ## Concurrent use
