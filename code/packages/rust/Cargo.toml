@@ -814,6 +814,7 @@ members = [
     "unicode-normalize",
     "regex-engine",
     "safex-lang",
+    "safex-pomsky",
     "safex-regex",
     "safex-std",
     "safex-vm",

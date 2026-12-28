@@ -1,0 +1,39 @@
+{
+  "source_commit": "195491d156b8901ff82bcc1353d80c6eda340a68",
+  "review_report_sha256": "d09f0525d1a082d19690d3b757547c1331f9e337a393f3e9e675bb0c583d4881",
+  "observation_status": "No native reference execution has occurred for these inputs. Freeze precedes observation.",
+  "expanded_input_manifest": {
+    "recipes": {
+      "cases.py": "4c6926493a67dd2ee3b363d4748e5239c5c921f966dbfd49cf1f9eef158249f6",
+      "model.py": "fad45537ece8fb1377537cfedbb7f7d11601742cc502063e7e5c42f45c73a4fa",
+      "test_model.py": "fe9e7e013e36aef623ab1999261c01c370b0b4309de0523484690804824a7ed3"
+    },
+    "files": [
+      {
+        "path": "rosie-independent-cases.json",
+        "bytes": 597202,
+        "sha256": "d6ad3b739bfd7fa7871638604bd43902cb135e2bb28539ab8166acdc6f88fad4",
+        "patterns": 21,
+        "scope_cells": 9546
+      },
+      {
+        "path": "pomsky-independent-cases.json",
+        "bytes": 597235,
+        "sha256": "c2fcbd02af668decc738229ed22de9f87ea7b1743b29f1c68d8917cc0895a472",
+        "patterns": 21,
+        "scope_cells": 9546
+      }
+    ]
+  },
+  "retained_compressed_inputs": [
+    {
+      "path": "pomsky-independent-cases.json.gz",
+      "sha256": "d403db4da8d07f27887ee5121561f03ef1e0da5d37ab5fd0166232f7c1def29f"
+    },
+    {
+      "path": "rosie-independent-cases.json.gz",
+      "sha256": "68140e2e28f03b5fa9e5384447547ac2ef046c8b41adffd3a52e7cd1a12d2a97"
+    }
+  ],
+  "scope": "Independent finite synthetic conformance inputs, not mined or sampled regex usage."
+}

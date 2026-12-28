@@ -25,3 +25,16 @@ diagnostic.
 The UCI comparison covers one building with artificial masks and is
 exploratory. Host timing and memory are unmeasured. See the [command
 specification](../../../specs/NN-sensor-gap-bench.md) for boundary details.
+
+On Linux, `sensor-gap-bench measure startup` launches a fixed installed
+worker, measures launch through its ready record, and reports the direct
+worker's peak RSS through ready. Use
+`sensor-gap-bench measure uci374 --member energydata_complete.csv` for the
+fixed 36-step validation gap. It uses the locked neighbor-change baseline
+and fits real-arm tanh4 at seed 7 once. The report separates preparation,
+fit and restore, first predictions, and 40 paired warm runs each for
+preprocessing, prediction, and end-to-end work. It records median and
+rank 38 of 40, distinct payload sizes, and the observed direct-child RSS.
+Elapsed measurements describe the current Linux host and installed build.
+The measurement commands fail before starting a worker on other hosts.
+[Measurement specification](../../../specs/NN-sensor-gap-cost.md) · [#23807](https://github.com/adhithyan15/coding-adventures/issues/23807)

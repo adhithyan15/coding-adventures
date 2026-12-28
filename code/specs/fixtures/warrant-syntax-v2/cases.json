@@ -186,6 +186,197 @@
       "source": "warrant tally v2 profile interface\nerror CountError\n  MISSING = 1   LIMIT = 2 (limited: Bool, retryable: Bool)\n  INVALID = 3\nport Counter\n  op change() -> Result<Nat, CountError>\n  errors MISSING\n",
       "accept": false,
       "witnesses": []
+    },
+    {
+      "id": "types/records-and-variant-payloads",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\n\nvariant Kind = file | directory\n\nrecord Entry\n  kind: Kind\n  metadata: Option<List<Bytes>>\n\nvariant Lookup = found(entry: Entry, exact: Bool) | absent\n\nport Inventory\n  op read() -> Lookup\n",
+      "accept": true,
+      "witnesses": [
+        "interface_variant=variant Kind = file | directory",
+        "interface_record_field=kind : Kind",
+        "interface_record_field=metadata : Option < List < Bytes > >",
+        "interface_variant_case=found ( entry : Entry , exact : Bool )",
+        "interface_port=port Inventory op read ( ) -> Lookup"
+      ]
+    },
+    {
+      "id": "compatibility/record-and-variant-contextual-words",
+      "feature": "lexical",
+      "source": "warrant record v1\n  example variant:\n    record(variant) == variant\n",
+      "accept": true,
+      "witnesses": [
+        "example=example variant : record ( variant ) == variant"
+      ]
+    },
+    {
+      "id": "types/empty-record",
+      "feature": "layout",
+      "source": "warrant inventory v2 profile interface\nrecord Entry\nport Inventory\n  op read() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "types/unindented-field",
+      "feature": "layout",
+      "source": "warrant inventory v2 profile interface\nrecord Entry\nkind: Kind\nport Inventory\n  op read() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "types/missing-field-type",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nrecord Entry\n  kind:\nport Inventory\n  op read() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "types/missing-field-colon",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nrecord Entry\n  kind Kind\nport Inventory\n  op read() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "types/single-variant-case",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nvariant Kind = file\nport Inventory\n  op read() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "types/missing-variant-divider",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nvariant Kind = file directory\nport Inventory\n  op read() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "types/trailing-variant-divider",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nvariant Kind = file | directory |\nport Inventory\n  op read() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "types/empty-variant-payload",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nvariant Lookup = found() | absent\nport Inventory\n  op read() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "types/unclosed-variant-payload",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nvariant Lookup = found(entry: Entry | absent\nport Inventory\n  op read() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "types/trailing-variant-field-comma",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nvariant Lookup = found(entry: Entry,) | absent\nport Inventory\n  op read() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "refinements/ranges-membership-and-interface-types",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\n\nvariant Kind = file | directory | symlink\n\nrefine FileBytes = Int 0 268435457\nrefine SmallOffset = Int -8 8\nrefine Positive = Int 1 _\nrefine Negative = Int _ 0\nrefine Traversable = Member Kind file directory\n\nrecord Limits\n  bytes: FileBytes\n  counts: List<Int 1 _>\n  kind: Traversable\n\nerror InventoryError\n  LIMIT = 1\n\nport Inventory\n  op read(limit: Int 1 _, kind: Traversable) -> Result<Option<Int -1 64>, InventoryError> async\n    errors LIMIT\n",
+      "accept": true,
+      "witnesses": [
+        "interface_refinement_declaration=refine FileBytes = Int 0 268435457",
+        "interface_integer_range=Int - 8 8",
+        "interface_integer_range=Int 1 _",
+        "interface_integer_range=Int _ 0",
+        "interface_membership=Member Kind file directory",
+        "interface_record_field=counts : List < Int 1 _ >",
+        "interface_parameter=limit : Int 1 _",
+        "interface_type=Result < Option < Int - 1 64 > , InventoryError >",
+        "interface_operation_errors=errors LIMIT"
+      ]
+    },
+    {
+      "id": "refinements/contextual-async-member-and-marker",
+      "feature": "lexical",
+      "source": "warrant jobs v2 profile interface\nvariant Kind = async | sync\nrefine Executable = Member Kind async\nport Jobs\n  op take() -> Executable async\n",
+      "accept": true,
+      "witnesses": [
+        "interface_membership=Member Kind async",
+        "interface_operation=op take ( ) -> Executable async"
+      ]
+    },
+    {
+      "id": "compatibility/refine-contextual-word",
+      "feature": "lexical",
+      "source": "warrant refine v1\n  example refine:\n    refine(1) == 1\n",
+      "accept": true,
+      "witnesses": [
+        "example=example refine : refine ( 1 ) == 1"
+      ]
+    },
+    {
+      "id": "refinements/missing-refinement-name",
+      "feature": "declarations",
+      "source": "warrant inventory v2 profile interface\nrefine = Int 0 128\nport Inventory\n  op count() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "refinements/missing-refinement-assignment",
+      "feature": "declarations",
+      "source": "warrant inventory v2 profile interface\nrefine Count Int 0 128\nport Inventory\n  op count() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "refinements/range-with-one-endpoint",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nrefine Count = Int 0\nport Inventory\n  op count() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "refinements/range-with-three-endpoints",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nrefine Count = Int 0 128 256\nport Inventory\n  op count() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "refinements/range-with-signed-open-endpoint",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nrefine Count = Int -_ 128\nport Inventory\n  op count() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "refinements/range-with-string-bound",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nrefine Count = Int Lower 128\nport Inventory\n  op count() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "refinements/membership-without-cases",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nrefine Allowed = Member Kind\nport Inventory\n  op count() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "refinements/membership-with-comma",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nrefine Allowed = Member Kind file, directory\nport Inventory\n  op count() -> Nat\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "refinements/nested-range-with-one-endpoint",
+      "feature": "types",
+      "source": "warrant inventory v2 profile interface\nrecord Limits\n  bytes: List<Int 0>\nport Inventory\n  op count() -> Nat\n",
+      "accept": false,
+      "witnesses": []
     }
   ]
 }
