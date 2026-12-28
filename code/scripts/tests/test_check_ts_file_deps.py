@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import check_ts_file_deps as gate  # noqa: E402
+import check_ts_file_deps as gate
 
 ROOT = "code/packages/typescript"
 APP, MID, LEAF = f"{ROOT}/app", f"{ROOT}/mid", f"{ROOT}/leaf"
