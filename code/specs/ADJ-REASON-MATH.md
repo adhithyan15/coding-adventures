@@ -651,6 +651,26 @@ constraints-only program are all rejected. `unproven_queries` lists every query
 with nothing verified about it. An empty recall answer from a completed search
 can accompany other verified work, including when the relation is fully specified.
 
+**Reading the replay report.** A step identifies its fact or rule when the
+resolver records a clause ID, and includes the primary citation when that
+clause has one. A citation identifies its source, pinned snapshot, and
+claimed byte span. The existing quote verdict records what the verifier
+could confirm. For a predicate rule the step shows the recorded comparison
+and identifies the observed fact or the derived computation that supplied
+the left operand. Each computation entry includes the recorded derivation
+tree beside its replay verdict, with separate byte verdicts and citations
+for the formula and observed inputs. A failed check can still show the
+recorded evidence or derivation. Sensitive runs withhold citation content,
+predicate operands, and derivation trees while retaining the replay verdicts
+and byte positions.
+
+A successful replay confirms the annotated derivation and byte matches. For
+example, a square's cited side count of four can feed an erroneous formula
+that subtracts one, then trigger a rule classifying the square as having
+three sides. The report shows how that conclusion followed and lets a
+reviewer locate the faulty formula. Assessing whether the formula is
+appropriate or the citation entails the claim requires a separate review.
+
 **Defeat is labelled, not failed.** A defeated derivation is still made of sound
 steps. For each query, `precedence` lists every answer to it that is `defeated`
 (with `defeated_by`) or in `conflict`, including when the query names only the
