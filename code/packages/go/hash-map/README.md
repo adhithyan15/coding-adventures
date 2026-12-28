@@ -2,8 +2,12 @@
 
 `HashMap[V]` stores generic values under byte keys. This package currently
 adapts Go's built-in map; it is not the from-scratch chaining or open-addressed
-implementation described in DT18. Those variants and their measured cache
-effects remain future work.
+implementation described in DT18. The other implementations have separate
+modules; local timing/allocation evidence does not establish cache effects.
+
+`Iterator()` captures sorted `Entries()` once. `Next()` returns a fresh key
+copy and shallow value copy, then advances. Later map writes do not change
+the cursor; nil/zero maps yield an empty cursor, and exhaustion stays false.
 
 ```go
 m := hashmap.New[int]()

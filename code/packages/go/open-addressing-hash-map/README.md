@@ -29,6 +29,9 @@ current count. `Clear` releases entries/tombstones while keeping capacity.
 
 Nil and empty keys identify the same byte sequence. `Set` copies input key
 bytes; sorted `Keys`/`Entries` snapshots and `Clone` own copied key bytes.
+`Iterator()` captures sorted entries once; each `Next()` returns a fresh key
+copy and shallow value copy. Later writes do not change the cursor. Nil/zero
+maps yield empty cursors, and exhaustion is stable.
 Generic values are shallow copies. A non-nil zero value initializes 16 slots
 on first Set or Clear. Nil queries return empty results, nil Clone returns a
 new empty map, nil Set returns `ErrNilMap`, and nil Clear does nothing. These

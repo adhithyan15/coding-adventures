@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a sorted snapshot cursor with detached key bytes and stable exhaustion.
+
 - Documented byte-key identity, key ownership, shallow generic-value copying,
   zero-value and nil-receiver behavior for the existing Go map adapter.
 - Added exhaustive short histories against a raw-byte association-list

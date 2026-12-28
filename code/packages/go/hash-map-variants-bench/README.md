@@ -6,6 +6,13 @@ byte-key operations. It checks public API parity before timing. The maps keep
 their own default capacities and growth policies, so results measure whole
 variants, not just collision strategies.
 
+It also validates each variant's sorted snapshot cursor against an
+independent byte-key association-list model. The finite history test covers
+all 6⁵ five-step histories over two keys, mutations, cursor capture and
+advancement; a seeded history test and bounded-byte fuzz driver replay longer
+traces. Cursor values are shallow copies, while returned key bytes are
+detached.
+
 Run `./BUILD` for vet, race-tested parity, and build. With Go 1.26.1, run:
 
 ```sh

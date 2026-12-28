@@ -32,7 +32,10 @@ Nil and empty byte slices are the same key. `Set` copies input keys; `Keys`,
 `Entries`, and `Clone` return independent key-byte storage. Entries and keys
 are sorted by ascending raw bytes. `Clone` keeps independent membership and
 capacity, but generic values are shallow copies. `Keys` and `Entries` are
-snapshots for iteration, not live cursors. Nil-receiver queries are empty and
+snapshots for iteration. `Iterator()` captures those sorted entries once;
+`Next()` returns a new key copy and shallow value copy. Later map writes do
+not change the cursor. Nil/zero maps yield empty cursors, and exhaustion is
+stable. Nil-receiver queries are empty and
 `Clone` yields an empty map; nil-receiver `Set` and `Clear` panic. The type
 does not synchronize concurrent calls.
 

@@ -2,4 +2,7 @@
 
 ## Unreleased
 
+- Add an external association-list history and replayable fuzz consumer for
+  snapshot cursors across all three variants.
+
 - Add a deterministic three-way consumer parity gate and paired benchmark.
