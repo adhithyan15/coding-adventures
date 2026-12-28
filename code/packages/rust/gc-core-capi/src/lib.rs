@@ -154,7 +154,9 @@ fn collect_before_allocation() {
 /// buffers, which need a physical allocation for identity but expose no bytes.
 #[no_mangle]
 pub extern "C" fn __gc_alloc_byte_buffer(len: i64) -> i64 {
-    let Ok(len) = usize::try_from(len) else { return 0 };
+    let Ok(len) = usize::try_from(len) else {
+        return 0;
+    };
     collect_before_allocation();
     with_native_heap(|native| {
         let kind = if len == 0 {
@@ -263,7 +265,11 @@ pub unsafe extern "C" fn __gc_register_kind(field_offsets: *const i64, count: i6
     } else {
         // SAFETY: caller guarantees `field_offsets` covers `count` readable words.
         let slice = std::slice::from_raw_parts(field_offsets, count as usize);
-        slice.iter().filter(|&&o| o >= 0).map(|&o| o as usize).collect()
+        slice
+            .iter()
+            .filter(|&&o| o >= 0)
+            .map(|&o| o as usize)
+            .collect()
     };
     with_heap(|h| h.register_kind(&offsets) as i64)
 }
@@ -304,10 +310,18 @@ pub unsafe extern "C" fn __gc_register_ref_array_kind(
     } else {
         // SAFETY: caller guarantees `fixed` covers `fixed_count` readable words.
         let slice = std::slice::from_raw_parts(fixed, fixed_count as usize);
-        slice.iter().filter(|&&o| o >= 0).map(|&o| o as usize).collect()
+        slice
+            .iter()
+            .filter(|&&o| o >= 0)
+            .map(|&o| o as usize)
+            .collect()
     };
     // A negative tail start is nonsensical; treat it as 0 (trace the whole payload tail).
-    let tail = if tail_from < 0 { 0usize } else { tail_from as usize };
+    let tail = if tail_from < 0 {
+        0usize
+    } else {
+        tail_from as usize
+    };
     with_heap(|h| h.register_ref_array_kind(&offsets, tail) as i64)
 }
 
@@ -506,10 +520,11 @@ pub extern "C" fn __gc_reset() {
 ///
 /// # Safety
 ///
-/// `pc_offsets` and `slot_counts` must each point to `num_records` readable words;
-/// `frame_sizes` / `callee_masks` likewise or null; `slots_flat` must cover the sum
-/// of the non-negative `slot_counts` (or be null if that sum is `0`). Standard
-/// C-array contract, upheld by the generated caller.
+/// `pc_offsets` and `slot_counts` must each point to `num_records` readable
+/// elements; `frame_sizes` / `callee_masks` likewise or null; `slots_flat` must
+/// cover the sum of the non-negative `slot_counts` (or be null if that sum is
+/// `0`). Element arrays may be byte-packed and need not be naturally aligned;
+/// their counted byte ranges must remain readable and within `isize::MAX`.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn __gc_register_stackmap(

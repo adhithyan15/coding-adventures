@@ -104,6 +104,12 @@ registers. Other platforms and collection entry families retain their existing
 scan paths; this change does not establish their qualification. See
 [LANG46d](../../../specs/LANG46d-linux-entry-register-snapshots.md).
 
+Stack-map registration accepts readable byte-packed element arrays, including
+inline tables placed directly after emitted instructions. It reads each PC,
+frame size, mask, count and reference slot with an unaligned load into owned
+records. Null optional arrays and zero/negative slot-count behavior remain the
+same; supplied reference slots are preserved.
+
 The archive also exports **twig-compat aliases** — `__twig_gc_alloc` /
 `__twig_gc_collect` / `__twig_gc_safepoint` / `__twig_gc_live_bytes` /
 `__twig_gc_collection_count` (module `twig_compat`) — thin wrappers over the

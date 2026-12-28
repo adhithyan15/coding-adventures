@@ -121,11 +121,12 @@ pub(crate) static REG_TEST_LOCK: Mutex<()> = Mutex::new(());
 ///
 /// # Safety
 ///
-/// `pc_offsets` and `slot_counts` must each point to `num_records` readable words.
-/// `frame_sizes` / `callee_masks` must likewise cover `num_records`, or be null.
-/// `slots_flat` must cover the sum of the non-negative `slot_counts` (`int32`
-/// words), or be null if that sum is `0`. This is the standard C-array contract;
-/// the generated caller (or a test) upholds it.
+/// Each non-null pointer must name enough readable bytes for its array extent:
+/// `num_records` elements for `pc_offsets` and `slot_counts`, likewise for the
+/// optional `frame_sizes` / `callee_masks`, and the sum of non-negative counts for
+/// `slots_flat`. Arrays may be packed at byte alignment; the registry reads their
+/// elements without assuming native alignment. `slots_flat` may be null when the
+/// total count is zero.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn register(
     func_start: u64,
@@ -157,18 +158,30 @@ pub(crate) unsafe fn register(
     if start.checked_add(len).is_none() {
         return 0;
     }
-    let n = num_records as usize;
-
-    // SAFETY: caller guarantees `pc_offsets` and `slot_counts` cover `n` words.
-    let pcs = std::slice::from_raw_parts(pc_offsets, n);
-    let counts = std::slice::from_raw_parts(slot_counts, n);
+    let Ok(n) = usize::try_from(num_records) else {
+        return 0;
+    };
+    if n.checked_mul(core::mem::size_of::<u32>())
+        .is_none_or(|bytes| bytes > isize::MAX as usize)
+    {
+        return 0;
+    }
 
     // Rebuild the records, walking `slots_flat` with a running cursor: record `i`
     // consumes the next `slot_counts[i]` (non-negative) words.
     let mut records = Vec::with_capacity(n);
     let mut cursor = 0usize;
     for i in 0..n {
-        let sc = if counts[i] < 0 { 0 } else { counts[i] as usize };
+        // SAFETY: the caller guarantees readable byte ranges for `n` elements.
+        // `read_unaligned` deliberately supports packed C arrays whose pointers
+        // are not aligned for the element type.
+        let pc_offset = unsafe { std::ptr::read_unaligned(pc_offsets.add(i)) };
+        let slot_count = unsafe { std::ptr::read_unaligned(slot_counts.add(i)) };
+        let sc = if slot_count < 0 {
+            0
+        } else {
+            slot_count as usize
+        };
         let slots: Vec<i32> = if sc == 0 {
             Vec::new()
         } else if slots_flat.is_null() {
@@ -180,16 +193,39 @@ pub(crate) unsafe fn register(
             // (the loop runs before the lock), so this is a clean rejection.
             return 0;
         } else {
-            // SAFETY: caller guarantees `slots_flat` covers the running sum of the
-            // non-negative counts; `[cursor, cursor + sc)` lies within it.
-            std::slice::from_raw_parts(slots_flat.add(cursor), sc).to_vec()
+            // SAFETY: caller guarantees `slots_flat` covers the running sum of
+            // non-negative counts. Each unaligned read remains in that byte range.
+            let end = match cursor.checked_add(sc) {
+                Some(end) => end,
+                None => return 0,
+            };
+            if end
+                .checked_mul(core::mem::size_of::<i32>())
+                .is_none_or(|bytes| bytes > isize::MAX as usize)
+            {
+                return 0;
+            }
+            let mut values = Vec::with_capacity(sc);
+            for index in cursor..end {
+                values.push(unsafe { std::ptr::read_unaligned(slots_flat.add(index)) });
+            }
+            values
         };
         cursor += sc;
-        // SAFETY: `frame_sizes`/`callee_masks` cover `n` words when non-null.
-        let frame_size = if frame_sizes.is_null() { 0 } else { *frame_sizes.add(i) };
-        let callee_saved_mask = if callee_masks.is_null() { 0 } else { *callee_masks.add(i) };
+        // SAFETY: non-null optional pointers cover `n` readable elements; use
+        // unaligned loads for the same packed-array ABI as the required arrays.
+        let frame_size = if frame_sizes.is_null() {
+            0
+        } else {
+            unsafe { std::ptr::read_unaligned(frame_sizes.add(i)) }
+        };
+        let callee_saved_mask = if callee_masks.is_null() {
+            0
+        } else {
+            unsafe { std::ptr::read_unaligned(callee_masks.add(i)) }
+        };
         records.push(StackMapRecord {
-            pc_offset: pcs[i],
+            pc_offset,
             frame_size,
             slots,
             callee_saved_mask,
@@ -271,7 +307,10 @@ mod tests {
     unsafe fn register_simple(start: u64, len: u64, records: &[(u32, &[i32])]) -> i64 {
         let pcs: Vec<u32> = records.iter().map(|(pc, _)| *pc).collect();
         let counts: Vec<i32> = records.iter().map(|(_, s)| s.len() as i32).collect();
-        let slots_flat: Vec<i32> = records.iter().flat_map(|(_, s)| s.iter().copied()).collect();
+        let slots_flat: Vec<i32> = records
+            .iter()
+            .flat_map(|(_, s)| s.iter().copied())
+            .collect();
         register(
             start,
             len,
@@ -280,7 +319,11 @@ mod tests {
             std::ptr::null(),
             std::ptr::null(),
             counts.as_ptr(),
-            if slots_flat.is_empty() { std::ptr::null() } else { slots_flat.as_ptr() },
+            if slots_flat.is_empty() {
+                std::ptr::null()
+            } else {
+                slots_flat.as_ptr()
+            },
         )
     }
 
@@ -349,7 +392,11 @@ mod tests {
         // Three records with 1, 3, then 0 slots — the cursor must advance by each
         // count so record 2 gets exactly its middle three.
         let n = unsafe {
-            register_simple(0x4000, 0x100, &[(4, &[100]), (8, &[200, 201, 202]), (12, &[])])
+            register_simple(
+                0x4000,
+                0x100,
+                &[(4, &[100]), (8, &[200, 201, 202]), (12, &[])],
+            )
         };
         assert_eq!(n, 3);
         assert_eq!(resolve(0x4004).unwrap().slots, vec![100]);
@@ -388,6 +435,93 @@ mod tests {
         assert_eq!(rec.frame_size, 48);
         assert_eq!(rec.callee_saved_mask, 0b101);
         assert_eq!(rec.slots, vec![16]);
+
+        reset();
+    }
+
+    /// The C ABI may point into packed code/data pools, so none of its five
+    /// element arrays may rely on Rust slice alignment.
+    #[test]
+    fn packed_arrays_at_byte_offsets_one_two_and_three_are_read_exactly() {
+        let _g = REG_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        reset();
+
+        for (case, offset) in [1usize, 2, 3].into_iter().enumerate() {
+            let mut storage = [0u64; 16];
+            let base = storage.as_mut_ptr().cast::<u8>();
+            let pcs = unsafe { base.add(offset).cast::<u32>() };
+            let frames = unsafe { base.add(16 + offset).cast::<u32>() };
+            let masks = unsafe { base.add(32 + offset).cast::<u16>() };
+            let counts = unsafe { base.add(48 + offset).cast::<i32>() };
+            let slots = unsafe { base.add(64 + offset).cast::<i32>() };
+            unsafe {
+                std::ptr::write_unaligned(pcs, 4);
+                std::ptr::write_unaligned(pcs.add(1), 8);
+                std::ptr::write_unaligned(frames, 32);
+                std::ptr::write_unaligned(frames.add(1), 48);
+                std::ptr::write_unaligned(masks, 0x21);
+                std::ptr::write_unaligned(masks.add(1), 0x42);
+                std::ptr::write_unaligned(counts, 2);
+                std::ptr::write_unaligned(counts.add(1), 1);
+                std::ptr::write_unaligned(slots, 100 + case as i32);
+                std::ptr::write_unaligned(slots.add(1), 200 + case as i32);
+                std::ptr::write_unaligned(slots.add(2), 300 + case as i32);
+            }
+
+            let start = 0x9000 + case as u64 * 0x100;
+            assert_eq!(
+                unsafe { register(start, 0x80, 2, pcs, frames, masks, counts, slots) },
+                2
+            );
+            let first = resolve(start as usize + 4).unwrap();
+            assert_eq!(first.frame_size, 32);
+            assert_eq!(first.callee_saved_mask, 0x21);
+            assert_eq!(first.slots, vec![100 + case as i32, 200 + case as i32]);
+            let second = resolve(start as usize + 8).unwrap();
+            assert_eq!(second.frame_size, 48);
+            assert_eq!(second.callee_saved_mask, 0x42);
+            assert_eq!(second.slots, vec![300 + case as i32]);
+        }
+
+        reset();
+    }
+
+    /// Null optional arrays and a null flat-slot pointer remain valid when the
+    /// unaligned count values state that no slots are present.
+    #[test]
+    fn packed_zero_counts_allow_null_optional_and_flat_arrays() {
+        let _g = REG_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        reset();
+
+        let mut storage = [0u64; 8];
+        let base = storage.as_mut_ptr().cast::<u8>();
+        let pcs = unsafe { base.add(1).cast::<u32>() };
+        let counts = unsafe { base.add(11).cast::<i32>() };
+        unsafe {
+            std::ptr::write_unaligned(pcs, 0);
+            std::ptr::write_unaligned(pcs.add(1), 4);
+            std::ptr::write_unaligned(counts, 0);
+            std::ptr::write_unaligned(counts.add(1), -3);
+        }
+        assert_eq!(
+            unsafe {
+                register(
+                    0xa000,
+                    0x80,
+                    2,
+                    pcs,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    counts,
+                    std::ptr::null(),
+                )
+            },
+            2
+        );
+        assert_eq!(resolve(0xa000).unwrap().slots, Vec::<i32>::new());
+        assert_eq!(resolve(0xa004).unwrap().slots, Vec::<i32>::new());
+        assert_eq!(resolve(0xa000).unwrap().frame_size, 0);
+        assert_eq!(resolve(0xa004).unwrap().callee_saved_mask, 0);
 
         reset();
     }
@@ -442,7 +576,10 @@ mod tests {
             0
         );
         // A range that wraps the address space is rejected.
-        assert_eq!(unsafe { register_simple(u64::MAX - 4, 0x100, &[(0, &[8])]) }, 0);
+        assert_eq!(
+            unsafe { register_simple(u64::MAX - 4, 0x100, &[(0, &[8])]) },
+            0
+        );
         // slots_flat null while a record claims a positive count is rejected
         // (fail-loud against under-marking), and nothing is inserted.
         let pcs = [0u32];
