@@ -1,0 +1,44 @@
+{
+  "status": "measured local diagnostic; raw samples retained",
+  "question": "For admitted whole-text ASCII literal computations, what changes when portable scalar execution and the 16-byte block kernel replace reference interpretation?",
+  "scope": "Local steady-state diagnostic. No corpus coverage estimate, broad engine ranking, fixed speed target, preparation/AOT cost result, optimality proof or GPU result.",
+  "modes": [
+    "SafeX reference with same prepared plan",
+    "SafeX scalar bulk",
+    "SafeX block-enabled bulk",
+    "Rust regex anchored whole-text find"
+  ],
+  "lengths": [
+    8,
+    16,
+    17,
+    32,
+    64,
+    256,
+    1024
+  ],
+  "cases": [
+    "exact hit",
+    "one-byte short",
+    "one-byte longer",
+    "ASCII mismatch first/middle/last",
+    "Unicode mismatch middle"
+  ],
+  "validation": "SafeX result and all logical usage counters compared before timing. regex selected span compared separately; regex has no equivalent SafeX resource contract.",
+  "sampling": "100-call warmup; 256-call calibration; iterations chosen for about12ms and clamped64..500000; seven samples; reverse mode order on alternate samples; black_box inputs/results; setup and printing outside timed loops.",
+  "reporting": "Report per-cell median and dispersion, block/scalar receipts, regressions and short-path overhead. Do not pool artificial cases into a population speed claim.",
+  "provenance_required": [
+    "corrected source commit/tree",
+    "artifact and harness hashes",
+    "compiler/version/options",
+    "target and CPU affinity",
+    "native tests and inspected kernel",
+    "no concurrent heavy workload",
+    "raw samples",
+    "complete command",
+    "limitations"
+  ],
+  "profile_note": "Use explicitly recorded optimized release flags for timing and run conformance on that artifact. Qualification BUILD keeps debug assertions/overflow checks enabled. Reference VM recomputes weighted program size per call when debug assertions are enabled; do not mislabel this diagnostic overhead as production cost. Bind qualification and timing artifacts separately if flags differ.",
+  "baseline_note": "Rust regex may use its own runtime ISA dispatch even under a baseline compiler target; its executed ISA is not certified by the SafeX kernel inspection. Compare practical selected-span queries, not identical resource or output representation contracts.",
+  "environment_note": "Single pinned CPU in a shared cloud machine, with no concurrent heavy workspace task. Host isolation, frequency control and hardware counters are not established; retain raw dispersion and do not claim significance."
+}

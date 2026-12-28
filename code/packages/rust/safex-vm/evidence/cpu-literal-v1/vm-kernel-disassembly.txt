@@ -1,0 +1,20 @@
+00000000000de100 <safex_vm::cpu_blocks::mismatch_mask16>:
+   de100:	f3 0f 6f 07          	movdqu (%rdi),%xmm0
+   de104:	f3 0f 6f 0e          	movdqu (%rsi),%xmm1
+   de108:	66 0f 74 c8          	pcmpeqb %xmm0,%xmm1
+   de10c:	66 0f d7 c1          	pmovmskb %xmm1,%eax
+   de110:	f7 d0                	not    %eax
+   de112:	c3                   	ret
+   de113:	cc                   	int3
+   de114:	cc                   	int3
+   de115:	cc                   	int3
+   de116:	cc                   	int3
+   de117:	cc                   	int3
+   de118:	cc                   	int3
+   de119:	cc                   	int3
+   de11a:	cc                   	int3
+   de11b:	cc                   	int3
+   de11c:	cc                   	int3
+   de11d:	cc                   	int3
+   de11e:	cc                   	int3
+   de11f:	cc                   	int3

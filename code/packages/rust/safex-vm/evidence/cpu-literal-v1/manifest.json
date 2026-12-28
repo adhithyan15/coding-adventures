@@ -1,0 +1,104 @@
+{
+  "source_commit": "006a49d06668570232b52958c2d200aec4194fda",
+  "source_tree": "127e3ae74c1732419107bb1f9d04b5bb459e5b2b",
+  "source_blobs": {
+    "code/packages/rust/safex-vm/src/cpu_blocks.rs": "d458ed49dcf30f77e27a0c1475db24a634fc9fd5",
+    "code/packages/rust/safex-vm/src/literal.rs": "c88e10c06fc4278b87416ab54d2f0029f9f7624b",
+    "code/packages/rust/safex-vm/src/plan.rs": "865f3dee1d99700db838a9c67f470ca4f80bcb8b",
+    "code/packages/rust/safex-vm/src/vm.rs": "1baa76bf779f0202da0a3be28e1b751542e0626a"
+  },
+  "compiler": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.0\nLLVM version: 23.1.5",
+  "target": "x86-64 baseline; no trace feature",
+  "profile": {
+    "overflow_checks": true,
+    "debug_assertions": false
+  },
+  "RUSTFLAGS": "-C target-cpu=x86-64",
+  "build_command": [
+    "cargo",
+    "test",
+    "--manifest-path",
+    "code/packages/rust/Cargo.toml",
+    "--locked",
+    "-p",
+    "safex-vm",
+    "--release",
+    "--test",
+    "cpu_blocks",
+    "--no-run",
+    "--message-format=json",
+    "--config",
+    "profile.release.overflow-checks=true",
+    "--config",
+    "profile.release.debug-assertions=false"
+  ],
+  "benchmark_command": [
+    "rustc",
+    "--edition=2021",
+    "-C",
+    "opt-level=3",
+    "-C",
+    "target-cpu=x86-64",
+    "-C",
+    "overflow-checks=yes",
+    "-C",
+    "debug-assertions=no",
+    "/workspace/safex-research/cpu-kernel-probe/ablation-corrected/literal-ablation.rs",
+    "-o",
+    "/workspace/safex-research/cpu-kernel-probe/ablation-corrected/literal-ablation",
+    "--extern",
+    "safex_vm=/workspace/safex-research/cpu-kernel-probe/integrated-corrected/deps/libsafex_vm-e9602d442b997260.rlib",
+    "--extern",
+    "regex=/workspace/safex-research/cpu-kernel-probe/integrated-corrected/deps/libregex-1f74bd7959a565f7.rlib",
+    "-L",
+    "dependency=/workspace/safex-research/cpu-kernel-probe/integrated-corrected/deps"
+  ],
+  "cpu_affinity": [
+    0
+  ],
+  "rust_regex_version": "1.13.1",
+  "native_test_binary": {
+    "path": "cpu_blocks-tests",
+    "bytes": 1635176,
+    "sha256": "d61b5f04f3b32530fa01c9ae788841fa3fbc28cf34bd5333cb67959f9fadeede"
+  },
+  "benchmark_binary": {
+    "path": "literal-ablation",
+    "bytes": 7497328,
+    "sha256": "26c0bd8ebc32827dbcb41635c200d0ee9e660c7f05269642ef7077ce46e2ba49"
+  },
+  "binaries_in_package": false,
+  "scope": "Local exploratory evidence, not an archival paper artifact, broad speed result, instruction-optimality proof, hardware trace, target portability certificate or capability waiver. Receipts are separate untimed reported queries.",
+  "files": [
+    {
+      "path": "PROTOCOL.md",
+      "bytes": 5700,
+      "sha256": "8696f52bb15ecc090153899989c28a497329725c9d8275b070b1a7d643c98370"
+    },
+    {
+      "path": "host-context.json",
+      "bytes": 367,
+      "sha256": "2a955863e75b247aea1e95495864084142d118a00be9567b3648063f666e7f50"
+    },
+    {
+      "path": "literal-ablation-method.json",
+      "bytes": 2622,
+      "sha256": "7472e6ed89b88075edbd38b9d9c79f638ce80befd3c1a999fcfd0af510b9650c"
+    },
+    {
+      "path": "samples.jsonl",
+      "bytes": 179997,
+      "sha256": "0de166b0dd1691b1f8e7c0904d446efccb1aca236c0d88b808007e77752d667f"
+    },
+    {
+      "path": "summary.json",
+      "bytes": 34664,
+      "sha256": "5c538e432b97233df940b2fecc65c702bf3af1836c3ec7008eb63d893f1a5b27"
+    },
+    {
+      "path": "vm-kernel-disassembly.txt",
+      "bytes": 827,
+      "sha256": "b9b286df77e1ecf393ee0e08f742802f99be9db2d257c3f5663aa50456d931b9"
+    }
+  ]
+}

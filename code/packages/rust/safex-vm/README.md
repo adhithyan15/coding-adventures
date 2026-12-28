@@ -208,6 +208,11 @@ It is a precompiled CPU strategy, separate from future per-pattern native AOT
 and GPU lowering. No speedup or global instruction-optimality claim follows
 from selection or static instruction counts alone.
 
+The [CPU qualification note](CPU-BLOCK-QUALIFICATION.md) binds the corrected
+source, actual x86-64 observations and exploratory per-case timing evidence.
+It records short-path gaps and does not establish broad engine speed or
+instruction optimality.
+
 ## `text up to`
 
 `ir.scan_up_to(&["-->"], include)` consumes up to the first position where a
