@@ -1,0 +1,2 @@
+cargo test-only exception verified: regex-syntax
+cargo dependency inventory matches 71 approved names across 1897 manifests.
