@@ -42,10 +42,12 @@ evaluating the host. Both `build-dependencies` and `build_dependencies` are
 recognized.
 
 Starting at the two gate-level roots, the checker follows every normal and
-build edge. Each shipping target must be among the advertised seven package
-nodes, and the reachable node set must equal that advertised set. Dev-only
-targets are separately listed as endpoints and do not expand the shipping
-closure.
+build edge. The resulting shipping-node list must exactly match the reached
+set, and each shipping target must be among the seven audited manifest
+entries. Dev-only targets are listed separately as endpoints and do not
+expand the shipping closure. An audited manifest that is not shipping-reachable
+must be accounted for as a dev-only endpoint; this currently includes the
+Manchester Baby simulator.
 
 Edges sort by role, target, manifest key, and package name. The JSON uses
 sorted keys and a final newline and contains no absolute paths, timestamps, or
