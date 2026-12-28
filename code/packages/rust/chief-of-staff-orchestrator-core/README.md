@@ -29,6 +29,11 @@ and fresh absent or exited supervisor authority. One revision-CAS transaction
 then replaces package identity, clears stale observation, and stores whether the
 next reconciliation tick should start the replacement or leave it stopped.
 
+`list_host_entries` includes corrupt records with their revisions.
+`deregister_corrupt_host` and `replace_corrupt_host` repair one: they stop any
+process under its name, refuse with `HostStillActive` until it has been reaped,
+and act only on the revision named (D18R R2d).
+
 ## Validation
 
 ```sh

@@ -5,6 +5,8 @@
 without widening what a corpus, analyzer, or proof actually establishes.
 
 This specification complements [BVM10](BVM10-board-vm-verification-profiles.md).
+BVM15 proposes the [portable development and deployment contracts](BVM15-board-vm-portable-development-and-shipping.md) that the adoption lanes can bind to, including fake-board composition, source frontends and native ejection.
+[BVM17](BVM17-board-vm-durable-delivery.md) defines the shared logical frame boundary for transport providers and the durable outbox contract. Qualify each provider's framing and failure modes under the transport lane and keep offline delivery evidence with the host composition.
 BVM10 is a review map for 29 registry classes and lane-local threats. It is not
 a generated assurance report or a test suite. BVM11 schedules the work that
 can turn named public operations into independently derived, run-produced VER

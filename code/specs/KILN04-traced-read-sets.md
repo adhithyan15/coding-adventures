@@ -7735,3 +7735,23 @@ Each stage is one PR.
 
 KILN03 item 7c-3 (pins, probes, the env allowlist, and the new
 `host-roots.json`) provides the weak key. It lands before stage 3.
+
+### Abort racing the exec-listener hand-over
+
+The supervisor test seam `Abort` closes the listener even when called before
+the hand-over completes. Publishing a newly received listener must re-check the
+abort state: a stopped receiver must not retain the sole listener descriptor
+and leave the initial exec waiting until outer cleanup. The run remains
+`exechead-failed`; this changes cleanup, not the acceptance of an action.
+
+A namespace-free regression passes a pipe descriptor through the real hand-over,
+aborts before reception, waits for the receiver to finish, and requires EOF at
+the pipe reader before `Finish`. EOF proves the received writer was closed;
+a receiver status alone would miss the leak. The real-kernel mid-step test
+remains a separate integration check.
+
+The mid-step abort integration test waits for the probe's confirmed executable
+record, aborts the supervisor, then releases that same probe's inherited FIFO.
+Only after release does the probe attempt the exec expected to fail with ENOSYS.
+A fixed startup timer cannot establish this ordering on a loaded runner. The
+early-handover abort and the mid-step failure are separate regressions.
