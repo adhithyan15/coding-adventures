@@ -1,8 +1,8 @@
-//! # Pomsky P0a: source → shared grammar → described literals
+//! # Pomsky: shared-grammar syntax and a checked CPU literal profile
 //!
-//! This first slice recognizes quoted-literal sequences, not full Pomsky. It
-//! cannot match input, emit instructions or select a backend. Later lowering
-//! must establish its own semantic contract and use the checked VM boundary.
+//! P0a recognizes quoted-literal sequences; P0b lowers its nonempty literal
+//! subset through the checked VM. Broader Pomsky semantics remain separate.
+//! The frontend never emits raw instructions or chooses a target backend.
 //!
 //! Source bytes are admitted before lexer ownership. The shared lexer's range
 //! capture bounds descriptors/work before emitting pieces, including trivia and
@@ -13,6 +13,11 @@
 mod _grammar;
 #[rustfmt::skip]
 mod _tokens;
+
+mod cpu;
+pub use cpu::{
+    compile, translate, CompileError, CompiledPattern, Options, Scope, Translation, MATCH_PROFILE,
+};
 
 use lexer::grammar_lexer::GrammarLexer;
 use lexer::lexical::{LexicalError, LexicalLimits, LexicalPieceKind};
@@ -56,12 +61,14 @@ impl Default for SourceLimits {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Category {
     Syntax,
+    UnsupportedSemantics,
     NotImplemented,
     AnalysisLimit,
     CoreRefusal,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
+    Lowering,
     Admission,
     Lexing,
     Parsing,
