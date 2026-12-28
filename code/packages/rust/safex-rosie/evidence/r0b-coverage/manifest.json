@@ -240,8 +240,8 @@
       "sha256": "0948bb26734301473a6424f176513cb43f240cb2afe21b2dbf64f63c8e4ab5d5"
     },
     {
-      "path": "check-build.log.txt",
-      "sha256": "d859fe928f1d36b4be50b24e2b5b990ab0090e938b4e316b4f0dc0a17b748127"
+      "path": "check-build.log.txt.gz",
+      "sha256": "6ac463d29114b8bd6e92b5dee1a56a5e5080c1ae17c52db59cc7bf21987ad828"
     },
     {
       "path": "check-ci-s17.log.txt",
@@ -380,8 +380,8 @@
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     {
-      "path": "unit-tests.log.txt",
-      "sha256": "d7d2588823f9ea4f0e49875dab4da27c8e811e378bfed784e968a262b9454307"
+      "path": "unit-tests.log.txt.gz",
+      "sha256": "ed0c8e932a038c2b720d98aecfaf0d937ef4d5c35bc8119a3b1332edda100f23"
     }
   ],
   "unit_only": {
@@ -468,5 +468,6 @@
     "clean_headline": "unit-only cpu.rs 224/227 LLVM lines, 26/26 functions, 206/212 regions; no LLVM warnings; unique annotated rows217/220",
     "combined_warning": "Two hash-zero CompiledPattern::translation mappings, one each in official and grammar test objects. Retained per-object attribution; combined percentages are separate diagnostics.",
     "checks": "Package BUILD/capability analysis/all tests/doctests, fmt, all-target Clippy, CI-S17, base-bound Cargo inventory, package-scoped monkey-patch check, lessons validation. Windows not locally executed; capability dependency analysis G-1 unresolved."
-  }
+  },
+  "raw_log_encoding": "The BUILD and unit-test logs retain exact stdout bytes in deterministic gzip to preserve trailing blank lines without text whitespace warnings."
 }
