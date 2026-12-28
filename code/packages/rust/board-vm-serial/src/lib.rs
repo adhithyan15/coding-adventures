@@ -1,8 +1,11 @@
 use std::io::{Read, Write};
 use std::time::Duration;
 
+mod bounded;
+
 use board_vm_client::{RawFrameTransport, TransportError};
 use board_vm_stream::{StreamTransport, StreamTransportError};
+pub use bounded::SerialWriteTimeout;
 pub use serialport::{
     ClearBuffer, DataBits, FlowControl, Parity, SerialPort, SerialPortInfo, SerialPortType,
     StopBits, UsbPortInfo,
@@ -173,7 +176,9 @@ impl<const WIRE_BYTES: usize> BoardSerialTransport<Box<dyn SerialPort>, WIRE_BYT
             builder = builder.dtr_on_open(dtr_on_open);
         }
 
-        let port = builder.open().map_err(SerialTransportError::Open)?;
+        // Not `builder.open()`: that hands back a port whose writes can block
+        // past the timeout. See `bounded` for the whole story.
+        let port = bounded::open(builder, config.timeout).map_err(SerialTransportError::Open)?;
         if config.clear_on_open {
             port.clear(ClearBuffer::All)
                 .map_err(SerialTransportError::Configure)?;
@@ -235,5 +240,7 @@ pub fn touch_arduino_bootloader_with_timing(
     Ok(())
 }
 
+#[cfg(all(test, unix))]
+mod pty_tests;
 #[cfg(test)]
 mod tests;
