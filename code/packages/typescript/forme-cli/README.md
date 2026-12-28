@@ -139,3 +139,10 @@ lifecycle scripts disabled, then invokes each package's reviewed build script
 explicitly in the same leaf-first order. This keeps generated local-package
 artifacts available without turning install-time hooks into an ambient code
 execution surface.
+
+Add `--required-builds-only` (only valid with `--frozen`) to keep the locked,
+script-free install but build only the packages that cannot be imported without
+their compiled output, as a development bootstrap does. The project's own build
+is not run. The blog, root and products deploy workflows use
+`npm run bootstrap -- --frozen --required-builds-only`, including in the job
+that holds the write token.

@@ -113,6 +113,30 @@ describe("local dependency bootstrap", () => {
     expect(exportsBuiltOutput(undefined)).toBe(false);
   });
 
+  it("builds only what imports need when required builds only", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "forme-cli-bootstrap-required-"));
+    roots.push(root);
+    await packageAt(root, "source");
+    await packageAt(root, "compiled", {}, {
+      scripts: { build: "tsc" },
+      exports: { ".": { import: "./dist/index.js" } },
+    });
+    const project = await packageAt(root, "project", {
+      source: "file:../source",
+      compiled: "file:../compiled",
+    });
+    const calls = [];
+    await bootstrap(project, {
+      frozen: true,
+      requiredBuildsOnly: true,
+      install: async (command, args, cwd) => {
+        calls.push(`${path.basename(cwd)} ${args.includes("ci") ? "ci" : "build"}`);
+        if (args.includes("ci")) expect(args).toContain("--ignore-scripts");
+      },
+    });
+    expect(calls).toEqual(["compiled ci", "compiled build", "source ci", "project ci"]);
+  });
+
   it("offers a lock-enforced lifecycle-script-free install mode", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "forme-cli-bootstrap-frozen-"));
     roots.push(root);

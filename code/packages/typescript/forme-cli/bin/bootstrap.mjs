@@ -113,6 +113,7 @@ export async function bootstrap(projectDirectory, options = {}) {
   const install = options.install ?? runCommand;
   const log = options.log ?? console.log;
   const frozen = options.frozen === true;
+  const requiredBuildsOnly = options.requiredBuildsOnly === true;
   for (const directory of await localInstallOrder(projectDirectory)) {
     const manifest = JSON.parse(
       await readFile(path.join(directory, "package.json"), "utf8"),
@@ -132,10 +133,17 @@ export async function bootstrap(projectDirectory, options = {}) {
         : ["install", "--silent", "--package-lock=false", "--legacy-peer-deps"])],
       directory,
     );
-    // Frozen (lock-enforced) installs build every package. A development
-    // install builds only the packages that cannot be imported without
-    // their compiled output: see exportsBuiltOutput.
-    if (frozen || exportsBuiltOutput(manifest)) {
+    // Which packages get built here:
+    //
+    //     mode                              builds
+    //     development                       only what exportsBuiltOutput names
+    //     --frozen                          every package, the project too
+    //     --frozen --required-builds-only   only what exportsBuiltOutput names
+    //
+    // The last is for a deploy: locked and script-free, running no more build
+    // code than is needed to import the graph. The project's own build is the
+    // workflow's next step, not part of installing it.
+    if ((frozen && !requiredBuildsOnly) || exportsBuiltOutput(manifest)) {
       await install(
         npm.command,
         [...npm.argsPrefix, "run", "build", "--if-present"],
@@ -148,13 +156,19 @@ export async function bootstrap(projectDirectory, options = {}) {
 const scriptPath = fileURLToPath(import.meta.url);
 if (process.argv[1] && path.resolve(process.argv[1]) === scriptPath) {
   const args = process.argv.slice(2);
+  const known = ["--frozen", "--required-builds-only"];
   const frozen = args.includes("--frozen");
-  const positional = args.filter((argument) => argument !== "--frozen");
-  if (positional.length > 1 || args.some((argument) => argument.startsWith("--") && argument !== "--frozen")) {
-    console.error("usage: bootstrap.mjs [project-directory] [--frozen]");
+  const requiredBuildsOnly = args.includes("--required-builds-only");
+  const positional = args.filter((argument) => !known.includes(argument));
+  if (
+    positional.length > 1 ||
+    positional.some((argument) => argument.startsWith("--")) ||
+    (requiredBuildsOnly && !frozen)
+  ) {
+    console.error("usage: bootstrap.mjs [project-directory] [--frozen [--required-builds-only]]");
     process.exitCode = 2;
   } else {
-    bootstrap(path.resolve(positional[0] ?? process.cwd()), { frozen }).catch((error) => {
+    bootstrap(path.resolve(positional[0] ?? process.cwd()), { frozen, requiredBuildsOnly }).catch((error) => {
       console.error(error instanceof Error ? error.message : error);
       process.exitCode = 1;
     });

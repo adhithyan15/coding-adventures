@@ -23,6 +23,7 @@ reintroduce the exposure.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -505,8 +506,9 @@ class DeployWorkflowGuardsNegativeControls(unittest.TestCase):
 # dependency's install script. `npm rebuild <package>` is how a build would
 # run one script it truly needs; none does today.
 #
-# Not seen here: installs made inside a script (`npm run bootstrap` in the
-# blog, root and products sites; the mosaic web build scripts).
+# `npm run bootstrap` (blog, root and products sites) is an install too and is
+# checked further down. Not seen here: installs made inside other scripts (the
+# mosaic web build scripts).
 
 # The only installs without a lock file, per workflow. Shrink, do not grow.
 UNLOCKED_ALLOWED = {"deploy-commonmark.yml": ["npm install"]}
@@ -671,6 +673,190 @@ class DeployBuildGuardsNegativeControls(unittest.TestCase):
                     "npm ci --ignore-scripts",
                     new,
                 )
+
+
+# ---------------------------------------------------------------------------
+# Installs beside a write token
+# ---------------------------------------------------------------------------
+#
+# `npm run bootstrap` runs forme-cli/bin/bootstrap.mjs, which installs the whole
+# `file:` graph of a site. It has two modes:
+#
+#   bootstrap            npm install --package-lock=false   unlocked, and every
+#                                                           install script runs
+#   bootstrap --frozen   npm ci --ignore-scripts            lock file only, no
+#                                                           install scripts
+#
+# So a workflow line that looks like "run a script" is an install. A job whose
+# token can write anything must use only the second. The same goes for every job
+# of a Pages workflow: what a read-only job installs ends up in the artifact.
+#
+# A job with no `permissions:` anywhere gets the repository's default token,
+# which may write, so it counts as a writer.
+
+SITES = ("blog", "landing-page", "products")
+NPM_COMMAND = re.compile(r"\b(npm|npx|pnpm|yarn)\b((?:(?!&&|\|\||;|\)|\b(?:npm|npx)\b).)*)")
+INSTALL_VERBS = {
+    "install", "i", "add", "cit", "it", "install-test", "install-ci-test",
+    "rebuild", "update", "up", "upgrade",
+}
+OTHER_VERBS = {"ci", "run", "run-script", "exec", "x", "publish", "pack", "test", "view"}
+BOOTSTRAP_FILE = re.compile(
+    r"(?:bootstrap\.mjs|forme-local-bootstrap)\b(?:(?!&&|\|\||;).)*"
+)
+
+
+def may_write(text: str, job: str) -> bool:
+    declared = mapping_at(job, "permissions", 4) or mapping_at(text, "permissions", 0)
+    return not declared or re.search(r": write\b|write-all", declared) is not None
+
+
+def risky_installs(job: str) -> list[str]:
+    """Commands that install without a lock file, or run install scripts."""
+    joined = re.sub(r"\\\n\s*", " ", job)
+    bad = []
+    for line in joined.splitlines():
+        bad += [
+            found.group().strip()
+            for found in BOOTSTRAP_FILE.finditer(line)
+            if "--frozen" not in found.group().split()
+        ]
+        for found in NPM_COMMAND.finditer(line):
+            command = found.group().strip()
+            words = [word.strip("\"'`") for word in command.split()[1:]]
+            if found[1] == "npx":
+                if "--no-install" not in words:
+                    bad.append(command)
+                continue
+            verbs = INSTALL_VERBS | OTHER_VERBS
+            at = next((n for n, w in enumerate(words) if w in verbs), None)
+            if at is None:
+                continue
+            verb = words[at]
+            if verb in INSTALL_VERBS | {"exec", "x"}:
+                bad.append(command)
+            elif verb == "ci":
+                if not LOCKED.match(command) or "--ignore-scripts=false" in words:
+                    bad.append(command)
+            elif verb in {"run", "run-script"}:
+                script = next(
+                    (w for w in words[at + 1 :] if not w.startswith("-")), ""
+                )
+                # build:clean calls the unfrozen bootstrap and takes no flag.
+                if script == "build:clean" or (
+                    script == "bootstrap" and "--frozen" not in words
+                ):
+                    bad.append(command)
+    return bad
+
+
+class InstallsBesideAWriteTokenTests(unittest.TestCase):
+    def test_no_job_that_can_write_installs_unlocked_or_runs_scripts(self) -> None:
+        for path in workflow_files():
+            text = path.read_text(encoding="utf-8")
+            for name, job in jobs_of(text).items():
+                if may_write(code_of(text), job):
+                    with self.subTest(workflow=path.name, job=name):
+                        self.assertEqual(risky_installs(job), [])
+
+    def test_no_pages_job_installs_unlocked_or_runs_scripts(self) -> None:
+        for name, text in pages_workflows().items():
+            if name in UNLOCKED_ALLOWED:
+                continue
+            for job_name, job in jobs_of(text).items():
+                with self.subTest(workflow=name, job=job_name):
+                    self.assertEqual(risky_installs(job), [])
+
+    def test_the_three_forme_sites_bootstrap_frozen_in_both_jobs(self) -> None:
+        for workflow in ("deploy-blog.yml", "deploy-root.yml", "deploy-products.yml"):
+            jobs = jobs_of((WORKFLOWS / workflow).read_text(encoding="utf-8"))
+            for name in ("build", "deploy"):
+                with self.subTest(workflow=workflow, job=name):
+                    # Without --required-builds-only, --frozen also runs the
+                    # site's own build, in the job that holds the token too.
+                    self.assertEqual(
+                        re.findall(r"npm run bootstrap.*", jobs[name]).count(
+                            "npm run bootstrap -- --frozen --required-builds-only"
+                        ),
+                        len(re.findall(r"npm run bootstrap", jobs[name])),
+                    )
+                    self.assertIn("npm run bootstrap", jobs[name])
+
+    def test_the_site_scripts_those_jobs_run_hide_no_install(self) -> None:
+        # The workflow reader cannot see inside a package script, so pin the
+        # ones it trusts: `bootstrap` must be the script that knows --frozen,
+        # and the publishing scripts must install nothing.
+        for site in SITES:
+            manifest = WORKFLOWS.parents[1] / "code/sites" / site / "package.json"
+            scripts = json.loads(manifest.read_text(encoding="utf-8"))["scripts"]
+            with self.subTest(site=site):
+                self.assertEqual(
+                    scripts["bootstrap"],
+                    "node ../../packages/typescript/forme-cli/bin/bootstrap.mjs .",
+                )
+                for name in ("deploy", "deploy:dry-run"):
+                    self.assertTrue(scripts[name].startswith("forme deploy "))
+                    self.assertNotRegex(scripts[name], r"&&|;|\||npm|npx")
+                for name in scripts:
+                    self.assertNotIn(name, {"predeploy", "postdeploy", "prebootstrap"})
+
+
+class InstallsBesideAWriteTokenNegativeControls(unittest.TestCase):
+    def test_each_unsafe_command_is_caught(self) -> None:
+        for command in (
+            "npm run bootstrap",
+            "npm run-script bootstrap",
+            "npm run --silent bootstrap",
+            "npm run bootstrap && echo --frozen",
+            "npm run build:clean",
+            "npm --prefix code/sites/blog run bootstrap",
+            "node ../forme-cli/bin/bootstrap.mjs .",
+            "npm install",
+            "npm install --ignore-scripts",
+            "npm --prefix ../x install",
+            "npm ci",
+            "npm ci --ignore-scripts=false",
+            "npm rebuild esbuild",
+            "npm exec tsc",
+            "npx tsx x.ts",
+            "npm ci --ignore-scripts && npm install left-pad",
+        ):
+            with self.subTest(command=command):
+                self.assertNotEqual(risky_installs(f"      - run: {command}\n"), [])
+
+    def test_safe_commands_pass(self) -> None:
+        for command in (
+            "npm run bootstrap -- --frozen",
+            "npm ci --ignore-scripts",
+            "npm run deploy",
+            "npm publish pkg.tgz",
+            "npx --no-install tsx route-preservation.ts urls",
+            "node ../forme-cli/bin/bootstrap.mjs . --frozen",
+            "(cd test-bootstrap && npm ci --ignore-scripts && npm run build)",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(risky_installs(f"      - run: {command}\n"), [])
+
+    def test_dropping_the_flag_from_a_real_workflow_is_caught(self) -> None:
+        for workflow in ("deploy-blog.yml", "deploy-root.yml", "deploy-products.yml"):
+            text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
+            head, deploy = text.split("\n  deploy:\n")
+            flag = "npm run bootstrap -- --frozen --required-builds-only"
+            broken = head + "\n  deploy:\n" + deploy.replace(flag, "npm run bootstrap")
+            job = jobs_of(broken)["deploy"]
+            with self.subTest(workflow=workflow):
+                self.assertTrue(may_write(code_of(broken), job))
+                self.assertEqual(risky_installs(job), ["npm run bootstrap"])
+
+    def test_which_jobs_count_as_writers(self) -> None:
+        def writes(permissions: str) -> bool:
+            text = f"on: push\n{permissions}jobs:\n  a:\n    steps: []\n"
+            return may_write(text, jobs_of(text)["a"])
+
+        self.assertTrue(writes(""))
+        self.assertTrue(writes("permissions: write-all\n"))
+        self.assertTrue(writes("permissions:\n  id-token: write\n"))
+        self.assertFalse(writes("permissions:\n  contents: read\n"))
 
 
 if __name__ == "__main__":

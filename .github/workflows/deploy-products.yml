@@ -216,7 +216,10 @@ jobs:
       - name: Test clean-checkout products build
         run: |
           cd code/sites/products
-          npm run build:clean
+          # `build:clean`, spelled out so the bootstrap can be frozen.
+          npm run bootstrap -- --frozen --required-builds-only
+          npm run clean
+          npm run build
           npm test
 
       - name: Verify expected output exists
@@ -273,7 +276,7 @@ jobs:
 
       - name: Bootstrap the web-quality harness (blog package)
         working-directory: code/sites/blog
-        run: npm run bootstrap
+        run: npm run bootstrap -- --frozen --required-builds-only
 
       # PF00 5.4 gate 1: the blog's FM-B070 harness (median of five Lighthouse
       # samples, accessibility 1.00, performance >= 0.95, byte ceilings, no-JS
@@ -294,7 +297,7 @@ jobs:
         env:
           CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
           CHROME_DEVEL_SANDBOX: /usr/local/sbin/forme-chrome-sandbox
-        run: npx vitest run responsive-audit.fixtures.test.ts
+        run: npx --no-install vitest run responsive-audit.fixtures.test.ts
 
       # PF02a: every built HTML route at 320/360/390/768/1280 CSS px, blocking.
       # Exit 0 PASS; 1 FAIL; 2 INCOMPLETE; 3 usage/environment error.
@@ -385,9 +388,15 @@ jobs:
         with:
           node-version: "22.23.5"
 
+      # This job holds the write token. `--frozen` is `npm ci --ignore-scripts`:
+      # only what a lock file names, and no dependency's install script.
+      # `--required-builds-only` compiles just the packages that cannot be
+      # imported otherwise, not the site. Forme's publisher (ownership
+      # manifest, branch root) is not the job of deploy_gh_pages.py, so the CLI
+      # has to be installed here.
       - name: Bootstrap reviewed local dependency graph
         working-directory: code/sites/products
-        run: npm run bootstrap
+        run: npm run bootstrap -- --frozen --required-builds-only
 
       - name: Download exact deploy input
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
