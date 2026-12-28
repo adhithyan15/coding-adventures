@@ -89,6 +89,18 @@ Tests lock the gate machine against `edsac-simulator` for every order family,
 both legal operand lengths, short/long store packing, signed branches, serial
 shifts, multiplication, collation, rounding, paper-tape and teleprinter I/O,
 halt, complete snapshots, and every typed lifecycle/decode failure. Faults
-must leave all DFFs and host metadata unchanged. Debug and release tests,
+must leave all DFFs and host metadata unchanged. A transactional run fault after speculative input, memory writes, or output
+restores the complete state at the start of that call. A failed step keeps the
+current order available to retry and preserves side effects from earlier
+successful steps. Invalid transport, tape replacement, and snapshot restore
+leave the entire current state intact.
+
+A deterministic recovery scenario uses a small synthetic input/output program.
+It tries malformed inputs at instruction boundaries, exhausts a run budget
+after speculative tape and teleprinter effects, and retries a tape read after
+input exhaustion. Check exact errors, complete machine frames, and independent
+expected tape codes. The plan exercises the public machine boundary in process.
+
+Debug and release tests,
 Clippy and rustdoc with warnings denied, the package BUILD recipe, and at least
 80% line coverage must pass.
