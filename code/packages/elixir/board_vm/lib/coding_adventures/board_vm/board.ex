@@ -108,7 +108,8 @@ defmodule CodingAdventures.BoardVm.Board do
 
   @doc "Start a board process linked to the caller. See the moduledoc for options."
   def start_link(opts) do
-    with :ok <- check_keyword(opts) do
+    with :ok <- check_keyword(opts),
+         :ok <- check_name(opts) do
       {gen_opts, opts} = Keyword.split(opts, [:name])
       GenServer.start_link(__MODULE__, opts, gen_opts)
     end
@@ -116,7 +117,8 @@ defmodule CodingAdventures.BoardVm.Board do
 
   @doc "Start a board process without linking (for IEx and scripts; see \"Linking\")."
   def start(opts) do
-    with :ok <- check_keyword(opts) do
+    with :ok <- check_keyword(opts),
+         :ok <- check_name(opts) do
       {gen_opts, opts} = Keyword.split(opts, [:name])
       GenServer.start(__MODULE__, opts, gen_opts)
     end
@@ -280,8 +282,13 @@ defmodule CodingAdventures.BoardVm.Board do
   # GenServer.call in the caller.
   defp call(board, request, opts) do
     case Keyword.get(opts, :call_timeout, :infinity) do
-      t when t == :infinity or (is_integer(t) and t >= 0) -> GenServer.call(board, request, t)
-      t -> {:error, {:bad_option, :call_timeout, t}}
+      # Erlang's receive timeout is at most 2^32 - 1 ms; past it
+      # GenServer.call would raise after the request was already queued.
+      t when t == :infinity or (is_integer(t) and t in 0..0xFFFF_FFFF) ->
+        GenServer.call(board, request, t)
+
+      t ->
+        {:error, {:bad_option, :call_timeout, t}}
     end
   end
 
@@ -345,13 +352,32 @@ defmodule CodingAdventures.BoardVm.Board do
     end
   end
 
-  defp bad_start_opt({:transport, {module, _}}) when is_atom(module) and not is_nil(module),
-    do: nil
+  # The transport module must exist and implement connect/1; otherwise
+  # init would crash with :undef instead of returning an option error.
+  defp bad_start_opt({:transport, {module, _}} = opt)
+       when is_atom(module) and not is_nil(module) do
+    if Code.ensure_loaded?(module) and function_exported?(module, :connect, 1),
+      do: nil,
+      else: bad_start_opt_value(opt)
+  end
 
   defp bad_start_opt({:response_timeout_ms, t}) when is_integer(t) and t in 1..3_600_000, do: nil
   defp bad_start_opt({:nonce, f}) when is_function(f, 0), do: nil
   defp bad_start_opt({:min_frame_payload, n}) when is_integer(n) and n in 0..0xFFFF, do: nil
-  defp bad_start_opt({key, value}), do: {:error, {:bad_option, key, value}}
+  defp bad_start_opt(opt), do: bad_start_opt_value(opt)
+
+  defp bad_start_opt_value({key, value}), do: {:error, {:bad_option, key, value}}
+
+  # A GenServer name: an atom, {:global, term} or {:via, module, term}.
+  defp check_name(opts) do
+    case Keyword.fetch(opts, :name) do
+      :error -> :ok
+      {:ok, name} when is_atom(name) and not is_nil(name) -> :ok
+      {:ok, {:global, _}} -> :ok
+      {:ok, {:via, module, _}} when is_atom(module) -> :ok
+      {:ok, name} -> {:error, {:bad_option, :name, name}}
+    end
+  end
 
   # Checked before connecting, so a bad nonce function opens no link.
   defp check_nonce(n) when is_integer(n) and n in 0..0xFFFF_FFFF, do: {:ok, n}
@@ -442,6 +468,26 @@ defmodule CodingAdventures.BoardVm.Board do
         {:reply, {:error, {:invalid_program, reason}}, state}
     end
   end
+
+  # OTP logs the last message and the state when a board process exits
+  # abnormally ({:board_link_failed, _}). A module is caller data that may
+  # hold anything in its constant pool, so the log shows its size, not its
+  # bytes.
+  @impl true
+  def format_status(status) do
+    case status do
+      %{message: message} -> %{status | message: redact(message)}
+      _ -> status
+    end
+  end
+
+  defp redact({:upload, id, module}) when is_binary(module),
+    do: {:upload, id, {:module_bytes, byte_size(module)}}
+
+  defp redact({:load_and_run, module, opts}) when is_binary(module),
+    do: {:load_and_run, {:module_bytes, byte_size(module)}, opts}
+
+  defp redact(message), do: message
 
   @impl true
   def terminate(_reason, %{transport: transport, link: link}) do

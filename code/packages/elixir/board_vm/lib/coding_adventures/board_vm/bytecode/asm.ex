@@ -96,7 +96,13 @@ defmodule CodingAdventures.BoardVm.Asm do
     # before the label pass walks it.
     _ = length(items)
     opts = Map.new(opts)
-    max_stack = Map.fetch!(opts, :max_stack)
+
+    max_stack =
+      case Map.fetch(opts, :max_stack) do
+        {:ok, n} -> n
+        :error -> raise ArgumentError, "assemble/2 needs a :max_stack option"
+      end
+
     flags = Map.get(opts, :flags, 0)
     pool = Map.get(opts, :const_pool, <<>>)
     caps = opts |> Map.get_lazy(:capabilities, &default_capabilities/0) |> Enum.to_list()
@@ -110,6 +116,9 @@ defmodule CodingAdventures.BoardVm.Asm do
     end
   end
 
+  def assemble(items, _opts),
+    do: raise(ArgumentError, "assemble/2 takes a list of items, got #{inspect(items, limit: 5)}")
+
   @doc """
   Validate a module the way a board would: against the exact capability ids
   it advertises and its stack limit. Returns `:ok` or `{:error, reason}`,
@@ -117,8 +126,17 @@ defmodule CodingAdventures.BoardVm.Asm do
   `:trailing_bytes`, …).
   """
   @spec validate(binary(), Enumerable.t(), 0..255) :: :ok | {:error, term()}
-  def validate(module, capability_ids, board_max_stack) when is_binary(module),
-    do: Native.validate(module, Enum.to_list(capability_ids), board_max_stack)
+  def validate(module, capability_ids, board_max_stack)
+      when is_binary(module) and (is_list(capability_ids) or is_map(capability_ids)),
+      do: Native.validate(module, Enum.to_list(capability_ids), board_max_stack)
+
+  def validate(module, capability_ids, board_max_stack),
+    do:
+      raise(
+        ArgumentError,
+        "validate/3 takes a module binary, a list or set of capability ids and a stack limit; " <>
+          "got #{inspect({module, capability_ids, board_max_stack}, limit: 5, printable_limit: 32)}"
+      )
 
   @doc """
   Decode a module into `%{flags:, max_stack:, code: [instruction], const_pool:}`.

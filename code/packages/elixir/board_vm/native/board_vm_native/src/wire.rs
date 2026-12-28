@@ -1,9 +1,11 @@
 //! # The wire: BVM01 request frames out, decoded responses in
 //!
-//! Two NIFs, both on dirty CPU schedulers. Each handles at most one ~70 KB
-//! frame, but that is still more than a normal scheduler should spend: a
-//! `PROGRAM_BEGIN` checksums a module of up to 1 MiB, and a peer's 65 KB
-//! report of minimal entries takes ~5 ms to decode:
+//! `encode_request` and `decode_response` run on dirty CPU schedulers. Each
+//! handles at most one ~70 KB frame, but that is still more than a normal
+//! scheduler should spend: a `PROGRAM_BEGIN` checksums a module of up to
+//! 1 MiB, and a peer's 65 KB report of minimal entries takes ~5 ms to
+//! decode. `encode_frame` (further down) stays normal: it encodes one
+//! caller-built frame, ~0.6 ms at the 65,535-byte payload limit:
 //!
 //! * `encode_request(next_request_id, request)` builds one request frame with
 //!   the shared language core (`build_*_wire_frame`). For `PING` and

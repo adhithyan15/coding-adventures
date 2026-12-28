@@ -17,7 +17,7 @@ defmodule CodingAdventures.BoardVm.Transport.Tcp do
   * `:send_timeout_ms` — how long one send may block on a peer that is not
     reading, default 5,000; on timeout the socket is closed and the send
     fails, which the board process treats as a broken link;
-  * `:max_wire_bytes` — frame bound for the `StreamDecoder`, 1..70,000,
+  * `:max_wire_bytes` — frame bound for the `StreamDecoder`, 2..70,000,
     default 1024 (the Rust TCP server's `MAX_WIRE_BYTES`).
 
   `connect/1` refuses an unknown key with `{:error, {:unknown_option,
@@ -91,7 +91,7 @@ defmodule CodingAdventures.BoardVm.Transport.Tcp do
     port: 1..65_535,
     connect_timeout_ms: 1..3_600_000,
     send_timeout_ms: 1..3_600_000,
-    max_wire_bytes: 1..70_000
+    max_wire_bytes: 2..70_000
   }
 
   defp check_options(opts) do
@@ -116,8 +116,13 @@ defmodule CodingAdventures.BoardVm.Transport.Tcp do
 
   defp check_host(_opts), do: {:error, {:bad_option, :host, nil}}
 
-  defp valid_host?(host) when is_binary(host), do: host != "" and String.printable?(host)
-  defp valid_host?(host) when is_list(host), do: host != [] and List.ascii_printable?(host)
+  # Host names and address literals are ASCII with no spaces; anything
+  # else makes :gen_tcp.connect exit with :badarg.
+  defp valid_host?(host) when is_binary(host), do: host =~ ~r/\A[\x21-\x7E]{1,253}\z/
+
+  defp valid_host?(host) when is_list(host),
+    do: host != [] and length(host) <= 253 and Enum.all?(host, &(&1 in 0x21..0x7E))
+
   defp valid_host?(host) when is_tuple(host), do: is_list(:inet.ntoa(host))
   defp valid_host?(_host), do: false
 

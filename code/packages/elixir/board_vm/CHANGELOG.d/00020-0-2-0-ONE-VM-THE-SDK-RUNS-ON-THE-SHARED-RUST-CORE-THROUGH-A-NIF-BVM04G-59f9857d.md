@@ -54,7 +54,7 @@ typo-safe errors.
 
 ### Security
 
-Three review rounds over the native route. One finding was MEDIUM, and the
+Four review rounds over the native route. One finding was MEDIUM, and the
 rest were LOW and INFO. All are fixed here, each with a regression test:
 
 - A module over the NIF's 1 MiB bound crashed the `Board` process (MEDIUM).
@@ -80,6 +80,14 @@ rest were LOW and INFO. All are fixed here, each with a regression test:
   raises `ArgumentError`, not `MatchError`, for oversized modules, too many
   inputs and board refusals during an upload. The Fake link fails a read
   whose batch holds an error after a good frame.
+- Round 3 (no MEDIUM or above): `max_wire_bytes` starts at 2, the frame
+  decoder's own minimum. `Tcp` host names must be printable ASCII without
+  spaces (others made `:gen_tcp` exit with `:badarg`). `:call_timeout` is
+  capped at Erlang's receive limit. `BoardSupervisor` refuses unknown
+  options. A missing transport module, a Fake link without `:link` and a
+  non-atom `:name` are option errors. `Asm.assemble/2`, `Asm.validate/3`
+  and `simulate/2` raise `ArgumentError` for wrong shapes.
+  `Board.format_status/1` keeps module bytes out of crash logs.
 - The virtual board caps `max_instruction_budget` at 100,000,000 and
   `max_events` at 1,000,000. An exchange stops serving once the RUN budgets
   it admitted reach the cap.

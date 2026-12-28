@@ -378,6 +378,12 @@ defmodule CodingAdventures.BoardVm.SimTest do
       # (PROGRAM_BEGIN), which simulate reports as an ArgumentError.
       {:ok, long} = Asm.assemble(List.duplicate(:nop, 5_000) ++ [:halt], max_stack: 1)
       assert_raise ArgumentError, ~r/would load/, fn -> BoardVm.simulate(long) end
+
+      # Option shapes: ArgumentError, not FunctionClauseError or a protocol error.
+      m = Workloads.pulse()
+      assert_raise ArgumentError, ~r/keyword list/, fn -> BoardVm.simulate(m, %{budget: 1}) end
+      assert_raise ArgumentError, ~r/map of pin/, fn -> BoardVm.simulate(m, inputs: 5) end
+      assert_raise ArgumentError, ~r/pairs/, fn -> BoardVm.simulate(m, inputs: [{1, 2, 3}]) end
     end
 
     test "unknown simulate options raise instead of being ignored" do

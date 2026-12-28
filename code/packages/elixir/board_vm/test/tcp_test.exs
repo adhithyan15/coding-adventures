@@ -46,7 +46,12 @@ defmodule CodingAdventures.BoardVm.TcpTest do
     assert Tcp.connect(:foo) == {:error, {:bad_option, :opts, :foo}}
     assert Tcp.connect([:x]) == {:error, {:bad_option, :opts, [:x]}}
 
-    for host <- [{1, 2}, <<255>>, "", ~c"", [0x1F600], 42] do
+    # max_wire_bytes 1 cannot hold a frame and its delimiter.
+    assert Tcp.connect(host: "127.0.0.1", port: 1, max_wire_bytes: 1) ==
+             {:error, {:bad_option, :max_wire_bytes, 1}}
+
+    # Non-ASCII and spaced names made :gen_tcp.connect exit with :badarg.
+    for host <- [{1, 2}, <<255>>, "", ~c"", [0x1F600], 42, "é", "☃.example", ~c"a b", "a b"] do
       assert Tcp.connect(host: host, port: 1) == {:error, {:bad_option, :host, host}}
     end
 

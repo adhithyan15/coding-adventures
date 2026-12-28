@@ -27,6 +27,34 @@ defmodule CodingAdventures.BoardVm.BoardSupervisor do
   alias CodingAdventures.BoardVm.Board
 
   def start_link(opts) do
+    with :ok <- check_opts(opts), do: do_start_link(opts)
+  end
+
+  # A typo such as max_restart: would otherwise leave the default in force.
+  defp check_opts(opts) do
+    cond do
+      not Keyword.keyword?(opts) ->
+        {:error, {:bad_option, :opts, opts}}
+
+      key =
+          Enum.find(Keyword.keys(opts), &(&1 not in [:board, :max_restarts, :max_seconds, :name])) ->
+        {:error, {:unknown_option, key}}
+
+      not Keyword.has_key?(opts, :board) ->
+        {:error, {:bad_option, :board, nil}}
+
+      true ->
+        Enum.find_value([max_restarts: 0, max_seconds: 1], :ok, fn {key, min} ->
+          case Keyword.fetch(opts, key) do
+            {:ok, n} when is_integer(n) and n >= min -> nil
+            {:ok, n} -> {:error, {:bad_option, key, n}}
+            :error -> nil
+          end
+        end)
+    end
+  end
+
+  defp do_start_link(opts) do
     {name, opts} = Keyword.pop(opts, :name)
 
     if name,

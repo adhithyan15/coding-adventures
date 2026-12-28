@@ -308,6 +308,35 @@ defmodule CodingAdventures.BoardVm.BoardTest do
       assert Board.ping(board) == :ok
     end
 
+    test "start mistakes that used to crash init are option errors" do
+      assert Board.start(transport: {NoSuchTransport, []}) ==
+               {:error, {:bad_option, :transport, {NoSuchTransport, []}}}
+
+      assert Board.start(transport: {String, []}) ==
+               {:error, {:bad_option, :transport, {String, []}}}
+
+      assert Board.start(transport: {Fake, []}) == {:error, {:bad_option, :link, nil}}
+      assert Board.start(transport: {Fake, link: "x"}) == {:error, {:bad_option, :link, "x"}}
+      assert Board.start(transport: {Fake, :x}) == {:error, {:bad_option, :link, nil}}
+
+      assert Board.start(transport: {Fake, link: link()}, name: "x") ==
+               {:error, {:bad_option, :name, "x"}}
+    end
+
+    test "crash logs show a module's size, not its bytes" do
+      secret = "a constant-pool secret"
+      status = %{message: {:upload, 1, secret}, state: %{}}
+
+      assert Board.format_status(status).message ==
+               {:upload, 1, {:module_bytes, byte_size(secret)}}
+
+      assert Board.format_status(%{message: {:load_and_run, secret, []}}).message ==
+               {:load_and_run, {:module_bytes, byte_size(secret)}, []}
+
+      assert Board.format_status(%{message: :ping}) == %{message: :ping}
+      assert Board.format_status(%{state: :s}) == %{state: :s}
+    end
+
     test "start options are checked before connecting: typos are not ignored" do
       link = link()
       t = {Fake, link: link}
@@ -482,13 +511,25 @@ defmodule CodingAdventures.BoardVm.BoardTest do
     end
 
     test "a bad call_timeout is an error value, not a crash in the caller" do
-      board = board(link())
+      link = link()
+      board = board(link)
       assert Board.ping(board, call_timeout: -1) == {:error, {:bad_option, :call_timeout, -1}}
 
       assert Board.ping(board, call_timeout: :soon) ==
                {:error, {:bad_option, :call_timeout, :soon}}
 
       assert Board.ping(board, call_timeout: 5_000) == :ok
+
+      # Past Erlang's receive limit GenServer.call would raise after the
+      # request was queued, so the board would act on a call the caller
+      # saw fail.
+      before = length(Link.requests(link))
+      too_long = 0x1_0000_0000
+
+      assert Board.ping(board, call_timeout: too_long) ==
+               {:error, {:bad_option, :call_timeout, too_long}}
+
+      assert length(Link.requests(link)) == before
     end
 
     test "a RUN_REPORT for another program is refused" do
@@ -552,6 +593,22 @@ defmodule CodingAdventures.BoardVm.BoardTest do
   end
 
   describe "under a supervisor" do
+    test "BoardSupervisor refuses unknown and bad options" do
+      board = [transport: {Fake, link: link()}]
+
+      assert BoardSupervisor.start_link(board: board, max_restart: 100) ==
+               {:error, {:unknown_option, :max_restart}}
+
+      assert BoardSupervisor.start_link(board: board, max_restarts: -1) ==
+               {:error, {:bad_option, :max_restarts, -1}}
+
+      assert BoardSupervisor.start_link(board: board, max_seconds: 0) ==
+               {:error, {:bad_option, :max_seconds, 0}}
+
+      assert BoardSupervisor.start_link(max_restarts: 1) == {:error, {:bad_option, :board, nil}}
+      assert BoardSupervisor.start_link([:x]) == {:error, {:bad_option, :opts, [:x]}}
+    end
+
     test "a link failure restarts the board, which reconnects and handshakes" do
       link = link()
       {:ok, sup} = BoardSupervisor.start_link(board: [transport: {Fake, link: link}])

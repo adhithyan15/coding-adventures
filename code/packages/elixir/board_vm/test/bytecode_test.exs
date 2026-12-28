@@ -293,7 +293,12 @@ defmodule CodingAdventures.BoardVm.BytecodeTest do
     end
 
     test "options of the wrong type raise instead of being guessed at" do
-      assert_raise KeyError, fn -> Asm.assemble([:halt], []) end
+      assert_raise ArgumentError, ~r/max_stack/, fn -> Asm.assemble([:halt], []) end
+      assert_raise ArgumentError, ~r/list of items/, fn -> Asm.assemble(:x, max_stack: 1) end
+      {:ok, m} = Asm.assemble([:halt], max_stack: 1)
+      assert_raise ArgumentError, ~r/validate\/3/, fn -> Asm.validate(m, 5, 1) end
+      assert_raise ArgumentError, fn -> Asm.validate(:nope, [], 1) end
+      assert Asm.validate(m, MapSet.new([1]), 1) == :ok
       assert_raise ArgumentError, fn -> Asm.assemble([:halt], max_stack: 256) end
       assert_raise ArgumentError, fn -> Asm.assemble([:halt], max_stack: 1, flags: :x) end
       assert_raise ArgumentError, fn -> Asm.assemble([:halt], max_stack: 1, const_pool: [1]) end
@@ -302,7 +307,7 @@ defmodule CodingAdventures.BoardVm.BytecodeTest do
         Asm.assemble([:halt], max_stack: 1, capabilities: [-1])
       end
 
-      assert_raise FunctionClauseError, fn -> Asm.assemble(:halt, max_stack: 1) end
+      assert_raise ArgumentError, fn -> Asm.assemble(:halt, max_stack: 1) end
     end
   end
 

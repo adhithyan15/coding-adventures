@@ -141,6 +141,13 @@ defmodule CodingAdventures.BoardVm.Sim do
   """
   @spec run(binary(), keyword()) :: {:ok, map()} | {:error, term()}
   def run(module, opts \\ []) when is_binary(module) do
+    unless Keyword.keyword?(opts),
+      do:
+        raise(
+          ArgumentError,
+          "simulate options must be a keyword list, got #{inspect(opts, limit: 5)}"
+        )
+
     case Keyword.keys(opts) -- [:budget, :inputs] do
       [] -> :ok
       unknown -> raise ArgumentError, "unknown simulate options: #{inspect(unknown)}"
@@ -154,11 +161,24 @@ defmodule CodingAdventures.BoardVm.Sim do
     budget = Keyword.get(opts, :budget, 1_000_000)
     sim = new(max_instruction_budget: budget, max_events: 1_000_000)
 
-    Enum.each(Keyword.get(opts, :inputs, %{}), fn {pin, high} ->
-      case set_input(sim, pin, high) do
-        :ok -> :ok
-        {:error, reason} -> raise ArgumentError, "input #{inspect(pin)}: #{inspect(reason)}"
-      end
+    inputs = Keyword.get(opts, :inputs, %{})
+
+    unless is_map(inputs) or is_list(inputs),
+      do:
+        raise(
+          ArgumentError,
+          "inputs must be a map of pin => level, got #{inspect(inputs, limit: 5)}"
+        )
+
+    Enum.each(inputs, fn
+      {pin, high} ->
+        case set_input(sim, pin, high) do
+          :ok -> :ok
+          {:error, reason} -> raise ArgumentError, "input #{inspect(pin)}: #{inspect(reason)}"
+        end
+
+      other ->
+        raise ArgumentError, "inputs must be pin => level pairs, got #{inspect(other, limit: 5)}"
     end)
 
     with {:ok, hello, s} <-

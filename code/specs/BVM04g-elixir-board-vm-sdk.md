@@ -429,14 +429,18 @@ Caller input is checked before anything is sent. A bad option is
 `{:error, {:bad_option, key, value}}`; an option the call does not take is
 `{:error, {:unknown_option, key}}`, so a misspelling is not silently
 ignored. The board process stays up. `:call_timeout` must be `:infinity`
-or a non-negative integer. Start options (`:transport`,
+or an integer in 0..4,294,967,295 (Erlang's receive limit; past it
+`GenServer.call` would raise after the request was already queued). Start options (`:transport`,
 `:response_timeout_ms`, `:nonce`, `:min_frame_payload`) are checked the
-same way before any link opens, and `init/1` stops with the error: a
+same way before any link opens, and `init/1` stops with the error. The
+transport module must be loaded and export `connect/1`, and `:name` must be
+an atom, `{:global, term}` or `{:via, module, term}`. A
 `:nonce` function that returns a value outside `u32` stops it with
 `{:bad_option, :nonce, value}`. `Transport.Tcp.connect/1` checks its own
-options (a keyword list or map; `:host` printable text or an address
-tuple; `:port` 1..65,535; timeouts 1..3,600,000 ms; `:max_wire_bytes`
-1..70,000) and returns the same two errors.
+options (a keyword list or map; `:host` 1 to 253 printable ASCII
+characters with no spaces, or an address tuple; `:port` 1..65,535;
+timeouts 1..3,600,000 ms; `:max_wire_bytes` 2..70,000) and returns the
+same two errors.
 
 A module is refused in the caller, before the call reaches the board
 process, if it is larger than the NIF's 1 MiB bound:
@@ -461,7 +465,15 @@ mid-upload and stopped the process, and a caller retrying it could
 exhaust the supervisor's restart intensity.)
 
 `BoardSupervisor` is a `Supervisor` (`:one_for_one`, configurable
-`max_restarts`/`max_seconds`) that owns one `Board`. Nothing is registered
+`max_restarts`/`max_seconds`) that owns one `Board`. Its options are
+checked like `Board`'s: `:board` is required, and an unknown key is
+`{:error, {:unknown_option, key}}`.
+
+When a board process exits abnormally, OTP logs its last message.
+`Board.format_status/1` replaces a module in that message with
+`{:module_bytes, size}`, so a constant pool never reaches the log. A
+board `ERROR`'s message text is chosen by the peer and can appear in an
+exit reason; it is at most 255 bytes. Nothing is registered
 globally; names are caller-supplied.
 
 ## 5. DSL (`Dsl`)

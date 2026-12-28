@@ -35,11 +35,21 @@ defmodule CodingAdventures.BoardVm.Transport.Fake do
 
   @impl true
   def connect(opts) do
-    link = opts |> Map.new() |> Map.fetch!(:link)
+    opts = if is_list(opts) and Keyword.keyword?(opts), do: Map.new(opts), else: opts
+    opts = if is_map(opts), do: opts, else: %{}
 
-    case Link.connect(link) do
-      :ok -> {:ok, %{link: link, decoder: StreamDecoder.new(1024), ready: []}}
-      {:error, reason} -> {:error, reason}
+    case Map.fetch(opts, :link) do
+      {:ok, link} when is_pid(link) or is_atom(link) ->
+        case Link.connect(link) do
+          :ok -> {:ok, %{link: link, decoder: StreamDecoder.new(1024), ready: []}}
+          {:error, reason} -> {:error, reason}
+        end
+
+      {:ok, link} ->
+        {:error, {:bad_option, :link, link}}
+
+      :error ->
+        {:error, {:bad_option, :link, nil}}
     end
   end
 
