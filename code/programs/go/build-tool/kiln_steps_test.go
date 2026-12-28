@@ -66,7 +66,7 @@ func stepsExport(t *testing.T, root string) string {
 		if !starlarkeval.IsStarlarkBuild(pkg.BuildContent) {
 			continue
 		}
-		result, err := starlarkeval.EvaluateBuildFile(filepath.Join(pkg.Path, "BUILD"), pkg.Path, root)
+		result, err := starlarkeval.EvaluateBuildFile(filepath.Join(pkg.Path, "BUILD"), pkg.Path, root, nil)
 		if err != nil || len(result.Targets) == 0 {
 			t.Fatalf("evaluating %s: %v", pkg.Name, err)
 		}

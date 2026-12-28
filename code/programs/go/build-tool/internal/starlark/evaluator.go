@@ -36,12 +36,14 @@
 package starlark
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
 	interpreter "github.com/adhithyan15/coding-adventures/code/packages/go/starlark-interpreter"
+	starlarkvm "github.com/adhithyan15/coding-adventures/code/packages/go/starlark-vm"
 )
 
 // Target represents a single build target declared in a Starlark BUILD file.
@@ -113,13 +115,14 @@ func IsStarlarkBuild(content string) bool {
 	return false
 }
 
-// PanicError is a Starlark runtime error, caught from the VM's panic. Value
-// is untrusted: escape it before printing.
+// PanicError is a Starlark failure that must stop the run: the BUILD file, or a
+// rule it loads, could not be evaluated correctly. Value is untrusted (it can
+// quote the file): escape it before printing.
 type PanicError struct{ Value string }
 
-func (e *PanicError) Error() string { return "starlark evaluation panicked: " + e.Value }
+func (e *PanicError) Error() string { return "starlark evaluation failed: " + e.Value }
 
-// panicText reads what the VM panicked with: a string, or a Go runtime error.
+// panicText reads what a panic carried: a string, or a Go runtime error.
 func panicText(value any) string {
 	switch v := value.(type) {
 	case string:
@@ -130,15 +133,33 @@ func panicText(value any) string {
 	return "unprintable panic value"
 }
 
+// BuildContext is the _ctx dict BUILD files and rules read (spec 15). The
+// caller supplies what it knows about the host, so this package reads nothing
+// ambient to build it.
+func BuildContext(goos, goarch string, cpus int, ci bool, repoRoot string) map[string]interface{} {
+	return map[string]interface{}{
+		"version":   1,
+		"os":        goos,
+		"arch":      goarch,
+		"cpu_count": cpus,
+		"ci":        ci,
+		"repo_root": repoRoot,
+	}
+}
+
 // EvaluateBuildFile runs the Starlark interpreter on a BUILD file and
 // extracts the declared targets. The pkgDir is used to resolve glob()
 // patterns, and repoRoot is used to resolve load() file paths.
 //
-// Returns an error if the file cannot be read, parsed, or evaluated.
-func EvaluateBuildFile(buildFilePath, pkgDir, repoRoot string) (built *BuildResult, failure error) {
-	// The VM reports a runtime error by panicking, and the message can hold
-	// text from the BUILD file (a missing dict key, say). Unrecovered, Go
-	// would print it raw, where the CI runner reads it as commands.
+// buildContext is predeclared as _ctx; see BuildContext.
+//
+// Returns an error if the file cannot be read, parsed, or evaluated. A
+// *PanicError means the run must not continue; any other error says the file is
+// not Starlark that this interpreter can read.
+func EvaluateBuildFile(buildFilePath, pkgDir, repoRoot string, buildContext map[string]interface{}) (built *BuildResult, failure error) {
+	// Errors are returned, but should the interpreter ever panic, the message
+	// can hold text from the BUILD file. Unrecovered, Go would print it raw,
+	// where the CI runner reads it as commands.
 	defer func() {
 		if value := recover(); value != nil {
 			built, failure = nil, &PanicError{Value: panicText(value)}
@@ -156,7 +177,11 @@ func EvaluateBuildFile(buildFilePath, pkgDir, repoRoot string) (built *BuildResu
 	// load("code/packages/starlark/library-rules/python_library.star", "py_library")
 	// resolves to <repoRoot>/code/packages/starlark/library-rules/python_library.star
 	fileResolver := func(label string) (string, error) {
-		// The label is a real filesystem path relative to the repo root.
+		// The label is a real filesystem path relative to the repo root,
+		// and may not leave it.
+		if !filepath.IsLocal(filepath.FromSlash(label)) {
+			return "", fmt.Errorf("load(%q): label must stay inside the repository", label)
+		}
 		fullPath := filepath.Join(repoRoot, label)
 		data, err := os.ReadFile(fullPath)
 		if err != nil {
@@ -168,11 +193,18 @@ func EvaluateBuildFile(buildFilePath, pkgDir, repoRoot string) (built *BuildResu
 	// Create the interpreter with the file resolver.
 	interp := interpreter.NewInterpreter(
 		interpreter.WithFileResolver(fileResolver),
+		interpreter.WithGlobals(map[string]interface{}{"_ctx": buildContext}),
 	)
 
 	// Execute the BUILD file.
 	result, err := interp.Interpret(source)
 	if err != nil {
+		// A file that is not valid Starlark at all is left to the caller;
+		// anything else is a program that did not run as written.
+		var evalErr *interpreter.EvalError
+		if errors.As(err, &evalErr) && (evalErr.Kind != starlarkvm.SyntaxError || evalErr.File != "") {
+			return nil, &PanicError{Value: evalErr.Error()}
+		}
 		return nil, fmt.Errorf("evaluating BUILD file %s: %w", buildFilePath, err)
 	}
 

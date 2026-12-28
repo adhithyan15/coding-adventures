@@ -2033,6 +2033,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		// declared targets (with srcs, deps, build commands). This replaces
 		// the raw shell command lines with generated commands from the rule.
 		starlarkCount := 0
+		buildContext := starlarkeval.BuildContext(runtime.GOOS, runtime.GOARCH, runtime.NumCPU(), os.Getenv("CI") != "", repoRoot)
 		for i := range packages {
 			pkg := &packages[i]
 			if starlarkeval.IsStarlarkBuild(pkg.BuildContent) {
@@ -2041,11 +2042,12 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 					filepath.Join(pkg.Path, "BUILD"),
 					pkg.Path,
 					repoRoot,
+					buildContext,
 				)
 				var panicked *starlarkeval.PanicError
 				if errors.As(err, &panicked) {
-					// A runtime error in the VM. It stops the run, as the
-					// unrecovered panic did, but without its raw message.
+					// A runtime or limit error stops the run, without its raw
+					// message.
 					fmt.Fprintf(os.Stderr, "Error: Starlark eval panicked for %s: %s\n", logtext.Inert(pkg.Name), logtext.Inert(panicked.Value))
 					return 2
 				}

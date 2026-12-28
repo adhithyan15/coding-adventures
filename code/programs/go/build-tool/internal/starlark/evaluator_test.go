@@ -189,7 +189,7 @@ _targets = [ts_library(name = "example", test_runner = "node")]
 		t.Fatal(err)
 	}
 
-	result, err := EvaluateBuildFile(buildFile, filepath.Dir(buildFile), repoRoot)
+	result, err := EvaluateBuildFile(buildFile, filepath.Dir(buildFile), repoRoot, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
