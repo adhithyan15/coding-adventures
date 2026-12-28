@@ -126,6 +126,48 @@ the next answer both fit; a run that needs longer needs a larger
 (default 115200). Bluetooth endpoints exchange whole frames through the
 operating system and are not covered by this bound.
 
+### 2.3 The same rules inside a native extension
+
+A language that *can* bind to Rust does not need the program or its line
+protocol, but it needs everything in 2.1 and 2.2. So those rules are a public
+part of the `board-vm-session` library (`board_vm_session::link`), and the
+Ruby and Python SDKs call it from their native extensions. There is one
+implementation; neither SDK has its own start-up, console filter, deadline or
+quiet close.
+
+```text
+ Ruby / Python SDK     builds request frames, decodes response frames
+   | wire frame (COBS + 00)            ^ wire frame
+   v                                   |
+ board_vm_session::link::WireLink     request-id check, drop on failure
+   v
+ sync + console filter + deadline + quiet close     (2.1, 2.2)
+   v
+ serial port
+```
+
+- `exchange(wire, timeout)` takes one request frame as the SDK built it and
+  returns one response frame. `timeout` has the meaning of `--timeout-ms` for
+  that exchange; the whole exchange is bounded by the formula of 2.2.
+- A response whose request id is not the request's is refused, except the
+  board's "invalid frame" ERROR (request id `0xFFFF`), which is the answer to
+  a request it could not decode.
+- Any failure closes the port (quietly). The next exchange opens it again and
+  gets in step again; nothing is retried. A failure that used up the whole
+  timeout is reported with the words
+  `timed out waiting for Board VM response`, which the SDKs recognise.
+- `ping(timeout)` sends a PING. A board that prints a trace after a RUN report
+  answers it only once the trace is out, so the trace is received, and
+  dropped, inside the caller's measurement.
+- The extensions release the interpreter's global lock while they wait for
+  the board, so other threads run.
+- `assemble(words, max_stack)` turns the assembly words of the `upload .. asm`
+  request into a module. `max_stack` may declare more stack than the program
+  needs (never less), so a program built in Ruby or Python can be
+  byte-identical to one built with `board-vm-asm`.
+- `pseudo_terminal` (default off) opens the port without setting a line rate,
+  so tests can put a fake board on the other side of a pseudo-terminal.
+
 ## 3. Line discipline
 
 1. One request per line on standard input. A line ends with `\n`; a preceding
