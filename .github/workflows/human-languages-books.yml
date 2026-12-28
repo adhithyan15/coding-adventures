@@ -287,6 +287,8 @@ jobs:
               'code/packages/rust/html-lexer/CHANGELOG.d/*.md'
               'code/packages/rust/html-tree-builder/CHANGELOG.d/*.md'
               'code/packages/rust/state-machine-tokenizer/CHANGELOG.d/*.md'
+              'code/packages/rust/ed25519/CHANGELOG.d/*.md'
+              'code/packages/typescript/ed25519/CHANGELOG.d/*.md'
               'CHANGELOG.d/*.md'
               'code/packages/typescript/capability-ts-generator/CHANGELOG.d/*.md'
               'code/programs/dotnet/build-tool-csharp/CHANGELOG.d/*.md'
@@ -520,6 +522,8 @@ jobs:
             code/programs/swift/build-tool/CHANGELOG.md \
             code/programs/python/scalar-affine-vm-experiment/CHANGELOG.md \
             code/programs/typescript/web-app-scaffold-generator/CHANGELOG.md \
+            code/packages/rust/ed25519/CHANGELOG.md \
+            code/packages/typescript/ed25519/CHANGELOG.md \
             CHANGELOG.md)
           if [ -n "$tracked_doc_monoliths" ]; then
             echo "::error::Generated Markdown aggregates must remain untracked:"
