@@ -1,0 +1,86 @@
+/* Host-only bounded binary adapter to the pinned, unmodified librosie API.
+ * One source per process, many independently framed prefix queries. There is
+ * no SafeX code here and no translation of the expression before compilation.
+ * The parent owns process deadlines, resource caps and output admission. */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "librosie.h"
+
+#define MAX_BYTES 65536U
+#define MAX_QUERIES 2048U
+#define MAX_OUTPUT 262144U
+
+static void fail(const char *why) {
+    fprintf(stderr, "reference adapter refused: %s\n", why);
+    exit(20);
+}
+static uint32_t get_u32(void) {
+    unsigned char b[4];
+    if (fread(b, 1, 4, stdin) != 4) fail("truncated integer");
+    return (uint32_t)b[0] | (uint32_t)b[1] << 8 |
+           (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
+}
+static void put_u32(uint32_t n) {
+    unsigned char b[4] = {n & 255U, (n >> 8) & 255U,
+                         (n >> 16) & 255U, (n >> 24) & 255U};
+    if (fwrite(b, 1, 4, stdout) != 4) fail("output write");
+}
+static void put_bytes(const uint8_t *p, uint32_t n) {
+    if (n > MAX_OUTPUT) fail("output size");
+    put_u32(n);
+    if (n && (!p || fwrite(p, 1, n, stdout) != n)) fail("output bytes");
+}
+static str get_string(void) {
+    uint32_t n = get_u32();
+    if (n > MAX_BYTES) fail("input size");
+    uint8_t *p = malloc(n ? n : 1);
+    if (!p) fail("owned allocation");
+    if (fread(p, 1, n, stdin) != n) fail("truncated bytes");
+    return (str){n, p};
+}
+
+int main(int argc, char **argv) {
+    if (argc != 2 || argv[1][0] != '/') fail("explicit runtime required");
+    str expression = get_string();
+    uint32_t count = get_u32();
+    if (count > MAX_QUERIES) fail("query count");
+    str home = {(uint32_t)strlen(argv[1]), (const uint8_t *)argv[1]};
+    str messages = {0, NULL};
+    rosie_home_init(&home, &messages);
+    if (messages.ptr || messages.len) fail("runtime initialization");
+    Engine *engine = rosie_new(&messages);
+    if (!engine || messages.ptr || messages.len) fail("engine initialization");
+    int pattern = 0;
+    int compiled = rosie_compile(engine, &expression, &pattern, &messages);
+    if (fwrite("ROS1", 1, 4, stdout) != 4) fail("output magic");
+    put_u32((uint32_t)compiled);
+    put_u32((uint32_t)pattern);
+    put_bytes(messages.ptr, messages.len);
+    if (messages.ptr) rosie_free_string(messages);
+    put_u32(count);
+    if (compiled != SUCCESS || pattern <= 0) fail("compile result");
+    for (uint32_t i = 0; i < count; ++i) {
+        str input = get_string();
+        uint32_t start = get_u32();
+        if (start == 0 || start > input.len + 1) fail("query position");
+        match result = {0};
+        int status = rosie_match2(engine, (uint32_t)pattern, "json", &input,
+                                 start, 0, &result, 0);
+        put_u32((uint32_t)status);
+        put_u32((uint32_t)result.leftover);
+        put_u32((uint32_t)result.abend);
+        put_u32(result.data.ptr ? 1 : 0);
+        /* A null pointer's length is a sentinel, not a byte count. */
+        if (result.data.ptr) put_bytes(result.data.ptr, result.data.len);
+        else put_u32(result.data.len);
+        free((void *)input.ptr);
+    }
+    if (fgetc(stdin) != EOF || ferror(stdin)) fail("trailing input");
+    if (fflush(stdout)) fail("output flush");
+    rosie_free_rplx(engine, pattern);
+    rosie_finalize(engine);
+    free((void *)expression.ptr);
+    return 0;
+}

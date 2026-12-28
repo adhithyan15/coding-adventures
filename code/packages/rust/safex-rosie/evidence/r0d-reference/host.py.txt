@@ -1,0 +1,73 @@
+"""Owned bounded-process interface for finite reference observations only."""
+import hashlib
+import os
+from pathlib import Path
+import resource
+import selectors
+import signal
+import subprocess
+import tempfile
+import time
+
+ENV = {'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
+LIMITS = dict(input_bytes=1048576, stdout_bytes=262144, stderr_bytes=65536,
+              wall_seconds=5, cpu_seconds=3, address_space_bytes=536870912,
+              stack_bytes=8388608, open_files=32, file_bytes=1048576, core_bytes=0)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def caps():
+    for name, key in [('CPU','cpu_seconds'), ('AS','address_space_bytes'),
+                      ('STACK','stack_bytes'), ('NOFILE','open_files'),
+                      ('FSIZE','file_bytes'), ('CORE','core_bytes')]:
+        amount = LIMITS[key]
+        resource.setrlimit(getattr(resource, 'RLIMIT_'+name), (amount, amount))
+
+
+def invoke(executable, expected_sha, args, payload, workdir):
+    executable, workdir = Path(executable), Path(workdir)
+    if not executable.is_absolute() or sha(executable.read_bytes()) != expected_sha:
+        raise RuntimeError('reference executable identity; process not started')
+    if len(payload) > LIMITS['input_bytes']:
+        raise RuntimeError('aggregate input admission; process not started')
+    with tempfile.TemporaryFile(dir=workdir) as inp:
+        inp.write(payload)
+        inp.seek(0)
+        proc = subprocess.Popen([str(executable), *map(str,args)], stdin=inp,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=workdir, env=ENV,
+            shell=False, close_fds=True, start_new_session=True, preexec_fn=caps)
+        buffers = {'stdout': bytearray(), 'stderr': bytearray()}
+        deadline = time.monotonic()+LIMITS['wall_seconds']
+        try:
+            with selectors.DefaultSelector() as sel:
+                for name in buffers:
+                    stream = getattr(proc,name)
+                    os.set_blocking(stream.fileno(),False)
+                    sel.register(stream,selectors.EVENT_READ,name)
+                while sel.get_map():
+                    remaining = deadline-time.monotonic()
+                    if remaining <= 0:
+                        raise RuntimeError('reference deadline; incomplete observation')
+                    for key,_ in sel.select(min(remaining,0.05)):
+                        name=key.data
+                        room=LIMITS[name+'_bytes']-len(buffers[name])
+                        chunk=os.read(key.fd,min(8192,room+1))
+                        if not chunk:
+                            sel.unregister(key.fileobj)
+                        else:
+                            buffers[name].extend(chunk)
+                            if len(buffers[name])>LIMITS[name+'_bytes']:
+                                raise RuntimeError('reference output bound; incomplete observation')
+            remaining=deadline-time.monotonic()
+            if remaining<=0:raise RuntimeError('reference deadline; incomplete observation')
+            status=proc.wait(timeout=remaining)
+            return status,bytes(buffers['stdout']),bytes(buffers['stderr'])
+        finally:
+            try:os.killpg(proc.pid,signal.SIGKILL)
+            except ProcessLookupError:pass
+            proc.wait()
+            proc.stdout.close()
+            proc.stderr.close()

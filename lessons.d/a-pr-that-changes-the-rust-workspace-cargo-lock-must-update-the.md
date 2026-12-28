@@ -4,6 +4,11 @@ category: Supply chain & CI pinning
 
 # A PR that changes the Rust workspace Cargo.lock must update the SafeX pinned blob in the same PR
 
+**Superseded.** SAFEX16 no longer pins input identities, so a `Cargo.lock`
+change needs no edit to the SafeX helper or spec. Do not follow the fix below;
+it is kept as history. See
+[the replacement lesson](a-hand-kept-fingerprint-of-a-shared-file-such-as-a-lockfile.md).
+
 **What went wrong.** PR #22356 made `mosstyle-compiler` depend on
 `moslayout-compiler`, which added one line to
 `code/packages/rust/Cargo.lock`. The `SafeX Rust full qualification` job
