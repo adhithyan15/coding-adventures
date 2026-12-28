@@ -347,6 +347,12 @@ pub(crate) struct Vm<'a> {
     cut: bool,
     /// Only during an iteration that may search more than once.
     memo: Option<Memo>,
+    /// Owned setup observations and a deliberately forced legacy probe.
+    /// Neither field exists in a shipping VM.
+    #[cfg(test)]
+    memo_eligibility_probes: usize,
+    #[cfg(test)]
+    force_disabled_memo_probe: bool,
     /// Set for an unanchored search that may pass over positions.
     skip: Option<(&'a StartSkip, SkipMode)>,
     /// An injected byte scan for the skip, and whether it is trusted.
@@ -517,6 +523,10 @@ impl<'a> Vm<'a> {
             best: None,
             cut: false,
             memo: None,
+            #[cfg(test)]
+            memo_eligibility_probes: 0,
+            #[cfg(test)]
+            force_disabled_memo_probe: false,
             skip: None,
             scanner: None,
             window: FIRST_WINDOW,
@@ -579,6 +589,10 @@ impl<'a> Vm<'a> {
     /// And only for a program whose threads carry no history
     /// ([`Program::memo_admissible`]): otherwise there is no memo at all.
     pub(crate) fn remember_dead_states(&mut self, rule: Rule, limits: &Limits) {
+        #[cfg(test)]
+        {
+            self.memo_eligibility_probes += 1;
+        }
         if !self.program.memo_admissible() {
             return;
         }
@@ -1206,6 +1220,72 @@ mod tests {
     use crate::lower::lower;
     use crate::trie::Sharing;
     use crate::validate::validate;
+
+    #[test]
+    fn disabled_memo_setup_keeps_the_old_state_matrix_without_an_idle_probe() {
+        let limits = Limits::default();
+        for history in [false, true] {
+            let mut program = comparing(if history {
+                vec![Inst::EqualText(0, 1), Inst::Match]
+            } else {
+                vec![Inst::Char('a'), Inst::Match]
+            });
+            program.extent = Extent::Search;
+            assert_eq!(program.memo_admissible(), !history);
+            for rule in [
+                Rule::Off,
+                Rule::Sound,
+                Rule::IgnorePosition,
+                Rule::OneEarly,
+                Rule::AtTheEnd,
+            ] {
+                for existing in [false, true] {
+                    let mut meters = Meters::new(&limits, false);
+                    let mut vm = Vm::new(&program, "a", &limits, &mut meters).unwrap();
+                    assert!(vm.memo.is_none(), "a fresh VM has no memo");
+                    if existing {
+                        let mut memo = Memo::new(Rule::Sound, u64::MAX);
+                        memo.visited(0, 2, 0);
+                        memo.commit();
+                        assert!(memo.is_dead(0, 2));
+                        vm.memo = Some(memo);
+                    }
+                    let before = meters.usage;
+                    vm.remember_dead_states(rule, &limits);
+                    let expected_probe = usize::from(rule != Rule::Off || existing);
+                    assert_eq!(vm.memo_eligibility_probes, expected_probe);
+                    assert_eq!(meters.usage, before, "setup has no meter event");
+                    if history {
+                        assert_eq!(vm.memo.is_some(), existing);
+                        if let Some(memo) = &vm.memo {
+                            assert!(memo.is_dead(0, 2), "ineligible state is untouched");
+                        }
+                    } else if rule == Rule::Off {
+                        assert!(vm.memo.is_none(), "Off clears an eligible old memo");
+                    } else {
+                        let memo = vm.memo.as_ref().unwrap();
+                        assert_eq!(memo.peak(), 0, "enabled setup replaces old marks");
+                        assert!(!memo.is_dead(0, 2));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn disabled_memo_owned_forced_probe_is_observable() {
+        let program = comparing(vec![Inst::Char('a'), Inst::Match]);
+        let limits = Limits::default();
+        let mut meters = Meters::new(&limits, false);
+        let mut vm = Vm::new(&program, "", &limits, &mut meters).unwrap();
+        vm.force_disabled_memo_probe = true;
+        assert!(vm.force_disabled_memo_probe);
+        let before = meters.usage;
+        vm.remember_dead_states(Rule::Off, &limits);
+        assert_eq!(vm.memo_eligibility_probes, 1, "the old probe was forced");
+        assert!(vm.memo.is_none());
+        assert_eq!(meters.usage, before);
+    }
 
     /// The workspace formula's constants are the sizes of the structures
     /// today. A change that makes this fail changes `Usage.workspace_bytes`
