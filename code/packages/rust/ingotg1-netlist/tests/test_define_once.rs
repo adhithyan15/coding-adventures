@@ -25,6 +25,7 @@ fn bricks() -> Vec<Ask> {
         ask(|b| lane_module(b, &LaneCfg::G1)),
         ask(|b| lane_alu_module(b, 8)),
         ask(mask_module),
+        ask(|b| lead_module(b, &LeadCfg::G1)),
     ]
 }
 

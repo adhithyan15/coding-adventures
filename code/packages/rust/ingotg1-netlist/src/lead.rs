@@ -229,7 +229,7 @@ pub fn lead_module(b: &mut NetlistBuilder, cfg: &LeadCfg) -> String {
     if !cfg.validate(b) {
         return name;
     }
-    if !b.has_module(&name) {
+    b.define_once(&name, |b| {
         b.define_module(&name, |m| {
             let h = m.input("h", 10);
             let v = m.input("v", 10);
@@ -249,6 +249,6 @@ pub fn lead_module(b: &mut NetlistBuilder, cfg: &LeadCfg) -> String {
                 m.output_bus("f", &l.f);
             }
         });
-    }
+    });
     name
 }
