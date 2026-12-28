@@ -5,10 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 from copy import deepcopy
+from dataclasses import replace
 
 import pytest
-
 from sensor_gap_baseline import FeatureScaler
+from sensor_gap_task import ModelFeatures, SensorRow
+
 from sensor_gap_comparison import (
     ArtifactBaselineLock,
     ArtifactDatasetProvenance,
@@ -32,7 +34,6 @@ from sensor_gap_comparison.artifact import (
     read_validated_artifact,
     validate_checkpoint_triplet,
 )
-from sensor_gap_task import ModelFeatures, SensorRow
 
 _OWNED_CHECKPOINT_DIGESTS = (
     "9dbc8b5a6d7a60331ac9d03114d0d20aa7a4e8a277a4b8846af0a308bbe735a0",
@@ -813,7 +814,9 @@ def _owned_export_state(
 
 
 def test_export_artifact_selects_by_family_and_preserves_losing_seed_separately():
-    result = export_artifact(_owned_export_state())
+    state = _owned_export_state()
+    result = export_artifact(state)
+    repeated = export_artifact(state)
 
     assert type(result) is ArtifactExportResult
     assert result.status == "exported"
@@ -821,6 +824,9 @@ def test_export_artifact_selects_by_family_and_preserves_losing_seed_separately(
     assert result.specimen_mae_c == 0.9
     assert result.family_mean_mae_c == 0.75
     assert result.artifact is not None
+    assert repeated.artifact is not None
+    assert result.artifact.document_json == repeated.artifact.document_json
+    assert result.artifact.sha256 == repeated.artifact.sha256
     document = read_artifact(
         result.artifact.document_json, expected_sha256=result.artifact.sha256
     )
@@ -833,6 +839,14 @@ def test_export_artifact_selects_by_family_and_preserves_losing_seed_separately(
             "mae_c": 0.5,
         },
     }
+    assert document["source"]["source_sha256"] == "a" * 64
+    assert document["source"]["wheel_sha256"] == "b" * 64
+    assert tuple(
+        record.document_json for record in result.artifact.checkpoints
+    ) == tuple(slot.document_json for slot in state.attempts[7].attempt.checkpoints)
+    assert tuple(record.sha256 for record in result.artifact.checkpoints) == tuple(
+        slot.sha256 for slot in state.attempts[7].attempt.checkpoints
+    )
 
 
 def test_export_artifact_returns_benchmark_only_when_no_arm_qualifies():
@@ -847,3 +861,138 @@ def test_export_artifact_returns_benchmark_only_when_no_arm_qualifies():
     result = export_artifact(state)
 
     assert result == ArtifactExportResult("benchmark-only", None, None, None, None)
+
+
+def test_export_artifact_excludes_a_family_with_one_failed_fixed_seed():
+    state = _owned_export_state(failed=(("mixed", 27),))
+
+    result = export_artifact(state)
+
+    assert result.status == "exported"
+    assert result.selected_arm == "real"
+    assert result.specimen_mae_c == 0.9
+    assert result.family_mean_mae_c == 0.75
+
+
+def test_export_artifact_rejects_test_role_scores_and_checkpoint_drift():
+    state = _owned_export_state()
+    record = state.validation_scores[0]
+    test_role_score = UciScoreRecord(
+        "test",
+        record.family,
+        record.arm,
+        record.seed,
+        record.summary,
+        record.horizon_p95,
+        record.block_mae,
+        record.block_mae_range,
+    )
+    with pytest.raises(ValueError, match="validation records"):
+        export_artifact(
+            ArtifactExportState(
+                state.attempts,
+                (test_role_score, *state.validation_scores[1:]),
+                state.arm_scalers,
+                state.baseline_lock,
+                state.development_example,
+                state.metadata,
+            )
+        )
+
+    selected = state.attempts[6]
+    attempt = selected.attempt
+    first = attempt.checkpoints[0]
+    drifted_slots = (
+        CheckpointSlot(
+            first.step,
+            first.document_json,
+            first.sha256,
+            "drift",
+            first.canonical_json_bytes,
+        ),
+        *attempt.checkpoints[1:],
+    )
+    drifted_attempt = CandidateAttempt(
+        attempt.candidate_name,
+        attempt.seed,
+        attempt.status,
+        attempt.completed_updates,
+        attempt.attempted_updates,
+        attempt.matrix_macs_lower,
+        attempt.matrix_macs_upper,
+        attempt.parameter_payload_bytes,
+        drifted_slots,
+        attempt.failed_checkpoint_step,
+        attempt.unreached_checkpoint_steps,
+    )
+    attempts = (
+        *state.attempts[:6],
+        UciCandidateAttempt("mixed", drifted_attempt),
+        *state.attempts[7:],
+    )
+    with pytest.raises(ValueError, match="parity"):
+        export_artifact(
+            ArtifactExportState(
+                attempts,
+                state.validation_scores,
+                state.arm_scalers,
+                state.baseline_lock,
+                state.development_example,
+                state.metadata,
+            )
+        )
+
+
+def test_export_artifact_rejects_malformed_typed_inputs_and_score_sets():
+    state = _owned_export_state()
+    with pytest.raises(TypeError, match="ArtifactExportState"):
+        export_artifact(object())
+    with pytest.raises(ValueError, match="attempt matrix"):
+        export_artifact(replace(state, attempts=list(state.attempts)))
+    with pytest.raises(ValueError, match="unique"):
+        export_artifact(
+            replace(state, attempts=(*state.attempts[:8], state.attempts[0]))
+        )
+    with pytest.raises(ValueError, match="immutable tuple"):
+        export_artifact(replace(state, validation_scores=list(state.validation_scores)))
+    with pytest.raises(ValueError, match="unique"):
+        export_artifact(
+            replace(
+                state,
+                validation_scores=(
+                    *state.validation_scores[:-1],
+                    state.validation_scores[0],
+                ),
+            )
+        )
+    with pytest.raises(ValueError, match="successful attempt"):
+        export_artifact(replace(state, validation_scores=state.validation_scores[:-1]))
+    with pytest.raises(ValueError, match="one frozen scaler"):
+        export_artifact(replace(state, arm_scalers=state.arm_scalers[:2]))
+    with pytest.raises(ValueError, match="canonical"):
+        export_artifact(replace(state, arm_scalers=tuple(reversed(state.arm_scalers))))
+    with pytest.raises(ValueError, match="baseline family"):
+        export_artifact(replace(state, baseline_lock=ArtifactBaselineLock("test", 0.5)))
+
+
+def test_export_artifact_checks_failed_attempt_score_and_selected_checkpoint_shape():
+    state = _owned_export_state()
+    failed_first = replace(state.attempts[0].attempt, status="failed")
+    attempts = (UciCandidateAttempt("real", failed_first), *state.attempts[1:])
+    with pytest.raises(ValueError, match="failed attempts"):
+        export_artifact(replace(state, attempts=attempts))
+
+    selected = state.attempts[6]
+    short_attempt = replace(
+        selected.attempt, checkpoints=selected.attempt.checkpoints[:2]
+    )
+    attempts = (
+        *state.attempts[:6],
+        UciCandidateAttempt("mixed", short_attempt),
+        *state.attempts[7:],
+    )
+    with pytest.raises(ValueError, match="checkpoint triplet"):
+        export_artifact(replace(state, attempts=attempts))
+
+    with pytest.raises(TypeError, match="ArtifactDevelopmentExample"):
+        export_artifact(replace(state, development_example=object()))

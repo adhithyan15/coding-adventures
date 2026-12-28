@@ -12,8 +12,9 @@ from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from sensor_gap_baseline import FeatureScaler
-    from sensor_gap_comparison import UciCandidateAttempt, UciScoreRecord
     from sensor_gap_task import ModelFeatures, SensorRow
+
+    from sensor_gap_comparison import UciCandidateAttempt, UciScoreRecord
 
 MAX_ARTIFACT_BYTES = 32 * 1024
 MAX_NESTING_DEPTH = 16
@@ -96,7 +97,292 @@ class ArtifactExportResult:
 
 def export_artifact(state: ArtifactExportState) -> ArtifactExportResult:
     """Export one selected validation specimen without running a model."""
-    raise NotImplementedError
+    if type(state) is not ArtifactExportState:
+        raise TypeError("state must be an ArtifactExportState")
+    from sensor_gap_baseline import FeatureScaler
+    from sensor_gap_task import ModelFeatures, SensorRow
+
+    from sensor_gap_comparison import (
+        CandidateAttempt,
+        CheckpointSlot,
+        ScoreSummary,
+        UciCandidateAttempt,
+        UciScoreRecord,
+    )
+    from sensor_gap_comparison.uci import _selection_key
+
+    arms = ("real", "synthetic", "mixed")
+    seeds = (7, 17, 27)
+    if type(state.attempts) is not tuple or len(state.attempts) != 9:
+        raise ValueError("export requires the exact arm and seed attempt matrix")
+    attempts_by_key: dict[tuple[str, int], CandidateAttempt] = {}
+    for item in state.attempts:
+        if (
+            type(item) is not UciCandidateAttempt
+            or type(item.arm) is not str
+            or item.arm not in arms
+        ):
+            raise ValueError("export attempts must be fixed UCI arm records")
+        attempt = item.attempt
+        if (
+            type(attempt) is not CandidateAttempt
+            or type(attempt.candidate_name) is not str
+            or attempt.candidate_name != "tanh4"
+            or type(attempt.seed) is not int
+            or attempt.seed not in seeds
+            or type(attempt.status) is not str
+            or attempt.status not in ("success", "failed")
+        ):
+            raise ValueError("export attempt identity or status is invalid")
+        key = (item.arm, attempt.seed)
+        if key in attempts_by_key:
+            raise ValueError("export attempt arm and seed pairs must be unique")
+        attempts_by_key[key] = attempt
+    if set(attempts_by_key) != {(arm, seed) for arm in arms for seed in seeds}:
+        raise ValueError("export attempt matrix is incomplete")
+
+    if type(state.validation_scores) is not tuple or len(state.validation_scores) > 9:
+        raise ValueError("validation scores must be an immutable tuple")
+    scores_by_key: dict[tuple[str, int], float] = {}
+    for record in state.validation_scores:
+        if (
+            type(record) is not UciScoreRecord
+            or type(record.split) is not str
+            or record.split != "validation"
+            or type(record.family) is not str
+            or record.family != "tanh4"
+            or type(record.arm) is not str
+            or record.arm not in arms
+            or type(record.seed) is not int
+            or record.seed not in seeds
+            or type(record.summary) is not ScoreSummary
+            or type(record.summary.count) is not int
+            or record.summary.count != 153
+        ):
+            raise ValueError("export scores must be fixed tanh4 validation records")
+        key = (record.arm, record.seed)
+        if key in scores_by_key:
+            raise ValueError("export validation score keys must be unique")
+        if attempts_by_key[key].status != "success":
+            raise ValueError("failed attempts cannot have validation scores")
+        scores_by_key[key] = _require_number(
+            record.summary.mae, "seed validation MAE", minimum=0.0
+        )
+        _require_number(record.summary.p95, "seed validation p95", minimum=0.0)
+    if {
+        key for key, attempt in attempts_by_key.items() if attempt.status == "success"
+    } != set(scores_by_key):
+        raise ValueError("every successful attempt needs one validation score")
+
+    if type(state.arm_scalers) is not tuple or len(state.arm_scalers) != len(arms):
+        raise ValueError("export requires one frozen scaler for each arm")
+    scalers: dict[str, FeatureScaler] = {}
+    for entry in state.arm_scalers:
+        if (
+            type(entry) is not tuple
+            or len(entry) != 2
+            or type(entry[0]) is not str
+            or entry[0] not in arms
+            or type(entry[1]) is not FeatureScaler
+            or entry[0] in scalers
+        ):
+            raise ValueError("export arm scalers have invalid types or identities")
+        scalers[entry[0]] = entry[1]
+    if tuple(scalers) != arms:
+        raise ValueError("export arm scaler order must be canonical")
+
+    if type(state.baseline_lock) is not ArtifactBaselineLock:
+        raise TypeError("baseline lock must be an ArtifactBaselineLock")
+    if type(
+        state.baseline_lock.family
+    ) is not str or state.baseline_lock.family not in (
+        "carry-forward",
+        "neighbor-change",
+        "linear",
+    ):
+        raise ValueError("strongest simple baseline family is invalid")
+    baseline_mae = _require_number(
+        state.baseline_lock.mae_c, "strongest simple baseline MAE", minimum=0.0
+    )
+
+    eligible = []
+    for arm in arms:
+        if all(attempts_by_key[(arm, seed)].status == "success" for seed in seeds):
+            family_mae = math.fsum(scores_by_key[(arm, seed)] for seed in seeds) / 3
+            eligible.append((arm, family_mae))
+    if not eligible:
+        return ArtifactExportResult("benchmark-only", None, None, None, None)
+    selected_arm, family_mae = min(
+        eligible, key=lambda item: _selection_key("tanh4", item[0], item[1])
+    )
+    specimen_mae = scores_by_key[(selected_arm, 7)]
+
+    selected_attempt = attempts_by_key[(selected_arm, 7)]
+    if (
+        type(selected_attempt.completed_updates) is not int
+        or selected_attempt.completed_updates != 256
+        or type(selected_attempt.attempted_updates) is not int
+        or selected_attempt.attempted_updates != 256
+        or type(selected_attempt.checkpoints) is not tuple
+        or len(selected_attempt.checkpoints) != 3
+    ):
+        raise ValueError("selected seed-7 attempt lacks its fixed checkpoint triplet")
+    checkpoint_slots = []
+    for slot, expected_step in zip(
+        selected_attempt.checkpoints, (0, 128, 256), strict=True
+    ):
+        if (
+            type(slot) is not CheckpointSlot
+            or type(slot.step) is not int
+            or slot.step != expected_step
+            or type(slot.parity) is not str
+            or slot.parity != "pass"
+            or type(slot.document_json) is not bytes
+            or type(slot.canonical_json_bytes) is not int
+            or slot.canonical_json_bytes != len(slot.document_json)
+        ):
+            raise ValueError("selected checkpoint slot identity or parity is invalid")
+        checkpoint = read_artifact(slot.document_json, expected_sha256=slot.sha256)
+        checkpoint_slots.append(
+            {"checkpoint": checkpoint, "sha256": slot.sha256, "step": expected_step}
+        )
+
+    if type(state.development_example) is not ArtifactDevelopmentExample:
+        raise TypeError("development example must be an ArtifactDevelopmentExample")
+    example = state.development_example
+    if (
+        type(example.anchor) is not SensorRow
+        or type(example.features) is not tuple
+        or len(example.features) != 3
+        or any(type(feature) is not ModelFeatures for feature in example.features)
+    ):
+        raise ValueError("development example must contain owned immutable inputs")
+    development_example = {
+        "series_id": example.series_id,
+        "gap_start_step": example.gap_start_step,
+        "gap_steps": 3,
+        "masked_channels": ["T4", "RH_4"],
+        "anchor": {
+            "series_id": example.anchor.series_id,
+            "step": example.anchor.step,
+            "temperatures_c": list(example.anchor.temperatures_c),
+            "humidities_percent": list(example.anchor.humidities_percent),
+        },
+        "features": [
+            {
+                "neighbors": list(feature.neighbors),
+                "preceding_t4_c": feature.preceding_t4_c,
+                "elapsed_steps": feature.elapsed_steps,
+            }
+            for feature in example.features
+        ],
+    }
+
+    if type(state.metadata) is not ArtifactExportMetadata:
+        raise TypeError("metadata must be an ArtifactExportMetadata")
+    if type(state.metadata.dataset) is not ArtifactDatasetProvenance:
+        raise TypeError("dataset must be an ArtifactDatasetProvenance")
+    provenance = state.metadata.dataset
+    if (
+        type(provenance.modifications) is not tuple
+        or len(provenance.modifications) != 5
+    ):
+        raise ValueError("dataset modifications must be a fixed immutable tuple")
+    document = {
+        "artifact_version": 1,
+        "source": {
+            "comparison_identity": "uci-374/indoor-v1/real-synthetic-mixed-v1",
+            "preprocessing_identity": (
+                "sensor-gap-baseline/features-v1/population-v1/residual-v1"
+            ),
+            "source_sha256": state.metadata.source_sha256,
+            "wheel_sha256": state.metadata.wheel_sha256,
+        },
+        "dataset": {
+            "dataset_id": provenance.dataset_id,
+            "member_name": provenance.member_name,
+            "member_bytes": provenance.member_bytes,
+            "member_sha256": provenance.member_sha256,
+            "archive_sha256": provenance.archive_sha256,
+            "citation": provenance.citation,
+            "article_doi": provenance.article_doi,
+            "source_uri": provenance.source_uri,
+            "license_uri": provenance.license_uri,
+            "timezone": provenance.timezone,
+            "modifications": list(provenance.modifications),
+        },
+        "split": {
+            "training": "train",
+            "selection": "validation",
+            "development": "development",
+        },
+        "generator": {
+            "identity": "sensor-gap-task/synthetic-v1/panel-v1",
+            "version": 1,
+        },
+        "masked_channels": ["T4", "RH_4"],
+        "feature_order": [
+            "preceding_T4",
+            "elapsed_steps",
+            "median_temperature_change",
+            "median_humidity_change",
+            "T5_change",
+            "T3_change",
+            "RH_5_change",
+            "temperature_change_mad",
+        ],
+        "feature_units": [
+            "degC",
+            "steps",
+            "degC",
+            "percent",
+            "degC",
+            "degC",
+            "percent",
+            "degC",
+        ],
+        "scaler": {
+            "means": list(scalers[selected_arm].means),
+            "scales": list(scalers[selected_arm].scales),
+        },
+        "residual": {
+            "formula": "T4 - preceding_T4",
+            "anchor": "preceding_T4",
+            "unit": "degC",
+        },
+        "specimen": {
+            "family": "tanh4",
+            "arm": selected_arm,
+            "seed": 7,
+            "widths": [8, 4, 1],
+            "activations": ["tanh", "linear"],
+        },
+        "comparison": {
+            "specimen_mae_c": specimen_mae,
+            "family_mean_mae_c": family_mae,
+            "strongest_simple_baseline": {
+                "family": state.baseline_lock.family,
+                "mae_c": baseline_mae,
+            },
+        },
+        "evaluation": {
+            "identity": "owned-synthetic-development-v1",
+            "split": "development",
+        },
+        "development_example": development_example,
+        "checkpoints": checkpoint_slots,
+    }
+    encoded = encode_artifact(document)
+    artifact = read_validated_artifact(
+        encoded, expected_sha256=hashlib.sha256(encoded).hexdigest()
+    )
+    if tuple(checkpoint.document_json for checkpoint in artifact.checkpoints) != tuple(
+        slot.document_json for slot in selected_attempt.checkpoints
+    ):
+        raise ValueError("validated envelope changed canonical checkpoint bytes")
+    return ArtifactExportResult(
+        "exported", artifact, selected_arm, specimen_mae, family_mae
+    )
 
 
 def read_validated_artifact(

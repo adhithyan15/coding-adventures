@@ -8,13 +8,13 @@ from typing import Literal
 from neural_framework import DenseNetwork
 
 from sensor_gap_comparison.artifact import (
+    MAX_ARTIFACT_BYTES,
     ArtifactBaselineLock,
     ArtifactDatasetProvenance,
     ArtifactDevelopmentExample,
     ArtifactExportMetadata,
     ArtifactExportResult,
     ArtifactExportState,
-    MAX_ARTIFACT_BYTES,
     ValidatedArtifactEnvelope,
     ValidatedCheckpoint,
     encode_artifact,

@@ -136,8 +136,18 @@ bytes and validated checkpoint records. The development input is supplied
 independently; readback never falls back to a comparison report example or
 test-role values.
 
-Selection and export from a completed comparison, verified source and wheel
-identity binding, model replay against an independent oracle, and installed
-command/offline wheel consumer integration remain pending. The pure artifact
-API does not read `UciComparisonReport.example` or any report test-role values.
-This package change does not complete issue #23808.
+`export_artifact` accepts immutable candidate attempts, validation-only score
+records, frozen arm scalers, an explicit strongest-simple validation lock, an
+independent label-free development input, and caller-supplied source, wheel,
+and dataset provenance metadata. It applies the existing validation family
+eligibility and tie ordering, exports the selected arm's seed-7 checkpoint
+even when that specimen loses, and returns benchmark-only when no fixed-seed
+family qualifies. It performs no training, refitting, projection, model
+execution, or scoring; successful output passes the same whole-envelope
+readback API.
+
+The pure exporter does not consume `UciComparisonReport` and does not attest
+source or wheel hashes. Host binding, replay against an independent oracle,
+and installed command/offline wheel consumer integration remain pending. The
+pure artifact API does not read `UciComparisonReport.example` or any report
+test-role values. This package change does not complete issue #23808.
