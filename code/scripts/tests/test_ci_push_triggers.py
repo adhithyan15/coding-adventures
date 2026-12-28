@@ -6,7 +6,11 @@ branch push start CI. Workflows are in-memory text; nothing is patched.
 
 from __future__ import annotations
 
+import io
+import os
+import stat
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -289,18 +293,77 @@ class PushTriggerTest(unittest.TestCase):
         self.assertEqual(found, ["b.yml: push has no branch filter"])
 
     def test_only_workflow_files_are_read(self):
-        def entry(name):
-            path = Path(name)
-            return SimpleNamespace(
-                name=name, suffix=path.suffix, read_text=lambda encoding: name
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            for name in ("a.yml", "b.yaml", "README.md"):
+                (directory / name).write_bytes(name.encode())
+            self.assertEqual(
+                triggers.read_workflow_files(directory),
+                {"a.yml": "a.yml", "b.yaml": "b.yaml"},
             )
 
-        names = ["a.yml", "b.yaml", "README.md"]
-        directory = SimpleNamespace(iterdir=lambda: [entry(n) for n in names])
-        self.assertEqual(
-            triggers.read_workflow_files(directory),
-            {"a.yml": "a.yml", "b.yaml": "b.yaml"},
+    def test_line_ends_reach_the_check_untranslated(self):
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            (directory / "a.yml").write_bytes(b"on: workflow_dispatch\rx: 1\r\n")
+            read = triggers.read_workflow_files(directory)
+        self.assertEqual(read["a.yml"], "on: workflow_dispatch\rx: 1\r\n")
+        self.assertEqual(len(triggers.check(read)), 1)
+
+    def test_odd_line_terminators_are_refused_before_parsing(self):
+        for odd in ("\x85", "\u2028", "\u2029", "\r", "\x0b", "\x0c", "\x1c"):
+            with self.subTest(odd=repr(odd)):
+                text = f"on: workflow_dispatch\n# a{odd}on: push\n"
+                self.assertEqual(
+                    triggers.check({"x.yml": text}),
+                    ["x.yml: has a line terminator other than \\n"],
+                )
+
+    def test_unix_and_windows_line_ends_pass(self):
+        for end in ("\n", "\r\n"):
+            text = f"on: workflow_dispatch{end}name: x{end}"
+            self.assertEqual(triggers.check({"x.yml": text}), [])
+
+    def refused(self, directory):
+        status, output = invoke(lambda: triggers.read_workflow_files(directory))
+        self.assertEqual(status, 1)
+        return output
+
+    def test_a_symlink_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            (directory / "target").write_text("on: workflow_dispatch")
+            (directory / "a.yml").symlink_to(directory / "target")
+            self.assertIn("a.yml is not a regular file", self.refused(directory))
+
+    def test_a_fifo_and_a_directory_are_refused(self):
+        for make in (os.mkfifo, os.mkdir):
+            with self.subTest(make.__name__), tempfile.TemporaryDirectory() as folder:
+                make(Path(folder) / "a.yml")
+                self.assertIn("not a regular file", self.refused(Path(folder)))
+
+    def test_the_read_is_bounded(self):
+        sizes = []
+
+        class Endless(io.BytesIO):
+            def read(self, size=-1):
+                sizes.append(size)
+                return b"#" * size
+
+        entry = SimpleNamespace(
+            name="a.yml",
+            suffix=".yml",
+            lstat=lambda: SimpleNamespace(st_mode=stat.S_IFREG),
+            open=lambda mode: Endless(),
         )
+        directory = SimpleNamespace(iterdir=lambda: [entry])
+        self.assertIn("a.yml is larger than", self.refused(directory))
+        self.assertEqual(sizes, [triggers.MAX_BYTES + 1])
+
+    def test_bytes_that_are_not_utf8_fail(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "a.yml").write_bytes(b"on: \xff")
+            self.assertIn("UnicodeDecodeError", self.refused(Path(folder)))
 
     def test_no_workflows_or_unreadable_fails_closed(self):
         self.assertEqual(invoke(dict)[0], 1)

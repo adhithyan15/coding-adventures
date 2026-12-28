@@ -44,6 +44,8 @@ the one third-party need, as for check_release_workflow_actions.py.
 
 from __future__ import annotations
 
+import re
+import stat
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -65,6 +67,14 @@ _VALUE_TAG = "tag:yaml.org,2002:value"
 # with the number of aliases, so both are bounded before anything is built.
 MAX_BYTES = 1024 * 1024
 MAX_ALIASES = 16
+# PyYAML also breaks lines at U+0085, U+2028, U+2029 and a bare "\r". Another
+# YAML reader may not, and would then see different keys in the same file, so a
+# file holding any line terminator but "\n" (or "\r\n") is refused unread.
+_ODD_BREAK = re.compile("\r(?!\n)|[\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]")
+
+
+class RefusedFile(OSError):
+    """A workflow file that will not be read; the message names it."""
 
 
 class DuplicateKey(yaml.YAMLError):
@@ -276,6 +286,10 @@ def check(
             found.append(f"{name}: larger than {MAX_BYTES} bytes")
             bad.add(name)
             continue
+        if _ODD_BREAK.search(text):
+            found.append(f"{name}: has a line terminator other than \\n")
+            bad.add(name)
+            continue
         try:
             # A SafeLoader subclass, so no more powerful than `safe_load`.
             document = yaml.load(text, Loader=_UniqueKeyLoader)
@@ -291,10 +305,26 @@ def check(
     return found + chain_problems(documents, bad)
 
 
+def _read_bounded(path: Path) -> str:
+    """One regular file of at most MAX_BYTES, with its line ends untouched.
+
+    A symlink could point anywhere and a FIFO or device could block or never
+    end, so both are refused. Reading bytes (not text) matters: text mode would
+    turn a bare "\\r" into "\\n" before `check` could see it.
+    """
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise RefusedFile(f"{path.name} is not a regular file")
+    with path.open("rb") as handle:
+        data = handle.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise RefusedFile(f"{path.name} is larger than {MAX_BYTES} bytes")
+    return data.decode("utf-8")
+
+
 def read_workflow_files(directory: Path) -> dict[str, str]:
     """Name to text for each `*.yml` / `*.yaml` directly in `directory`."""
     return {
-        path.name: path.read_text(encoding="utf-8")
+        path.name: _read_bounded(path)
         for path in directory.iterdir()
         if path.suffix in (".yml", ".yaml")
     }
@@ -307,6 +337,9 @@ def main(
 ) -> int:
     try:
         workflows = read_workflows()
+    except RefusedFile as error:
+        out(f"ci-push-triggers: cannot read workflows: {error}")
+        return 1
     except (OSError, UnicodeError) as error:
         out(f"ci-push-triggers: cannot read workflows: {type(error).__name__}")
         return 1
