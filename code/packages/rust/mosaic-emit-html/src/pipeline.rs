@@ -1626,14 +1626,11 @@ pub fn from_pipeline_with_slot_values(
     style: &StyleDef,
     slot_values: &HashMap<String, String>,
 ) -> Result<PipelineEmitResult, PipelineEmitError> {
-    // Reset the per-call HostDialog id counter so two emits of the same
-    // input produce byte-identical output.
-    reset_dialog_id_counter();
-    validate_font_sizes(&layout.root, &interface.slots)?;
-
     // 1. Sanity check: the mosmodel and moslayout files must agree on the
     //    component name. The mosstyle file's name is allowed to differ
-    //    (UI23 §4 — styles can target a layout variant).
+    //    (UI23 §4 — styles can target a layout variant). This comes before
+    //    every other check and side effect (UI23 rule L2): another
+    //    component's layout has nothing else worth reporting.
     if interface.component != layout.component_name {
         let (mosmodel, moslayout) =
             moslayout_compiler::echo_mismatched_names(&interface.component, &layout.component_name);
@@ -1642,6 +1639,11 @@ pub fn from_pipeline_with_slot_values(
             moslayout,
         });
     }
+
+    // Reset the per-call HostDialog id counter so two emits of the same
+    // input produce byte-identical output.
+    reset_dialog_id_counter();
+    validate_font_sizes(&layout.root, &interface.slots)?;
 
     let name = &interface.component;
     let part_styles = HtmlStyles {
@@ -5384,6 +5386,38 @@ mod tests {
             }
             other => panic!("expected ComponentNameMismatch, got {other:?}"),
         }
+    }
+
+    /// UI23 rule L2 comes first: a layout for another component that also
+    /// has a bad `font-size` is reported as the wrong component.
+    #[test]
+    fn component_name_mismatch_is_reported_before_bad_font_size() {
+        let mut bad = node("Text");
+        bad.props.push(LayoutProp {
+            name: "font-size".into(),
+            value: LayoutPropValue::Number(-1.0),
+        });
+        // The control: under matching names this tree is refused for its size.
+        let err = from_pipeline(
+            &component("Foo", vec![]),
+            &layout("Foo", bad.clone()),
+            &empty_style("Foo"),
+        )
+        .expect_err("bad font-size");
+        assert!(
+            matches!(err, PipelineEmitError::InvalidPropValue(_)),
+            "got {err:?}"
+        );
+        let err = from_pipeline(
+            &component("Foo", vec![]),
+            &layout("Bar", bad),
+            &empty_style("Foo"),
+        )
+        .expect_err("wrong component");
+        assert!(
+            matches!(err, PipelineEmitError::ComponentNameMismatch { .. }),
+            "got {err:?}"
+        );
     }
 
     // ---------------------------------------------------------------

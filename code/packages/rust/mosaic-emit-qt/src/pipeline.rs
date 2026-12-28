@@ -4386,15 +4386,23 @@ pub fn from_pipeline_variant_with_options(
 /// The variant's QML type, or why it cannot have one. Shared by
 /// [`from_pipeline_variant`] and the shell's own check of its choices.
 fn checked_variant_type_name(component: &str, variant: &str) -> Result<String, PipelineEmitError> {
+    // Both names are author-controlled, so a refusal repeats them bounded and
+    // escaped.
+    let echo = moslayout_compiler::echo_name;
     let type_name = variant_type_name(component, variant).ok_or_else(|| {
         PipelineEmitError::InvalidLayoutVariant(format!(
-            "layout variant `{variant}` of {component} cannot name a QML type"
+            "layout variant `{}` of {} cannot name a QML type",
+            echo(variant),
+            echo(component)
         ))
     })?;
     if type_name == component || SHELL_RESERVED_NAMES.contains(&type_name.as_str()) {
         return Err(PipelineEmitError::InvalidLayoutVariant(format!(
-            "layout variant `{variant}` would name its QML type `{type_name}`, which \
-             {component}'s default layout or the Qt shell already owns"
+            "layout variant `{}` would name its QML type `{}`, which \
+             {}'s default layout or the Qt shell already owns",
+            echo(variant),
+            echo(&type_name),
+            echo(component)
         )));
     }
     Ok(type_name)
@@ -4422,14 +4430,17 @@ fn validate_layout_choices(
     let value_ok = |value: &str| {
         !value.is_empty() && value.chars().all(|c| c.is_ascii_lowercase() || c == '-')
     };
+    let echo = moslayout_compiler::echo_name;
     let mut seen = HashSet::new();
     for choice in choices {
         let type_name = checked_variant_type_name(component, &choice.variant)?;
         if !seen.insert(type_name.clone()) {
             return Err(PipelineEmitError::InvalidLayoutVariant(format!(
-                "layout variant `{}` of {component} names `{type_name}`, which another \
+                "layout variant `{}` of {} names `{}`, which another \
                  layout choice already names",
-                choice.variant
+                echo(&choice.variant),
+                echo(component),
+                echo(&type_name)
             )));
         }
         if !choice
@@ -4438,9 +4449,10 @@ fn validate_layout_choices(
             .all(|(axis, value)| axis_ok(axis) && value_ok(value))
         {
             return Err(PipelineEmitError::InvalidLayoutVariant(format!(
-                "layout variant `{}` of {component} has a condition that is not a \
+                "layout variant `{}` of {} has a condition that is not a \
                  wire-name axis and a lowercase value",
-                choice.variant
+                echo(&choice.variant),
+                echo(component)
             )));
         }
     }
@@ -4465,15 +4477,11 @@ fn emit_root(
     require_runtime: bool,
     variant: Option<&str>,
 ) -> Result<PipelineEmitResult, PipelineEmitError> {
-    // The variant's QML type, checked before anything is written.
-    let variant_type = variant
-        .map(|variant| checked_variant_type_name(&interface.component, variant))
-        .transpose()?;
-    validate_typography(&layout.root)?;
     // 1. The three IRs must agree on the component name. The style IR's
     // `component_name` is allowed to differ when the style targets a
     // specific layout variant (UI23 §4); we therefore only validate
-    // interface vs. layout here.
+    // interface vs. layout here. This comes before every other check
+    // (UI23 rule L2).
     if interface.component != layout.component_name {
         let (mosmodel, moslayout) =
             moslayout_compiler::echo_mismatched_names(&interface.component, &layout.component_name);
@@ -4482,6 +4490,11 @@ fn emit_root(
             moslayout,
         });
     }
+    // The variant's QML type, checked before anything is written.
+    let variant_type = variant
+        .map(|variant| checked_variant_type_name(&interface.component, variant))
+        .transpose()?;
+    validate_typography(&layout.root)?;
 
     let name = &interface.component;
     let native_table_count = count_native_table_models(&layout.root);
@@ -12535,6 +12548,61 @@ mod tests {
                 assert_eq!(moslayout, "Bar");
             }
             other => panic!("expected ComponentNameMismatch, got {other:?}"),
+        }
+    }
+
+    /// UI23 rule L2 comes first: a layout for another component that also
+    /// has a bad `font-size`, or a variant that cannot name a QML type, is
+    /// reported as the wrong component.
+    #[test]
+    fn name_mismatch_is_reported_before_typography_and_variant_errors() {
+        let m = component("Foo", vec![], vec![]);
+        let s = empty_style("Foo");
+        let mut l = single_box_layout("Foo");
+        l.root.props.push(LayoutProp {
+            name: "font-size".into(),
+            value: LayoutPropValue::Number(-1.0),
+        });
+        // The controls: under matching names each fault is reported.
+        let err = from_pipeline(&m, &l, &s).expect_err("bad font-size");
+        assert!(
+            matches!(err, PipelineEmitError::InvalidTypography(_)),
+            "got {err:?}"
+        );
+        let err = from_pipeline_variant(&m, &l, &s, "a b").expect_err("bad variant");
+        assert!(
+            matches!(err, PipelineEmitError::InvalidLayoutVariant(_)),
+            "got {err:?}"
+        );
+
+        l.component_name = "Bar".into();
+        for result in [
+            from_pipeline(&m, &l, &s),
+            from_pipeline_variant(&m, &l, &s, "touch"),
+            from_pipeline_variant(&m, &l, &s, "a b"),
+        ] {
+            let err = result.expect_err("wrong component");
+            assert!(
+                matches!(err, PipelineEmitError::ComponentNameMismatch { .. }),
+                "got {err:?}"
+            );
+        }
+    }
+
+    /// A variant refusal repeats neither name raw nor at full length.
+    #[test]
+    fn a_variant_refusal_echoes_both_names_bounded_and_escaped() {
+        let hostile = format!("\u{1b}\n{}", "A".repeat(100_000));
+        let m = component(&hostile, vec![], vec![]);
+        let l = single_box_layout(&hostile);
+        let s = empty_style("Foo");
+        for variant in [hostile.as_str(), "touch_"] {
+            let text = from_pipeline_variant(&m, &l, &s, variant)
+                .expect_err("unusable variant")
+                .to_string();
+            assert!(text.contains("cannot name a QML type"), "{text}");
+            assert!(text.len() < 500, "{}", text.len());
+            assert!(!text.chars().any(char::is_control), "{text:?}");
         }
     }
 

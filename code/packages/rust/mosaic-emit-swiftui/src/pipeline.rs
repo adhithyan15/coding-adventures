@@ -3593,9 +3593,9 @@ fn emit_component(
     style: &StyleDef,
     variant: Option<&str>,
 ) -> Result<PipelineEmitResult, PipelineEmitError> {
-    validate_typography(&layout.root)?;
     // 1. Sanity check: the three IRs must agree on the component name. The
     //    style IR's name is not yet enforced (matches React backend behaviour).
+    //    This comes before every other check (UI23 rule L2).
     if interface.component != layout.component_name {
         let (mosmodel, moslayout) =
             moslayout_compiler::echo_mismatched_names(&interface.component, &layout.component_name);
@@ -3604,6 +3604,7 @@ fn emit_component(
             moslayout,
         });
     }
+    validate_typography(&layout.root)?;
 
     // Build the part-style map ONCE per emission and thread it through
     // the view-tree walker.  Empty when the `.msl` declares no parts,
@@ -10030,6 +10031,31 @@ mod tests {
                 PipelineEmitError::ComponentNameMismatch { ref mosmodel, ref moslayout }
                     if mosmodel == "Foo" && moslayout == "Bar"
             ),
+            "got: {err:?}"
+        );
+    }
+
+    /// UI23 rule L2 comes first: a layout for another component that also
+    /// has a bad `font-size` is reported as the wrong component.
+    #[test]
+    fn component_name_mismatch_is_reported_before_bad_typography() {
+        let m = component("Foo", vec![], vec![]);
+        let s = empty_style("Foo");
+        let mut l = box_layout("Foo");
+        l.root.props.push(LayoutProp {
+            name: "font-size".into(),
+            value: LayoutPropValue::Number(-1.0),
+        });
+        // The control: under matching names this tree is refused for its size.
+        let err = from_pipeline(&m, &l, &s).expect_err("bad font-size");
+        assert!(
+            matches!(err, PipelineEmitError::InvalidTypography(_)),
+            "got: {err:?}"
+        );
+        l.component_name = "Bar".into();
+        let err = from_pipeline(&m, &l, &s).expect_err("wrong component");
+        assert!(
+            matches!(err, PipelineEmitError::ComponentNameMismatch { .. }),
             "got: {err:?}"
         );
     }

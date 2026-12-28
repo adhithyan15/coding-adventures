@@ -312,10 +312,16 @@ fn push_echoed(echoed: &mut String, character: char) {
     }
 }
 
-/// The first [`ECHOED_NAME_CHARS`] characters of a name, then how many more
-/// there were. The `…` of that marker cannot come from the name itself, since
-/// a `…` in a name is escaped like any other non-ASCII character.
-fn echo_name(name: &str) -> String {
+/// One author-controlled name, made safe to put in a diagnostic: the first
+/// [`ECHOED_NAME_CHARS`] characters of it, escaped as
+/// [`echo_mismatched_names`] escapes them, then how many more there were. The
+/// `…` of that marker cannot come from the name itself, since a `…` in a name
+/// is escaped like any other non-ASCII character.
+///
+/// Use this where a message repeats a name on its own. To show two names that
+/// are meant to match, use [`echo_mismatched_names`], which also keeps them
+/// from reading alike.
+pub fn echo_name(name: &str) -> String {
     let mut characters = name.chars();
     // Sized for an ordinary name, so that echoing one allocates once.
     let mut echoed = String::with_capacity(name.len().min(ECHOED_NAME_CHARS));
@@ -343,6 +349,15 @@ mod echo_mismatched_names_tests {
     #[test]
     fn an_ordinary_name_is_unchanged() {
         assert_eq!(distinct("Card2", ""), ("Card2".into(), String::new()));
+    }
+
+    #[test]
+    fn one_name_alone_is_bounded_and_escaped() {
+        assert_eq!(echo_name("touch"), "touch");
+        assert_eq!(echo_name("a`\n\u{430}"), r"a`\n\u{430}");
+        let long = echo_name(&"\u{7}".repeat(100_000));
+        assert!(long.ends_with("…(+99920 chars)"), "{long}");
+        assert!(long.len() < 500, "{}", long.len());
     }
 
     #[test]

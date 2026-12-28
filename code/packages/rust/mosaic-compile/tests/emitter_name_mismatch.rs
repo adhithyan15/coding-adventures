@@ -205,19 +205,17 @@ fn emitters() -> Vec<(&'static str, Vec<(&'static str, Entry)>)> {
 /// after compiling so that names no grammar admits (control characters) reach
 /// the emitters too, as they could from a hand-built IR.
 fn pair(interface: &str, layout: &str) -> ComposedComponent {
-    let model = mosmodel_compiler::compile("component Card { }").expect("interface compiles");
-    let mut composed = compose_component_with_model(
-        "Card",
-        model,
-        "layout Card { Box { } }",
-        "style Card { }",
-        &[],
-        None,
-    )
-    .unwrap_or_else(|error| panic!("fixture composes: {error}"));
+    let mut composed = pair_from("layout Card { Box { } }");
     composed.model.component.component = interface.to_string();
     composed.layout.def.component_name = layout.to_string();
     composed
+}
+
+/// A compiled `Card` triple whose layout is `source`.
+fn pair_from(source: &str) -> ComposedComponent {
+    let model = mosmodel_compiler::compile("component Card { }").expect("interface compiles");
+    compose_component_with_model("Card", model, source, "style Card { }", &[], None)
+        .unwrap_or_else(|error| panic!("fixture composes: {error}"))
 }
 
 /// Every entry point that did not refuse in the expected way, as `crate::fn`.
@@ -267,6 +265,17 @@ fn a_near_miss_is_refused_too() {
         });
         assert!(found.is_empty(), "layout {layout:?}: {found:#?}");
     }
+}
+
+/// Rule L2 comes before every other check: a layout for another component
+/// that also has a `font-size` no backend accepts is refused for its name.
+#[test]
+fn the_name_is_checked_before_typography() {
+    let mut composed = pair("Card", "Other");
+    let bad = pair_from("layout Card { Box { Text (content: \"x\", font-size: \"large\") } }");
+    composed.layout.def.root = bad.layout.def.root;
+    let found = offenders(&composed, |display, _| display == EXPECTED);
+    assert!(found.is_empty(), "{found:#?}");
 }
 
 /// Fault injection: hostile names on either side. The refusal stays short and
