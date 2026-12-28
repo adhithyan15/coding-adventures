@@ -435,6 +435,45 @@ fn else_if_lookups_are_charged() {
     assert_limit(format!("$a: {};\nx {{ {condition} }}", "a".repeat(60_000)), WORK);
 }
 
+/// Each level of `@if` used to copy every branch below it, uncharged, on every
+/// loop iteration: 10 KB of source ran for 39 seconds before the work limit.
+/// The body is now copied once per iteration, and paid for, at any depth.
+#[test]
+fn nested_control_flow_does_not_recopy_its_body() {
+    let src = |depth: usize, iterations: usize| {
+        let unused = format!("@if 0 {{ {} }}", "k: v;".repeat(2000));
+        let body = nest_in("", "@if 1 {", "}", depth, &unused, "");
+        format!("x {{ @for $i from 1 through {iterations} {{ {body} }} }}")
+    };
+    assert_limit(src(25, 100), WORK);
+
+    // Twenty-four more levels add only their own few nodes to each iteration.
+    let (shallow, deep) = on_small_stack(move || {
+        let work = |source: String| {
+            let ast = coding_adventures_lattice_parser::try_parse_lattice(&source).expect("parses");
+            let mut transformer = Transformer::new();
+            transformer.transform(ast).expect("fits in the budget");
+            transformer.expansion_work()
+        };
+        (work(src(1, 10)), work(src(25, 10)))
+    });
+    assert!(deep < shallow + shallow / 5, "{shallow} then {deep}");
+}
+
+/// The "did you mean" hint compared the whole of two 100 KB names.
+#[test]
+fn long_unknown_mixin_name_gets_no_quadratic_suggestion() {
+    let src = format!(
+        "@mixin {} {{ }} x {{ @include {}; }}",
+        "a".repeat(100_000),
+        "b".repeat(100_000)
+    );
+    match error_of(src) {
+        LatticeError::UndefinedMixin { suggestion, .. } => assert_eq!(suggestion, None),
+        other => panic!("expected an undefined mixin, got {other:?}"),
+    }
+}
+
 /// Sharing frames must not change what a name means.
 #[test]
 fn scoping_rules_survive_sharing() {

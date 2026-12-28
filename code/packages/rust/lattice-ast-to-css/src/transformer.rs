@@ -108,23 +108,45 @@ fn levenshtein_distance(left: &str, right: &str) -> usize {
     previous[right_chars.len()]
 }
 
-fn closest_name(name: &str, candidates: impl Iterator<Item = String>) -> Option<String> {
-    let mut best_match: Option<String> = None;
-    let mut best_distance: Option<usize> = None;
+// A "did you mean" hint is a courtesy on an error path, and edit distance
+// costs (length of one name) x (length of the other), so it is strictly
+// bounded.  A missing hint is harmless; a half-minute error message is not.
+
+/// Names longer than this, in bytes, are neither offered nor matched.
+const MAX_SUGGESTION_NAME_BYTES: usize = 256;
+
+/// Most candidate bytes compared for one hint.  With the name limit above this
+/// is at most about 16 million table cells.
+const MAX_SUGGESTION_CANDIDATE_BYTES: usize = 64 * 1024;
+
+fn closest_name<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<String> {
+    if name.len() > MAX_SUGGESTION_NAME_BYTES {
+        return None;
+    }
+    let length = name.chars().count();
+    let threshold = std::cmp::max(2, length / 3);
+    let mut budget = MAX_SUGGESTION_CANDIDATE_BYTES;
+    let mut best: Option<(&str, usize)> = None;
 
     for candidate in candidates {
-        let distance = levenshtein_distance(name, &candidate);
-        if best_distance.is_none() || distance < best_distance.unwrap() {
-            best_match = Some(candidate);
-            best_distance = Some(distance);
+        // The edit distance is at least the difference in length, so these
+        // could never be within the threshold.
+        if candidate.len() > MAX_SUGGESTION_NAME_BYTES
+            || candidate.chars().count().abs_diff(length) > threshold
+        {
+            continue;
+        }
+        let Some(rest) = budget.checked_sub(candidate.len()) else {
+            break;
+        };
+        budget = rest;
+        let distance = levenshtein_distance(name, candidate);
+        if distance <= threshold && best.is_none_or(|(_, d)| distance < d) {
+            best = Some((candidate, distance));
         }
     }
 
-    let threshold = std::cmp::max(2, name.chars().count() / 3);
-    match (best_match, best_distance) {
-        (Some(candidate), Some(distance)) if distance <= threshold => Some(candidate),
-        _ => None,
-    }
+    best.map(|(candidate, _)| candidate.to_string())
 }
 
 /// All CSS built-in function names as a constant slice.
@@ -402,6 +424,12 @@ impl LatticeTransformer {
         self.limits.scope_bytes.peak()
     }
 
+    /// The work charged by the last transformation, in the units of
+    /// [`MAX_EXPANSION_WORK`].
+    pub fn expansion_work(&self) -> usize {
+        self.limits.work.load(Ordering::Relaxed)
+    }
+
     /// Run the three-pass transformation pipeline.
     ///
     /// Returns a CSS-only AST with all Lattice constructs expanded.
@@ -455,11 +483,15 @@ impl LatticeTransformer {
                                         continue;
                                     }
                                     "mixin_definition" => {
-                                        self.collect_mixin(lattice_child)?;
+                                        if let Some(owned) = take_lattice_child(child) {
+                                            self.collect_mixin(owned)?;
+                                        }
                                         continue;
                                     }
                                     "function_definition" => {
-                                        self.collect_function(lattice_child)?;
+                                        if let Some(owned) = take_lattice_child(child) {
+                                            self.collect_function(owned)?;
+                                        }
                                         continue;
                                     }
                                     "use_directive" => {
@@ -526,7 +558,7 @@ impl LatticeTransformer {
         Ok(())
     }
 
-    fn collect_mixin(&mut self, node: &GrammarASTNode) -> Result<(), LatticeError> {
+    fn collect_mixin(&mut self, node: GrammarASTNode) -> Result<(), LatticeError> {
         // mixin_definition = "@mixin" FUNCTION [ mixin_params ] RPAREN block
         //                  | "@mixin" IDENT block ;
         let mut name: Option<String> = None;
@@ -534,25 +566,25 @@ impl LatticeTransformer {
         let mut defaults: HashMap<String, String> = HashMap::new();
         let mut body: Option<GrammarASTNode> = None;
 
-        for child in &node.children {
+        for child in node.children {
             match child {
-                ASTNodeOrToken::Token(tok) if get_token_type_name(tok) == "FUNCTION" => {
+                ASTNodeOrToken::Token(tok) if get_token_type_name(&tok) == "FUNCTION" => {
                     name = Some(tok.value.trim_end_matches('(').to_string());
                 }
                 ASTNodeOrToken::Token(tok)
-                    if (get_token_type_name(tok) == "Ident"
-                        || get_token_type_name(tok) == "IDENT")
+                    if (get_token_type_name(&tok) == "Ident"
+                        || get_token_type_name(&tok) == "IDENT")
                         && name.is_none() =>
                 {
                     name = Some(tok.value.clone());
                 }
                 ASTNodeOrToken::Node(n) if n.rule_name == "mixin_params" => {
-                    let (p, d) = extract_params(n);
+                    let (p, d) = extract_params(&n);
                     params = p;
                     defaults = d;
                 }
                 ASTNodeOrToken::Node(n) if n.rule_name == "block" => {
-                    body = Some(n.clone());
+                    body = Some(n);
                 }
                 _ => {}
             }
@@ -564,7 +596,7 @@ impl LatticeTransformer {
         Ok(())
     }
 
-    fn collect_function(&mut self, node: &GrammarASTNode) -> Result<(), LatticeError> {
+    fn collect_function(&mut self, node: GrammarASTNode) -> Result<(), LatticeError> {
         // function_definition = "@function" FUNCTION [ mixin_params ] RPAREN function_body
         //                     | "@function" IDENT function_body ;
         let mut name: Option<String> = None;
@@ -572,25 +604,25 @@ impl LatticeTransformer {
         let mut defaults: HashMap<String, String> = HashMap::new();
         let mut body: Option<GrammarASTNode> = None;
 
-        for child in &node.children {
+        for child in node.children {
             match child {
-                ASTNodeOrToken::Token(tok) if get_token_type_name(tok) == "FUNCTION" => {
+                ASTNodeOrToken::Token(tok) if get_token_type_name(&tok) == "FUNCTION" => {
                     name = Some(tok.value.trim_end_matches('(').to_string());
                 }
                 ASTNodeOrToken::Token(tok)
-                    if (get_token_type_name(tok) == "Ident"
-                        || get_token_type_name(tok) == "IDENT")
+                    if (get_token_type_name(&tok) == "Ident"
+                        || get_token_type_name(&tok) == "IDENT")
                         && name.is_none() =>
                 {
                     name = Some(tok.value.clone());
                 }
                 ASTNodeOrToken::Node(n) if n.rule_name == "mixin_params" => {
-                    let (p, d) = extract_params(n);
+                    let (p, d) = extract_params(&n);
                     params = p;
                     defaults = d;
                 }
                 ASTNodeOrToken::Node(n) if n.rule_name == "function_body" => {
-                    body = Some(n.clone());
+                    body = Some(n);
                 }
                 _ => {}
             }
@@ -717,7 +749,7 @@ impl LatticeTransformer {
         mut node: GrammarASTNode,
         scope: &ScopeChain,
     ) -> Result<GrammarASTNode, LatticeError> {
-        let mut new_children: Vec<ASTNodeOrToken> = Vec::new();
+        let mut new_children: Vec<ASTNodeOrToken> = Vec::with_capacity(node.children.len());
 
         for child in node.children.drain(..) {
             match child {
@@ -749,17 +781,21 @@ impl LatticeTransformer {
         node: GrammarASTNode,
         scope: &ScopeChain,
     ) -> Result<Vec<GrammarASTNode>, LatticeError> {
-        // Look into rule → lattice_rule → lattice_control
+        // Look into rule → lattice_rule → lattice_control.  The node is owned,
+        // so the control subtree is moved out of it, never copied.
         if let Some(ASTNodeOrToken::Node(inner)) = node.children.first() {
             if inner.rule_name == "lattice_rule" {
                 if let Some(ASTNodeOrToken::Node(lattice_child)) = inner.children.first() {
-                    if lattice_child.rule_name == "lattice_control" {
-                        let expanded = self.expand_control(lattice_child.clone(), scope)?;
-                        return Ok(expanded);
-                    }
-                    // variable_declaration, mixin_definition, etc. were already
-                    // removed in Pass 1 — but handle them defensively here
                     match lattice_child.rule_name.as_str() {
+                        "lattice_control" => {
+                            return match take_lattice_child(ASTNodeOrToken::Node(node)) {
+                                Some(control) => self.expand_control(control, scope),
+                                None => Ok(vec![]),
+                            };
+                        }
+                        // variable_declaration, mixin_definition, etc. were
+                        // already removed in Pass 1 — but handle them
+                        // defensively here
                         "variable_declaration" | "mixin_definition"
                         | "function_definition" | "use_directive" => {
                             return Ok(vec![]);
@@ -786,7 +822,7 @@ impl LatticeTransformer {
         node: GrammarASTNode,
         scope: &ScopeChain,
     ) -> Result<GrammarASTNode, LatticeError> {
-        let items = self.expand_rule_node_to_vec(node.clone(), scope)?;
+        let items = self.expand_rule_node_to_vec(node, scope)?;
         if items.is_empty() {
             return Ok(GrammarASTNode { rule_name: "rule".to_string(), children: vec![], start_line: None, start_column: None, end_line: None, end_column: None });
         }
@@ -803,12 +839,16 @@ impl LatticeTransformer {
     }
 
     /// Expand all children of a node.
+    ///
+    /// Output is moved up the tree, not copied, so whatever spare capacity a
+    /// rebuilt child list has stays allocated.  Each one is therefore sized
+    /// up front, here and in the other rebuilds.
     fn expand_children(
         &mut self,
         mut node: GrammarASTNode,
         scope: &ScopeChain,
     ) -> Result<GrammarASTNode, LatticeError> {
-        let mut new_children: Vec<ASTNodeOrToken> = Vec::new();
+        let mut new_children: Vec<ASTNodeOrToken> = Vec::with_capacity(node.children.len());
 
         for child in node.children.drain(..) {
             match child {
@@ -875,7 +915,7 @@ impl LatticeTransformer {
         mut node: GrammarASTNode,
         scope: &ScopeChain,
     ) -> Result<GrammarASTNode, LatticeError> {
-        let mut new_children: Vec<ASTNodeOrToken> = Vec::new();
+        let mut new_children: Vec<ASTNodeOrToken> = Vec::with_capacity(node.children.len());
         let mut local_scope = scope.child();
 
         for child in node.children.drain(..) {
@@ -906,17 +946,13 @@ impl LatticeTransformer {
         // Declarations made here are discarded, so they go in an empty child:
         // reads fall through to `scope`, and nothing has to be copied.
         let mut scope_copy = scope.child();
-        let items = self.expand_block_item_to_vec(node.clone(), &mut scope_copy)?;
-        if items.is_empty() {
+        let items = self.expand_block_item_to_vec(node, &mut scope_copy)?;
+        // Several results cannot be returned from here; callers that need
+        // them use the vector version.
+        Ok(items.into_iter().next().unwrap_or_else(|| {
             // Return an empty block_item (will be cleaned up in Pass 3)
-            return Ok(GrammarASTNode { rule_name: "block_item".to_string(), children: vec![], start_line: None, start_column: None, end_line: None, end_column: None });
-        }
-        // If there's exactly one result matching the original, return it
-        if items.len() == 1 {
-            return Ok(items.into_iter().next().unwrap());
-        }
-        // Multiple items: wrap in a synthetic node (handled by caller)
-        Ok(items.into_iter().next().unwrap_or(node))
+            GrammarASTNode { rule_name: "block_item".to_string(), children: vec![], start_line: None, start_column: None, end_line: None, end_column: None }
+        }))
     }
 
     /// Expand a block_item, returning potentially multiple replacement items.
@@ -929,10 +965,13 @@ impl LatticeTransformer {
             return Ok(vec![]);
         }
 
-        if let Some(ASTNodeOrToken::Node(inner)) = node.children.first() {
-            if inner.rule_name.as_str() == "lattice_block_item" {
-                return self.expand_lattice_block_item(inner.clone(), scope);
-            }
+        if matches!(node.children.first(),
+            Some(ASTNodeOrToken::Node(inner)) if inner.rule_name == "lattice_block_item")
+        {
+            return match take_first_node(node) {
+                Some(inner) => self.expand_lattice_block_item(inner, scope),
+                None => Ok(vec![]),
+            };
         }
 
         // Default: expand children and return as-is
@@ -950,35 +989,34 @@ impl LatticeTransformer {
         node: GrammarASTNode,
         scope: &mut ScopeChain,
     ) -> Result<Vec<GrammarASTNode>, LatticeError> {
-        if let Some(ASTNodeOrToken::Node(inner)) = node.children.first() {
-            match inner.rule_name.as_str() {
-                "variable_declaration" => {
-                    self.expand_variable_declaration(inner.clone(), scope)?;
-                    return Ok(vec![]); // Produces no CSS output
-                }
-                "include_directive" => {
-                    return self.expand_include(inner.clone(), scope);
-                }
-                "lattice_control" => {
-                    return self.expand_control(inner.clone(), scope);
-                }
-                // Lattice v2: @content
-                "content_directive" => {
-                    return self.expand_content_directive(scope);
-                }
-                // Lattice v2: @at-root
-                "at_root_directive" => {
-                    return self.expand_at_root(inner.clone(), scope);
-                }
-                // Lattice v2: @extend
-                "extend_directive" => {
-                    self.expand_extend(inner, scope);
-                    return Ok(vec![]);
-                }
-                _ => {}
+        let known = matches!(node.children.first(),
+            Some(ASTNodeOrToken::Node(inner)) if matches!(inner.rule_name.as_str(),
+                "variable_declaration" | "include_directive" | "lattice_control"
+                    | "content_directive" | "at_root_directive" | "extend_directive"));
+        if !known {
+            return Ok(vec![node]);
+        }
+        // The directive is moved out of its wrapper, never copied.
+        let Some(inner) = take_first_node(node) else {
+            return Ok(vec![]);
+        };
+        match inner.rule_name.as_str() {
+            "variable_declaration" => {
+                self.expand_variable_declaration(inner, scope)?;
+                Ok(vec![]) // Produces no CSS output
+            }
+            "include_directive" => self.expand_include(inner, scope),
+            "lattice_control" => self.expand_control(inner, scope),
+            // Lattice v2: @content
+            "content_directive" => self.expand_content_directive(scope),
+            // Lattice v2: @at-root
+            "at_root_directive" => self.expand_at_root(inner, scope),
+            // Lattice v2: @extend
+            _ => {
+                self.expand_extend(&inner, scope);
+                Ok(vec![])
             }
         }
-        Ok(vec![node])
     }
 
     // =========================================================================
@@ -998,7 +1036,7 @@ impl LatticeTransformer {
             let content_scope = self.content_scope_stack.last().cloned()
                 .unwrap_or_else(ScopeChain::new);
             let expanded = self.expand_node(content_block, &content_scope)?;
-            Ok(extract_block_contents_items(&expanded))
+            Ok(extract_block_contents_items(expanded))
         } else {
             Ok(vec![])
         }
@@ -1015,11 +1053,11 @@ impl LatticeTransformer {
     ) -> Result<Vec<GrammarASTNode>, LatticeError> {
         // at_root_directive = "@at-root" ( block | selector_list block ) ;
         // Collect the block children and hoist them to the root.
-        for child in &node.children {
+        for child in node.children {
             if let ASTNodeOrToken::Node(n) = child {
                 if n.rule_name == "block" {
-                    let expanded = self.expand_node(n.clone(), scope)?;
-                    let items = extract_block_contents_items(&expanded);
+                    let expanded = self.expand_node(n, scope)?;
+                    let items = extract_block_contents_items(expanded);
                     self.at_root_rules.extend(items);
                 }
             }
@@ -1071,7 +1109,7 @@ impl LatticeTransformer {
     /// Also remove placeholder-only rules.
     fn apply_extends(&self, ast: &mut GrammarASTNode) {
         // Simple implementation: walk all qualified_rule nodes and check selectors
-        let mut new_children: Vec<ASTNodeOrToken> = Vec::new();
+        let mut new_children: Vec<ASTNodeOrToken> = Vec::with_capacity(ast.children.len());
         let mut children = std::mem::take(&mut ast.children);
 
         for child in children.drain(..) {
@@ -1173,10 +1211,10 @@ impl LatticeTransformer {
         let mut is_default = false;
         let mut is_global = false;
 
-        for child in &node.children {
+        for child in node.children {
             match child {
                 ASTNodeOrToken::Token(tok) => {
-                    let type_name = get_token_type_name(tok);
+                    let type_name = get_token_type_name(&tok);
                     if type_name == "VARIABLE" {
                         var_name = Some(tok.value.clone());
                     } else if type_name == "BANG_DEFAULT" || tok.value == "!default" {
@@ -1187,7 +1225,7 @@ impl LatticeTransformer {
                 }
                 ASTNodeOrToken::Node(n) => {
                     if n.rule_name == "value_list" {
-                        let expanded = self.expand_value_list(n.clone(), scope)?;
+                        let expanded = self.expand_value_list(n, scope)?;
                         // Try to evaluate as an expression (e.g. $i + 1 → 2).
                         // This is critical for @while loops: without it,
                         // $i: $i + 1 stores "1 + 1" instead of "2", causing
@@ -1234,7 +1272,7 @@ impl LatticeTransformer {
         mut node: GrammarASTNode,
         scope: &ScopeChain,
     ) -> Result<GrammarASTNode, LatticeError> {
-        let mut new_children: Vec<ASTNodeOrToken> = Vec::new();
+        let mut new_children: Vec<ASTNodeOrToken> = Vec::with_capacity(node.children.len());
 
         for child in node.children.drain(..) {
             match child {
@@ -1263,8 +1301,7 @@ impl LatticeTransformer {
         if node.children.len() == 1 {
             if let Some(ASTNodeOrToken::Token(tok)) = node.children.first() {
                 if get_token_type_name(tok) == "VARIABLE" {
-                    let tok_clone = tok.clone();
-                    let substituted = self.substitute_variable(&tok_clone, scope)?;
+                    let substituted = self.substitute_variable(tok, scope)?;
                     node.children = vec![substituted];
                     return Ok(node);
                 }
@@ -1299,7 +1336,7 @@ impl LatticeTransformer {
         // like scale(), translate(), etc. If the user defines @function scale(),
         // their definition wins. This matches Sass behavior.
         if self.functions.contains_key(&func_name) {
-            return self.evaluate_function_call(&func_name.clone(), node, scope);
+            return self.evaluate_function_call(&func_name, node, scope);
         }
 
         // CSS built-in that is NOT also a Lattice built-in — pass through
@@ -1339,10 +1376,10 @@ impl LatticeTransformer {
         let mut args_node: Option<GrammarASTNode> = None;
         let mut content_block: Option<GrammarASTNode> = None;
 
-        for child in &node.children {
+        for child in node.children {
             match child {
                 ASTNodeOrToken::Token(tok) => {
-                    let type_name = get_token_type_name(tok);
+                    let type_name = get_token_type_name(&tok);
                     match type_name.as_str() {
                         "FUNCTION" => {
                             mixin_name = Some(tok.value.trim_end_matches('(').to_string());
@@ -1357,11 +1394,11 @@ impl LatticeTransformer {
                     }
                 }
                 ASTNodeOrToken::Node(n) if n.rule_name == "include_args" => {
-                    args_node = Some(n.clone());
+                    args_node = Some(n);
                 }
                 // Lattice v2: content block for @content
                 ASTNodeOrToken::Node(n) if n.rule_name == "block" => {
-                    content_block = Some(n.clone());
+                    content_block = Some(n);
                 }
                 _ => {}
             }
@@ -1377,7 +1414,7 @@ impl LatticeTransformer {
                 Some(ref token) => (token.line, token.column),
                 None => (0, 0),
             };
-            let suggestion = closest_name(&mixin_name, self.mixins.keys().cloned());
+            let suggestion = closest_name(&mixin_name, self.mixins.keys().map(String::as_str));
             return Err(LatticeError::undefined_mixin(&mixin_name, line, column, suggestion));
         }
 
@@ -1436,16 +1473,12 @@ impl LatticeTransformer {
         self.content_block_stack.push(content_block);
         self.content_scope_stack.push(scope.clone());
 
-        // Expand the mixin body
+        // Expand the mixin body.  `mixin_def` is this call's own copy (paid
+        // for above), so its body is moved in rather than copied again.
         self.mixin_stack.push(mixin_name.clone());
-        let result = (|| -> Result<Vec<GrammarASTNode>, LatticeError> {
-            let body = mixin_def.body.clone();
-            let expanded = self.expand_node(body, &mixin_scope)?;
-
-            // Extract block_contents children
-            let items = extract_block_contents_items(&expanded);
-            Ok(items)
-        })();
+        let result = self
+            .expand_node(mixin_def.body, &mixin_scope)
+            .map(extract_block_contents_items);
         self.mixin_stack.pop();
 
         // Lattice v2: pop @content block and scope
@@ -1471,6 +1504,10 @@ impl LatticeTransformer {
     ) -> Result<(Vec<String>, HashMap<String, String>), LatticeError> {
         let mut positional: Vec<String> = Vec::new();
         let mut named: HashMap<String, String> = HashMap::new();
+
+        // Splitting the arguments copies their nodes (a small constant number
+        // of times), so pay for the whole argument list first.
+        self.charge(node_weight(&node))?;
 
         // Helper: expand a value_list node in the caller scope and return its CSS text.
         // This is Bug #3 — we evaluate in the CALLER scope (passed as `scope`) so that
@@ -1709,16 +1746,16 @@ impl LatticeTransformer {
         node: GrammarASTNode,
         scope: &ScopeChain,
     ) -> Result<Vec<GrammarASTNode>, LatticeError> {
-        if let Some(ASTNodeOrToken::Node(inner)) = node.children.first() {
-            match inner.rule_name.as_str() {
-                "if_directive" => return self.expand_if(inner.clone(), scope),
-                "for_directive" => return self.expand_for(inner.clone(), scope),
-                "each_directive" => return self.expand_each(inner.clone(), scope),
-                "while_directive" => return self.expand_while(inner.clone(), scope),
-                _ => {}
-            }
+        match take_first_node(node) {
+            Some(inner) => match inner.rule_name.as_str() {
+                "if_directive" => self.expand_if(inner, scope),
+                "for_directive" => self.expand_for(inner, scope),
+                "each_directive" => self.expand_each(inner, scope),
+                "while_directive" => self.expand_while(inner, scope),
+                _ => Ok(vec![]),
+            },
+            None => Ok(vec![]),
         }
-        Ok(vec![])
     }
 
     // =========================================================================
@@ -1734,15 +1771,15 @@ impl LatticeTransformer {
         let mut expr_node: Option<GrammarASTNode> = None;
         let mut block: Option<GrammarASTNode> = None;
 
-        for child in &node.children {
+        for child in node.children {
             match child {
                 ASTNodeOrToken::Node(n) if n.rule_name.contains("expression") || n.rule_name.contains("lattice") => {
                     if expr_node.is_none() && n.rule_name != "block" {
-                        expr_node = Some(n.clone());
+                        expr_node = Some(n);
                     }
                 }
                 ASTNodeOrToken::Node(n) if n.rule_name == "block" => {
-                    block = Some(n.clone());
+                    block = Some(n);
                 }
                 _ => {}
             }
@@ -1771,10 +1808,11 @@ impl LatticeTransformer {
                 return Err(LatticeError::max_iteration(self.max_while_iterations, 0, 0));
             }
 
+            // The body is needed again next time round, so copy it, paid for.
             self.charge(node_weight(&block))?;
             let block_clone = block.clone();
             let expanded = self.expand_node(block_clone, &loop_scope)?;
-            let items = extract_block_contents_items(&expanded);
+            let items = extract_block_contents_items(expanded);
             result.extend(items);
 
             // Re-read any variable mutations from the block expansion
@@ -1786,15 +1824,19 @@ impl LatticeTransformer {
 
     fn expand_if(
         &mut self,
-        node: GrammarASTNode,
+        mut node: GrammarASTNode,
         scope: &ScopeChain,
     ) -> Result<Vec<GrammarASTNode>, LatticeError> {
         // if_directive = "@if" lattice_expression block
         //                { "@else" "if" lattice_expression block }
         //                [ "@else" block ]
 
-        // Parse the if/else-if/else structure into branches
-        let mut branches: Vec<(Option<GrammarASTNode>, GrammarASTNode)> = Vec::new();
+        // Parse the if/else-if/else structure into branches.  A branch is the
+        // *positions* of its condition and block among the children: nothing
+        // is copied, and only the block taken is moved out.  Copying every
+        // branch made each level of `@if` nesting re-copy everything inside
+        // it, uncharged.
+        let mut branches: Vec<(Option<usize>, usize)> = Vec::new();
         let children = &node.children;
         let mut i = 0;
 
@@ -1802,11 +1844,10 @@ impl LatticeTransformer {
             match &children[i] {
                 ASTNodeOrToken::Token(tok) if tok.value == "@if" => {
                     // @if expression block
-                    if let (Some(expr), Some(block)) = (
-                        get_node_at(children, i + 1),
-                        get_node_at(children, i + 2),
-                    ) {
-                        branches.push((Some(expr.clone()), block.clone()));
+                    if get_node_at(children, i + 1).is_some()
+                        && get_node_at(children, i + 2).is_some()
+                    {
+                        branches.push((Some(i + 1), i + 2));
                         i += 3;
                     } else {
                         i += 1;
@@ -1820,19 +1861,18 @@ impl LatticeTransformer {
                     );
                     if next_is_if {
                         // @else if expression block
-                        if let (Some(expr), Some(block)) = (
-                            get_node_at(children, i + 2),
-                            get_node_at(children, i + 3),
-                        ) {
-                            branches.push((Some(expr.clone()), block.clone()));
+                        if get_node_at(children, i + 2).is_some()
+                            && get_node_at(children, i + 3).is_some()
+                        {
+                            branches.push((Some(i + 2), i + 3));
                             i += 4;
                         } else {
                             i += 1;
                         }
                     } else {
                         // @else block
-                        if let Some(block) = get_node_at(children, i + 1) {
-                            branches.push((None, block.clone()));
+                        if get_node_at(children, i + 1).is_some() {
+                            branches.push((None, i + 1));
                             i += 2;
                         } else {
                             i += 1;
@@ -1846,18 +1886,22 @@ impl LatticeTransformer {
         // Evaluate branches.  Each condition tried is walked, so it is paid
         // for, and `self.evaluate` pays for every value it looks up.
         for (condition, block) in branches {
-            let should_expand = match condition {
+            let should_expand = match condition.and_then(|at| get_node_at(&node.children, at)) {
                 None => true, // @else — always matches
                 Some(expr) => {
-                    self.charge(node_weight(&expr))?;
-                    let val = self.evaluate(&expr, scope)?;
-                    val.is_truthy()
+                    self.charge(node_weight(expr))?;
+                    self.evaluate(expr, scope)?.is_truthy()
                 }
             };
 
             if should_expand {
-                let expanded = self.expand_node(block, scope)?;
-                return Ok(extract_block_contents_items(&expanded));
+                return match node.children.swap_remove(block) {
+                    ASTNodeOrToken::Node(block) => {
+                        let expanded = self.expand_node(block, scope)?;
+                        Ok(extract_block_contents_items(expanded))
+                    }
+                    ASTNodeOrToken::Token(_) => Ok(vec![]),
+                };
             }
         }
 
@@ -1878,34 +1922,34 @@ impl LatticeTransformer {
         let mut is_through = false;
         let mut block: Option<GrammarASTNode> = None;
 
-        let children = &node.children;
-        let mut i = 0;
+        // The parts are moved out of the directive, not copied.
+        let mut children = node.children.into_iter();
+        let next_node = |children: &mut std::vec::IntoIter<ASTNodeOrToken>| match children.next() {
+            Some(ASTNodeOrToken::Node(n)) => Some(n),
+            _ => None,
+        };
 
-        while i < children.len() {
-            match &children[i] {
-                ASTNodeOrToken::Token(tok) if get_token_type_name(tok) == "VARIABLE" => {
-                    var_name = Some(tok.value.clone());
+        while let Some(child) = children.next() {
+            match child {
+                ASTNodeOrToken::Token(tok) if get_token_type_name(&tok) == "VARIABLE" => {
+                    var_name = Some(tok.value);
                 }
                 ASTNodeOrToken::Token(tok) if tok.value == "from" => {
-                    from_expr = get_node_at(children, i + 1).cloned();
-                    i += 1;
+                    from_expr = next_node(&mut children);
                 }
                 ASTNodeOrToken::Token(tok) if tok.value == "through" => {
                     is_through = true;
-                    to_expr = get_node_at(children, i + 1).cloned();
-                    i += 1;
+                    to_expr = next_node(&mut children);
                 }
                 ASTNodeOrToken::Token(tok) if tok.value == "to" => {
                     is_through = false;
-                    to_expr = get_node_at(children, i + 1).cloned();
-                    i += 1;
+                    to_expr = next_node(&mut children);
                 }
                 ASTNodeOrToken::Node(n) if n.rule_name == "block" => {
-                    block = Some(n.clone());
+                    block = Some(n);
                 }
                 _ => {}
             }
-            i += 1;
         }
 
         let (var_name, from_expr, to_expr, block) = match (var_name, from_expr, to_expr, block) {
@@ -1940,7 +1984,7 @@ impl LatticeTransformer {
 
             let block_clone = block.clone();
             let expanded = self.expand_node(block_clone, &loop_scope)?;
-            let items = extract_block_contents_items(&expanded);
+            let items = extract_block_contents_items(expanded);
             result.extend(items);
         }
 
@@ -1959,21 +2003,21 @@ impl LatticeTransformer {
         let mut block: Option<GrammarASTNode> = None;
         let mut past_in = false;
 
-        for child in &node.children {
+        for child in node.children {
             match child {
                 ASTNodeOrToken::Token(tok) => {
-                    let type_name = get_token_type_name(tok);
+                    let type_name = get_token_type_name(&tok);
                     if type_name == "VARIABLE" && !past_in {
-                        var_names.push(tok.value.clone());
+                        var_names.push(tok.value);
                     } else if tok.value == "in" {
                         past_in = true;
                     }
                 }
                 ASTNodeOrToken::Node(n) => {
                     if n.rule_name == "each_list" {
-                        each_list = Some(n.clone());
+                        each_list = Some(n);
                     } else if n.rule_name == "block" {
-                        block = Some(n.clone());
+                        block = Some(n);
                     }
                 }
             }
@@ -2000,7 +2044,7 @@ impl LatticeTransformer {
 
             let block_clone = block.clone();
             let expanded = self.expand_node(block_clone, &loop_scope)?;
-            let block_items = extract_block_contents_items(&expanded);
+            let block_items = extract_block_contents_items(expanded);
             result.extend(block_items);
         }
 
@@ -2095,6 +2139,8 @@ impl LatticeTransformer {
                     // Evaluate and bind in a throwaway child: it reads
                     // everything `scope` does and copies none of it.
                     let mut scope_copy = scope.child();
+                    // The body is only borrowed here, so pay for the copy.
+                    self.charge(node_weight(inner))?;
                     self.expand_variable_declaration(inner.clone(), &mut scope_copy)?;
                     // Can't update the original scope here, but this is acceptable
                     // for read-only function bodies
@@ -2357,62 +2403,6 @@ impl LatticeTransformer {
     }
 
     // =========================================================================
-    // Property Nesting Expansion (Lattice v2)
-    // =========================================================================
-    //
-    // property_nesting = property COLON block ;
-    // e.g., font: { size: 14px; weight: bold; }
-    // becomes: font-size: 14px; font-weight: bold;
-
-    #[allow(dead_code)]
-    fn expand_property_nesting(
-        &mut self,
-        prefix: &str,
-        block: GrammarASTNode,
-        scope: &ScopeChain,
-    ) -> Result<Vec<GrammarASTNode>, LatticeError> {
-        let expanded = self.expand_node(block, scope)?;
-        let items = extract_block_contents_items(&expanded);
-        let mut result: Vec<GrammarASTNode> = Vec::new();
-
-        for item in items {
-            // Look for declaration nodes and prepend the prefix
-            let modified = self.prepend_property_prefix(&item, prefix);
-            result.push(modified);
-        }
-
-        Ok(result)
-    }
-
-    #[allow(dead_code)]
-    fn prepend_property_prefix(&self, node: &GrammarASTNode, prefix: &str) -> GrammarASTNode {
-        let mut new_node = node.clone();
-        // Walk into declaration nodes and prepend prefix to property name
-        if node.rule_name == "declaration" || node.rule_name == "block_item" {
-            let mut found_property = false;
-            for child in &mut new_node.children {
-                match child {
-                    ASTNodeOrToken::Token(tok) if !found_property => {
-                        let type_name = get_token_type_name(tok);
-                        if type_name == "Ident" || type_name == "IDENT" || type_name == "Name" {
-                            tok.value = format!("{}-{}", prefix, tok.value);
-                            found_property = true;
-                        }
-                    }
-                    ASTNodeOrToken::Node(n) if n.rule_name == "declaration" => {
-                        *n = self.prepend_property_prefix(n, prefix);
-                    }
-                    ASTNodeOrToken::Node(n) if n.rule_name == "block_item" || n.rule_name == "declaration_or_nested" => {
-                        *n = self.prepend_property_prefix(n, prefix);
-                    }
-                    _ => {}
-                }
-            }
-        }
-        new_node
-    }
-
-    // =========================================================================
     // Variable in Selector Expansion (Lattice v2)
     // =========================================================================
     //
@@ -2424,7 +2414,7 @@ impl LatticeTransformer {
         mut node: GrammarASTNode,
         scope: &ScopeChain,
     ) -> Result<GrammarASTNode, LatticeError> {
-        let mut new_children: Vec<ASTNodeOrToken> = Vec::new();
+        let mut new_children: Vec<ASTNodeOrToken> = Vec::with_capacity(node.children.len());
 
         for child in node.children.drain(..) {
             match child {
@@ -2445,7 +2435,7 @@ impl LatticeTransformer {
     // =========================================================================
 
     fn cleanup(&self, mut node: GrammarASTNode) -> GrammarASTNode {
-        let mut new_children: Vec<ASTNodeOrToken> = Vec::new();
+        let mut new_children: Vec<ASTNodeOrToken> = Vec::with_capacity(node.children.len());
 
         for child in node.children.drain(..) {
             match child {
@@ -2489,14 +2479,36 @@ fn get_node_at(children: &[ASTNodeOrToken], i: usize) -> Option<&GrammarASTNode>
     })
 }
 
-/// Extract the `block_contents` children from a `block` node.
-fn extract_block_contents_items(block: &GrammarASTNode) -> Vec<GrammarASTNode> {
-    for child in &block.children {
+// These helpers take nodes by value.  Expansion owns every subtree it works
+// on, so handing parts of it on is a move: no copy, whatever the nesting.
+
+/// The first child of `node`, if it is a node.
+fn take_first_node(node: GrammarASTNode) -> Option<GrammarASTNode> {
+    match node.children.into_iter().next() {
+        Some(ASTNodeOrToken::Node(n)) => Some(n),
+        _ => None,
+    }
+}
+
+/// The directive inside `rule → lattice_rule → directive`.
+fn take_lattice_child(rule: ASTNodeOrToken) -> Option<GrammarASTNode> {
+    match rule {
+        ASTNodeOrToken::Node(rule) => take_first_node(rule).and_then(take_first_node),
+        ASTNodeOrToken::Token(_) => None,
+    }
+}
+
+/// The items of an expanded block's `block_contents`.
+fn extract_block_contents_items(block: GrammarASTNode) -> Vec<GrammarASTNode> {
+    for child in block.children {
         if let ASTNodeOrToken::Node(n) = child {
             if n.rule_name == "block_contents" {
-                return n.children.iter()
-                    .filter_map(|c| {
-                        if let ASTNodeOrToken::Node(item) = c { Some(item.clone()) } else { None }
+                return n
+                    .children
+                    .into_iter()
+                    .filter_map(|c| match c {
+                        ASTNodeOrToken::Node(item) => Some(item),
+                        ASTNodeOrToken::Token(_) => None,
                     })
                     .collect();
             }
@@ -2737,4 +2749,52 @@ fn extract_at_prelude_text(node: &GrammarASTNode) -> String {
         }
     }
     String::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where the text of the first token equal to `value` is stored.
+    fn address_of(node: &GrammarASTNode, value: &str) -> Option<*const u8> {
+        node.children.iter().find_map(|child| match child {
+            ASTNodeOrToken::Node(n) => address_of(n, value),
+            ASTNodeOrToken::Token(t) => (t.value == value).then(|| t.value.as_ptr()),
+        })
+    }
+
+    /// Nesting must not re-copy what it encloses.  A token that comes out of
+    /// `@if`s, an `@at-root` and a mixin-free rule is the very allocation the
+    /// parser made, which no amount of fast copying could imitate.
+    #[test]
+    fn test_control_flow_moves_subtrees_instead_of_copying_them() {
+        for src in [
+            "a { @if 1 { @if 0 { } @else if 1 { @if 0 { } @else { k: marker; } } } }",
+            "@if 1 { @if 1 { a { k: marker; } } }",
+            "a { @at-root { @if 1 { k: marker; } } }",
+        ] {
+            let ast = coding_adventures_lattice_parser::try_parse_lattice(src).unwrap();
+            let before = address_of(&ast, "marker").unwrap();
+            let expanded = LatticeTransformer::new().transform(ast).unwrap();
+            assert_eq!(address_of(&expanded, "marker"), Some(before), "{src}");
+        }
+    }
+
+    #[test]
+    fn test_suggestion_is_bounded() {
+        let near = |name: &str, candidates: &[&str]| closest_name(name, candidates.iter().copied());
+        assert_eq!(near("buton", &["other", "button"]), Some("button".to_string()));
+        // Too long to compare, on either side.
+        let long = "a".repeat(MAX_SUGGESTION_NAME_BYTES + 1);
+        assert_eq!(near(&long, &[&long]), None);
+        // Too different in length to be a typo.
+        assert_eq!(near("ab", &["abcdefgh"]), None);
+        // The candidate budget stops the search before a later match.
+        let filler = "z".repeat(200);
+        let name = format!("{}q", "y".repeat(199));
+        let mut many = vec![filler.as_str(); MAX_SUGGESTION_CANDIDATE_BYTES / 200];
+        many.push(name.as_str());
+        assert_eq!(near(&name, &many), None);
+        assert_eq!(near(&name, &many[many.len() - 2..]), Some(name.clone()));
+    }
 }
