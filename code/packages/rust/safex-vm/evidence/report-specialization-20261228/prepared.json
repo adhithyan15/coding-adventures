@@ -1,0 +1,76 @@
+{
+  "base_commit": "40bd392b4f67fb31944404b062a1cf8d62d88a33",
+  "source_commit": "f156f627a8466fe034bd93b9d6d5dc7e42024af8",
+  "variants": [
+    {
+      "name": "control",
+      "commit": "40bd392b4f67fb31944404b062a1cf8d62d88a33",
+      "tree": "a401e68e76fff05bbf2aad9c1255fd5ca5a47af0",
+      "source_tree": "f8c2fc9092a7809ec410cf26d031902f39834a11"
+    },
+    {
+      "name": "report-specialized",
+      "commit": "f156f627a8466fe034bd93b9d6d5dc7e42024af8",
+      "tree": "46e73693a1e848910c5e008512288678900e0208",
+      "source_tree": "836d9a0e4aa1f1c55f3b315cdf683ed81e4d0e95"
+    }
+  ],
+  "dependencies": [
+    {
+      "path": "deps/libaho_corasick-28f66866f79cb7da.rlib",
+      "sha256": "4a66b91803fe125f78fc8cdd8bbf33a90bf00f19fb5753d8e7c7ff6d2cc9ebc8"
+    },
+    {
+      "path": "deps/libaho_corasick-28f66866f79cb7da.rmeta",
+      "sha256": "d4253f69d857681bdded3f743d25a46b996e9880d242675790d6f464b075e1bd"
+    },
+    {
+      "path": "deps/libcoding_adventures_test_bootstrap-eeb5dd77a80f7f5c.rlib",
+      "sha256": "8c0ac610a3abf55f21907a04d295dceeec661c53fdb6ccb3025c2311b499ed58"
+    },
+    {
+      "path": "deps/libcoding_adventures_test_bootstrap-eeb5dd77a80f7f5c.rmeta",
+      "sha256": "5d1b67797ae790397067b573912bb0d5e99840b583900698003f0df4735f2c5f"
+    },
+    {
+      "path": "deps/libmemchr-a4a7fcf649f99fb9.rlib",
+      "sha256": "b41113857267630e74925b68c4ee85e9e8b17ed098187d0f438759ec5ad805c8"
+    },
+    {
+      "path": "deps/libmemchr-a4a7fcf649f99fb9.rmeta",
+      "sha256": "4cf2a4f2cb12ae4d843fd11d6c842ce63d3d70cecfd455a4c9539bd8541767b4"
+    },
+    {
+      "path": "deps/libregex-1f74bd7959a565f7.rlib",
+      "sha256": "3505a40e02f243488aaad2571b68683df60548b130d9b2889bde0dc7667a7154"
+    },
+    {
+      "path": "deps/libregex-1f74bd7959a565f7.rmeta",
+      "sha256": "a32f5c89e801ed859c8a50a316f43ee1229af7ea77385390e470ca3f2cd2523a"
+    },
+    {
+      "path": "deps/libregex_automata-dfab2ac464cca8ad.rlib",
+      "sha256": "4e8136258b639e6c5aaab9cf255f690f35c3f6a1242533fa50a58d22adbf9bae"
+    },
+    {
+      "path": "deps/libregex_automata-dfab2ac464cca8ad.rmeta",
+      "sha256": "49efb93e66ba1ebf77a301711e68da60bdbcab7d69c003b51dc17f0a7de8d899"
+    },
+    {
+      "path": "deps/libregex_syntax-de51a334c1360aaf.rlib",
+      "sha256": "0558f02ff7c71f5c7628cc89f8f524bd78376b1898f4d9ee79e24049b0b37af9"
+    },
+    {
+      "path": "deps/libregex_syntax-de51a334c1360aaf.rmeta",
+      "sha256": "146f0920be213a06c07bea4bd98ca669c81a4c3985ee121bf0e436ba688321bc"
+    }
+  ],
+  "dependency_manifest": "/workspace/safex-research/cpu-kernel-probe/accounting-receipts-20261228/build-manifest.json",
+  "dependency_manifest_sha256": "008014499f129b0e28957d903385f599e0ed23334c073b3db14bbbcf2c925b8b",
+  "harnesses": {
+    "benchmark.rs": "781464790b91f70e6434833c93177e29202ddf2a1c746138c336aea8a7bbdebe",
+    "differential.rs": "db05a5c44815ec0172ec1177f5571293cc81b812f36947e4e589061a82519146"
+  },
+  "scope": "Fresh-main private REPORT specialization only. No workspace cache, inline attribute, length rejection, byte-tail or block change. Direct-rustc paired artifacts are not interchangeable with Cargo artifacts. Timings not run.",
+  "benchmark_scope": "Six affected/control APIs; K1 lengths1/2/4/8/1024 and hits/empty/early/long misses, plus non-K1 reference class/alternation. Regex controls for find/Boolean only. Separate untimed detailed queries are not traces of timed ordinary queries. Expected2408rows per process."
+}

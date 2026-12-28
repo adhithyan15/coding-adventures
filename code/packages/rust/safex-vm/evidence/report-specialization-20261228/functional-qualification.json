@@ -1,0 +1,69 @@
+{
+  "source_commit": "f156f627a8466fe034bd93b9d6d5dc7e42024af8",
+  "repository_tree": "46e73693a1e848910c5e008512288678900e0208",
+  "base_commit": "40bd392b4f67fb31944404b062a1cf8d62d88a33",
+  "logs": {
+    "build.log": {
+      "path": "/workspace/safex-work/report-specialization-build.log",
+      "sha256": "a0f77646293001220766a1cec520f1b2e876d4f328dbf1213f5efa972a71ad86"
+    },
+    "focused.log": {
+      "path": "/workspace/safex-work/report-specialization-focused.log",
+      "sha256": "a4c1ca3009ddd0fd63ca065804b4bb2bdaf41ecc944c8dabda36e55688eb08b1"
+    },
+    "red.log": {
+      "path": "/workspace/safex-work/report-specialization-red.log",
+      "sha256": "fdc94bb9e4d1757de94439f85506ec2997b6c7a44ad8b07dea1657113af5d08f"
+    },
+    "fmt.log": {
+      "path": "/workspace/safex-work/report-specialization-fmt.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "clippy.log": {
+      "path": "/workspace/safex-work/report-specialization-clippy.log",
+      "sha256": "8c2059a5eebc021e42fc6dcf41692cca0476e932b2e9a3ea7a13f8c062255b21"
+    },
+    "frontends.log": {
+      "path": "/workspace/safex-work/report-specialization-frontends.log",
+      "sha256": "7491aca6ff098535c6e88f517c834316869ea58e50d14e3d3fea20fa514a2f52"
+    },
+    "cargo-policy.log": {
+      "path": "/workspace/safex-work/report-specialization-cargo-policy.log",
+      "sha256": "8e1195b67afe5977d7801858ca063d011e9fa7c7260188b0885c501788fe787e"
+    },
+    "ci-s17.log": {
+      "path": "/workspace/safex-work/report-specialization-ci-s17.log",
+      "sha256": "ffcfb84f6ee7d4277cbe4dbe792c3f25254b6f5dccfec890903395ff68c977c7"
+    },
+    "monkey.log": {
+      "path": "/workspace/safex-work/report-specialization-monkey.log",
+      "sha256": "c16bc2afaa0881cb4a666909fbbe797b48ac41c19655c080672718b4d3edcc83"
+    },
+    "rustc.txt": {
+      "path": "/workspace/safex-work/report-specialization-rustc.txt",
+      "sha256": "be69adad9137eaa0bdac1dd07e2fe286b1831fc8bad193ea27806ca0c7c8e7c6"
+    },
+    "cargo.txt": {
+      "path": "/workspace/safex-work/report-specialization-cargo.txt",
+      "sha256": "43dfd9b07c0d268f1436e3229aa614fbf3349f3e848cde0b66cf6ade8918f693"
+    }
+  },
+  "qualification": {
+    "full_BUILD_exit": 0,
+    "trace_units": 175,
+    "nontrace_units": 173,
+    "docs": 14,
+    "nontrace_bounded_fuzz_pass": 11,
+    "existing_long_fuzz_ignored": 5,
+    "scoped_fmt": "PASS",
+    "all_target_trace_Clippy_Dwarnings": "PASS",
+    "frontend_cargo_check": "PASS",
+    "Cargo_inventory": "71names/1896manifests",
+    "CI_S17": "7listedexistingfindings;ratchetPASS",
+    "scoped_monkey_policy": "74files/0findings",
+    "additional_capability_analyzer": "FAIL32;baseline/currentcompleteoutputbyteidentical;unresolved/no waiver",
+    "coverage": "173trace unit tests pass/2filtered in this diagnostic only; fullBUILD ran all175;6587/7093unique count-bearing source rows before final inline tests; checked620/685; literal64/64;all added count-bearing production rows covered"
+  },
+  "target_directory_bytes": 198940321,
+  "scope": "Functional/source checkpoint only. Native timing not yet run. No security self-certification, release readiness or measured improvement claimed."
+}

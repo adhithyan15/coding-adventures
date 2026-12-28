@@ -1,0 +1,20 @@
+{
+  "tool": "/workspace/safex-work/target-pomsky-p0c/debug/ca-capability-analyzer-rs",
+  "tool_sha256": "5368e37bf1a14eec9dba21000f5f9e4ed2ce1f2df6a54c814d83565f76cc2b25",
+  "runs": [
+    {
+      "variant": "control",
+      "exit_code": 1,
+      "stdout_sha256": "2bdb19c70306417cd87c849f5c11f9fabff3aaaf2f73ea791931002438a9a44f",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "variant": "report-specialized",
+      "exit_code": 1,
+      "stdout_sha256": "2bdb19c70306417cd87c849f5c11f9fabff3aaaf2f73ea791931002438a9a44f",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "identical_full_stdout": true,
+  "scope": "Additional existing lexical analyzer. FAIL remains unresolved; same findings are not a clean package or transitive capability certificate. Reused local tool binary is hash-bound, not rebuilt for this experiment."
+}

@@ -1,0 +1,30 @@
+{
+  "baseline": {
+    "commit": "40bd392b4f67fb31944404b062a1cf8d62d88a33",
+    "tree": "a401e68e76fff05bbf2aad9c1255fd5ca5a47af0",
+    "blobs": {
+      "src/checked.rs": "a7552875a67ae4fb58ada0de7578c8d2466b7507",
+      "src/checked/report_tests.rs": null,
+      "src/literal.rs": "014d73be1afead5875ee81b63945e8ee42cfb380",
+      "src/vm.rs": "bd38002211e11a345c96a02ce7b7aeaac73e0873",
+      "src/plan.rs": "865f3dee1d99700db838a9c67f470ca4f80bcb8b",
+      "src/execution.rs": "a17fce050d2227faa96360915e5221a378ffe27d",
+      "Cargo.toml": "0557e832ca5b8f92eb63b0dffd3c3c8f88389dd0",
+      "required_capabilities.json": "63c1efd7f310d8436df21116cfb634c8f48379eb"
+    }
+  },
+  "implementation": {
+    "commit": "f156f627a8466fe034bd93b9d6d5dc7e42024af8",
+    "tree": "46e73693a1e848910c5e008512288678900e0208",
+    "blobs": {
+      "src/checked.rs": "109cb0181010378d315141d19794117bfd7400d2",
+      "src/checked/report_tests.rs": "fa813e82d85952a236723bb17e1cacbee399a241",
+      "src/literal.rs": "a70ed26432d507b82c02ae397f8e94f4bf16a028",
+      "src/vm.rs": "bd38002211e11a345c96a02ce7b7aeaac73e0873",
+      "src/plan.rs": "865f3dee1d99700db838a9c67f470ca4f80bcb8b",
+      "src/execution.rs": "a17fce050d2227faa96360915e5221a378ffe27d",
+      "Cargo.toml": "0557e832ca5b8f92eb63b0dffd3c3c8f88389dd0",
+      "required_capabilities.json": "63c1efd7f310d8436df21116cfb634c8f48379eb"
+    }
+  }
+}
