@@ -12,3 +12,4 @@ go test -run=^$ -fuzz=FuzzEdgesCanonicalParity -fuzztime=30000x -parallel=1 .
 go test -run=^$ -fuzz=FuzzEdgesNonfiniteParity -fuzztime=30000x -parallel=1 .
 go test -run=^$ -fuzz=FuzzEulerianTrailRawEdgeModel -fuzztime=3000x -parallel=1 .
 go test -run=^$ -fuzz=FuzzHasCycleRawDSU -fuzztime=3000x -parallel=1 .
+go test -run=^$ -fuzz=FuzzMinimumSpanningTreeFiniteSubsetOracle -fuzztime=3000x -parallel=1 .

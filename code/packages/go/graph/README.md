@@ -48,6 +48,15 @@ same-node query. It returns an error if any weight is negative, NaN, or infinite
 `AddEdge` retains its existing zero-means-default behavior and permits finite
 negative weights for algorithms such as `MinimumSpanningTree`.
 
+`MinimumSpanningTree` validates every stored edge weight before its
+empty/singleton shortcut or connectivity check. NaN and either infinity
+return an error even on a self-loop, an unselected edge, or a disconnected
+graph. Finite negative weights remain valid. This matches the forest's
+finite-weight precondition while retaining the tree's connected-only API.
+The finite-weight tests enumerate every one of the 4,096 loop-inclusive
+three-node assignments from `{absent, -2, 1, 4}` under both representations
+and insertion orders against an independent spanning-tree subset oracle.
+
 `MinimumSpanningForest` returns deterministic selected edges, sorted connected
 components, and their total weight. It includes isolated nodes, accepts empty
 and disconnected graphs, skips self-loops, and supports finite negative edge
@@ -122,6 +131,7 @@ go test -run=^$ -fuzz=FuzzEdgesCanonicalParity -fuzztime=30000x -parallel=1 .
 go test -run=^$ -fuzz=FuzzEdgesNonfiniteParity -fuzztime=30000x -parallel=1 .
 go test -run=^$ -fuzz=FuzzHasCycleRawDSU -fuzztime=3000x -parallel=1 .
 go test -run=^$ -fuzz=FuzzEulerianTrailRawEdgeModel -fuzztime=3000x -parallel=1 .
+go test -run=^$ -fuzz=FuzzMinimumSpanningTreeFiniteSubsetOracle -fuzztime=3000x -parallel=1 .
 ```
 
 ## Concurrent use
