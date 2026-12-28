@@ -2361,22 +2361,10 @@ fn integer_local_still_gets_i64_slot() {
 // LANG-FULL E5 — bounds-checked arrays (static length-prefixed model)
 // ===========================================================================
 
-/// `alloc_array`/`array_set`/`array_get`/`array_len` lower to a
-/// length-prefixed block with an explicit `icmp uge`/`llvm.trap` bounds
-/// check and a typed `getelementptr`+`load`/`store`. A genuinely scalar
-/// element type (`i64` here) allocates via the plain no-ref
-/// `@__twig_alloc_bytes` — no longer the raw, never-freed `@calloc` this
-/// used to emit, but also NOT the reference-tracing
-/// `@__twig_alloc_ref_array_bytes` allocator, since a scalar array holds no
-/// GC handles for the collector to trace. (See
-/// `array_of_str_elements_emits_twig_alloc_ref_array_bytes` below for the
-/// reference-typed-element case, and `lower_alloc_array`'s doc comment /
-/// `AOT00-T7-array-reference-tracing.md` for why the two must stay
-/// distinct — applying the reference-tracing allocator unconditionally was
-/// found by security review to risk silently corrupting a scalar array's
-/// contents during compaction.)
+/// Scalar arrays use the checked scalar allocator, then typed element accesses
+/// with an explicit index check.
 #[test]
-fn array_ops_emit_twig_alloc_bytes_trap_and_gep() {
+fn array_ops_emit_twig_alloc_array_trap_and_gep() {
     let f = IIRFunction::new(
         "main",
         vec![],
@@ -2398,22 +2386,23 @@ fn array_ops_emit_twig_alloc_bytes_trap_and_gep() {
     // Allocation: length-prefixed, GC-tracked, but the plain no-ref
     // allocator — this instantiation's element type is scalar i64.
     assert!(
-        ll.contains("declare i64 @__twig_alloc_bytes(i64)"),
-        "__twig_alloc_bytes declared; got:\n{ll}"
+        ll.contains("declare i64 @__twig_alloc_array(i64, i64)"),
+        "__twig_alloc_array declared; got:\n{ll}"
     );
     assert!(!ll.contains("@calloc"), "calloc must no longer be called; got:\n{ll}");
     assert!(
-        ll.contains("call i64 @__twig_alloc_bytes(i64"),
-        "alloc_array of a scalar element uses __twig_alloc_bytes"
+        ll.contains("call i64 @__twig_alloc_array(i64 3, i64 8)"),
+        "alloc_array of a scalar element uses __twig_alloc_array"
     );
     assert!(
-        !ll.contains("call i64 @__twig_alloc_ref_array_bytes"),
+        !ll.contains("call i64 @__twig_alloc_ref_array"),
         "a scalar-element array must NOT use the reference-tracing allocator; got:\n{ll}"
     );
     assert!(
         ll.contains("inttoptr i64 ") && ll.contains(" to ptr"),
-        "the i64 handle must be recovered as a ptr for the length store/element GEPs"
+        "the i64 handle must be recovered as a ptr for the length load and element GEPs"
     );
+    assert!(!ll.contains(" = mul i64"), "allocation sizing belongs to the runtime");
     // Trap infra + explicit unsigned bounds check (catches negative + >= len).
     assert!(ll.contains("declare void @llvm.trap()"), "llvm.trap declared");
     assert!(ll.contains("icmp uge i64"), "explicit bounds compare");
@@ -2426,11 +2415,11 @@ fn array_ops_emit_twig_alloc_bytes_trap_and_gep() {
 
 /// A `str`-element array (`array<str>`) carries a GC reference in every
 /// element slot, so `alloc_array` must instead allocate via the
-/// reference-tracing `@__twig_alloc_ref_array_bytes` (registers under
+/// reference-tracing `@__twig_alloc_ref_array` (registers under
 /// `__gc_register_ref_array_kind`, tracing every element slot as a possible
 /// reference) — the precise counterpart to the scalar case proven above.
 #[test]
-fn array_of_str_elements_emits_twig_alloc_ref_array_bytes() {
+fn array_of_str_elements_emits_twig_alloc_ref_array() {
     let f = IIRFunction::new(
         "main",
         vec![],
@@ -2444,12 +2433,12 @@ fn array_of_str_elements_emits_twig_alloc_ref_array_bytes() {
     );
     let ll = lower(&module_with(f));
     assert!(
-        ll.contains("declare i64 @__twig_alloc_ref_array_bytes(i64)"),
-        "__twig_alloc_ref_array_bytes declared; got:\n{ll}"
+        ll.contains("declare i64 @__twig_alloc_ref_array(i64)"),
+        "__twig_alloc_ref_array declared; got:\n{ll}"
     );
     assert!(
-        ll.contains("call i64 @__twig_alloc_ref_array_bytes(i64"),
-        "alloc_array of a str element uses __twig_alloc_ref_array_bytes; got:\n{ll}"
+        ll.contains("call i64 @__twig_alloc_ref_array(i64"),
+        "alloc_array of a str element uses __twig_alloc_ref_array; got:\n{ll}"
     );
 }
 

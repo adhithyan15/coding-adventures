@@ -1582,40 +1582,40 @@ jobs:
           # B06 Phase 0: every tracked Cargo manifest contributes to one exact,
           # monotone inventory. New names fail, and removed names must leave the
           # allowlist in the same change so an old crate cannot silently return.
-          python3 code/scripts/third_party_dependency_policy.py check --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --base-ref origin/main
           # The npm lane applies the same contract to dependencies,
           # devDependencies, peerDependencies and optionalDependencies. Only
           # path edges resolving to tracked in-repository manifests are local.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem npm --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem npm --base-ref origin/main
           # Executable npm acquisition in workflows, build scripts, shell
           # entrypoints and package scripts has its own exact monotone set.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem npm-tools --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem npm-tools --base-ref origin/main
           # Python build, runtime, optional and dependency-group declarations
           # are normalized by distribution name. Only explicit tracked uv
           # path/workspace sources are local.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem python --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem python --base-ref origin/main
           # Ad-hoc pip, pipx and uv tool acquisition in automation and package
           # scripts has a separate exact monotone package-name set.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem python-tools --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem python-tools --base-ref origin/main
           # Ruby Gemfiles and gemspecs are parsed as data, never executed. Only
           # literal path edges whose target gemspec declares the same name are
           # local; every remaining gem name belongs to the monotone inventory.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem ruby --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem ruby --base-ref origin/main
           # Go requirements are local only through a tracked replacement whose
           # target module declares the same path. Executable Go acquisition in
           # automation and go:generate directives is frozen separately.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem go --base-ref origin/main
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem go-tools --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem go --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem go-tools --base-ref origin/main
           # Mix dependencies are local only through tracked path targets with
           # matching app identities. Ad-hoc Mix installers are frozen in their
           # own currently-empty monotone inventory.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem elixir --base-ref origin/main
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem elixir-tools --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem elixir --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem elixir-tools --base-ref origin/main
           # Gradle scripts and version catalogs are parsed as data, never run.
           # Only literal group:name coordinates and plugin ids are accepted;
           # in-repository com.codingadventures coordinates and includeBuild
           # edges are local. B06a: the name set may only shrink.
-          python3 code/scripts/third_party_dependency_policy.py check --ecosystem maven --base-ref origin/main
+          python3 -I code/scripts/third_party_dependency_policy.py check --ecosystem maven --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_third_party_dependency_policy.py'
           # B06b: the per-manifest ratchet for legacy JavaScript test tooling
           # (vitest, jsdom, @testing-library/*, jest). One shard per manifest
@@ -4845,6 +4845,59 @@ jobs:
           if (-not $directoryExists -or -not $fileExists -or -not $headIdentityValid -or -not $worktreeIdentityValid -or $headBlob -cne $worktreeBlob -or $indexTag -cne 'H') {
             throw 'Tracked root Cargo config identity changed after checkout.'
           }
+
+      # ── D174 lease admission: protect the checkout's .git (Windows) ──
+      #
+      # The D174 package lease (code/scripts/warrant_lease_windows.py, used by
+      # rust/vos-sched-fp-bitmap's BUILD_windows) creates its lock directory
+      # inside the Git common directory, which is this checkout's .git, not the
+      # checkout's parent. Before that it refuses a .git whose DACL lets anyone
+      # but the current user, SYSTEM or Administrators delete, rename or rewrite
+      # things in it. Some windows-2025 runners hand the checkout such a grant
+      # by inheritance and others do not, so the build failed by host (#21681).
+      #
+      # So prepare the throwaway runner before the guard runs, on the .git
+      # directory itself and nothing below it:
+      #   - inherited ACEs are removed from .git. The icacls call has no /T, so
+      #     it is not recursive: existing children keep their ACLs, and the lease
+      #     checks only the top directory.
+      #   - explicit full control is set for the three trusted SIDs (the current
+      #     user, SYSTEM and Administrators), replacing any explicit entries those
+      #     three already had.
+      #   - no other principal gains access. Explicit entries held by anyone else
+      #     are left in place, and the lease policy is unchanged and still checks
+      #     the result, so an explicit grant to anyone else is still refused.
+      #
+      # lessons.d/windows-security-fixtures-must-create-metadata-parents-with-
+      # the-required-acl.md (VOS-D196) forbids repairing inherited permissions
+      # after creation. That rule is for test fixtures, which must create their
+      # own directory correctly. Here actions/checkout creates .git, and this
+      # configures the CI host; no test or product code repairs its own ACL.
+      #
+      # The "before" listing is the evidence for which principal held the grant.
+      - name: Protect the Git directory ACL for the D174 lease (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $git = Join-Path $env:GITHUB_WORKSPACE '.git'
+          if (Test-Path -LiteralPath $git -PathType Leaf) {
+            # A linked worktree: .git is a pointer file, so ask Git where the common directory is.
+            $common = [string](& git -C $env:GITHUB_WORKSPACE rev-parse --git-common-dir)
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the Git common directory.' }
+            $git = [IO.Path]::GetFullPath($common, $env:GITHUB_WORKSPACE)
+          }
+          if (-not (Test-Path -LiteralPath $git -PathType Container)) {
+            throw "The Git common directory is not a directory: $git"
+          }
+          $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          Write-Host 'icacls before:'
+          & icacls $git
+          if ($LASTEXITCODE -ne 0) { throw "icacls could not read $git" }
+          & icacls $git /inheritance:r /grant:r "*${sid}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"
+          if ($LASTEXITCODE -ne 0) { throw "icacls could not protect $git" }
+          Write-Host 'icacls after:'
+          & icacls $git
+          if ($LASTEXITCODE -ne 0) { throw "icacls could not read $git" }
 
       # ── Language toolchains (conditional) ───────────────────────
       #

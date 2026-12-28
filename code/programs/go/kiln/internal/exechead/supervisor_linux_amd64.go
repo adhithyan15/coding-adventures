@@ -416,6 +416,13 @@ func (s *Supervisor) runReceiver() {
 	}
 	s.startWriter(killable)
 	s.lfd.Store(int32(lfd))
+	// Abort may have run while receiveListener was waiting, when there was
+	// no descriptor to close. Publish first, then re-check: either this
+	// closes the late listener or a concurrent Abort closes the published
+	// one. An aborted receive loop must not leave an unanswered listener.
+	if s.aborted.Load() {
+		s.closeListener()
+	}
 	s.mu.Lock()
 	s.received = true
 	s.mu.Unlock()
