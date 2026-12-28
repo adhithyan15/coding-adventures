@@ -78,7 +78,7 @@ use chief_of_staff_net_fetch::{
 use chief_of_staff_pipeline_bindings::{HostPipelineBinding, PipelineBindingStore, PipelineId};
 use chief_of_staff_process_supervisor::{
     DurableHostLaunchBindings, HostProgram, MonotonicClock, ProcessHostSupervisor,
-    ProcessSupervisorConfig, ProcessSupervisorError, SessionIdSource,
+    ProcessSupervisorConfig, ProcessSupervisorError, SessionIdSource, ThreadPacer,
 };
 use chief_of_staff_secure_host_channel::SessionId;
 use chief_of_staff_service_reconciler::{HostSupervisor, SupervisorObservation, SupervisorPhase};
@@ -589,6 +589,7 @@ ollama_models = [
         Arc::new(DurableHostLaunchBindings::new(Arc::clone(&backend))),
         Arc::new(generate_identity_keypair()),
         clock,
+        Arc::new(ThreadPacer),
         Box::new(TestSessions(0)),
     )
     .with_data_plane_dispatcher(dispatcher)

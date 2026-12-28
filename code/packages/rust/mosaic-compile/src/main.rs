@@ -36,9 +36,10 @@ use mosaic_emit_html::HtmlRenderer;
 use mosaic_emit_react::ReactRenderer;
 use mosaic_emit_webcomponent::WebComponentRenderer;
 use mosaic_package_artifact_builder::{
-    build_package_with_experiments, compose_component_with_model, BuildExperiments,
-    compose_component_with_model_in_package, Backend, BuildOptions, BuildProfile,
+    build_package_with_experiments, compose_component_with_model,
+    compose_component_with_model_in_package, Backend, BuildExperiments, BuildOptions, BuildProfile,
 };
+use mosaic_package_manifest::MosaicPackage;
 use mosaic_vm::MosaicVM;
 
 // ===========================================================================
@@ -186,10 +187,8 @@ fn run(result: cli_builder::types::ParseResult) {
         .and_then(|v| v.as_bool())
         .unwrap_or(false)
     {
-        let interface = require_pipeline_flag(
-            "interface",
-            flags.get("interface").and_then(|v| v.as_str()),
-        );
+        let interface =
+            require_pipeline_flag("interface", flags.get("interface").and_then(|v| v.as_str()));
         let src = read_file_or_die(interface);
         let out = mosmodel_compiler::compile(&src).unwrap_or_else(|errs| {
             eprintln!("mosaic-compile: mosmodel error(s) in {interface}:");
@@ -207,7 +206,6 @@ fn run(result: cli_builder::types::ParseResult) {
         }
         return;
     }
-
 
     // Required: --backend
     let backend = flags
@@ -476,15 +474,23 @@ fn require_pipeline_flag<'a>(name: &str, value: Option<&'a str>) -> &'a str {
     })
 }
 
+/// Load the manifest named by `--package-manifest`.
+///
+/// A manifest that was asked for and cannot be loaded is an error, never
+/// skipped: the reader's job is to refuse a misspelled key, and compiling
+/// without the manifest would throw that refusal away.
+fn load_package_manifest(path: &str) -> Result<MosaicPackage, String> {
+    mosaic_package_manifest::parse_path(Path::new(path))
+        .map_err(|error| format!("mosaic-compile: --package-manifest {path}: {error}"))
+}
+
 /// Build a `mosaic_emit_xaml::ComponentRegistry` that registers every
 /// component exported by the active package's manifest — minus the
 /// component currently being compiled (a component shouldn't reference
 /// itself).
 ///
-/// Returns `None` when `manifest_path` is `None` (the user didn't pass
-/// `--package-manifest`), or when the manifest fails to parse (we
-/// print a warning and continue without a registry — a single-file
-/// compile shouldn't be blocked by a malformed sibling-manifest).
+/// Returns `None` when there is no manifest (the user didn't pass
+/// `--package-manifest`), or it exports nothing besides the current component.
 ///
 /// The xmlns prefix derives from the manifest's `package.name`
 /// (lowercase, drops the `mosaic-pkg-` prefix). `mosaic-pkg-toolkit`
@@ -495,18 +501,11 @@ fn require_pipeline_flag<'a>(name: &str, value: Option<&'a str>) -> &'a str {
 /// Fix for the self-reference gap that blocked Field from
 /// referencing Input cleanly in `mosaic-pkg-toolkit`.
 fn build_self_package_registry(
-    manifest_path: Option<&str>,
+    manifest: Option<&MosaicPackage>,
     current_component: &str,
     csharp_namespace: &str,
 ) -> Option<mosaic_emit_xaml::ComponentRegistry> {
-    let path = manifest_path?;
-    let manifest = match mosaic_package_manifest::parse_path(std::path::Path::new(path)) {
-        Ok(m) => m,
-        Err(e) => {
-            eprintln!("mosaic-compile: warning: ignoring --package-manifest {path}: {e:?}");
-            return None;
-        }
-    };
+    let manifest = manifest?;
     let xmlns_prefix = manifest
         .package
         .name
@@ -716,6 +715,17 @@ fn run_pipeline(
     package_search_path: Option<&str>,
     fixtures: FixtureSource<'_>,
 ) {
+    // -- 0. Load the package manifest ---------------------------------------
+    //
+    // Once, up front and for every backend, including those that do not yet
+    // read it: a typo in it should not wait for a particular target.
+    let package_manifest = package_manifest_path.map(|path| {
+        load_package_manifest(path).unwrap_or_else(|error| {
+            eprintln!("{error}");
+            std::process::exit(1);
+        })
+    });
+
     // -- 1. Compile the mosmodel interface ----------------------------------
     //
     // The mosmodel compiler emits a JSON descriptor that the moslayout
@@ -820,25 +830,27 @@ fn run_pipeline(
         }
     }
     let local_package = if matches!(backend, "html" | "webcomponent" | "react" | "paint") {
-        package_manifest_path.and_then(|path| {
-            let manifest = mosaic_package_manifest::parse_path(Path::new(path)).ok()?;
-            let root = Path::new(path)
-                .parent()
-                .filter(|parent| !parent.as_os_str().is_empty())
-                .unwrap_or_else(|| Path::new("."))
-                .to_path_buf();
-            // Package composition currently has no Paint artifact target. Its
-            // backend selector is used to choose platform token overrides,
-            // while Paint consumes the composed typed tree directly. Use the
-            // HTML token profile as the defined Paint snapshot fallback;
-            // this does not claim that Paint renders HTML artifacts.
-            let backend = if backend == "paint" {
-                Backend::Html
-            } else {
-                pkg_backend_from_str(backend).expect("pipeline backend must map to package backend")
-            };
-            Some((manifest, root, backend))
-        })
+        package_manifest_path
+            .zip(package_manifest.clone())
+            .map(|(path, manifest)| {
+                let root = Path::new(path)
+                    .parent()
+                    .filter(|parent| !parent.as_os_str().is_empty())
+                    .unwrap_or_else(|| Path::new("."))
+                    .to_path_buf();
+                // Package composition currently has no Paint artifact target. Its
+                // backend selector is used to choose platform token overrides,
+                // while Paint consumes the composed typed tree directly. Use the
+                // HTML token profile as the defined Paint snapshot fallback;
+                // this does not claim that Paint renders HTML artifacts.
+                let backend = if backend == "paint" {
+                    Backend::Html
+                } else {
+                    pkg_backend_from_str(backend)
+                        .expect("pipeline backend must map to package backend")
+                };
+                (manifest, root, backend)
+            })
     } else {
         None
     };
@@ -994,7 +1006,7 @@ fn run_pipeline(
             // currently-being-compiled component to avoid a useless
             // self-self-reference.
             let registry = build_self_package_registry(
-                package_manifest_path,
+                package_manifest.as_ref(),
                 &mosmodel_out.component.component,
                 &opts.namespace,
             );
@@ -1684,7 +1696,8 @@ fn run_pkg(result: &cli_builder::types::ParseResult) {
         &token_palette,
         &ios_ui_tests,
         &BuildExperiments {
-            xaml_deferred_conditionals: result.flags
+            xaml_deferred_conditionals: result
+                .flags
                 .get("experimental-deferred-conditionals")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
@@ -1775,7 +1788,10 @@ enum ListFixtures {
 /// | object, mixed or deeper list   | dropped (!)  | dropped (!) |
 ///
 /// (!) warns, and exits 1 under `--strict-fixtures`.
-fn pipeline_slot_values(fixtures: FixtureSource<'_>, lists: ListFixtures) -> HashMap<String, String> {
+fn pipeline_slot_values(
+    fixtures: FixtureSource<'_>,
+    lists: ListFixtures,
+) -> HashMap<String, String> {
     let Some(path) = fixtures.path else {
         return HashMap::new();
     };
@@ -1967,17 +1983,19 @@ mod tests {
             backends_listing(false),
             "react\nelectron\nswiftui\nqt\nwebcomponent\nhtml\nxaml\nflutter\ncompose\n"
         );
-        assert_eq!(backends_listing(true), "swiftui\nqt\nxaml\nflutter\ncompose\n");
+        assert_eq!(
+            backends_listing(true),
+            "swiftui\nqt\nxaml\nflutter\ncompose\n"
+        );
     }
 
     /// The CLI spec's `--backend` values are exactly the package backends,
     /// in `Backend::ALL` order, so the help text cannot drift from them.
     #[test]
     fn cli_spec_backend_values_are_backend_all() {
-        let spec: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../specs/mosaic-compile.json"
-        ))
-        .expect("the CLI spec is JSON");
+        let spec: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../specs/mosaic-compile.json"))
+                .expect("the CLI spec is JSON");
         let backend_flag = spec["commands"]
             .as_array()
             .unwrap()
@@ -2028,16 +2046,28 @@ mod tests {
                 .collect()
         };
         // Unix: ':' separates, as it always has.
-        assert_eq!(paths("code/packages:code/packages/mosaic", false), ["code/packages", "code/packages/mosaic"]);
+        assert_eq!(
+            paths("code/packages:code/packages/mosaic", false),
+            ["code/packages", "code/packages/mosaic"]
+        );
         // Byte-identical to the old `split(':')`, empty entries included.
         for value in ["/a::/b:", ":x", "", "a:b:c"] {
             let old: Vec<String> = value.split(':').map(str::to_string).collect();
             assert_eq!(paths(value, false), old, "{value:?}");
         }
         // Windows: ';' and ':' both separate, but a drive colon stays.
-        assert_eq!(paths("code/packages:code/packages/mosaic", true), ["code/packages", "code/packages/mosaic"]);
-        assert_eq!(paths(r"C:\repo\a;C:\repo\b", true), [r"C:\repo\a", r"C:\repo\b"]);
-        assert_eq!(paths(r"C:\repo\a:D:\repo\b", true), [r"C:\repo\a", r"D:\repo\b"]);
+        assert_eq!(
+            paths("code/packages:code/packages/mosaic", true),
+            ["code/packages", "code/packages/mosaic"]
+        );
+        assert_eq!(
+            paths(r"C:\repo\a;C:\repo\b", true),
+            [r"C:\repo\a", r"C:\repo\b"]
+        );
+        assert_eq!(
+            paths(r"C:\repo\a:D:\repo\b", true),
+            [r"C:\repo\a", r"D:\repo\b"]
+        );
         assert_eq!(paths(r"C:\repo\a", true), [r"C:\repo\a"]);
         assert_eq!(paths("c:/x;;", true), ["c:/x", "", ""]);
         // Only a lone letter before the colon is a drive.
@@ -2121,7 +2151,10 @@ mod tests {
             .expect("a mismatch must produce a diagnostic");
         assert!(err.contains("Buton"), "should name the stylesheet's: {err}");
         assert!(err.contains("Button"), "should name the interface's: {err}");
-        assert!(err.contains("Button.mil"), "should name the interface: {err}");
+        assert!(
+            err.contains("Button.mil"),
+            "should name the interface: {err}"
+        );
         assert!(
             err.contains("Button.light.msl"),
             "should name the stylesheet: {err}"
@@ -2177,10 +2210,7 @@ mod tests {
     /// registry contains every export except the current component.
     #[test]
     fn registry_registers_sibling_exports() {
-        let tmp = std::env::temp_dir().join(format!(
-            "self-ref-test-{}",
-            unique_nonce()
-        ));
+        let tmp = std::env::temp_dir().join(format!("self-ref-test-{}", unique_nonce()));
         std::fs::create_dir(&tmp).unwrap();
         let mpath = tmp.join("mosaic-package.toml");
         std::fs::write(
@@ -2200,8 +2230,7 @@ version = "1"
         )
         .unwrap();
 
-        let r =
-            build_self_package_registry(Some(mpath.to_str().unwrap()), "Field", "Mosaic.Generated");
+        let r = build_self_package_registry(Some(&loaded(&mpath)), "Field", "Mosaic.Generated");
         let reg = r.expect("registry built from valid manifest");
         assert!(
             reg.lookup("Button").is_some(),
@@ -2225,10 +2254,7 @@ version = "1"
     /// — no point handing the emitter an empty registry.
     #[test]
     fn registry_is_none_when_only_export_is_current_component() {
-        let tmp = std::env::temp_dir().join(format!(
-            "self-ref-test2-{}",
-            unique_nonce()
-        ));
+        let tmp = std::env::temp_dir().join(format!("self-ref-test2-{}", unique_nonce()));
         std::fs::create_dir(&tmp).unwrap();
         let mpath = tmp.join("mosaic-package.toml");
         std::fs::write(
@@ -2247,21 +2273,24 @@ version = "1"
 "#,
         )
         .unwrap();
-        let r =
-            build_self_package_registry(Some(mpath.to_str().unwrap()), "Card", "Mosaic.Generated");
+        let r = build_self_package_registry(Some(&loaded(&mpath)), "Card", "Mosaic.Generated");
         assert!(r.is_none());
         std::fs::remove_dir_all(&tmp).ok();
     }
 
-    /// A missing manifest path produces a warning + None.
+    fn loaded(path: &std::path::Path) -> MosaicPackage {
+        load_package_manifest(path.to_str().unwrap()).expect("valid manifest")
+    }
+
+    /// A missing manifest is an error that names the path.
     #[test]
-    fn registry_is_none_when_manifest_missing() {
-        let r = build_self_package_registry(
-            Some("/this/path/definitely/does/not/exist.toml"),
-            "Field",
-            "Mosaic.Generated",
+    fn a_missing_manifest_is_an_error() {
+        let path = "/this/path/definitely/does/not/exist.toml";
+        let error = load_package_manifest(path).expect_err("refused");
+        assert!(
+            error.contains(path) && error.contains("io error"),
+            "{error}"
         );
-        assert!(r.is_none());
     }
 
     // -- UI30 multi-layout — resolve_layout_path tests ----------------------
@@ -2273,10 +2302,7 @@ version = "1"
     // std::process::Command in a follow-up if we wanted full coverage.
 
     fn unique_tmpdir(label: &str) -> std::path::PathBuf {
-        let p = std::env::temp_dir().join(format!(
-            "ui30-resolve-{label}-{}",
-            unique_nonce()
-        ));
+        let p = std::env::temp_dir().join(format!("ui30-resolve-{label}-{}", unique_nonce()));
         std::fs::create_dir(&p).unwrap();
         p
     }

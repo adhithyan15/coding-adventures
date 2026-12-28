@@ -84,8 +84,155 @@ pub struct Response {
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
+// Input limits (issue #22884; see code/specs/irc-server.md)
+// ──────────────────────────────────────────────────────────────────────────────
+//
+// `irc_proto::serialize` refuses any line that is unsafe or over 512 bytes.
+// These limits keep that refusal from ever being reached by ordinary traffic:
+// input that could not be relayed is turned away *before* it changes state,
+// and the sender is told.
+
+/// Longest server name (the RFC 2812 hostname limit).
+pub const MAX_SERVER_NAME_BYTES: usize = 63;
+/// Most MOTD lines a configuration may carry.
+pub const MAX_MOTD_LINES: usize = 1000;
+/// Longest OPER password.
+pub const MAX_OPER_PASSWORD_BYTES: usize = 512;
+/// Longest username in `USER`.
+pub const MAX_USERNAME_BYTES: usize = 64;
+/// Longest real name in `USER`.  Set by the `352` reply, which also carries the
+/// server name twice, a channel, a username and a host: at every limit at once
+/// it is 468 bytes.
+pub const MAX_REALNAME_BYTES: usize = 128;
+/// Longest host kept for a connection; longer ones are recorded as `unknown`.
+pub const MAX_HOST_BYTES: usize = 63;
+/// Most channels named by one `JOIN` that are acted on.
+pub const MAX_JOIN_TARGETS: usize = 10;
+/// Longest channel name (RFC 2812 §1.3).
+pub const MAX_CHANNEL_NAME_BYTES: usize = 50;
+/// Longest topic, away text, part, kick or quit reason.
+pub const MAX_TEXT_BYTES: usize = 300;
+
+/// Why a server configuration was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfigError {
+    ServerName,
+    /// The MOTD has more than [`MAX_MOTD_LINES`] lines.
+    MotdTooManyLines,
+    /// This MOTD line (counting from zero) has CR, LF or NUL, or is too long.
+    MotdLine(usize),
+    OperPassword,
+}
+
+impl std::fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // No configuration text is echoed: one of these values is a password.
+        match self {
+            Self::ServerName => write!(
+                f,
+                "server name must be 1 to {MAX_SERVER_NAME_BYTES} bytes without spaces, \
+                 CR, LF, NUL or a leading ':'"
+            ),
+            Self::MotdTooManyLines => write!(f, "MOTD has more than {MAX_MOTD_LINES} lines"),
+            Self::MotdLine(i) => write!(
+                f,
+                "MOTD line {i} contains CR, LF or NUL, or does not fit in an IRC line"
+            ),
+            Self::OperPassword => write!(
+                f,
+                "OPER password must be at most {MAX_OPER_PASSWORD_BYTES} bytes without CR, LF or NUL"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+fn has_forbidden_byte(text: &str) -> bool {
+    text.contains(['\r', '\n', '\0'])
+}
+
+/// Can `text` stand in a non-last position of an IRC line?
+fn is_middle(text: &str) -> bool {
+    !text.is_empty() && !text.starts_with(':') && !text.contains(' ') && !has_forbidden_byte(text)
+}
+
+/// The form of a client-supplied value to quote back in an error numeric.
+///
+/// `NICK :two words` is invalid *and* cannot be written into the middle of the
+/// reply that says so.  The reply matters more than the quotation, so anything
+/// unquotable becomes `*`.
+fn echo(text: &str) -> &str {
+    if is_middle(text) && text.len() <= MAX_CHANNEL_NAME_BYTES {
+        text
+    } else {
+        "*"
+    }
+}
+
+/// Would this message survive `serialize`?
+fn fits(msg: &Message) -> bool {
+    irc_proto::serialize(msg).is_ok()
+}
+
+/// Join `words` with spaces into as few groups as possible of at most `room`
+/// bytes each.  A single word longer than `room` gets a group of its own.
+fn pack_words(words: &[String], room: usize) -> Vec<String> {
+    let mut groups: Vec<String> = Vec::new();
+    for word in words {
+        match groups.last_mut() {
+            Some(group) if group.len() + 1 + word.len() <= room => {
+                group.push(' ');
+                group.push_str(word);
+            }
+            _ => groups.push(word.clone()),
+        }
+    }
+    groups
+}
+
+/// Check a configuration before serving it to anyone.
+///
+/// Embedders (the reactor, the `ircd` program) call this so that a bad MOTD is
+/// an error at start-up rather than a welcome line silently missing later.
+///
+/// # Errors
+///
+/// Returns the first [`ConfigError`] found.
+pub fn validate_settings(
+    server_name: &str,
+    motd: &[String],
+    oper_password: &str,
+) -> Result<(), ConfigError> {
+    if !is_middle(server_name) || server_name.len() > MAX_SERVER_NAME_BYTES {
+        return Err(ConfigError::ServerName);
+    }
+    if motd.len() > MAX_MOTD_LINES {
+        return Err(ConfigError::MotdTooManyLines);
+    }
+    for (i, line) in motd.iter().enumerate() {
+        // The line exactly as `welcome` sends it, to the longest possible nick.
+        let sent = Message {
+            prefix: Some(server_name.to_string()),
+            command: RPL_MOTD.to_string(),
+            params: vec!["n".repeat(MAX_NICK_BYTES), format!("- {line} -")],
+        };
+        if !fits(&sent) {
+            return Err(ConfigError::MotdLine(i));
+        }
+    }
+    if has_forbidden_byte(oper_password) || oper_password.len() > MAX_OPER_PASSWORD_BYTES {
+        return Err(ConfigError::OperPassword);
+    }
+    Ok(())
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
 // Nick validation
 // ──────────────────────────────────────────────────────────────────────────────
+
+/// Longest nickname (RFC 1459).
+const MAX_NICK_BYTES: usize = 9;
 
 /// Return true if `nick` conforms to RFC 1459 nickname rules.
 ///
@@ -110,7 +257,7 @@ pub fn valid_nick(nick: &str) -> bool {
     //   special = "[" / "]" / "\" / "`" / "^" / "{" / "|" / "}" / "_"
     //
     // Maximum length: 9 characters.
-    if nick.is_empty() || nick.len() > 9 {
+    if nick.is_empty() || nick.len() > MAX_NICK_BYTES {
         return false;
     }
 
@@ -433,7 +580,21 @@ impl IRCServer {
     ///
     /// Returns an empty `Vec<Response>`; no messages are sent until the client speaks.
     pub fn on_connect(&mut self, conn_id: ConnId, host: &str) -> Vec<Response> {
-        self.clients.insert(conn_id, Client::new(conn_id, host));
+        // `::1` starts with ':', which would make it unusable as a middle param
+        // (WHO, WHOIS).  Like other IRC servers, write it as `0::1`.
+        let host = if host.starts_with(':') {
+            format!("0{host}")
+        } else {
+            host.to_string()
+        };
+        // The host is part of every prefix this client sends, so the reply
+        // limits assume it is bounded and can stand in the middle of a line.
+        let host = if is_middle(&host) && host.len() <= MAX_HOST_BYTES {
+            host
+        } else {
+            "unknown".to_string()
+        };
+        self.clients.insert(conn_id, Client::new(conn_id, &host));
         vec![]
     }
 
@@ -458,6 +619,16 @@ impl IRCServer {
         // Check the client exists.
         if !self.clients.contains_key(&conn_id) {
             return vec![];
+        }
+
+        // CR, LF or NUL inside any field would let one client write protocol
+        // lines to another (CWE-93).  Refuse the whole message.
+        if has_forbidden_byte(&msg.command) || msg.params.iter().any(|p| has_forbidden_byte(p)) {
+            return vec![Response {
+                conn_id,
+                msg: self.client_msg(conn_id, "NOTICE",
+                    &["Message refused: CR, LF and NUL are not allowed"]),
+            }];
         }
 
         // Determine registration status.
@@ -501,7 +672,7 @@ impl IRCServer {
                 let nick = self.clients[&conn_id].nick.clone().unwrap_or_else(|| "*".to_string());
                 vec![Response {
                     conn_id,
-                    msg: self.make_msg(ERR_UNKNOWNCOMMAND, &[&nick, &msg.command, "Unknown command"]),
+                    msg: self.make_msg(ERR_UNKNOWNCOMMAND, &[&nick, echo(&msg.command), "Unknown command"]),
                 }]
             }
         }
@@ -577,19 +748,24 @@ impl IRCServer {
     // Private helpers
     // ─────────────────────────────────────────────────────────────────────────
 
+    /// The `417 ERR_INPUTTOOLONG` reply: nothing was done with the input.
+    fn too_long(&self, conn_id: ConnId) -> Vec<Response> {
+        vec![Response {
+            conn_id,
+            msg: self.client_msg(conn_id, "417", &["Input line was too long"]),
+        }]
+    }
+
     /// Build a Message whose prefix is the server name.
     ///
-    /// Parameters that start with `:` are stripped of the leading colon
-    /// (callers use colons for readability, but `Message.params` stores decoded
-    /// values without the wire-format colon).
+    /// `params` are decoded values and are used exactly as given: client text
+    /// (a topic, an away message) may legitimately start with `:`, and
+    /// `serialize` adds the wire colon itself.
     fn make_msg(&self, command: &str, params: &[&str]) -> Message {
-        let cleaned: Vec<String> = params.iter().map(|p| {
-            if let Some(stripped) = p.strip_prefix(':') { stripped.to_string() } else { p.to_string() }
-        }).collect();
         Message {
             prefix: Some(self.server_name.clone()),
             command: command.to_string(),
-            params: cleaned,
+            params: params.iter().map(|p| p.to_string()).collect(),
         }
     }
 
@@ -707,20 +883,27 @@ impl IRCServer {
             }
         }
 
-        let names_str = names_parts.join(" ");
+        // A busy channel does not fit in one 512-byte line, so send several
+        // 353s.  `room` is what the line has left after everything else.
+        let empty = self.make_msg(RPL_NAMREPLY, &[requesting_nick, "=", &channel.name, ""]);
+        let room = irc_proto::serialize(&empty)
+            .map_or(0, |wire| irc_proto::MAX_LINE_BYTES - wire.len());
 
-        vec![
-            Response {
+        let mut responses: Vec<Response> = pack_words(&names_parts, room)
+            .iter()
+            .map(|names| Response {
                 conn_id: requesting_conn,
                 msg: self.make_msg(RPL_NAMREPLY,
-                    &[requesting_nick, "=", &channel.name, &names_str]),
-            },
+                    &[requesting_nick, "=", &channel.name, names]),
+            })
+            .collect();
+        responses.push(
             Response {
                 conn_id: requesting_conn,
                 msg: self.make_msg(RPL_ENDOFNAMES,
                     &[requesting_nick, &channel.name, "End of /NAMES list"]),
-            },
-        ]
+            });
+        responses
     }
 
     /// Return the set of ConnIds that share at least one channel with the client.
@@ -805,7 +988,7 @@ impl IRCServer {
             return vec![Response {
                 conn_id,
                 msg: self.client_msg(conn_id, ERR_ERRONEUSNICKNAME,
-                    &[&new_nick, "Erroneous nickname"]),
+                    &[echo(&new_nick), "Erroneous nickname"]),
             }];
         }
 
@@ -898,6 +1081,19 @@ impl IRCServer {
         // params[1] is mode flags (e.g. "0" or "8"), params[2] is "*" — both ignored.
         let realname = msg.params[3].clone();
 
+        // The username becomes part of the `nick!user@host` prefix of everything
+        // this client says, and a WHO/WHOIS middle param.
+        if !is_middle(&username) || username.len() > MAX_USERNAME_BYTES {
+            return vec![Response {
+                conn_id,
+                msg: self.client_msg(conn_id, "NOTICE",
+                    &["Registration refused: invalid or over-long username"]),
+            }];
+        }
+        if realname.len() > MAX_REALNAME_BYTES {
+            return self.too_long(conn_id);
+        }
+
         let has_nick = self.clients[&conn_id].nick.is_some();
 
         {
@@ -925,6 +1121,9 @@ impl IRCServer {
         // 3. Clean up state (without calling on_disconnect to avoid double-broadcast).
 
         let quit_reason = msg.params.first().cloned().unwrap_or_else(|| "Quit".to_string());
+        if quit_reason.len() > MAX_TEXT_BYTES {
+            return self.too_long(conn_id);
+        }
 
         let mut responses = vec![];
 
@@ -998,11 +1197,30 @@ impl IRCServer {
             }];
         }
 
-        let chan_names: Vec<String> = msg.params[0].split(',').map(|s| s.to_string()).collect();
+        // Every name can cost several replies, so one short line must not be
+        // able to carry hundreds of them (CWE-400): empty names are skipped and
+        // only the first `MAX_JOIN_TARGETS` are acted on.
+        let mut names = msg.params[0].split(',').filter(|name| !name.is_empty()).peekable();
+        if names.peek().is_none() {
+            return vec![Response {
+                conn_id,
+                msg: self.client_msg(conn_id, ERR_NOSUCHCHANNEL, &["*", "No such channel"]),
+            }];
+        }
         let mut responses = vec![];
 
-        for chan_name_raw in chan_names {
+        for chan_name_raw in names.by_ref().take(MAX_JOIN_TARGETS) {
             let chan_name = chan_name_raw.to_lowercase();
+
+            // The name is a middle param of 353, 332 and friends.
+            if !is_middle(&chan_name) || chan_name.len() > MAX_CHANNEL_NAME_BYTES {
+                responses.push(Response {
+                    conn_id,
+                    msg: self.client_msg(conn_id, ERR_NOSUCHCHANNEL,
+                        &[echo(&chan_name), "No such channel"]),
+                });
+                continue;
+            }
 
             // Skip if already in channel.
             if self.clients[&conn_id].channels.contains(&chan_name) {
@@ -1058,6 +1276,14 @@ impl IRCServer {
             responses.extend(self.names_responses(&channel, &nick_str, conn_id));
         }
 
+        // One reply for everything past the cap (`407 ERR_TOOMANYTARGETS`).
+        if names.next().is_some() {
+            responses.push(Response {
+                conn_id,
+                msg: self.client_msg(conn_id, "407", &["Too many channels in one JOIN"]),
+            });
+        }
+
         responses
     }
 
@@ -1082,12 +1308,16 @@ impl IRCServer {
             self.clients[&conn_id].nick.clone().unwrap_or_default()
         });
 
+        if part_msg_text.len() > MAX_TEXT_BYTES {
+            return self.too_long(conn_id);
+        }
+
         // Check the client is actually in this channel.
         if !self.clients[&conn_id].channels.contains(&chan_name) {
             return vec![Response {
                 conn_id,
                 msg: self.client_msg(conn_id, ERR_NOTONCHANNEL,
-                    &[&chan_name, "You're not on that channel"]),
+                    &[echo(&chan_name), "You're not on that channel"]),
             }];
         }
 
@@ -1095,7 +1325,7 @@ impl IRCServer {
             return vec![Response {
                 conn_id,
                 msg: self.client_msg(conn_id, ERR_NOTONCHANNEL,
-                    &[&chan_name, "You're not on that channel"]),
+                    &[echo(&chan_name), "You're not on that channel"]),
             }];
         }
 
@@ -1171,8 +1401,12 @@ impl IRCServer {
                 return vec![Response {
                     conn_id,
                     msg: self.client_msg(conn_id, ERR_NOSUCHCHANNEL,
-                        &[&target, "No such channel"]),
+                        &[echo(&target), "No such channel"]),
                 }];
+            }
+            // Our prefix makes the relayed line longer than the one received.
+            if !fits(&out_msg) {
+                return self.too_long(conn_id);
             }
             // Deliver to all members except the sender.
             let targets: Vec<ConnId> = self.channels[&chan_name].members.keys()
@@ -1189,7 +1423,7 @@ impl IRCServer {
                     return vec![Response {
                         conn_id,
                         msg: self.client_msg(conn_id, ERR_NOSUCHNICK,
-                            &[&target, "No such nick/channel"]),
+                            &[echo(&target), "No such nick/channel"]),
                     }];
                 }
                 Some(target_conn) => {
@@ -1197,8 +1431,11 @@ impl IRCServer {
                         return vec![Response {
                             conn_id,
                             msg: self.client_msg(conn_id, ERR_NOSUCHNICK,
-                                &[&target, "No such nick/channel"]),
+                                &[echo(&target), "No such nick/channel"]),
                         }];
+                    }
+                    if !fits(&out_msg) {
+                        return self.too_long(conn_id);
                     }
                     responses.push(Response { conn_id: target_conn, msg: out_msg });
                     // For PRIVMSG (not NOTICE), if the target is away, inform the sender.
@@ -1244,7 +1481,7 @@ impl IRCServer {
                 // Channel not found — send just the terminator.
                 return vec![Response {
                     conn_id,
-                    msg: self.make_msg(RPL_ENDOFNAMES, &[&nick, &chan_name, "End of /NAMES list"]),
+                    msg: self.make_msg(RPL_ENDOFNAMES, &[&nick, echo(&chan_name), "End of /NAMES list"]),
                 }];
             }
         }
@@ -1314,7 +1551,7 @@ impl IRCServer {
             return vec![Response {
                 conn_id,
                 msg: self.client_msg(conn_id, ERR_NOSUCHCHANNEL,
-                    &[&chan_name, "No such channel"]),
+                    &[echo(&chan_name), "No such channel"]),
             }];
         }
 
@@ -1323,7 +1560,7 @@ impl IRCServer {
             return vec![Response {
                 conn_id,
                 msg: self.client_msg(conn_id, ERR_NOTONCHANNEL,
-                    &[&chan_name, "You're not on that channel"]),
+                    &[echo(&chan_name), "You're not on that channel"]),
             }];
         }
 
@@ -1345,6 +1582,9 @@ impl IRCServer {
 
         // ── Set mode ──────────────────────────────────────────────────────────
         let new_topic = msg.params[1].clone();
+        if new_topic.len() > MAX_TEXT_BYTES {
+            return self.too_long(conn_id);
+        }
         self.channels.get_mut(&chan_name).unwrap().topic = new_topic.clone();
 
         // Broadcast the new topic to all channel members.
@@ -1377,11 +1617,15 @@ impl IRCServer {
             self.clients[&conn_id].nick.clone().unwrap_or_default()
         });
 
+        if reason.len() > MAX_TEXT_BYTES {
+            return self.too_long(conn_id);
+        }
+
         if !self.channels.contains_key(&chan_name) {
             return vec![Response {
                 conn_id,
                 msg: self.client_msg(conn_id, ERR_NOSUCHCHANNEL,
-                    &[&chan_name, "No such channel"]),
+                    &[echo(&chan_name), "No such channel"]),
             }];
         }
 
@@ -1394,7 +1638,7 @@ impl IRCServer {
             return vec![Response {
                 conn_id,
                 msg: self.client_msg(conn_id, ERR_NOTONCHANNEL,
-                    &[&chan_name, "You're not on that channel"]),
+                    &[echo(&chan_name), "You're not on that channel"]),
             }];
         }
 
@@ -1415,10 +1659,15 @@ impl IRCServer {
                 return vec![Response {
                     conn_id,
                     msg: self.client_msg(conn_id, ERR_USERNOTINCHANNEL,
-                        &[&target_nick, &chan_name, "They aren't on that channel"]),
+                        &[echo(&target_nick), &chan_name, "They aren't on that channel"]),
                 }];
             }
         };
+
+        // Name the victim as registered, not as typed: lower-casing maps
+        // U+212A KELVIN SIGN to `k`, so the typed form can be three times as
+        // long and push the line past 512 bytes.
+        let target_nick = self.clients[&target_conn].nick.clone().unwrap_or_default();
 
         // Broadcast KICK to all current members (before removing the victim).
         let client_mask = self.clients[&conn_id].mask();
@@ -1461,6 +1710,14 @@ impl IRCServer {
         let chan_name = msg.params[1].to_lowercase();
         let nick = self.clients[&conn_id].nick.clone().unwrap_or_else(|| "*".to_string());
 
+        if !is_middle(&chan_name) || chan_name.len() > MAX_CHANNEL_NAME_BYTES {
+            return vec![Response {
+                conn_id,
+                msg: self.client_msg(conn_id, ERR_NOSUCHCHANNEL,
+                    &[echo(&chan_name), "No such channel"]),
+            }];
+        }
+
         // Find the target.
         let target_conn = self.nicks.get(&target_nick.to_lowercase()).cloned();
         let target_conn = match target_conn {
@@ -1468,7 +1725,7 @@ impl IRCServer {
                 return vec![Response {
                     conn_id,
                     msg: self.client_msg(conn_id, ERR_NOSUCHNICK,
-                        &[&target_nick, "No such nick/channel"]),
+                        &[echo(&target_nick), "No such nick/channel"]),
                 }];
             }
             Some(tc) => tc,
@@ -1522,7 +1779,7 @@ impl IRCServer {
                 return vec![Response {
                     conn_id,
                     msg: self.client_msg(conn_id, ERR_NOSUCHCHANNEL,
-                        &[&chan_name, "No such channel"]),
+                        &[echo(&chan_name), "No such channel"]),
                 }];
             }
 
@@ -1543,23 +1800,27 @@ impl IRCServer {
             } else {
                 // Set: acknowledge by broadcasting MODE to channel members.
                 let mode_str = msg.params[1].clone();
-                // Apply simple single-char modes (no parameters in v1).
-                if let Some(mode_chars) = mode_str.strip_prefix('+') {
-                    for ch in mode_chars.chars() {
-                        self.channels.get_mut(&chan_name).unwrap().modes.insert(ch);
-                    }
-                } else if let Some(mode_chars) = mode_str.strip_prefix('-') {
-                    for ch in mode_chars.chars() {
-                        self.channels.get_mut(&chan_name).unwrap().modes.remove(&ch);
-                    }
-                }
-
                 let client_mask = self.clients[&conn_id].mask();
                 let mode_broadcast = Message {
                     prefix: Some(client_mask),
                     command: "MODE".to_string(),
-                    params: vec![chan_name.clone(), mode_str],
+                    params: vec![chan_name.clone(), mode_str.clone()],
                 };
+                // Refuse before applying: a change nobody hears of is a lie.
+                if !fits(&mode_broadcast) {
+                    return self.too_long(conn_id);
+                }
+                // Apply simple single-char modes (no parameters in v1).  Modes
+                // are ASCII letters, which also bounds the 324 reply.
+                let modes = &mut self.channels.get_mut(&chan_name).unwrap().modes;
+                if let Some(mode_chars) = mode_str.strip_prefix('+') {
+                    modes.extend(mode_chars.chars().filter(char::is_ascii_alphabetic));
+                } else if let Some(mode_chars) = mode_str.strip_prefix('-') {
+                    for ch in mode_chars.chars() {
+                        modes.remove(&ch);
+                    }
+                }
+
                 self.channels[&chan_name].members.keys()
                     .cloned()
                     .map(|mid| Response { conn_id: mid, msg: mode_broadcast.clone() })
@@ -1575,6 +1836,13 @@ impl IRCServer {
                 }]
             } else {
                 // Set user mode: acknowledge.
+                if !is_middle(&target) {
+                    return vec![Response {
+                        conn_id,
+                        msg: self.client_msg(conn_id, ERR_NOSUCHNICK,
+                            &["*", "No such nick/channel"]),
+                    }];
+                }
                 let mode_str = msg.params[1].clone();
                 let client_mask = self.clients[&conn_id].mask();
                 let mode_broadcast = Message {
@@ -1582,6 +1850,9 @@ impl IRCServer {
                     command: "MODE".to_string(),
                     params: vec![target, mode_str],
                 };
+                if !fits(&mode_broadcast) {
+                    return self.too_long(conn_id);
+                }
                 vec![Response { conn_id, msg: mode_broadcast }]
             }
         }
@@ -1595,14 +1866,15 @@ impl IRCServer {
         // token the client sent, which lets the client match the response.
         let server_token = msg.params.first().cloned()
             .unwrap_or_else(|| self.server_name.clone());
-        vec![Response {
-            conn_id,
-            msg: Message {
-                prefix: Some(self.server_name.clone()),
-                command: "PONG".to_string(),
-                params: vec![self.server_name.clone(), server_token],
-            },
-        }]
+        let pong = Message {
+            prefix: Some(self.server_name.clone()),
+            command: "PONG".to_string(),
+            params: vec![self.server_name.clone(), server_token],
+        };
+        if !fits(&pong) {
+            return self.too_long(conn_id);
+        }
+        vec![Response { conn_id, msg: pong }]
     }
 
     fn handle_pong(&mut self, _conn_id: ConnId, _msg: &Message) -> Vec<Response> {
@@ -1622,6 +1894,9 @@ impl IRCServer {
         //   `AWAY`             — clear away status.
         if msg.params.first().map(|p| !p.is_empty()).unwrap_or(false) {
             let away_text = msg.params[0].clone();
+            if away_text.len() > MAX_TEXT_BYTES {
+                return self.too_long(conn_id);
+            }
             self.clients.get_mut(&conn_id).unwrap().away_message = Some(away_text);
             vec![Response {
                 conn_id,
@@ -1660,7 +1935,7 @@ impl IRCServer {
                 return vec![Response {
                     conn_id,
                     msg: self.client_msg(conn_id, ERR_NOSUCHNICK,
-                        &[&target_nick, "No such nick/channel"]),
+                        &[echo(&target_nick), "No such nick/channel"]),
                 }];
             }
             Some(tc) => tc,
@@ -1670,7 +1945,7 @@ impl IRCServer {
             return vec![Response {
                 conn_id,
                 msg: self.client_msg(conn_id, ERR_NOSUCHNICK,
-                    &[&target_nick, "No such nick/channel"]),
+                    &[echo(&target_nick), "No such nick/channel"]),
             }];
         }
 
@@ -1707,11 +1982,16 @@ impl IRCServer {
         if !target_channels.is_empty() {
             let mut sorted_chans = target_channels;
             sorted_chans.sort();
-            let chan_list = sorted_chans.join(" ");
-            responses.push(Response {
-                conn_id,
-                msg: self.make_msg(RPL_WHOISCHANNELS, &[&nick, &target_nick_str, &chan_list]),
-            });
+            let empty = self.make_msg(RPL_WHOISCHANNELS, &[&nick, &target_nick_str, ""]);
+            let room = irc_proto::serialize(&empty)
+                .map_or(0, |wire| irc_proto::MAX_LINE_BYTES - wire.len());
+            for chan_list in pack_words(&sorted_chans, room) {
+                responses.push(Response {
+                    conn_id,
+                    msg: self.make_msg(RPL_WHOISCHANNELS,
+                        &[&nick, &target_nick_str, &chan_list]),
+                });
+            }
         }
 
         // 301: away message if applicable.
@@ -1794,7 +2074,7 @@ impl IRCServer {
 
         responses.push(Response {
             conn_id,
-            msg: self.make_msg(RPL_ENDOFWHO, &[&nick, &mask, "End of /WHO list"]),
+            msg: self.make_msg(RPL_ENDOFWHO, &[&nick, echo(&mask), "End of /WHO list"]),
         });
         responses
     }
