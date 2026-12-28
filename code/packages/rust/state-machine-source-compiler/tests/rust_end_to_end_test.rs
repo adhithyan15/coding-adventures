@@ -244,7 +244,9 @@ fn html_skeleton_source() -> io::Result<String> {
 }
 
 fn behavior_tests() -> &'static str {
-    r#"use state_machine::EffectfulInput;
+    r#"use std::sync::{Arc, Mutex};
+
+use state_machine::{EffectfulInput, GuardContext, GuardError, GuardEvaluator};
 
 use generated_state_machine_e2e::{
     balanced_parens_pda, contains_ab_nfa, html_skeleton_definition, html_skeleton_transducer,
@@ -278,9 +280,45 @@ fn generated_pda_accepts_balanced_parentheses() {
     assert!(!pda.accepts(&[")"]));
 }
 
+/// A fake that answers with whatever closure the test gives it.
+struct Guards<F>(F);
+
+impl<F> GuardEvaluator for Guards<F>
+where
+    F: Fn(&str, &GuardContext<'_>) -> Result<bool, GuardError>
+        + Send
+        + Sync
+        + std::panic::RefUnwindSafe,
+{
+    fn evaluate(&self, guard: &str, context: &GuardContext<'_>) -> Result<bool, GuardError> {
+        (self.0)(guard, context)
+    }
+}
+
+/// `can_emit` means: the lexer may emit its final tokens, which is only so at
+/// end of input, and only while the flag says it may.
+fn can_emit(allowed: bool, asked: Arc<Mutex<Vec<String>>>) -> Arc<dyn GuardEvaluator> {
+    Arc::new(Guards(move |guard: &str, context: &GuardContext<'_>| {
+        asked.lock().unwrap().push(format!("{guard} {} -> {}", context.state, context.target));
+        match guard {
+            "can_emit" => Ok(allowed && context.input == EffectfulInput::End),
+            other => Err(GuardError::new(format!("unknown guard {other}"))),
+        }
+    }))
+}
+
+#[test]
+fn generated_guarded_transducer_does_not_fire_when_the_guard_says_no() {
+    let mut transducer = html_skeleton_transducer(can_emit(false, Arc::default())).unwrap();
+    assert!(transducer.process(EffectfulInput::end()).is_err());
+    assert_eq!(transducer.current_state(), "data");
+}
+
 #[test]
 fn generated_transducer_emits_effects() {
-    let mut transducer = html_skeleton_transducer().expect("generated transducer should import");
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let mut transducer = html_skeleton_transducer(can_emit(true, asked.clone()))
+        .expect("generated transducer should import");
     let text = transducer.process(EffectfulInput::event("x")).unwrap();
     assert_eq!(text.effects, vec!["append_text(current)".to_string()]);
     assert!(text.consume);
@@ -288,6 +326,7 @@ fn generated_transducer_emits_effects() {
     assert_eq!(eof.effects, vec!["flush_text".to_string(), "emit(EOF)".to_string()]);
     assert!(!eof.consume);
     assert_eq!(transducer.current_state(), "done");
+    assert_eq!(*asked.lock().unwrap(), vec!["can_emit data -> done".to_string()]);
     assert!(transducer.is_final());
 }
 

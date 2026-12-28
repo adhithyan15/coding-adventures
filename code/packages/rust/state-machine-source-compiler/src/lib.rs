@@ -102,7 +102,11 @@ pub fn to_rust_source(definition: &StateMachineDefinition) -> Result<String> {
     source.push_str("#[allow(unused_imports)]\n");
     source.push_str("use state_machine::{");
     source.push_str(machine_imports(definition));
-    source.push_str("};\n\n");
+    source.push_str("};\n");
+    if needs_guard_evaluator(definition) {
+        source.push_str("use state_machine::GuardEvaluator;\n");
+    }
+    source.push('\n');
 
     emit_definition_function(&mut source, &function_stem, definition);
     emit_machine_constructor(&mut source, &function_stem, definition);
@@ -228,16 +232,43 @@ fn emit_machine_constructor(
         MachineKind::Transducer => {
             source.push_str("pub fn ");
             source.push_str(function_stem);
-            source.push_str(
-                "_transducer() -> std::result::Result<EffectfulStateMachine, String> {\n",
-            );
-            source.push_str("    EffectfulStateMachine::from_definition(&");
+            // A guarded machine cannot be built without something to decide
+            // its guards, so the generated function asks its caller for one.
+            let (parameters, call, arguments) = if needs_guard_evaluator(definition) {
+                (
+                    "guards: std::sync::Arc<dyn GuardEvaluator>",
+                    "from_definition_with_guards",
+                    ", guards",
+                )
+            } else {
+                ("", "from_definition", "")
+            };
+            source.push_str("_transducer(");
+            source.push_str(parameters);
+            source.push_str(") -> std::result::Result<EffectfulStateMachine, String> {\n");
+            source.push_str("    EffectfulStateMachine::");
+            source.push_str(call);
+            source.push_str("(&");
+            source.push_str(function_stem);
+            source.push_str("_definition()");
+            source.push_str(arguments);
+            source.push_str(").map_err(|error| error.to_string())\n");
+            source.push_str("}\n");
+            return;
         }
         _ => unreachable!("unsupported kinds are rejected before source emission"),
     }
     source.push_str(function_stem);
     source.push_str("_definition())\n");
     source.push_str("}\n");
+}
+
+fn needs_guard_evaluator(definition: &StateMachineDefinition) -> bool {
+    definition.kind == MachineKind::Transducer
+        && definition
+            .transitions
+            .iter()
+            .any(|transition| transition.guard.is_some())
 }
 
 fn emit_string_vec_assignment(source: &mut String, field: &str, values: &[String]) {

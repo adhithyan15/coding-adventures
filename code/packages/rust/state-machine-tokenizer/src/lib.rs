@@ -362,6 +362,14 @@ pub enum TokenizerError {
         /// The configured limit, in bytes.
         max_input_bytes: usize,
     },
+    /// The machine has a guarded transition. The compiled dispatch table has
+    /// no way to ask its evaluator, so no input is processed at all.
+    UnsupportedGuard {
+        /// Source state of the first guarded transition.
+        state: String,
+        /// The guard's name.
+        guard: String,
+    },
 }
 
 impl fmt::Display for TokenizerError {
@@ -402,6 +410,10 @@ impl fmt::Display for TokenizerError {
             Self::LimitExceeded { max_input_bytes } => {
                 write!(f, "input exceeds the limit of {max_input_bytes} bytes")
             }
+            Self::UnsupportedGuard { state, guard } => write!(
+                f,
+                "the tokenizer cannot evaluate guard '{guard}' on a transition from '{state}'"
+            ),
         }
     }
 }
@@ -705,6 +717,7 @@ impl<M: WorkMeter> Tokenizer<M> {
         if self.finished {
             return Err(TokenizerError::AlreadyFinished);
         }
+        self.refuse_guards()?;
         // Checked before anything is looked at or allocated.
         let max_input_bytes = self.limits.max_input_bytes;
         if chunk.len() > max_input_bytes.saturating_sub(self.input_bytes) {
@@ -729,6 +742,7 @@ impl<M: WorkMeter> Tokenizer<M> {
         if self.finished {
             return Ok(());
         }
+        self.refuse_guards()?;
         self.skip_line_feed_after_carriage_return = false;
 
         let program = Arc::clone(&self.program);
@@ -745,6 +759,18 @@ impl<M: WorkMeter> Tokenizer<M> {
             position: self.position,
             limit: self.max_steps_per_input,
         })
+    }
+
+    /// Fail closed on a guarded machine: running its table would take every
+    /// guarded transition unconditionally.
+    fn refuse_guards(&self) -> Result<()> {
+        match &self.program.guarded {
+            Some((state, guard)) => Err(TokenizerError::UnsupportedGuard {
+                state: state.clone(),
+                guard: guard.clone(),
+            }),
+            None => Ok(()),
+        }
     }
 
     fn is_final_state(&mut self) -> bool {

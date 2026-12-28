@@ -297,7 +297,7 @@ fn effectful_machine_rejects_consuming_eof_transition() {
     )
     .unwrap_err();
 
-    assert!(error.contains("EOF"));
+    assert!(error.to_string().contains("EOF"));
 }
 
 #[test]

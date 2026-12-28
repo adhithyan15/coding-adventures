@@ -170,10 +170,15 @@ fn transducer_definition_emits_effect_tables_and_constructor() {
     let source = to_rust_source(&definition).unwrap();
 
     assert!(source.contains("MachineKind::Transducer"));
+    // This definition has a guard, so the constructor asks for an evaluator.
+    assert!(source.contains("use state_machine::GuardEvaluator;"));
     assert!(source.contains(
-        "pub fn html_skeleton_transducer() -> std::result::Result<EffectfulStateMachine, String>"
+        "pub fn html_skeleton_transducer(guards: std::sync::Arc<dyn GuardEvaluator>) \
+         -> std::result::Result<EffectfulStateMachine, String>"
     ));
-    assert!(source.contains("EffectfulStateMachine::from_definition"));
+    assert!(source.contains(
+        "EffectfulStateMachine::from_definition_with_guards(&html_skeleton_definition(), guards)"
+    ));
     assert!(source.contains("definition.version = Some(\"0.1.0\".to_string())"));
     assert!(source.contains("definition.profile = Some(\"lexer/v1\".to_string())"));
     assert!(source
@@ -232,6 +237,13 @@ fn transducer_source_preserves_transition_order() {
     ];
 
     let source = to_rust_source(&definition).unwrap();
+
+    // No guard, so no evaluator parameter.
+    assert!(source.contains(
+        "pub fn ordered_tokenizer_transducer() \
+         -> std::result::Result<EffectfulStateMachine, String>"
+    ));
+    assert!(!source.contains("GuardEvaluator"));
     let literal = source.find("\"literal-first\".to_string()").unwrap();
     let fallback = source.find("\"fallback-second\".to_string()").unwrap();
 

@@ -194,6 +194,10 @@ pub(crate) struct Program {
     pub(crate) initial: StateId,
     /// The state the machine was in when it was handed over.
     pub(crate) start: StateId,
+    /// Source state and guard name of the first guarded transition, if any.
+    /// The table below does not represent guards, so the tokenizer refuses to
+    /// run such a machine.
+    pub(crate) guarded: Option<(String, String)>,
 }
 
 impl Program {
@@ -268,6 +272,10 @@ impl Program {
             alphabet: machine.alphabet().clone(),
             initial,
             start,
+            guarded: machine.transitions().iter().find_map(|transition| {
+                let guard = transition.guard.clone()?;
+                Some((transition.source.clone(), guard))
+            }),
         }
     }
 

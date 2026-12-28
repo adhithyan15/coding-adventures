@@ -69,6 +69,7 @@ fn edge(on: Option<&str>) -> TransitionDefinition {
 fn import_error(definition: &StateMachineDefinition) -> String {
     EffectfulStateMachine::from_definition(definition)
         .expect_err("the definition should have been rejected")
+        .to_string()
 }
 
 /// Break the valid definition with `change` and return the rejection.
@@ -88,6 +89,7 @@ fn build(transitions: Vec<EffectfulTransition>) -> Result<EffectfulStateMachine,
         "start".to_string(),
         set(&["done"]),
     )
+    .map_err(String::from)
 }
 
 fn event_matcher(event: &str) -> EffectfulMatcher {
@@ -117,7 +119,8 @@ fn a_machine_needs_at_least_one_state() {
         "start".to_string(),
         HashSet::new(),
     )
-    .unwrap_err();
+    .unwrap_err()
+    .to_string();
     assert_eq!(error, "States set must be non-empty");
 }
 
@@ -130,7 +133,8 @@ fn the_initial_state_must_be_declared() {
         "ghost".to_string(),
         HashSet::new(),
     )
-    .unwrap_err();
+    .unwrap_err()
+    .to_string();
     assert_eq!(error, "Initial state 'ghost' is not in the states set");
 }
 
@@ -143,7 +147,8 @@ fn every_final_state_must_be_declared() {
         "start".to_string(),
         set(&["ghost"]),
     )
-    .unwrap_err();
+    .unwrap_err()
+    .to_string();
     assert_eq!(error, "Final state 'ghost' is not in the states set");
 }
 

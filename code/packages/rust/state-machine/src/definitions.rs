@@ -15,6 +15,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::dfa::DFA;
+use crate::guard::EffectfulError;
 use crate::nfa::{EPSILON, NFA};
 use crate::pda::{PDATransition, PushdownAutomaton};
 
@@ -306,6 +307,7 @@ impl DFA {
         let mut transitions = HashMap::new();
         for transition in &definition.transitions {
             ensure_transition_states(&states, transition)?;
+            reject_guard(transition)?;
             reject_stack_effects("DFA", transition)?;
             let event = transition.on.clone().ok_or_else(|| {
                 "DFA definitions must not contain epsilon transitions".to_string()
@@ -366,6 +368,7 @@ impl NFA {
         let mut transitions: HashMap<(String, String), HashSet<String>> = HashMap::new();
         for transition in &definition.transitions {
             ensure_transition_states(&states, transition)?;
+            reject_guard(transition)?;
             reject_stack_effects("NFA", transition)?;
             if transition.to.is_empty() {
                 return Err(format!(
@@ -442,6 +445,7 @@ impl PushdownAutomaton {
         let mut transitions = Vec::new();
         for transition in &definition.transitions {
             ensure_transition_states(&states, transition)?;
+            reject_guard(transition)?;
             let target = single_target("PDA", transition)?;
             if let Some(event) = &transition.on {
                 ensure_known_event(&alphabet, event)?;
@@ -475,6 +479,19 @@ impl PushdownAutomaton {
             initial_stack,
             accepting,
         )
+    }
+}
+
+/// DFAs, NFAs and PDAs take no guard evaluator, so a guarded transition is
+/// refused rather than imported as if it were unconditional.
+fn reject_guard(transition: &TransitionDefinition) -> Result<(), String> {
+    match &transition.guard {
+        Some(guard) => Err(EffectfulError::UnevaluatedGuard {
+            state: transition.from.clone(),
+            guard: guard.clone(),
+        }
+        .into()),
+        None => Ok(()),
     }
 }
 

@@ -279,5 +279,5 @@ pub fn html_skeleton_lexer_definition() -> StateMachineDefinition {
 }
 
 pub fn html_skeleton_lexer_transducer() -> std::result::Result<EffectfulStateMachine, String> {
-    EffectfulStateMachine::from_definition(&html_skeleton_lexer_definition())
+    EffectfulStateMachine::from_definition(&html_skeleton_lexer_definition()).map_err(|error| error.to_string())
 }

@@ -16969,5 +16969,5 @@ pub fn html1_lexer_definition() -> StateMachineDefinition {
 }
 
 pub fn html1_lexer_transducer() -> std::result::Result<EffectfulStateMachine, String> {
-    EffectfulStateMachine::from_definition(&html1_lexer_definition())
+    EffectfulStateMachine::from_definition(&html1_lexer_definition()).map_err(|error| error.to_string())
 }

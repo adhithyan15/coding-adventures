@@ -10,6 +10,7 @@
 //! - **[`pda`]** -- Pushdown Automaton (finite automaton + stack)
 //! - **[`modal`]** -- Modal State Machine (multiple DFA sub-machines with mode switching)
 //! - **[`transducer`]** -- ordered effectful state machines for tokenizers
+//! - **[`guard`]** -- the injected guard evaluator, and typed build errors
 //!
 //! ## The Chomsky Hierarchy
 //!
@@ -32,6 +33,7 @@
 
 pub mod definitions;
 pub mod dfa;
+pub mod guard;
 pub mod minimize;
 pub mod modal;
 pub mod nfa;
@@ -45,6 +47,7 @@ pub use definitions::{
     TransitionDefinition,
 };
 pub use dfa::DFA;
+pub use guard::{EffectfulError, GuardContext, GuardError, GuardEvaluator};
 pub use minimize::minimize;
 pub use modal::{ModalStateMachine, ModeTransitionRecord};
 pub use nfa::{EPSILON, NFA};

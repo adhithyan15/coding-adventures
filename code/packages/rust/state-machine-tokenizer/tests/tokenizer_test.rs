@@ -2430,3 +2430,46 @@ fn text_tokenizer() -> Tokenizer {
 fn set(values: &[&str]) -> HashSet<String> {
     values.iter().map(|value| value.to_string()).collect()
 }
+
+/// The tokenizer's dispatch table cannot ask a guard evaluator, so a guarded
+/// machine must process nothing rather than take the edge unconditionally.
+#[test]
+fn a_guarded_machine_is_refused_instead_of_run_unguarded() {
+    use state_machine::{GuardContext, GuardError, GuardEvaluator};
+    use std::sync::Arc;
+
+    struct Never;
+    impl GuardEvaluator for Never {
+        fn evaluate(&self, _: &str, _: &GuardContext<'_>) -> Result<bool, GuardError> {
+            Ok(false)
+        }
+    }
+
+    let machine = EffectfulStateMachine::new_with_guards(
+        std::collections::HashSet::from(["data".to_string()]),
+        std::collections::HashSet::new(),
+        vec![
+            EffectfulTransition::new("data", EffectfulMatcher::Any, "data")
+                .with_effects(&["append_text(current)"])
+                .guarded_by("may"),
+        ],
+        "data".to_string(),
+        std::collections::HashSet::from(["data".to_string()]),
+        Arc::new(Never),
+    )
+    .unwrap();
+    let mut tokenizer = Tokenizer::new(machine);
+    let error = TokenizerError::UnsupportedGuard {
+        state: "data".to_string(),
+        guard: "may".to_string(),
+    };
+    assert_eq!(
+        error.to_string(),
+        "the tokenizer cannot evaluate guard 'may' on a transition from 'data'"
+    );
+    let refused = Err(error);
+
+    assert_eq!(tokenizer.push("x"), refused);
+    assert_eq!(tokenizer.finish(), refused);
+    assert!(tokenizer.drain_tokens().is_empty());
+}
