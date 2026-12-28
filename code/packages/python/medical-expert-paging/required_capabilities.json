@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "python/medical-expert-paging",
+  "capabilities": [],
+  "justification": "Pure bounded cache sequencing over explicit immutable Reader streams and loader/release/inference callbacks. No host, network, environment, clock, SDK, native handle or default provider is acquired. Provider effects, artifact grants and physical memory release remain separately qualified consumer obligations."
+}

@@ -213,3 +213,15 @@ fn html_breaking_out_of_foreign_content_repeatedly() {
     parse(&"<svg><g><g><p>".repeat(5_000));
     parse(&("<svg>".to_string() + &"<g></p>".repeat(10_000)));
 }
+
+/// The lexer keeps a capped list of diagnostics. Whether a section is CDATA
+/// must not depend on whether its diagnostic was one of those kept.
+#[test]
+fn cdata_is_recognised_after_the_diagnostic_cap() {
+    // NUL raises one diagnostic each, far past the lexer's cap of 4096.
+    let source = format!("{}<svg><![CDATA[a<b]]></svg>", "\0".repeat(10_000));
+    let parsed = coding_adventures_html_tree_builder::parse_document(&source, Default::default());
+    let tree = format!("{:?}", parsed.map(|parsed| parsed.document));
+    assert!(tree.contains("a<b"), "the section became text");
+    assert!(!tree.contains("[CDATA["), "no bogus comment");
+}
