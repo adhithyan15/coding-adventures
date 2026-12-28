@@ -798,7 +798,7 @@ fn main() -> ExitCode {
     ) {
         Ok(l) => l,
         Err(e) => {
-            println!("{{\"error\":\"{}\"}}", esc(&format!("{:?}", e)));
+            println!("{{\"error\":\"{}\"}}", query_echo(&format!("{e:?}")));
             return ExitCode::from(1);
         }
     };
