@@ -1,0 +1,16 @@
+[package]
+name = "mosaic-host-vectors"
+version = "0.1.0"
+edition = "2021"
+description = "UI96 shared test vectors for Mosaic hosts: the vector schema, a bounded parser and the runner."
+license = "MIT"
+
+# One in-repo, zero-dependency JSON parser. Nothing else: no serde.
+[dependencies]
+coding_adventures_bounded_json = { path = "../bounded-json" }
+
+# The last two are the real counter app and its runtime, for tests/counter.rs.
+[dev-dependencies]
+mosaic-app-conformance = { path = "../mosaic-app-conformance" }
+mosaic-app-runtime = { path = "../mosaic-app-runtime" }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
