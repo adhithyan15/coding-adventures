@@ -16,6 +16,8 @@
 - An error no tool caught no longer prints Node's stack trace, which carried
   the message as it was: both guards report one escaped line and exit 1.
   `xargs -a` on a missing file or a directory says why.
+- A name holding `'` and `!` is no longer put in double quotes, where an
+  interactive shell would expand the `!`.
 - Errors name the real cause: `grep` no longer calls a directory or a locked
   file missing, and system messages read as GNU's ("Is a directory").
 - `env -C` on a bad directory blames the directory and exits 125, not the

@@ -90,7 +90,8 @@ function shellQuote(
     (colon && plain.includes(":"));
   if (!needed) return plain;
   // `"a'b"` reads better than `'a'\''b'`, where nothing in it means anything.
-  if (!unsafe && plain.includes("'") && !/["$`\\]/.test(plain)) return `"${plain}"`;
+  // `!` does: an interactive shell expands it even inside double quotes.
+  if (!unsafe && plain.includes("'") && !/["$`\\!]/.test(plain)) return `"${plain}"`;
 
   let out = "'";
   let escaping = false;
@@ -142,7 +143,8 @@ export function cEscape(name: string): string {
 /**
  * A name as a `diff` header carries it: in C quotes if it holds a space, a
  * quote, a backslash or anything outside printable ASCII, so that the header
- * can be read back.
+ * can be read back. It is a patch format and not a shell word: a `!` stays as
+ * it is inside the quotes, as GNU writes it and `patch` reads it.
  */
 export function cQuote(name: string): string {
   if (!/[^\x21-\x7e]|["\\]/.test(name)) return name;

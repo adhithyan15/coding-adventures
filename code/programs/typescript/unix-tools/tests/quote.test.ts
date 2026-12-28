@@ -41,6 +41,8 @@ describe("names in messages", () => {
     ["a:b", "'a:b'", "'a:b'"],
     ["a'b", `"a'b"`, `"a'b"`],
     ["a'$b", "'a'\\''$b'", "'a'\\''$b'"],
+    ["a'!b", "'a'\\''!b'", "'a'\\''!b'"],
+    ["a!b", "'a!b'", "'a!b'"],
     ['a"b', `'a"b'`, `'a"b'`],
     ["a\\b", "'a\\b'", "'a\\b'"],
     ["#a", "'#a'", "'#a'"],
@@ -60,6 +62,12 @@ describe("names in messages", () => {
     ["\x7f", "''$'\\177'", "''$'\\177'"],
   ])("%j", (name, bare, always) => {
     expect([quotef(name), quoteaf(name)]).toEqual([bare, always]);
+  });
+
+  // An interactive shell expands `!` inside double quotes.
+  it.each(["'!", "!'", "a'!!", `'!${ESC}`])("never puts %j in double quotes", (name) => {
+    const forms = [quotef(name), quoteaf(name), shellName(name), quotefBytes(Buffer.from(name))];
+    for (const form of forms) expect(form.startsWith("'"), form).toBe(true);
   });
 
   it("needs no quotes for a colon in a listing", () => {
