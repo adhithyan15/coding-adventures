@@ -225,6 +225,17 @@ type Action struct {
 	// TestFiles are the compiled test files handed to the runner.  A runner
 	// result named after one of them is a file with no tests of its own.
 	TestFiles []string
+	// PackageTests are the test sources that any test action of the package
+	// runs.  A package may split its tests over several actions, so a test
+	// file on disk must be in this list, not in each action's own.
+	PackageTests []string
+	// PackageWarrants are the Warrant files of the package, so that a judge
+	// can tell that an action has stopped declaring one.
+	PackageWarrants []string
+	// RetiredTests are declared test names that the package's owner file
+	// retires: a judge that holds tests to a contract accepts them though the
+	// contract no longer names them.  Accepts only; it requires nothing.
+	RetiredTests []string
 	// CoverageFile names the file the argv write in the run's private scratch
 	// directory, which argv spell "{tmp}".  The core reads it for Judge.
 	CoverageFile string
