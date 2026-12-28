@@ -466,6 +466,78 @@ mod tests {
         });
     }
 
+    /// Every growth of the two root lists goes through the heap's reservation
+    /// seam, so a test can refuse exactly the Nth one (#22846).
+    ///
+    /// The synthetic stack below makes the walk take each kind of step once:
+    ///
+    /// | Step | What the walk does | Reservation |
+    /// |---|---|---|
+    /// | 1 | covers the collector's own span `[sp, fp)` | one region |
+    /// | 2 | frame at index 2: its caller is stack-mapped | one precise slot |
+    /// | 3 | frame at index 6: its caller is unmapped | one region |
+    /// | 4 | frame at index 10: the link points downward | the remainder region |
+    ///
+    /// With a budget of `n < 4` the walk must stop at reservation `n + 1` with
+    /// [`GcError::Roots`]. It must never answer `Ok` with a list that stops
+    /// short: a collection rooted in such a list would free live objects.
+    #[test]
+    fn a_walk_that_cannot_grow_its_lists_reports_roots_and_never_a_partial_success() {
+        with_clean_registry(|| {
+            const RESERVATIONS: usize = 4;
+            let word = core::mem::size_of::<usize>();
+            let mut stack = [0usize; 12];
+            stack[2] = addr_of(&stack, 6); // frame 2 → caller frame at 6 …
+            stack[3] = 0x8800; //            … whose safepoint is mapped
+            stack[6] = addr_of(&stack, 10); // frame 6 → caller frame at 10 …
+            stack[7] = 0x9900; //            … whose safepoint is not
+            stack[10] = addr_of(&stack, 4); // frame 10 links downward: invalid
+            // SAFETY: the registration arrays are readable, and the one slot
+            // (the word just below the caller's frame base) is inside `stack`.
+            unsafe { register(0x8800, 0x100, 0, &[-(word as i32)]) };
+            let sp = addr_of(&stack, 0);
+            let fp = addr_of(&stack, 2);
+            let base = addr_of(&stack, stack.len());
+            core::hint::black_box(&stack);
+
+            let walk = |budget: Option<usize>| {
+                let mut heap = FlatHeap::new();
+                heap.set_reservation_budget(budget);
+                let mut slots = Vec::new();
+                let mut regions = Vec::new();
+                // SAFETY: the synthetic stack is live, initialized, and uses
+                // the selected ABI's linked-frame layout.
+                let outcome = unsafe {
+                    build_precise_roots(&mut heap, &FRAME_DECODER, fp, sp, base, &mut slots, &mut regions)
+                };
+                (outcome, slots, regions)
+            };
+
+            for refused in 0..RESERVATIONS {
+                let (outcome, slots, regions) = walk(Some(refused));
+                assert!(
+                    matches!(outcome, Err(GcError::Roots { .. })),
+                    "refusing reservation {} must be an error, got {outcome:?}",
+                    refused + 1
+                );
+                // Whatever was gathered before the refusal is a strict prefix.
+                assert_eq!(slots.len() + regions.len(), refused);
+            }
+
+            let complete = [
+                (sp as *const u8, 2 * word),
+                (addr_of(&stack, 6) as *const u8, 4 * word),
+                (addr_of(&stack, 10) as *const u8, 2 * word),
+            ];
+            for budget in [Some(RESERVATIONS), None] {
+                let (outcome, slots, regions) = walk(budget);
+                assert_eq!(outcome, Ok(Some(WalkFallback::InvalidCaller)));
+                assert_eq!(slots, [addr_of(&stack, 5)]);
+                assert_eq!(regions, complete);
+            }
+        });
+    }
+
     #[test]
     fn invalid_slot_in_a_stack_map_falls_back_without_publishing_partial_roots() {
         with_clean_registry(|| {
