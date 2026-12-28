@@ -226,3 +226,17 @@ fn a_tree_the_caller_built_past_the_limit_keeps_holder_contents_out() {
         assert_eq!(controls, usize::from(holder == "div"), "{holder}");
     }
 }
+
+#[test]
+fn a_style_dropped_inside_foreign_content_is_not_read_as_text() {
+    // With the `svg` kept and its `style` dropped, what is inside is markup as
+    // usual, so the input is an element that gets dropped, not text.
+    let limit = 16;
+    for spans in 0..limit {
+        let source = format!(
+            "<template>{}<svg><style></template><input name=after>",
+            "<span>".repeat(spans)
+        );
+        assert_eq!(found(&source, limit).live, ["after"], "{source}");
+    }
+}
