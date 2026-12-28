@@ -71,12 +71,14 @@ WAV support is an optional file/container sink:
 
 ```python
 from note_audio import render_note_to_sound_chain, write_wav
+from wav_sink.host import wav_file_sink  # programs only
 
 chain = render_note_to_sound_chain("C4", duration_seconds=0.5)
-write_wav("c4.wav", chain.pcm_buffer)
+write_wav(wav_file_sink("c4.wav"), chain.pcm_buffer)
 ```
 
-The WAV writer is re-exported from `wav-sink`. It supports mono signed 16-bit
+The WAV writer is re-exported from `wav-sink`. It takes an injected byte sink;
+`note-audio` itself has no filesystem access. It supports mono signed 16-bit
 PCM so the digital stage can be handed to normal audio software, but it does
 not replace the DAC and speaker abstractions.
 

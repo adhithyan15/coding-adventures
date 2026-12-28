@@ -15,6 +15,7 @@ from wav_sink import (
     to_wav_bytes,
     write_wav,
 )
+from wav_sink.host import wav_file_sink, wav_file_source
 
 try:
     from coding_adventures_test_bootstrap.prng import SplitMix64
@@ -72,8 +73,9 @@ def test_pbt_wav_bytes_and_disk_roundtrip_under_base_dir() -> None:
             assert from_wav_bytes(wav_bytes).samples == samples
 
             target = tmp_path / f"pbt_{idx}.wav"
-            written = write_wav(target, pcm, base_dir=tmp_path)
-            assert written == target
-            recovered = read_wav(target, base_dir=tmp_path)
+            sink = wav_file_sink(target, base_dir=tmp_path)
+            assert sink.path == target
+            write_wav(sink, pcm)
+            recovered = read_wav(wav_file_source(target, base_dir=tmp_path))
             assert recovered.samples == samples
             assert recovered.pcm_format.sample_rate_hz == sr

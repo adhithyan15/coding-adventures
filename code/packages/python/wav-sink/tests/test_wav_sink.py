@@ -20,14 +20,18 @@ from pcm_audio import (
 )
 
 from wav_sink import (
-    HostWavFileSystem,
     __version__,
     calc_total_wav_bytes,
     check_wav_size_bounds,
     read_wav,
     to_wav_bytes,
-    validate_wav_path,
     write_wav,
+)
+from wav_sink.host import (
+    HostWavFileSystem,
+    validate_wav_path,
+    wav_file_sink,
+    wav_file_source,
 )
 
 
@@ -370,11 +374,12 @@ def test_write_and_read_wav_roundtrip() -> None:
         tmp_path = Path(tmp_dir).resolve()
         wav_path = tmp_path / "test_roundtrip.wav"
 
-        written_path = write_wav(wav_path, pcm)
-        assert written_path == wav_path
+        sink = wav_file_sink(wav_path)
+        assert sink.path == wav_path
+        assert write_wav(sink, pcm) == len(to_wav_bytes(pcm))
         assert wav_path.is_file()
 
-        read_back = read_wav(wav_path)
+        read_back = read_wav(wav_file_source(wav_path))
         assert read_back.samples == pcm.samples
         assert read_back.pcm_format.sample_rate_hz == pcm.pcm_format.sample_rate_hz
         assert read_back.pcm_format.channel_count == pcm.pcm_format.channel_count
@@ -386,7 +391,7 @@ def test_write_wav_rejects_non_regular_file() -> None:
         wav_path = Path(tmp_dir).resolve() / "test_non_reg.wav"
 
         with raises(ValueError, match="not a regular file"):
-            write_wav(wav_path, pcm, fs=_FakeStat(stat.S_IFDIR))
+            write_wav(wav_file_sink(wav_path, fs=_FakeStat(stat.S_IFDIR)), pcm)
 
 
 def test_read_wav_rejects_non_regular_file() -> None:
@@ -395,7 +400,7 @@ def test_read_wav_rejects_non_regular_file() -> None:
         wav_path.touch()
 
         with raises(ValueError, match="not a regular file"):
-            read_wav(wav_path, fs=_FakeStat(stat.S_IFDIR))
+            read_wav(wav_file_source(wav_path, fs=_FakeStat(stat.S_IFDIR)))
 
 
 def test_read_wav_hostile_file_sizes() -> None:
@@ -404,13 +409,14 @@ def test_read_wav_hostile_file_sizes() -> None:
         tiny_wav = tmp_path / "tiny.wav"
         tiny_wav.write_bytes(b"RIFFshort")
         with raises(ValueError, match="smaller than RIFF header"):
-            read_wav(tiny_wav)
+            read_wav(wav_file_source(tiny_wav))
 
         oversized_wav = tmp_path / "large.wav"
         oversized_wav.touch()
 
-        with raises(ValueError, match="exceeds MAX_WAV_BYTES"):
-            read_wav(oversized_wav, fs=_FakeStat(stat.S_IFREG, MAX_WAV_BYTES + 100))
+        huge = _FakeStat(stat.S_IFREG, MAX_WAV_BYTES + 100)
+        with raises(ValueError, match=f"exceeds the {MAX_WAV_BYTES}-byte limit"):
+            read_wav(wav_file_source(oversized_wav, fs=huge))
 
 
 def test_read_wav_rejects_payload_overflow() -> None:
@@ -419,7 +425,7 @@ def test_read_wav_rejects_payload_overflow() -> None:
         wav_path.write_bytes(b"x" * 50)
 
         with raises(ValueError, match="Read bytes .* exceed max_wav_bytes .64."):
-            read_wav(wav_path, fs=_GrowingFile(), max_wav_bytes=64)
+            read_wav(wav_file_source(wav_path, fs=_GrowingFile()), max_wav_bytes=64)
 
 
 def test_splitmix64_pbt_roundtrip() -> None:
@@ -437,10 +443,11 @@ def test_splitmix64_pbt_roundtrip() -> None:
             pcm = PCMBuffer(samples, PCMFormat(sample_rate_hz=sr))
             target_path = tmp_path / f"pbt_{iteration}.wav"
 
-            written = write_wav(target_path, pcm)
-            assert written == target_path
+            sink = wav_file_sink(target_path)
+            assert sink.path == target_path
+            write_wav(sink, pcm)
 
-            recovered = read_wav(target_path)
+            recovered = read_wav(wav_file_source(target_path))
             assert recovered.samples == samples
             assert recovered.pcm_format.sample_rate_hz == sr
             assert recovered.pcm_format.channel_count == 1

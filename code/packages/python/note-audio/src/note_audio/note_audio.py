@@ -46,7 +46,7 @@ from virtual_speaker import (
     AnalogSignal,
     LinearSpeakerSignal,
 )
-from wav_sink import OutputPath, to_wav_bytes, write_wav
+from wav_sink import to_wav_bytes, write_wav
 
 DEFAULT_AMPLITUDE = 0.8
 MAX_SAMPLE_COUNT = MAX_SAMPLES
@@ -70,7 +70,6 @@ __all__ = [
     "LinearSpeakerSignal",
     "NoteEvent",
     "NoteInput",
-    "OutputPath",
     "PCM16_MAX",
     "PCM16_MIN",
     "PCMBuffer",

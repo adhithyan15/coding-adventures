@@ -14,13 +14,16 @@ from coding_adventures_test_bootstrap import Suite
 from pcm_audio import MAX_WAV_BYTES, PCMBuffer, PCMFormat
 
 from wav_sink import (
-    HostWavFileSystem,
     calc_total_wav_bytes,
     check_wav_size_bounds,
-    read_wav,
     to_wav_bytes,
-    validate_wav_path,
     write_wav,
+)
+from wav_sink.host import (
+    HostWavFileSystem,
+    validate_wav_path,
+    wav_file_sink,
+    wav_file_source,
 )
 
 
@@ -161,16 +164,15 @@ class TestCwe22PathAndSymlinkSafety:
             tmp_path = Path(tmp_dir).resolve()
             d = tmp_path / "dir.wav"
             d.mkdir()
-            pcm = PCMBuffer((0,), PCMFormat(sample_rate_hz=8.0))
             with raises(ValueError, match="not a regular file"):
-                write_wav(d, pcm)
+                wav_file_sink(d)
             with raises(ValueError, match="not a regular file"):
-                read_wav(d)
+                wav_file_source(d)
 
             f = tmp_path / "sym.wav"
             f.touch()
             with raises(ValueError, match="is a symlink"):
-                write_wav(f, pcm, fs=_EverythingIsALink())
+                wav_file_sink(f, fs=_EverythingIsALink())
 
     def test_rejects_ntfs_junction_and_relative_ancestor_symlink(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -186,7 +188,7 @@ class TestCwe22PathAndSymlinkSafety:
             with raises(ValueError, match="symlink or junction"):
                 validate_wav_path(target_in_sub, fs=junctions)
 
-            # Relative path must anchor via abspath and catch CWD/ancestor symlink/junction
+            # A relative path is anchored, so a linked working directory is caught
             orig_cwd = os.getcwd()
             try:
                 os.chdir(sub)
@@ -208,7 +210,7 @@ class TestCwe22PathAndSymlinkSafety:
                 )
                 if res.returncode == 0:
                     with raises(ValueError, match="symlink or junction"):
-                        write_wav(junc / "pwn.wav", pcm)
+                        write_wav(wav_file_sink(junc / "pwn.wav"), pcm)
                     assert not (outside / "pwn.wav").exists()
 
     def check_rejects_ntfs_alternate_data_streams(self, ads_path: str) -> None:
@@ -243,15 +245,21 @@ def register_parametrized(suite: Suite) -> None:
     case = TestCwe22PathAndSymlinkSafety()
     for idx, bad_path in enumerate(_BAD_WAV_PATHS):
         suite.add(
-            f"test_hostile_inputs/TestCwe22PathAndSymlinkSafety.test_rejects_traversal_null_empty_and_bad_extensions/{idx}",
+            f"test_hostile_inputs/TestCwe22PathAndSymlinkSafety."
+            f"test_rejects_traversal_null_empty_and_bad_extensions/{idx}",
             wrap_test(
-                lambda p=bad_path: case.check_rejects_traversal_null_empty_and_bad_extensions(p)
+                lambda p=bad_path: (
+                    case.check_rejects_traversal_null_empty_and_bad_extensions(p)
+                )
             ),
         )
     for idx, ads_path in enumerate(_ADS_PATHS):
         suite.add(
-            f"test_hostile_inputs/TestCwe22PathAndSymlinkSafety.test_rejects_ntfs_alternate_data_streams/{idx}",
-            wrap_test(lambda p=ads_path: case.check_rejects_ntfs_alternate_data_streams(p)),
+            f"test_hostile_inputs/TestCwe22PathAndSymlinkSafety."
+            f"test_rejects_ntfs_alternate_data_streams/{idx}",
+            wrap_test(
+                lambda p=ads_path: case.check_rejects_ntfs_alternate_data_streams(p)
+            ),
         )
     for idx, dev_path in enumerate(_RESERVED_DEV_PATHS):
         suite.add(

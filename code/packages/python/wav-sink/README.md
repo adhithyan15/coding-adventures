@@ -6,7 +6,7 @@ WAV is not the sound itself. It is a simple container around PCM samples and
 metadata, useful because normal audio tools can open it:
 
 ```text
-PCMBuffer -> RIFF/WAVE bytes -> optional file path
+PCMBuffer -> RIFF/WAVE bytes -> injected sink
 ```
 
 ## Example
@@ -21,12 +21,44 @@ wav_bytes = to_wav_bytes(pcm)
 print(wav_bytes[:4])  # b"RIFF"
 ```
 
-## Injected ports
+## The library takes capabilities
 
-The defaults use the real filesystem and the standard-library serializer. A
-caller may pass its own `fs` (any `WavFileSystem`) to `validate_wav_path`,
-`write_wav` and `read_wav`, or `encode` to `to_wav_bytes`. `max_wav_bytes` can
-only lower the built-in `MAX_WAV_BYTES` ceiling.
+`wav_sink` never opens a file. `write_wav` needs a `WavByteSink` (one method,
+`write_bytes`) and `read_wav` a `WavByteSource` (one method, `read_bytes`).
+Both are required; there is no filesystem default.
+
+```python
+from wav_sink import read_wav, write_wav
+
+class MemoryWav:
+    data = b""
+
+    def write_bytes(self, data: bytes) -> None:
+        self.data = data
+
+    def read_bytes(self, limit: int) -> bytes:
+        return self.data[:limit]
+
+store = MemoryWav()
+write_wav(store, pcm)
+assert read_wav(store).samples == pcm.samples
+```
+
+`max_wav_bytes` can only lower the built-in `MAX_WAV_BYTES` ceiling.
+
+## Real files: `wav_sink.host`
+
+Only programs should import this module. Each call grants access to exactly one
+file and in one direction, after the path checks (extension, `..`, symlinks,
+junctions, reserved names, optional `base_dir` containment).
+
+```python
+from wav_sink import read_wav, write_wav
+from wav_sink.host import wav_file_sink, wav_file_source
+
+write_wav(wav_file_sink("tone.wav"), pcm)
+again = read_wav(wav_file_source("tone.wav"))
+```
 
 ## Development
 
