@@ -1,0 +1,9 @@
+[package]
+name = "gc-native-abi-x86-64-sysv"
+version = "0.1.0"
+edition = "2021"
+description = "Register capture and frame decoding for x86-64 System V native GC"
+license = "MIT"
+
+[dependencies]
+gc-native-contracts = { path = "../gc-native-contracts" }
