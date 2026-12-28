@@ -119,3 +119,35 @@ variant Lookup = found(entry: Entry, exact: Bool) | absent
 port Inventory
   op read() -> Lookup
 ```
+
+### Integer ranges and finite membership
+
+Use `refine` to name an integer range or a subset of a variant's cases.
+The lower bound of `Int lo hi` is inclusive and the upper bound is
+exclusive. An underscore leaves that endpoint open. Use a named refinement
+as a field, parameter, or result type. Integer ranges also work directly in
+those positions and inside a generic type.
+
+```text
+warrant inventory v2 profile interface
+
+variant Kind = file | directory | symlink
+
+refine FileBytes = Int 0 268435457
+refine SmallOffset = Int -8 8
+refine Positive = Int 1 _
+refine Negative = Int _ 0
+refine Traversable = Member Kind file directory
+
+record Limits
+  bytes: FileBytes
+  counts: List<Int 1 _>
+  kind: Traversable
+
+error InventoryError
+  LIMIT = 1
+
+port Inventory
+  op read(limit: Int 1 _, kind: Traversable) -> Result<Option<Int -1 64>, InventoryError> async
+    errors LIMIT
+```
