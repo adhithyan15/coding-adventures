@@ -3,11 +3,6 @@
   "consumer": "code/packages/typescript/sir-runtime-oop",
   "violations": [
     "install-order BUILD_windows code/packages/typescript/sir-runtime-core>code/packages/typescript/sir-runtime-exceptions",
-    "install-order BUILD_windows code/packages/typescript/sir-runtime-core>code/packages/typescript/sir-runtime-pairs",
-    "missing-install BUILD code/packages/typescript/sir-runtime-core",
-    "missing-install BUILD code/packages/typescript/sir-runtime-exceptions",
-    "missing-install BUILD code/packages/typescript/sir-runtime-pairs",
-    "missing-install BUILD code/packages/typescript/test-bootstrap",
-    "unbuilt-entry BUILD code/packages/typescript/test-bootstrap"
+    "install-order BUILD_windows code/packages/typescript/sir-runtime-core>code/packages/typescript/sir-runtime-pairs"
   ]
 }

@@ -1,18 +1,11 @@
-load("code/packages/starlark/library-rules/typescript_library.star", "ts_library")
-
-_targets = [
-    ts_library(
-        name = "sir-runtime-oop",
-        srcs = ["src/**/*.ts", "tests/**/*.ts"],
-        # Transitive file: deps must ALL be listed (npm install does not
-        # recursively install file deps' own file deps): core + its pairs and
-        # exceptions deps, plus oop's own direct exceptions dep (T2 — fetch/
-        # unknown-method raise typed SirErrors through sir-runtime-exceptions).
-        deps = [
-            "typescript/sir-runtime-core",
-            "typescript/sir-runtime-exceptions",
-            "typescript/sir-runtime-pairs",
-        ],
-        test_runner = "vitest",
-    ),
-]
+# file: closure, leaf to root: npm ci does not install a file: dependency's own
+# dependencies, so each one is installed here before this package.
+# build-tool: deps=typescript/test-bootstrap,typescript/sir-runtime-exceptions,typescript/sir-runtime-pairs,typescript/sir-runtime-core
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --prefix ../sir-runtime-exceptions --quiet
+npm ci --prefix ../sir-runtime-pairs --quiet
+npm ci --prefix ../sir-runtime-core --quiet
+npm ci --quiet
+npx tsc --noEmit
+npx vitest run --coverage
