@@ -55,6 +55,15 @@ Creates a thin Electron shell around an existing renderer app with:
 The wrapper expects a separate renderer app and packages that app’s built
 `dist/` output into `renderer/` during release.
 
+The release workflow installs with `npm ci --ignore-scripts`, so commit a
+`package-lock.json` for both the wrapper and the renderer app (the generated
+wrapper README gives the command). No package is rebuilt afterwards:
+electron-builder downloads the Electron it packages, so Electron's own install
+script is not needed. Its actions are pinned to commit SHAs.
+
+The generated Pages workflow holds the shared `gh-pages-deployment` concurrency
+group for the whole run, so a slow older build cannot publish after a newer one.
+
 The release workflow runs when a `<tag-prefix>-v*` tag is pushed
 (`--tag-prefix` must be kebab-case). Three `contents: read` jobs install
 dependencies and build; a last job, the only one with `contents: write`,

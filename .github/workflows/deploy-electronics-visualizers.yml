@@ -46,28 +46,28 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "20.20.2"
 
       - name: Install dependencies (packages)
         run: |
-          (cd code/packages/typescript/analog-waveform && npm install)
-          (cd code/packages/typescript/pixel-container && npm install)
-          (cd code/packages/typescript/paint-instructions && npm install)
-          (cd code/packages/typescript/paint-vm && npm install)
-          (cd code/packages/typescript/paint-vm-canvas && npm install)
-          (cd code/packages/typescript/ui-components && npm install)
-          (cd code/packages/typescript/power-supply && npm install)
-          (cd code/packages/typescript/electronics && npm install)
+          (cd code/packages/typescript/analog-waveform && npm ci --ignore-scripts)
+          (cd code/packages/typescript/pixel-container && npm ci --ignore-scripts)
+          (cd code/packages/typescript/paint-instructions && npm ci --ignore-scripts)
+          (cd code/packages/typescript/paint-vm && npm ci --ignore-scripts)
+          (cd code/packages/typescript/paint-vm-canvas && npm ci --ignore-scripts)
+          (cd code/packages/typescript/ui-components && npm ci --ignore-scripts)
+          (cd code/packages/typescript/power-supply && npm ci --ignore-scripts)
+          (cd code/packages/typescript/electronics && npm ci --ignore-scripts)
 
       - name: Install dependencies (app)
-        run: (cd code/programs/typescript/electronics-visualizers && npm install)
+        run: (cd code/programs/typescript/electronics-visualizers && npm ci --ignore-scripts)
 
       - name: Build
         run: (cd code/programs/typescript/electronics-visualizers && npm run build)

@@ -218,9 +218,9 @@ function withLatticeChain(packageDeps: string[]): string[] {
  * shares one shell, so each `cd` is kept inside a subshell; otherwise the
  * second relative `cd` would start from the first package and fail.
  */
-function workflowInstalls(packageDeps: string[], flags = ""): string {
+function workflowInstalls(packageDeps: string[], install: string): string {
   return withLatticeChain(packageDeps)
-    .map((dep) => `          (cd code/packages/typescript/${dep} && npm install${flags})`)
+    .map((dep) => `          (cd code/packages/typescript/${dep} && ${install})`)
     .join("\n");
 }
 
@@ -626,7 +626,7 @@ function visualizationWorkflow(name: string, pagesSlug: string, packageDeps: str
   const pathLines = dependencyPaths.map((dep) => `      - "code/packages/typescript/${dep}/**"`).join("\n");
   // These run in the read-only build job.  What that job produces is what
   // gets published, so dependencies still may not run install scripts.
-  const installLines = workflowInstalls(packageDeps, " --ignore-scripts");
+  const installLines = workflowInstalls(packageDeps, "npm install --ignore-scripts");
 
   return `name: Deploy ${titleFromKebab(name)}
 
@@ -637,6 +637,14 @@ on:
       - "code/programs/typescript/${name}/**"
 ${pathLines === "" ? "" : `${pathLines}\n`}      - ".github/workflows/deploy-${pagesSlug}.yml"
   workflow_dispatch:
+
+# Shared by every gh-pages deploy so they take turns. It covers the whole run,
+# build included: with only the deploy job in the lane, a slow older build
+# could publish after a newer one.
+concurrency:
+  group: gh-pages-deployment
+  cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read
@@ -695,11 +703,6 @@ ${installLines}
     timeout-minutes: 10
     permissions:
       contents: write
-    # Shared by every gh-pages deploy so they take turns.
-    concurrency:
-      group: gh-pages-deployment
-      cancel-in-progress: false
-      queue: max
     steps:
       # A re-run keeps the original github.sha, so it would publish that older
       # commit over whatever main has published since.
@@ -893,6 +896,36 @@ npm run build:main
 `;
 }
 
+/** The install a release runs: locked, with no dependency install scripts. */
+const LOCKED_INSTALL = "npm ci --ignore-scripts";
+
+/** What a developer runs to create the lock file that install needs. */
+const LOCK_COMMAND = "npm install --package-lock-only --ignore-scripts";
+
+/** The wrapper's README: its release installs from committed lock files. */
+function electronReadme(name: string, description: string, rendererApp: string): string {
+  return `# ${name}
+
+${description}
+
+## First: create and commit the lock files
+
+The release workflow installs with \`${LOCKED_INSTALL}\`, which fails without a
+lock file. Run this once in this directory and once in \`../${rendererApp}\`, then
+commit each \`package-lock.json\`. Run it again whenever a \`package.json\` changes:
+
+\`\`\`bash
+${LOCK_COMMAND}
+\`\`\`
+
+## Development
+
+\`\`\`bash
+bash BUILD
+\`\`\`
+`;
+}
+
 // ---------------------------------------------------------------------------
 // The release workflow of an Electron wrapper
 // ---------------------------------------------------------------------------
@@ -908,6 +941,19 @@ npm run build:main
 // could alter what users download.  It runs the runner's preinstalled `gh`
 // with the workflow's own token.  Generated apps may live outside this
 // repository, so the script is inline rather than a file of ours.
+//
+// Installs are `npm ci --ignore-scripts`: exactly what the committed lock files
+// name, and no dependency's install script runs.  Packaging needs none, so no
+// package is rebuilt:
+//
+//   electron          its postinstall fetches a binary for `electron .` on a
+//                     developer's machine; electron-builder downloads the
+//                     one it packages itself
+//   esbuild and co.   the platform binary arrives as an optional dependency
+//   electron-winstaller  only used by Squirrel targets, which are not built
+//
+// If a packaging step ever does need one, rebuild that package by name
+// (`npm rebuild <package>`) rather than dropping `--ignore-scripts`.
 //
 // No `run:` block contains a `${{ }}` expression.  GitHub pastes those into the
 // script text before the shell parses it, so values arrive through `env:`.
@@ -940,7 +986,7 @@ function electronWorkflow(
 ): string {
   // The renderer's `vite build` needs the Lattice chain even when the app links
   // no packages of its own.
-  const rendererDepInstalls = workflowInstalls(rendererPackageDeps);
+  const rendererDepInstalls = workflowInstalls(rendererPackageDeps, LOCKED_INSTALL);
 
   return `name: Release ${titleFromKebab(name)}
 
@@ -982,7 +1028,7 @@ jobs:
         shell: bash
         run: |
 ${rendererDepInstalls}
-          cd code/programs/typescript/${rendererApp} && npm install
+          cd code/programs/typescript/${rendererApp} && ${LOCKED_INSTALL}
 
       - name: Build renderer
         working-directory: code/programs/typescript/${rendererApp}
@@ -998,7 +1044,7 @@ ${rendererDepInstalls}
       - name: Install wrapper dependencies
         working-directory: code/programs/typescript/${name}
         shell: bash
-        run: npm install
+        run: ${LOCKED_INSTALL}
 
       - name: Compile Electron main process
         working-directory: code/programs/typescript/${name}
@@ -1168,6 +1214,7 @@ export async function generateElectronWrapper(options: GenerateElectronWrapperOp
   const programRoot = appDir(options.repoRoot, options.name);
   const files: FileMap = {
     ...commonFiles(options.name, options.description),
+    "README.md": electronReadme(options.name, options.description, options.rendererApp),
     "package.json": electronPackageJson(options.name, options.description),
     "tsconfig.json": rendererTsConfig(),
     "BUILD": electronBuild(),

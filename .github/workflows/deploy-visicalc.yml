@@ -115,6 +115,14 @@ on:
       - ".github/workflows/deploy-visicalc.yml"
   workflow_dispatch:
 
+# One run per ref at a time, from build through publish: a newer push to main
+# waits until the older run has deployed, so a slow older build can never
+# publish after a newer one. The deploy job also takes the lane every gh-pages
+# writer shares.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('visicalc-pr-{0}', github.event.pull_request.number) || format('visicalc-{0}', github.ref) }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 

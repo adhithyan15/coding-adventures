@@ -50,41 +50,41 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "20.20.2"
 
       - name: Install dependencies (compiler chain)
         run: |
-          cd code/packages/typescript/directed-graph && npm install --ignore-scripts
-          cd ../grammar-tools && npm install --ignore-scripts
-          cd ../lexer && npm install --ignore-scripts
-          cd ../state-machine && npm install --ignore-scripts
-          cd ../parser && npm install --ignore-scripts
-          cd ../type-checker-protocol && npm install --ignore-scripts
-          cd ../nib-lexer && npm install --ignore-scripts
-          cd ../compiler-ir && npm install --ignore-scripts
-          cd ../compiler-source-map && npm install --ignore-scripts
-          cd ../nib-parser && npm install --ignore-scripts
-          cd ../nib-type-checker && npm install --ignore-scripts
-          cd ../nib-ir-compiler && npm install --ignore-scripts
-          cd ../ir-optimizer && npm install --ignore-scripts
-          cd ../intel-4004-ir-validator && npm install --ignore-scripts
-          cd ../ir-to-intel-4004-compiler && npm install --ignore-scripts
-          cd ../intel-4004-assembler && npm install --ignore-scripts
-          cd ../intel-4004-packager && npm install --ignore-scripts
-          cd ../simulator-protocol && npm install --ignore-scripts
-          cd ../intel4004-simulator && npm install --ignore-scripts
+          cd code/packages/typescript/directed-graph && npm ci --ignore-scripts
+          cd ../grammar-tools && npm ci --ignore-scripts
+          cd ../lexer && npm ci --ignore-scripts
+          cd ../state-machine && npm ci --ignore-scripts
+          cd ../parser && npm ci --ignore-scripts
+          cd ../type-checker-protocol && npm ci --ignore-scripts
+          cd ../nib-lexer && npm ci --ignore-scripts
+          cd ../compiler-ir && npm ci --ignore-scripts
+          cd ../compiler-source-map && npm ci --ignore-scripts
+          cd ../nib-parser && npm ci --ignore-scripts
+          cd ../nib-type-checker && npm ci --ignore-scripts
+          cd ../nib-ir-compiler && npm ci --ignore-scripts
+          cd ../ir-optimizer && npm ci --ignore-scripts
+          cd ../intel-4004-ir-validator && npm ci --ignore-scripts
+          cd ../ir-to-intel-4004-compiler && npm ci --ignore-scripts
+          cd ../intel-4004-assembler && npm ci --ignore-scripts
+          cd ../intel-4004-packager && npm ci --ignore-scripts
+          cd ../simulator-protocol && npm ci --ignore-scripts
+          cd ../intel4004-simulator && npm ci --ignore-scripts
 
       - name: Install dependencies (app)
         run: |
           cd code/programs/typescript/nib-web
-          npm install --ignore-scripts
+          npm ci --ignore-scripts
 
       - name: Build
         run: |

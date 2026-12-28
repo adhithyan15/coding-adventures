@@ -73,6 +73,14 @@ on:
       - ".github/workflows/deploy-unix-history.yml"
   workflow_dispatch:
 
+# One run per ref at a time, from build through publish: a newer push to main
+# waits until the older run has deployed, so a slow older build can never
+# publish after a newer one. The deploy job also takes the lane every gh-pages
+# writer shares.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('unix-history-pr-{0}', github.event.pull_request.number) || format('unix-history-{0}', github.ref) }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -99,16 +107,16 @@ jobs:
         working-directory: code/packages/typescript
         run: |
           set -euo pipefail
-          (cd fuzz && npm ci --quiet)
-          (cd sat-solver && npm ci --quiet && npm run build)
+          (cd fuzz && npm ci --ignore-scripts --quiet)
+          (cd sat-solver && npm ci --ignore-scripts --quiet && npm run build)
           for pkg in unix-history-simulator transistors; do
-            (cd "$pkg" && npm ci --quiet)
+            (cd "$pkg" && npm ci --ignore-scripts --quiet)
           done
-          (cd test-bootstrap && npm ci --quiet && npm run build)
+          (cd test-bootstrap && npm ci --ignore-scripts --quiet && npm run build)
           for pkg in clock cpu-pipeline directed-graph hazard-detection logic-gates arithmetic \
                      state-machine branch-predictor cache cpu-simulator riscv-simulator \
                      os-architecture-simulator core riscv-core-adapter; do
-            (cd "$pkg" && npm ci --quiet)
+            (cd "$pkg" && npm ci --ignore-scripts --quiet)
           done
           for pkg in cpu-simulator riscv-simulator os-architecture-simulator cpu-pipeline core riscv-core-adapter; do
             (cd "$pkg" && npm run build)
@@ -116,7 +124,7 @@ jobs:
 
       - name: Install dependencies (app)
         working-directory: code/programs/typescript/unix-history-simulator
-        run: npm ci --quiet
+        run: npm ci --ignore-scripts --quiet
 
       - name: Build
         working-directory: code/programs/typescript/unix-history-simulator

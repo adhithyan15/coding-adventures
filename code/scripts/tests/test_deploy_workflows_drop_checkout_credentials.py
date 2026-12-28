@@ -483,5 +483,195 @@ class DeployWorkflowGuardsNegativeControls(unittest.TestCase):
                     )
 
 
+# ---------------------------------------------------------------------------
+# One order from build to publish, pinned actions, locked installs
+# ---------------------------------------------------------------------------
+#
+# The shared lane stops two publishers writing gh-pages at once. It does not
+# order builds: with only the deploy job in the lane, an older run whose build
+# is slow reaches the lane last and publishes over a newer one. So a workflow
+# that builds and then publishes must also hold a group for the whole run, in
+# one of two shapes:
+#
+#   workflow level          workflow level           deploy job level
+#   --------------------    ---------------------    ----------------
+#   the shared lane         (nothing: a second use of the same name would
+#                           deadlock the run)
+#   a group per ref, for    cancels pull requests    the shared lane
+#   pull_request triggers   only, never main
+#
+# What the build job produces is what gets published, so it also runs only
+# actions fixed to a commit, and installs only what a lock file names, with no
+# dependency's install script. `npm rebuild <package>` is how a build would
+# run one script it truly needs; none does today.
+#
+# Not seen here: installs made inside a script (`npm run bootstrap` in the
+# blog, root and products sites; the mosaic web build scripts).
+
+# The only installs without a lock file, per workflow. Shrink, do not grow.
+UNLOCKED_ALLOWED = {"deploy-commonmark.yml": ["npm install"]}
+UNLOCKED_PROJECT = "code/programs/typescript/commonmark-demo"
+
+PINNED_USE = re.compile(r"uses: [A-Za-z0-9_./-]+@[0-9a-f]{40} # \S.*")
+INSTALL = re.compile(
+    r"\b(?:npm|pnpm|yarn)(?:\s+-\S+)*\s+"
+    r"(?:install|i|ci|cit|it|add|rebuild|install-test|install-ci-test)\b"
+    r"(?:(?!&&|\|\||;|\)).)*"
+)
+LOCKED = re.compile(r"npm ci\b(?=.*\s--ignore-scripts(?:=true)?(?:\s|$))")
+
+
+def unpinned_uses(text: str) -> list[str]:
+    """``uses:`` entries not fixed to a full commit SHA with a version note."""
+    found = []
+    for line in code_of(text).splitlines():
+        start = re.search(r"\buses\s*:", line)
+        if start and not PINNED_USE.fullmatch(line[start.start() :].rstrip()):
+            found.append(line.strip())
+    return found
+
+
+def unlocked_installs(text: str) -> list[str]:
+    """Installs that are not ``npm ci --ignore-scripts``."""
+    joined = re.sub(r"\\\n\s*", " ", code_of(text))
+    commands = [
+        found.group().strip()
+        for line in joined.splitlines()
+        for found in INSTALL.finditer(line)
+    ]
+    return [
+        command
+        for command in commands
+        if not LOCKED.match(command) or "--ignore-scripts=false" in command
+    ]
+
+
+def unserialised(text: str) -> list[str]:
+    """Why a build-and-publish workflow could publish out of order."""
+    writers = writer_jobs(text)
+    jobs = jobs_of(text)
+    if not writers or len(writers) == len(jobs):
+        return []  # nothing publishes, or nothing is built first
+    lines = {
+        line.strip() for line in mapping_at(text, "concurrency", 0).splitlines()
+    }
+    if not lines:
+        return ["no workflow-level concurrency: the build is not ordered"]
+    job_lanes = {name: mapping_at(job, "concurrency", 4) for name, job in jobs.items()}
+    if lines.issuperset(SHARED_LANE):
+        return [
+            f"{name}: a job group inside the workflow's lane"
+            for name, lane in job_lanes.items()
+            if "gh-pages-deployment" in lane
+        ]
+    problems = []
+    group = next((line for line in lines if line.startswith("group:")), "")
+    if "github.ref" not in group or re.search(r"github\.(sha|run_)", group):
+        problems.append("the workflow group does not hold one ref in one lane")
+    if not lines & {
+        "cancel-in-progress: false",
+        "cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+        "cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}",
+    }:
+        problems.append("a run on main can be cancelled part way")
+    problems += [
+        f"{name}: not in the shared lane"
+        for name in writers
+        if not {l.strip() for l in job_lanes[name].splitlines()}.issuperset(
+            SHARED_LANE
+        )
+    ]
+    return problems
+
+
+class DeployBuildGuardsTests(unittest.TestCase):
+    def test_every_deploy_workflow_orders_build_and_publish(self) -> None:
+        for name, text in pages_workflows().items():
+            with self.subTest(workflow=name):
+                self.assertEqual(unserialised(text), [])
+
+    def test_every_action_is_pinned_to_a_commit(self) -> None:
+        for name, text in pages_workflows().items():
+            with self.subTest(workflow=name):
+                self.assertEqual(unpinned_uses(text), [])
+
+    def test_every_install_is_locked_and_runs_no_scripts(self) -> None:
+        seen = 0
+        for name, text in pages_workflows().items():
+            seen += len(INSTALL.findall(code_of(text)))
+            with self.subTest(workflow=name):
+                self.assertEqual(
+                    unlocked_installs(text), UNLOCKED_ALLOWED.get(name, [])
+                )
+        self.assertGreater(seen, 100)  # the reader finds the real installs
+
+    def test_the_exception_still_has_no_lock_file(self) -> None:
+        lock = WORKFLOWS.parents[1] / UNLOCKED_PROJECT / "package-lock.json"
+        self.assertFalse(
+            lock.exists(), "use `npm ci --ignore-scripts` and drop the exception"
+        )
+
+
+class DeployBuildGuardsNegativeControls(unittest.TestCase):
+    """Break an in-memory copy of a real workflow; each check must notice."""
+
+    def changed(self, workflow: str, old: str, new: str) -> str:
+        text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
+        self.assertIn(old, text)
+        return text.replace(old, new, 1)
+
+    def assert_caught(self, check, workflow: str, old: str, new: str) -> None:
+        text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
+        before = check(text)
+        self.assertNotEqual(check(self.changed(workflow, old, new)), before)
+
+    def test_order(self) -> None:
+        shared = (
+            "concurrency:\n  group: gh-pages-deployment\n"
+            "  cancel-in-progress: false\n  queue: max\n"
+        )
+        for workflow, old, new in (
+            ("deploy-arithmetic.yml", shared, ""),
+            (
+                "deploy-arithmetic.yml",
+                "  deploy:\n",
+                "  deploy:\n    concurrency:\n      group: gh-pages-deployment\n",
+            ),
+            ("deploy-macsyma.yml", "\nconcurrency:\n", "\nx-unused:\n"),
+            ("deploy-macsyma.yml", "github.ref)", "github.sha)"),
+            ("deploy-unix-history.yml", "cancel-in-progress: false\n\n", "cancel-in-progress: true\n\n"),
+            ("deploy-visicalc.yml", "      group: gh-pages-deployment", "      group: mine"),
+        ):
+            with self.subTest(workflow=workflow, new=new):
+                self.assert_caught(unserialised, workflow, old, new)
+
+    def test_pins(self) -> None:
+        pinned = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"
+        for new in (
+            "actions/checkout@v7",
+            "actions/checkout@3d3c42e # v7.0.1",
+            pinned.split(" #")[0],
+        ):
+            with self.subTest(new=new):
+                self.assert_caught(unpinned_uses, "deploy-macsyma.yml", pinned, new)
+
+    def test_installs(self) -> None:
+        for new in (
+            "npm install --ignore-scripts",
+            "npm ci",
+            "npm ci --ignore-scripts=false",
+            "npm --silent i",
+            "npm ci \\\n          && true --ignore-scripts",
+            "npm ci --ignore-scripts && npm rebuild esbuild",
+        ):
+            with self.subTest(new=new):
+                self.assert_caught(
+                    unlocked_installs,
+                    "deploy-arithmetic.yml",
+                    "npm ci --ignore-scripts",
+                    new,
+                )
+
+
 if __name__ == "__main__":
     unittest.main()

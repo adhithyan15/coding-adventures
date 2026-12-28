@@ -75,35 +75,35 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22.23.5"
 
       - name: Install dependencies (packages, leaf → root)
         run: |
-          cd code/packages/typescript/directed-graph && npm install --ignore-scripts
-          cd ../state-machine && npm install --ignore-scripts
-          cd ../cli-builder && npm install --ignore-scripts
-          cd ../grammar-tools && npm install --ignore-scripts
-          cd ../lexer && npm install --ignore-scripts
-          cd ../parser && npm install --ignore-scripts
-          cd ../lattice-lexer && npm install --ignore-scripts
-          cd ../lattice-parser && npm install --ignore-scripts
-          cd ../lattice-ast-to-css && npm install --ignore-scripts
-          cd ../lattice-transpiler && npm install --ignore-scripts
-          cd ../vite-plugin-lattice && npm install --ignore-scripts
-          cd ../atbash-cipher && npm install --ignore-scripts
-          cd ../caesar-cipher && npm install --ignore-scripts
+          cd code/packages/typescript/directed-graph && npm ci --ignore-scripts
+          cd ../state-machine && npm ci --ignore-scripts
+          cd ../cli-builder && npm ci --ignore-scripts
+          cd ../grammar-tools && npm ci --ignore-scripts
+          cd ../lexer && npm ci --ignore-scripts
+          cd ../parser && npm ci --ignore-scripts
+          cd ../lattice-lexer && npm ci --ignore-scripts
+          cd ../lattice-parser && npm ci --ignore-scripts
+          cd ../lattice-ast-to-css && npm ci --ignore-scripts
+          cd ../lattice-transpiler && npm ci --ignore-scripts
+          cd ../vite-plugin-lattice && npm ci --ignore-scripts
+          cd ../atbash-cipher && npm ci --ignore-scripts
+          cd ../caesar-cipher && npm ci --ignore-scripts
 
       - name: Install dependencies (app)
         run: |
           cd code/programs/typescript/cryptography-visualizer
-          npm install --ignore-scripts
+          npm ci --ignore-scripts
 
       - name: Build
         run: |

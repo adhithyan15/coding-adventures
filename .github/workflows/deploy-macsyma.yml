@@ -70,6 +70,14 @@ on:
       - ".github/workflows/deploy-macsyma.yml"
   workflow_dispatch:
 
+# One run per ref at a time, from build through publish: a newer push to main
+# waits until the older run has deployed, so a slow older build can never
+# publish after a newer one. The deploy job also takes the lane every gh-pages
+# writer shares.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('macsyma-pr-{0}', github.event.pull_request.number) || format('macsyma-{0}', github.ref) }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -98,16 +106,16 @@ jobs:
           for pkg in directed-graph cli-builder grammar-tools state-machine lexer parser \
                      symbolic-ir symbolic-vm macsyma-lexer macsyma-parser macsyma-compiler \
                      cas-list-operations cas-pattern-matching cas-pretty-printer; do
-            (cd "$pkg" && npm ci --quiet)
+            (cd "$pkg" && npm ci --ignore-scripts --quiet)
           done
-          (cd test-bootstrap && npm ci --quiet && npm run build)
+          (cd test-bootstrap && npm ci --ignore-scripts --quiet && npm run build)
           for pkg in cas-factor cas-simplify cas-solve cas-substitution cas-trig macsyma-runtime; do
-            (cd "$pkg" && npm ci --quiet)
+            (cd "$pkg" && npm ci --ignore-scripts --quiet)
           done
 
       - name: Install dependencies (app)
         working-directory: code/programs/typescript/macsyma-browser-repl
-        run: npm ci --quiet
+        run: npm ci --ignore-scripts --quiet
 
       - name: Test
         working-directory: code/programs/typescript/macsyma-browser-repl

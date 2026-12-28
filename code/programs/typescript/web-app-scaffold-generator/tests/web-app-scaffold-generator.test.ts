@@ -234,9 +234,9 @@ describe("generated app styles", () => {
       rendererPackageDeps: [],
     });
 
-    for (const file of ["deploy-a.yml", "release-a-desktop.yml"]) {
+    for (const [file, install] of [["deploy-a.yml", "npm install"], ["release-a-desktop.yml", "npm ci"]] as const) {
       const workflow = fs.readFileSync(path.join(repoRoot, ".github", "workflows", file), "utf8");
-      expect(workflow).toContain("(cd code/packages/typescript/vite-plugin-lattice && npm install");
+      expect(workflow).toContain(`(cd code/packages/typescript/vite-plugin-lattice && ${install}`);
       // A bare `cd` would leave the shell inside the first package.
       expect(/^ {10}cd code\/packages\//m.test(workflow)).toBe(false);
     }
@@ -276,6 +276,19 @@ describe("generated app styles", () => {
     const installs = workflow.split("\n").filter((line) => /npm (install|ci)\b/.test(line));
     expect(installs.length).toBe(12);
     expect(installs.filter((line) => !line.includes("--ignore-scripts"))).toEqual([]);
+  });
+
+  it("holds the shared gh-pages lane from build through publish", async () => {
+    const repoRoot = makeRepoRoot();
+    await generateVisualizationApp({ repoRoot, name: "a", description: "x", packageDeps: [] });
+    const workflow = fs.readFileSync(path.join(repoRoot, ".github", "workflows", "deploy-a.yml"), "utf8");
+
+    // Workflow level, so the build is inside the lane too. A job-level group of
+    // the same name would deadlock against it, so there must be only this one.
+    expect(workflow).toContain(
+      "\nconcurrency:\n  group: gh-pages-deployment\n  cancel-in-progress: false\n  queue: max\n",
+    );
+    expect(workflow.match(/^\s*concurrency:/gm)?.length).toBe(1);
   });
 
   it("would notice the old runtime installer (negative control)", () => {
@@ -458,12 +471,48 @@ describe("generated release workflow", () => {
     expect(uses.every((use) => use.startsWith("actions/"))).toBe(true);
   });
 
+  it("pins every action to a commit SHA", async () => {
+    const uses = [...(await releaseWorkflow()).matchAll(/uses: (.+)/g)].map((match) => match[1]!);
+
+    expect(uses.length).toBeGreaterThan(3);
+    expect(uses.filter((use) => !/^\S+@[0-9a-f]{40} # v\d/.test(use))).toEqual([]);
+  });
+
+  it("installs from lock files and runs no install scripts", async () => {
+    const lines = runScripts(await releaseWorkflow()).join("\n").split("\n");
+    const installs = lines.filter((line) => /npm (install|i|ci)\b|npm rebuild/.test(line));
+
+    // The Lattice chain, the app's package, the renderer and the wrapper.
+    expect(installs.length).toBeGreaterThan(10);
+    expect(installs.filter((line) => !line.includes("npm ci --ignore-scripts"))).toEqual([]);
+  });
+
+  it("tells the wrapper's owner to commit the lock files it installs from", async () => {
+    const repoRoot = makeRepoRoot();
+    await generateElectronWrapper({
+      repoRoot,
+      name: "code39-desktop",
+      description: "x",
+      rendererApp: "code39-visualizer",
+      rendererPackageDeps: [],
+    });
+    const readme = fs.readFileSync(
+      path.join(repoRoot, "code", "programs", "typescript", "code39-desktop", "README.md"),
+      "utf8",
+    );
+
+    expect(readme).toContain("npm ci --ignore-scripts");
+    expect(readme).toContain("npm install --package-lock-only --ignore-scripts");
+    expect(readme).toContain("`../code39-visualizer`");
+  });
+
   it("gives the write token only to the job that runs no dependency code", async () => {
     const workflow = await releaseWorkflow();
     const [build, release] = workflow.split("\n  release:\n");
 
     expect(build).toContain("permissions:\n  contents: read");
     expect(build!.includes("contents: write")).toBe(false);
+    expect(workflow.match(/contents: write/g)?.length).toBe(1);
     expect(build!.includes("github.token") || build!.includes("GITHUB_TOKEN")).toBe(false);
     expect(build).toContain("persist-credentials: false");
     expect(release).toContain("permissions:\n      contents: write");
@@ -889,7 +938,8 @@ describe("generated Pages workflow guards", () => {
     expect(deploy).toContain("    if: github.ref == 'refs/heads/main'\n");
     expect(build).toContain("    timeout-minutes: 30\n");
     expect(deploy).toContain("    timeout-minutes: 10\n");
-    expect(deploy).toContain("      queue: max\n");
+    // The shared lane is the workflow's, so it covers both jobs.
+    expect(build).toContain("\n  queue: max\n");
   });
 
   it("refuses a re-run once main has moved, before anything else", async () => {

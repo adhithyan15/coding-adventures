@@ -49,12 +49,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "20.20.2"
 
@@ -63,23 +63,23 @@ jobs:
 
       - name: Install dependencies (transitive packages)
         run: |
-          cd code/packages/typescript/state-machine && npm install
-          cd ../directed-graph && npm install
-          cd ../grammar-tools && npm install
-          cd ../lexer && npm install
-          cd ../parser && npm install
+          cd code/packages/typescript/state-machine && npm ci --ignore-scripts
+          cd ../directed-graph && npm ci --ignore-scripts
+          cd ../grammar-tools && npm ci --ignore-scripts
+          cd ../lexer && npm ci --ignore-scripts
+          cd ../parser && npm ci --ignore-scripts
 
       - name: Install dependencies (lattice packages)
         run: |
-          cd code/packages/typescript/lattice-lexer && npm install
-          cd ../lattice-parser && npm install
-          cd ../lattice-ast-to-css && npm install
-          cd ../lattice-transpiler && npm install
+          cd code/packages/typescript/lattice-lexer && npm ci --ignore-scripts
+          cd ../lattice-parser && npm ci --ignore-scripts
+          cd ../lattice-ast-to-css && npm ci --ignore-scripts
+          cd ../lattice-transpiler && npm ci --ignore-scripts
 
       - name: Install dependencies (app)
         run: |
           cd code/programs/typescript/lattice-docs
-          npm install
+          npm ci --ignore-scripts
 
       - name: Build
         run: |
