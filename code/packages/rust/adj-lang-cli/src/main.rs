@@ -146,7 +146,10 @@ fn derived_json(kb: &KnowledgeBase) -> String {
             // value. Previously computed and then dropped here — emitting it is
             // what turns "the engine says 22.86" into "here is the arithmetic,
             // and here is the observed fact behind each operand."
-            let derivation = format!(",\"derivation\":{}", derivation_tree_json(&d.tree, kb));
+            let derivation = format!(
+                ",\"derivation\":{}",
+                derivation_tree_json(&d.tree, Some(kb))
+            );
             format!(
                 "{{\"name\":\"{}\",\"value\":{},\"dim\":\"{}\"{}{}{}{}}}",
                 esc(&d.name),
@@ -1438,7 +1441,7 @@ fn yield_json(y: &YieldValue, kb: &KnowledgeBase) -> String {
         YieldValue::Numeric(d) => format!(
             "{{\"kind\":\"numeric\",\"value\":{},\"derivation\":{}}}",
             value_json(d),
-            derivation_tree_json(&d.tree, kb)
+            derivation_tree_json(&d.tree, Some(kb))
         ),
         YieldValue::Symbol(s) => {
             format!("{{\"kind\":\"symbol\",\"symbol\":\"{}\"}}", esc(s))

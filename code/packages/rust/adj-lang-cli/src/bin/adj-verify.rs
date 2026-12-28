@@ -61,7 +61,7 @@ use std::sync::Arc;
 
 use adj_lang::lower::LoweredProgram;
 use adj_lang::{compile_with_imports, ImportLimits};
-use adj_lang_cli::trace_json::{derivation_tree_json, exact_operand_json, jnum, prov};
+use adj_lang_cli::trace_json::{derivation_tree_json, exact_operand_json, jnum};
 use adj_lang_cli::{esc, payload, query_echo, query_uses_recall, sensitive_input, FsProvider};
 use cli_builder::types::ParserOutput;
 use cli_builder::{load_spec_from_str, Parser};
@@ -339,16 +339,59 @@ fn quote_json(status: &QuoteStatus) -> String {
     }
 }
 
+/// Cap citation text per field and expansion across the complete report.
+const CITATION_REPORT_BYTES: usize = 1024 * 1024;
+
 /// The primary clause citation is distinct from the aggregate quote verdict
 /// on a step, which may also depend on the bytes of its evidence.
-fn citation_json(provenance: Option<&Provenance>) -> String {
-    match provenance {
-        Some(p) if !sensitive_input() => format!("{{{}}}", prov(p)),
-        _ => "null".to_string(),
+fn citation_json(provenance: Option<&Provenance>, remaining: &mut usize) -> String {
+    let Some(p) = provenance.filter(|_| !sensitive_input()) else {
+        return "null".to_string();
+    };
+    const OMITTED: &str = "{\"omitted\":\"report_budget\"}";
+    if *remaining == 0 {
+        return OMITTED.to_string();
     }
+    let locator = p.locator.as_deref().map_or_else(
+        || "null".to_string(),
+        |locator| format!("\"{}\"", payload(locator)),
+    );
+    let snapshot = p.snapshot.as_ref().map_or_else(
+        || "null".to_string(),
+        |hash| format!("\"{}\"", hash.as_hex()),
+    );
+    let quote = p.quote.text().map_or_else(
+        || "null".to_string(),
+        |text| {
+            let offset = p
+                .quote
+                .byte_offset()
+                .map_or_else(|| "null".to_string(), |offset| offset.to_string());
+            format!(
+                "{{\"text\":\"{}\",\"byte_offset\":{offset},\"byte_len\":{}}}",
+                payload(text),
+                text.len()
+            )
+        },
+    );
+    let citation = format!(
+        "{{\"source\":\"{}\",\"locator\":{locator},\"snapshot\":{snapshot},\"quote\":{quote}}}",
+        payload(&p.source)
+    );
+    if citation.len() > *remaining {
+        *remaining = 0;
+        return OMITTED.to_string();
+    }
+    *remaining -= citation.len();
+    citation
 }
 
-fn step_json(s: &StepVerification, step: &ProofStep, kb: &KnowledgeBase) -> String {
+fn step_json(
+    s: &StepVerification,
+    step: &ProofStep,
+    kb: &KnowledgeBase,
+    citation_budget: &mut usize,
+) -> String {
     use DerivationOrigin::*;
     let (clause_id, provenance) = match &step.origin {
         FromFact(id) => (Some(id.0), kb.find_fact_by_id(*id).map(|f| &f.provenance)),
@@ -386,7 +429,7 @@ fn step_json(s: &StepVerification, step: &ProofStep, kb: &KnowledgeBase) -> Stri
     if let Some(id) = clause_id {
         details.push_str(&format!(
             ",\"clause_id\":{id},\"citation\":{}",
-            citation_json(provenance)
+            citation_json(provenance, citation_budget)
         ));
     }
     if let FromPredicateContribution {
@@ -408,7 +451,7 @@ fn step_json(s: &StepVerification, step: &ProofStep, kb: &KnowledgeBase) -> Stri
                 Some(id) => format!(
                     "\"fact_id\":{},\"citation\":{}",
                     id.0,
-                    citation_json(kb.fact(*id).map(|f| &f.provenance))
+                    citation_json(kb.fact(*id).map(|f| &f.provenance), citation_budget)
                 ),
                 None => match kb.derived_bindings().iter().rposition(|d| d.name == *slot) {
                     Some(index) => format!("\"computation_index\":{index}"),
@@ -439,16 +482,21 @@ fn step_json(s: &StepVerification, step: &ProofStep, kb: &KnowledgeBase) -> Stri
     )
 }
 
-fn derived_json(report: &DerivedVerification, derived: &Derived, kb: &KnowledgeBase) -> String {
+fn derived_json(
+    report: &DerivedVerification,
+    derived: &Derived,
+    kb: &KnowledgeBase,
+    citation_budget: &mut usize,
+) -> String {
     let derivation = if sensitive_input() {
         "null".to_string()
     } else {
-        derivation_tree_json(&derived.tree, kb)
+        derivation_tree_json(&derived.tree, None)
     };
     let formula_citations = report
         .formula_sources
         .iter()
-        .map(|p| citation_json(Some(p)))
+        .map(|p| citation_json(Some(p), citation_budget))
         .collect::<Vec<_>>()
         .join(",");
     let formulas = report
@@ -465,7 +513,10 @@ fn derived_json(report: &DerivedVerification, derived: &Derived, kb: &KnowledgeB
                 "{{\"fact_id\":{},\"quote\":{},\"citation\":{}}}",
                 input.fact_id.0,
                 quote_json(&input.quote),
-                citation_json(kb.fact(input.fact_id).map(|f| &f.provenance))
+                citation_json(
+                    kb.fact(input.fact_id).map(|f| &f.provenance),
+                    citation_budget
+                )
             )
         })
         .collect::<Vec<_>>()
@@ -816,6 +867,7 @@ fn main() -> ExitCode {
     // aggregation. Verifying only one would leave half the trail unexamined
     // while the report said "verified".
     let mut per_query: Vec<String> = Vec::new();
+    let mut citation_budget = CITATION_REPORT_BYTES;
     let mut totals = Totals::default();
     let mut first_failure: Option<String> = None;
 
@@ -840,7 +892,14 @@ fn main() -> ExitCode {
             let steps: Vec<String> = report
                 .steps
                 .iter()
-                .map(|step| step_json(step, &proof.steps[step.index], &lowered.kb))
+                .map(|step| {
+                    step_json(
+                        step,
+                        &proof.steps[step.index],
+                        &lowered.kb,
+                        &mut citation_budget,
+                    )
+                })
                 .collect();
             proof_blobs.push(format!(
                 "{{\"passed\":{},\"fully_verified\":{},\"steps\":[{}]}}",
@@ -993,7 +1052,12 @@ fn main() -> ExitCode {
                 }
             });
         }
-        computation_blobs.push(derived_json(&report, derived, &lowered.kb));
+        computation_blobs.push(derived_json(
+            &report,
+            derived,
+            &lowered.kb,
+            &mut citation_budget,
+        ));
     }
 
     // NUM-6 audit-exactness re-check (ADJ-NUMERIC-SUBSTRATE §4.3, §6, §7). The SLD
@@ -1036,19 +1100,19 @@ fn main() -> ExitCode {
                     if first_failure.is_none() {
                         first_failure = Some(format!(
                             "{{\"pass\":\"narrowing\",\"name\":\"{}\",\"depth\":{},\"why\":\"{}\",\"recorded\":\"{}\",\"recomputed\":\"{}\"}}",
-                            esc(&d.name),
+                            payload(&d.name),
                             depth,
                             esc(why),
-                            esc(recorded),
-                            esc(recomputed),
+                            payload(recorded),
+                            payload(recomputed),
                         ));
                     }
                     format!(
                         "{{\"depth\":{},\"status\":\"mismatch\",\"why\":\"{}\",\"recorded\":\"{}\",\"recomputed\":\"{}\"}}",
                         depth,
                         esc(why),
-                        esc(recorded),
-                        esc(recomputed),
+                        payload(recorded),
+                        payload(recomputed),
                     )
                 }
                 // A non-narrowing verdict never appears here — `recheck_narrowings`
@@ -1059,7 +1123,7 @@ fn main() -> ExitCode {
         }
         narrowing_blobs.push(format!(
             "{{\"name\":\"{}\",\"checks\":[{}]}}",
-            esc(&d.name),
+            payload(&d.name),
             check_blobs.join(",")
         ));
     }

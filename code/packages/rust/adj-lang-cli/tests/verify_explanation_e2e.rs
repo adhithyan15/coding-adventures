@@ -120,6 +120,7 @@ fn the_wrong_square_answer_replays_and_exposes_the_faulty_calculation() {
         assert_eq!(operands[1], json!({"node": "lit", "value": adjustment}));
         assert_eq!(computed["formula_citations"][0]["quote"]["text"], formula);
         let input = &computed["input_quotes"][0];
+        assert_eq!(operands[0]["fact_id"], input["fact_id"]);
         assert_eq!(input["citation"]["snapshot"], hash);
         assert_eq!(input["citation"]["quote"]["text"], OBSERVATION);
         assert_eq!(
@@ -170,4 +171,58 @@ fn a_sensitive_replay_preserves_verdicts_and_withholds_trace_payloads() {
     assert_eq!(computed["computation"]["status"], "rechecked");
     assert!(computed["derivation"].is_null());
     assert_eq!(computed["input_quotes"][0]["quote"]["byte_offset"], 0);
+}
+
+#[test]
+fn a_long_citation_caps_the_preview_and_checks_the_full_utf8_span() {
+    let dir = scratch::scratch("verify-citation-preview");
+    let document = "Café geometry. ".repeat(100);
+    let quote = document.trim_end();
+    let hash = ContentHash::of(document.as_bytes()).as_hex().to_string();
+    fs::write(dir.join(&hash), &document).unwrap();
+    let program = dir.join("long-citation.adj");
+    fs::write(
+        &program,
+        format!(
+            "relate geometry(square)\n  source \"Geometry fixture\" trust authoritative\n  quote \"{quote}\" at 0 snapshot \"{hash}\"\n? geometry(square)\n",
+        ),
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_adj-verify"))
+        .env("ADJ_SENSITIVE_INPUT", "0")
+        .arg("--snapshots")
+        .arg(&dir)
+        .arg(program)
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(out.status.success(), "{report}");
+    let step = &report["queries"][0]["proofs"][0]["steps"][0];
+    assert_eq!(step["citation"]["snapshot"], hash);
+    assert_eq!(step["citation"]["quote"]["byte_len"], quote.len());
+    let preview = step["citation"]["quote"]["text"].as_str().unwrap();
+    assert!(preview.ends_with("…(truncated)"));
+    assert_eq!(step["quote"]["status"], "verified");
+    assert_eq!(step["quote"]["byte_len"], quote.len());
+}
+
+#[test]
+fn a_sensitive_narrowing_preserves_the_check_and_withholds_the_binding_name() {
+    let dir = scratch::scratch("verify-sensitive-narrowing");
+    let program = dir.join("narrowing.adj");
+    fs::write(
+        &program,
+        "let private_rounded_count = round_to(100 / 3, 2)\n? private_rounded_count\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_adj-verify"))
+        .env("ADJ_SENSITIVE_INPUT", "1")
+        .arg(program)
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(out.status.success(), "{report}");
+    assert!(!report.to_string().contains("private_rounded_count"));
+    assert_eq!(report["narrowings"][0]["name"], "[redacted]");
+    assert_eq!(report["narrowings"][0]["checks"][0]["status"], "rechecked");
 }

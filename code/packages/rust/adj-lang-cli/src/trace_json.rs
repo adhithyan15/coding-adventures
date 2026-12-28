@@ -46,7 +46,8 @@ pub fn exact_operand_json(
 /// finally lets anyone outside the process walk across it.
 ///
 /// Node kinds, and what each asserts:
-/// - `leaf`   — asserts a fact (an observed magnitude), so it **quotes**.
+/// - `leaf`   — identifies the observed fact by citation, or by ID when the
+///   caller already reports each input fact and its citation separately.
 /// - `ref`    — points at another named derived value; its own tree explains it.
 /// - `lit`    — a constant written in the formula; asserts nothing new.
 /// - `op`     — arithmetic over operands; asserts nothing new, and is honest
@@ -54,7 +55,7 @@ pub fn exact_operand_json(
 ///   inputs quotes nothing — its justification is its operands').
 pub fn derivation_tree_json(
     node: &logic_engine::compute::DerivationNode,
-    kb: &KnowledgeBase,
+    kb: Option<&KnowledgeBase>,
 ) -> String {
     use logic_engine::compute::DerivationNode as D;
     match node {
@@ -63,15 +64,18 @@ pub fn derivation_tree_json(
             value,
             fact_id,
         } => {
-            let pv = kb
-                .fact(*fact_id)
-                .map(|f| prov(&f.provenance))
-                .unwrap_or_else(|| UNRESOLVED_PROV.to_string());
+            let evidence = match kb {
+                Some(kb) => kb
+                    .fact(*fact_id)
+                    .map(|f| prov(&f.provenance))
+                    .unwrap_or_else(|| UNRESOLVED_PROV.to_string()),
+                None => format!("\"fact_id\":{}", fact_id.0),
+            };
             format!(
                 "{{\"node\":\"leaf\",\"slot\":\"{}\",\"value\":{},{}}}",
                 esc(slot),
                 jnum(*value),
-                pv
+                evidence
             )
         }
         D::DerivedRef { name, value } => format!(
