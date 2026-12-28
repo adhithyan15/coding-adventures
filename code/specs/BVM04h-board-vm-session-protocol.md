@@ -1,7 +1,8 @@
 # BVM04h — Board VM session protocol (the path with no C interface)
 
-**Status:** normative for `board-vm-session` version 1 and the Lua client
-`coding_adventures.board_vm_session`.
+**Status:** normative for `board-vm-session` version 1, the Lua client
+`coding_adventures.board_vm_session` and the AWK client
+(`code/packages/awk/board_vm_session`).
 
 ## 1. Why this exists
 
@@ -31,13 +32,25 @@ none of them.
 
 ```text
 board-vm-session [--endpoint <ep> | --port <path>] [--board <id>]
-                 [--baud <n>] [--timeout-ms <n>]
+                 [--baud <n>] [--timeout-ms <n>] [--console-prefix <text>]
 ```
 
 Endpoints are the ones `board-vm` accepts (`serial://`, `tcp://`,
 `ble://`, Bluetooth classic) plus `sim://`, an in-process board that runs the
 real runtime against a recording HAL. `--timeout-ms` is 1..=600000 (default:
 the serial transport's default, 1000).
+
+### 2.1 Boards that print on the same wire
+
+Some firmware (the BVM20 bench's live build) writes text chunks, each ended by
+a `00` byte like a frame, between protocol frames. `--console-prefix <text>`
+(1..=32 printable ASCII characters) names them: any `00`-terminated chunk that
+*contains* the text is discarded before frame decoding. "Contains", because
+boot-ROM noise has no terminator and arrives glued to the first chunk. It is
+accepted only with `--port`. Bounds: a chunk longer than 65536 bytes, or more
+than 16 discarded chunks without a frame between them, is a transport error.
+With this option the port is opened 8N1 with DTR asserted, input cleared, and
+a 2000 ms settle.
 
 ## 3. Line discipline
 
@@ -66,11 +79,20 @@ Words are separated by one or more spaces or tabs.
 | `caps` | query the board descriptor |
 | `upload <program_id> hex <hexbytes>` | upload a complete BVM1 module |
 | `upload <program_id> asm <word> ...` | assemble, validate, upload |
-| `run <program_id> <instruction_budget>` | reset the VM and run in the background-run mode |
+| `run <program_id> <instruction_budget> [foreground]` | reset the VM and run; see below |
+| `clock` | read the session's monotonic clock; does not touch the board |
 | `stop` | stop and reset |
 | `ping` | liveness check |
 | `reset` | RESET_VM |
 | `quit` | end the session |
+
+Without `foreground`, `run` sends the BACKGROUND_RUN flag. A real device then
+executes only a short slice (at most 13 instructions) before answering
+`running`, and continues only if its firmware polls the background run; the
+`sim://` board runs the whole budget at once. With `foreground` the flag is
+not sent: the device executes up to the whole budget and answers when done,
+with `halted`, `faulted` or `budget_exceeded`. A foreground run must finish
+within `--timeout-ms`.
 
 ### 4.1 Assembly words
 
@@ -119,10 +141,11 @@ Values contain no spaces. In any free-text value, every byte outside
 | `ok upload` | `program_id bytes crc32` (8 hex digits) |
 | `ok run`, `ok stop` | `program_id status instructions elapsed_ms stack_depth open_handles returns` |
 | `ok ping`, `ok reset`, `ok quit` | none |
+| `ok clock` | `monotonic_us`: microseconds since the session started |
 
 `status` is one of `halted running stopped budget_exceeded faulted`. A run
-uses the BACKGROUND_RUN flag, so a program that uses up its budget reports
-`running`.
+without `foreground` uses the BACKGROUND_RUN flag, so a program that uses up
+its budget reports `running`.
 
 `returns` is a comma-separated list, empty when nothing is returned, of
 `unit`, `bool:true`, `u8:N`, `u16:N`, `u32:N`, `i16:N`, `handle:N`,
@@ -229,3 +252,12 @@ board:close()
 - **Platform.** The `posix` adapter needs `sh`, `mkfifo` and `mkdir`. It has
   no read timeout of its own; the program's transport timeouts bound every
   request.
+
+## 9. The AWK client
+
+POSIX AWK cannot load native code: there is no extension interface at all. It
+can run programs, and read and write files, which includes FIFOs.
+`code/packages/awk/board_vm_session/src/bvm.awk` is the whole client; its
+README documents the functions. It follows section 3 strictly, closes the
+session on any line it cannot match to its request, and bounds every exchange
+with a watchdog process, because AWK has no read timeout.
