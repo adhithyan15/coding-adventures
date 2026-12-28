@@ -33,7 +33,7 @@ dependencies = [
 
 [[package]]
 name = "coding-adventures-css-parser"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "coding-adventures-css-lexer",
  "grammar-tools",
