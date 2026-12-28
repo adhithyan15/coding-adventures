@@ -32,8 +32,10 @@ A logical request has identity `(client incarnation, activity, sequence)` and
 an immutable payload. A delivered request invokes a counter increment and
 commits it before the server sends its reply. A sent request may be dropped;
 a sent reply may be lost. The client retries the same identity and payload up
-to three times. Server effects and the client's returned-or-unknown outcome
-are counted separately.
+to three times. Handler invocations, committed effects, and the client's
+returned-or-unknown outcome are counted separately. An identity control varies
+client incarnation, activity, and sequence independently so each missing cache
+key coordinate would cause a detectable false replay.
 
 Compare two models from empty state:
 
