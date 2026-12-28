@@ -62,7 +62,7 @@ func (d daily) Ancestor(context.Context, string, string) (bool, error) { return 
 func (d daily) Legs(context.Context, pilotgate.HistoryRun) ([]pilotgate.Leg, error) {
 	var out []pilotgate.Leg
 	for _, h := range []string{"ubuntu-latest", "windows-2025", "macos-latest"} {
-		out = append(out, pilotgate.Leg{Host: h, Conclusion: "success", GateRan: true})
+		out = append(out, pilotgate.Leg{Host: h, Conclusion: "success", GateRan: true, Steps: true})
 	}
 	return out, nil
 }

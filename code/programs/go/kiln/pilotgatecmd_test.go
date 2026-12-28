@@ -99,7 +99,8 @@ func TestPilotGateJudgesFromBase(t *testing.T) {
 	copyFiles(t, base, "code/programs/go/kiln", "code/packages/go", "code/kiln", "code/packages/typescript/lz77",
 		"code/packages/typescript/test-bootstrap", "code/packages/typescript/pbt",
 		"code/packages/typescript/fuzz", "code/specs/contracts/lz77", "code/packages/typescript/tsconfig.base.json",
-		".github/workflows/ci.yml", ".github/workflows/kiln-pilot.yml", ".gitattributes")
+		".github/workflows/ci.yml", ".github/workflows/kiln-pilot.yml", ".github/workflows/kiln-history.yml",
+		".gitattributes")
 	git(t, base, "init", "-q")
 	git(t, base, "add", "-A", "-f")
 	git(t, base, "commit", "-qm", "base")
