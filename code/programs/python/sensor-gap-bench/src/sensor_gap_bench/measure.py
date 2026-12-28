@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from math import isfinite
@@ -81,3 +82,47 @@ def paired_gap_latency(
         "candidate": _summary([pair.candidate_ns for pair in report.pairs]),
         "pair_order": [pair.order for pair in report.pairs],
     }
+
+
+def validate_workload_lanes(lanes: object) -> None:
+    """Require an available, complete timing summary for each fixed phase."""
+    if type(lanes) is not dict or lanes.keys() != {
+        "preprocessing",
+        "prediction",
+        "end_to_end",
+    }:
+        raise ValueError("worker measurement warm lanes are incomplete")
+    for lane in lanes.values():
+        if (
+            type(lane) is not dict
+            or lane.get("pairs") != _PAIR_COUNT
+            or type(lane.get("batch_size")) is not int
+            or lane.get("batch_size") != 1
+            or lane.get("order_seed") != _ORDER_SEED
+            or lane.get("work_unit") != "whole-gap"
+            or lane.get("includes_output_check") is not True
+        ):
+            raise ValueError("worker measurement warm lane settings are invalid")
+        order = lane.get("pair_order")
+        order_counts = {
+            "baseline-first": _PAIR_COUNT // 2,
+            "candidate-first": _PAIR_COUNT // 2,
+        }
+        if (
+            type(order) is not list
+            or len(order) != _PAIR_COUNT
+            or any(type(item) is not str for item in order)
+            or Counter(order) != order_counts
+        ):
+            raise ValueError("worker measurement warm lane order is invalid")
+        for method in ("baseline", "candidate"):
+            summary = lane.get(method)
+            if type(summary) is not dict:
+                raise ValueError("worker measurement warm timing is missing")
+            median_ns, p95_ns = summary.get("p50_ns"), summary.get("p95_ns")
+            if (
+                type(median_ns) not in (float, int)
+                or type(p95_ns) is not int
+                or not 0 < median_ns <= p95_ns
+            ):
+                raise ValueError("worker measurement warm timing is invalid")

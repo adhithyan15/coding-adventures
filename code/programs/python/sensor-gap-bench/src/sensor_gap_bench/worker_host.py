@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import selectors
 import subprocess
 import sys
@@ -14,6 +15,7 @@ from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from typing import Protocol
 
+from sensor_gap_bench.measure import validate_workload_lanes
 from sensor_gap_bench.worker import (
     READY_BYTES,
     WORKLOAD_RESULT_BYTES,
@@ -317,8 +319,113 @@ def _wait_for_workload_exit(worker: _WorkloadWorker, budget: _WorkloadBudget) ->
             continue
         if status != 0:
             raise ValueError("worker exited unsuccessfully")
-        budget.tick(worker)
+        # wait() has reaped the child. Its former PID is no longer ours to sample.
+        budget.current = _timestamp(budget.clock, budget.current, budget.deadline)
         return
+
+
+def _positive_fields(document: object, *names: str) -> dict:
+    if type(document) is not dict:
+        raise ValueError("worker measurement section is missing or invalid")
+    for name in names:
+        value = document.get(name)
+        if type(value) is not int or value <= 0:
+            raise ValueError(f"worker measurement field is invalid: {name}")
+    return document
+
+
+def _require_digests(document: dict, *fields: str) -> None:
+    for field in fields:
+        value = document.get(field)
+        if type(value) is not str or re.fullmatch(r"[0-9a-f]{64}", value) is None:
+            raise ValueError("worker measurement provenance is incomplete")
+
+
+def _validate_workload_measurements(document: dict) -> None:
+    _positive_fields(
+        document, "preparation_ns", "fit_ns", "restore_ns", "first_inference_ns"
+    )
+    first = _positive_fields(
+        document.get("first_inference_by_lane_ns"), "baseline", "candidate"
+    )
+    if first["baseline"] + first["candidate"] != document["first_inference_ns"]:
+        raise ValueError("worker measurement first inference total is inconsistent")
+    validate_workload_lanes(document.get("warm_lanes"))
+
+    workload = _positive_fields(
+        document.get("workload"),
+        "row_start",
+        "row_stop",
+        "anchor_step",
+        "seed",
+        "training_rows",
+        "training_updates",
+        "training_matrix_macs",
+    )
+    if (
+        workload.get("role") != "validation"
+        or workload.get("simple") != "neighbor-change"
+        or workload.get("candidate") != "tanh4"
+        or workload.get("candidate_arm") != "real"
+        or workload["seed"] != 7
+        or workload["anchor_step"] + 1 != workload["row_start"]
+        or workload["row_stop"] - workload["row_start"] != 36
+    ):
+        raise ValueError("worker measurement workload identity is invalid")
+    sizes = _positive_fields(
+        document.get("sizes"),
+        "baseline_preprocessing_numeric_payload_bytes",
+        "candidate_preprocessing_numeric_payload_bytes",
+        "scaler_numeric_payload_bytes",
+        "model_parameter_numeric_payload_bytes",
+        "final_checkpoint_encoded_bytes",
+        "all_checkpoint_encoded_bytes",
+    )
+    if sizes["final_checkpoint_encoded_bytes"] > sizes["all_checkpoint_encoded_bytes"]:
+        raise ValueError("worker measurement checkpoint sizes are inconsistent")
+    provenance = _positive_fields(
+        document.get("provenance"),
+        "member_bytes",
+        "parsed_prefix_bytes",
+        "parsed_row_stop",
+    )
+    if not (
+        workload["row_stop"] <= provenance["parsed_row_stop"]
+        and provenance["parsed_prefix_bytes"] < provenance["member_bytes"]
+    ):
+        raise ValueError("worker measurement member extent is inconsistent")
+    _require_digests(
+        provenance,
+        "member_sha256",
+        "parsed_prefix_sha256",
+        "training_records_sha256",
+        "final_checkpoint_sha256",
+        "validation_lock_report_sha256",
+    )
+    vectors = provenance.get("checked_vector_sha256")
+    if type(vectors) is not dict:
+        raise ValueError("worker measurement vector evidence is missing")
+    _require_digests(
+        vectors,
+        "baseline_preprocessed",
+        "candidate_preprocessed",
+        "baseline_predictions",
+        "candidate_predictions",
+    )
+    scopes = document.get("measurement_scope")
+    if type(scopes) is not dict or any(
+        not isinstance(scopes.get(phase), str) or not scopes[phase].strip()
+        for phase in (
+            "preparation",
+            "fit",
+            "restore",
+            "first_inference",
+            "preprocessing",
+            "prediction",
+            "end_to_end",
+        )
+    ):
+        raise ValueError("worker measurement phase scope is missing")
 
 
 def _decode_workload(raw: bytes, ready_kib: int, cap_bytes: int) -> tuple[dict, int]:
@@ -329,17 +436,7 @@ def _decode_workload(raw: bytes, ready_kib: int, cap_bytes: int) -> tuple[dict, 
     peak_bytes = _guard_rss(peak_kib, cap_bytes)
     if peak_kib < ready_kib:
         raise ValueError("worker peak RSS regressed after ready")
-    for stage in ("fit_ns", "first_inference_ns"):
-        duration = document.get(stage)
-        if type(duration) is not int or duration <= 0:
-            raise ValueError("worker measurement duration is missing or invalid")
-    lanes = document.get("warm_lanes")
-    if type(lanes) is not dict or lanes.keys() != {
-        "preprocessing",
-        "prediction",
-        "end_to_end",
-    }:
-        raise ValueError("worker measurement warm lanes are incomplete")
+    _validate_workload_measurements(document)
     return document, peak_bytes
 
 

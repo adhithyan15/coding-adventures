@@ -20,11 +20,85 @@ from sensor_gap_bench.worker_host import (
 
 
 def _payload(**changes):
+    def warm():
+        return {
+            "pairs": 40,
+            "batch_size": 1,
+            "order_seed": 23807,
+            "work_unit": "whole-gap",
+            "includes_output_check": True,
+            "pair_order": ["baseline-first", "candidate-first"] * 20,
+            "baseline": {"p50_ns": 4.5, "p95_ns": 10},
+            "candidate": {"p50_ns": 5, "p95_ns": 11},
+        }
+
     return {
+        "preparation_ns": 120,
         "fit_ns": 100,
+        "restore_ns": 30,
         "first_inference_ns": 7,
+        "first_inference_by_lane_ns": {"baseline": 2, "candidate": 5},
         "peak_rss_kib": 512,
-        "warm_lanes": {"preprocessing": {}, "prediction": {}, "end_to_end": {}},
+        "warm_lanes": {
+            phase: warm() for phase in ("preprocessing", "prediction", "end_to_end")
+        },
+        "workload": {
+            "role": "validation",
+            "row_start": 5328,
+            "row_stop": 5364,
+            "anchor_step": 5327,
+            "seed": 7,
+            "simple": "neighbor-change",
+            "candidate": "tanh4",
+            "candidate_arm": "real",
+            "training_rows": 153,
+            "training_updates": 256,
+            "training_matrix_macs": 1245184,
+        },
+        "sizes": {
+            "baseline_preprocessing_numeric_payload_bytes": 64,
+            "candidate_preprocessing_numeric_payload_bytes": 2304,
+            "scaler_numeric_payload_bytes": 128,
+            "model_parameter_numeric_payload_bytes": 328,
+            "final_checkpoint_encoded_bytes": 1021,
+            "all_checkpoint_encoded_bytes": 2970,
+        },
+        "provenance": {
+            "member_bytes": 11979363,
+            "parsed_prefix_bytes": 4195802,
+            "parsed_row_stop": 6912,
+            "checked_vector_sha256": dict.fromkeys(
+                (
+                    "baseline_preprocessed",
+                    "candidate_preprocessed",
+                    "baseline_predictions",
+                    "candidate_predictions",
+                ),
+                "c" * 64,
+            ),
+            **dict.fromkeys(
+                (
+                    "member_sha256",
+                    "parsed_prefix_sha256",
+                    "training_records_sha256",
+                    "final_checkpoint_sha256",
+                    "validation_lock_report_sha256",
+                ),
+                "d" * 64,
+            ),
+        },
+        "measurement_scope": dict.fromkeys(
+            (
+                "preparation",
+                "fit",
+                "restore",
+                "first_inference",
+                "preprocessing",
+                "prediction",
+                "end_to_end",
+            ),
+            "fixed work unit",
+        ),
         **changes,
     }
 
@@ -121,10 +195,13 @@ def test_full_exchange_times_ready_before_member_and_checks_exit():
             [ready_record(256), encode_workload(_payload(peak_rss_kib=4)), b""],
             "RSS regressed",
         ),
-        ([ready_record(256), encode_workload(_payload(fit_ns=True)), b""], "duration"),
+        (
+            [ready_record(256), encode_workload(_payload(fit_ns=True)), b""],
+            "field is invalid",
+        ),
         (
             [ready_record(256), encode_workload(_payload(first_inference_ns=0)), b""],
-            "duration",
+            "field is invalid",
         ),
         (
             [ready_record(256), encode_workload(_payload(warm_lanes={})), b""],
@@ -282,7 +359,9 @@ def test_short_workload_response_write_is_an_explicit_failure():
 
 
 def test_omitted_restore_and_empty_warm_lanes_cannot_pass_as_a_measurement():
-    report = _payload(warm_lanes={"preprocessing": [], "prediction": {}, "end_to_end": {}})
+    report = _payload(
+        warm_lanes={"preprocessing": [], "prediction": {}, "end_to_end": {}}
+    )
     report.pop("restore_ns", None)
     worker = _Wire([ready_record(256), encode_workload(report), b""])
     with pytest.raises(ValueError, match="measurement"):
@@ -305,3 +384,57 @@ def test_rss_is_never_sampled_after_direct_child_is_reaped():
 
     worker = ExitedWire([ready_record(256), encode_workload(_payload()), b""])
     assert observe_workload(b"member", worker.launch, clock=_clock())["fit_ns"] == 100
+
+
+@pytest.mark.parametrize(
+    ("field", "wrong"),
+    [
+        ("first_inference_by_lane_ns", None),
+        ("first_inference_by_lane_ns.candidate", 8),
+        ("warm_lanes.prediction", []),
+        ("warm_lanes.prediction.pairs", 39),
+        ("warm_lanes.prediction.batch_size", True),
+        ("warm_lanes.prediction.batch_size", 2),
+        ("warm_lanes.prediction.order_seed", 0),
+        ("warm_lanes.prediction.work_unit", "row"),
+        ("warm_lanes.prediction.includes_output_check", 1),
+        ("warm_lanes.prediction.pair_order", "ab"),
+        ("warm_lanes.prediction.pair_order", []),
+        ("warm_lanes.prediction.pair_order", [7] * 40),
+        ("warm_lanes.prediction.pair_order", ["baseline-first"] * 40),
+        ("warm_lanes.prediction.baseline", []),
+        ("warm_lanes.prediction.baseline.p50_ns", True),
+        ("warm_lanes.prediction.baseline.p95_ns", 8.5),
+        ("warm_lanes.prediction.baseline.p95_ns", 3),
+        ("workload", {}),
+        ("workload.role", "test"),
+        ("workload.simple", "carry-forward"),
+        ("workload.candidate", "tanh8"),
+        ("workload.candidate_arm", "mixed"),
+        ("workload.seed", 17),
+        ("workload.anchor_step", 5326),
+        ("workload.row_stop", 5363),
+        ("sizes.all_checkpoint_encoded_bytes", 10),
+        ("provenance", {}),
+        ("provenance.parsed_row_stop", 5000),
+        ("provenance.parsed_prefix_bytes", 11979363),
+        ("provenance.final_checkpoint_sha256", 123),
+        ("provenance.final_checkpoint_sha256", "not a digest"),
+        ("provenance.checked_vector_sha256", None),
+        ("provenance.checked_vector_sha256.baseline_predictions", "bad"),
+        ("measurement_scope", None),
+        ("measurement_scope.prediction", None),
+        ("measurement_scope.prediction", ""),
+    ],
+)
+def test_incomplete_measurement_metadata_is_rejected(field, wrong):
+    report = _payload()
+    section = report
+    *parts, name = field.split(".")
+    for key in parts:
+        section = section[key]
+    section[name] = wrong
+    wire = _Wire([ready_record(256), encode_workload(report), b""])
+    with pytest.raises(ValueError, match="worker measurement"):
+        observe_workload(b"member", wire.launch, clock=_clock())
+    assert wire.trace[-1] == "cleanup"
