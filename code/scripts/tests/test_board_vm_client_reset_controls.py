@@ -243,7 +243,7 @@ class ResetControlSourceTests(unittest.TestCase):
             ("board-vm-protocol", "0.1.0"),
             ("board-vm-runtime", "0.1.0"),
             ("coding_adventures_sha256", "0.1.0"),
-            ("coding_adventures_test_bootstrap", "0.5.3"),
+            ("coding_adventures_test_bootstrap", "0.5.2"),
             ("coding_adventures_zeroize", "0.1.1"),
         ]
         self.assertEqual(local, expected_local)

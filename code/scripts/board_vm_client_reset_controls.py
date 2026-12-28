@@ -54,7 +54,7 @@ LOCAL_CLOSURE = {
     "board-vm-protocol": ("0.1.0", "board-vm-protocol"),
     "board-vm-runtime": ("0.1.0", "board-vm-runtime"),
     "coding_adventures_sha256": ("0.1.0", "sha256"),
-    "coding_adventures_test_bootstrap": ("0.5.3", "test-bootstrap"),
+    "coding_adventures_test_bootstrap": ("0.5.2", "test-bootstrap"),
     "coding_adventures_zeroize": ("0.1.1", "zeroize"),
 }
 TESTS = (
