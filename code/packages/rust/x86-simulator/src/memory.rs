@@ -16,6 +16,12 @@ use std::collections::BTreeMap;
 
 use crate::trap::Trap;
 
+#[derive(Debug, Clone)]
+enum TypedAllocation {
+    ByteBuffer(u64),
+    Cell(u64),
+}
+
 /// A flat byte-addressable memory.
 #[derive(Debug, Clone)]
 pub struct Memory {
@@ -24,7 +30,7 @@ pub struct Memory {
     heap_next: u64,
     heap_end: u64,
     wrapping: bool,
-    byte_buffers: BTreeMap<u64, u64>,
+    typed_allocations: BTreeMap<u64, TypedAllocation>,
 }
 
 impl Memory {
@@ -35,7 +41,7 @@ impl Memory {
             heap_next: heap_base,
             heap_end,
             wrapping: false,
-            byte_buffers: BTreeMap::new(),
+            typed_allocations: BTreeMap::new(),
         }
     }
 
@@ -46,7 +52,7 @@ impl Memory {
             heap_next: 0,
             heap_end: 0,
             wrapping: true,
-            byte_buffers: BTreeMap::new(),
+            typed_allocations: BTreeMap::new(),
         }
     }
 
@@ -128,7 +134,7 @@ impl Memory {
     pub(crate) fn alloc_byte_buffer(&mut self, len: i64) -> Result<u64, Trap> {
         let len = u64::try_from(len).map_err(|_| Trap::LanguageTrap("Trap.Bounds"))?;
         let base = self.alloc(len.max(1))?;
-        self.byte_buffers.insert(base, len);
+        self.typed_allocations.insert(base, TypedAllocation::ByteBuffer(len));
         Ok(base)
     }
 
@@ -137,12 +143,39 @@ impl Memory {
         if base == 0 {
             return Err(Trap::LanguageTrap("Trap.Null"));
         }
-        let len = self.byte_buffers.get(&base).ok_or(Trap::LanguageTrap("Trap.Type"))?;
+        let Some(TypedAllocation::ByteBuffer(len)) = self.typed_allocations.get(&base) else {
+            return Err(Trap::LanguageTrap("Trap.Type"));
+        };
         if index >= *len {
             return Err(Trap::LanguageTrap("Trap.Bounds"));
         }
         // The bump allocator checked base + len on allocation.
         Ok(base + index)
+    }
+
+    /// Allocate a cell with a byte size independent of its tracing layout.
+    pub(crate) fn alloc_cell(&mut self, bytes: i64) -> Result<u64, Trap> {
+        if bytes <= 0 {
+            return Ok(0);
+        }
+        let bytes = bytes as u64;
+        let base = self.alloc(bytes)?;
+        self.typed_allocations.insert(base, TypedAllocation::Cell(bytes));
+        Ok(base)
+    }
+
+    /// Resolve a cell slot only after checking its allocation class and size.
+    pub(crate) fn field_address(&self, base: u64, index: u64) -> Result<u64, Trap> {
+        if base == 0 {
+            return Err(Trap::LanguageTrap("Trap.Null"));
+        }
+        let Some(TypedAllocation::Cell(bytes)) = self.typed_allocations.get(&base) else {
+            return Err(Trap::LanguageTrap("Trap.Type"));
+        };
+        if index >= *bytes / 8 {
+            return Err(Trap::LanguageTrap("Trap.Bounds"));
+        }
+        Ok(base + index * 8)
     }
 
     /// Allocate the full array before writing its header to simulated memory.
