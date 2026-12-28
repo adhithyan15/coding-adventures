@@ -127,6 +127,28 @@ Frontend refusals retain static diagnostic IDs/profile/phase/source range;
 core refusals retain their typed VM diagnostic and source span. No failure becomes
 a negative match, and no compiler or matcher process runs inside the library.
 
+#### Pinned per-literal emission semantics
+
+P0a's decoded syntax values are not always the final matching values. In the
+pinned compiler, `pomsky-lib/src/regex/mod.rs::Regex::codegen` (blob
+`c40245534778a2fa6af9bab996d5ecd754effadf`) transforms CR while emitting each
+literal: emit LF, consume the next scalar if present, drop it if LF and otherwise
+emit that scalar unchanged. Thus a CRLF pair becomes LF, but consecutive CRs
+become LF followed by CR. State resets for each literal: CR at the end of one
+literal and LF at the start of the next match two LFs, not one.
+
+P0b must preserve this observed/versioned behavior locally, with original source
+spans. It must not normalize the whole source, change comment termination or
+modify the shared VM/SafeX language. Bare CR does not end a `#` comment. The
+transformation is linear in admitted decoded bytes and never grows them; source,
+literal and IR budgets still apply. The original 148-case observations are
+immutable: initial CR discrepancies are retained, with supplementary official
+CR/comment/adjacent-literal/consecutive-CR and NUL cases. The independent model
+must state this semantic distinction, rather than changing the observed output
+to fit the first implementation. An owned control must detect omitted emission
+and treating every CR as LF. This is fidelity to the pinned foreign compiler,
+not a global language rule or a claimed correction to upstream semantics.
+
 #### Reference and parity contract
 
 Use official Pomsky v0.12.0 GNU release archive SHA256
