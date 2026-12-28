@@ -29,3 +29,22 @@ Tests must prove the simultaneous negative-gain/positive-loss counterexample
 fails, real improvement passes, missing/mismatched/empty populations fail, and
 invalid counts, resampling indices, insufficient groups and incomplete coverage
 cannot create eligibility. No numerical or new runtime dependencies.
+
+## Separate final audit after strict DEV selection
+
+Final acceptance is a report over externally verified paired outputs, never a
+checkpoint/threshold search or a model/TEST loader. A SHA-bound ticket identifies
+the already-selected weights, strict selection, data and final protocol. Require
+all frozen historical strata, exactly512positive and128negative distinct source
+groups per fresh case, aligned original/raw/grounded populations, complete
+byte-citation/label/boundary/confidence audit coverage, all original raw U1 gates
+and per-stratum grounded positive/negative retention. Missing evidence rejects.
+
+Require matching architecture/schema/decoder identity, same parameter and tensor
+byte counts,32MiB weight allocation bound. An additional conservative paired
+resource rule is frozen before candidate outcomes:240matched timed calls after
+8warmups, candidate p50 and p95 no larger than parent. These are operational
+policy criteria, not historical latency measurements repurposed as thresholds.
+Final report never changes weights, thresholds, tickets or policy, and never
+authorizes native operations. Ticket/source/audit truth and actual one-shot TEST
+execution/resource isolation remain separate application qualification.
