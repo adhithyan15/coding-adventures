@@ -537,13 +537,13 @@ A search whose every successful path requires the start of the text is executed
 only at offset zero. It remains a search for API purposes: `find_all`, `split`
 and `replace` retain their behavior. Mixed alternatives and line-start tests
 still search later positions. The anchored-search regression checks metered
-work on a short miss and a 1 MiB miss; the full M8 H1 target needs a separate
+work on a short miss and a 1 MiB miss; broader H1 throughput needs a separate
 benchmark run and is not implied by this optimization.
 
 Run `cargo run --release -p safex-vm --example anchored_search` for a small,
 repeatable work-count demonstration. It compares 1 byte, 1 KiB and 1 MiB misses
 and prints the charged steps and decoded characters, while retaining the Search
-operation permissions. It measures this optimization, not the H1 corpus target.
+operation permissions. Its work counts describe this optimization; broader H1 throughput is measured separately.
 
 The interpreter keeps straight closure continuations locally and uses its
 pending-branch stack for alternatives. Closure dispatch and ordinary state
@@ -572,3 +572,11 @@ checks and their limits.
 
 The [memo bookkeeping profile](performance/memo-staging-20261227.md) records
 focused repeated measurements, broader diagnostics and accounting comparisons.
+
+Reference scanning looks up a following scalar width only when an empty
+unanchored match continues. First-result visitors and nonempty continuation
+need no post-match width lookup. Logical resource charges, errors, captures,
+empty-match suppression and execution receipts retain their behavior. The
+[functional qualification](DEFERRED-PEEK-QUALIFICATION.md) records the owned
+comparison controls, phase-continuation evidence and coverage limits; it makes
+no performance claim.
