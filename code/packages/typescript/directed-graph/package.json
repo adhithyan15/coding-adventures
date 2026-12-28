@@ -12,17 +12,5 @@
   "dependencies": {},
   "devDependencies": {
     "typescript": "^5.0.0"
-  },
-  "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "development": "./src/index.ts",
-      "module": "./src/index.ts",
-      "types": [
-        "./dist/index.d.ts",
-        "./src/index.ts"
-      ],
-      "import": "./dist/index.js"
-    }
   }
 }
