@@ -62,9 +62,8 @@
 package cmdrender
 
 import (
-	"errors"
-	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -93,7 +92,7 @@ func ShellForOS(goos string) Shell {
 
 // ErrNoCommands reports a command list with nothing to run.  It is an error
 // because a build that runs nothing would otherwise look like one that passed.
-var ErrNoCommands = errors.New("command list is empty")
+var ErrNoCommands error = problem(ProblemNoCommands, "")
 
 // programPattern is the set of names a "program" may have.  It contains no
 // character either shell treats specially, which is what lets the Windows
@@ -107,26 +106,32 @@ var programPattern = regexp.MustCompile(`^[A-Za-z0-9._+-]+$`)
 // is converted: a number in "args" is a mistake in the rule, not a string.
 func RenderCommand(cmdDict map[string]interface{}, shell Shell) (string, error) {
 	if shell != POSIX && shell != CmdExe {
-		return "", fmt.Errorf("unknown shell %d", int(shell))
+		return "", problem(ProblemUnknownShell, strconv.Itoa(int(shell)))
 	}
+	// Name the smallest unknown key, so the message does not depend on Go's
+	// random map order.
+	unknown, found := "", false
 	for key := range cmdDict {
-		if key != "type" && key != "program" && key != "args" {
-			return "", fmt.Errorf("command dict has unknown key %q", key)
+		if key != "type" && key != "program" && key != "args" && (!found || key < unknown) {
+			unknown, found = key, true
 		}
 	}
+	if found {
+		return "", problem(ProblemUnknownKey, strconv.Quote(unknown))
+	}
 	if kind, ok := cmdDict["type"].(string); !ok || kind != "cmd" {
-		return "", fmt.Errorf("command 'type' must be the string \"cmd\"")
+		return "", problem(ProblemType, "")
 	}
 	program, ok := cmdDict["program"].(string)
 	if !ok {
-		return "", fmt.Errorf("command 'program' must be a string, got %T", cmdDict["program"])
+		return "", problem(ProblemProgramNotString, "")
 	}
 	if !programPattern.MatchString(program) {
-		return "", fmt.Errorf("command 'program' %q must match %s", program, programPattern)
+		return "", problem(ProblemProgramName, strconv.Quote(program))
 	}
 	args, ok := cmdDict["args"].([]interface{})
 	if !ok {
-		return "", fmt.Errorf("command 'args' must be a list, got %T", cmdDict["args"])
+		return "", problem(ProblemArgsNotList, "")
 	}
 
 	// POSIX quotes the program too, which also stops a name such as "if"
@@ -142,11 +147,14 @@ func RenderCommand(cmdDict map[string]interface{}, shell Shell) (string, error) 
 	for i, raw := range args {
 		arg, ok := raw.(string)
 		if !ok {
-			return "", fmt.Errorf("args[%d] must be a string, got %T", i, raw)
+			err := problem(ProblemArgNotString, "")
+			err.Arg = i
+			return "", err
 		}
 		quoted, err := quoteArg(arg, shell)
 		if err != nil {
-			return "", fmt.Errorf("args[%d]: %w", i, err)
+			err.Arg = i
+			return "", err
 		}
 		parts = append(parts, quoted)
 	}
@@ -164,7 +172,7 @@ func RenderCommand(cmdDict map[string]interface{}, shell Shell) (string, error) 
 func RenderCommands(value interface{}, shell Shell) ([]string, error) {
 	cmds, ok := value.([]interface{})
 	if !ok {
-		return nil, fmt.Errorf("'commands' must be a list, got %T", value)
+		return nil, problem(ProblemCommandsNotList, "")
 	}
 	var result []string
 	for i, cmdRaw := range cmds {
@@ -173,11 +181,15 @@ func RenderCommands(value interface{}, shell Shell) ([]string, error) {
 		}
 		cmdDict, ok := cmdRaw.(map[string]interface{})
 		if !ok {
-			return nil, fmt.Errorf("command[%d] must be a dict, got %T", i, cmdRaw)
+			err := problem(ProblemCommandNotDict, "")
+			err.Command = i
+			return nil, err
 		}
 		rendered, err := RenderCommand(cmdDict, shell)
 		if err != nil {
-			return nil, fmt.Errorf("command[%d]: %w", i, err)
+			// RenderCommand returns only *Error, freshly made for this call.
+			err.(*Error).Command = i
+			return nil, err
 		}
 		result = append(result, rendered)
 	}
@@ -188,14 +200,14 @@ func RenderCommands(value interface{}, shell Shell) ([]string, error) {
 }
 
 // quoteArg seals one argument for the given shell, or explains why it cannot.
-func quoteArg(arg string, shell Shell) (string, error) {
+func quoteArg(arg string, shell Shell) (string, *Error) {
 	// No operating system can put a NUL inside an argument, and invalid
 	// UTF-8 would not survive the JSON build plan unchanged.
 	if strings.IndexByte(arg, 0) >= 0 {
-		return "", errors.New("argument contains a NUL byte")
+		return "", problem(ProblemNULByte, "")
 	}
 	if !utf8.ValidString(arg) {
-		return "", errors.New("argument is not valid UTF-8")
+		return "", problem(ProblemInvalidUTF8, "")
 	}
 	if shell == POSIX {
 		return quotePOSIX(arg), nil
@@ -217,13 +229,10 @@ func quotePOSIX(s string) string {
 //
 //	C:\a\b    ->  "C:\a\b"      (inner backslashes are already literal)
 //	C:\dir\   ->  "C:\dir\\"    (the runtime reads \\" as \ then close)
-func quoteCmdExe(s string) (string, error) {
+func quoteCmdExe(s string) (string, *Error) {
 	for _, r := range s {
-		switch {
-		case r == '"' || r == '%' || r == '!':
-			return "", fmt.Errorf("argument contains %q, which cmd.exe cannot quote safely", r)
-		case (r < 0x20 && r != '\t') || r == 0x7f:
-			return "", fmt.Errorf("argument contains control character %U, which cmd.exe cannot quote safely", r)
+		if r == '"' || r == '%' || r == '!' || (r < 0x20 && r != '\t') || r == 0x7f {
+			return "", problem(ProblemCmdUnsafe, strconv.QuoteRune(r))
 		}
 	}
 	trailing := len(s) - len(strings.TrimRight(s, `\`))

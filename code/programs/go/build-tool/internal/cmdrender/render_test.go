@@ -133,3 +133,25 @@ func TestRenderCommands(t *testing.T) {
 		t.Errorf("error %v should name command[1]: args[1]", err)
 	}
 }
+
+// TestErrorValues pins what callers may branch on, and that every Problem has
+// a sentence.
+func TestErrorValues(t *testing.T) {
+	_, err := RenderCommands([]interface{}{command("a"), command("b", "ok", "%")}, CmdExe)
+	var got *Error
+	if !errors.As(err, &got) || *got != (Error{Problem: ProblemCmdUnsafe, Command: 1, Arg: 1, Token: `'%'`}) {
+		t.Errorf("got %#v", err)
+	}
+	// With two unknown keys the smaller is named, whatever the map order.
+	dict := command("a")
+	dict["zz"], dict["bb"] = 1, 2
+	if _, err := RenderCommand(dict, POSIX); err == nil || !strings.HasSuffix(err.Error(), `unknown key "bb"`) {
+		t.Errorf("got %v", err)
+	}
+	if !MessagesComplete(English()) {
+		t.Error("a Problem has no sentence")
+	}
+	if MessagesComplete(Messages{}) {
+		t.Error("an empty catalog must be reported incomplete")
+	}
+}

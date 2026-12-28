@@ -26,7 +26,6 @@ package main
 var fmtBaseline = map[string]int{
 	".":                  227,
 	"internal/cigates":   29,
-	"internal/cmdrender": 6,
 	"internal/discovery": 1,
 	"internal/executor":  6,
 	"internal/hasher":    105,
