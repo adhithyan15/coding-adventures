@@ -2,7 +2,7 @@
 
 ## Source and scope
 
-The candidate is restacked on exact live main `2bc27e7b885d0490a486f3b2700b9f3ddfaa8de9`. The filtered core came from checked-overflow commit `ef687bc94c8059d3baaa26d87cddaf94d7e04104`, and the public Node consumer came from `47afcaf27183603cdc48465607ea4ebf2ddd908c`. The consumer delta includes only `code/packages/wasm/graph/CONSUMER.md`, `consumer.mjs`, and `run-consumer.sh`; unrelated lazy-iterator code and tests were excluded. The scoped paths had no changes between the original `738e724a` baseline and current main.
+The reviewed 17-file delta is restacked as `0787a28f972623d75bf540ec225384e625aa8653` on exact live main `56ca5cb462cc0b6088956e8dd073dc5eb340ac0d`, on branch `codex/rust-path-sum-overflow-wasm-current-main`. It came from checked-overflow commit `cb465a03ac27f1df4703345ce00dda6ebe4fbc2d`, whose parent is `2bc27e7b885d0490a486f3b2700b9f3ddfaa8de9`. The scoped `2bc27e7b..56ca5cb4` path diff is empty; `56ca5cb4..0787a28f` contains exactly the reviewed 17 paths. Live main later advanced to `b6c0ece33df37e94ac28bb236f43f77a732148b9` (parent `56ca5cb462cc0b6088956e8dd073dc5eb340ac0d`); that commit has no paths in the Rust graph, WASM graph, related DT00 specs, overflow receipt, or data-structures backlog. The filtered core originally came from checked-overflow commit `ef687bc94c8059d3baaa26d87cddaf94d7e04104`, and the public Node consumer came from `47afcaf27183603cdc48465607ea4ebf2ddd908c`; unrelated lazy-iterator code and tests were excluded. The relevant graph verification is tracked in the data-structures backlog; no separate matching entry was found in `VER-BACKLOG.md`.
 
 The established `try_shortest_path` API retains its exact `Result<Vec<String>, InvalidPathWeight>` signature and historical behavior: invalid weights are errors, while disconnected and connected-overflow cases return `Ok([])`. The additive `try_shortest_path_with_overflow` reports `DistanceOverflow { start, end }` only when endpoints are connected but no finite route sum remains. Same-node queries still return their one-node path, and the compatibility `shortest_path` API keeps its empty-vector error fallback. A finite alternate route wins even when another route overflows. Invalid-weight behavior is unchanged.
 
@@ -14,7 +14,7 @@ The independent route oracle enumerates simple routes from its own four-node edg
 
 ## WASM consumer
 
-The exact WASM package `BUILD` passed five unit tests. The task-owned artifact build ran `wasm-pack build --target nodejs --release --no-opt --out-dir pkg --locked`, then `node consumer.mjs`. The consumer passed both adjacency-list and adjacency-matrix representations: additive `tryShortestPath` throws for invalid weights and returns an empty array on overflow; additive `tryShortestPathWithOverflow` distinguishes connected overflow from true disconnection; legacy fallback and finite alternate routes remain covered. Artifact hashes:
+The exact WASM package `BUILD` passed five unit tests. The task-owned artifact build ran `wasm-pack build --target nodejs --release --no-opt --out-dir pkg --locked`, then `node consumer.mjs` under Node `v24.22.3`. The consumer passed both adjacency-list and adjacency-matrix representations: additive `tryShortestPath` throws for invalid weights and returns an empty array on overflow; additive `tryShortestPathWithOverflow` distinguishes connected overflow from true disconnection; legacy fallback and finite alternate routes remain covered. Artifact hashes:
 
 | Artifact | SHA-256 |
 |---|---|
@@ -26,4 +26,4 @@ The exact WASM package `BUILD` passed five unit tests. The task-owned artifact b
 
 Rust was absent initially. An isolated task-owned toolchain was installed from official sources under `/dev/shm`: stable channel date `2026-12-24`, rustc `1.101.0 (4fe83d837 2026-12-22)`, cargo `1.101.0`, rustfmt `1.12.0`, clippy `0.1.101`, and `wasm32-unknown-unknown`. Official wasm-pack release `v0.15.2` was downloaded from GitHub; its archive SHA-256 `2de6f571dc0dcaa5e141930310b2ac63be16d93712f74897c110399a16203adf` matched the release API digest. wasm-pack installed wasm-bindgen-cli `0.2.130` for the actual artifact build. The rustup-init download SHA-256 was `dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13`. Cargo target, registry, rustup, wasm-pack cache, and temporary files stayed in task-owned `/dev/shm` locations.
 
-Independent review is pending for the additive compatibility correction. No new PR was opened under the current publication hold.
+Independent review passed for the exact current-main restack. No new PR was opened under the current publication hold.
