@@ -190,5 +190,22 @@ class PublicApiTests(unittest.TestCase):
         )
 
 
+class DecodeBudgetCeilingTests(unittest.TestCase):
+    def test_reader_ceiling_checks_declared_budget_independent_of_wire_size(self) -> None:
+        run_id, probe_id = b"r" * 16, b"p" * 16
+        equal_wire = reference_encode(122, 1, run_id, probe_id, [])
+        over_wire = reference_encode(123, 1, run_id, probe_id, [])
+        self.assertEqual(len(equal_wire), 61)
+        self.assertEqual(len(over_wire), len(equal_wire))
+
+        exact = neural_probe_trace.decode(equal_wire, max_budget_bytes=122)
+        self.assertEqual(exact.budget_bytes, 122)
+        with self.assertRaises(ValueError):
+            neural_probe_trace.decode(over_wire, max_budget_bytes=122)
+
+        # Omitting the independent reader ceiling keeps legacy decode behavior.
+        self.assertEqual(neural_probe_trace.decode(over_wire).budget_bytes, 123)
+
+
 if __name__ == "__main__":
     unittest.main()
