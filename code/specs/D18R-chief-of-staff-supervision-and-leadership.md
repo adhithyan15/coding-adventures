@@ -310,7 +310,7 @@ altogether. So:
   addressed by either operation and needs repair in the store itself, as does
   damage that makes the storage backend fail the whole listing.
 
-**R3 — restarting an agent host re-verifies the package.** `spawn_verified`
+**R3 — restarting an agent host re-verifies the package.** Every launch
 already checks the signature and re-checks `package.digest()` against
 `registration.package_hash()`. A restart is a spawn and takes the same path. A
 restart that trusted the previous verification would let an attacker who can
@@ -354,7 +354,8 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
 - **No waiting under the control-plane lock** (issue 22138). The daemon calls
   the supervisor with that lock held, and every API request and tick needs it,
   so neither `start` nor `stop` waits for a host.
-  - `start` spawns the process and returns with the instance `Starting`. The
+  - `start` returns with the instance `Starting`, before any process exists
+    (**Nor for the package**, below). The launch spawns the process. The
     pump does the secure bootstrap: it sends the offer, reads the hello, and
     sends package trust and launch bindings. A host that has not said Ready by
     the bootstrap timeout, measured from the spawn, is ended by the next
@@ -375,24 +376,71 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
   - Daemon shutdown drops the supervisor, which kills and reaps every host,
     `Starting` and `Stopping` ones included.
 
-- **Nor for a broker** (issues 22645 and 22659). `start` spawns the host and
+- **Nor for the package** (issue 22681). Verifying a package reads and hashes
+  every file in it, so its cost grows with the package and the storage's
+  speed. The first `start` hands that to a preparation thread and returns. No
+  process exists yet: `inspect` reports the host `Starting` with no process id.
+  The reconciler answers that observation by calling `start` again, on each
+  tick, for as long as the host is wanted and not in quarantine. It charges
+  nothing to the restart window: the first call's claim already paid. The call
+  that finds the verdict **commits** the launch under the lock.
+  - **`inspect` never commits.** Queries, `health_check`, `reload`,
+    `deregister`, and the tick for a host the operator has since stopped, all
+    `inspect` first. None of them can launch anything.
+  - **What the preparation thread does** only reads: the package (signature,
+    digest against the registration, manifest, tier ceiling) and the immutable
+    keyring. It reads no durable state, so an unwanted result is simply
+    dropped.
+  - **What the commit does, under the lock**, in one critical section: resolve
+    the launch and pipeline bindings, check for a live broker, spawn the host,
+    hand the broker's launch to its relay thread, and start the pump.
+    Bindings stay here because the lock is what orders them against `wire` and
+    `unwire`; reading them early would need the same read again to revalidate.
+    The spawn stays here because it must follow those checks with nothing in
+    between. It waits on nothing but, briefly, the process-wide spawn lock.
+  - **Revalidation.** A verdict is used only for the exact registration it was
+    asked for, and only if nobody stopped the host meanwhile; otherwise the
+    package is verified afresh. A host has at most one preparation thread,
+    however often it is stopped and started while its storage is slow. A
+    second `start` while one runs does nothing more, and a different package
+    hash is refused (`ActivePackageMismatch`), as for a running host.
+  - **A package changed after its verification** does not pass: the host
+    verifies it again itself and must report the registered digest before it
+    is Ready (D18S). The bytes that may run are the same as before; only the
+    time between the two checks is longer.
+  - A verification, gate refusal or binding failure is returned by the
+    committing `start`, so it is classed `start` and recorded exactly as
+    before. It now arrives one or more ticks after the claim, and a launch
+    takes at least one tick longer.
+  - There is no deadline on the verification itself. A stalled one leaves its
+    host `Starting` until it is stopped, and holds nothing else.
+
+- **Nor for a broker** (issues 22645 and 22659). The commit spawns the host and
   hands the broker's launch (P2.6d-2b) to the broker's relay thread, then
   returns. The host needs nothing from the broker's Ready, so the two proceed
   at once; what is kept is that the host is *offered* nothing until the broker
   is verified.
   - **What still runs under the lock** is what reads or changes state the lock
     protects: resolving the binding, refusing a second live broker for the
-    agent, abandoning the previous broker's reservations, and the in-memory
-    check that every bound channel has a key declared. The check and the
-    abandon stay together: a reservation is given back only once no earlier
-    broker can commit it.
-  - **What runs on the relay thread**, one step after another: the secret
-    directory check, opening the key files, hashing the broker binary through
+    agent *or for any channel it may write*, and the in-memory check that every
+    bound channel has a key declared.
+  - **What runs on the relay thread**, one step after another: abandoning the
+    previous broker's reservations (issue 22681), the secret directory check, opening the key files, hashing the broker binary through
     its open descriptor, preparing its confinement, executing that
     descriptor, Bootstrap, and the whole Ready check. The disk work costs time
     in proportion to the binary's size and the storage's speed, and none of it
     needs the lock. The hash and the exec are still adjacent steps of one
     thread, so moving them opens no new window between check and use (D18S).
+  - **Why the abandon may run there.** A reservation may be given back only
+    once no earlier broker can commit it, and never one a newer broker has
+    made. The check under the lock establishes the first, and doubles as a
+    claim for the second: until this relay thread finishes, no other broker is
+    launched for the same agent or for a channel this one may write, so none
+    can reserve there. Channels are compared, not only agents, because a
+    rewire can hand a channel to another agent while the old thread is still
+    about to abandon on it. The claim is kept even after the host's entry is
+    replaced. The abandon happens before the broker exists, so before it can
+    reserve.
   - The host's pump waits for that verdict before it sends the offer, so no
     package trust, launch binding or request passes to a host whose broker is
     unverified.
@@ -400,13 +448,13 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
     later than the host's bootstrap deadline. That host deadline is counted
     from the host's spawn, so it now also covers verifying the broker: a
     broker whose storage stalls is bounded by it.
-  - A broker that cannot be started (secret directory, key file, binary,
+  - A broker that cannot be started (reservations, secret directory, key file, binary,
     confinement, spawn), misses its deadline, sends anything but a passing
     Ready, or exits is a launch failure: the next `refresh` kills and reaps
     host and broker and returns `BrokerLaunch`, classed `start` like any
     other. Until that refresh a refused broker still runs, as after any other
-    relay fault. `start` itself still fails for a broker whose reservations
-    cannot be abandoned or whose channel has no key declared.
+    relay fault. `start` itself still fails for a broker whose channel has no
+    key declared.
   - `stop` and daemon shutdown end both processes at once during this phase. A
     broker not started yet is cancelled: nothing waits for its thread, the
     thread ends whatever it starts before any Bootstrap, and until it finishes
