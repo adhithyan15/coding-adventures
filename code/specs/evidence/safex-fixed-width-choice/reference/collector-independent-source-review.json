@@ -1,0 +1,24 @@
+{
+  "status": "SECURITY SOURCE REVIEW PASS",
+  "collector_sha256": "6677e0fc46eb46474e4aae52d699afa00f8b09eccf5fcc7fe29e05cc23b56867",
+  "collection_source_manifest_sha256": "e0c7cbfcdbc692cf2c1ac30fe4f6d899785a614a3086edf4da535a6955b2bf66",
+  "inputs": {
+    "rosie": "d6ad3b739bfd7fa7871638604bd43902cb135e2bb28539ab8166acdc6f88fad4",
+    "pomsky": "c2fcbd02af668decc738229ed22de9f87ea7b1743b29f1c68d8917cc0895a472"
+  },
+  "unchanged_protocol_helpers": [
+    "unique",
+    "load",
+    "framed",
+    "signed",
+    "require_compile_refusal",
+    "Frame",
+    "save_raw",
+    "rosie_pattern",
+    "pomsky_pattern"
+  ],
+  "comparison": "Independent AST comparison after normalizing built-in dict keyword constructors to literals and the sole explicit pinned matcher path substitution. No old collector import or native execution.",
+  "postflight": "Reviewed repeated input/source/tool-manifest checks, entry-vs-exit source manifest SHA equality and success only after complete postflight.",
+  "preflight": "Independently rerun in default no-native-process mode, all recorded file identities and bounded fixture schemas passed.",
+  "scope": "Review of the bounded application reference collector, not a filesystem/network sandbox, complete host loader attestation, performance result, safety proof or frontend compatibility certification. Native collection may now proceed under the reviewed source."
+}

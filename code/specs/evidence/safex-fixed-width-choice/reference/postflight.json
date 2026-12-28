@@ -1,0 +1,13 @@
+{
+  "status": "COMPLETE_INPUT_SOURCE_TOOL_IDENTITIES_UNCHANGED",
+  "collection_source_manifest_sha256": "e0c7cbfcdbc692cf2c1ac30fe4f6d899785a614a3086edf4da535a6955b2bf66",
+  "inputs": {
+    "rosie": "d6ad3b739bfd7fa7871638604bd43902cb135e2bb28539ab8166acdc6f88fad4",
+    "pomsky": "c2fcbd02af668decc738229ed22de9f87ea7b1743b29f1c68d8917cc0895a472"
+  },
+  "observations_sha256": {
+    "rosie": "197bbbb854a843dd6e20c5bf806b6e83aa967b30d29930a77fcf605944b316b1",
+    "pomsky": "1a13609980dfb205cba9d584a06f3789f51c2721a06cf164f7b1a94f71c35603"
+  },
+  "scope": "Read-only postflight checked both frozen input SHAs, closed schemas, all owned source/identity files and the pinned native runtime/executable/dependency closure. No performance/authenticity/sandbox claim."
+}
