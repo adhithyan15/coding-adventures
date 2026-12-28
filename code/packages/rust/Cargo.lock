@@ -7508,6 +7508,66 @@ name = "gc-core-capi"
 version = "0.25.0"
 dependencies = [
  "gc-core",
+ "gc-core-capi-testkit",
+ "gc-native-abi-aarch64",
+ "gc-native-abi-x86-64-sysv",
+ "gc-native-abi-x86-64-win64",
+ "gc-native-contracts",
+ "gc-native-os-linux",
+ "gc-native-os-macos",
+ "gc-native-os-windows",
+]
+
+[[package]]
+name = "gc-core-capi-testkit"
+version = "0.1.0"
+
+[[package]]
+name = "gc-native-abi-aarch64"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
+]
+
+[[package]]
+name = "gc-native-abi-x86-64-sysv"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
+]
+
+[[package]]
+name = "gc-native-abi-x86-64-win64"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
+]
+
+[[package]]
+name = "gc-native-contracts"
+version = "0.1.0"
+
+[[package]]
+name = "gc-native-os-linux"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
+ "libc",
+]
+
+[[package]]
+name = "gc-native-os-macos"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
+ "libc",
+]
+
+[[package]]
+name = "gc-native-os-windows"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
 ]
 
 [[package]]

@@ -11,3 +11,9 @@ Tests cover equivalent lowered forms, every ASCII payload byte, unsupported
 shapes, boundary limits, malformed proposals, refused/invalid storage and
 unchanged matching/usage. Plans contain no CPU width or GPU operation and add
 no accelerated execution, new dependency, host capability or speed claim.
+
+Eligibility also checks the complete ISA-1 reference header, rejecting auxiliary
+state before provider callbacks. A zero-repeated scan regression demonstrated
+equal opcodes but different reference workspace costs. Exhaustive Program-field
+matching forces review when the header schema grows; future ISA versions do not
+automatically inherit this profile's charge schedule.

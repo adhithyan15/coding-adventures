@@ -118,6 +118,15 @@ to its owning immutable checked program; it is not a transferable execution
 handle or native artifact. No CPU width, feature probe or GPU operation is part
 of the semantic IR or this plan.
 
+K1 admission also checks the complete reference header: supported VM ISA 1,
+empty class/switch/scan/look tables, no obliging/history flags and zero capture
+slots. An instruction-only check is insufficient: for example, a zero-repeated
+scan can leave stop tables that affect constructor workspace even without a
+Scan opcode. Such programs remain valid reference computations but are outside
+this initial optimization profile. The header check MUST name every Program
+field without an omitted-field pattern, forcing review when the schema grows.
+It MUST NOT automatically adopt a newer reference ISA's cost schedule.
+
 `prepare_bulk_plan` uses default providers. `prepare_bulk_plan_with` injects a
 `PlanBuilder` proposal and a separate `PlanStorage` provider. Builder facts
 contain only checked ISA version, instruction count and literal length. The

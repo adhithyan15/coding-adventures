@@ -32,11 +32,6 @@
       "reference": "#22330"
     },
     {
-      "crate": "code/packages/rust/gc-core-capi",
-      "reason": "BUILD runs only `cargo check --locked`; the #[test]s in src/precise_walk.rs never run.",
-      "reference": "#22330"
-    },
-    {
       "crate": "code/packages/wasm/mini-sqlite",
       "reason": "BUILD runs only `cargo build --locked`: the tests need a wasm host (wasm-pack test --headless), which no BUILD provides.",
       "reference": "#22330"

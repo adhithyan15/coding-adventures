@@ -1,0 +1,5 @@
+REM # build-tool: deps=python/programs/sensor-gap-comparison,python/neural-framework,python/matrix,python/sensor-gap-baseline,python/sensor-gap-task,python/csv-parser,python/rank-statistics,python/test-bootstrap
+uv venv --quiet --clear --python 3.12
+uv pip install --python .venv\Scripts\python.exe pytest pytest-cov ruff --quiet
+set "PYTHONPATH=src;..\sensor-gap-comparison\src;..\..\..\packages\python\neural-framework\src;..\..\..\packages\python\matrix\src;..\..\..\packages\python\sensor-gap-baseline\src;..\..\..\packages\python\sensor-gap-task\src;..\..\..\packages\python\csv-parser\src;..\..\..\packages\python\rank-statistics\src;..\..\..\packages\python\test-bootstrap\src"&& .venv\Scripts\python.exe -m pytest tests\ -v --cov=sensor_gap_bench --cov-branch --cov-fail-under=95 --cov-report=term-missing
+.venv\Scripts\python.exe -m ruff check src\ tests\
