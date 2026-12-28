@@ -348,6 +348,29 @@ refitting, or scoring. The implementation returns only the ordered model
 outputs and does not claim an actual-source, installed-wheel, or host replay
 qualification.
 
+## Installed artifact replay command v1
+
+The installed command route is
+`sensor-gap-bench artifact replay --file FILE --sha256 DIGEST`, where `DIGEST`
+must be exactly 64 lowercase hexadecimal characters. Reject malformed digest
+syntax and all other argument shapes before opening a file. Reuse the
+application's injected selected-file reader and output/error writers; the
+file is opened read-only as one regular file. Read at most 32 KiB plus one
+sentinel byte in chunks no larger than 64 KiB. Reject a one-byte-over input
+before calling the replay API, and preserve the existing 16 MiB UCI member
+reader and all existing routes unchanged.
+
+After a bounded read, compare the actual bytes to the independently supplied
+digest before calling `replay_artifact`. A mismatch, read denial, malformed
+artifact, replay failure, or report-size failure emits no success bytes and
+uses one fixed payload-blind diagnostic. On success, emit one canonical JSON
+object and a newline, at most 256 KiB total, with exact fields `command` set
+to `artifact-replay`, `schema_version` set to `1`, and ordered arrays
+`keys`, `residuals_c`, and `temperatures_c` from `ArtifactReplayResult`. Do
+not print the path, digest, checkpoint bytes, parameters, or provenance. The
+route makes no actual-source, installed-wheel authorization, or release
+claim.
+
 ## Testable first slice
 
 The first implementation slice is the pure artifact module and focused tests
