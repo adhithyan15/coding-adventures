@@ -77,10 +77,20 @@ separate, bounded replay records required upstream of the diagnostic. It
 matches an asserted train/validation prefix identity and the minimal
 step-256 checkpoint, scaler and inherited-lock identities against
 independently supplied trusted pins. It checks the fixed roster, canonical
-checkpoint data and the train-fitted scaler contract. The caller owns the
-trust decision for the prefix and pins. Source loading and projection,
-checkpoint restoration and prediction, synthetic recipes and training remain
-subsequent steps.
+checkpoint data and the train-fitted scaler contract.
+
+`sensor_gap_comparison.development_projection.project_verified_development_prefix`
+accepts exactly 6,912 indoor rows and an independently trusted digest for
+the typed prefix. It checks the complete prefix before applying the existing
+mask and projection to the 18 train and validation windows. It returns
+label-free features, observed anchor steps and separately keyed T4 labels.
+The source is documented by the UCI 374 indoor loader, with Candanedo (2017)
+attribution, DOI 10.24432/C5VC8G, CC BY 4.0 and UNKNOWN timezone. Projection
+does not read the original member or the excluded suffix.
+
+The caller owns trust in the prefix and pins. Source loading, checkpoint
+restoration and prediction, synthetic recipes and training remain subsequent
+steps.
 
 ## Calling with explicit collaborators
 
