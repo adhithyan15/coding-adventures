@@ -19,61 +19,70 @@ def adj_string(value: str) -> str:
     return '"' + escaped.replace("\n", "\\n").replace("\t", "\\t") + '"'
 
 
-def case_bytes(report: bytes, workload: str, policy: str) -> bytes:
-    marker = f'"workload": "{workload}"'.encode("ascii")
-    positions = []
-    start = 0
-    while True:
-        index = report.find(marker, start)
-        if index < 0:
-            break
-        object_start = report.rfind(b"\n    {", 0, index)
-        object_end = report.find(b"\n    }", index)
-        if object_start < 0 or object_end < 0:
-            raise ValueError(f"cannot locate report case {workload}")
-        encoded = report[object_start + 6 : object_end]
-        if f'"policy": "{policy}"'.encode("ascii") in encoded:
-            positions.append(encoded)
-        start = index + len(marker)
-    if len(positions) != 1:
-        raise ValueError(f"expected one {policy} report case for {workload}")
-    return positions[0]
+def case_bytes(
+    report: bytes,
+    document: dict,
+    workload: str,
+    policy: str,
+    expected_b_rank: int | None,
+) -> bytes:
+    matches = [
+        case
+        for case in document.get("cases", [])
+        if case.get("workload") == workload and case.get("policy") == policy
+    ]
+    if len(matches) != 1:
+        raise ValueError(f"expected one parsed {policy} case for {workload}")
+    case = matches[0]
+    if not isinstance(case, dict) or "b_first_dispatch_rank" not in case:
+        raise ValueError(f"{workload}/{policy}: missing canonical case or B-rank field")
+    actual_rank = case.get("b_first_dispatch_rank")
+    if actual_rank is not None and type(actual_rank) is not int:
+        raise ValueError(f"{workload}/{policy}: B rank must be an integer or null")
+    if actual_rank != expected_b_rank:
+        raise ValueError(
+            f"{workload}/{policy}: expected B rank {expected_b_rank}, found {actual_rank}"
+        )
+    canonical = json.dumps(case, indent=2, sort_keys=True)
+    encoded = "\n".join("    " + line for line in canonical.splitlines()).encode("utf-8")
+    if report.find(encoded) < 0:
+        encoded += b","  # array element delimiter is part of the report bytes
+    if report.find(encoded) < 0:
+        raise ValueError(f"{workload}/{policy}: case is not canonical in report bytes")
+    return encoded
 
 
-def pin(report: bytes, case: bytes, quote: str) -> str:
-    needle = quote.encode("utf-8")
-    local = case.find(needle)
-    if local < 0:
-        raise ValueError(f"report case is missing pin {quote!r}")
+def pin(report: bytes, case: bytes) -> str:
     case_start = report.find(case)
     if case_start < 0:
         raise ValueError("report case does not belong to report bytes")
-    offset = case_start + local
-    return f"quote {adj_string(quote)} at {offset} snapshot \"{hashlib.sha256(report).hexdigest()}\""
+    quote = case.decode("utf-8")
+    return f"quote {adj_string(quote)} at {case_start} snapshot \"{hashlib.sha256(report).hexdigest()}\""
 
 
-def render() -> tuple[str, str, str]:
-    report = REPORT.read_bytes()
+def render_from(report: bytes) -> tuple[str, str, str]:
     digest = hashlib.sha256(report).hexdigest()
-    if report != (SNAPSHOTS / digest).read_bytes():
-        raise ValueError("experiment report and byte-addressed snapshot differ")
     document = json.loads(report)
-    if document.get("format") != "actor-scheduling-experiment/v1":
+    if not isinstance(document, dict) or document.get("format") != "actor-scheduling-experiment/v1":
         raise ValueError("unexpected experiment report format")
 
-    baseline = case_bytes(report, "ab-n2-h8", "restart-first")
-    candidate = case_bytes(report, "ab-n2-h8", "snapshot-round")
-    reverse_baseline = case_bytes(report, "ba-n2-h8", "restart-first")
-    reverse_candidate = case_bytes(report, "ba-n2-h8", "snapshot-round")
-    turns_input = pin(report, baseline, '"scripted_turns": {\n        "A": 8,\n        "B": 1\n      }')
-    baseline_workload = pin(report, baseline, '"workload": "ab-n2-h8"')
-    candidate_workload = pin(report, candidate, '"workload": "ab-n2-h8"')
-    baseline_rank = pin(report, baseline, '"b_first_dispatch_rank": 9')
-    candidate_rank = pin(report, candidate, '"b_first_dispatch_rank": 2')
-    reverse_baseline_rank = pin(report, reverse_baseline, '"b_first_dispatch_rank": 1')
-    reverse_candidate_rank = pin(report, reverse_candidate, '"b_first_dispatch_rank": 1')
-    reverse_workload_baseline = pin(report, reverse_baseline, '"workload": "ba-n2-h8"')
-    reverse_workload_candidate = pin(report, reverse_candidate, '"workload": "ba-n2-h8"')
+    baseline = case_bytes(report, document, "ab-n2-h8", "restart-first", 9)
+    candidate = case_bytes(report, document, "ab-n2-h8", "snapshot-round", 2)
+    reverse_baseline = case_bytes(report, document, "ba-n2-h8", "restart-first", 1)
+    reverse_candidate = case_bytes(report, document, "ba-n2-h8", "snapshot-round", 1)
+    tail_baseline = case_bytes(report, document, "tail-only-n128-h8", "restart-first", 9)
+    tail_candidate = case_bytes(report, document, "tail-only-n128-h8", "snapshot-round", 2)
+    all_ready_baseline = case_bytes(report, document, "all-ready-n128", "restart-first", None)
+    all_ready_candidate = case_bytes(report, document, "all-ready-n128", "snapshot-round", None)
+    turns_input = pin(report, baseline)
+    baseline_workload = pin(report, baseline)
+    candidate_workload = pin(report, candidate)
+    baseline_rank = pin(report, baseline)
+    candidate_rank = pin(report, candidate)
+    reverse_baseline_rank = pin(report, reverse_baseline)
+    reverse_candidate_rank = pin(report, reverse_candidate)
+    reverse_workload_baseline = pin(report, reverse_baseline)
+    reverse_workload_candidate = pin(report, reverse_candidate)
 
     dictionary = "\n".join(
         [
@@ -83,9 +92,16 @@ def render() -> tuple[str, str, str]:
             "    define scheduler_policy : entity",
             "    define rank_value : entity",
             "    define workload_policy : relation from experiment_case to scheduler_policy",
-            "    define actor_turns : relation from rank_value to rank_value",
+            "    define actor_a_turns : finding",
+            "    define actor_b_turns : finding",
+            "    define restart_rank : finding",
+            "    define round_rank : finding",
+            "    define reverse_baseline_rank : finding",
+            "    define reverse_candidate_rank : finding",
             '    define h8_a_before_b : entity surface "two actors; A self-sends for eight turns before B under restart-first"',
             '    define h8_b_before_a : entity surface "two actors; B is already first in insertion order"',
+            '    define tail_only_n128_h8 : entity surface "128 actors; B is last in insertion order"',
+            '    define all_ready_n128 : entity surface "128 actors all begin ready"',
             '    define restart_first : entity surface "one message then restart the insertion-order scan"',
             '    define snapshot_round : entity surface "one turn per actor from one round snapshot"',
             '    define snapshot_reduces_b_rank : hypothesis',
@@ -123,6 +139,7 @@ def render() -> tuple[str, str, str]:
             "    contributes 1000000 from b_rank_difference(restart_rank, round_rank) == 7 to strict_b_rank_improvement_for_all_orders",
             f'        source "Actor experiment report sha256:{digest}" trust empirical',
             f"        {candidate_rank}",
+            "",
             "}",
             "",
         ]
@@ -133,13 +150,16 @@ def render() -> tuple[str, str, str]:
             'import "actor-1973.rulebook.adj"',
             "use actor_experiment_vocab",
             "",
-            "observe workload_policy(h8_a_before_b, restart_first)",
+            "relate workload_policy(h8_a_before_b, restart_first)",
             f'    source "Actor experiment report sha256:{digest}" trust empirical',
             f"    {baseline_workload}",
-            "observe workload_policy(h8_a_before_b, snapshot_round)",
+            "relate workload_policy(h8_a_before_b, snapshot_round)",
             f'    source "Actor experiment report sha256:{digest}" trust empirical',
             f"    {candidate_workload}",
-            "observe actor_turns(8, 1)",
+            "observe actor_a_turns(8)",
+            f'    source "Actor experiment report sha256:{digest}" trust empirical',
+            f"    {turns_input}",
+            "observe actor_b_turns(1)",
             f'    source "Actor experiment report sha256:{digest}" trust empirical',
             f"    {turns_input}",
             "observe restart_rank(9)",
@@ -148,10 +168,10 @@ def render() -> tuple[str, str, str]:
             "observe round_rank(2)",
             f'    source "Actor experiment report sha256:{digest}" trust empirical',
             f"    {candidate_rank}",
-            "observe workload_policy(h8_b_before_a, restart_first)",
+            "relate workload_policy(h8_b_before_a, restart_first)",
             f'    source "Actor experiment report sha256:{digest}" trust empirical',
             f"    {reverse_workload_baseline}",
-            "observe workload_policy(h8_b_before_a, snapshot_round)",
+            "relate workload_policy(h8_b_before_a, snapshot_round)",
             f'    source "Actor experiment report sha256:{digest}" trust empirical',
             f"    {reverse_workload_candidate}",
             "observe reverse_baseline_rank(1)",
@@ -160,13 +180,33 @@ def render() -> tuple[str, str, str]:
             "observe reverse_candidate_rank(1)",
             f'    source "Actor experiment report sha256:{digest}" trust empirical',
             f"    {reverse_candidate_rank}",
+            "relate workload_policy(tail_only_n128_h8, restart_first)",
+            f'    source "Actor experiment report sha256:{digest}" trust empirical',
+            f"    {pin(report, tail_baseline)}",
+            "relate workload_policy(tail_only_n128_h8, snapshot_round)",
+            f'    source "Actor experiment report sha256:{digest}" trust empirical',
+            f"    {pin(report, tail_candidate)}",
+            "relate workload_policy(all_ready_n128, restart_first)",
+            f'    source "Actor experiment report sha256:{digest}" trust empirical',
+            f"    {pin(report, all_ready_baseline)}",
+            "relate workload_policy(all_ready_n128, snapshot_round)",
+            f'    source "Actor experiment report sha256:{digest}" trust empirical',
+            f"    {pin(report, all_ready_candidate)}",
             "",
             "? snapshot_reduces_b_rank",
-            "? universal_fairness",
+            "? strict_b_rank_improvement_for_all_orders",
             "",
         ]
     )
     return dictionary, rulebook, query
+
+
+def render() -> tuple[str, str, str]:
+    report = REPORT.read_bytes()
+    digest = hashlib.sha256(report).hexdigest()
+    if report != (SNAPSHOTS / digest).read_bytes():
+        raise ValueError("experiment report and byte-addressed snapshot differ")
+    return render_from(report)
 
 
 def main() -> None:

@@ -55,6 +55,7 @@ class Workload:
         future = {spawn.actor.identifier for spawn in self.spawns}
         if future & set(names) or len(future) != len(self.spawns):
             raise ValueError("spawned actors need unique, new identities")
+        initial_names = set(names)
         actors = {actor.identifier: actor for actor in self.actors}
         actors.update({spawn.actor.identifier: spawn.actor for spawn in self.spawns})
         for spawn in self.spawns:
@@ -62,8 +63,10 @@ class Workload:
                 raise ValueError("spawn needs an existing scripted sender turn")
         for actor in actors.values():
             for targets in actor.sends:
-                if any(target not in actors for target in targets):
-                    raise ValueError("every send target must be an initial or spawned actor")
+                if any(target not in initial_names and target != actor.identifier for target in targets):
+                    raise ValueError(
+                        "send targets must exist initially or be the sending actor itself"
+                    )
 
 
 class Policy(Enum):
@@ -101,22 +104,56 @@ class _Actor:
         self.mailbox: deque[_Message] = deque()
 
 
+class ScriptExhaustedError(RuntimeError):
+    """A runnable message reached an actor with no scripted response left."""
+
+
 def validate_trace(
-    event_log: tuple[dict[str, object], ...], pending: tuple[tuple[str, ...], ...]
+    event_log: tuple[dict[str, object], ...],
+    initial_actor_ids: tuple[str, ...],
+    actor_ids: tuple[str, ...],
+    pending: tuple[tuple[str, ...], ...],
 ) -> None:
     """Check message identity, send-before-receive causality, and FIFO order."""
-    sent: dict[str, tuple[str, int]] = {}
+    if (
+        len(actor_ids) != len(pending)
+        or len(set(actor_ids)) != len(actor_ids)
+        or not set(initial_actor_ids) <= set(actor_ids)
+        or len(set(initial_actor_ids)) != len(initial_actor_ids)
+    ):
+        raise ValueError("pending mailboxes need one unique actor identity each")
+    sent: dict[str, tuple[str, str, int]] = {}
     send_order: dict[str, list[str]] = {}
     receive_order: dict[str, list[str]] = {}
     received: set[str] = set()
+    created = set(initial_actor_ids)
+    delivered_actors: set[str] = set()
     for index, event in enumerate(event_log):
         kind = event.get("kind")
-        if kind == "send":
+        if kind == "spawn":
+            parent = str(event["sender"])
+            child = str(event["target"])
+            if parent not in created or parent not in delivered_actors or child not in actor_ids or child in created:
+                raise ValueError("spawn must create a new tracked child from a live actor")
+            created.add(child)
+        elif kind == "send":
             message = str(event["message"])
             target = str(event["target"])
             if message in sent:
                 raise ValueError(f"duplicate send for {message}")
-            sent[message] = (target, index)
+            sender = str(event["sender"])
+            if target not in created:
+                raise ValueError(f"message targets an actor not yet created: {target}")
+            if sender == "input":
+                if target not in initial_actor_ids:
+                    raise ValueError("initial input cannot send to a later-created actor")
+            elif sender.startswith("create:"):
+                parent = sender.removeprefix("create:")
+                if parent not in delivered_actors:
+                    raise ValueError("created actor's initial message has no creator turn")
+            elif sender not in delivered_actors:
+                raise ValueError(f"message sender has no prior actor turn: {sender}")
+            sent[message] = (target, sender, index)
             send_order.setdefault(target, []).append(message)
         elif kind == "receive":
             message = str(event["message"])
@@ -125,16 +162,24 @@ def validate_trace(
                 raise ValueError(f"duplicate receive for {message}")
             if message not in sent:
                 raise ValueError(f"receive before send for {message}")
-            sent_target, sent_index = sent[message]
-            if sent_target != target or sent_index >= index:
+            sent_target, sent_sender, sent_index = sent[message]
+            if sent_target != target or sent_sender != str(event["sender"]) or sent_index >= index:
                 raise ValueError(f"invalid send/receive causality for {message}")
+            if target not in created:
+                raise ValueError(f"message delivered to an actor not yet created: {target}")
             received.add(message)
+            delivered_actors.add(target)
             receive_order.setdefault(target, []).append(message)
-    for target, messages in receive_order.items():
-        if send_order.get(target, [])[: len(messages)] != messages:
+    pending_by_target = dict(zip(actor_ids, pending))
+    for target in actor_ids:
+        sent_to_target = send_order.get(target, [])
+        received_for_target = receive_order.get(target, [])
+        queued_for_target = list(pending_by_target[target])
+        if sent_to_target[: len(received_for_target)] != received_for_target:
             raise ValueError(f"mailbox order is not FIFO for {target}")
-    pending_ids = [message for mailbox in pending for message in mailbox]
-    if len(pending_ids) != len(set(pending_ids)) or set(pending_ids) != set(sent) - received:
+        if sent_to_target[len(received_for_target) :] != queued_for_target:
+            raise ValueError(f"pending messages are not the FIFO suffix for {target}")
+    if set(sent) != received | {message for mailbox in pending for message in mailbox}:
         raise ValueError("sent messages must be received once or remain queued once")
 
 
@@ -176,6 +221,8 @@ def run(workload: Workload, policy: Policy) -> Result:
     def process(name: str) -> None:
         nonlocal delivery_count
         actor = actors[name]
+        if actor.turn >= len(actor.spec.sends):
+            raise ScriptExhaustedError(f"actor script exhausted with runnable mail: {name}")
         message = actor.mailbox.popleft()
         actor.turn += 1
         delivery_count += 1
@@ -247,7 +294,7 @@ def run(workload: Workload, policy: Policy) -> Result:
         tuple(message.identifier for message in actors[name].mailbox) for name in order
     )
     final_state = tuple((name, actors[name].turn) for name in order)
-    validate_trace(tuple(events), final_mailboxes)
+    validate_trace(tuple(events), tuple(spec.identifier for spec in workload.actors), tuple(order), final_mailboxes)
     return Result(
         policy.value,
         tuple(events),
@@ -300,10 +347,10 @@ def render_report() -> str:
     matrix = build_workloads()
     report_ids = {"ab-n2-h8", "ba-n2-h8", "tail-only-n128-h8", "all-ready-n128"}
     for workload in matrix:
-        if workload.identifier not in report_ids:
-            continue
         for policy in Policy:
             result = run(workload, policy)
+            if workload.identifier not in report_ids:
+                continue
             cases.append(
                 {
                     "workload": workload.identifier,
@@ -330,6 +377,8 @@ def render_report() -> str:
             "format": "actor-scheduling-experiment/v1",
             "measurement_boundary": "deterministic model operation counts; no wall-clock timings",
             "matrix_cases_run": len(matrix),
+            "policy_runs_evaluated": len(matrix) * len(Policy),
+            "reported_cases": len(cases),
             "reported_workloads": sorted(report_ids),
             "policies": [policy.value for policy in Policy],
             "cases": cases,

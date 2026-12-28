@@ -228,6 +228,8 @@
     "restart-first",
     "snapshot-round"
   ],
+  "policy_runs_evaluated": 102,
+  "reported_cases": 8,
   "reported_workloads": [
     "ab-n2-h8",
     "all-ready-n128",

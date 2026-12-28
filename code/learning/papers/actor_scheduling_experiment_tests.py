@@ -1,12 +1,14 @@
 """Deterministic checks for the bounded Actor scheduling comparison."""
 
-from dataclasses import replace
+import json
 
 from coding_adventures_test_bootstrap import PASS, Suite, raises, run_main
 
+from actor_experiment_adj import render_from
 from actor_scheduling_experiment import (
     ActorSpec,
     Policy,
+    ScriptExhaustedError,
     Spawn,
     Workload,
     build_workloads,
@@ -54,6 +56,10 @@ def workloads_keep_controls_and_counters_visible(_ctx):
             assert result.eligibility_probes >= 0
             assert result.event_log
             assert result.final_mailboxes == ((),) * len(workload.actors)
+    report = json.loads(render_report())
+    assert report["matrix_cases_run"] == len(workloads)
+    assert report["policy_runs_evaluated"] == len(workloads) * len(Policy)
+    assert report["reported_cases"] == len(report["cases"]) == 8
     return PASS
 
 
@@ -68,6 +74,7 @@ def semantics_and_negative_controls(_ctx):
     assert len(sends) == len(receives) == 3
     assert result.order == ("A", "B", "A")
     assert result.final_state == (("A", 2), ("B", 1))
+    validate_trace(result.event_log, ("A", "B"), ("A", "B"), result.final_mailboxes)
 
     unfair_restart = run(workload, Policy.RESTART_FIRST)
     assert unfair_restart.first_rank["B"] == 3
@@ -81,6 +88,18 @@ def semantics_and_negative_controls(_ctx):
         run(runaway, Policy.SNAPSHOT_ROUND)
     with raises(ValueError):
         Workload("bad-target", (ActorSpec("bad", (("missing",),)),))
+    with raises(ValueError):
+        Workload(
+            "not-created-yet",
+            (ActorSpec("A", (("C",),)),),
+            spawns=(Spawn("A", 1, ActorSpec("C", ((),))),),
+        )
+    exhausted = Workload(
+        "script-exhausted",
+        (ActorSpec("A", (("B", "B"),)), ActorSpec("B", ((),))),
+    )
+    with raises(ScriptExhaustedError):
+        run(exhausted, Policy.SNAPSHOT_ROUND)
     empty = run(Workload("empty", (ActorSpec("idle", ()),)), Policy.SNAPSHOT_ROUND)
     assert empty.deliveries == 0 and empty.rounds == 1 and not empty.event_log
     return PASS
@@ -97,7 +116,7 @@ def fifo_stop_and_next_round_creation(_ctx):
     result = run(fifo, Policy.SNAPSHOT_ROUND)
     receives = [event for event in result.event_log if event["kind"] == "receive"]
     b_messages = [event["message"] for event in receives if event["target"] == "B"]
-    validate_trace(result.event_log, result.final_mailboxes)
+    validate_trace(result.event_log, ("A", "B"), ("A", "B"), result.final_mailboxes)
     bad_events = list(result.event_log)
     b_indices = [
         index
@@ -106,7 +125,12 @@ def fifo_stop_and_next_round_creation(_ctx):
     ]
     bad_events[b_indices[1]], bad_events[b_indices[2]] = bad_events[b_indices[2]], bad_events[b_indices[1]]
     with raises(ValueError):
-        validate_trace(tuple(bad_events), result.final_mailboxes)
+        validate_trace(tuple(bad_events), ("A", "B"), ("A", "B"), result.final_mailboxes)
+    bad_owner = list(result.event_log)
+    first_receive = next(i for i, event in enumerate(bad_owner) if event["kind"] == "receive")
+    bad_owner[first_receive] = {**bad_owner[first_receive], "sender": "B"}
+    with raises(ValueError):
+        validate_trace(tuple(bad_owner), ("A", "B"), ("A", "B"), result.final_mailboxes)
     assert len(b_messages) == 3
 
     spawned = Workload(
@@ -117,15 +141,20 @@ def fifo_stop_and_next_round_creation(_ctx):
     created = run(spawned, Policy.SNAPSHOT_ROUND)
     order = [event["target"] for event in created.event_log if event["kind"] == "receive"]
     assert order == ["A", "B", "C"]
+    assert created.rounds == 3
 
     stopped = Workload(
         "stop-with-pending",
-        (ActorSpec("S", (("S",), ()), stop_after=1), ActorSpec("B", ((),))),
+        (ActorSpec("S", (("S", "S"), ()), stop_after=1), ActorSpec("B", ((),))),
     )
     halted = run(stopped, Policy.SNAPSHOT_ROUND)
     assert halted.final_state == (("S", 1), ("B", 1))
-    assert len(halted.final_mailboxes[0]) == 1
+    assert len(halted.final_mailboxes[0]) == 2
     assert halted.order == ("S", "B")
+    validate_trace(halted.event_log, ("S", "B"), halted.order, halted.final_mailboxes)
+    reversed_pending = (tuple(reversed(halted.final_mailboxes[0])), halted.final_mailboxes[1])
+    with raises(ValueError):
+        validate_trace(halted.event_log, ("S", "B"), halted.order, reversed_pending)
     return PASS
 
 
@@ -136,6 +165,16 @@ def deterministic_bytes(_ctx):
     return PASS
 
 
+def numeric_prefix_cannot_impersonate_a_pinned_rank(_ctx):
+    report = render_report().encode("utf-8")
+    valid = b'"b_first_dispatch_rank": 9,'
+    assert valid in report
+    mutated = report.replace(valid, b'"b_first_dispatch_rank": 90,', 1)
+    with raises(ValueError):
+        render_from(mutated)
+    return PASS
+
+
 if __name__ == "__main__":
     suite = Suite()
     suite.add("actor/pinned-h8-comparison", pinned_h8_comparison)
@@ -143,4 +182,5 @@ if __name__ == "__main__":
     suite.add("actor/semantics-negative-controls", semantics_and_negative_controls)
     suite.add("actor/fifo-stop-next-round-creation", fifo_stop_and_next_round_creation)
     suite.add("actor/deterministic-report", deterministic_bytes)
+    suite.add("actor/adj-rank-anchor-rejects-numeric-prefix", numeric_prefix_cannot_impersonate_a_pinned_rank)
     raise SystemExit(run_main(suite))

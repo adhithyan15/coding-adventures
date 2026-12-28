@@ -32,7 +32,9 @@ fn verify(query: &Path, snapshots: &Path) -> (bool, Value) {
 fn contains_verified_quote(value: &Value) -> bool {
     match value {
         Value::Object(object) => {
-            object.get("quote").is_some_and(|quote| quote["status"] == "verified")
+            object
+                .get("quote")
+                .is_some_and(|quote| quote["status"] == "verified")
                 || object.values().any(contains_verified_quote)
         }
         Value::Array(values) => values.iter().any(contains_verified_quote),
@@ -58,9 +60,9 @@ fn actor_report_trace_replays_but_universal_fairness_is_not_established() {
     let snapshots = base.join("snapshots/sha256");
     let source = query_text();
     let ordered_inputs = [
-        "observe workload_policy(h8_a_before_b, restart_first)",
-        "observe workload_policy(h8_a_before_b, snapshot_round)",
-        "observe actor_turns(8, 1)",
+        "relate workload_policy(h8_a_before_b, restart_first)",
+        "relate workload_policy(h8_a_before_b, snapshot_round)",
+        "observe actor_a_turns(8)",
         "observe restart_rank(9)",
         "observe round_rank(2)",
     ];
@@ -73,6 +75,22 @@ fn actor_report_trace_replays_but_universal_fairness_is_not_established() {
     assert!(ok, "{trace}");
     assert_eq!(trace["fully_verified"], true);
     assert!(contains_verified_quote(&trace));
+    for identity in [
+        "snapshot_reduces_b_rank",
+        "strict_b_rank_improvement_for_all_orders",
+    ] {
+        let answer = trace["queries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|query| query["pass"] == "lr" && query["query"] == identity)
+            .expect("actual LR query identity");
+        let proofs = answer["proofs"].as_array().expect("replayed proof list");
+        assert!(!proofs.is_empty(), "{identity}: {answer}");
+        assert!(proofs
+            .iter()
+            .all(|proof| { proof["passed"] == true && proof["fully_verified"] == true }));
+    }
 
     let computations = trace["computations"].as_array().expect("computations");
     let difference = computations
@@ -86,16 +104,20 @@ fn actor_report_trace_replays_but_universal_fairness_is_not_established() {
         .expect("formula operands");
     assert_eq!(operands[0]["value"], 9);
     assert_eq!(operands[1]["value"], 2);
-    assert_eq!(difference["formula_citations"][0]["quote"]["status"], "verified");
+    assert_eq!(difference["formula_quotes"][0]["status"], "verified");
+    assert!(difference["input_quotes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|input| input["quote"]["status"] == "verified"));
     let predicate = find_predicate(&trace).expect("cited rule comparison");
     assert_eq!(predicate["op"], "==");
     assert_eq!(predicate["observed"], 7);
     assert_eq!(predicate["threshold"], 7);
 
-    let report: Value = serde_json::from_slice(
-        &fs::read(base.join("report.json")).expect("experiment report"),
-    )
-    .expect("report JSON");
+    let report: Value =
+        serde_json::from_slice(&fs::read(base.join("report.json")).expect("experiment report"))
+            .expect("report JSON");
     let rank = |workload: &str, policy: &str| {
         report["cases"]
             .as_array()
@@ -134,7 +156,9 @@ fn actor_report_trace_replays_but_universal_fairness_is_not_established() {
         .find(" snapshot ")
         .map(|offset| offset_start + offset)
         .expect("snapshot marker");
-    let old_offset: usize = source[offset_start..offset_end].parse().expect("byte offset");
+    let old_offset: usize = source[offset_start..offset_end]
+        .parse()
+        .expect("byte offset");
     let changed = format!(
         "{}{}{}",
         &source[..offset_start],
@@ -145,6 +169,6 @@ fn actor_report_trace_replays_but_universal_fairness_is_not_established() {
     let (ok, failed) = verify(&shifted, &snapshots);
     assert!(!ok, "{failed}");
     assert_eq!(failed["fully_verified"], false);
-    assert_eq!(failed["first_failure"]["pass"], "input_quote");
+    assert_eq!(failed["first_failure"]["pass"], "fact_quote");
     assert_eq!(failed["first_failure"]["quote"]["status"], "quote_missing");
 }
