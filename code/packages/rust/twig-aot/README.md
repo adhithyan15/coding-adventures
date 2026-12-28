@@ -228,3 +228,17 @@ before launching them. The fixtures separate live-byte and freed-object results
 and vary nonallocating integer stack reuse. They preserve the existing regression
 assertion; an observed retention difference does not identify a particular root
 region. See [LANG46b](../../../specs/LANG46b-gc-frame-reclamation-diagnostics.md).
+
+A Linux x86-64 observation at diagnostic source revision `cb3c27b` used Rust
+1.100.0, `-Cdebuginfo=0 -Copt-level=0 -Cforce-frame-pointers=yes`, and explicit
+zero debug/optimization/incremental settings for dev, test and release profiles.
+The unmodified helper fixture returned 34 live bytes and zero freed objects.
+After the nonallocating 32-, 128- and 512-word zero-writing calls, the live-byte
+fixtures returned 13; the 512-word freed-count fixture returned two. The main-frame
+controls returned 34 live bytes and zero frees, and the observer control returned
+42. Object disassembly confirmed the declared stores and 256/1024/4096-byte frames.
+
+These finite interventions show stack-layout-sensitive retention and show that
+collection can free the two literal buffers in that profile. They do not identify
+the retaining region or justify removing conservative roots. The original
+13-byte regression and collector source remain unchanged.

@@ -8,3 +8,8 @@
 - Preserve the existing 13-byte regression assertion and collector behavior.
   These diagnostics do not establish coverage, root-region identity or release
   qualification.
+
+- A retained-image Linux observation found helper live bytes/frees of 34/0 versus
+  13/2 for the 512-word stack-reuse companion; 32- and 128-word live cases also
+  returned 13. This narrows the investigation to stack-layout-sensitive behavior
+  without identifying a root or changing the existing assertion.
