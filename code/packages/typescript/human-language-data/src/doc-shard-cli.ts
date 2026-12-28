@@ -859,6 +859,13 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
   },
+  {
+    // 13 `###` entries, all but the 0.1.0 ones under `## Unreleased`; UI97
+    // bricks 3 and 29 both add here. Level 3 keeps each entry whole.
+    path: "code/programs/go/mosaicbook-server/CHANGELOG.md",
+    headingLevel: 3,
+    newestFirst: true,
+  },
 ];
 
 const BACKLOG_PATH = "code/learning/human-languages/BACKLOG.md";

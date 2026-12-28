@@ -200,6 +200,7 @@ build_output.txt
 /code/packages/rust/mosaic-emit-xaml/CHANGELOG.md
 /code/packages/rust/mosaic-emit-swiftui/CHANGELOG.md
 /code/packages/rust/mosaic-emit-html/CHANGELOG.md
+/code/programs/go/mosaicbook-server/CHANGELOG.md
 /code/packages/rust/mosaic-app-bindings/CHANGELOG.md
 /code/packages/rust/mosaic-package-resolver/CHANGELOG.md
 /code/packages/rust/mosaic-package-manifest/CHANGELOG.md
