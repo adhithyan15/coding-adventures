@@ -376,6 +376,23 @@ API naming may follow each language's style (`addNode`, `AddNode`, `add_node`,
 
 ## Algorithms (Pure Functions)
 
+### Go `IsBipartite(graph) → bool`
+
+For an undirected graph, bipartite means every stored edge joins opposite
+colors in some assignment of two colors to all nodes. An empty graph and
+isolated vertices satisfy the predicate. A self-loop cannot satisfy it.
+The predicate ignores edge weights and properties, including non-finite
+weights: it is about topology only. It checks every connected component,
+uses an iterative two-color breadth-first traversal, and returns a boolean
+without changing the graph. It is independent of node and edge insertion
+order. Expected cost is O(V + E) with adjacency lists and O(V²) with an
+adjacency matrix; auxiliary color and queue storage is O(V).
+
+Verification compares both representations with an independent brute-force
+color-assignment oracle over every 2^15 loop-inclusive topology on five
+labeled nodes, plus seeded larger histories and replayable bounded fuzz.
+This finite evidence does not prove the predicate for unbounded graphs.
+
 All algorithms are pure functions — they take a `Graph` as input and return a result.
 They never mutate the graph and never live as methods on the class.
 
