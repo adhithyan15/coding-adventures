@@ -53,14 +53,6 @@
       ]
     },
     {
-      "action": "ruby/setup-ruby",
-      "justification": "Installs the pinned Ruby: in publish.yml only for the read-only build-ruby job (the publish job uses the runner's own gem), and in a site deploy. Follow-up: a first-party checksum-verified install.",
-      "workflows": [
-        "deploy-ml-learning.yml",
-        "publish.yml"
-      ]
-    },
-    {
       "action": "subosito/flutter-action",
       "justification": "Installs the pinned Flutter SDK for release payloads. Follow-up: a checksum-verified SDK download script.",
       "workflows": [

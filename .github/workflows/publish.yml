@@ -1097,11 +1097,12 @@ jobs:
   # Gated (VER31); LV-007c moves RubyGems to trusted publishing.
   #
   # `gem build` evaluates the gemspec, which is arbitrary Ruby, so it runs
-  # with no secret. ruby/setup-ruby is third-party and is used only here.
+  # with no secret. Ruby comes from our own script, which refuses any bytes
+  # but the pinned ones; it needs the ubuntu-24.04 tool cache.
   build-ruby:
     needs: [parse-tag, verify-tag, judge]
     if: needs.parse-tag.outputs.language == 'ruby'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     outputs:
@@ -1114,9 +1115,7 @@ jobs:
           ref: ${{ github.sha }}
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
-        with:
-          ruby-version: '3.4.12'
+        run: python3 -I code/scripts/ci/install_ruby.py
 
       - name: Build gem
         env:
