@@ -186,3 +186,17 @@ def test_backward_slant_pairs_and_matches_opposite_shear_oracle() -> None:
             )
             got = bytes(actual.data[(y * 24 + x) * 4 : (y * 24 + x) * 4 + 4])
             assert got == expected
+
+
+def test_family_05_is_registered_and_has_ten_original_designs() -> None:
+    from procedural_digits_v1.geometry import family_centerlines, geometry_fingerprint
+
+    assert AUTHORED_GEOMETRY_FAMILY_IDS == tuple(
+        f"geometry-family-{index:02}" for index in range(6)
+    )
+    designs = [family_centerlines("geometry-family-05", digit) for digit in range(10)]
+    signatures = {_independent_signature(design) for design in designs}
+    assert len(signatures) == 10
+    all_fingerprints = {geometry_fingerprint(family_id) for family_id in AUTHORED_GEOMETRY_FAMILY_IDS}
+    assert len(all_fingerprints) == 6
+    assert designs[0][0][0] == (3, 12)
