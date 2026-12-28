@@ -2,15 +2,20 @@
 
 ## Delivery status
 
-The Go graph MSF work is **READY LOCAL** as a current-main restack on
-`ff3ef3f6f45ea1a7a82081e0f252c8e8a6dfefed`. This replays the API and
-overflow-contract changes from historical candidate `add61b32a92177e34bf5b077d4adf7ccea11364e5`
-and adds an explicit equal-weight orientation regression found during current-main
-verification. The historical receipt's old base `2babe78508738099d3d18b6938b1056a4a1373f5`
-is not an ancestor of current main; its test evidence was not reused.
+The current-main restack is the local merge commit
+`efb504cf50c7c77bea3ecab5155e34bc28d958bb` (tree
+`e3f7d81364dcc2619beeb73c90c4aa8356a7a96e`). Its first parent is the prior
+MSF PR head `1f4779b4c02fa45103dd3b7aee65089f06e56992`; its second parent is
+current main `6b6203e1d578881d50059bdc34cea3c3a6e306ea`, which includes the
+Go Bridges merge. The restack retains both graph algorithms, their source
+contracts, and verification receipts.
 
-Independent Luna review of the final local diff: **PASS**, no blocking findings.
-This remains local evidence only: no commit, push, PR, hosted CI, or publication.
+PR #23935 remains open at its old remote head
+`1f4779b4c02fa45103dd3b7aee65089f06e56992` until this candidate is pushed.
+GitHub currently reports that old head as conflicting with main; its squash
+auto-merge request remains enabled. At the last hosted check snapshot, 11 jobs
+had succeeded and one was queued. Hosted CI has not yet run for this local
+restack candidate. Local gates below passed on the merged source tree.
 
 ## API and contract
 
@@ -33,28 +38,26 @@ checks before adding the edge to the returned forest.
 
 ## Verification evidence
 
-All checks used Go `1.24.12 linux/amd64` (the available toolchain; the module
-declares Go 1.23). Task-owned `TMPDIR`, `GOTMPDIR`, `GOCACHE`, and `GOMODCACHE`
-were under `/dev/shm`.
+The merged graph package passed the following local checks with Go
+`1.26.1 linux/amd64` (the module declares Go 1.23). Caches and temporary files
+were task-owned under `/dev/shm`.
 
+- `go test ./...`: pass.
+- `go test -race ./... -cover`: pass; 95.6% statement coverage.
 - `go vet ./...`: pass.
 - `go build ./...`: pass.
-- `go test -race ./... -cover`: pass; 95.3% statement coverage.
-- `go test ./...`: 51 top-level test/fuzz functions pass, including three
-  embedded MSF fuzz seeds.
+- `go test -run=^$ -fuzz=FuzzMinimumSpanningForest -fuzztime=300x -parallel=1 .`: pass.
+- `go test -run=^$ -fuzz=FuzzBridgesDeletionOracle -fuzztime=30000x -parallel=1 .`: pass.
 - Exhaustive four-node oracle: all 729 absent/negative/positive edge states,
   each checked against both adjacency-list and adjacency-matrix graphs.
 - Seeded K4 mutations: 120 replayable states from seed `0x4d5346`, each checked
   in both representations against independent subset enumeration.
-- Native byte fuzz: 300 executions passed; byte-derived graphs contain at most
-  five nodes and ten simple candidate edges. Three embedded seeds keep replay
-  deterministic. No failing corpus was produced.
 - Overflow tests cover positive overflow and a negative overflowing intermediate
   followed by a finite cancellation edge. The valid-but-heavier forest control
   confirms the independent oracle distinguishes a suboptimal candidate.
-- Staged external consumer resolved the module through a local Go file proxy
-  without a `replace` directive, then ran against disconnected, negative-weight,
-  and isolate behavior successfully.
+
+The local checks above cover the merged MSF and Bridges source. They do not
+replace hosted CI on the pushed PR head.
 
 ## SAT feasibility and limits
 
@@ -67,9 +70,9 @@ current bounded evidence.
 
 ## Environment and follow-up
 
-The isolated checkout occupied 374 MiB, its task-owned Go build cache 186 MiB,
-and module cache 236 KiB; `/dev/shm` had 4.2 GiB available after verification.
-No allocation exceeded 1 GiB. The shared source checkout was not modified.
+The isolated restack and task-owned Go toolchain/cache were kept under
+`/dev/shm/pr23935-msf-restack`; the shared source checkout was not modified.
+At the last check, 3.5 GiB remained free in `/dev/shm`, above the 250 MiB floor.
 
 Backlog follow-up: investigate the existing general `Graph.Edges()` endpoint
 orientation difference between adjacency-list and adjacency-matrix
