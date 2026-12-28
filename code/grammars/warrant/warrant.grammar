@@ -13,7 +13,7 @@ file = "warrant" NAME ( interface_document
 # VER37 W1: interface declarations start at the left margin. The version,
 # profile name, port, and async marker match by spelling in these positions.
 interface_document = "v2" "profile" "interface" NEWLINE { NEWLINE } interface_declaration { interface_declaration | NEWLINE } ;
-interface_declaration = interface_port | interface_error_declaration ;
+interface_declaration = interface_port | interface_error_declaration | interface_record | interface_variant ;
 
 interface_port = "port" NAME NEWLINE INDENT interface_operation { interface_operation | NEWLINE } DEDENT ;
 interface_operation = "op" NAME LPAREN [ parameters ] RPAREN ARROW type [ "async" ] NEWLINE
@@ -25,7 +25,15 @@ interface_operation_errors = "errors" NAME { COMMA NAME } NEWLINE ;
 interface_error_declaration = "error" NAME NEWLINE INDENT interface_error_row { interface_error_row | NEWLINE } DEDENT ;
 interface_error_row = interface_numbered_error { interface_numbered_error } NEWLINE ;
 interface_numbered_error = NAME EQUALS INT [ LPAREN interface_error_field { COMMA interface_error_field } RPAREN ] ;
-interface_error_field = NAME COLON type ;
+interface_error_field = interface_typed_field ;
+
+# Interface records use indented fields. Variant cases share the typed field
+# syntax and carry those fields on the same line inside parentheses.
+interface_record = "record" NAME NEWLINE INDENT interface_record_field { interface_record_field | NEWLINE } DEDENT ;
+interface_record_field = interface_typed_field NEWLINE ;
+interface_variant = "variant" NAME EQUALS interface_variant_case PIPE interface_variant_case { PIPE interface_variant_case } NEWLINE ;
+interface_variant_case = NAME [ LPAREN interface_typed_field { COMMA interface_typed_field } RPAREN ] ;
+interface_typed_field = NAME COLON type ;
 
 profile_clause = "profile" NAME ;
 declaration = model_declaration | error_declaration | operation | example | claim | assumptions | labels | input | bound ;
