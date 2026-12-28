@@ -17,6 +17,15 @@ from another checkout or guess abbreviated identifiers. The recovery read the
 exact shelf lesson and proved all eighteen transitive prerequisites byte-exact
 against the selected main; these read-only mistakes changed no source or data.
 
+During the CPU frontend and receipt follow-up, guessed experiment-document and
+module-subdirectory names again produced missing-file reads. Enumerating the
+selected checkout with `rg --files` found `src/literal.rs`; the native experiment
+directory contained `prepared.json`, not the guessed preflight filename. Discover
+paths before batching reads. Likewise inspect a local helper script before asking
+it for `--help`: a fixed-purpose monitor may execute its default read instead of
+implementing argument parsing. Check installed CLI options before relying on a
+newer version's JSON flags. These failed reads changed no code or observations.
+
 A draft qualification later described merging a Go-only main update after tests,
 but the composition branch's recorded parent already included that update.
 Verify chronology from the branch's own parent trailer and ancestry before
