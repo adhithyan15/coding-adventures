@@ -1,0 +1,14 @@
+# BVM19 — First verified native ejection slice
+
+Status: proposed. Start with one finite GPIO write from a validated BVM1 module. Existing embedded-bytecode ejection remains a separate artifact with the [BVM15](BVM15-board-vm-portable-development-and-shipping.md) execution contract.
+
+| Slice | Deliverable and gate |
+| --- | --- |
+| Admission | Decode the canonical module produced by `write_gpio_write_module` as a typed pin/level effect. Rebuild from the decoded effect, validate, and require exact bytes. Reject malformed modules, other operations, altered effects or control flow, and unsupported encodings before giving any authority to a native backend. |
+| Target lowering | Bind the admitted operation to a qualified target and output pin. Emit an artifact with a target and source-module identity, exact link/flash layout, native startup and a terminal execution policy. Load or flash through the existing installer interface. |
+| Equivalence and optimization evidence | Use independent effect expectations for HIGH and LOW. Drive the same module through the real VM and validate the exact linked native artifact on the target model. Apply a negative mutation to the native effect and require rejection. Record optimized image size, startup/effect instructions and presence of the required target bindings. Check that the native image links no interpreter. |
+| Physical qualification | Run the accepted image on one board under [BVM14](BVM14-board-port-contract-and-qualification.md). Record the flash/read-back or verification results, boot and observed effect, exact artifact and restored interactive image. Record any electrical or timing gap separately. |
+
+The first admitted language-independent effect is a digital output set to a literal level. Preserve the observable configuration, one write, ownership cleanup and termination. Native code may inline or eliminate handle bookkeeping and stack operations when it preserves that effect and behavior. Map program-level termination to an explicitly documented firmware idle state. Invalid or reserved pins are target-level failures and require an independent check before code generation and installation. Time, loops, sensors and general optimizations expand the admitted domain only when the new operations have their own validation and negative evidence.
+
+The three demonstration modes share one source module within a board profile. Upload its validated BVM1 bytes to an interactive VM, embed the identical module with a VM for standalone boot, or eject a checked target-native image. First show the known-good SDK-level fixture in two or more languages. Typed source frontends can enter the same showcase as each admits and qualifies equivalent source. Record each supported language surface and retain the exact module and flash-image hashes.

@@ -12,6 +12,12 @@ use board_vm_ir::{
 };
 use board_vm_protocol::{ProgramFormat, BOOT_RUN_AT_BOOT, BOOT_RUN_IF_NO_HOST, BOOT_STORE_ONLY};
 
+mod native_gpio;
+
+pub use native_gpio::{
+    admit_native_gpio_write, NativeGpioAdmissionError, NativeGpioLevel, NativeGpioWrite,
+};
+
 pub const DEFAULT_EJECT_SLOT: u8 = 0;
 pub const DEFAULT_BOOT_POLICY: u8 = BOOT_RUN_IF_NO_HOST;
 pub const MAX_EJECT_REQUIRED_CAPABILITIES: usize = 16;
