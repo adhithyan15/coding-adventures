@@ -22,7 +22,8 @@ Nil receiver queries, Delete, Clone and Iterator follow the adapter's empty
 behavior. Nil receiver Set and Clear panic, matching the adapter. A zero
 value initializes on Set or Clear. Clone returns a new independently locked
 map with copied key storage and shallow V. The package does not expose its
-underlying adapter pointer or permit copying a live ConcurrentHashMap value.
+underlying adapter pointer. Callers must not copy a ConcurrentHashMap value
+after first use, following `sync.RWMutex`'s no-copy contract.
 
 Validation includes directed ownership/nil/zero/clone/snapshot controls,
 bounded concurrent two-operation histories checked against an independent

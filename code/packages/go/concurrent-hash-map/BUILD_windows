@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+go vet ./...
+go test -race ./... -cover
+go build ./...
+go test -run '^$' -fuzz '^FuzzConcurrentMapHistory$' -fuzztime=3000x -parallel=1

@@ -13,6 +13,11 @@ advancement; a seeded history test and bounded-byte fuzz driver replay longer
 traces. Cursor values are shallow copies, while returned key bytes are
 detached.
 
+The test suite additionally imports the opt-in concurrent HashMap wrapper
+through a local module replacement. Race-enabled writers and readers check
+sorted snapshots and compare the final state with the adapter. This does not
+add the synchronized wrapper to the timed three-variant benchmark.
+
 Run `./BUILD` for vet, race-tested parity, and build. With Go 1.26.1, run:
 
 ```sh

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a race-enabled external consumer for the opt-in concurrent HashMap.
+
 - Add an external association-list history and replayable fuzz consumer for
   snapshot cursors across all three variants.
 
