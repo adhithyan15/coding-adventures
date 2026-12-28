@@ -8,6 +8,7 @@ from itertools import pairwise
 
 from coding_adventures_test_bootstrap.prng import SplitMix64, fnv1a64
 from image_codec_png import encode_png
+from image_geometric_transforms import Interpolation, OutOfBounds, affine, pad
 from pixel_container import PixelContainer
 
 from procedural_digits_v1 import (
@@ -23,6 +24,7 @@ from procedural_digits_v1.registry import family_split
 __all__ = ["ShardRecord", "iter_style_shard", "regenerate_shard_record"]
 
 _STYLE_ID = "upright"
+_SLANT_ID = "forward-slant"
 _VARIANT_COUNT = 10
 
 
@@ -41,12 +43,17 @@ class ShardRecord:
     sha256: str
 
 
-def _record(family_id: str, label: int, variant: int) -> ShardRecord:
+def _record(
+    family_id: str, label: int, variant: int, style_id: str = _STYLE_ID
+) -> ShardRecord:
     strokes = family_centerlines(family_id, label)
     item_id = (
+        f"procedural-digits-v1/{family_id}/{style_id}/digit-{label}/variant-{variant}"
+    )
+    seed_id = (
         f"procedural-digits-v1/{family_id}/{_STYLE_ID}/digit-{label}/variant-{variant}"
     )
-    seed = 0x23849D161B ^ fnv1a64(item_id.encode("ascii"))
+    seed = 0x23849D161B ^ fnv1a64(seed_id.encode("ascii"))
     rng = SplitMix64(seed)
     shift_x = variant % 5 - 2
     shift_y = (variant // 5) * 2 - 1
@@ -59,6 +66,8 @@ def _record(family_id: str, label: int, variant: int) -> ShardRecord:
             for x, y in _line_points(start, end):
                 _paint(image, x + shift_x, y + shift_y, width)
     source = bytearray(item_id.encode("ascii"))
+    if style_id == _SLANT_ID:
+        source.extend(b"\x00SLANT1")
     source.extend(
         (0, label, variant, shift_x & 0xFF, shift_y & 0xFF, width, len(strokes))
     )
@@ -66,13 +75,23 @@ def _record(family_id: str, label: int, variant: int) -> ShardRecord:
         source.append(len(stroke))
         for x, y in stroke:
             source.extend((x, y))
+    if style_id == _SLANT_ID:
+        padded = pad(image, 0, 3, 0, 3, fill=_BACKGROUND)
+        image = affine(
+            padded,
+            [[1.0, 0.25, 0.125], [0.0, 1.0, 0.0]],
+            _WIDTH,
+            _HEIGHT,
+            mode=Interpolation.NEAREST,
+            oob=OutOfBounds.REPLICATE,
+        )
     png = encode_png(image)
     if len(png) > 4096:
         raise ValueError("png-size-limit-exceeded")
     return ShardRecord(
         item_id,
         family_id,
-        _STYLE_ID,
+        style_id,
         "train",
         label,
         variant,
@@ -86,24 +105,28 @@ def iter_style_shard(family_id: str, style_id: str):
     """Yield one 100-image label-major TRAIN shard without retaining the shard."""
     if type(style_id) is not str:
         raise TypeError("style_id must be a built-in string")
-    if len(style_id) != 7:
+    if len(style_id) not in (7, 13):
         raise ValueError("invalid-style-id-length")
-    if family_split(family_id) != "train" or style_id != _STYLE_ID:
+    if family_split(family_id) != "train" or style_id not in (_STYLE_ID, _SLANT_ID):
         raise ValueError("unsupported-train-style-shard")
     family_centerlines(family_id, 0)
     for label in range(10):
         for variant in range(_VARIANT_COUNT):
-            yield _record(family_id, label, variant)
+            yield _record(family_id, label, variant, style_id)
 
 
 def regenerate_shard_record(item_id: str) -> ShardRecord:
     """Regenerate one shard row from its canonical ID with strict bounds."""
     if type(item_id) is not str:
         raise TypeError("item_id must be a built-in string")
-    if len(item_id) != 65:
+    if len(item_id) not in (65, 71):
         raise ValueError("invalid-shard-item-id-length")
     parts = item_id.split("/")
-    if len(parts) != 5 or parts[0] != "procedural-digits-v1" or parts[2] != _STYLE_ID:
+    if (
+        len(parts) != 5
+        or parts[0] != "procedural-digits-v1"
+        or parts[2] not in (_STYLE_ID, _SLANT_ID)
+    ):
         raise ValueError("invalid-shard-item-id")
     family_id, digit_part, variant_part = parts[1], parts[3], parts[4]
     if not digit_part.startswith("digit-") or not variant_part.startswith("variant-"):
@@ -121,4 +144,4 @@ def regenerate_shard_record(item_id: str) -> ShardRecord:
         raise ValueError("invalid-shard-item-id")
     if family_split(family_id) != "train":
         raise ValueError("unsupported-train-style-shard")
-    return _record(family_id, label, variant)
+    return _record(family_id, label, variant, parts[2])

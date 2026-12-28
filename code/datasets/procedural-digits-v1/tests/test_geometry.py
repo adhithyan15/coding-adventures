@@ -100,16 +100,21 @@ def test_shard_identifier_lengths_are_rejected_before_parsing() -> None:
 
 def test_forward_slant_pairs_and_regenerates_with_independent_affine_oracle() -> None:
     from image_codec_png import decode_png
+
     from procedural_digits_v1.shards import iter_style_shard, regenerate_shard_record
 
     upright = tuple(iter_style_shard("geometry-family-00", "upright"))
     slanted = tuple(iter_style_shard("geometry-family-00", "forward-slant"))
     assert len(slanted) == 100
-    assert [(r.label, r.variant) for r in slanted] == [(r.label, r.variant) for r in upright]
+    assert [(r.label, r.variant) for r in slanted] == [
+        (r.label, r.variant) for r in upright
+    ]
     assert all(r.style_id == "forward-slant" and r.split == "train" for r in slanted)
     assert all(regenerate_shard_record(r.item_id) == r for r in slanted)
     assert all(len(r.png_bytes) <= 4096 for r in slanted)
-    assert all(a.png_bytes != b.png_bytes for a, b in zip(upright, slanted, strict=True))
+    assert all(
+        a.png_bytes != b.png_bytes for a, b in zip(upright, slanted, strict=True)
+    )
 
     # Independent nearest-neighbor oracle: top rows shift right by one at y=3,
     # while the lower reference row remains anchored at the padded center.
@@ -120,6 +125,10 @@ def test_forward_slant_pairs_and_regenerates_with_independent_affine_oracle() ->
     for y, shift in ((3, 2), (11, 0), (19, -2)):
         for x in range(24):
             sx = x - shift
-            expected = bytes(source.data[(y * 24 + sx) * 4 : (y * 24 + sx) * 4 + 4]) if 0 <= sx < 24 else b"\xff\xff\xff\xff"
+            expected = (
+                bytes(source.data[(y * 24 + sx) * 4 : (y * 24 + sx) * 4 + 4])
+                if 0 <= sx < 24
+                else b"\xff\xff\xff\xff"
+            )
             got = bytes(actual.data[(y * 24 + x) * 4 : (y * 24 + x) * 4 + 4])
             assert got == expected
