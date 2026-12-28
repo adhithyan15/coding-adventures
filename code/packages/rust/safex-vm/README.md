@@ -406,13 +406,6 @@ assert_eq!(flipped, "1=a 2=b");
 | `max_result_bytes` | the returned list: matches and their capture slots | 64 MiB |
 | `max_template_parts` | parts in a `replace` template | 4,096 |
 
-Direct-literal trie pricing counts borrowed words and UTF-8 bytes without
-building temporary partitions. Its conservative compile fees remain the same,
-including duplicate words. Sequences and captures remain opaque to this direct
-price; malformed literals and indices are rejected in their original phase.
-The [streaming-price contract](../../../specs/SAFEX35-streaming-direct-trie-cost.md)
-describes the equivalence checks; this change alone makes no timing claim.
-
   A pattern whose VM workspace cannot fit `max_vm_workspace_bytes` is refused
   when it is compiled (`SFX-LIM-006`).
 
@@ -579,3 +572,12 @@ checks and their limits.
 
 The [memo bookkeeping profile](performance/memo-staging-20261227.md) records
 focused repeated measurements, broader diagnostics and accounting comparisons.
+
+Direct-literal trie pricing counts borrowed words and UTF-8 bytes without
+building temporary partitions. Its conservative compile fees remain the same,
+including duplicate words. Sequences and captures remain opaque to this direct
+price; malformed literals and indices are rejected in their original phase.
+The [streaming-price contract](../../../specs/SAFEX35-streaming-direct-trie-cost.md)
+describes the equivalence checks; this change alone makes no timing claim. See the
+[functional qualification](STREAM-TRIE-PRICE-QUALIFICATION.md) for source-bound
+checks, the uncovered defensive overflow return and remaining analysis gaps.

@@ -7,5 +7,7 @@
   malformed-IR priority and exact compile-budget edges. Actual lowering,
   matching, runtime budgets and receipts retain their existing paths.
 - Add finite legacy-model comparisons, wrong-price witnesses and resource-edge
-  controls. Complete qualification and any measured timing remain separate;
-  allocation removal alone makes no latency or broad engine-parity claim.
+  controls. Functional qualification and affected current-main checks are recorded in
+  `STREAM-TRIE-PRICE-QUALIFICATION.md`, including the uncovered defensive
+  overflow return and unresolved baseline analysis. Allocation removal alone
+  makes no latency or broad engine-parity claim.
