@@ -430,6 +430,29 @@ def _raises(
     raise AssertionError(f"Expected {exc_type} to be raised")
 
 
+class TestStoredPublicKeyHalfIgnored:
+    """``sign`` must depend on the seed, never on ``secret_key[32:]``."""
+
+    def test_substituted_half_cannot_leak_the_scalar(self) -> None:
+        """Two signatures of one message must never share R with a new S.
+
+        If the stored half fed the challenge hash, swapping it would keep the
+        nonce (and so R) but change S, and the pair would reveal the private
+        scalar.
+        """
+        public_key, secret_key = generate_keypair(bytes(range(32)))
+        other_public_key, _ = generate_keypair(bytes(range(1, 33)))
+        substituted = secret_key[:32] + other_public_key
+
+        message = b"one message, one nonce"
+        genuine = sign(message, secret_key)
+        tampered = sign(message, substituted)
+
+        assert genuine == tampered
+        assert verify(message, tampered, public_key)
+        assert not verify(message, tampered, other_public_key)
+
+
 def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
     """Adapt a plain assertion test method to a ``Suite`` callback."""
 

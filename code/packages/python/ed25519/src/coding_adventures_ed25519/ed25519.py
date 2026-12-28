@@ -506,14 +506,22 @@ def sign(message: bytes, secret_key: bytes) -> bytes:
         msg = f"secret key must be 64 bytes, got {len(secret_key)}"
         raise ValueError(msg)
 
-    # Extract seed and public key from the secret key
+    # Extract the seed, the only part of the secret key we read
     seed = secret_key[:32]
-    public_key = secret_key[32:64]
 
     # Hash the seed to recover the clamped scalar and the prefix
     h = sha512(seed)
     a = _clamp(h)
     prefix = h[32:64]  # the upper 32 bytes, used for nonce generation
+
+    # The seed is the ONLY source of truth. The public key A = a*B is derived
+    # from it here, and bytes 32..64 of the secret key are deliberately ignored.
+    # The nonce r depends only on the seed and the message, while the challenge
+    # k also hashes A. If A came from the caller, two calls with one seed and
+    # message but different stored halves would share R with different k, and
+    # so different S: then a = (S1 - S2) / (k1 - k2) mod L, which is the private
+    # scalar. Deriving A costs one more scalar multiplication and closes that.
+    public_key = point_encode(scalar_mult(a, B))
 
     # Step 1: Deterministic nonce
     #
