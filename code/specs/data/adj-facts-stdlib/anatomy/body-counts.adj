@@ -13,11 +13,13 @@
 %     ? body_count(heart_chambers, $N)      % 4
 %
 % This is a native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
-% relation `body_count(structure, count)` carrying the table's citation, so the
-% lookup above is the ordinary SLD binding query — the engine returns the number
-% WITH its source, on the CPU, with zero model calls, and abstains on a
-% structure not in the table (it never invents a count). The query also runs
-% BACKWARD — bind a count and recall the structure(s) that have it:
+% relation `body_count(structure, count)` carrying the provenance that row
+% states in its own `{ … }` block, and the envelope's for whatever the row does
+% not state, so the lookup above is the ordinary SLD binding query — the engine
+% returns the number WITH its source, on the CPU, with zero model calls, and
+% abstains on a structure not in the table (it never invents a count). The
+% query also runs BACKWARD — bind a count and recall the structure(s) that have
+% it:
 %
 %     ? body_count($S, 206)                 % bones_in_adult_body
 %
@@ -67,9 +69,10 @@
 % EXTENDED this cycle with the three hand-bone GROUP counts. These reuse the
 % SAME already-quoted, already-cited NCBI-Bookshelf sentence that
 % `hand-bones.adj` (`hand_bone_region(group, region)`) already ships in its
-% own header -- no new WebFetch. `hand_bone_region` decodes WHERE each group
-% sits; this table decodes HOW MANY bones are in each group, a number the
-% source states plainly alongside the location:
+% own header -- copied, not re-checked against the page at authoring.
+% `hand_bone_region` decodes WHERE each group sits; this table decodes HOW MANY
+% bones are in each group, a number the source states plainly alongside the
+% location:
 %
 %   carpals → 8
 %   metacarpals → 5

@@ -47,6 +47,7 @@
 pub mod adapter;
 pub mod ast;
 pub mod lower;
+mod safety;
 pub mod resolve;
 pub mod resolve_evidence;
 pub mod statemachine;

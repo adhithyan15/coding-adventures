@@ -1,5 +1,10 @@
 """Tests for SimulatedNIC and SharedWire."""
 
+from __future__ import annotations
+
+from _harness import register_class_tests
+from coding_adventures_test_bootstrap import Suite
+
 from device_driver_framework.device import DeviceType
 from device_driver_framework.shared_wire import SharedWire
 from device_driver_framework.simulated_nic import SimulatedNIC
@@ -187,3 +192,8 @@ class TestSimulatedNIC:
         nic = SimulatedNIC(wire=None)
         nic.init()
         assert nic.initialized is True
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all simulated NIC and SharedWire tests."""
+    register_class_tests(suite, "simulated_nic", (TestSharedWire, TestSimulatedNIC))

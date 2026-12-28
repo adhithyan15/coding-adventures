@@ -1,0 +1,6 @@
+{
+  "description": "VER35eb original-ELF legacy reference correspondence: unchanged filename/profile-name admission, exact encoded filename and opaque name lookup, missing/conflicting-byte refusals, shared occurrence groups and linear real maximum fan-in; no semantic function/source/effect/origin/eligibility proof.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_coverage_references.py"]
+  ]
+}

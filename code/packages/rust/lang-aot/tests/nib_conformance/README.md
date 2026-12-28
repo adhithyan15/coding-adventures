@@ -166,8 +166,8 @@ other row, so no expected value is written down anywhere; refusal rows name the
 catalogue id.  Two conventions matter when adding to them:
 
 * a row that calls `hi` (lowered to `shr`) or uses `<<`/`>>` carries the `shift`
-  feature tag, so the LLVM column, which has no shifts (#21477), is attributed
-  to that issue and not reported as `NEW`;
+  feature tag, (the LLVM column had no shifts until #21477, and was attributed to that issue
+  then);
 * a run row's helper function must not share a name with one of its statics
   (the oracle refuses the program with E11): the rows use `conv` for the
   helper and `a` to `f` for statics.

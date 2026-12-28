@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_der_tlv.py`).
+
 ## 0.1.0 - 2026-09-20
 
 - Added bounded, canonical DER identifier and definite-length framing.

@@ -1,0 +1,91 @@
+% ADJ-PROVENANCE-GRAPH 6.3 -- ADJ109's flat facts as a view over a provenance graph.
+%
+% A verified graph lowers to node/6 and edge/6 facts (lower.py). These rules derive
+% the fact/7 records that ADJ109's seriousness.adj reads, so that rulebook runs
+% unchanged on the graph path. adj109_view.py is the same view in Python; PG-2 checks
+% that both paths give ADJ109's decisions on every dev report.
+%
+%     fact(Case, Id, Kind, Polarity, Subject, Timing, Setting)
+%
+%     field     read from                                          default
+%     --------  -------------------------------------------------  -----------------
+%     Kind      node type (one of the nine ADJ109 kinds)            --
+%     Polarity  node polarity: affirmed / denied / uncertain        --
+%               mapped to affirmed / negated / uncertain
+%     Subject   about_subject edge -> other_person / unknown_subject  patient
+%     Timing    before / after edge -> vaccination                  unknown
+%     Setting   in_setting edge -> er_setting / observation_setting  none
+%
+% Each default is written with negation as failure ("no such edge"). Every predicate
+% here depends negatively only on has_* predicates, which depend on edge/6 alone, so
+% the rules are stratified and the answer is unique.
+
+relate view_kind(death)
+relate view_kind(life_threatening)
+relate view_kind(hospitalised)
+relate view_kind(hospital_prolonged)
+relate view_kind(disability)
+relate view_kind(congenital_anomaly)
+relate view_kind(er_visit)
+relate view_kind(observation)
+relate view_kind(office_visit)
+
+relate pol_map(affirmed, affirmed)
+relate pol_map(denied, negated)
+relate pol_map(uncertain, uncertain)
+
+relate subject_map(other_person, other)
+relate subject_map(unknown_subject, unknown)
+
+relate timing_map(before, before_vaccination)
+relate timing_map(after, after_vaccination)
+
+relate setting_map(er_setting, er)
+relate setting_map(observation_setting, observation)
+
+% ------------------------------------------------------------------------------
+% One value per attribute: the edge's target, or the default when there is none.
+% (V5's single-valued groups guarantee at most one edge of each attribute.)
+% ------------------------------------------------------------------------------
+
+rule { head: has_subject($C, $F)  when: edge($C, $E, about_subject, $F, $X, $O) }
+
+rule { head: subject_of($C, $F, $S)
+       when: edge($C, $E, about_subject, $F, $X, $O), node($C, $X, $T, $P, $M, $O2), subject_map($T, $S)
+       source "ADJ-PROVENANCE-GRAPH 3.2: the subject is an edge to an Entity." trust inferred }
+
+rule { head: subject_of($C, $F, patient)
+       when: node($C, $F, $K, $P, $M, $O), view_kind($K), not has_subject($C, $F)
+       source "ADJ109 README 5.1: a mention is about the patient unless a cue says otherwise." trust inferred }
+
+rule { head: has_timing($C, $F)  when: edge($C, $E, before, $F, $X, $O) }
+rule { head: has_timing($C, $F)  when: edge($C, $E, after, $F, $X, $O) }
+
+rule { head: timing_of($C, $F, $T)
+       when: edge($C, $E, $R, $F, $X, $O), node($C, $X, vaccination, $P, $M, $O2), timing_map($R, $T)
+       source "ADJ-PROVENANCE-GRAPH 3.3: timing is a Before/After edge to the vaccination." trust inferred }
+
+rule { head: timing_of($C, $F, unknown)
+       when: node($C, $F, $K, $P, $M, $O), view_kind($K), not has_timing($C, $F)
+       source "ADJ109 README 5.1: timing is unknown unless a cue says otherwise." trust inferred }
+
+rule { head: has_setting($C, $F)  when: edge($C, $E, in_setting, $F, $X, $O) }
+
+rule { head: setting_of($C, $F, $Z)
+       when: edge($C, $E, in_setting, $F, $X, $O), node($C, $X, $T, $P, $M, $O2), setting_map($T, $Z)
+       source "ADJ-PROVENANCE-GRAPH 3.3: the setting is an edge to a setting Entity." trust inferred }
+
+rule { head: setting_of($C, $F, none)
+       when: node($C, $F, $K, $P, $M, $O), view_kind($K), not has_setting($C, $F)
+       source "ADJ109 README 5.1: no setting unless a cue says otherwise." trust inferred }
+
+% ------------------------------------------------------------------------------
+% The view itself, and one case per Document node.
+% ------------------------------------------------------------------------------
+
+rule { head: fact($C, $F, $K, $Q, $S, $T, $Z)
+       when: node($C, $F, $K, $P, $M, $O), view_kind($K), pol_map($P, $Q),
+             subject_of($C, $F, $S), timing_of($C, $F, $T), setting_of($C, $F, $Z)
+       source "ADJ-PROVENANCE-GRAPH 6.3: the flat fact is a view over node/6 and edge/6." trust inferred }
+
+rule { head: case($C)  when: node($C, $I, document, $P, $M, $O) }

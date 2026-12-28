@@ -1,0 +1,14 @@
+{
+  "author": "Codex assistant; exact backend weights unavailable",
+  "data_authoring": "Assistant-authored catalog and structured-state-first realization code, explicitly requested by user; no physician labels used",
+  "tier": "assistant_synthetic_unreviewed",
+  "code_epoch": "84c7338ddcfc42370f5f1a389135d867d4abed37",
+  "numeric_checkpoint_format": "bounded NumPy NPZ, no pickle",
+  "rules": "existing twelve assistant-authored unconfirmed medication-review cards",
+  "clinical_validation": false,
+  "full_training_jsonl": "retained locally and downloadable in separate training-data ZIP; repository contains exact hash/manifest and first64 train rows",
+  "source_epoch_note": "Full corpus-v3 generation preceded the bounded parent-manifest capture fix in train.py; exact generator source snapshot is retained. Payload generation/heldouts unchanged by that host-only training fix.",
+  "historical_source_note": "Historical snapshots reproduce recorded research epochs, including superseded provenance guards; published-code is the corrected implementation.",
+  "native_replay_note": "Generic cold replay verifies saved final interpretation-to-ADJ only. Alias stage is explicitly recomputed from saved raw/table/report by the demo and diagnostic driver.",
+  "old_full_native_runs": "Retained locally; this packet publishes their summaries and all record/output hashes, plus full corrected final10cases."
+}

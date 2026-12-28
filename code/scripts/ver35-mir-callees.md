@@ -25,3 +25,15 @@ unauthenticated origin and unevaluated capability/eligibility states. Empty
 invented data never becomes an approval. No native producer, host backend,
 CLI/store/executor, package execution, registry/key/account or F13 qualification
 is added here.
+
+[VER35eq](../specs/VER35eq-direct-external-callee-controls.md) uses original-byte
+controls without lowered limits or cold-import/host/sys.modules substitution.
+Both profiles admit a complete1024-pair catalog with1024 matching typed calls.
+The literal2048-block nested MIR is admitted separately while its2048-pair
+outer catalog exceeds512KiB and refuses. Repeated2048 pairs with distinct
+literal structural labels reach later coverage/order refusal;2049 reaches
+the count guard. These repeated lists are not complete valid catalogs or a
+general maximum-population proof. Labels are inert data, not authenticated
+hashes or a hash-function collision exercise. Real JSON transport/structure
+controls and closed provider/callback-object checks preserve all unqualified
+states; they do not establish compiler origin, host isolation or complete effects.

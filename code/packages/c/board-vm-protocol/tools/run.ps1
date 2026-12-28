@@ -16,3 +16,4 @@ $harness = Join-Path $d 'code\packages\c\iso-harness'
 $env:ISO_INCLUDE = "include $harness\include"
 . (Join-Path $harness 'lib\iso-lib.ps1')
 Iso-BuildAndRun -Lang c -Name board_vm_protocol-tests -Sources @("tests\board_vm_protocol_test.c", "src\board_vm_protocol.c")
+Iso-BuildAndRun -Lang c -Name board_vm_protocol-slice-tests -Sources @("tests\board_vm_protocol_slice_test.c", "src\board_vm_protocol.c")

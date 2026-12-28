@@ -1,0 +1,38 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/mosaic-package-artifact-builder",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads runtime libraries, ABI dirs, and package inputs from caller-named paths."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "*",
+      "justification": "Writes composed backend artifacts to caller-named output paths."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "*",
+      "justification": "Creates backend/output parent directories (mkdir -p) before writing artifacts."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "*",
+      "justification": "Clears stale backend runtime dirs (remove_dir_all/remove_file on caller-named backend roots) before rebuilds."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "*",
+      "justification": "Discovers inputs by listing caller-named package/ABI/SDK directories."
+    }
+  ],
+  "justification": "Package artifact builder library: full filesystem build surface over caller-named roots. No network, process spawning, environment reads, clock reads (FileStamps ride metadata; SystemTime::now appears only in tests), randomness, threads, FFI, stdin, or stdout access."
+}

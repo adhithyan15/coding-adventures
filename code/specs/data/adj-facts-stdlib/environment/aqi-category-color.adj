@@ -39,21 +39,22 @@
 % lookup — unlike the parent, the key here is the category ATOM itself, not
 % a numeric breakpoint, so there is no bracket/range search to do): each
 % `row` lowers to a ground relation `aqi_category_color(category, color)`
-% carrying the citation, so the lookup above is the ordinary SLD binding
-% query — the engine returns the color WITH its source, on the CPU, with
-% zero model calls. All six of the parent's categories have a color in the
-% cited spans, so this sibling covers the full domain with no abstention.
-% The query also runs BACKWARD — bind a color and recall which category it
-% names:
+% carrying the provenance that row states in its own `{ … }` block, and the
+% envelope's for whatever the row does not state, so the lookup above is the
+% ordinary SLD binding query — the engine returns the color WITH its source, on
+% the CPU, with zero model calls. All six of the parent's categories have a
+% color in the cited spans, so this sibling covers the full domain with no
+% abstention. The query also runs BACKWARD — bind a color and recall which
+% category it names:
 %
 %     ? aqi_category_color($Category, orange)   % unhealthy_for_sensitive_groups
 %
 % Provenance: reproduces, byte-for-byte, the SAME six AirNow spans already
-% quoted inside `air-quality-index.adj`'s own per-row provenance block — no
-% new WebFetch, only a different schema decoding the color half of each
-% already-verified quote. `trust authoritative` — the same tier
-% `air-quality-index.adj` already carries (U.S. EPA / AirNow, a primary
-% U.S. government source).
+% quoted inside `air-quality-index.adj`'s own per-row provenance block — copied
+% and not re-checked against the page at authoring; only the schema differs,
+% decoding the color half of each already-verified quote. `trust authoritative`
+% — the same tier `air-quality-index.adj` already carries (U.S. EPA / AirNow, a
+% primary U.S. government source).
 %
 % EACH ROW CARRIES ITS OWN SPAN (ADJ-TABLES RS-5e, #14986). The six spans
 % used to be table-level `cites`, so every answer carried all six and the

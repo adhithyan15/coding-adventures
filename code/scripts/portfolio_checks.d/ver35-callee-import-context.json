@@ -1,5 +1,5 @@
 {
-  "description": "VER35co pure combined callee/import context: independent old receivers, exact canonical local inventory and referenced crate index/hash subset, loaded-unreferenced and unknown preservation, own-snapshot policy demonstration, frozen empty data without authority, aggregate/canonical/privacy/no-host boundaries.",
+  "description": "VER35co pure combined callee/import context: independent old receivers, exact canonical local inventory and referenced crate index/hash subset, loaded-unreferenced and unknown preservation, own-snapshot policy demonstration, frozen empty data without authority, real transport/structure, canonical/privacy and closed API controls; no execution-isolation claim.",
   "commands": [
     ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_callee_import_context.py"]
   ]

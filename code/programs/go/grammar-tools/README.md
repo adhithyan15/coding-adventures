@@ -12,6 +12,16 @@ wraps the `grammar-tools` Go library behind a `cli-builder`-powered interface.
 ./grammar-tools --help
 ```
 
+## `relex:` sections (F12)
+
+A `.grammar` file may carry an F12 `relex:` section, which lets a lazily
+lexing parser re-read a token in another lexer mode (`REGEX from SLASH in
+mode regex`). `validate` checks that its tokens exist and its modes are
+groups in the `.tokens` file, and `compile-grammar` emits the rules into the
+generated Go grammar. `compile-grammar-twig` refuses such a file (exit 1,
+nothing written, `--force` or not): a Twig CST parser reads a token list
+lexed up front, so it could not honour the section.
+
 ## Building
 
 ```bash
@@ -23,5 +33,5 @@ go build -o grammar-tools .
 | Code | Meaning |
 |------|---------|
 | 0 | All checks passed |
-| 1 | One or more validation errors |
+| 1 | One or more validation errors, or an unsupported input (a `relex:` section given to `compile-grammar-twig`) |
 | 2 | Usage error |

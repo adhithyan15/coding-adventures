@@ -711,7 +711,7 @@ The workflow follows the same pattern as `release-checklist.yml`:
 
 2. **Release** (single job, depends on all builds)
    - Download all artifacts
-   - Create GitHub Release with `softprops/action-gh-release@v2`
+   - Create GitHub Release with the preinstalled `gh` CLI (no third-party action)
    - Attach all platform binaries
 
 ### Electron Builder Configuration (`electron-builder.yml`)

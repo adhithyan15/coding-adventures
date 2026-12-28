@@ -18,7 +18,7 @@
 //! ```
 //!
 //! twig-aot now rewrites an `alloc_array` of reference elements to `alloc_ref_array`,
-//! which both backends lower to `__twig_alloc_ref_array_bytes` (a kind that traces
+//! which both backends lower to `__twig_alloc_ref_array` (a kind that traces
 //! every element word).
 //!
 //! ## A parameter overwritten in one branch kept a string literal

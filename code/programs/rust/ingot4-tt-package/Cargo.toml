@@ -1,0 +1,33 @@
+[package]
+name = "ingot4-tt-package"
+version = "0.1.0"
+edition = "2021"
+description = "The Tiny Tapeout package for Ingot-4 (PF46 section 14): gen writes the project-repo-root layout (src, info.yaml, docs, LICENSE, a Verilog testbench with the golden programs, Makefile, workflow); check regenerates it in memory and fails on any byte of drift"
+license = "MIT"
+# An evidence/packaging host program, not a published package.
+publish = false
+
+[lib]
+name = "ingot4_tt_package"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ingot4-tt-package"
+path = "src/main.rs"
+
+# A standalone cargo root, like the other programs under code/programs/rust (see
+# hnl-verilog-votes): every dependency is an in-repository path crate, no
+# third-party crate is named here (Cargo.lock pins the transitive ones).
+[workspace]
+
+[dependencies]
+# The W=8 core netlist (the verified Ingot-4 top) ...
+ingot4-netlist = { path = "../../../packages/rust/ingot4-netlist" }
+# ... converted to the flat model (the `hnl` feature adds `from_netlist`) ...
+hnl-flat = { path = "../../../packages/rust/hnl-flat", features = ["hnl"] }
+# ... and written as Verilog by the writer.
+hnl-verilog = { path = "../../../packages/rust/hnl-verilog" }
+# The `TEST` pin programs (src/testpin.rs): the expectation comes from the ISA
+# model and is cross-checked on the netlist simulator.
+ingot4-isa = { path = "../../../packages/rust/ingot4-isa" }
+cpu-lockstep = { path = "../../../packages/rust/cpu-lockstep", default-features = false }

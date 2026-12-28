@@ -1,0 +1,27 @@
+-- expect: ok
+-- row: VER04y 3.6 canonical leaf paths: nested record and tuple leaves in control
+warrant t v1 profile machine
+  record Inner(v: Bits<2>, f: Bool)
+  record ImplS(pc: Bits<4>, inner: Inner, t: (Bits<2>, Bool), ph: Bool)
+  record SpecS(pc: Bits<4>, f: Bool, v: Bits<2>)
+  model i_init(s: ImplS) -> Bool = true
+  model i_step(s: ImplS, e: Bool) -> ImplS = s
+  model s_init(s: SpecS) -> Bool = true
+  model s_step(s: SpecS, e: Bool) -> SpecS = s
+  machine Impl:
+    state ImplS
+    inputs Bool
+    init i_init
+    step i_step
+  machine Spec:
+    state SpecS
+    inputs Bool
+    init s_init
+    step s_step
+  model nabs(s: ImplS) -> SpecS = SpecS(s.pc, s.inner.f, s.inner.v)
+  refines nested:
+    impl Impl
+    spec Spec
+    abs nabs
+    steps 1
+    control t.0 t.1 ph

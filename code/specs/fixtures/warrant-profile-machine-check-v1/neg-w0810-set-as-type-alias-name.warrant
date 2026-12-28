@@ -1,0 +1,6 @@
+-- expect: W0810
+-- row: VER04y 3.5 set is reserved: a type alias
+-- phase: parse
+-- message: parse error W0810
+warrant t v1 profile hardware
+  model set = Bits<4>

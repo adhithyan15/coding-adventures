@@ -1,0 +1,6 @@
+{
+  "description": "VER35bs/bu pure line data: strict same-count profile preserved; separately named LLVM function-group/file metrics retain unreconciled counts with shared exact bounded/source/order/token guards, immutable unqualified gaps and no host backend.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_native_coverage_lines.py"]
+  ]
+}
