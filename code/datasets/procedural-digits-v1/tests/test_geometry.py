@@ -230,3 +230,24 @@ def test_narrow_shard_matches_independent_centered_scale_oracle() -> None:
             )
             actual_pixel = bytes(actual.data[(y * 24 + x) * 4 : (y * 24 + x) * 4 + 4])
             assert actual_pixel == expected
+
+
+def test_wide_style_preserves_ink_and_increases_glyph_width() -> None:
+    from image_codec_png import decode_png
+    from procedural_digits_v1.shards import iter_style_shard, regenerate_shard_record
+
+    upright = tuple(iter_style_shard("geometry-family-00", "upright"))
+    wide = tuple(iter_style_shard("geometry-family-00", "wide"))
+    assert len(wide) == 100
+    assert all(regenerate_shard_record(row.item_id) == row for row in wide)
+    for source_row, wide_row in zip(upright, wide, strict=True):
+        src, out = decode_png(source_row.png_bytes), decode_png(wide_row.png_bytes)
+        assert len(wide_row.item_id) == 63
+        assert max(png := len(wide_row.png_bytes) for _ in (0,)) <= 4096
+        source_ink = {(x, y) for y in range(24) for x in range(24) if src.data[(y * 24 + x) * 4] == 0}
+        output_ink = {(x, y) for y in range(24) for x in range(24) if out.data[(y * 24 + x) * 4] == 0}
+        assert output_ink
+        assert min(x for x, _ in output_ink) <= min(x for x, _ in source_ink)
+        assert max(x for x, _ in output_ink) >= max(x for x, _ in source_ink)
+        if max(x for x, _ in source_ink) - min(x for x, _ in source_ink) < 23:
+            assert max(x for x, _ in output_ink) - min(x for x, _ in output_ink) > max(x for x, _ in source_ink) - min(x for x, _ in source_ink)
