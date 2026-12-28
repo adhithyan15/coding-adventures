@@ -129,6 +129,11 @@ than two slots, a non-integer operand) runs that pop, pop, push sequence
 itself, so every error keeps its kind, its instruction offset and the stack
 it leaves behind.
 
+The same holds for the unary operators `NEZ_U32` and `BOOL_TO_U32`, which
+rewrite the top slot where it is when it has the operand type, and for
+`GPIO_WRITE`, which takes a handle under a bool with one check; any other
+operands are popped one at a time (level first, then handle), as before.
+
 The dispatch loop keeps the instruction offset and the remaining budget in
 locals and writes them back to the `RunCursor` once, when the slice ends; the
 executed count is the budget used, added (saturating) to the cursor's count.
@@ -146,7 +151,10 @@ down for every ending:
 With the cargo feature `hot-path-in-ram`, which a board crate enables, the
 dispatch loop and the GPIO/time capability dispatch are placed in RAM on
 chips that fetch flash through a cache (`.iram1.*` on Xtensa, `.data.*` on
-Arm). From cached flash the loop's speed depends on which other code and
+Arm), and both are kept out of line, since a section belongs to a function
+and an inlined copy runs from wherever its caller is. On the RP2040 the code
+is copied from flash with `.data` at boot, and the linker reaches it through
+Thumb long-branch thunks. From cached flash the loop's speed depends on which other code and
 read-only data share its cache sets, which changes with anything else linked
 into the image: on the ESP32 (32 KB two-way cache, 32-byte lines) identical
 interpreter code measured 2,485 and 3,052 cycles per `toggle` write in two

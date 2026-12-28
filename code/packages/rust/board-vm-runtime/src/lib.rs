@@ -768,6 +768,10 @@ where
     // code and data share its cache sets, which changes with anything else
     // linked into the image; from RAM it does not. A board crate turns the
     // feature on; the section names are those its linker script maps to RAM.
+    // The function is then never inlined: a section belongs to a function, so
+    // inlined into its caller the loop would run from wherever the caller is
+    // (link-time optimisation did exactly that on the RP2040).
+    #[cfg_attr(feature = "hot-path-in-ram", inline(never))]
     #[cfg_attr(
         all(feature = "hot-path-in-ram", target_arch = "xtensa"),
         link_section = ".iram1.board_vm_run"
@@ -852,7 +856,9 @@ where
                 }
                 Op::Dup => self.copy_to_top(1, instruction_ip)?,
                 Op::Drop => {
-                    self.pop(instruction_ip)?;
+                    // Not `pop`: that builds a whole `Value` only to drop it.
+                    let slot = self.pop_slot(instruction_ip)?;
+                    self.discard_popped(slot);
                 }
                 Op::Swap => self.swap(instruction_ip)?,
                 Op::Over => self.copy_to_top(2, instruction_ip)?,
@@ -885,13 +891,26 @@ where
                 Op::ShrU32 => self.binary_u32(instruction_ip, |a, b| a >> (b & 31))?,
                 Op::EqU32 => self.binary_to_slot(instruction_ip, |a, b| Slot::Bool(a == b))?,
                 Op::LtU32 => self.binary_to_slot(instruction_ip, |a, b| Slot::Bool(a < b))?,
+                // The unary operators rewrite the top slot where it is. When
+                // the top is not the operand type (or there is none), the pop
+                // below reports the error exactly as it always has.
                 Op::NezU32 => {
-                    let a = self.pop_u32(instruction_ip)?;
-                    self.push_slot(Slot::Bool(a != 0), instruction_ip)?;
+                    if !self.rewrite_top(|slot| match slot {
+                        Slot::U8(x) | Slot::U16(x) | Slot::U32(x) => Some(Slot::Bool(x != 0)),
+                        _ => None,
+                    }) {
+                        let a = self.pop_u32(instruction_ip)?;
+                        self.push_slot(Slot::Bool(a != 0), instruction_ip)?;
+                    }
                 }
                 Op::BoolToU32 => {
-                    let a = self.pop_bool(instruction_ip)?;
-                    self.push_slot(Slot::U32(a as u32), instruction_ip)?;
+                    if !self.rewrite_top(|slot| match slot {
+                        Slot::Bool(b) => Some(Slot::U32(b as u32)),
+                        _ => None,
+                    }) {
+                        let a = self.pop_bool(instruction_ip)?;
+                        self.push_slot(Slot::U32(a as u32), instruction_ip)?;
+                    }
                 }
                 Op::ReturnTop => {
                     *return_value = self.pop(instruction_ip)?;
@@ -937,6 +956,7 @@ where
         all(feature = "hot-path-in-ram", target_arch = "arm"),
         link_section = ".data.board_vm_call"
     )]
+    #[cfg_attr(feature = "hot-path-in-ram", inline(never))]
     fn call(&mut self, capability_id: u16, ip: usize) -> Result<(), RuntimeError> {
         match capability_id {
             CAP_GPIO_OPEN => {
@@ -951,12 +971,33 @@ where
                 self.push_slot(Slot::Handle(handle), ip)
             }
             CAP_GPIO_WRITE => {
-                let level = if self.pop_bool(ip)? {
-                    Level::High
-                } else {
-                    Level::Low
+                // The usual case, a handle under a bool, takes both operands
+                // with one check; anything else pops them one at a time, so
+                // its error and the stack it leaves are as before.
+                let len = self.stack_len;
+                let both = len
+                    .checked_sub(2)
+                    .and_then(|below| self.stack.get_mut(below..len))
+                    .and_then(|pair| <&mut [Slot; 2]>::try_from(pair).ok())
+                    .and_then(|[lower, top]| match (*lower, *top) {
+                        (Slot::Handle(handle), Slot::Bool(high)) => {
+                            *lower = Slot::Unit;
+                            *top = Slot::Unit;
+                            Some((handle, high))
+                        }
+                        _ => None,
+                    });
+                let (handle, high) = match both {
+                    Some(operands) => {
+                        self.stack_len = len - 2;
+                        operands
+                    }
+                    None => {
+                        let high = self.pop_bool(ip)?;
+                        (self.pop_handle(ip)?, high)
+                    }
                 };
-                let handle = self.pop_handle(ip)?;
+                let level = if high { Level::High } else { Level::Low };
                 let token = self.handle_token(handle, HandleKind::Gpio, ip)?;
                 self.hal
                     .gpio_write(token, level)
@@ -1612,6 +1653,28 @@ where
             }
         }
         self.binary_slow(ip, result)
+    }
+
+    /// Replace the top slot with `update(top)` when that is `Some`, and say
+    /// whether it did. Used by unary operators: the slot is rewritten where
+    /// it is instead of popped and pushed. `None` (wrong type) and an empty
+    /// stack leave everything untouched for the caller's checked path.
+    #[inline(always)]
+    fn rewrite_top(&mut self, update: impl Fn(Slot) -> Option<Slot>) -> bool {
+        let Some(top) = self
+            .stack_len
+            .checked_sub(1)
+            .and_then(|index| self.stack.get_mut(index))
+        else {
+            return false;
+        };
+        match update(*top) {
+            Some(slot) => {
+                *top = slot;
+                true
+            }
+            None => false,
+        }
     }
 
     #[cold]

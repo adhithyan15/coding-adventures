@@ -313,3 +313,110 @@ fn binary_operators_leave_one_result_and_nothing_else() {
         );
     }
 }
+
+#[test]
+fn unary_operators_rewrite_the_top_and_report_a_wrong_operand_as_before() {
+    for (push, op, result) in [
+        (Op::PushU8(5), Op::NezU32, Value::Bool(true)),
+        (Op::PushU16(0), Op::NezU32, Value::Bool(false)),
+        (Op::PushTrue, Op::BoolToU32, Value::U32(1)),
+        (Op::PushFalse, Op::BoolToU32, Value::U32(0)),
+    ] {
+        let mut expected = exit(Ok(RunStatus::Halted), 0, 3, 0);
+        expected.ip = assemble(&[push, op, Op::ReturnTop]).len();
+        expected.returned = result;
+        assert_eq!(run(&[push, op, Op::ReturnTop], 10), expected, "{op:?}");
+    }
+    // A wrong operand is popped and reported; whatever was under it stays.
+    for (push, op) in [(Op::PushTrue, Op::NezU32), (Op::PushU8(1), Op::BoolToU32)] {
+        let ops = [Op::PushU8(9), push, op];
+        let at = assemble(&ops[..2]).len();
+        assert_eq!(
+            run(&ops, 10),
+            exit(Err((RuntimeErrorKind::TypeMismatch, at)), at + 1, 3, 1),
+            "{op:?}"
+        );
+    }
+    for op in [Op::NezU32, Op::BoolToU32] {
+        assert_eq!(
+            run(&[op], 10),
+            exit(Err((RuntimeErrorKind::StackUnderflow, 0)), 1, 1, 0),
+            "{op:?}"
+        );
+    }
+}
+
+/// `GPIO_OPEN` of pin 2 into local 0 (8 bytes of code), as the workloads do.
+fn open_pin() -> [Op; 4] {
+    [
+        Op::PushU8(2),
+        Op::PushU8(1),
+        Op::CallU8(CAP_GPIO_OPEN as u8),
+        Op::LocalSet(0),
+    ]
+}
+
+#[test]
+fn gpio_write_takes_a_handle_under_a_bool() {
+    let mut ops = open_pin().to_vec();
+    ops.extend([
+        Op::LocalGet(0),
+        Op::PushTrue,
+        Op::CallU8(CAP_GPIO_WRITE as u8),
+        Op::Halt,
+    ]);
+    let end = assemble(&ops).len();
+    assert_eq!(run(&ops, 20), exit(Ok(RunStatus::Halted), end, 8, 0));
+}
+
+#[test]
+fn gpio_write_with_its_operands_swapped_fails_on_the_top_one() {
+    // A bool under the handle: popping the level finds the handle, which is
+    // dropped and reported; the bool stays.
+    let mut ops = open_pin().to_vec();
+    ops.extend([
+        Op::PushTrue,
+        Op::LocalGet(0),
+        Op::CallU8(CAP_GPIO_WRITE as u8),
+    ]);
+    let at = assemble(&ops[..6]).len();
+    assert_eq!(
+        run(&ops, 20),
+        exit(Err((RuntimeErrorKind::TypeMismatch, at)), at + 2, 7, 1)
+    );
+}
+
+#[test]
+fn gpio_write_without_a_handle_fails_after_taking_the_level() {
+    // The level pops, then the handle's slot holds an integer: both gone.
+    let ops = [
+        Op::PushU8(2),
+        Op::PushTrue,
+        Op::CallU8(CAP_GPIO_WRITE as u8),
+    ];
+    assert_eq!(
+        run(&ops, 10),
+        exit(Err((RuntimeErrorKind::TypeMismatch, 3)), 5, 3, 0)
+    );
+    // Only the level: it pops, then the stack is empty.
+    let ops = [Op::PushTrue, Op::CallU8(CAP_GPIO_WRITE as u8)];
+    assert_eq!(
+        run(&ops, 10),
+        exit(Err((RuntimeErrorKind::StackUnderflow, 1)), 3, 2, 0)
+    );
+}
+
+#[test]
+fn drop_removes_one_slot_of_any_kind() {
+    let mut ops = open_pin().to_vec();
+    ops.extend([
+        Op::PushU8(1),
+        Op::LocalGet(0),
+        Op::PushTrue,
+        Op::Drop,
+        Op::Drop,
+        Op::Halt,
+    ]);
+    let end = assemble(&ops).len();
+    assert_eq!(run(&ops, 20), exit(Ok(RunStatus::Halted), end, 10, 1));
+}

@@ -197,8 +197,12 @@ done
 #    - Arduino boards (esp32, uno_r4): the core's "Sketch uses" and "Global
 #      variables" lines. Berkeley data+bss is not RAM on the ESP32, whose
 #      "data" includes read-only data mapped from flash.
-#    - pico: Berkeley text+data (flash) and data+bss (RAM), which on a
-#      Cortex-M image with this linker script are exactly those regions.
+#    - pico: the sections' sizes by address (`size -A`): RAM is every
+#      section placed at 0x20000000 or above (.data, .bss, .uninit); flash is
+#      every section at 0x10000000..0x20000000 plus .data's load image, which
+#      is copied from flash at boot. Berkeley totals are not used: once .data
+#      holds code (the runtime's `hot-path-in-ram` loop), `size -B` counts it
+#      as text, and the RAM it occupies would go unreported.
 #    Berkeley text/data/bss is recorded for every board as well.
 {
     echo "board=$board mode=$mode workload=$workload"
@@ -210,8 +214,13 @@ done
         awk '/Sketch uses/ {print "program_bytes=" $3} /Global variables use/ {print "static_ram_bytes=" $4}' \
             "$out/compile.log"
     else
-        echo "program_bytes=$((text + data))"
-        echo "static_ram_bytes=$((data + bss))"
+        read -r flash ram <<<"$("$size" -A "$elf" | awk '
+            $3 >= 268435456 && $3 < 536870912 { flash += $2 }
+            $3 >= 536870912 && $3 < 553648128 { ram += $2 }
+            $1 == ".data" { flash += $2 }
+            END { print flash + 0, ram + 0 }')"
+        echo "program_bytes=$flash"
+        echo "static_ram_bytes=$ram"
     fi
     fn=$("$nm" -S "$elf" | awk '$4 == "bench_workload" {print $2}')
     if [[ -n "$fn" ]]; then echo "workload_function_bytes=$((16#$fn))"; fi
