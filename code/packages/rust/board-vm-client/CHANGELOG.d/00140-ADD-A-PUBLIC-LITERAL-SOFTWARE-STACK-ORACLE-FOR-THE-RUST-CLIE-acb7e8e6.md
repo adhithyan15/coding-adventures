@@ -1,0 +1,2 @@
+- Add a public literal software-stack oracle for the Rust client and loopback board. It checks the BVM1 36-byte blink upload and CRC, HELLO/CAPS values, RUN/STOP/reset lifecycle, FakeHal events and elapsed time, and the permitted legacy empty PING/PONG exchange. Finite checks cover every selected-version byte, nonce boundaries and one-bit mismatches, every RUN status byte, and every GPIO mode byte. The isolated single-guard CRC, PONG-length, and RESET cleanup controls document their exact failure assertions; hardware and full-workspace qualification are outside this scope.
+

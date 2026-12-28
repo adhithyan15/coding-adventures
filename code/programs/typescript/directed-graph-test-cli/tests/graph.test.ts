@@ -35,7 +35,7 @@ import {
   CycleError,
   NodeNotFoundError,
   EdgeNotFoundError,
-} from "@coding-adventures/directed-graph/src/graph.js";
+} from "../../../../packages/typescript/directed-graph/src/graph.js";
 
 function expectThrowsInstanceOf(
   fn: () => unknown,
@@ -53,6 +53,129 @@ function expectThrowsInstanceOf(
 function expectSetsEqual(actual: Set<string>, expected: Set<string>): void {
   expect([...actual].sort()).toEqual([...expected].sort());
 }
+
+function partitionMatchesReachability(
+  graph: Graph,
+  components: readonly (readonly string[])[],
+): boolean {
+  const nodes = graph.nodes();
+  const reachable = new Map(nodes.map((node) => [node, new Set([node])]));
+  for (const node of nodes) {
+    for (const successor of graph.successors(node)) reachable.get(node)!.add(successor);
+  }
+  // Floyd-Warshall reachability is independent of the SCC DFS algorithm.
+  for (const via of nodes) {
+    for (const from of nodes) {
+      if (!reachable.get(from)!.has(via)) continue;
+      for (const to of nodes) {
+        if (reachable.get(via)!.has(to)) reachable.get(from)!.add(to);
+      }
+    }
+  }
+  const componentOf = new Map<string, number>();
+  let memberCount = 0;
+  components.forEach((component, index) => {
+    component.forEach((node) => {
+      memberCount += 1;
+      if (componentOf.has(node)) componentOf.set(node, -1);
+      else componentOf.set(node, index);
+    });
+  });
+  if (memberCount !== nodes.length || componentOf.size !== nodes.length) return false;
+  if (nodes.some((node) => !componentOf.has(node))) return false;
+  if ([...componentOf.values()].some((index) => index < 0)) return false;
+  return nodes.every((from) => nodes.every((to) =>
+    (componentOf.get(from) === componentOf.get(to)) ===
+      (reachable.get(from)!.has(to) && reachable.get(to)!.has(from))
+  ));
+}
+
+function sccPartitionMatchesReachability(graph: Graph): boolean {
+  return partitionMatchesReachability(graph, graph.stronglyConnectedComponents());
+}
+
+function condensationMatchesOracle(
+  graph: Graph,
+  condensation = graph.condensation(),
+): boolean {
+  const nodes = graph.nodes();
+  const components = condensation.components;
+  if (!partitionMatchesReachability(graph, components)) return false;
+
+  const componentOf = new Map<string, number>();
+  components.forEach((component, index) => {
+    for (const node of component) componentOf.set(node, index);
+  });
+  const expectedEdges = new Set<string>();
+  for (const from of nodes) {
+    for (const to of graph.successors(from)) {
+      const fromComponent = componentOf.get(from)!;
+      const toComponent = componentOf.get(to)!;
+      if (fromComponent !== toComponent) expectedEdges.add(`${fromComponent},${toComponent}`);
+    }
+  }
+  const actualEdges = condensation.edges.map(([from, to]) => `${from},${to}`);
+  const orderedExpectedEdges = [...expectedEdges].sort((left, right) => {
+    const [leftFrom, leftTo] = left.split(",").map(Number);
+    const [rightFrom, rightTo] = right.split(",").map(Number);
+    return leftFrom! - rightFrom! || leftTo! - rightTo!;
+  });
+  if (new Set(actualEdges).size !== actualEdges.length) return false;
+  if (actualEdges.length !== orderedExpectedEdges.length) return false;
+  if (actualEdges.some((edge, index) => edge !== orderedExpectedEdges[index])) return false;
+
+  // Kahn's algorithm is an independent check that the emitted quotient is a DAG.
+  const indegree = components.map(() => 0);
+  const successors = components.map(() => [] as number[]);
+  for (const [from, to] of condensation.edges) {
+    successors[from]!.push(to);
+    indegree[to]! += 1;
+  }
+  const ready = indegree.flatMap((degree, index) => degree === 0 ? [index] : []);
+  let visited = 0;
+  while (ready.length > 0) {
+    const current = ready.pop()!;
+    visited += 1;
+    for (const next of successors[current]!) {
+      indegree[next]! -= 1;
+      if (indegree[next] === 0) ready.push(next);
+    }
+  }
+  if (visited !== components.length) return false;
+
+  // Paths between quotient vertices must agree with paths between source nodes.
+  const quotientReachable = components.map((_, start) => {
+    const reached = new Set([start]);
+    const pending = [start];
+    while (pending.length > 0) {
+      for (const next of successors[pending.pop()!]!) {
+        if (!reached.has(next)) { reached.add(next); pending.push(next); }
+      }
+    }
+    return reached;
+  });
+  const sourceReachable = new Map(nodes.map((node) => [node, new Set([node])]));
+  for (const from of nodes) {
+    for (const to of graph.successors(from)) sourceReachable.get(from)!.add(to);
+  }
+  for (const via of nodes) for (const from of nodes) {
+    if (sourceReachable.get(from)!.has(via)) {
+      for (const to of nodes) {
+        if (sourceReachable.get(via)!.has(to)) sourceReachable.get(from)!.add(to);
+      }
+    }
+  }
+  for (const from of nodes) for (const to of nodes) {
+    const fromComponent = componentOf.get(from)!;
+    const toComponent = componentOf.get(to)!;
+    if (quotientReachable[fromComponent]!.has(toComponent) !== sourceReachable.get(from)!.has(to)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+
 
 // ======================================================================
 // Helper: build common graph shapes
@@ -910,6 +1033,186 @@ describe("Affected Nodes", () => {
 // This test models the actual dependency graph of the packages in the
 // coding-adventures repository. It serves as an integration test to make
 // sure all the algorithms work together on a realistic graph.
+
+describe("Strongly Connected Components", () => {
+  it("returns sorted SCCs including isolates", () => {
+    const g = new Graph();
+    for (const node of ["Z", "E", "D", "C", "B", "A"]) g.addNode(node);
+    g.addEdge("A", "B"); g.addEdge("B", "C"); g.addEdge("C", "A");
+    g.addEdge("C", "D"); g.addEdge("D", "E");
+    expect(g.stronglyConnectedComponents()).toEqual([["A", "B", "C"], ["D"], ["E"], ["Z"]]);
+    expect(new Graph().stronglyConnectedComponents()).toEqual([]);
+  });
+
+  it("handles self-loops and directed cycles", () => {
+    const g = new Graph({ allowSelfLoops: true });
+    g.addEdge("loop", "loop"); g.addEdge("x", "y"); g.addEdge("y", "x"); g.addNode("alone");
+    expect(g.stronglyConnectedComponents()).toEqual([["alone"], ["loop"], ["x", "y"]]);
+  });
+
+  it("matches independent reachability on exhaustive small graphs", () => {
+    for (let count = 0; count <= 4; count += 1) {
+      const pairs: Array<[number, number]> = [];
+      for (let from = 0; from < count; from += 1) for (let to = 0; to < count; to += 1) {
+        if (count === 3 || from !== to) pairs.push([from, to]);
+      }
+      for (let mask = 0; mask < 2 ** pairs.length; mask += 1) {
+        const g = new Graph({ allowSelfLoops: count === 3 });
+        for (let node = 0; node < count; node += 1) g.addNode(`n${node}`);
+        pairs.forEach(([from, to], bit) => {
+          if ((mask & (1 << bit)) !== 0) g.addEdge(`n${from}`, `n${to}`);
+        });
+        expect(sccPartitionMatchesReachability(g)).toBe(true);
+      }
+    }
+  });
+
+  it("matches reachability across seeded edge mutations and insertion orders", () => {
+    let state = 0x5cc2026;
+    const random = (): number => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state / 0x1_0000_0000;
+    };
+    for (let sample = 0; sample < 120; sample += 1) {
+      const edges: Array<[string, string]> = [];
+      for (let from = 0; from < 7; from += 1) for (let to = 0; to < 7; to += 1) {
+        if (from !== to && random() < 0.24) edges.push([`n${from}`, `n${to}`]);
+      }
+      const first = new Graph(); const second = new Graph();
+      for (let node = 0; node < 7; node += 1) { first.addNode(`n${node}`); second.addNode(`n${node}`); }
+      for (const [from, to] of edges) first.addEdge(from, to);
+      for (const [from, to] of [...edges].reverse()) second.addEdge(from, to);
+      expect(sccPartitionMatchesReachability(first)).toBe(true);
+      expect(sccPartitionMatchesReachability(second)).toBe(true);
+      expect(second.stronglyConnectedComponents()).toEqual(first.stronglyConnectedComponents());
+    }
+  });
+
+  it("shows a deliberately split cycle is rejected by reachability", () => {
+    const g = new Graph(); g.addEdge("a", "b"); g.addEdge("b", "a");
+    const split = [["a"], ["b"]];
+    expect(partitionMatchesReachability(g, g.stronglyConnectedComponents())).toBe(true);
+    expect(partitionMatchesReachability(g, split)).toBe(false);
+  });
+
+  it("handles deep graphs without recursion", () => {
+    const g = new Graph();
+    for (let i = 0; i < 12_000; i += 1) g.addNode(`n${i}`);
+    for (let i = 0; i < 11_999; i += 1) g.addEdge(`n${i}`, `n${i + 1}`);
+    expect(g.stronglyConnectedComponents()).toHaveLength(12_000);
+  });
+});
+
+describe("Condensation DAG", () => {
+  it("keeps isolated nodes, removes internal edges, and deduplicates crossings", () => {
+    const graph = new Graph({ allowSelfLoops: true });
+    for (const node of ["z", "b", "a", "isolate", "c"]) graph.addNode(node);
+    graph.addEdge("a", "b"); graph.addEdge("b", "a");
+    graph.addEdge("a", "a"); graph.addEdge("b", "c"); graph.addEdge("a", "c");
+    graph.addEdge("c", "z");
+    const result = graph.condensation();
+    expect(result.components).toEqual([["a", "b"], ["c"], ["isolate"], ["z"]]);
+    expect(result.edges).toEqual([[0, 1], [1, 3]]);
+    expect(condensationMatchesOracle(graph)).toBe(true);
+    expect(new Graph().condensation()).toEqual({ components: [], edges: [] });
+  });
+
+  it("returns a deeply frozen detached result", () => {
+    const graph = new Graph();
+    graph.addEdge("a", "b");
+    const result = graph.condensation();
+    expect(Object.isFrozen(result)).toBe(true);
+    expect(Object.isFrozen(result.components)).toBe(true);
+    expect(Object.isFrozen(result.components[0])).toBe(true);
+    expect(Object.isFrozen(result.edges)).toBe(true);
+    expect(Object.isFrozen(result.edges[0])).toBe(true);
+    graph.removeNode("a");
+    expect(result.components).toEqual([["a"], ["b"]]);
+    let mutationThrew = false;
+    try { (result.components[0] as string[]).push("corruption"); } catch { mutationThrew = true; }
+    expect(mutationThrew).toBe(true);
+    expect(graph.condensation().components).toEqual([["b"]]);
+  });
+
+  it("matches independent partition, edge, reachability and DAG oracles exhaustively", () => {
+    for (let count = 0; count <= 4; count += 1) {
+      const pairs: Array<[number, number]> = [];
+      for (let from = 0; from < count; from += 1) for (let to = 0; to < count; to += 1) {
+        if (count === 3 || from !== to) pairs.push([from, to]);
+      }
+      for (let mask = 0; mask < 2 ** pairs.length; mask += 1) {
+        const graph = new Graph({ allowSelfLoops: count === 3 });
+        for (let node = 0; node < count; node += 1) graph.addNode(`n${node}`);
+        pairs.forEach(([from, to], bit) => {
+          if ((mask & (1 << bit)) !== 0) graph.addEdge(`n${from}`, `n${to}`);
+        });
+        expect(condensationMatchesOracle(graph)).toBe(true);
+      }
+    }
+  });
+
+  it("stays correct through seeded edge insertions and removals", () => {
+    let state = 0xc0de2026;
+    const random = (): number => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state / 0x1_0000_0000;
+    };
+    const graph = new Graph({ allowSelfLoops: true });
+    for (let node = 0; node < 7; node += 1) graph.addNode(`n${node}`);
+    for (let mutation = 0; mutation < 240; mutation += 1) {
+      const from = `n${Math.floor(random() * 7)}`;
+      const to = `n${Math.floor(random() * 7)}`;
+      if (random() < 0.55) graph.addEdge(from, to);
+      else if (graph.hasEdge(from, to)) graph.removeEdge(from, to);
+      expect(condensationMatchesOracle(graph)).toBe(true);
+    }
+  });
+
+  it("rejects intentionally missing quotient edges and split SCCs", () => {
+    const graph = new Graph({ allowSelfLoops: true });
+    graph.addEdge("a", "b"); graph.addEdge("b", "a");
+    graph.addEdge("a", "c"); graph.addEdge("b", "c"); graph.addEdge("c", "d");
+    const valid = graph.condensation();
+    expect(condensationMatchesOracle(graph, {
+      components: valid.components,
+      edges: [[0, 1]],
+    })).toBe(false);
+    expect(condensationMatchesOracle(graph, {
+      components: [["a"], ["b"], ["c"], ["d"]],
+      edges: valid.edges,
+    })).toBe(false);
+  });
+
+  it("handles deep inputs without recursion", () => {
+    const graph = new Graph();
+    for (let node = 0; node < 12_000; node += 1) graph.addNode(`n${node}`);
+    for (let node = 0; node < 11_999; node += 1) graph.addEdge(`n${node}`, `n${node + 1}`);
+    const result = graph.condensation();
+    expect(result.components).toHaveLength(12_000);
+    expect(result.edges).toHaveLength(11_999);
+    const componentOf = new Map(result.components.map(([node], index) => [node, index]));
+    const expectedEdges: Array<readonly [number, number]> = [];
+    for (let node = 0; node < 11_999; node += 1) {
+      expectedEdges.push([componentOf.get(`n${node}`)!, componentOf.get(`n${node + 1}`)!]);
+    }
+    expectedEdges.sort((left, right) => left[0] - right[0] || left[1] - right[1]);
+    expect(result.edges).toEqual(expectedEdges);
+  });
+  it("handles a deep cycle as one component without recursion", () => {
+    const count = 12_000;
+    const graph = new Graph();
+    const nodes = Array.from({ length: count }, (_, index) => `n${index}`);
+    for (const node of nodes) graph.addNode(node);
+    for (let index = 0; index < count; index += 1) {
+      graph.addEdge(nodes[index]!, nodes[(index + 1) % count]!);
+    }
+    const result = graph.condensation();
+    expect(result.components).toHaveLength(1);
+    expect(result.components[0]).toEqual([...nodes].sort());
+    expect(result.edges).toEqual([]);
+  });
+});
+
 
 describe("Real Repo Graph", () => {
   /**

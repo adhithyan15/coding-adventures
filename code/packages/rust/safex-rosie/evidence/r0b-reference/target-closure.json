@@ -1,0 +1,61 @@
+{
+  "scope": "Static review of selected explicit library-only Make target recipes and native match boundary; not full upstream code or dependency audit.",
+  "upstream_commit": "24dd25e12e650595bb9d37e2d4d12eb45408487a",
+  "files": [
+    {
+      "path": "Makefile",
+      "bytes": 19339,
+      "sha256": "27692bb85ada73f38d06c2287b6d18996c2c19373f2cb0ca2a1aabd5dc85833b"
+    },
+    {
+      "path": "src/librosie/Makefile",
+      "bytes": 5589,
+      "sha256": "7e3f7afdafb886f090b92910d1373c1744a4ffefec7bbb4376443c0f8ef24271"
+    },
+    {
+      "path": "src/rpeg/Makefile",
+      "bytes": 520,
+      "sha256": "dfa1c1be6aaeae62ce7e25d010751980127535dc5e692e677c32c146920d98a8"
+    },
+    {
+      "path": "src/rpeg/compiler/Makefile",
+      "bytes": 2385,
+      "sha256": "9766606c71597f3ce05c1a5d7d2d184add049e009a4fb634edcd4201d3cf4e93"
+    },
+    {
+      "path": "src/rpeg/runtime/Makefile",
+      "bytes": 2665,
+      "sha256": "040dfcd42f00cdb3094dc1a0c07d8ebf2d8804dc65e838f540a8ee6bcc7cac1d"
+    },
+    {
+      "path": "submodules/lua/src/Makefile",
+      "bytes": 7015,
+      "sha256": "02660836bdbdaa8840a2487cdf37b869b3343fcf5118e5ba67ce74300b95721a"
+    },
+    {
+      "path": "submodules/lua-cjson/Makefile",
+      "bytes": 2682,
+      "sha256": "fd1945918ba8ccb3ba140296af8cfeb5ef4c321636c02f8472a5aebcebc1e10f"
+    },
+    {
+      "path": "src/build_info.sh",
+      "bytes": 944,
+      "sha256": "dec539c81067eea70a38653bdf9a1b08b499e5265b05363c97873d02d0ab1436"
+    },
+    {
+      "path": "src/rpeg/runtime/vm.c",
+      "bytes": 26478,
+      "sha256": "6f97121f5c790ec4539e1f74cc3768786dadc09290a6609ea1f2e4de90c82f09"
+    },
+    {
+      "path": "src/librosie/librosie.c",
+      "bytes": 56568,
+      "sha256": "a17ee1c3131afebb6e08e00a808dacb87025841d6f69a1e560dbaf51b833c97a"
+    },
+    {
+      "path": "src/rpeg/runtime/json.c",
+      "bytes": 5399,
+      "sha256": "dc063cc8f3c9d640c3867ddc12647ec63d3ccbd358e24827ef4675cceb202c33"
+    }
+  ]
+}

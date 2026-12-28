@@ -1,0 +1,137 @@
+{
+  "lib": {
+    "llvm_summary": {
+      "lines": {
+        "count": 497,
+        "covered": 497,
+        "percent": 100
+      },
+      "functions": {
+        "count": 25,
+        "covered": 25,
+        "percent": 100
+      },
+      "instantiations": {
+        "count": 25,
+        "covered": 25,
+        "percent": 100
+      },
+      "regions": {
+        "count": 462,
+        "covered": 462,
+        "notcovered": 0,
+        "percent": 100
+      },
+      "branches": {
+        "count": 0,
+        "covered": 0,
+        "notcovered": 0,
+        "percent": 0
+      },
+      "mcdc": {
+        "count": 0,
+        "covered": 0,
+        "notcovered": 0,
+        "percent": 0
+      }
+    },
+    "function_instantiations": 25,
+    "source_extent_groups": 25,
+    "group_line_sum": 497,
+    "group_covered_line_sum": 497,
+    "unique_lines": 486,
+    "unique_covered_lines": 486,
+    "annotated_unique_lines": 486,
+    "annotated_covered_lines": 486
+  },
+  "cpu": {
+    "llvm_summary": {
+      "lines": {
+        "count": 247,
+        "covered": 244,
+        "percent": 98.78542510121457
+      },
+      "functions": {
+        "count": 25,
+        "covered": 24,
+        "percent": 96
+      },
+      "instantiations": {
+        "count": 25,
+        "covered": 24,
+        "percent": 96
+      },
+      "regions": {
+        "count": 226,
+        "covered": 221,
+        "notcovered": 5,
+        "percent": 97.78761061946902
+      },
+      "branches": {
+        "count": 0,
+        "covered": 0,
+        "notcovered": 0,
+        "percent": 0
+      },
+      "mcdc": {
+        "count": 0,
+        "covered": 0,
+        "notcovered": 0,
+        "percent": 0
+      }
+    },
+    "function_instantiations": 25,
+    "source_extent_groups": 25,
+    "group_line_sum": 247,
+    "group_covered_line_sum": 244,
+    "unique_lines": 236,
+    "unique_covered_lines": 234,
+    "annotated_unique_lines": 236,
+    "annotated_covered_lines": 234
+  },
+  "classes": {
+    "llvm_summary": {
+      "lines": {
+        "count": 319,
+        "covered": 307,
+        "percent": 96.23824451410658
+      },
+      "functions": {
+        "count": 21,
+        "covered": 19,
+        "percent": 90.47619047619048
+      },
+      "instantiations": {
+        "count": 21,
+        "covered": 19,
+        "percent": 90.47619047619048
+      },
+      "regions": {
+        "count": 374,
+        "covered": 344,
+        "notcovered": 30,
+        "percent": 91.97860962566845
+      },
+      "branches": {
+        "count": 0,
+        "covered": 0,
+        "notcovered": 0,
+        "percent": 0
+      },
+      "mcdc": {
+        "count": 0,
+        "covered": 0,
+        "notcovered": 0,
+        "percent": 0
+      }
+    },
+    "function_instantiations": 21,
+    "source_extent_groups": 21,
+    "group_line_sum": 319,
+    "group_covered_line_sum": 307,
+    "unique_lines": 312,
+    "unique_covered_lines": 302,
+    "annotated_unique_lines": 312,
+    "annotated_covered_lines": 302
+  }
+}

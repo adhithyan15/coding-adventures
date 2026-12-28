@@ -1,0 +1,25 @@
+"""Pure reconstruction of this frozen four-file LLVM export and annotations."""
+from pathlib import Path
+import importlib.util
+import hashlib
+import json
+
+OUT=Path(__file__).resolve().parent
+MODULE=Path('/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0a-coverage/reconcile.py')
+spec=importlib.util.spec_from_file_location('owned_rosie_reconcile',MODULE);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+full=json.loads((OUT/'export-full.stdout').read_bytes())['data'][0]
+results={}
+for file in full['files']:
+ source=file['filename'];relative=source.split('/safex-rosie/src/',1)[1]
+ selected=[]
+ for function in full['functions']:
+  if source not in function['filenames']:continue
+  index=function['filenames'].index(source)
+  if any(r[5]==index for r in function['regions']):selected.append(function)
+ selection={'files':[file],'functions':selected}
+ text=(OUT/(relative.replace('/','_')+'-lines.stdout')).read_text()
+ results[relative]=module.reconcile(selection,text)
+ (OUT/(relative.replace('/','_')+'-selected-record.json')).write_text(json.dumps(selection,indent=2)+'\n')
+report={'scope':'Frozen ordinary-function source-extent calculation and unique annotated row union, not a general LLVM algorithm, branch coverage, pure-production metric or transitive proof. Own cfg(test) controls included; external test modules/generated/dependency files excluded.','source_commit':'e756b1194e72e542ab117e799f29f42d76e1e89a','reconciler_path':str(MODULE),'reconciler_sha256':hashlib.sha256(MODULE.read_bytes()).hexdigest(),'manifest_sha256':hashlib.sha256((OUT/'manifest.json').read_bytes()).hexdigest(),'files':results}
+(OUT/'reconciliation.json').write_text(json.dumps(report,indent=2)+'\n')
+print(json.dumps({k:{n:v[n] for n in ['group_covered_line_sum','group_line_sum','annotated_covered_lines','annotated_unique_lines','source_extent_groups','function_instantiations']} for k,v in results.items()},indent=2));print('sha256',hashlib.sha256((OUT/'reconciliation.json').read_bytes()).hexdigest())
