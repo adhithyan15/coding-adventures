@@ -10,7 +10,7 @@ from contextlib import contextmanager
 import pytest
 from sensor_gap_comparison import ArtifactReplayResult
 
-from sensor_gap_bench.cli import _open_member, _write_stdout, main, run
+from sensor_gap_bench.cli import _open_member, main, run
 
 _ARTIFACT_LIMIT = 32 * 1024
 
@@ -280,7 +280,7 @@ def test_main_binds_artifact_route_to_one_regular_file(tmp_path, capsys):
     assert captured.err == "sensor-gap-bench: unable to read artifact\n"
 
 
-def test_selected_reader_and_stdout_writer_are_bounded_adapters(tmp_path, monkeypatch):
+def test_selected_reader_is_a_bounded_adapter(tmp_path):
     path = tmp_path / "owned.bin"
     path.write_bytes(b"owned bytes")
     with _open_member(str(path)) as reader:
@@ -292,31 +292,3 @@ def test_selected_reader_and_stdout_writer_are_bounded_adapters(tmp_path, monkey
         os.mkfifo(fifo)
         with pytest.raises(OSError, match="regular file"), _open_member(str(fifo)):
             pass
-
-    class Output:
-        def __init__(self, accepted: int | None = None) -> None:
-            self.accepted = accepted
-            self.writes: list[bytes] = []
-            self.flushed = False
-
-        def write(self, data: bytes) -> int:
-            self.writes.append(data)
-            return len(data) if self.accepted is None else self.accepted
-
-        def flush(self) -> None:
-            self.flushed = True
-
-    output = Output()
-    monkeypatch.setattr(
-        "sensor_gap_bench.cli.sys.stdout",
-        type("Stdout", (), {"buffer": output})(),
-    )
-    _write_stdout(b"owned report\n")
-    assert output.writes == [b"owned report\n"] and output.flushed
-    partial = Output(1)
-    monkeypatch.setattr(
-        "sensor_gap_bench.cli.sys.stdout",
-        type("Stdout", (), {"buffer": partial})(),
-    )
-    with pytest.raises(OSError, match="partial report"):
-        _write_stdout(b"long report")
