@@ -1,0 +1,27 @@
+safex 1
+
+# UUIDs in their textual form: RFC 9562 section 4,
+# https://www.rfc-editor.org/rfc/rfc9562#section-4
+#
+#     f81d4fae-7dec-11d0-a765-00a0c91e6bf6
+#     8 hex - 4 - 4 - 4 - 12, 36 characters
+#
+# CASE. The ABNF writes `HEXDIG`, and ABNF strings match either case
+# (RFC 5234 section 2.3), so both cases are accepted, mixed too. Nothing is
+# normalized: compare two UUIDs as values, not as texts. No braces, no
+# `urn:uuid:` prefix, no form without hyphens.
+
+# Any 128-bit value in that form, the Nil and Max UUIDs included. It does not
+# look at the version or variant digits.
+snippet uuid:
+    exactly 8 of hex digit, "-", exactly 4 of hex digit, "-", exactly 4 of hex digit, "-", exactly 4 of hex digit, "-", exactly 12 of hex digit
+
+# A UUID of the RFC 9562 variant (section 4.1: the first digit of the fourth
+# group is 8, 9, a or b) with a defined version, 1 to 8 (section 4.2: the
+# first digit of the third group). The Nil and Max UUIDs have neither, so
+# they are not accepted here.
+snippet versioned_uuid:
+    exactly 8 of hex digit, "-", exactly 4 of hex digit, "-"
+    from "1" to "8", exactly 3 of hex digit, "-"
+    one of "8", "9", "a", "b", "A", "B"
+    exactly 3 of hex digit, "-", exactly 12 of hex digit

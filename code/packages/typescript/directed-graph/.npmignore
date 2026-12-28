@@ -1,0 +1,7 @@
+node_modules/
+dist-test/
+coverage/
+tests/
+BUILD
+BUILD_windows
+tsconfig.test.json

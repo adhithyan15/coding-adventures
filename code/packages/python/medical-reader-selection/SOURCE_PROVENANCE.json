@@ -1,0 +1,15 @@
+{
+  "source_epoch": "standalone-uppercase-u1-finishing-v1",
+  "files": [
+    {
+      "name": "selection.py",
+      "sha256": "e873f0e039b03615b846f735834e7186a18e66ab65c9dcf42f7eb5b2536a37ef"
+    }
+  ],
+  "port_scope": "portable stdlib core, not an exact running optimizer/checkpoint epoch",
+  "issues": [
+    23847,
+    23845,
+    23846
+  ]
+}
