@@ -15,3 +15,25 @@ crate-type = ["staticlib", "cdylib", "lib"]
 
 [dependencies]
 gc-core = { path = "../gc-core" }
+gc-native-contracts = { path = "../gc-native-contracts" }
+
+[target.'cfg(all(target_arch = "x86_64", not(windows)))'.dependencies]
+gc-native-abi-x86-64-sysv = { path = "../gc-native-abi-x86-64-sysv" }
+
+[target.'cfg(all(target_arch = "x86_64", windows))'.dependencies]
+gc-native-abi-x86-64-win64 = { path = "../gc-native-abi-x86-64-win64" }
+
+[target.'cfg(target_arch = "aarch64")'.dependencies]
+gc-native-abi-aarch64 = { path = "../gc-native-abi-aarch64" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gc-native-os-linux = { path = "../gc-native-os-linux" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+gc-native-os-macos = { path = "../gc-native-os-macos" }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+gc-native-os-windows = { path = "../gc-native-os-windows" }
+
+[dev-dependencies]
+gc-core-capi-testkit = { path = "../gc-core-capi-testkit" }
