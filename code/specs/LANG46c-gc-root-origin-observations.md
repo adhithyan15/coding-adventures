@@ -92,12 +92,14 @@ path it is written only after the collection call returns. `A-24` is
 no normal-path write before collection. Neither location is a saved caller
 register or part of the explicitly initialized register-spill buffer.
 
-Thus these traced invocations locate a concrete excess-retention mechanism:
-the conservative collector-frame scan admits pre-existing contents of its own
-not-yet-written scratch slots as roots. The stack-reuse comparison has no such
+Thus these traced invocations locate a concrete candidate-root route to excess
+retention: the conservative collector-frame scan presents pre-existing contents
+of its own not-yet-written scratch slots as roots. The comparison has no such
 literal candidates and returns 13. This identifies current retaining locations;
 it does not identify which earlier instruction produced their old contents or
 prove behavior for every invocation or profile.
+No intervention establishes that removing those words alone would free the
+buffers or that they are the only possible retaining inputs.
 
 The owned launch control returned 42 with no GC snapshot. Wrong whole-image
 hashes were refused before launch; comparing that saved control result against
