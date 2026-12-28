@@ -38,3 +38,45 @@ development records. Authentication of source, checkpoint, scaler and lock
 records, pinned development projection and real replay, recipe production
 and any downstream training require subsequent work. The original v1
 comparison and held-out decisions keep their existing contracts.
+
+## Step-256 development admission
+
+`admit_replay_inputs` accepts immutable `ReplayInputs` and separately
+supplied trusted `ReplayPins`. Both identify the upstream verified prefix
+assertion with series `uci374-indoor-v1`, train [0, 5184), validation
+[5184, 6912), and one lowercase SHA-256 digest. The assertion must match the
+trusted pin exactly. This operation accepts no source bytes or projected
+rows. It cannot independently verify the asserted source, the loader,
+masking or replay.
+
+The inherited simple lock is carry-forward or neighbor-change with no arm,
+or linear with its real, synthetic or mixed arm. The ordered checkpoint
+roster contains real tanh4 seeds 7/17/27, followed only for a linear lock by
+linear seeds 7/17/27 for that arm. Every record is tagged train and carries
+exactly one step-256 `CheckpointSlot` with asserted passing parity. Require
+the declared size and SHA-256 to match the bytes, the native v1 JSON header,
+its finite 8→4→1 (tanh/linear) or 8→1 (linear) layer arrays, and the v1
+canonical encoding. Apply the existing per-topology byte ceiling
+`512 + 32 * parameter_count` before decoding. Decoding inspects bounded data
+and creates no model. Scalers are ordered real first, then the distinct
+linear arm if applicable, and are tagged train. Each uses the existing
+`FeatureScaler` contract.
+
+Compute each pin as SHA-256 over the UTF-8 JSON array
+`["sensor-gap-development-replay-v1", kind, prefix, lock, records]`, with
+compact separators, ASCII escaping and nonfinite values rejected.
+`prefix` is `[series_id, [0, 5184], [5184, 6912], prefix_sha256]` and
+`lock` is `[simple_family, simple_arm]` with absent arm encoded as null.
+The three `kind` values and corresponding `records` arrays are:
+
+- `"lock"` for the empty array.
+- `"checkpoints"` for
+  `[family, arm, seed, fit_role, step, parity, byte_count, byte_sha256]`
+  records in roster order.
+- `"scalers"` for `[arm, fit_role, means, scales]` records in scaler
+  order. Means and scales use the existing normalized Python float spelling.
+
+A caller's recomputed identity cannot substitute for a separately trusted
+pin. The successful result retains the admitted records and the matching
+pin record. No real pins, checkpoint restore, projected replay, inference,
+training, recipe generation or release work is included in this slice.
