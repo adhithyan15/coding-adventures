@@ -391,3 +391,26 @@ def test_family_09_is_registered_with_ten_original_train_geometries() -> None:
         assert str(error) == "unknown-geometry-coordinate"
     else:
         raise AssertionError("accepted reserved family 10 geometry")
+
+
+def test_family_10_is_registered_with_ten_original_train_geometries() -> None:
+    family = "geometry-family-10"
+    assert family in AUTHORED_GEOMETRY_FAMILY_IDS
+    assert family_split(family) == "train"
+    designs = tuple(family_centerlines(family, label) for label in range(10))
+    assert len({_independent_signature(design) for design in designs}) == 10
+    assert all(
+        len(stroke) >= 2 and all(0 <= x < 24 and 0 <= y < 24 for x, y in stroke)
+        for design in designs
+        for stroke in design
+    )
+    assert designs[0][0][0] == designs[0][0][-1] == (10, 3)
+    assert len(designs[4]) == 2
+    assert designs[7][1] == ((7, 12), (12, 13), (17, 11))
+    assert family_split("geometry-family-11") == "train"
+    try:
+        family_centerlines("geometry-family-11", 0)
+    except ValueError as error:
+        assert str(error) == "unknown-geometry-coordinate"
+    else:
+        raise AssertionError("accepted reserved family 11 geometry")
