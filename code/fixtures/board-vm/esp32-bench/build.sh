@@ -175,6 +175,16 @@ esac
     fi
     fn=$("$nm" -S "$elf" | awk '$4 == "bench_workload" {print $2}')
     if [[ -n "$fn" ]]; then echo "workload_function_bytes=$((16#$fn))"; fi
+    # The interpreter's dispatch loop, in the live and embedded images. Its
+    # size is a tripwire: a source change that looks harmless can change
+    # the loop's machine code (a clippy-suggested `mem::take` once grew it
+    # by 183 bytes and cost 156 cycles per GPIO write on the ESP32), and a
+    # run whose loop size differs from the profiled build's is a run of
+    # different code. Absent from native and hand-written images.
+    # awk reads all of nm's output (no early `exit`): closing the pipe early
+    # kills nm with SIGPIPE, which pipefail turns into a failed build.
+    loop=$("$nm" -S "$elf" | awk '$4 ~ /run_code_slice_with_const_pool/ && !seen++ {print $2}')
+    if [[ -n "$loop" ]]; then echo "interpreter_loop_bytes=$((16#$loop))"; fi
     if [[ "$mode" == embedded ]]; then
         python3 - "$emit/$workload.bvm" "$image" <<'PY'
 from hashlib import sha256

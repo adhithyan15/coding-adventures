@@ -57,6 +57,12 @@ impl ByteBuffer {
 }
 
 impl Default for ByteBuffer {
+    // Always inlined: the interpreter's pop path empties a side-table entry
+    // with `mem::take`, which calls this. Left to the compiler at the
+    // ESP32's size-optimised level, it was an out-of-line call that grew
+    // the dispatch loop by 183 bytes and cost about 160 cycles per GPIO
+    // write in the `toggle` workload (1,638 -> 1,794; see CHANGELOG.d).
+    #[inline(always)]
     fn default() -> Self {
         Self::empty()
     }
