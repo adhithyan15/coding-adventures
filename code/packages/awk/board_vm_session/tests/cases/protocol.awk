@@ -130,6 +130,19 @@ BEGIN {
     check(!bvm_ping(), "second"); check(!bvm_ping(), "third")
     bvm_close()
 
+    # The same when it is certainly gone before the request is written.
+    path = work "/gone.sh"
+    print "#!/bin/sh\necho '" banner() "'" > path
+    close(path)
+    system("chmod +x " bvm__quote(path))
+    config["command"] = path
+    config["tmpdir"] = tmp
+    check(bvm_open(config), "open gone")
+    system("sleep 1")
+    check(!bvm_ping(), "write after exit"); is(BVM_ERROR_KIND, "closed", "gone kind")
+    bvm_close()
+    check(tmp_is_empty(), "tidy")
+
     # Answers quit, then fails.
     check(open_fake(banner() "\nok quit"), "open")
     check(bvm_close(), "clean quit")

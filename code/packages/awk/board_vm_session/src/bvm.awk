@@ -112,7 +112,10 @@ function bvm__private_dir(parent,    command, name) {
 # means an exchange is stuck: kill the session and write a line saying so into
 # `out`, which unblocks AWK whatever else still holds the pipe. (It leaves a
 # file called `expired` first: killing the session also ends the pipe, and AWK
-# may see that before it sees the line.) It also tidies
+# may see that before it sees the line.) It opens the FIFOs with `<>`, which
+# never waits for the other end: a watchdog that could block in `open` would
+# outlive the program. Holding `in` open means a late write cannot raise
+# SIGPIPE. It also tidies
 # up if AWK itself dies ($PPID of a system() shell is AWK).
 function bvm__launch_text(dir, argv, limit,    child, dog) {
     child = "( exec < \"$D/in\"\n" \
@@ -136,8 +139,7 @@ function bvm__launch_text(dir, argv, limit,    child, dog) {
         "if [ \"$b\" != idle ] && [ \"$b\" = \"$seen\" ]; then n=$((n+1)); else n=0; fi\n" \
         "seen=$b\n" \
         "if [ $n -eq " limit " ]; then : > \"$D/expired\"\n" \
-        "  echo 'watchdog expired' > \"$D/out\" &\n" \
-        "  cat < \"$D/in\" >/dev/null &\n" \
+        "  exec 4<> \"$D/in\"; echo 'watchdog expired' 1<> \"$D/out\"\n" \
         "  stop; fi\n" \
         "done ) </dev/null >/dev/null 2>&1 &\n" \
         "echo $! > \"$D/watchdog\"\n"
