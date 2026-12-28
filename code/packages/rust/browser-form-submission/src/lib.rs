@@ -1253,10 +1253,12 @@ pub fn encode_form_entries(entries: &[FormEntry]) -> String {
     entries
         .iter()
         .map(|entry| {
+            // Every name and value goes out with CRLF line breaks, however
+            // the page or a script wrote them.
             format!(
                 "{}={}",
-                encode_component(&entry.name),
-                encode_component(&entry.value)
+                encode_component(&normalize_line_breaks(&entry.name)),
+                encode_component(&normalize_line_breaks(&entry.value))
             )
         })
         .collect::<Vec<_>>()
@@ -1314,15 +1316,15 @@ fn encode_multipart(data: &[FormDatum], boundary: &str) -> Result<Vec<u8>, FormP
         append_multipart(&mut body, format!("--{boundary}\r\n").as_bytes())?;
         match datum {
             FormDatum::Text(entry) => {
-                let name = multipart_quoted(&entry.name);
+                let name = multipart_quoted(&normalize_line_breaks(&entry.name));
                 append_multipart(
                     &mut body,
                     format!("Content-Disposition: form-data; name=\"{name}\"\r\n\r\n").as_bytes(),
                 )?;
-                append_multipart(&mut body, entry.value.as_bytes())?;
+                append_multipart(&mut body, normalize_line_breaks(&entry.value).as_bytes())?;
             }
             FormDatum::File(entry) => {
-                let name = multipart_quoted(&entry.name);
+                let name = multipart_quoted(&normalize_line_breaks(&entry.name));
                 let filename = multipart_quoted(&entry.file.name);
                 let media_type = entry
                     .file

@@ -2,6 +2,7 @@
 //! standard's form submission rules.
 
 mod common;
+use browser_form_submission::*;
 use common::*;
 
 /// "Mutate action URL": the query is *replaced* by the encoded entry list,
@@ -49,5 +50,31 @@ fn a_file_input_with_no_selection_sends_one_empty_file() {
             "--{boundary}\r\nContent-Disposition: form-data; name=\"upload\"; filename=\"\"\r\n\
              Content-Type: application/octet-stream\r\n\r\n\r\n--{boundary}--\r\n"
         )
+    );
+}
+
+/// Names and values from every source (here a script's `formdata` edit) are
+/// sent with CRLF line breaks: lone CR, lone LF and CRLF all become CRLF.
+#[test]
+fn line_breaks_are_crlf_in_every_name_and_value() {
+    let send = |method: &str| {
+        let (model, document) = load(&format!("<form method=post {method}></form>"));
+        navigation(
+            dispatch_request_submit(&document, &model, 0, None, URL, |event| {
+                if let Some(data) = event.form_data_mut() {
+                    data.push(FormDataEntry {
+                        name: "a\nb".into(),
+                        value: FormDataValue::Text("1\r2\n3\r\n4".into()),
+                    });
+                }
+            })
+            .map(|outcome| outcome.activation),
+        )
+    };
+    assert_eq!(send("").body, b"a%0D%0Ab=1%0D%0A2%0D%0A3%0D%0A4".to_vec());
+    let multipart = String::from_utf8(send("enctype=multipart/form-data").body).unwrap();
+    assert!(
+        multipart.contains("name=\"a%0D%0Ab\"\r\n\r\n1\r\n2\r\n3\r\n4\r\n--"),
+        "{multipart:?}"
     );
 }
