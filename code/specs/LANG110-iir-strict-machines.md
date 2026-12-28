@@ -14,7 +14,7 @@ JIT, `LANG109-native-jit-tier.md`, open as PR #23355).
 | NJ00 to NJ45 | PR #23355, branch `claude/iir-lang109-native-jit` |
 | LANG107 G01 to G05, LANG108 CK01 to CK06 (where checks run), the `not-reached` class | branches `claude/iir-lang107-lang109-amendments`, `claude/iir-lang108-lang109-amendments` |
 | LANG107 §6.4: UI01 to UI12 (`unsafe` isolation), UI10 the allowlist | branches `claude/iir-lang107-followups`, `claude/iir-lang107-lang109-amendments` |
-| LANG108 §17: DE04, DE11 (`ByteInput`, `ByteOutput`), HC01 to HC09 (`host_call`) | local branch `claude/iir-dumb-engines-spec` |
+| LANG108 §17: DE04, DE11 (`ByteInput`, `ByteOutput`), HC01 to HC09 (`host_call`) | branch `claude/iir-dumb-engines-spec` |
 
 If any of these changes before it merges, this spec follows the merged text.
 
@@ -320,7 +320,7 @@ not our code.
 | SM28 | The LLVM machine interprets textual IR for exactly the constructs `iir-to-llvm` emits. |
 | SM29 | Its memory is a set of allocations with bounds, liveness and per-byte initialised and poison marks. The table of SM29a is committed as data in the machine crate. An instruction, flag, attribute or intrinsic not in it is `Unmodelled`. Every condition marked UB or poison in it is detected. |
 | SM29a | In the table below, **UB** faults at once. **Poison** (and an uninitialised load, treated as poison) propagates, and faults when used as a pointer, a divisor, a call argument, a branch condition or a return value, or when stored and then observed by one of those or by output. This is stricter than LLVM, which permits some of these uses. |
-| SM30 | The allocator shim does not collect. The machine reports reaching its memory ceiling as `Limit(Memory)`, a typed ending like every other ceiling, never as `Unmodelled`. A column classifies that ending as `unmodelled` (`detail` `no-gc`), never `pass` and never a back-end failure, unless the oracle also ends at a heap limit. |
+| SM30 | The allocator shim does not collect. The machine reports reaching its memory ceiling as a typed `Limit`, never as `Unmodelled`, and the ending says whether the charge that failed was an allocator-shim call (heap) or anything else (a global, a frame, an `alloca`, the machine's own bookkeeping). Only the heap ending is judged here: a column classifies it as `unmodelled` (`detail` `no-gc`), never `pass` and never a back-end failure, unless the oracle also ends at a heap limit, in which case the two agree. Every other memory-ceiling ending is `crash` (§7.2). |
 
 **Emitted by `iir-to-llvm`** (from the string literals of `lib.rs` and `lang83_f64.rs`, 2026-12-26).
 Conditions are those of the LLVM LangRef entry for each instruction.
@@ -434,7 +434,7 @@ LANG107's classes are reused. One is added.
 
 | Class | Meaning |
 |---|---|
-| `unmodelled` | the machine refused a form, shim or behaviour it does not model. `detail` names it from a closed vocabulary. It is not a pass and not a back-end failure. It carries an issue. |
+| `unmodelled` | the machine refused a form, shim or behaviour it does not model, or a column classifies a heap ending as `no-gc` (SM30). `detail` names it from a closed vocabulary. It is not a pass and not a back-end failure. It carries an issue. |
 
 **One event, two class names.** A simulator or machine refusing what it does not model is
 `not-reached` on `native-jit/` and `native-aot/` columns (NJ20, NJ44) and `unmodelled` on `sim/`
@@ -447,7 +447,7 @@ does not arise (`jit`'s case is `partial-jit` or `interpreted`).
 | `Unmodelled` | `unmodelled` |
 | trap through the emitted mechanism | compared with the oracle (`pass` or `wrong-trap-kind`) |
 | platform fault or machine fault (SM14, SM19) | `untyped-error` |
-| step budget, memory ceiling, frame limit, unless the oracle ends the same way | `crash`, `detail` = the limit (except SM30) |
+| step budget, memory ceiling, frame limit, unless the oracle ends the same way | `crash`, `detail` = the limit (except a heap ending, SM30) |
 
 A program whose expected ending a compiled column cannot produce (for example `out-of-fuel`) is
 `refused-ok` from that column's limit table (LANG108), as today. Native columns keep NJ44's
@@ -559,6 +559,11 @@ M1 is not done.
 |---|---|
 | SM51 | The table above is committed as data, read by `iir-sim-machines.sh`. A target's gap list may only shrink. A new target lands with its machine (as NJ19). |
 | SM52 | From the milestone that completes a target, a back-end change that emits a new instruction form or library call MUST land with the machine support and tests in the same PR. |
+
+**A known gap in SM30.** The `Limit` enum of `llvm-ir-machine` cannot yet tell a heap ending from the
+other memory endings, so until `claude/iir-llvm-machine-s2-r3` splits it (for example with
+`Limit::Heap`), the implementation records every memory ceiling as `no-gc`; this is a known gap, not a
+pass.
 
 ### 10.2 Milestones
 
