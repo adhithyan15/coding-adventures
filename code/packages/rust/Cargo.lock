@@ -13199,6 +13199,8 @@ dependencies = [
  "grammar-tools",
  "lexer",
  "parser",
+ "regex",
+ "safex-vm",
  "serde_json",
 ]
 
@@ -13219,6 +13221,7 @@ dependencies = [
  "grammar-tools",
  "lexer",
  "parser",
+ "safex-vm",
  "serde_json",
 ]
 

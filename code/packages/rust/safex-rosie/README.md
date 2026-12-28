@@ -23,9 +23,54 @@ including parentheses nested inside raw braces. It also refuses comments, sets,
 PEG alternatives/repetition, names, imports, predicates, bindings and denote
 strings. A profile refusal does not mean the source is invalid upstream Rosie.
 
-There is no matcher, Pattern IR, VM code emitter, upstream runner or fallback.
-Public AST construction confers no execution authority. Later matching requires
-separate official-reference conformance and a checked lowering contract.
+The R0a parse API exposes no matcher or executable artifact. Public AST
+construction confers no execution authority. The separate experimental R0b
+CPU bridge described below always uses the checked VM constructor and has no
+upstream runner or fallback.
+
+## Experimental R0b CPU bridge
+
+`translate(source, &Options)` lowers unchanged admitted source to public candidate
+Pattern IR: literal values stay exact-case, each raw group keeps its sequence
+node, and every node retains its quote/brace source interval. `compile` always
+passes this description through `CheckedPattern::compile`; an arbitrary public
+IR value is not a certificate. Only Boolean and selected byte-span queries are
+offered as R0b operations.
+
+```rust
+use safex_rosie::{compile, Options, Scope};
+let compiled = compile(r#"{"a" {"b"}}"#, &Options {
+    scope: Scope::Search, ..Options::default()
+}).unwrap();
+assert_eq!(compiled.find("🙂ab!"), Ok(Some(4..6)));
+```
+
+Scope defaults to `AtStart`, matching Rosie's prefix entry. `WholeText` and
+`Search` are explicit host operation constraints, applied before execution.
+Unlike pattern data, input text can contain arbitrary valid UTF-8 and NUL.
+There is no case folding, normalization or PEG feature widening.
+
+`Options` supplies source limits, VM limits and independent translation limits.
+IR nodes default to 4,096 (65,536 hard); lowering work defaults to 16,384
+(262,144 hard). A sizing walk admits node/edge work and node count, then admits
+the full emission walk before IR storage is reserved. An N-node nonempty tree
+uses `4N-2` work units; literal values move without another decoding/copy pass.
+Storage and core compilation failures stay typed errors, never no-match.
+New frontend identifiers are `SFX-ROS-011` (IR nodes), `-012` (lowering work)
+and `-013` (IR storage/structure). Readonly generic core access grants no extra
+Rosie operation or compatibility claim.
+
+R0b is an experimental, narrowly scoped development profile. Independent literal
+models, separately constructed checked VM patterns and offline observations
+from a locally source-built pinned Rosie library are distinct evidence stages.
+They do not establish official prebuilt-binary behavior, general Rosie
+compatibility, population coverage or performance results. The retained native
+reference covers 111 unchanged sources and 5,370 finite scope/text cells;
+AtStart is native prefix matching, while Search and WholeText use explicit host
+adapters valid only for these nonempty fixed-literal expressions. See
+`CPU-LITERAL-QUALIFICATION.md` and `evidence/r0b-reference/README.md`.
+The source grammar and R0a ledger are unchanged; no cross-frontend snippet path
+or foreign source compiler is registered by this slice.
 
 ## Limits and diagnostics
 

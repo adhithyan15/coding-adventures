@@ -3,5 +3,5 @@
   "version": 1,
   "package": "rust/safex-rosie",
   "capabilities": [],
-  "justification": "Pure bounded in-memory syntax recognition and AST conversion through generated grammar tables. No filesystem, network, clock, randomness, environment, process, FFI, matcher, resolver or external fallback. Grammar generation is a separate development application."
+  "justification": "Pure bounded in-memory syntax recognition, literal/raw-group IR translation and checked VM CPU matching under injected source/translation/VM limits. No filesystem, network, clock, randomness, environment, process, FFI, resolver or external fallback. Grammar generation and foreign reference collection are separate development applications."
 }

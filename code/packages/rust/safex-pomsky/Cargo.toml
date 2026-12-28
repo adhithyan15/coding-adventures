@@ -8,6 +8,7 @@ repository = "https://github.com/adhithyan15/coding-adventures"
 readme = "README.md"
 
 [dependencies]
+safex-vm = { path = "../safex-vm" }
 grammar-tools = { path = "../grammar-tools" }
 lexer = { path = "../lexer" }
 parser = { path = "../parser" }
@@ -16,3 +17,4 @@ parser = { path = "../parser" }
 coding_adventures_sha256 = { path = "../sha256" }
 coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
 serde_json = "1.0"
+regex = "1"
