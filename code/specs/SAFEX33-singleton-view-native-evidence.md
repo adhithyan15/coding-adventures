@@ -78,3 +78,35 @@ must not present a universal break-even point. Validate raw-row completeness and
 recompute summaries independently. Static program changes, synthetic workloads,
 single-host measurements and partial tool/loader inventories remain explicit
 limits. Mixed results stay mixed; release acceptance requires its own review.
+
+## Runner and audit boundary
+
+Preserve the unbuilt, superseded 17334 preparation as negative history. A new
+v3 directory binds the corrected candidate's exact package tree and independent
+review. Its build interlock must reference actual affected-check receipts;
+source-equivalent integrations require their own identity proof. The frozen
+model, fixture, harness, compiler flags and linked reference dependencies stay
+unchanged. Preparation and compilation never invoke a benchmark executable.
+
+A host runner separates preflight from timing, uses a fixed affinity CPU and a
+coordinated quiet-window receipt, and creates fresh output directories without
+overwriting a prior attempt. Label BAAB explicitly: B is control, A is candidate,
+so process order is control/candidate/candidate/control. Preserve failed and
+partial attempts. Timeouts or nonzero exits are failed attempts, never samples
+to discard and retry silently. Capture process inventories around every child
+along with wall and child CPU counters; these do not establish host isolation.
+
+The pure audit layer receives decoded rows and fixture data as arguments. It
+must reject missing or duplicate headers, completion markers, patterns, cells
+and sample keys, wrong fixture identities, unexpected operations, malformed
+iteration counts and nonpositive measured durations. Preflight requires all
+independent expected spans and bounded public instruction records. Matching
+sample keys include backend, API, pattern, text and sample index; compile keys
+have no text. Complete output has 24,696 timing rows per process. Unit controls
+must deliberately truncate, duplicate and mislabel rows and alter a UTF-8 byte
+span to demonstrate these checks. No synthetic test row is native evidence.
+
+Retain per-process medians, all raw batches and repeat drift. Summaries may
+compare candidate/control and SafeX/regex ordinary operations, but never invent
+a receipt-bearing regex operation. Use the same row sets for improvements and
+regressions; no selected best-case subset may stand in for the full matrix.
