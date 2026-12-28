@@ -6,28 +6,28 @@
 // INDENT/DEDENT tokens to delimit blocks.
 //
 // This package is a thin wrapper around the generic grammar-driven lexer. It:
-//   1. Uses the Starlark token grammar embedded at compile time as native Go
-//      in grammar_data.go (TokenGrammarData)
-//   2. Passes it to the GrammarLexer, which compiles the regex patterns
-//   3. The GrammarLexer handles indentation mode, skip patterns, reserved
-//      keywords, and type aliases automatically based on the grammar
+//  1. Uses the Starlark token grammar embedded at compile time as native Go
+//     in grammar_data.go (TokenGrammarData)
+//  2. Passes it to the GrammarLexer, which compiles the regex patterns
+//  3. The GrammarLexer handles indentation mode, skip patterns, reserved
+//     keywords, and type aliases automatically based on the grammar
 //
 // The starlark.tokens grammar file defines:
 //   - mode: indentation  -- enables Python-style INDENT/DEDENT/NEWLINE tracking
 //   - skip: patterns     -- comments (#...) and inline whitespace are discarded
 //   - reserved: keywords -- Python keywords not in Starlark (class, while, etc.)
-//                           cause a panic if encountered, giving clear error messages
+//     cause a panic if encountered, giving clear error messages
 //   - -> TYPE aliases    -- multiple string patterns (e.g., triple-quoted strings)
-//                           all emit the same STRING token type
+//     all emit the same STRING token type
 //
 // Usage:
 //
-//   // One-shot tokenization: source code in, token slice out
-//   tokens, err := starlarklexer.TokenizeStarlark(`x = 1 + 2`)
+//	// One-shot tokenization: source code in, token slice out
+//	tokens, err := starlarklexer.TokenizeStarlark(`x = 1 + 2`)
 //
-//   // Or create a reusable lexer for more control
-//   lex, err := starlarklexer.CreateStarlarkLexer(`def f():\n    return 1\n`)
-//   tokens := lex.Tokenize()
+//	// Or create a reusable lexer for more control
+//	lex, err := starlarklexer.CreateStarlarkLexer(`def f():\n    return 1\n`)
+//	tokens := lex.Tokenize()
 package starlarklexer
 
 import (

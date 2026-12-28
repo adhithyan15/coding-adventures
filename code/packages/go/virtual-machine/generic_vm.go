@@ -11,10 +11,10 @@
 //
 // GenericVM solves this with the *handler pattern*:
 //
-//   1. The VM itself knows NOTHING about individual opcodes.
-//   2. Each opcode is registered as a callback: OpCode → OpcodeHandler.
-//   3. At execution time, the VM fetches the instruction, looks up the
-//      handler in a map, and calls it.  That's it.
+//  1. The VM itself knows NOTHING about individual opcodes.
+//  2. Each opcode is registered as a callback: OpCode → OpcodeHandler.
+//  3. At execution time, the VM fetches the instruction, looks up the
+//     handler in a map, and calls it.  That's it.
 //
 // Think of it like a telephone switchboard.  The VM is the operator who
 // connects calls, but doesn't know what the callers are saying.  The
@@ -31,33 +31,33 @@
 // ARCHITECTURE DIAGRAM
 // ════════════════════════════════════════════════════════════════════════
 //
-//   ┌──────────────────────────────────────────────┐
-//   │                  GenericVM                    │
-//   │                                              │
-//   │  ┌──────────┐   ┌───────────┐   ┌────────┐  │
-//   │  │  Stack    │   │ Variables │   │ Locals │  │
-//   │  │ (LIFO)   │   │ (map)     │   │ (slot) │  │
-//   │  └──────────┘   └───────────┘   └────────┘  │
-//   │                                              │
-//   │  ┌──────────────────────────────────────┐    │
-//   │  │  Handler Table                       │    │
-//   │  │  0x01 → LoadConst handler            │    │
-//   │  │  0x20 → Add handler                  │    │
-//   │  │  0x60 → Print handler                │    │
-//   │  │  0xFF → Halt handler                 │    │
-//   │  │  ...                                 │    │
-//   │  └──────────────────────────────────────┘    │
-//   │                                              │
-//   │  ┌──────────────────────────────────────┐    │
-//   │  │  Builtins Table                      │    │
-//   │  │  "len"  → length function            │    │
-//   │  │  "abs"  → absolute value function    │    │
-//   │  │  ...                                 │    │
-//   │  └──────────────────────────────────────┘    │
-//   │                                              │
-//   │  PC ──▶ fetch instruction ──▶ lookup handler │
-//   │         ──▶ call handler ──▶ record trace    │
-//   └──────────────────────────────────────────────┘
+//	┌──────────────────────────────────────────────┐
+//	│                  GenericVM                    │
+//	│                                              │
+//	│  ┌──────────┐   ┌───────────┐   ┌────────┐  │
+//	│  │  Stack    │   │ Variables │   │ Locals │  │
+//	│  │ (LIFO)   │   │ (map)     │   │ (slot) │  │
+//	│  └──────────┘   └───────────┘   └────────┘  │
+//	│                                              │
+//	│  ┌──────────────────────────────────────┐    │
+//	│  │  Handler Table                       │    │
+//	│  │  0x01 → LoadConst handler            │    │
+//	│  │  0x20 → Add handler                  │    │
+//	│  │  0x60 → Print handler                │    │
+//	│  │  0xFF → Halt handler                 │    │
+//	│  │  ...                                 │    │
+//	│  └──────────────────────────────────────┘    │
+//	│                                              │
+//	│  ┌──────────────────────────────────────┐    │
+//	│  │  Builtins Table                      │    │
+//	│  │  "len"  → length function            │    │
+//	│  │  "abs"  → absolute value function    │    │
+//	│  │  ...                                 │    │
+//	│  └──────────────────────────────────────┘    │
+//	│                                              │
+//	│  PC ──▶ fetch instruction ──▶ lookup handler │
+//	│         ──▶ call handler ──▶ record trace    │
+//	└──────────────────────────────────────────────┘
 //
 // ════════════════════════════════════════════════════════════════════════
 // THE EXECUTION CYCLE (Fetch–Decode–Execute)
@@ -65,10 +65,10 @@
 //
 // Every real CPU and every virtual machine follows the same basic loop:
 //
-//   1. FETCH:   Read the instruction at the current Program Counter (PC).
-//   2. DECODE:  Figure out what the instruction means (look up handler).
-//   3. EXECUTE: Do the work (the handler modifies VM state).
-//   4. REPEAT:  Go back to step 1 unless halted.
+//  1. FETCH:   Read the instruction at the current Program Counter (PC).
+//  2. DECODE:  Figure out what the instruction means (look up handler).
+//  3. EXECUTE: Do the work (the handler modifies VM state).
+//  4. REPEAT:  Go back to step 1 unless halted.
 //
 // The GenericVM's Execute() method is exactly this loop.  The Step()
 // method performs one iteration of fetch-decode-execute and returns a
@@ -90,10 +90,9 @@
 // forever), you can set MaxRecursionDepth.  If the call stack exceeds
 // this depth, PushFrame panics with "MaxRecursionError".
 //
-//   depth = nil   → unlimited recursion (default)
-//   depth = 0     → no function calls allowed at all
-//   depth = 100   → up to 100 nested calls
-//
+//	depth = nil   → unlimited recursion (default)
+//	depth = 0     → no function calls allowed at all
+//	depth = 100   → up to 100 nested calls
 package virtualmachine
 
 import (
