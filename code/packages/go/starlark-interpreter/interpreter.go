@@ -143,6 +143,7 @@ package starlarkinterpreter
 import (
 	"errors"
 	"fmt"
+	"path"
 	"strings"
 
 	starlarkcompiler "github.com/adhithyan15/coding-adventures/code/packages/go/starlark-ast-to-bytecode-compiler"
@@ -364,6 +365,11 @@ func runtimeError(cause error, format string, args ...interface{}) error {
 
 // load resolves one load() label: from the cache, or by running the file.
 func (e *evaluation) load(label string) (module *starlarkvm.Module, err error) {
+	// The cache is keyed by the label, so each file may be spelled one way
+	// only. A backslash is a second separator on some hosts.
+	if label != path.Clean(label) || strings.HasPrefix(label, "./") || strings.Contains(label, `\`) {
+		return nil, runtimeError(nil, "load(): label %q is not a clean path; write it without \"./\", \"..\", doubled or backward slashes", label)
+	}
 	cache := e.interp.loadCache
 	if module, exists := cache[label]; exists {
 		if module == nil {
