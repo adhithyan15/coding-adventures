@@ -3,6 +3,8 @@ package starlarkinterpreter
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -51,4 +53,17 @@ func TestFileLimits(t *testing.T) {
 	wantError(t, NewInterpreter(WithMaxRecursionDepth(1)), "def a():\n    pass\ndef b():\n    a()\nb()\n", starlarkvm.LimitError, "call depth")
 	// Text that cannot be lexed is a syntax error, not a limit.
 	wantError(t, NewInterpreter(), "class = 1\n", starlarkvm.SyntaxError, "")
+}
+
+// A result too large to convert, and a file that fails to evaluate, are errors.
+func TestResultAndFileFailures(t *testing.T) {
+	source := "def f():\n    x = (1,)\n    for i in range(60):\n        x = (x, x)\n    return x\ny = f()\n"
+	wantError(t, NewInterpreter(), source, starlarkvm.LimitError, "")
+	path := filepath.Join(t.TempDir(), "bad.star")
+	if err := os.WriteFile(path, []byte("x = y\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InterpretFile(path); err == nil || !strings.Contains(err.Error(), "not defined") {
+		t.Errorf("error = %v", err)
+	}
 }

@@ -40,6 +40,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	interpreter "github.com/adhithyan15/coding-adventures/code/packages/go/starlark-interpreter"
@@ -180,7 +181,7 @@ func EvaluateBuildFile(buildFilePath, pkgDir, repoRoot string, buildContext map[
 		// The label is a real filesystem path relative to the repo root,
 		// and may not leave it.
 		if !filepath.IsLocal(filepath.FromSlash(label)) {
-			return "", fmt.Errorf("load(%q): label must stay inside the repository", label)
+			return "", errors.New("load(" + strconv.Quote(label) + "): label must stay inside the repository")
 		}
 		fullPath := filepath.Join(repoRoot, label)
 		data, err := os.ReadFile(fullPath)
