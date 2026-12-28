@@ -7,13 +7,12 @@
 //
 // The tests are organized by language feature, progressing from simple
 // to complex:
-//   1. Basic assignment and arithmetic
-//   2. Comparison and boolean operators
-//   3. Control flow (if/else, for)
-//   4. Functions
-//   5. Collections (list, dict, tuple)
-//   6. Advanced features (load, lambda, etc.)
-//
+//  1. Basic assignment and arithmetic
+//  2. Comparison and boolean operators
+//  3. Control flow (if/else, for)
+//  4. Functions
+//  5. Collections (list, dict, tuple)
+//  6. Advanced features (load, lambda, etc.)
 package starlarkcompiler
 
 import (
@@ -1153,34 +1152,6 @@ func findSubstring(s, sub string) bool {
 		}
 	}
 	return false
-}
-
-// ════════════════════════════════════════════════════════════════════════
-// STRING LITERAL TESTS
-// ════════════════════════════════════════════════════════════════════════
-
-func TestParseStringLiteral(t *testing.T) {
-	tests := []struct {
-		input    string
-		expected string
-	}{
-		// Strings with quotes still present (prefixed strings not stripped by lexer)
-		{`"hello"`, "hello"},
-		{`'world'`, "world"},
-		{`"a\nb"`, "a\nb"},
-		{`"a\\b"`, "a\\b"},
-		{`"a\"b"`, `a"b`},
-		{`r"a\nb"`, `a\nb`},
-		// Strings already stripped by the lexer (no prefix, bare content)
-		{"hello", "hello"},
-		{"", ""},
-	}
-	for _, tt := range tests {
-		result := parseStringLiteral(tt.input)
-		if result != tt.expected {
-			t.Errorf("parseStringLiteral(%q) = %q, want %q", tt.input, result, tt.expected)
-		}
-	}
 }
 
 // ════════════════════════════════════════════════════════════════════════

@@ -35,9 +35,9 @@ func TestUnsupportedConstructsAreErrors(t *testing.T) {
 
 func TestAssignmentTargetsStore(t *testing.T) {
 	for source, want := range map[string]string{
-		"a, b = c\n":   "UNPACK_SEQUENCE",
-		"a[0] = 1\n":   "STORE_SUBSCRIPT",
-		"a[0] += 1\n":  "STORE_SUBSCRIPT",
+		"a, b = c\n":    "UNPACK_SEQUENCE",
+		"a[0] = 1\n":    "STORE_SUBSCRIPT",
+		"a[0] += 1\n":   "STORE_SUBSCRIPT",
 		"f(1, a = 2)\n": "CALL_FUNCTION_KW",
 	} {
 		code, err := CompileStarlark(source)

@@ -1,668 +1,448 @@
-// builtins.go — 23 built-in functions for the Starlark virtual machine.
+// builtins.go -- the functions every program can call.
 //
-// ════════════════════════════════════════════════════════════════════════
-// OVERVIEW
-// ════════════════════════════════════════════════════════════════════════
-//
-// Built-in functions are the "standard library" of Starlark.  They are
-// always available without importing anything — just like `print()`,
-// `len()`, and `range()` in Python.
-//
-// Each builtin is registered with the GenericVM's builtin registry.
-// When LOAD_NAME encounters a name that isn't in the variables map,
-// it checks builtins as a fallback.  When CALL_FUNCTION encounters a
-// BuiltinFunction on the stack, it calls its Implementation directly
-// (no frame setup needed — builtins are "native" functions).
-//
-// ════════════════════════════════════════════════════════════════════════
-// BUILTIN CATALOG
-// ════════════════════════════════════════════════════════════════════════
-//
-//   Category     | Builtins
-//   ─────────────┼─────────────────────────────────────────
-//   Output       | print
-//   Type info    | type, bool, int, float, str, list, dict, tuple
-//   Collections  | len, range, sorted, reversed, enumerate, zip
-//   Math         | min, max, abs
-//   Logic        | all, any
-//   Strings      | repr
-//   Attribute    | hasattr, getattr
-//
-// ════════════════════════════════════════════════════════════════════════
-// HOW BUILTINS DIFFER FROM USER FUNCTIONS
-// ════════════════════════════════════════════════════════════════════════
-//
-// User functions (def ...):
-//   - Stored as StarlarkFunction objects.
-//   - Executed by setting up a new frame and running bytecode.
-//   - Can access local variables, closures, globals.
-//
-// Built-in functions:
-//   - Stored as BuiltinFunction objects.
-//   - Executed by calling a Go function directly.
-//   - No bytecode involved — pure Go implementation.
-//   - Cannot be redefined by user code (they live in a separate registry).
-//
-// This is analogous to how CPython implements builtins: they are C
-// functions wrapped in a Python callable interface, called directly
-// by the VM without going through the bytecode interpreter.
-//
+// Each one declares how many arguments it takes and which names it accepts.
+// Extra, missing or misspelled arguments are errors, never ignored.
 package starlarkvm
 
 import (
-	"fmt"
-	"sort"
+	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf16"
 
 	vm "github.com/adhithyan15/coding-adventures/code/packages/go/virtual-machine"
 )
 
-// RegisterAllBuiltins registers all 23 Starlark built-in functions
-// with the given GenericVM.  This is called once during VM creation.
-func RegisterAllBuiltins(v *vm.GenericVM) {
-	_, _ = StartNew[struct{}]("starlark-vm.RegisterAllBuiltins", struct{}{},
-		func(op *Operation[struct{}], rf *ResultFactory[struct{}]) *OperationResult[struct{}] {
-			registerAllBuiltinsImpl(v)
-			return rf.Generate(true, false, struct{}{})
-		}).GetResult()
+// unsupportedBuiltins are names a Starlark or Bazel user might reach for.  Each
+// gets a clear error instead of "not defined".
+var unsupportedBuiltins = map[string]string{
+	"select": "BUILD files choose per platform with _ctx and the cmd_* helpers (spec 15)",
+	"struct": "use a dict",
+	"bytes":  "bytes values are not implemented",
+	"set":    "sets are not implemented; use a dict",
+	"dir":    "introspection is not implemented",
+	"map":    "not part of Starlark; use a comprehension",
+	"filter": "not part of Starlark; use a comprehension",
+	"glob":   "not implemented; list source patterns as strings",
 }
 
-// registerAllBuiltinsImpl is the internal implementation of RegisterAllBuiltins.
-func registerAllBuiltinsImpl(v *vm.GenericVM) {
-	// ── Output ──────────────────────────────────────────────────────
-
-	// print(*args) — Format arguments and return as a string.
-	//
-	// In a real Starlark interpreter, print() writes to stdout.
-	// In our VM, the PRINT_VALUE opcode handles output capture.
-	// This builtin is provided so that `print` can be called as a
-	// first-class function (e.g., passed to map()).
-	//
-	//   print("hello", "world")  → "hello world"
-	//   print(42)                → "42"
-	v.RegisterBuiltin("print", func(args ...interface{}) interface{} {
-		parts := make([]string, len(args))
-		for i, arg := range args {
-			parts[i] = formatValue(arg)
-		}
-		result := strings.Join(parts, " ")
-		// Append to VM output directly.
-		v.Output = append(v.Output, result)
-		return nil
-	})
-
-	// ── Type Information ────────────────────────────────────────────
-
-	// type(x) — Returns the type name of x as a string.
-	//
-	// Starlark type names follow Python conventions:
-	//   type(42)       → "int"
-	//   type(3.14)     → "float"
-	//   type("hi")     → "string"
-	//   type([1,2])    → "list"
-	//   type({"a":1})  → "dict"
-	//   type(True)     → "bool"
-	//   type(None)     → "NoneType"
-	//   type(func)     → "function"
-	v.RegisterBuiltin("type", func(args ...interface{}) interface{} {
-		if len(args) == 0 {
-			return "NoneType"
-		}
-		val := args[0]
-		if val == nil {
-			return "NoneType"
-		}
-		switch val.(type) {
-		case bool:
-			return "bool"
-		case int:
-			return "int"
-		case float64:
-			return "float"
-		case string:
-			return "string"
-		case []interface{}:
-			return "list"
-		case map[string]interface{}:
-			return "dict"
-		case *StarlarkFunction:
-			return "function"
-		case *vm.BuiltinFunction:
-			return "function"
-		default:
-			return fmt.Sprintf("%T", val)
-		}
-	})
-
-	// bool(x) — Convert x to a boolean.
-	//
-	// Uses Starlark's truthiness rules:
-	//   bool(0)      → False
-	//   bool("")     → False
-	//   bool([])     → False
-	//   bool(42)     → True
-	//   bool("hi")   → True
-	v.RegisterBuiltin("bool", func(args ...interface{}) interface{} {
-		if len(args) == 0 {
-			return false
-		}
-		return !isFalsy(args[0])
-	})
-
-	// int(x) — Convert x to an integer.
-	//
-	//   int(3.14)    → 3
-	//   int("42")    → 42
-	//   int(True)    → 1
-	v.RegisterBuiltin("int", func(args ...interface{}) interface{} {
-		if len(args) == 0 {
-			return 0
-		}
-		val := args[0]
-		switch v := val.(type) {
-		case int:
-			return v
-		case float64:
-			return int(v)
-		case bool:
-			if v {
-				return 1
-			}
-			return 0
-		case string:
-			var n int
-			_, err := fmt.Sscanf(v, "%d", &n)
-			if err != nil {
-				panic(fmt.Sprintf("ValueError: invalid literal for int(): '%s'", v))
-			}
-			return n
-		}
-		panic(fmt.Sprintf("TypeError: int() argument must be a string or number, not '%T'", val))
-	})
-
-	// float(x) — Convert x to a float.
-	//
-	//   float(42)    → 42.0
-	//   float("3.14") → 3.14
-	v.RegisterBuiltin("float", func(args ...interface{}) interface{} {
-		if len(args) == 0 {
-			return 0.0
-		}
-		val := args[0]
-		switch v := val.(type) {
-		case float64:
-			return v
-		case int:
-			return float64(v)
-		case bool:
-			if v {
-				return 1.0
-			}
-			return 0.0
-		case string:
-			var f float64
-			_, err := fmt.Sscanf(v, "%f", &f)
-			if err != nil {
-				panic(fmt.Sprintf("ValueError: could not convert string to float: '%s'", v))
-			}
-			return f
-		}
-		panic(fmt.Sprintf("TypeError: float() argument must be a string or number, not '%T'", val))
-	})
-
-	// str(x) — Convert x to its string representation.
-	//
-	//   str(42)    → "42"
-	//   str(True)  → "True"
-	//   str(None)  → "None"
-	//   str([1,2]) → "[1, 2]"
-	v.RegisterBuiltin("str", func(args ...interface{}) interface{} {
-		if len(args) == 0 {
-			return ""
-		}
-		return formatValue(args[0])
-	})
-
-	// list(iterable) — Convert an iterable to a list.
-	//
-	//   list("abc")  → ["a", "b", "c"]
-	//   list((1,2))  → [1, 2]
-	//   list()       → []
-	v.RegisterBuiltin("list", func(args ...interface{}) interface{} {
-		if len(args) == 0 {
-			return []interface{}{}
-		}
-		val := args[0]
-		switch v := val.(type) {
-		case []interface{}:
-			result := make([]interface{}, len(v))
-			copy(result, v)
-			return result
-		case string:
-			result := make([]interface{}, len(v))
-			for i, ch := range v {
-				result[i] = string(ch)
-			}
-			return result
-		case map[string]interface{}:
-			keys := make([]interface{}, 0, len(v))
-			for k := range v {
-				keys = append(keys, k)
-			}
-			return keys
-		}
-		return []interface{}{val}
-	})
-
-	// dict() — Create an empty dict.
-	//
-	//   dict()  → {}
-	v.RegisterBuiltin("dict", func(args ...interface{}) interface{} {
-		return make(map[string]interface{})
-	})
-
-	// tuple(iterable) — Convert an iterable to a tuple.
-	// In Go, tuples are the same as lists ([]interface{}).
-	v.RegisterBuiltin("tuple", func(args ...interface{}) interface{} {
-		if len(args) == 0 {
-			return []interface{}{}
-		}
-		val := args[0]
-		switch v := val.(type) {
-		case []interface{}:
-			result := make([]interface{}, len(v))
-			copy(result, v)
-			return result
-		case string:
-			result := make([]interface{}, len(v))
-			for i, ch := range v {
-				result[i] = string(ch)
-			}
-			return result
-		}
-		return []interface{}{val}
-	})
-
-	// ── Collection Operations ───────────────────────────────────────
-
-	// len(x) — Return the length of a string, list, dict, or tuple.
-	//
-	//   len("hello")     → 5
-	//   len([1, 2, 3])   → 3
-	//   len({"a": 1})    → 1
-	//   len(())          → 0
-	v.RegisterBuiltin("len", func(args ...interface{}) interface{} {
-		if len(args) == 0 {
-			panic("TypeError: len() takes exactly one argument (0 given)")
-		}
-		val := args[0]
-		switch v := val.(type) {
-		case string:
-			return len(v)
-		case []interface{}:
-			return len(v)
-		case map[string]interface{}:
-			return len(v)
-		}
-		panic(fmt.Sprintf("TypeError: object of type '%T' has no len()", val))
-	})
-
-	// range(stop) or range(start, stop) or range(start, stop, step)
-	//
-	// Returns a list of integers.  This is Starlark's range(), which
-	// eagerly produces a list (unlike Python 3's lazy range object).
-	//
-	//   range(5)        → [0, 1, 2, 3, 4]
-	//   range(2, 5)     → [2, 3, 4]
-	//   range(0, 10, 3) → [0, 3, 6, 9]
-	//   range(5, 0, -1) → [5, 4, 3, 2, 1]
-	v.RegisterBuiltin("range", func(args ...interface{}) interface{} {
-		var start, stop, step int
-		switch len(args) {
-		case 1:
-			start = 0
-			stop = toInt(args[0])
-			step = 1
-		case 2:
-			start = toInt(args[0])
-			stop = toInt(args[1])
-			step = 1
-		case 3:
-			start = toInt(args[0])
-			stop = toInt(args[1])
-			step = toInt(args[2])
-		default:
-			panic("TypeError: range() takes 1 to 3 arguments")
-		}
-
-		if step == 0 {
-			panic("ValueError: range() step argument must not be zero")
-		}
-
-		result := []interface{}{}
-		if step > 0 {
-			for i := start; i < stop; i += step {
-				result = append(result, i)
-			}
-		} else {
-			for i := start; i > stop; i += step {
-				result = append(result, i)
-			}
-		}
-		return result
-	})
-
-	// sorted(iterable) — Return a new sorted list.
-	//
-	// Uses lexicographic string comparison for mixed types.
-	//
-	//   sorted([3, 1, 2])    → [1, 2, 3]
-	//   sorted("cab")        → ["a", "b", "c"]
-	v.RegisterBuiltin("sorted", func(args ...interface{}) interface{} {
-		if len(args) == 0 {
-			return []interface{}{}
-		}
-		val := args[0]
-		var items []interface{}
-		switch v := val.(type) {
-		case []interface{}:
-			items = make([]interface{}, len(v))
-			copy(items, v)
-		case string:
-			items = make([]interface{}, len(v))
-			for i, ch := range v {
-				items[i] = string(ch)
-			}
-		default:
-			return []interface{}{}
-		}
-
-		sort.Slice(items, func(i, j int) bool {
-			a, b := items[i], items[j]
-			if isNumeric(a) && isNumeric(b) {
-				return toFloat(a) < toFloat(b)
-			}
-			return fmt.Sprintf("%v", a) < fmt.Sprintf("%v", b)
-		})
-		return items
-	})
-
-	// reversed(iterable) — Return a new reversed list.
-	//
-	//   reversed([1, 2, 3])  → [3, 2, 1]
-	//   reversed("abc")      → ["c", "b", "a"]
-	v.RegisterBuiltin("reversed", func(args ...interface{}) interface{} {
-		if len(args) == 0 {
-			return []interface{}{}
-		}
-		val := args[0]
-		var items []interface{}
-		switch v := val.(type) {
-		case []interface{}:
-			items = make([]interface{}, len(v))
-			copy(items, v)
-		case string:
-			items = make([]interface{}, len(v))
-			for i, ch := range v {
-				items[i] = string(ch)
-			}
-		default:
-			return []interface{}{}
-		}
-
-		// Reverse in place.
-		for i, j := 0, len(items)-1; i < j; i, j = i+1, j-1 {
-			items[i], items[j] = items[j], items[i]
-		}
-		return items
-	})
-
-	// enumerate(iterable) — Return a list of (index, item) pairs.
-	//
-	//   enumerate(["a", "b", "c"])  → [[0, "a"], [1, "b"], [2, "c"]]
-	v.RegisterBuiltin("enumerate", func(args ...interface{}) interface{} {
-		if len(args) == 0 {
-			return []interface{}{}
-		}
-		val := args[0]
-		var items []interface{}
-		switch v := val.(type) {
-		case []interface{}:
-			items = v
-		case string:
-			items = make([]interface{}, len(v))
-			for i, ch := range v {
-				items[i] = string(ch)
-			}
-		default:
-			return []interface{}{}
-		}
-
-		result := make([]interface{}, len(items))
-		for i, item := range items {
-			result[i] = []interface{}{i, item}
-		}
-		return result
-	})
-
-	// zip(list1, list2, ...) — Zip multiple lists into a list of tuples.
-	//
-	//   zip([1, 2], ["a", "b"])  → [[1, "a"], [2, "b"]]
-	//
-	// Stops at the shortest list.
-	v.RegisterBuiltin("zip", func(args ...interface{}) interface{} {
-		if len(args) == 0 {
-			return []interface{}{}
-		}
-
-		// Convert all args to lists.
-		lists := make([][]interface{}, len(args))
-		minLen := -1
-		for i, arg := range args {
-			switch v := arg.(type) {
-			case []interface{}:
-				lists[i] = v
-			default:
-				lists[i] = []interface{}{}
-			}
-			if minLen < 0 || len(lists[i]) < minLen {
-				minLen = len(lists[i])
-			}
-		}
-
-		if minLen < 0 {
-			minLen = 0
-		}
-
-		result := make([]interface{}, minLen)
-		for i := 0; i < minLen; i++ {
-			tuple := make([]interface{}, len(lists))
-			for j, lst := range lists {
-				tuple[j] = lst[i]
-			}
-			result[i] = tuple
-		}
-		return result
-	})
-
-	// ── Math ────────────────────────────────────────────────────────
-
-	// min(*args) — Return the minimum value.
-	//
-	//   min(3, 1, 2)     → 1
-	//   min([3, 1, 2])   → 1
-	v.RegisterBuiltin("min", func(args ...interface{}) interface{} {
-		items := flattenArgs(args)
-		if len(items) == 0 {
-			panic("ValueError: min() arg is an empty sequence")
-		}
-		result := items[0]
-		for _, item := range items[1:] {
-			if compareValues(item, result) < 0 {
-				result = item
-			}
-		}
-		return result
-	})
-
-	// max(*args) — Return the maximum value.
-	//
-	//   max(3, 1, 2)     → 3
-	//   max([3, 1, 2])   → 3
-	v.RegisterBuiltin("max", func(args ...interface{}) interface{} {
-		items := flattenArgs(args)
-		if len(items) == 0 {
-			panic("ValueError: max() arg is an empty sequence")
-		}
-		result := items[0]
-		for _, item := range items[1:] {
-			if compareValues(item, result) > 0 {
-				result = item
-			}
-		}
-		return result
-	})
-
-	// abs(x) — Return the absolute value of x.
-	//
-	//   abs(-5)    → 5
-	//   abs(3.14)  → 3.14
-	//   abs(-2.5)  → 2.5
-	v.RegisterBuiltin("abs", func(args ...interface{}) interface{} {
-		if len(args) == 0 {
-			panic("TypeError: abs() takes exactly one argument (0 given)")
-		}
-		val := args[0]
-		switch v := val.(type) {
-		case int:
-			if v < 0 {
-				return -v
-			}
-			return v
-		case float64:
-			if v < 0 {
-				return -v
-			}
-			return v
-		}
-		panic(fmt.Sprintf("TypeError: bad operand type for abs(): '%T'", val))
-	})
-
-	// ── Logic ───────────────────────────────────────────────────────
-
-	// all(iterable) — Return True if all elements are truthy.
-	//
-	//   all([True, 1, "hi"])  → True
-	//   all([True, 0, "hi"])  → False
-	//   all([])               → True  (vacuous truth)
-	v.RegisterBuiltin("all", func(args ...interface{}) interface{} {
-		if len(args) == 0 {
-			return true
-		}
-		items, ok := args[0].([]interface{})
-		if !ok {
-			return !isFalsy(args[0])
-		}
-		for _, item := range items {
-			if isFalsy(item) {
-				return false
-			}
-		}
-		return true
-	})
-
-	// any(iterable) — Return True if any element is truthy.
-	//
-	//   any([False, 0, "hi"])  → True
-	//   any([False, 0, ""])    → False
-	//   any([])                → False
-	v.RegisterBuiltin("any", func(args ...interface{}) interface{} {
-		if len(args) == 0 {
-			return false
-		}
-		items, ok := args[0].([]interface{})
-		if !ok {
-			return !isFalsy(args[0])
-		}
-		for _, item := range items {
-			if !isFalsy(item) {
-				return true
-			}
-		}
-		return false
-	})
-
-	// ── Strings ─────────────────────────────────────────────────────
-
-	// repr(x) — Return the repr-style string representation of x.
-	//
-	// Unlike str(), repr() puts quotes around strings:
-	//   repr("hello")  → '"hello"'
-	//   repr(42)       → "42"
-	v.RegisterBuiltin("repr", func(args ...interface{}) interface{} {
-		if len(args) == 0 {
-			return "None"
-		}
-		return reprValue(args[0])
-	})
-
-	// ── Attribute Inspection ────────────────────────────────────────
-
-	// hasattr(obj, name) — Check if obj has attribute name.
-	//
-	// For dicts, this checks if the key exists:
-	//   hasattr({"a": 1}, "a")  → True
-	//   hasattr({"a": 1}, "b")  → False
-	v.RegisterBuiltin("hasattr", func(args ...interface{}) interface{} {
-		if len(args) < 2 {
-			panic("TypeError: hasattr() takes exactly 2 arguments")
-		}
-		obj := args[0]
-		name := fmt.Sprintf("%v", args[1])
-		if dict, ok := obj.(map[string]interface{}); ok {
-			_, found := dict[name]
-			return found
-		}
-		return false
-	})
-
-	// getattr(obj, name, default=None) — Get attribute from obj.
-	//
-	// For dicts, this gets the key value:
-	//   getattr({"a": 1}, "a")         → 1
-	//   getattr({"a": 1}, "b", 42)     → 42  (default)
-	//   getattr({"a": 1}, "b")         → None
-	v.RegisterBuiltin("getattr", func(args ...interface{}) interface{} {
-		if len(args) < 2 {
-			panic("TypeError: getattr() takes at least 2 arguments")
-		}
-		obj := args[0]
-		name := fmt.Sprintf("%v", args[1])
-		var defaultVal interface{}
-		if len(args) >= 3 {
-			defaultVal = args[2]
-		}
-
-		if dict, ok := obj.(map[string]interface{}); ok {
-			if val, found := dict[name]; found {
-				return val
-			}
-		}
-		return defaultVal
-	})
+// signature describes a builtin's parameters: names in positional order, how
+// many are required, and whether any number of extra positionals is allowed.
+type signature struct {
+	params   []string
+	required int
+	variadic bool
 }
 
-// flattenArgs is a helper for min/max that handles both:
-//   min(1, 2, 3)    — multiple args
-//   min([1, 2, 3])  — single iterable arg
-//
-// If there's exactly one argument and it's a list, return the list.
-// Otherwise, return all arguments as a list.
-func flattenArgs(args []interface{}) []interface{} {
-	if len(args) == 1 {
-		if lst, ok := args[0].([]interface{}); ok {
-			return lst
+// unpack matches a call against the signature.  Result i holds the value for
+// params[i]; given[i] says whether it was passed.
+func (s signature) unpack(name string, args []Value, kwargs []kwarg) (values []Value, given []bool) {
+	values = make([]Value, len(s.params))
+	given = make([]bool, len(s.params))
+	if len(args) > len(s.params) {
+		fail("%s() takes at most %d arguments, got %d", name, len(s.params), len(args))
+	}
+	for i, a := range args {
+		values[i], given[i] = a, true
+	}
+	for _, kw := range kwargs {
+		i := slices.Index(s.params, kw.name)
+		if i < 0 {
+			fail("%s() got an unexpected keyword argument %s", name, kw.name)
+		}
+		if given[i] {
+			fail("%s() got two values for argument %s", name, kw.name)
+		}
+		values[i], given[i] = kw.value, true
+	}
+	for i := range s.required {
+		if !given[i] {
+			fail("%s() missing required argument %s", name, s.params[i])
 		}
 	}
-	return args
+	return values, given
+}
+
+// plain builds a builtin from a signature and a body.
+func plain(name string, sig signature, body func(th *thread, v []Value, given []bool) Value) *Builtin {
+	return &Builtin{name: name, fn: func(th *thread, args []Value, kwargs []kwarg) Value {
+		v, given := sig.unpack(name, args, kwargs)
+		return body(th, v, given)
+	}}
+}
+
+func sig(required int, params ...string) signature {
+	return signature{params: params, required: required}
+}
+
+func wantString(fn string, v Value) string {
+	s, ok := v.(string)
+	if !ok {
+		fail("%s needs a string, not %s", fn, typeName(v))
+	}
+	return s
+}
+
+func wantInt(fn string, v Value) int {
+	i, ok := v.(int)
+	if !ok {
+		fail("%s needs an int, not %s", fn, typeName(v))
+	}
+	return i
+}
+
+var universe map[string]*Builtin
+
+// The table is filled in init because some bodies call back into the evaluator,
+// which looks names up in this table.
+func init() {
+	universe = map[string]*Builtin{}
+	add := func(name string, s signature, body func(*thread, []Value, []bool) Value) {
+		universe[name] = plain(name, s, body)
+	}
+	raw := func(name string, fn func(*thread, []Value, []kwarg) Value) {
+		universe[name] = &Builtin{name: name, fn: fn}
+	}
+
+	raw("print", func(th *thread, args []Value, kwargs []kwarg) Value {
+		v, given := sig(0, "sep").unpack("print", nil, kwargs)
+		sep := " "
+		if given[0] {
+			sep = wantString("print(sep=)", v[0])
+		}
+		th.output = append(th.output, th.joinStr(args, sep))
+		return nil
+	})
+	raw("fail", func(th *thread, args []Value, kwargs []kwarg) Value {
+		v, given := sig(0, "msg", "sep").unpack("fail", nil, kwargs)
+		sep := " "
+		if given[1] {
+			sep = wantString("fail(sep=)", v[1])
+		}
+		if given[0] {
+			args = append([]Value{v[0]}, args...)
+		}
+		fail("fail: %s", th.joinStr(args, sep))
+		return nil
+	})
+	add("type", sig(1, "x"), func(th *thread, v []Value, _ []bool) Value { return typeName(v[0]) })
+	add("bool", sig(0, "x"), func(th *thread, v []Value, _ []bool) Value { return truth(v[0]) })
+	add("str", sig(0, "x"), func(th *thread, v []Value, given []bool) Value {
+		if !given[0] {
+			return ""
+		}
+		return th.str(v[0])
+	})
+	add("repr", sig(1, "x"), func(th *thread, v []Value, _ []bool) Value { return th.repr(v[0]) })
+	add("int", sig(0, "x", "base"), builtinInt)
+	add("float", sig(0, "x"), builtinFloat)
+	add("list", sig(0, "x"), func(th *thread, v []Value, given []bool) Value {
+		if !given[0] {
+			return &List{}
+		}
+		return &List{elems: th.elements(v[0])}
+	})
+	add("tuple", sig(0, "x"), func(th *thread, v []Value, given []bool) Value {
+		if !given[0] {
+			return Tuple{}
+		}
+		return Tuple(th.elements(v[0]))
+	})
+	raw("dict", func(th *thread, args []Value, kwargs []kwarg) Value {
+		d := newDict()
+		th.updateFrom("dict", d, args, kwargs)
+		return d
+	})
+	add("len", sig(1, "x"), func(th *thread, v []Value, _ []bool) Value {
+		switch x := v[0].(type) {
+		case string:
+			return len(x)
+		case Tuple:
+			return len(x)
+		case *List:
+			return len(x.elems)
+		case *Dict:
+			return len(x.keys)
+		}
+		fail("%s has no len()", typeName(v[0]))
+		return nil
+	})
+	add("range", sig(1, "start", "stop", "step"), builtinRange)
+	add("sorted", sig(1, "x", "key", "reverse"), func(th *thread, v []Value, given []bool) Value {
+		items := th.elements(v[0])
+		keys := th.keysFor(items, v[1])
+		reverse := false
+		if given[2] {
+			b, ok := v[2].(bool)
+			if !ok {
+				fail("sorted(reverse=) needs a bool")
+			}
+			reverse = b
+		}
+		order := make([]int, len(items))
+		for i := range order {
+			order[i] = i
+		}
+		slices.SortStableFunc(order, func(i, j int) int {
+			if reverse {
+				i, j = j, i
+			}
+			return th.compare(keys[i], keys[j], 0)
+		})
+		out := make([]Value, len(items))
+		for i, j := range order {
+			out[i] = items[j]
+		}
+		return &List{elems: out}
+	})
+	add("reversed", sig(1, "x"), func(th *thread, v []Value, _ []bool) Value {
+		items := th.elements(v[0])
+		slices.Reverse(items)
+		return &List{elems: items}
+	})
+	add("enumerate", sig(1, "x", "start"), func(th *thread, v []Value, given []bool) Value {
+		start := 0
+		if given[1] {
+			start = wantInt("enumerate(start=)", v[1])
+		}
+		items := th.elements(v[0])
+		th.alloc(len(items), 3*sizeElem)
+		for i, x := range items {
+			items[i] = Tuple{addInt(start, i), x}
+		}
+		return &List{elems: items}
+	})
+	raw("zip", func(th *thread, args []Value, kwargs []kwarg) Value {
+		signature{}.unpack("zip", nil, kwargs)
+		columns := make([][]Value, len(args))
+		n := 0
+		for i, a := range args {
+			columns[i] = th.elements(a)
+			if i == 0 || len(columns[i]) < n {
+				n = len(columns[i])
+			}
+		}
+		th.alloc(n*(len(args)+1), sizeElem)
+		rows := make([]Value, n)
+		for i := range rows {
+			row := make(Tuple, len(columns))
+			for j := range columns {
+				row[j] = columns[j][i]
+			}
+			rows[i] = row
+		}
+		return &List{elems: rows}
+	})
+	raw("min", extreme("min", -1))
+	raw("max", extreme("max", 1))
+	add("abs", sig(1, "x"), func(th *thread, v []Value, _ []bool) Value {
+		switch x := v[0].(type) {
+		case int:
+			if x < 0 {
+				return negInt(x)
+			}
+			return x
+		case float64:
+			return max(x, -x)
+		}
+		fail("abs() needs a number, not %s", typeName(v[0]))
+		return nil
+	})
+	add("all", sig(1, "x"), func(th *thread, v []Value, _ []bool) Value {
+		return !slices.ContainsFunc(th.elements(v[0]), func(x Value) bool { return !truth(x) })
+	})
+	add("any", sig(1, "x"), func(th *thread, v []Value, _ []bool) Value {
+		return slices.ContainsFunc(th.elements(v[0]), truth)
+	})
+	add("hasattr", sig(2, "x", "name"), func(th *thread, v []Value, _ []bool) Value {
+		_, ok := th.method(v[0], wantString("hasattr()", v[1]))
+		return ok
+	})
+	add("getattr", sig(2, "x", "name", "default"), func(th *thread, v []Value, given []bool) Value {
+		name := wantString("getattr()", v[1])
+		if m, ok := th.method(v[0], name); ok {
+			return m
+		}
+		if !given[2] {
+			fail("%s has no field or method %s", typeName(v[0]), name)
+		}
+		return v[2]
+	})
+	// hash() is defined by the specification as Java's String.hashCode:
+	// h = 31*h + c over the UTF-16 code units, in 32 bits.
+	add("hash", sig(1, "x"), func(th *thread, v []Value, _ []bool) Value {
+		s := wantString("hash()", v[0])
+		th.step(len(s) / 64)
+		th.alloc(len(s), 4)
+		var h int32
+		for _, unit := range utf16.Encode([]rune(s)) {
+			h = 31*h + int32(unit)
+		}
+		return int(h)
+	})
+}
+
+// joinStr is str() of each value, joined.
+func (th *thread) joinStr(values []Value, sep string) string {
+	w := &writer{th: th}
+	for i, v := range values {
+		if i > 0 {
+			w.add(sep)
+		}
+		w.add(th.str(v))
+	}
+	return w.out.String()
+}
+
+func builtinInt(th *thread, v []Value, given []bool) Value {
+	if !given[0] {
+		return 0
+	}
+	base := 10
+	if given[1] {
+		base = wantInt("int(base=)", v[1])
+		if _, ok := v[0].(string); !ok {
+			fail("int() takes a base only with a string")
+		}
+		if base != 0 && (base < 2 || base > 36) {
+			fail("int() base must be 0 or between 2 and 36")
+		}
+	}
+	switch x := v[0].(type) {
+	case int:
+		return x
+	case bool:
+		if x {
+			return 1
+		}
+		return 0
+	case float64:
+		return floatToInt(x)
+	case string:
+		text, sign := x, ""
+		if text != "" && (text[0] == '+' || text[0] == '-') {
+			sign, text = text[:1], text[1:]
+		}
+		// A 0x, 0o or 0b prefix is accepted when it agrees with the base.
+		for prefix, b := range map[string]int{"0x": 16, "0o": 8, "0b": 2} {
+			if len(text) > 2 && strings.EqualFold(text[:2], prefix) && (base == 0 || base == b) {
+				text, base = text[2:], b
+				break
+			}
+		}
+		if base == 0 {
+			if len(text) > 1 && text[0] == '0' && strings.Trim(text, "0") != "" {
+				fail("invalid int literal %q", x)
+			}
+			base = 10
+		}
+		n, err := strconv.ParseInt(sign+text, base, strconv.IntSize)
+		if err != nil || strings.HasPrefix(text, "+") || strings.HasPrefix(text, "-") {
+			fail("invalid or out of range int literal %q", x)
+		}
+		return int(n)
+	}
+	fail("int() cannot convert %s", typeName(v[0]))
+	return nil
+}
+
+func builtinFloat(th *thread, v []Value, given []bool) Value {
+	if !given[0] {
+		return 0.0
+	}
+	switch x := v[0].(type) {
+	case int, float64:
+		return toFloat(x)
+	case bool:
+		if x {
+			return 1.0
+		}
+		return 0.0
+	case string:
+		f, err := strconv.ParseFloat(x, 64)
+		if err != nil || strings.ContainsAny(x, "_xX") {
+			fail("invalid float literal %q", x)
+		}
+		return f
+	}
+	fail("float() cannot convert %s", typeName(v[0]))
+	return nil
+}
+
+func builtinRange(th *thread, v []Value, given []bool) Value {
+	start, stop, step := 0, wantInt("range()", v[0]), 1
+	if given[1] {
+		start, stop = stop, wantInt("range()", v[1])
+	}
+	if given[2] {
+		step = wantInt("range()", v[2])
+	}
+	if step == 0 {
+		fail("range() step must not be zero")
+	}
+	// The length is computed in unsigned arithmetic so that extreme bounds
+	// cannot overflow, and charged before anything is allocated.
+	var count uint
+	if step > 0 && stop > start {
+		count = (uint(stop)-uint(start)-1)/uint(step) + 1
+	} else if step < 0 && start > stop {
+		count = (uint(start)-uint(stop)-1)/(-uint(step)) + 1
+	}
+	if count > uint(th.limits.MaxAllocBytes) {
+		exceeded("range() is too large")
+	}
+	th.alloc(int(count), sizeElem)
+	th.step(int(count))
+	out := make([]Value, count)
+	for i := range out {
+		out[i] = start + i*step
+	}
+	return &List{elems: out}
+}
+
+// keysFor applies an optional key function.
+func (th *thread) keysFor(items []Value, key Value) []Value {
+	if key == nil {
+		return items
+	}
+	th.alloc(len(items), sizeElem)
+	keys := make([]Value, len(items))
+	for i, x := range items {
+		keys[i] = th.current.call(key, []Value{x}, nil)
+	}
+	return keys
+}
+
+// extreme is min (want -1) and max (want 1).
+func extreme(name string, want int) func(*thread, []Value, []kwarg) Value {
+	return func(th *thread, args []Value, kwargs []kwarg) Value {
+		v, _ := sig(0, "key").unpack(name, nil, kwargs)
+		if len(args) == 1 {
+			args = th.elements(args[0])
+		}
+		if len(args) == 0 {
+			fail("%s() of an empty sequence", name)
+		}
+		keys := th.keysFor(args, v[0])
+		best := 0
+		for i := 1; i < len(args); i++ {
+			if th.compare(keys[i], keys[best], 0) == want {
+				best = i
+			}
+		}
+		return args[best]
+	}
+}
+
+// RegisterAllBuiltins registers the builtins with a GenericVM's own table, for
+// tools that inspect it. Starlark programs reach them by name through
+// LOAD_NAME, with or without this call. Arguments here are positional only.
+func RegisterAllBuiltins(v *vm.GenericVM) {
+	th := NewThread(Config{}).state
+	th.current = &machine{thread: th, v: v, frame: &frame{}}
+	for name, b := range universe {
+		v.RegisterBuiltin(name, func(args ...interface{}) interface{} {
+			return b.fn(th, args, nil)
+		})
+	}
 }

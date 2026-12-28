@@ -30,19 +30,18 @@
 //
 // Opcodes are organized by category in hexadecimal ranges:
 //
-//   0x01-0x06  Stack manipulation (load constants, push literals)
-//   0x10-0x15  Name/variable operations (store, load, closures)
-//   0x20-0x2D  Arithmetic and bitwise operators
-//   0x30-0x38  Comparison and logical operators
-//   0x40-0x46  Control flow (jumps, break, continue)
-//   0x50-0x53  Functions (make, call, return)
-//   0x60-0x64  Collections (list, dict, tuple)
-//   0x70-0x74  Subscript and attribute access
-//   0x80-0x82  Iteration
-//   0x90-0x91  Modules
-//   0xA0       Print (moved from 0x60 to avoid conflict with BuildList)
-//   0xFF       Halt
-//
+//	0x01-0x06  Stack manipulation (load constants, push literals)
+//	0x10-0x15  Name/variable operations (store, load, closures)
+//	0x20-0x2D  Arithmetic and bitwise operators
+//	0x30-0x38  Comparison and logical operators
+//	0x40-0x46  Control flow (jumps, break, continue)
+//	0x50-0x53  Functions (make, call, return)
+//	0x60-0x64  Collections (list, dict, tuple)
+//	0x70-0x74  Subscript and attribute access
+//	0x80-0x82  Iteration
+//	0x90-0x91  Modules
+//	0xA0       Print (moved from 0x60 to avoid conflict with BuildList)
+//	0xFF       Halt
 package starlarkcompiler
 
 import (
@@ -470,3 +469,11 @@ var OpcodeName = map[vm.OpCode]string{
 	OpPrintValue:       "PRINT_VALUE",
 	OpHalt:             "HALT",
 }
+
+// Ref names a local variable of an enclosing function: Depth frames out, slot
+// Slot. It is the operand of LOAD_CLOSURE and STORE_CLOSURE.
+type Ref struct{ Depth, Slot int }
+
+// Unbound is the constant stored into a comprehension variable that must not
+// yet be readable. Loading a local holding it is an error.
+type Unbound struct{}
