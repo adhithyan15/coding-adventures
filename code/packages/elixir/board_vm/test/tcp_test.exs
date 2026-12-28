@@ -51,7 +51,21 @@ defmodule CodingAdventures.BoardVm.TcpTest do
              {:error, {:bad_option, :max_wire_bytes, 1}}
 
     # Non-ASCII and spaced names made :gen_tcp.connect exit with :badarg.
-    for host <- [{1, 2}, <<255>>, "", ~c"", [0x1F600], 42, "é", "☃.example", ~c"a b", "a b"] do
+    improper = [?a | ?b]
+
+    for host <- [
+          {1, 2},
+          <<255>>,
+          "",
+          ~c"",
+          [0x1F600],
+          42,
+          "é",
+          "☃.example",
+          ~c"a b",
+          "a b",
+          improper
+        ] do
       assert Tcp.connect(host: host, port: 1) == {:error, {:bad_option, :host, host}}
     end
 

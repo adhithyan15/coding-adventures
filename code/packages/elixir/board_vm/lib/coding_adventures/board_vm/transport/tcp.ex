@@ -121,7 +121,9 @@ defmodule CodingAdventures.BoardVm.Transport.Tcp do
   defp valid_host?(host) when is_binary(host), do: host =~ ~r/\A[\x21-\x7E]{1,253}\z/
 
   defp valid_host?(host) when is_list(host),
-    do: host != [] and length(host) <= 253 and Enum.all?(host, &(&1 in 0x21..0x7E))
+    do:
+      List.ascii_printable?(host) and length(host) in 1..253 and
+        Enum.all?(host, &(&1 in 0x21..0x7E))
 
   defp valid_host?(host) when is_tuple(host), do: is_list(:inet.ntoa(host))
   defp valid_host?(_host), do: false

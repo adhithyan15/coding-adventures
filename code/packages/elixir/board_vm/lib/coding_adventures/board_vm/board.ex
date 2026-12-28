@@ -369,15 +369,22 @@ defmodule CodingAdventures.BoardVm.Board do
   defp bad_start_opt_value({key, value}), do: {:error, {:bad_option, key, value}}
 
   # A GenServer name: an atom, {:global, term} or {:via, module, term}.
+  # BoardSupervisor checks its own :name with the same rule.
   defp check_name(opts) do
     case Keyword.fetch(opts, :name) do
       :error -> :ok
-      {:ok, name} when is_atom(name) and not is_nil(name) -> :ok
-      {:ok, {:global, _}} -> :ok
-      {:ok, {:via, module, _}} when is_atom(module) -> :ok
-      {:ok, name} -> {:error, {:bad_option, :name, name}}
+      {:ok, name} -> if valid_name?(name), do: :ok, else: {:error, {:bad_option, :name, name}}
     end
   end
+
+  @doc false
+  def valid_name?(name) when is_atom(name) and not is_nil(name), do: true
+  def valid_name?({:global, _}), do: true
+
+  def valid_name?({:via, module, _}) when is_atom(module),
+    do: Code.ensure_loaded?(module) and function_exported?(module, :register_name, 2)
+
+  def valid_name?(_), do: false
 
   # Checked before connecting, so a bad nonce function opens no link.
   defp check_nonce(n) when is_integer(n) and n in 0..0xFFFF_FFFF, do: {:ok, n}
@@ -473,10 +480,22 @@ defmodule CodingAdventures.BoardVm.Board do
   # abnormally ({:board_link_failed, _}). A module is caller data that may
   # hold anything in its constant pool, so the log shows its size, not its
   # bytes.
+  #
+  # The :sys debug log (after :sys.log/2) records the same calls, so its
+  # entries are redacted too. Two copies are out of this process's reach:
+  # requests still queued in its mailbox (SASL crash reports list them),
+  # and the request inside a caller's own exit reason when its call times
+  # out or the board dies while it waits.
   @impl true
   def format_status(status) do
+    status
+    |> redact_key(:message, &redact/1)
+    |> redact_key(:log, fn log when is_list(log) -> Enum.map(log, &redact_deep(&1, 4)) end)
+  end
+
+  defp redact_key(status, key, fun) do
     case status do
-      %{message: message} -> %{status | message: redact(message)}
+      %{^key => value} -> %{status | key => fun.(value)}
       _ -> status
     end
   end
@@ -488,6 +507,19 @@ defmodule CodingAdventures.BoardVm.Board do
     do: {:load_and_run, {:module_bytes, byte_size(module)}, opts}
 
   defp redact(message), do: message
+
+  # A debug-log entry wraps the call, e.g. {:in, {:"$gen_call", from,
+  # {:upload, ...}}}; walk a few tuple levels to find it.
+  defp redact_deep(term, 0), do: term
+
+  defp redact_deep(term, depth) when is_tuple(term) do
+    case redact(term) do
+      ^term -> term |> Tuple.to_list() |> Enum.map(&redact_deep(&1, depth - 1)) |> List.to_tuple()
+      redacted -> redacted
+    end
+  end
+
+  defp redact_deep(term, _depth), do: term
 
   @impl true
   def terminate(_reason, %{transport: transport, link: link}) do

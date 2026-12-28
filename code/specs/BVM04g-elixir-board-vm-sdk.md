@@ -470,8 +470,12 @@ checked like `Board`'s: `:board` is required, and an unknown key is
 `{:error, {:unknown_option, key}}`.
 
 When a board process exits abnormally, OTP logs its last message.
-`Board.format_status/1` replaces a module in that message with
-`{:module_bytes, size}`, so a constant pool never reaches the log. A
+`Board.format_status/1` replaces a module in that message, and in the
+`:sys` debug log, with `{:module_bytes, size}`. Two copies are out of the
+board process's reach: requests still queued in its mailbox (a SASL crash
+report lists them), and the request inside a caller's own exit reason when
+its call times out or the board dies while it waits. Do not rely on logs
+being free of program bytes. A
 board `ERROR`'s message text is chosen by the peer and can appear in an
 exit reason; it is at most 255 bytes. Nothing is registered
 globally; names are caller-supplied.

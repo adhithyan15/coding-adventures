@@ -163,7 +163,7 @@ defmodule CodingAdventures.BoardVm.Sim do
 
     inputs = Keyword.get(opts, :inputs, %{})
 
-    unless is_map(inputs) or is_list(inputs),
+    unless is_map(inputs) or (is_list(inputs) and not List.improper?(inputs)),
       do:
         raise(
           ArgumentError,

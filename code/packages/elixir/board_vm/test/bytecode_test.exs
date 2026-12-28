@@ -299,6 +299,14 @@ defmodule CodingAdventures.BoardVm.BytecodeTest do
       assert_raise ArgumentError, ~r/validate\/3/, fn -> Asm.validate(m, 5, 1) end
       assert_raise ArgumentError, fn -> Asm.validate(:nope, [], 1) end
       assert Asm.validate(m, MapSet.new([1]), 1) == :ok
+      # Any Enumerable, as the @spec says, streams included.
+      assert Asm.validate(m, Stream.concat([1], [2]), 1) == :ok
+      assert_raise ArgumentError, ~r/keyword list or map/, fn -> Asm.assemble([:halt], 5) end
+
+      assert_raise ArgumentError, ~r/capabilities/, fn ->
+        Asm.assemble([:halt], max_stack: 1, capabilities: 5)
+      end
+
       assert_raise ArgumentError, fn -> Asm.assemble([:halt], max_stack: 256) end
       assert_raise ArgumentError, fn -> Asm.assemble([:halt], max_stack: 1, flags: :x) end
       assert_raise ArgumentError, fn -> Asm.assemble([:halt], max_stack: 1, const_pool: [1]) end

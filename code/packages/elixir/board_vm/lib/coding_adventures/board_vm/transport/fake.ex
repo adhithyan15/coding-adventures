@@ -39,10 +39,18 @@ defmodule CodingAdventures.BoardVm.Transport.Fake do
     opts = if is_map(opts), do: opts, else: %{}
 
     case Map.fetch(opts, :link) do
-      {:ok, link} when is_pid(link) or is_atom(link) ->
-        case Link.connect(link) do
-          :ok -> {:ok, %{link: link, decoder: StreamDecoder.new(1024), ready: []}}
-          {:error, reason} -> {:error, reason}
+      {:ok, link}
+      when is_pid(link) or (is_atom(link) and not is_nil(link)) or
+             (is_tuple(link) and elem(link, 0) in [:global, :via]) ->
+        # A name nobody holds, or a dead pid, is a bad :link, not a
+        # :noproc exit inside the board's init.
+        try do
+          case Link.connect(link) do
+            :ok -> {:ok, %{link: link, decoder: StreamDecoder.new(1024), ready: []}}
+            {:error, reason} -> {:error, reason}
+          end
+        catch
+          :exit, _ -> {:error, {:bad_option, :link, link}}
         end
 
       {:ok, link} ->

@@ -321,6 +321,23 @@ defmodule CodingAdventures.BoardVm.BoardTest do
 
       assert Board.start(transport: {Fake, link: link()}, name: "x") ==
                {:error, {:bad_option, :name, "x"}}
+
+      # A name nobody holds and a dead link are bad links, not :noproc in init.
+      assert Board.start(transport: {Fake, link: :nobody_holds_this}) ==
+               {:error, {:bad_option, :link, :nobody_holds_this}}
+
+      assert Board.start(transport: {Fake, link: nil}) == {:error, {:bad_option, :link, nil}}
+
+      via = {:via, NoSuchRegistry, :x}
+
+      assert Board.start(transport: {Fake, link: link()}, name: via) ==
+               {:error, {:bad_option, :name, via}}
+
+      # A link registered globally is a valid link.
+      {:ok, _} = Link.start_link(name: {:global, :board_vm_global_link})
+      assert {:ok, board} = Board.start(transport: {Fake, link: {:global, :board_vm_global_link}})
+      assert Board.ping(board) == :ok
+      GenServer.stop(board)
     end
 
     test "crash logs show a module's size, not its bytes" do
@@ -334,6 +351,16 @@ defmodule CodingAdventures.BoardVm.BoardTest do
                {:load_and_run, {:module_bytes, byte_size(secret)}, []}
 
       assert Board.format_status(%{message: :ping}) == %{message: :ping}
+
+      # The :sys debug log records the same call inside its event tuples.
+      log = [{:in, {:"$gen_call", {self(), :tag}, {:upload, 1, secret}}}, {:noreply, :s}]
+
+      assert Board.format_status(%{log: log}).log == [
+               {:in,
+                {:"$gen_call", {self(), :tag}, {:upload, 1, {:module_bytes, byte_size(secret)}}}},
+               {:noreply, :s}
+             ]
+
       assert Board.format_status(%{state: :s}) == %{state: :s}
     end
 
@@ -607,6 +634,9 @@ defmodule CodingAdventures.BoardVm.BoardTest do
 
       assert BoardSupervisor.start_link(max_restarts: 1) == {:error, {:bad_option, :board, nil}}
       assert BoardSupervisor.start_link([:x]) == {:error, {:bad_option, :opts, [:x]}}
+
+      assert BoardSupervisor.start_link(board: board, name: "x") ==
+               {:error, {:bad_option, :name, "x"}}
     end
 
     test "a link failure restarts the board, which reconnects and handshakes" do

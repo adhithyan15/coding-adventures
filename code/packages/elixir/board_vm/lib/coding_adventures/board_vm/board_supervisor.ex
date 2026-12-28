@@ -43,6 +43,9 @@ defmodule CodingAdventures.BoardVm.BoardSupervisor do
       not Keyword.has_key?(opts, :board) ->
         {:error, {:bad_option, :board, nil}}
 
+      Keyword.has_key?(opts, :name) and not Board.valid_name?(opts[:name]) ->
+        {:error, {:bad_option, :name, opts[:name]}}
+
       true ->
         Enum.find_value([max_restarts: 0, max_seconds: 1], :ok, fn {key, min} ->
           case Keyword.fetch(opts, key) do

@@ -54,7 +54,7 @@ typo-safe errors.
 
 ### Security
 
-Four review rounds over the native route. One finding was MEDIUM, and the
+Five review rounds over the native route. One finding was MEDIUM, and the
 rest were LOW and INFO. All are fixed here, each with a regression test:
 
 - A module over the NIF's 1 MiB bound crashed the `Board` process (MEDIUM).
@@ -87,7 +87,13 @@ rest were LOW and INFO. All are fixed here, each with a regression test:
   options. A missing transport module, a Fake link without `:link` and a
   non-atom `:name` are option errors. `Asm.assemble/2`, `Asm.validate/3`
   and `simulate/2` raise `ArgumentError` for wrong shapes.
-  `Board.format_status/1` keeps module bytes out of crash logs.
+  `Board.format_status/1` redacts module bytes from the last message.
+- Round 4 (no MEDIUM or above): `format_status/1` also redacts the `:sys`
+  debug log, and the docs say which copies it cannot reach. An improper
+  charlist host, a Fake link nobody holds, and a bad `BoardSupervisor` or
+  `{:via, ...}` name return option errors. `Asm.validate/3` takes any
+  `Enumerable` again, and Fake accepts `{:global, _}` and `{:via, ...}`
+  links.
 - The virtual board caps `max_instruction_budget` at 100,000,000 and
   `max_events` at 1,000,000. An exchange stops serving once the RUN budgets
   it admitted reach the cap.

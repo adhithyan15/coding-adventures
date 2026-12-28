@@ -91,7 +91,7 @@ defmodule CodingAdventures.BoardVm.Asm do
       "BVM1"
   """
   @spec assemble([term()], keyword() | map()) :: {:ok, binary()} | {:error, term()}
-  def assemble(items, opts) when is_list(items) do
+  def assemble(items, opts) when is_list(items) and (is_list(opts) or is_map(opts)) do
     # length/1 raises ArgumentError for an improper list, as documented,
     # before the label pass walks it.
     _ = length(items)
@@ -105,7 +105,10 @@ defmodule CodingAdventures.BoardVm.Asm do
 
     flags = Map.get(opts, :flags, 0)
     pool = Map.get(opts, :const_pool, <<>>)
-    caps = opts |> Map.get_lazy(:capabilities, &default_capabilities/0) |> Enum.to_list()
+
+    caps =
+      opts |> Map.get_lazy(:capabilities, &default_capabilities/0) |> enumerable!(:capabilities)
+
     board_max_stack = Map.get(opts, :board_max_stack, 32)
 
     {numbered, names} = number_labels(items)
@@ -116,8 +119,21 @@ defmodule CodingAdventures.BoardVm.Asm do
     end
   end
 
+  def assemble(items, opts) when is_list(items),
+    do:
+      raise(
+        ArgumentError,
+        "assemble/2 options must be a keyword list or map, got #{inspect(opts, limit: 5)}"
+      )
+
   def assemble(items, _opts),
     do: raise(ArgumentError, "assemble/2 takes a list of items, got #{inspect(items, limit: 5)}")
+
+  defp enumerable!(value, key) do
+    if Enumerable.impl_for(value),
+      do: Enum.to_list(value),
+      else: raise(ArgumentError, "#{key} must be enumerable, got #{inspect(value, limit: 5)}")
+  end
 
   @doc """
   Validate a module the way a board would: against the exact capability ids
@@ -126,11 +142,16 @@ defmodule CodingAdventures.BoardVm.Asm do
   `:trailing_bytes`, …).
   """
   @spec validate(binary(), Enumerable.t(), 0..255) :: :ok | {:error, term()}
-  def validate(module, capability_ids, board_max_stack)
-      when is_binary(module) and (is_list(capability_ids) or is_map(capability_ids)),
-      do: Native.validate(module, Enum.to_list(capability_ids), board_max_stack)
+  def validate(module, capability_ids, board_max_stack) when is_binary(module) do
+    if Enumerable.impl_for(capability_ids),
+      do: Native.validate(module, Enum.to_list(capability_ids), board_max_stack),
+      else: bad_validate!(module, capability_ids, board_max_stack)
+  end
 
   def validate(module, capability_ids, board_max_stack),
+    do: bad_validate!(module, capability_ids, board_max_stack)
+
+  defp bad_validate!(module, capability_ids, board_max_stack),
     do:
       raise(
         ArgumentError,
