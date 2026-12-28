@@ -87,10 +87,9 @@ describe("generateVisualizationApp", () => {
 
     expect(packageJson).toContain(`"@coding-adventures/code39": "file:../../../packages/typescript/code39"`);
     expect(packageJson).toContain(`"@coding-adventures/draw-instructions-svg": "file:../../../packages/typescript/draw-instructions-svg"`);
-    expect(packageJson).toContain(`"@coding-adventures/lattice-transpiler": "file:../../../packages/typescript/lattice-transpiler"`);
-    expect(main).toContain(`installLatticeStyles()`);
+    expect(main).toContain(`import "./styles/app.lattice";`);
     expect(lattice).toContain(`@mixin panel-surface`);
-    expect(build).toContain("cd ../../../packages/typescript/lattice-transpiler && npm install");
+    expect(build).toContain("cd ../../../packages/typescript/lattice-transpiler && npm ci");
     expect(build).toContain("cd ../../../packages/typescript/code39 && npm install");
     expect(viteConfig).toContain('base: "/coding-adventures/code39/"');
     expect(workflow).toContain('destination_dir: code39');
@@ -151,6 +150,111 @@ describe("generateVisualizationApp", () => {
     for (const file of generated) {
       expect(/vitest|jest|jsdom/i.test(fs.readFileSync(file, "utf8"))).toBe(false);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Styles are compiled at build time
+// ---------------------------------------------------------------------------
+
+/** Every file under `dir`, as full paths. */
+function walkFiles(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? walkFiles(path.join(dir, entry.name)) : [path.join(dir, entry.name)],
+  );
+}
+
+/** What would put the Lattice compiler back into a page. */
+const RUNTIME_LATTICE = /transpileLattice|lattice-transpiler\/src\/browser|installLatticeStyles|app\.lattice\?raw/;
+
+describe("generated app styles", () => {
+  it("compiles Lattice with the Vite plugin and ships no compiler", async () => {
+    const repoRoot = makeRepoRoot();
+    await generateVisualizationApp({
+      repoRoot,
+      name: "code39-visualizer",
+      description: "x",
+      pagesSlug: "code39",
+      packageDeps: ["code39", "lexer"],
+    });
+
+    const appRoot = path.join(repoRoot, "code", "programs", "typescript", "code39-visualizer");
+    const read = (...parts: string[]): string => fs.readFileSync(path.join(appRoot, ...parts), "utf8");
+    const pkg = JSON.parse(read("package.json"));
+
+    for (const file of walkFiles(appRoot)) {
+      expect(RUNTIME_LATTICE.test(fs.readFileSync(file, "utf8"))).toBe(false);
+    }
+    expect(read("vite.config.ts")).toContain("plugins: [latticePlugin(), react()]");
+    expect(read("src", "main.tsx")).toContain(`import "./styles/app.lattice";`);
+    expect(pkg.devDependencies["@coding-adventures/vite-plugin-lattice"]).toBe(
+      "file:../../../packages/typescript/vite-plugin-lattice",
+    );
+    expect(Object.keys(pkg.dependencies).filter((name) => name.includes("lattice"))).toEqual([]);
+
+    // The build installs the plugin and its compiler leaf to root, each once.
+    const installed = [...read("BUILD").matchAll(/^cd \.\.\/\.\.\/\.\.\/packages\/typescript\/(\S+) &&/gm)]
+      .map((match) => match[1]!);
+    expect(installed).toEqual([
+      "directed-graph",
+      "state-machine",
+      "grammar-tools",
+      "lexer",
+      "parser",
+      "lattice-lexer",
+      "lattice-parser",
+      "lattice-ast-to-css",
+      "lattice-transpiler",
+      "vite-plugin-lattice",
+      "code39",
+    ]);
+  });
+
+  it("keeps each workflow install in its own subshell", async () => {
+    const repoRoot = makeRepoRoot();
+    await generateVisualizationApp({ repoRoot, name: "a", description: "x", packageDeps: ["code39"] });
+    await generateElectronWrapper({
+      repoRoot,
+      name: "a-desktop",
+      description: "x",
+      rendererApp: "a",
+      rendererPackageDeps: [],
+    });
+
+    for (const file of ["deploy-a.yml", "release-a-desktop.yml"]) {
+      const workflow = fs.readFileSync(path.join(repoRoot, ".github", "workflows", file), "utf8");
+      expect(workflow).toContain("(cd code/packages/typescript/vite-plugin-lattice && npm install");
+      // A bare `cd` would leave the shell inside the first package.
+      expect(/^ {10}cd code\/packages\//m.test(workflow)).toBe(false);
+    }
+  });
+
+  it("checks the built app for the compiler, after building it", async () => {
+    const repoRoot = makeRepoRoot();
+    await generateVisualizationApp({ repoRoot, name: "a", description: "x", packageDeps: [] });
+    for (const file of ["BUILD", "BUILD_windows"]) {
+      const build = fs.readFileSync(path.join(repoRoot, "code", "programs", "typescript", "a", file), "utf8");
+      expect(build).toContain(
+        "npm run build\nnode ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist\nnpm test\n",
+      );
+    }
+  });
+
+  it("deploys without a persisted token or dependency install scripts", async () => {
+    const repoRoot = makeRepoRoot();
+    await generateVisualizationApp({ repoRoot, name: "a", description: "x", packageDeps: ["code39"] });
+    const workflow = fs.readFileSync(path.join(repoRoot, ".github", "workflows", "deploy-a.yml"), "utf8");
+
+    expect(workflow).toContain("uses: actions/checkout@v7\n        with:\n          persist-credentials: false\n");
+    const installs = workflow.split("\n").filter((line) => /npm (install|ci)\b/.test(line));
+    expect(installs.length).toBe(12);
+    expect(installs.filter((line) => !line.includes("--ignore-scripts"))).toEqual([]);
+  });
+
+  it("would notice the old runtime installer (negative control)", () => {
+    expect(RUNTIME_LATTICE.test(`import { transpileLatticeInBrowser } from "x";`)).toBe(true);
+    expect(RUNTIME_LATTICE.test(`import latticeSource from "./app.lattice?raw";`)).toBe(true);
+    expect(RUNTIME_LATTICE.test(`import "./styles/app.lattice";`)).toBe(false);
   });
 });
 

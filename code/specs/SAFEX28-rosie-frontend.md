@@ -64,6 +64,102 @@ are AST descriptions, not assertions about RPL surface punctuation):
 Neither may pass through an unsound generic lowering. Additional nested and
 nullable controls must detect incorrect FIRST/FOLLOW eligibility checks.
 
+### 2.1 First delivery slice: R0a syntax only
+
+Before matching is activated, `safex-rosie` recognizes only a solitary
+double-quoted literal or an explicit raw brace group containing one or more
+literals/raw groups. Raw-group structure and every literal/group UTF-8 byte
+range remain in the inert public syntax tree. An unbraced multi-element
+sequence, parentheses, names, sets, comments, PEG choices/repetition, imports,
+predicates, bindings and denote strings are outside this slice. It emits no
+Pattern IR, VM instructions, matcher or upstream subprocess.
+
+Literal data is initially nonempty printable ASCII (`0x20..=0x7e`), with only
+escaped double quote and backslash decoded. Other upstream escapes, empty
+literals, controls and non-ASCII data receive a profile refusal, not a claim
+that upstream Rosie rejects them. Source trivia is only ASCII space, tab, CR
+and LF. Full-input recognition uses the canonical shared grammar and generated
+native projections. Typed AST conversion follows recognition; it is not an
+alternative syntax parser.
+
+The pinned `rpl/rosie/rpl_1_3.rpl`, `src/lua/ast.lua`, `expand.lua`,
+`compile.lua` and `ustring.lua` establish quote syntax and decoding, raw groups,
+and the important distinction that **ambient/top-level sequences and parenthetic
+groups are cooked**: boundaries are inserted between their elements. Explicit
+raw braces suppress insertion, but nested parentheses restore cooked behavior.
+R0a refuses those parentheses rather than approximating their semantics.
+The upstream `doc/rpl.md` is titled RPL 1.2; the pinned grammar file says RPL
+1.3. These are source-derived observations, not executable conformance results.
+
+Admission precedes lexer ownership: source bytes have a 1 MiB hard ceiling and
+64 KiB default. Bound all emitted pieces including trivia/EOF (65,536 hard,
+16,384 default), retained lexical descriptors, coordinate work, decoded bytes,
+AST nodes/conversion work and shared-parser depth. A flat pass over the shared
+token stream caps raw-brace nesting before parser recursion (32 hard/default);
+quoted braces never count as nesting. There is no source-recursive pre-parser.
+The shared parser also opts into a finite rule-depth cap (128 hard/default).
+Allocator exhaustion inside shared providers is not claimed recoverable.
+
+An independent companion fixture ledger pins upstream source URLs/hashes and
+canonical grammar hashes with hand-authored expected structure, values, byte
+ranges and refusals. It is separate from the twelve-family frontend migration
+corpus. Release checks require projection identity, full input, ASCII/data and
+Unicode refusals, quote/escape/trivia rules, exact/under limits, nesting, raw
+versus cooked groups and EOF. Private owned fault choices exercise incorrect
+decoding, shifted spans, flattened raw groups, dropped suffixes, disabled
+nesting admission, inconsistent provider ordinals/ranges/kinds and refused
+storage. Typed provider errors map to bounded static diagnostics. No global
+provider/allocator mutation or default host capability is introduced.
+
+R0a syntax evidence grants neither general Rosie compatibility nor permission
+to lower PEG constructs to regex semantics. Official executable reference
+conformance and operation/result contracts remain required before matching.
+
+### 2.2 R0b: bounded literal/raw-group CPU translation
+
+The next development slice translates exactly the R0a syntax profile, with no
+grammar or data widening. A literal becomes an exact-case public IR literal;
+each raw group becomes an ordered sequence node, including one-child groups.
+The original quote/brace byte spans remain on their corresponding nodes. No
+cooked sequence, token boundary, choice, repetition or foreign frontend source
+is admitted through this path. A public candidate IR description is not an
+executable certificate: compilation always calls `CheckedPattern::compile`.
+
+`Scope` is explicit: `AtStart` (the default, matching the upstream prefix entry),
+`WholeText` (complete input), or `Search` (first occurrence). These constrain
+execution before matching, not by filtering an unconstrained returned match.
+Only Boolean and selected half-open UTF-8 byte spans are offered as R0b
+operations. Input text may contain Unicode or NUL even though pattern literal
+data is printable ASCII. There is no normalization, case folding, extraction,
+iteration qualification, external runner or implicit compatibility fallback.
+
+Caller options independently supply source limits, VM limits, scope, maximum
+IR nodes (4,096 default; 65,536 hard) and lowering work (16,384 default;
+262,144 hard). A bounded sizing walk charges each AST node and child edge,
+checks the node cap, then admits the entire emission walk before allocating
+IR storage. A nonempty N-node tree costs `4N - 2` such work units across both
+walks. Literal values move into IR without an extra byte-copy/normalization
+pass. Parent child-id vectors are bounded by the already sized tree. Checked
+core compilation separately enforces all of its own limits and operation
+permissions. Frontend/core refusals remain typed errors with source locations;
+none is converted into no-match. Generic checked-core access grants no extra
+Rosie semantic qualification.
+
+Development evidence compares admitted source against independently authored
+literal values and a finite string model in all three scopes, plus separately
+constructed checked VM IR. Include source trivia and nested group spans,
+UTF-8/NUL input, exact and one-under node/work/core limits, and private owned
+controls for scope/order/spans, omitted limits, malformed child ids and storage
+refusal. Production calls expose no control switch or host authority. The
+canonical grammar and R0a companion ledger stay unchanged; CPU cases use a
+separate schema/provenance. Cross-frontend snippets are not registered here.
+
+R0b remains an experimental development profile until its separately pinned
+official reference cases are recorded. Synthetic model/VM agreement is not
+official Rosie executable conformance, broad compatibility or a performance
+claim. Section 4's reference evidence remains a release obligation for any
+claimed qualified matching semantics.
+
 ## 3. Boundary, policies, and refusal
 
 A proposed `safex-rosie` exposes parse, translate, compile, and explain. It emits

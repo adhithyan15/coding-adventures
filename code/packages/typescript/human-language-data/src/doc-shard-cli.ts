@@ -133,6 +133,11 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    path: "code/packages/rust/gc-core/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     path: "code/packages/rust/x86-64-gatelevel/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
@@ -638,6 +643,12 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
     entryShape: "bullet",
+  },
+  {
+    // Sharded so concurrent JPEG codec fixes add separate files (#23124).
+    path: "code/packages/rust/image-codec-jpeg/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
   },
   {
     // 2 bullet entries under 2 `##` version headings. Sharded before BR04

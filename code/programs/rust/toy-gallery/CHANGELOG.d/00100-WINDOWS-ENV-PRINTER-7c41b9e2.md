@@ -1,4 +1,4 @@
-### Fixed
+## Windows environment printer
 
 - The CWE-426 environment test failed on Windows with `RunError::Spawn`. It
   ran `cmd.exe /C set`, and the runner now refuses any argument list but the

@@ -177,6 +177,7 @@ build_output.txt
 /code/packages/rust/lang-aot/CHANGELOG.md
 /code/packages/rust/aarch64-backend/CHANGELOG.md
 /code/packages/rust/gc-core-capi/CHANGELOG.md
+/code/packages/rust/gc-core/CHANGELOG.md
 /code/packages/rust/x86-64-gatelevel/CHANGELOG.md
 /code/packages/rust/interpreter-ir/CHANGELOG.md
 /code/packages/rust/iir-to-llvm/CHANGELOG.md
@@ -299,6 +300,7 @@ build_output.txt
 /code/packages/rust/stream-reactor/CHANGELOG.md
 /code/packages/rust/tls-platform/CHANGELOG.md
 /code/packages/rust/transport-platform/CHANGELOG.md
+/code/packages/rust/image-codec-jpeg/CHANGELOG.md
 /code/packages/rust/vault-leases/CHANGELOG.md
 /code/packages/rust/vault-sealed-store/CHANGELOG.md
 /code/packages/typescript/chief-of-staff-channel-crypto/CHANGELOG.md

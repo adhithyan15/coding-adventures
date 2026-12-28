@@ -16,6 +16,10 @@ _MAX_INPUT = 16 * 1024 * 1024
 _MAX_OUTPUT = 256 * 1024
 _CHUNK = 64 * 1024
 _USAGE = "sensor-gap-bench: expected synthetic or uci374 --member FILE\n"
+_MEASURE_USAGE = (
+    "sensor-gap-bench: expected measure startup or measure uci374 --member FILE\n"
+)
+_MEASURE_UNAVAILABLE = "sensor-gap-bench: measurement worker unavailable\n"
 _INPUT_ERROR = "sensor-gap-bench: unable to read member\n"
 _COMPARISON_ERROR = "sensor-gap-bench: comparison failed\n"
 _OUTPUT_ERROR = "sensor-gap-bench: unable to write report\n"
@@ -71,9 +75,23 @@ def run(
     write_error: Callable[[str], object],
     synthetic_runner: Callable[[], dict] = run_synthetic,
     uci_runner: Callable[[bytes], dict] = run_uci,
+    measure_runner: Callable[[bytes], dict] | None = None,
+    startup_runner: Callable[[], dict] | None = None,
 ) -> int:
     """Run one command using only the injected host boundaries."""
     args = tuple(argv)
+    if args == ("measure", "startup"):
+        if startup_runner is None:
+            return _error(write_error, _MEASURE_UNAVAILABLE, 1)
+        return _emit_report(startup_runner, write_json, write_error)
+    if args[:1] == ("measure",):
+        if len(args) != 4 or args[1:3] != ("uci374", "--member") or not args[3]:
+            return _error(write_error, _MEASURE_USAGE, 2)
+        if measure_runner is None:
+            return _error(write_error, _MEASURE_UNAVAILABLE, 1)
+        args = args[1:]
+        uci_runner = measure_runner
+
     if args == ("synthetic",):
         comparison = synthetic_runner
     elif len(args) == 3 and args[:2] == ("uci374", "--member") and args[2]:
@@ -88,9 +106,17 @@ def run(
     else:
         return _error(write_error, _USAGE, 2)
 
+    return _emit_report(comparison, write_json, write_error)
+
+
+def _emit_report(
+    comparison: Callable[[], dict],
+    write_json: Callable[[bytes], object],
+    write_error: Callable[[str], object],
+) -> int:
     try:
         body = _encode(comparison())
-    except (TypeError, ValueError, ArithmeticError, RuntimeError, KeyError):
+    except (OSError, TypeError, ValueError, ArithmeticError, RuntimeError, KeyError):
         return _error(write_error, _COMPARISON_ERROR, 1)
     try:
         write_json(body)
@@ -126,11 +152,24 @@ def _write_stdout(data: bytes) -> None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Bind concrete host adapters at the installed entrypoint."""
+    args = tuple(sys.argv[1:] if argv is None else argv)
+    startup = None
+    measure = None
+    if args[:1] == ("measure",) and sys.platform == "linux":
+        from sensor_gap_bench.worker_host import (
+            installed_startup_probe,
+            installed_workload_probe,
+        )
+
+        startup = installed_startup_probe
+        measure = installed_workload_probe
     return run(
-        sys.argv[1:] if argv is None else argv,
+        args,
         open_member=_open_member,
         write_json=_write_stdout,
         write_error=sys.stderr.write,
+        measure_runner=measure,
+        startup_runner=startup,
     )
 
 

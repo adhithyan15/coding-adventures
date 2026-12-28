@@ -626,7 +626,6 @@ After UI88 and a `files.open` that returns bytes.
   failure. It also never tightens one if a list is given by hand (it tries a
   capped number of prefixes). `check` with live tools follows section 7: larger
   numbers fail, smaller `pixels` numbers are accepted.
-- There is no nightly known list. The nightly is expected to be red until
-  pull requests #23315 (JPEG) and #23304 (GIF) land. By owner direction that is
-  acceptable (nothing is deployed from main), so this lane does not wait for
-  them.
+- There is no nightly known list. The lane was written to be red until pull
+  requests #23315 (JPEG) and #23304 (GIF) landed; both have, so a red nightly
+  is now a finding.

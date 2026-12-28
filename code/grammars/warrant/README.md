@@ -98,3 +98,92 @@ port Counter
 The [interface checker rules](../../specs/VER37-contract-packages-shattering-test-kits-and-action-rebuilds.md#35-checker-rules-for-the-interface-profile)
 cover ordinal uniqueness, references to declared error codes, and allowed
 payload types.
+
+### Records and variants
+
+Write one indented `name: Type` row per record field. Separate at least
+two variant cases with `|`. A case can carry named, typed fields in
+parentheses.
+
+```text
+warrant inventory v2 profile interface
+
+variant Kind = file | directory
+
+record Entry
+  kind: Kind
+  metadata: Option<List<Bytes>>
+
+variant Lookup = found(entry: Entry, exact: Bool) | absent
+
+port Inventory
+  op read() -> Lookup
+```
+
+### Integer ranges and finite membership
+
+Use `refine` to name an integer range or a subset of a variant's cases.
+The lower bound of `Int lo hi` is inclusive and the upper bound is
+exclusive. An underscore leaves that endpoint open. Use a named refinement
+as a field, parameter, or result type. Integer ranges also work directly in
+those positions and inside a generic type.
+
+```text
+warrant inventory v2 profile interface
+
+variant Kind = file | directory | symlink
+
+refine FileBytes = Int 0 268435457
+refine SmallOffset = Int -8 8
+refine Positive = Int 1 _
+refine Negative = Int _ 0
+refine Traversable = Member Kind file directory
+
+record Limits
+  bytes: FileBytes
+  counts: List<Int 1 _>
+  kind: Traversable
+
+error InventoryError
+  LIMIT = 1
+
+port Inventory
+  op read(limit: Int 1 _, kind: Traversable) -> Result<Option<Int -1 64>, InventoryError> async
+    errors LIMIT
+```
+
+### Port and operation promises
+
+Indent a port promise to match its operations. Indent an operation promise
+one level farther, below the operation signature. Operation promises can
+appear before or after its optional `errors` row. Omit a promise to leave
+its dimension unspecified.
+
+```text
+warrant file_index v2 profile interface
+
+error IndexError
+  MISSING = 1
+  LIMIT = 2
+
+port FileIndex
+  promise concurrency: linearizable
+  op find() -> Result<List<Bytes>, IndexError> async
+    errors MISSING, LIMIT
+    promise order: ordered_by byte_order
+    promise result: fresh
+  op store(data: Bytes) -> Result<Unit, IndexError> async
+    promise input data: copied_at_call
+    errors LIMIT
+    promise partial: all_or_nothing
+
+port FileIndexFactory
+  op create() -> FileIndex
+    promise result: fresh
+```
+
+The [promise table](../../specs/VER37-contract-packages-shattering-test-kits-and-action-rebuilds.md#53-the-shattering-table)
+defines the permitted dimensions and values. The grammar reads an identifier
+after `ordered_by` and between `input` and the colon. `deterministic` and
+`display` are bare forms. For float tolerance, this grammar reads
+`tolerance: exact`. The numeric bounds for `within` need their own syntax.

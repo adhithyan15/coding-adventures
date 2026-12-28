@@ -39,15 +39,24 @@ and nothing from them may be committed.
 
 ## known.tsv only shrinks
 
-Each row is `case, check, verdict, detail, link`: a failure of today's
-decoders, how bad it is, and the pull request that fixes it. Numbers in the
-detail are ceilings and any other text must match, so a worse or different
-failure in the same place still fails the run. When every prefix is tried (the
-default), a number that has dropped below its ceiling also fails the run until
-the row is tightened; for `pixels` rows only against the committed reference
-pixels, since a live `djpeg` or GIF tool of another version may differ a little. Whoever merges that fix deletes the rows in the same change (the
-stale-row rule makes CI insist) and switches `src/codecs.rs` to the decoder's
-damage-reporting entry point.
+The list has no rows: the committed corpus is clean since pull requests 23315
+and 23304. A row, when one is added, is `case, check, verdict, detail, link`: a
+failure of today's decoders, how bad it is, and the pull request that fixes it.
+Numbers in the detail are ceilings and any other text must match, so a worse or
+different failure in the same place still fails the run. When every prefix is
+tried (the default), a number that has dropped below its ceiling also fails the
+run until the row is tightened; for `pixels` rows only against the committed
+reference pixels, since a live `djpeg` or GIF tool of another version may differ
+a little. Whoever merges that fix deletes the rows in the same change (the
+stale-row rule makes CI insist).
+
+## What the adapters report
+
+| decoder | entry point | damage |
+|---|---|---|
+| JPEG | `decode_jpeg_detailed` | `truncated` or `corrupt`: the picture is kept and marked damaged, and `ingest` refuses it |
+| GIF | `try_decode_gif_with_limits` | none: a damaged file is refused or not noticed |
+| PNG | `png::decode_png_rgba` | none, likewise; `sweep` only |
 
 ## Running decoder programs
 

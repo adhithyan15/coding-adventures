@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "observations_sha256": "fc1f714051189cb1fe82fb9bb293e328fa5245ecccf00c99fc521a001853d6ff",
+  "files": [
+    {
+      "frontend": "rosie",
+      "path": "rosie-refusal-raw-frames.json.gz",
+      "files": 36,
+      "bytes": 1808,
+      "expanded_bytes": 6684,
+      "sha256": "a3d1f533ab07a5cf43f061e61f47f75594ddbbb11094005eebcc17ea9362aafe"
+    },
+    {
+      "frontend": "pomsky",
+      "path": "pomsky-refusal-raw-frames.json.gz",
+      "files": 30,
+      "bytes": 2533,
+      "expanded_bytes": 8569,
+      "sha256": "d5b72c4b02fd6dbf1d6815fc4abc3278315eec4212a924853128c28273e2a7b3"
+    }
+  ]
+}

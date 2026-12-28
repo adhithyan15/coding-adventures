@@ -38,7 +38,8 @@ use crate::ambiguity::{self, AmbiguityAnalysis};
 use crate::class::{self, AsciiSet};
 use crate::error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation};
 use crate::execution::{
-    self, BackendSelector, DefaultBackendSelector, ExecutionError, ExecutionInfo, ExecutionMode,
+    self, BackendSelector, DefaultBackendSelector, ExecutionBackend, ExecutionError, ExecutionInfo,
+    ExecutionMode, ExecutionOutcome,
 };
 use crate::inspection::{
     self, InspectionError, InspectionLimits, InspectionSummary, InstructionVisitor,
@@ -345,8 +346,8 @@ impl CheckedPattern {
 
     /// Select an execution mode with the default policy.
     ///
-    /// Only reference execution exists today. `Auto` and `Reference` succeed;
-    /// required bulk/native modes are refused without changing this pattern.
+    /// Reference always exists. A prepared K1 plan permits explicit BulkRequired
+    /// or Auto bulk selection; NativeRequired remains unavailable.
     ///
     /// # Errors
     /// Returns an [`ExecutionError`] when the requested backend is unavailable.
@@ -368,7 +369,7 @@ impl CheckedPattern {
         mode: ExecutionMode,
         selector: &dyn BackendSelector,
     ) -> Result<(), ExecutionError> {
-        let selected = execution::select(mode, selector)?;
+        let selected = execution::select(mode, selector, self.bulk_plan.is_some())?;
         self.execution = selected;
         Ok(())
     }
@@ -574,6 +575,7 @@ impl CheckedPattern {
         Ok(())
     }
 
+    /// A reference-program diagnostic, independent of the selected executor.
     /// The coverage signal of the fuzz targets: every instruction of the
     /// program, by opcode, with what it did while all of `text` was searched
     /// (bits: 1 ran, 2 waited, 4 passed, 8 failed). A run that ends in a
@@ -607,6 +609,20 @@ impl CheckedPattern {
         memo: Rule,
         visit: &mut Visit<'_, ControlFlow<()>>,
     ) -> Result<(), MatchError> {
+        #[cfg(feature = "trace")]
+        let reference_trace = !meters.trace.is_empty();
+        #[cfg(not(feature = "trace"))]
+        let reference_trace = false;
+        if self.execution.backend() == ExecutionBackend::Bulk && !reference_trace {
+            let plan = self.bulk_plan.as_ref().ok_or(MatchError::Invariant)?;
+            if let Some(found) =
+                crate::literal::run(plan, &self.program, text, &self.limits, meters)?
+            {
+                let _ = visit(found, meters)?;
+            }
+            return Ok(());
+        }
+        meters.execution.enter(ExecutionBackend::Reference);
         let mut vm = Vm::new(&self.program, text, &self.limits, meters)?;
         vm.use_class_sets(&self.class_sets);
         if matches!(self.program.extent, Extent::EachLine(_)) {
@@ -730,6 +746,26 @@ impl CheckedPattern {
         self.is_match_with_usage(text).map(|(answer, _)| answer)
     }
 
+    /// Boolean matching with usage after errors and actual executor entry.
+    pub fn is_match_reported(&self, text: &str) -> ExecutionOutcome<bool> {
+        let mut meters = Meters::new(&self.limits, false);
+        let mut found = false;
+        let result = self
+            .admit(Operation::Matches, text)
+            .and_then(|()| {
+                self.scan(text, &mut meters, true, Rule::Off, &mut |_, _| {
+                    found = true;
+                    Ok(ControlFlow::Break(()))
+                })
+            })
+            .map(|()| found);
+        ExecutionOutcome {
+            result,
+            usage: meters.usage,
+            execution: meters.execution,
+        }
+    }
+
     /// [`Self::is_match`], also reporting what it consumed.
     pub fn is_match_with_usage(&self, text: &str) -> Result<(bool, Usage), MatchError> {
         self.admit(Operation::Matches, text)?;
@@ -769,6 +805,27 @@ impl CheckedPattern {
     /// The leftmost-longest match.
     pub fn find(&self, text: &str) -> Result<Option<Match>, MatchError> {
         self.find_with_usage(text).map(|(found, _)| found)
+    }
+
+    /// Find with logical usage after errors and actual executor observations.
+    pub fn find_reported(&self, text: &str) -> ExecutionOutcome<Option<Match>> {
+        let mut meters = Meters::new(&self.limits, false);
+        let mut found = None;
+        let mut total = 0;
+        let result = self
+            .admit(Operation::Find, text)
+            .and_then(|()| {
+                self.scan(text, &mut meters, false, Rule::Off, &mut |one, _| {
+                    found = Some(self.to_match(&one, &mut total)?);
+                    Ok(ControlFlow::Break(()))
+                })
+            })
+            .map(|()| found);
+        ExecutionOutcome {
+            result,
+            usage: meters.usage,
+            execution: meters.execution,
+        }
     }
 
     /// [`Self::find`], also reporting what it consumed.

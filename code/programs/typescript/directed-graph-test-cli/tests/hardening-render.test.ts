@@ -20,7 +20,7 @@ import {
   toMermaid,
   type DotOptions,
   type MermaidOptions,
-} from "@coding-adventures/directed-graph/src/index.js";
+} from "../../../../packages/typescript/directed-graph/src/index.js";
 
 /** A graph built from "from, to" pairs. */
 function graphOf(edges: [string, string][]): Graph {
