@@ -132,6 +132,60 @@ class ReceiptValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(receipt.ReceiptError, "lock identity.*version"):
             receipt.check_lock_identity(metadata_package, lock_entry)
 
+    def test_parent_lock_edges_must_match_exact_resolved_identity_set(self) -> None:
+        child = {"name": "simulator", "version": "0.1.0", "source": None}
+        parent = {"name": "gate", "version": "0.1.0", "source": None, "dependencies": ["simulator"]}
+        lock_index = receipt.lock_index([parent, child])
+        expected = {("simulator", "0.1.0", None)}
+        receipt.check_parent_lock_edges(expected, parent, lock_index, "gate")
+
+        missing = copy.deepcopy(parent)
+        missing["dependencies"] = []
+        with self.assertRaisesRegex(receipt.ReceiptError, "gate.*missing.*simulator"):
+            receipt.check_parent_lock_edges(expected, missing, lock_index, "gate")
+
+        extra = copy.deepcopy(parent)
+        extra["dependencies"] = ["simulator", "stray"]
+        lock_index_with_extra = receipt.lock_index([parent, child, {"name": "stray", "version": "1.0.0", "source": None}])
+        with self.assertRaisesRegex(receipt.ReceiptError, "gate.*extra.*stray"):
+            receipt.check_parent_lock_edges(expected, extra, lock_index_with_extra, "gate")
+
+    def test_shipping_closure_rejects_undeclared_target_and_separates_dev_endpoint(self) -> None:
+        packages = [
+            {
+                "name": "gate",
+                "edges": [
+                    {"role": "normal", "resolved_name": "simulator"},
+                    {"role": "dev", "resolved_name": "test-bootstrap", "resolved_version": "0.1.0", "resolved_manifest_path": "code/packages/rust/test-bootstrap/Cargo.toml"},
+                ],
+            },
+            {"name": "simulator", "edges": []},
+        ]
+        endpoints = receipt.validate_shipping_closure(packages, ["gate"])
+        self.assertEqual([endpoint["name"] for endpoint in endpoints], ["test-bootstrap"])
+
+        mutated = copy.deepcopy(packages)
+        mutated[0]["edges"][0]["resolved_name"] = "undeclared-simulator"
+        with self.assertRaisesRegex(receipt.ReceiptError, "undeclared shipping node.*undeclared-simulator"):
+            receipt.validate_shipping_closure(mutated, ["gate"])
+
+    def test_duplicate_json_keys_and_symlinked_receipt_path_are_rejected(self) -> None:
+        with self.assertRaisesRegex(receipt.ReceiptError, "duplicate JSON key"):
+            receipt.parse_receipt_bytes(b'{"format":"one","format":"two"}')
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            outside = root / "outside"
+            outside.mkdir()
+            (root / "link").symlink_to(outside, target_is_directory=True)
+            with self.assertRaisesRegex(receipt.ReceiptError, "symlink"):
+                receipt.safe_receipt_path(root, Path("link/receipt.json"))
+
+            (root / "receipt.json").write_text('{"format": "one"}\n')
+            parsed = receipt.parse_receipt_bytes((root / "receipt.json").read_bytes())
+            with self.assertRaisesRegex(receipt.ReceiptError, "canonical"):
+                receipt.check_canonical_receipt_bytes((root / "receipt.json").read_bytes(), parsed)
+
     def test_missing_edge_fields_report_the_specific_receipt_path(self) -> None:
         expected = {
             "edges": [
@@ -177,6 +231,10 @@ class ReceiptValidationTests(unittest.TestCase):
         for name in ("transistors", "edsac-simulator", "manchester-baby-simulator"):
             self.assertEqual(packages[name]["f8"]["status"], "pass")
         self.assertTrue(all(item["f8b"]["status"] == "not-run" for item in first["packages"]))
+        self.assertEqual(
+            [endpoint["name"] for endpoint in first["dev_endpoints"]],
+            ["capability-runtime-conformance", "coding_adventures_sha256", "coding_adventures_test_bootstrap", "manchester-baby-simulator"],
+        )
 
     def test_both_functional_builds_keep_the_offline_artifact_smoke(self) -> None:
         command = "python3 ../../../scripts/rust_package_artifact_smoke.py --manifest-path Cargo.toml"
