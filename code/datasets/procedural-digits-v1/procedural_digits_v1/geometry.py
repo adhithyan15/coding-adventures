@@ -1,9 +1,9 @@
-"""Authored integer centerlines for the first three TRAIN geometry families.
+"""Authored integer centerlines for registered TRAIN geometry families.
 
 Each family has ten complete, independently drawn digit designs. These source
 centerlines are not derived from the smoke glyphs by affine transforms; the
-three families use different path topology and point placement. The return API
-is immutable and has no image, filesystem, or process authority.
+families use different path topology and point placement. The return API is
+immutable and has no image, filesystem, or process authority.
 """
 
 from __future__ import annotations

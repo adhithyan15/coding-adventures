@@ -31,8 +31,8 @@ class FamilySpec:
 
 
 # Split positions are stable and assigned before derivative records exist.
-# The first three IDs bind to authored integer centerline tables; the other
-# seventeen remain reserved until their own source tables are authored.
+# IDs listed in AUTHORED_GEOMETRY_FAMILY_IDS bind to authored integer
+# centerline tables; remaining registered IDs stay reserved until authored.
 FAMILY_REGISTRY: tuple[FamilySpec, ...] = tuple(
     FamilySpec(
         family_id=f"geometry-family-{index:02}",
