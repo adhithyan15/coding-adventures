@@ -206,6 +206,7 @@ def test_family_05_is_registered_and_has_ten_original_designs() -> None:
 
 def test_narrow_shard_matches_independent_centered_scale_oracle() -> None:
     from image_codec_png import decode_png
+
     from procedural_digits_v1.shards import iter_style_shard, regenerate_shard_record
 
     upright = tuple(iter_style_shard("geometry-family-00", "upright"))
@@ -213,13 +214,17 @@ def test_narrow_shard_matches_independent_centered_scale_oracle() -> None:
     assert len(narrow) == 100
     assert all(record.style_id == "narrow" for record in narrow)
     assert all(regenerate_shard_record(record.item_id) == record for record in narrow)
-    assert all(len(record.item_id) == 64 and len(record.png_bytes) <= 4096 for record in narrow)
+    assert all(
+        len(record.item_id) == 64 and len(record.png_bytes) <= 4096 for record in narrow
+    )
     source, actual = decode_png(upright[0].png_bytes), decode_png(narrow[0].png_bytes)
     for y in (3, 11, 19):
         for x in range(24):
             source_x = round(1.25 * x + 0.125 - 3)
             expected = (
-                bytes(source.data[(y * 24 + source_x) * 4 : (y * 24 + source_x) * 4 + 4])
+                bytes(
+                    source.data[(y * 24 + source_x) * 4 : (y * 24 + source_x) * 4 + 4]
+                )
                 if 0 <= source_x < 24
                 else bytes((255, 255, 255, 255))
             )

@@ -26,6 +26,7 @@ __all__ = ["ShardRecord", "iter_style_shard", "regenerate_shard_record"]
 _STYLE_ID = "upright"
 _SLANT_ID = "forward-slant"
 _BACKWARD_SLANT_ID = "backward-slant"
+_NARROW_ID = "narrow"
 _VARIANT_COUNT = 10
 
 
@@ -71,6 +72,8 @@ def _record(
         source.extend(b"\x00SLANT1")
     elif style_id == _BACKWARD_SLANT_ID:
         source.extend(b"\x00SLANT-1")
+    elif style_id == _NARROW_ID:
+        source.extend(b"\x00NARROW")
     source.extend(
         (0, label, variant, shift_x & 0xFF, shift_y & 0xFF, width, len(strokes))
     )
@@ -78,7 +81,17 @@ def _record(
         source.append(len(stroke))
         for x, y in stroke:
             source.extend((x, y))
-    if style_id in (_SLANT_ID, _BACKWARD_SLANT_ID):
+    if style_id == _NARROW_ID:
+        padded = pad(image, 0, 3, 0, 3, fill=_BACKGROUND)
+        image = affine(
+            padded,
+            [[1.25, 0.0, 0.125], [0.0, 1.0, 0.0]],
+            _WIDTH,
+            _HEIGHT,
+            mode=Interpolation.NEAREST,
+            oob=OutOfBounds.REPLICATE,
+        )
+    elif style_id in (_SLANT_ID, _BACKWARD_SLANT_ID):
         padded = pad(image, 0, 3, 0, 3, fill=_BACKGROUND)
         shear = 0.25 if style_id == _SLANT_ID else -0.25
         translation = 0.125 if style_id == _SLANT_ID else 5.875
@@ -110,12 +123,13 @@ def iter_style_shard(family_id: str, style_id: str):
     """Yield one 100-image label-major TRAIN shard without retaining the shard."""
     if type(style_id) is not str:
         raise TypeError("style_id must be a built-in string")
-    if len(style_id) not in (7, 13, 14):
+    if len(style_id) not in (6, 7, 13, 14):
         raise ValueError("invalid-style-id-length")
     if family_split(family_id) != "train" or style_id not in (
         _STYLE_ID,
         _SLANT_ID,
         _BACKWARD_SLANT_ID,
+        _NARROW_ID,
     ):
         raise ValueError("unsupported-train-style-shard")
     family_centerlines(family_id, 0)
@@ -128,13 +142,13 @@ def regenerate_shard_record(item_id: str) -> ShardRecord:
     """Regenerate one shard row from its canonical ID with strict bounds."""
     if type(item_id) is not str:
         raise TypeError("item_id must be a built-in string")
-    if len(item_id) not in (65, 71, 72):
+    if len(item_id) not in (64, 65, 71, 72):
         raise ValueError("invalid-shard-item-id-length")
     parts = item_id.split("/")
     if (
         len(parts) != 5
         or parts[0] != "procedural-digits-v1"
-        or parts[2] not in (_STYLE_ID, _SLANT_ID, _BACKWARD_SLANT_ID)
+        or parts[2] not in (_STYLE_ID, _SLANT_ID, _BACKWARD_SLANT_ID, _NARROW_ID)
     ):
         raise ValueError("invalid-shard-item-id")
     family_id, digit_part, variant_part = parts[1], parts[3], parts[4]
