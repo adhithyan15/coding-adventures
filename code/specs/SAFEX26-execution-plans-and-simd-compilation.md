@@ -232,6 +232,27 @@ Complete BUILD/lint/frontend/policy/security qualification precedes release.
 This slice establishes no SIMD emission or performance improvement. Vector
 blocks are a separate M3 implementation under this same computation profile.
 
+#### 3.1.1 ASCII scalar comparisons without full Unicode decoding
+
+For the checked K1 profile, a scalar comparison MAY inspect one input byte
+instead of decoding a complete UTF-8 scalar. Initially, and after every equal
+ASCII byte or all-equal block, the position is a valid UTF-8 boundary. A byte
+below 128 represents exactly that scalar; a non-ASCII leading byte cannot equal
+an ASCII literal byte. On mismatch, charge exactly one logical decode/work
+pair and do not advance into the scalar. Never mask or fold the high bit.
+
+Check EOF before charging a missing scalar. For an existing byte, preserve
+decode-before-work ordering and admit both before the actual byte load and
+comparison. Counters remain logical reference events, not counts of physical
+Unicode-decoder instructions. Span/end/result handling and all other profile
+restrictions remain unchanged. No CPU width, ISA or frontend change is required.
+
+Evidence MUST cover every valid UTF-8 leading-byte region against all ASCII
+literal bytes, resource boundaries and unchanged scalar/block/reference results
+and usage. An owned high-bit-folding fault must be detected for both a false
+match and a changed typed-error prefix. Full package/native qualification and
+measured enabled/disabled comparisons precede release.
+
 ### 3.2 Opt-in portable CPU block execution
 
 M3 adds a private portable CPU mismatch-mask kernel, separate from Pattern IR,
