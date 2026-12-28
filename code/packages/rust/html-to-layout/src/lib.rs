@@ -5581,4 +5581,1481 @@ mod tests {
             assert!(access_key_eligible(button), "{state}");
         }
     }
+
+    // ---------------------------------------------------------------------
+    // Property-level cascade tables
+    //
+    // Each row is a declaration block and the computed value CSS gives it. The
+    // helper drives the real parse, expand, cascade and apply stages on the
+    // root style, without building a document around them.
+    // ---------------------------------------------------------------------
+
+    fn test_context() -> HtmlStyleContext {
+        HtmlStyleContext::new(mosaic_html_theme()).with_viewport(400.0, 200.0)
+    }
+
+    /// The computed style of `css` applied on top of `style`.
+    fn cascade(mut style: HtmlComputedStyle, css: &str) -> HtmlComputedStyle {
+        if css.is_empty() {
+            return style;
+        }
+        let context = test_context();
+        let mut winners = HashMap::new();
+        let mut order = 0;
+        let declarations = parse_inline_declarations(css).unwrap_or_else(|e| panic!("{css}: {e}"));
+        record_declarations(&mut winners, &declarations, (0, 0, 1), &mut order);
+        apply_declaration_winners(&mut style, winners, &context);
+        style
+    }
+
+    fn computed(css: &str) -> HtmlComputedStyle {
+        cascade(root_computed_style(&test_context()), css)
+    }
+
+    /// Assert one computed member per declaration block.
+    macro_rules! table {
+        ($member:expr; $($css:literal => $expected:expr),+ $(,)?) => {
+            $(
+                let style = computed($css);
+                assert_eq!($member(&style), $expected, "{}", $css);
+            )+
+        };
+    }
+
+    #[test]
+    fn keyword_properties_compute_their_keyword_or_initial_value() {
+        table!(|s: &HtmlComputedStyle| s.object_fit;
+            "object-fit: contain" => ImageFit::Contain,
+            "object-fit: scale-down" => ImageFit::Contain,
+            "object-fit: cover" => ImageFit::Cover,
+            "object-fit: none" => ImageFit::None,
+            "object-fit: fill" => ImageFit::Fill,
+        );
+        table!(|s: &HtmlComputedStyle| s.appearance;
+            "appearance: none" => ControlAppearance::None,
+            "appearance: auto" => ControlAppearance::Auto,
+        );
+        table!(|s: &HtmlComputedStyle| s.float.side;
+            "float: left" => FloatSide::Left,
+            "float: right" => FloatSide::Right,
+            "float: none" => FloatSide::None,
+        );
+        table!(|s: &HtmlComputedStyle| s.float.clear;
+            "clear: left" => Clear::Left,
+            "clear: right" => Clear::Right,
+            "clear: both" => Clear::Both,
+            "clear: none" => Clear::None,
+        );
+        table!(|s: &HtmlComputedStyle| s.positioned.position;
+            "position: relative" => Position::Relative,
+            "position: absolute" => Position::Absolute,
+            "position: fixed" => Position::Fixed,
+            "position: sticky" => Position::Sticky,
+            "position: static" => Position::Static,
+        );
+        table!(|s: &HtmlComputedStyle| (s.positioned.overflow_x, s.positioned.overflow_y);
+            "overflow: hidden" => (Overflow::Hidden, Overflow::Hidden),
+            "overflow: auto scroll" => (Overflow::Auto, Overflow::Scroll),
+            "overflow-x: scroll" => (Overflow::Scroll, Overflow::Visible),
+            "overflow-y: auto" => (Overflow::Visible, Overflow::Auto),
+            "overflow: visible" => (Overflow::Visible, Overflow::Visible),
+        );
+        table!(|s: &HtmlComputedStyle| s.table_container.layout;
+            "table-layout: fixed" => TableLayout::Fixed,
+            "table-layout: auto" => TableLayout::Auto,
+        );
+        table!(|s: &HtmlComputedStyle| s.table_container.border_collapse;
+            "border-collapse: collapse" => BorderCollapse::Collapse,
+            "border-collapse: separate" => BorderCollapse::Separate,
+        );
+        table!(|s: &HtmlComputedStyle| s.table_container.caption_side;
+            "caption-side: bottom" => CaptionSide::Bottom,
+            "caption-side: top" => CaptionSide::Top,
+        );
+        table!(|s: &HtmlComputedStyle| s.table_item.vertical_align;
+            "vertical-align: top" => VerticalAlign::Top,
+            "vertical-align: text-top" => VerticalAlign::Top,
+            "vertical-align: bottom" => VerticalAlign::Bottom,
+            "vertical-align: text-bottom" => VerticalAlign::Bottom,
+            "vertical-align: middle" => VerticalAlign::Middle,
+        );
+        table!(|s: &HtmlComputedStyle| s.text_align;
+            "text-align: center" => TextAlign::Center,
+            "text-align: right" => TextAlign::End,
+            "text-align: end" => TextAlign::End,
+            "text-align: left" => TextAlign::Start,
+        );
+        table!(|s: &HtmlComputedStyle| s.white_space.clone();
+            "white-space: pre" => "pre",
+            "white-space: nowrap" => "nowrap",
+            "white-space: bogus" => "normal",
+        );
+        table!(|s: &HtmlComputedStyle| s.box_decoration_break;
+            "box-decoration-break: clone" => BoxDecorationBreak::Clone,
+            "box-decoration-break: slice" => BoxDecorationBreak::Slice,
+        );
+        table!(|s: &HtmlComputedStyle| s.box_sizing.clone();
+            "box-sizing: border-box" => "border-box",
+            "box-sizing: content-box" => "content-box",
+        );
+    }
+
+    #[test]
+    fn flex_and_grid_alignment_keywords_reach_both_layout_models() {
+        table!(|s: &HtmlComputedStyle| s.flex_container.direction;
+            "flex-direction: row" => FlexDirection::Row,
+            "flex-direction: row-reverse" => FlexDirection::RowReverse,
+            "flex-direction: column" => FlexDirection::Column,
+            "flex-direction: column-reverse" => FlexDirection::ColumnReverse,
+            "flex-flow: row" => FlexDirection::Row,
+            "flex-flow: row-reverse" => FlexDirection::RowReverse,
+            "flex-flow: column" => FlexDirection::Column,
+            "flex-flow: column-reverse" => FlexDirection::ColumnReverse,
+        );
+        table!(|s: &HtmlComputedStyle| s.flex_container.wrap;
+            "flex-wrap: wrap" => FlexWrap::Wrap,
+            "flex-wrap: wrap-reverse" => FlexWrap::WrapReverse,
+            "flex-wrap: nowrap" => FlexWrap::NoWrap,
+            "flex-flow: nowrap" => FlexWrap::NoWrap,
+            "flex-flow: column wrap" => FlexWrap::Wrap,
+            "flex-flow: wrap-reverse bogus" => FlexWrap::WrapReverse,
+        );
+        table!(|s: &HtmlComputedStyle| (s.flex_container.justify_content, s.grid_container.justify_content);
+            "justify-content: flex-end" => (JustifyContent::End, GridContentAlignment::End),
+            "justify-content: center" => (JustifyContent::Center, GridContentAlignment::Center),
+            "justify-content: space-between" => (JustifyContent::SpaceBetween, GridContentAlignment::SpaceBetween),
+            "justify-content: space-around" => (JustifyContent::SpaceAround, GridContentAlignment::SpaceAround),
+            "justify-content: space-evenly" => (JustifyContent::SpaceEvenly, GridContentAlignment::SpaceEvenly),
+            "justify-content: start" => (JustifyContent::Start, GridContentAlignment::Start),
+            "justify-content: stretch" => (JustifyContent::Start, GridContentAlignment::Stretch),
+        );
+        table!(|s: &HtmlComputedStyle| (s.flex_container.align_content, s.grid_container.align_content);
+            "align-content: flex-start" => (AlignContent::Start, GridContentAlignment::Start),
+            "align-content: end" => (AlignContent::End, GridContentAlignment::End),
+            "align-content: center" => (AlignContent::Center, GridContentAlignment::Center),
+            "align-content: space-between" => (AlignContent::SpaceBetween, GridContentAlignment::SpaceBetween),
+            "align-content: space-around" => (AlignContent::SpaceAround, GridContentAlignment::SpaceAround),
+            "align-content: space-evenly" => (AlignContent::SpaceEvenly, GridContentAlignment::SpaceEvenly),
+            "align-content: stretch" => (AlignContent::Stretch, GridContentAlignment::Stretch),
+        );
+        table!(|s: &HtmlComputedStyle| (s.flex_container.align_items, s.grid_container.align_items);
+            "align-items: flex-start" => (AlignItems::Start, GridAlignment::Start),
+            "align-items: self-end" => (AlignItems::End, GridAlignment::End),
+            "align-items: center" => (AlignItems::Center, GridAlignment::Center),
+            "align-items: stretch" => (AlignItems::Stretch, GridAlignment::Stretch),
+        );
+        table!(|s: &HtmlComputedStyle| (s.flex_item.align_self, s.grid_item.align_self);
+            "align-self: start" => (AlignSelf::Start, GridSelfAlignment::Start),
+            "align-self: flex-end" => (AlignSelf::End, GridSelfAlignment::End),
+            "align-self: center" => (AlignSelf::Center, GridSelfAlignment::Center),
+            "align-self: stretch" => (AlignSelf::Stretch, GridSelfAlignment::Stretch),
+            "align-self: auto" => (AlignSelf::Auto, GridSelfAlignment::Auto),
+        );
+        table!(|s: &HtmlComputedStyle| s.grid_container.justify_items;
+            "justify-items: end" => GridAlignment::End,
+        );
+        table!(|s: &HtmlComputedStyle| s.grid_item.justify_self;
+            "justify-self: center" => GridSelfAlignment::Center,
+        );
+        // CSS Box Alignment: a single value of a `place-*` shorthand is used
+        // for both axes.
+        table!(|s: &HtmlComputedStyle| (s.grid_container.align_items, s.grid_container.justify_items);
+            "place-items: center" => (GridAlignment::Center, GridAlignment::Center),
+            "place-items: start end" => (GridAlignment::Start, GridAlignment::End),
+        );
+        table!(|s: &HtmlComputedStyle| (s.grid_item.align_self, s.grid_item.justify_self);
+            "place-self: center" => (GridSelfAlignment::Center, GridSelfAlignment::Center),
+            "place-self: start end" => (GridSelfAlignment::Start, GridSelfAlignment::End),
+        );
+        table!(|s: &HtmlComputedStyle| (s.grid_container.align_content, s.grid_container.justify_content);
+            "place-content: center" => (GridContentAlignment::Center, GridContentAlignment::Center),
+            "place-content: start end" => (GridContentAlignment::Start, GridContentAlignment::End),
+        );
+        // An empty value list leaves the style alone.
+        let mut style = computed("");
+        apply_place_items(&mut style, &[]);
+        apply_place_self(&mut style, &[]);
+        apply_place_content(&mut style, &[]);
+        assert_eq!(style, computed(""));
+    }
+
+    #[test]
+    fn gaps_order_and_flex_factors() {
+        table!(|s: &HtmlComputedStyle| (s.flex_container.row_gap, s.flex_container.column_gap);
+            "gap: 4px" => (4.0, 4.0),
+            "grid-gap: 4px 8px" => (4.0, 8.0),
+            "row-gap: 3px" => (3.0, 0.0),
+            "grid-row-gap: 3px" => (3.0, 0.0),
+            "column-gap: 5px" => (0.0, 5.0),
+            "grid-column-gap: 5px" => (0.0, 5.0),
+            "row-gap: wide" => (0.0, 0.0),
+            "column-gap: wide" => (0.0, 0.0),
+            "gap: wide" => (0.0, 0.0),
+        );
+        table!(|s: &HtmlComputedStyle| (s.flex_item.order, s.grid_item.order);
+            "order: -2" => (-2, -2),
+            "order: first" => (0, 0),
+        );
+        // CSS Flexbox: grow and shrink are non-negative numbers; anything else
+        // is an invalid declaration and leaves the initial values 0 and 1.
+        table!(|s: &HtmlComputedStyle| (s.flex_item.grow, s.flex_item.shrink);
+            "flex-grow: 2; flex-shrink: 3" => (2.0, 3.0),
+            "flex-grow: none; flex-shrink: none" => (0.0, 1.0),
+            "flex: none" => (0.0, 0.0),
+            "flex: auto" => (1.0, 1.0),
+            "flex: initial" => (0.0, 1.0),
+            "flex: 2" => (2.0, 1.0),
+            "flex: 2 3 10px" => (2.0, 3.0),
+        );
+        table!(|s: &HtmlComputedStyle| s.flex_item.basis;
+            "flex-basis: auto" => FlexBasis::Auto,
+            "flex-basis: content" => FlexBasis::Content,
+            "flex-basis: min-content" => FlexBasis::MinContent,
+            "flex-basis: 25%" => FlexBasis::Percent(0.25),
+            "flex-basis: 40px" => FlexBasis::Points(40.0),
+            "flex-basis: wide" => FlexBasis::Auto,
+            "flex: none" => FlexBasis::Auto,
+            "flex: auto" => FlexBasis::Auto,
+            // `flex: <grow>` means `<grow> 1 0%`.
+            "flex: 2" => FlexBasis::Percent(0.0),
+            "flex: 2 3 10px" => FlexBasis::Points(10.0),
+        );
+        assert_eq!(
+            parse_flex_basis(&[], &computed(""), &test_context()),
+            FlexBasis::Auto
+        );
+    }
+
+    #[test]
+    fn grid_placement_and_track_properties() {
+        table!(|s: &HtmlComputedStyle| (s.grid_item.column_start, s.grid_item.column_end);
+            "grid-column: 2 / 4" => (Some(2), Some(4)),
+            "grid-column: 2" => (Some(2), None),
+            "grid-column-start: 3; grid-column-end: 5" => (Some(3), Some(5)),
+            "grid-column-start: auto" => (None, None),
+            // Line zero is invalid.
+            "grid-column-start: 0" => (None, None),
+        );
+        table!(|s: &HtmlComputedStyle| (s.grid_item.row_start, s.grid_item.row_end);
+            "grid-row: 1 / 3" => (Some(1), Some(3)),
+            "grid-row-start: 2; grid-row-end: 6" => (Some(2), Some(6)),
+        );
+        table!(|s: &HtmlComputedStyle| (s.grid_item.row_span, s.grid_item.column_span);
+            "grid-row-end: span 3" => (3, 0),
+            "grid-column: span 2" => (0, 2),
+        );
+        table!(|s: &HtmlComputedStyle| s.grid_item.area.clone();
+            "grid-area: header" => Some("header".to_string()),
+            "grid-area: auto" => None,
+        );
+        table!(|s: &HtmlComputedStyle| {
+                let item = &s.grid_item;
+                (item.row_start, item.column_start, item.row_end, item.column_end)
+            };
+            "grid-area: 1 / 2 / 3 / 4" => (Some(1), Some(2), Some(3), Some(4)),
+            "grid-area: 1 / 2 / 3 / 4 / 5" => (Some(1), Some(2), Some(3), Some(4)),
+        );
+        table!(|s: &HtmlComputedStyle| s.grid_container.auto_flow;
+            "grid-auto-flow: row" => GridAutoFlow::Row,
+            "grid-auto-flow: column" => GridAutoFlow::Column,
+            "grid-auto-flow: dense" => GridAutoFlow::RowDense,
+            "grid-auto-flow: column dense" => GridAutoFlow::ColumnDense,
+        );
+        table!(|s: &HtmlComputedStyle| (s.grid_container.auto_rows.clone(), s.grid_container.auto_columns.clone());
+            "grid-auto-rows: 0; grid-auto-columns: 2em" => (GridTrack::Points(0.0), GridTrack::Points(28.0)),
+            "grid-auto-rows: 1rem; grid-auto-columns: 50%" => (GridTrack::Points(14.0), GridTrack::Percent(0.5)),
+            "grid-auto-rows: tall; grid-auto-columns: poem" => (GridTrack::Auto, GridTrack::Auto),
+            "grid-auto-rows: stem" => (GridTrack::Auto, GridTrack::Auto),
+        );
+        let tracks = vec![GridTrack::Points(10.0), GridTrack::Fraction(1.0)];
+        // An unparsable track list leaves the initial template in place.
+        let grid = computed("").grid_container;
+        let initial = (grid.template_rows, grid.template_columns);
+        table!(|s: &HtmlComputedStyle| (s.grid_container.template_rows.clone(), s.grid_container.template_columns.clone());
+            "grid-template-rows: 10px 1fr; grid-template-columns: 10px 1fr" => (tracks.clone(), tracks.clone()),
+            "grid-template: 10px 1fr / 10px 1fr" => (tracks.clone(), tracks.clone()),
+            "grid: 10px 1fr / 10px 1fr" => (tracks.clone(), tracks.clone()),
+            "grid-template: poem / poem" => initial.clone(),
+            "grid-template: 10px" => initial.clone(),
+            "grid-template-rows: poem; grid-template-columns: poem" => initial.clone(),
+        );
+        assert_eq!(
+            parse_grid_template_areas(&["'a .'".into(), "none".into()]),
+            vec![vec![Some("a".to_string()), None]]
+        );
+    }
+
+    #[test]
+    fn box_metrics_borders_and_insets() {
+        table!(|s: &HtmlComputedStyle| (s.min_height, s.max_height);
+            "min-height: 10px; max-height: 50%" => (Some(10.0), Some(100.0)),
+        );
+        table!(|s: &HtmlComputedStyle| s.height;
+            "height: 25%" => Some(50.0),
+            "height: auto" => None,
+        );
+        table!(|s: &HtmlComputedStyle| (s.width, s.width_percent, s.width_auto);
+            "width: 30px" => (Some(30.0), None, false),
+            "width: 30%" => (None, Some(0.3), false),
+            "width: auto" => (None, None, true),
+        );
+        let insets = |s: &HtmlComputedStyle| {
+            let i = s.positioned.insets;
+            (i.top, i.right, i.bottom, i.left)
+        };
+        table!(insets;
+            "top: 1px; right: 2px; bottom: 3px; left: 4px" => (Some(1.0), Some(2.0), Some(3.0), Some(4.0)),
+            "top: auto" => (None, None, None, None),
+            "inset: 1px" => (Some(1.0), Some(1.0), Some(1.0), Some(1.0)),
+            "inset: 1px 2px" => (Some(1.0), Some(2.0), Some(1.0), Some(2.0)),
+            "inset: 1px 2px 3px" => (Some(1.0), Some(2.0), Some(3.0), Some(2.0)),
+            "inset: 1px 2px 3px 4px" => (Some(1.0), Some(2.0), Some(3.0), Some(4.0)),
+        );
+        let mut untouched = computed("");
+        apply_inset_shorthand(&mut untouched, &[], &test_context());
+        assert_eq!(untouched, computed(""));
+        table!(|s: &HtmlComputedStyle| s.positioned.z_index;
+            "z-index: 7" => Some(7),
+            "z-index: auto" => None,
+        );
+        table!(|s: &HtmlComputedStyle| (s.table_container.border_spacing_x, s.table_container.border_spacing_y);
+            "border-spacing: 2px" => (2.0, 2.0),
+            "border-spacing: 2px 4px" => (2.0, 4.0),
+        );
+        assert_eq!(
+            computed("border-spacing: wide").table_container,
+            computed("").table_container
+        );
+
+        let widths = |s: &HtmlComputedStyle| {
+            let w = s.border_width;
+            (w.top, w.right, w.bottom, w.left)
+        };
+        table!(widths;
+            "border-top-width: 1px; border-right-width: 2px; border-bottom-width: 3px; border-left-width: 4px" => (1.0, 2.0, 3.0, 4.0),
+            "border-width: 1px 2px 3px" => (1.0, 2.0, 3.0, 2.0),
+            "border-left: 5px solid red" => (0.0, 0.0, 0.0, 5.0),
+            "border-top-width: thick" => (0.0, 0.0, 0.0, 0.0),
+            // More than four values make the whole declaration invalid only
+            // past the fourth, which the adapter ignores.
+            "border-width: wide" => (0.0, 0.0, 0.0, 0.0),
+        );
+        let red = Some(rgb(255, 0, 0));
+        table!(|s: &HtmlComputedStyle| s.border_color;
+            "border-top-color: red; border-right-color: red; border-bottom-color: red; border-left-color: red" => [red; 4],
+            "border-color: red" => [red; 4],
+            "border-color: inherit" => [None; 4],
+        );
+        table!(|s: &HtmlComputedStyle| s.border_style.clone();
+            "border-style: dashed" => ["dashed", "dashed", "dashed", "dashed"].map(String::from),
+            "border-top-style: solid; border-right-style: dotted; border-bottom-style: double; border-left-style: hidden"
+                => ["solid", "dotted", "double", "hidden"].map(String::from),
+            "border-style: wavy; border-top-style: wavy" => ["none", "none", "none", "none"].map(String::from),
+            "border-right: thick" => ["none", "none", "none", "none"].map(String::from),
+            "border: thick" => ["none", "none", "none", "none"].map(String::from),
+        );
+        // Declarations of shorthands with no values expand to nothing.
+        for property in ["border-width", "margin", "padding"] {
+            let declaration = Declaration {
+                property: property.into(),
+                value: Vec::new(),
+                important: false,
+            };
+            assert!(expand_declaration(&declaration).is_empty());
+        }
+        table!(|s: &HtmlComputedStyle| s.margin_auto;
+            "margin: auto" => [true; 4],
+        );
+    }
+
+    #[test]
+    fn colors_and_font_properties() {
+        // CSS Color 4 named colour values.
+        for (name, expected) in [
+            ("black", (0, 0, 0)),
+            ("white", (255, 255, 255)),
+            ("red", (255, 0, 0)),
+            ("green", (0, 128, 0)),
+            ("blue", (0, 0, 255)),
+            ("yellow", (255, 255, 0)),
+            ("gray", (128, 128, 128)),
+            ("GREY", (128, 128, 128)),
+            ("silver", (192, 192, 192)),
+            ("maroon", (128, 0, 0)),
+            ("navy", (0, 0, 128)),
+            ("purple", (128, 0, 128)),
+            ("teal", (0, 128, 128)),
+            ("#1a2", (0x11, 0xaa, 0x22)),
+            ("#010203", (1, 2, 3)),
+        ] {
+            let (r, g, b) = expected;
+            assert_eq!(parse_color(&[name.into()]), Some(rgb(r, g, b)), "{name}");
+        }
+        for bad in ["#12", "#ggg", "#gggggg", "orchidaceous"] {
+            assert_eq!(parse_color(&[bad.into()]), None, "{bad}");
+        }
+        assert_eq!(parse_color(&[]), None);
+        assert_eq!(parse_hex_color("123"), None);
+        table!(|s: &HtmlComputedStyle| s.color;
+            "color: bogus" => rgb(0, 0, 0),
+        );
+        table!(|s: &HtmlComputedStyle| s.font.family.clone();
+            "font-family: 'Fira Code', serif" => "Fira Code",
+        );
+        table!(|s: &HtmlComputedStyle| s.font.weight;
+            "font-weight: bold" => 700,
+            "font-weight: 300" => 300,
+            "font-weight: heavy" => 400,
+        );
+        table!(|s: &HtmlComputedStyle| s.font.italic;
+            "font-style: italic" => true,
+            "font-style: oblique" => true,
+        );
+        // CSS Inline: a negative line-height is invalid.
+        table!(|s: &HtmlComputedStyle| s.font.line_height;
+            "line-height: 2" => 2.0,
+            "line-height: 0" => 1.4,
+            "line-height: normal" => 1.4,
+        );
+        table!(|s: &HtmlComputedStyle| s.font.size;
+            "font-size: 2em" => 28.0,
+            "font-size: huge" => 14.0,
+            "font-size: var(--missing)" => 14.0,
+            "--s: 9px; font-size: var(--s)" => 9.0,
+        );
+        assert!((computed("font-size: 150%").font.size - 21.0).abs() < 1e-9);
+        table!(|s: &HtmlComputedStyle| s.decoration;
+            "text-decoration: underline" => Some(TextDecoration::underline()),
+            "text-decoration-line: none" => None,
+        );
+    }
+
+    /// CSS Variables: an undefined reference without a fallback makes the
+    /// declaration invalid at computed-value time; with one, the fallback is
+    /// used; a cycle resolves to nothing.
+    #[test]
+    fn custom_property_references_resolve_fall_back_or_invalidate() {
+        table!(|s: &HtmlComputedStyle| s.color;
+            "color: var(--c, red)" => rgb(255, 0, 0),
+            "color: var(--c)" => rgb(0, 0, 0),
+            "--a: var(--b); --b: var(--a); color: var(--a)" => rgb(0, 0, 0),
+        );
+    }
+
+    #[test]
+    fn lengths_ratios_and_dimensions_reject_what_is_not_a_length() {
+        let px = |value: &str| parse_css_length(&[value.to_string()]);
+        assert_eq!(px("0"), Some(0.0));
+        assert_eq!(px("3px"), Some(3.0));
+        for bad in ["3", "-1px", "infpx", "apx"] {
+            assert_eq!(px(bad), None, "{bad}");
+        }
+        let relative =
+            |value: &str| parse_css_length_in_context(&[value.to_string()], 10.0, 16.0, 200.0);
+        assert_eq!(relative("2em"), Some(20.0));
+        assert_eq!(relative("2rem"), Some(32.0));
+        assert_eq!(relative("5%"), Some(10.0));
+        for bad in ["-2em", "infem", "4pt", "xpx"] {
+            assert_eq!(relative(bad), None, "{bad}");
+        }
+        for bad in ["-5%", "inf%", "5"] {
+            assert_eq!(parse_percentage(&[bad.to_string()]), None, "{bad}");
+        }
+        let ratio = |value: &str| computed(&format!("aspect-ratio: {value}")).aspect_ratio;
+        assert_eq!(ratio("16 / 8"), Some(2.0));
+        assert_eq!(ratio("auto 3"), Some(3.0));
+        for bad in ["0", "-1", "wide", "1 / wide"] {
+            assert_eq!(ratio(bad), None, "{bad}");
+        }
+        assert_eq!(parse_aspect_ratio(&["1/0".into()]), None);
+        assert_eq!(parse_dimension(Some(" 12px ")), Some(12.0));
+        for bad in [None, Some("-1"), Some("inf"), Some("wide")] {
+            assert_eq!(parse_dimension(bad), None);
+        }
+        assert_eq!(parse_non_negative_number(&["-1".into()]), None);
+        assert_eq!(parse_non_negative_number(&["inf".into()]), None);
+        assert_eq!(finite_non_negative(-1.0), 0.0);
+        assert_eq!(finite_non_negative(f64::NAN), 0.0);
+    }
+
+    // ---------------------------------------------------------------------
+    // Visual effects
+    // ---------------------------------------------------------------------
+
+    fn close(actual: Transform2D, expected: Transform2D) -> bool {
+        actual
+            .iter()
+            .zip(expected)
+            .all(|(a, b)| (a - b).abs() < 1e-9)
+    }
+
+    /// CSS Transforms 1 function matrices, `[a b c d e f]`.
+    #[test]
+    fn transform_functions_build_their_css_matrices() {
+        let matrix = |value: &str| computed(&format!("transform: {value}")).effects.transform;
+        for (value, expected) in [
+            ("matrix(1, 2, 3, 4, 5, 6)", [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
+            ("translate(3px)", [1.0, 0.0, 0.0, 1.0, 3.0, 0.0]),
+            ("translate(3px, 4px)", [1.0, 0.0, 0.0, 1.0, 3.0, 4.0]),
+            ("translateX(3px)", [1.0, 0.0, 0.0, 1.0, 3.0, 0.0]),
+            ("translateY(4px)", [1.0, 0.0, 0.0, 1.0, 0.0, 4.0]),
+            ("scale(2)", [2.0, 0.0, 0.0, 2.0, 0.0, 0.0]),
+            ("scale(2, 3)", [2.0, 0.0, 0.0, 3.0, 0.0, 0.0]),
+            ("scaleX(2)", [2.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
+            ("scaleY(3)", [1.0, 0.0, 0.0, 3.0, 0.0, 0.0]),
+            ("rotate(90deg)", [0.0, 1.0, -1.0, 0.0, 0.0, 0.0]),
+            ("rotate(0.25turn)", [0.0, 1.0, -1.0, 0.0, 0.0, 0.0]),
+            ("skewX(45deg)", [1.0, 0.0, 1.0, 1.0, 0.0, 0.0]),
+            ("skewY(45deg)", [1.0, 1.0, 0.0, 1.0, 0.0, 0.0]),
+            ("none", IDENTITY),
+        ] {
+            assert!(
+                close(matrix(value), expected),
+                "{value}: {:?}",
+                matrix(value)
+            );
+        }
+        // An invalid list is ignored as a whole.
+        for value in [
+            "wobble(1)",
+            "matrix(1, 2)",
+            "matrix(a, 0, 0, 1, 0, 0)",
+            "spin",
+        ] {
+            assert_eq!(matrix(value), IDENTITY, "{value}");
+        }
+        let style = computed("");
+        let context = test_context();
+        for tokens in [&[][..], &["scale(", "1"][..], &["("][..]] {
+            let tokens: Vec<String> = tokens.iter().map(|t| t.to_string()).collect();
+            assert_eq!(parse_transform(&tokens, &style, &context), None);
+        }
+        assert!(close(
+            rotation(parse_angle("3.141592653589793rad").unwrap()),
+            rotation(180.0)
+        ));
+        assert_eq!(parse_angle("45"), Some(45.0));
+    }
+
+    /// CSS Transforms: keywords name edges, a lone value leaves the other axis
+    /// at `center`, and vertical keywords may come first.
+    #[test]
+    fn transform_origin_keywords_percentages_and_lengths() {
+        let origin = |value: &str| {
+            let o = computed(&format!("transform-origin: {value}"))
+                .effects
+                .transform_origin;
+            (o.x, o.y)
+        };
+        let percent = OriginComponent::percent;
+        assert_eq!(origin("left top"), (percent(0.0), percent(0.0)));
+        assert_eq!(origin("right bottom"), (percent(1.0), percent(1.0)));
+        assert_eq!(origin("top left"), (percent(0.0), percent(0.0)));
+        assert_eq!(origin("bottom"), (percent(0.5), percent(1.0)));
+        assert_eq!(origin("center"), (percent(0.5), percent(0.5)));
+        assert_eq!(
+            origin("25% 4px"),
+            (percent(0.25), OriginComponent::length(4.0))
+        );
+        assert_eq!(origin("wide"), (percent(0.5), percent(0.5)));
+        assert_eq!(
+            parse_transform_origin(&[], &computed(""), &test_context()),
+            None
+        );
+    }
+
+    #[test]
+    fn filter_functions_clamp_to_their_css_ranges() {
+        let filters = computed(
+            "filter: blur(2px) brightness(150%) contrast(2) saturate(50%) \
+             hue-rotate(90deg) invert(200%) opacity(0.5) sparkle(1)",
+        )
+        .effects
+        .filters;
+        assert_eq!(
+            filters,
+            vec![
+                EffectFilter::Blur { radius: 2.0 },
+                EffectFilter::Brightness { amount: 1.5 },
+                EffectFilter::Contrast { amount: 2.0 },
+                EffectFilter::Saturate { amount: 0.5 },
+                EffectFilter::HueRotate { angle: 90.0 },
+                EffectFilter::Invert { amount: 1.0 },
+                EffectFilter::Opacity { amount: 0.5 },
+            ]
+        );
+        assert!(computed("filter: none").effects.filters.is_empty());
+        assert!(computed("filter: blur").effects.filters.is_empty());
+        for bad in [
+            "blur()",
+            "brightness(x)",
+            "contrast()",
+            "saturate()",
+            "hue-rotate()",
+            "invert(x%)",
+            "opacity()",
+            "drop-shadow(red)",
+            "drop-shadow(1px)",
+        ] {
+            let tokens = [bad.to_string()];
+            assert!(
+                parse_filter_list(&tokens, &computed(""), &test_context()).is_empty(),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn shadows_blend_modes_opacity_and_isolation() {
+        let shadow = |dx, dy, blur, color: Color| EffectFilter::DropShadow {
+            dx,
+            dy,
+            blur,
+            color: EffectColor {
+                r: color.r,
+                g: color.g,
+                b: color.b,
+                a: color.a,
+            },
+        };
+        let style = computed("box-shadow: inset 1px 2px 3px red, 9px 9px; text-shadow: 4px 5px");
+        assert_eq!(
+            style.box_shadow,
+            Some(shadow(1.0, 2.0, 3.0, rgb(255, 0, 0)))
+        );
+        // The colour of a shadow defaults to the current colour.
+        assert_eq!(style.text_shadow, Some(shadow(4.0, 5.0, 0.0, rgb(0, 0, 0))));
+        assert_eq!(effect_style_for_layout(&style, true).filters.len(), 2);
+        assert_eq!(effect_style_for_layout(&style, false).filters.len(), 1);
+        assert_eq!(computed("box-shadow: none").box_shadow, None);
+        table!(|s: &HtmlComputedStyle| s.effects.opacity;
+            "opacity: 7" => 1.0,
+            "opacity: clear" => 1.0,
+        );
+        table!(|s: &HtmlComputedStyle| s.effects.isolation;
+            "isolation: isolate" => true,
+            "isolation: auto" => false,
+        );
+        use EffectBlendMode as Mode;
+        for (name, mode) in [
+            ("multiply", Mode::Multiply),
+            ("screen", Mode::Screen),
+            ("overlay", Mode::Overlay),
+            ("darken", Mode::Darken),
+            ("lighten", Mode::Lighten),
+            ("color-dodge", Mode::ColorDodge),
+            ("color-burn", Mode::ColorBurn),
+            ("hard-light", Mode::HardLight),
+            ("soft-light", Mode::SoftLight),
+            ("difference", Mode::Difference),
+            ("exclusion", Mode::Exclusion),
+            ("hue", Mode::Hue),
+            ("saturation", Mode::Saturation),
+            ("color", Mode::Color),
+            ("luminosity", Mode::Luminosity),
+            ("normal", Mode::Normal),
+        ] {
+            let style = computed(&format!("mix-blend-mode: {name}"));
+            assert_eq!(style.effects.blend_mode, mode, "{name}");
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Backgrounds (CSS Backgrounds 3, UI51)
+    // ---------------------------------------------------------------------
+
+    fn backgrounds(css: &str) -> BackgroundStyle {
+        background_style_for_layout(&computed(css), Edges::default())
+    }
+
+    #[test]
+    fn background_sources_and_gradient_stops() {
+        let layers = backgrounds(
+            "background-image: url('a.png'), linear-gradient(red, blue 50%), \
+             linear-gradient(90deg, red, bogus), radial-gradient(red, blue), none, poem",
+        )
+        .layers;
+        let sources: Vec<_> = layers.into_iter().map(|layer| layer.source).collect();
+        assert_eq!(sources.len(), 4);
+        assert_eq!(sources[0], BackgroundSource::Image("a.png".into()));
+        match &sources[1] {
+            BackgroundSource::LinearGradient {
+                angle_degrees,
+                stops,
+            } => {
+                // The default direction is `to bottom`, 180 degrees.
+                assert_eq!(*angle_degrees, 180.0);
+                assert_eq!(stops.len(), 2);
+                assert_eq!(stops[1].offset, Some(0.5));
+                assert_eq!(stops[0].offset, None);
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(
+            &sources[2],
+            BackgroundSource::LinearGradient { angle_degrees, stops }
+                if *angle_degrees == 90.0 && stops.len() == 1
+        ));
+        assert!(matches!(
+            &sources[3],
+            BackgroundSource::RadialGradient { stops } if stops.len() == 2
+        ));
+        assert!(backgrounds("background: none").layers.is_empty());
+    }
+
+    #[test]
+    fn background_position_size_repeat_and_boxes_cycle_across_layers() {
+        let layer = |css: &str| {
+            backgrounds(&format!("background-image: url(a.png); {css}"))
+                .layers
+                .remove(0)
+        };
+        let p = LengthPercent::percent;
+        let l = LengthPercent::length;
+        for (value, x, y) in [
+            ("left top", p(0.0), p(0.0)),
+            ("right bottom", p(1.0), p(1.0)),
+            ("center", p(0.5), p(0.5)),
+            ("25% 4px", p(0.25), l(4.0)),
+            ("2em 0", l(28.0), l(0.0)),
+            ("3 bogus", l(3.0), LengthPercent::default()),
+        ] {
+            let got = layer(&format!("background-position: {value}"));
+            assert_eq!((got.position_x, got.position_y), (x, y), "{value}");
+        }
+        for (value, size) in [
+            ("cover", BackgroundSize::Cover),
+            ("contain", BackgroundSize::Contain),
+            ("auto", BackgroundSize::Auto),
+            (
+                "10px 50%",
+                BackgroundSize::Explicit {
+                    width: Some(l(10.0)),
+                    height: Some(p(0.5)),
+                },
+            ),
+            ("auto", BackgroundSize::Auto),
+            (
+                "auto 5px",
+                BackgroundSize::Explicit {
+                    width: None,
+                    height: Some(l(5.0)),
+                },
+            ),
+        ] {
+            assert_eq!(layer(&format!("background-size: {value}")).size, size);
+        }
+        use BackgroundRepeat::{NoRepeat, Repeat, Round, Space};
+        for (value, x, y) in [
+            ("repeat-x", Repeat, NoRepeat),
+            ("repeat-y", NoRepeat, Repeat),
+            ("no-repeat", NoRepeat, NoRepeat),
+            ("space round", Space, Round),
+            ("repeat", Repeat, Repeat),
+        ] {
+            let got = layer(&format!("background-repeat: {value}"));
+            assert_eq!((got.repeat_x, got.repeat_y), (x, y), "{value}");
+        }
+        let got = layer("background-origin: content-box; background-clip: padding-box");
+        assert_eq!(got.origin, BackgroundBox::Content);
+        assert_eq!(got.clip, BackgroundBox::Padding);
+        let got = layer("background-origin: bogus; background-clip: bogus");
+        assert_eq!(got.origin, BackgroundBox::Padding);
+        assert_eq!(got.clip, BackgroundBox::Border);
+        // A list shorter than the layer list repeats.
+        let layers = backgrounds(
+            "background-image: url(a), url(b), url(c); background-repeat: no-repeat, round",
+        )
+        .layers;
+        assert_eq!(layers[2].repeat_x, NoRepeat);
+        // The colour is clipped like the bottom-most layer.
+        assert_eq!(
+            backgrounds("background-clip: content-box").color_clip,
+            BackgroundBox::Content
+        );
+        let mut style = computed("");
+        style
+            .background_properties
+            .insert("background-clip".into(), Vec::new());
+        style
+            .background_properties
+            .insert("background-repeat".into(), Vec::new());
+        style
+            .background_properties
+            .insert("background-image".into(), vec!["url(a)".into()]);
+        let built = background_style_for_layout(&style, Edges::default());
+        assert_eq!(built.color_clip, BackgroundBox::Border);
+        assert_eq!(built.layers[0].repeat_x, Repeat);
+    }
+
+    /// CSS `border-radius`: one to four values map to the corners as margins
+    /// do to sides, and `/` separates horizontal from vertical radii.
+    #[test]
+    fn corner_radii_expand_like_edge_shorthands() {
+        let radii = |value: &str| {
+            backgrounds(&format!("border-radius: {value}"))
+                .corners
+                .map(|c| (c.x.offset, c.y.offset))
+        };
+        assert_eq!(radii("1px"), [(1.0, 1.0); 4]);
+        assert_eq!(radii("1px 2px")[2..], [(1.0, 1.0), (2.0, 2.0)]);
+        assert_eq!(radii("1px 2px 3px")[2..], [(3.0, 3.0), (2.0, 2.0)]);
+        assert_eq!(
+            radii("1px 2px 3px 4px"),
+            [(1.0, 1.0), (2.0, 2.0), (3.0, 3.0), (4.0, 4.0)]
+        );
+        assert_eq!(radii("5px / 2px"), [(5.0, 2.0); 4]);
+        assert_eq!(radii("auto"), [(0.0, 0.0); 4]);
+    }
+
+    // ---------------------------------------------------------------------
+    // Lists, counters and generated content (UI46, CSS Lists 3)
+    // ---------------------------------------------------------------------
+
+    #[test]
+    fn list_style_and_counter_declarations() {
+        table!(|s: &HtmlComputedStyle| s.list_style_position;
+            "list-style-position: inside" => MarkerPosition::Inside,
+            "list-style-position: outside" => MarkerPosition::Outside,
+            "list-style: inside" => MarkerPosition::Inside,
+            "list-style: inside; list-style: outside" => MarkerPosition::Outside,
+        );
+        table!(|s: &HtmlComputedStyle| s.list_style_type;
+            "list-style-type: square" => Some(CounterStyle::Square),
+            "list-style: circle poem" => Some(CounterStyle::Circle),
+        );
+        let change = |name: &str, value| CounterChange {
+            name: name.into(),
+            value,
+        };
+        table!(|s: &HtmlComputedStyle| s.counter_set.clone();
+            "counter-set: a 3 b" => vec![change("a", 3), change("b", 0)],
+            "counter-set: none" => Vec::new(),
+        );
+        table!(|s: &HtmlComputedStyle| s.counter_increment.clone();
+            "counter-increment: 4 a" => vec![change("a", 1)],
+        );
+    }
+
+    #[test]
+    fn content_values_parse_strings_and_counter_functions() {
+        let parts = |value: &[&str]| {
+            let tokens: Vec<String> = value.iter().map(|t| t.to_string()).collect();
+            parse_generated_content(&tokens)
+        };
+        let text = |value: &str| ContentPart::Text(value.into());
+        assert_eq!(parts(&["none"]), None);
+        assert_eq!(parts(&["normal"]), None);
+        assert_eq!(parts(&["\"a\\\"b\""]), Some(vec![text("a\"b")]));
+        assert_eq!(parts(&["'x'", ",", "'y"]), Some(vec![text("x"), text("y")]));
+        // Unknown identifiers and stray punctuation contribute nothing.
+        assert_eq!(parts(&["open-quote", "!", "poem", "(", ")"]), None);
+        assert_eq!(
+            parts(&["attr (", "TITLE", ")"]),
+            Some(vec![ContentPart::Attribute("title".into())])
+        );
+        assert_eq!(
+            parts(&["counter(item, upper-roman)"]),
+            Some(vec![ContentPart::Counter {
+                name: "item".into(),
+                style: CounterStyle::UpperRoman,
+            }])
+        );
+        assert_eq!(
+            parts(&["counters(item, \".\")"]),
+            Some(vec![ContentPart::Counters {
+                name: "item".into(),
+                separator: ".".into(),
+                style: CounterStyle::Decimal,
+            }])
+        );
+        assert_eq!(
+            parts(&["counters(item)", "counter(x, bogus)", "f(a(b))"]),
+            Some(vec![
+                ContentPart::Counters {
+                    name: "item".into(),
+                    separator: String::new(),
+                    style: CounterStyle::Decimal,
+                },
+                ContentPart::Counter {
+                    name: "x".into(),
+                    style: CounterStyle::Decimal,
+                },
+            ])
+        );
+        assert_eq!(split_css_arguments("'a,b', c"), ["'a,b'", "c"]);
+    }
+
+    // ---------------------------------------------------------------------
+    // Selectors and media queries
+    // ---------------------------------------------------------------------
+
+    /// The id of every element whose text the rule `selector` turns red.
+    fn selected(html: &str, selector: &str) -> Vec<String> {
+        let render = parse_browser_render_tree(html).unwrap();
+        let context = HtmlStyleContext::with_author_stylesheets(
+            mosaic_html_theme(),
+            [format!("{selector} {{ color: red; }}")],
+        )
+        .unwrap();
+        let layout = html_render_tree_to_layout_with_style_context(&render, &context, &|_| false);
+        fn walk(node: &LayoutNode, out: &mut Vec<String>) {
+            if let Some(id) = &node.id {
+                if first_text(node).is_some_and(|text| text.color == rgb(255, 0, 0)) {
+                    out.push(id.clone());
+                }
+            }
+            node.children.iter().for_each(|child| walk(child, out));
+        }
+        let mut out = Vec::new();
+        walk(&layout, &mut out);
+        out
+    }
+
+    #[test]
+    fn selectors_match_as_selectors_level_4_describes() {
+        let html = "<div><p id='a' class='x y' lang='en-GB' title='One Two'>a</p>\
+                    <section><p id='b'>b</p></section><p id='c'>c</p></div>";
+        for (selector, expected) in [
+            ("div > p", &["a", "c"][..]),
+            ("section > p", &["b"]),
+            ("div p", &["a", "b", "c"]),
+            ("div section p", &["b"]),
+            ("article p", &[]),
+            ("article > div > p", &[]),
+            ("* > section > p", &["b"]),
+            (".x.y", &["a"]),
+            (".x.z", &[]),
+            ("p#c", &["c"]),
+            ("span#c", &[]),
+            ("[title]", &["a"]),
+            ("[title='One Two']", &["a"]),
+            ("[title~='Two']", &["a"]),
+            ("[lang|='en']", &["a"]),
+            ("[title^='One']", &["a"]),
+            ("[title$='Two']", &["a"]),
+            ("[title*='e T']", &["a"]),
+            ("[title='one two' i]", &["a"]),
+            ("[title='one two']", &[]),
+            ("p:first-child", &["a", "b"]),
+            ("p:last-child", &["b", "c"]),
+            ("p:nth-child(3)", &["c"]),
+            // Sibling combinators are not supported, so they must not match.
+            ("section ~ p", &[]),
+            ("section + p", &[]),
+        ] {
+            assert_eq!(selected(html, selector), expected, "{selector}");
+        }
+        let body = |selector: &str| {
+            let sheet = HtmlAuthorStylesheet::parse(&format!("{selector} {{ color: red; }}"));
+            sheet.unwrap().rules[0].selectors[0].matches_virtual_body()
+        };
+        assert!(body("body"));
+        for selector in [
+            "p",
+            "div body",
+            "body#a",
+            "body.a",
+            "body[a]",
+            "body:link",
+            "body:first-child",
+            "body::after",
+        ] {
+            assert!(!body(selector), "{selector}");
+        }
+    }
+
+    #[test]
+    fn attribute_selectors_see_boolean_attributes_only_when_set() {
+        let html = "<input id='i' disabled required readonly checked>\
+                    <select multiple><option selected>o</option></select>\
+                    <details open><summary>s</summary></details>";
+        let render = parse_browser_render_tree(html).unwrap();
+        fn find(nodes: &[BrowserRenderNode], name: &str) -> Option<BrowserRenderNode> {
+            nodes.iter().find_map(|node| {
+                (node.name.as_deref() == Some(name))
+                    .then(|| node.clone())
+                    .or_else(|| find(&node.children, name))
+            })
+        }
+        let input = find(&render.children, "input").unwrap();
+        for name in ["disabled", "required", "readonly", "checked", "id"] {
+            assert!(node_attribute(&input, name).is_some(), "{name}");
+        }
+        for name in [
+            "selected", "multiple", "hidden", "open", "class", "nonsense",
+        ] {
+            assert_eq!(node_attribute(&input, name), None, "{name}");
+        }
+        let select = find(&render.children, "select").unwrap();
+        assert!(node_attribute(&select, "multiple").is_some());
+        let option = find(&render.children, "option");
+        assert!(option.is_none_or(|o| node_attribute(&o, "selected").is_some()));
+        let details = find(&render.children, "details").unwrap();
+        assert!(node_attribute(&details, "open").is_some());
+        for name in ["disabled", "required", "readonly", "checked"] {
+            assert_eq!(node_attribute(&details, name), None);
+        }
+        let mut hidden = details;
+        hidden.hidden = true;
+        assert!(node_attribute(&hidden, "hidden").is_some());
+    }
+
+    /// Media Queries: a comma is a logical OR; `print` and negated queries do
+    /// not match this screen profile; every feature of a query must hold.
+    #[test]
+    fn media_queries_evaluate_the_screen_profile() {
+        let applies = |query: &str| html_media_query_applies(Some(query), 400.0, 200.0);
+        assert!(html_media_query_applies(None, 400.0, 200.0));
+        assert!(applies("  "));
+        for query in [
+            "all",
+            "screen",
+            "print, screen",
+            "(min-width: 400px)",
+            "(max-width: 400px)",
+            "(min-height: 200px)",
+            "(max-height: 200px)",
+            "screen and (min-width: 0)",
+        ] {
+            assert!(applies(query), "{query}");
+        }
+        for query in [
+            "print",
+            "not screen",
+            "speech",
+            "(min-width: 401px)",
+            "(max-width: 399px)",
+            "(min-height: 201px)",
+            "(max-height: 199px)",
+            "(min-width: )",
+        ] {
+            assert!(!applies(query), "{query}");
+        }
+    }
+
+    /// CSS Cascade: `@import` takes a string or a `url()`, then an optional
+    /// media list.
+    #[test]
+    fn imports_are_recognised_in_every_spelling() {
+        let import = |tokens: &[&str]| {
+            parse_stylesheet_import(tokens.iter().map(|t| t.to_string()).collect())
+                .map(|import| (import.href, import.media))
+        };
+        let plain = |href: &str| Some((href.to_string(), None));
+        assert_eq!(import(&["\"a.css\""]), plain("a.css"));
+        assert_eq!(import(&["'a.css'"]), plain("a.css"));
+        assert_eq!(import(&["url(a.css)"]), plain("a.css"));
+        assert_eq!(import(&["url(", "a.css", ")"]), plain("a.css"));
+        assert_eq!(
+            import(&["url", "a.css", ")", "screen"]),
+            Some(("a.css".into(), Some("screen".into())))
+        );
+        assert_eq!(import(&["a.css"]), plain("a.css"));
+        assert_eq!(import(&[]), None);
+        assert_eq!(import(&["url("]), None);
+        assert_eq!(import(&["\"\""]), None);
+        let sheet =
+            HtmlAuthorStylesheet::parse("@import 'x.css'; @media screen { p { color: red; } }")
+                .unwrap();
+        assert_eq!(sheet.imports().len(), 1);
+    }
+
+    #[test]
+    fn stylesheet_errors_and_intrinsics_are_filtered() {
+        let error =
+            HtmlStyleContext::with_author_stylesheets(mosaic_html_theme(), ["p {"]).unwrap_err();
+        assert_eq!(error.to_string(), error.message);
+        let context = test_context().with_image_intrinsics(
+            [
+                ("ok", 1.0, 1.0),
+                ("nan", f64::NAN, 1.0),
+                ("zero", 0.0, 1.0),
+                ("inf", 1.0, f64::INFINITY),
+                ("flat", 1.0, 0.0),
+            ]
+            .map(|(url, w, h)| (url.to_string(), w, h)),
+        );
+        assert_eq!(context.image_intrinsics.len(), 1);
+        // An unparsable `style` attribute is ignored, not fatal.
+        let render = parse_browser_render_tree("<p style='{{{'>text</p>").unwrap();
+        let layout = html_render_tree_to_layout(&render, &mosaic_html_theme());
+        assert_eq!(all_text(&layout), ["text"]);
+    }
+
+    // ---------------------------------------------------------------------
+    // Whole documents
+    // ---------------------------------------------------------------------
+
+    fn render_with(html: &str, css: &str) -> LayoutNode {
+        let render = parse_browser_render_tree(html).unwrap();
+        let context =
+            HtmlStyleContext::with_author_stylesheets(mosaic_html_theme(), [css]).unwrap();
+        html_render_tree_to_layout_with_style_context(&render, &context, &never_visited)
+    }
+
+    #[test]
+    fn body_rules_reach_the_document_root() {
+        let root = render_with(
+            "<p>x</p>",
+            "@media print { body { padding: 1px; } } \
+             body { opacity: 0.5; border: 2px solid red; border-radius: 3px; }",
+        );
+        assert!(root.ext.contains_key("effects"));
+        assert!(root.ext.contains_key("backgrounds"));
+        assert_eq!(root.padding, Some(edges_all(16.0)));
+        for css in [
+            "body { border-radius: 3px; }",
+            "body { background: url(a); }",
+        ] {
+            assert!(render_with("<p>x</p>", css).ext.contains_key("backgrounds"));
+        }
+    }
+
+    /// HTML list numbering: `start`, `value` and `reversed`; CSS `::marker`,
+    /// `::before` and `::after` generate boxes unless they are `display: none`
+    /// or have empty content.
+    #[test]
+    fn markers_and_pseudo_elements_generate_boxes_only_with_content() {
+        let text = |html: &str, css: &str| all_text(&render_with(html, css)).join("|");
+        let list = "<ol reversed><li>a</li><!--c--><li value='7'>b</li><li>c</li></ol>";
+        assert_eq!(text(list, ""), "3.|a|7.|b|6.|c");
+        assert_eq!(
+            text("<ul><li>a</li></ul>", "li::marker { display: none; }"),
+            "a"
+        );
+        assert_eq!(
+            text("<ul><li>a</li></ul>", "li::marker { content: ''; }"),
+            "a"
+        );
+        assert_eq!(
+            text("<ul><li>a</li></ul>", "li::marker { content: '>'; }"),
+            ">|a"
+        );
+        assert_eq!(
+            text("<ol><li>a</li></ol>", "ol { list-style-position: inside; }"),
+            "1. |a"
+        );
+        assert_eq!(text("<p>a</p>", "p::before { content: ''; }"), "a");
+        assert_eq!(
+            text("<p>a</p>", "p::before { content: 'b'; display: none; }"),
+            "a"
+        );
+        assert_eq!(text("<p>a</p>", "p::after { content: '!'; }"), "a|!");
+        // A list item outside any list is number one.
+        assert_eq!(text("<li>a</li>", "").matches('a').count(), 1);
+        let decorated = render_with(
+            "<p>a</p>",
+            "p::before { content: 'b'; opacity: 0.5; border: 1px solid; }",
+        );
+        fn generated(node: &LayoutNode) -> Option<&LayoutNode> {
+            if node.ext.contains_key("generated") {
+                return Some(node);
+            }
+            node.children.iter().find_map(generated)
+        }
+        let before = generated(&decorated).unwrap();
+        assert!(before.ext.contains_key("effects"));
+        assert!(before.ext.contains_key("backgrounds"));
+        for css in [
+            "p::before { content: 'b'; border-radius: 2px; }",
+            "p::before { content: 'b'; background: url(a); }",
+        ] {
+            let layout = render_with("<p>a</p>", css);
+            assert!(generated(&layout).unwrap().ext.contains_key("backgrounds"));
+        }
+        // An element that has its own content is wrapped to hold the boxes.
+        assert_eq!(
+            text(
+                "<img alt='i' src='i.gif'><p>t</p>",
+                "img::after { content: 'z'; }"
+            ),
+            "t"
+        );
+    }
+
+    /// HTML rendering: a `popover` or `dialog` that is not open is not
+    /// rendered; authored insets replace the default top-layer placement, and
+    /// only a modal dialog gets a backdrop.
+    #[test]
+    fn top_layer_boxes_respect_authored_insets_and_modality() {
+        let root = render_with(
+            "<dialog open aria-modal='true' style='bottom:1px;right:2px'><p>m</p></dialog>\
+             <dialog open><p>n</p></dialog>\
+             <div hidden><dialog open>x</dialog><details>y</details></div>",
+            "",
+        );
+        let positioned: Vec<_> = root
+            .children
+            .iter()
+            .map(PositionedStyle::from_layout)
+            .filter(|style| style.position == Position::Fixed)
+            .collect();
+        // Backdrop, modal dialog, plain dialog.
+        assert_eq!(positioned.len(), 3);
+        assert_eq!(positioned[1].insets.top, None);
+        assert_eq!(positioned[1].insets.left, None);
+        assert_eq!(positioned[1].insets.bottom, Some(1.0));
+        assert_eq!(positioned[2].insets.top, Some(36.0));
+    }
+
+    #[test]
+    fn replaced_controls_and_fallbacks_survive_conversion() {
+        let root = render_with(
+            "<input type='hidden' value='secret'><br><input id='f' placeholder='p'>\
+             <input id='d' disabled><input id='e'>\
+             <p id='empty'></p>",
+            "",
+        );
+        assert!(!all_text(&root).contains(&"secret"));
+        assert!(all_text(&root).contains(&"\n"));
+        let color = |id| first_text(find_by_id(&root, id).unwrap()).unwrap().color;
+        assert_eq!(color("f"), rgb(112, 112, 112));
+        assert_eq!(color("d"), rgb(112, 112, 112));
+        assert_eq!(
+            first_text(find_by_id(&root, "e").unwrap()).unwrap().value,
+            "\u{200b}"
+        );
+    }
+
+    /// Invalid values are ignored declaration by declaration (CSS Syntax).
+    #[test]
+    fn invalid_values_leave_the_earlier_computed_value_alone() {
+        // These bypass the per-side expansion, as an unexpanded winner would.
+        let context = test_context();
+        for (property, value) in [
+            ("border-width", "wide"),
+            ("border-color", "shiny"),
+            ("border-style", "wavy"),
+            ("font-family", ""),
+            ("font-style", "upright"),
+        ] {
+            let mut style = computed("");
+            let value: Vec<String> = value.split_whitespace().map(String::from).collect();
+            let priority = CascadePriority {
+                important: false,
+                specificity: (0, 0, 1),
+                order: 0,
+            };
+            let winners = HashMap::from([(property.to_string(), (priority, value))]);
+            apply_declaration_winners(&mut style, winners, &context);
+            assert_eq!(style, computed(""), "{property}");
+        }
+        // A winner already recorded is kept against a weaker later one.
+        let mut winners = HashMap::new();
+        let mut order = 0;
+        let red = parse_inline_declarations("color: red").unwrap();
+        let blue = parse_inline_declarations("color: blue").unwrap();
+        record_declarations(&mut winners, &red, (1, 0, 0), &mut order);
+        record_declarations(&mut winners, &blue, (0, 0, 1), &mut order);
+        assert_eq!(winners["color"].1, ["red"]);
+    }
+
+    #[test]
+    fn tokenized_values_are_tolerated_at_their_edges() {
+        let parts = |value: &str| parse_generated_content(&[value.to_string()]);
+        // Trailing space, an unterminated string, a trailing backslash and a
+        // function name with nothing after it: none may read past the end.
+        assert_eq!(parts("'a' "), Some(vec![ContentPart::Text("a".into())]));
+        assert_eq!(parts("'a\\"), Some(vec![ContentPart::Text("a\\".into())]));
+        assert_eq!(parts("attr "), None);
+        assert_eq!(parts("attr x"), None);
+        assert_eq!(
+            parts("attr(a\\'b)"),
+            Some(vec![ContentPart::Attribute("a\\'b".into())])
+        );
+        let flex = |value: &[&str]| {
+            let tokens: Vec<String> = value.iter().map(|t| t.to_string()).collect();
+            let mut style = computed("");
+            apply_flex_shorthand(&mut style, &tokens, &test_context());
+            style.flex_item
+        };
+        assert_eq!(flex(&["inf"]), FlexItemStyle::default());
+        assert_eq!(flex(&["-1"]), FlexItemStyle::default());
+        assert_eq!(css_component_text(&["a ".into(), "(".into()]), "a(");
+        let source = |token: &str| {
+            normalized_grid_track_source(&[token.into()], &computed(""), &test_context())
+        };
+        assert_eq!(source("xem"), "xem");
+        assert_eq!(source("2rem"), "28px");
+    }
+
+    /// The selector model is matched structurally, so its empty and positionless
+    /// forms can be checked directly: nothing matches an empty selector, and a
+    /// structural pseudo-class needs a position among siblings.
+    #[test]
+    fn selector_edge_cases_never_match() {
+        let render = parse_browser_render_tree("<p>x</p>").unwrap();
+        let paragraph = &render.children[0];
+        let empty = Selector {
+            compounds: Vec::new(),
+            relations: Vec::new(),
+            specificity: (0, 0, 0),
+        };
+        assert!(!empty.matches(paragraph, &[], None, &never_visited));
+        for pseudo in [
+            StructuralPseudo::First,
+            StructuralPseudo::Last,
+            StructuralPseudo::Nth(1),
+        ] {
+            assert!(!pseudo.matches(None));
+        }
+        let link = CompoundSelector {
+            link_state: Some(LinkState::Visited),
+            ..CompoundSelector::default()
+        };
+        assert!(!link.matches(paragraph, None, &|_| true));
+        let universal = CompoundSelector {
+            tag: Some("*".into()),
+            ..CompoundSelector::default()
+        };
+        assert!(universal.matches(paragraph, None, &never_visited));
+        let attribute = AttributeSelector {
+            name: "title".into(),
+            operator: Some("|=".into()),
+            value: Some("en".into()),
+            case_insensitive: false,
+        };
+        let mut titled = paragraph.clone();
+        for (title, expected) in [("en", true), ("en-US", true), ("english", false)] {
+            titled.title = Some(title.into());
+            assert_eq!(attribute.matches(&titled), expected, "{title}");
+        }
+        let unknown = AttributeSelector {
+            operator: Some("!=".into()),
+            ..attribute.clone()
+        };
+        assert!(!unknown.matches(&titled));
+    }
+
+    fn html_map(node: &LayoutNode) -> &HashMap<String, ExtValue> {
+        match node.ext.get("html") {
+            Some(ExtValue::Map(values)) => values,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// HTML image maps and UI80: the map is found by name through `usemap`,
+    /// only areas with a URL are links, and disabled state does not arise for
+    /// them, so access keys and tab order follow the area's own attributes.
+    #[test]
+    fn image_maps_skip_unreachable_maps_and_areas() {
+        let image_map = |html: &str| {
+            let layout = render_with(html, "");
+            fn find(node: &LayoutNode) -> Option<ExtValue> {
+                node.ext
+                    .get("imageMap")
+                    .cloned()
+                    .or_else(|| node.children.iter().find_map(find))
+            }
+            find(&layout)
+        };
+        for html in [
+            "<img src=a usemap='zones'><map name=zones><area href=x></map>",
+            "<img src=a usemap='#'><map name=''><area href=x></map>",
+            "<img src=a usemap='#other'><map name=zones></map><map></map>",
+        ] {
+            assert_eq!(image_map(html), None, "{html}");
+        }
+        let map = image_map(
+            "<img id='' src=a usemap='#z' width=0 height=bad><map name=z>\
+             <area><area href=''><area id='' href=b accesskey=k tabindex=-1></map>",
+        )
+        .unwrap();
+        let ExtValue::Map(map) = map else {
+            panic!("map")
+        };
+        assert!(!map.contains_key("coordinateWidth"));
+        assert!(!map.contains_key("coordinateHeight"));
+        let ExtValue::List(areas) = &map["areas"] else {
+            panic!("areas")
+        };
+        assert_eq!(areas.len(), 1);
+        let ExtValue::Map(area) = &areas[0] else {
+            panic!("area")
+        };
+        assert_eq!(
+            area["key"],
+            ExtValue::Str("image-map:index:0:map:z:area:2".into())
+        );
+        assert_eq!(area["accessOrder"], ExtValue::Int(0));
+        assert!(!area.contains_key("focusOrder"));
+    }
+
+    /// HTML focus: disabled, hidden and inert elements are neither in the tab
+    /// order nor reachable by access key.
+    #[test]
+    fn inert_and_disabled_elements_get_no_focus_or_access_order() {
+        let layout = render_with(
+            "<input id=a disabled accesskey=a><div inert><a id=b href=x>x</a></div>\
+             <a id=c href=y accesskey=c>y</a>\
+             <button id=d popovertarget=pop popovertargetaction=show>s</button>\
+             <button id=e popovertarget=pop>t</button>",
+            "",
+        );
+        let html = |id| html_map(find_by_id(&layout, id).unwrap());
+        for key in ["focusOrder", "accessOrder"] {
+            assert!(!html("a").contains_key(key), "{key}");
+        }
+        assert_eq!(html("c")["accessOrder"], ExtValue::Int(0));
+        assert_eq!(
+            html("d")["activationCommand"],
+            ExtValue::Str("popover-show".into())
+        );
+        assert_eq!(
+            html("e")["activationCommand"],
+            ExtValue::Str("popover-toggle".into())
+        );
+        let render = parse_browser_render_tree("<a href=x accesskey=k>x</a>").unwrap();
+        let link = &render.children[0];
+        for set in [
+            (|n: &mut BrowserRenderNode| n.disabled = true) as fn(&mut BrowserRenderNode),
+            |n| n.hidden = true,
+            |n| n.inert = true,
+        ] {
+            let mut node = link.clone();
+            set(&mut node);
+            assert_eq!(sequential_focus_order(&node), None);
+            assert!(!access_key_eligible(&node));
+        }
+    }
+
+    #[test]
+    fn controls_and_boxes_take_their_state_styling() {
+        let render = parse_browser_render_tree("<input value=v>").unwrap();
+        fn control(nodes: &[BrowserRenderNode]) -> Option<BrowserRenderNode> {
+            nodes.iter().find_map(|node| {
+                (node.role == "control")
+                    .then(|| node.clone())
+                    .or_else(|| control(&node.children))
+            })
+        }
+        let mut node = control(&render.children).unwrap();
+        node.control_focused = true;
+        let mut style = computed("");
+        apply_control_ua_defaults(&mut style, &node);
+        assert_eq!(style.border_width, edges_all(2.0));
+        node.role = "paragraph".into();
+        let mut untouched = computed("");
+        apply_control_ua_defaults(&mut untouched, &node);
+        assert_eq!(untouched, computed(""));
+        // Fallback text for an element with no rendered children.
+        let layout = render_with(
+            "<div id=f style='display:flex'></div><div id=g style='display:grid'></div>\
+             <div id=h style='width:10px;box-sizing:border-box;padding:2px'></div>",
+            "",
+        );
+        assert_eq!(
+            find_by_id(&layout, "f").unwrap().width,
+            Some(SizeValue::Fill)
+        );
+        assert_eq!(
+            find_by_id(&layout, "g").unwrap().width,
+            Some(SizeValue::Fill)
+        );
+        assert_eq!(
+            find_by_id(&layout, "h").unwrap().width,
+            Some(SizeValue::Fixed(10.0))
+        );
+    }
 }
