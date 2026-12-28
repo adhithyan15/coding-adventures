@@ -1,0 +1,76 @@
+# board-vm-session
+
+Board VM for programs that can start a process but cannot use a C interface.
+
+`board-vm-session` reads one request per line on standard input and writes one
+response line per request on standard output. There is no FFI, no extension to
+compile, and nothing to link: a language that can use pipes can upload and run
+bytecode on a board. The protocol is specified in
+[BVM04h](../../../specs/BVM04h-board-vm-session-protocol.md).
+
+## Where it sits
+
+```text
+your program --lines--> board-vm-session --BVM01 frames--> board-vm-runtime
+                        |  board-vm-asm / board-vm-ir   (assemble, validate)
+                        |  board-vm-client              (protocol)
+                        |  board-vm-cli                 (serial, TCP, Bluetooth)
+                        |  board-vm-loopback            (sim://)
+```
+
+There is one VM, one bytecode format and one protocol; this crate only spells
+them as text.
+
+## Try it
+
+```sh
+cargo build -p board-vm-session
+printf '%s\n' \
+  'upload 1 asm push_u16:13 push_u8:1 call:gpio_open local_set:0 local_get:0 push_true call:gpio_write halt' \
+  'run 1 100' 'quit' | ./target/debug/board-vm-session --endpoint sim://
+```
+
+```text
+ok session version=1 connection=sim%3A%2F%2Floopback%20... board=loopback-uno-r4 ...
+ok upload program_id=1 bytes=25 crc32=ddef4217
+ok run program_id=1 status=halted instructions=8 ... returns= events=gpio_open:13:output;gpio_write:13:high
+ok quit
+```
+
+For a real board replace `--endpoint sim://` with `--port /dev/cu.usbmodem...`
+(add `--board <id>` for board-specific serial settings) or
+`--endpoint tcp://host:port`. `--timeout-ms` bounds each exchange.
+
+## Behaviour worth knowing
+
+- Standard output carries protocol lines only.
+- Limits: 8192-byte lines, 504-byte modules, 256 assembly words, program ids
+  1..65534, budgets 1..10000000, 64 listed simulator events per response.
+- After a transport or protocol error the connection is dropped and reopened
+  by the next request, so a late answer can never be read as the next one.
+  Nothing is retried for you. Reopening a serial port can reset some boards.
+- `sim://` runs the real runtime with a recording HAL: GPIO and sleep only,
+  512-byte programs, an 8-value stack, and no return values in run reports.
+
+## The pieces
+
+| Module | Job |
+|---|---|
+| `line` | bounded line reading |
+| `request` | parsing and range checks |
+| `assembly` | words to a validated BVM1 module |
+| `session` | one request to one response |
+| `transport` | simulator events and reconnection |
+| `start` | arguments, and choosing what to connect to |
+
+`main.rs` is the only file that names the process's arguments and standard
+streams; everything else receives them.
+
+## Tests
+
+```sh
+cargo test -p board-vm-session
+```
+
+End to end over `sim://`, seeded random and mutated request lines, injected
+transport faults with recovery, and a real TCP connection that goes silent.

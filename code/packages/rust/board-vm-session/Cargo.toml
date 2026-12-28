@@ -1,0 +1,25 @@
+[package]
+name = "board-vm-session"
+version = "0.1.0"
+edition = "2021"
+description = "Line-oriented Board VM session for hosts that can start a program but cannot use a C interface"
+
+[dependencies]
+board-vm-asm = { path = "../board-vm-asm" }
+board-vm-cli = { path = "../board-vm-cli" }
+board-vm-client = { path = "../board-vm-client" }
+board-vm-ir = { path = "../board-vm-ir" }
+board-vm-loopback = { path = "../board-vm-loopback" }
+board-vm-protocol = { path = "../board-vm-protocol" }
+board-vm-runtime = { path = "../board-vm-runtime" }
+
+[dev-dependencies]
+board-vm-host = { path = "../board-vm-host" }
+board-vm-stream = { path = "../board-vm-stream" }
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "board-vm-session"
+path = "src/main.rs"

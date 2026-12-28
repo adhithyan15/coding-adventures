@@ -1266,6 +1266,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-session"
+version = "0.1.0"
+dependencies = [
+ "board-vm-asm",
+ "board-vm-cli",
+ "board-vm-client",
+ "board-vm-host",
+ "board-vm-ir",
+ "board-vm-loopback",
+ "board-vm-protocol",
+ "board-vm-runtime",
+ "board-vm-stream",
+]
+
+[[package]]
 name = "board-vm-stream"
 version = "0.1.0"
 dependencies = [
