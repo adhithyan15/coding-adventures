@@ -17,7 +17,7 @@ use std::time::Instant;
 
 use bit_blaster::bv::BitVec;
 use warrant_bitblast::{
-    blast_model, lower, AigBackend, Backend, BlastCode, BlastError, BlastErrorKind, BlastLimits,
+    blast_model, lower, lower_flat, AigBackend, Backend, BlastCode, BlastError, BlastErrorKind, BlastLimits,
     LowerLimits,
 };
 
@@ -257,7 +257,7 @@ fn resources_input_bits_one_past_the_limit() {
     assert_eq!(err.code, BlastCode::W0813);
     assert_eq!(err.budget_detail(), Some("input bits"));
     // the ceiling is 160: 160 passes with a raised limit, 161 does not
-    let raised = BlastLimits { max_input_bits: 160, ..BlastLimits::default() };
+    let raised = BlastLimits { max_input_bits: Some(160), ..BlastLimits::default() };
     assert!(blast(&params(&[16; 10]), "f", raised).is_ok());
     assert!(blast(&params(&[16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 1]), "f", raised).is_err());
 }
@@ -501,6 +501,10 @@ fn corpus() -> Vec<(String, Vec<u8>)> {
             out.push((p.display().to_string(), bytes));
         }
     }
+    // records and tuples (VER04y 3.6), so mutants reach the aggregate lowering too
+    for entry in support::aggregates::aggregates() {
+        out.push((entry.id, entry.src.into_bytes()));
+    }
     out
 }
 
@@ -588,11 +592,15 @@ fn pipeline(bytes: &[u8], fate: &mut Fate) {
             }
         }
         // and the wiring-only backend, through `lower`
-        let Some((params, _)) = support::doc::signature(&checked, &name) else { continue };
+        let Some((params, _)) = support::doc::signature(&file, &checked, &name) else { continue };
         let mut be = WiringOnly::new(1 << 16);
         let args: Vec<BitVec> = params.iter().map(|(_, w)| be.0.input(*w)).collect();
-        match lower(&mut be, &file, &checked, &name, &args, LowerLimits::default()) {
-            Ok(v) => assert!(v.width() <= 16, "{name}: a result of width {}", v.width()),
+        match lower_flat(&mut be, &file, &checked, &name, &args, LowerLimits::default()) {
+            Ok(leaves) => {
+                for v in leaves {
+                    assert!(v.width() <= 16, "{name}: a result leaf of width {}", v.width());
+                }
+            }
             Err(e) => assert!(matches!(e.code, BlastCode::W0812 | BlastCode::W0813), "{name}: {e}"),
         }
     }

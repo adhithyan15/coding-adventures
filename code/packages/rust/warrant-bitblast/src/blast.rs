@@ -22,13 +22,33 @@
 //!
 //! Port order is **by name, never by position**: tests and #20811 look a port up by
 //! its name ([`Blasted::input`], [`Blasted::output`]).  A model with a scalar result
-//! has one output port, called `"result"`; slice 6 flattens aggregates into names
-//! such as `state.pc`.
+//! has one output port, called `"result"`.
+//!
+//! ## Records and tuples: one port per leaf (VER04y 3.6)
+//!
+//! ```text
+//!   record St(acc: Bits<4>, cy: Bool)
+//!   model step(s: St, x: Bits<4>) -> St = ...
+//!
+//!        port          width   offset (within its parameter or the result)
+//!   in   s.acc         4       0
+//!        s.cy          1       4
+//!        x             4       0
+//!   out  result.acc    4       0
+//!        result.cy     1       4
+//! ```
+//!
+//! A parameter of aggregate type becomes `<param>.<path>`, an aggregate result
+//! `result.<path>`; `<path>` is the dot-joined canonical leaf path.  Ports are in
+//! declaration order, depth first; [`Port::offset`] is where the leaf's least
+//! significant bit sits in the flat vector of its parameter or result.
 //!
 //! ## Budgets, checked before the work they bound
 //!
 //! ```text
-//!   max_input_bits   checked BEFORE the first input is created
+//!   max_input_bits   checked BEFORE the first layout or input is created
+//!                    (default / ceiling: 64 / 160 in `profile hardware`,
+//!                    256 / 512 in `profile machine`, chosen from `file.profile`)
 //!   max_lower_nodes  checked before each node is lowered           (lower.rs)
 //!   max_depth        one counter for the whole lowering            (lower.rs)
 //!   max_ands         Aig::and_calls, checked after each node       (circuit.rs)
@@ -40,19 +60,21 @@
 use bit_blaster::aig::Aig;
 use bit_blaster::bv::BitVec;
 use coding_adventures_warrant_grammar::checker::CheckedWarrantModule;
-use coding_adventures_warrant_grammar::parser::{Declaration, WarrantFile};
+use coding_adventures_warrant_grammar::parser::{Declaration, Profile, WarrantFile};
 
 use crate::circuit::AigBackend;
 use crate::error::{BlastError, BudgetKind};
-use crate::lower::{ceilings, lower, signature, LowerLimits};
+use crate::lower::{ceilings, lower_flat, signature, LeafPort, LowerLimits};
+use crate::shape::TypeTable;
 
 /// The four budgets of VER04w section 12.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BlastLimits {
     /// `Aig::and_calls`, the work of building the circuit.
     pub max_ands: u64,
-    /// Total input bits over every parameter.
-    pub max_input_bits: u32,
+    /// Total input bits over every parameter.  `None` is the default of the
+    /// document's profile (VER04y 9).
+    pub max_input_bits: Option<u32>,
     /// Expression nodes visited, inlined bodies included.
     pub max_lower_nodes: u64,
     /// Lowering depth, one counter across call boundaries.
@@ -63,7 +85,7 @@ impl Default for BlastLimits {
     fn default() -> Self {
         Self {
             max_ands: ceilings::DEFAULT_MAX_ANDS,
-            max_input_bits: ceilings::DEFAULT_MAX_INPUT_BITS,
+            max_input_bits: None,
             max_lower_nodes: ceilings::MAX_LOWER_NODES,
             max_depth: ceilings::MAX_LOWER_DEPTH,
         }
@@ -71,8 +93,17 @@ impl Default for BlastLimits {
 }
 
 impl BlastLimits {
-    /// Refuse a limit above its ceiling (`W0813`).
-    pub fn validate(&self) -> Result<(), BlastError> {
+    /// Refuse a limit above its ceiling (`W0813`).  The ceiling of
+    /// `max_input_bits` is chosen from the document's `profile`, which the caller
+    /// takes from the file, not from its own wishes: [`blast_model`] passes
+    /// `file.profile`.
+    ///
+    /// ```text
+    ///   profile      default   ceiling
+    ///   hardware     64        160
+    ///   machine      256       512
+    /// ```
+    pub fn validate(&self, profile: Profile) -> Result<(), BlastError> {
         if self.max_ands > ceilings::MAX_ANDS {
             return Err(BlastError::budget(
                 "",
@@ -81,15 +112,27 @@ impl BlastLimits {
                 (0, 0),
             ));
         }
-        if self.max_input_bits > ceilings::MAX_INPUT_BITS {
+        let ceiling = match profile {
+            Profile::Machine => ceilings::MAX_INPUT_BITS_MACHINE,
+            _ => ceilings::MAX_INPUT_BITS,
+        };
+        if self.max_input_bits.is_some_and(|bits| bits > ceiling) {
             return Err(BlastError::budget(
                 "",
                 BudgetKind::LimitAboveCeiling,
-                u64::from(ceilings::MAX_INPUT_BITS),
+                u64::from(ceiling),
                 (0, 0),
             ));
         }
         self.lowering().validate()
+    }
+
+    /// The input-bit budget in force for a document of `profile`.
+    pub fn input_bit_limit(&self, profile: Profile) -> u32 {
+        self.max_input_bits.unwrap_or(match profile {
+            Profile::Machine => ceilings::DEFAULT_MAX_INPUT_BITS_MACHINE,
+            _ => ceilings::DEFAULT_MAX_INPUT_BITS,
+        })
     }
 
     /// The two limits the lowering enforces itself.
@@ -104,10 +147,14 @@ impl BlastLimits {
 /// A named group of AIG edges, least significant bit first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Port {
-    /// The parameter name, or `"result"`.
+    /// The parameter name or `"result"`, followed by `.<path>` for a leaf of a
+    /// record or tuple.
     pub name: String,
     /// The bits of the port.
     pub bits: BitVec,
+    /// The flat index of the port's bit 0 within its parameter or result; `0` for
+    /// a scalar.
+    pub offset: u32,
 }
 
 /// A blasted model: the graph and its ports.
@@ -134,7 +181,8 @@ impl Blasted {
         &self.aig
     }
 
-    /// One port per parameter, in declaration order.
+    /// One port per input leaf: parameters in declaration order, and the leaves of
+    /// each depth first.
     pub fn inputs(&self) -> &[Port] {
         &self.inputs
     }
@@ -172,8 +220,8 @@ impl Blasted {
         self.inputs.iter().map(|p| p.bits.width()).sum()
     }
 
-    /// Evaluate the circuit on ONE assignment: `args` gives each parameter's integer
-    /// value in declaration order, and the result is each output port's integer
+    /// Evaluate the circuit on ONE assignment: `args` gives each input port's integer
+    /// value in port order, and the result is each output port's integer
     /// value.  `None` if the count is wrong, a value does not fit its port, or the ports do
     /// not describe the graph (never a panic).
     ///
@@ -215,14 +263,15 @@ impl Blasted {
     }
 }
 
-/// Blast the model `model` of `file`: one input port per parameter, one output port.
+/// Blast the model `model` of `file`: one input port per input leaf, one output
+/// port per result leaf.
 pub fn blast_model(
     file: &WarrantFile<'_>,
     checked: &CheckedWarrantModule,
     model: &str,
     limits: BlastLimits,
 ) -> Result<Blasted, BlastError> {
-    limits.validate()?;
+    limits.validate(file.profile)?;
     let decl = file
         .declarations
         .iter()
@@ -231,39 +280,49 @@ pub fn blast_model(
             _ => None,
         })
         .ok_or_else(|| BlastError::unknown_model(model))?;
-    let sig = signature(checked, decl)?;
+    let mut types = TypeTable::new(file, &checked.type_aliases);
+    let sig = signature(&mut types, checked, decl)?;
 
-    // Input bits are bounded BEFORE the first input is created.
-    let total: u64 = sig.params.iter().map(|(_, ty)| u64::from(ty.width())).sum();
-    if total > u64::from(limits.max_input_bits) {
+    // Input bits are bounded BEFORE any layout or input is created.
+    let limit = u64::from(limits.input_bit_limit(file.profile));
+    if sig.input_bits() > limit {
         return Err(BlastError::budget(
             model,
             BudgetKind::InputBits,
-            u64::from(limits.max_input_bits),
+            limit,
             decl.span,
         ));
     }
+    let input_leaves = sig.input_leaves(model)?;
+    let output_leaves = sig.output_leaves(model)?;
 
     let mut backend = AigBackend::new(limits.max_ands);
-    let mut inputs = Vec::with_capacity(sig.params.len());
-    let mut args = Vec::with_capacity(sig.params.len());
-    for (name, ty) in &sig.params {
-        let bits = backend.input(ty.width());
+    let mut inputs = Vec::with_capacity(input_leaves.len());
+    let mut args = Vec::with_capacity(input_leaves.len());
+    for leaf in input_leaves {
+        let bits = backend.input(leaf.width);
         args.push(bits.clone());
-        inputs.push(Port {
-            name: name.clone(),
-            bits,
-        });
+        inputs.push(port(leaf, bits));
     }
-    let out = lower(&mut backend, file, checked, model, &args, limits.lowering())?;
+    let out = lower_flat(&mut backend, file, checked, model, &args, limits.lowering())?;
+    let outputs = output_leaves
+        .into_iter()
+        .zip(out)
+        .map(|(leaf, bits)| port(leaf, bits))
+        .collect();
     Ok(Blasted {
         aig: backend.into_aig(),
         inputs,
-        outputs: vec![Port {
-            name: "result".to_string(),
-            bits: out,
-        }],
+        outputs,
     })
+}
+
+fn port(leaf: LeafPort, bits: BitVec) -> Port {
+    Port {
+        name: leaf.name,
+        bits,
+        offset: leaf.offset,
+    }
 }
 
 #[cfg(test)]
@@ -281,15 +340,18 @@ mod tests {
             aig,
             inputs: vec![
                 Port {
-                    name: "a".into(),
+                    offset: 0,
+                name: "a".into(),
                     bits: BitVec { bits: vec![a] },
                 },
                 Port {
-                    name: "b".into(),
+                    offset: 0,
+                name: "b".into(),
                     bits: BitVec { bits: vec![b] },
                 },
             ],
             outputs: vec![Port {
+                offset: 0,
                 name: "result".into(),
                 bits: BitVec { bits: vec![and] },
             }],

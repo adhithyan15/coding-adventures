@@ -1,4 +1,4 @@
-//! # `warrant-bitblast`: a Warrant model over `Bits<N>`, as a circuit (VER04w slice 5)
+//! # `warrant-bitblast`: a Warrant model over `Bits<N>`, as a circuit (VER04w and VER04y slice 5)
 //!
 //! A document that says `warrant NAME v1 profile hardware` can be **run** (the
 //! evaluator of `warrant-grammar`) and, with this crate, **turned into a circuit**.
@@ -25,6 +25,7 @@
 //! | [`circuit`] | [`AigBackend`], the `bit-blaster` implementation, with the overrides of 5.1's last column |
 //! | [`lower`] | [`lower()`]: one backend call per Warrant form, inlining, the node and depth budgets |
 //! | [`blast`] | [`blast_model`]: inputs, ports, the input-bit budget, [`Blasted`] |
+//! | `shape` | records and tuples: the flatten layout and its limits (VER04y 3.6) |
 //! | [`error`] | [`BlastError`], `W0812` (not blastable) and `W0813` (budget) |
 //!
 //! ## The dependency rule
@@ -72,9 +73,10 @@ pub mod blast;
 pub mod circuit;
 pub mod error;
 pub mod lower;
+mod shape;
 
 pub use backend::Backend;
 pub use blast::{blast_model, BlastLimits, Blasted, Port};
 pub use circuit::AigBackend;
 pub use error::{BlastCode, BlastError, BlastErrorKind, BudgetKind};
-pub use lower::{lower, LowerLimits};
+pub use lower::{lower, lower_flat, LowerLimits};

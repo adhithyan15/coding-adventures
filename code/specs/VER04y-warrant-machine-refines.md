@@ -376,6 +376,23 @@ The flatten layout is part of the evidence: the digest of the sorted
 `(canonical path, width, offset)` list is in every refine row's `iface` line, so a
 reordered field changes the row (the VER18 5.5 conjunct-digest pattern).
 
+**As built (slice 5).** Points this section did not fix:
+
+1. **Result ports.** A scalar result is the port `result`; an aggregate result is
+   `result.<path>`, so `Blasted.outputs` is one port per leaf like the inputs. `Port`
+   carries `offset`, the flat index of the leaf's bit 0 within its parameter or result.
+2. **Lowering entries.** `lower_flat` takes one value per input leaf and returns one per
+   result leaf; `lower` keeps the single-value signature for a single-leaf result.
+3. **Refusals.** In the blaster a type that is not flat-able (depth over 4, a non-leaf
+   field, over 1024 leaf bits, a path over 256 bytes) is **W0812** (3.2); **W0817** stays
+   the checker's, for the positions a `machine` uses. 1024 is applied to every value the
+   blaster builds, parameters, results and intermediates.
+4. **Input limit.** `BlastLimits::max_input_bits` is optional: absent means the profile's
+   default (64 or 256), and `validate(profile)` applies the profile's ceiling.
+5. **Differential.** Slice 5 compares the evaluator with the `bit-blaster` backend and the
+   wiring-only backend. The `Concrete` and `Symbolic` domains of section 14 need
+   `hw-proof` and arrive with slice 6b.
+
 ### 3.7 The evaluator side
 
 `EvalValue::Tuple` and `Con` already exist. This document adds: (a) a

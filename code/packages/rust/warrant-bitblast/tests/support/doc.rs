@@ -10,7 +10,7 @@ use coding_adventures_warrant_grammar::checker::{
 use coding_adventures_warrant_grammar::codegen::{CodegenLimits, EvalValue, Evaluator};
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
 use coding_adventures_warrant_grammar::parser::{
-    parse_hardware_document, Declaration, ParserLimits, WarrantFile,
+    parse_hardware_document, Declaration, ParserLimits, TypeExpr, WarrantFile,
 };
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
 
@@ -107,26 +107,168 @@ pub fn with_parsed<R>(src: &str, f: impl for<'a> FnOnce(&WarrantFile<'a>) -> R) 
     f(&file)
 }
 
-/// A model's blastable signature: parameter names with widths, and the result width.
-/// A `Bool` is one bit.  `None` if a type is outside `Bool`/`Bits`.
-pub fn signature(checked: &CheckedWarrantModule, model: &str) -> Option<(Vec<(String, u32)>, u32)> {
-    let m = checked.models.get(model)?;
-    let width = |t: &Type| match t {
-        Type::Bool => Some(1),
-        Type::Bits(n) => Some(*n),
+/// The test's OWN reading of a flat-able type, written from VER04y 3.2 and 3.6 and
+/// sharing no code with the crate under test.  The layout rule it states is the whole
+/// rule: declaration order, depth first, the first leaf in the lowest bits.
+#[derive(Debug, Clone)]
+pub enum Shape {
+    Bool,
+    Bits(u32),
+    Tuple(Vec<Shape>),
+    Record(String, Vec<(String, Shape)>),
+}
+
+impl Shape {
+    pub fn width(&self) -> u32 {
+        match self {
+            Shape::Bool => 1,
+            Shape::Bits(n) => *n,
+            Shape::Tuple(items) => items.iter().map(Shape::width).sum(),
+            Shape::Record(_, fields) => fields.iter().map(|(_, s)| s.width()).sum(),
+        }
+    }
+
+    /// `(port name, width)` of every leaf, in layout order.
+    pub fn leaves(&self, name: &str, out: &mut Vec<(String, u32)>) {
+        match self {
+            Shape::Bool | Shape::Bits(_) => out.push((name.to_string(), self.width())),
+            Shape::Tuple(items) => {
+                for (i, s) in items.iter().enumerate() {
+                    s.leaves(&format!("{name}.{i}"), out);
+                }
+            }
+            Shape::Record(_, fields) => {
+                for (f, s) in fields {
+                    s.leaves(&format!("{name}.{f}"), out);
+                }
+            }
+        }
+    }
+
+    /// The evaluator value whose leaves are the next entries of `leaves`.
+    fn value(&self, leaves: &mut std::slice::Iter<'_, u32>) -> EvalValue {
+        match self {
+            Shape::Bool => EvalValue::Bool(*leaves.next().expect("leaf") != 0),
+            Shape::Bits(n) => EvalValue::Bits {
+                width: *n,
+                value: *leaves.next().expect("leaf"),
+            },
+            Shape::Tuple(items) => {
+                EvalValue::Tuple(items.iter().map(|s| s.value(leaves)).collect())
+            }
+            Shape::Record(name, fields) => EvalValue::Con {
+                ty: name.clone(),
+                index: 0,
+                ctor: name.clone(),
+                record: true,
+                fields: fields.iter().map(|(_, s)| s.value(leaves)).collect(),
+            },
+        }
+    }
+
+    /// The flat integer of a value of this shape: `(bits, width)`.
+    fn flat(&self, v: &EvalValue) -> u32 {
+        let (mut out, mut at) = (0u32, 0u32);
+        self.flat_into(v, &mut out, &mut at);
+        out
+    }
+
+    fn flat_into(&self, v: &EvalValue, out: &mut u32, at: &mut u32) {
+        match (self, v) {
+            (Shape::Bool, EvalValue::Bool(b)) => {
+                *out |= u32::from(*b) << *at;
+                *at += 1;
+            }
+            (Shape::Bits(n), EvalValue::Bits { width, value }) if width == n => {
+                *out |= value << *at;
+                *at += n;
+            }
+            (Shape::Tuple(items), EvalValue::Tuple(vs)) if items.len() == vs.len() => {
+                items.iter().zip(vs).for_each(|(s, v)| s.flat_into(v, out, at));
+            }
+            (Shape::Record(name, fields), EvalValue::Con { ty, fields: vs, .. })
+                if ty == name && fields.len() == vs.len() =>
+            {
+                fields
+                    .iter()
+                    .zip(vs)
+                    .for_each(|((_, s), v)| s.flat_into(v, out, at));
+            }
+            other => panic!("the evaluator returned a value of another shape: {other:?}"),
+        }
+    }
+}
+
+fn shape(file: &WarrantFile<'_>, checked: &CheckedWarrantModule, t: &Type) -> Option<Shape> {
+    Some(match t {
+        Type::Bool => Shape::Bool,
+        Type::Bits(n) => Shape::Bits(*n),
+        Type::Tuple(ts) => Shape::Tuple(
+            ts.iter()
+                .map(|t| shape(file, checked, t))
+                .collect::<Option<_>>()?,
+        ),
+        Type::Adt(name) => record(file, checked, name)?,
+        _ => return None,
+    })
+}
+
+fn record(file: &WarrantFile<'_>, checked: &CheckedWarrantModule, name: &str) -> Option<Shape> {
+    let decl = file.declarations.iter().find_map(|d| match d {
+        Declaration::Record(r) if r.name == name => Some(r),
         _ => None,
-    };
-    let params = m
-        .params
+    })?;
+    let fields = decl
+        .fields
         .iter()
-        .map(|(n, t)| Some((n.clone(), width(t)?)))
-        .collect::<Option<Vec<_>>>()?;
-    Some((params, width(&m.target_type)?))
+        .map(|f| Some((f.name.to_string(), written(file, checked, &f.ty)?)))
+        .collect::<Option<_>>()?;
+    Some(Shape::Record(name.to_string(), fields))
+}
+
+fn written(
+    file: &WarrantFile<'_>,
+    checked: &CheckedWarrantModule,
+    t: &TypeExpr<'_>,
+) -> Option<Shape> {
+    Some(match t {
+        TypeExpr::Bits { width, .. } => Shape::Bits(*width),
+        TypeExpr::Named { name: "Bool", .. } => Shape::Bool,
+        TypeExpr::Named { name, .. } => match checked.type_aliases.get(*name) {
+            Some(t) => shape(file, checked, t)?,
+            None => record(file, checked, name)?,
+        },
+        TypeExpr::Tuple { elems, .. } => Shape::Tuple(
+            elems
+                .iter()
+                .map(|t| written(file, checked, t))
+                .collect::<Option<_>>()?,
+        ),
+        _ => return None,
+    })
+}
+
+/// A model's blastable signature: one `(port name, width)` per input leaf, and the
+/// total result width.  A `Bool` is one bit.  `None` if a type is not flat-able.
+pub fn signature(
+    file: &WarrantFile<'_>,
+    checked: &CheckedWarrantModule,
+    model: &str,
+) -> Option<(Vec<(String, u32)>, u32)> {
+    let m = checked.models.get(model)?;
+    let mut params = Vec::new();
+    for (name, t) in &m.params {
+        shape(file, checked, t)?.leaves(name, &mut params);
+    }
+    Some((params, shape(file, checked, &m.target_type)?.width()))
 }
 
 /// Is the model's result a `Bool` (as opposed to a `Bits<1>`)?
 pub fn result_is_bool(checked: &CheckedWarrantModule, model: &str) -> bool {
-    matches!(checked.models.get(model).map(|m| &m.target_type), Some(Type::Bool))
+    matches!(
+        checked.models.get(model).map(|m| &m.target_type),
+        Some(Type::Bool)
+    )
 }
 
 /// The ground evaluator's side of the differential: one object per document, one call
@@ -135,8 +277,8 @@ pub struct EvalSide<'a> {
     ev: Evaluator<'a>,
     body: &'a coding_adventures_warrant_grammar::parser::Expression<'a>,
     names: Vec<&'a str>,
-    kinds: Vec<bool>, // true = Bool parameter
-    widths: Vec<u32>,
+    params: Vec<Shape>,
+    result: Shape,
 }
 
 impl<'a> EvalSide<'a> {
@@ -159,34 +301,27 @@ impl<'a> EvalSide<'a> {
             ev: Evaluator::new_hardware(file, CodegenLimits::default()),
             body: decl.body.as_ref().expect("body"),
             names: decl.params.iter().map(|p| p.name).collect(),
-            kinds: info.params.iter().map(|(_, t)| matches!(t, Type::Bool)).collect(),
-            widths: info
+            params: info
                 .params
                 .iter()
-                .map(|(_, t)| match t {
-                    Type::Bits(n) => *n,
-                    _ => 1,
-                })
+                .map(|(_, t)| shape(file, checked, t).expect("flat-able parameter"))
                 .collect(),
+            result: shape(file, checked, &info.target_type).expect("flat-able result"),
         }
     }
 
-    /// The model's result on `args` (one integer per parameter), as an integer.
+    /// The model's result on `args` (one integer per input leaf), as the flat integer
+    /// of its leaves.
     pub fn call(&mut self, args: &[u32]) -> u32 {
-        let mut env: HashMap<&'a str, EvalValue> = HashMap::with_capacity(args.len());
-        for (i, a) in args.iter().enumerate() {
-            let v = if self.kinds[i] {
-                EvalValue::Bool(*a != 0)
-            } else {
-                EvalValue::Bits { width: self.widths[i], value: *a }
-            };
-            env.insert(self.names[i], v);
+        let mut env: HashMap<&'a str, EvalValue> = HashMap::with_capacity(self.names.len());
+        let mut rest = args.iter();
+        for (name, shape) in self.names.iter().zip(&self.params) {
+            env.insert(name, shape.value(&mut rest));
         }
         self.ev.reset_work();
         match self.ev.eval(self.body, &env) {
-            Ok(EvalValue::Bits { value, .. }) => value,
-            Ok(EvalValue::Bool(b)) => u32::from(b),
-            other => panic!("the evaluator returned {other:?} on {args:?}"),
+            Ok(v) => self.result.flat(&v),
+            Err(e) => panic!("the evaluator refused {args:?}: {e:?}"),
         }
     }
 }

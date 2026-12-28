@@ -7,6 +7,7 @@ cargo clippy --locked -p warrant-bitblast --all-targets -- -D warnings
 # The width guards and the preconditions must hold in release too (a debug_assert! vanishes there);
 # the differential is 24 million exhaustive cases, so release is also the fast way to run it.
 cargo test --locked --release -p warrant-bitblast --test hostile
+cargo test --locked --release -p warrant-bitblast --test aggregates
 cargo test --locked --release -p warrant-bitblast --test differential
 # The harness must go red when the check is sabotaged (WD-HARN1c).
 python3 ../../../scripts/warrant_negctl.py -- cargo test -q --release -p warrant-bitblast --test differential -- --sabotage always-pass

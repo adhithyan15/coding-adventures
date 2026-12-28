@@ -37,9 +37,11 @@ fn constructs_outside_the_fragment_are_w0812_and_named() {
         ("match a with _ -> a", "match"),
         ("forall c: Bits<4>. c == c", "quantifier"),
         ("[a]", "list"),
-        ("(a, a)", "tuple"),
-        ("a.x", "qualified"),
-        ("(a, a).x", "projection"),
+        // tuples and projections are blastable since VER04y slice 5; these three are
+        // refused because the TYPES are wrong
+        ("(a, a)", "2-tuple"),
+        ("a.x", "no fields"),
+        ("(a, a).x", "no such component"),
         ("to_nat(a)", "to_nat"),
         ("7", "literal"),
         ("h(a)", "h"),
@@ -161,7 +163,7 @@ fn the_limits_are_budgets_and_the_ceilings_are_refused_not_clamped() {
         };
         let e = tight(|l| l.max_ands = 3);
         assert_eq!((e.code, e.budget_detail()), (BlastCode::W0813, Some("AND gates")));
-        let e = tight(|l| l.max_input_bits = 15);
+        let e = tight(|l| l.max_input_bits = Some(15));
         assert_eq!(e.budget_detail(), Some("input bits"));
         let e = tight(|l| l.max_lower_nodes = 2);
         assert_eq!(e.budget_detail(), Some("lowering nodes"));
@@ -169,7 +171,7 @@ fn the_limits_are_budgets_and_the_ceilings_are_refused_not_clamped() {
         assert_eq!(e.budget_detail(), Some("lowering depth"));
         for f in [
             (|l: &mut BlastLimits| l.max_ands = u64::MAX) as fn(&mut BlastLimits),
-            |l| l.max_input_bits = u32::MAX,
+            |l| l.max_input_bits = Some(u32::MAX),
             |l| l.max_lower_nodes = u64::MAX,
             |l| l.max_depth = u32::MAX,
         ] {

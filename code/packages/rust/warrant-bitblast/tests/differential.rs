@@ -11,6 +11,7 @@
 //! ```text
 //!   catalogue/<family>      every model of one operator family, exhaustive or sampled
 //!   composites              the hand-written documents of code/specs/hardware/
+//!   aggregate/<form>        records and tuples (VER04y 3.6), every form, both backends
 //!   random                  256 seeded well-typed models (the seed is in every failure)
 //!   mutant/<name>           NEGATIVE: the circuit mutant must be killed by some model
 //!   source-mutant/<name>    NEGATIVE: the mutated text must disagree with the evaluator
@@ -28,7 +29,7 @@ use coding_adventures_test_bootstrap::Verdict;
 
 mod support;
 use support::backends::{Mutant, Sabotaged, SabotagedPrimitives};
-use support::catalog;
+use support::{aggregates, catalog};
 use support::diff::{self, Entry, Prepared, Regime, EXHAUSTIVE_BITS};
 
 /// The run seed.  Printed in every failure message (as part of the per-model seed).
@@ -73,6 +74,11 @@ fn sweep() -> &'static Vec<Prepared> {
         entries.extend(catalog::concats().into_iter().filter(|e| e.id.len() < 14));
         entries.extend(catalog::bool_ops());
         entries.extend(catalog::composites());
+        entries.extend(
+            aggregates::aggregates()
+                .into_iter()
+                .filter(|e| !e.id.contains("wide-record")),
+        );
         entries.extend(catalog::random(SEED ^ 0x77, 24));
         entries.iter().map(|e| diff::prepare(e, SEED, EXHAUSTIVE_BITS)).collect()
     })
@@ -117,6 +123,26 @@ fn main() {
         none(ctx, &failures)
     });
 
+    // ---- 2b. aggregates (VER04y 14): every form of 3.6, evaluator against circuit --------
+    let mut forms: Vec<String> = aggregates::aggregates()
+        .iter()
+        .map(|e| e.id.split('/').nth(1).expect("shape").to_string())
+        .collect();
+    forms.sort_unstable();
+    forms.dedup();
+    for group in forms {
+        suite.add(format!("aggregate/{group}"), move |ctx| {
+            let mut failures = Vec::new();
+            for e in aggregates::aggregates()
+                .iter()
+                .filter(|e| e.id.split('/').nth(1) == Some(group.as_str()))
+            {
+                failures.extend(diff::check(e, SEED, EXHAUSTIVE_BITS));
+            }
+            none(ctx, &failures)
+        });
+    }
+
     // ---- 3. seeded random well-typed models ------------------------------------------
     suite.add("random", |ctx| {
         let mut failures = Vec::new();
@@ -140,7 +166,10 @@ fn main() {
     }
 
     // ---- 5. source mutants ------------------------------------------------------------
-    for (id, original, mutated, what) in catalog::source_mutants() {
+    for (id, original, mutated, what) in catalog::source_mutants()
+        .into_iter()
+        .chain(aggregates::source_mutants())
+    {
         suite.add(format!("source-mutant/{id}"), move |ctx| {
             let e = Entry {
                 id: format!("source-mutant/{id}"),

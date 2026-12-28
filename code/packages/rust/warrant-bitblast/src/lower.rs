@@ -56,13 +56,30 @@
 //! No memoization: it is *permitted* (8.4) but does not replace the budget, and not
 //! having it keeps the budget tests honest.
 //!
+//! ## Aggregates: records and tuples (VER04y 3.6)
+//!
+//! A lowered value is a tree, [`Val`]: one backend value per **leaf**, and an
+//! ordered list of children for a record or a tuple.  Its shape ([`crate::shape`])
+//! is tracked beside it.  Only `==` and `if` on an aggregate build gates:
+//!
+//! ```text
+//!   Warrant                 lowering                                     gates
+//!   R(e1, .., en)  (e1, ..) Agg of the lowered arguments                 none
+//!   r.f   t.i               the child at that position                   none
+//!   set<f>(r, e)            the children of r with child f replaced      none
+//!   a == b                  `eq` per matched leaf, `and` of the results  per leaf
+//!   a != b                  `not` of the above                           per leaf
+//!   if c then a else b      `mux(c, .., ..)` per matched leaf            per leaf
+//!   match                   refused: W0812
+//! ```
+//!
 //! ## The blastable fragment, and what is refused (`W0812`)
 //!
-//! Parameters and results are `Bool` or `Bits<N>`.  Everything outside that fragment
-//! is refused **by name**, with the model it was found in: `match`, tuples,
-//! projections, lists, quantifiers, a record or variant constructor, `to_nat`, a
-//! non-literal `to_bits`, multiplication, and every integer, fixed-width, `Bytes`
-//! or `Option` value.  An expression the checker would have refused (a mixed-width
+//! Parameters and results are `Bool`, `Bits<N>` or a flat-able aggregate of them
+//! (depth at most 4, at most 1024 leaf bits).  Everything outside that fragment
+//! is refused **by name**, with the model it was found in: `match`, lists,
+//! quantifiers, a variant constructor, `to_nat`, a non-literal `to_bits`,
+//! multiplication, and every integer, fixed-width, `Bytes` or `Option` value.  An expression the checker would have refused (a mixed-width
 //! `+` in a hand-built tree, say) is `W0812` too, with the kind `IllTyped`: the
 //! lowering checks every width itself before it calls a backend, so a panic inside
 //! `bit-blaster` is unreachable from any tree, not only from checked text.
@@ -71,13 +88,14 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use coding_adventures_warrant_grammar::bits::MAX_BITS_WIDTH;
-use coding_adventures_warrant_grammar::checker::{CheckedWarrantModule, Type};
+use coding_adventures_warrant_grammar::checker::CheckedWarrantModule;
 use coding_adventures_warrant_grammar::parser::{
-    BinaryOp, Declaration, Expression, Literal, ModelDecl, UnaryOp, WarrantFile, Width,
+    BinaryOp, Declaration, Expression, Literal, ModelDecl, ProjKey, UnaryOp, WarrantFile, Width,
 };
 
 use crate::backend::Backend;
 use crate::error::{BlastError, BudgetKind};
+use crate::shape::{Aggregate, Ty, TypeTable};
 
 // ---------------------------------------------------------------------------
 // Limits
@@ -90,11 +108,16 @@ pub mod ceilings {
     pub const DEFAULT_MAX_ANDS: u64 = 1 << 16;
     /// Ceiling of `max_ands`: `ingot4-isa`'s `DEFAULT_MAX_ANDS`, so its step fits.
     pub const MAX_ANDS: u64 = 1 << 20;
-    /// Default `max_input_bits`.
+    /// Default `max_input_bits` of a `profile hardware` document.
     pub const DEFAULT_MAX_INPUT_BITS: u32 = 64;
     /// Ceiling of `max_input_bits`: Ingot-4 needs 137; 160 is that rounded up to a
     /// multiple of 32.
     pub const MAX_INPUT_BITS: u32 = 160;
+    /// Default `max_input_bits` of a `profile machine` document (VER04y 9): an
+    /// Ingot-4 micro-architecture step takes 138, an Ingot-8 step about 190.
+    pub const DEFAULT_MAX_INPUT_BITS_MACHINE: u32 = 256;
+    /// Ceiling of `max_input_bits` for `profile machine`.
+    pub const MAX_INPUT_BITS_MACHINE: u32 = 512;
     /// Default and ceiling of `max_lower_nodes`: the evaluator's work budget, so the
     /// circuit never accepts what the evaluator refuses on size.
     pub const MAX_LOWER_NODES: u64 = 1_000_000;
@@ -137,49 +160,61 @@ impl LowerLimits {
 }
 
 // ---------------------------------------------------------------------------
-// Types and values of the fragment
+// Values of the fragment
 // ---------------------------------------------------------------------------
 
-/// The two types of the blastable fragment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Ty {
-    Bool,
-    Bits(u32),
-}
-
-impl Ty {
-    pub(crate) fn width(self) -> u32 {
-        match self {
-            Ty::Bool => 1,
-            Ty::Bits(n) => n,
-        }
-    }
-
-    fn name(self) -> String {
-        match self {
-            Ty::Bool => "Bool".to_string(),
-            Ty::Bits(n) => format!("Bits<{n}>"),
-        }
-    }
-}
-
-/// A lowered value: the backend's value and the Warrant type it has.  Tracking the
-/// type here (a `Bool` is a 1-bit value, but a `Bits<1>` is not a `Bool`) is what
-/// lets the lowering refuse an ill-typed tree with an error instead of building a
-/// circuit that means something else.
+/// A lowered value: one backend value per leaf.  `Agg` holds the fields or
+/// components in declaration order, shared so that naming a binder is cheap
+/// however large the record is.
 #[derive(Clone)]
-struct Val<V> {
-    v: V,
+enum Val<V> {
+    Leaf(V),
+    Agg(Rc<Vec<Val<V>>>),
+}
+
+/// A value and the Warrant type it has.  Tracking the type here (a `Bool` is a
+/// 1-bit value, but a `Bits<1>` is not a `Bool`) is what lets the lowering refuse
+/// an ill-typed tree with an error instead of building a circuit that means
+/// something else.
+#[derive(Clone)]
+struct Typed<V> {
+    v: Val<V>,
     ty: Ty,
 }
 
-/// The `Ty` of a checked type, or why it is outside the fragment.
-fn ty_of(model: &str, what: &str, t: &Type) -> Result<Ty, BlastError> {
-    match t {
-        Type::Bool => Ok(Ty::Bool),
-        Type::Bits(n) if (1..=MAX_BITS_WIDTH).contains(n) => Ok(Ty::Bits(*n)),
-        Type::Bits(n) => Err(BlastError::ill_typed(model, format!("{what} has width {n}, outside 1..={MAX_BITS_WIDTH}"), (0, 0))),
-        other => Err(BlastError::not_blastable(model, format!("{what} of type {}", other.display_name()), (0, 0))),
+impl<V> Typed<V> {
+    fn leaf(v: V, ty: Ty) -> Self {
+        Self { v: Val::Leaf(v), ty }
+    }
+
+    fn agg(children: Vec<Val<V>>, ty: Ty) -> Self {
+        Self {
+            v: Val::Agg(Rc::new(children)),
+            ty,
+        }
+    }
+}
+
+/// Rebuild a value of type `ty` from its leaves, in layout order.
+fn assemble<V: Clone>(ty: &Ty, leaves: &mut std::slice::Iter<'_, V>) -> Option<Val<V>> {
+    match ty {
+        Ty::Agg(a) => {
+            let children = a
+                .fields
+                .iter()
+                .map(|(_, t)| assemble(t, leaves))
+                .collect::<Option<Vec<_>>>()?;
+            Some(Val::Agg(Rc::new(children)))
+        }
+        _ => leaves.next().cloned().map(Val::Leaf),
+    }
+}
+
+/// The leaves of `v` in layout order: the inverse of [`assemble`].
+fn flatten<V: Clone>(v: &Val<V>, out: &mut Vec<V>) {
+    match v {
+        Val::Leaf(leaf) => out.push(leaf.clone()),
+        Val::Agg(children) => children.iter().for_each(|c| flatten(c, out)),
     }
 }
 
@@ -203,15 +238,11 @@ pub fn clamp_count(count: u64, n: u32) -> u32 {
 // ---------------------------------------------------------------------------
 
 /// Lower the model `model` of `file` on the argument values `args`, building into
-/// `b`, and return its result.
+/// `b`, and return its result, which must be a `Bool` or a `Bits<N>`.
 ///
-/// The CALLER supplies the input values, exactly as `hw_proof::Machine::step`
-/// receives `a: &[D::V]`; the trait has no `input` method because `BvDomain` has
-/// none.  `args` are in parameter order and must match the parameters' widths.
-///
-/// `file` is the document `checked` was made from.  (This is a divergence from the
-/// sketch of VER04w 8.2, which passed only `checked`: `CheckedWarrantModule` does
-/// not hold the model bodies, and they are the thing being lowered.)
+/// `args` are one value per input leaf (see [`lower_flat`]); for a model of scalar
+/// parameters that is one per parameter.  A model with a record or tuple result
+/// has several result leaves: use [`lower_flat`].
 pub fn lower<'a, B: Backend>(
     b: &mut B,
     file: &WarrantFile<'a>,
@@ -220,42 +251,162 @@ pub fn lower<'a, B: Backend>(
     args: &[B::V],
     limits: LowerLimits,
 ) -> Result<B::V, BlastError> {
+    let out = lower_flat(b, file, checked, model, args, limits)?;
+    match <[B::V; 1]>::try_from(out) {
+        Ok([only]) => Ok(only),
+        Err(_) => Err(BlastError::bad_arguments(
+            model,
+            "the result has more than one leaf; use lower_flat",
+        )),
+    }
+}
+
+/// Lower the model `model` of `file` on one value per input leaf, and return one
+/// value per result leaf.
+///
+/// Leaves are in port order: parameters in declaration order, and within a
+/// parameter the fields and components depth first, in declaration order (VER04y
+/// 3.6).  This is the shape `hw_proof::Machine::step` wants: `a: &[D::V]` in, a
+/// vector of fields out.  The CALLER supplies the input values; the trait has no
+/// `input` method because `BvDomain` has none.
+///
+/// `file` is the document `checked` was made from.  (This is a divergence from the
+/// sketch of VER04w 8.2, which passed only `checked`: `CheckedWarrantModule` does
+/// not hold the model bodies, and they are the thing being lowered.)
+pub fn lower_flat<'a, B: Backend>(
+    b: &mut B,
+    file: &WarrantFile<'a>,
+    checked: &CheckedWarrantModule,
+    model: &str,
+    args: &[B::V],
+    limits: LowerLimits,
+) -> Result<Vec<B::V>, BlastError> {
     limits.validate()?;
     let models = model_table(file);
-    let decl = *models.get(model).ok_or_else(|| BlastError::unknown_model(model))?;
-    let sig = signature(checked, decl)?;
-    if args.len() != sig.params.len() {
-        return Err(BlastError::bad_arguments(model, format!("expected {} arguments, got {}", sig.params.len(), args.len())));
+    let decl = *models
+        .get(model)
+        .ok_or_else(|| BlastError::unknown_model(model))?;
+    let mut types = TypeTable::new(file, &checked.type_aliases);
+    let sig = signature(&mut types, checked, decl)?;
+    let leaves = sig.input_leaves(model)?;
+    if args.len() != leaves.len() {
+        return Err(BlastError::bad_arguments(
+            model,
+            format!("expected {} arguments, got {}", leaves.len(), args.len()),
+        ));
+    }
+    for (value, leaf) in args.iter().zip(&leaves) {
+        if b.width(value) != leaf.width {
+            return Err(BlastError::bad_arguments(
+                model,
+                format!(
+                    "argument `{}` has width {}, the leaf has {} bits",
+                    leaf.name,
+                    b.width(value),
+                    leaf.width
+                ),
+            ));
+        }
     }
     let mut env = HashMap::new();
-    for (((name, ty), value), param) in sig.params.iter().zip(args).zip(&decl.params) {
-        if b.width(value) != ty.width() {
-            return Err(BlastError::bad_arguments(model, format!( "argument `{name}` has width {}, the parameter has type {}", b.width(value), ty.name() )));
-        }
-        env.insert(param.name, Val { v: value.clone(), ty: *ty });
+    let mut rest = args.iter();
+    for ((_, ty), param) in sig.params.iter().zip(&decl.params) {
+        let v = assemble(ty, &mut rest)
+            .ok_or_else(|| BlastError::bad_arguments(model, "too few arguments"))?;
+        env.insert(param.name, Typed { v, ty: ty.clone() });
     }
     let mut lowerer = Lowerer {
         b,
         models,
         sigs: HashMap::new(),
+        types,
+        hardware: file.profile.is_hardware_family(),
         checked,
         limits,
         nodes: 0,
         depth: 0,
         stack: vec![decl.name],
     };
-    let body = decl.body.as_ref().ok_or_else(|| BlastError::unknown_model(model))?;
+    let body = decl
+        .body
+        .as_ref()
+        .ok_or_else(|| BlastError::unknown_model(model))?;
     let out = lowerer.expr(body, &env)?;
     if out.ty != sig.result {
-        return Err(BlastError::ill_typed(model, format!("the body has type {}, the model declares {}", out.ty.name(), sig.result.name()), (0, 0)));
+        return Err(BlastError::ill_typed(
+            model,
+            format!(
+                "the body has type {}, the model declares {}",
+                out.ty.name(),
+                sig.result.name()
+            ),
+            (0, 0),
+        ));
     }
-    Ok(out.v)
+    let mut flat = Vec::new();
+    flatten(&out.v, &mut flat);
+    Ok(flat)
 }
 
 /// The blastable signature of a model: parameter names and types, and the result.
 pub(crate) struct Signature {
     pub(crate) params: Vec<(String, Ty)>,
     pub(crate) result: Ty,
+}
+
+/// One input or output port before it has bits: `name` is `<param>` or
+/// `<param>.<path>`, `offset` the flat index of its bit 0 within its parameter.
+pub(crate) struct LeafPort {
+    pub(crate) name: String,
+    pub(crate) width: u32,
+    pub(crate) offset: u32,
+}
+
+/// Append the ports of a value of type `ty` named `root`.
+fn ports_of(model: &str, root: &str, ty: &Ty, out: &mut Vec<LeafPort>) -> Result<(), BlastError> {
+    let leaves = ty
+        .leaves()
+        .map_err(|e| BlastError::not_blastable(model, format!("`{root}`: {e}"), (0, 0)))?;
+    let mut offset = 0u32;
+    for (path, width) in leaves {
+        let name = if path.is_empty() {
+            root.to_string()
+        } else {
+            format!("{root}.{path}")
+        };
+        out.push(LeafPort {
+            name,
+            width,
+            offset,
+        });
+        offset += width;
+    }
+    Ok(())
+}
+
+impl Signature {
+    /// Total input bits over every parameter, known without building a layout.
+    pub(crate) fn input_bits(&self) -> u64 {
+        self.params
+            .iter()
+            .fold(0u64, |sum, (_, ty)| sum.saturating_add(u64::from(ty.width())))
+    }
+
+    /// The input ports, in order.
+    pub(crate) fn input_leaves(&self, model: &str) -> Result<Vec<LeafPort>, BlastError> {
+        let mut out = Vec::new();
+        for (name, ty) in &self.params {
+            ports_of(model, name, ty, &mut out)?;
+        }
+        Ok(out)
+    }
+
+    /// The output ports: `result`, or `result.<path>` for an aggregate.
+    pub(crate) fn output_leaves(&self, model: &str) -> Result<Vec<LeafPort>, BlastError> {
+        let mut out = Vec::new();
+        ports_of(model, "result", &self.result, &mut out)?;
+        Ok(out)
+    }
 }
 
 /// Every model WITH a body (an alias like `model Nibble = Bits<4>` has none), by name,
@@ -274,21 +425,34 @@ fn model_table<'x, 'a>(file: &'x WarrantFile<'a>) -> HashMap<&'a str, &'x ModelD
 }
 
 /// The signature of `decl` from the checker's types, or `W0812` naming the parameter
-/// or the result that leaves the fragment.
-pub(crate) fn signature(checked: &CheckedWarrantModule, decl: &ModelDecl<'_>) -> Result<Signature, BlastError> {
+/// or the result (and the field) that leaves the fragment.
+pub(crate) fn signature(
+    types: &mut TypeTable<'_, '_>,
+    checked: &CheckedWarrantModule,
+    decl: &ModelDecl<'_>,
+) -> Result<Signature, BlastError> {
     let model = decl.name;
     let info = checked
         .models
         .get(model)
         .ok_or_else(|| BlastError::unknown_model(model))?;
     if info.params.len() != decl.params.len() {
-        return Err(BlastError::bad_arguments(model, "the checked module and the document disagree about the parameters"));
+        return Err(BlastError::bad_arguments(
+            model,
+            "the checked module and the document disagree about the parameters",
+        ));
     }
+    let refuse = |what: String| BlastError::not_blastable(model, what, (0, 0));
     let mut params = Vec::with_capacity(info.params.len());
     for (name, t) in &info.params {
-        params.push((name.clone(), ty_of(model, &format!("parameter `{name}`"), t)?));
+        let ty = types
+            .resolve(t)
+            .map_err(|e| refuse(format!("parameter `{name}`{e}")))?;
+        params.push((name.clone(), ty));
     }
-    let result = ty_of(model, "the result", &info.target_type)?;
+    let result = types
+        .resolve(&info.target_type)
+        .map_err(|e| refuse(format!("the result{e}")))?;
     Ok(Signature { params, result })
 }
 
@@ -298,6 +462,10 @@ struct Lowerer<'x, 'a, B: Backend> {
     models: HashMap<&'a str, &'x ModelDecl<'a>>,
     /// Signatures already derived, so an inlined call does not rebuild its own.
     sigs: HashMap<&'a str, Rc<Signature>>,
+    /// The shapes of the document's records.
+    types: TypeTable<'x, 'a>,
+    /// Is the document of the hardware family?  `set` is a built-in only there.
+    hardware: bool,
     checked: &'x CheckedWarrantModule,
     limits: LowerLimits,
     /// Expression nodes visited so far, inlined bodies included.
@@ -308,7 +476,7 @@ struct Lowerer<'x, 'a, B: Backend> {
     stack: Vec<&'a str>,
 }
 
-type Env<'a, V> = HashMap<&'a str, Val<V>>;
+type Env<'a, V> = HashMap<&'a str, Typed<V>>;
 
 impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
     fn model(&self) -> &str {
@@ -342,7 +510,7 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
 
     /// Lower one expression node: charge it, lower it, then ask the backend whether
     /// its own (gate) budget is still intact.
-    fn expr(&mut self, e: &'x Expression<'a>, env: &Env<'a, B::V>) -> Result<Val<B::V>, BlastError> {
+    fn expr(&mut self, e: &'x Expression<'a>, env: &Env<'a, B::V>) -> Result<Typed<B::V>, BlastError> {
         let span = span_of(e);
         self.enter(span)?;
         let result = self.expr_inner(e, env, span);
@@ -365,119 +533,288 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
         e: &'x Expression<'a>,
         env: &Env<'a, B::V>,
         span: (usize, usize),
-    ) -> Result<Val<B::V>, BlastError> {
+    ) -> Result<Typed<B::V>, BlastError> {
         match e {
             Expression::Grouped { inner, .. } => self.expr(inner, env),
-            Expression::Literal { lit: Literal::Bool(v), .. } => Ok(Val {
-                v: self.b.constant(1, u32::from(*v)),
-                ty: Ty::Bool,
-            }),
-            Expression::Literal { .. } => Err(self.not_blastable("an integer or byte literal outside a static position", span)),
-            Expression::Reference { name, widths, args, .. } => {
-                self.reference(&name.segments, widths, args.as_deref(), env, span)
+            Expression::Literal {
+                lit: Literal::Bool(v),
+                ..
+            } => Ok(Typed::leaf(self.b.constant(1, u32::from(*v)), Ty::Bool)),
+            Expression::Literal { .. } => {
+                Err(self.not_blastable("an integer or byte literal outside a static position", span))
             }
-            Expression::Unary { op: UnaryOp::Not, operand, .. } => {
+            Expression::Reference {
+                name, widths, args, ..
+            } => self.reference(&name.segments, widths, args.as_deref(), env, span),
+            Expression::Unary {
+                op: UnaryOp::Not,
+                operand,
+                ..
+            } => {
                 let a = self.expr(operand, env)?;
-                self.need_bool(&a, "not", span)?;
-                Ok(Val { v: self.b.not(&a.v), ty: Ty::Bool })
+                let a = self.need_bool(&a, "not", span)?;
+                Ok(Typed::leaf(self.b.not(&a), Ty::Bool))
             }
-            Expression::Unary { op: UnaryOp::Neg, .. } => Err(self.not_blastable("negation", span)),
-            Expression::Binary { op: BinaryOp::Mul, .. } => {
+            Expression::Unary {
+                op: UnaryOp::Neg, ..
+            } => Err(self.not_blastable("negation", span)),
+            Expression::Binary {
+                op: BinaryOp::Mul, ..
+            } => {
                 // Named before either operand is lowered, so the message says why.
                 Err(self.not_blastable("multiplication", span))
             }
-            Expression::Binary { op, left, right, .. } => {
+            Expression::Binary {
+                op, left, right, ..
+            } => {
                 let l = self.expr(left, env)?;
                 let r = self.expr(right, env)?;
                 self.binary(*op, l, r, span)
             }
-            Expression::Conditional { condition, then_branch, else_branch, .. } => {
+            Expression::Conditional {
+                condition,
+                then_branch,
+                else_branch,
+                ..
+            } => {
                 let c = self.expr(condition, env)?;
-                self.need_bool(&c, "if", span)?;
+                let c = self.need_bool(&c, "if", span)?;
                 let t = self.expr(then_branch, env)?;
                 let f = self.expr(else_branch, env)?;
                 if t.ty != f.ty {
-                    return Err(self.ill_typed(format!("the arms of `if` have types {} and {}", t.ty.name(), f.ty.name()), span));
+                    return Err(self.ill_typed(
+                        format!(
+                            "the arms of `if` have types {} and {}",
+                            t.ty.name(),
+                            f.ty.name()
+                        ),
+                        span,
+                    ));
                 }
-                Ok(Val { v: self.b.mux(&c.v, &t.v, &f.v), ty: t.ty })
+                let v = self.mux_leaves(&c, &t.v, &f.v, span)?;
+                Ok(Typed { v, ty: t.ty })
             }
             Expression::Match { .. } => Err(self.not_blastable("match", span)),
             Expression::Quantified { .. } => Err(self.not_blastable("a quantifier", span)),
             Expression::List { .. } => Err(self.not_blastable("a list literal", span)),
-            Expression::Tuple { .. } => Err(self.not_blastable("a tuple", span)),
-            Expression::Project { .. } => Err(self.not_blastable("a projection", span)),
+            Expression::Tuple { elements, .. } => {
+                if elements.len() > 8 {
+                    return Err(self.not_blastable("a tuple of more than 8 components", span));
+                }
+                let mut fields = Vec::with_capacity(elements.len());
+                let mut children = Vec::with_capacity(elements.len());
+                for (i, element) in elements.iter().enumerate() {
+                    let value = self.expr(element, env)?;
+                    fields.push((i.to_string(), value.ty));
+                    children.push(value.v);
+                }
+                let ty = Ty::aggregate(None, fields)
+                    .map_err(|e| self.not_blastable(format!("a tuple with {e}"), span))?;
+                Ok(Typed::agg(children, ty))
+            }
+            Expression::Project { base, key, .. } => {
+                let base = self.expr(base, env)?;
+                self.project(base, *key, span)
+            }
         }
     }
 
-    fn need_bool(&self, a: &Val<B::V>, what: &str, span: (usize, usize)) -> Result<(), BlastError> {
-        if a.ty == Ty::Bool {
-            Ok(())
-        } else {
-            Err(self.ill_typed(format!("`{what}` needs a Bool, found {}", a.ty.name()), span))
+    // ---- aggregates ------------------------------------------------------------
+
+    /// The position of `key` in the aggregate type of a value.
+    fn position(
+        &self,
+        ty: &Ty,
+        key: ProjKey<'_>,
+        span: (usize, usize),
+    ) -> Result<(Rc<Aggregate>, usize), BlastError> {
+        let Ty::Agg(a) = ty else {
+            return Err(self.ill_typed(format!("{} has no fields", ty.name()), span));
+        };
+        let found = match key {
+            ProjKey::Index(i) if a.name.is_none() => (i < a.fields.len()).then_some(i),
+            ProjKey::Field(f) if a.name.is_some() => a.fields.iter().position(|(n, _)| n == f),
+            _ => None,
+        };
+        match found {
+            Some(i) => Ok((Rc::clone(a), i)),
+            None => Err(self.ill_typed(format!("{} has no such component", ty.name()), span)),
+        }
+    }
+
+    /// `base.f` / `base.0`: the child at that position.  No gates.
+    fn project(
+        &mut self,
+        base: Typed<B::V>,
+        key: ProjKey<'_>,
+        span: (usize, usize),
+    ) -> Result<Typed<B::V>, BlastError> {
+        let (a, i) = self.position(&base.ty, key, span)?;
+        match &base.v {
+            Val::Agg(children) => match (children.get(i), a.fields.get(i)) {
+                (Some(v), Some((_, ty))) => Ok(Typed {
+                    v: v.clone(),
+                    ty: ty.clone(),
+                }),
+                _ => Err(self.ill_typed("a value that does not match its type", span)),
+            },
+            Val::Leaf(_) => Err(self.ill_typed("a value that does not match its type", span)),
+        }
+    }
+
+    /// `if c then t else f`, leaf by leaf.  The two trees have one shape (the caller
+    /// compared their types).
+    fn mux_leaves(
+        &mut self,
+        c: &B::V,
+        t: &Val<B::V>,
+        f: &Val<B::V>,
+        span: (usize, usize),
+    ) -> Result<Val<B::V>, BlastError> {
+        match (t, f) {
+            (Val::Leaf(t), Val::Leaf(f)) => Ok(Val::Leaf(self.b.mux(c, t, f))),
+            (Val::Agg(t), Val::Agg(f)) if t.len() == f.len() => {
+                let mut out = Vec::with_capacity(t.len());
+                for (t, f) in t.iter().zip(f.iter()) {
+                    out.push(self.mux_leaves(c, t, f, span)?);
+                }
+                Ok(Val::Agg(Rc::new(out)))
+            }
+            _ => Err(self.ill_typed("the arms of `if` do not have one shape", span)),
+        }
+    }
+
+    /// `l == r`: `eq` on each matched leaf (XNOR for a `Bool`), and the `and` of the
+    /// results.
+    ///
+    /// ```text
+    ///   St(pc: 3, cy: T) == St(pc: 3, cy: F)   =   eq(3, 3) and eq(T, F)   =   F
+    /// ```
+    fn eq_leaves(
+        &mut self,
+        l: &Val<B::V>,
+        r: &Val<B::V>,
+        span: (usize, usize),
+    ) -> Result<B::V, BlastError> {
+        let (mut ls, mut rs) = (Vec::new(), Vec::new());
+        flatten(l, &mut ls);
+        flatten(r, &mut rs);
+        if ls.len() != rs.len() {
+            return Err(self.ill_typed("`==` operands do not have one shape", span));
+        }
+        let mut all: Option<B::V> = None;
+        for (l, r) in ls.iter().zip(&rs) {
+            let same = self.b.eq(l, r);
+            all = Some(match all {
+                Some(acc) => self.b.and(&acc, &same),
+                None => same,
+            });
+        }
+        all.ok_or_else(|| self.ill_typed("`==` on a value with no leaves", span))
+    }
+
+    /// The one-bit leaf of a `Bool`, or an `IllTyped` error.
+    fn need_bool(
+        &self,
+        a: &Typed<B::V>,
+        what: &str,
+        span: (usize, usize),
+    ) -> Result<B::V, BlastError> {
+        match (&a.ty, &a.v) {
+            (Ty::Bool, Val::Leaf(v)) => Ok(v.clone()),
+            _ => Err(self.ill_typed(format!("`{what}` needs a Bool, found {}", a.ty.name()), span)),
         }
     }
 
     /// Two operands of one `Bits` width, or an `IllTyped` error (the width check the
     /// checker did, repeated here so no backend assertion can fire).
+    #[allow(clippy::type_complexity)]
     fn same_bits(
         &self,
         what: &str,
-        l: &Val<B::V>,
-        r: &Val<B::V>,
+        l: &Typed<B::V>,
+        r: &Typed<B::V>,
         span: (usize, usize),
-    ) -> Result<u32, BlastError> {
-        match (l.ty, r.ty) {
-            (Ty::Bits(a), Ty::Bits(b)) if a == b => Ok(a),
-            _ => Err(self.ill_typed(format!("`{what}` needs two Bits of one width, found {} and {}", l.ty.name(), r.ty.name()), span)),
+    ) -> Result<(u32, B::V, B::V), BlastError> {
+        match (&l.ty, &l.v, &r.ty, &r.v) {
+            (Ty::Bits(a), Val::Leaf(x), Ty::Bits(b), Val::Leaf(y)) if a == b => {
+                Ok((*a, x.clone(), y.clone()))
+            }
+            _ => Err(self.ill_typed(
+                format!(
+                    "`{what}` needs two Bits of one width, found {} and {}",
+                    l.ty.name(),
+                    r.ty.name()
+                ),
+                span,
+            )),
         }
     }
 
     fn binary(
         &mut self,
         op: BinaryOp,
-        l: Val<B::V>,
-        r: Val<B::V>,
+        l: Typed<B::V>,
+        r: Typed<B::V>,
         span: (usize, usize),
-    ) -> Result<Val<B::V>, BlastError> {
-        let bool_of = |v: B::V| Val { v, ty: Ty::Bool };
+    ) -> Result<Typed<B::V>, BlastError> {
+        let bool_of = |v: B::V| Typed::leaf(v, Ty::Bool);
         match op {
             BinaryOp::And | BinaryOp::Or | BinaryOp::Implies => {
-                self.need_bool(&l, "and/or/=>", span)?;
-                self.need_bool(&r, "and/or/=>", span)?;
+                let a = self.need_bool(&l, "and/or/=>", span)?;
+                let c = self.need_bool(&r, "and/or/=>", span)?;
                 Ok(match op {
-                    BinaryOp::And => bool_of(self.b.and(&l.v, &r.v)),
-                    BinaryOp::Or => bool_of(self.b.or(&l.v, &r.v)),
-                    _ => bool_of(self.b.implies(&l.v, &r.v)?),
+                    BinaryOp::And => bool_of(self.b.and(&a, &c)),
+                    BinaryOp::Or => bool_of(self.b.or(&a, &c)),
+                    _ => bool_of(self.b.implies(&a, &c)?),
                 })
             }
             BinaryOp::Eq | BinaryOp::NotEq => {
                 // `Bool == Bool` is XNOR, which is `eq` on 1-bit values.
                 if l.ty != r.ty {
-                    return Err(self.ill_typed(format!("`==` needs one type, found {} and {}", l.ty.name(), r.ty.name()), span));
+                    return Err(self.ill_typed(
+                        format!(
+                            "`==` needs one type, found {} and {}",
+                            l.ty.name(),
+                            r.ty.name()
+                        ),
+                        span,
+                    ));
                 }
-                Ok(if op == BinaryOp::Eq {
-                    bool_of(self.b.eq(&l.v, &r.v))
-                } else {
-                    bool_of(self.b.ne(&l.v, &r.v)?)
-                })
+                let eq = op == BinaryOp::Eq;
+                match (&l.v, &r.v) {
+                    (Val::Leaf(a), Val::Leaf(c)) => Ok(if eq {
+                        bool_of(self.b.eq(a, c))
+                    } else {
+                        bool_of(self.b.ne(a, c)?)
+                    }),
+                    _ => {
+                        let all = self.eq_leaves(&l.v, &r.v, span)?;
+                        Ok(if eq {
+                            bool_of(all)
+                        } else {
+                            bool_of(self.b.not(&all))
+                        })
+                    }
+                }
             }
             BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
-                self.same_bits("comparison", &l, &r, span)?;
+                let (_, a, c) = self.same_bits("comparison", &l, &r, span)?;
                 Ok(match op {
-                    BinaryOp::Lt => bool_of(self.b.ult(&l.v, &r.v)),
-                    BinaryOp::Le => bool_of(self.b.ule(&l.v, &r.v)?),
-                    BinaryOp::Gt => bool_of(self.b.ugt(&l.v, &r.v)?),
-                    _ => bool_of(self.b.uge(&l.v, &r.v)?),
+                    BinaryOp::Lt => bool_of(self.b.ult(&a, &c)),
+                    BinaryOp::Le => bool_of(self.b.ule(&a, &c)?),
+                    BinaryOp::Gt => bool_of(self.b.ugt(&a, &c)?),
+                    _ => bool_of(self.b.uge(&a, &c)?),
                 })
             }
             BinaryOp::Add | BinaryOp::Sub => {
-                let n = self.same_bits("+/-", &l, &r, span)?;
+                let (n, a, c) = self.same_bits("+/-", &l, &r, span)?;
                 let v = if op == BinaryOp::Add {
-                    self.b.add(&l.v, &r.v)
+                    self.b.add(&a, &c)
                 } else {
-                    self.b.sub(&l.v, &r.v)
+                    self.b.sub(&a, &c)
                 };
-                Ok(Val { v, ty: Ty::Bits(n) })
+                Ok(Typed::leaf(v, Ty::Bits(n)))
             }
             BinaryOp::Mul => Err(self.not_blastable("multiplication", span)), // unreachable: refused in `expr_inner`
         }
@@ -492,7 +829,19 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
         args: Option<&'x [Expression<'a>]>,
         env: &Env<'a, B::V>,
         span: (usize, usize),
-    ) -> Result<Val<B::V>, BlastError> {
+    ) -> Result<Typed<B::V>, BlastError> {
+        // `r.f.g` with a binder head is projection (VER04j 4.3).
+        if segments.len() >= 2 {
+            let head = env.get(segments[0]);
+            let (Some(head), None, true) = (head, args, widths.is_empty()) else {
+                return Err(self.not_blastable("a qualified name", span));
+            };
+            let mut value = head.clone();
+            for seg in &segments[1..] {
+                value = self.project(value, ProjKey::Field(seg), span)?;
+            }
+            return Ok(value);
+        }
         let [name] = segments else {
             return Err(self.not_blastable("a qualified name", span));
         };
@@ -500,13 +849,22 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
             // A bare name is a binder (a parameter); a name with static arguments but
             // no call is nothing the fragment has.
             if !widths.is_empty() {
-                return Err(self.not_blastable(format!("`{name}` with static arguments and no call"), span));
+                return Err(self.not_blastable(
+                    format!("`{name}` with static arguments and no call"),
+                    span,
+                ));
             }
             return env
                 .get(name)
                 .cloned()
                 .ok_or_else(|| self.not_blastable(format!("the name `{name}`"), span));
         };
+        // A record constructor, before any built-in, as the evaluator reads it.
+        if let Some(ty) = self.types.record(name) {
+            let ty =
+                ty.map_err(|e| self.not_blastable(format!("the record `{name}`{e}"), span))?;
+            return self.construct(name, ty, widths, args, env, span);
+        }
         if let Some(v) = self.builtin(name, widths, args, env, span)? {
             return Ok(v);
         }
@@ -519,6 +877,75 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
         Err(self.not_blastable(format!("the call `{name}(..)`"), span))
     }
 
+    /// `R(e1, ..., en)`: the arguments in field order.  No gates.
+    fn construct(
+        &mut self,
+        name: &str,
+        ty: Ty,
+        widths: &[Width<'a>],
+        args: &'x [Expression<'a>],
+        env: &Env<'a, B::V>,
+        span: (usize, usize),
+    ) -> Result<Typed<B::V>, BlastError> {
+        let Ty::Agg(a) = &ty else {
+            return Err(self.ill_typed(format!("`{name}` is not a record"), span));
+        };
+        self.static_count(name, widths, 0, span)?;
+        self.arity(name, args, a.fields.len(), span)?;
+        let mut children = Vec::with_capacity(args.len());
+        for (arg, (field, want)) in args.iter().zip(&a.fields) {
+            let value = self.expr(arg, env)?;
+            if value.ty != *want {
+                return Err(self.ill_typed(
+                    format!(
+                        "field `{field}` of `{name}` has type {}, given {}",
+                        want.name(),
+                        value.ty.name()
+                    ),
+                    span,
+                ));
+            }
+            children.push(value.v);
+        }
+        Ok(Typed::agg(children, ty.clone()))
+    }
+
+    /// `set<f>(r, e)`: `r` with field (or component) `f` replaced by `e`.  No gates.
+    fn set(
+        &mut self,
+        widths: &[Width<'a>],
+        args: &'x [Expression<'a>],
+        env: &Env<'a, B::V>,
+        span: (usize, usize),
+    ) -> Result<Typed<B::V>, BlastError> {
+        self.static_count("set", widths, 1, span)?;
+        self.arity("set", args, 2, span)?;
+        let base = self.expr(&args[0], env)?;
+        let value = self.expr(&args[1], env)?;
+        let key = match widths.first() {
+            Some(Width::Named(field)) => ProjKey::Field(field),
+            Some(Width::Literal(i)) => ProjKey::Index(usize::try_from(*i).unwrap_or(usize::MAX)),
+            None => return Err(self.ill_typed("`set` needs a field", span)),
+        };
+        let (a, i) = self.position(&base.ty, key, span)?;
+        let mismatch = a.fields.get(i).is_none_or(|(_, ty)| *ty != value.ty);
+        if mismatch {
+            return Err(self.ill_typed(
+                format!("`set` given {} for a field of another type", value.ty.name()),
+                span,
+            ));
+        }
+        let Val::Agg(children) = &base.v else {
+            return Err(self.ill_typed("a value that does not match its type", span));
+        };
+        let mut children = children.as_ref().clone();
+        match children.get_mut(i) {
+            Some(child) => *child = value.v,
+            None => return Err(self.ill_typed("a value that does not match its type", span)),
+        }
+        Ok(Typed::agg(children, base.ty))
+    }
+
     /// Inline a call to another model: evaluate the arguments in the caller's scope,
     /// bind them in a fresh environment, and lower the callee's body with the SAME
     /// node and depth counters.
@@ -528,12 +955,12 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
         args: &'x [Expression<'a>],
         env: &Env<'a, B::V>,
         span: (usize, usize),
-    ) -> Result<Val<B::V>, BlastError> {
+    ) -> Result<Typed<B::V>, BlastError> {
         let decl = *self.models.get(name).ok_or_else(|| BlastError::unknown_model(name))?;
         let sig = match self.sigs.get(decl.name) {
             Some(s) => Rc::clone(s),
             None => {
-                let s = Rc::new(signature(self.checked, decl)?);
+                let s = Rc::new(signature(&mut self.types, self.checked, decl)?);
                 self.sigs.insert(decl.name, Rc::clone(&s));
                 s
             }
@@ -622,10 +1049,18 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
         }
     }
 
-    fn bits_operand(&self, name: &str, a: &Val<B::V>, span: (usize, usize)) -> Result<u32, BlastError> {
-        match a.ty {
-            Ty::Bits(n) => Ok(n),
-            Ty::Bool => Err(self.ill_typed(format!("`{name}` needs a Bits operand, found Bool"), span)),
+    fn bits_operand(
+        &self,
+        name: &str,
+        a: &Typed<B::V>,
+        span: (usize, usize),
+    ) -> Result<(u32, B::V), BlastError> {
+        match (&a.ty, &a.v) {
+            (Ty::Bits(n), Val::Leaf(v)) => Ok((*n, v.clone())),
+            _ => Err(self.ill_typed(
+                format!("`{name}` needs a Bits operand, found {}", a.ty.name()),
+                span,
+            )),
         }
     }
 
@@ -638,8 +1073,10 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
         args: &'x [Expression<'a>],
         env: &Env<'a, B::V>,
         span: (usize, usize),
-    ) -> Result<Option<Val<B::V>>, BlastError> {
+    ) -> Result<Option<Typed<B::V>>, BlastError> {
         let value = match name {
+            // set<f>(r, e): the hardware family only; elsewhere `set` is a model name.
+            "set" if self.hardware => self.set(widths, args, env, span)?,
             // bits<N>(k): the literal k, 0 <= k < 2^N.
             "bits" => {
                 self.static_count(name, widths, 1, span)?;
@@ -651,7 +1088,7 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
                     Ok(k) if u64::from(k) < (1u64 << n) => k,
                     _ => return Err(self.ill_typed(format!("literal {k} is outside 0..2^{n}"), span)),
                 };
-                Val { v: self.b.constant(n, k), ty: Ty::Bits(n) }
+                Typed::leaf(self.b.constant(n, k), Ty::Bits(n))
             }
             // to_bits<N>(x): a literal x modulo 2^N, Euclidean.  Not blastable otherwise.
             "to_bits" => {
@@ -662,7 +1099,7 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
                 let reduced = x.rem_euclid(1i128 << n);
                 // 0 <= reduced < 2^16: the narrowing is exact
                 let k = u32::try_from(reduced).map_err(|_| self.ill_typed("to_bits overflow", span))?;
-                Val { v: self.b.constant(n, k), ty: Ty::Bits(n) }
+                Typed::leaf(self.b.constant(n, k), Ty::Bits(n))
             }
             "to_nat" => return Err(self.not_blastable("`to_nat` (it yields a Nat)", span)),
             "extract" => {
@@ -671,11 +1108,11 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
                 let hi = self.static_arg(widths, 0, 0, MAX_BITS_WIDTH - 1, "an `extract` bound", span)?;
                 let lo = self.static_arg(widths, 1, 0, MAX_BITS_WIDTH - 1, "an `extract` bound", span)?;
                 let a = self.expr(&args[0], env)?;
-                let n = self.bits_operand(name, &a, span)?;
+                let (n, a) = self.bits_operand(name, &a, span)?;
                 if lo > hi || hi >= n {
                     return Err(self.ill_typed(format!("extract<{hi},{lo}> of Bits<{n}>"), span));
                 }
-                Val { v: self.b.extract(&a.v, hi, lo)?, ty: Ty::Bits(hi - lo + 1) }
+                Typed::leaf(self.b.extract(&a, hi, lo)?, Ty::Bits(hi - lo + 1))
             }
             // concat(a, b): a is the HIGH part (5.2 trap 3), passed straight through.
             "concat" => {
@@ -683,11 +1120,12 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
                 self.arity(name, args, 2, span)?;
                 let hi = self.expr(&args[0], env)?;
                 let lo = self.expr(&args[1], env)?;
-                let (a, c) = (self.bits_operand(name, &hi, span)?, self.bits_operand(name, &lo, span)?);
+                let (a, hi) = self.bits_operand(name, &hi, span)?;
+                let (c, lo) = self.bits_operand(name, &lo, span)?;
                 if a + c > MAX_BITS_WIDTH {
                     return Err(self.ill_typed(format!("concat to {} bits", a + c), span));
                 }
-                Val { v: self.b.concat(&hi.v, &lo.v), ty: Ty::Bits(a + c) }
+                Typed::leaf(self.b.concat(&hi, &lo), Ty::Bits(a + c))
             }
             // zext<M> / sext<M>: M is the TARGET width (5.2 trap 2).
             "zext" | "sext" => {
@@ -695,59 +1133,59 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
                 self.arity(name, args, 1, span)?;
                 let m = self.static_arg(widths, 0, 1, MAX_BITS_WIDTH, "a target width", span)?;
                 let a = self.expr(&args[0], env)?;
-                let n = self.bits_operand(name, &a, span)?;
+                let (n, a) = self.bits_operand(name, &a, span)?;
                 if m < n {
                     return Err(self.ill_typed(format!("{name}<{m}> narrows Bits<{n}>"), span));
                 }
                 let v = if name == "zext" {
-                    self.b.zext(&a.v, m)?
+                    self.b.zext(&a, m)?
                 } else {
-                    self.b.sext(&a.v, m)?
+                    self.b.sext(&a, m)?
                 };
-                Val { v, ty: Ty::Bits(m) }
+                Typed::leaf(v, Ty::Bits(m))
             }
             "bit_and" | "bit_or" | "bit_xor" => {
                 self.static_count(name, widths, 0, span)?;
                 self.arity(name, args, 2, span)?;
                 let l = self.expr(&args[0], env)?;
                 let r = self.expr(&args[1], env)?;
-                let n = self.same_bits(name, &l, &r, span)?;
+                let (n, l, r) = self.same_bits(name, &l, &r, span)?;
                 let v = match name {
-                    "bit_and" => self.b.and(&l.v, &r.v),
-                    "bit_or" => self.b.or(&l.v, &r.v),
-                    _ => self.b.xor(&l.v, &r.v),
+                    "bit_and" => self.b.and(&l, &r),
+                    "bit_or" => self.b.or(&l, &r),
+                    _ => self.b.xor(&l, &r),
                 };
-                Val { v, ty: Ty::Bits(n) }
+                Typed::leaf(v, Ty::Bits(n))
             }
             "bit_not" => {
                 self.static_count(name, widths, 0, span)?;
                 self.arity(name, args, 1, span)?;
                 let a = self.expr(&args[0], env)?;
-                let n = self.bits_operand(name, &a, span)?;
-                Val { v: self.b.not(&a.v), ty: Ty::Bits(n) }
+                let (n, a) = self.bits_operand(name, &a, span)?;
+                Typed::leaf(self.b.not(&a), Ty::Bits(n))
             }
             // shl / shr / sar (a, n): n is a literal; clamp it as a u64 FIRST (5.2 trap 1).
             "shl" | "shr" | "sar" => {
                 self.static_count(name, widths, 0, span)?;
                 self.arity(name, args, 2, span)?;
                 let a = self.expr(&args[0], env)?;
-                let n = self.bits_operand(name, &a, span)?;
+                let (n, a) = self.bits_operand(name, &a, span)?;
                 let count = self.literal_u64(&args[1], "a shift count")?;
                 let k = clamp_count(count, n);
                 let v = match name {
-                    "shl" => self.b.shl_const(&a.v, k)?,
-                    "shr" => self.b.shr_const(&a.v, k)?,
-                    _ => self.b.sar_const(&a.v, k)?,
+                    "shl" => self.b.shl_const(&a, k)?,
+                    "shr" => self.b.shr_const(&a, k)?,
+                    _ => self.b.sar_const(&a, k)?,
                 };
-                Val { v, ty: Ty::Bits(n) }
+                Typed::leaf(v, Ty::Bits(n))
             }
             "bit" => {
                 self.static_count(name, widths, 0, span)?;
                 self.arity(name, args, 2, span)?;
                 let a = self.expr(&args[0], env)?;
-                let n = self.bits_operand(name, &a, span)?;
+                let (n, a) = self.bits_operand(name, &a, span)?;
                 let index = self.literal_u64(&args[1], "a bit index")?;
-                Val { v: self.b.bit(&a.v, clamp_count(index, n))?, ty: Ty::Bool }
+                Typed::leaf(self.b.bit(&a, clamp_count(index, n))?, Ty::Bool)
             }
             _ => return Ok(None),
         };
@@ -816,15 +1254,5 @@ mod tests {
         assert_eq!(nodes.validate().unwrap_err().budget_detail(), Some("limit above its ceiling"));
         let depth = LowerLimits { max_depth: ceilings::MAX_LOWER_DEPTH + 1, ..Default::default() };
         assert_eq!(depth.validate().unwrap_err().budget_detail(), Some("limit above its ceiling"));
-    }
-
-    #[test]
-    fn ty_of_names_what_leaves_the_fragment() {
-        assert_eq!(ty_of("m", "x", &Type::Bool).unwrap(), Ty::Bool);
-        assert_eq!(ty_of("m", "x", &Type::Bits(16)).unwrap(), Ty::Bits(16));
-        assert!(ty_of("m", "x", &Type::Bits(17)).unwrap_err().to_string().contains("17"));
-        assert!(ty_of("m", "x", &Type::Bits(0)).is_err());
-        let e = ty_of("m", "parameter `p`", &Type::Int).unwrap_err();
-        assert!(e.to_string().contains("parameter `p` of type Int"), "{e}");
     }
 }

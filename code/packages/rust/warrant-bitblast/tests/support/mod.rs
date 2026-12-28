@@ -3,6 +3,7 @@
 //! `dead_code` allowance.
 #![allow(dead_code)]
 
+pub mod aggregates;
 pub mod backends;
 pub mod catalog;
 pub mod diff;

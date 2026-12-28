@@ -34,7 +34,7 @@ use std::sync::Mutex;
 
 use bit_blaster::aig::{edge_value, Aig, Edge};
 use bit_blaster::bv::BitVec;
-use warrant_bitblast::{lower, AigBackend, BlastError, LowerLimits};
+use warrant_bitblast::{lower_flat, AigBackend, BlastError, LowerLimits};
 
 use super::backends::{Mutant, Sabotaged, SabotagedPrimitives, Wrapped, WiringOnly};
 use super::doc::{signature, with_checked, EvalSide};
@@ -188,8 +188,9 @@ pub fn prepare(entry: &Entry, base_seed: u64, exhaustive_bits: u32) -> Prepared 
     let seed = base_seed ^ fnv(&entry.id);
     let (widths, out_width, expected, assigns, regime) =
         with_checked(&entry.src, |file, checked| {
-            let (params, out_width) = signature(checked, &entry.model)
-                .unwrap_or_else(|| panic!("{}: not a Bool/Bits signature", entry.id));
+            let (params, out_width) = signature(file, checked, &entry.model)
+                .unwrap_or_else(|| panic!("{}: not a flat-able signature", entry.id));
+            assert!(out_width <= 32, "{}: a result over 32 bits", entry.id);
             let widths: Vec<u32> = params.iter().map(|(_, w)| *w).collect();
             let (assigns, regime) = assignments(&widths, exhaustive_bits, seed);
             let mut side = EvalSide::new(file, checked, &entry.model);
@@ -257,14 +258,22 @@ pub fn build<B: Wrapped>(
     model: &str,
 ) -> Result<(Aig, Vec<BitVec>, BitVec), BlastError> {
     with_checked(src, |file, checked| {
-        let (params, _) = signature(checked, model).expect("signature");
+        let (params, _) = signature(file, checked, model).expect("signature");
         let args: Vec<BitVec> = params
             .iter()
             .map(|(_, w)| BitVec::input(backend.aig_mut(), *w as usize))
             .collect();
-        let out = lower(&mut backend, file, checked, model, &args, LowerLimits::default())?;
+        let out = lower_flat(&mut backend, file, checked, model, &args, LowerLimits::default())?;
+        let out = join(out);
         Ok((backend.into_aig(), args, out))
     })
+}
+
+/// The result leaves as one vector, the first leaf lowest (VER04y 3.6).
+fn join(leaves: Vec<BitVec>) -> BitVec {
+    BitVec {
+        bits: leaves.into_iter().flat_map(|l| l.bits).collect(),
+    }
 }
 
 /// Simulate `aig` on every case of `p` and compare with the evaluator.  `src` is the
@@ -427,7 +436,7 @@ fn killed_on<B: Wrapped>(
     }
     let primary_out = with_checked(&p.src, |file, checked| {
         let mut b = make_primary(aig);
-        lower(&mut b, file, checked, &p.model, &args, LowerLimits::default())
+        lower_flat(&mut b, file, checked, &p.model, &args, LowerLimits::default()).map(join)
     });
     match primary_out {
         Ok(out_p) => out_p.bits != out_m.bits,
