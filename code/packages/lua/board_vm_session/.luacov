@@ -1,0 +1,13 @@
+return {
+    include = {
+        "src/coding_adventures/board_vm_session/",
+    },
+    includeuntestedfiles = {
+        "../src/coding_adventures/board_vm_session/init.lua",
+        "../src/coding_adventures/board_vm_session/builder.lua",
+        "../src/coding_adventures/board_vm_session/client.lua",
+        "../src/coding_adventures/board_vm_session/errors.lua",
+        "../src/coding_adventures/board_vm_session/posix.lua",
+        "../src/coding_adventures/board_vm_session/protocol.lua",
+    },
+}

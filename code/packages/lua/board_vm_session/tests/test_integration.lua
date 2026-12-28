@@ -1,0 +1,125 @@
+-- Real sessions with the real program over real pipes, against `sim://`.
+--
+-- The program is found through BOARD_VM_SESSION_BIN (the BUILD file sets it,
+-- and then a missing binary is a failure), or else in the workspace target
+-- directory. Without either, these tests are reported as pending, never as
+-- passed.
+local bvm = require("coding_adventures.board_vm_session")
+local posix = require("coding_adventures.board_vm_session.posix")
+local fake = require("fake_process")
+
+local required = os.getenv("BOARD_VM_SESSION_BIN")
+local binary = required or "../../../rust/target/debug/board-vm-session"
+local found = io.open(binary, "rb")
+if found then found:close() end
+
+local launcher = posix.launcher(io, os)
+
+local function open(options)
+    options.command = options.command or binary
+    options.launcher = launcher
+    return bvm.open(options)
+end
+
+local function exists(path)
+    local file = io.open(path, "r")
+    if file then file:close() end
+    return file ~= nil
+end
+
+describe("a real session", function()
+    if not found then
+        if required then
+            it("has the program BOARD_VM_SESSION_BIN names", function()
+                error("no file at " .. required)
+            end)
+        else
+            pending("build it: cargo build -p board-vm-session")
+        end
+        return
+    end
+
+    it("blinks on the simulated board", function()
+        local board = open{ endpoint = "sim://" }
+        local blink = board:program(function(p)
+            local led = p:gpio_open(13, "output")
+            p:repeat_(3, function()
+                led:high()
+                p:sleep(250)
+                led:low()
+                p:sleep(250)
+            end)
+        end)
+        local report = board:run(blink, { budget = 1000 })
+        assert.are.equal("halted", report.status)
+        assert.are.equal(1500, report.elapsed_ms)
+        local cycle = { "gpio_write:13:high", "sleep:250",
+            "gpio_write:13:low", "sleep:250" }
+        local expected = { "gpio_open:13:output" }
+        for _ = 1, 3 do
+            for _, event in ipairs(cycle) do
+                expected[#expected + 1] = event
+            end
+        end
+        assert.are.same(expected, report.events)
+        assert.are.equal("stopped", board:stop().status)
+        assert.are.equal("loopback-uno-r4", board:hello().board)
+        assert.is_true(#board:caps().capabilities > 0)
+        assert.is_true(board:ping())
+        assert.is_true(board:reset())
+        board:close()
+    end)
+
+    it("gets Rust's verdict on a bad program and keeps going", function()
+        local board = open{ endpoint = "sim://" }
+        local bad = board:program(function(p) p:emit("fly") end)
+        assert.are.equal("unknown_op", fake.failure(board.run, board, bad).kind)
+        assert.are.equal("board", fake.failure(board.run_id, board, 9, 1).kind)
+        assert.is_true(board:ping())
+        board:close()
+    end)
+
+    it("keeps two sessions apart", function()
+        local first, second = open{ endpoint = "sim://" }, open{ endpoint = "sim://" }
+        first:close()
+        assert.is_true(second:ping())
+        second:close()
+    end)
+
+    it("reports a connection that cannot be made", function()
+        local err = fake.failure(open, { port = "/nonexistent/port" })
+        assert.are.equal("connect", err.kind)
+    end)
+
+    it("survives a program that is missing or exits at once", function()
+        for _, command in ipairs({ "/nonexistent/board-vm-session", "true" }) do
+            local err = fake.failure(open, { command = command })
+            assert.are.equal("closed", err.kind, command)
+        end
+    end)
+
+    it("survives writing to a program that has exited", function()
+        -- Prints a start-up line and leaves. Writing afterwards must raise a
+        -- Lua error, not kill this process with SIGPIPE.
+        local process = launcher({ "printf", "%s\\n", fake.BANNER })
+        local board = bvm.open{ process = process }
+        for _ = 1, 3 do
+            assert.are.equal("closed", fake.failure(board.ping, board).kind)
+        end
+    end)
+
+    it("never lets an argument become shell code", function()
+        local marker = os.tmpname()
+        os.remove(marker)
+        local hostile = "'; touch " .. marker .. "; $(touch " .. marker
+            .. ") `touch " .. marker .. "` '"
+        -- As an argument it is only text (the sim accepts any sim:// name).
+        local board = open{ endpoint = "sim://" .. hostile, board = hostile }
+        assert.is_true(board:ping())
+        board:close()
+        -- As the command it is a file that does not exist.
+        local err = fake.failure(open, { command = "/nonexistent/" .. hostile })
+        assert.are.equal("closed", err.kind)
+        assert.is_false(exists(marker))
+    end)
+end)
