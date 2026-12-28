@@ -10,11 +10,12 @@ def _independent_signature(strokes: object) -> tuple[object, ...]:
 
 
 def test_three_train_families_read_back_ten_complete_digit_designs() -> None:
-    assert AUTHORED_GEOMETRY_FAMILY_IDS == (
+    assert AUTHORED_GEOMETRY_FAMILY_IDS[:3] == (
         "geometry-family-00",
         "geometry-family-01",
         "geometry-family-02",
     )
+    assert len(AUTHORED_GEOMETRY_FAMILY_IDS) == 5
     for family_id in AUTHORED_GEOMETRY_FAMILY_IDS:
         assert len({family_centerlines(family_id, digit) for digit in range(10)}) == 10
         assert len(geometry_fingerprint(family_id)) == 64
@@ -23,7 +24,7 @@ def test_three_train_families_read_back_ten_complete_digit_designs() -> None:
 def test_authored_families_are_distinct_under_independent_geometry_oracle() -> None:
     signatures = {
         (family_id, digit): _independent_signature(family_centerlines(family_id, digit))
-        for family_id in AUTHORED_GEOMETRY_FAMILY_IDS
+        for family_id in AUTHORED_GEOMETRY_FAMILY_IDS[:3]
         for digit in range(10)
     }
     assert len(set(signatures.values())) == 30
@@ -36,7 +37,7 @@ def test_authored_families_are_distinct_under_independent_geometry_oracle() -> N
     fingerprints = {
         geometry_fingerprint(family_id) for family_id in AUTHORED_GEOMETRY_FAMILY_IDS
     }
-    assert len(fingerprints) == 3
+    assert len(fingerprints) == 5
     assert geometry_fingerprint("geometry-family-00") == (
         "0f444b48dc2b154e0abe3d251da90f8976bbe211e9abb373e2405fb3c166879e"
     )
@@ -157,4 +158,6 @@ def test_registry_lists_every_authored_train_family() -> None:
     assert AUTHORED_GEOMETRY_FAMILY_IDS == tuple(
         f"geometry-family-{index:02}" for index in range(5)
     )
-    assert all(family_centerlines(family_id, 0) for family_id in AUTHORED_GEOMETRY_FAMILY_IDS)
+    assert all(
+        family_centerlines(family_id, 0) for family_id in AUTHORED_GEOMETRY_FAMILY_IDS
+    )

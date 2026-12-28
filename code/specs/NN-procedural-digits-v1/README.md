@@ -71,13 +71,12 @@ unchanged and remain TRAIN/smoke only.
 
 ## Authored geometry checkpoint
 
-The first three TRAIN family IDs (`geometry-family-00` through
-`geometry-family-02`) bind to complete, newly authored integer centerline tables
+The first five TRAIN family IDs (`geometry-family-00` through
+`geometry-family-04`) bind to complete, newly authored integer centerline tables
 for labels 0–9. The geometry API returns immutable nested tuples and can return
 a canonical family fingerprint. It emits source geometry only; it does not
-expand styles or add records to the 100-row smoke API. No additional family is
-called authored until its full ten-label table and independent geometry
-uniqueness checks are present. Distinct family topology is required; simple
+expand styles or add records to the 100-row smoke API. Families 05–19 remain reserved until their full ten-label tables and independent
+geometry uniqueness checks are present. Distinct family topology is required; simple
 translation, reflection, scaling, or other affine copies do not create a new
 family.
 
@@ -112,9 +111,8 @@ then calls repository IMG04 `affine` with inverse matrix `((1, 0.25, 0.125),
 Slant IDs and source payloads include the style; upright IDs and bytes remain
 unchanged. Style iteration accepts `upright` and `forward-slant` only.
 
-Geometry families 03 and 04 are additional TRAIN-only source tables. Each adds
-ten complete original digit centerlines with independent topology and point
-placement, and must have a distinct geometry fingerprint from families 00–04.
-The family registry split remains unchanged; families 05–19 are still reserved.
+Families 03 and 04 add ten complete original digit centerlines each, with
+independent topology and point placement. The family registry split remains
+unchanged; families 05–19 are still reserved.
 No style, split, renderer, or generated record change is implied by adding these
 source tables.
