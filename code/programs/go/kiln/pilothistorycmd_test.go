@@ -182,3 +182,13 @@ func TestKilnLinksNoCLibrary(t *testing.T) {
 		}
 	}
 }
+
+// `kiln pilot history` reaches the command from the program's entry point, not
+// the usage text of `pilot run`.
+func TestPilotHistoryIsRouted(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{"pilot", "history"}, &out, &errOut); code != 2 ||
+		!strings.Contains(errOut.String(), "--repository OWNER/NAME") {
+		t.Fatal(code, errOut.String())
+	}
+}
