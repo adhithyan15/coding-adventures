@@ -14,6 +14,7 @@ pub fn parser_grammar() -> ParserGrammar {
             name: r#"source"#.to_string(),
             body: GrammarElement::Alternation { choices: vec![
                 GrammarElement::RuleReference { name: r#"literal"#.to_string() },
+                GrammarElement::RuleReference { name: r#"ascii_class"#.to_string() },
                 GrammarElement::RuleReference { name: r#"raw_group"#.to_string() },
             ] },
             line_number: 2,
@@ -24,6 +25,11 @@ pub fn parser_grammar() -> ParserGrammar {
             line_number: 3,
         },
         GrammarRule {
+            name: r#"ascii_class"#.to_string(),
+            body: GrammarElement::TokenReference { name: r#"CLASS"#.to_string() },
+            line_number: 4,
+        },
+        GrammarRule {
             name: r#"raw_group"#.to_string(),
             body: GrammarElement::Sequence { elements: vec![
                 GrammarElement::TokenReference { name: r#"LBRACE"#.to_string() },
@@ -31,15 +37,16 @@ pub fn parser_grammar() -> ParserGrammar {
                 GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"item"#.to_string() }) },
                 GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
             ] },
-            line_number: 4,
+            line_number: 5,
         },
         GrammarRule {
             name: r#"item"#.to_string(),
             body: GrammarElement::Alternation { choices: vec![
                 GrammarElement::RuleReference { name: r#"literal"#.to_string() },
+                GrammarElement::RuleReference { name: r#"ascii_class"#.to_string() },
                 GrammarElement::RuleReference { name: r#"raw_group"#.to_string() },
             ] },
-            line_number: 5,
+            line_number: 6,
         },
     ],
         version: 0,

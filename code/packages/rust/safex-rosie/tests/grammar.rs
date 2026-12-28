@@ -7,7 +7,9 @@ use grammar_tools::{
     parser_grammar::{parse_parser_grammar, validate_parser_grammar},
     token_grammar::{parse_token_grammar, validate_token_grammar},
 };
-use safex_rosie::{parse, Expression, ExpressionKind, SourceLimits, PROFILE, UPSTREAM_COMMIT};
+use safex_rosie::{
+    parse, AsciiClass, Expression, ExpressionKind, SourceLimits, PROFILE, UPSTREAM_COMMIT,
+};
 
 const TOKENS: &str = include_str!("../../../../grammars/rosie/rosie.tokens");
 const GRAMMAR: &str = include_str!("../../../../grammars/rosie/rosie.grammar");
@@ -55,6 +57,16 @@ fn compare(expression: &Expression, expected: &serde_json::Value) {
             fields(expected, &["value", "span"]);
             assert_eq!(value, expected["value"].as_str().unwrap());
         }
+        ExpressionKind::AsciiClass(class) => match class {
+            AsciiClass::List(items) => {
+                fields(expected, &["list", "span"]);
+                assert_eq!(serde_json::to_value(items).unwrap(), expected["list"]);
+            }
+            AsciiClass::Range { first, last } => {
+                fields(expected, &["range", "span"]);
+                assert_eq!(serde_json::json!([first, last]), expected["range"]);
+            }
+        },
         ExpressionKind::RawGroup(children) => {
             fields(expected, &["raw", "span"]);
             let values = expected["raw"].as_array().unwrap();
@@ -69,7 +81,7 @@ fn compare(expression: &Expression, expected: &serde_json::Value) {
 #[test]
 fn separate_companion_ledger_pins_grammar_sources_and_independent_structure() {
     let ledger: serde_json::Value =
-        serde_json::from_str(include_str!("../fixtures/r0a.json")).unwrap();
+        serde_json::from_str(include_str!("../fixtures/r0c.json")).unwrap();
     fields(
         &ledger,
         &[
@@ -78,6 +90,7 @@ fn separate_companion_ledger_pins_grammar_sources_and_independent_structure() {
             "upstream_commit",
             "provenance",
             "source_evidence",
+            "historical_ledger_sha256",
             "grammars",
             "cases",
         ],
@@ -85,6 +98,10 @@ fn separate_companion_ledger_pins_grammar_sources_and_independent_structure() {
     assert_eq!(ledger["schema_version"], 1);
     assert_eq!(ledger["profile"], PROFILE);
     assert_eq!(ledger["upstream_commit"], UPSTREAM_COMMIT);
+    assert_eq!(
+        ledger["historical_ledger_sha256"],
+        sha256_hex(include_bytes!("../fixtures/r0a.json"))
+    );
     assert_eq!(
         ledger["provenance"],
         "independently authored syntax observations; no Rosie executable run"
@@ -100,7 +117,7 @@ fn separate_companion_ledger_pins_grammar_sources_and_independent_structure() {
         assert_eq!(record["sha256"], sha256_hex(text.as_bytes()));
     }
     let evidence = ledger["source_evidence"].as_array().unwrap();
-    assert_eq!(evidence.len(), 6);
+    assert_eq!(evidence.len(), 7);
     let mut paths = std::collections::BTreeSet::new();
     for source in evidence {
         fields(source, &["path", "url", "sha256", "bytes"]);
@@ -112,7 +129,7 @@ fn separate_companion_ledger_pins_grammar_sources_and_independent_structure() {
         assert!(source["bytes"].as_u64().unwrap() > 0);
     }
     let cases = ledger["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 16);
+    assert_eq!(cases.len(), 27);
     let mut ids = std::collections::BTreeSet::new();
     for case in cases {
         assert!(ids.insert(case["id"].as_str().unwrap()));

@@ -1,8 +1,8 @@
-//! # Rosie R0a: describe explicit raw syntax, without executing a pattern
+//! # Rosie R0c: bounded raw literals and explicit ASCII classes
 //!
 //! A Rosie sequence is normally tokenized: boundaries are inserted between its
 //! elements. Braces explicitly request a raw sequence; parentheses do not. This
-//! first slice therefore accepts a solitary literal or a raw brace group only.
+//! profile accepts a solitary literal/class or a raw brace group only.
 //! Its AST retains braces so later lowering cannot forget this distinction.
 //!
 //! Admission → exact shared-lexer ranges → nesting guard → shared grammar →
@@ -25,11 +25,12 @@ use lexer::token::{Token, TokenType};
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode, GrammarParser};
 use std::ops::Range;
 
-pub const PROFILE: &str = "rosie-v1.4.1-r0a-syntax";
+pub const PROFILE: &str = "rosie-v1.4.1-r0c-syntax";
 pub const UPSTREAM_COMMIT: &str = "24dd25e12e650595bb9d37e2d4d12eb45408487a";
 pub const MAX_SOURCE_BYTES: usize = 1 << 20;
 pub const MAX_PIECES: usize = 1 << 16;
 pub const MAX_NESTING: usize = 32;
+pub const MAX_CLASS_ITEMS: usize = 1 << 16;
 const MAX_PARSER_DEPTH: usize = 128;
 const MAX_DESCRIPTOR_BYTES: usize = 16 << 20;
 const MAX_COORDINATE_WORK: usize = 8 << 20;
@@ -47,6 +48,8 @@ pub struct SourceLimits {
     pub max_nesting: usize,
     pub max_parser_depth: usize,
     pub max_literal_bytes: usize,
+    /// Aggregate list members plus range endpoints across all raw groups.
+    pub max_class_items: usize,
     pub max_ast_nodes: usize,
     /// One unit per visited CST node/token and per decoded ASCII byte.
     pub max_conversion_work: usize,
@@ -61,6 +64,7 @@ impl Default for SourceLimits {
             max_nesting: MAX_NESTING,
             max_parser_depth: MAX_PARSER_DEPTH,
             max_literal_bytes: 64 * 1024,
+            max_class_items: 4096,
             max_ast_nodes: 16 * 1024,
             max_conversion_work: 256 * 1024,
         }
@@ -106,7 +110,23 @@ impl std::error::Error for Diagnostic {}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExpressionKind {
     Literal(String),
+    AsciiClass(AsciiClass),
     RawGroup(Vec<Expression>),
+}
+/// A class description is inert. Lists preserve source order; the lowering
+/// boundary separately canonicalizes them for the checked VM's Set node.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AsciiClass {
+    List(Vec<u8>),
+    Range { first: u8, last: u8 },
+}
+impl AsciiClass {
+    fn item_count(&self) -> usize {
+        match self {
+            Self::List(items) => items.len(),
+            Self::Range { .. } => 2,
+        }
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Expression {
@@ -188,6 +208,12 @@ enum Rule {
     BadKind,
     #[cfg(test)]
     RefuseStorage,
+    #[cfg(test)]
+    OmitClassBudget,
+    #[cfg(test)]
+    WrongClassData,
+    #[cfg(test)]
+    RefuseClassStorage,
 }
 
 fn lexical_diagnostic(error: LexicalError, bytes: usize) -> Diagnostic {
@@ -319,7 +345,7 @@ fn parse_under(source: &str, limits: &SourceLimits, _rule: Rule) -> Result<Synta
                     Category::UnsupportedProfile,
                     Phase::Parsing,
                     span,
-                    "outside R0a syntax; upstream validity is not determined",
+                    "outside the raw profile; upstream validity is not determined",
                 )
             }
         })?;
@@ -329,6 +355,7 @@ fn parse_under(source: &str, limits: &SourceLimits, _rule: Rule) -> Result<Synta
         spans: &spans,
         at: 0,
         total: 0,
+        class_items: 0,
         nodes: 0,
         work: 0,
         limits,
@@ -383,6 +410,7 @@ struct Converter<'a> {
     spans: &'a [Range<usize>],
     at: usize,
     total: usize,
+    class_items: usize,
     nodes: usize,
     work: usize,
     limits: &'a SourceLimits,
@@ -453,6 +481,15 @@ impl Converter<'_> {
                     span,
                 })
             }
+            "ascii_class" if tree.children.len() == 1 => {
+                let span = self.take(&tree.children[0], "CLASS")?;
+                self.node(span.clone())?;
+                let class = self.decode_class(&span)?;
+                Ok(Expression {
+                    kind: ExpressionKind::AsciiClass(class),
+                    span,
+                })
+            }
             "raw_group" if tree.children.len() >= 3 => {
                 let open = self.take(&tree.children[0], "LBRACE")?;
                 self.node(open.clone())?;
@@ -480,6 +517,103 @@ impl Converter<'_> {
                 })
             }
             _ => Err(core(Phase::Conversion, 0..0)),
+        }
+    }
+    /// Recognition has already consumed one complete class token. This data
+    /// check accepts only the R0c list/range payload, with no nested grammar,
+    /// escapes, complement or named-set interpretation. A fixed stack bitset
+    /// catches duplicates before any class-owned allocation is attempted.
+    fn decode_class(&mut self, span: &Range<usize>) -> Result<AsciiClass, Diagnostic> {
+        let refuse = || {
+            diagnostic(
+                "SFX-ROS-014",
+                Category::UnsupportedProfile,
+                Phase::Conversion,
+                span.clone(),
+                "outside the bounded ASCII list/range profile",
+            )
+        };
+        let raw = self
+            .source
+            .get(span.clone())
+            .ok_or_else(|| core(Phase::Conversion, span.clone()))?;
+        let inner = raw
+            .strip_prefix('[')
+            .and_then(|s| s.strip_suffix(']'))
+            .ok_or_else(|| core(Phase::Conversion, span.clone()))?
+            .as_bytes();
+        self.charge(span.clone())?;
+        self.charge(span.clone())?; // The two bracket bytes.
+        if inner.is_empty() {
+            return Err(refuse());
+        }
+        let range = inner.len() == 3 && inner[1] == b'-';
+        let mut seen = [false; 128];
+        for (index, &byte) in inner.iter().enumerate() {
+            self.charge(span.clone())?;
+            if range && index == 1 {
+                continue;
+            }
+            if !(byte.is_ascii_alphanumeric() || byte == b'_') {
+                return Err(refuse());
+            }
+            if seen[usize::from(byte)] {
+                return Err(refuse());
+            }
+            seen[usize::from(byte)] = true;
+        }
+        if range && inner[0] >= inner[2] {
+            return Err(refuse());
+        }
+        let items = if range { 2 } else { inner.len() };
+        let fits = items
+            <= self
+                .limits
+                .max_class_items
+                .min(MAX_CLASS_ITEMS)
+                .saturating_sub(self.class_items);
+        #[cfg(test)]
+        let fits = fits || self._rule == Rule::OmitClassBudget;
+        if !fits {
+            return Err(diagnostic(
+                "SFX-ROS-015",
+                Category::AnalysisLimit,
+                Phase::Conversion,
+                span.clone(),
+                "aggregate class item limit exceeded",
+            ));
+        }
+        self.class_items += items;
+        if range {
+            let last = inner[2];
+            #[cfg(test)]
+            let last = if self._rule == Rule::WrongClassData {
+                last - 1
+            } else {
+                last
+            };
+            Ok(AsciiClass::Range {
+                first: inner[0],
+                last,
+            })
+        } else {
+            let reserve = items;
+            #[cfg(test)]
+            let reserve = if self._rule == Rule::RefuseClassStorage {
+                usize::MAX
+            } else {
+                reserve
+            };
+            let mut values = Vec::new();
+            values
+                .try_reserve_exact(reserve)
+                .map_err(|_| core(Phase::Conversion, span.clone()))?;
+            values.extend_from_slice(inner);
+            #[cfg(test)]
+            if self._rule == Rule::WrongClassData {
+                values[0] = b'!';
+            }
+            Ok(AsciiClass::List(values))
         }
     }
     fn decode(&mut self, span: &Range<usize>) -> Result<String, Diagnostic> {
@@ -549,5 +683,7 @@ impl Converter<'_> {
     }
 }
 
+#[cfg(test)]
+mod class_tests;
 #[cfg(test)]
 mod tests;
