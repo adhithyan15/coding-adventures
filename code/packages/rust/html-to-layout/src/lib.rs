@@ -365,6 +365,8 @@ struct ConversionState {
     focus_index: usize,
     access_index: usize,
     top_layers: Vec<LayoutNode>,
+    /// Whether the node being converted is in an `inert` subtree.
+    inert: bool,
     image_maps: Vec<ImageMapDefinition>,
 }
 
@@ -450,12 +452,19 @@ where
         return None;
     }
 
-    let focus_order = sequential_focus_order(node).map(|_| {
-        let index = state.focus_index;
-        state.focus_index += 1;
-        index
-    });
-    let access_order = access_key_eligible(node).then(|| {
+    // HTML: `inert` covers the whole subtree. A modal dialog escapes it.
+    let modal = top_layer_kind == Some("dialog") && node.aria_modal.as_deref() == Some("true");
+    let outer_inert = state.inert;
+    state.inert = node.inert || (outer_inert && !modal);
+
+    let focus_order = sequential_focus_order(node)
+        .filter(|_| !state.inert)
+        .map(|_| {
+            let index = state.focus_index;
+            state.focus_index += 1;
+            index
+        });
+    let access_order = (!state.inert && access_key_eligible(node)).then(|| {
         let index = state.access_index;
         state.access_index += 1;
         index
@@ -632,9 +641,11 @@ where
         }
         state.top_layers.push(layout);
         state.counters.exit(counter_scope);
+        state.inert = outer_inert;
         return None;
     }
     state.counters.exit(counter_scope);
+    state.inert = outer_inert;
     Some(layout)
 }
 
@@ -4387,7 +4398,7 @@ fn image_map_ext(
                     "accessKeys".into(),
                     ExtValue::List(area.accesskey.iter().cloned().map(ExtValue::Str).collect()),
                 );
-                if access_key_eligible(area) {
+                if !state.inert && access_key_eligible(area) {
                     values.insert(
                         "accessOrder".into(),
                         ExtValue::Int(state.access_index as i64),
@@ -4395,7 +4406,7 @@ fn image_map_ext(
                     state.access_index += 1;
                 }
             }
-            if let Some(tab_index) = sequential_focus_order(area) {
+            if let Some(tab_index) = sequential_focus_order(area).filter(|_| !state.inert) {
                 let order = state.focus_index;
                 state.focus_index += 1;
                 values.insert("focusOrder".into(), ExtValue::Int(order as i64));
@@ -7189,5 +7200,32 @@ mod tests {
             "flex: content" => (1.0, 1.0, FlexBasis::Content),
             "flex: wide" => (0.0, 1.0, FlexBasis::Auto),
         );
+    }
+
+    /// HTML `inert`: nothing in the subtree can be focused or reached by access
+    /// key, image-map areas included; a modal dialog inside it can.
+    #[test]
+    fn an_inert_subtree_is_out_of_the_focus_order() {
+        let layout = render_with(
+            "<div inert><a id=a href=x accesskey=a>x</a>\
+             <img src=i usemap='#m'><map name=m><area href=y accesskey=m></map>\
+             <dialog open aria-modal='true'><a id=d href=z>z</a></dialog></div>\
+             <a id=b href=w accesskey=b>w</a>",
+            "",
+        );
+        let html = |id| html_map(find_by_id(&layout, id).unwrap());
+        assert!(!html("a").contains_key("focusOrder"));
+        assert!(!html("a").contains_key("accessOrder"));
+        assert_eq!(html("d")["focusOrder"], ExtValue::Int(0));
+        assert_eq!(html("b")["focusOrder"], ExtValue::Int(1));
+        assert_eq!(html("b")["accessOrder"], ExtValue::Int(0));
+        fn areas(node: &LayoutNode) -> Option<String> {
+            node.ext
+                .get("imageMap")
+                .map(|map| format!("{map:?}"))
+                .or_else(|| node.children.iter().find_map(areas))
+        }
+        let areas = areas(&layout).unwrap();
+        assert!(!areas.contains("focusOrder") && !areas.contains("accessOrder"));
     }
 }
