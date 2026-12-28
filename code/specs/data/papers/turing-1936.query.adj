@@ -1,0 +1,5 @@
+% List every claim alongside its section. Each proof reaches all its quote pins.
+import "turing-1936.rulebook.adj"
+use papers_vocab
+
+? paper_claim(paper_section(turing_1936, $Section), $Claim)
