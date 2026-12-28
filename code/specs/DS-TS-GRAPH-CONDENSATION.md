@@ -39,3 +39,10 @@ components. Exercise every loop-free four-node graph, every three-node graph
 with loops, seeded insertion/removal mutations, deliberately wrong edge and
 partition controls, and a deep graph. Package tests, build, coverage, and a
 packed strict NodeNext ESM type/runtime consumer verify the shipped API.
+
+## Delivery status
+
+The SCC and condensation API is implemented for current `main` in the TypeScript
+directed-graph package. The bounded current-main port receipt records its
+provenance, compatibility comparison, package and test gates, and the limits of
+local verification: [current-main port receipt](DS-GRAPH-TS-CONDENSATION-CURRENT-MAIN-PORT-VERIFICATION.md).
