@@ -65,3 +65,47 @@ func TestShellLikeTextIsNotFatal(t *testing.T) {
 		t.Errorf("error = %v, want an ordinary error", err)
 	}
 }
+
+func TestPanicTextAndMessage(t *testing.T) {
+	for value, want := range map[any]string{
+		"text": "text", errors.New("boom"): "boom", 3: "unprintable panic value",
+	} {
+		if got := panicText(value); got != want {
+			t.Errorf("panicText(%v) = %q", value, got)
+		}
+	}
+	if got := (&PanicError{Value: "x"}).Error(); got != "starlark evaluation failed: x" {
+		t.Errorf("Error() = %q", got)
+	}
+}
+
+func TestBadTargetsAreReported(t *testing.T) {
+	root := t.TempDir()
+	for name, source := range map[string]string{
+		"not a list": "_targets = 1\n",
+		"not a dict": "_targets = [1]\n",
+	} {
+		path := filepath.Join(root, "BUILD")
+		if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := EvaluateBuildFile(path, root, root, nil); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	if _, err := EvaluateBuildFile(filepath.Join(root, "absent"), root, root, nil); err == nil {
+		t.Error("missing file: no error")
+	}
+}
+
+// Every rule kind has commands, whatever the runner.
+func TestGenerateCommandsForEveryRule(t *testing.T) {
+	for _, rule := range []string{"py_library", "py_binary", "go_library", "go_binary", "ruby_library", "ruby_binary",
+		"ts_library", "ts_binary", "rust_library", "rust_binary", "elixir_library", "elixir_binary", "unknown"} {
+		for _, runner := range []string{"", "unittest", "vitest", "jest", "minitest", "rspec"} {
+			if len(GenerateCommands(Target{Rule: rule, Name: "n", TestRunner: runner, EntryPoint: "main"})) == 0 {
+				t.Errorf("%s/%s: no commands", rule, runner)
+			}
+		}
+	}
+}
