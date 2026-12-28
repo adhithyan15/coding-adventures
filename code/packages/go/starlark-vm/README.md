@@ -35,10 +35,22 @@ print(x)
 ### Custom VM
 
 ```go
-v := starlarkvm.CreateStarlarkVM(500) // max recursion depth 500
+thread := starlarkvm.NewThread(starlarkvm.Config{
+    Limits:      starlarkvm.Limits{MaxSteps: 1_000_000},
+    Predeclared: map[string]interface{}{"_ctx": map[string]interface{}{"os": "linux"}},
+    Load:        loadModule, // func(label string) (*starlarkvm.Module, error)
+})
 code, _ := starlarkcompiler.CompileStarlark(source)
-traces := v.Execute(code)
+module, err := thread.Run(code) // err is an *EvalError
 ```
+
+## Errors, limits and freezing
+
+Every failure is an `*EvalError` of kind syntax, runtime, limit or internal.
+An opcode, builtin or method the machine does not implement (`select`, for
+example) is refused by name; nothing falls back to a default value. `Limits`
+bounds steps, call depth, allocation and value nesting. Predeclared and loaded
+values are frozen, and `ExecuteStarlark` returns errors and records no traces.
 
 ## Dependencies
 

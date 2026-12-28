@@ -25,7 +25,7 @@ starlark-vm: execute bytecode  <-- default LOAD_MODULE is a no-op
 THIS PACKAGE: overrides LOAD_MODULE to resolve + execute loaded files
     |
     v
-StarlarkResult { Variables, Output, Traces }
+StarlarkResult { Variables, Output }
 ```
 
 ## Usage
@@ -79,8 +79,16 @@ result, err := starlarkinterpreter.InterpretFile("build.star", resolver)
 - **Functional options**: configure with `WithFileResolver()`, `WithMaxRecursionDepth()`
 - **DictResolver**: test-friendly file resolution from a `map[string]string`
 
+## Errors and limits
+
+`Interpret` never panics: it returns an `*EvalError` naming the kind, position
+and loaded file. `WithLimits` bounds source size, tokens, number of loaded
+files and the machine's budgets, which all files of one evaluation share. A
+loaded module is frozen, does not re-export what it loaded, and its `_` names
+cannot be loaded.
+
 ## Dependencies
 
 - `starlark-ast-to-bytecode-compiler` -- compiles Starlark source to bytecode
-- `starlark-vm` -- executes bytecode with all 59 opcode handlers and 23 builtins
+- `starlark-vm` -- executes bytecode with the opcode handlers and builtins
 - `virtual-machine` -- the generic stack-based VM engine

@@ -26,3 +26,9 @@ code := virtualmachine.AssembleCode(
 vm.Execute(code)
 // Expected Outcome -> vm.Variables["x"] === 30!
 ```
+
+## Running without traces
+
+`Execute` returns a snapshot of the machine for every instruction, which suits
+teaching and debugging. A host running a long program calls `RunUntraced`
+instead: the same dispatch, without memory that grows with the step count.

@@ -41,7 +41,9 @@ The compiler walks the AST produced by `starlark-parser` and emits a sequence of
 - Functions: `def` with parameters and defaults, `return`, calls
 - Collections: list `[]`, dict `{}`, tuple `()`
 - Attribute access: `obj.attr`
-- Subscript: `lst[0]`
+- Subscript and slicing: `lst[0]`, `lst[:2]`, `lst[::-1]` (the shared grammar has no explicit slice start)
+- Comprehensions with any number of `for` and `if` clauses
+- `*args` and `**kwargs`
 - Load statement: `load("module", "symbol")`
 - Lambda expressions
 - Ternary conditionals: `x if cond else y`
@@ -60,6 +62,11 @@ code, err := starlarkcompiler.CompileStarlark("x = 1 + 2\n")
 // Debug: disassemble to readable form
 fmt.Println(starlarkcompiler.Disassemble(code))
 ```
+
+A program the compiler cannot translate faithfully returns a `*SyntaxError`
+with its position; no construct is skipped. Names are resolved at compile time:
+a function's assigned names are local, names of enclosing functions are
+closures (`LOAD_CLOSURE` with a `Ref` operand), and the rest are globals.
 
 ## Opcodes
 

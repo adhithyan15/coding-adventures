@@ -67,3 +67,8 @@ cc_library(
 ## Spec
 
 See [03-parser.md](../../../specs/03-parser.md) for the full specification.
+
+## Errors and string literals
+
+A source the lexer refuses is returned as `*LexError`. A string literal is never
+mistaken for a keyword or punctuation: `"not" + x` is an addition.

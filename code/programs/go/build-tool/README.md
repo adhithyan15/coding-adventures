@@ -315,8 +315,9 @@ is covered too. The runner obeys `::command::` at the start of a line and
   the log differs from the real name.
 - **Multi-line diagnostics** (validator errors, git's standard error) keep
   their layout inside a `stop-commands` block (`reporter.LogGuard.Block`).
-- **A Starlark runtime error**, which the VM raises as a panic, stops the run
-  with exit code 2 and an escaped message instead of Go's raw panic text.
+- **A Starlark runtime or limit error**, or any error in a loaded file, stops
+  the run with exit code 2 and an escaped message. BUILD files are given `_ctx`
+  (spec 15), and `load()` labels may not leave the repository.
 
 **Not covered: problem matchers.** `setup-go`, `setup-node`, `setup-dotnet`
 and other setup steps register patterns that scan every line, quoted or not, so
