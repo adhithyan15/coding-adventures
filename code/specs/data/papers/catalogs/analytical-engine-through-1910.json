@@ -63,6 +63,18 @@
       "statement": "Menabrea described the Jacquard apparatus as the source of the solution for arranging successive operations automatically."
     },
     {
+      "blob_sha256": "5d78dfa08c37c78db90a0d00c8b6a427f4a3746cecade48ddafe33c4527d49dc",
+      "end_byte": 170991,
+      "id": "babbage-1837-contingent-function-change",
+      "printed_page": "171",
+      "quote": "fixed  upon,  or  contingent  on  certain  events,  it  will  cease \nto  tabulate  that  algebraic  function,  and  commence  the \ncalculation  of  a  different  one,  and  that  these  changes \nmay  be  repeated  to  any  extent.",
+      "scan_pdf_page": 181,
+      "source": "babbage-1837-bridgewater",
+      "span_sha256": "10f59d60341f7454172823499a2c6d9a3eeac164844662b911fa724fd2e5fa9c",
+      "start_byte": 170761,
+      "statement": "Babbage described his new engine as able to switch the function it tabulated at a predetermined point or in response to a contingency."
+    },
+    {
       "blob_sha256": "ea4acd9396b494c86d58fa5688d3bf24faf563516f231a58fe9de1353bca7f60",
       "end_byte": 799633,
       "id": "philm-1843-addition-designs",
@@ -73,6 +85,18 @@
       "span_sha256": "72a8c4278ec6a748ebdd47e5c1303d3e6e8e85e5e325d62c0c40eab5df16c07a",
       "start_byte": 799378,
       "statement": "The 1843 account says that more than twenty designs for addition were drawn before the designers reached the necessary simplicity for the Analytical Engine."
+    },
+    {
+      "blob_sha256": "eec0495f8470a1a5fc0fc77d63cb9b5dd73f1230478d75a8a993fff69045d709",
+      "end_byte": 288663,
+      "id": "babbage-1851-self-funding-limit",
+      "printed_page": "177",
+      "quote": "The  drawings  of  the  Analytical  Engine  have  been \nmade  entirely  at  my  own  cost :  I  instituted  a  long \nseries  of  experiments  for  the  purpose  of  reducing \nthe  expense  of  its  construction  to  limits  which \nmight  be  within  the  means  I  could  myself  afford  to \nsupply.  I  am  now  resigned  to  the  necessity  of \nabstaining  from  its  construction,",
+      "scan_pdf_page": 197,
+      "source": "babbage-1851-exposition",
+      "span_sha256": "bf72f84698f1d070f3ec8aa421c57eba4c0df3ad289dd730ac52656f87e315c2",
+      "start_byte": 288280,
+      "statement": "Babbage reported paying for the drawings himself, trying to reduce the cost of construction, and deciding he had to abstain from construction."
     },
     {
       "blob_sha256": "604f5e2effd5d1cd2feffb8ce40f856ff38b2618199b02365394812ec4335e54",
@@ -192,19 +216,42 @@
       "bibliographic_reference": "https://www.cambridge.org/core/books/babbages-calculating-engines/letter-of-general-menabrea-to-the-editor-of-cosmos/C45796790180A5D37BAFB0A962E5B909",
       "review": "Locate the original issue and check whether the letter covers the Analytical Engine directly.",
       "title": "Letter of General Menabrea, to the Editor of Cosmos"
-    },
-    {
-      "bibliographic_reference": "https://doi.org/10.1017/cbo9780511694721.030",
-      "review": "Check the original for direct Analytical Engine content under the inclusion criteria.",
-      "title": "Excerpt from the Ninth Bridgewater Treatise"
-    },
-    {
-      "bibliographic_reference": "https://doi.org/10.1017/cbo9780511694721.031",
-      "review": "Check the original for direct Analytical Engine content under the inclusion criteria.",
-      "title": "Excerpt from the Exposition of 1851"
     }
   ],
   "sources": [
+    {
+      "assets": [
+        {
+          "bytes": 10523000,
+          "path": "cas/objects/sha256/83c2e712c27197456e2cd2ea9d3e6e67a84b915516ab7a0d2a09493389e89def",
+          "role": "edition-scan",
+          "sha256": "83c2e712c27197456e2cd2ea9d3e6e67a84b915516ab7a0d2a09493389e89def",
+          "source_url": "https://archive.org/download/ninthbridgewatai00babb/ninthbridgewatai00babb.pdf"
+        },
+        {
+          "bytes": 215706,
+          "path": "cas/objects/sha256/5d78dfa08c37c78db90a0d00c8b6a427f4a3746cecade48ddafe33c4527d49dc",
+          "role": "archive-ocr",
+          "sha256": "5d78dfa08c37c78db90a0d00c8b6a427f4a3746cecade48ddafe33c4527d49dc",
+          "source_url": "https://archive.org/download/ninthbridgewatai00babb/ninthbridgewatai00babb_djvu.txt"
+        }
+      ],
+      "catalog_url": "https://archive.org/details/ninthbridgewatai00babb",
+      "contributor": "Fisher Library, University of Toronto",
+      "id": "babbage-1837-bridgewater",
+      "meeting_year": null,
+      "printed_location": "The Ninth Bridgewater Treatise, appendix Note B, p. 170 ff.",
+      "publication_year": 1837,
+      "rights": {
+        "basis": "Historic original printing and mechanically derived scan and OCR, past original-edition terms.",
+        "territories_reviewed": [
+          "US",
+          "UK"
+        ]
+      },
+      "status": "local-source-verified",
+      "title": "On the Calculating Engine"
+    },
     {
       "assets": [
         {
@@ -327,6 +374,39 @@
       },
       "status": "local-source-verified",
       "title": "Statement of the circumstances attending the invention and construction of Mr. Babbage's Calculating Engines"
+    },
+    {
+      "assets": [
+        {
+          "bytes": 16146656,
+          "path": "cas/objects/sha256/ce4d662570fdb9f993560405eac1b3e950feb25f2e6338fd442fd6edaca60ed2",
+          "role": "edition-scan",
+          "sha256": "ce4d662570fdb9f993560405eac1b3e950feb25f2e6338fd442fd6edaca60ed2",
+          "source_url": "https://archive.org/download/b21495336/b21495336.pdf"
+        },
+        {
+          "bytes": 578647,
+          "path": "cas/objects/sha256/eec0495f8470a1a5fc0fc77d63cb9b5dd73f1230478d75a8a993fff69045d709",
+          "role": "archive-ocr",
+          "sha256": "eec0495f8470a1a5fc0fc77d63cb9b5dd73f1230478d75a8a993fff69045d709",
+          "source_url": "https://archive.org/download/b21495336/b21495336_djvu.txt"
+        }
+      ],
+      "catalog_url": "https://archive.org/details/b21495336",
+      "contributor": "Wellcome Library",
+      "id": "babbage-1851-exposition",
+      "meeting_year": null,
+      "printed_location": "The Exposition of 1851, second edition, Analytical Engine discussion including p. 177",
+      "publication_year": 1851,
+      "rights": {
+        "basis": "Historic original printing and mechanically derived scan and OCR, past original-edition terms.",
+        "territories_reviewed": [
+          "US",
+          "UK"
+        ]
+      },
+      "status": "local-source-verified",
+      "title": "Calculating Engines"
     },
     {
       "assets": [
