@@ -614,6 +614,19 @@ element type also accepts `Null`. Bounds are checked on the full `i64` before
 any narrowing. An array too large for the heap limit is `HeapLimitExceeded`.
 Portable.
 
+**Native array allocation.** The x86-64, AArch64 and LLVM lowerings submit the
+signed element count to a checked runtime allocator. Scalar arrays also pass
+their element width (1, 2, 4 or 8 bytes). Reference arrays use a fixed 8-byte
+width and a heap kind that traces the elements. The runtime rejects negative
+counts with `Trap.Bounds` before requesting memory. It checks that the count
+fits in `(PTRDIFF_MAX - 8) / element_width` before computing the payload size
+`8 + count * element_width`. An unrepresentable size or an allocator refusal
+flushes prior output and exits nonzero with `HeapLimitExceeded`. The runtime
+writes the length header only after successful allocation, then returns the
+array base. A zero-length array still has a header and its own identity.
+An engine with a configured heap budget also applies that budget to the
+allocation.
+
 ### Globals
 
 A global is a module-wide slot named by a literal string. The name is written
@@ -640,6 +653,11 @@ other, from globals, from cells and from ports.
 | `alloc_bytes` | `n` | a new buffer | `n` zero bytes. Every call returns a distinct buffer. | `Trap.Bounds` if `n < 0` |
 | `load_byte` | `buf, i` | `0..=255` | Byte `i`, zero-extended. | `Trap.Null`, `Trap.Type`, `Trap.Bounds` unless `0 <= i < len` |
 | `store_byte` | `buf, i, v` | none | Store the low 8 bits of integer `v`. | the same |
+
+The native x86-64 and AArch64 implementations use the allocation metadata
+of a live byte buffer for the bound. Both lower reads and writes to the same
+checked native runtime ABI. See [LANG76](LANG76-byte-memory-ops-and-heap.md)
+for the native and simulator contract.
 
 **Flat memory.** One memory of 65,536 bytes per run, all zero at the start.
 

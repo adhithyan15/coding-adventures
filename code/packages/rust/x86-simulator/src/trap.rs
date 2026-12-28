@@ -13,6 +13,8 @@ pub enum Trap {
     IllegalInstruction(u64),
     /// A memory access outside the address space, or heap exhaustion.
     MemoryFault(u64),
+    /// A LANG83 trap deliberately raised by a runtime shim.
+    LanguageTrap(&'static str),
     /// An opcode the decoder does not understand yet (carries the byte offset).
     /// Distinct from `IllegalInstruction` so "unimplemented" is never mistaken
     /// for a program-level trap.
@@ -31,6 +33,7 @@ impl std::fmt::Display for Trap {
         match self {
             Trap::IllegalInstruction(a) => write!(f, "illegal instruction (ud2) at {a:#x}"),
             Trap::MemoryFault(a) => write!(f, "memory fault at {a:#x}"),
+            Trap::LanguageTrap(kind) => write!(f, "trap: {kind}"),
             Trap::DecodeError { offset, opcode } => {
                 write!(f, "undecoded opcode {opcode:#04x} at {offset:#x}")
             }

@@ -147,7 +147,7 @@ func checkExecHeadCompletion(as, bs []exechead.Line, ready, done []string, head 
 // and inherited pipe give this oracle evidence independent of supervisor status.
 // Release is an event, not a sleep chosen to outlast the poller.
 func TestExecHeadCompletionProbe(t *testing.T) {
-	for _, release := range []string{"correct", "wrong", "eof"} {
+	for _, release := range []string{"correct", "wrong", "eof", "missing-exec"} {
 		t.Run(release, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -157,7 +157,11 @@ func TestExecHeadCompletionProbe(t *testing.T) {
 			}
 			defer r.Close()
 			defer w.Close()
-			cmd := exec.CommandContext(ctx, os.Args[0], execHeadProbeCommand, "await-completion", "3", "round")
+			argv := []string{execHeadProbeCommand, "await-completion", "3", "round"}
+			if release == "missing-exec" {
+				argv = append(argv, t.TempDir()+"/not-created")
+			}
+			cmd := exec.CommandContext(ctx, os.Args[0], argv...)
 			cmd.Env = withCover(t, os.Environ())
 			cmd.ExtraFiles = []*os.File{r}
 			var childErr bytes.Buffer
@@ -213,11 +217,19 @@ func TestExecHeadCompletionProbe(t *testing.T) {
 			}
 			w.Close()
 			line, _ := reader.ReadString('\n')
+			remaining, readErr := io.ReadAll(reader)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
 			err = cmd.Wait()
 			waited = true
 			if release == "correct" {
 				if err != nil || line != "completion-done=round\n" {
 					t.Fatalf("release: %q, %v", line, err)
+				}
+			} else if release == "missing-exec" {
+				if err == nil || line != "completion-done=round\n" || string(remaining) != "completion-exec-errno=2\n" {
+					t.Fatalf("post-release exec: %q %q, %v", line, remaining, err)
 				}
 			} else if err == nil || !strings.HasPrefix(line, "completion-error=") {
 				t.Fatalf("invalid release succeeded: %q, %v", line, err)

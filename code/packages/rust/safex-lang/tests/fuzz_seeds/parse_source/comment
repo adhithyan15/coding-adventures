@@ -1,0 +1,6 @@
+pattern magic_comment:
+    each line
+    "#", optional spaces, "@"
+    capture name: at least 1 of ascii letter or digit or "_"
+    optional spaces
+    capture value: rest of line
