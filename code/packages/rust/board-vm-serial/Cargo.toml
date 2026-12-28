@@ -9,6 +9,11 @@ board-vm-client = { path = "../board-vm-client" }
 board-vm-stream = { path = "../board-vm-stream" }
 serialport = { version = "4", default-features = false }
 
+[target.'cfg(unix)'.dependencies]
+# Used for exactly one thing: putting the serial descriptor back into
+# non-blocking mode (see `src/bounded.rs`).
+libc = "0.2"
+
 [dev-dependencies]
 board-vm-protocol = { path = "../board-vm-protocol" }
 
