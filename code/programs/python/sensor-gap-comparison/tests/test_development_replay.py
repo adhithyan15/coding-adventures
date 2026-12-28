@@ -1,0 +1,280 @@
+"""Native development replay controls using fabricated observations and weights."""
+
+import math
+import sys
+from dataclasses import replace
+from statistics import median
+
+import pytest
+from sensor_gap_baseline import FeatureScaler
+from sensor_gap_task import SensorRow
+
+from test_development_projection import _STARTS, _pin
+from test_replay_inputs import (
+    _encode,
+    _independent_pins,
+    _owned_document,
+    _owned_inputs,
+    _slot,
+)
+
+_SERIES = "uci374-indoor-v1"
+_SEEDS = (7, 17, 27)
+_ROOM_INDICES = (0, 1, 2, 4, 6, 7, 8)
+
+
+@pytest.fixture(scope="module")
+def owned_prefix():
+    # Deliberately separate humidity changes from temperature changes.
+    # The artificial dropout affects only the context of the first 84 gap.
+    return tuple(
+        SensorRow(
+            _SERIES,
+            step,
+            tuple(
+                None
+                if room == 5 or (room == 3 and step in (82, 83))
+                else 20 + step / 8192
+                if room == 3
+                else 18 + room / 8 + step % 16 / 8
+                for room in range(9)
+            ),
+            tuple(
+                None
+                if room == 5 or (room == 3 and step in (82, 83))
+                else 45 + room / 4 + step % 16 / 2
+                for room in range(9)
+            ),
+        )
+        for step in range(6912)
+    )
+
+
+def _inputs(prefix, family="neighbor-change", arm=None):
+    inputs = _owned_inputs(family, arm)
+    checkpoints = []
+    for record in inputs.checkpoints:
+        toy = _owned_document(record.family, 0)
+        if record.family == "tanh4":
+            toy["layers"][0]["weights"][1][0] = 0.125
+            toy["layers"][1]["weights"][0][0] = 2.0
+            toy["layers"][1]["biases"][0] = record.seed / 100
+        else:
+            toy["layers"][0]["weights"][1][0] = -0.125
+            toy["layers"][0]["biases"][0] = record.seed / 200
+        checkpoints.append(replace(record, slot=_slot(_encode(toy))))
+    scalers = tuple(
+        replace(
+            record,
+            scaler=FeatureScaler(
+                (0.0, 1.0 if record.arm == "real" else 3.0, *(0.0,) * 6),
+                (1.0, 2.0 if record.arm == "real" else 4.0, *(1.0,) * 6),
+            ),
+        )
+        for record in inputs.scalers
+    )
+    return replace(
+        inputs, prefix=_pin(prefix), checkpoints=tuple(checkpoints), scalers=scalers
+    )
+
+
+def _replay(prefix, inputs, pins):
+    from sensor_gap_comparison.development_replay import replay_development_prefix
+
+    return replay_development_prefix(prefix, inputs, pins)
+
+
+def _with_checkpoint(inputs, family, seed, update):
+    records = []
+    for record in inputs.checkpoints:
+        if (record.family, record.seed) == (family, seed):
+            document = _owned_document(family, 0)
+            update(document)
+            record = replace(record, slot=_slot(_encode(document)))
+        records.append(record)
+    return replace(inputs, checkpoints=tuple(records))
+
+
+def _scalar_oracle(rows, family, arm):
+    pairs = {}
+    learned = {}
+    for role, _, start, length in _STARTS:
+        anchor_step = next(
+            step
+            for step in range(start - 1, start - 37, -1)
+            if rows[step].temperatures_c[3] is not None
+        )
+        anchor = rows[anchor_step].temperatures_c[3]
+        for step in range(start, start + length):
+            observed = rows[step]
+            target = observed.temperatures_c[3]
+            elapsed = step - anchor_step
+            differences = [
+                observed.temperatures_c[room] - rows[anchor_step].temperatures_c[room]
+                for room in _ROOM_INDICES
+                if observed.temperatures_c[room] is not None
+                and rows[anchor_step].temperatures_c[room] is not None
+            ]
+            for seed in _SEEDS:
+                candidate = anchor + 2.0 * math.tanh((elapsed - 1) / 16) + seed / 100
+                if family == "linear":
+                    normalized = (
+                        (elapsed - 1) / 2 if arm == "real" else (elapsed - 3) / 4
+                    )
+                    simple = anchor - normalized / 8 + seed / 200
+                    learned.setdefault(("linear", arm, seed, role), []).append(
+                        simple - target
+                    )
+                else:
+                    change = (
+                        median(differences)
+                        if family == "neighbor-change" and differences
+                        else 0
+                    )
+                    simple = anchor + change
+                pairs.setdefault((role, length), []).append(
+                    (candidate - target, simple - target)
+                )
+                learned.setdefault(("tanh4", "real", seed, role), []).append(
+                    candidate - target
+                )
+    return pairs, learned
+
+
+@pytest.mark.parametrize(
+    ("family", "arm"),
+    [
+        ("carry-forward", None),
+        ("neighbor-change", None),
+        ("linear", "real"),
+        ("linear", "mixed"),
+    ],
+)
+def test_owned_native_replay_matches_independent_scalar_oracle(
+    owned_prefix, family, arm
+):
+    inputs = _inputs(owned_prefix, family, arm)
+    pins = _independent_pins(inputs)
+    result = _replay(owned_prefix, inputs, pins)
+    expected_pairs, learned = _scalar_oracle(owned_prefix, family, arm)
+    assert result.prefix == pins.prefix
+    assert result.diagnostic.simple_family == family
+    assert result.diagnostic.simple_arm == arm
+    assert result.diagnostic.failed_seeds == ()
+    assert len(result.learned_seeds) == (6 if family == "linear" else 3)
+    ranking = []
+    for record in result.diagnostic.horizons:
+        pairs = expected_pairs[record.role, record.horizon_steps]
+        a, b = zip(*pairs, strict=True)
+        count = len(pairs)
+        rank = math.ceil(count * 0.95) - 1
+        metrics = record.metrics
+        assert record.paired_counts == tuple(
+            (seed, record.expected_per_seed) for seed in _SEEDS
+        )
+        assert metrics.candidate_bias_c == pytest.approx(math.fsum(a) / count)
+        assert metrics.simple_bias_c == pytest.approx(math.fsum(b) / count)
+        assert metrics.candidate_mae_c == pytest.approx(math.fsum(map(abs, a)) / count)
+        assert metrics.simple_mae_c == pytest.approx(math.fsum(map(abs, b)) / count)
+        assert metrics.candidate_p95_c == pytest.approx(sorted(map(abs, a))[rank])
+        assert metrics.simple_p95_c == pytest.approx(sorted(map(abs, b))[rank])
+        excess = math.fsum(abs(x) - abs(y) for x, y in pairs) / count
+        assert metrics.absolute_error_excess_c == pytest.approx(excess)
+        if record.role == "validation":
+            ranking.append((-excess, record.horizon_steps))
+    assert result.diagnostic.validation_ranking == tuple(
+        length for _, length in sorted(ranking)
+    )
+    expected_learned = [("tanh4", "real", seed) for seed in _SEEDS]
+    if family == "linear":
+        expected_learned += [("linear", arm, seed) for seed in _SEEDS]
+    assert [
+        (row.family, row.arm, row.seed) for row in result.learned_seeds
+    ] == expected_learned
+    for row in result.learned_seeds:
+        assert (row.step, row.train_count, row.validation_count) == (256, 153, 153)
+        assert row.failure_stage is None
+        key = (row.family, row.arm, row.seed)
+        assert row.train_mae_c == pytest.approx(
+            math.fsum(map(abs, learned[*key, "train"])) / 153
+        )
+        assert row.validation_mae_c == pytest.approx(
+            math.fsum(map(abs, learned[*key, "validation"])) / 153
+        )
+
+
+def test_neighbor_fallback_matches_unchanged_owned_v1_rule(owned_prefix):
+    row = owned_prefix[84]
+    updated = replace(
+        row,
+        temperatures_c=tuple(
+            None if room in _ROOM_INDICES else value
+            for room, value in enumerate(row.temperatures_c)
+        ),
+    )
+    prefix = (*owned_prefix[:84], updated, *owned_prefix[85:])
+    inputs = _inputs(prefix)
+    result = _replay(prefix, inputs, _independent_pins(inputs))
+    expected, _ = _scalar_oracle(prefix, "neighbor-change", None)
+    group = expected["train", 12]
+    # Step 84 is first in each seed for the first train block.
+    assert group[0][1] == prefix[81].temperatures_c[3] - prefix[84].temperatures_c[3]
+    train_12 = result.diagnostic.horizons[1]
+    assert train_12.metrics.simple_mae_c == pytest.approx(
+        math.fsum(abs(simple) for _, simple in group) / len(group)
+    )
+
+
+def test_numeric_scaler_failure_excludes_each_affected_seed(owned_prefix):
+    inputs = _inputs(owned_prefix)
+    tiny = FeatureScaler((0.0,) * 8, (sys.float_info.min,) * 8)
+    inputs = replace(inputs, scalers=(replace(inputs.scalers[0], scaler=tiny),))
+    result = _replay(owned_prefix, inputs, _independent_pins(inputs))
+    assert result.diagnostic.failed_seeds == _SEEDS
+    assert result.diagnostic.ineligible_reason == "failed-seed"
+    assert result.diagnostic.selected_horizon is None
+    for row in result.learned_seeds:
+        assert row.failure_stage == "scaler"
+        assert row.train_count == row.validation_count == 0
+        assert row.train_mae_c is row.validation_mae_c is None
+
+
+def test_native_overflow_invalidates_only_the_affected_seed(owned_prefix):
+    def overflow(document):
+        document["layers"][0]["weights"][1][0] = sys.float_info.max
+
+    inputs = _with_checkpoint(_inputs(owned_prefix), "tanh4", 7, overflow)
+    result = _replay(owned_prefix, inputs, _independent_pins(inputs))
+    assert result.diagnostic.failed_seeds == (7,)
+    assert result.learned_seeds[0].failure_stage == "prediction"
+    assert all(row.failure_stage is None for row in result.learned_seeds[1:])
+    assert result.diagnostic.horizons[0].paired_counts == ((7, 0), (17, 9), (27, 9))
+
+
+def test_failed_locked_linear_seed_removes_its_otherwise_valid_tanh_pairs(owned_prefix):
+    def high_residual(document):
+        document["layers"][0]["biases"][0] = 2000.0
+
+    inputs = _with_checkpoint(
+        _inputs(owned_prefix, "linear", "mixed"), "linear", 17, high_residual
+    )
+    result = _replay(owned_prefix, inputs, _independent_pins(inputs))
+    assert result.diagnostic.failed_seeds == (17,)
+    assert result.diagnostic.ineligible_reason == "failed-seed"
+    assert result.diagnostic.selected_horizon is None
+    assert result.learned_seeds[1].train_count == 153
+    assert result.learned_seeds[4].failure_stage == "error-bound"
+    assert result.diagnostic.horizons[0].paired_counts == ((7, 9), (17, 0), (27, 9))
+
+
+def test_invalid_admission_or_unverified_prefix_is_refused(owned_prefix):
+    inputs = _inputs(owned_prefix)
+    pins = _independent_pins(inputs)
+    with pytest.raises(ValueError, match="identity"):
+        _replay(owned_prefix, inputs, replace(pins, lock_sha256="0" * 64))
+    with pytest.raises(ValueError, match="6912"):
+        _replay((*owned_prefix, object()), inputs, pins)
+    row = owned_prefix[-1]
+    changed = replace(row, temperatures_c=(33.0, *row.temperatures_c[1:]))
+    with pytest.raises(ValueError, match="digest"):
+        _replay((*owned_prefix[:-1], changed), inputs, pins)
