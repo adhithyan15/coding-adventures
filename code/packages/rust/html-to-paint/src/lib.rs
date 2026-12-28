@@ -1254,8 +1254,8 @@ fn image_map_shape(
             ],
             inverse_transform,
         }),
-        "circle" | "circ" if coords.len() >= 3 && coords[2] > 0.0 => {
-            Some(LinkRegionShape::Ellipse {
+        "circle" | "circ" => {
+            (coords.len() >= 3 && coords[2] > 0.0).then(|| LinkRegionShape::Ellipse {
                 center_x: image_x + coords[0] * scale_x,
                 center_y: image_y + coords[1] * scale_y,
                 radius_x: coords[2] * scale_x.abs(),
@@ -1263,19 +1263,21 @@ fn image_map_shape(
                 inverse_transform,
             })
         }
-        "poly" | "polygon" if coords.len() >= 6 => {
+        "poly" | "polygon" => (coords.len() >= 6).then(|| {
             let points = coords
                 .as_chunks::<2>()
                 .0
                 .iter()
                 .map(|pair| point(pair[0], pair[1]))
                 .collect();
-            Some(LinkRegionShape::Polygon {
+            LinkRegionShape::Polygon {
                 points,
                 inverse_transform,
-            })
-        }
-        "rect" | "rectangle" | "" if coords.len() >= 4 => {
+            }
+        }),
+        // HTML: the rectangle state is both the missing and the invalid value
+        // default of `shape`, so every other keyword lands here.
+        _ if coords.len() >= 4 => {
             let left = coords[0].min(coords[2]);
             let right = coords[0].max(coords[2]);
             let top = coords[1].min(coords[3]);
@@ -4065,5 +4067,19 @@ mod tests {
         assert_eq!(by_context.links, by_theme.links);
         assert_eq!(by_context.scene.background, by_theme.scene.background);
         assert_eq!(by_context.scene.height, by_theme.scene.height);
+    }
+
+    /// HTML `shape`: "rectangle" is the invalid value default, so a misspelled
+    /// keyword still makes a rectangle from the first four coordinates.
+    #[test]
+    fn an_unknown_shape_keyword_is_a_rectangle() {
+        let links = map_links(vec![shaped("square", "10,20,30,40")]);
+        assert_eq!(links.len(), 1);
+        assert_eq!(
+            (links[0].x, links[0].y, links[0].width, links[0].height),
+            (10.0, 20.0, 20.0, 20.0)
+        );
+        // A circle that is degenerate stays a circle: no rectangle fallback.
+        assert!(map_links(vec![shaped("circle", "10,20,0,40")]).is_empty());
     }
 }
