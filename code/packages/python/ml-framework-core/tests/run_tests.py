@@ -15,6 +15,7 @@ import test_autograd  # noqa: E402
 import test_device  # noqa: E402
 import test_end_to_end_training  # noqa: E402
 import test_functions  # noqa: E402
+import test_harness  # noqa: E402
 import test_integration  # noqa: E402
 import test_numpy_interop  # noqa: E402
 import test_numpy_interop_no_numpy  # noqa: E402
@@ -25,14 +26,19 @@ import test_tensor  # noqa: E402
 from _harness import register_module  # noqa: E402
 
 
-def build_suite() -> Suite:
-    """Collect all ml-framework-core tests into one deterministic Suite."""
+def build_suite() -> tuple[Suite, list[tuple[str, str]]]:
+    """Collect all ml-framework-core tests into one deterministic Suite.
+
+    Also returns the tests that were skipped, so they can be reported.
+    """
     suite = Suite()
+    skipped: list[tuple[str, str]] = []
     for mod in (
         test_autograd,
         test_device,
         test_end_to_end_training,
         test_functions,
+        test_harness,
         test_integration,
         test_numpy_interop,
         test_numpy_interop_no_numpy,
@@ -41,9 +47,19 @@ def build_suite() -> Suite:
         test_rust_backend_parity,
         test_tensor,
     ):
-        register_module(suite, mod)
-    return suite
+        skipped.extend(register_module(suite, mod))
+    return suite, skipped
+
+
+def main() -> int:
+    """Run the suite, then say plainly what did not run."""
+    suite, skipped = build_suite()
+    status = run_main(suite)
+    for test_id, reason in sorted(skipped):
+        print(f"# SKIP {test_id}: {reason}")
+    print(f"# skipped: {len(skipped)} (not run, and not counted as ok)")
+    return status
 
 
 if __name__ == "__main__":
-    raise SystemExit(run_main(build_suite()))
+    raise SystemExit(main())

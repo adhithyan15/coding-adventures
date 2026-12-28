@@ -8,10 +8,9 @@ The MX11 spec mandates that ``Tensor.from_numpy`` and
 pointing at ``pip install numpy`` when numpy isn't available at call
 time — without crashing the package import or polluting state.
 
-We simulate the "numpy not installed" environment by monkey-patching
-``sys.modules["numpy"] = None``, which is the same trick Python's
-import machinery uses to make a previously-imported module raise
-``ImportError`` on the next ``import numpy`` attempt.
+Both methods take the importer as a parameter (``import_numpy``), so the
+"numpy not installed" environment is simulated by passing one that raises.
+The interpreter's module table is left alone.
 
 These tests **always run** (not skipped by NUMPY_AVAILABLE) because
 the soft-dep behaviour is critical regardless of whether numpy is
@@ -21,11 +20,14 @@ path works.
 
 from __future__ import annotations
 
-import sys
 import unittest
-from unittest import mock
 
 from ml_framework_core import Tensor
+
+
+def _numpy_not_installed() -> object:
+    """An importer that fails the way ``import numpy`` does without numpy."""
+    raise ModuleNotFoundError("No module named 'numpy'")
 
 
 class NumpyInteropNoNumpyTests(unittest.TestCase):
@@ -36,13 +38,10 @@ class NumpyInteropNoNumpyTests(unittest.TestCase):
         at the fix (`pip install numpy`), not crash with a NameError or
         confusing ModuleNotFoundError trace.
         """
-        with mock.patch.dict(sys.modules, {"numpy": None}):
-            # Setting the entry to None makes Python's import machinery
-            # raise ModuleNotFoundError on `import numpy` — which our
-            # method catches and re-raises as ImportError with the
-            # canonical message.
-            with self.assertRaises(ImportError) as ctx:
-                Tensor.from_numpy([1, 2, 3])  # any non-array also fine
+        with self.assertRaises(ImportError) as ctx:
+            Tensor.from_numpy(  # any non-array also fine
+                [1, 2, 3], import_numpy=_numpy_not_installed
+            )
         msg = str(ctx.exception)
         self.assertIn("numpy", msg.lower())
         self.assertIn("pip install numpy", msg)
@@ -50,9 +49,8 @@ class NumpyInteropNoNumpyTests(unittest.TestCase):
     def test_to_numpy_raises_importerror_when_numpy_missing(self) -> None:
         """Same for ``to_numpy`` — must give the same helpful message."""
         t = Tensor([1.0, 2.0, 3.0], (3,))
-        with mock.patch.dict(sys.modules, {"numpy": None}):
-            with self.assertRaises(ImportError) as ctx:
-                t.to_numpy()
+        with self.assertRaises(ImportError) as ctx:
+            t.to_numpy(import_numpy=_numpy_not_installed)
         msg = str(ctx.exception)
         self.assertIn("numpy", msg.lower())
         self.assertIn("pip install numpy", msg)

@@ -46,10 +46,8 @@ import unittest
 from ml_framework_core import Tensor
 from ml_framework_core.functions import (
     MatMulFunction,
-    MeanFunction,
     ReLUFunction,
     SigmoidFunction,
-    SubFunction,
 )
 
 try:
@@ -93,7 +91,7 @@ def _synthetic_binary_classification(
     """
     rng = random.Random(seed)
     x_data = [rng.uniform(-1.0, 1.0) for _ in range(n * d)]
-    X = Tensor(x_data, (n, d))
+    x = Tensor(x_data, (n, d))
 
     # Fixed teacher weights for the target.  Same seed offset so the
     # targets are deterministic but independent of the model init.
@@ -106,7 +104,7 @@ def _synthetic_binary_classification(
         z = sum(x_data[i * d + j] * teacher_weights[j] for j in range(d))
         y_data.append(1.0 / (1.0 + math.exp(-z)))
     y = Tensor(y_data, (n, 1))
-    return X, y
+    return x, y
 
 
 def _mse_loss_and_grad(
@@ -152,7 +150,7 @@ def _sgd_step(params: list[Tensor], lr: float) -> None:
 
 
 def _train_one_epoch(
-    X: Tensor, y: Tensor, W1: Tensor, W2: Tensor, lr: float
+    x: Tensor, y: Tensor, w1: Tensor, w2: Tensor, lr: float
 ) -> float:
     """One forward + backward + SGD step over the whole batch.
 
@@ -164,9 +162,9 @@ def _train_one_epoch(
     exercise SigmoidFunction.forward and .backward both end-to-end.
     """
     # Forward
-    h = MatMulFunction.apply(X, W1)        # (n, hidden)
+    h = MatMulFunction.apply(x, w1)        # (n, hidden)
     h = ReLUFunction.apply(h)              # (n, hidden)
-    z = MatMulFunction.apply(h, W2)        # (n, 1)
+    z = MatMulFunction.apply(h, w2)        # (n, 1)
     pred = SigmoidFunction.apply(z)        # (n, 1)
 
     # Loss + analytic grad
@@ -176,7 +174,7 @@ def _train_one_epoch(
     pred.backward(grad_pred)
 
     # Parameter update
-    _sgd_step([W1, W2], lr)
+    _sgd_step([w1, w2], lr)
 
     return loss_val
 
@@ -206,16 +204,16 @@ class EndToEndTrainingTests(unittest.TestCase):
         compute slightly different numbers and break monotonicity.
         """
         n, d, hidden = 16, 8, 8
-        X, y = _synthetic_binary_classification(n, d, seed=42)
-        W1 = _xavier_init(d, hidden, seed=1)
-        W2 = _xavier_init(hidden, 1, seed=2)
+        x, y = _synthetic_binary_classification(n, d, seed=42)
+        w1 = _xavier_init(d, hidden, seed=1)
+        w2 = _xavier_init(hidden, 1, seed=2)
 
         # Track loss across epochs
         losses: list[float] = []
         n_epochs = 200  # small data, more epochs to compensate
         lr = 0.5
         for _ in range(n_epochs):
-            loss = _train_one_epoch(X, y, W1, W2, lr)
+            loss = _train_one_epoch(x, y, w1, w2, lr)
             losses.append(loss)
 
         initial_loss = losses[0]
@@ -248,9 +246,9 @@ class EndToEndTrainingTests(unittest.TestCase):
         Python loop over cells inside a helper) shows up.
         """
         n, d, hidden = 400, 400, 300
-        X, y = _synthetic_binary_classification(n, d, seed=42)
-        W1 = _xavier_init(d, hidden, seed=1)
-        W2 = _xavier_init(hidden, 1, seed=2)
+        x, y = _synthetic_binary_classification(n, d, seed=42)
+        w1 = _xavier_init(d, hidden, seed=1)
+        w2 = _xavier_init(hidden, 1, seed=2)
 
         losses: list[float] = []
         epoch_times: list[float] = []
@@ -258,7 +256,7 @@ class EndToEndTrainingTests(unittest.TestCase):
         lr = 0.1
         for _ in range(n_epochs):
             t0 = time.perf_counter()
-            loss = _train_one_epoch(X, y, W1, W2, lr)
+            loss = _train_one_epoch(x, y, w1, w2, lr)
             t1 = time.perf_counter()
             losses.append(loss)
             epoch_times.append(t1 - t0)

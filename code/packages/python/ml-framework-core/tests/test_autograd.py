@@ -1,5 +1,7 @@
 """Tests for the autograd engine: backward, gradient computation, no_grad."""
 
+from collections.abc import Callable
+
 from _harness import raises
 from coding_adventures_test_bootstrap import (
     FuzzOptions,
@@ -11,8 +13,8 @@ from coding_adventures_test_bootstrap import (
     gen_tuple,
 )
 
-import ml_framework_core.autograd as autograd_module
 from ml_framework_core.autograd import Function, is_grad_enabled, no_grad
+from ml_framework_core.functions import AddFunction
 from ml_framework_core.parameter import Parameter
 from ml_framework_core.tensor import Tensor
 
@@ -378,19 +380,24 @@ class TestNoGrad:
         assert verdict.passed, verdict.message
 
     def test_property_rejects_mutant_that_ignores_disabled_context(self):
-        original_is_grad_enabled = autograd_module.is_grad_enabled
-        try:
-            # Negative control: emulate Function.apply consulting a broken
-            # policy that always reports tracking enabled.
-            autograd_module.is_grad_enabled = lambda: True
-            verdict = check_property(
-                19,
-                gen_constant((False, True, False)),
-                lambda flags: self._tracking_policy_holds(*flags),
-                PbtOptions(num_tests=1, ci=False),
-            )
-        finally:
-            autograd_module.is_grad_enabled = original_is_grad_enabled
+        # Negative control: hand the property an addition that wires up the
+        # graph without ever asking whether tracking is enabled.
+        def add_ignoring_context(a: Tensor, b: Tensor) -> Tensor:
+            fn = AddFunction()
+            result = fn.forward(a, b)
+            if a.requires_grad or b.requires_grad:
+                result.requires_grad = True
+                result._grad_fn = fn
+            return result
+
+        verdict = check_property(
+            19,
+            gen_constant((False, True, False)),
+            lambda flags: self._tracking_policy_holds(
+                *flags, add=add_ignoring_context
+            ),
+            PbtOptions(num_tests=1, ci=False),
+        )
         assert verdict.passed is False
 
     @staticmethod
@@ -398,14 +405,16 @@ class TestNoGrad:
         tracking_enabled: bool,
         input_a_requires_grad: bool,
         input_b_requires_grad: bool,
+        *,
+        add: Callable[[Tensor, Tensor], Tensor] = Tensor.__add__,
     ) -> bool:
         input_a = Tensor.from_list([1.0], requires_grad=input_a_requires_grad)
         input_b = Tensor.from_list([2.0], requires_grad=input_b_requires_grad)
         if tracking_enabled:
-            output = input_a + input_b
+            output = add(input_a, input_b)
         else:
             with no_grad():
-                output = input_a + input_b
+                output = add(input_a, input_b)
         expected = tracking_enabled and (
             input_a_requires_grad or input_b_requires_grad
         )

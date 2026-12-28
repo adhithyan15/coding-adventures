@@ -47,9 +47,11 @@ from __future__ import annotations
 
 import math
 import random
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from .autograd import Function
 
 # =========================================================================
@@ -99,6 +101,18 @@ def _numel(shape: tuple[int, ...]) -> int:
 # =========================================================================
 # Tensor class
 # =========================================================================
+
+
+def _import_numpy() -> Any:
+    """The real ``import numpy``; raises ``ImportError`` without it.
+
+    ``Tensor.from_numpy`` and ``Tensor.to_numpy`` take the importer as a
+    parameter so that a test can ask "what if numpy is not installed?" by
+    passing one that raises, without touching the interpreter's module table.
+    """
+    import numpy
+
+    return numpy
 
 
 class Tensor:
@@ -272,6 +286,7 @@ class Tensor:
         *,
         requires_grad: bool = False,
         device: str | None = None,
+        import_numpy: Callable[[], Any] = _import_numpy,
     ) -> Tensor:
         """Build a Tensor from a numpy ndarray.
 
@@ -288,6 +303,7 @@ class Tensor:
             requires_grad: whether the resulting Tensor should track
                 gradients.  Default False.
             device: device string; defaults to the Tensor default ("cpu").
+            import_numpy: returns the numpy module, or raises ImportError.
 
         Raises:
             ImportError: if numpy isn't installed.
@@ -296,7 +312,7 @@ class Tensor:
             ValueError: if ``arr`` is empty (any dim == 0).
         """
         try:
-            import numpy as np
+            np = import_numpy()
         except ImportError:
             raise ImportError(
                 "numpy is required for Tensor.from_numpy; "
@@ -345,7 +361,7 @@ class Tensor:
             device=device if device is not None else "cpu",
         )
 
-    def to_numpy(self):
+    def to_numpy(self, *, import_numpy: Callable[[], Any] = _import_numpy):
         """Convert this Tensor to a numpy ndarray.
 
         Always returns a fresh ``np.float64`` copy — mutating the
@@ -356,7 +372,7 @@ class Tensor:
             ImportError: if numpy isn't installed.
         """
         try:
-            import numpy as np
+            np = import_numpy()
         except ImportError:
             raise ImportError(
                 "numpy is required for Tensor.to_numpy; "
