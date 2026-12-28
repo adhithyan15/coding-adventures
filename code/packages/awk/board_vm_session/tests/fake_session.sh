@@ -23,7 +23,7 @@ act() {
     '@stubborn')
         trap '' TERM
         i=0
-        while [ $i -lt 8 ]; do sleep 1; i=$((i + 1)); done
+        while [ $i -lt 25 ]; do sleep 1; i=$((i + 1)); done
         exit 0
         ;;
     '@exit '*) exit "${1#@exit }" ;;

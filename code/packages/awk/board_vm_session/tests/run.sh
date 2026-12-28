@@ -7,6 +7,24 @@
 #
 # AWK=... chooses the interpreter (default /usr/bin/awk if present, else awk).
 # Every missing prerequisite is a failure, never a skip.
+#
+# Negative controls (2026-12-28, /usr/bin/awk 20200816): each was applied by
+# hand to the code, the suite failed as noted, and the code was restored.
+#   reply verb not checked ................. protocol: "refused: ok pong"
+#   shell quoting removed .................. hostile: the session breaks
+#   `err` replies treated as ok ............ protocol: "kind usage" and more
+#   bvm__remove does nothing ............... config/protocol: files left
+#   required fields not checked ............ protocol: short upload replies
+#   watchdog never fires ................... watchdog: kind is not "watchdog"
+#   no `exec cat` after the program ........ protocol: write after exit
+#   extra lines not drained ................ protocol: "chatty goodbye"
+#   watchdog ignores a dead AWK ............ killed: something left behind
+#   watchdog sends TERM but never KILL ..... killed-stuck: session outlives
+#   workload count off by one .............. workloads: modules differ
+#   iterate writes trace_ok=false .......... iterate: rows
+# and in board-vm-session (cargo test):
+#   `foreground` ignored ................... tests/foreground.rs
+#   console chunks matched by prefix only .. tests/console.rs
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 package=$(dirname "$here")
@@ -153,6 +171,27 @@ limit 60 "$AWK" -v fake="$here/fake_session.sh" -v tmp="$work/tmp" -v script="$w
     -f "$library" -f "$work/killed.awk" 2>/dev/null
 [ $? -ne 0 ] || fail "the program was meant to be killed"
 leftovers "$work/tmp" || fail "a killed program left something behind"
+
+# The same while the session is stuck and ignoring TERM: nobody is left to
+# send KILL but the watchdog.
+ran=$((ran + 1))
+echo "case killed-stuck"
+printf '%s\n@stubborn\n' 'ok session version=1 connection=f board=f runtime=f max_frame_payload=1' >"$work/stuck.script"
+cat >"$work/stuck.awk" <<'AWK'
+BEGIN {
+    config["command"] = fake
+    config["tmpdir"] = tmp
+    config["board"] = script
+    bvm_check(bvm_open(config))
+    print "ping" > BVM__IN
+    fflush(BVM__IN)
+    system("sleep 1; kill -9 $PPID")
+}
+AWK
+limit 60 "$AWK" -v fake="$here/fake_session.sh" -v tmp="$work/tmp" -v script="$work/stuck.script" \
+    -f "$library" -f "$work/stuck.awk" 2>/dev/null
+[ $? -ne 0 ] || fail "the stuck program was meant to be killed"
+leftovers "$work/tmp" || fail "a stuck session outlived its killed program"
 
 # The experiment, against the simulator.
 ran=$((ran + 1))
