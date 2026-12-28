@@ -154,3 +154,27 @@ fn owned_bad_class_decoding_and_reservation_choices_are_detectable() {
         "SFX-ROS-010"
     );
 }
+
+#[test]
+fn caller_class_allowance_cannot_raise_the_hard_aggregate_ceiling() {
+    let alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";
+    assert_eq!(alphabet.len(), 63);
+    let mut source = String::from("{");
+    for _ in 0..MAX_CLASS_ITEMS / 63 {
+        source.push('[');
+        source.push_str(alphabet);
+        source.push_str("] ");
+    }
+    source.push('[');
+    source.push_str(&alphabet[..MAX_CLASS_ITEMS % 63]);
+    source.push_str("]}");
+    let limits = SourceLimits {
+        max_source_bytes: MAX_SOURCE_BYTES,
+        max_class_items: usize::MAX,
+        ..SourceLimits::default()
+    };
+    assert!(parse(&source, &limits).is_ok());
+    source.pop();
+    source.push_str(" [a]}");
+    assert_eq!(parse(&source, &limits).unwrap_err().code, "SFX-ROS-015");
+}
