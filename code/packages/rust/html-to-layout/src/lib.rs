@@ -3385,6 +3385,9 @@ fn parse_style_rule(node: &GrammarASTNode) -> Option<StyleRule> {
 }
 
 fn parse_inline_declarations(source: &str) -> Result<Vec<Declaration>, HtmlStyleError> {
+    // CSS Syntax makes the last semicolon of a declaration list optional, and
+    // the grammar rejects the empty declaration that appending one would make.
+    let source = source.trim_end_matches(|c: char| c == ';' || c.is_ascii_whitespace());
     let stylesheet = HtmlAuthorStylesheet::parse(&format!("* {{{source};}}"))?;
     Ok(stylesheet
         .rules
@@ -7057,5 +7060,19 @@ mod tests {
             find_by_id(&layout, "h").unwrap().width,
             Some(SizeValue::Fixed(10.0))
         );
+    }
+
+    /// A `style` attribute usually ends with a semicolon; the declarations
+    /// must apply all the same.
+    #[test]
+    fn a_style_attribute_may_end_with_semicolons() {
+        for style in ["color: red", "color: red;", "color: red; ;\n"] {
+            let layout = render_with(&format!("<p style='{style}'>t</p>"), "");
+            assert_eq!(
+                first_text(&layout).unwrap().color,
+                rgb(255, 0, 0),
+                "{style:?}"
+            );
+        }
     }
 }
