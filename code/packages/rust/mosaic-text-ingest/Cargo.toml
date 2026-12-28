@@ -18,3 +18,5 @@ coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
 bit-blaster = { path = "../bit-blaster" }
 cdcl-sat = { path = "../cdcl-sat" }
 drat-check = { path = "../drat-check" }
+# In-repo Unicode tables, to check the virama list against.
+unicode-normalize = { path = "../unicode-normalize" }

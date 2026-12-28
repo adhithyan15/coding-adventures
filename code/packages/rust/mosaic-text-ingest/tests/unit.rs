@@ -131,8 +131,11 @@ fn each_combining_class_is_still_refused() {
         ("\u{1161}", "\u{11a8}"),
         ("\u{ac00}", "\u{11a8}"),
         ("\u{11a8}", "\u{11a8}"),
-        // Kirat Rai vowel signs.
+        // Kirat Rai vowel signs, which break like Korean vowels.
         ("\u{16d67}", "\u{16d67}"),
+        ("\u{1100}", "\u{16d67}"),
+        // The virama the hand list first missed (Gurung Khema).
+        ("\u{915}\u{1612f}", "\u{937}"),
     ] {
         for hint in ['\u{ad}', '\u{200e}', '\u{200f}'] {
             let raw = format!("{left}{hint}{right}");

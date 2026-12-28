@@ -11101,6 +11101,7 @@ dependencies = [
  "coding_adventures_test_bootstrap",
  "drat-check",
  "mosaic-semantics",
+ "unicode-normalize",
 ]
 
 [[package]]

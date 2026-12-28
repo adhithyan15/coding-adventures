@@ -102,22 +102,33 @@ pub(crate) fn could_combine(previous: char, next: char, after_virama: bool) -> b
         || is_prepend(previous)
         || (after_virama && !next.is_ascii())
         || hangul_joins(previous, next)
-        || (matches!(previous, '\u{16d63}'..='\u{16d6a}')
-            && matches!(next, '\u{16d63}'..='\u{16d6a}'))
 }
 
 /// The Korean syllable rules: a leading consonant takes anything, a vowel or a
 /// syllable takes a vowel or a trailing consonant. (Slightly stricter than
 /// UAX 29, which does not let a trailing consonant take a vowel.)
+///
+/// The Kirat Rai vowel signs U+16D63 to U+16D6A break like Korean vowels
+/// (`Grapheme_Cluster_Break=V`), so they are counted with them. That range is
+/// hand-written from Unicode 16.0's `GraphemeBreakProperty`. **No test guards
+/// it against drift:** the repository has no grapheme-break table yet.
 fn hangul_joins(previous: char, next: char) -> bool {
     let leading = |c| matches!(c, '\u{1100}'..='\u{115f}' | '\u{a960}'..='\u{a97f}');
     let syllable = |c| matches!(c, '\u{ac00}'..='\u{d7a3}');
-    let after_vowel = |c| matches!(c, '\u{1160}'..='\u{11ff}' | '\u{d7b0}'..='\u{d7ff}');
+    let after_vowel = |c| {
+        matches!(
+            c,
+            '\u{1160}'..='\u{11ff}' | '\u{d7b0}'..='\u{d7ff}' | '\u{16d63}'..='\u{16d6a}'
+        )
+    };
     (leading(previous) && (leading(next) || after_vowel(next) || syllable(next)))
         || ((after_vowel(previous) || syllable(previous)) && after_vowel(next))
 }
 
 /// `Grapheme_Cluster_Break=Prepend`: these attach to what **follows** them.
+///
+/// Hand-written from Unicode 16.0's `GraphemeBreakProperty`. **No test guards
+/// this list against drift:** the repository has no grapheme-break table yet.
 fn is_prepend(c: char) -> bool {
     matches!(
         u32::from(c),
@@ -142,8 +153,11 @@ fn is_prepend(c: char) -> bool {
     )
 }
 
-/// Canonical combining class 9 (Unicode 15.1), and the two added in the
-/// Tulu-Tigalari block by 16.0 (virama, killer, conjoiner).
+/// Every character of canonical combining class 9 (virama, killer, conjoiner)
+/// in Unicode 17.0, as the repository's `unicode-normalize` crate has it. The
+/// list is a copy, so that the library needs no table; the test
+/// `the_virama_list_agrees_with_unicode_normalize` fails if the two disagree
+/// about any scalar value.
 pub(crate) fn is_virama(c: char) -> bool {
     matches!(
         u32::from(c),
@@ -204,6 +218,7 @@ pub(crate) fn is_virama(c: char) -> bool {
             | 0x11D44..=0x11D45
             | 0x11D97
             | 0x11F41..=0x11F42
+            | 0x1612F
     )
 }
 
@@ -228,4 +243,23 @@ pub(crate) fn glued(previous: Option<char>, next: char, flags: usize) -> bool {
 
 pub(crate) fn is_flag_letter(c: char) -> bool {
     matches!(c, '\u{1f1e6}'..='\u{1f1ff}')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_virama;
+
+    /// `is_virama` is a copy of combining class 9. Every scalar value is
+    /// compared, so a missing entry and an extra one both fail.
+    #[test]
+    fn the_virama_list_agrees_with_unicode_normalize() {
+        for c in (0..=0x10_FFFF).filter_map(char::from_u32) {
+            assert_eq!(
+                is_virama(c),
+                unicode_normalize::char::canonical_combining_class(c) == 9,
+                "U+{:04X}",
+                u32::from(c)
+            );
+        }
+    }
 }

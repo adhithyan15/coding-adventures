@@ -74,8 +74,9 @@ The input is refused (`Reattach`) if a removed or replaced character is
 followed by a mark, variation selector or joiner, and (`Fusion`) if removing it
 would form one of: a flag, a skin-toned or ZWJ emoji, a Korean syllable, a
 conjunct after a virama, or a grapheme made by a prepending sign, a halfwidth
-sound mark or Thai/Lao SARA AM. The lists are in `src/policy.rs`; they are
-written from Unicode 15.1 and do not update themselves.
+sound mark or Thai/Lao SARA AM. The lists are in `src/policy.rs`. The virama
+list matches Unicode 17 and a test holds it to `unicode-normalize`; the others
+are hand-written and do not update themselves.
 
 ## Choices and their limits
 
@@ -101,6 +102,10 @@ Both become requirements with brick 7, the first consumer that is not a name:
 
 - a bound on invisible runs (variation selectors, joiners, stacked marks);
 - an option to require at least one visible character.
+
+Also not yet: a drift guard for the prepending signs, the Kirat Rai vowels and
+the other grapheme-break ranges (hand-written from Unicode 16.0). The
+repository has no grapheme-break table to check them against.
 
 ## Promises and how they are checked
 
