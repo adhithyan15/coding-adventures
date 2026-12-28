@@ -442,3 +442,22 @@ func TestAHeadingLevelIsReadAndShownForHeadingsOnly(t *testing.T) {
 		}
 	}
 }
+
+// The committed Text and Heading entries say what the Rust tool wrote: the
+// server must be able to show each of their stories.
+func TestTheCommittedTextAndHeadingStoriesAreThere(t *testing.T) {
+	book, err := loadKernelBook(embeddedKernel())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for tag, stories := range map[string][]string{
+		"Text":    {"plain", "empty", "long", "right-to-left", "hostile-marks"},
+		"Heading": {"levels", "outline", "empty", "long", "hostile"},
+	} {
+		for _, id := range stories {
+			if _, _, ok := book.find(tag, id); !ok {
+				t.Errorf("no story %s/%s", tag, id)
+			}
+		}
+	}
+}

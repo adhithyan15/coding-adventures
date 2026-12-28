@@ -16,7 +16,7 @@
 //!
 //! | Module | Holds |
 //! |---|---|
-//! | `text` | [`Name`] (never empty), [`Text`], who wrote a string ([`Provenance`]) |
+//! | `text` | [`Name`] (never empty), [`ShownText`] (drawn text), [`Text`], who wrote a string ([`Provenance`]) |
 //! | `role` | the closed sets: [`Role`], [`ActionKind`], [`RiskClass`] |
 //! | `node` | [`Node`]: states, value, actions, the `sensitive` flag |
 //! | `tree` | [`SemanticTree`], generation-tagged [`NodeId`], [`Limits`] |
@@ -240,6 +240,11 @@ pub mod __private {
         crate::text::check_name(text).is_ok()
     }
 
+    /// Whether `text` may be [`crate::ShownText`].
+    pub const fn is_shown(text: &str) -> bool {
+        crate::text::check_shown(text).is_ok()
+    }
+
     /// Whether `text` is short enough to be [`crate::Text`].
     pub const fn is_text(text: &str) -> bool {
         text.len() <= crate::TEXT_MAX_BYTES
@@ -272,11 +277,15 @@ pub mod __private {
 pub use node::{
     Bounds, Checked, IntoNode, Node, Number, NumberError, Politeness, States, Structure, Value,
 };
-pub use role::{ActionKind, ContainerRole, RiskClass, Role, UnknownAction, UnknownRole};
+pub use role::{
+    ActionKind, ContainerRole, HeadingLevel, HeadingLevelError, RiskClass, Role, UnknownAction,
+    UnknownRole,
+};
 pub use roster::{NameSource, Primitive, SemanticsTable, StateKind};
 pub use text::{
     attaches_to_previous, check_accessible_name, check_spoken_line, Name, NameSlot, Origin,
-    Provenance, Text, TextError, NAME_MAX_BYTES, TEXT_MAX_BYTES,
+    Provenance, ShownText, Text, TextError, NAME_MAX_BYTES, SHOWN_TEXT_MAX_BYTES,
+    SHOWN_TEXT_MAX_CHARS, TEXT_MAX_BYTES,
 };
 pub use tree::{Limits, NodeId, Reference, Relation, Renamed, SemanticTree, TreeError};
 pub use view::{AgentNode, TextClasses, ViewText, ViewValue};

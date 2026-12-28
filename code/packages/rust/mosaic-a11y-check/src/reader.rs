@@ -7,6 +7,7 @@
 //! | Element | Said as |
 //! |---|---|
 //! | a named element | its name, then its role words, then its states |
+//! | a heading | its name, `heading`, `level 1` to `level 3`, then its states |
 //! | text, group, list item | the name alone: those roles are not spoken |
 //! | an unnamed container or decorative image | nothing |
 //! | an element whose label is gone | its role and states, with no name made up |
@@ -26,14 +27,14 @@
 
 use std::fmt;
 
-use mosaic_semantics::{Checked, NodeId, Role, SemanticTree};
+use mosaic_semantics::{Checked, HeadingLevel, NodeId, Role, SemanticTree};
 
 use crate::visible::visible;
 
 /// The most the reader adds after a name, in bytes: the longest role words and
 /// every state at once. A line is never longer than a name plus this. A test
 /// walks every role and state to hold the number exact.
-pub const MAX_SUFFIX_BYTES: usize = 92;
+pub const MAX_SUFFIX_BYTES: usize = 96;
 
 /// What is said about one element.
 ///
@@ -109,6 +110,11 @@ fn utterance(tree: &SemanticTree, id: NodeId) -> Option<Utterance> {
     let words = [
         name,
         role_words(node.role()),
+        node.level().map(|level| match level {
+            HeadingLevel::One => "level 1",
+            HeadingLevel::Two => "level 2",
+            HeadingLevel::Three => "level 3",
+        }),
         states.disabled.then_some("dimmed"),
         (states.selected == Some(true) && !secret).then_some("selected"),
         checked,

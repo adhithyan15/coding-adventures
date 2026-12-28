@@ -41,7 +41,7 @@ pub const MAX_STRING: usize = 1024;
 /// The most a reader adds after a name: the longest role words and every
 /// state at once. `mosaic-a11y-check` states the same number as
 /// `MAX_SUFFIX_BYTES`, and `mosaic-kit-fake`'s tests hold the two together.
-pub const TRANSCRIPT_SUFFIX_BYTES: usize = 92;
+pub const TRANSCRIPT_SUFFIX_BYTES: usize = 96;
 /// Longest line of `expect.transcript`, in bytes: a longest name and what a
 /// reader adds to it. It is the one string allowed past [`MAX_STRING`].
 pub const MAX_TRANSCRIPT_LINE: usize = NAME_MAX_BYTES + TRANSCRIPT_SUFFIX_BYTES;

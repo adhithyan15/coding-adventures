@@ -12,6 +12,18 @@
 //! | [`Problem::WrongFocusOrder`] | the right elements, in the wrong order |
 //! | [`Problem::FocusOrderTooLong`] | more entries than the tree has nodes |
 //!
+//! | [`Problem::EmptyText`] | a text with nothing to show: its label is gone |
+//! | [`Problem::EmptyHeading`] | a heading with no text |
+//! | [`Problem::NoHeadingLevel`] | a heading that is at no level |
+//! | [`Problem::SkippedHeadingLevel`] | a heading more than one level below the one before it, such as 1 then 3 |
+//!
+//! ## Headings
+//!
+//! Screen-reader users move through a screen by its headings, and the levels
+//! are its table of contents. Only presented headings count, in reading order.
+//! The first heading may be at any level, because a component is often part of
+//! a larger page. Going back up by any amount is not a skip.
+//!
 //! The roles themselves cannot be invalid: they are a closed enum. What can be
 //! wrong is a role that says one thing while the actions say another.
 //!
@@ -30,7 +42,7 @@
 
 use std::collections::BTreeSet;
 
-use mosaic_semantics::{ActionKind, Node, NodeId, Role, SemanticTree};
+use mosaic_semantics::{ActionKind, HeadingLevel, Node, NodeId, Role, SemanticTree};
 
 use crate::visible::{expected_focus_order, visible};
 
@@ -55,6 +67,14 @@ pub enum Problem {
     WrongFocusOrder,
     /// The reported order is longer than the tree.
     FocusOrderTooLong,
+    /// A text with nothing to show.
+    EmptyText,
+    /// A heading with no text.
+    EmptyHeading,
+    /// A heading with no level.
+    NoHeadingLevel,
+    /// A heading two or more levels below the one before it.
+    SkippedHeadingLevel,
 }
 
 /// One problem and the element it is about. `FocusOrderTooLong` is about no
@@ -88,7 +108,14 @@ fn is_operable(node: &Node) -> bool {
         .any(|(kind, _)| !matches!(kind, ActionKind::Focus | ActionKind::ScrollIntoView))
 }
 
-fn check_node(tree: &SemanticTree, id: NodeId, node: &Node, out: &mut Vec<Finding>) {
+/// `previous` is the level of the last heading before this node that had one.
+fn check_node(
+    tree: &SemanticTree,
+    id: NodeId,
+    node: &Node,
+    previous: &mut Option<HeadingLevel>,
+    out: &mut Vec<Finding>,
+) {
     let mut report = |problem| {
         out.push(Finding {
             id: Some(id),
@@ -100,8 +127,28 @@ fn check_node(tree: &SemanticTree, id: NodeId, node: &Node, out: &mut Vec<Findin
         is_interactive(role) || is_operable(node) || matches!(role, Role::Image | Role::Dialog);
     // A dangling or unnamed label resolves to an error; a nameless container
     // to `None`.
-    if needs_name && !matches!(tree.resolve_name(id), Ok(Some(_))) {
+    // The tree refuses an empty name, so text goes missing only when it came
+    // from a label that is gone.
+    let nameless = || !matches!(tree.resolve_name(id), Ok(Some(text)) if !text.as_str().is_empty());
+    if needs_name && nameless() {
         report(Problem::Unnamed);
+    }
+    if role == Role::Text && !needs_name && nameless() {
+        report(Problem::EmptyText);
+    }
+    if role == Role::Heading {
+        if nameless() {
+            report(Problem::EmptyHeading);
+        }
+        match node.level() {
+            None => report(Problem::NoHeadingLevel),
+            Some(level) => {
+                if previous.is_some_and(|last| level.number() > last.number() + 1) {
+                    report(Problem::SkippedHeadingLevel);
+                }
+                *previous = Some(level);
+            }
+        }
     }
     let invokable = matches!(role, Role::Button | Role::Link);
     let offers_invoke = node.risk(ActionKind::Invoke).is_some();
@@ -167,9 +214,10 @@ fn check_order(tree: &SemanticTree, observed: &[NodeId], out: &mut Vec<Finding>)
 /// `focus_order` is one full Tab cycle as the host walks it.
 pub fn check(tree: &SemanticTree, focus_order: &[NodeId]) -> Vec<Finding> {
     let mut out = Vec::new();
+    let mut previous = None;
     for id in visible(tree) {
         if let Ok(node) = tree.get(id) {
-            check_node(tree, id, node, &mut out);
+            check_node(tree, id, node, &mut previous, &mut out);
         }
     }
     check_order(tree, focus_order, &mut out);

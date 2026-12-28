@@ -3,9 +3,10 @@
 use coding_adventures_test_bootstrap::pbt::{check_property, gen_bytes_slice, PbtOptions};
 use coding_adventures_test_bootstrap::Verdict;
 use mosaic_semantics::{
-    authored_name, authored_text, ActionKind, Checked, Limits, Name, NameSlot, Node, Number,
-    Origin, Primitive, Provenance, RiskClass, Role, SemanticTree, States, Text, TextClasses,
-    TreeError, Value, ViewText, ViewValue,
+    authored_name, authored_shown, authored_text, ActionKind, Checked, HeadingLevel,
+    HeadingLevelError, Limits, Name, NameSlot, Node, Number, Origin, Primitive, Provenance,
+    RiskClass, Role, SemanticTree, States, Text, TextClasses, TextError, TreeError, Value,
+    ViewText, ViewValue, NAME_MAX_BYTES, SHOWN_TEXT_MAX_BYTES, SHOWN_TEXT_MAX_CHARS,
 };
 use std::collections::HashSet;
 
@@ -358,7 +359,10 @@ fn a_host_button_carries_its_semantics_table() {
             (ActionKind::ScrollIntoView, RiskClass::Safe),
         ]
     );
-    assert_eq!(Primitive::ALL, [Primitive::HostButton]);
+    assert_eq!(
+        Primitive::ALL,
+        [Primitive::HostButton, Primitive::Text, Primitive::Heading]
+    );
 }
 
 /// A name that no longer resolves is reported, not shown as something else.
@@ -409,4 +413,98 @@ fn a_component_can_declare_its_button() {
         let again = button.with_action(ActionKind::Invoke);
         assert_eq!(again.risk(ActionKind::Invoke), Some(class));
     }
+}
+
+/// Text and headings are read, not operated: their tables have no action and
+/// no state, and the content is the name.
+#[test]
+fn text_and_heading_carry_their_semantics_tables() {
+    for (primitive, tag, role) in [
+        (Primitive::Text, "Text", Role::Text),
+        (Primitive::Heading, "Heading", Role::Heading),
+    ] {
+        let table = primitive.semantics();
+        assert_eq!((table.tag, table.role), (tag, role));
+        assert!(table.states.is_empty() && table.actions.is_empty());
+        assert!(!table.names.is_empty());
+    }
+    let text = Node::text(authored_shown!("Total"));
+    assert_eq!((text.role(), text.level()), (Role::Text, None));
+    assert_eq!(text.actions().count(), 0);
+    for &level in HeadingLevel::ALL {
+        let heading = Node::heading(authored_shown!("Total"), level);
+        assert_eq!(
+            (heading.role(), heading.level()),
+            (Role::Heading, Some(level))
+        );
+        assert_eq!(heading.actions().count(), 0);
+    }
+}
+
+#[test]
+fn a_heading_level_is_one_two_or_three_and_nothing_else() {
+    let accepted: Vec<u8> = (0..=u8::MAX)
+        .filter_map(|n| HeadingLevel::new(n).ok())
+        .map(HeadingLevel::number)
+        .collect();
+    assert_eq!(accepted, [1, 2, 3]);
+    assert_eq!(HeadingLevel::new(4), Err(HeadingLevelError));
+    assert_eq!(
+        HeadingLevelError.to_string(),
+        "a heading level is 1, 2 or 3"
+    );
+}
+
+#[test]
+fn a_heading_keeps_its_level_in_the_tree_and_the_agent_view() {
+    let mut tree = SemanticTree::new(1, Limits::default());
+    let id = tree
+        .insert(
+            None,
+            Node::heading(authored_shown!("Total"), HeadingLevel::Two),
+        )
+        .unwrap();
+    assert_eq!(tree.get(id).unwrap().level(), Some(HeadingLevel::Two));
+    let view = tree.agent_view(id, TextClasses::default()).unwrap();
+    assert_eq!(view.level, Some(HeadingLevel::Two));
+    assert!(format!("{:?}", tree.get(id).unwrap()).contains("Two"));
+}
+
+/// The cap counts characters, so it does not depend on the script.
+#[test]
+fn shown_text_is_capped_in_characters() {
+    let slot = NameSlot::declare("content");
+    let limit = TextError::TooManyChars {
+        limit: SHOWN_TEXT_MAX_CHARS,
+    };
+    for unit in ["x", "\u{e9}", "\u{5e9}", "\u{10400}"] {
+        let at = unit.repeat(SHOWN_TEXT_MAX_CHARS);
+        let shown = slot.shown(&at, Origin::User).unwrap();
+        assert_eq!(shown.as_str(), at);
+        assert_eq!(shown.provenance(), Provenance::User);
+        let past = unit.repeat(SHOWN_TEXT_MAX_CHARS + 1);
+        assert_eq!(slot.shown(&past, Origin::User), Err(limit));
+    }
+    // Past every byte bound too.
+    let huge = "x".repeat(SHOWN_TEXT_MAX_BYTES + 1);
+    assert_eq!(slot.shown(&huge, Origin::Remote), Err(limit));
+    // The longer cap is for drawn text only.
+    assert!(slot
+        .name(&"x".repeat(NAME_MAX_BYTES + 1), Origin::User)
+        .is_err());
+    assert_eq!(limit.to_string(), "text is longer than 4096 characters");
+}
+
+#[test]
+fn shown_text_follows_the_character_rules_of_a_name() {
+    let slot = NameSlot::declare("content");
+    for bad in ["", " ", "a\nb", "a\u{202e}b", "a\u{200b}b", " a", "\u{301}"] {
+        assert!(slot.shown(bad, Origin::Remote).is_err(), "{bad:?}");
+        assert_eq!(
+            slot.shown(bad, Origin::Remote).is_err(),
+            slot.name(bad, Origin::Remote).is_err()
+        );
+    }
+    let shown = slot.shown("hunter2", Origin::User).unwrap();
+    assert_eq!(format!("{shown:?}"), "ShownText(User, <redacted>)");
 }

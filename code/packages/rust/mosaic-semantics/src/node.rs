@@ -12,9 +12,9 @@
 use crate::__private::NumberLiteral;
 use std::fmt;
 
-use crate::role::{ActionKind, ContainerRole, RiskClass, Role};
+use crate::role::{ActionKind, ContainerRole, HeadingLevel, RiskClass, Role};
 use crate::roster::Primitive;
-use crate::text::{Name, Origin, Provenance, Text};
+use crate::text::{Name, Origin, Provenance, ShownText, Text};
 
 /// A check mark, three ways.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -306,6 +306,8 @@ pub struct Node {
     live: Option<Politeness>,
     modal: bool,
     bounds: Option<Bounds>,
+    /// Set by [`Node::heading`] only.
+    level: Option<HeadingLevel>,
 }
 
 impl Node {
@@ -324,6 +326,7 @@ impl Node {
             live: self.live,
             modal: self.modal,
             bounds: self.bounds,
+            level: self.level,
         }
     }
 
@@ -340,6 +343,7 @@ impl Node {
             live: None,
             modal: false,
             bounds: None,
+            level: None,
         }
     }
 
@@ -382,6 +386,19 @@ impl Node {
     /// A `HostButton`.
     pub fn button(name: Name) -> Node {
         Node::primitive(Primitive::HostButton, name)
+    }
+
+    /// A `Text`: static or bound text, which is its own name.
+    pub fn text(content: ShownText) -> Node {
+        Node::primitive(Primitive::Text, content.into_name())
+    }
+
+    /// A `Heading` at `level`. This is the only way to give a node a level.
+    pub fn heading(content: ShownText, level: HeadingLevel) -> Node {
+        Node {
+            level: Some(level),
+            ..Node::primitive(Primitive::Heading, content.into_name())
+        }
     }
 
     /// Add longer descriptive text.
@@ -450,6 +467,12 @@ impl Node {
     pub fn with_bounds(mut self, bounds: Bounds) -> Node {
         self.bounds = Some(bounds);
         self
+    }
+
+    /// The heading level. `None` for everything but a heading built by
+    /// [`Node::heading`].
+    pub fn level(&self) -> Option<HeadingLevel> {
+        self.level
     }
 
     /// The role.
@@ -631,6 +654,7 @@ impl fmt::Debug for Node {
         let mut out = f.debug_struct("Node");
         out.field("role", &self.role)
             .field("name", &self.name)
+            .field("level", &self.level)
             .field("description", &self.description)
             .field("sensitive", &self.sensitive);
         if self.sensitive {

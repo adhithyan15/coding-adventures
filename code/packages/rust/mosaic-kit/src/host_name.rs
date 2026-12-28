@@ -35,7 +35,7 @@
 //! **It never invents a name.** If nothing visible is left, the result is
 //! [`TextError::Empty`] or [`TextError::Invisible`], never a placeholder.
 
-use mosaic_semantics::{attaches_to_previous, Name, NameSlot, Origin, TextError};
+use mosaic_semantics::{attaches_to_previous, Name, NameSlot, Origin, ShownText, TextError};
 
 /// Longest host string that is looked at, in bytes. Longer input is refused
 /// before anything is allocated. It is far above the longest name, so text
@@ -63,6 +63,30 @@ fn is_stripped(c: char) -> bool {
 /// # Ok::<(), TextError>(())
 /// ```
 pub fn name_from_host(slot: NameSlot, raw: &str, origin: Origin) -> Result<Name, TextError> {
+    slot.name(&clean(raw)?, origin)
+}
+
+/// Clean host text and show it: the bound content of a `Text` or `Heading`.
+///
+/// The same cleaning as [`name_from_host`]; only the cap differs
+/// ([`SHOWN_TEXT_MAX_CHARS`](mosaic_semantics::SHOWN_TEXT_MAX_CHARS), counted
+/// after cleaning). A line break becomes one space, so what is drawn is one
+/// paragraph.
+///
+/// ```
+/// use mosaic_kit::{name_slot, shown_from_host, Origin};
+/// let slot = name_slot!("status");
+/// let shown = shown_from_host(slot, "Ready\nto encode", Origin::User)?;
+/// assert_eq!(shown.as_str(), "Ready to encode");
+/// # Ok::<(), mosaic_kit::TextError>(())
+/// ```
+pub fn shown_from_host(slot: NameSlot, raw: &str, origin: Origin) -> Result<ShownText, TextError> {
+    slot.shown(&clean(raw)?, origin)
+}
+
+/// The cleaning both share. At most one allocation, of at most
+/// [`HOST_NAME_MAX_BYTES`].
+fn clean(raw: &str) -> Result<String, TextError> {
     if raw.len() > HOST_NAME_MAX_BYTES {
         return Err(TextError::TooLong {
             limit: HOST_NAME_MAX_BYTES,
@@ -93,5 +117,5 @@ pub fn name_from_host(slot: NameSlot, raw: &str, origin: Origin) -> Result<Name,
             clean.push(c);
         }
     }
-    slot.name(&clean, origin)
+    Ok(clean)
 }

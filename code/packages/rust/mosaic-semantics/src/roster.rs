@@ -2,7 +2,8 @@
 //! 5.2, first row of the refusal table).
 //!
 //! UI92 brick B0 (the public, exhaustive primitive enum) does not exist yet,
-//! so the roster starts here with the one primitive brick 6 names. Two rules of
+//! so the roster starts here with the primitive brick 6 names, and grows by
+//! brick: `Text` and `Heading` came with UI97 brick 4. Two rules of
 //! the language keep an entry from lacking its table, and no macro is needed:
 //!
 //! | Mistake | What the compiler does |
@@ -22,6 +23,20 @@
 //!             names: &[NameSource::Authored],
 //!             states: &[StateKind::Disabled],
 //!             actions: &[(ActionKind::Invoke, None)],
+//!         },
+//!         Primitive::Text => SemanticsTable {
+//!             tag: "Text",
+//!             role: Role::Text,
+//!             names: &[NameSource::Authored, NameSource::Slot],
+//!             states: &[],
+//!             actions: &[],
+//!         },
+//!         Primitive::Heading => SemanticsTable {
+//!             tag: "Heading",
+//!             role: Role::Heading,
+//!             names: &[NameSource::Authored, NameSource::Slot],
+//!             states: &[],
+//!             actions: &[],
 //!         },
 //!     }
 //! }
@@ -92,11 +107,16 @@ pub struct SemanticsTable {
 pub enum Primitive {
     /// A button.
     HostButton,
+    /// Static or bound text.
+    Text,
+    /// A heading, at level 1 to 3.
+    Heading,
 }
 
 impl Primitive {
     /// Every primitive on the roster.
-    pub const ALL: &'static [Primitive] = &[Primitive::HostButton];
+    pub const ALL: &'static [Primitive] =
+        &[Primitive::HostButton, Primitive::Text, Primitive::Heading];
 
     /// Its semantics table.
     pub const fn semantics(self) -> &'static SemanticsTable {
@@ -118,6 +138,22 @@ impl Primitive {
                     (ActionKind::Focus, Some(RiskClass::Safe)),
                     (ActionKind::ScrollIntoView, Some(RiskClass::Safe)),
                 ],
+            },
+            // Text is read, not operated: no state of its own and no action.
+            // Its name is the text itself, so there is no `LabelledBy`.
+            Primitive::Text => &SemanticsTable {
+                tag: "Text",
+                role: Role::Text,
+                names: &[NameSource::Authored, NameSource::Slot],
+                states: &[],
+                actions: &[],
+            },
+            Primitive::Heading => &SemanticsTable {
+                tag: "Heading",
+                role: Role::Heading,
+                names: &[NameSource::Authored, NameSource::Slot],
+                states: &[],
+                actions: &[],
             },
         }
     }

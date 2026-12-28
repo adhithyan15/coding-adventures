@@ -1,12 +1,12 @@
 //! # mosaic-kit-fake: a kit that draws nothing and remembers everything
 //!
-//! A real kit turns `HostButton` into a widget. This one turns it into a node
+//! A real kit turns a primitive into a widget. This one turns it into a node
 //! of the semantic tree and writes down what happens to it, so a test can
 //! mount a component, press it and ask what was dispatched, in microseconds
 //! and with no toolkit (UI96 tier A2).
 //!
 //! ```text
-//!   Kit::button ──► RecordedNode ──mount──► Mounted ── SemanticTree
+//!   Kit::button, text, heading ──► RecordedNode ──mount──► Mounted ── SemanticTree
 //!                                              │
 //!            press / key ──► clock ──► DispatchSink ──► record log
 //! ```

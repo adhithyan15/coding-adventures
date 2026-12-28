@@ -2,8 +2,8 @@
 
 use mosaic_a11y_check::{check, expected_focus_order, visible, Finding, Problem};
 use mosaic_semantics::{
-    authored_name, authored_text, ActionKind, ContainerRole, Limits, Name, Node, NodeId, RiskClass,
-    Role, SemanticTree, States,
+    authored_name, authored_shown, authored_text, ActionKind, ContainerRole, HeadingLevel, Limits,
+    Name, Node, NodeId, RiskClass, Role, SemanticTree, States,
 };
 
 fn screen() -> (SemanticTree, NodeId) {
@@ -221,4 +221,111 @@ fn a_description_alone_does_not_name_anything() {
     .unwrap();
     tree.remove(label).unwrap();
     assert_eq!(problems(&tree), [Problem::Unnamed]);
+}
+
+// ---- text and headings (UI97 brick 4) -------------------------------------
+
+/// Headings at these levels, in reading order.
+fn headings(levels: &[u8]) -> (SemanticTree, Vec<NodeId>) {
+    let (mut tree, root) = screen();
+    let ids = levels
+        .iter()
+        .map(|&n| {
+            let level = HeadingLevel::new(n).unwrap();
+            tree.insert(Some(root), Node::heading(authored_shown!("H"), level))
+                .unwrap()
+        })
+        .collect();
+    (tree, ids)
+}
+
+/// A node named by a label that is then removed: the only way an element of
+/// a tree comes to have no text.
+fn emptied(role: Role) -> (SemanticTree, NodeId) {
+    let (mut tree, root) = screen();
+    let label = tree
+        .insert(Some(root), Node::text(authored_shown!("Label")))
+        .unwrap();
+    let node = tree
+        .insert(Some(root), Node::named(role, Name::labelled_by(label)))
+        .unwrap();
+    tree.remove(label).unwrap();
+    (tree, node)
+}
+
+#[test]
+fn text_and_headings_in_order_are_clean() {
+    let (tree, _) = headings(&[1, 2, 3, 3, 1, 2]);
+    assert_eq!(problems(&tree), []);
+}
+
+#[test]
+fn a_skipped_heading_level_is_reported_at_the_heading_that_skips() {
+    let (tree, ids) = headings(&[1, 3, 3]);
+    assert_eq!(
+        check(&tree, &[]),
+        [Finding {
+            id: Some(ids[1]),
+            problem: Problem::SkippedHeadingLevel
+        }]
+    );
+    // After going back up, going down two is a skip again.
+    let (tree, _) = headings(&[1, 2, 3, 1, 3]);
+    assert_eq!(problems(&tree), [Problem::SkippedHeadingLevel]);
+}
+
+/// A component is often part of a larger page.
+#[test]
+fn the_first_heading_may_be_at_any_level() {
+    for first in 1..=3 {
+        let (tree, _) = headings(&[first]);
+        assert_eq!(problems(&tree), [], "{first}");
+    }
+}
+
+/// A heading nobody is shown does not count, either way.
+#[test]
+fn a_hidden_heading_neither_fills_a_gap_nor_makes_one() {
+    let (mut tree, ids) = headings(&[1, 2, 3]);
+    tree.set_states(ids[1], hidden()).unwrap();
+    assert_eq!(problems(&tree), [Problem::SkippedHeadingLevel]);
+}
+
+#[test]
+fn a_heading_with_no_level_is_reported() {
+    let (mut tree, root) = screen();
+    let id = tree
+        .insert(Some(root), Node::named(Role::Heading, authored_name!("H")))
+        .unwrap();
+    assert_eq!(
+        check(&tree, &[]),
+        [Finding {
+            id: Some(id),
+            problem: Problem::NoHeadingLevel
+        }]
+    );
+}
+
+#[test]
+fn text_with_nothing_to_show_is_reported() {
+    let (tree, id) = emptied(Role::Text);
+    assert_eq!(
+        check(&tree, &[]),
+        [Finding {
+            id: Some(id),
+            problem: Problem::EmptyText
+        }]
+    );
+}
+
+#[test]
+fn a_heading_with_no_text_is_reported() {
+    let (tree, id) = emptied(Role::Heading);
+    let found = check(&tree, &[]);
+    assert!(found.contains(&Finding {
+        id: Some(id),
+        problem: Problem::EmptyHeading
+    }));
+    // Built through `named`, so it has no level either.
+    assert_eq!(found.len(), 2);
 }

@@ -28,7 +28,7 @@
 //! story      <id>   <title>
 //! case       <title>
 //! input      <bytes>  <first characters of the input>
-//! node       <depth> <role> <provenance|-> <name> <states|-> <actions|->
+//! node       <depth> <role> <provenance|-> <name> <states|-> <actions|-> [<level>]
 //! say        <line a screen reader would say>
 //! finding    <problem>  <node line number, from 0, or ->
 //! summary    <nodes>  <says>  <findings>
@@ -37,6 +37,8 @@
 //! endstory
 //! end
 //! ```
+//!
+//! `<level>` is written for a heading that has one, and is `1`, `2` or `3`.
 //!
 //! A case holds `node`, `say`, `finding` and `summary` lines, or one `refused`
 //! line. `summary` lets a reader tell "no findings" from a cut file.
@@ -63,12 +65,14 @@ use std::fmt::{self, Write};
 
 use mosaic_a11y_check::{check, transcript, Problem};
 use mosaic_kit::{
-    authored_name, name_from_host, name_slot, Button, DispatchSink, EventName, Kit, Name, Origin,
-    SinkRefused, TextError,
+    authored_name, authored_shown, name_from_host, name_slot, shown_from_host, Button,
+    DispatchSink, EventName, Heading, HeadingLevel, Kit, Origin, SinkRefused, Text,
+    SHOWN_TEXT_MAX_CHARS,
 };
-use mosaic_kit_fake::{ClockFault, KitError, Mounted, RecordClock, RecordingKit};
+use mosaic_kit_fake::{ClockFault, KitError, Mounted, RecordClock, RecordedNode, RecordingKit};
 use mosaic_semantics::{
-    Checked, Limits, NodeId, Primitive, Provenance, RiskClass, SemanticTree, States, NAME_MAX_BYTES,
+    Checked, Limits, NodeId, Primitive, Provenance, RiskClass, SemanticTree, States,
+    NAME_MAX_BYTES, SHOWN_TEXT_MAX_BYTES,
 };
 
 /// The version in the first line of both files.
@@ -78,9 +82,9 @@ pub const FILE_MAX_BYTES: usize = 256 * 1024;
 /// Most lines in one file.
 pub const MAX_LINES: usize = 4096;
 /// Most bytes in one line, the newline not counted.
-pub const LINE_MAX_BYTES: usize = 8 * 1024;
+pub const LINE_MAX_BYTES: usize = 64 * 1024;
 /// Most bytes in one field before it is escaped.
-pub const FIELD_MAX_BYTES: usize = 1280;
+pub const FIELD_MAX_BYTES: usize = SHOWN_TEXT_MAX_BYTES + mosaic_a11y_check::MAX_SUFFIX_BYTES;
 /// Most characters of an input that are copied into the dump.
 pub const INPUT_SHOWN_CHARS: usize = 96;
 
@@ -166,39 +170,48 @@ impl<'a, W: Write> Lines<'a, W> {
 // The stories
 // ---------------------------------------------------------------------------
 
-/// Where a case's name comes from.
+/// Where a case's name or content comes from.
 #[derive(Clone, Copy)]
 enum Input {
-    /// The literal `Save`, checked while this crate is compiled.
+    /// A literal, checked while this crate is compiled: `Save` for a button,
+    /// the case's own literal for text.
     Authored,
-    /// Run-time text, cleaned by `name_from_host` as a kit does.
+    /// Run-time text, cleaned by the kit.
     Host(&'static str, Origin),
-    /// Run-time text made of `unit` repeated, cut to `bytes` bytes.
+    /// Run-time text made of `unit` repeated, cut to `chars` characters.
     Repeated(&'static str, usize, Origin),
 }
 
 impl Input {
-    /// The raw text and what the kit makes of it.
-    fn name(self) -> (String, Result<Name, TextError>) {
-        let raw = match self {
-            Input::Authored => return ("Save".to_owned(), Ok(authored_name!("Save"))),
-            Input::Host(text, _) => text.to_owned(),
-            // `unit` is ASCII, so any cut is on a character boundary.
-            Input::Repeated(unit, bytes, _) => unit.chars().cycle().take(bytes).collect(),
-        };
-        let origin = match self {
-            Input::Host(_, origin) | Input::Repeated(_, _, origin) => origin,
-            Input::Authored => unreachable!("returned above"),
-        };
-        let name = name_from_host(name_slot!("label"), &raw, origin);
-        (raw, name)
+    /// The raw text and who wrote it. `None` for a literal.
+    fn raw(self) -> Option<(String, Origin)> {
+        match self {
+            Input::Authored => None,
+            Input::Host(text, origin) => Some((text.to_owned(), origin)),
+            Input::Repeated(unit, chars, origin) => {
+                Some((unit.chars().cycle().take(chars).collect(), origin))
+            }
+        }
     }
+}
+
+/// What a case mounts.
+#[derive(Clone, Copy)]
+enum Shows {
+    Button {
+        disabled: bool,
+    },
+    Text,
+    /// A heading at this number, which need not be a level.
+    Heading(u8),
+    /// Authored headings at these numbers, in reading order.
+    Outline(&'static [u8]),
 }
 
 struct Case {
     title: &'static str,
     input: Input,
-    disabled: bool,
+    shows: Shows,
 }
 
 struct Story {
@@ -207,23 +220,51 @@ struct Story {
     cases: &'static [Case],
 }
 
-const fn case(title: &'static str, input: Input) -> Case {
+const fn button(title: &'static str, input: Input) -> Case {
     Case {
         title,
         input,
-        disabled: false,
+        shows: Shows::Button { disabled: false },
     }
 }
 
 const fn hostile(title: &'static str, text: &'static str) -> Case {
-    case(title, Input::Host(text, Origin::Remote))
+    button(title, Input::Host(text, Origin::Remote))
+}
+
+const fn text(title: &'static str, input: Input) -> Case {
+    Case {
+        title,
+        input,
+        shows: Shows::Text,
+    }
+}
+
+const fn hostile_text(title: &'static str, raw: &'static str) -> Case {
+    text(title, Input::Host(raw, Origin::Remote))
+}
+
+const fn heading(title: &'static str, level: u8, input: Input) -> Case {
+    Case {
+        title,
+        input,
+        shows: Shows::Heading(level),
+    }
+}
+
+const fn outline(title: &'static str, levels: &'static [u8]) -> Case {
+    Case {
+        title,
+        input: Input::Authored,
+        shows: Shows::Outline(levels),
+    }
 }
 
 const BUTTON_STORIES: &[Story] = &[
     Story {
         id: "enabled",
         title: "Enabled",
-        cases: &[case("Authored name", Input::Authored)],
+        cases: &[button("Authored name", Input::Authored)],
     },
     Story {
         id: "disabled",
@@ -231,18 +272,18 @@ const BUTTON_STORIES: &[Story] = &[
         cases: &[Case {
             title: "Authored name",
             input: Input::Authored,
-            disabled: true,
+            shows: Shows::Button { disabled: true },
         }],
     },
     Story {
         id: "long-name",
         title: "Long name",
         cases: &[
-            case(
+            button(
                 "A name at the cap",
                 Input::Repeated("Save draft ", NAME_MAX_BYTES, Origin::User),
             ),
-            case(
+            button(
                 "One byte over the cap",
                 Input::Repeated("x", NAME_MAX_BYTES + 1, Origin::User),
             ),
@@ -263,9 +304,139 @@ const BUTTON_STORIES: &[Story] = &[
             hostile("Right-to-left override", "Save \u{202e}txt.exe"),
             hostile("Right-to-left isolate", "Save \u{2067}draft\u{2069}"),
             hostile("Nothing visible", "\u{200b} \n"),
-            case(
+            button(
                 "A very long string",
                 Input::Repeated("<b>\"long\"</b> ", 100_000, Origin::Remote),
+            ),
+        ],
+    },
+];
+
+const TEXT_STORIES: &[Story] = &[
+    Story {
+        id: "plain",
+        title: "Plain",
+        cases: &[
+            text("Static text", Input::Authored),
+            text(
+                "Bound to what the user typed",
+                Input::Host("CODE39-123", Origin::User),
+            ),
+            text(
+                "Bound to what the network sent",
+                Input::Host("Ready to encode", Origin::Remote),
+            ),
+        ],
+    },
+    Story {
+        id: "empty",
+        title: "Empty",
+        cases: &[
+            text("Nothing", Input::Host("", Origin::User)),
+            text("Only white space", Input::Host(" \n\t ", Origin::User)),
+        ],
+    },
+    Story {
+        id: "long",
+        title: "4,096 characters",
+        cases: &[
+            text(
+                "At the cap",
+                Input::Repeated("Encode me. ", SHOWN_TEXT_MAX_CHARS, Origin::User),
+            ),
+            text(
+                "One character over the cap",
+                Input::Repeated("x", SHOWN_TEXT_MAX_CHARS + 1, Origin::User),
+            ),
+            text(
+                "A very long string",
+                Input::Repeated("<b>\"long\"</b> ", 100_000, Origin::Remote),
+            ),
+        ],
+    },
+    Story {
+        id: "right-to-left",
+        title: "Right to left",
+        cases: &[
+            hostile_text(
+                "Hebrew",
+                "\u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd}",
+            ),
+            hostile_text(
+                "Arabic with digits",
+                "\u{645}\u{631}\u{62d}\u{628}\u{627} 39",
+            ),
+        ],
+    },
+    Story {
+        id: "hostile-marks",
+        title: "Hostile marks",
+        cases: &[
+            hostile_text("Bidirectional override", "Save \u{202e}txt.exe"),
+            hostile_text("Zero-width space", "pay\u{200b}pal"),
+            hostile_text("Zero-width non-joiner and joiner", "a\u{200c}b\u{200d}c"),
+            hostile_text(
+                "Stacked combining marks",
+                "e\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}",
+            ),
+            hostile_text("Newline", "Delete\neverything"),
+            hostile_text("Script markup", "<script>alert(\"x\")</script>"),
+        ],
+    },
+];
+
+const HEADING_STORIES: &[Story] = &[
+    Story {
+        id: "levels",
+        title: "Levels 1 to 3",
+        cases: &[
+            heading("Level 1", 1, Input::Authored),
+            heading("Level 2", 2, Input::Authored),
+            heading("Level 3", 3, Input::Authored),
+            heading("Level 0 is refused", 0, Input::Authored),
+            heading("Level 4 is refused", 4, Input::Authored),
+        ],
+    },
+    Story {
+        id: "outline",
+        title: "Outline",
+        cases: &[
+            outline("In order", &[1, 2, 3, 2, 1]),
+            outline("A skipped level", &[1, 3]),
+        ],
+    },
+    Story {
+        id: "empty",
+        title: "Empty",
+        cases: &[heading("Nothing", 1, Input::Host("", Origin::User))],
+    },
+    Story {
+        id: "long",
+        title: "4,096 characters",
+        cases: &[heading(
+            "At the cap",
+            3,
+            Input::Repeated("Encode me. ", SHOWN_TEXT_MAX_CHARS, Origin::User),
+        )],
+    },
+    Story {
+        id: "hostile",
+        title: "Hostile",
+        cases: &[
+            heading(
+                "Right-to-left letters",
+                2,
+                Input::Host("\u{5e9}\u{5de}\u{5d5}\u{5e8}", Origin::Remote),
+            ),
+            heading(
+                "Bidirectional override",
+                2,
+                Input::Host("Total \u{202e}00.1$", Origin::Remote),
+            ),
+            heading(
+                "Newline and markup",
+                2,
+                Input::Host("Total\n<script>", Origin::Remote),
             ),
         ],
     },
@@ -276,6 +447,8 @@ const BUTTON_STORIES: &[Story] = &[
 fn catalogue(primitive: Primitive) -> (&'static str, &'static [Story]) {
     match primitive {
         Primitive::HostButton => ("Button", BUTTON_STORIES),
+        Primitive::Text => ("Text", TEXT_STORIES),
+        Primitive::Heading => ("Heading", HEADING_STORIES),
     }
 }
 
@@ -353,6 +526,10 @@ fn problem(p: Problem) -> &'static str {
         Problem::RepeatedInFocusOrder => "repeated-in-focus-order",
         Problem::WrongFocusOrder => "wrong-focus-order",
         Problem::FocusOrderTooLong => "focus-order-too-long",
+        Problem::EmptyText => "empty-text",
+        Problem::EmptyHeading => "empty-heading",
+        Problem::NoHeadingLevel => "no-heading-level",
+        Problem::SkippedHeadingLevel => "skipped-heading-level",
     }
 }
 
@@ -382,17 +559,19 @@ fn write_screen<W: Write>(
             };
             format!("{}:{risk}", kind.as_str())
         }));
-        lines.line(
-            "node",
-            &[
-                &depth(tree, id).to_string(),
-                node.role().as_str(),
-                name.map_or("-", |n| provenance(n.provenance())),
-                name.map_or("", |n| n.as_str()),
-                &state_words(node.states()),
-                &actions,
-            ],
-        )?;
+        let depth = depth(tree, id).to_string();
+        let states = state_words(node.states());
+        let level = node.level().map(|level| level.number().to_string());
+        let mut fields = vec![
+            depth.as_str(),
+            node.role().as_str(),
+            name.map_or("-", |n| provenance(n.provenance())),
+            name.map_or("", |n| n.as_str()),
+            &states,
+            &actions,
+        ];
+        fields.extend(level.as_deref());
+        lines.line("node", &fields)?;
     }
     let said = transcript(tree);
     for utterance in &said {
@@ -416,22 +595,74 @@ fn write_screen<W: Write>(
     )
 }
 
-fn write_case<W: Write>(lines: &mut Lines<'_, W>, case: &Case) -> Result<(), DumpError> {
-    lines.line("case", &[case.title])?;
-    let (raw, name) = case.input.name();
-    let shown: String = raw.chars().take(INPUT_SHOWN_CHARS).collect();
-    lines.line("input", &[&raw.len().to_string(), &shown])?;
-    match name {
-        Err(refused) => lines.line("refused", &[&refused.to_string()])?,
-        Ok(name) => {
+/// What the kit makes of a case: the nodes to mount, or why it refused.
+fn build(case: &Case) -> Result<Result<Vec<RecordedNode>, String>, DumpError> {
+    let raw = case.input.raw();
+    let shown = |authored| match &raw {
+        None => Ok(authored),
+        Some((text, origin)) => shown_from_host(name_slot!("content"), text, *origin),
+    };
+    let level = |number| HeadingLevel::new(number);
+    Ok(match case.shows {
+        Shows::Button { disabled } => {
+            let name = match &raw {
+                None => Ok(authored_name!("Save")),
+                Some((text, origin)) => name_from_host(name_slot!("label"), text, *origin),
+            };
             // A literal that is not a valid event name would be a bug here.
             let on_click = EventName::new("onClick").map_err(|_| DumpError::Write)?;
-            let node = RecordingKit.button(Button {
-                name,
-                disabled: case.disabled,
-                on_click,
-            });
-            let screen = Mounted::new(1, Limits::default(), [node], NoClock, NoSink)?;
+            name.map(|name| {
+                vec![RecordingKit.button(Button {
+                    name,
+                    disabled,
+                    on_click,
+                })]
+            })
+            .map_err(|refused| refused.to_string())
+        }
+        Shows::Text => shown(authored_shown!("Code 39 turns text into bars."))
+            .map(|content| vec![RecordingKit.text(Text { content })])
+            .map_err(|refused| refused.to_string()),
+        Shows::Heading(number) => match level(number) {
+            Err(refused) => Err(refused.to_string()),
+            Ok(level) => shown(authored_shown!("Code 39 Visualizer"))
+                .map(|content| vec![RecordingKit.heading(Heading { content, level })])
+                .map_err(|refused| refused.to_string()),
+        },
+        Shows::Outline(numbers) => numbers
+            .iter()
+            .map(|&number| {
+                Ok(RecordingKit.heading(Heading {
+                    content: authored_shown!("Section"),
+                    level: level(number).map_err(|refused| refused.to_string())?,
+                }))
+            })
+            .collect(),
+    })
+}
+
+/// The text a literal case shows, for the `input` line.
+fn literal(shows: Shows) -> &'static str {
+    match shows {
+        Shows::Button { .. } => "Save",
+        Shows::Text => "Code 39 turns text into bars.",
+        Shows::Heading(_) => "Code 39 Visualizer",
+        Shows::Outline(_) => "Section",
+    }
+}
+
+fn write_case<W: Write>(lines: &mut Lines<'_, W>, case: &Case) -> Result<(), DumpError> {
+    lines.line("case", &[case.title])?;
+    let raw = case
+        .input
+        .raw()
+        .map_or_else(|| literal(case.shows).to_owned(), |(text, _)| text);
+    let shown: String = raw.chars().take(INPUT_SHOWN_CHARS).collect();
+    lines.line("input", &[&raw.len().to_string(), &shown])?;
+    match build(case)? {
+        Err(refused) => lines.line("refused", &[&refused])?,
+        Ok(nodes) => {
+            let screen = Mounted::new(1, Limits::default(), nodes, NoClock, NoSink)?;
             write_screen(lines, screen.tree(), &screen.focus_order())?;
         }
     }
@@ -524,6 +755,22 @@ mod tests {
             .count();
         assert!(written < MAX_LINES);
         assert!(out.len() <= FILE_MAX_BYTES);
+    }
+
+    /// The widest text a kit can show still fits a field and a line, so a
+    /// story may hold any accepted content.
+    #[test]
+    fn the_widest_shown_text_is_writable() {
+        let widest = "\u{10400}".repeat(SHOWN_TEXT_MAX_CHARS);
+        let content = shown_from_host(name_slot!("content"), &widest, Origin::User).unwrap();
+        let node = RecordingKit.heading(Heading {
+            content,
+            level: HeadingLevel::Three,
+        });
+        let screen = Mounted::new(1, Limits::default(), [node], NoClock, NoSink).unwrap();
+        let mut out = String::new();
+        write_screen(&mut Lines::new(&mut out), screen.tree(), &[]).unwrap();
+        assert!(out.ends_with("summary\t2\t1\t0\n"));
     }
 
     #[test]

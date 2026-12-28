@@ -9,6 +9,8 @@
 //! | Vector says | The driver does |
 //! |---|---|
 //! | `fixture: HostButton {label, onClick, disabled?}` | builds a `Button` through the kit and mounts it |
+//! | `fixture: Text {content}` | builds a `Text` and mounts it |
+//! | `fixture: Heading {content, level}` | builds a `Heading`; `level` is the number 1, 2 or 3 |
 //! | `act invoke` | finds the one presented node with that role and name, and presses it |
 //! | `act focus` | presses Tab until focus is on it |
 //! | any other action or step | `Unsupported`, so the vector is `NotLive` |
@@ -16,9 +18,10 @@
 //! A target that matches no node, or more than one, is `Refused`: a driver
 //! never guesses which element a vector meant.
 //!
-//! The label enters as `Remote` text (it comes from a file), through
-//! `name_from_host`. A label with nothing to say is a failure, never a button
-//! with a made-up name.
+//! The label or content enters as `Remote` text (it comes from a file),
+//! through `name_from_host` or `shown_from_host`. One with nothing to say is a
+//! failure, never an element with made-up text. A press on text or a heading
+//! is `Refused`: there is nothing to press.
 //!
 //! A platform profile changes nothing here: the recorder has no platform.
 
@@ -31,13 +34,16 @@ use mosaic_host_vectors::schema::{
     Action, DriveMode, Fixture, Node as VectorNode, Profile, Role as VectorRole, State, Step,
     Target,
 };
-use mosaic_kit::{name_from_host, name_slot, Button, DispatchSink, EventName, Kit, Origin};
+use mosaic_host_vectors::JsonNumber;
+use mosaic_kit::{
+    name_from_host, name_slot, shown_from_host, Button, DispatchSink, EventName, Heading,
+    HeadingLevel, Kit, Origin, ShownText, Text,
+};
 use mosaic_semantics::{Checked, Limits, NodeId, Role, SemanticTree};
 
-use crate::kit::{Ignored, Key, Mounted, Press, RecordClock, RecordKind, RecordingKit};
-
-/// The one component this driver can build.
-const COMPONENT: &str = "HostButton";
+use crate::kit::{
+    Ignored, Key, KitError, Mounted, Press, RecordClock, RecordKind, RecordedNode, RecordingKit,
+};
 
 /// Drives vectors through the recording kit, as a person would.
 ///
@@ -83,6 +89,63 @@ fn button_from(props: &JsonValue) -> Option<Button> {
         disabled: disabled.unwrap_or(false),
         on_click: EventName::new(on_click?).ok()?,
     })
+}
+
+/// Run-time content as a kit takes it.
+fn content_from(raw: &str) -> Option<ShownText> {
+    shown_from_host(name_slot!("content"), raw, Origin::Remote).ok()
+}
+
+/// The `Text` props a fixture gave, as strictly as [`button_from`].
+fn text_from(props: &JsonValue) -> Option<Text> {
+    let JsonValue::Object(members) = props else {
+        return None;
+    };
+    match members.as_slice() {
+        [(key, JsonValue::String(content))] if key == "content" => Some(Text {
+            content: content_from(content)?,
+        }),
+        _ => None,
+    }
+}
+
+/// The `Heading` props a fixture gave.
+fn heading_from(props: &JsonValue) -> Option<Heading> {
+    let JsonValue::Object(members) = props else {
+        return None;
+    };
+    let (mut content, mut level) = (None, None);
+    for (key, value) in members {
+        let repeated = match (key.as_str(), value) {
+            ("content", JsonValue::String(text)) => content.replace(text).is_some(),
+            ("level", JsonValue::Number(number)) => level.replace(number).is_some(),
+            _ => return None,
+        };
+        if repeated {
+            return None;
+        }
+    }
+    // A whole number only: 1.5 is not level 1.
+    let number = match level? {
+        JsonNumber::Integer(n) => u8::try_from(*n).ok()?,
+        JsonNumber::UInteger(n) => u8::try_from(*n).ok()?,
+        JsonNumber::Float(_) => return None,
+    };
+    Some(Heading {
+        content: content_from(content?)?,
+        level: HeadingLevel::new(number).ok()?,
+    })
+}
+
+/// What a component fixture builds.
+fn node_from(component: &str, props: &JsonValue) -> Result<RecordedNode, DriveError> {
+    let node = match component {
+        "HostButton" => button_from(props).map(|b| RecordingKit.button(b)),
+        "Text" => text_from(props).map(|t| RecordingKit.text(t)),
+        "Heading" => heading_from(props).map(|h| RecordingKit.heading(h)),
+        _ => return Err(DriveError::Unsupported),
+    };
+    node.ok_or(DriveError::Failed)
 }
 
 /// The vector format spells roles its own way. Exhaustive on purpose.
@@ -191,10 +254,7 @@ impl<C: RecordClock + Clone, S: DispatchSink + Clone> Driver for InputDriver<C, 
         let Fixture::Component { component, props } = fixture else {
             return Err(DriveError::Unsupported);
         };
-        if component != COMPONENT {
-            return Err(DriveError::Unsupported);
-        }
-        let node = RecordingKit.button(button_from(props).ok_or(DriveError::Failed)?);
+        let node = node_from(component, props)?;
         let mounted = Mounted::new(
             1,
             Limits::default(),
@@ -226,6 +286,7 @@ impl<C: RecordClock + Clone, S: DispatchSink + Clone> Driver for InputDriver<C, 
                 // the behaviour under test, not an error.
                 Ok(Press::Dispatched | Press::Ignored(Ignored::Disabled)) => {}
                 Ok(Press::Ignored(Ignored::Hidden)) => return Err(DriveError::Refused),
+                Err(KitError::NotPressable) => return Err(DriveError::Refused),
                 Err(_) => return Err(DriveError::Failed),
             }
         }

@@ -27,7 +27,7 @@
 use std::fmt;
 
 use crate::node::{Checked, Politeness, States, Value};
-use crate::role::{ActionKind, RiskClass, Role};
+use crate::role::{ActionKind, HeadingLevel, RiskClass, Role};
 use crate::text::{Provenance, Text};
 use crate::tree::{NodeId, Relation, SemanticTree, TreeError};
 
@@ -152,6 +152,8 @@ pub struct AgentNode {
     pub id: NodeId,
     /// The role.
     pub role: Role,
+    /// The level of a heading.
+    pub level: Option<HeadingLevel>,
     /// The accessible name, if the element has one.
     pub name: Option<ViewText>,
     /// The description.
@@ -224,6 +226,7 @@ impl SemanticTree {
         Ok(AgentNode {
             id,
             role: node.role(),
+            level: node.level(),
             name,
             description: node.description().map(|text| ViewText::of(text, classes)),
             value,

@@ -197,6 +197,63 @@ impl fmt::Display for UnknownRole {
 
 impl std::error::Error for UnknownRole {}
 
+/// The level of a heading: 1, 2 or 3 (UI97 brick 4).
+///
+/// A closed set, so a level outside it cannot be held by any value of this
+/// type. A number from data goes through [`HeadingLevel::new`].
+///
+/// ```
+/// use mosaic_semantics::{HeadingLevel, HeadingLevelError};
+/// assert_eq!(HeadingLevel::new(2), Ok(HeadingLevel::Two));
+/// assert_eq!(HeadingLevel::new(4), Err(HeadingLevelError));
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum HeadingLevel {
+    /// The title of the screen.
+    One,
+    /// A section.
+    Two,
+    /// A part of a section.
+    Three,
+}
+
+impl HeadingLevel {
+    /// Every level, in order.
+    pub const ALL: &'static [HeadingLevel] =
+        &[HeadingLevel::One, HeadingLevel::Two, HeadingLevel::Three];
+
+    /// The level with this number.
+    pub const fn new(number: u8) -> Result<HeadingLevel, HeadingLevelError> {
+        match number {
+            1 => Ok(HeadingLevel::One),
+            2 => Ok(HeadingLevel::Two),
+            3 => Ok(HeadingLevel::Three),
+            _ => Err(HeadingLevelError),
+        }
+    }
+
+    /// Its number, 1 to 3.
+    pub const fn number(self) -> u8 {
+        match self {
+            HeadingLevel::One => 1,
+            HeadingLevel::Two => 2,
+            HeadingLevel::Three => 3,
+        }
+    }
+}
+
+/// A heading level outside 1 to 3. The number is not echoed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeadingLevelError;
+
+impl fmt::Display for HeadingLevelError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a heading level is 1, 2 or 3")
+    }
+}
+
+impl std::error::Error for HeadingLevelError {}
+
 /// An action name that is not in the closed set. The input is not echoed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnknownAction;

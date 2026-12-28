@@ -7,7 +7,8 @@ use coding_adventures_test_bootstrap::pbt::{check_property, gen_bytes_slice, Pbt
 use coding_adventures_test_bootstrap::Verdict;
 use mosaic_a11y_check::{check, expected_focus_order, lines, transcript, visible, Problem};
 use mosaic_semantics::{
-    authored_name, ContainerRole, Limits, Name, Node, NodeId, Role, SemanticTree, States,
+    authored_name, authored_shown, ContainerRole, HeadingLevel, Limits, Name, Node, NodeId, Role,
+    SemanticTree, States,
 };
 
 coding_adventures_test_bootstrap::install_counting_allocator!();
@@ -23,7 +24,7 @@ fn build(program: &[u8], limits: Limits) -> SemanticTree {
     for step in program.as_chunks::<3>().0 {
         let at = |b: u8| ids.get(usize::from(b) % ids.len().max(1)).copied();
         let parent = at(step[1]);
-        let made = match step[0] % 6 {
+        let made = match step[0] % 8 {
             0 => tree
                 .insert(parent, Node::container(ContainerRole::Group))
                 .ok(),
@@ -45,6 +46,12 @@ fn build(program: &[u8], limits: Limits) -> SemanticTree {
                     let _ = tree.set_states(id, states);
                 }
                 None
+            }
+            6 => tree.insert(parent, Node::text(authored_shown!("T"))).ok(),
+            7 => {
+                let level = HeadingLevel::ALL[usize::from(step[2]) % 3];
+                tree.insert(parent, Node::heading(authored_shown!("H"), level))
+                    .ok()
             }
             _ => {
                 if let Some(id) = at(step[2]) {
@@ -76,7 +83,10 @@ fn invariants(tree: &SemanticTree) -> bool {
     findings.iter().all(|f| {
         matches!(
             f.problem,
-            Problem::Unnamed | Problem::RoleActionMismatch | Problem::NotInvokable
+            Problem::Unnamed
+                | Problem::RoleActionMismatch
+                | Problem::NotInvokable
+                | Problem::SkippedHeadingLevel
         )
     }) && order.iter().all(|id| seen.contains(id))
         && spoken.iter().all(|u| seen.contains(&u.id))

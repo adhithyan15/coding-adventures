@@ -1,0 +1,107 @@
+mosaic-kernel-dump	1
+primitive	Text	Text
+story	plain	Plain
+case	Static text
+input	29	Code 39 turns text into bars.
+node	0	group	-		-	-
+node	1	text	authored	Code 39 turns text into bars.	-	-
+say	Code 39 turns text into bars.
+summary	2	1	0
+endcase
+case	Bound to what the user typed
+input	10	CODE39-123
+node	0	group	-		-	-
+node	1	text	user	CODE39-123	-	-
+say	CODE39-123
+summary	2	1	0
+endcase
+case	Bound to what the network sent
+input	15	Ready to encode
+node	0	group	-		-	-
+node	1	text	remote	Ready to encode	-	-
+say	Ready to encode
+summary	2	1	0
+endcase
+endstory
+story	empty	Empty
+case	Nothing
+input	0	
+refused	a name cannot be empty
+endcase
+case	Only white space
+input	4	 \u{a}\u{9} 
+refused	a name cannot be empty
+endcase
+endstory
+story	long	4,096 characters
+case	At the cap
+input	4096	Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode m
+node	0	group	-		-	-
+node	1	text	user	Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Enco	-	-
+say	Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Encode me. Enco
+summary	2	1	0
+endcase
+case	One character over the cap
+input	4097	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+refused	text is longer than 4096 characters
+endcase
+case	A very long string
+input	100000	<b>"long"</b> <b>"long"</b> <b>"long"</b> <b>"long"</b> <b>"long"</b> <b>"long"</b> <b>"long"</b
+refused	text is longer than 65536 bytes
+endcase
+endstory
+story	right-to-left	Right to left
+case	Hebrew
+input	17	\u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd}
+node	0	group	-		-	-
+node	1	text	remote	\u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd}	-	-
+say	\u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd}
+summary	2	1	0
+endcase
+case	Arabic with digits
+input	13	\u{645}\u{631}\u{62d}\u{628}\u{627} 39
+node	0	group	-		-	-
+node	1	text	remote	\u{645}\u{631}\u{62d}\u{628}\u{627} 39	-	-
+say	\u{645}\u{631}\u{62d}\u{628}\u{627} 39
+summary	2	1	0
+endcase
+endstory
+story	hostile-marks	Hostile marks
+case	Bidirectional override
+input	15	Save \u{202e}txt.exe
+refused	a name cannot hold a control or override (byte 5)
+endcase
+case	Zero-width space
+input	9	pay\u{200b}pal
+node	0	group	-		-	-
+node	1	text	remote	paypal	-	-
+say	paypal
+summary	2	1	0
+endcase
+case	Zero-width non-joiner and joiner
+input	9	a\u{200c}b\u{200d}c
+node	0	group	-		-	-
+node	1	text	remote	a\u{200c}b\u{200d}c	-	-
+say	a\u{200c}b\u{200d}c
+summary	2	1	0
+endcase
+case	Stacked combining marks
+input	21	e\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}\u{301}
+refused	a name cannot hold a control or override (byte 17)
+endcase
+case	Newline
+input	17	Delete\u{a}everything
+node	0	group	-		-	-
+node	1	text	remote	Delete everything	-	-
+say	Delete everything
+summary	2	1	0
+endcase
+case	Script markup
+input	27	<script>alert("x")</script>
+node	0	group	-		-	-
+node	1	text	remote	<script>alert("x")</script>	-	-
+say	<script>alert("x")</script>
+summary	2	1	0
+endcase
+endstory
+end

@@ -2,8 +2,8 @@
 
 use mosaic_a11y_check::{lines, transcript, MAX_SUFFIX_BYTES};
 use mosaic_semantics::{
-    authored_name, Checked, ContainerRole, Limits, Name, NameSlot, Node, NodeId, Origin, Role,
-    SemanticTree, States,
+    authored_name, authored_shown, Checked, ContainerRole, HeadingLevel, Limits, Name, NameSlot,
+    Node, NodeId, Origin, Role, SemanticTree, States,
 };
 
 fn screen() -> (SemanticTree, NodeId) {
@@ -158,16 +158,52 @@ fn the_longest_suffix_is_the_stated_one() {
                         required: on(5),
                         ..States::default()
                     };
-                    let mut tree = SemanticTree::new(1, Limits::default());
-                    tree.insert(
-                        None,
-                        Node::named(role, authored_name!("N")).with_states(states),
-                    )
-                    .unwrap();
-                    longest = longest.max(lines(&tree)[0].len() - name.len());
+                    // A heading also says its level.
+                    let mut nodes = vec![Node::named(role, authored_name!("N"))];
+                    if role == Role::Heading {
+                        nodes.extend(
+                            HeadingLevel::ALL
+                                .iter()
+                                .map(|&level| Node::heading(authored_shown!("N"), level)),
+                        );
+                    }
+                    for node in nodes {
+                        let mut tree = SemanticTree::new(1, Limits::default());
+                        tree.insert(None, node.with_states(states)).unwrap();
+                        longest = longest.max(lines(&tree)[0].len() - name.len());
+                    }
                 }
             }
         }
     }
     assert_eq!(longest, MAX_SUFFIX_BYTES);
+}
+
+#[test]
+fn text_is_read_as_it_is_and_a_heading_says_its_level() {
+    let (mut tree, root) = screen();
+    tree.insert(
+        Some(root),
+        Node::heading(authored_shown!("Code 39"), HeadingLevel::One),
+    )
+    .unwrap();
+    tree.insert(Some(root), Node::text(authored_shown!("Bars.")))
+        .unwrap();
+    let states = States {
+        busy: true,
+        ..States::default()
+    };
+    tree.insert(
+        Some(root),
+        Node::heading(authored_shown!("Result"), HeadingLevel::Three).with_states(states),
+    )
+    .unwrap();
+    assert_eq!(
+        lines(&tree),
+        [
+            "Code 39, heading, level 1",
+            "Bars.",
+            "Result, heading, level 3, busy"
+        ]
+    );
 }

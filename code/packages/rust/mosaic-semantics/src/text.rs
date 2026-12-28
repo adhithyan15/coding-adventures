@@ -46,6 +46,11 @@ use crate::tree::NodeId;
 pub const NAME_MAX_BYTES: usize = 1024;
 /// Longest description or text value, in bytes of UTF-8.
 pub const TEXT_MAX_BYTES: usize = 1024 * 1024;
+/// Longest [`ShownText`], in characters (Unicode scalar values).
+pub const SHOWN_TEXT_MAX_CHARS: usize = 4096;
+/// Longest [`ShownText`], in bytes: every character at its widest. It is only
+/// a bound for buffers; the rule is [`SHOWN_TEXT_MAX_CHARS`].
+pub const SHOWN_TEXT_MAX_BYTES: usize = 4 * SHOWN_TEXT_MAX_CHARS;
 
 /// Who wrote a run of text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,6 +98,11 @@ pub enum TextError {
         /// The limit, in bytes.
         limit: usize,
     },
+    /// The drawn text had more characters than the limit.
+    TooManyChars {
+        /// The limit, in characters.
+        limit: usize,
+    },
 }
 
 impl fmt::Display for TextError {
@@ -104,6 +114,9 @@ impl fmt::Display for TextError {
                 write!(f, "a name cannot hold a control or override (byte {at})")
             }
             TextError::TooLong { limit } => write!(f, "text is longer than {limit} bytes"),
+            TextError::TooManyChars { limit } => {
+                write!(f, "text is longer than {limit} characters")
+            }
         }
     }
 }
@@ -371,6 +384,30 @@ const fn check_bounded(text: &str, max: usize) -> Result<(), TextError> {
     }
 }
 
+/// The rule for [`ShownText`]: at most [`SHOWN_TEXT_MAX_CHARS`] characters,
+/// and the character rules of a name. `const` for
+/// [`authored_shown!`](crate::authored_shown).
+pub(crate) const fn check_shown(text: &str) -> Result<(), TextError> {
+    let limit = SHOWN_TEXT_MAX_CHARS;
+    let bytes = text.as_bytes();
+    // The byte test comes first, so a huge string is not walked.
+    if bytes.len() > SHOWN_TEXT_MAX_BYTES {
+        return Err(TextError::TooManyChars { limit });
+    }
+    let (mut at, mut chars) = (0, 0);
+    while at < bytes.len() {
+        // Every byte that does not continue a character starts one.
+        if bytes[at] & 0xC0 != 0x80 {
+            chars += 1;
+        }
+        at += 1;
+    }
+    if chars > limit {
+        return Err(TextError::TooManyChars { limit });
+    }
+    check_bounded(text, SHOWN_TEXT_MAX_BYTES)
+}
+
 /// Whether `text` may be an accessible name, without building one.
 ///
 /// This is the single name rule. Other crates that must judge a name (the
@@ -475,6 +512,93 @@ macro_rules! authored_text {
     }};
 }
 
+/// Developer [`ShownText`] from a literal, checked while compiling.
+///
+/// ```
+/// use mosaic_semantics::authored_shown;
+/// let title = authored_shown!("Code 39 Visualizer");
+/// ```
+///
+/// ```compile_fail,E0080
+/// use mosaic_semantics::authored_shown;
+/// let nothing = authored_shown!("");
+/// ```
+///
+/// ```compile_fail
+/// use mosaic_semantics::authored_shown;
+/// const CACHED: &str = "from somewhere else";
+/// let title = authored_shown!(CACHED);
+/// ```
+#[macro_export]
+macro_rules! authored_shown {
+    ($text:literal) => {{
+        const _: () = ::core::assert!($crate::__private::is_shown($text), "not valid text to show");
+        struct L;
+        impl $crate::__private::Literal for L {
+            const TEXT: &'static str = $text;
+        }
+        $crate::ShownText::__from::<L>()
+    }};
+}
+
+/// Text that is **drawn**, and is its own accessible name: the content of a
+/// `Text` or a `Heading`.
+///
+/// ```text
+///   authored_shown!("Title")        static: a constant of the program
+///   NameSlot::shown(value, origin)  bound:  read while running
+/// ```
+///
+/// It follows the character rules of a [`Name`], so it cannot be empty,
+/// invisible, or hold a control or a bidirectional override. Its cap is its
+/// own: [`SHOWN_TEXT_MAX_CHARS`], longer than any other name. It is a type of
+/// its own so that the longer cap does not reach a button or a field:
+///
+/// ```compile_fail,E0308
+/// use mosaic_semantics::{authored_shown, Node};
+/// let button = Node::button(authored_shown!("Save"));
+/// ```
+#[derive(Clone, PartialEq, Eq)]
+pub struct ShownText(Name);
+
+impl ShownText {
+    /// For [`authored_shown!`](crate::authored_shown).
+    #[doc(hidden)]
+    pub fn __from<L: Literal>() -> ShownText {
+        const { assert!(check_shown(L::TEXT).is_ok(), "not valid text to show") };
+        ShownText(Name(NameRepr::Authored(Text::__from::<L>())))
+    }
+
+    /// The content: what is drawn, and what is heard.
+    pub fn as_str(&self) -> &str {
+        self.text().as_str()
+    }
+
+    /// Who wrote it.
+    pub fn provenance(&self) -> Provenance {
+        self.text().provenance()
+    }
+
+    fn text(&self) -> &Text {
+        match &(self.0).0 {
+            NameRepr::Authored(text) | NameRepr::Slot { text, .. } => text,
+            // Neither constructor makes a label.
+            NameRepr::LabelledBy(_) => unreachable!("shown text is never a label"),
+        }
+    }
+
+    pub(crate) fn into_name(self) -> Name {
+        self.0
+    }
+}
+
+/// The content is never printed.
+impl fmt::Debug for ShownText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "ShownText({:?}, <redacted>)", self.provenance())
+    }
+}
+
 /// A string and who wrote it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Text {
@@ -549,13 +673,25 @@ impl NameSlot {
     /// and nothing is copied unless the value is accepted.
     pub fn name(self, value: &str, origin: Origin) -> Result<Name, TextError> {
         check_name(value)?;
-        Ok(Name(NameRepr::Slot {
+        Ok(self.named(value, origin))
+    }
+
+    /// The text this slot shows now. Empty, hostile or over-long values are
+    /// refused, and nothing is copied unless the value is accepted.
+    pub fn shown(self, value: &str, origin: Origin) -> Result<ShownText, TextError> {
+        check_shown(value)?;
+        Ok(ShownText(self.named(value, origin)))
+    }
+
+    /// Only after a check.
+    fn named(self, value: &str, origin: Origin) -> Name {
+        Name(NameRepr::Slot {
             slot: self,
             text: Text {
                 content: Cow::Owned(value.to_owned()),
                 provenance: origin.into(),
             },
-        }))
+        })
     }
 }
 

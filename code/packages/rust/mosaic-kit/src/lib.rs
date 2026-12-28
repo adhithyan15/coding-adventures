@@ -72,11 +72,16 @@
 
 mod event;
 mod host_name;
+mod text;
 
 pub use event::{DispatchSink, EventName, EventNameError, SinkRefused, EVENT_NAME_MAX_BYTES};
-pub use host_name::{name_from_host, HOST_NAME_MAX_BYTES};
-/// Re-exported so generated code needs one import for names.
-pub use mosaic_semantics::{authored_name, Name, NameSlot, Origin, TextError};
+pub use host_name::{name_from_host, shown_from_host, HOST_NAME_MAX_BYTES};
+/// Re-exported so generated code needs one import for names and text.
+pub use mosaic_semantics::{
+    authored_name, authored_shown, HeadingLevel, HeadingLevelError, Name, NameSlot, Origin,
+    Provenance, ShownText, TextError, SHOWN_TEXT_MAX_CHARS,
+};
+pub use text::{Heading, Text};
 
 /// Declare a [`NameSlot`] from a literal. Generated code uses this so that a
 /// slot's identifier can never be built from run-time data. It is a
@@ -104,13 +109,19 @@ pub struct Button {
 
 /// One operation per kernel primitive.
 ///
-/// The roster holds `HostButton` only, so there is one operation. A new
-/// primitive adds a method here, and every kit stops compiling until it
-/// handles it.
+/// The roster holds `HostButton`, `Text` and `Heading`, so there are three
+/// operations. A new primitive adds a method here, and every kit stops
+/// compiling until it handles it.
 pub trait Kit {
     /// What the kit builds: a widget for a toolkit, a value for the recorder.
     type Node;
 
     /// A `HostButton`.
     fn button(&self, button: Button) -> Self::Node;
+
+    /// A `Text`, static or bound.
+    fn text(&self, text: Text) -> Self::Node;
+
+    /// A `Heading`, static or bound, at level 1 to 3.
+    fn heading(&self, heading: Heading) -> Self::Node;
 }

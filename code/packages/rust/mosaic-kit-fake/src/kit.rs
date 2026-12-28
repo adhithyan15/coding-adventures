@@ -28,9 +28,9 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use mosaic_kit::{Button, DispatchSink, EventName, Kit, SinkRefused};
+use mosaic_kit::{Button, DispatchSink, EventName, Heading, Kit, SinkRefused, Text};
 use mosaic_semantics::{
-    ActionKind, ContainerRole, Limits, Node, NodeId, SemanticTree, States, TreeError,
+    ActionKind, ContainerRole, Limits, Node, NodeId, SemanticTree, ShownText, States, TreeError,
 };
 
 /// Most records one mounted screen keeps. A test that needs more is looping.
@@ -53,6 +53,10 @@ pub trait RecordClock {
 pub enum RecordedNode {
     /// A `HostButton`.
     Button(Button),
+    /// A `Text`.
+    Text(Text),
+    /// A `Heading`.
+    Heading(Heading),
 }
 
 /// The kit that records. It holds no state, so one value serves every render.
@@ -64,6 +68,14 @@ impl Kit for RecordingKit {
 
     fn button(&self, button: Button) -> RecordedNode {
         RecordedNode::Button(button)
+    }
+
+    fn text(&self, text: Text) -> RecordedNode {
+        RecordedNode::Text(text)
+    }
+
+    fn heading(&self, heading: Heading) -> RecordedNode {
+        RecordedNode::Heading(heading)
     }
 }
 
@@ -133,6 +145,8 @@ pub enum KitError {
     LogFull,
     /// The node is not a button.
     NotPressable,
+    /// The node is not a `Text` or a `Heading`.
+    NotText,
 }
 
 impl fmt::Display for KitError {
@@ -143,6 +157,7 @@ impl fmt::Display for KitError {
             KitError::Sink(refused) => write!(f, "{refused}"),
             KitError::LogFull => f.write_str("the record log is full"),
             KitError::NotPressable => f.write_str("the node cannot be pressed"),
+            KitError::NotText => f.write_str("the node shows no text"),
         }
     }
 }
@@ -155,13 +170,20 @@ impl From<TreeError> for KitError {
     }
 }
 
-/// A mounted screen: the semantic tree, what each button dispatches, and the
-/// injected clock and sink.
+/// A mounted screen: the semantic tree, what each button dispatches, what each
+/// `Text` and `Heading` draws, and the injected clock and sink.
+///
+/// The recorder keeps what is **drawn** apart from what the tree **names**, as
+/// a toolkit does (the label it paints and the accessibility name it sets are
+/// two calls), so a test can hold the two against each other.
 pub struct Mounted<C, S> {
     tree: SemanticTree,
     root: NodeId,
+    /// Every node still mounted, in the order given.
+    items: Vec<NodeId>,
     /// Buttons in the order they were given, removed ones included.
     buttons: Vec<NodeId>,
+    drawn: BTreeMap<NodeId, ShownText>,
     on_click: BTreeMap<NodeId, EventName>,
     focused: Option<NodeId>,
     log: Vec<Record>,
@@ -183,24 +205,44 @@ impl<C: RecordClock, S: DispatchSink> Mounted<C, S> {
     ) -> Result<Mounted<C, S>, KitError> {
         let mut tree = SemanticTree::new(tree_tag, limits);
         let root = tree.insert(None, Node::container(ContainerRole::Group))?;
+        let mut items = Vec::new();
         let mut buttons = Vec::new();
+        let mut drawn = BTreeMap::new();
         let mut on_click = BTreeMap::new();
         for node in nodes {
             // Every insert is bounded by the tree's limits, so a long or
             // endless iterator ends in `TooManyNodes`.
-            let RecordedNode::Button(button) = node;
-            let states = States {
-                disabled: button.disabled,
-                ..States::default()
+            let id = match node {
+                RecordedNode::Button(button) => {
+                    let states = States {
+                        disabled: button.disabled,
+                        ..States::default()
+                    };
+                    let node = Node::button(button.name).with_states(states);
+                    let id = tree.insert(Some(root), node)?;
+                    buttons.push(id);
+                    on_click.insert(id, button.on_click);
+                    id
+                }
+                RecordedNode::Text(Text { content }) => {
+                    let id = tree.insert(Some(root), Node::text(content.clone()))?;
+                    drawn.insert(id, content);
+                    id
+                }
+                RecordedNode::Heading(Heading { content, level }) => {
+                    let id = tree.insert(Some(root), Node::heading(content.clone(), level))?;
+                    drawn.insert(id, content);
+                    id
+                }
             };
-            let id = tree.insert(Some(root), Node::button(button.name).with_states(states))?;
-            buttons.push(id);
-            on_click.insert(id, button.on_click);
+            items.push(id);
         }
         Ok(Mounted {
             tree,
             root,
+            items,
             buttons,
+            drawn,
             on_click,
             focused: None,
             log: Vec::new(),
@@ -217,6 +259,16 @@ impl<C: RecordClock, S: DispatchSink> Mounted<C, S> {
     /// The group everything is mounted in.
     pub fn root(&self) -> NodeId {
         self.root
+    }
+
+    /// Everything still mounted, in the order given.
+    pub fn items(&self) -> &[NodeId] {
+        &self.items
+    }
+
+    /// What a `Text` or `Heading` draws. `None` for anything else.
+    pub fn drawn_text(&self, id: NodeId) -> Option<&str> {
+        self.drawn.get(&id).map(ShownText::as_str)
     }
 
     /// The buttons still mounted, in the order given.
@@ -362,7 +414,33 @@ impl<C: RecordClock, S: DispatchSink> Mounted<C, S> {
         self.drop_unreachable_focus()
     }
 
-    /// Render again with `hidden` changed, on a button or on the group.
+    /// Render a `Text` or `Heading` again with new content, as when a bound
+    /// slot changes. The element is replaced, so **the returned id is new**
+    /// and the old one is stale. Its level and states stay.
+    ///
+    /// If the tree refuses (its text budget), nothing changes.
+    pub fn set_content(&mut self, id: NodeId, content: ShownText) -> Result<NodeId, KitError> {
+        let old = self.tree.get(id)?;
+        let (level, states) = (old.level(), old.states());
+        if !self.drawn.contains_key(&id) {
+            return Err(KitError::NotText);
+        }
+        let node = match level {
+            Some(level) => Node::heading(content.clone(), level),
+            None => Node::text(content.clone()),
+        };
+        let new = self.tree.replace(id, node.with_states(states))?;
+        self.drawn.remove(&id);
+        self.drawn.insert(new, content);
+        for item in &mut self.items {
+            if *item == id {
+                *item = new;
+            }
+        }
+        Ok(new)
+    }
+
+    /// Render again with `hidden` changed, on any node or on the group.
     pub fn set_hidden(&mut self, id: NodeId, hidden: bool) -> Result<(), KitError> {
         let states = States {
             hidden,
@@ -379,12 +457,14 @@ impl<C: RecordClock, S: DispatchSink> Mounted<C, S> {
         }
     }
 
-    /// Unmount a button (or the group, with everything in it). Its id is stale
+    /// Unmount a node (or the group, with everything in it). Its id is stale
     /// from then on.
     pub fn remove(&mut self, id: NodeId) -> Result<(), KitError> {
         self.tree.remove(id)?;
         let tree = &self.tree;
+        self.items.retain(|&i| tree.get(i).is_ok());
         self.buttons.retain(|&b| tree.get(b).is_ok());
+        self.drawn.retain(|&d, _| tree.get(d).is_ok());
         self.on_click.retain(|&b, _| tree.get(b).is_ok());
         if self.focused.is_some_and(|f| tree.get(f).is_err()) {
             self.focused = None;
