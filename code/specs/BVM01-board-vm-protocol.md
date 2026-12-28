@@ -526,7 +526,14 @@ The first MVP should only require `unit`, `bool`, `u8`, `u16`, and `handle`.
 ## Flow Control
 
 The board advertises `max_frame_payload` during `HELLO_ACK`. The host must keep
-encoded payloads at or below that value. For larger bytecode modules, the host
+encoded payloads at or below that value.
+
+The same bound holds for the board's responses. A board whose answer to an
+intact request does not fit its own payload buffer replies `BoardFault` with
+the message "response too large for the board", never `InvalidFrame`: the
+fault is the board's, and `InvalidFrame` would send the host looking at the
+wire. A `CAPS_REPORT` is one frame, so a board must advertise no more
+capabilities than fit one; there is no paging yet. For larger bytecode modules, the host
 uses `PROGRAM_CHUNK`.
 
 If the board is busy running a foreground program, it may return `BoardBusy`.

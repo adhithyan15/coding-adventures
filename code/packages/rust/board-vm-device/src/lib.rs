@@ -2829,6 +2829,11 @@ impl BoardFault {
     fn code(self) -> u16 {
         match self {
             Self::Protocol(ProtocolError::BadCrc) => ERROR_BAD_CRC,
+            // Only the response encoders return OutputTooSmall: the request
+            // was fine, and the board cannot fit its answer in its own
+            // payload buffer. That is the board's fault, not the frame's; an
+            // "invalid frame" here sends the host looking at the wire.
+            Self::Protocol(ProtocolError::OutputTooSmall) => ERROR_BOARD_FAULT,
             Self::Protocol(_) | Self::InvalidFrame => ERROR_INVALID_FRAME,
             Self::UnsupportedMessage => ERROR_UNSUPPORTED_MESSAGE,
             Self::PayloadTooLarge => ERROR_PAYLOAD_TOO_LARGE,
@@ -2860,6 +2865,7 @@ impl BoardFault {
 
     fn message(self) -> &'static str {
         match self {
+            Self::Protocol(ProtocolError::OutputTooSmall) => "response too large for the board",
             Self::Protocol(_) | Self::InvalidFrame => "invalid frame",
             Self::UnsupportedMessage => "unsupported message",
             Self::PayloadTooLarge => "payload too large",
@@ -4050,6 +4056,64 @@ mod tests {
         }
     }
 
+    // --- A response the board cannot fit is the board's fault.
+
+    /// More capabilities than a 256-byte CAPS_REPORT can list (each entry is
+    /// at least 25 bytes with these names).
+    const TOO_MANY_CAPABILITIES: [CapabilityDescriptor<'static>; 16] = {
+        let entry = CapabilityDescriptor {
+            id: 0x7000,
+            version: 1,
+            flags: 0,
+            name: "vendor.a-long-capability-name",
+        };
+        [entry; 16]
+    };
+
+    #[test]
+    fn a_caps_report_too_large_for_the_payload_buffer_is_a_board_fault() {
+        let mut device = BoardVmDevice::new(
+            DeviceDescriptor {
+                board_id: "test-board",
+                runtime_id: DEFAULT_DEVICE_RUNTIME_ID,
+                board_nonce: 1,
+                max_frame_payload: DEFAULT_MAX_FRAME_PAYLOAD,
+                supports_store_program: false,
+                capabilities: &TOO_MANY_CAPABILITIES,
+            },
+            FakeHal::new(CapabilitySet::blink_mvp()),
+        );
+        let mut session = HostSession::new();
+        let mut request = [0u8; 64];
+        let caps = session.caps_query_frame(&mut request).unwrap();
+        let (mut payload, mut response) = ([0u8; 256], [0u8; 320]);
+        let len = handle(
+            &mut device,
+            &request[..caps.len],
+            &mut payload,
+            &mut response,
+        );
+        let frame = decode_frame(&response[..len]).unwrap();
+        assert_eq!(frame.message_type, MessageType::ERROR);
+        let error = decode_error_payload(frame.payload).unwrap();
+        // Not ERROR_INVALID_FRAME: the request was intact.
+        assert_eq!(error.code, ERROR_BOARD_FAULT);
+        assert_eq!(error.message, "response too large for the board");
+
+        // The board still answers what it can.
+        let ping = session.ping_frame(&mut request).unwrap();
+        let len = handle(
+            &mut device,
+            &request[..ping.len],
+            &mut payload,
+            &mut response,
+        );
+        assert_eq!(
+            decode_frame(&response[..len]).unwrap().message_type,
+            MessageType::PONG
+        );
+    }
+
     fn new_store_device() -> Device {
         BoardVmDevice::new(
             DeviceDescriptor {
@@ -4319,7 +4383,10 @@ mod tests {
         let mut request = [0u8; 64];
         let stop = session.stop_frame(&mut request).unwrap();
         let expected = device.hal().now_ms.wrapping_sub(started);
-        assert_eq!(run_report(&mut device, &request[..stop.len]).elapsed_ms, expected);
+        assert_eq!(
+            run_report(&mut device, &request[..stop.len]).elapsed_ms,
+            expected
+        );
 
         // With nothing running, STOP reports zero, not the clock.
         let stop = session.stop_frame(&mut request).unwrap();
