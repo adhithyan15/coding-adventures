@@ -631,25 +631,25 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
-    // Sharded before adding the allocation-budget entry (UI92 T0).
+    // Sharded before adding the name-mismatch entry (#23592).
     path: "code/packages/rust/mosaic-emit-paint/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
   },
   {
-    // Sharded before adding the allocation-budget entry (UI92 T0).
+    // Sharded before adding the name-mismatch entry (#23592).
     path: "code/packages/rust/mosaic-emit-qt/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
   },
   {
-    // Sharded before adding the allocation-budget entry (UI92 T0).
+    // Sharded before adding the name-mismatch entry (#23592).
     path: "code/packages/rust/mosaic-emit-react/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
   },
   {
-    // Sharded before adding the allocation-budget entry (UI92 T0).
+    // Sharded before adding the name-mismatch entry (#23592).
     path: "code/packages/rust/mosaic-emit-webcomponent/CHANGELOG.md",
     headingLevel: 3,
     newestFirst: true,
