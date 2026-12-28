@@ -36,8 +36,11 @@ script is built so that one missed spelling cannot leak them:
 5. **Check, independently of steps 2 and 3.** The copy, its file names and
    its `REDACTIONS.md` are scanned for anything shaped like an identifier,
    whether or not step 2 found it: a MAC written with separators, a
-   `mac`/`uid`/`serial`/`SER` field not followed by `REDACTED`, a device
-   path, a home path, the host name, or any harvested value in any spelling.
+   `mac`/`uid`/`serial`/`SN`/`SER` field (prefixed names included) or a USB
+   `iSerial` descriptor not followed by `REDACTED`, a device path, a home
+   path, an email address, the host's names (host name, macOS ComputerName
+   and LocalHostName), the user name, or any harvested value in any
+   spelling.
    The copy must also parse exactly as the original on every trial, event,
    intact/corrupt verdict, boot field that was not redacted and host meta
    value. If anything fails, the copy is deleted and the script exits with
@@ -51,10 +54,12 @@ stay.
 from __future__ import annotations
 
 import argparse
+import getpass
 import os
 import re
 import shutil
 import socket
+import subprocess
 import sys
 from pathlib import Path
 
@@ -90,14 +95,25 @@ def published(rel: Path) -> bool:
 
 HEX_PAIR = rb"[0-9A-Fa-f]{2}"
 MAC_VALUE = rb"(" + HEX_PAIR + rb"(?:[:-]?" + HEX_PAIR + rb"){5})(?![0-9A-Fa-f])"
+# Field names that carry an identifier. Shared by the harvest (which needs
+# a value after them) and the shape check (which refuses any value after
+# them that is not REDACTED). Not anchored at the start, so prefixed names
+# (wifi_mac, ra4m1_uid) match too. chip_id is deliberately absent: on these
+# boards it names the chip model, not the unit.
+MAC_NAME = rb"mac(?:[ _]?addr(?:ess)?)?"
+ID_NAME = rb"(?:uid|unique[ _]?id|flash[ _]?id)"
+SERIAL_NAME = rb"(?:serial(?:#|[ _]?(?:number|no))?|\bSN|\bSER)"
+SEP = rb"\"?\s*[=:]\s*\"?"
+
 HARVEST = [
-    # mac=…, MAC: …, "mac": "…", wifi_mac=…
-    ("mac", re.compile(rb"(?i)mac\"?\s*[=:]\s*\"?" + MAC_VALUE)),
-    # uid=…, "uid": "…"
-    ("id", re.compile(rb"(?i)\buid\"?\s*[=:]\s*\"?([0-9A-Fa-f]{8,})")),
-    # OpenOCD: "CMSIS-DAP: Serial# = …"; "Serial Number: …"; "serial_number=…"
-    ("id", re.compile(rb"(?i)serial(?:#|[ _]?number)\s*[=:]\s*\"?([0-9A-Za-z_-]{4,})")),
-    ("id", re.compile(rb"(?i)\bSER=([0-9A-Za-z_-]{4,})")),
+    # mac=…, MAC: …, "mac": "…", wifi_mac=…, MAC address: …
+    ("mac", re.compile(rb"(?i)" + MAC_NAME + SEP + MAC_VALUE)),
+    # uid=…, "uid": "…", ra4m1_uid=…, unique_id: …, flash_id=…
+    ("id", re.compile(rb"(?i)" + ID_NAME + SEP + rb"([0-9A-Fa-f]{8,})")),
+    # OpenOCD "Serial# = …"; "Serial Number: …"; serial=…; SN=…; SER=…
+    ("id", re.compile(rb"(?i)" + SERIAL_NAME + SEP + rb"([0-9A-Za-z_-]{6,})")),
+    # lsusb -v: "iSerial    3 …"
+    ("id", re.compile(rb"(?i)iSerial\s+\d+\s+([0-9A-Za-z_-]{4,})")),
     # macOS port names carry the USB serial
     ("id", re.compile(rb"(?i)(?:usbmodem|usbserial-|wchusbserial)([0-9A-Za-z]{6,})")),
     # Linux stable names carry vendor, product and serial
@@ -143,17 +159,23 @@ def variants(macs: set[bytes], ids: set[bytes]) -> list[re.Pattern]:
     return out
 
 
-def redactor(patterns: list[re.Pattern], home: bytes, host: bytes):
+def redactor(patterns: list[re.Pattern], home: bytes, names: list[tuple[bytes, bytes]]):
+    """`names` pairs a local name (host, computer or user name) with its
+    replacement. Longest first, so a computer name that contains the user
+    name is replaced whole."""
     home_re = re.compile(b"(?i)" + re.escape(home)) if home else None
-    host_re = re.compile(b"(?i)" + re.escape(host)) if host else None
+    name_res = [
+        (re.compile(b"(?i)" + re.escape(value)), label)
+        for value, label in sorted(names, key=lambda n: len(n[0]), reverse=True)
+    ]
 
     def redact(data: bytes) -> bytes:
         for pattern in patterns:
             data = pattern.sub(REDACTED, data)
         if home_re:
             data = home_re.sub(b"~", data)
-        if host_re:
-            data = host_re.sub(b"HOST", data)
+        for name_re, label in name_res:
+            data = name_re.sub(label, data)
         return data
 
     return redact
@@ -209,7 +231,22 @@ SHAPES = [
     (
         "an identifier field",
         re.compile(
-            rb"(?i)(?:mac|\buid|serial#|serial[ _]?number|\bSER)\"?\s*[=:]\s*\"?(?!REDACTED)[0-9A-Za-z]"
+            rb"(?i)(?:"
+            + MAC_NAME
+            + rb"|"
+            + ID_NAME
+            + rb"|"
+            + SERIAL_NAME
+            + rb")"
+            + SEP
+            + rb"(?!REDACTED)[0-9A-Za-z]"
+        ),
+    ),
+    ("a USB serial descriptor", re.compile(rb"(?i)iSerial\s+\d+\s+(?!REDACTED)\S")),
+    (
+        "an email address",
+        re.compile(
+            rb"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"
         ),
     ),
     (
@@ -223,16 +260,22 @@ SHAPES = [
 
 
 def leaks(
-    data: bytes, macs: set[bytes], ids: set[bytes], home: bytes, host: bytes
+    data: bytes,
+    macs: set[bytes],
+    ids: set[bytes],
+    home: bytes,
+    names: list[tuple[bytes, bytes]],
 ) -> list[str]:
     found = [what for what, shape in SHAPES if shape.search(data)]
     flat = norm(data)
     for value in macs | {norm(v) for v in ids}:
         if len(value) >= 6 and value in flat:
             found.append("a harvested identifier")
-    for value, what in ((home, "the home directory"), (host, "the host name")):
-        if value and value.lower() in data.lower():
-            found.append(what)
+    if home.lower() in data.lower():
+        found.append("the home directory")
+    for value, _ in names:
+        if value.lower() in data.lower():
+            found.append("a local host or user name")
     return found
 
 
@@ -269,15 +312,25 @@ def same_analysis(original: Path, copy: Path) -> str | None:
 # --- Driver -----------------------------------------------------------------
 
 
-def make_copy(run: Path, dest: Path, home: str, host: str) -> int:
+def make_copy(
+    run: Path, dest: Path, home: str, host: str, also: tuple[str, ...] = ()
+) -> int:
     """Write the copy; return how many board output files were checked.
-    Raises SystemExit, leaving no copy, on any failure."""
+    `also` holds further local names to remove (the user name, the computer's
+    other names). Raises SystemExit, leaving no copy, on any failure."""
     run = run.resolve()
     home = home.rstrip("/")
     if len(home) < 2:
         raise SystemExit("--home must name a directory, not '' or '/'")
     if len(host) < 3:
         raise SystemExit("--host must be the host's name (3 characters or more)")
+    for name in also:
+        if len(name) < 3:
+            raise SystemExit(
+                f"local name {name!r} is too short to redact safely; "
+                "pass --user or --also explicitly"
+            )
+    names = [(host.encode(), b"HOST")] + [(n.encode(), b"LOCAL") for n in also]
     if run.is_symlink() or not (run / "meta.json").is_file():
         raise SystemExit(f"{run}: not a run directory (no meta.json)")
     if dest.exists() or dest.is_symlink():
@@ -288,7 +341,7 @@ def make_copy(run: Path, dest: Path, home: str, host: str) -> int:
         )
 
     macs, ids = harvest(run)
-    redact = redactor(variants(macs, ids), home.encode(), host.encode())
+    redact = redactor(variants(macs, ids), home.encode(), names)
 
     dest.mkdir(parents=True)
     try:
@@ -351,19 +404,33 @@ def make_copy(run: Path, dest: Path, home: str, host: str) -> int:
 
         for path in dest.rglob("*"):
             rel = path.relative_to(dest)
-            for what in leaks(
-                str(rel).encode(), macs, ids, home.encode(), host.encode()
-            ):
+            for what in leaks(str(rel).encode(), macs, ids, home.encode(), names):
                 raise SystemExit(f"{rel}: its name contains {what}")
             if path.is_file():
-                for what in leaks(
-                    path.read_bytes(), macs, ids, home.encode(), host.encode()
-                ):
+                for what in leaks(path.read_bytes(), macs, ids, home.encode(), names):
                     raise SystemExit(f"{rel}: contains {what}")
     except BaseException:
         shutil.rmtree(dest, ignore_errors=True)
         raise
     return len(collect_files)
+
+
+def macos_names() -> list[str]:
+    """The Mac's ComputerName and LocalHostName, which can differ from
+    gethostname(). Empty elsewhere."""
+    if sys.platform != "darwin":
+        return []
+    names = []
+    for key in ("ComputerName", "LocalHostName"):
+        result = subprocess.run(
+            ["/usr/sbin/scutil", "--get", key],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            names.append(result.stdout.strip())
+    return names
 
 
 def main() -> int:
@@ -372,8 +439,18 @@ def main() -> int:
     ap.add_argument("dest", type=Path)
     ap.add_argument("--home", default=os.path.expanduser("~"))
     ap.add_argument("--host", default=socket.gethostname().split(".")[0])
+    ap.add_argument("--user", default=getpass.getuser())
+    ap.add_argument(
+        "--also",
+        action="append",
+        default=None,
+        help="another local name to remove (default: macOS ComputerName and "
+        "LocalHostName)",
+    )
     a = ap.parse_args()
-    n = make_copy(a.run, a.dest, a.home, a.host)
+    also = [a.user] + (a.also if a.also is not None else macos_names())
+    also = tuple(dict.fromkeys(n for n in also if n and n.lower() != a.host.lower()))
+    n = make_copy(a.run, a.dest, a.home, a.host, also)
     print(f"wrote {a.dest} ({n} board output files checked)")
     return 0
 

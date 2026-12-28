@@ -149,11 +149,55 @@ class PublishCopyTests(unittest.TestCase):
     def test_an_unredacted_identifier_field_stops_the_copy(self):
         run = make_run(
             self.root,
-            extra_files={"PROVENANCE.md": '{"serialNumber": "ZX81SPECTRUM48"}\n'},
+            extra_files={"PROVENANCE.md": '{"serialNumber": "AB12"}\n'},
         )
         with self.assertRaises(SystemExit):
             self.publish(run)
         self.assertFalse((self.root / "copy").exists())
+
+    def test_other_identifier_spellings_are_harvested_and_replaced(self):
+        # Spellings a security review found passing an earlier version.
+        lines = [
+            "serial=FAKESER001",
+            '{"serial": "FAKESER002"}',
+            "USB Serial: FAKESER003",
+            "iSerial    3 FAKESER004",
+            "SN=FAKESER005",
+            "ra4m1_uid=00112233445566778899aabbccddee00",
+            "unique_id: 0011223344556677",
+            "flashid: 8899aabbccddeeff",
+            "MAC address: 0200aa000002",
+        ]
+        run = make_run(
+            self.root, extra_files={"PROVENANCE.md": "\n".join(lines) + "\n"}
+        )
+        text = (self.publish(run) / "PROVENANCE.md").read_text()
+        self.assertEqual(text.count("REDACTED"), len(lines), text)
+        self.assertNotIn("FAKESER", text)
+
+    def test_an_email_address_stops_the_copy(self):
+        run = make_run(
+            self.root, extra_files={"PROVENANCE.md": "by someone@example.org\n"}
+        )
+        with self.assertRaises(SystemExit):
+            self.publish(run)
+
+    def test_the_user_and_computer_names_are_replaced(self):
+        run = make_run(
+            self.root,
+            extra_files={"PROVENANCE.md": "user someuser on Someone's Bench Mac\n"},
+        )
+        dest = self.root / "copy"
+        publish_copy.make_copy(
+            run, dest, HOME, HOST, ("someuser", "Someone's Bench Mac")
+        )
+        self.assertEqual((dest / "PROVENANCE.md").read_text(), "user LOCAL on LOCAL\n")
+
+    def test_a_too_short_local_name_is_refused(self):
+        with self.assertRaises(SystemExit):
+            publish_copy.make_copy(
+                make_run(self.root), self.root / "copy", HOME, HOST, ("ab",)
+            )
 
     def test_a_device_path_in_a_published_file_stops_the_copy(self):
         run = make_run(self.root, extra_files={"PROVENANCE.md": "port /dev/ttyACM0\n"})

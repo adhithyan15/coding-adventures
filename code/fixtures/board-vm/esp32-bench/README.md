@@ -263,9 +263,11 @@ leak:
   verifies);
 * it then checks the copy, its file names and `REDACTIONS.md` for anything
   *shaped* like an identifier, harvested or not (a separated MAC, a
-  `mac`/`uid`/`serial`/`SER` field not followed by `REDACTED`, a device or
-  home path, the host name), and that the copy parses exactly as the
-  original on every trial, event and verdict.
+  `mac`/`uid`/`serial`/`SN`/`SER` field or USB `iSerial` descriptor not
+  followed by `REDACTED`, a device or home path, an email address, the
+  host name, the Mac's ComputerName and LocalHostName, the user name), and
+  that the copy parses exactly as the original on every trial, event and
+  verdict.
 
 Any failure deletes the copy. `REDACTIONS.md` in the copy lists what
 changed. `test_publish_copy.py` tests each layer with the line shapes the
