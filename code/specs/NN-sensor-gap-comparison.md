@@ -153,3 +153,66 @@ prediction calls become lane failures. Other failures propagate.
 This slice uses owned fabricated rows and native-format checkpoints only.
 There is no fitting, native training, file access, full profile loading,
 external data authentication, recipe production or release work.
+
+## Paired stress recipe revision 1
+
+`produce_paired_stress_recipe(diagnostic)` treats the caller's
+`DevelopmentDiagnostic` as development evidence. This stage checks its
+structure and consistency without attesting to source or model provenance.
+Require the six fixed role/horizon summaries in order and exact per-seed
+coverage bounds. A complete summary has finite metrics, signed bias within
+its MAE, and paired excess consistent with the MAE difference within
+1e-12 °C for binary64 rounding. Validate the simple lock, failed seeds,
+validation ordering, and selection against the recorded complete summaries.
+An honestly failed, missing or nonpositive result returns no recipe. Invalid
+or inconsistent evidence is rejected before calling the generator.
+
+Map selected horizons 3, 12 and 36 to starts 36, 84 and 144. Use the selected
+training candidate bias only to set pulse sign: positive for underprediction
+or zero, negative for overprediction. The stress member has one T5 pulse in
+room index 4 for one step at the chosen gap start with magnitude ±1000 m°C.
+The neutral member has no pulse. Both use noise 30 m°C and T4/RH_4 dropouts
+at steps 82 and 83. For a gap starting at 84 the latest observed T4 anchor is
+81. Later thermal feedback follows the task generator and does not represent
+additional injected pulses.
+
+Each recipe contains one train pair and two validation pairs. Every member
+has 192 rows. Twins share their group seed and building vector. The three
+groups use independently fixed nonuniform vectors, outside the original
+comparison panels:
+
+| Group | Role | Seed | Temperature offsets (m°C) | Humidity offsets (m%) |
+| --- | --- | --- | --- | --- |
+| train-4101 | train | 4101 | -800,-550,-300,-50,200,450,700,950,1200 | 1200,1050,900,750,600,450,300,150,0 |
+| validation-4102 | validation | 4102 | 900,700,500,300,100,-100,-300,-500,-700 | -1300,-1100,-900,-700,-500,-300,-100,100,300 |
+| validation-4103 | validation | 4103 | 350,-650,1000,-150,700,-950,150,1150,-400 | 500,-950,1300,-450,1700,-1250,150,-1550,850 |
+
+Member IDs are
+`gap-stress-v1-h{horizon}-{positive|negative}-{group_id}-{neutral|stress}`.
+Preserve group roles directly; no five-series splitter or TEST assignment.
+
+Return `PairedStressRecipe(canonical_json, sha256)`. The encoding is
+compact sorted-key UTF-8 JSON with ASCII escaping and no trailing newline.
+The top-level fields are `recipe_revision` (1), `generator` (object with
+`name` set to `sensor-gap-task` and `version` set to 1), `selection`,
+`limits` and `groups`. The `selection` fields are `horizon_steps`,
+`gap_start_step` and `pulse_millicelsius`. The `limits` fields are
+`series` (6), `rows_per_series` (192), `total_rows` (1152),
+`event_records_per_series` (3), `event_step_applications_per_series` (5),
+`total_event_records` (15), `total_event_step_applications` (27) and
+`recipe_bytes` (16384).
+
+Groups are in table order. Each group contains `group_id`, `role`, `seed`,
+`rows_per_series`, `temperature_offsets_millicelsius`,
+`humidity_offsets_millipercent`, `noise_millicelsius`,
+`dropout_events` (channel/start/duration arrays),
+`t4_outage_threshold_millicelsius` (null), and `members`. Members are neutral
+then stress, with fields `variant`, `series_id`, `pulses`
+(room/start/duration/magnitude arrays), and generator-derived `source_id`.
+Those explicit fields reconstruct the same `GeneratorConfig` for
+`generate_fixture`. The returned SHA-256 binds the recipe bytes; no raw
+rows, targets, activations, error vectors, or per-step logs are embedded.
+
+The recipe tests a possible failure mode on synthetic controls. Real
+installed development replay and production publication remain separate
+gates.
