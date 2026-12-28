@@ -212,3 +212,13 @@ retained TRAIN preview and compare each new source design against preceding
 authored geometry for exact and ordered affine equivalence. Families 12–19
 remain reserved after this increment. Keep earlier geometry, split ownership,
 and the smoke API stable.
+
+## TRAIN family 12 geometry
+
+Add ten original integer centerlines in the existing TRAIN family 12 slot,
+using rounded shoulders, compact joins and a three-stroke flag-and-foot 1.
+Pass each design through the five existing styles and ten seeded variants.
+The 500 new decoded rasters must be distinct from one another and the existing
+6,000 TRAIN rasters. Keep earlier source and PNG identities, the smoke API,
+and the 14/3/3 split stable. Check each new design against previous designs
+for exact and ordered affine equivalence. Families 13–19 stay reserved.
