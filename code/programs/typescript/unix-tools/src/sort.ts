@@ -109,9 +109,9 @@ export interface SortOptions {
 
 /**
  * The two things `sort` does to the filesystem, and nothing else: take in a
- * whole input, and create or replace the `-o` output. `run` is handed one of
- * these, so a test can give it files that fail on demand. The real one is
- * `nodeSortFiles` in `node-io.ts`.
+ * whole input, and create or replace the `-o` output. `runSort` must be handed
+ * one of these, so a test can give it files that fail on demand. The real one
+ * is `nodeSortFiles` in `node-io.ts`, and only `run` names it.
  *
  * Both throw when they cannot do what was asked.
  */
@@ -445,7 +445,7 @@ function complain(host: ToolHost, file: string, err: unknown): void {
 // ---------------------------------------------------------------------------
 
 /**
- * Entry point.
+ * The whole program, on the host and files it is given.
  *
  * 1. Parse arguments with CLI Builder.
  * 2. Handle --help and --version.
@@ -453,7 +453,7 @@ function complain(host: ToolHost, file: string, err: unknown): void {
  * 4. Sort the lines.
  * 5. Write the output.
  */
-export function run(host: ToolHost, fileSystem: SortFiles = nodeSortFiles): void {
+export function runSort(host: ToolHost, fileSystem: SortFiles): void {
   // --- Step 1: Parse arguments ---------------------------------------------
 
   let result;
@@ -579,6 +579,15 @@ export function run(host: ToolHost, fileSystem: SortFiles = nodeSortFiles): void
 // ---------------------------------------------------------------------------
 // Run the program.
 // ---------------------------------------------------------------------------
+
+/**
+ * The application boundary: the one place where `sort` is joined to the real
+ * filesystem. `runSort` has no default, so nothing gets at real files without
+ * asking for them by name.
+ */
+export function run(host: ToolHost): void {
+  runSort(host, nodeSortFiles);
+}
 
 // Run only when this file is the program: decided by the command line, never
 // by the environment (see `isEntry`). An import does nothing.

@@ -16,5 +16,5 @@
 
 - With one input unreadable, `sort` used to print the sorted remainder. It now
   prints nothing, as GNU `sort` does.
-- `run` takes the two file operations it needs (`SortFiles`) as a parameter;
-  the real ones are `nodeSortFiles` in `node-io.ts`.
+- `runSort` requires the two file operations it needs (`SortFiles`), with no
+  default; `run` passes it the real ones, `nodeSortFiles` in `node-io.ts`.

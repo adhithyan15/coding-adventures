@@ -11,7 +11,7 @@
  *     yes                holds the sorted lines        0
  *     no                 not opened, byte-identical    1
  *
- * Most cases run `run(host, files)` in-process: the host and the files are
+ * Most cases run `runSort(host, files)` in-process: the host and the files are
  * fakes held in memory, which also remember every write that was asked for.
  * The last one starts the real program on real files.
  */
@@ -23,7 +23,7 @@ import { createRequire } from "node:module";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { run, type SortFiles } from "../src/sort.js";
+import { runSort, type SortFiles } from "../src/sort.js";
 import type { ToolHost } from "../src/tool-io.js";
 
 interface Options {
@@ -85,7 +85,7 @@ function sort(args: string[], options: Options = {}) {
   };
 
   try {
-    run(host, files);
+    runSort(host, files);
   } catch (thrown) {
     if (!(thrown instanceof Exited)) throw thrown;
   }
