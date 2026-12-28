@@ -384,16 +384,15 @@ describe("replaceAtomically", () => {
   // keep must not widen who can use it.
   it.each([
     [0o6775, "gid", 0o755],
-    [0o4764, "uid", 0o764],
     [0o664, "gid", 0o644],
-  ])("narrows mode %o when the %s cannot be kept", (mode, lost, expected) => {
+  ])("narrows mode %o when the %s cannot be kept", (mode, _, expected) => {
     put("f", "old\n");
     fs.chmodSync(at("f"), mode);
     const files = createSortFiles({
       ...nodeSortOps,
       lstatSync: (file) => {
         const stats = nodeSortOps.lstatSync(file);
-        return Object.assign(stats, lost === "uid" ? { uid: stats.uid + 1 } : { gid: stats.gid + 1 });
+        return Object.assign(stats, { gid: stats.gid + 1 });
       },
       fchownSync: failing("fchown"),
     });
@@ -571,5 +570,66 @@ describe("a long line is read in linear time", () => {
       expect(sort(["-c", flag], `${line}\n${line}\n`).err).toBe("");
       expect(performance.now() - before).toBeLessThan(500);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Another user's file.
+// ---------------------------------------------------------------------------
+
+/**
+ * Someone creates `/tmp/out` first, and root then runs `sort -o /tmp/out`. A
+ * rename would hand them the output, under their own mode. Opening the name
+ * lets the kernel apply `fs.protected_regular` and refuse.
+ */
+describe("-o on a file that another user owns", { timeout: 60_000 }, () => {
+  /** Replace `f`, as the user who is `offset` from its owner. */
+  function replaceAs(offset: number | null) {
+    put("f", "old\n");
+    const owner = fs.statSync(at("f")).uid;
+    const opened: Array<[string, string | number]> = [];
+    const renamed: string[] = [];
+    createSortFiles({
+      ...nodeSortOps,
+      euid: () => (offset === null ? null : owner + offset),
+      openSync: (file, flags, mode) => {
+        opened.push([file, flags]);
+        return nodeSortOps.openSync(file, flags, mode);
+      },
+      renameSync: (from, to) => {
+        renamed.push(to);
+        nodeSortOps.renameSync(from, to);
+      },
+    }).replaceAtomically(at("f"), Buffer.from("new\n"));
+    expect(get("f")).toBe("new\n");
+    return { opened, renamed };
+  }
+
+  it("is opened by its own name, not renamed over", () => {
+    const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC;
+    expect(replaceAs(1)).toEqual({ opened: [[at("f"), flags]], renamed: [] });
+  });
+
+  it.each<[string, number | null]>([
+    ["our own file", 0],
+    ["a system with no user ids", null],
+  ])("is not the case for %s: it is replaced atomically", (_, offset) => {
+    const { opened, renamed } = replaceAs(offset);
+    expect(renamed).toEqual([at("f")]);
+    expect(opened).toEqual([[expect.stringContaining("/.sort-"), "wx"]]);
+  });
+
+  it("asks the process who it is", () => {
+    expect(nodeSortOps.euid()).toBe(process.geteuid?.() ?? null);
+  });
+
+  // Only root can make a file that belongs to somebody else.
+  it.skipIf(process.geteuid?.() !== 0)("the real program, as root, writes in place", () => {
+    put("f", "b\na\n");
+    fs.chownSync(at("f"), 65534, 65534);
+    const before = fs.statSync(at("f"));
+    expect(start(["-o", "f", "f"])).toMatchObject({ status: 0, err: "" });
+    expect(fs.statSync(at("f"))).toMatchObject({ ino: before.ino, uid: 65534 });
+    expect(get("f")).toBe("a\nb\n");
   });
 });

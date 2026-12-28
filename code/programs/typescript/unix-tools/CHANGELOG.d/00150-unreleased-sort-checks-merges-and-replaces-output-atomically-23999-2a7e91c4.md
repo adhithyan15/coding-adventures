@@ -11,9 +11,10 @@
 - Input that was not UTF-8 had its bytes replaced with U+FFFD, permanently so
   under `-o`. Input and output are now byte for byte.
 - A failed write could leave the `-o` file cut short. A new file, or a regular
-  file with one name, is now written to a temporary file and renamed into
+  file of the caller's own with one name, is now written to a temporary file and renamed into
   place, with set-user-ID and set-group-ID cleared. Links, hard-linked files
-  and devices are still written in place. No name is resolved by `sort`
+  and devices, and other users' files, are still written in place, so that the
+  kernel's protections (`fs.protected_regular` among them) apply. No name is resolved by `sort`
   itself, so `..` and symbolic links mean what they mean to the kernel.
 - `-h` took time in the square of a long run of blanks or digits.
 

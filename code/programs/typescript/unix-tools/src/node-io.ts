@@ -97,6 +97,8 @@ export interface SortOps {
   closeSync(fd: number): void;
   renameSync(from: string, to: string): void;
   unlinkSync(path: string): void;
+  /** The effective user id, or null where there is none (Windows). */
+  euid(): number | null;
   /** Something nobody can guess, for the temporary file's name. */
   randomName(): string;
 }
@@ -114,6 +116,7 @@ export const nodeSortOps: SortOps = Object.freeze({
   closeSync,
   renameSync,
   unlinkSync,
+  euid: () => process.geteuid?.() ?? null,
   randomName: () => randomBytes(12).toString("hex"),
 });
 
@@ -138,15 +141,18 @@ function look(ops: SortOps, name: string): Stats | null {
  * what writing to it would:
  *
  *     nothing there                  yes
- *     a regular file with one name   yes
+ *     our own regular file, one name yes
+ *     another user's file            no: the kernel must judge the write, as
+ *                                    `fs.protected_regular` does in /tmp
  *     a symbolic link                no: the kernel must follow it, and apply
  *                                    `fs.protected_symlinks` as it does
  *     a file with other hard links   no: they would keep the old contents
  *     a device, a FIFO, a directory  no: it must not be swapped for a file
  *     it cannot be examined          no: let `open` say why
  */
-const renamable = (stats: Stats | null): boolean =>
-  stats === null || (stats.isFile() && stats.nlink === 1);
+const renamable = (stats: Stats | null, euid: number | null): boolean =>
+  stats === null ||
+  (stats.isFile() && stats.nlink === 1 && (euid === null || stats.uid === euid));
 
 /**
  * Write to `name` where it is, as GNU `sort` does. The kernel resolves the
@@ -167,8 +173,9 @@ function writeInPlace(ops: SortOps, name: string, data: Uint8Array): void {
  * not whatever a link might lead to.
  *
  * Set-user-ID and set-group-ID are never copied: the contents are new, and
- * often someone else's. Only root can give a file away; where the group cannot
- * be kept, the new group gets no more than everybody else had.
+ * often someone else's. The owner is already us (see `renamable`), except
+ * where there are no user ids; where the group cannot be kept, the new group
+ * gets no more than everybody else had.
  */
 function keepAttributes(ops: SortOps, fd: number, old: Stats): void {
   try {
@@ -186,9 +193,9 @@ function keepAttributes(ops: SortOps, fd: number, old: Stats): void {
 }
 
 /** Is `now` still the thing that was examined as `before`? */
-function unchanged(before: Stats | null, now: Stats | null): boolean {
+function unchanged(before: Stats | null, now: Stats | null, euid: number | null): boolean {
   if (before === null || now === null) return before === now;
-  return renamable(now) && now.dev === before.dev && now.ino === before.ino;
+  return renamable(now, euid) && now.dev === before.dev && now.ino === before.ino;
 }
 
 /**
@@ -219,6 +226,7 @@ export function createSortFiles(ops: SortOps = nodeSortOps): SortFiles {
   return Object.freeze({
     read: (file: string) => ops.readFileSync(file),
     replaceAtomically(file: string, data: Uint8Array): void {
+      const euid = ops.euid();
       let old: Stats | null;
       try {
         old = look(ops, file);
@@ -226,7 +234,7 @@ export function createSortFiles(ops: SortOps = nodeSortOps): SortFiles {
         return writeInPlace(ops, file, data);
       }
       // A trailing slash names a directory; `open` will refuse it.
-      if (!renamable(old) || file.endsWith("/")) return writeInPlace(ops, file, data);
+      if (!renamable(old, euid) || file.endsWith("/")) return writeInPlace(ops, file, data);
       // A rename needs only the directory. Writing in place would have needed
       // the file too, and `chmod a-w FILE` must go on protecting it.
       if (old) ops.accessSync(file, constants.W_OK);
@@ -243,7 +251,7 @@ export function createSortFiles(ops: SortOps = nodeSortOps): SortFiles {
         const open = fd;
         fd = null;
         ops.closeSync(open);
-        if (!unchanged(old, look(ops, file))) {
+        if (!unchanged(old, look(ops, file), euid)) {
           throw new Error("changed while it was being written; left as it is");
         }
         ops.renameSync(temporary, file);
