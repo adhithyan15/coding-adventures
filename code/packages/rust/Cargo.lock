@@ -13199,6 +13199,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "safex-rosie"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "grammar-tools",
+ "lexer",
+ "parser",
+ "serde_json",
+]
+
+[[package]]
 name = "safex-std"
 version = "0.1.0"
 dependencies = [

@@ -817,6 +817,7 @@ members = [
     "safex-regex",
     "safex-std",
     "safex-vm",
+    "safex-rosie",
     "python-bridge",
     "python-lexer",
     "python-parser",
