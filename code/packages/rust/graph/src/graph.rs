@@ -65,6 +65,64 @@ impl fmt::Display for InvalidPathWeight {
 
 impl std::error::Error for InvalidPathWeight {}
 
+/// A connected shortest-path query has no route with a finite `f64` sum.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DistanceOverflow {
+    /// Query start node.
+    pub start: String,
+    /// Query destination node.
+    pub end: String,
+}
+
+impl fmt::Display for DistanceOverflow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "all routes from {} to {} overflow f64 distance",
+            self.start, self.end
+        )
+    }
+}
+
+impl std::error::Error for DistanceOverflow {}
+
+/// Errors returned by the checked shortest-path query.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShortestPathError {
+    InvalidPathWeight(InvalidPathWeight),
+    DistanceOverflow(DistanceOverflow),
+}
+
+impl fmt::Display for ShortestPathError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidPathWeight(error) => error.fmt(f),
+            Self::DistanceOverflow(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for ShortestPathError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::InvalidPathWeight(error) => Some(error),
+            Self::DistanceOverflow(error) => Some(error),
+        }
+    }
+}
+
+impl From<InvalidPathWeight> for ShortestPathError {
+    fn from(error: InvalidPathWeight) -> Self {
+        Self::InvalidPathWeight(error)
+    }
+}
+
+impl From<DistanceOverflow> for ShortestPathError {
+    fn from(error: DistanceOverflow) -> Self {
+        Self::DistanceOverflow(error)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Graph {
     repr: GraphRepr,

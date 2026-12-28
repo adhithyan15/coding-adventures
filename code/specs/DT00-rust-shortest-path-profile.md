@@ -33,8 +33,12 @@ added or its canonical `weight` property is changed. It does not rewrite the gra
 Add a public `InvalidPathWeight` error type with the offending canonical endpoint
 pair and a useful `Display` implementation. It is separate from `GraphError`, so
 adding it does not make existing exhaustive matches on `GraphError` fail to compile.
-The error's `left` and `right` fields are always in lexical order, regardless of
-graph representation or the order in which endpoints were inserted.
+
+The existing checked query continues to return `InvalidPathWeight`. The
+separate [`DT00 Rust distance-overflow profile`](DT00-rust-shortest-path-distance-overflow.md)
+adds an additive `try_shortest_path_with_overflow` API with a richer error enum;
+it does not change the existing checked signature, `GraphError`, or mutation
+APIs.
 
 Add:
 
@@ -50,7 +54,22 @@ pub fn try_shortest_path(
 `Err(InvalidPathWeight)` before checking endpoint presence or the `start == end`
 shortcut. On a valid graph, a missing endpoint or unreachable destination returns
 `Ok(Vec::new())`, preserving the established path representation. A valid existing
-`start == end` returns the one-node path.
+`start == end` returns the one-node path. Finite-sum overflow also retains the
+historical `Ok(Vec::new())` result.
+
+The additive overflow-aware query has a distinct result type:
+
+```rust
+pub fn try_shortest_path_with_overflow(
+    graph: &Graph,
+    start: &str,
+    end: &str,
+) -> Result<Vec<String>, ShortestPathError>
+```
+
+It preserves the same invalid-weight precedence, returns `DistanceOverflow` only
+for a connected destination with no finite route sum, and returns an empty path
+for a missing or disconnected endpoint.
 
 Keep:
 
@@ -58,14 +77,17 @@ Keep:
 pub fn shortest_path(&Graph, &str, &str) -> Vec<String>
 ```
 
-as a compatibility wrapper. It delegates to `try_shortest_path` and returns an
-empty vector on `InvalidPathWeight`, so it terminates safely while preserving its
-source and return-type compatibility. Callers that need to distinguish invalid
-weights use the checked function.
+as a compatibility wrapper. It delegates to the established checked query and
+returns an empty vector for invalid weights or finite-sum overflow. Callers that
+need to distinguish invalid weights use `try_shortest_path`; callers that also
+need to distinguish overflow use `try_shortest_path_with_overflow`.
 
 `WasmGraph.shortestPath` keeps returning a JavaScript array. Because it calls the
-compatibility function, an invalid stored weight yields an empty array; this profile
-does not introduce a JavaScript exception or change the binding signature.
+compatibility function, an invalid stored weight yields an empty array. The
+additive `WasmGraph.tryShortestPath` throws for invalid weights and returns an
+empty array for finite-sum overflow. The additive
+`WasmGraph.tryShortestPathWithOverflow` exposes both checked error cases as
+JavaScript errors; it does not change the existing binding signature.
 
 ## Other weighted algorithms and known limits
 
@@ -73,11 +95,8 @@ does not introduce a JavaScript exception or change the binding signature.
 weights; Kruskal's algorithm remains valid for them. This profile does not define
 or change MST handling of NaN or infinite weights.
 
-Finite edge weights can still overflow when accumulated along a path. For example,
-two `1e308` edges have finite individual weights but an infinite `f64` sum. The
-current `Vec<String>` result cannot report arithmetic overflow separately from an
-unreachable path. Define a checked distance representation and overflow outcome in
-a follow-up; this profile does not claim to fix that behavior.
+Finite edge weights can overflow when accumulated. The behavior and classification
+of those queries are specified by the linked distance-overflow profile.
 
 ## Verification contract
 
@@ -106,4 +125,5 @@ a follow-up; this profile does not claim to fix that behavior.
   solver result, not an E5 proof, unless an independently checked certificate is
   also produced.
 - No result from these finite domains proves behavior for arbitrary graph sizes
-  or all `f64` values. Path-sum overflow remains excluded.
+  or all `f64` values. See the linked distance-overflow profile for bounded
+  overflow verification.

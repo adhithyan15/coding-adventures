@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added checked `tryShortestPath`, which throws for invalid weights and keeps the legacy empty-array result on connected path-distance overflow.
+- Added `tryShortestPathWithOverflow` to report connected path-distance overflow separately from disconnection.
 - Added a regression check that invalid shortest-path weights preserve the
   wrapper's empty-array result shape.
 - Added JSON-based graph, node, and edge property bag bindings.

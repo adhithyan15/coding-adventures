@@ -3,11 +3,11 @@ pub mod graph;
 
 pub use algorithms::{
     bfs, connected_components, dfs, has_cycle, is_connected, minimum_spanning_tree, shortest_path,
-    try_shortest_path, TraversalGraph,
+    try_shortest_path, try_shortest_path_with_overflow, TraversalGraph,
 };
 pub use graph::{
-    Graph, GraphError, GraphPropertyBag, GraphPropertyValue, GraphRepr, InvalidPathWeight,
-    WeightedEdge,
+    DistanceOverflow, Graph, GraphError, GraphPropertyBag, GraphPropertyValue, GraphRepr,
+    InvalidPathWeight, ShortestPathError, WeightedEdge,
 };
 
 #[cfg(test)]

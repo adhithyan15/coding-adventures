@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use crate::graph::{Graph, GraphError, InvalidPathWeight, WeightedEdge};
+use crate::graph::{
+    DistanceOverflow, Graph, GraphError, InvalidPathWeight, ShortestPathError, WeightedEdge,
+};
 
 pub trait TraversalGraph {
     type Error;
@@ -114,17 +116,36 @@ pub fn has_cycle(graph: &Graph) -> bool {
     false
 }
 
-/// Find a minimum-cost path after validating all stored edge weights.
+/// Legacy checked query: invalid weights are errors, while disconnection and
+/// finite-sum overflow both retain the historical empty-vector result.
 ///
-/// Validation precedes endpoint and `start == end` checks, so an invalid weight
-/// anywhere in the graph is reported consistently, including in a disconnected
-/// component. Missing endpoints and unreachable destinations remain represented
-/// by an empty path.
+/// Use [`try_shortest_path_with_overflow`] when callers must distinguish a
+/// connected route whose accumulated distance overflows from true
+/// disconnection.
 pub fn try_shortest_path(
     graph: &Graph,
     start: &str,
     end: &str,
 ) -> Result<Vec<String>, InvalidPathWeight> {
+    match try_shortest_path_with_overflow(graph, start, end) {
+        Ok(path) => Ok(path),
+        Err(ShortestPathError::InvalidPathWeight(error)) => Err(error),
+        Err(ShortestPathError::DistanceOverflow(_)) => Ok(Vec::new()),
+    }
+}
+
+/// Find a minimum-cost path, distinguishing invalid weights from distance
+/// overflow after validating all stored edge weights.
+///
+/// Validation precedes endpoint and `start == end` checks, so an invalid weight
+/// anywhere in the graph is reported consistently, including in a disconnected
+/// component. Missing endpoints and unreachable destinations remain represented
+/// by an empty path.
+pub fn try_shortest_path_with_overflow(
+    graph: &Graph,
+    start: &str,
+    end: &str,
+) -> Result<Vec<String>, ShortestPathError> {
     for (left, right, weight) in graph.edges() {
         if !weight.is_finite() || weight < 0.0 {
             let (left, right) = if left <= right {
@@ -132,7 +153,7 @@ pub fn try_shortest_path(
             } else {
                 (right, left)
             };
-            return Err(InvalidPathWeight { left, right });
+            return Err(InvalidPathWeight { left, right }.into());
         }
     }
 
@@ -147,13 +168,27 @@ pub fn try_shortest_path(
     if all_unit {
         Ok(bfs_shortest_path(graph, start, end))
     } else {
-        Ok(dijkstra_shortest_path(graph, start, end))
+        let path = dijkstra_shortest_path(graph, start, end);
+        if !path.is_empty() {
+            return Ok(path);
+        }
+        let reachable = bfs(graph, start).expect("validated query start must exist");
+        if reachable.iter().any(|node| node == end) {
+            Err(DistanceOverflow {
+                start: start.to_string(),
+                end: end.to_string(),
+            }
+            .into())
+        } else {
+            Ok(Vec::new())
+        }
     }
 }
 
-/// Compatibility path query. Invalid weights produce an empty path; use
-/// [`try_shortest_path`] when callers need to distinguish that case from an
-/// absent or unreachable endpoint.
+/// Compatibility path query. Invalid weights and distance overflow produce an
+/// empty path; use [`try_shortest_path`] for invalid-weight errors, or
+/// [`try_shortest_path_with_overflow`] to distinguish overflow from
+/// disconnection.
 pub fn shortest_path(graph: &Graph, start: &str, end: &str) -> Vec<String> {
     try_shortest_path(graph, start, end).unwrap_or_default()
 }
@@ -216,7 +251,9 @@ fn dijkstra_shortest_path(graph: &Graph, start: &str, end: &str) -> Vec<String> 
 
         for (neighbor, weight) in graph.neighbors_weighted(&node).expect("node must exist") {
             let next_distance = distance + weight;
-            if next_distance < *distances.get(&neighbor).unwrap_or(&f64::INFINITY) {
+            if next_distance.is_finite()
+                && next_distance < *distances.get(&neighbor).unwrap_or(&f64::INFINITY)
+            {
                 distances.insert(neighbor.clone(), next_distance);
                 parent.insert(neighbor.clone(), node.clone());
                 sequence += 1;
