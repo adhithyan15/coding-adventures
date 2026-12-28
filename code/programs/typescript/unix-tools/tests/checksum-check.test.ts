@@ -216,9 +216,16 @@ describe.each([
       expect(invoke(run, ["-c"], `${sum}  ./-\n`)).toEqual({ code: 0, out: "./-: OK\n", err: "" });
     });
 
-    it("behaves so in the real program", () => {
+    // One program per test, so that a busy machine cannot run one out of time.
+    it("never takes ./- for it in the real program", () => {
       expect(cli(tool, ["-c", "dash.list"], tmp, "other\n")).toMatchObject({ code: 1, out: "-: FAILED\n" });
+    });
+
+    it("reads standard input for it in the real program", () => {
       expect(cli(tool, ["-c", "dash.list"], tmp, "x\n")).toEqual({ code: 0, out: "-: OK\n", err: "" });
+    });
+
+    it("refuses it in a piped list in the real program", () => {
       expect(cli(tool, ["-c"], tmp, `${sum}  -\n`)).toEqual({ code: 1, out: "", err: nothing });
     });
   });
@@ -330,12 +337,15 @@ describe.each([
       });
     });
 
-    it("does so in the real program", () => {
+    it("opens those bytes in the real program", () => {
       expect(cli(tool, ["-c"], tmp, line(latin1, digest("real\n")))).toEqual({
         code: 0,
         out: "\\caf\\xe9: OK\n",
         err: "",
       });
+    });
+
+    it("does not open the substitute in the real program", () => {
       expect(cli(tool, ["-c"], tmp, line(latin1))).toMatchObject({ code: 1, out: "\\caf\\xe9: FAILED\n" });
     });
   });

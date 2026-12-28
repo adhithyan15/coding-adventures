@@ -6,7 +6,8 @@
   hashed the already used-up input for an entry named `-`, so a line holding
   the digest of nothing was reported `-: OK`. Such a line is now improperly
   formatted, as it is under `-c -`. Unlike GNU, this also holds for later lists
-  in the same run.
+  in the same run. If standard input cannot be examined, a list is taken to be
+  it.
 
 #### Changed
 

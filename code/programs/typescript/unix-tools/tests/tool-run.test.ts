@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { ToolHost } from "../src/tool-io.js";
-import { createToolHost, runAsTool, type HostProcess } from "../src/node-io.js";
+import { createToolHost, sameAsStdin, runAsTool, type HostProcess } from "../src/node-io.js";
 
 const src = new URL("../src/", import.meta.url);
 const FILE_TOOLS = ["chmod", "chown", "cp", "mv", "split"];
@@ -705,6 +705,23 @@ describe("createToolHost and runAsTool", () => {
     expect(tool.isStandardInput("/dev/stdin")).toBe(true);
     expect(tool.isStandardInput(fileURLToPath(new URL("yes.ts", src)))).toBe(false);
     expect(tool.isStandardInput("/no/such/file")).toBe(false);
+  });
+
+  // Not knowing what standard input is must not pass for "it is not that".
+  it.each<[string, string | null, string | null, boolean]>([
+    ["the same file", "1:2", "1:2", true],
+    ["another file", "1:2", "1:3", false],
+    ["another device", "1:2", "9:2", false],
+    ["a path that cannot be asked about", "1:2", null, false],
+    ["standard input that cannot be asked about", null, "1:2", true],
+    ["neither", null, null, true],
+  ])("compares identities: %s", (_, input, named, same) => {
+    const answer = (id: string | null) => () => {
+      if (id === null) throw new Error("no stat");
+      const [dev, ino] = id.split(":").map(BigInt);
+      return { dev, ino };
+    };
+    expect(sameAsStdin("list", { stat: answer(named), input: answer(input) })).toBe(same);
   });
 
   it("runs the tool only when its module is the program", () => {

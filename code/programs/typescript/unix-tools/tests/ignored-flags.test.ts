@@ -248,13 +248,37 @@ describe("from the command line", () => {
     });
   });
 
-  it.runIf(process.platform === "linux")("df -i, -B, --total and -x really filter and format", () => {
-    expect(cli("df", ["-i", "/"]).out).toMatch(/^Filesystem +Inodes +IUsed +IFree +IUse% +Mounted on\n/);
-    expect(cli("df", ["-B1M", "/"]).out).toMatch(/1M-blocks/);
-    expect(cli("df", ["--total", "-T", "/"]).out).toMatch(/\ntotal +- +\d+[^\n]* -\n$/);
-    const type = cli("df", ["-T", "/"]).out.split("\n")[1].split(/\s+/)[1];
-    expect(cli("df", ["-x", type, "/"])).toMatchObject({ code: 1, out: "" });
-    expect(cli("df", ["-t", type, "-a", "-l", "-P", "/"])).toMatchObject({ code: 0, err: "" });
-    expect(cli("df", ["-B", "0", "/"])).toMatchObject({ code: 1, out: "" });
+  // One program per test. Each start compiles the tool afresh, so a test that
+  // starts several runs past its time limit when the machine is busy.
+  describe.runIf(process.platform === "linux")("df really filters and formats", () => {
+    /** The type of `/`, to include and exclude. */
+    let type: string;
+    beforeAll(() => {
+      type = cli("df", ["-T", "/"]).out.split("\n")[1].split(/\s+/)[1];
+    });
+
+    it("-i counts inodes", () => {
+      expect(cli("df", ["-i", "/"]).out).toMatch(/^Filesystem +Inodes +IUsed +IFree +IUse% +Mounted on\n/);
+    });
+
+    it("-B sets the block size", () => {
+      expect(cli("df", ["-B1M", "/"]).out).toMatch(/1M-blocks/);
+    });
+
+    it("-B refuses a size of zero", () => {
+      expect(cli("df", ["-B", "0", "/"])).toMatchObject({ code: 1, out: "" });
+    });
+
+    it("--total adds a total line", () => {
+      expect(cli("df", ["--total", "-T", "/"]).out).toMatch(/\ntotal +- +\d+[^\n]* -\n$/);
+    });
+
+    it("-x leaves a type out", () => {
+      expect(cli("df", ["-x", type, "/"])).toMatchObject({ code: 1, out: "" });
+    });
+
+    it("-t keeps a type, with -a, -l and -P", () => {
+      expect(cli("df", ["-t", type, "-a", "-l", "-P", "/"])).toMatchObject({ code: 0, err: "" });
+    });
   });
 });

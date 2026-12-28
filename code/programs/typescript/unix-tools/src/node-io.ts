@@ -134,15 +134,39 @@ export type HostProcess = Omit<
   "readStdin" | "readDevStdin" | "readFile" | "isStandardInput" | "after" | "every"
 >;
 
+/** The two questions of identity that `sameAsStdin` asks. */
+export interface IdentityOps {
+  stat(path: string): { dev: bigint; ino: bigint };
+  /** Descriptor 0. */
+  input(): { dev: bigint; ino: bigint };
+}
+
+const identity: IdentityOps = {
+  stat: (path) => statSync(path, { bigint: true }),
+  input: () => fstatSync(0, { bigint: true }),
+};
+
 /**
  * Is `path` the file that descriptor 0 has open? Asked of the two files'
- * identity (device and inode), so no spelling gets past it. A path that
- * cannot be asked about cannot be read either.
+ * identity (device and inode), so no spelling gets past it.
+ *
+ * It fails closed, because "yes" is the careful answer (entries named `-` are
+ * then refused):
+ *
+ * | What cannot be asked | Answer | Why                                     |
+ * |----------------------|--------|-----------------------------------------|
+ * | descriptor 0         | yes    | the path might be it                    |
+ * | the path             | no     | it cannot be read as a list either      |
  */
-function sameAsStdin(path: string): boolean {
+export function sameAsStdin(path: string, ops: IdentityOps = identity): boolean {
+  let input: { dev: bigint; ino: bigint };
   try {
-    const named = statSync(path, { bigint: true });
-    const input = fstatSync(0, { bigint: true });
+    input = ops.input();
+  } catch {
+    return true;
+  }
+  try {
+    const named = ops.stat(path);
     return named.dev === input.dev && named.ino === input.ino;
   } catch {
     return false;
@@ -156,7 +180,7 @@ function sameAsStdin(path: string): boolean {
 export function createToolHost(
   host: HostProcess,
   read: (path: 0 | string | Buffer) => Buffer = (path) => readFileSync(path),
-  isStandardInput: (path: string) => boolean = sameAsStdin,
+  isStandardInput: (path: string) => boolean = (path) => sameAsStdin(path),
 ): ToolHost {
   return Object.freeze({
     get argv() { return host.argv; },
