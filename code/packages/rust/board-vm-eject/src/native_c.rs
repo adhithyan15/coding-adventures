@@ -196,6 +196,12 @@ struct State {
     locals: [Abs; MAX_LOCALS],
     /// Bit `n` set: the handle from open site `n` is currently open.
     open: u16,
+    /// The pin open site `n` opened, while bit `n` of `open` is set; 0 once
+    /// it is closed, so equal states compare equal. It is kept here rather
+    /// than recovered from the handle values on the stack and in locals,
+    /// because a program can drop every copy of a handle while the pin stays
+    /// open, and then the pin would look free to a second `gpio.open`.
+    open_pins: [u16; MAX_NATIVE_OPEN_SITES],
 }
 
 impl State {
@@ -204,6 +210,7 @@ impl State {
         stack: [Abs::Unset; MAX_NATIVE_DEPTH],
         locals: [Abs::Unset; MAX_LOCALS],
         open: 0,
+        open_pins: [0; MAX_NATIVE_OPEN_SITES],
     };
 
     fn top(&self, n: u8) -> Abs {
@@ -213,7 +220,7 @@ impl State {
 
 /// Join two states at a control-flow merge, or report why they disagree.
 fn merge(a: &State, b: &State, ip: usize) -> Result<State, NativeEjectError> {
-    if a.depth != b.depth || a.open != b.open {
+    if a.depth != b.depth || a.open != b.open || a.open_pins != b.open_pins {
         return Err(NativeEjectError::MergeConflict(ip));
     }
     let mut out = *a;
@@ -566,7 +573,7 @@ fn transfer(
                         as u16;
                     let site = program.site_of(ip);
                     let busy = (0..program.open_site_count).any(|other| {
-                        state.open & (1 << other) != 0 && open_pin(state, other as u8) == Some(pin)
+                        state.open & (1 << other) != 0 && state.open_pins[other] == pin
                     });
                     if busy || state.open & (1 << site) != 0 {
                         return Err(NativeEjectError::PinAlreadyOpen { ip, pin });
@@ -575,6 +582,7 @@ fn transfer(
                         return Err(NativeEjectError::TooManyOpenHandles(ip));
                     }
                     state.open |= 1 << site;
+                    state.open_pins[site as usize] = pin;
                     push(state, Abs::Handle { site, pin }, ip, max_depth)?;
                 }
                 CAP_GPIO_WRITE => {
@@ -588,6 +596,7 @@ fn transfer(
                 CAP_GPIO_CLOSE => {
                     let (site, _) = pop_open_handle(state, ip)?;
                     state.open &= !(1 << site);
+                    state.open_pins[site as usize] = 0;
                 }
                 CAP_TIME_SLEEP_MS => {
                     pop_u16(state, ip)?;
@@ -598,17 +607,6 @@ fn transfer(
         }
     }
     Ok(Flow::Next)
-}
-
-/// The pin of the open handle from `site`, wherever it is held.
-fn open_pin(state: &State, site: u8) -> Option<u16> {
-    state.stack[..state.depth as usize]
-        .iter()
-        .chain(state.locals.iter())
-        .find_map(|v| match *v {
-            Abs::Handle { site: s, pin } if s == site => Some(pin),
-            _ => None,
-        })
 }
 
 fn exit_checks(state: &State, ip: usize) -> Result<Flow, NativeEjectError> {
@@ -727,14 +725,63 @@ const C_KEYWORDS: &[&str] = &[
     "_Thread_local",
 ];
 
+/// C23 keywords, which C17 compilers may already treat as such.
+const C23_KEYWORDS: &[&str] = &[
+    "alignas",
+    "alignof",
+    "bool",
+    "constexpr",
+    "false",
+    "nullptr",
+    "static_assert",
+    "thread_local",
+    "true",
+    "typeof",
+    "typeof_unqual",
+];
+
+/// Names the generated function declares inside itself. A function with one
+/// of these names is shadowed by its own local, which `-Wshadow -Werror`
+/// firmware builds reject.
+const GENERATED_LOCALS: &[&str] = &["result", "h", "t0", "t1"];
+
+/// Whether `name` can be the generated function's name: a C identifier that
+/// is not a keyword, not reserved by the C standard, and not one the ejected
+/// code or its header already uses.
+///
+/// | refused                         | because                                  |
+/// |---------------------------------|------------------------------------------|
+/// | `int`, `_Bool`, `bool`, `true`  | C (and C23) keywords                     |
+/// | `__x`, `_X`                     | reserved for the implementation          |
+/// | `uint8_t`, `my_t`               | `*_t` is reserved for types (POSIX)      |
+/// | `INT8_MAX`, `UINT_C`            | `INT*`/`UINT*` ending `_MAX`, `_MIN`, `_C` are `<stdint.h>`'s |
+/// | `bvm_x`, `BVM_X`                | the native ABI's own namespace           |
+/// | `s0`, `l3`, `t0`, `h`, `result` | locals of the generated function         |
 fn is_c_identifier(name: &str) -> bool {
-    if C_KEYWORDS.contains(&name) {
+    if C_KEYWORDS.contains(&name)
+        || C23_KEYWORDS.contains(&name)
+        || GENERATED_LOCALS.contains(&name)
+        || name.starts_with("__")
+        || (name.starts_with('_') && name[1..].starts_with(|c: char| c.is_ascii_uppercase()))
+        || name.ends_with("_t")
+        || name.starts_with("bvm_")
+        || name.starts_with("BVM_")
+        || ((name.starts_with("INT") || name.starts_with("UINT"))
+            && (name.ends_with("_MAX") || name.ends_with("_MIN") || name.ends_with("_C")))
+        || is_stack_or_local_name(name)
+    {
         return false;
     }
     let mut chars = name.chars();
     matches!(chars.next(), Some('a'..='z' | 'A'..='Z' | '_'))
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
         && name.len() <= 63
+}
+
+/// `s<digits>` and `l<digits>`: the generated stack-slot and local variables.
+fn is_stack_or_local_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    matches!(chars.next(), Some('s' | 'l')) && name.len() > 1 && chars.all(|c| c.is_ascii_digit())
 }
 
 /// Admit `module_bytes` and write one C function named `function` to `out`.
@@ -753,6 +800,11 @@ pub fn eject_native_c<W: Write>(
         return Err(NativeEjectError::InvalidFunctionName);
     }
     let module = parse_module(module_bytes).map_err(NativeEjectError::Module)?;
+    // Refuse oversized code before validating it: validation cost grows with
+    // code length times jump count, and code this long is refused anyway.
+    if module.code.len() > MAX_NATIVE_CODE {
+        return Err(NativeEjectError::CodeTooLarge(module.code.len()));
+    }
     if module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0 {
         return Err(NativeEjectError::PersistentHandlesUnsupported);
     }
@@ -1104,7 +1156,7 @@ mod tests {
 
     fn eject(bytes: &[u8]) -> Result<String, NativeEjectError> {
         let mut out = String::new();
-        eject_native_c(bytes, "bvm_program", &NativeTarget::ESP32_BENCH, &mut out)?;
+        eject_native_c(bytes, "program", &NativeTarget::ESP32_BENCH, &mut out)?;
         Ok(out)
     }
 
@@ -1138,7 +1190,7 @@ mod tests {
             asm.op(Op::LocalGet(1)).op(Op::NezU32).jump_if_true(top);
         });
         let c = eject(&module(&asm)).unwrap();
-        assert!(c.contains("bvm_native_result_t bvm_program(void) {"), "{c}");
+        assert!(c.contains("bvm_native_result_t program(void) {"), "{c}");
         assert!(
             c.contains("if (bvm_hook_gpio_open(2u, 1u) < 0) goto fault;"),
             "{c}"
@@ -1265,6 +1317,27 @@ mod tests {
             refusal(&twice),
             NativeEjectError::PinAlreadyOpen { pin: 2, .. }
         ));
+        // Same pin opened twice after the first handle was dropped, in a
+        // program that never exits (so the exit check never runs). The pin
+        // used to be found by searching for its handle, and a dropped handle
+        // made it look free.
+        let mut dropped = Assembler::new();
+        let spin = dropped.label();
+        dropped
+            .op(Op::PushU8(2))
+            .op(Op::PushU8(1))
+            .op(OPEN)
+            .op(Op::Drop)
+            .op(Op::PushU8(2))
+            .op(Op::PushU8(1))
+            .op(OPEN)
+            .op(Op::Drop)
+            .bind(spin)
+            .jump(spin);
+        assert!(matches!(
+            refusal(&dropped),
+            NativeEjectError::PinAlreadyOpen { pin: 2, .. }
+        ));
         // Pin computed at runtime.
         let mut computed = Assembler::new();
         computed
@@ -1324,6 +1397,21 @@ mod tests {
         assert!(matches!(eject(&bytes), Err(NativeEjectError::Validate(_))));
     }
 
+    /// Code past the native limit is refused by length, before validation,
+    /// whose cost grows with code length times jump count.
+    #[test]
+    fn oversized_code_is_refused_before_validation() {
+        let mut asm = Assembler::new();
+        for _ in 0..MAX_NATIVE_CODE {
+            asm.op(Op::Nop);
+        }
+        asm.op(Op::Halt);
+        assert_eq!(
+            refusal(&asm),
+            NativeEjectError::CodeTooLarge(MAX_NATIVE_CODE + 1)
+        );
+    }
+
     #[test]
     fn refusal_writes_nothing_and_bad_names_are_rejected() {
         let mut asm = Assembler::new();
@@ -1334,10 +1422,55 @@ mod tests {
         assert!(out.is_empty());
         let mut ok = Assembler::new();
         ok.op(Op::Halt);
-        for bad in ["", "1x", "a-b", "a b", "int", "return", "_Bool"] {
+        for bad in [
+            "",
+            "1x",
+            "a-b",
+            "a b",
+            "int",
+            "return",
+            "_Bool",
+            "bool",
+            "true",
+            "nullptr",
+            "__x",
+            "_Reserved",
+            "uint8_t",
+            "my_t",
+            "INT8_MAX",
+            "UINT32_C",
+            "bvm_x",
+            "BVM_NATIVE_U8",
+            "bvm_hook_gpio_open",
+            "s0",
+            "s12",
+            "l3",
+            "t0",
+            "t1",
+            "h",
+            "result",
+        ] {
             assert_eq!(
                 eject_native_c(&module(&ok), bad, &NativeTarget::ESP32_BENCH, &mut out),
-                Err(NativeEjectError::InvalidFunctionName)
+                Err(NativeEjectError::InvalidFunctionName),
+                "{bad:?}"
+            );
+        }
+        for good in [
+            "f",
+            "program",
+            "s",
+            "l",
+            "sx",
+            "s0x",
+            "_private",
+            "bench_workload",
+            "int8",
+        ] {
+            out.clear();
+            assert!(
+                eject_native_c(&module(&ok), good, &NativeTarget::ESP32_BENCH, &mut out).is_ok(),
+                "{good:?}"
             );
         }
     }

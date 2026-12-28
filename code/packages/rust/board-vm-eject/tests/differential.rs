@@ -30,8 +30,8 @@ use board_vm_eject::native_c::{
     eject_native_c, write_native_header, NativeEjectError, NativeTarget,
 };
 use board_vm_ir::{
-    parse_module, CapabilitySet, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ,
-    CAP_GPIO_WRITE, CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS,
+    parse_module, CapabilitySet, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE,
+    CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS,
 };
 use board_vm_runtime::{BoardHal, GpioMode, HalError, Level, RunStatus, Runtime, Value};
 
@@ -157,7 +157,11 @@ impl BoardHal for Hal {
     fn gpio_read(&mut self, token: u32) -> Result<Level, HalError> {
         let level = (self.board.levels >> (self.reads % 32)) & 1;
         self.reads += 1;
-        let recorded = if self.calls == self.board.fail_at { 0 } else { level };
+        let recorded = if self.calls == self.board.fail_at {
+            0
+        } else {
+            level
+        };
         self.call(EV_READ, token as u16, recorded)?;
         Ok(if level == 1 { Level::High } else { Level::Low })
     }
@@ -411,12 +415,9 @@ fn compare_native(dir_name: &str, programs: &[String], cases: &[Case]) {
             events.push((first.parse().unwrap(), numbers[0] as u16, numbers[1]));
         };
         assert_eq!(
-            actual,
-            case.expected,
+            actual, case.expected,
             "{} (left: C, right: VM), {:?}\nC:\n{}",
-            case.label,
-            case.board,
-            programs[case.program]
+            case.label, case.board, programs[case.program]
         );
     }
 }
@@ -1040,7 +1041,11 @@ fn edge_programs() -> Vec<(&'static str, Vec<u8>)> {
     let mut asm = Assembler::new();
     let here = asm.label();
     let after = asm.label();
-    asm.bind(here).op(Op::Nop).jump(after).jump(here).bind(after);
+    asm.bind(here)
+        .op(Op::Nop)
+        .jump(after)
+        .jump(here)
+        .bind(after);
     out.push(("dead_jump", finish(&asm)));
 
     // A HIGH level reported as a register bit must still convert to 1.
@@ -1121,7 +1126,7 @@ fn header_and_each_ejected_file_are_warning_clean_on_their_own() {
     }));
     let mut compiled = 0;
     for (name, module) in modules {
-        let Ok(c) = eject(&module, "bvm_program") else {
+        let Ok(c) = eject(&module, "program") else {
             continue;
         };
         let file = format!("{name}.c");
@@ -1237,7 +1242,9 @@ fn mutated_modules_never_panic_and_are_refused_cleanly_or_agree_with_the_vm() {
 #[test]
 fn a_refusal_leaves_existing_output_untouched() {
     let mut rng = Rng::new(0x0FF);
-    let base = generate(0xBA5E_0001).or_else(|| generate(0xBA5E_0002)).unwrap();
+    let base = generate(0xBA5E_0001)
+        .or_else(|| generate(0xBA5E_0002))
+        .unwrap();
     let mut refusals = 0;
     for _ in 0..2_000 {
         let module = mutate(&mut rng, &base);
