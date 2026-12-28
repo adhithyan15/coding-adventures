@@ -1,0 +1,213 @@
+{
+  "status": "PASS_UNCHANGED_R0C_EVIDENCE",
+  "parent": "0c0cae58a035b0db6fb5bbad3f6deaee2877de2d",
+  "old_worktree": "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes",
+  "old_target": "/workspace/safex-work/target-rosie-classes",
+  "strategy": "Create a separate R0d worktree and target. Do not alter/reuse old source, native binary, profiles, export, tools, manifests or settings. All old paths remain in place; no relocation required. Full reused Rosie/matcher runtime/dependency identities were independently rechecked at choice-reference collection pre/postflight.",
+  "files": {
+    "/workspace/safex-work/target-rosie-classes/debug/build/safex-rosie/2889c43043064ef8/out/safex_rosie-2889c43043064ef8": {
+      "bytes": 11445824,
+      "sha256": "8c74febedfc336be216424b02fc3f041646d155fa568c34806b96e6450e1ce8a"
+    },
+    "/workspace/safex-work/rosie-classes-coverage/unit-profiles/15264015588832253995_0-133600.profraw": {
+      "bytes": 480952,
+      "sha256": "2dcfe765e6a841795c6ff800567cad3b522beabb7600a58368fce4fd87971430"
+    },
+    "/workspace/safex-work/rosie-classes-coverage/unit.profdata": {
+      "bytes": 253032,
+      "sha256": "f99fdbb13baf8db884e87c1f02278463ea52080dbf59527b6367059ba5026542"
+    },
+    "/workspace/safex-work/rosie-classes-coverage/unit-export-full.json": {
+      "bytes": 4747213,
+      "sha256": "ea34368a904da7417b773219fa09f894808fd4ff64f4611bd96961605edb5a60"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0a-coverage/reconcile.py": {
+      "bytes": 2849,
+      "sha256": "feff10ef03f56030b5c0eaf636f5c773cf4431a2eba9c4b160388560211c4a9e"
+    },
+    "/workspace/safex-work/rosie-classes-coverage/unit-tests.log": {
+      "bytes": 1800,
+      "sha256": "b7911f639d82990c1e4db163e3366527ad7853290881bd8027aebecc96b83604"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/src/_grammar.rs": {
+      "bytes": 2284,
+      "sha256": "ba6b7a87ff2bad530d00b203be516d276264edac14c81a9447f78ca8e6c62e32"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/src/_tokens.rs": {
+      "bytes": 2732,
+      "sha256": "603cb770afdb78ad03d90f65124ba966ad4790afcfda597e55f7425be0296bfc"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/src/class_tests.rs": {
+      "bytes": 5000,
+      "sha256": "15f1549d6aa556d4c8ba8d437d54fde2e5bc829f4308348733982c12a3509c5e"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/src/cpu/tests.rs": {
+      "bytes": 9777,
+      "sha256": "9d5fa119c9128841c0654daeed8e4818b65692386245589fa5889eaa1e847d6c"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/src/cpu.rs": {
+      "bytes": 12473,
+      "sha256": "3c52b1c6d6b72294124fef1be76ba876f2b9c0030f01c6ce71244832b6cd75f8"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/src/lib.rs": {
+      "bytes": 23006,
+      "sha256": "f0b26b9e34d6de9b35f413c08c903472104414562cef719bf269139c88db5c85"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/src/tests.rs": {
+      "bytes": 12639,
+      "sha256": "491132bef63b98279c92ab6bee6ab00ea92cdbde5d74dd3f5af9a273db723de0"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/Cargo.lock": {
+      "bytes": 367213,
+      "sha256": "ee429e8ce731da9cc048dac5cf6cdbe07ae96bf3d69a7dc7b7d75e53c8cd0711"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/Cargo.toml": {
+      "bytes": 523,
+      "sha256": "86bc6d3d1cfbd0cb8fc73e21775030b0a1c6ec0c0f44bddc99dcfb5df16782d0"
+    },
+    "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov": {
+      "bytes": 619728,
+      "sha256": "2ae5513ef078b9f600ca1f7746e8e83569b2a80aadf270beef1a04b62798a946"
+    },
+    "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-profdata": {
+      "bytes": 630592,
+      "sha256": "162d90416d74dcb4a346d593f23a87fa0aac9284968e65853223dee6b3c3e638"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/README.md": {
+      "bytes": 1939,
+      "sha256": "685b68f00f1f2a482e8a33844d9cb855eebd05232cecbb7cdc681375d77f78df"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/check-build.log.txt.gz": {
+      "bytes": 1594,
+      "sha256": "4c200e4351fe974d4846d68e5c01a91827ee9bce45ff0640d9a8ccd9c6ed32b7"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/check-ci-s17.log.txt.gz": {
+      "bytes": 73,
+      "sha256": "6a3e611072978ec0254e00974fcfa51b73e09598db52862adb915d8d75043e65"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/check-clippy.log.txt.gz": {
+      "bytes": 161,
+      "sha256": "41ac7b7212679b00c96e6a366ea33381a698ae07b20c9ec877867494c3c282fb"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/check-dependencies.log.txt.gz": {
+      "bytes": 121,
+      "sha256": "ad5cb8fad662ee6653c3c4d0c90ab62be206151bf1a63406c2e797f8f9e4ce03"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/check-fmt.log.txt.gz": {
+      "bytes": 20,
+      "sha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/check-hard-budget-tests.log.txt.gz": {
+      "bytes": 493,
+      "sha256": "2f95317b0c78553eae661d37af10712611dd242b8b94eed499a0abd92621f561"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/check-lessons.log.txt.gz": {
+      "bytes": 55,
+      "sha256": "46d6bf72f5de0c5c021f57afd0c5a5fe2e471600a30a1b5a1ddd3c95e7f06373"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/check-model-tests.log.txt.gz": {
+      "bytes": 378,
+      "sha256": "fe04dffd09eb445ffd4d875a26ba7a00e52cd7d0d520c9a130a5a481e1cb1f68"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/check-monkey.log.txt.gz": {
+      "bytes": 95,
+      "sha256": "f3564c5076c91203219026bb146845ad9b1f293424dbc9ac12e27a4be8767850"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/check-official-tests.log.txt.gz": {
+      "bytes": 331,
+      "sha256": "29bac8d6720ee7b2ba2211e5da939867940816f1ab39c09e0206434193a7f37a"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/collect-unit.py.txt": {
+      "bytes": 5825,
+      "sha256": "79d177c773b6aee6b6cb878ac44b46ef9541b3b5a057320e75a9205d3de497fb"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/unit-cpu-lines.stderr.txt": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/unit-cpu-lines.txt.gz": {
+      "bytes": 5387,
+      "sha256": "4574bd0763ac1604692b3e6fa2129b6e7640162451325ccc53eb768a6d4544da"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/unit-cpu-source-regions.json.gz": {
+      "bytes": 5471,
+      "sha256": "fafb4358f1a3801d6a32e724e1dd32266a49546999626f00579ab2ce10dbdc6b"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/unit-export-full.json.stderr.txt": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/unit-export-summary.json": {
+      "bytes": 1546,
+      "sha256": "aa178e94892663052bac4903e0911cfc758cd8ade6e7a50dc826a42845ce9756"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/unit-export-summary.json.stderr.txt": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/unit-lib-lines.stderr.txt": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/unit-lib-lines.txt.gz": {
+      "bytes": 8900,
+      "sha256": "fca7118d4084b9eeeeb907e2a4cf85285bc2b6e1eeaf49ee3640927c6a48607c"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/unit-lib-source-regions.json.gz": {
+      "bytes": 9867,
+      "sha256": "e872852e939195f9671ccbf36ac198f55bae3b1405971666bcdf8abc1c74b954"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/unit-reconciliation.json": {
+      "bytes": 4697,
+      "sha256": "02c6aa80726637dde19df4df2f4c15cab63f06ffc74433b86da70ac506e91c60"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/unit-report.txt": {
+      "bytes": 11106,
+      "sha256": "c241b536c11d5a6d61b3ed755d41921a6b438851389351095317d71b1517b2f3"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/unit-report.txt.stderr.txt": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-coverage/unit-tests.log.txt.gz": {
+      "bytes": 745,
+      "sha256": "5248906129f6ef56efdc6ecd113255d32f86077e607aaf5e6ab92996e093c158"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-reference/README.md": {
+      "bytes": 2354,
+      "sha256": "474acca2acedfff9417333845e20143fe93f2855a7ce2f3376a0cf6d48b8647f"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-reference/cases.py.txt": {
+      "bytes": 6978,
+      "sha256": "a136156e4b71ea6af9e89e133129e346b880ecc94778db010b0e9367f5d67bed"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-reference/collect.py.txt": {
+      "bytes": 11183,
+      "sha256": "ab0eb542d59afac8fb05d4834adf776b501a1c1214036714faeb3d482b9bcd1a"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-reference/host.py.txt": {
+      "bytes": 3337,
+      "sha256": "fa6cadef1b462fd3484332d487705d98f84303f40c0a133859ec0c8357ec481a"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-reference/project.py.txt": {
+      "bytes": 3803,
+      "sha256": "dd98b5df18afc34aa6bb7993513b8d1911884e540c60d29d74ee92e233ed2c76"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-reference/rosie-initial.json.gz": {
+      "bytes": 30801,
+      "sha256": "dd616d9f74f6e5151ffb79c568f31c179c6675fa7313619fd682b7efa5efdef1"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-reference/rosie-observed.json.gz": {
+      "bytes": 187118,
+      "sha256": "c1517fd9afdba829c994f36773a36eb50abbafb31146eb6b41b8473b48203f37"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-reference/rosie-projection-manifest.json": {
+      "bytes": 1091,
+      "sha256": "bafc692f8863abfc2329d05423f438593533b724fcd76ab2093372c60c9d4b26"
+    },
+    "/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes/code/packages/rust/safex-rosie/evidence/r0c-reference/rosie-raw-frames.json.gz": {
+      "bytes": 53336,
+      "sha256": "b98b2bfb6c82fbd7996c6b52b84478d85e524439c2040b33388dad83ead7819c"
+    }
+  }
+}
