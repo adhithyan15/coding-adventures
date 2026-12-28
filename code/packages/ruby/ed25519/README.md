@@ -9,7 +9,7 @@ Ed25519 is a high-speed, high-security digital signature scheme built on the twi
 - **128-bit security** (equivalent to ~3072-bit RSA)
 - **Deterministic signatures** (no random nonce needed)
 - **32-byte public keys** and **64-byte signatures**
-- **Complete addition formula** (resistant to timing attacks)
+- **Complete addition formula** (no special cases; this does not by itself make an implementation constant-time)
 
 ## How It Fits in the Stack
 
@@ -53,3 +53,11 @@ Verify a signature against a message and public key. Returns true if valid.
 ## Test Vectors
 
 Tested against RFC 8032 Section 7.1 test vectors, verified with Node.js built-in Ed25519.
+
+## Timing
+
+Signing is not constant-time. The scalar multiplication is double-and-add over
+arithmetic whose running time depends on the values, so it depends on secrets.
+`sign` multiplies the long-term secret scalar (to derive the public key) as well
+as the per-message nonce, on every call. Do not sign with real private keys
+where an attacker can measure how long signing takes.

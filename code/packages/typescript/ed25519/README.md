@@ -23,6 +23,11 @@ public data). Where an attacker could time signing with a private key that
 matters, sign with a constant-time implementation instead, for example
 `node:crypto` (`crypto.sign(null, message, privateKey)` with an Ed25519 key).
 
+### Timing
+
+`sign` multiplies the long-term secret scalar (to derive the public key) as well
+as the per-message nonce, on every call.
+
 ## How It Fits in the Stack
 
 This package depends on `@coding-adventures/sha512` for:
@@ -58,11 +63,8 @@ Generate a keypair from a 32-byte seed. Returns a 32-byte public key and 64-byte
 
 Sign a message with the secret key. Returns a 64-byte deterministic signature.
 
-**Warning:** `sign` trusts the public key stored in `secretKey[32..64]` and does
-not check it against the seed. Anyone who can substitute that half and obtain
-signatures over the same message can recover the private scalar. Pass the
-`secretKey` exactly as `generateKeypair` returned it, and never build one from a
-public key supplied by someone else.
+`sign` derives the public key from the seed (`secretKey[0..32]`) and ignores
+`secretKey[32..64]`, so a substituted second half cannot change a signature.
 
 ### `verify(message: Uint8Array, signature: Uint8Array, publicKey: Uint8Array): boolean`
 

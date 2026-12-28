@@ -45,3 +45,11 @@ uv venv --quiet --clear
 uv pip install -e ../sha512 -e .[dev] --quiet
 .venv/bin/python -m pytest tests/ -v
 ```
+
+## Timing
+
+Signing is not constant-time. The scalar multiplication is double-and-add over
+arithmetic whose running time depends on the values, so it depends on secrets.
+`sign` multiplies the long-term secret scalar (to derive the public key) as well
+as the per-message nonce, on every call. Do not sign with real private keys
+where an attacker can measure how long signing takes.

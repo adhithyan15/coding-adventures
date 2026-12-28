@@ -49,3 +49,11 @@ Points are represented in extended twisted Edwards coordinates (X, Y, Z, T) for 
 - `verify(message, signature, public_key)` -- Returns boolean
 - `from_hex(hex)` -- Decode hex string to binary
 - `to_hex(binary)` -- Encode binary to hex string
+
+## Timing
+
+Signing is not constant-time. The scalar multiplication is double-and-add over
+arithmetic whose running time depends on the values, so it depends on secrets.
+`sign` multiplies the long-term secret scalar (to derive the public key) as well
+as the per-message nonce, on every call. Do not sign with real private keys
+where an attacker can measure how long signing takes.

@@ -37,3 +37,11 @@ go test ./... -v -cover
 
 All four RFC 8032 Section 7.1 test vectors plus field arithmetic, point operation,
 encoding/decoding, and rejection tests.
+
+## Timing
+
+Signing is not constant-time. The scalar multiplication is double-and-add over
+arithmetic whose running time depends on the values, so it depends on secrets.
+`sign` multiplies the long-term secret scalar (to derive the public key) as well
+as the per-message nonce, on every call. Do not sign with real private keys
+where an attacker can measure how long signing takes.

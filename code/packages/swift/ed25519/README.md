@@ -10,7 +10,7 @@ Key properties:
 - 128-bit security level (equivalent to ~3072-bit RSA)
 - Deterministic signatures (no random nonce needed)
 - 32-byte public keys, 64-byte signatures
-- Complete addition formula (resistant to timing attacks)
+- Complete addition formula (no special cases; this does not by itself make an implementation constant-time)
 
 ## Usage
 
@@ -36,6 +36,14 @@ let isValid = ed25519Verify(message: message, signature: signature, publicKey: k
 2. **Signing**: A deterministic nonce `r` is derived from the secret key and message via SHA-512. The signature `(R, S)` is computed where `R = r*B` and `S = r + H(R||A||M)*a mod L`.
 
 3. **Verification**: Check that `S*B == R + H(R||A||M)*A`.
+
+## Timing
+
+Signing is not constant-time. The scalar multiplication is double-and-add over
+arithmetic whose running time depends on the values, so it depends on secrets.
+`sign` multiplies the long-term secret scalar (to derive the public key) as well
+as the per-message nonce, on every call. Do not sign with real private keys
+where an attacker can measure how long signing takes.
 
 ## Implementation Notes
 
