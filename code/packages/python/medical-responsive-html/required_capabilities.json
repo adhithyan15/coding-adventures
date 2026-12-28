@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "python/medical-responsive-html",
+  "capabilities": [],
+  "justification": "Pure bounded byte transformation and independently checked output receipts. No file, browser, process, clock, network, model loading/selection or implicit provider; native release staging and real browser/model acceptance remain separately qualified application obligations."
+}

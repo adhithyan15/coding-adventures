@@ -1,0 +1,17 @@
+{
+  "status": "PASS_UNCHANGED",
+  "source_commit": "b380d23c41ce5d731ce4d3d217e387784ac7ad37",
+  "repo_profile_files": {
+    "code/packages/rust/Cargo.toml": "b60fb0402f540f04f02757e15af876e604f90cf9b788387e30fa42ab12f9a690",
+    "code/packages/rust/safex-pomsky/Cargo.toml": "c96f3aecb44966aa457f5519311dfd0baa09c1d0238b7b099f076d88fda18e8b",
+    "code/packages/rust/safex-pomsky/BUILD": "e5339c1e22e451f6aa98caced5762de73e197c256d3c7d1e4867a17e05c798a5",
+    "code/packages/rust/safex-pomsky/BUILD_windows": "e5339c1e22e451f6aa98caced5762de73e197c256d3c7d1e4867a17e05c798a5"
+  },
+  "frozen_p0c": {
+    "/workspace/safex-work/pomsky-p0c/coverage-unit/native-unit-affe158a63e6dd245e44d5810b4a2e3f9f8c77a56a89fc51e8a3c35c785795cf": "affe158a63e6dd245e44d5810b4a2e3f9f8c77a56a89fc51e8a3c35c785795cf",
+    "/workspace/safex-work/pomsky-p0c/coverage-unit/unit-profiles/17319474373253948468_0-139617.profraw": "8cec42b4cb0806b3b7245414cc74c5e4264099f77a74db8da598d6ecea6e7d2b",
+    "/workspace/safex-work/pomsky-p0c/coverage-unit/merged.profdata": "f6851532c9425586d7d3ae7a38b1e53b7bd3435c9e8e619065bb9346290b814f",
+    "/workspace/safex-work/pomsky-p0c/coverage-unit/export-full.json": "9588b024b125db39e68ab64806c775f5e8484362546e2e63478c446e47e9add9"
+  },
+  "scope": "Repository profile/build files and protected P0c native/profile/export bytes unchanged across P0b compilation; environment-only debug/incremental/job overrides recorded separately."
+}

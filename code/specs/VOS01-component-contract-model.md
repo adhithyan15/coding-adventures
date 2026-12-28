@@ -8,7 +8,7 @@ to end through the evidence generator as the acceptance spike of
 [VOS02](VOS02-interface-contracts-and-profile-linking.md) section 13 (in the
 interim form of VOS02 section 4.4, which today's generator needs); the toy
 interface remains illustrative, and the real scheduler contract is VOS10
-([backlog row VOS-010](VOS-BACKLOG.md)).
+([backlog row VOS-010](https://github.com/adhithyan15/coding-adventures/blob/5af50bbc46eaa021112e2e1fcdb692915d5af04b/code/specs/VOS-BACKLOG.md)).
 
 **Layer:** Program model, directly under the umbrella. Every VOS1x, VOS2x and
 VOS4x spec cites this document for what a component is, what its contract
@@ -1404,7 +1404,7 @@ Each has a recommended answer, which this document assumes until decided.
 ## 9. Findings against VOS00 and the toolchain
 
 Found while making VOS00's anatomy precise. Each finding is logged in
-[the backlog](VOS-BACKLOG.md) under "Discovered work". **F1-F9 were applied to
+[the backlog](https://github.com/adhithyan15/coding-adventures/blob/5af50bbc46eaa021112e2e1fcdb692915d5af04b/code/specs/VOS-BACKLOG.md) under "Discovered work". **F1-F9 were applied to
 VOS00 in the same PR** (second commit): VOS00 now states each resolution
 concisely and cites this document for the detail, so the two agree. The backlog
 rows stay open where the fix is tooling, not text.

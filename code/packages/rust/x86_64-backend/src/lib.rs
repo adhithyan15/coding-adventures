@@ -461,6 +461,7 @@ const V1_BUILTINS: &[BuiltinSig] = &[
     BuiltinSig { name: "str_concat", n_args: 3, returns: true },
     // Length-prefixed substring handle; the shared helper checks [start, end).
     BuiltinSig { name: "str_slice", n_args: 3, returns: true },
+    BuiltinSig { name: "str_len", n_args: 1, returns: true },
     // Checked byte read from a length-prefixed string and a live integer index.
     BuiltinSig { name: "str_index", n_args: 2, returns: true },
     // TWIG-GC (native-aot-substrate PR-1) — GC-managed allocation and safepoint.
@@ -1320,10 +1321,10 @@ fn emit_instr(
         // `__dyn_<name>` for the tagged-value builtins, whose IIR names already
         // carry the `dyn_` namespace (`dyn_pair_new` → `__dyn_pair_new`).  So a `dyn_*`
         // builtin is `__` + name; everything else is `__twig_` + name.
-        let symbol = if name.starts_with("dyn_") {
-            format!("__{name}")
-        } else {
-            format!("__twig_{name}")
+        let symbol = match name {
+            "alloc_bytes" => "__twig_alloc_byte_buffer".into(),
+            _ if name.starts_with("dyn_") => format!("__{name}"),
+            _ => format!("__twig_{name}"),
         };
         asm.call_rel32(&symbol, ExternalRelocKind::PltRel32);
 
@@ -1337,129 +1338,58 @@ fn emit_instr(
         return Ok(());
     }
 
-    // ── LANG76 — byte memory ops + heap allocation ────────────────────────────
-
-    // `alloc_bytes <n> -> <dest>` — sugar for `call_builtin "alloc_bytes", n`.
-    //
-    // The spec exposes a separate CIR mnemonic so frontends don't have to
-    // think about V1_BUILTINS arity validation.  Internally we just emit
-    // the same CALL sequence the `call_builtin` arm above would produce,
-    // sharing the `__twig_alloc_bytes` runtime symbol and PltRel32 reloc.
-    if op == "alloc_bytes" {
-        let dest = require_dest(instr)?;
-        let n_src = instr.srcs.first().ok_or_else(|| {
-            BackendError::MalformedInstr("alloc_bytes: needs srcs[0]=byte_count".into())
-        })?;
-        let arg0_reg = abi.arg_regs()[0];
-        load_operand(asm, alloc, arg0_reg, n_src);
-        asm.call_rel32("__twig_alloc_bytes", ExternalRelocKind::PltRel32);
-        // Return pointer in RAX → dest slot.
-        let slot = alloc.slot_of(dest);
-        asm.mov_mem_r64(Reg::Rbp, RegAlloc::rbp_offset(slot), Reg::Rax);
-        return Ok(());
-    }
-
-    // `load_byte <ptr>, <offset> -> <dest>` — read one byte from
-    // `[ptr + offset]`, zero-extend to 64 bits, store into `dest`.
-    //
-    // Sequence (uses RAX + RCX scratch; both reserved by RegAlloc):
-    //   mov  rax, [rbp + ptr_slot]      ; pointer
-    //   mov  rcx, [rbp + offset_slot]   ; offset
-    //   add  rax, rcx                    ; rax = ptr + offset
-    //   movzx rax, byte ptr [rax]        ; zero-extend load
-    //   mov  [rbp + dest_slot], rax
-    if op == "load_byte" {
-        let dest = require_dest(instr)?;
-        let ptr_src = instr.srcs.first().ok_or_else(|| {
-            BackendError::MalformedInstr("load_byte: needs srcs[0]=ptr".into())
-        })?;
-        let off_src = instr.srcs.get(1).ok_or_else(|| {
-            BackendError::MalformedInstr("load_byte: needs srcs[1]=offset".into())
-        })?;
-        load_operand(asm, alloc, Reg::Rax, ptr_src);
-        load_operand(asm, alloc, Reg::Rcx, off_src);
-        asm.add(Reg::Rax, Reg::Rcx);
-        asm.movzx_r64_byte_at(Reg::Rax, Reg::Rax);
-        let slot = alloc.slot_of(dest);
-        asm.mov_mem_r64(Reg::Rbp, RegAlloc::rbp_offset(slot), Reg::Rax);
-        return Ok(());
-    }
-
-    // `store_byte <ptr>, <offset>, <value>` — write the low 8 bits of
-    // `value` to `[ptr + offset]`.  No dest.
-    //
-    // Sequence:
-    //   mov  rax, [rbp + ptr_slot]
-    //   mov  rcx, [rbp + offset_slot]
-    //   add  rax, rcx
-    //   mov  rdx, [rbp + value_slot]
-    //   mov  byte ptr [rax], dl          ; store low 8 bits
-    if op == "store_byte" {
-        if instr.dest.is_some() {
-            return Err(BackendError::MalformedInstr(
-                "store_byte: must not have a dest".into(),
-            ));
+    // LANG76 byte buffers use the same checked runtime on both native ISAs.
+    // Their handles and indices are plain machine words. Only the runtime can
+    // validate the live allocation and its size before touching a byte.
+    let (name, arity, returns) = match op {
+        "alloc_bytes" => ("__twig_alloc_byte_buffer", 1, true),
+        "load_byte" => ("__twig_load_byte", 2, true),
+        "store_byte" => ("__twig_store_byte", 3, false),
+        _ => ("", 0, false),
+    };
+    if arity != 0 {
+        if instr.srcs.len() != arity || instr.dest.is_some() != returns {
+            return Err(BackendError::MalformedInstr(format!(
+                "{op}: expected {arity} operands and destination required = {returns}"
+            )));
         }
-        let ptr_src = instr.srcs.first().ok_or_else(|| {
-            BackendError::MalformedInstr("store_byte: needs srcs[0]=ptr".into())
-        })?;
-        let off_src = instr.srcs.get(1).ok_or_else(|| {
-            BackendError::MalformedInstr("store_byte: needs srcs[1]=offset".into())
-        })?;
-        let val_src = instr.srcs.get(2).ok_or_else(|| {
-            BackendError::MalformedInstr("store_byte: needs srcs[2]=value".into())
-        })?;
-        load_operand(asm, alloc, Reg::Rax, ptr_src);
-        load_operand(asm, alloc, Reg::Rcx, off_src);
-        asm.add(Reg::Rax, Reg::Rcx);
-        load_operand(asm, alloc, Reg::Rdx, val_src);
-        asm.mov_byte_at_r8(Reg::Rax, Reg::Rdx);
+        for (reg, src) in abi.arg_regs().iter().copied().zip(&instr.srcs) {
+            load_operand(asm, alloc, reg, src);
+        }
+        asm.call_rel32(name, ExternalRelocKind::PltRel32);
+        if let Some(dest) = &instr.dest {
+            asm.mov_mem_r64(Reg::Rbp, RegAlloc::rbp_offset(alloc.slot_of(dest)), Reg::Rax);
+        }
         return Ok(());
     }
 
     // ── LANG-FULL E5 — bounds-checked arrays (static, length-prefixed) ─────────
     //
-    // An array is a single `__twig_alloc_bytes` block laid out as `[i64 length]
+    // An array is a single GC block laid out as `[i64 length]
     // [elem 0][elem 1]…`; the IIR *handle* is the block base. The native target
     // has no managed runtime, so `array_get`/`array_set` emit an EXPLICIT
     // unsigned bounds compare and trap with `ud2` — the x86_64 twin of the LLVM
     // `icmp uge`+`llvm.trap` and WASM `i64.ge_u`+`unreachable` lowerings.
 
-    // `alloc_array <count> -> <dest>` — allocate `8 + count*8` bytes, store the
-    // length header, return base.  (The AOT specialiser collapses the `array<T>`
-    // result type to `any`, so the element width is not on `instr.ty` here; the
-    // native backend only supports 8-byte elements, so the stride is a fixed 8 —
-    // `array_get`/`array_set` validate the element width per access.)
-    //   rdi = count ; shl rdi,3 ; add rdi,8 ; call __twig_alloc_bytes ; [rax]=count
-    //
-    // `alloc_ref_array` is the same block for an array whose elements are GC
-    // references (BASIC `DIM A$(n)`: each element a string handle). It calls
-    // `__twig_alloc_ref_array_bytes`, whose heap kind traces every word past the
-    // 8-byte length header, so a string reachable only through the array is marked
-    // (and, under compaction, moved with the element rewritten). `__twig_alloc_bytes`
-    // is a no-reference blob kind: through it such a string was invisible to every
-    // collection and freed while the array still held its handle. twig-aot picks the
-    // op from the IIR element type, which the specialiser erases before this point.
+    // The runtime checks the signed count, allocates the full block, and writes
+    // the header. Native elements are all 8 bytes wide. twig-aot selects
+    // `alloc_ref_array` before type erasure when the element words need tracing.
     if op == "alloc_array" || op == "alloc_ref_array" {
         let dest = require_dest(instr)?;
         let count_src = instr.srcs.first().ok_or_else(|| {
             BackendError::MalformedInstr(format!("{op}: needs srcs[0]=count"))
         })?;
+        let args = abi.arg_regs();
+        load_operand(asm, alloc, args[0], count_src);
         let allocator = if op == "alloc_ref_array" {
-            "__twig_alloc_ref_array_bytes"
+            "__twig_alloc_ref_array"
         } else {
-            "__twig_alloc_bytes"
+            asm.mov_r64_imm32(args[1], 8);
+            "__twig_alloc_array"
         };
-        let arg0_reg = abi.arg_regs()[0];
-        load_operand(asm, alloc, arg0_reg, count_src);
-        asm.shl_imm8(arg0_reg, 3); // count*8
-        asm.add_imm32(arg0_reg, 8); // + 8-byte length header
         asm.call_rel32(allocator, ExternalRelocKind::PltRel32);
-        // dest = base (rax); then write [base+0] = count.
         let slot = alloc.slot_of(dest);
         asm.mov_mem_r64(Reg::Rbp, RegAlloc::rbp_offset(slot), Reg::Rax);
-        load_operand(asm, alloc, Reg::Rcx, count_src); // reload (call clobbered regs)
-        asm.mov_mem_r64(Reg::Rax, 0, Reg::Rcx);
         return Ok(());
     }
 
@@ -1547,30 +1477,8 @@ fn emit_instr(
         return Ok(());
     }
 
-    // ---- Heap cons cells (lispy `ref<LispyPair>`) — L3b -------------------
-    //
-    // `iir_builtin_lowering::lower_heap_builtins` rewrites a Lisp frontend's
-    // `call_builtin "cons"/"car"/"cdr"/"null?"` into these word-granular heap
-    // ops.  A pair is a 2-word (16-byte) cell: field 0 = car/head, field 1 =
-    // cdr/tail.  We allocate it with `__twig_alloc_bytes` (the helper
-    // `alloc_bytes` uses) and read/write fields with plain 64-bit moves at
-    // byte displacement `idx*8`.  Values are raw 64-bit words — no NaN-boxing
-    // — so `(CAR (CONS 7 9))` round-trips to a raw `7`.  (V1 leaks; no GC.)
-
-    // `alloc -> <dest>` — a fresh 2-word LispyPair cell (the record/union
-    // constructor cell), always a pair of **boxed `any` fields** (§ emit_record_def
-    // types its params `any`). Allocate it under the MOVABLE `{0,8}` pair kind via
-    // `__twig_gc_alloc_pair` so the compacting collector traces both reference
-    // fields precisely and relocates the record.
-    //
-    // This also **fixes a latent x86_64 soundness bug**: the cell used to be
-    // allocated via `__twig_alloc_bytes`, which (since twig-aot 0.48.0 routed it
-    // through gc-core as a *no-reference* blob kind for strings) scans **none** of
-    // its bytes — so a child object referenced only through a record field was
-    // untraced and could be reclaimed out from under a live record. A precise
-    // `{0,8}` kind traces exactly the two fields, matching aarch64's behaviour.
-    // An explicit non-pair size (currently unused on this path) falls back to the
-    // conservative kind-0 `__twig_gc_alloc`, which traces its bytes as maybe-refs.
+    // Pairs keep their precise two-word tracing layout. Other native
+    // cells carry the same access class and keep conservative tracing.
     if op == "alloc" {
         let dest = require_dest(instr)?;
         let explicit_size: Option<i64> = match instr.srcs.first() {
@@ -1582,8 +1490,8 @@ fn emit_instr(
                 asm.call_rel32("__twig_gc_alloc_pair", ExternalRelocKind::PltRel32);
             }
             Some(size_bytes) => {
-                asm.mov_r64_imm32(abi.arg_regs()[0], size_bytes as i32);
-                asm.call_rel32("__twig_gc_alloc", ExternalRelocKind::PltRel32);
+                load_operand(asm, alloc, abi.arg_regs()[0], &CIROperand::Int(size_bytes));
+                asm.call_rel32("__twig_gc_alloc_cell", ExternalRelocKind::PltRel32);
             }
         }
         let slot = alloc.slot_of(dest);
@@ -1591,7 +1499,7 @@ fn emit_instr(
         return Ok(());
     }
 
-    // `field_store <ptr>, <idx>, <value>` — `[ptr + idx*8] = value`.  No dest.
+    // The checked store owns both the write and the collector barrier.
     if op == "field_store" {
         if instr.dest.is_some() {
             return Err(BackendError::MalformedInstr(
@@ -1601,39 +1509,26 @@ fn emit_instr(
         let ptr_src = instr.srcs.first().ok_or_else(|| {
             BackendError::MalformedInstr("field_store: needs srcs[0]=ptr".into())
         })?;
-        let disp = field_disp(instr, 1)?;
+        let index = field_index(instr, 1)?;
         let val_src = instr.srcs.get(2).ok_or_else(|| {
             BackendError::MalformedInstr("field_store: needs srcs[2]=value".into())
         })?;
-        load_operand(asm, alloc, Reg::Rax, ptr_src);
-        load_operand(asm, alloc, Reg::Rcx, val_src);
-        asm.mov_mem_r64(Reg::Rax, disp, Reg::Rcx);
-        // Generational write barrier (AOT00-T8 follow-up, mirrors the aarch64-backend
-        // fix in #10475). Unlike `array_set` below, `field_store`'s own store address
-        // is `ptr_src` itself (no offset arithmetic folded into the base register), so
-        // RAX still holds the correct `parent` handle post-store — but we reload both
-        // operands fresh from their stack slots into this ABI's arg registers anyway,
-        // for the same reason `array_set` must: SysV's arg0/arg1 (RDI/RSI) and MsX64's
-        // (RCX/RDX) don't line up with the RAX/RCX this op happens to compute into, so
-        // reusing them without a defensive reload would be an ABI-specific landmine.
-        // `__twig_gc_write_barrier(parent, child)` never dereferences `child`, so an
-        // unconditional call is sound even though this IR level has no static type
-        // info distinguishing a pointer field from a scalar one.
         load_operand(asm, alloc, abi.arg_regs()[0], ptr_src);
-        load_operand(asm, alloc, abi.arg_regs()[1], val_src);
-        asm.call_rel32("__twig_gc_write_barrier", ExternalRelocKind::PltRel32);
+        asm.mov_r64_imm32(abi.arg_regs()[1], index);
+        load_operand(asm, alloc, abi.arg_regs()[2], val_src);
+        asm.call_rel32("__twig_store_field", ExternalRelocKind::PltRel32);
         return Ok(());
     }
 
-    // `field_load <ptr>, <idx> -> <dest>` — `dest = [ptr + idx*8]`.
     if op == "field_load" {
         let dest = require_dest(instr)?;
         let ptr_src = instr.srcs.first().ok_or_else(|| {
             BackendError::MalformedInstr("field_load: needs srcs[0]=ptr".into())
         })?;
-        let disp = field_disp(instr, 1)?;
-        load_operand(asm, alloc, Reg::Rax, ptr_src);
-        asm.mov_r64_mem(Reg::Rax, Reg::Rax, disp);
+        let index = field_index(instr, 1)?;
+        load_operand(asm, alloc, abi.arg_regs()[0], ptr_src);
+        asm.mov_r64_imm32(abi.arg_regs()[1], index);
+        asm.call_rel32("__twig_load_field", ExternalRelocKind::PltRel32);
         let slot = alloc.slot_of(dest);
         asm.mov_mem_r64(Reg::Rbp, RegAlloc::rbp_offset(slot), Reg::Rax);
         return Ok(());
@@ -2424,28 +2319,14 @@ fn native_array_elem_size(elem: &str) -> Result<i32, BackendError> {
     }
 }
 
-/// Largest field byte-displacement the heap ops accept.  Bounds the offset
-/// **in the backend** rather than relying on the lowering pass only ever
-/// emitting field index 0/1, so a future producer with a larger index gets
-/// a clean `MalformedInstr`, never a wrapped/oversized displacement.
-const MAX_FIELD_DISP: u64 = 0x7FF8;
-
-/// Read a `field_load`/`field_store` field-index operand (a compile-time
-/// `Int`) and convert it to a byte displacement (`idx * 8`).  Pair fields
-/// are word-sized: index 0 → disp 0 (car), index 1 → disp 8 (cdr).  A
-/// negative, non-literal, or out-of-range index is a `MalformedInstr`.
-fn field_disp(instr: &CIRInstr, i: usize) -> Result<i32, BackendError> {
+/// Validate the native lowerer's existing literal field-index form.
+fn field_index(instr: &CIRInstr, i: usize) -> Result<i32, BackendError> {
     match instr.srcs.get(i) {
-        Some(CIROperand::Int(n)) if *n >= 0 => (*n as u64)
-            .checked_mul(8)
-            .filter(|off| *off <= MAX_FIELD_DISP)
-            .map(|off| off as i32)
-            .ok_or_else(|| {
-                BackendError::MalformedInstr(format!(
-                    "{}: field index {n} is out of range",
-                    instr.op
-                ))
-            }),
+        Some(CIROperand::Int(n)) if (0..=4095).contains(n) => Ok(*n as i32),
+        Some(CIROperand::Int(n)) if *n >= 0 => Err(BackendError::MalformedInstr(format!(
+            "{}: field index {n} is out of range",
+            instr.op
+        ))),
         _ => Err(BackendError::MalformedInstr(format!(
             "{}: field index at srcs[{i}] must be a non-negative integer literal",
             instr.op
@@ -2483,7 +2364,7 @@ mod tests {
         FunctionContext { name, params, return_type }
     }
 
-    // LANG-FULL E5 — bounds-checked arrays lower to a `__twig_alloc_bytes` call,
+    // LANG-FULL E5 — bounds-checked arrays lower to a `__twig_alloc_array` call,
     // an explicit `cmp`+`jb`+`ud2` bounds trap, and base+idx*8 loads/stores.
     #[test]
     fn array_ops_lower_with_bounds_trap() {
@@ -2884,10 +2765,8 @@ mod tests {
     // ---- AOT00-T8 follow-up: generational write barrier (mirrors aarch64-backend
     // #10475/#10477) ---------------------------------------------------------------
 
-    /// `field_store` must call `__twig_gc_write_barrier` after the store, once per
-    /// store site — the sibling fix to aarch64-backend's `field_store` (#10475).
     #[test]
-    fn field_store_calls_the_generational_write_barrier() {
+    fn field_store_calls_checked_runtime() {
         let ir = vec![
             instr("const_u64", Some("h"), vec![Op::Int(7)]),
             instr("alloc", Some("cell"), vec![]),
@@ -2898,13 +2777,12 @@ mod tests {
             compile_function_with_relocs(&fn_ctx("wb_field_store", &[], "u64"), &ir, X86_64Abi::SysV)
                 .expect("field_store must lower");
         assert!(!bytes.is_empty());
-        let count = relocs.iter().filter(|r| r.symbol == "__twig_gc_write_barrier").count();
-        assert_eq!(count, 1, "expected exactly 1 write-barrier call, relocs: {relocs:?}");
+        let count = relocs.iter().filter(|r| r.symbol == "__twig_store_field").count();
+        assert_eq!(count, 1, "expected exactly 1 checked store call, relocs: {relocs:?}");
     }
 
-    /// Two `field_store`s on the same cell ⇒ two barrier calls — not deduplicated.
     #[test]
-    fn field_store_write_barrier_is_emitted_per_store_not_deduplicated() {
+    fn field_store_emits_one_checked_call_per_instruction() {
         let ir = vec![
             instr("const_u64", Some("h"), vec![Op::Int(7)]),
             instr("const_u64", Some("t"), vec![Op::Int(9)]),
@@ -2916,8 +2794,8 @@ mod tests {
         let (_bytes, relocs) =
             compile_function_with_relocs(&fn_ctx("wb_field_store_x2", &[], "u64"), &ir, X86_64Abi::SysV)
                 .expect("field_store must lower");
-        let count = relocs.iter().filter(|r| r.symbol == "__twig_gc_write_barrier").count();
-        assert_eq!(count, 2, "expected 2 write-barrier calls (one per store), relocs: {relocs:?}");
+        let count = relocs.iter().filter(|r| r.symbol == "__twig_store_field").count();
+        assert_eq!(count, 2, "expected 2 checked store calls (one per store), relocs: {relocs:?}");
     }
 
     /// `array_set` must also call the barrier — reloading the array's base handle
@@ -2966,63 +2844,29 @@ mod tests {
         assert_eq!(count, 2, "expected 2 write-barrier calls (one per store), relocs: {relocs:?}");
     }
 
-    /// SysV positive proof: the barrier reload must actually land in RDI/RSI (SysV
-    /// arg0/arg1), not just emit a reloc of the right count/symbol. `field_store`'s
-    /// own codegen never otherwise touches RDI or RSI (only RAX/RCX), so their
-    /// presence here is unambiguous evidence the reload used `abi.arg_regs()`, not an
-    /// accident of some other operand happening to land in the same register.
     #[test]
-    fn field_store_write_barrier_loads_sysv_args_into_rdi_rsi() {
+    fn checked_field_store_uses_each_targets_argument_registers() {
         let ir = vec![
-            instr("const_u64", Some("h"), vec![Op::Int(7)]),
+            instr("const_u64", Some("value"), vec![Op::Int(7)]),
             instr("alloc", Some("cell"), vec![]),
-            instr("field_store", None, vec![Op::Var("cell".into()), Op::Int(0), Op::Var("h".into())]),
+            instr("field_store", None, vec![Op::Var("cell".into()), Op::Int(1), Op::Var("value".into())]),
             instr("ret_u64", None, vec![Op::Int(0)]),
         ];
-        let bytes = compile_function(&fn_ctx("wb_field_store_sysv_regs", &[], "u64"), &ir, X86_64Abi::SysV)
-            .expect("field_store must lower");
-        // `mov rdi, [rbp+disp32]` = 48 8B BD; `mov rsi, [rbp+disp32]` = 48 8B B5.
-        assert!(body_contains(&bytes, &[0x48, 0x8B, 0xBD]),
-            "expected the barrier's parent reload into RDI (SysV arg0) — field_store never otherwise uses RDI");
-        assert!(body_contains(&bytes, &[0x48, 0x8B, 0xB5]),
-            "expected the barrier's child reload into RSI (SysV arg1) — field_store never otherwise uses RSI");
+        for (abi, parent, index, value) in [
+            (X86_64Abi::SysV, [0x48, 0x8b, 0xbd], [0x48, 0xc7, 0xc6], [0x48, 0x8b, 0x95]),
+            (X86_64Abi::MsX64, [0x48, 0x8b, 0x8d], [0x48, 0xc7, 0xc2], [0x4c, 0x8b, 0x85]),
+        ] {
+            let (bytes, relocs) = compile_function_with_relocs(
+                &fn_ctx("checked_field_store", &[], "u64"), &ir, abi,
+            ).expect("field_store must lower");
+            assert_eq!(relocs.iter().filter(|r| r.symbol == "__twig_store_field").count(), 1);
+            assert!(body_contains(&bytes, &parent), "parent argument under {abi:?}");
+            assert!(body_contains(&bytes, &index), "index argument under {abi:?}");
+            assert!(body_contains(&bytes, &value), "value argument under {abi:?}");
+        }
     }
 
-    /// The dual-ABI hazard this fix's own design comment calls out: under MsX64 the
-    /// barrier reload must target RCX/RDX (MsX64 arg0/arg1), never fall back to SysV's
-    /// RDI/RSI. `field_store` never otherwise uses RDI/RSI for anything (this IR has no
-    /// params to spill and no other calls), so their absence in MsX64-compiled bytes is
-    /// direct, executable proof the reload used `abi.arg_regs()` rather than a
-    /// hardcoded SysV register pair — the exact regression class a reloc-count-only
-    /// test (as this test originally was, per security review) would silently miss.
-    #[test]
-    fn field_store_write_barrier_lowers_under_msx64_abi_too() {
-        let ir = vec![
-            instr("const_u64", Some("h"), vec![Op::Int(7)]),
-            instr("alloc", Some("cell"), vec![]),
-            instr("field_store", None, vec![Op::Var("cell".into()), Op::Int(0), Op::Var("h".into())]),
-            instr("ret_u64", None, vec![Op::Int(0)]),
-        ];
-        let (bytes, relocs) =
-            compile_function_with_relocs(&fn_ctx("wb_field_store_msx64", &[], "u64"), &ir, X86_64Abi::MsX64)
-                .expect("field_store must lower under MsX64 too");
-        assert!(!bytes.is_empty());
-        let count = relocs.iter().filter(|r| r.symbol == "__twig_gc_write_barrier").count();
-        assert_eq!(count, 1, "expected exactly 1 write-barrier call under MsX64, relocs: {relocs:?}");
-        // `mov rdi, [rbp+disp32]` = 48 8B BD; `mov rsi, [rbp+disp32]` = 48 8B B5 —
-        // neither SysV arg register should appear anywhere in an MsX64-compiled body.
-        assert!(!body_contains(&bytes, &[0x48, 0x8B, 0xBD]),
-            "must NOT load into RDI (SysV arg0) when compiled under MsX64");
-        assert!(!body_contains(&bytes, &[0x48, 0x8B, 0xB5]),
-            "must NOT load into RSI (SysV arg1) when compiled under MsX64");
-        // `mov rdx, [rbp+disp32]` = 48 8B 95 — field_store never otherwise touches RDX,
-        // so its presence is unambiguous proof the child reload landed in MsX64 arg1.
-        assert!(body_contains(&bytes, &[0x48, 0x8B, 0x95]),
-            "expected the barrier's child reload into RDX (MsX64 arg1)");
-    }
-
-    /// Same dual-ABI absence-of-SysV-registers check for `array_set`. Unlike
-    /// `field_store`, `array_set`'s own codegen already uses RAX/RCX/RDX for the
+    /// `array_set`'s own codegen already uses RAX/RCX/RDX for the
     /// bounds check and store, so a positive "which register got the reload" proof
     /// isn't clean here — but RDI/RSI are still never touched by anything else in
     /// this op, so their absence still directly proves no hardcoded-SysV leak.
@@ -4314,14 +4158,11 @@ mod tests {
         assert!(body_contains(&bytes, &[0x48, 0x89, 0x85]),
                 "expected `mov [rbp+disp], rax` for buf");
         let plt: Vec<_> = relocs.iter()
-            .filter(|r| r.symbol == "__twig_alloc_bytes").collect();
+            .filter(|r| r.symbol == "__twig_alloc_byte_buffer").collect();
         assert_eq!(plt.len(), 1);
     }
 
-    /// `alloc_ref_array` (an array of GC references, e.g. BASIC `A$`) calls the
-    /// reference-tracing `__twig_alloc_ref_array_bytes`; `alloc_array` keeps the
-    /// no-reference `__twig_alloc_bytes`. The code is otherwise byte-identical (the
-    /// callee differs only in a relocation).
+    /// Both array operations call the checked runtime with separate tracing kinds.
     #[test]
     fn alloc_ref_array_uses_the_reference_tracing_allocator() {
         let ctx = fn_ctx("a", &[], "u64");
@@ -4331,19 +4172,18 @@ mod tests {
             instr("ret_u64", None, vec![Op::Var("n".into())]),
         ];
         for abi in [X86_64Abi::SysV, X86_64Abi::MsX64] {
-            let (plain, plain_relocs) =
+            let (_plain, plain_relocs) =
                 compile_function_with_relocs(&ctx, &build("alloc_array"), abi).unwrap();
-            let (refs, ref_relocs) =
+            let (_refs, ref_relocs) =
                 compile_function_with_relocs(&ctx, &build("alloc_ref_array"), abi).unwrap();
             let syms = |r: &[ExternalReloc]| r.iter().map(|x| x.symbol.clone()).collect::<Vec<_>>();
-            assert_eq!(syms(&plain_relocs), ["__twig_alloc_bytes"], "{abi:?}");
-            assert_eq!(syms(&ref_relocs), ["__twig_alloc_ref_array_bytes"], "{abi:?}");
-            assert_eq!(plain, refs, "{abi:?}: identical bytes; only the call target differs");
+            assert_eq!(syms(&plain_relocs), ["__twig_alloc_array"], "{abi:?}");
+            assert_eq!(syms(&ref_relocs), ["__twig_alloc_ref_array"], "{abi:?}");
         }
     }
 
     #[test]
-    fn load_byte_emits_add_then_movzx() {
+    fn load_byte_calls_the_checked_runtime() {
         // load_byte ptr, off -> dest
         let params = vec![("ptr".into(), "i64".into()),
                           ("off".into(), "i64".into())];
@@ -4353,17 +4193,15 @@ mod tests {
                   vec![Op::Var("ptr".into()), Op::Var("off".into())]),
             instr("ret_i64", None, vec![Op::Var("v".into())]),
         ];
-        let bytes = compile_function(&ctx, &ir, X86_64Abi::SysV).unwrap();
-        // `add rax, rcx` = 48 01 C8
-        assert!(body_contains(&bytes, &[0x48, 0x01, 0xC8]),
-                "expected `add rax, rcx` to combine ptr + offset");
-        // `movzx rax, byte ptr [rax]` = 48 0F B6 00
-        assert!(body_contains(&bytes, &[0x48, 0x0F, 0xB6, 0x00]),
-                "expected `movzx rax, byte [rax]`");
+        for abi in [X86_64Abi::SysV, X86_64Abi::MsX64] {
+            let (_, relocs) = compile_function_with_relocs(&ctx, &ir, abi).unwrap();
+            assert_eq!(relocs.len(), 1);
+            assert_eq!(relocs[0].symbol, "__twig_load_byte");
+        }
     }
 
     #[test]
-    fn store_byte_emits_mov_byte_at_dl() {
+    fn store_byte_calls_the_checked_runtime() {
         // store_byte ptr, off, val
         let params = vec![("ptr".into(), "i64".into()),
                           ("off".into(), "i64".into()),
@@ -4376,14 +4214,11 @@ mod tests {
                        Op::Var("val".into())]),
             instr("ret_void", None, vec![]),
         ];
-        let bytes = compile_function(&ctx, &ir, X86_64Abi::SysV).unwrap();
-        // After `add rax, rcx` (48 01 C8), load val into rdx, then `mov [rax], dl`
-        // which with forced REX prefix is `40 88 10` (REX with all bits 0, opcode 88,
-        // ModRM mod=00 reg=010(DL) rm=000(RAX)).
-        assert!(body_contains(&bytes, &[0x48, 0x01, 0xC8]),
-                "expected `add rax, rcx`");
-        assert!(body_contains(&bytes, &[0x40, 0x88, 0x10]),
-                "expected `mov byte ptr [rax], dl` with empty REX prefix");
+        for abi in [X86_64Abi::SysV, X86_64Abi::MsX64] {
+            let (_, relocs) = compile_function_with_relocs(&ctx, &ir, abi).unwrap();
+            assert_eq!(relocs.len(), 1);
+            assert_eq!(relocs[0].symbol, "__twig_store_byte");
+        }
     }
 
     #[test]

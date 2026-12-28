@@ -1,0 +1,1 @@
+- Add `list_host_entries`, `deregister_corrupt_host` and `replace_corrupt_host`: an operator can see a corrupt host record and remove or replace it at a named revision, after any process under its name has exited, and its backoff is forgotten. See D18R R2d (#12138).
