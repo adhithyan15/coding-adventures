@@ -554,6 +554,14 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    // Sharded before an entry about form values was added, as the package
+    // policy requires; not a contention-ranking claim.
+    path: "code/packages/rust/browser-form-submission/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
     // 196 top-level bullets; the last 8 commits each insert one at line 8,
     // under `## Unreleased` and above the frozen `### Added` / `### Fixed`
     // groups. 15 touches.

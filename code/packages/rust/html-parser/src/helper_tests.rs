@@ -181,7 +181,7 @@ fn reset_and_validation_answers_name_their_one_reason() {
         browser_form_validation_kind(&control, false, &[]),
         "validation-metadata"
     );
-    assert!(browser_form_validation_descriptor(&form, &control).is_none());
+    assert!(browser_form_validation_descriptor(&form, &control, None).is_none());
 
     // A reason already listed is not listed twice.
     control.disabled = true;
@@ -579,6 +579,7 @@ fn no_fieldsets() -> ControlFieldsets {
     ControlFieldsets {
         form: std::ptr::null(),
         controls: Vec::new(),
+        described: 0,
     }
 }
 

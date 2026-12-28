@@ -201,27 +201,55 @@ text below each element, into their records. Each projection bounds that:
 | a datalist's options | shared by the controls that name it; a list inside another datalist is charged before it is built | the nested list is empty |
 | the base URL and target | charged for every reference, head elements and `imagesrcset` candidates included, before anything is resolved | relative URLs stay unresolved |
 | labels, referenced text, form attributes, output lists | 8 MiB budget; each reference may copy 256 bytes uncharged | the copy is left out |
-| fieldsets of a control (those around it, as in the standard's `elements`) and the control lists of nested fieldsets | the same budget | the lists are empty |
-| text below an element that has element children | eight times the tree's size, then a second 8 MiB budget | a short prefix is kept |
+| fieldsets of a control (those around it with the same form owner) and the control lists of nested fieldsets | the same budget | the lists are empty |
+| a control's id, name and type in each label | one shared copy per control | |
+| an `optgroup` label in each option | the same budget | a prefix of at most 256 bytes |
+| a value under each further `itemprop` name | the same budget | left out, never shortened |
+| records derived from a form's controls, which repeat the form's attributes | the same budget | left out; the controls themselves are all kept |
+| a form's submitter ids in each control's validation record | the same budget | the lists are empty |
+| the text of an `option`, `textarea` or `output` that holds another of these | a separate 8 MiB budget | empty, with `form-value-unavailable` |
+| other text read a second time, and all other text below an element that has element children | eight times the tree's size, then a second 8 MiB budget | a short prefix is kept |
 
-Every refusal is reported as `projection-copy-limit`. Text with no element
-children is not charged, since no other such element holds it. The projections
-take a parsed `Document`, not the options it was parsed with, so they use the
-default sizes whatever `max_copy_bytes` the caller chose.
+Every refusal is reported as `projection-copy-limit`. The first read of the
+text of an element with no element children is free: that is the text's own
+copy. The projections take a parsed `Document`, not the options it was parsed
+with, so they use the default sizes whatever `max_copy_bytes` the caller chose.
 
-Not bounded below a large constant times the input, and therefore not claimed
-as discharged for `html-parser`:
+Form values are never shortened, because a shortened value would be submitted
+as if it were the page's own. The text of an `option`, `textarea` or `output`
+is that element's and is given whole and free, unless another such element is
+inside it. A page that reports `form-value-unavailable` must not have its forms
+submitted: `browser-form-submission` refuses. Where a relative action or a
+target was left unresolved, it resolves them from the page's `<base>` itself.
+Text that is only shown (labels, summaries, headings, accessible names) may be
+a prefix.
 
-- With hundreds of elements open, each token costs time in proportion to the
-  depth: linear in the input, but with a large constant, since the scope
-  questions are asked of the whole stack and not cached.
+The standard's own rules remove some repetition at the source: a `details` is
+summarised by its own `summary` child, a `fieldset` named by its own `legend`
+child, a `table` captioned by its own `caption` child, and a `select` lists no
+options of a `select` nested inside it.
+
+What this bounds is memory, as a constant times the input plus a constant. The
+constant factor is large. Uncharged are one copy of the text, the allowance,
+and up to 256 bytes for each copy, so a page of many tiny references can hold
+some hundreds of times its size; and a computed value is written into a fixed
+number of records and derived records (about a dozen for a form control)
+without a charge for each. A property test nests every element name, and the
+pairs the collectors search between, around one large string and checks every
+projection's string bytes against a fixed multiple of the page. It reads the
+pages it generates, not all pages: record counts, vector overhead and shapes it
+does not generate are not covered by it.
+
+Time is not bounded as tightly, and is not claimed as discharged:
+
+- With hundreds of elements open, each token costs tree construction time in
+  proportion to the depth: linear in the input, but with a large constant,
+  since the scope questions are asked of the whole stack and not cached.
 - Some projection collectors walk a subtree once for each enclosing element
-  that asks: the searches for a first heading, caption, legend, summary or
-  labelable descendant, the table row and cell walks, and the control lists of
-  nested fieldsets. Time grows with the input times the depth limit.
-- Records derived from other records copy them a fixed number of times without
-  a charge of their own.
-- Projection paths without a regression test have not been shown to be bounded.
+  that asks: the searches for a first heading or labelable descendant, the
+  table row, cell and column walks, the control lists of nested fieldsets and
+  the reading of nested `select`s. Time grows with the input times the depth
+  limit.
 
 After the tokenizer refuses input with `LimitExceeded`, it refuses every later
 chunk until `reset`, so the token stream never has a hole.

@@ -32,11 +32,29 @@
 //!   nav: "a word"   ul: "a word"   li: "a word"   ul: "a word"   ...
 //! ```
 //!
-//! An element with no element children holds text no other such element does,
-//! so it is read for free. Every other element's text is taken from an
+//! Every read of text goes through [`ProjectionBudget::visible_text`] or
+//! [`ProjectionBudget::raw_text`]. The first read of an element that has no
+//! element children is free: that is the text's own copy, and all of them
+//! together are no more than the page. Every other read is taken from an
 //! allowance of [`TEXT_ALLOWANCE`] times what the tree holds, then from a
-//! copy budget of its own; past both, only a short prefix is read. The total
-//! stays linear in the page.
+//! copy budget of its own; past both, only a short prefix is read.
+//!
+//! **Form values are never cut short.** What a form submits or a script would
+//! read as a value (the text of an `<option>`, `<textarea>` or `<output>`) is
+//! given whole or not at all. Each such element's text is its own, so it is
+//! free, however many of its own records read it. Only when one of these
+//! elements holds another, so that both claim the inner text, is the outer one
+//! charged; refused, it is empty and the projection says
+//! `form-value-unavailable`.
+//!
+//! An attribute that one element writes and another element's record repeats
+//! is a reference. Names and URLs go through [`ProjectionBudget::whole`], all
+//! or nothing; text that is only shown, such as a group's label, goes through
+//! [`ProjectionBudget::string`], which keeps a prefix.
+//!
+//! What is uncharged is therefore at most one copy of the page, the allowance,
+//! and [`FREE_BYTES`] for each reference and record: linear in the page,
+//! though the last term can be many times its size.
 //!
 //! The indexes here also answer each lookup in constant time. Searching the
 //! whole tree once per reference is itself quadratic.
@@ -81,6 +99,8 @@ struct Measure {
     has_text: bool,
     /// What the datalist option records below would hold.
     options: usize,
+    /// Whether there is an element with a form value here or below.
+    holds_value: bool,
 }
 
 impl Measure {
@@ -89,6 +109,7 @@ impl Measure {
         self.raw = self.raw.saturating_add(other.raw);
         self.has_text |= other.has_text;
         self.options = self.options.saturating_add(other.options);
+        self.holds_value |= other.holds_value;
     }
 }
 
@@ -102,8 +123,14 @@ pub(crate) struct ProjectionBudget {
     /// refusal closes a [`CopyBudget`] for good, and nested text running out
     /// must not also drop labels or form controls.
     text_budget: CopyBudget,
+    /// Form values that repeat another's text. Kept apart, so that nothing
+    /// merely shown can use it up.
+    value_budget: CopyBudget,
+    value_lost: Cell<bool>,
     text_allowance: Cell<usize>,
     refused: Cell<bool>,
+    /// The leaf texts already read once, by the address of their nodes.
+    claimed: RefCell<HashSet<*const Node>>,
     /// [`Measure`] of each element asked about. The keys are addresses in the
     /// one tree being projected, which outlives the budget.
     measures: RefCell<HashMap<*const Element, Measure>>,
@@ -114,8 +141,11 @@ impl ProjectionBudget {
         Self {
             budget: CopyBudget::new(bytes),
             text_budget: CopyBudget::new(bytes),
+            value_budget: CopyBudget::new(bytes),
+            value_lost: Cell::new(false),
             text_allowance: Cell::new(0),
             refused: Cell::new(false),
+            claimed: RefCell::default(),
             measures: RefCell::default(),
         }
     }
@@ -141,6 +171,25 @@ impl ProjectionBudget {
         allowed
     }
 
+    /// A reference's copy of `value`: all of it while the budget lasts,
+    /// otherwise a prefix of at most [`FREE_BYTES`].
+    pub(crate) fn string(&self, value: &str) -> String {
+        if self.copy(value.len()) {
+            return value.to_string();
+        }
+        let mut end = FREE_BYTES;
+        while !value.is_char_boundary(end) {
+            end -= 1;
+        }
+        value[..end].to_string()
+    }
+
+    /// Whether this is the first read of text that no other element owns.
+    fn first_copy(&self, nodes: &[Node]) -> bool {
+        !nodes.iter().any(|node| matches!(node, Node::Element(_)))
+            && self.claimed.borrow_mut().insert(nodes.as_ptr())
+    }
+
     /// Measure `nodes`, remembering each element, so that no subtree is read
     /// more than once however often it is asked about. Recursion is bounded by
     /// the tree depth the projections are given.
@@ -154,6 +203,7 @@ impl ProjectionBudget {
                     raw: text.data.len().saturating_add(1),
                     has_text: !text.data.chars().all(char::is_whitespace),
                     options: 0,
+                    holds_value: false,
                 }),
                 _ => total.add(Measure {
                     visible: 1,
@@ -177,11 +227,13 @@ impl ProjectionBudget {
                 raw: measure.raw,
                 // A datalist is not shown, but its options are still listed.
                 options: measure.options,
+                holds_value: measure.holds_value,
                 ..Measure::default()
             };
         }
         measure.visible = measure.visible.saturating_add(1);
         measure.raw = measure.raw.saturating_add(1);
+        measure.holds_value |= has_form_value(element);
         if element.name == "option" {
             // One record, its value, label and display text. Options inside
             // an option are not listed, so what is below does not add more.
@@ -212,10 +264,42 @@ impl ProjectionBudget {
         allowed
     }
 
-    /// The visible text under `nodes`, for one record: all of it within the
-    /// allowance and budget, otherwise a prefix of about [`FREE_BYTES`].
-    pub(crate) fn visible_text(&self, nodes: &[Node]) -> String {
-        if is_leaf(nodes) || self.descendant_text(self.measure(nodes).visible) {
+    /// A reference's copy of `value`, all of it or, past the budget, none.
+    pub(crate) fn whole(&self, value: &str) -> Option<String> {
+        self.copy(value.len()).then(|| value.to_string())
+    }
+
+    /// The whole text of an element that has a form value, or `None` when the
+    /// text is shared with another such element and past the budget.
+    pub(crate) fn value_text(&self, element: &Element, visible: bool) -> Option<String> {
+        let below = self.measure(&element.children);
+        let bytes = if visible { below.visible } else { below.raw };
+        let excess = bytes.saturating_sub(FREE_BYTES);
+        // With no other value below, the text is this element's alone.
+        if below.holds_value
+            && excess > 0
+            && !self.value_budget.charge(excess.saturating_mul(COPIES))
+        {
+            self.refused.set(true);
+            self.value_lost.set(true);
+            return None;
+        }
+        Some(if visible {
+            crate::visible_text_for_nodes(&element.children)
+        } else {
+            crate::element_raw_text(element)
+        })
+    }
+
+    /// The visible text of `element`, for one record. A form value is whole or
+    /// empty. Other text is whole within the allowance and budget, otherwise a
+    /// prefix of about [`FREE_BYTES`].
+    pub(crate) fn visible_text(&self, element: &Element) -> String {
+        if has_form_value(element) {
+            return self.value_text(element, true).unwrap_or_default();
+        }
+        let nodes = &element.children;
+        if self.first_copy(nodes) || self.descendant_text(self.measure(nodes).visible) {
             crate::visible_text_for_nodes(nodes)
         } else {
             let mut text = String::new();
@@ -226,8 +310,11 @@ impl ProjectionBudget {
 
     /// The `textContent` of `element`, bounded as [`Self::visible_text`] is.
     pub(crate) fn raw_text(&self, element: &Element) -> String {
+        if has_form_value(element) {
+            return self.value_text(element, false).unwrap_or_default();
+        }
         let nodes = &element.children;
-        if is_leaf(nodes) || self.descendant_text(self.measure(nodes).raw) {
+        if self.first_copy(nodes) || self.descendant_text(self.measure(nodes).raw) {
             crate::element_raw_text(element)
         } else {
             let mut text = String::new();
@@ -248,20 +335,27 @@ impl ProjectionBudget {
 
     /// The one diagnostic of a projection that left copies out.
     pub(crate) fn diagnostics(&self) -> Vec<ParserDiagnostic> {
-        if !self.refused.get() {
-            return Vec::new();
+        let mut diagnostics = Vec::new();
+        if self.refused.get() {
+            diagnostics.push(ParserDiagnostic::new(
+                "projection-copy-limit",
+                "text past the copy budget was not repeated into the projection",
+            ));
         }
-        vec![ParserDiagnostic::new(
-            "projection-copy-limit",
-            "text past the copy budget was not repeated into the projection",
-        )]
+        if self.value_lost.get() {
+            diagnostics.push(ParserDiagnostic::new(
+                crate::FORM_VALUE_UNAVAILABLE,
+                "a form value past the copy budget was left empty",
+            ));
+        }
+        diagnostics
     }
 }
 
-/// Text with no elements in it belongs to one element only, so reading it for
-/// each record about that element is linear in the page.
-fn is_leaf(nodes: &[Node]) -> bool {
-    !nodes.iter().any(|node| matches!(node, Node::Element(_)))
+/// Whether the text of `element` is what a form would submit, or what a script
+/// reads as its value.
+fn has_form_value(element: &Element) -> bool {
+    matches!(element.name.as_str(), "option" | "output" | "textarea")
 }
 
 /// What a refused copy may still read. Nodes are counted apart from bytes so
@@ -382,7 +476,7 @@ impl<'d> LabelIndex<'d> {
             let mut seen = HashSet::new();
             let texts: Rc<[String]> = labels
                 .iter()
-                .map(|label| self.budget.visible_text(&label.children))
+                .map(|label| self.budget.visible_text(label))
                 .filter(|text| !text.is_empty() && seen.insert(text.clone()))
                 .collect();
             let cost = strings_cost(texts.iter());
@@ -448,7 +542,7 @@ impl<'d> IdTextIndex<'d> {
             .entry(id)
             .or_insert_with(|| {
                 self.first_with_text(id)
-                    .map(|element| Rc::from(self.budget.visible_text(&element.children)))
+                    .map(|element| Rc::from(self.budget.visible_text(element)))
             })
             .clone()
     }
@@ -515,7 +609,7 @@ impl<'d> DatalistIndex<'d> {
         };
         Arc::clone(self.items.borrow_mut().entry(id).or_insert_with(|| {
             if self.affords(element, nested) {
-                crate::collect_datalist_option_items(&element.children).into()
+                crate::collect_datalist_option_items(&element.children, self.budget).into()
             } else {
                 Arc::default()
             }
@@ -528,7 +622,7 @@ impl<'d> DatalistIndex<'d> {
         };
         Arc::clone(self.values.borrow_mut().entry(id).or_insert_with(|| {
             if self.affords(element, nested) {
-                crate::collect_datalist_options(&element.children).into()
+                crate::collect_datalist_options(&element.children, self.budget).into()
             } else {
                 Arc::default()
             }
