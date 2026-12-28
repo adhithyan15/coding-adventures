@@ -489,7 +489,7 @@ doctests. It needs `python3` on Unix, to make a pseudo-terminal.
   left out because its function bodies are stubs that the NIF replaces when
   the module loads, so no test can run them. To cover the Rust behind it,
   the NIF crate is built with `-C instrument-coverage` and the same suite
-  runs against it. The crate's own lines (1,335, in `src/`) are 94.8%
+  runs against it. The crate's own lines (1,339, in `src/`) are 94.8%
   covered. What is missed is mostly exhaustive error-mapping arms that no
   entry point can reach: errors from encoders given buffers that are always
   large enough, and the load-failure path.
