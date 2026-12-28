@@ -593,13 +593,22 @@ public func generateKeypair(seed: Data) -> Ed25519Keypair {
 public func ed25519Sign(message: Data, secretKey: Data) -> Data {
     precondition(secretKey.count == 64, "Secret key must be 64 bytes")
 
+    // The seed is the only part of the secret key we read.
     let seed = secretKey.prefix(32)
-    let publicKey = secretKey.suffix(32)
 
     let hash = sha512(Data(seed))
     let clamped = clampScalar(hash)
     let a = bytesToBigInt(clamped)
     let prefix = hash.suffix(32)
+
+    // The seed is the ONLY source of truth. The public key A = a*B is derived
+    // from it here, and bytes 32..64 of the secret key are deliberately ignored.
+    // The nonce r depends only on the seed and the message, while the challenge
+    // k also hashes A. If A came from the caller, two calls with one seed and
+    // message but different stored halves would share R with different k, and
+    // so different S: then a = (S1 - S2) / (k1 - k2) mod L, which is the private
+    // scalar. Deriving A costs one more scalar multiplication and closes that.
+    let publicKey = encodePoint(scalarMul(a, BASE_POINT))
 
     // Deterministic nonce: r = SHA-512(prefix || message) mod L
     var rInput = Data()

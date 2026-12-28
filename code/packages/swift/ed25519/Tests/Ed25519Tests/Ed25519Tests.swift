@@ -160,6 +160,24 @@ final class Ed25519Tests: XCTestCase {
         }
     }
 
+    // If the stored public-key half fed the challenge hash, swapping it would
+    // keep R but change S, and the two signatures together would reveal the
+    // private scalar.
+    func testSignIgnoresStoredPublicKeyHalf() {
+        let kp = generateKeypair(seed: Data(repeating: 1, count: 32))
+        let other = generateKeypair(seed: Data(repeating: 2, count: 32))
+        var substituted = Data(kp.secretKey.prefix(32))
+        substituted.append(other.publicKey)
+
+        let message = Data([1, 2, 3])
+        let genuine = ed25519Sign(message: message, secretKey: kp.secretKey)
+        let tampered = ed25519Sign(message: message, secretKey: substituted)
+
+        XCTAssertEqual(tampered, genuine)
+        XCTAssertTrue(ed25519Verify(message: message, signature: tampered, publicKey: kp.publicKey))
+        XCTAssertFalse(ed25519Verify(message: message, signature: tampered, publicKey: other.publicKey))
+    }
+
     func testDeterministicSignature() {
         let seed = hexToData("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
         let kp = generateKeypair(seed: seed)
