@@ -58,6 +58,32 @@ custom Functions so detaching an output cannot alter an input leaf. Its
 package-local Warrant covers only the two-input graph-attachment truth table;
 it does not bind or prove the Python implementation.
 
+## Rust acceleration
+
+Large operations can run in Rust through the optional
+`coding_adventures_matrix_rust_python` extension (MX10). Which backend runs is
+decided by an accelerator object, not by a global flag:
+
+```python
+from ml_framework_core import MatMulFunction, RustAccel, Tensor
+
+a = Tensor([1.0, 2.0, 3.0, 4.0], (2, 2), requires_grad=True)
+
+a @ a                                               # DEFAULT_ACCEL
+MatMulFunction.apply(a, a, accel=RustAccel(None))   # force pure Python
+```
+
+- `DEFAULT_ACCEL` is built once at import: `RustAccel(extension)` if the
+  extension loads, `RustAccel(None)` otherwise. Operators always use it.
+- `Function.apply(..., accel=...)` chooses another. Backward uses the same
+  accelerator as forward.
+- `RustAccel(extension, matmul_threshold=..., elementwise_threshold=...)` is
+  frozen. Below a threshold the work stays in Python. Rust computes in f32.
+
+Tests inject a fake extension or `RustAccel(None)`. Parity tests against the
+real extension are reported as skipped when it is not installed; CI does not
+currently build it. `scripts/benchmark_mx10.py` compares the two paths.
+
 ## Architecture
 
 ```
