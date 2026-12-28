@@ -36,7 +36,7 @@ import type { LnOps } from "./ln.js";
 import type { SortFiles } from "./sort.js";
 import type { SplitIo } from "./split.js";
 import type { Exit, OpenFs, StdinAnswer, ToolHost } from "./tool-io.js";
-import { printableLines } from "./quote.js";
+import { failure, printable, printableLines } from "./quote.js";
 
 /** The parts of `process` a tool is connected to. */
 export interface Process {
@@ -332,6 +332,41 @@ export function isEntry(moduleUrl: string, script: string | undefined): boolean 
 }
 
 /**
+ * The last resort under both guards: nothing a tool throws is left to Node,
+ * which would print a stack with the message in it as it is, control
+ * characters, forged lines and all (#23067).
+ *
+ *     thrown                          reported as            status
+ *     a system error with a path      "tool: PATH: why"      1
+ *     anything else                   "tool: message"        1
+ *     what `passes` recognises        not caught: rethrown   untouched
+ *
+ * The report is ONE line. A tool never worded this message, so a newline in
+ * it is more likely to be part of a name than meant.
+ *
+ * A `run` that returns a promise is watched in the same way.
+ */
+function guarded(
+  moduleUrl: string,
+  host: { stderr: { write(text: string): unknown }; exitCode?: number | string | null },
+  run: () => unknown,
+  passes: (thrown: unknown) => boolean = () => false,
+): void {
+  const report = (thrown: unknown): void => {
+    if (passes(thrown)) throw thrown;
+    const tool = path.basename(fileURLToPath(moduleUrl)).replace(/\.[jt]sx?$/, "");
+    host.stderr.write(`${tool}: ${printable(failure(thrown))}\n`);
+    host.exitCode = 1;
+  };
+  try {
+    const result = run();
+    if (result instanceof Promise) void result.catch(report);
+  } catch (thrown) {
+    report(thrown);
+  }
+}
+
+/**
  * Run a tool on this process, if it is the program rather than an import.
  *
  * The status is left in `exitCode`, not passed to `process.exit`, which could
@@ -343,13 +378,15 @@ export function runAsProgram(
   host: Process = process,
 ): void {
   if (!isEntry(moduleUrl, host.argv[1])) return;
-  run(
-    host.argv,
-    createNodeIo(host),
-    () => createNodeFs(host.platform),
-    (status) => {
-      host.exitCode = status;
-    },
+  guarded(moduleUrl, host, () =>
+    run(
+      host.argv,
+      createNodeIo(host),
+      () => createNodeFs(host.platform),
+      (status) => {
+        host.exitCode = status;
+      },
+    ),
   );
 }
 
@@ -409,6 +446,7 @@ export function createToolHost(
   host: HostProcess,
   read: (path: 0 | string | Buffer) => Buffer = (path) => readFileSync(path),
   isStandardInput: (path: string) => StdinAnswer = (path) => sameAsStdin(path),
+  exit: (status?: number) => never = (status) => host.exit(status),
 ): ToolHost {
   return Object.freeze({
     get argv() { return host.argv; },
@@ -429,7 +467,7 @@ export function createToolHost(
     isStandardInput,
     getgroups: host.getgroups && (() => host.getgroups!()),
     on: (event: "SIGINT", listener: () => void) => host.on(event, listener),
-    exit: (status?: number) => host.exit(status),
+    exit,
     after: (ms: number, then: () => void) => void setTimeout(then, ms),
     every: (ms: number, tick: () => void) => void setInterval(tick, ms),
   });
@@ -445,5 +483,21 @@ export function runAsTool(
   host: HostProcess = process,
 ): void {
   if (!isEntry(moduleUrl, host.argv[1])) return;
-  run(createToolHost(host));
+  // `process.exit` does not return. A stand-in for it leaves by throwing, and
+  // that throw is the tool stopping, not failing: it must get out as it is.
+  let leaving: { signal: unknown } | undefined;
+  const exit = (status?: number): never => {
+    try {
+      return host.exit(status);
+    } catch (signal) {
+      leaving = { signal };
+      throw signal;
+    }
+  };
+  guarded(
+    moduleUrl,
+    host,
+    () => run(createToolHost(host, undefined, undefined, exit)),
+    (thrown) => leaving !== undefined && thrown === leaving.signal,
+  );
 }

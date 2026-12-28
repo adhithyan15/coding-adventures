@@ -26,7 +26,8 @@ import { run as rm } from "../src/rm.js";
 import { run as rmdir } from "../src/rmdir.js";
 import { run as tar } from "../src/tar.js";
 import { run as wc } from "../src/wc.js";
-import { executeCommand } from "../src/xargs.js";
+import { executeCommand, run as xargs } from "../src/xargs.js";
+import { runAsProgram, runAsTool, type HostProcess } from "../src/node-io.js";
 
 const TSX = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
 const script = (tool: string) => fileURLToPath(new URL(`../src/${tool}.ts`, import.meta.url));
@@ -151,6 +152,111 @@ describe.skipIf(!posix)("a name in a message is quoted", () => {
     expect(got.code).toBe(1);
     expect(got.err).not.toMatch(RAW);
     expect(got.err.trimEnd()).not.toContain("\n");
+  });
+});
+
+describe.skipIf(!posix)("xargs -a a file that cannot be read", () => {
+  const forged = "n\x1b\nFORGED: z";
+  const said = "xargs: 'n'$'\\033\\n''FORGED: z': No such file or directory\n";
+
+  it("is one escaped line, injected", () => {
+    const host = {
+      argv: ["xargs", "-a", forged, "true"],
+      stderr: { write: (text: string) => void (err += text) },
+      readFile: (file: string) => fs.readFileSync(path.resolve(dir, file)),
+      exit: (status?: number) => {
+        code = status;
+        throw new Exited();
+      },
+    };
+    let err = "";
+    let code: number | undefined;
+    expect(() => xargs(host as unknown as ToolHost)).toThrow(Exited);
+    expect([code, err]).toEqual([1, said]);
+  });
+
+  it("is one escaped line, as a program", () => {
+    expect(real("xargs", "-a", forged, "true")).toEqual({ code: 1, out: "", err: said });
+  }, 40_000);
+
+  it("may be a directory", () => {
+    expect(real("xargs", "-a", ".", "true")).toEqual({ code: 1, out: "", err: "xargs: .: Is a directory\n" });
+  }, 40_000);
+});
+
+describe("a throw that no tool caught", () => {
+  const url = import.meta.url;
+  const self = fileURLToPath(url);
+  const thrown = () => new Error("bad \x1b[2J\nFORGED: z");
+  const line = "escaping.test: bad \\x1b[2J\\x0aFORGED: z\n";
+
+  const fake = () => {
+    const written: string[] = [];
+    const stream = { write: () => true, on: () => {}, once: () => {} };
+    const host = {
+      argv: ["node", self],
+      platform: process.platform,
+      env: {},
+      cwd: () => dir,
+      stdout: stream,
+      stderr: { write: (text: string) => void written.push(text) },
+      stdin: {},
+      exitCode: undefined as number | undefined,
+      on: () => {},
+      exit: (): never => {
+        throw new Exited();
+      },
+    };
+    return { host: host as unknown as HostProcess & typeof host, written };
+  };
+
+  it("is one escaped line and status 1 from runAsTool", () => {
+    const { host, written } = fake();
+    runAsTool(url, () => {
+      throw thrown();
+    }, host);
+    expect([written, host.exitCode]).toEqual([[line], 1]);
+  });
+
+  it("is the same from runAsProgram", () => {
+    const { host, written } = fake();
+    runAsProgram(url, () => {
+      throw thrown();
+    }, host);
+    expect([written, host.exitCode]).toEqual([[line], 1]);
+  });
+
+  it("is the same when an async tool rejects", async () => {
+    const { host, written } = fake();
+    runAsTool(url, async () => {
+      throw thrown();
+    }, host);
+    await new Promise((done) => setImmediate(done));
+    expect([written, host.exitCode]).toEqual([[line], 1]);
+  });
+
+  it("names the path of a system error", () => {
+    const { host, written } = fake();
+    runAsTool(url, () => fs.readFileSync("/no/a\nb"), host);
+    expect(written).toEqual(["escaping.test: '/no/a'$'\\n''b': No such file or directory\n"]);
+  });
+
+  it("is not what exit throws: that gets out as it was", () => {
+    const { host, written } = fake();
+    expect(() => runAsTool(url, (tool) => tool.exit(3), host)).toThrow(Exited);
+    expect([written, host.exitCode]).toEqual([[], undefined]);
+  });
+
+  it("is what is thrown after an exit was caught by the tool", () => {
+    const { host, written } = fake();
+    runAsTool(url, (tool) => {
+      try {
+        tool.exit(0);
+      } catch {
+        throw thrown();
+      }
+    }, host);
+    expect(written).toEqual([line]);
   });
 });
 

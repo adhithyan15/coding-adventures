@@ -112,7 +112,7 @@ import {
 } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
-import { failure, quotef, shellName } from "./quote.js";
+import { failure, quotef, shellName, reason } from "./quote.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -623,7 +623,13 @@ export function run(host: ToolHost): void {
   // Read from stdin or arg-file.
   let input: string;
   if (flags.arg_file) {
-    input = host.readFile(flags.arg_file as string).toString("utf-8");
+    const argFile = flags.arg_file as string;
+    try {
+      input = host.readFile(argFile).toString("utf-8");
+    } catch (err) {
+      host.stderr.write(`xargs: ${quotef(argFile)}: ${reason(err)}\n`);
+      host.exit(1);
+    }
   } else {
     input = host.readDevStdin().toString("utf-8");
   }
