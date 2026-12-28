@@ -204,6 +204,9 @@ pub enum ValidateError {
     /// A `LOCAL_GET`/`LOCAL_SET` at this instruction names a slot at or above
     /// [`MAX_LOCALS`].
     LocalOutOfRange(usize),
+    /// Two paths reach the instruction at this position with different stack
+    /// depths (BVM02, "Stack depth on every path").
+    StackDepthMismatch(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -624,14 +627,21 @@ pub fn validate(
         0
     };
     let mut boundaries = BoundaryWindow::new();
+    let mut depths = DepthWindow::new();
+    // Whether the instruction before this one can fall through into it.
+    let mut falls_through = true;
     while ip < module.code.len() {
         let instruction_start = ip;
+        depth = depths.arrive(instruction_start, depth, falls_through)?;
         let (op, next_ip) = decode_next(module.code, ip).map_err(ValidateError::Decode)?;
         validate_stack_effect(op, instruction_start, &mut depth, module.max_stack)?;
         validate_local_index(op, instruction_start)?;
         validate_capability(op, board_caps)?;
         validate_const_pool_access(module.const_pool, op, instruction_start)?;
-        validate_jump_target(module.code, op, next_ip, &mut boundaries)?;
+        if let Some(target) = validate_jump_target(module.code, op, next_ip, &mut boundaries)? {
+            depths.jump(instruction_start, target, depth)?;
+        }
+        falls_through = !matches!(op, Op::JumpS8(_) | Op::Halt | Op::ReturnTop);
         ip = next_ip;
     }
     Ok(())
@@ -737,25 +747,30 @@ fn push_unique_capability(
     Ok(count + 1)
 }
 
+/// Checks a jump's target, and returns it if the jump joins another
+/// instruction (a target of `code.len()` ends the program and joins nothing).
 fn validate_jump_target(
     code: &[u8],
     op: Op,
     next_ip: usize,
     boundaries: &mut BoundaryWindow,
-) -> Result<(), ValidateError> {
+) -> Result<Option<usize>, ValidateError> {
     let offset = match op {
         Op::JumpS8(offset) | Op::JumpIfFalseS8(offset) | Op::JumpIfTrueS8(offset) => offset,
-        _ => return Ok(()),
+        _ => return Ok(None),
     };
     let target =
         checked_branch_target(next_ip, offset).ok_or(ValidateError::JumpTargetOutOfBounds(0))?;
     if target > code.len() {
         return Err(ValidateError::JumpTargetOutOfBounds(target));
     }
-    if target != code.len() && !boundaries.is_boundary(code, target) {
+    if target == code.len() {
+        return Ok(None);
+    }
+    if !boundaries.is_boundary(code, target) {
         return Err(ValidateError::JumpTargetNotBoundary(target));
     }
-    Ok(())
+    Ok(Some(target))
 }
 
 fn checked_branch_target(next_ip: usize, offset: i8) -> Option<usize> {
@@ -838,6 +853,106 @@ impl BoundaryWindow {
     const fn slot(position: usize) -> (usize, u32) {
         let bit = position % WINDOW_BITS;
         (bit / 32, 1 << (bit % 32))
+    }
+}
+
+/// "Which stack depth reaches this instruction?", answered in one forward
+/// pass and constant memory, the same way [`BoundaryWindow`] answers "does an
+/// instruction start here?".
+///
+/// Every path into an instruction must bring the same depth (BVM02, "Stack
+/// depth on every path"). Paths come from three places:
+///
+/// | Edge                     | When the pass sees it           | What it does                      |
+/// | ------------------------ | ------------------------------- | --------------------------------- |
+/// | fall-through             | arriving at the instruction     | compares with any pending depth   |
+/// | forward jump (target > ) | before arriving                 | leaves a pending depth, or agrees |
+/// | backward jump (target <=)| after arriving                  | compares with the recorded depth  |
+///
+/// A jump's target is within `next_ip - 128 ..= next_ip + 127`, so, as for
+/// boundaries, a ring of 256 positions indexed by `position % 256` holds every
+/// depth a later jump can ask about or leave behind:
+///
+/// * Recording position `p` overwrites `p - 256`, which no jump can reach
+///   any more: the lowest target from now on is above `p - 128`.
+/// * A pending depth for a forward target `t` overwrites `t - 256`. That jump
+///   ends at `next_ip >= t - 127`, so the lowest target from now on is at
+///   least `t - 255`.
+///
+/// A slot holds a recorded depth (positions already passed) or a pending one
+/// (positions ahead); the `pending` bits say which. A depth is at most
+/// `max_stack`, a `u8`, so the whole window is 256 + 32 bytes.
+///
+/// Example: `PUSH_TRUE; JUMP -3` records depth 0 at position 0, then jumps
+/// back to 0 with depth 1, so it is refused: each lap would push one more.
+struct DepthWindow {
+    depth: [u8; WINDOW_BITS],
+    pending: [u32; WINDOW_BITS / 32],
+}
+
+impl DepthWindow {
+    const fn new() -> Self {
+        Self {
+            depth: [0; WINDOW_BITS],
+            pending: [0; WINDOW_BITS / 32],
+        }
+    }
+
+    /// The depth the instruction at `position` starts with. `depth` is the
+    /// depth after the instruction before it, and `falls_through` says
+    /// whether that instruction can continue into this one.
+    ///
+    /// When it cannot, and no forward jump has named this position, nothing
+    /// known reaches it: the pass keeps `depth` as an assumption. Any jump
+    /// that later reaches this code is checked against the depths recorded
+    /// under that assumption, so it is never trusted unchecked.
+    fn arrive(
+        &mut self,
+        position: usize,
+        depth: i16,
+        falls_through: bool,
+    ) -> Result<i16, ValidateError> {
+        let (slot, word, mask) = Self::slot(position);
+        let depth = if self.pending[word] & mask != 0 {
+            self.pending[word] &= !mask;
+            let expected = i16::from(self.depth[slot]);
+            if falls_through && depth != expected {
+                return Err(ValidateError::StackDepthMismatch(position));
+            }
+            expected
+        } else {
+            depth
+        };
+        // 0 <= depth <= max_stack <= u8::MAX, kept so by validate_stack_effect.
+        self.depth[slot] = depth as u8;
+        Ok(depth)
+    }
+
+    /// The jump at `from` goes to `target` (an instruction start, checked by
+    /// the caller) with `depth` on the stack after the jump's own pops.
+    fn jump(&mut self, from: usize, target: usize, depth: i16) -> Result<(), ValidateError> {
+        let (slot, word, mask) = Self::slot(target);
+        let agreed = if target <= from {
+            // Backward, or to itself: the pass has recorded the target's depth.
+            i16::from(self.depth[slot]) == depth
+        } else if self.pending[word] & mask != 0 {
+            // Forward, and an earlier forward jump already named this target.
+            i16::from(self.depth[slot]) == depth
+        } else {
+            self.pending[word] |= mask;
+            self.depth[slot] = depth as u8;
+            true
+        };
+        if agreed {
+            Ok(())
+        } else {
+            Err(ValidateError::StackDepthMismatch(target))
+        }
+    }
+
+    const fn slot(position: usize) -> (usize, usize, u32) {
+        let slot = position % WINDOW_BITS;
+        (slot, slot / 32, 1 << (slot % 32))
     }
 }
 
@@ -1051,7 +1166,9 @@ mod tests {
         target == code.len()
     }
 
-    /// [`validate`] with only the jump-target rule replaced by the reference.
+    /// [`validate`] with the jump-target rule replaced by the quadratic
+    /// reference and the depth window by maps with no size limit: the same
+    /// rule, so it must give exactly the same answer, error included.
     fn reference_validate(
         module: &Module<'_>,
         board_caps: CapabilitySet,
@@ -1065,7 +1182,17 @@ mod tests {
         }
         let mut ip = 0;
         let mut depth = i16::from(module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0);
+        let mut recorded = std::collections::HashMap::new();
+        let mut pending = std::collections::HashMap::new();
+        let mut falls_through = true;
         while ip < module.code.len() {
+            if let Some(expected) = pending.remove(&ip) {
+                if falls_through && depth != expected {
+                    return Err(ValidateError::StackDepthMismatch(ip));
+                }
+                depth = expected;
+            }
+            recorded.insert(ip, depth);
             let (op, next_ip) = decode_next(module.code, ip).map_err(ValidateError::Decode)?;
             validate_stack_effect(op, ip, &mut depth, module.max_stack)?;
             validate_local_index(op, ip)?;
@@ -1080,10 +1207,221 @@ mod tests {
                 if target != module.code.len() && !reference_is_boundary(module.code, target) {
                     return Err(ValidateError::JumpTargetNotBoundary(target));
                 }
+                if target != module.code.len() {
+                    let known = if target <= ip {
+                        recorded.get(&target).copied()
+                    } else {
+                        pending.get(&target).copied()
+                    };
+                    match known {
+                        Some(other) if other != depth => {
+                            return Err(ValidateError::StackDepthMismatch(target));
+                        }
+                        Some(_) => {}
+                        None => {
+                            pending.insert(target, depth);
+                        }
+                    }
+                }
             }
+            falls_through = !matches!(op, Op::JumpS8(_) | Op::Halt | Op::ReturnTop);
             ip = next_ip;
         }
         Ok(())
+    }
+
+    /// The textbook form of the property, independent of the one-pass rule:
+    /// follow every path from instruction 0 with a worklist, and report
+    /// whether each reachable instruction has one depth, never underflows and
+    /// never passes `max_stack`. Unreachable code is not examined.
+    fn every_path_is_stack_safe(module: &Module<'_>) -> bool {
+        let start = i16::from(module.flags & FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES != 0);
+        let mut depth_at = std::collections::HashMap::new();
+        let mut work = vec![(0usize, start)];
+        while let Some((ip, depth)) = work.pop() {
+            if ip >= module.code.len() {
+                continue;
+            }
+            match depth_at.get(&ip) {
+                Some(&known) if known == depth => continue,
+                Some(_) => return false,
+                None => {
+                    depth_at.insert(ip, depth);
+                }
+            }
+            let Ok((op, next_ip)) = decode_next(module.code, ip) else {
+                return false;
+            };
+            let (pops, pushes) = stack_effect(op);
+            if depth < pops || depth - pops + pushes > i16::from(module.max_stack) {
+                return false;
+            }
+            let after = depth - pops + pushes;
+            if let Op::JumpS8(offset) | Op::JumpIfFalseS8(offset) | Op::JumpIfTrueS8(offset) = op {
+                match checked_branch_target(next_ip, offset) {
+                    Some(target) if target <= module.code.len() => work.push((target, after)),
+                    _ => return false,
+                }
+            }
+            if !matches!(op, Op::JumpS8(_) | Op::Halt | Op::ReturnTop) {
+                work.push((next_ip, after));
+            }
+        }
+        true
+    }
+
+    /// Code whose pieces change the depth, so that paths join with different
+    /// depths: pushes, drops, conditional and unconditional jumps, halts. Long
+    /// enough to wrap the 256-position windows several times.
+    fn random_join_code(state: &mut u64) -> std::vec::Vec<u8> {
+        let length = (next_random(state) % 900) as usize;
+        let mut code = std::vec::Vec::new();
+        let mut starts = std::vec::Vec::new();
+        let mut jumps = std::vec::Vec::new();
+        while code.len() < length {
+            let piece = next_random(state) % 10;
+            if piece >= 6 {
+                // PUSH_TRUE then a conditional jump: depth-neutral, so most
+                // programs stay admissible and the joins get exercised.
+                starts.push(code.len());
+                code.push(0x11);
+            }
+            starts.push(code.len());
+            match piece {
+                0 => code.push(0x01),
+                1 => code.push(0x11),
+                2 => code.push(0x21),
+                3 => code.extend_from_slice(&[0x12, 0x30, 0x21]),
+                4 => code.push(0x00),
+                5 | 6 => {
+                    jumps.push(code.len());
+                    code.extend_from_slice(&[0x30, 0]);
+                }
+                7 | 8 => {
+                    jumps.push(code.len());
+                    code.extend_from_slice(&[0x31, 0]);
+                }
+                _ => {
+                    jumps.push(code.len());
+                    code.extend_from_slice(&[0x32, 0]);
+                }
+            }
+        }
+        for &at in &jumps {
+            let next = at + 2;
+            let low = starts.partition_point(|&s| s + 128 < next);
+            let high = starts.partition_point(|&s| s <= next + 127);
+            let pick = low + next_random(state) as usize % (high - low);
+            code[at + 1] = (starts[pick] as isize - next as isize) as i8 as u8;
+        }
+        code
+    }
+
+    #[test]
+    fn depth_window_matches_the_unbounded_rule_and_admits_only_safe_programs() {
+        let mut state = 0xD1B5_4A32_D192_ED03u64;
+        // Accepted, depth mismatch, underflow, overflow.
+        let mut seen = [0usize; 4];
+        for case in 0..20_000 {
+            let code = random_join_code(&mut state);
+            for flags in [0, FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES] {
+                let module = Module {
+                    flags,
+                    max_stack: 3,
+                    code: &code,
+                    const_pool: &[],
+                };
+                let expected = reference_validate(&module, CapabilitySet::empty(), 8);
+                assert_eq!(
+                    validate(&module, CapabilitySet::empty(), 8),
+                    expected,
+                    "case {case} flags {flags}: {code:02x?}"
+                );
+                match expected {
+                    Ok(()) => {
+                        assert!(
+                            every_path_is_stack_safe(&module),
+                            "admitted but unsafe, case {case} flags {flags}: {code:02x?}"
+                        );
+                        seen[0] += 1;
+                    }
+                    Err(ValidateError::StackDepthMismatch(_)) => seen[1] += 1,
+                    Err(ValidateError::StackUnderflow(_)) => seen[2] += 1,
+                    Err(ValidateError::StackOverflow(_)) => seen[3] += 1,
+                    Err(_) => {}
+                }
+            }
+        }
+        assert!(seen.iter().all(|&count| count > 100), "{seen:?}");
+    }
+
+    fn admit(code: &[u8], max_stack: u8) -> Result<(), ValidateError> {
+        let module = Module {
+            flags: 0,
+            max_stack,
+            code,
+            const_pool: &[],
+        };
+        validate(&module, CapabilitySet::empty(), 8)
+    }
+
+    #[test]
+    fn refuses_a_backward_jump_that_grows_the_stack() {
+        // PUSH_TRUE; JUMP -3 (back to 0): each lap would push one more. The
+        // linear depth never exceeds 1, which is all the old check looked at.
+        assert_eq!(
+            admit(&[0x11, 0x30, 0xFD], 1),
+            Err(ValidateError::StackDepthMismatch(0))
+        );
+    }
+
+    #[test]
+    fn refuses_a_forward_jump_over_a_push() {
+        // JUMP +1 (to the DROP); PUSH_TRUE; DROP. The DROP would pop an empty
+        // stack, but in text order it follows the push.
+        assert_eq!(
+            admit(&[0x30, 0x01, 0x11, 0x21], 1),
+            Err(ValidateError::StackDepthMismatch(3))
+        );
+    }
+
+    #[test]
+    fn refuses_forward_jumps_that_disagree() {
+        // PUSH_TRUE; JUMP_IF_TRUE +2 (depth 0); PUSH_TRUE; JUMP +0 (depth 1),
+        // both to the HALT.
+        assert_eq!(
+            admit(&[0x11, 0x32, 0x03, 0x11, 0x30, 0x00, 0x00], 2),
+            Err(ValidateError::StackDepthMismatch(6))
+        );
+    }
+
+    #[test]
+    fn admits_a_loop_entered_by_jumping_to_its_test() {
+        // JUMP to the test; body: NOP; test: PUSH_TRUE; JUMP_IF_TRUE back to
+        // the body. The body is reached only backward, at the depth the pass
+        // assumed for it, and the backward jump confirms that depth.
+        assert_eq!(admit(&[0x30, 0x01, 0x01, 0x11, 0x32, 0xFC], 1), Ok(()));
+    }
+
+    #[test]
+    fn checks_code_reached_only_backward_against_the_assumed_depth() {
+        // 0 PUSH_TRUE; 1 JUMP to 4 (depth 1); 3 DROP; 4 PUSH_TRUE;
+        // 5 JUMP_IF_TRUE back to 3; 7 HALT. Nothing falls into 3, so the pass
+        // assumes depth 1 there; the DROP then reaches 4 with depth 0, while
+        // the jump from 1 reaches it with 1. Execution really does reach 4
+        // with both depths, so it is refused.
+        //
+        // 0 PUSH_TRUE; 1 JUMP to 5 (depth 1); 3 DROP; 4 PUSH_TRUE;
+        // 5 PUSH_TRUE; 6 JUMP_IF_TRUE back to 3 (depth 1). Every path agrees:
+        // admitted.
+        assert_eq!(
+            admit(&[0x11, 0x30, 0x01, 0x21, 0x11, 0x32, 0xFC, 0x00], 2),
+            Err(ValidateError::StackDepthMismatch(4))
+        );
+        assert_eq!(
+            admit(&[0x11, 0x30, 0x02, 0x21, 0x11, 0x11, 0x32, 0xFB], 2),
+            Ok(())
+        );
     }
 
     /// xorshift64: seeded, so a failure names a case that can be replayed.
