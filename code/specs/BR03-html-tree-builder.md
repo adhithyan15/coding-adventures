@@ -163,7 +163,7 @@ spend. The HTML standard allows implementations to impose such limits.
 | limit | default | past it |
 |---|---|---|
 | input, in **decoded** UTF-8 bytes (`source.len()`) | 64 MiB | a typed `InputTooLarge` error before anything is parsed |
-| depth of the element tree (`html` is 1) | 512, as in Blink | deeper elements become siblings, in document order |
+| depth of the element tree (`html` is 1) | 512, as in Blink | `html-parser`: the document ends there; `html-tree-builder`: deeper elements become siblings, in document order |
 | stored diagnostics, lexer and parser each | 4,096 | counted in `diagnostics_dropped` / `lexer_diagnostics_dropped` |
 | bytes the tree construction copies (`max_copy_bytes`) | 8 MiB | no further reconstruction or `<selectedcontent>` copy; a copy the tree surgery needs has no attributes; one diagnostic |
 
@@ -174,20 +174,27 @@ the fetch limit can decode past the parser's and be refused.
 
 Depth rules:
 
-- What a `<template>` or `<datalist>` holds is inert only because of where it
-  is, so `html-parser` never moves it out. While one is open and the limit is
-  reached, nothing is closed to make room: the new element is dropped, with the
-  text that follows it until it is closed. A holder that the final flattening
-  finds at the limit loses its element children the same way. End tags follow
-  suit: a dropped element's end tag is consumed, and once the limit has acted,
-  an end tag that could only close something outside the open holder is
-  ignored, as is `</datalist>` while a dropped element would have stopped it.
-  This protects what is inside an open holder. It does not make a page past
-  the limit parse as it would without one: elements closed before a holder
-  opens can change how later markup, the holder's included, is read.
-- An element at the limit keeps its own text and comments, so the contents of a
-  `<script>` or `<style>` never become visible text. Only its element children
-  move up.
+- In `html-parser` the document ends at the limit. A start tag that could put
+  an element deeper than the limit is not inserted, and every later token but
+  end-of-file is ignored, with one `tree-depth-limit` diagnostic giving the
+  position. The same holds for `</br>`, and `</p>` with no open paragraph,
+  which insert an element. The test counts the open elements, an `html` or
+  `body` not yet made, the table sections a tag implies and the pending
+  formatting elements, so the document can end a few levels short of the limit.
+  A parser fed again afterwards stays ended.
+- A tree that is too deep anyway, built by a caller or left by a tree repair,
+  is cut at the first element past the limit in document order: that element
+  and everything after it are removed. The copy of the selected option in a
+  `<selectedcontent>` is cut the same way inside itself.
+- Nothing is moved or left out singly, so what remains keeps its ancestors.
+  Content past the depth limit is not moved out of a disabled `fieldset`,
+  `template` or `datalist`, and script text stays script text. What remains is
+  the parse of a prefix of the page, `<selectedcontent>` copies aside. That is
+  not the same as the start of the whole page's tree: later markup, such as a
+  formatting end tag, can rearrange earlier content, and past the cut it is
+  never read.
+- `html-tree-builder` still places deeper elements as siblings, so it does not
+  have this property.
 - `html-parser` lets a caller lower the depth limit but not raise it, and
   `html-tree-builder` fixes it: recursive walks over the result, here and
   downstream, rely on it.
@@ -284,6 +291,8 @@ the control model's direction handling, are:
 - With hundreds of elements open, each token costs tree construction time in
   proportion to the depth: linear in the input, but with a large constant,
   since the scope questions are asked of the whole stack and not cached.
+  Tree construction may have other superlinear paths below the depth limit;
+  this list is not a claim that there are none.
 - Some projection collectors walk a subtree once for each enclosing element
   that asks: the searches for a first heading or labelable descendant, the
   control lists of nested fieldsets, the reading of nested `select`s, the

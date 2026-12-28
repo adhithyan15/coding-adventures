@@ -35,8 +35,10 @@ form's index is recorded the same way, so an omitted form shifts no other.
 `template` contents are not in the document: their controls belong to no form.
 A control with a `datalist` ancestor is left out of the form data set and of
 constraint validation.
-Both exclusions hold past the parser's depth limit, where elements inside a
-`template` or `datalist` are dropped, not moved out (BR03).
+`html-parser` ends the document at its depth limit and moves nothing (BR03), so
+content past the limit is not moved out of a disabled `fieldset`, `template` or
+`datalist`. A control whose `form` attribute names a form that is not in the
+document belongs to no form, not to the form around it.
 
 The control model and the document projection must come from the same parse.
 Element indices mean nothing across parses, and nothing detects a mix: the

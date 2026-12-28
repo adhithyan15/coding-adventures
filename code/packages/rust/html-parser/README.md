@@ -118,7 +118,7 @@ Markup is hostile input, so one parse is bounded by `HtmlParseOptions::limits`
 | limit | default | past it |
 |---|---|---|
 | `max_input_bytes`, decoded UTF-8 | 64 MiB | `ParseError::InputTooLarge` |
-| `max_tree_depth`, at most 512 | 512 | deeper elements become siblings |
+| `max_tree_depth`, at most 512 | 512 | the document ends there, with one `tree-depth-limit` diagnostic |
 | `max_diagnostics` | 4,096 | counted in `diagnostics_dropped` |
 | `max_copy_bytes` | 8 MiB | elements are no longer copied, with one diagnostic |
 

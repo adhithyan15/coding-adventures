@@ -4232,8 +4232,9 @@ pub struct BrowserTableStructureDescriptor {
 }
 
 impl BrowserDocument {
-    /// Summarize `document`. Elements deeper than [`MAX_TREE_DEPTH`] are read
-    /// as siblings, so a tree of any depth is safe to pass.
+    /// Summarize `document`. It is read only as far as the first element
+    /// deeper than [`MAX_TREE_DEPTH`], in document order, so a tree of any
+    /// depth is safe to pass.
     pub fn from_document(document: &Document) -> Self {
         Self::from_document_within(document, limits::DEFAULT_MAX_COPY_BYTES)
     }
