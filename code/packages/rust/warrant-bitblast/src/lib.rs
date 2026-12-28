@@ -73,6 +73,7 @@ pub mod blast;
 pub mod circuit;
 pub mod error;
 pub mod lower;
+pub mod sabotage;
 mod shape;
 
 pub use backend::Backend;
