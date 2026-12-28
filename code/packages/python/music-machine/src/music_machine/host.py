@@ -48,7 +48,7 @@ class ScoreFileSystem(Protocol):
     """The filesystem questions ``parse_score_file`` and friends ask."""
 
     def is_link(self, path: Path) -> bool: ...
-    def open(self, path: Path, flags: int) -> int: ...
+    def open_read(self, path: Path) -> int: ...
     def fstat(self, fd: int) -> os.stat_result: ...
 
 
@@ -71,7 +71,9 @@ class HostScoreFileSystem:
             return True
         return bool(self._isjunction is not None and self._isjunction(path))
 
-    def open(self, path: Path, flags: int) -> int:
+    def open_read(self, path: Path) -> int:
+        """Open ``path`` read-only, following no symbolic link (CWE-367)."""
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
         return open_without_symlinks(path, flags)
 
     def fstat(self, fd: int) -> os.stat_result:
@@ -158,8 +160,7 @@ class HostScoreFileSource:
         if type(limit) is not int or limit <= 0:
             raise ValueError(f"limit must be a positive int, got {_safe_repr(limit)}")
         validate_score_path(self._path, self._fs)
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-        with os.fdopen(self._fs.open(self._path, flags), "rb") as fh:
+        with os.fdopen(self._fs.open_read(self._path), "rb") as fh:
             st = self._fs.fstat(fh.fileno())
             if not stat.S_ISREG(st.st_mode):
                 raise ValueError("score path is not a regular file")
