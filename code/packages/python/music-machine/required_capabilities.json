@@ -10,5 +10,5 @@
       "justification": "Only the music_machine.host adapter: score_file_source reads the one file a program names. The library takes a ScoreSource."
     }
   ],
-  "justification": "Score parsing and synthesis over an injected ScoreSource and playback sink; file and audio-device access are confined to the music_machine.host adapter that programs import."
+  "justification": "Score parsing and synthesis over an injected ScoreSource and playback sink; file and audio-device access are confined to the music_machine.host adapter that programs import. Undeclared gap: host_play_pcm_buffer plays on the audio output device through audio_device_sink, and schema version 1 has no audio or device category to declare it under."
 }
