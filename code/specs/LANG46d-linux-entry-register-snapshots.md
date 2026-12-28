@@ -88,3 +88,28 @@ that all fields and flattened slots resolve unchanged. A second control covers
 misaligned required arrays with null optional arrays and null flat slots for
 zero or negative counts. Existing aligned-array, rejection, overlap, and
 flattened-slot assertions remain in force.
+
+## Validation observations
+
+At source revision `28cfe5268d77281c69ff9049c64867351fea4a96`, Linux x86-64
+with pinned Rust 1.100.0 and the unoptimized, frame-pointer profile completed all
+58 collector-package tests. A private production counterexample omitted the R12
+capture and incorrectly refused packed counts; the four intended regressions
+failed while 54 controls passed. Restoring the source restored all 58 passes and
+the exact complete native images. Clippy passed with warnings denied.
+
+The retained fixed object whose inline PC/count tables are both 3 modulo 4
+previously aborted at aligned Rust slice construction. Relinking the unchanged
+control object against the rebuilt runtime returned 42. The unchanged
+helper-frame reclamation fixture returned 13 with the same runtime. Both native
+programs had empty output and their complete executable images were retained.
+These are component composition checks with existing objects, not a new frontend
+compilation or a rerun of the original Twig test; its 13-byte assertion is
+unchanged. The issue remains #23858 until its remaining acceptance is verified.
+
+Both full-entry machine sequences and matching unwind records were inspected
+in the retained test image. The incoming six-word snapshot and caller/global
+roots are covered by separate transport, isolated root-input, and direct entry
+controls. This finite evidence does not establish complete line/branch coverage,
+all source-instance closure, other collection families/platforms, Miri or package
+qualification. Later documentation-only heads do not inherit exact-head gates.
