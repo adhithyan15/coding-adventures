@@ -204,7 +204,9 @@ raw-membership expectations. Do not normalize class members or the entire source
 A set lowers to canonical sorted, disjoint, non-touching inclusive `Set` IR
 ranges with its complete original bracket span. All atoms and any sequence root
 are globally admitted against `max_ir_nodes` before candidate IR storage is
-reserved. The checked VM constructor remains mandatory and independently
+reserved. Earlier semantic atom/range buffers are separately bounded by source,
+item, range, decoded-byte and work admission; `max_ir_nodes` alone does not
+bound those buffers. The checked VM constructor remains mandatory and independently
 rechecks the whole expression, including total class ranges and compile/runtime
 limits; foreign profile policies do not weaken SafeX source checks.
 

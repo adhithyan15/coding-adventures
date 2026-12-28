@@ -43,3 +43,9 @@ Initial focused tests pass. Full BUILD, formatting/Clippy, capability/policy,
 source-bound coverage and independent security review will be recorded against
 an immutable source checkpoint. Existing capability dependency analysis gaps
 remain explicit; no dependency or ambient-authority grant is added.
+
+Semantic Atom/range buffers are built under source, item, range, decoded-byte
+and work admission before the final IR-node count is checked. That node count
+precedes allocation of the final Node arena and sequence links; it alone does
+not bound earlier semantic allocations. The complete checked constructor remains
+an independent global recheck after those frontend admission steps.

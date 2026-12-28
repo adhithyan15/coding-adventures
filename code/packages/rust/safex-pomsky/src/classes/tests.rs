@@ -89,3 +89,111 @@ fn shared_work_exact_boundary_and_public_limit_ceilings_cannot_reset() {
     };
     assert_eq!(work.charge(1, 0..0).unwrap_err().code, "SFX-POM-012");
 }
+
+/// A malformed owned provider tree must not become a second source parser.
+/// Start with real shared-provider tokens/ranges, alter ONLY our local tree,
+/// then exercise the typed consumer at that boundary. No provider is patched.
+fn with_stage(source: &str, test: impl FnOnce(&mut Converter<'_>, GrammarASTNode)) {
+    let options = Options::default();
+    let snapshot = GrammarLexer::tokenize_source_with_ranges(
+        source,
+        &tokens::token_grammar(),
+        LexicalLimits {
+            max_source_bytes: 1024,
+            max_pieces: 64,
+            max_retained_bytes: 65536,
+            max_work: 65536,
+        },
+    )
+    .unwrap();
+    let mut spans = vec![0..0; snapshot.tokens().len()];
+    for piece in snapshot.pieces() {
+        if let LexicalPieceKind::Token(i) | LexicalPieceKind::Eof(i) = piece.kind {
+            spans[i] = piece.range.start.byte_offset..piece.range.end.byte_offset;
+        }
+    }
+    let tokens = snapshot.into_tokens();
+    let tree = GrammarParser::new(tokens.clone(), grammar::parser_grammar())
+        .parse()
+        .unwrap();
+    let mut converter = Converter {
+        source,
+        tokens: &tokens,
+        spans: &spans,
+        at: 0,
+        total: 0,
+        items: 0,
+        ranges: 0,
+        options: &options,
+        work: Work {
+            used: 0,
+            bound: 65536,
+        },
+        _rule: Rule::Sound,
+    };
+    test(&mut converter, tree);
+}
+fn inner(tree: &GrammarASTNode) -> GrammarASTNode {
+    let ASTNodeOrToken::Node(atom) = &tree.children[0] else {
+        panic!("atom expected")
+    };
+    let ASTNodeOrToken::Node(value) = &atom.children[0] else {
+        panic!("value expected")
+    };
+    value.clone()
+}
+#[test]
+fn malformed_owned_literal_stage_shapes_are_not_execution_certificates() {
+    for fault in 0..4 {
+        with_stage("'a'", |converter, tree| {
+            let mut literal = inner(&tree);
+            match fault {
+                0 => literal.rule_name = "unoffered".to_owned(),
+                1 => literal.children.clear(),
+                2 => literal.children[0] = ASTNodeOrToken::Node(literal.clone()),
+                3 => {
+                    let ASTNodeOrToken::Token(t) = &mut literal.children[0] else {
+                        panic!("token expected")
+                    };
+                    t.type_name = Some("OTHER".to_owned());
+                }
+                _ => unreachable!(),
+            }
+            assert_eq!(converter.literal(&literal).unwrap_err().code, "SFX-POM-008");
+        });
+    }
+    with_stage("'a'", |converter, tree| {
+        assert_eq!(
+            converter
+                .take(&ASTNodeOrToken::Node(tree), "RAW_TEXT")
+                .unwrap_err()
+                .code,
+            "SFX-POM-008"
+        )
+    });
+}
+#[test]
+fn malformed_owned_set_items_endpoints_and_delimiters_fail_closed() {
+    for fault in 0..6 {
+        with_stage("['a'-'z']", |converter, tree| {
+            let mut set = inner(&tree);
+            if fault == 0 {
+                set.children.clear();
+            } else if fault == 1 {
+                set.children[1] = set.children[0].clone();
+            } else {
+                let ASTNodeOrToken::Node(item) = &mut set.children[1] else {
+                    panic!("item expected")
+                };
+                match fault {
+                    2 => item.rule_name = "unoffered".to_owned(),
+                    3 => item.children.clear(),
+                    4 => item.children[0] = item.children[1].clone(),
+                    5 => item.children[2] = item.children[1].clone(),
+                    _ => unreachable!(),
+                }
+            }
+            assert_eq!(converter.set(&set).err().unwrap().code, "SFX-POM-008");
+        });
+    }
+}
