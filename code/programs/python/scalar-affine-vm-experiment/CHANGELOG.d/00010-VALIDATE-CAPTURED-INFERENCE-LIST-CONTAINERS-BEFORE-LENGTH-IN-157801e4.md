@@ -1,0 +1,1 @@
+- Validate captured inference list containers before length/index operations so ordinary null/boolean/integer malformed values produce ContractError. Reject boolean edge weights while preserving finite integer1/float1.0 equivalence in the fixed projection.

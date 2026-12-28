@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "profile": "rosie-v1.4.1-r0c-ascii-class-raw-groups",
+  "upstream_commit": "24dd25e12e650595bb9d37e2d4d12eb45408487a",
+  "build_identity": {
+    "path": "../r0b-reference/build-identity.json",
+    "sha256": "a9d99774bc210a10ad7950ae0b7109d5c62464ff114a6aaff4650d970b7e13e0"
+  },
+  "reference_recipe": "The unchanged source-built library/driver/buildscript/acquisition/target-closure from ../r0b-reference are reused; these new scripts collect and project finite class observations. No script is a shipping provider.",
+  "files": [
+    {
+      "path": "README.md",
+      "sha256": "474acca2acedfff9417333845e20143fe93f2855a7ce2f3376a0cf6d48b8647f",
+      "bytes": 2354
+    },
+    {
+      "path": "cases.py.txt",
+      "sha256": "a136156e4b71ea6af9e89e133129e346b880ecc94778db010b0e9367f5d67bed",
+      "bytes": 6978
+    },
+    {
+      "path": "collect.py.txt",
+      "sha256": "ab0eb542d59afac8fb05d4834adf776b501a1c1214036714faeb3d482b9bcd1a",
+      "bytes": 11183
+    },
+    {
+      "path": "host.py.txt",
+      "sha256": "fa6cadef1b462fd3484332d487705d98f84303f40c0a133859ec0c8357ec481a",
+      "bytes": 3337
+    },
+    {
+      "path": "project.py.txt",
+      "sha256": "dd98b5df18afc34aa6bb7993513b8d1911884e540c60d29d74ee92e233ed2c76",
+      "bytes": 3803
+    },
+    {
+      "path": "rosie-initial.json.gz",
+      "sha256": "dd616d9f74f6e5151ffb79c568f31c179c6675fa7313619fd682b7efa5efdef1",
+      "bytes": 30801
+    },
+    {
+      "path": "rosie-observed.json.gz",
+      "sha256": "c1517fd9afdba829c994f36773a36eb50abbafb31146eb6b41b8473b48203f37",
+      "bytes": 187118
+    },
+    {
+      "path": "rosie-projection-manifest.json",
+      "sha256": "bafc692f8863abfc2329d05423f438593533b724fcd76ab2093372c60c9d4b26",
+      "bytes": 1091
+    },
+    {
+      "path": "rosie-raw-frames.json.gz",
+      "sha256": "b98b2bfb6c82fbd7996c6b52b84478d85e524439c2040b33388dad83ead7819c",
+      "bytes": 53336
+    }
+  ]
+}
