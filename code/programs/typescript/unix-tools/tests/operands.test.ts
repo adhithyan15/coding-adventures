@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 /** Run a tool as a user would: `tool arg1 arg2 ...` inside `tmp`. */
-function run(tool: string, args: string[], overrides: NodeJS.ProcessEnv = {}) {
+function run(tool: string, args: string[], overrides: NodeJS.ProcessEnv = {}, input?: string) {
   // The child inherits this environment, VITEST and all: a tool decides
   // whether to run from its command line. This process's environment is not
   // touched.
@@ -42,6 +42,7 @@ function run(tool: string, args: string[], overrides: NodeJS.ProcessEnv = {}) {
     ["--import", TSX, script, ...args],
     {
       cwd: tmp,
+      input,
       env: { ...process.env, ...overrides },
       encoding: "utf-8",
       timeout: 30_000,
@@ -67,6 +68,19 @@ function exists(name: string): boolean {
 }
 
 describe("positional operands take effect", { timeout: 60_000 }, () => {
+  // #23981: each of these printed the wrong thing and reported success.
+  it("uniq with no flags keeps one line of each run", () => {
+    expect(run("uniq", [], {}, "a\nb\nb\n")).toMatchObject({ code: 0, out: "a\nb\n" });
+  });
+
+  it("basename NAME SUFFIX strips the suffix", () => {
+    expect(run("basename", ["include/stdio.h", ".h"])).toMatchObject({ code: 0, out: "stdio\n" });
+  });
+
+  it("rev with no operand reads standard input", () => {
+    expect(run("rev", [], {}, "ab\n")).toMatchObject({ code: 0, out: "ba\n" });
+  });
+
   it("cmp FILE1 FILE2 compares the two named files", () => {
     file("a", "same\nleft\n");
     file("b", "same\nright\n");

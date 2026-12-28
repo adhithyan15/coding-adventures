@@ -43,7 +43,7 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
-import type { ToolHost } from "./tool-io.js";
+import { printable, type ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -134,7 +134,9 @@ export function run(host: ToolHost): void {
   const args = operands(result);
 
   const multiple = !!flags["multiple"];
-  const suffixFlag = flags["suffix"] as string | undefined;
+  // The parser reports a flag that was not typed as `null`; testing that
+  // against `undefined` would turn every call into multiple mode.
+  const suffixFlag = (flags["suffix"] as string | null) ?? undefined;
   const zero = !!flags["zero"];
   const terminator = zero ? "\0" : "\n";
 
@@ -160,6 +162,11 @@ export function run(host: ToolHost): void {
   if (multiple || suffixFlag !== undefined) {
     // Multiple mode: all arguments are names.
     namesToProcess = names;
+  } else if (names.length > 2) {
+    // Without -a or -s there is room for NAME and SUFFIX only. Printing just
+    // the first and dropping the rest would look like success.
+    host.stderr.write(`basename: extra operand '${printable(names[2])}'\n`);
+    host.exit(1);
   } else if (names.length === 2) {
     // Traditional mode: second argument is the suffix.
     namesToProcess = [names[0]];

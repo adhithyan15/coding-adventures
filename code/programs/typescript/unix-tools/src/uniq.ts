@@ -190,7 +190,10 @@ export function run(host: ToolHost): void {
   const uniqueOnly = !!flags["unique"];
   const skipFields = (flags["skip_fields"] as number) ?? 0;
   const skipChars = (flags["skip_chars"] as number) ?? 0;
-  const checkChars = flags["check_chars"] as number | undefined;
+  // The parser reports a flag that was not typed as `null`, not `undefined`.
+  // `substring(0, null)` is "", so a `null` left here would make every line
+  // equal to every other and keep only the first one.
+  const checkChars = (flags["check_chars"] as number | null) ?? undefined;
   const ignoreCase = !!flags["ignore_case"];
   const zeroTerminated = !!flags["zero_terminated"];
   const delimiter = zeroTerminated ? "\0" : "\n";
@@ -222,9 +225,12 @@ export function run(host: ToolHost): void {
 
   const lines = content.split(delimiter);
 
-  // Remove trailing empty element if content ends with delimiter.
-  const hasTrailing = content.endsWith(delimiter);
-  if (hasTrailing && lines.length > 0 && lines[lines.length - 1] === "") {
+  // `split` leaves an empty piece after the last delimiter. It is not a line:
+  //
+  //     "a\nb\n"  =>  ["a", "b", ""]   two lines
+  //     "a\nb"    =>  ["a", "b"]       two lines, the last one unterminated
+  //     ""        =>  [""]             no lines at all
+  if (lines[lines.length - 1] === "") {
     lines.pop();
   }
 

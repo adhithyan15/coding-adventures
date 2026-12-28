@@ -156,7 +156,14 @@ type Case = [string, string[], { code?: number; out?: string | RegExp; err?: str
 const CASES: Case[] = [
   ["true", [], { code: 0, out: "" }],
   ["false", [], { code: 1, out: "" }],
-  ["basename", ["/usr/bin/x.sh"], { out: /x\.sh\n/ }],
+  ["basename", ["/usr/bin/x.sh"], { out: "x.sh\n" }],
+  // Exactly two operands: the second is a suffix, unless it is the whole name.
+  ["basename", ["include/stdio.h", ".h"], { out: "stdio\n" }],
+  ["basename", ["d/.h", ".h"], { out: ".h\n" }],
+  ["basename", ["x.sh", ".c"], { out: "x.sh\n" }],
+  ["basename", ["a.h", ".h", "b.h"], { code: 1, out: "", err: /extra operand/ }],
+  ["basename", ["-a", "d/a.h", "b.h"], { out: "a.h\nb.h\n" }],
+  ["basename", ["-s", ".h", "d/a.h", "b.h"], { out: "a\nb\n" }],
   ["basename", ["-z", "-s", ".c", "a.c", "d/b.c"], { out: "a\0b\0" }],
   ["basename", ["///"], { out: "/\n" }],
   ["basename", ["-s", ".h", ".h"], { out: ".h\n" }],
@@ -187,6 +194,17 @@ const CASES: Case[] = [
   ["sort", ["-r", "-", "@/abc"], { out: "d\nc\nb\na\n" }, { stdin: "d\n" }],
   ["sort", ["@/missing"], { code: 1, err: /sort: / }],
   ["sort", [], { out: "" }, { noStdin: true }],
+  // No flags: one line for each run of equal *adjacent* lines.
+  ["uniq", [], { out: "a\nb\n" }, { stdin: "a\nb\nb\n" }],
+  ["uniq", ["@/dups"], { out: "a\nb\nc\n" }],
+  ["uniq", [], { out: "a\nb\na\n" }, { stdin: "a\nb\na\n" }],
+  // A last line without a newline still counts, and gets one.
+  ["uniq", [], { out: "a\nb\n" }, { stdin: "a\nb\nb" }],
+  ["uniq", [], { out: "" }, { stdin: "" }],
+  ["uniq", ["-c"], { out: "" }, { stdin: "" }],
+  ["uniq", [], { out: "\n" }, { stdin: "\n\n" }],
+  ["uniq", ["-c", "-d", "@/dups"], { out: "      2 a\n      2 c\n" }],
+  ["uniq", ["-u"], { out: "b\n" }, { stdin: "a\na\nb\n" }],
   ["uniq", ["-w", "9", "@/dups"], { out: "a\nb\nc\n" }],
   ["uniq", ["-c", "-d", "-w", "9", "@/dups"], { out: "      2 a\n      2 c\n" }],
   ["uniq", ["-u", "-w", "9"], { out: "b\n" }, { stdin: "a\na\nb\n" }],
@@ -233,6 +251,9 @@ const CASES: Case[] = [
   ["unexpand", [], { out: "" }, { noStdin: true }],
   ["rev", ["@/k1"], { out: /^eno 1\n/ }],
   ["rev", ["-"], { out: "ba\n" }, { stdin: "ab" }],
+  // No operand means standard input.
+  ["rev", [], { out: "ba\ndc\n" }, { stdin: "ab\ncd\n" }],
+  ["rev", [], { out: "" }, { stdin: "" }],
   ["rev", ["@/missing"], { code: 1, err: /rev: / }],
   ["rev", ["-"], { out: "" }, { noStdin: true }],
   ["tr", ["a-c", "x-z"], { out: "xyz" }, { stdin: "abc" }],

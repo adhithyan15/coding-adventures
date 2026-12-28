@@ -85,6 +85,9 @@ function reverseLine(line: string): string {
  * The trailing newline (if present) is preserved.
  */
 function processContent(content: string, stdout: ToolHost["stdout"]): void {
+  // No input is no lines, not one empty line.
+  if (content === "") return;
+
   const lines = content.split("\n");
 
   // Handle trailing newline: split produces an empty final element.
@@ -140,10 +143,13 @@ export function run(host: ToolHost): void {
   const args = operands(result);
 
   let files = args["files"] as string[] | string | undefined;
-  if (!files) {
-    files = ["-"];
-  } else if (typeof files === "string") {
+  if (typeof files === "string") {
     files = [files];
+  }
+  // No operand means standard input. The parser gives a variadic argument
+  // that received nothing as `[]`, which is truthy, so ask for its length.
+  if (!files || files.length === 0) {
+    files = ["-"];
   }
 
   // --- Step 4: Process each file -------------------------------------------
