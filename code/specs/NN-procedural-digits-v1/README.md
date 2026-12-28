@@ -71,11 +71,11 @@ unchanged and remain TRAIN/smoke only.
 
 ## Authored geometry checkpoint
 
-The first eleven TRAIN family IDs (`geometry-family-00` through
-`geometry-family-10`) bind to complete, newly authored integer centerline tables
+The first twelve TRAIN family IDs (`geometry-family-00` through
+`geometry-family-11`) bind to complete, newly authored integer centerline tables
 for labels 0–9. The geometry API returns immutable nested tuples and can return
 a canonical family fingerprint. It emits source geometry only; it does not
-expand styles or add records to the 100-row smoke API. Families 11–19 remain
+expand styles or add records to the 100-row smoke API. Families 12–19 remain
 reserved until their full ten-label tables and independent geometry uniqueness
 checks are present. Distinct family topology is required; simple
 translation, reflection, scaling, or other affine copies do not create a new
@@ -200,8 +200,8 @@ uses the five existing rendering styles and their current seed, padding,
 byte and regeneration rules. Its 500 rendered samples must have unique
 decoded pixels across the increment and the retained TRAIN preview.
 Check the ten authored designs independently against preceding TRAIN
-families for exact and ordered affine equivalence. Families 11–19 remain
-reserved after this increment. The 14/3/3 split stays fixed.
+families for exact and ordered affine equivalence. Families 11–19 were
+reserved at that checkpoint. The 14/3/3 split stays fixed.
 
 ## TRAIN family 11 geometry
 
