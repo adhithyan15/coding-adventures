@@ -3,5 +3,5 @@
   "version": 1,
   "package": "rust/safex-pomsky",
   "capabilities": [],
-  "justification": "Pure in-memory bounded syntax parsing, literal/sequence IR translation and checked CPU matching. Generated native grammar tables; no files, network, clock, randomness, environment, process, FFI or external compiler/fallback. Oracle collection is a separate explicitly bounded development application, not linked or invoked here."
+  "justification": "Pure in-memory bounded syntax parsing, literal/positive-ASCII-set/sequence IR translation and checked CPU matching. Generated native grammar tables; no files, network, clock, randomness, environment, process, FFI or external compiler/fallback. Oracle collection is a separate explicitly bounded development application, not linked or invoked here."
 }
