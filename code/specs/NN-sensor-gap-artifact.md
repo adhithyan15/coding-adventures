@@ -275,6 +275,11 @@ immutable `ValidatedArtifactEnvelope` carrying the exact canonical envelope
 bytes as `document_json`, its verified `sha256`, and the immutable typed
 checkpoint triplet as `checkpoints`.
 
+The internal exact-field check returns the same validated plain built-in
+mapping as `dict[str, object]`. Envelope and nested records use that guarded
+mapping after the existing exact type, count, and key checks. This is an
+internal typing contract; it adds no parsing, field, or validation behavior.
+
 The canonical JSON root has exactly these fields:
 
 | Field | Type and fixed contract |
