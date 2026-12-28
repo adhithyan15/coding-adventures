@@ -1,5 +1,25 @@
 # MX10 — `ml-framework-core` Rust acceleration via `matrix-rust-python`
 
+## Revision: the injected accelerator (CI-S16, #22857)
+
+This spec originally dispatched on a module-level flag, `_RUST_AVAILABLE`,
+set at import time, and told tests to flip it by assignment.  **That design is
+withdrawn.**  The implementation now diverges from the original text in the
+following ways, all of them deliberate:
+
+| Original text | Now |
+|---|---|
+| A module boolean `_RUST_AVAILABLE` decides dispatch | An accelerator *object*, `RustAccel`, passed to the operation, decides |
+| Kernels and predicates are module functions | They are methods of `RustAccel` |
+| "mocking trivial in tests (one symbol to monkey-patch)" | Tests inject an accelerator and never assign to another module's state ([CI-S16](./CI-S16-no-monkey-patching.md), CLAUDE.md rule 20) |
+| The backend abstraction is premature | One small injected object is the abstraction (there is still no plugin registry) |
+| The fallback suite "mocks `_RUST_AVAILABLE = False`" | It passes `RustAccel(None)` |
+
+Why it was wrong: a flag that tests reassign is mutable state shared by every
+caller in the process.  Forward and backward read it at different times, so
+they could silently run on different backends.  And the only way to test the
+Rust dispatch logic was to have the Rust extension, which CI never builds.
+
 ## Why this spec exists
 
 [MX09](./MX09-matrix-rust-python.md) shipped a Python C extension
@@ -44,53 +64,74 @@ to their public API.
 
 ## What "Rust acceleration" means concretely
 
-For each op family in `ml-framework-core/functions.py`, the
-forward/backward methods grow an optional fast path:
+For each accelerated op family in `ml-framework-core/functions.py`, the
+forward and backward methods ask the accelerator they were given:
 
 ```python
 class MatMulFunction(Function):
     def forward(self, a: Tensor, b: Tensor) -> Tensor:
-        self.save_for_backward(a, b)
-        if _RUST_AVAILABLE and _should_use_rust(a, b):
-            return _matmul_via_rust(a, b)
-        return _matmul_pure_python(a, b)
+        ...
+        if self.accel.should_use_rust_for_matmul(m, k, n):
+            return self.accel.matmul_via_rust(a, b)
+        ...  # pure-Python kernel
 ```
 
-The two halves of the dispatch:
+### The accelerator object
 
-* `_RUST_AVAILABLE` is a module-level boolean set at import time
-  via `try: import coding_adventures_matrix_rust_python as _mxr;
-  _RUST_AVAILABLE = True; except ImportError: _RUST_AVAILABLE = False`.
-  No runtime cost per call — Python's `if False:` is one bytecode op
-  and the JIT (where present) elides the branch entirely.
-* `_should_use_rust(a, b)` is a per-op heuristic that skips the
-  Rust path when the FFI overhead would dominate.  For matmul that's
-  "M·K·N < ~4096" — below that the bytes-conversion + planner +
-  dispatch + bytes-back is more expensive than just running the
-  pure-Python loop.  Tuned empirically; configurable via env var
-  later.
+```python
+@dataclass(frozen=True, slots=True)
+class RustAccel:
+    extension: Any | None              # None means: pure Python
+    matmul_threshold: int = 4096       # M * K * N
+    elementwise_threshold: int = 100_000  # cells
+```
 
-The pure-Python path stays as-is, byte-for-byte, so existing tests
-keep covering it.  A new parity test runs the same input through
-both paths and asserts result equality (within f32 tolerance for
-matmul, exact for elementwise integer-shaped ops).
+* `extension` is the only thing that touches Rust: an object with
+  `run_graph_on_cpu(envelope_json: str) -> str`.  The real extension module
+  satisfies that; so does a test's fake.
+* `RustAccel(None)` is the pure-Python accelerator.  Every predicate returns
+  `False` and every kernel helper raises `RuntimeError` if called anyway.
+* The thresholds are constructor fields with the production values as
+  defaults, so that a test can drive a tiny tensor down the Rust path.
+* It is immutable.  A different policy is a different object.
 
----
+### How it is supplied
+
+* At the package boundary, `_default_accel.py` builds one object, once:
+  `DEFAULT_ACCEL = RustAccel(load_rust_extension()[0])`.  This is the only
+  place the package asks whether the extension is installed.
+* `Function.apply(*args, accel=DEFAULT_ACCEL)` stores the accelerator on the
+  function node as `fn.accel`, before calling `forward`.
+* **Backward uses the same accelerator as forward.**  `backward` reads
+  `self.accel`, and any operation a `Function` applies internally
+  (`MeanFunction` calling `SumFunction`, `TransposeFunction` re-applying
+  itself in backward, `MatMulFunction.backward`'s two matmuls) is given
+  `self.accel` explicitly.
+* Operators and tensor methods (`a @ b`, `a + b`, `a.sum()`) take no
+  accelerator and use `DEFAULT_ACCEL`.  Code that wants another one calls
+  `SomeFunction.apply(..., accel=...)`.
+
+The default is bound when `apply` is defined, so reassigning the module
+attribute afterwards does not redirect anything, and tests have no reason to.
+
+**Recorded gap.** CLAUDE.md rule 17 says reusable code should not default to a
+native backend.  `DEFAULT_ACCEL` does, so that the three framework veneers
+keep their behaviour.  Removing the default means threading an accelerator
+through every tensor operator and veneer layer, which is not done here.  The
+`ml-framework-core` package also declares no capability for the FFI import.
 
 ## Why this design
 
-**Why per-op conditional dispatch instead of a "rust backend"
-plugin abstraction?**
+**Why an injected accelerator rather than a module flag or a plugin system?**
 
-The pluggable-backend abstraction (`ml-framework-core` ships a
-`Backend` ABC; `ml-framework-rust` registers itself; etc.) is
-attractive but premature.  We have one Rust backend
-(`matrix-rust-python`) and three op categories that benefit
-(matmul-heavy, elementwise, reduction).  A direct conditional
-dispatch in each `Function.forward` is ~10 lines per op and totally
-straightforward to review and test.  When/if a second backend lands
-(WebGPU? CUDA-native?) we can refactor to the plugin shape with
-real consumers, not speculative ones.
+A module flag makes dispatch a process-wide switch: it cannot differ between
+two callers, and testing the other branch means patching.  A plugin system
+(a `Backend` ABC, registration, discovery) is more than one backend needs.
+The object in between is small: one frozen value holding the extension and two
+thresholds, with the kernels as its methods.  It follows the shape of
+`symbolic-vm`'s `VM.__init__(self, backend: Backend)`: policy arrives as a
+constructor or call argument.  If a second backend lands, it has to provide
+the same methods, and the call sites do not change.
 
 **Why not move the whole `ml-framework-core` to Rust?**
 
@@ -134,24 +175,21 @@ the surface and yield identical numerical results.
 ```
 code/packages/python/ml-framework-core/
   src/ml_framework_core/
-    _rust_backend.py             # NEW — try-import + per-op helpers
-    functions.py                 # MODIFY — each Function dispatches
-    tensor.py                    # UNCHANGED (pure Python autograd)
+    _rust_backend.py             # load_rust_extension() + RustAccel
+    _default_accel.py            # DEFAULT_ACCEL, built once
+    autograd.py                  # Function.apply(..., accel=...)
+    functions.py                 # each Function dispatches on self.accel
+    tensor.py                    # pure Python autograd
   tests/
     test_rust_backend_parity.py  # NEW — Rust vs Python parity tests
     test_rust_backend_fallback.py # NEW — works without C extension
 ```
 
-The `_rust_backend.py` module is the single place where
-`coding_adventures_matrix_rust_python` is imported.  Every op's
-fast-path helper lives there, named `_matmul_via_rust(a, b) -> Tensor`,
-`_add_via_rust(a, b) -> Tensor`, etc.  The Function classes in
-`functions.py` only need to import the boolean flag + the helper
-function — they don't touch the binding directly.
-
-This keeps the FFI surface auditable in one file (easy to grep
-for "all the places we cross the Python ↔ Rust boundary") and
-makes mocking trivial in tests (one symbol to monkey-patch).
+`_rust_backend.py` is the single place
+`coding_adventures_matrix_rust_python` is imported, and every place that
+calls into it is a `RustAccel` method there.  Importing that module does not
+import the extension; `load_rust_extension()` does, and
+`_default_accel.py` calls it.  `functions.py` never touches the binding.
 
 ---
 
@@ -187,12 +225,16 @@ A phase merges when:
    MX08 Phase 2).  For ops that are exact (no floating point —
    reshape, transpose, copy), bit equality.
 2. **The pure-Python fallback still works without the C extension.**
-   `test_rust_backend_fallback.py` mocks `_RUST_AVAILABLE = False`
-   and re-runs the op-family's existing tests.  All pass.
-3. **The fast path triggers at expected sizes.**  Each helper has
-   a `_should_use_rust_*` predicate; the parity test asserts the
-   predicate fires (so we don't accidentally always-fallback by
-   misconfiguring the threshold).
+   `test_rust_backend_fallback.py` passes `RustAccel(None)` and re-runs the
+   op families.  All pass.
+3. **The fast path triggers at expected sizes, and its plumbing is checked
+   without Rust.**  A fake extension, which interprets the matrix-ir-json
+   envelope in f32, is injected to check the thresholds, the graphs, the byte
+   conversions and that backward reaches the same accelerator as forward.
+   The fake checks our reading of the IR, not `matrix-cpu`: only the parity
+   suite, run against the real extension, checks that.  When the extension is
+   absent those tests are **reported as skipped, never as passed**.  CI does
+   not currently build the extension, so CI does not check parity.
 4. **No regression on existing `ml-framework-{torch,keras,tf}`
    tests.**  Those packages have ~hundreds of tests collectively;
    they MUST all still pass with the new dispatch in place.
@@ -229,85 +271,19 @@ To pre-empt overreach:
 
 ---
 
-## How the conditional fallback looks in practice
+## How the accelerator looks in practice
 
 ```python
-# _rust_backend.py
+from ml_framework_core import RustAccel, Tensor
+from ml_framework_core.functions import MatMulFunction
 
-try:
-    import coding_adventures_matrix_rust_python as _mxr
-    _RUST_AVAILABLE = True
-except ImportError:
-    _mxr = None  # type: ignore[assignment]
-    _RUST_AVAILABLE = False
+a = Tensor([1.0, 2.0, 3.0, 4.0], (2, 2), requires_grad=True)
 
-
-_MATMUL_RUST_THRESHOLD = 4096  # M * K * N below which Python wins
-
-
-def should_use_rust_for_matmul(m: int, k: int, n: int) -> bool:
-    """Heuristic: only dispatch to Rust for matmuls big enough that
-    the FFI overhead is amortised.  Below the threshold, the pure-
-    Python triple-loop is actually faster because there's no
-    bytes-conversion + planner cost."""
-    return _RUST_AVAILABLE and (m * k * n) >= _MATMUL_RUST_THRESHOLD
-
-
-def matmul_via_rust(a: "Tensor", b: "Tensor") -> "Tensor":
-    """Run a 2-D matmul via matrix-rust-python.  Caller must have
-    already validated shapes and confirmed _RUST_AVAILABLE.
-
-    The conversion path:
-      1. Pack a.data + b.data as little-endian f32 bytes.
-      2. Build the matrix-ir-json envelope (one Graph + two inputs).
-      3. Call mxr.run_graph_on_cpu(envelope_json).
-      4. Unpack the output hex string as f32 floats.
-      5. Wrap as a fresh Tensor.
-
-    Phase 2 will switch to the Graph + Runtime class API (parsed
-    once, bytes I/O) for the cached-graph case.  Phase 1 uses the
-    envelope helper for simplicity."""
-    ...
+a @ a                                                  # DEFAULT_ACCEL
+MatMulFunction.apply(a, a, accel=RustAccel(None))      # pure Python
+MatMulFunction.apply(a, a, accel=RustAccel(extension,  # any size in Rust
+                                           matmul_threshold=0))
 ```
-
-```python
-# functions.py — MatMulFunction.forward
-
-from ._rust_backend import (
-    matmul_via_rust,
-    should_use_rust_for_matmul,
-)
-
-
-class MatMulFunction(Function):
-    def forward(self, a: Tensor, b: Tensor) -> Tensor:
-        self.save_for_backward(a, b)
-        if a.ndim != 2 or b.ndim != 2:
-            raise ValueError(
-                f"matmul requires 2-D tensors, got {a.ndim}-D and {b.ndim}-D"
-            )
-        if a.shape[1] != b.shape[0]:
-            raise ValueError(
-                f"matmul shape mismatch: {a.shape} @ {b.shape}"
-            )
-        m, k = a.shape
-        _, n = b.shape
-        if should_use_rust_for_matmul(m, k, n):
-            return matmul_via_rust(a, b)
-        # ── pure-Python fallback (unchanged) ──
-        data = [0.0] * (m * n)
-        for i in range(m):
-            for j in range(n):
-                s = 0.0
-                for p in range(k):
-                    s += a.data[i * k + p] * b.data[p * n + j]
-                data[i * n + j] = s
-        return Tensor(data, (m, n), device=a.device)
-```
-
-The 6-line dispatch is the entire surgery per op.  The pure-Python
-fallback is byte-identical to today's code so existing tests keep
-covering it.
 
 ---
 
