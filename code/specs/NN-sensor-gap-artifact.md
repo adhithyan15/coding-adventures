@@ -222,8 +222,12 @@ the same canonical bytes and digest.
 
 The pure export API is `export_artifact(state: ArtifactExportState) ->
 ArtifactExportResult`. The frozen `ArtifactExportState` contains these exact
-inputs: `attempts`, `validation_scores`, `arm_scalers`, `baseline_lock`,
-`development_example`, and `metadata`. `attempts` is an immutable tuple of
+fields and types: `attempts: tuple[UciCandidateAttempt, ...]`,
+`validation_scores: tuple[UciScoreRecord, ...]`,
+`arm_scalers: tuple[tuple[str, FeatureScaler], ...]`,
+`baseline_lock: ArtifactBaselineLock`,
+`development_example: ArtifactDevelopmentExample`, and
+`metadata: ArtifactExportMetadata`. `attempts` is an immutable tuple of
 the existing `UciCandidateAttempt` records, restricted to all three arms
 (`real`, `synthetic`, `mixed`) crossed with all fixed seeds `(7, 17, 27)` for
 candidate `tanh4`; a missing or duplicate arm/seed entry is invalid.
@@ -235,21 +239,28 @@ attempt are invalid, and every successful attempt has exactly one score.
 for those same arms. These are frozen training scalers from the run; export
 does not fit or modify them.
 
-`baseline_lock` is a frozen validation-only `{family, mae_c}` record for the
+`ArtifactBaselineLock` has exactly `family: str` and `mae_c: float` and is a
+validation-only record for the
 strongest simple baseline, with family `carry-forward`, `neighbor-change`, or
 `linear` and a nonnegative finite validation MAE. It is passed separately so
 export does not inspect a comparison report or any test-role field.
-`development_example` is a frozen label-free record `{series_id,
-gap_start_step, anchor, features}`. `anchor` is one existing immutable
+`ArtifactDevelopmentExample` has exactly `series_id: str`,
+`gap_start_step: int`, `anchor: SensorRow`, and
+`features: tuple[ModelFeatures, ModelFeatures, ModelFeatures]`. It is a frozen
+label-free record. `anchor` is one existing immutable
 `SensorRow`; `features` is an immutable three-tuple of existing
 `ModelFeatures`. It has no target or label-availability fields and is supplied
 independently of the comparison run's example trace. The envelope adapter
 serializes just the observed anchor channels, neighbors, preceding T4, and
 elapsed steps already described in the schema.
 
-`metadata` is a frozen record containing caller-supplied `source_sha256`,
-`wheel_sha256`, and one immutable dataset provenance record with exactly the
-dataset fields named in the envelope schema. The pure exporter validates the
+`ArtifactDatasetProvenance` has exactly the dataset fields named in the
+envelope schema: `dataset_id`, `member_name`, `member_bytes`, `member_sha256`,
+`archive_sha256`, `citation`, `article_doi`, `source_uri`, `license_uri`,
+`timezone`, and `modifications`. `modifications` is an immutable tuple of five
+strings. `ArtifactExportMetadata` has exactly `source_sha256: str`,
+`wheel_sha256: str`, and `dataset: ArtifactDatasetProvenance`. The pure
+exporter validates the
 hash syntax and the pinned v1 attribution values through
 `read_validated_artifact`; it does not load or attest the source archive or
 installed wheel. These explicit values are provenance inputs, not proof of
@@ -271,8 +282,12 @@ counts, and digests verified against their exact `document_json`. Preserve
 those exact standalone checkpoint bytes and digests in the envelope.
 
 Success returns `ArtifactExportResult(status="exported", artifact=...)`,
-including the selected arm and the distinct specimen and family validation
-MAEs. Export has no file, clock, network, or environment access; it performs
+where the frozen result fields are `status`, `artifact`, `selected_arm`,
+`specimen_mae_c`, and `family_mean_mae_c`. `selected_arm` is the selected
+three-seed family, `specimen_mae_c` is its seed-7 validation MAE, and
+`family_mean_mae_c` is the three-seed validation mean. For benchmark-only,
+`artifact`, `selected_arm`, `specimen_mae_c`, and `family_mean_mae_c` are all
+`None`. Export has no file, clock, network, or environment access; it performs
 no training, refitting, projection, model execution, or scoring. It builds the
 canonical envelope from these explicit inputs and calls
 `read_validated_artifact` on the bytes before returning. The operation is
