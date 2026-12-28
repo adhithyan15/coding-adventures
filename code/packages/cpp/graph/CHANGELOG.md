@@ -9,6 +9,8 @@ All notable changes to this package will be documented in this file.
 - Add deterministic iterative `eulerian_trail(const Graph&)`, with edge-ID
   Hierholzer traversal, loop and isolate semantics, and an optional node route.
   Verify existence against bounded edge-sequence and degree/connectivity oracles.
+- Add `two_edge_connected_components(const Graph&)`, returning sorted node
+  partitions after all bridges are removed, with isolates and loops covered.
 - Add `minimum_spanning_forest`, returning a deterministic minimum forest's
   edges, connected components, and finite total weight. It supports disconnected
   graphs and isolates, ignores loops, accepts negative finite weights, and

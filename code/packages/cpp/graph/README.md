@@ -34,6 +34,7 @@ Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 #include "articulation_points.hpp"
 #include "bipartite.hpp"
 #include "eulerian_trail.hpp"
+#include "two_edge_connected_components.hpp"
 namespace g = ca::graph;
 
 g::Graph gr(g::Repr::AdjacencyList);
@@ -47,6 +48,7 @@ auto forest = g::minimum_spanning_forest(gr);
 auto bridge_edges = g::bridges(gr); // sorted vector<pair<string, string>>
 auto cut_vertices = g::articulation_points(gr); // sorted node IDs
 bool bipartite = g::is_bipartite(gr);
+auto edge_components = g::two_edge_connected_components(gr);
 auto trail = g::eulerian_trail(gr); // optional<vector<string>>
 
 for (const std::string& node : g::bfs_range(gr, "London")) {
@@ -95,6 +97,14 @@ two-coloring traversal. Empty graphs and isolated vertices return `true`; any
 self-loop returns `false`. Weights are ignored. Map lookups cost O(log V):
 adjacency-list time is O((V+E) log V), while matrix row scans give O(V² log V)
 worst-case time; the color map and traversal queue use O(V) auxiliary storage.
+
+`two_edge_connected_components(gr)` returns a sorted partition of all node IDs
+into maximal sets that remain connected after any single edge is removed. It
+finds bridges and traverses the graph while skipping those edges; isolates are
+singletons, loops do not connect distinct nodes, and edge weights are ignored.
+The graph stores no parallel edges. With `std::map`/`std::set` lookups,
+adjacency-list time is O((V+E) log V), while matrix row scans yield O(V² log V)
+worst-case time. Auxiliary storage is O(V+E).
 
 `eulerian_trail(gr)` returns a deterministic node sequence that consumes every
 undirected edge exactly once, or `std::nullopt` if no trail exists. An edge-free

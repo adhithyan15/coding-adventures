@@ -886,6 +886,10 @@ The Graph class is the root of the DT hierarchy. All specializations build on it
   ignore isolates, require one edge-bearing component and zero or two odd-degree
   vertices, count loops twice for degree and once for edge use, and validate that
   the deterministic returned route consumes each simple undirected edge exactly once.
+- two_edge_connected_components: return a sorted partition where two nodes share
+  a component iff they are connected originally and remain connected after every
+  single-edge deletion. Include isolates as singletons, loops as non-connecting,
+  disconnected graphs, and exact simple-graph edge semantics.
 - has_cycle: triangle → True; path → False; single node → False.
 - shortest_path: unweighted (BFS) and weighted (Dijkstra), including no-path case.
 - minimum_spanning_tree: verify result has exactly V-1 edges, all nodes covered,
