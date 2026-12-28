@@ -1,0 +1,4186 @@
+#source recovery-paths.dat:1
+#data
+<TABLE><colgroup data-name='é'><TR>
+<FONT>
+<TABLE></TABLE>
+</P><tbody coords="x.js" aria-live="x" storage-manager><a></font><font></a>
+This page contains an insanely badly-nested tag sequence.
+#errors
+missing-doctype
+unexpected-formatting-start-tag-in-table
+unexpected-p-end-tag
+unexpected-start-tag-in-table
+unexpected-non-current-end-tag
+unexpected-formatting-start-tag-in-table
+unexpected-end-tag
+unexpected-formatting-start-tag-in-table
+unexpected-character-in-table
+eof-in-table
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <font>
+|       "
+"
+|     <table>
+|       <colgroup>
+|         data-name="é"
+|       <tbody>
+|         <tr>
+|           "
+"
+|       <tbody>
+|         aria-live="x"
+|         coords="x.js"
+|         storage-manager=""
+|     <table>
+|     <font>
+|       "
+"
+|       <p>
+|       "
+"
+|       <a>
+|     <a>
+|       <font>
+|     <font>
+|       "
+This page contains an insanely badly-nested tag sequence."
+
+#source recovery-paths.dat:2
+#data
+<table><colgroup><ul><tr><i><datalist name="fetch"><h6><pre></i><h2 checked><h3>plaintext-only</h3><sup readonly><script src=app.js async defer><BroadcastChannel>
+#errors
+missing-doctype
+unexpected-start-tag-in-table
+unexpected-formatting-start-tag-in-table
+unexpected-non-current-formatting-end-tag
+nested-heading-start-tag
+unexpected-heading-end-tag
+eof-in-text-mode
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <ul>
+|     <i>
+|       <datalist>
+|         name="fetch"
+|     <h6>
+|       <i>
+|         <pre>
+|     <table>
+|       <colgroup>
+|       <tbody>
+|         <tr>
+|     <sup>
+|       readonly=""
+|       <script>
+|         async=""
+|         defer=""
+|         src="app.js"
+|         "<BroadcastChannel>"
+|     <h2>
+|       checked=""
+|     <h3>
+|     "plaintext-only"
+
+#source recovery-paths.dat:3
+#data
+<data id=version><dl itemscope><time id=date><q id=quote cite=notes/ref.html><dfn oninput indexeddb="plaintext-only" fefunca="tree"><abbr><ins id=add cite=changes.html><bdo id=rtl><em>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <data>
+|       id="version"
+|       <dl>
+|         itemscope=""
+|         <time>
+|           id="date"
+|           <q>
+|             cite="notes/ref.html"
+|             id="quote"
+|             <dfn>
+|               fefunca="tree"
+|               indexeddb="plaintext-only"
+|               oninput=""
+|               <abbr>
+|                 <ins>
+|                   cite="changes.html"
+|                   id="add"
+|                   <bdo>
+|                     id="rtl"
+|                     <em>
+
+#source recovery-paths.dat:4
+#data
+<SVG><ALTGLYPH /><ALTGLYPHDEF /><ALTGLYPHITEM /><script xml:lang="hide-popover" color="@import url(a); :fullscreen{} @keyframes x{} animation: x; scroll-behavior:smooth; overflow:auto; transition:a; scroll-snap-type:x" refY aside="0"><FECONVOLVEMATRIX /><ins contenteditable><ANIMATETRANSFORM /><CLIPPATH /><FEBLEND /><FECOLORMATRIX /><FECOMPOSITE /><ANIMATEMOTION /><FEDIFFUSELIGHTING /><FEDISPLACEMENTMAP /><FEDISTANTLIGHT /><FEFLOOD /><FEFUNCA /><FEFUNCB /><FEFUNCG /><FEFUNCR /><FEGAUSSIANBLUR /><FEIMAGE /><FEMERGE /><FEMERGENODE /><FECOMPONENTTRANSFER /><FEMORPHOLOGY /><FEOFFSET /><ANIMATECOLOR />
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg altGlyph>
+|       <svg altGlyphDef>
+|       <svg altGlyphItem>
+|       <svg script>
+|         aside="0"
+|         color="@import url(a); :fullscreen{} @keyframes x{} animation: x; scroll-behavior:smooth; overflow:auto; transition:a; scroll-snap-type:x"
+|         refY=""
+|         xml lang="hide-popover"
+|         <svg feConvolveMatrix>
+|         <svg ins>
+|           contenteditable=""
+|           <svg animateTransform>
+|           <svg clipPath>
+|           <svg feBlend>
+|           <svg feColorMatrix>
+|           <svg feComposite>
+|           <svg animateMotion>
+|           <svg feDiffuseLighting>
+|           <svg feDisplacementMap>
+|           <svg feDistantLight>
+|           <svg feFlood>
+|           <svg feFuncA>
+|           <svg feFuncB>
+|           <svg feFuncG>
+|           <svg feFuncR>
+|           <svg feGaussianBlur>
+|           <svg feImage>
+|           <svg feMerge>
+|           <svg feMergeNode>
+|           <svg feComponentTransfer>
+|           <svg feMorphology>
+|           <svg feOffset>
+|           <svg animateColor>
+
+#source recovery-paths.dat:5
+#data
+<template><b><nobr><table><td><nobr></b><div bar="ZZ&gt0YY"><nobr></br> 
+#errors
+missing-doctype
+unexpected-cell-start-tag-in-table-body
+unexpected-formatting-end-tag-in-table
+nested-nobr-start-tag
+unexpected-br-end-tag
+#script-off
+#document
+| <html>
+|   <head>
+|     <template>
+|       content
+|         <b>
+|           <nobr>
+|             <table>
+|               <tbody>
+|                 <tr>
+|                   <td>
+|                     <nobr>
+|                     <div>
+|                       bar="ZZ&gt0YY"
+|                       <nobr>
+|   <body>
+|     <br>
+|     " "
+
+#source recovery-paths.dat:6
+#data
+<body><template shadowrootmode=light><slot name="   "><canvas id=empty></canvas><button is=bad><fieldset id=choices disabled><span id=open aria-label="Open preferences" aria-description="Opens the settings panel"><details></span><div id=panel aria-labelledby=dialog-title aria-describedby="hint extra" aria-description="Fallback panel help">
+#errors
+missing-doctype
+eof-in-template
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <template>
+|       shadowrootmode="light"
+|       content
+|         <slot>
+|           name="   "
+|           <canvas>
+|             id="empty"
+|           <button>
+|             is="bad"
+|             <fieldset>
+|               disabled=""
+|               id="choices"
+|               <span>
+|                 aria-description="Opens the settings panel"
+|                 aria-label="Open preferences"
+|                 id="open"
+|                 <details>
+|                   <div>
+|                     aria-describedby="hint extra"
+|                     aria-description="Fallback panel help"
+|                     aria-labelledby="dialog-title"
+|                     id="panel"
+
+#source recovery-paths.dat:7
+#data
+<listing nonce="modulepreload" edit="image"><script><!--bar<script></script/</script/<object radiogroup autonomous-with-is="combobox"><rp draggable=true>
+#errors
+unexpected-solidus-in-tag
+end-tag-with-attributes
+unexpected-character-in-attribute-name
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <listing>
+|       edit="image"
+|       nonce="modulepreload"
+|       <script>
+|         "<!--bar<script></script/"
+|       <rp>
+|         draggable="true"
+
+#source recovery-paths.dat:8
+#data
+<noscript></noscript><table><s><noscript><noscript><noscript><iframe>
+#errors
+missing-doctype
+unexpected-formatting-start-tag-in-table
+eof-in-text-mode
+#script-on
+#document
+| <html>
+|   <head>
+|     <noscript>
+|   <body>
+|     <s>
+|       <noscript>
+|         "<noscript><noscript><iframe>"
+|     <table>
+
+#source recovery-paths.dat:9
+#data
+<form id=calc><rb popovertargetaction="menu" noscript="script"><fieldset disabled><object required>x<fieldset disabled><select><dd>Disabled outputPreview<dt viewBox="" exportparts="dialog" specularExponent text-entry="0">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <form>
+|       id="calc"
+|       <rb>
+|         noscript="script"
+|         popovertargetaction="menu"
+|         <fieldset>
+|           disabled=""
+|           <object>
+|             required=""
+|             "x"
+|             <fieldset>
+|               disabled=""
+|               <select>
+|                 <dd>
+|                   "Disabled outputPreview"
+|                 <dt>
+|                   exportparts="dialog"
+|                   specularexponent=""
+|                   text-entry="0"
+|                   viewbox=""
+
+#source recovery-paths.dat:10
+#data
+<html lang=en dir=ltr hidden accesskey="h ?" spellcheck=false translate=no><b class=x><body id=app-shell class="app hydrated" title="App shell" inert contenteditable=plaintext-only draggable=true spellcheck=true translate=yes><base draggable=true><div id=clock role=timer aria-live=off><sub ondragenter="one-time-code"><p id=hidden role=status aria-hidden=true aria-atomic=true>Muted
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   accesskey="h ?"
+|   dir="ltr"
+|   hidden=""
+|   lang="en"
+|   spellcheck="false"
+|   translate="no"
+|   <head>
+|   <body>
+|     <b>
+|       class="x"
+|       <body>
+|         class="app hydrated"
+|         contenteditable="plaintext-only"
+|         draggable="true"
+|         id="app-shell"
+|         inert=""
+|         spellcheck="true"
+|         title="App shell"
+|         translate="yes"
+|         <base>
+|           draggable="true"
+|         <div>
+|           aria-live="off"
+|           id="clock"
+|           role="timer"
+|           <sub>
+|             ondragenter="one-time-code"
+|             <p>
+|               aria-atomic="true"
+|               aria-hidden="true"
+|               id="hidden"
+|               role="status"
+|               "Muted"
+
+#source recovery-paths.dat:11
+#data
+<div id=menu role=menu aria-activedescendant=item-two><blockquote prefetch="font" onanimationend="#" group="presentation" empty-navigation-group="switch"/><button id=item-two role=menuitemcheckbox aria-checked=mixed><div id=list role=listbox aria-multiselectable=true><div id=list role=listbox aria-multiselectable=true><div id=alpha role=option aria-selected=true><div id=beta role=option aria-selected=true aria-disabled=true>
+#errors
+missing-doctype
+non-void-html-element-self-closing
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       aria-activedescendant="item-two"
+|       id="menu"
+|       role="menu"
+|       <blockquote>
+|         empty-navigation-group="switch"
+|         group="presentation"
+|         onanimationend="#"
+|         prefetch="font"
+|         <button>
+|           aria-checked="mixed"
+|           id="item-two"
+|           role="menuitemcheckbox"
+|           <div>
+|             aria-multiselectable="true"
+|             id="list"
+|             role="listbox"
+|             <div>
+|               aria-multiselectable="true"
+|               id="list"
+|               role="listbox"
+|               <div>
+|                 aria-selected="true"
+|                 id="alpha"
+|                 role="option"
+|                 <div>
+|                   aria-disabled="true"
+|                   aria-selected="true"
+|                   id="beta"
+|                   role="option"
+
+#source recovery-paths.dat:12
+#data
+<strong><mi><TABLE><TR><FONT><TABLE><tr></TABLE><div align=center>
+</font><u><nav></strong><map>
+#errors
+missing-doctype
+unexpected-formatting-start-tag-in-table
+unexpected-non-current-formatting-end-tag
+unexpected-non-current-formatting-end-tag
+unexpected-non-current-formatting-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <strong>
+|       <mi>
+|         <font>
+|           <table>
+|             <tbody>
+|               <tr>
+|         <div>
+|           align="center"
+|           <font>
+|             "
+"
+|           <u>
+|         <table>
+|           <tbody>
+|             <tr>
+|     <nav>
+|       <strong>
+|       <map>
+
+#source recovery-paths.dat:13
+#data
+<font size="7"><p></p>
+<b>
+#errors
+unexpected-non-current-end-tag
+eof-with-unclosed-elements
+#script-off
+#form-ancestor
+#document-fragment
+li
+#document
+| <font>
+|   size="7"
+| <p>
+|   <font>
+|     size="7"
+| "
+"
+| <b>
+
+#source recovery-paths.dat:14
+#data
+<table id=matrix aria-label=Schedule><cite><embed><thead><th id=mon scope=row rowspan=2 headers=day></tr><td headers="mon morning"><li itemscope>
+#errors
+missing-doctype
+unexpected-cell-start-tag-in-table-body
+unexpected-cell-start-tag-in-table-body
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <cite>
+|       <embed>
+|     <table>
+|       aria-label="Schedule"
+|       id="matrix"
+|       <thead>
+|         <tr>
+|           <th>
+|             headers="day"
+|             id="mon"
+|             rowspan="2"
+|             scope="row"
+|         <tr>
+|           <td>
+|             headers="mon morning"
+|             <li>
+|               itemscope=""
+
+#source recovery-paths.dat:15
+#data
+ filler text
+y z<head id=main><html data-app=venture lang=ignored><font size=7><b aria-haspopup="/p"><body><html><!--c--><mglyph rows="assertive" gridcell listing del="region"/>
+#errors
+unexpected-null-character
+unexpected-null-character
+missing-doctype
+unexpected-null-character-in-tree-construction
+unexpected-null-character-in-tree-construction
+non-void-html-element-self-closing
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   data-app="venture"
+|   lang="ignored"
+|   <head>
+|     id="main"
+|   <body>
+|     "fillertext
+y z"
+|     <font>
+|       size="7"
+|       <b>
+|         aria-haspopup="/p"
+|         <body>
+|           <html>
+|             <!-- c -->
+|             <mglyph>
+|               del="region"
+|               gridcell=""
+|               listing=""
+|               rows="assertive"
+
+#source recovery-paths.dat:16
+#data
+<svg><noframes aria-valuenow="marquee" aria-valuenow="file" pointsatx="range"><mi missing-target unexpected-heading-end-tag="?q" stdDeviation="button"/>FOO&#x0081;ZOO<style commandfor="color" onload>
+#errors
+duplicate-attribute
+control-character-reference
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg noframes>
+|         aria-valuenow="marquee"
+|         pointsAtX="range"
+|         <svg mi>
+|           missing-target=""
+|           stdDeviation="button"
+|           unexpected-heading-end-tag="?q"
+|         "FOOZOO"
+|         <svg style>
+|           commandfor="color"
+|           onload=""
+
+#source recovery-paths.dat:17
+#data
+<link><div id=bad popover=maybe><div popover=manual><button id=bad-action popovertarget=bad popovertargetaction=launch tabindex=-1><optgroup aria-level="a.png 1x, b.png 2x" ins="module" aria-label="application/ld+json" aria-orientation="application/ld+json"><samp>
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|     <link>
+|   <body>
+|     <div>
+|       id="bad"
+|       popover="maybe"
+|       <div>
+|         popover="manual"
+|         <button>
+|           id="bad-action"
+|           popovertarget="bad"
+|           popovertargetaction="launch"
+|           tabindex="-1"
+|           <optgroup>
+|             aria-label="application/ld+json"
+|             aria-level="a.png 1x, b.png 2x"
+|             aria-orientation="application/ld+json"
+|             ins="module"
+|             <samp>
+
+#source recovery-paths.dat:18
+#data
+<div><frameset><![CDATA[x]]>
+    )
+    .then_some(role)
+}
+
+fn browser_aria_live_region_element(
+    element: &Element,
+    id_texts: &IdTextIndex,
+) ->
+#errors
+cdata-in-html-content
+unexpected-char-in-frameset
+eof-with-unclosed-elements
+#script-off
+#document-fragment
+html
+#document
+| <head>
+| <frameset>
+|   <!-- [CDATA[x]] -->
+|   "
+    
+    
+
+
+ 
+     
+     
+ "
+
+#source recovery-paths.dat:19
+#data
+<div id=scroll role=scrollbar aria-valuemin=0 aria-valuemax=100 aria-disabled=true aria-readonly=true><h3><h6><ol>true
+#errors
+missing-doctype
+nested-heading-start-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       aria-disabled="true"
+|       aria-readonly="true"
+|       aria-valuemax="100"
+|       aria-valuemin="0"
+|       id="scroll"
+|       role="scrollbar"
+|       <h3>
+|       <h6>
+|         <ol>
+|           "true"
+
+#source recovery-paths.dat:20
+#data
+<b><cite><param><div></b><hgroup>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       <cite>
+|         <param>
+|     <div>
+|       <b>
+|       <hgroup>
+
+#source recovery-paths.dat:21
+#data
+<script><!--</article><script </script 
+ 
+#errors
+eof-in-script-html-comment-like-text
+missing-doctype
+eof-in-text-mode
+#script-off
+#document
+| <html>
+|   <head>
+|     <script>
+|       "<!--</article><script </script 
+ "
+|   <body>
+
+#source recovery-paths.dat:22
+#data
+<table>
+<tfoot><font color=red><i><p></font></p>� Italic only.</i><p><b class=x><div align=center></i>
+#errors
+unexpected-formatting-start-tag-in-table
+unexpected-non-current-formatting-end-tag
+unexpected-non-current-formatting-end-tag
+#script-off
+#form-ancestor
+#document-fragment
+select
+#document
+| <font>
+|   color="red"
+|   <i>
+| <i>
+|   <p>
+|     <font>
+|       color="red"
+|   "� Italic only."
+| <table>
+|   "
+"
+|   <tfoot>
+| <p>
+| <b>
+|   class="x"
+| <div>
+|   align="center"
+
+#source recovery-paths.dat:23
+#data
+<small checked><var name=a><a id=both name=both>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <small>
+|       checked=""
+|       <var>
+|         name="a"
+|         <a>
+|           id="both"
+|           name="both"
+
+#source recovery-paths.dat:24
+#data
+<form id=survey><select id=topic name=topic required multiple size=4><optgroup label=Primary><select id=external form=survey name=external><code multiple><label for=topic>
+#errors
+missing-doctype
+unexpected-start-tag-in-select
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <form>
+|       id="survey"
+|       <select>
+|         id="topic"
+|         multiple=""
+|         name="topic"
+|         required=""
+|         size="4"
+|         <optgroup>
+|           label="Primary"
+|       <code>
+|         multiple=""
+|         <label>
+|           for="topic"
+
+#source recovery-paths.dat:25
+#data
+<p><font color=red><plaintext>&ThickSpace;&ThickSpace;<dir><svg xml:base xml:lang xml:space xml:baaah definitionurl></plaintext>
+#errors
+unexpected-html-start-tag-in-foreign-content
+unexpected-end-tag-in-foreign-content
+unexpected-non-current-end-tag
+eof-with-unclosed-elements
+#script-on
+#document-fragment
+svg path
+#document
+| <p>
+|   <font>
+|     color="red"
+| <svg plaintext>
+|   <font>
+|     color="red"
+|     "    "
+|     <dir>
+|       <svg svg>
+|         definitionurl=""
+|         xml lang=""
+|         xml space=""
+|         xml:baaah=""
+|         xml:base=""
+
+#source recovery-paths.dat:26
+#data
+<select>FOO&#x0095;ZOOold<kbd><option selected><selectedcontent id=wrapped><?p d><fieldset>
+#errors
+control-character-reference
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <select>
+|       "FOO•ZOOold"
+|       <kbd>
+|         <option>
+|           selected=""
+|           <selectedcontent>
+|             id="wrapped"
+|             <?p d?>
+|             <fieldset>
+
+#source recovery-paths.dat:27
+#data
+<template><tr><svg><foreignObject id=boundary><&str><thead></thead><tr><tfoot></template><button unresolved-aria-labelledby="listbox" textLength="eager" aria-flowto="navigation">
+#errors
+invalid-first-character-of-tag-name
+missing-doctype
+unexpected-foreign-start-tag-in-table
+#script-off
+#document
+| <html>
+|   <head>
+|     <template>
+|       content
+|         <tr>
+|         <svg svg>
+|           <svg foreignObject>
+|             id="boundary"
+|             "<&str>"
+|         <thead>
+|         <tbody>
+|           <tr>
+|         <tfoot>
+|   <body>
+|     <button>
+|       aria-flowto="navigation"
+|       textlength="eager"
+|       unresolved-aria-labelledby="listbox"
+
+#source recovery-paths.dat:28
+#data
+<form id=signup><progress popover><fieldset disabled><input id=external form=signup name=outside required>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <form>
+|       id="signup"
+|       <progress>
+|         popover=""
+|         <fieldset>
+|           disabled=""
+|           <input>
+|             form="signup"
+|             id="external"
+|             name="outside"
+|             required=""
+
+#source recovery-paths.dat:29
+#data
+<div bar="ZZ&gt=YY"><summary href=#a>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       bar="ZZ&gt=YY"
+|       <summary>
+|         href="#a"
+
+#source recovery-paths.dat:30
+#data
+<b><nobr><table><td></table></b><i>
+#errors
+missing-doctype
+unexpected-cell-start-tag-in-table-body
+unexpected-non-current-formatting-end-tag
+unexpected-non-current-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       <nobr>
+|         <table>
+|           <tbody>
+|             <tr>
+|               <td>
+|                 <nobr>
+|                   <i>
+
+#source recovery-paths.dat:31
+#data
+<svg xlink:href=foo><feTile /><feTurbulence /><glyphRef /><radialGradient /><textPath />
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       xlink href="foo"
+|       <svg feTile>
+|       <svg feTurbulence>
+|       <svg glyphRef>
+|       <svg radialGradient>
+|       <svg textPath>
+
+#source recovery-paths.dat:32
+#data
+<form><object><param><address storage-metadata contenteditable disabled="preconnect">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <form>
+|       <object>
+|         <param>
+|         <address>
+|           contenteditable=""
+|           disabled="preconnect"
+|           storage-metadata=""
+
+#source recovery-paths.dat:33
+#data
+<b><nobr><div><?something ?\t   ??><svg id=a><source ruby_base="7" baseFrequency="radio" enterkeyhint="status"><label for=upload><label for=upload>Upload
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       <nobr>
+|     <div>
+|       <b>
+|         <nobr>
+|           <?something ?\t   ??>
+|           <svg svg>
+|             id="a"
+|             <svg source>
+|               baseFrequency="radio"
+|               enterkeyhint="status"
+|               ruby_base="7"
+|               <svg label>
+|                 for="upload"
+|                 <svg label>
+|                   for="upload"
+|                   "Upload"
+
+#source recovery-paths.dat:34
+#data
+<video controls><source><track kind=captions src=captions.vtt>
+region<header nomodule="plaintext-only" header aria-selected="preload">&lang;&rang;&lang;&rang;
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <video>
+|       controls=""
+|       <source>
+|       <track>
+|         kind="captions"
+|         src="captions.vtt"
+|       "
+region"
+|       <header>
+|         aria-selected="preload"
+|         header=""
+|         nomodule="plaintext-only"
+|         "⟨⟩⟨⟩"
+
+#source recovery-paths.dat:35
+#data
+<em size=4><section id=hero onanimationstart=start onanimationiteration=loop onanimationend=end><section id=touch ontouchmove=touchScroll()><h2 aria-disabled="script" slot manual="7"></section><em></section><p id=cancelled onanimationcancel=cancelAnimation> 
+ <header aria-required="a" allow="a b">
+#errors
+missing-doctype
+unexpected-non-current-end-tag
+unexpected-non-current-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <em>
+|       size="4"
+|       <section>
+|         id="hero"
+|         onanimationend="end"
+|         onanimationiteration="loop"
+|         onanimationstart="start"
+|         <section>
+|           id="touch"
+|           ontouchmove="touchScroll()"
+|           <h2>
+|             aria-disabled="script"
+|             manual="7"
+|             slot=""
+|         <em>
+|     <p>
+|       id="cancelled"
+|       onanimationcancel="cancelAnimation"
+|       <em>
+|         size="4"
+|         <em>
+|           " 
+ "
+|     <header>
+|       allow="a b"
+|       aria-required="a"
+
+#source recovery-paths.dat:36
+#data
+<x-chart data-series='[1,2]' data-state=ready><code tt="row" aria-modal ruby_text_container="//h">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <x-chart>
+|       data-series="[1,2]"
+|       data-state="ready"
+|       <code>
+|         aria-modal=""
+|         ruby_text_container="//h"
+|         tt="row"
+
+#source recovery-paths.dat:37
+#data
+</body><frameset></frameset></html>A  keep
+space</{root_name}>
+#errors
+invalid-first-character-of-tag-name
+unexpected-end-tag-in-foreign-content
+unexpected-char-after-frameset
+#script-off
+#document-fragment
+svg path
+#document
+| "  
+"
+| <!-- {root_name} -->
+
+#source recovery-paths.dat:38
+#data
+<base href="http://h/{long}/"><table><basefont>�
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|     <base>
+|       href="http://h/{long}/"
+|     <basefont>
+|   <body>
+|     <table>
+
+#source recovery-paths.dat:39
+#data
+<a noframes="date" missing-height="toggle-popover" ancestor-section="alert"><table><svg><noframes stitchtiles="show-popover" pointsatx><q datetime-local="date" calcmode="eager" viewtarget="switch" small_print="tab"><div><a>
+#errors
+missing-doctype
+unexpected-foreign-start-tag-in-table
+unexpected-html-start-tag-in-foreign-content
+unexpected-start-tag-in-table
+nested-anchor-start-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|       ancestor-section="alert"
+|       missing-height="toggle-popover"
+|       noframes="date"
+|       <svg svg>
+|         <svg noframes>
+|           pointsAtX=""
+|           stitchTiles="show-popover"
+|           <svg q>
+|             calcMode="eager"
+|             datetime-local="date"
+|             small_print="tab"
+|             viewTarget="switch"
+|       <table>
+|     <div>
+|       <a>
+|         ancestor-section="alert"
+|         missing-height="toggle-popover"
+|         noframes="date"
+|       <a>
+
+#source recovery-paths.dat:40
+#data
+<dl><dd><a id=intro href=intro.html target=main rel="next external noreferrer" download=intro.html ping="track.html https://metrics.example/p" attributionsrc="attr/register https://ad.example/register" hreflang=en type=text/html referrerpolicy=no-referrer>I'm &notit; I tell you
+#errors
+missing-semicolon-after-character-reference
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <dl>
+|       <dd>
+|         <a>
+|           attributionsrc="attr/register https://ad.example/register"
+|           download="intro.html"
+|           href="intro.html"
+|           hreflang="en"
+|           id="intro"
+|           ping="track.html https://metrics.example/p"
+|           referrerpolicy="no-referrer"
+|           rel="next external noreferrer"
+|           target="main"
+|           type="text/html"
+|           "I'm ¬it; I tell you"
+
+#source recovery-paths.dat:41
+#data
+FOO&#x008A;ZOO<scrIPt type=text/x-foobar;baz><area p sessionstorage="a.png 100w" prefetch="plaintext-only" hidden-autofill-metadata="off"><fieldset edgemode="reset" eof-in-frameset="slider" ondomcontentloaded="@import url(a); :fullscreen{} @keyframes x{} animation: x; scroll-behavior:smooth; overflow:auto; transition:a; scroll-snap-type:x"/>
+#errors
+control-character-reference
+missing-doctype
+eof-in-text-mode
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "FOOŠZOO"
+|     <script>
+|       type="text/x-foobar;baz"
+|       "<area p sessionstorage="a.png 100w" prefetch="plaintext-only" hidden-autofill-metadata="off"><fieldset edgemode="reset" eof-in-frameset="slider" ondomcontentloaded="@import url(a); :fullscreen{} @keyframes x{} animation: x; scroll-behavior:smooth; overflow:auto; transition:a; scroll-snap-type:x"/>"
+
+#source recovery-paths.dat:42
+#data
+<div id=editor title=FOO&#x0099;ZOOFOO&#x0099;ZOO`, its first legend stays enabled.
+            let disables = element.name == <div id=editor title=FOO&#x0099;ZOOFOO&#x0099;ZOO<tr limitingConeAngle="default-src 'self'" blocked-resetter="tree" command="eager" attributeType="@import url(a); :fullscreen{} @keyframes x{} animation: x; scroll-behavior:smooth; overflow:auto; transition:a; scroll-snap-type:x">
+#errors
+control-character-reference
+control-character-reference
+unexpected-character-in-unquoted-attribute-value
+unexpected-equals-before-attribute-name
+unexpected-character-in-unquoted-attribute-value
+duplicate-attribute
+control-character-reference
+control-character-reference
+unexpected-character-in-unquoted-attribute-value
+duplicate-attribute
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       =="<div"
+|       attributetype="@import url(a); :fullscreen{} @keyframes x{} animation: x; scroll-behavior:smooth; overflow:auto; transition:a; scroll-snap-type:x"
+|       blocked-resetter="tree"
+|       command="eager"
+|       disables="element.name"
+|       enabled.=""
+|       first=""
+|       id="editor"
+|       its=""
+|       legend=""
+|       let=""
+|       limitingconeangle="default-src 'self'"
+|       stays=""
+|       title="FOO™ZOOFOO™ZOO`,"
+
+#source recovery-paths.dat:43
+#data
+<map><area>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <map>
+|       <area>
+
+#source recovery-paths.dat:44
+#data
+<span src dns-prefetch="--custom" feComponentTransfer="a.png 100w" attributetype="link"><div><i><nobr>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <span>
+|       attributetype="link"
+|       dns-prefetch="--custom"
+|       fecomponenttransfer="a.png 100w"
+|       src=""
+|       <div>
+|         <i>
+|           <nobr>
+
+#source recovery-paths.dat:45
+#data
+<x-card is=fancy-button>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <x-card>
+|       is="fancy-button"
+
+#source recovery-paths.dat:46
+#data
+<svg unexpected-br-end-tag blank-slot-name markerUnits="preload"><del startoffset="0" br pathlength="text/javascript">
+#errors
+eof-with-unclosed-elements
+#script-on
+#document-fragment
+optgroup
+#document
+| <svg svg>
+|   blank-slot-name=""
+|   markerUnits="preload"
+|   unexpected-br-end-tag=""
+|   <svg del>
+|     br=""
+|     pathLength="text/javascript"
+|     startOffset="0"
+
+#source recovery-paths.dat:47
+#data
+<svg diffuseConstant xChannelSelector fieldset-member="listbox" requiredextensions="reset">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       diffuseConstant=""
+|       fieldset-member="listbox"
+|       requiredExtensions="reset"
+|       xChannelSelector=""
+
+#source recovery-paths.dat:48
+#data
+<summary inert><div id=bad role=menu aria-activedescendant=ghost aria-owns=ghost>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <summary>
+|       inert=""
+|       <div>
+|         aria-activedescendant="ghost"
+|         aria-owns="ghost"
+|         id="bad"
+|         role="menu"
+
+#source recovery-paths.dat:49
+#data
+</script�A Bu{FFFD}&#0;C</script�A Bu{FFFD}&#0;C</rp><![CDATA[ filler text ]]>
+#errors
+unexpected-null-character
+end-tag-with-trailing-solidus
+end-tag-with-attributes
+unexpected-null-character
+unexpected-character-in-attribute-name
+unexpected-solidus-in-tag
+cdata-in-html-content
+unexpected-null-character
+unexpected-null-character
+unexpected-null-character
+missing-doctype
+unexpected-end-tag
+#script-off
+#document
+| <!-- [CDATA[�filler�text�]] -->
+| <html>
+|   <head>
+|   <body>
+
+#source recovery-paths.dat:50
+#data
+<math definitionurl xlink:title xlink:show>y zFOO&#x0094;ZOO
+#errors
+control-character-reference
+unexpected-foreign-start-tag-in-table
+eof-with-unclosed-elements
+#script-off
+#document-fragment
+table
+#document
+| <math math>
+|   definitionURL=""
+|   xlink show=""
+|   xlink title=""
+|   "y zFOO”ZOO"
+
+#source recovery-paths.dat:51
+#data
+<table><template><nobr><table><b><nobr>
+#errors
+missing-doctype
+unexpected-formatting-start-tag-in-table
+eof-in-template
+eof-in-table
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <template>
+|         content
+|           <nobr>
+|             <b>
+|             <table>
+|           <b>
+|             <nobr>
+
+#source recovery-paths.dat:52
+#data
+<font size=4 color=blue><font color=red size=4><font size=4 color=red><font color=red size=4>FOO&#x000D;ZOO<p><font color=red size=4><dt><sub>
+#errors
+control-character-reference
+unexpected-formatting-start-tag-in-table
+unexpected-start-tag-in-table
+eof-with-unclosed-elements
+#script-off
+#document-fragment
+tbody
+#document
+| <font>
+|   color="blue"
+|   size="4"
+|   <font>
+|     color="red"
+|     size="4"
+|     <font>
+|       color="red"
+|       size="4"
+|       <font>
+|         color="red"
+|         size="4"
+|         "FOO
+ZOO"
+| <p>
+|   <font>
+|     color="blue"
+|     size="4"
+|     <font>
+|       color="red"
+|       size="4"
+|       <font>
+|         color="red"
+|         size="4"
+|         <font>
+|           color="red"
+|           size="4"
+|           <font>
+|             color="red"
+|             size="4"
+| <dt>
+|   <font>
+|     color="blue"
+|     size="4"
+|     <font>
+|       color="red"
+|       size="4"
+|       <font>
+|         color="red"
+|         size="4"
+|         <font>
+|           color="red"
+|           size="4"
+|           <sub>
+
+#source recovery-paths.dat:53
+#data
+<span slot="   "><button is=bad>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <span>
+|       slot="   "
+|       <button>
+|         is="bad"
+
+#source recovery-paths.dat:54
+#data
+<track><math><mi><frameset>
+#errors
+eof-with-unclosed-elements
+#script-off
+#form-ancestor
+#document-fragment
+html
+#document
+| <head>
+| <frameset>
+
+#source recovery-paths.dat:55
+#data
+</script 
+ <blockquote allow/><output id=sum name=sum for="a b missing" aria-describedby=hint>&apos;
+#errors
+end-tag-with-attributes
+unexpected-character-in-attribute-name
+missing-doctype
+unexpected-end-tag
+eof-with-unclosed-elements
+#script-off
+#document
+| <html>
+|   <head>
+|   <body>
+|     <output>
+|       aria-describedby="hint"
+|       for="a b missing"
+|       id="sum"
+|       name="sum"
+|       "'"
+
+#source recovery-paths.dat:56
+#data
+<svg xlink:arcrole="eager"/>
+bbFOO&#x0097;ZOOonI'm &notin; I tell youI'm &notin; I tell youFOO&#x0097;ZOO
+#errors
+control-character-reference
+control-character-reference
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       xlink arcrole="eager"
+|     "
+bbFOO—ZOOonI'm ∉ I tell youI'm ∉ I tell youFOO—ZOO"
+
+#source recovery-paths.dat:57
+#data
+<svg><area aria-invalid="1" keysplines="menu" hreflang><mtext address1="script" basefrequency="-1" autoplay requiredFeatures="width=device-width, initial-scale=1">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg area>
+|         aria-invalid="1"
+|         hreflang=""
+|         keySplines="menu"
+|         <svg mtext>
+|           address1="script"
+|           autoplay=""
+|           baseFrequency="-1"
+|           requiredFeatures="width=device-width, initial-scale=1"
+
+#source recovery-paths.dat:58
+#data
+Y<head></body><head><?p d><frameset></frameset><?a$>
+
+#errors
+invalid-processing-instruction-target
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "Y"
+|     "
+"
+|   <?p d?>
+|   <!-- ?a$ -->
+
+#source recovery-paths.dat:59
+#data
+<template><tr><a>&Gopf; <img src=hero.jpg alt=Hero onerror=fallback>
+#errors
+missing-doctype
+unexpected-formatting-start-tag-in-table
+unexpected-character-in-table
+unexpected-img-start-tag-in-table
+eof-in-template
+#script-off
+#document
+| <html>
+|   <head>
+|     <template>
+|       content
+|         <tr>
+|         <a>
+|         <a>
+|           "𝔾 "
+|         <img>
+|           alt="Hero"
+|           onerror="fallback"
+|           src="hero.jpg"
+|   <body>
+
+#source recovery-paths.dat:60
+#data
+<div itemscope itemref=a><b><nobr><table><td><nobr><div></script <script><nobr>
+#errors
+end-tag-with-attributes
+unexpected-character-in-attribute-name
+missing-doctype
+unexpected-cell-start-tag-in-table-body
+unexpected-end-tag
+nested-nobr-start-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       itemref="a"
+|       itemscope=""
+|       <b>
+|         <nobr>
+|           <table>
+|             <tbody>
+|               <tr>
+|                 <td>
+|                   <nobr>
+|                   <div>
+|                     <nobr>
+
+#source recovery-paths.dat:61
+#data
+<fePointLight /><feSpecularLighting /><nobr><a href='#2'><nobr></a><frameset>
+#errors
+unexpected-html-start-tag-in-foreign-content
+nested-nobr-start-tag
+unexpected-non-current-formatting-end-tag
+unexpected-non-current-end-tag
+#script-on
+#document-fragment
+svg path
+#document
+| <svg fePointLight>
+| <svg feSpecularLighting>
+| <nobr>
+|   <a>
+|     href="#2"
+| <a>
+|   href="#2"
+|   <nobr>
+
+#source recovery-paths.dat:62
+#data
+FOO&#x009A;ZOOFOO&#x009A;ZOOFOO&#x009A;ZOOFOO&#x009A;ZOOxGo<table><td><mo data-venture-fragment-context/>
+#errors
+control-character-reference
+control-character-reference
+control-character-reference
+control-character-reference
+unexpected-cell-start-tag-in-table-body
+non-void-html-element-self-closing
+eof-with-unclosed-elements
+#script-on
+#document-fragment
+th
+#document
+| "FOOšZOOFOOšZOOFOOšZOOFOOšZOOxGo"
+
+#source recovery-paths.dat:63
+#data
+<u><p><svg gradientTransform="modulepreload" SharedWorker="show-popover" treeitem="link" patterncontentunits="img">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <u>
+|       <p>
+|         <svg svg>
+|           gradientTransform="modulepreload"
+|           patternContentUnits="img"
+|           sharedworker="show-popover"
+|           treeitem="link"
+
+#source recovery-paths.dat:64
+#data
+<template>FOO&#x008C;ZOOFOO&#x008C;ZOO<link href=#a>
+#errors
+control-character-reference
+control-character-reference
+missing-doctype
+eof-in-template
+#script-on
+#document
+| <html>
+|   <head>
+|     <template>
+|       content
+|         "FOOŒZOOFOOŒZOO"
+|         <link>
+|           href="#a"
+|   <body>
+
+#source recovery-paths.dat:65
+#data
+<svg maxlength capture="polite" button="toggle-popover" lifecycle="show-modal"><menuitem specularConstant="submit"><main markerWidth fullscreen-enabled="refresh" feGaussianBlur glyphref="range">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       button="toggle-popover"
+|       capture="polite"
+|       lifecycle="show-modal"
+|       maxlength=""
+|       <svg menuitem>
+|         specularConstant="submit"
+|         <svg main>
+|           fegaussianblur=""
+|           fullscreen-enabled="refresh"
+|           glyphRef="range"
+|           markerWidth=""
+
+#source recovery-paths.dat:66
+#data
+<svg><figcaption prerender="module" autofill-metadata="url" limitingConeAngle baseProfile="option"><template numoctaves="lazy" h1>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg figcaption>
+|         autofill-metadata="url"
+|         baseProfile="option"
+|         limitingConeAngle=""
+|         prerender="module"
+|         <svg template>
+|           h1=""
+|           numOctaves="lazy"
+
+#source recovery-paths.dat:67
+#data
+ZZ&AElig=y z<svg fePointLight="listbox" referrer="textarea" area="7" onwheel="eager"><plaintext nested-anchor-start-tag="radio" aria-owns="width=device-width, initial-scale=1" aria-level patternunits="true">
+#errors
+missing-semicolon-after-character-reference
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "ZZÆ=y z"
+|     <svg svg>
+|       area="7"
+|       fepointlight="listbox"
+|       onwheel="eager"
+|       referrer="textarea"
+|       <svg plaintext>
+|         aria-level=""
+|         aria-owns="width=device-width, initial-scale=1"
+|         nested-anchor-start-tag="radio"
+|         patternUnits="true"
+
+#source recovery-paths.dat:68
+#data
+<svg async readonly-text="lazy" calcMode="0;url=/x" async="x.js"><main baseFrequency ychannelselector kernelUnitLength><body><noscript><noscript>
+#errors
+duplicate-attribute
+missing-doctype
+unexpected-html-start-tag-in-foreign-content
+unexpected-body-start-tag
+eof-in-text-mode
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       async=""
+|       calcMode="0;url=/x"
+|       readonly-text="lazy"
+|       <svg main>
+|         baseFrequency=""
+|         kernelUnitLength=""
+|         yChannelSelector=""
+|     <noscript>
+|       "<noscript>"
+
+#source recovery-paths.dat:69
+#data
+FOO&#x0098;ZOO
+FOO&#x0098;ZOOFOO&#x10FFFE;ZOOFOO&#x10FFFE;ZOOFOO&#x10FFFE;ZOOFOO&#x10FFFE;ZOOFOO&#x0098;ZOO
+FOO&#x0098;ZOOFOO&#x10FFFE;ZOOFOO&#x10FFFE;ZOOFOO&#x10FFFE;ZOOFOO&#x10FFFE;ZOO<code div="radiogroup" StorageManager menuitem="@import url(a); :fullscreen{} @keyframes x{} animation: x; scroll-behavior:smooth; overflow:auto; transition:a; scroll-snap-type:x" accesskey="//h">
+#errors
+control-character-reference
+control-character-reference
+noncharacter-character-reference
+noncharacter-character-reference
+noncharacter-character-reference
+noncharacter-character-reference
+control-character-reference
+control-character-reference
+noncharacter-character-reference
+noncharacter-character-reference
+noncharacter-character-reference
+noncharacter-character-reference
+missing-doctype
+eof-with-unclosed-elements
+#script-off
+#document
+| <html>
+|   <head>
+|   <body>
+|     "FOO˜ZOO
+FOO˜ZOOFOO􏿾ZOOFOO􏿾ZOOFOO􏿾ZOOFOO􏿾ZOOFOO˜ZOO
+FOO˜ZOOFOO􏿾ZOOFOO􏿾ZOOFOO􏿾ZOOFOO􏿾ZOO"
+|     <code>
+|       accesskey="//h"
+|       div="radiogroup"
+|       menuitem="@import url(a); :fullscreen{} @keyframes x{} animation: x; scroll-behavior:smooth; overflow:auto; transition:a; scroll-snap-type:x"
+|       storagemanager=""
+
+#source recovery-paths.dat:70
+#data
+</body></meta><!--c-->
+#errors
+missing-doctype
+unexpected-token-after-body
+unexpected-void-end-tag
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <!-- c -->
+
+#source recovery-paths.dat:71
+#data
+<B><I><P></I>
+#errors
+unexpected-formatting-end-tag-without-open-element
+eof-with-unclosed-elements
+#script-off
+#document-fragment
+p
+#document
+| <b>
+|   <i>
+| <p>
+|   <b>
+
+#source recovery-paths.dat:72
+#data
+<h4><h3><h3>
+#errors
+missing-doctype
+nested-heading-start-tag
+nested-heading-start-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <h4>
+|     <h3>
+|     <h3>
+
+#source recovery-paths.dat:73
+#data
+<div bar="ZZ&pound;_id=23">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       bar="ZZ£_id=23"
+
+#source recovery-paths.dat:74
+#data
+y z<head open><p>
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|     open=""
+|   <body>
+|     "y z"
+|     <p>
+
+#source recovery-paths.dat:75
+#data
+�FOO&#11111111111<frameset>
+#errors
+character-reference-outside-unicode-range
+missing-semicolon-after-character-reference
+missing-doctype
+eof-in-frameset
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "FOO"
+
+#source recovery-paths.dat:76
+#data
+<svg><![CDATA[]]><malignmark hide="toolbar" address="option" keyPoints="lazy">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg malignmark>
+|         address="option"
+|         hide="toolbar"
+|         keyPoints="lazy"
+
+#source recovery-paths.dat:77
+#data
+<script><!--<script </script <hr landmark="close" ul="webauthn">
+#errors
+eof-in-script-html-comment-like-text
+missing-doctype
+eof-in-text-mode
+#script-on
+#document
+| <html>
+|   <head>
+|     <script>
+|       "<!--<script </script <hr landmark="close" ul="webauthn">"
+|   <body>
+
+#source recovery-paths.dat:78
+#data
+<table><th><tfoot><td>
+#errors
+missing-doctype
+unexpected-cell-start-tag-in-table-body
+unexpected-cell-start-tag-in-table-body
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <tbody>
+|         <tr>
+|           <th>
+|       <tfoot>
+|         <tr>
+|           <td>
+
+#source recovery-paths.dat:79
+#data
+FOO&#x0083;ZOO<svg numeric-text><image manifest xlink:actuate="high" onanimationiteration>
+#errors
+control-character-reference
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "FOOƒZOO"
+|     <svg svg>
+|       numeric-text=""
+|       <svg image>
+|         manifest=""
+|         onanimationiteration=""
+|         xlink actuate="high"
+
+#source recovery-paths.dat:80
+#data
+<address spellcheck>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <address>
+|       spellcheck=""
+
+#source recovery-paths.dat:81
+#data
+<noscript><!--<noscript>
+#errors
+missing-doctype
+eof-in-text-mode
+#script-on
+#document
+| <html>
+|   <head>
+|     <noscript>
+|       "<!--<noscript>"
+|   <body>
+
+#source recovery-paths.dat:82
+#data
+FOO&#x0089;ZOO<div><i><nobr>
+#errors
+control-character-reference
+unexpected-character-in-table
+unexpected-start-tag-in-table
+eof-with-unclosed-elements
+#script-off
+#form-ancestor
+#document-fragment
+tr
+#document
+| "FOO‰ZOO"
+| <div>
+|   <i>
+|     <nobr>
+
+#source recovery-paths.dat:83
+#data
+<svg missing-srclang="tablist" preservealpha="row" usemap="high" preserveAspectRatio="_blank">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       missing-srclang="tablist"
+|       preserveAlpha="row"
+|       preserveAspectRatio="_blank"
+|       usemap="high"
+
+#source recovery-paths.dat:84
+#data
+<select size=2><selectedcontent><template><select size=2>
+#errors
+missing-doctype
+eof-in-template
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <select>
+|       size="2"
+|       <selectedcontent>
+
+#source recovery-paths.dat:85
+#data
+FOO&#x0088;ZOOFOO&#x0088;ZOOa.png 100w<svg maskunits="region" kbd="tree" onended="navigation">
+#errors
+control-character-reference
+control-character-reference
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "FOOˆZOOFOOˆZOOa.png 100w"
+|     <svg svg>
+|       kbd="tree"
+|       maskUnits="region"
+|       onended="navigation"
+
+#source recovery-paths.dat:86
+#data
+<svg formnovalidate="email" selection-control="x.js" clipPathUnits><video><track itemscope>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-off
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       clipPathUnits=""
+|       formnovalidate="email"
+|       selection-control="x.js"
+|       <svg video>
+|         <svg track>
+|           itemscope=""
+
+#source recovery-paths.dat:87
+#data
+<TABLE>
+<FONT>
+<TABLE></TABLE>
+</P>
+<a></font><font></a>&notinva;
+This page contains an insanely badly-nested tag sequence.
+#errors
+missing-doctype
+unexpected-formatting-start-tag-in-table
+unexpected-p-end-tag
+unexpected-start-tag-in-table
+unexpected-non-current-end-tag
+unexpected-formatting-start-tag-in-table
+unexpected-end-tag
+unexpected-formatting-start-tag-in-table
+unexpected-character-in-table
+eof-in-table
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <font>
+|       "
+"
+|     <table>
+|       "
+"
+|     <table>
+|     <font>
+|       "
+"
+|       <p>
+|       "
+"
+|       <a>
+|     <a>
+|       <font>
+|     <font>
+|       "∉
+This page contains an insanely badly-nested tag sequence."
+
+#source recovery-paths.dat:88
+#data
+<font size=7>
+<p><font size="7"></p></font>
+<b>
+#errors
+missing-doctype
+unexpected-non-current-end-tag
+eof-with-unclosed-elements
+#script-off
+#document
+| <html>
+|   <head>
+|   <body>
+|     <font>
+|       size="7"
+|       "
+"
+|       <p>
+|         <font>
+|           size="7"
+|     "
+"
+|     <b>
+
+#source recovery-paths.dat:89
+#data
+<nobr><table><TR><FONT><TABLE><tr></TABLE><CENTER>FOO&#x0086;ZOOFOO&#x0086;ZOO</font><nobr>
+#errors
+control-character-reference
+control-character-reference
+unexpected-formatting-start-tag-in-table
+unexpected-non-current-formatting-end-tag
+nested-nobr-start-tag
+eof-with-unclosed-elements
+#script-off
+#document-fragment
+caption
+#document
+| <nobr>
+|   <font>
+|     <table>
+|       <tbody>
+|         <tr>
+|   <center>
+|     <font>
+|       "FOO†ZOOFOO†ZOO"
+|   <table>
+|     <tbody>
+|       <tr>
+| <font>
+|   <nobr>
+
+#source recovery-paths.dat:90
+#data
+FOO&#x008B;ZOOFOO&#x008B;ZOOFOO&#x008B;ZOOFOO&#x008B;ZOOFOO&#1111111111
+#errors
+control-character-reference
+control-character-reference
+control-character-reference
+control-character-reference
+character-reference-outside-unicode-range
+missing-semicolon-after-character-reference
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "FOO‹ZOOFOO‹ZOOFOO‹ZOOFOO‹ZOOFOO�"
+
+#source recovery-paths.dat:91
+#data
+<TABLE><FONT>
+<TABLE></TABLE>
+</P><FONT>
+<TABLE></TABLE>
+</P><a></font>
+#errors
+missing-doctype
+unexpected-formatting-start-tag-in-table
+unexpected-p-end-tag
+unexpected-start-tag-in-table
+unexpected-non-current-end-tag
+unexpected-formatting-start-tag-in-table
+unexpected-p-end-tag
+unexpected-start-tag-in-table
+unexpected-non-current-end-tag
+unexpected-formatting-start-tag-in-table
+unexpected-end-tag
+eof-in-table
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <font>
+|       "
+"
+|       <table>
+|       "
+"
+|     <p>
+|       <font>
+|     <font>
+|       <font>
+|         "
+"
+|         <table>
+|         "
+"
+|     <p>
+|       <font>
+|         <font>
+|     <a>
+|     <table>
+
+#source recovery-paths.dat:92
+#data
+<mark content-security-policy="timer" aria-pressed="heading">FOO&#x009E;ZOOFOO&#x009E;ZOO
+#errors
+control-character-reference
+control-character-reference
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <mark>
+|       aria-pressed="heading"
+|       content-security-policy="timer"
+|       "FOOžZOOFOOžZOO"
+
+#source recovery-paths.dat:93
+#data
+<svg tableValues closedby="navigation" iframe lengthadjust="a b">
+#errors
+eof-with-unclosed-elements
+#script-on
+#document-fragment
+option
+#document
+| <svg svg>
+|   closedby="navigation"
+|   iframe=""
+|   lengthAdjust="a b"
+|   tableValues=""
+
+#source recovery-paths.dat:94
+#data
+<u contenteditable="true" missing-header-cells="width=device-width, initial-scale=1" source="tab"/>
+#errors
+missing-doctype
+non-void-html-element-self-closing
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <u>
+|       contenteditable="true"
+|       missing-header-cells="width=device-width, initial-scale=1"
+|       source="tab"
+
+#source recovery-paths.dat:95
+#data
+<svg><mn xlink:role="a.png 1x, b.png 2x" missing-navigation-label="text"><article city="manifest" track patterntransform="navigation" rt>
+#errors
+eof-with-unclosed-elements
+#script-off
+#document-fragment
+svg
+#document
+| <svg svg>
+|   <svg mn>
+|     missing-navigation-label="text"
+|     xlink role="a.png 1x, b.png 2x"
+|     <svg article>
+|       city="manifest"
+|       patternTransform="navigation"
+|       rt=""
+|       track=""
+
+#source recovery-paths.dat:96
+#data
+<slot col Worker name preload="text/javascript">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <slot>
+|       col=""
+|       name=""
+|       preload="text/javascript"
+|       worker=""
+
+#source recovery-paths.dat:97
+#data
+<menuitem>FOO&#x009C;ZOO<p></menuitem>
+#errors
+control-character-reference
+missing-doctype
+unexpected-menuitem-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <menuitem>
+|       "FOOœZOO"
+|       <p>
+
+#source recovery-paths.dat:98
+#data
+<li>&ImaginaryI;0;url=/x
+#errors
+#script-off
+#document-fragment
+li
+#document
+| <li>
+|   "ⅈ0;url=/x"
+
+#source recovery-paths.dat:99
+#data
+<svg><samp aria-current="alert"><section autocomplete="show-popover" superscript="x.js" attributename="5; URL='y'" action="date">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg samp>
+|         aria-current="alert"
+|         <svg section>
+|           action="date"
+|           attributeName="5; URL='y'"
+|           autocomplete="show-popover"
+|           superscript="x.js"
+
+#source recovery-paths.dat:100
+#data
+x<head><frameset></frameset><noframes>
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "x"
+
+#source recovery-paths.dat:101
+#data
+<a>assertive<font size=7>
+<b><h5>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|       "assertive"
+|       <font>
+|         size="7"
+|         "
+"
+|         <b>
+|           <h5>
+
+#source recovery-paths.dat:102
+#data
+<?XML-stylesheet><div id=alert role=alert aria-busy=true>
+#errors
+disallowed-processing-instruction-target
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <!-- ?XML-stylesheet -->
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       aria-busy="true"
+|       id="alert"
+|       role="alert"
+
+#source recovery-paths.dat:103
+#data
+<form id=survey><select id=topic name=topic required multiple size=4><optgroup label=Archived disabled><skipped-level><option selected>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <form>
+|       id="survey"
+|       <select>
+|         id="topic"
+|         multiple=""
+|         name="topic"
+|         required=""
+|         size="4"
+|         <optgroup>
+|           disabled=""
+|           label="Archived"
+|           <skipped-level>
+|             <option>
+|               selected=""
+
+#source recovery-paths.dat:104
+#data
+x<head><b><body color=red></body><!--tail-->
+#errors
+missing-doctype
+shell-end-tag-with-unclosed-elements
+#script-off
+#document
+| <html>
+|   <head>
+|   <body>
+|     "x"
+|     <b>
+|       <body>
+|         color="red"
+|   <!-- tail -->
+
+#source recovery-paths.dat:105
+#data
+<br srclang="fetch" is><svg attributetype="password" treeitem="progressbar" preload-missing-as="section-x billing home email"/>
+#errors
+missing-doctype
+#script-off
+#document
+| <html>
+|   <head>
+|   <body>
+|     <br>
+|       is=""
+|       srclang="fetch"
+|     <svg svg>
+|       attributeType="password"
+|       preload-missing-as="section-x billing home email"
+|       treeitem="progressbar"
+
+#source recovery-paths.dat:106
+#data
+<svg><foreignObject id=boundary><svg><colgroup refX="content-security-policy"><body>< b)
+#errors
+invalid-first-character-of-tag-name
+unexpected-html-start-tag-in-foreign-content
+unexpected-body-start-tag
+eof-with-unclosed-elements
+#script-off
+#form-ancestor
+#document-fragment
+math mi
+#document
+| <svg svg>
+|   <svg foreignObject>
+|     id="boundary"
+|     <svg svg>
+|       <svg colgroup>
+|         refX="content-security-policy"
+|     "< b)"
+
+#source recovery-paths.dat:107
+#data
+<math><annotation-xml encoding=text/html> FOO&#x0096;ZOO
+#errors
+unexpected-null-character
+control-character-reference
+unexpected-null-character-in-tree-construction
+eof-with-unclosed-elements
+#script-off
+#form-ancestor
+#document-fragment
+html
+#document
+| <head>
+| <body>
+|   <math math>
+|     <math annotation-xml>
+|       encoding="text/html"
+|       "FOO–ZOO"
+
+#source recovery-paths.dat:108
+#data
+<mi blockquote pointsAtZ="status" scrollbar="marquee"><object fecomposite="high" maskcontentunits>
+#errors
+eof-with-unclosed-elements
+#script-off
+#document-fragment
+svg path
+#document
+| <svg mi>
+|   blockquote=""
+|   pointsAtZ="status"
+|   scrollbar="marquee"
+|   <svg object>
+|     fecomposite="high"
+|     maskContentUnits=""
+
+#source recovery-paths.dat:109
+#data
+<search data-venture-fragment-context oncut="preconnect"><search ruby="preconnect" inert="script" ondragover fefuncg="marquee">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <search>
+|       data-venture-fragment-context=""
+|       oncut="preconnect"
+|       <search>
+|         fefuncg="marquee"
+|         inert="script"
+|         ondragover=""
+|         ruby="preconnect"
+
+#source recovery-paths.dat:110
+#data
+FOO&#x0084;ZOOOpen menu<button id=close command=hide-popover commandfor=menu-pop><div id=menu-pop popover=manual aria-label=Actions>
+#errors
+control-character-reference
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "FOO„ZOOOpen menu"
+|     <button>
+|       command="hide-popover"
+|       commandfor="menu-pop"
+|       id="close"
+|       <div>
+|         aria-label="Actions"
+|         id="menu-pop"
+|         popover="manual"
+
+#source recovery-paths.dat:111
+#data
+<head></head><optgroup label=Archived disabled><body></optgroup><select id=external form=survey name=external><option selected><head><!--c-->
+#errors
+missing-doctype
+unexpected-non-current-end-tag
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <optgroup>
+|       disabled=""
+|       label="Archived"
+|       <body>
+|     <select>
+|       form="survey"
+|       id="external"
+|       name="external"
+|       <option>
+|         selected=""
+|         <head>
+|           <!-- c -->
+
+#source recovery-paths.dat:112
+#data
+<svg description_term="none" skipped-level="7" pointer-target="main" spreadmethod="toggle-popover"><html dialog="date" filterunits="manifest" feTurbulence="auto" strong_importance="cc-number">
+#errors
+eof-with-unclosed-elements
+#script-off
+#document-fragment
+select
+#document
+| <svg svg>
+|   description_term="none"
+|   pointer-target="main"
+|   skipped-level="7"
+|   spreadMethod="toggle-popover"
+|   <svg html>
+|     dialog="date"
+|     feturbulence="auto"
+|     filterUnits="manifest"
+|     strong_importance="cc-number"
+
+#source recovery-paths.dat:113
+#data
+<body onselectionchange="content-security-policy">
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     onselectionchange="content-security-policy"
+
+#source recovery-paths.dat:114
+#data
+<nav mo="tel" aria-activedescendant="text/javascript"/><object itemprop="status" columnheader="#a" datetime="alternate stylesheet" autofocus="-1">
+#errors
+missing-doctype
+non-void-html-element-self-closing
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <nav>
+|       aria-activedescendant="text/javascript"
+|       mo="tel"
+|       <object>
+|         autofocus="-1"
+|         columnheader="#a"
+|         datetime="alternate stylesheet"
+|         itemprop="status"
+
+#source recovery-paths.dat:115
+#data
+<svg><select table-column-group="status" definitionURL="tel" form-novalidate-candidate kernelMatrix="list"><selectedcontent onpointerleave="script" q="script" barred-control="toggle-popover" specularExponent="width=device-width, initial-scale=1">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg select>
+|         definitionurl="tel"
+|         form-novalidate-candidate=""
+|         kernelMatrix="list"
+|         table-column-group="status"
+|         <svg selectedcontent>
+|           barred-control="toggle-popover"
+|           onpointerleave="script"
+|           q="script"
+|           specularExponent="width=device-width, initial-scale=1"
+
+#source recovery-paths.dat:116
+#data
+<main id=canvas onpointerdown=start() onpointermove=move() onwheel=zoom()><main id=canvas oncontextmenu=canvasMenu() onpointerdown=start()>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <main>
+|       id="canvas"
+|       onpointerdown="start()"
+|       onpointermove="move()"
+|       onwheel="zoom()"
+|       <main>
+|         id="canvas"
+|         oncontextmenu="canvasMenu()"
+|         onpointerdown="start()"
+
+#source recovery-paths.dat:117
+#data
+&AMp;&AMp;
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "&AMp;&AMp;"
+
+#source recovery-paths.dat:118
+#data
+&Kopf;&Kopf;
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "𝕂𝕂"
+
+#source recovery-paths.dat:119
+#data
+&AMP&AMP&AMP&AMP
+#errors
+missing-semicolon-after-character-reference
+missing-semicolon-after-character-reference
+missing-semicolon-after-character-reference
+missing-semicolon-after-character-reference
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "&&&&"
+
+#source recovery-paths.dat:120
+#data
+FOO&#x0091;ZOO
+#errors
+control-character-reference
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "FOO‘ZOO"
+
+#source recovery-paths.dat:121
+#data
+&#7content-security-policy
+#errors
+control-character-reference
+missing-semicolon-after-character-reference
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "content-security-policy"
+
+#source recovery-paths.dat:122
+#data
+FOO&#x0082;ZOOFOO&#x0082;ZOO
+#errors
+control-character-reference
+control-character-reference
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "FOO‚ZOOFOO‚ZOO"
+
+#source recovery-paths.dat:123
+#data
+FOO&#x0085;ZOOFOO&#x0085;ZOO
+#errors
+control-character-reference
+control-character-reference
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "FOO…ZOOFOO…ZOO"
+
+#source recovery-paths.dat:124
+#data
+FOO&#x008E;ZOOFOO&#x008E;ZOO
+#errors
+control-character-reference
+control-character-reference
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "FOOŽZOOFOOŽZOO"
+
+#source recovery-paths.dat:125
+#data
+FOO&#x0092;ZOOFOO&#x0092;ZOO
+#errors
+control-character-reference
+control-character-reference
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "FOO’ZOOFOO’ZOO"
+
+#source recovery-paths.dat:126
+#data
+FOO&#x009B;ZOOFOO&#x009B;ZOO
+#errors
+control-character-reference
+control-character-reference
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "FOO›ZOOFOO›ZOO"
+
+#source recovery-paths.dat:127
+#data
+FOO&#x009F;ZOOFOO&#x009F;ZOO
+#errors
+control-character-reference
+control-character-reference
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "FOOŸZOOFOOŸZOO"
+
+#source recovery-paths.dat:128
+#data
+FOO&#xD800;ZOOFOO&#xD800;ZOO
+#errors
+surrogate-character-reference
+surrogate-character-reference
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "FOO�ZOOFOO�ZOO"
+
+#source recovery-paths.dat:129
+#data
+<bdy></body>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <bdy>
+
+#source recovery-paths.dat:130
+#data
+<?xml version
+#errors
+disallowed-processing-instruction-target
+missing-doctype
+#script-on
+#document
+| <!-- ?xml version -->
+| <html>
+|   <head>
+|   <body>
+
+#source recovery-paths.dat:131
+#data
+<a><table><p><a>
+#errors
+missing-doctype
+unexpected-start-tag-in-table
+nested-anchor-start-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|       <table>
+|     <p>
+|       <a>
+|       <a>
+|         <a>
+
+#source recovery-paths.dat:132
+#data
+FOO&#x0087;ZOOFOO&#x0087;ZOO
+#errors
+control-character-reference
+control-character-reference
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "FOO‡ZOOFOO‡ZOO"
+
+#source recovery-paths.dat:133
+#data
+FOO&#x0093;ZOOFOO&#x0093;ZOO
+#errors
+control-character-reference
+control-character-reference
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "FOO“ZOOFOO“ZOO"
+
+#source recovery-paths.dat:134
+#data
+&NotEqualTilde;&NotEqualTilde;
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "≂̸≂̸"
+
+#source recovery-paths.dat:135
+#data
+&NotSubset;
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "⊂⃒"
+
+#source recovery-paths.dat:136
+#data
+<script><!--<script </script/tablist
+#errors
+eof-in-script-html-comment-like-text
+missing-doctype
+eof-in-text-mode
+#script-on
+#document
+| <html>
+|   <head>
+|     <script>
+|       "<!--<script </script/tablist"
+|   <body>
+
+#source recovery-paths.dat:137
+#data
+<div bar="ZZ&">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       bar="ZZ&"
+
+#source recovery-paths.dat:138
+#data
+<script><!--<script --></script>
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|     <script>
+|       "<!--<script -->"
+|   <body>
+
+#source recovery-paths.dat:139
+#data
+<div bar="ZZ&prod;_id=23">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       bar="ZZ∏_id=23"
+
+#source recovery-paths.dat:140
+#data
+<input type="button">
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <input>
+|       type="button"
+
+#source recovery-paths.dat:141
+#data
+<noscript><iframe>
+#errors
+eof-in-text-mode
+#script-on
+#document-fragment
+td
+#document
+| <noscript>
+|   "<iframe>"
+
+#source recovery-paths.dat:142
+#data
+<html 123=456><table><meta>
+#errors
+missing-doctype
+unexpected-head-content-start-tag-in-table
+#script-on
+#document
+| <html>
+|   123="456"
+|   <head>
+|     <meta>
+|   <body>
+|     <table>
+
+#source recovery-paths.dat:143
+#data
+<del auto datetime="refresh">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <del>
+|       auto=""
+|       datetime="refresh"
+
+#source recovery-paths.dat:144
+#data
+<nobr><table><i><nobr>
+#errors
+missing-doctype
+unexpected-formatting-start-tag-in-table
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <nobr>
+|       <i>
+|       <table>
+|     <i>
+|       <nobr>
+
+#source recovery-paths.dat:145
+#data
+<xmp keytimes="status">
+#errors
+eof-with-unclosed-elements
+#script-off
+#document-fragment
+svg path
+#document
+| <svg xmp>
+|   keyTimes="status"
+
+#source recovery-paths.dat:146
+#data
+<frameset></frameset><noframes div>
+#errors
+missing-doctype
+eof-in-text-mode
+#script-on
+#document
+| <html>
+|   <head>
+|   <frameset>
+|   <noframes>
+|     div=""
+
+#source recovery-paths.dat:147
+#data
+  
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "  "
+
+#source recovery-paths.dat:148
+#data
+<svg><![CDATA[
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+
+#source recovery-paths.dat:149
+#data
+<a><font size=7><table><p><a>
+#errors
+missing-doctype
+unexpected-start-tag-in-table
+nested-anchor-start-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|       <font>
+|         size="7"
+|         <table>
+|     <font>
+|       size="7"
+|       <p>
+|         <a>
+|         <a>
+|           <a>
+
+#source recovery-paths.dat:150
+#data
+<table><template><col>
+#errors
+missing-doctype
+eof-in-template
+eof-in-table
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <template>
+|         content
+|           <col>
+
+#source recovery-paths.dat:151
+#data
+<summary disabled>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <summary>
+|       disabled=""
+
+#source recovery-paths.dat:152
+#data
+<link rel=preload href=hero.jpg as=image imagesrcset= 
+#errors
+unexpected-null-character
+eof-in-tag
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+
+#source recovery-paths.dat:153
+#data
+<html><table><a>X
+#errors
+missing-doctype
+unexpected-formatting-start-tag-in-table
+unexpected-character-in-table
+#script-off
+#document
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|       "X"
+|     <table>
+
+#source recovery-paths.dat:154
+#data
+<svg><slot systemLanguage="cc-number">
+#errors
+eof-with-unclosed-elements
+#script-off
+#form-ancestor
+#document-fragment
+button
+#document
+| <svg svg>
+|   <svg slot>
+|     systemLanguage="cc-number"
+
+#source recovery-paths.dat:155
+#data
+<source xlink:actuate="number" aria-busy="status">
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <source>
+|       aria-busy="status"
+|       xlink:actuate="number"
+
+#source recovery-paths.dat:156
+#data
+<textarea declarative-shadow-template="password" is="tab" commandfor MessageChannel="show-popover">
+#errors
+missing-doctype
+eof-in-text-mode
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <textarea>
+|       commandfor=""
+|       declarative-shadow-template="password"
+|       is="tab"
+|       messagechannel="show-popover"
+
+#source recovery-paths.dat:157
+#data
+<base href=../assets/ >
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|     <base>
+|       href="../assets/"
+|   <body>
+
+#source recovery-paths.dat:158
+#data
+<i><font size="7"><p></p>
+<b>
+#errors
+unexpected-non-current-end-tag
+eof-with-unclosed-elements
+#script-on
+#document-fragment
+math
+#document
+| <i>
+|   <font>
+|     size="7"
+| <p>
+|   <i>
+|     <font>
+|       size="7"
+| <i>
+|   <font>
+|     size="7"
+|     "
+"
+|     <b>
+
+#source recovery-paths.dat:159
+#data
+<!DOCTYPE html PUBLIC "html">
+#errors
+nonconforming-doctype
+#script-on
+#document
+| <!DOCTYPE html "html" "">
+| <html>
+|   <head>
+|   <body>
+
+#source recovery-paths.dat:160
+#data
+<svg em not-resettable="show-modal" invalid-custom-element-name zoomandpan="plaintext-only"/>
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       em=""
+|       invalid-custom-element-name=""
+|       not-resettable="show-modal"
+|       zoomAndPan="plaintext-only"
+
+#source recovery-paths.dat:161
+#data
+</body><![CDATA[x]]>
+#errors
+cdata-in-html-content
+#script-on
+#document-fragment
+head
+#document
+| <!-- [CDATA[x]] -->
+
+#source recovery-paths.dat:162
+#data
+<video ontouchstart="username" inert="alert" glyphRef figure="tablist">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <video>
+|       figure="tablist"
+|       glyphref=""
+|       inert="alert"
+|       ontouchstart="username"
+
+#source recovery-paths.dat:163
+#data
+<svg><cite edgemode="checkbox" missing-height landmark="a.png 100w" search>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg cite>
+|         edgeMode="checkbox"
+|         landmark="a.png 100w"
+|         missing-height=""
+|         search=""
+
+#source recovery-paths.dat:164
+#data
+<svg><desc fullscreen-error="text" surfaceScale="off">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg desc>
+|         fullscreen-error="text"
+|         surfaceScale="off"
+
+#source recovery-paths.dat:165
+#data
+<svg thematic="show-popover" repeatcount xmlns="timer" caption="color">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       caption="color"
+|       repeatCount=""
+|       thematic="show-popover"
+|       xmlns xmlns="timer"
+
+#source recovery-paths.dat:166
+#data
+<svg></body><svg></html><!-- Comment E -->
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag-in-foreign-content
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|     <!--  Comment E  -->
+|     <svg svg>
+
+#source recovery-paths.dat:167
+#data
+<template><td><col async="0;url=/x" email="search"><caption>
+#errors
+missing-doctype
+unexpected-start-tag-in-template-table-mode
+eof-in-template
+#script-on
+#document
+| <html>
+|   <head>
+|     <template>
+|       content
+|         <td>
+|         <col>
+|           async="0;url=/x"
+|           email="search"
+|   <body>
+
+#source recovery-paths.dat:168
+#data
+<svg><label text="link" pointsaty="marquee"/>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg label>
+|         pointsAtY="marquee"
+|         text="link"
+
+#source recovery-paths.dat:169
+#data
+<svg><dfn ime-session="number" animateMotion="region" primitiveunits="a">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg dfn>
+|         animatemotion="region"
+|         ime-session="number"
+|         primitiveUnits="a"
+
+#source recovery-paths.dat:170
+#data
+<{boundary_start} id=boundary></body></{outer_name}>
+#errors
+invalid-first-character-of-tag-name
+invalid-first-character-of-tag-name
+#script-off
+#form-ancestor
+#document-fragment
+head
+#document
+| "<{boundary_start} id=boundary>"
+| <!-- {outer_name} -->
+
+#source recovery-paths.dat:171
+#data
+<ruby gradientunits="treeitem" ontouchstart disabled="0">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <ruby>
+|       disabled="0"
+|       gradientunits="treeitem"
+|       ontouchstart=""
+
+#source recovery-paths.dat:172
+#data
+<progress role="marquee" onpointerenter="false" referrerpolicy get>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <progress>
+|       get=""
+|       onpointerenter="false"
+|       referrerpolicy=""
+|       role="marquee"
+
+#source recovery-paths.dat:173
+#data
+Y<head><table> </body><?p d><frameset>
+#errors
+missing-doctype
+unexpected-character-in-table
+unexpected-body-end-tag-in-table
+unexpected-frameset-start-tag
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "Y "
+|     <table>
+|   <?p d?>
+
+#source recovery-paths.dat:174
+#data
+<input id=external type=hidden form=session name=outside value=external><frameset>
+#errors
+eof-with-unclosed-elements
+#script-off
+#document-fragment
+html
+#document
+| <head>
+| <frameset>
+
+#source recovery-paths.dat:175
+#data
+<table><b><colgroup billing wbr="radio"><nobr><div>
+#errors
+missing-doctype
+unexpected-formatting-start-tag-in-table
+unexpected-formatting-start-tag-in-table
+eof-in-table
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       <nobr>
+|         <div>
+|           <b>
+|     <table>
+|       <colgroup>
+|         billing=""
+|         wbr="radio"
+
+#source recovery-paths.dat:176
+#data
+<!DOCTYPE  
+#errors
+unexpected-null-character
+eof-in-doctype
+nonconforming-doctype
+#script-on
+#document
+| <!DOCTYPE �>
+| <html>
+|   <head>
+|   <body>
+
+#source recovery-paths.dat:177
+#data
+<TABLE><CENTER><table><TR><FONT><TABLE><tr></TABLE><CENTER>list
+<a></font></a>
+#errors
+missing-doctype
+unexpected-start-tag-in-table
+unexpected-formatting-start-tag-in-table
+unexpected-non-current-formatting-end-tag
+eof-in-table
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <center>
+|       <font>
+|         <table>
+|           <tbody>
+|             <tr>
+|       <center>
+|         <font>
+|           "list
+"
+|           <a>
+|       <table>
+|         <tbody>
+|           <tr>
+|     <table>
+
+#source recovery-paths.dat:178
+#data
+<svg xml:base xml:lang xml:space xml:baaah definitionurl><mn applet="timer" targetX="a" temporal="listbox">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       definitionurl=""
+|       xml lang=""
+|       xml space=""
+|       xml:baaah=""
+|       xml:base=""
+|       <svg mn>
+|         applet="timer"
+|         targetX="a"
+|         temporal="listbox"
+
+#source recovery-paths.dat:179
+#data
+<input id=alt name=alt list=suggestions>
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <input>
+|       id="alt"
+|       list="suggestions"
+|       name="alt"
+
+#source recovery-paths.dat:180
+#data
+<a s="one-time-code" command="text" style="list">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|       command="text"
+|       s="one-time-code"
+|       style="list"
+
+#source recovery-paths.dat:181
+#data
+<noscript><iframe>
+#errors
+missing-doctype
+eof-in-text-mode
+#script-on
+#document
+| <html>
+|   <head>
+|     <noscript>
+|       "<iframe>"
+|   <body>
+
+#source recovery-paths.dat:182
+#data
+<math xlink:type="toolbar" aria-readonly body-scroll="color">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <math math>
+|       aria-readonly=""
+|       body-scroll="color"
+|       xlink type="toolbar"
+
+#source recovery-paths.dat:183
+#data
+<div id=panel aria-labelledby="dialog-title hint" aria-label="Fallback panel">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       aria-label="Fallback panel"
+|       aria-labelledby="dialog-title hint"
+|       id="panel"
+
+#source recovery-paths.dat:184
+#data
+Y<head><nobr popovertargetaction="grid" onchange="username" strike>
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "Y"
+|     <nobr>
+|       onchange="username"
+|       popovertargetaction="grid"
+|       strike=""
+
+#source recovery-paths.dat:185
+#data
+<data draggable="false">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <data>
+|       draggable="false"
+
+#source recovery-paths.dat:186
+#data
+<article width module="0" mouse-target="password" gradientunits="checkbox">
+#errors
+eof-with-unclosed-elements
+#script-off
+#form-ancestor
+#document-fragment
+svg path
+#document
+| <svg article>
+|   gradientUnits="checkbox"
+|   module="0"
+|   mouse-target="password"
+|   width=""
+
+#source recovery-paths.dat:187
+#data
+<svg id=inner><thead targety>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       id="inner"
+|       <svg thead>
+|         targetY=""
+
+#source recovery-paths.dat:188
+#data
+<svg id=inner><summary textlength="range">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       id="inner"
+|       <svg summary>
+|         textLength="range"
+
+#source recovery-paths.dat:189
+#data
+<TABLE><CENTER><table><TR><FONT><TABLE></TABLE><summary></font><caption>
+#errors
+missing-doctype
+unexpected-start-tag-in-table
+unexpected-formatting-start-tag-in-table
+unexpected-non-current-formatting-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <center>
+|       <font>
+|         <table>
+|       <summary>
+|         <font>
+|       <table>
+|         <tbody>
+|           <tr>
+|     <table>
+|       <caption>
+
+#source recovery-paths.dat:190
+#data
+<td>XX<svg marquee="url" spinbutton="low" section-missing-heading repeatdur="marquee">
+#errors
+missing-doctype
+unexpected-table-start-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     "XX"
+|     <svg svg>
+|       marquee="url"
+|       repeatDur="marquee"
+|       section-missing-heading=""
+|       spinbutton="low"
+
+#source recovery-paths.dat:191
+#data
+<svg a="hide-popover" decoding><textarea onpageshow="?q" button/>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       a="hide-popover"
+|       decoding=""
+|       <svg textarea>
+|         button=""
+|         onpageshow="?q"
+
+#source recovery-paths.dat:192
+#data
+<template><tr><option selected><template><select id=marker name=choice><select><tr>
+#errors
+missing-doctype
+unexpected-start-tag-in-select
+eof-in-template
+#script-on
+#document
+| <html>
+|   <head>
+|     <template>
+|       content
+|         <tr>
+|           <option>
+|             selected=""
+|             <template>
+|               content
+|                 <select>
+|                   id="marker"
+|                   name="choice"
+|         <tr>
+|   <body>
+
+#source recovery-paths.dat:193
+#data
+<body> <svg></body><template></template><frameset>
+#errors
+unexpected-end-tag-in-foreign-content
+unexpected-frameset-start-tag
+#script-off
+#document-fragment
+html
+#document
+| <head>
+| <body>
+|   " "
+|   <svg svg>
+|   <template>
+|     content
+
+#source recovery-paths.dat:194
+#data
+<foreignObject line_break="list" oncontextmenu="treeitem" popovertarget="#a" lang/>
+#errors
+missing-doctype
+non-void-html-element-self-closing
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <foreignobject>
+|       lang=""
+|       line_break="list"
+|       oncontextmenu="treeitem"
+|       popovertarget="#a"
+
+#source recovery-paths.dat:195
+#data
+<table><thead><font color=red><i><p></font></i></p></font>
+#errors
+missing-doctype
+unexpected-formatting-start-tag-in-table
+unexpected-non-current-formatting-end-tag
+unexpected-non-current-formatting-end-tag
+unexpected-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <font>
+|       color="red"
+|       <i>
+|     <i>
+|     <p>
+|       <i>
+|         <font>
+|           color="red"
+|     <table>
+|       <thead>
+
+#source recovery-paths.dat:196
+#data
+<mglyph>
+#errors
+eof-with-unclosed-elements
+#script-off
+#document-fragment
+math mi
+#document
+| <math mglyph>
+
+#source recovery-paths.dat:197
+#data
+<option canvas-fallback="tel" aria-haspopup="true" CacheStorage="password">
+#errors
+missing-doctype
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <option>
+|       aria-haspopup="true"
+|       cachestorage="password"
+|       canvas-fallback="tel"
+
+#source recovery-paths.dat:198
+#data
+<template><tfoot><b><nobr><td></b><div bar="ZZ&gt0YY"><i><nobr>
+#errors
+missing-doctype
+unexpected-formatting-start-tag-in-table
+unexpected-formatting-end-tag-in-table
+unexpected-start-tag-in-table
+eof-in-template
+#script-on
+#document
+| <html>
+|   <head>
+|     <template>
+|       content
+|         <tfoot>
+|         <b>
+|           <nobr>
+|             <td>
+|         <div>
+|           bar="ZZ&gt0YY"
+|           <nobr>
+|             <i>
+|           <i>
+|             <nobr>
+|   <body>
+
+#source recovery-paths.dat:199
+#data
+<nobr Italic only.<div id=timeline role=scrollbar aria-label=Timeline aria-valuemin=0 aria-valuemax=300 aria-valuenow=120 aria-orientation=vertical tabindex=0>
+#errors
+unexpected-character-in-attribute-name
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <nobr>
+|       aria-label="Timeline"
+|       aria-orientation="vertical"
+|       aria-valuemax="300"
+|       aria-valuemin="0"
+|       aria-valuenow="120"
+|       id="timeline"
+|       italic=""
+|       only.<div=""
+|       role="scrollbar"
+|       tabindex="0"
+
+#source recovery-paths.dat:200
+#data
+<button aria-current="refresh">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <button>
+|       aria-current="refresh"
+
+#source recovery-paths.dat:201
+#data
+<button aria-pressed="a.png 100w" role="assertive">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <button>
+|       aria-pressed="a.png 100w"
+|       role="assertive"
+
+#source recovery-paths.dat:202
+#data
+<svg city="5; URL='y'" markerheight="radiogroup" spellcheck="true" ontransitioncancel="progressbar">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       city="5; URL='y'"
+|       markerHeight="radiogroup"
+|       ontransitioncancel="progressbar"
+|       spellcheck="true"
+
+#source recovery-paths.dat:203
+#data
+<time aria-label="true" itemprop="a" onprogress="list">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <time>
+|       aria-label="true"
+|       itemprop="a"
+|       onprogress="list"
+
+#source recovery-paths.dat:204
+#data
+<svg><foreignObject><math><html><nav draggable=true></html>
+#errors
+missing-doctype
+unexpected-end-tag-in-foreign-content
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg foreignObject>
+|         <math math>
+|           <math html>
+|             <math nav>
+|               draggable="true"
+
+#source recovery-paths.dat:205
+#data
+<script src=app.js async defer><dfn oninput indexeddb="plaintext-only" fefunca="tree">
+#errors
+missing-doctype
+eof-in-text-mode
+#script-on
+#document
+| <html>
+|   <head>
+|     <script>
+|       async=""
+|       defer=""
+|       src="app.js"
+|       "<dfn oninput indexeddb="plaintext-only" fefunca="tree">"
+|   <body>
+
+#source recovery-paths.dat:206
+#data
+<div id=menu role=menu aria-activedescendant=item-two><div id=alpha role=option aria-selected=true><div id=beta role=option aria-selected=true aria-disabled=true>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       aria-activedescendant="item-two"
+|       id="menu"
+|       role="menu"
+|       <div>
+|         aria-selected="true"
+|         id="alpha"
+|         role="option"
+|         <div>
+|           aria-disabled="true"
+|           aria-selected="true"
+|           id="beta"
+|           role="option"
+
+#source recovery-paths.dat:207
+#data
+<iframe allowfullscreen="file">
+#errors
+missing-doctype
+eof-in-text-mode
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <iframe>
+|       allowfullscreen="file"
+
+#source recovery-paths.dat:208
+#data
+<scrIPt type=text/x-foobar;baz><cite missing-fallback-text="option" onmessage="main" fetchpriority="application" b="treeitem">
+#errors
+missing-doctype
+eof-in-text-mode
+#script-on
+#document
+| <html>
+|   <head>
+|     <script>
+|       type="text/x-foobar;baz"
+|       "<cite missing-fallback-text="option" onmessage="main" fetchpriority="application" b="treeitem">"
+|   <body>
+
+#source recovery-paths.dat:209
+#data
+<form id=checkout><object data=movie.swf type="application/x-shockwave-flash" width=400 height=300>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <form>
+|       id="checkout"
+|       <object>
+|         data="movie.swf"
+|         height="300"
+|         type="application/x-shockwave-flash"
+|         width="400"
+
+#source recovery-paths.dat:210
+#data
+<x-el pu="style" desc slot xlink:href="textarea">
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <x-el>
+|       desc=""
+|       pu="style"
+|       slot=""
+|       xlink:href="textarea"
+
