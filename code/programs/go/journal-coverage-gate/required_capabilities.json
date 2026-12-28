@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
   "version": 1,
-  "package": "go/programs/journal-coverage-gate",
+  "package": "go/journal-coverage-gate",
   "capabilities": [
     {"category":"fs","action":"read","target":"*","justification":"The Draft diagnostic accepts a caller-selected source package and reads its selected Go files and compiler export data through rooted, allowlisted read ports."},
     {"category":"fs","action":"list","target":"*","justification":"The caller selects a source root; the Linux adapter enumerates the selected package directory and fixture input directory through owned directory handles."},

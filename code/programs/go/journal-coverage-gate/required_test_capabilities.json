@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
   "version": 1,
-  "package": "go/programs/journal-coverage-gate",
+  "package": "go/journal-coverage-gate",
   "capabilities": [
     {"category":"fs","action":"read","target":"*","justification":"Tests compile and inspect the 31 direct-child fixture modules and the current package source using the pinned Go toolchain."},
     {"category":"fs","action":"create","target":"*","justification":"Tests create isolated scratch modules, compiler overlays, binaries, and fault-injection artifact runs beneath the launcher-owned scratch root."},
