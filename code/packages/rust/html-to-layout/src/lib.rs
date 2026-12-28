@@ -1886,8 +1886,14 @@ fn background_style_for_layout(style: &HtmlComputedStyle, padding: Edges) -> Bac
         .unwrap_or_default();
     apply_background_list(style, "background-position", &mut layers, |layer, value| {
         let parts = value.split_whitespace().collect::<Vec<_>>();
-        layer.position_x = parse_background_position(parts.first().copied(), true, style);
-        layer.position_y = parse_background_position(parts.get(1).copied(), false, style);
+        let (mut x, mut y) = (parts.first().copied(), parts.get(1).copied());
+        // CSS Backgrounds 3: `top` and `bottom` always name the vertical axis,
+        // and `left` and `right` the horizontal, in whichever order they come.
+        if matches!(x, Some("top" | "bottom")) || matches!(y, Some("left" | "right")) {
+            std::mem::swap(&mut x, &mut y);
+        }
+        layer.position_x = parse_background_position(x, true, style);
+        layer.position_y = parse_background_position(y, false, style);
     });
     apply_background_list(style, "background-size", &mut layers, |layer, value| {
         layer.size = match value.trim() {
@@ -7109,5 +7115,29 @@ mod tests {
                 style: CounterStyle::Decimal,
             }])
         );
+    }
+
+    /// CSS Backgrounds 3 `background-position`: a lone vertical keyword leaves
+    /// the horizontal position centred, and keyword pairs may be reversed.
+    #[test]
+    fn background_position_keywords_name_their_own_axis() {
+        for (value, x, y) in [
+            ("top", 0.5, 0.0),
+            ("bottom", 0.5, 1.0),
+            ("top right", 1.0, 0.0),
+            ("center left", 0.0, 0.5),
+            ("left", 0.0, 0.5),
+        ] {
+            let layer = backgrounds(&format!(
+                "background-image: url(a); background-position: {value}"
+            ))
+            .layers
+            .remove(0);
+            assert_eq!(
+                (layer.position_x, layer.position_y),
+                (LengthPercent::percent(x), LengthPercent::percent(y)),
+                "{value}"
+            );
+        }
     }
 }
