@@ -89,13 +89,15 @@ fi
 export IDF_TARGET=esp32
 # shellcheck disable=SC1091
 # export.sh fails when `python` is not the interpreter ESP-IDF's tools were
-# installed with (it looks for that version's environment), and says why
-# only on standard output: keep it, and show it if it fails.
-if ! . "$IDF_PATH/export.sh" >"$out/idf-export.log" 2>&1; then
+# installed with (it looks for that version's environment). Sourced here, a
+# failure ends this script before it can say anything, so try it in a
+# subshell first and show what it printed.
+if ! (. "$IDF_PATH/export.sh") >"$out/idf-export.log" 2>&1; then
     tail -20 "$out/idf-export.log" >&2
     echo "ESP-IDF's export.sh failed; is the right python first on PATH?" >&2
     exit 1
 fi
+. "$IDF_PATH/export.sh" >/dev/null 2>&1
 # ESP-IDF 4.4 does not install cmake or ninja on macOS unless asked. Where
 # neither PATH nor export.sh has them, use a copy under IDF_TOOLS_PATH (the
 # one ESP-IDF 5.5 installs there for the MicroPython build).
