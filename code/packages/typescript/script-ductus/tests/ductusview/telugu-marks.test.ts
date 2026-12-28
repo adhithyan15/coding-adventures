@@ -2,7 +2,7 @@
 // movement, a lift only where HP Labs India's native writers lift the pen (ే
 // alone has one, before its hook), and each sign drawn over the bundled Noto
 // Sans Telugu outline of the sign by itself — no consonant.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { DUCTUS, ductusKey, penPathD } from "../../src/strokes";
 import { ductusFilmstrip, ductusFor, ductusSteps } from "../../src/ductusview";
 import { teluguOutline } from "../support/font-fixtures";

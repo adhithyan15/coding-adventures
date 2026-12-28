@@ -1,8 +1,7 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { SCRIPTS, verifiedLetterFont } from "../../src/scriptdata";
 import {
   DUCTUS,
-  ductusFor,
   ductusKey,
   joinGaps,
   penLifts,
