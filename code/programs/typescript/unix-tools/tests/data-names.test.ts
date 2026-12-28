@@ -29,7 +29,9 @@ import {
 import { run as env } from "../src/env.js";
 import { run as df } from "../src/df.js";
 import type { ToolHost } from "../src/tool-io.js";
-import { lossyLookup } from "../src/unix-parser.js";
+import { lossyPath } from "../src/unix-parser.js";
+import { getUserInfo, run as id } from "../src/id.js";
+import { systemId } from "../src/system-id.js";
 
 const at = (name: string) => fileURLToPath(new URL(`../${name}`, import.meta.url));
 const BAD = "caf\uFFFD";
@@ -227,6 +229,51 @@ describe.skipIf(process.platform !== "linux")("the real CLI never touches the lo
     expect(fs.existsSync(bytes("ran"))).toBe(false);
   }, 40_000);
 
+  // A child is handed the PATH too, re-encoded from the decoded text, so it
+  // names the look-alike directory: naming the program with a "/" is no help,
+  // since that program looks others up.
+  const lookalikePath = (): void => {
+    fs.mkdirSync(bytes(RAW));
+    fs.mkdirSync(bytes(BAD));
+    write("id", "#!/bin/sh\necho LOOKALIKE\necho ran > ran\n", BAD);
+    fs.chmodSync(bytes(BAD, "id"), 0o755);
+    write("s.sh", "#!/usr/bin/env id\n");
+    fs.chmodSync(bytes("s.sh"), 0o755);
+  };
+  const onLookalikePath = (script: string, tool: string) =>
+    sh(`PATH="$PWD/$bad:$PATH"; export PATH\n${script}`, tool);
+
+  it.each<[string, string, string]>([
+    ["env /bin/sh -c id", "env", `"$@" /bin/sh -c id`],
+    ["env ./s.sh", "env", `"$@" ./s.sh`],
+    ["xargs /bin/sh -c id", "xargs", `"$@" /bin/sh -c id </dev/null`],
+  ])("starts nothing: %s", (_case, tool, script) => {
+    lookalikePath();
+    const result = onLookalikePath(script, tool);
+    expect(result.status).toBe(126);
+    expect(result.stderr).toContain("PATH holds a name that is not UTF-8");
+    expect(result.stderr).toContain(SHOWN);
+    expect(result.stdout).toBe("");
+    expect(fs.existsSync(bytes("ran"))).toBe(false);
+  }, 40_000);
+
+  it("env runs a program once the child's PATH is replaced by a clean one", () => {
+    lookalikePath();
+    const result = onLookalikePath(`"$@" PATH=/usr/bin:/bin id`, "env");
+    expect([result.status, result.stderr]).toEqual([0, ""]);
+    expect(result.stdout).toMatch(/^uid=/);
+    expect(fs.existsSync(bytes("ran"))).toBe(false);
+  }, 40_000);
+
+  it("id asks the system's id, not one found on PATH", () => {
+    lookalikePath();
+    const result = onLookalikePath(`"$@"`, "id");
+    expect([result.status, result.stderr]).toEqual([0, ""]);
+    expect(result.stdout).toMatch(/^uid=\d+/);
+    expect(result.stdout).not.toContain("LOOKALIKE");
+    expect(fs.existsSync(bytes("ran"))).toBe(false);
+  }, 40_000);
+
   // Node decoded it before this program ran, so it cannot be passed on as it
   // was; it is not used as a name here, so it is not refused (see README).
   it("env runs a program even when some other value is not UTF-8", () => {
@@ -328,26 +375,56 @@ describe("walks and lists, in process", () => {
   });
 });
 
-describe("looking a program up on PATH", () => {
-  it.each<[string, string | undefined, boolean]>([
-    ["rm", `/a/${BAD}:/bin`, true],
-    ["/bin/rm", `/a/${BAD}:/bin`, false],
-    ["./rm", `/a/${BAD}`, false],
-    ["rm", "/bin", false],
-    ["rm", undefined, false],
-  ])("%s with PATH=%s", (program, searchPath, refused) => {
-    expect(lossyLookup(program, searchPath) !== null).toBe(refused);
+describe("a PATH that did not decode", () => {
+  it.each<[string | undefined, boolean]>([
+    [`/a/${BAD}:/bin`, true],
+    [`/bin:/a/${BAD}`, true],
+    ["/bin", false],
+    ["", false],
+    [undefined, false],
+  ])("PATH=%s", (searchPath, refused) => {
+    expect(lossyPath(searchPath) !== null).toBe(refused);
   });
 
-  it("executeCommand does not start it, and stops there", () => {
+  it.each(["true", "/bin/true", "./true"])("executeCommand does not start %s", (program) => {
     let warned = "";
-    const result = executeCommand(["true"], {
+    const result = executeCommand([program], {
       verbose: false,
       searchPath: `/a/${BAD}:/bin`,
       warn: (m) => void (warned += m),
     });
     expect(result).toEqual({ stdout: "", exitCode: 126, stop: true });
     expect(warned).toContain(SHOWN);
+  });
+});
+
+describe("id takes its group names from the op it is given", () => {
+  it("asks it for both, and shows them", () => {
+    const asked: string[][] = [];
+    const info = getUserInfo({ getgroups: () => [1, 2] }, (args) => {
+      asked.push(args);
+      return args[0] === "-gn" ? "staff\n" : "staff wheel\n";
+    });
+    expect(asked).toEqual([["-gn"], ["-Gn"]]);
+    expect([info.groupName, info.groupNames]).toEqual(["staff", ["staff", "wheel"]]);
+  });
+
+  it("shows numbers when there is no system id", () => {
+    const result = invoke(
+      (host) =>
+        id(host, () => {
+          throw new Error("no id");
+        }),
+      ["-g", "-n"],
+    );
+    expect([result.status, result.out]).toEqual([0, `${os.userInfo().gid}\n`]);
+  });
+
+  it("the system one is run by an absolute path", () => {
+    const ran: string[] = [];
+    const found = systemId(["-gn"], (file) => file === "/bin/id", (file) => (ran.push(file), "g"));
+    expect([found, ran]).toEqual(["g", ["/bin/id"]]);
+    expect(() => systemId([], () => false, () => "")).toThrow("no id command");
   });
 });
 

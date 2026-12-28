@@ -106,13 +106,15 @@ export function lossyNameMessage(name: string): string {
 
 // Names also arrive as data: from standard input, a directory, an archive.
 // Those are checked where they are read (#24028). One more list of names is
-// `PATH`: a program named without a "/" is looked for in each of its
-// directories, so a lossy entry would have the look-alike's program run.
-// Other environment values are passed on unchecked: no tool opens them.
+// `PATH`: a program is looked for in each of its directories. A program that
+// is started is handed it too, re-encoded, so a lossy entry would have the
+// look-alike directory's programs run by the child even where the child itself
+// was named with a "/". So nothing is started at all. Other environment values
+// are passed on unchecked: no tool opens them.
 
-/** Why `program` may not be looked up on `searchPath`, or null if it may. */
-export function lossyLookup(program: string, searchPath: string | undefined): string | null {
-  if (program.includes("/") || searchPath === undefined || !isLossy(searchPath)) return null;
+/** Why nothing may be started with `searchPath` as its `PATH`, or null. */
+export function lossyPath(searchPath: string | undefined): string | null {
+  if (searchPath === undefined || !isLossy(searchPath)) return null;
   return `PATH holds a name that is not UTF-8: '${shownLossy(searchPath)}'`;
 }
 

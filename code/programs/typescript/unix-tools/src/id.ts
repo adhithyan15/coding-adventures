@@ -31,15 +31,15 @@
  * - `process.getgid()` gives the effective group ID.
  * - `process.getgroups()` gives supplementary group IDs.
  *
- * For group names and other details, we shell out to the system `id`
- * command, since Node.js doesn't have native getgrgid() bindings.
+ * For group names we run the system's `id` program, since Node.js doesn't have
+ * native getgrgid() bindings. It is run by its absolute path, with no shell
+ * (see `system-id.ts`).
  *
  * @module id
  */
 
 import * as os from "node:os";
 import * as path from "node:path";
-import { execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 // ---------------------------------------------------------------------------
@@ -48,6 +48,7 @@ import { fileURLToPath } from "node:url";
 
 import { Parser } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
+import { systemId, type SystemId } from "./system-id.js";
 import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
@@ -95,11 +96,14 @@ export interface IdInfo {
  *
  * - `os.userInfo()`: username, uid, gid
  * - `process.getgroups()`: supplementary group IDs
- * - `id -Gn`: supplementary group names (via shell)
+ * - `id -Gn`: supplementary group names, from the system's `id`
  *
  * @returns A populated IdInfo object.
  */
-export function getUserInfo(host: Pick<ToolHost, "getgroups">): IdInfo {
+export function getUserInfo(
+  host: Pick<ToolHost, "getgroups">,
+  askId: SystemId = systemId,
+): IdInfo {
   const userInfo = os.userInfo();
   const uid = userInfo.uid;
   const gid = userInfo.gid;
@@ -113,15 +117,15 @@ export function getUserInfo(host: Pick<ToolHost, "getgroups">): IdInfo {
     groups = [gid];
   }
 
-  // Get group names by shelling out to `id`.
+  // Get group names from the system's `id`.
   let groupNames: string[] = [];
   let groupName = String(gid);
 
   try {
     // Get the primary group name.
-    groupName = execSync("id -gn", { encoding: "utf-8" }).trim();
+    groupName = askId(["-gn"]).trim();
     // Get all group names.
-    const allNames = execSync("id -Gn", { encoding: "utf-8" }).trim();
+    const allNames = askId(["-Gn"]).trim();
     groupNames = allNames.split(/\s+/);
   } catch {
     // Fallback: use numeric IDs as names.
@@ -163,7 +167,7 @@ export function formatIdDefault(info: IdInfo): string {
 // Main: parse args via CLI Builder, then print identity info.
 // ---------------------------------------------------------------------------
 
-export function run(host: ToolHost): void {
+export function run(host: ToolHost, askId: SystemId = systemId): void {
   let result;
 
   try {
@@ -199,7 +203,7 @@ export function run(host: ToolHost): void {
   const useZero = !!flags["zero"];
   const separator = useZero ? "\0" : " ";
 
-  const info = getUserInfo(host);
+  const info = getUserInfo(host, askId);
 
   if (showUser) {
     // Print effective user ID (or name with -n).

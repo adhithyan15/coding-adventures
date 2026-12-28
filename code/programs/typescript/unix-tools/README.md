@@ -359,15 +359,20 @@ listed exactly. (`-c` still stores ASCII names only, #23044.) `rm -r` is not in
 the table: Node (checked on 22) removes a tree
 by its names' bytes.
 
-`env`, `xargs` and `df` look a program up on `PATH`, whose entries are names.
-If `PATH` holds U+FFFD, a program named without a `/` is not run (status 126;
-`df` exits 1).
+`PATH` is a list of names too, and a program that is started receives it
+re-encoded. So `env` and `xargs` start **nothing** when the `PATH` the program
+would get holds U+FFFD (status 126), even a program named with a `/`, since it
+may look others up. `env` judges the final environment, so a clean `PATH=...`
+assignment, `-u PATH` or `-i` lets it run. `df` refuses likewise (status 1).
+`id` and `groups` run `/usr/bin/id` or `/bin/id` directly, with no shell and no
+`PATH` lookup; no tool hands a command to a shell.
 
 **Other environment values are not checked**, because no tool opens them.
 They are not passed on unchanged either: Node decodes the environment before a
 tool runs, so a program started by `env`, `xargs` or `df` gets the bytes of
 U+FFFD (`EF BF BD`) where a value was not UTF-8. A program that uses such a
-value as a path sees the look-alike; these tools cannot prevent that.
+value as a path sees the look-alike; these tools cannot prevent that. That
+includes loader and shell variables such as `LD_LIBRARY_PATH` and `BASH_ENV`.
 
 Recovering the original bytes, so that such files can be used and not only
 refused, is a possible future enhancement.

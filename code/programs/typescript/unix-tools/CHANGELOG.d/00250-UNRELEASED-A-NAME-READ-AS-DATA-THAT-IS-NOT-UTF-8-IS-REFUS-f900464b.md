@@ -10,5 +10,8 @@
   `caf<byte E9>` became `cafi`. Names are now read as UTF-8, and one that is
   not UTF-8, or holds U+FFFD, rejects the archive (`-t` skips it).
 - `tar -c` refuses such a directory entry or link target before looking at it.
-- `env`, `xargs` and `df` no longer look a program up on a `PATH` that holds
-  U+FFFD: the look-alike directory's program was run.
+- `env`, `xargs` and `df` start nothing when the program's `PATH` holds
+  U+FFFD, with or without a `/` in its name: the look-alike directory's
+  programs were run.
+- `id` ran `id` through a shell, which looked it up on `PATH`. It and `groups`
+  now run the system's `id` by its absolute path.

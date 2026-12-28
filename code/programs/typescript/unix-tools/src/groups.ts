@@ -33,8 +33,6 @@
  */
 
 import * as path from "node:path";
-import { accessSync, constants as fsConstants } from "node:fs";
-import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 // ---------------------------------------------------------------------------
@@ -43,6 +41,7 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
+import { systemId } from "./system-id.js";
 import type { ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
@@ -60,17 +59,15 @@ const SPEC_FILE = path.resolve(__dirname, "..", "groups.json");
 /**
  * Get the group names for the current user.
  *
- * We shell out to `id -Gn` which prints all group names separated
- * by spaces. This is more reliable than trying to resolve group IDs
- * to names ourselves.
+ * We run the system's `id -Gn`, by its absolute path, which prints all group
+ * names separated by spaces. This is more reliable than trying to resolve
+ * group IDs to names ourselves.
  *
  * @returns An array of group name strings.
  */
 export function getCurrentGroups(): string[] {
   try {
-    const idCommand = resolveIdCommand();
-    if (!idCommand) return [];
-    const output = execFileSync(idCommand, ["-Gn"], { encoding: "utf-8" }).trim();
+    const output = systemId(["-Gn"]).trim();
     return output.split(/\s+/);
   } catch {
     return [];
@@ -80,7 +77,7 @@ export function getCurrentGroups(): string[] {
 /**
  * Get the group names for a specified user.
  *
- * We shell out to `id -Gn <username>` to get the groups for an
+ * We run the system's `id -Gn <username>` to get the groups for an
  * arbitrary user. If the user doesn't exist, the command will fail
  * and we return null.
  *
@@ -89,27 +86,11 @@ export function getCurrentGroups(): string[] {
  */
 export function getUserGroups(username: string): string[] | null {
   try {
-    const idCommand = resolveIdCommand();
-    if (!idCommand) return null;
-    const output = execFileSync(idCommand, ["-Gn", username], {
-      encoding: "utf-8",
-    }).trim();
+    const output = systemId(["-Gn", username]).trim();
     return output.split(/\s+/);
   } catch {
     return null;
   }
-}
-
-function resolveIdCommand(): string | null {
-  for (const candidate of ["/usr/bin/id", "/bin/id"]) {
-    try {
-      accessSync(candidate, fsConstants.X_OK);
-      return candidate;
-    } catch {
-      continue;
-    }
-  }
-  return null;
 }
 
 // ---------------------------------------------------------------------------

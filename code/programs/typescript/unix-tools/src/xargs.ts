@@ -106,7 +106,7 @@ import {
   flagValues,
   givenFlags,
   isLossy,
-  lossyLookup,
+  lossyPath,
   lossyNameMessage,
   operands,
 } from "./unix-parser.js";
@@ -156,7 +156,7 @@ export interface XargsOptions {
    * this. Left off, output is captured and returned, up to 1 MiB a command.
    */
   inheritOutput?: boolean;
-  /** The `PATH` on which a command named without a "/" will be looked up. */
+  /** The `PATH` each command is started with. */
   searchPath?: string;
   /** Where diagnostics go; standard error unless a caller says otherwise. */
   warn: (message: string) => void;
@@ -396,7 +396,7 @@ export function executeCommand(
   opts: Pick<XargsOptions, "verbose" | "inheritOutput" | "searchPath" | "warn">
 ): { stdout: string; exitCode: number; stop: boolean } {
   const warn = opts.warn;
-  const refusal = lossyLookup(command[0], opts.searchPath);
+  const refusal = lossyPath(opts.searchPath);
   if (refusal !== null) {
     warn(`xargs: ${refusal}\n`);
     return { stdout: "", exitCode: 126, stop: true };
