@@ -5,8 +5,13 @@ use jit_core::backend::FunctionContext;
 use jit_core::cir::{CIRInstr, CIROperand};
 use x86_64_backend::{compile_function_with_relocs, X86_64Abi};
 use x86_simulator::harness::{MachineCodeHarness, Reloc};
+use x86_simulator::Trap;
 
 fn run(cir: Vec<CIRInstr>) -> i32 {
+    run_result(cir).unwrap()
+}
+
+fn run_result(cir: Vec<CIRInstr>) -> Result<i32, Trap> {
     let ctx = FunctionContext {
         name: "main",
         params: &[],
@@ -24,7 +29,7 @@ fn run(cir: Vec<CIRInstr>) -> i32 {
         .function("main", &bytes, &relocs)
         .build("main")
         .unwrap();
-    sim.run().unwrap()
+    sim.run()
 }
 
 fn konst(dest: &str, n: i64) -> CIRInstr {
@@ -67,4 +72,35 @@ fn integer_add() {
         ret("c"),
     ];
     assert_eq!(run(cir), 42, "the simulator runs real x86_64 add codegen");
+}
+
+#[test]
+fn arrays_use_checked_simulated_allocations() {
+    let run_array = |op: &str, count| {
+        run_result(vec![
+            konst("n", count),
+            CIRInstr {
+                op: op.into(),
+                dest: Some("arr".into()),
+                srcs: vec![CIROperand::Var("n".into())],
+                ty: "any".into(),
+                deopt_to: None,
+            },
+            CIRInstr {
+                op: "array_len".into(),
+                dest: Some("len".into()),
+                srcs: vec![CIROperand::Var("arr".into())],
+                ty: "i64".into(),
+                deopt_to: None,
+            },
+            ret("len"),
+        ])
+    };
+    for op in ["alloc_array", "alloc_ref_array"] {
+        assert_eq!(run_array(op, 0), Ok(0));
+        assert_eq!(run_array(op, 3), Ok(3));
+        assert_eq!(run_array(op, -1), Err(Trap::LanguageTrap("Trap.Bounds")));
+        assert!(matches!(run_array(op, i64::MAX), Err(Trap::MemoryFault(_))));
+        assert!(matches!(run_array(op, 1_000_000_000), Err(Trap::MemoryFault(_))));
+    }
 }

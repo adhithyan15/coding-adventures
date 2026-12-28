@@ -822,6 +822,24 @@ export interface FuzzReport {
 }
 
 /**
+ * The edges a bitmap holds, in ascending order.
+ *
+ * A target records a handful of edges out of 65,536, and this runs after every
+ * passing call, so asking about each edge in turn would be nearly all of a
+ * campaign's time. A byte that is zero holds no edge and is skipped whole.
+ */
+function edgesOf(coverage: CoverageBitmap): number[] {
+  const edges: number[] = [];
+  coverage.bytes.forEach((byte, index) => {
+    if (byte === 0) return;
+    for (let bit = 0; bit < 8; bit++) {
+      if ((byte & (1 << bit)) !== 0) edges.push(index * 8 + bit);
+    }
+  });
+  return edges;
+}
+
+/**
  * Copy the caller's corpus, array and bytes, and check it against the byte
  * budget, all before the first target call.  The copied array means a target
  * that appends to the caller's array cannot lengthen triage.  The copied bytes
@@ -1048,13 +1066,7 @@ export function fuzzTarget(
     const status = outcome.status;
     countOutcome(triage, status);
     if (status === "pass") {
-      const trace: number[] = [];
-      for (let edge = 0; edge < COVERAGE_MAP_SIZE; edge++) {
-        if (stepCov.hasEdge(edge)) {
-          trace.push(edge);
-        }
-      }
-      const [hasNew, newCount] = cumulativeCoverage.admitTrace(trace);
+      const [hasNew, newCount] = cumulativeCoverage.admitTrace(edgesOf(stepCov));
       if (hasNew || corpus.length === 0) {
         corpus.push({
           data: new Uint8Array(s),
@@ -1105,13 +1117,7 @@ export function fuzzTarget(
       countOutcome(mutation, status);
 
       if (status === "pass") {
-        const trace: number[] = [];
-        for (let edge = 0; edge < COVERAGE_MAP_SIZE; edge++) {
-          if (stepCov.hasEdge(edge)) {
-            trace.push(edge);
-          }
-        }
-        const [hasNew, newCount] = cumulativeCoverage.admitTrace(trace);
+        const [hasNew, newCount] = cumulativeCoverage.admitTrace(edgesOf(stepCov));
         if (hasNew) {
           corpus.push({
             data: candidate,

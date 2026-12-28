@@ -1,0 +1,366 @@
+-- SegmentedControl (mosaic-pkg-toolkit): the component contract.   UI95 template, pilot 2 of 3.
+--
+-- A row (or column) of mutually exclusive options, at most one of which is selected.  This is
+-- the template for a component with a LIST slot, a HOST-OWNED selection and an event PAYLOAD.
+-- Read Button.warrant first: it explains the conventions (`--| [VER04aa]` proposed lines, the
+-- <Roster>_<name> stand-ins and their _v1_pad, the `-- [VER04l] t"..."` twins).
+--
+-- ============================================================================================
+-- 1. THE IDEA
+-- ============================================================================================
+--
+--      Column #segmented-root                                    node 0
+--        Row #segmented            (Column #segmented-vertical when `vertical`)        node 1
+--          HostButton #segmented-option            one per option, in order            node 2 + i
+--          HostButton #segmented-option-selected   the one whose index is selected-index
+--
+-- The component never changes selected-index.  It reports an activation with onSelect(index)
+-- and the host decides.  Where the selection has got to is a value the host passes back, as
+-- a position is in contracts/state-machine.
+--
+-- ============================================================================================
+-- 2. NAMES (checked against SegmentedControl.mil / .mll / .<theme>.msl, both ways)
+-- ============================================================================================
+--
+--     mosaic.slot               options, selected-index, vertical, disabled
+--     mosaic.event              onSelect            mosaic.payload(onSelect)   index
+--     mosaic.part               #segmented-root, #segmented, #segmented-option,
+--                               #segmented-option-selected, #segmented-vertical,
+--                               #segmented-vertical-option, #segmented-vertical-option-selected
+--     mosaic.tag                Column, Row, HostButton
+--     mosaic.theme              light, dark
+--     mosaic.state(<part>)      none: no part of this component styles a state (finding SC-F1)
+--
+-- ============================================================================================
+-- 3. STATES, AND WHAT MOVES BETWEEN THEM
+-- ============================================================================================
+--
+-- Closed axes: vertical (2) x disabled (2).  Open axes: options (a list), selected-index.
+-- The open axes are cut into classes, and every class has a story and a claim:
+--
+--     options          empty | one | many | at the limit (1024) | over the limit (refused)
+--     selected-index   -1 (none) | in range | stale: any other value (negative, or >= length)
+--
+--     view             when                                  rendered
+--     none             selected-index == -1                  no option is selected
+--     selected(i)      0 <= selected-index < len(options)    exactly option i is selected
+--     stale            anything else                         no option is selected; NOT an error
+--
+--                      onSelect(i), host applies m_next
+--     none/selected ----------------------------------------> selected(i)
+--     selected(i) ----- host shortens `options` below i ----> stale ---- onSelect(j) ---> selected(j)
+--
+-- "Stale" is the fault case that matters: the host shrank the list and did not move the
+-- index.  The component must draw it without an error and without selecting anything.
+--
+-- ============================================================================================
+-- 4. ERRORS: the UI95 prelude (MOS-C001..MOS-C004); see Button.warrant section 4.
+-- ============================================================================================
+-- Which error wins here: LIST_LIMIT_EXCEEDED (options), then UNKNOWN_NODE.
+-- An option over 16384 bytes is SLOT_LIMIT_EXCEEDED, checked per item after the list limit;
+-- that row cannot be written as a `rejects` yet (G2 below).
+--
+-- ============================================================================================
+-- 5. SEMANTICS THE TYPES CANNOT CARRY
+-- ============================================================================================
+-- An option's label is also its accessible name.  The selected state is a separate fact
+-- (`selected`), never text added to the name (UI86).
+-- Activating the option that is already selected still fires onSelect.
+-- `disabled` disables every option at once: no option fires and none is reachable by keyboard.
+-- Keyboard, as implemented: every enabled option is its own stop, in order (finding SC-F3).
+--
+-- ============================================================================================
+-- 6. FAULTS (injected by the binding; UI95 section 6.4)
+-- ============================================================================================
+--     the host ignores onSelect               render of the same slots is unchanged (render_is_pure)
+--     the host answers with a wrong index     state_stale_index_selects_nothing; never an error
+--     the host shortens `options` only        the same, and no node index of the old tree fires
+--     onSelect is delivered twice             m_next is idempotent (state_select_is_idempotent)
+--     the kit refuses to build a node         Err or the whole tree; never a part of it
+--
+-- ============================================================================================
+-- 7. CWE MAP        cwe: <id> | <what addresses it> | <what is NOT covered>
+-- ============================================================================================
+-- Status of every row: open.  No binding exists.
+-- cwe: CWE-20  | input blocks; LIST_LIMIT_EXCEEDED | per-item text limit (G2); ill-formed UTF-8
+-- cwe: CWE-79  | hostile_text_is_data | the platform's own escaping (the adapter, E6)
+-- cwe: CWE-129 | stale and negative indices select nothing; event_payload_is_in_range | none
+-- cwe: CWE-400 | max_list_items; bound rows (linear in the list) | declared, not proved
+-- cwe: CWE-770 | bound_tree_size_is_linear | a host that mounts many controls
+--
+-- ============================================================================================
+-- 8. NOT EXPRESSIBLE TODAY (recorded, not faked)
+-- ============================================================================================
+--   G1  `map`, `all`, `count` are unimplemented (VER04k WX-D2), so there is no model of the
+--       whole tree.  m_node(s, k) gives the node at ONE index and claims quantify over k.
+--   G2  For the same reason "every option is at most 16384 bytes" has no `rejects` row.
+--   G3  Mosaic's `number` is not an integer.  `selected-index` is Int here; 1.5 and NaN cannot
+--       be written (VER04p floats).  The contract intends: a non-integer selects nothing.
+--   G4  No text type (VER04l) and no external names (VER04aa): as in Button.warrant.
+--
+-- ============================================================================================
+-- 9. FINDINGS THIS CONTRACT EXPOSED (each needs an issue; none is claimed below)
+-- ============================================================================================
+--   SC-F1  `disabled` has no style state on any part, in either theme.  A disabled control is
+--          drawn exactly like an enabled one: the bug Button had as #14639.  The claim
+--          paint_disabled_is_visible (see Button.warrant) is therefore NOT made here.
+--   SC-F2  The containers have no role and no accessible name.  A screen reader meets a run of
+--          unrelated buttons.  Expected: role group (or radiogroup) and a name slot.
+--   SC-F3  Every option is a tab stop.  The platform pattern is one stop with arrow keys.
+--   SC-F4  SegmentedControl.mll writes `selectedIndex` for the slot `selected-index` (UI94 W3).
+warrant mosaic_pkg_toolkit_SegmentedControl v1
+  -- >>> UI95 prelude 1 (byte-identical in every component file; the gate compares it) >>>
+  error MosaicError = SLOT_LIMIT_EXCEEDED | LIST_LIMIT_EXCEEDED | NODE_LIMIT_EXCEEDED | UNKNOWN_NODE
+  --| [VER04aa] variant Role of mosaic.role = n"none" | n"button" | n"text" | n"group"
+  variant Role = Role_none | Role_button | Role_text | Role_group
+  record Paint(background: U32, color: U32, border_color: U32, opacity_permille: Int)
+  model max_text_bytes() -> Nat = 16384
+  model max_list_items() -> Nat = 1024
+  model max_nodes() -> Nat = 4096
+  -- <<< UI95 prelude 1 <<<
+
+  -- ---- names (section 2) ------------------------------------------------------------------
+  --| [VER04aa] variant Event of mosaic.event = n"onSelect"(index: Int)
+  --| [VER04aa]   payload n"onSelect" of mosaic.payload(n"onSelect"): index
+  variant Event = Event_onSelect(index: Int) | Event_v1_pad  -- pad: a v1 variant needs two constructors (VER04j 4.1)
+  --| [VER04aa] variant Part of mosaic.part = n"#segmented-root" | n"#segmented" | n"#segmented-option" | n"#segmented-option-selected" | n"#segmented-vertical" | n"#segmented-vertical-option" | n"#segmented-vertical-option-selected"
+  variant Part = Part_segmented_root | Part_segmented | Part_segmented_option | Part_segmented_option_selected | Part_segmented_vertical | Part_segmented_vertical_option | Part_segmented_vertical_option_selected
+  --| [VER04aa] variant Tag of mosaic.tag = n"Column" | n"Row" | n"HostButton"
+  variant Tag = Tag_Column | Tag_Row | Tag_HostButton
+  --| [VER04aa] variant Theme of mosaic.theme = n"light" | n"dark"
+  variant Theme = Theme_light | Theme_dark
+  --| [VER04aa] record Slots of mosaic.slot (options: List<Text>, n"selected-index": Int, vertical: Bool, disabled: Bool)
+  record Slots(options: List<Bytes>, selected_index: Int, vertical: Bool, disabled: Bool)
+
+  -- UI95 node shape 1: the same eight fields, in this order, in every component file.
+  record Node(depth: Int, tag: Tag, part: Option<Part>, role: Role, name: Bytes, text: Bytes, disabled: Bool, selected: Option<Bool>)
+  variant View = View_none | View_selected(index: Int) | View_stale
+
+  -- ---- reference models (sections 3 and 5) --------------------------------------------------
+  model m_view(s: Slots) -> View = (if s.selected_index == 0 - 1 then View_none else (if s.selected_index >= 0 and s.selected_index < len(s.options) then View_selected(s.selected_index) else View_stale))
+  model m_count(s: Slots) -> Int = 2 + len(s.options)
+  model option_text(s: Slots, i: Int) -> Bytes = (match at(s.options, i) with None -> b"" | Some(x) -> x)
+  model option_part(s: Slots, i: Int) -> Part = (if s.vertical then (if i == s.selected_index then Part_segmented_vertical_option_selected else Part_segmented_vertical_option) else (if i == s.selected_index then Part_segmented_option_selected else Part_segmented_option))
+  model option_node(s: Slots, i: Int) -> Node = Node(2, Tag_HostButton, Some(option_part(s, i)), Role_button, option_text(s, i), option_text(s, i), s.disabled, Some(i == s.selected_index))
+  model container_node(s: Slots) -> Node = (if s.vertical then Node(1, Tag_Column, Some(Part_segmented_vertical), Role_none, b"", b"", false, None) else Node(1, Tag_Row, Some(Part_segmented), Role_none, b"", b"", false, None))
+  -- The node at pre-order index k, or None when the tree has no such node.
+  model m_node(s: Slots, k: Int) -> Option<Node> = (if k == 0 then Some(Node(0, Tag_Column, Some(Part_segmented_root), Role_none, b"", b"", false, None)) else (if k == 1 then Some(container_node(s)) else (if k >= 2 and k < m_count(s) then Some(option_node(s, k - 2)) else None)))
+  -- What activating node k sends to the host.  The payload is the option's index, not the node's.
+  model m_fires(s: Slots, k: Int) -> Option<Event> = (if k >= 2 and k < m_count(s) and not s.disabled then Some(Event_onSelect(k - 2)) else None)
+  -- The j-th keyboard stop, or None.  (The whole list cannot be built: G1.)
+  model m_focus_at(s: Slots, j: Int) -> Option<Int> = (if not s.disabled and j >= 0 and j < len(s.options) then Some(j + 2) else None)
+  model m_focus_count(s: Slots) -> Int = (if s.disabled then 0 else len(s.options))
+  -- The reducer the host is expected to apply.
+  model m_next(s: Slots, e: Event) -> Slots = (match e with Event_onSelect(i) -> Slots(s.options, i, s.vertical, s.disabled) | Event_v1_pad -> s)
+  model three() -> List<Bytes> = [<<List>>, <<Board>>, <<Sheet>>]
+  model six() -> List<Bytes> = [<<List>>, <<Board>>, <<Sheet>>, <<Calendar>>, <<Notes>>, <<Timeline>>]
+  model no_options() -> List<Bytes> = []
+  model no_stops() -> List<Int> = []
+
+  -- ---- stories (UI95 5.2) ---------------------------------------------------------------------
+  model story_two_options() -> Slots = Slots([<<Day>>, <<Week>>], 0, false, false)
+  model story_selected_first() -> Slots = Slots(three(), 0, false, false)
+  model story_selected_middle() -> Slots = Slots(three(), 1, false, false)
+  model story_selected_last() -> Slots = Slots(three(), 2, false, false)
+  model story_six_views() -> Slots = Slots(six(), 3, false, false)
+  model story_eight_options() -> Slots = Slots([<<Mon>>, <<Tue>>, <<Wed>>, <<Thu>>, <<Fri>>, <<Sat>>, <<Sun>>, <<All>>], 7, false, false)
+  model story_long_labels() -> Slots = Slots([<<Everything assigned to me>>, <<Due this week across every project>>, <<Done>>], 1, false, false)
+  model story_no_selection() -> Slots = Slots(three(), 0 - 1, false, false)
+  model story_disabled() -> Slots = Slots(three(), 1, false, true)
+  model story_vertical() -> Slots = Slots(six(), 1, true, false)
+  model story_vertical_disabled() -> Slots = Slots(three(), 0, true, true)
+
+  -- ---- hostile fixtures (each is also a generated story, tagged hostile) ----------------------
+  model hostile_no_options() -> Slots = Slots(no_options(), 0, false, false)
+  model hostile_one_option() -> Slots = Slots([<<Only>>], 0, false, false)
+  model hostile_stale_index() -> Slots = Slots(three(), 3, false, false)
+  model hostile_negative_index() -> Slots = Slots(three(), 0 - 2, false, false)
+  model hostile_huge_index() -> Slots = Slots(three(), 9007199254740993, true, false)
+  model hostile_empty_and_duplicate_labels() -> Slots = Slots([<<>>, <<Same>>, <<Same>>], 2, false, false)
+  model hostile_right_to_left() -> Slots = Slots([<<\u{642}\u{627}\u{626}\u{645}\u{629}>>, <<\u{202e}txt.exe>>], 0, false, false)
+  model hostile_markup() -> Slots = Slots([<<{{{options}}}>>, <<<img src=x onerror=alert(1)//>>, <<a\0b\r\nc>>], 1, false, false)
+  model hostile_options_at_the_limit() -> Slots = Slots(replicate(<<x>>, 1024), 1023, false, false)
+  model hostile_options_over_the_limit() -> Slots = Slots(replicate(<<x>>, 1025), 0, false, false)
+
+  -- ---- operations ---------------------------------------------------------------------------
+  op render(s: Slots) -> Result<List<Node>, MosaicError>
+  op activate(s: Slots, node: Int) -> Result<Option<Event>, MosaicError>
+  op focus_order(s: Slots) -> Result<List<Int>, MosaicError>
+  op paint(theme: Theme, s: Slots, node: Int) -> Result<Paint, MosaicError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels render:
+    s public
+  labels activate:
+    s public
+    node public
+  labels focus_order:
+    s public
+  labels paint:
+    theme public
+    s public
+    node public
+
+  -- ---- hostile inputs -------------------------------------------------------------------------
+  input render.s:
+    hostile
+    rejects len(s.options) > max_list_items() with MosaicError.LIST_LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input activate.s:
+    hostile
+    rejects len(s.options) > max_list_items() with MosaicError.LIST_LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input activate.node:
+    hostile
+    rejects node < 0 with MosaicError.UNKNOWN_NODE
+    rejects node >= 2 + len(s.options) with MosaicError.UNKNOWN_NODE
+    ensures no_panic, terminates
+  input focus_order.s:
+    hostile
+    rejects len(s.options) > max_list_items() with MosaicError.LIST_LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input paint.theme:
+    hostile
+    ensures no_panic, terminates
+  input paint.s:
+    hostile
+    rejects len(s.options) > max_list_items() with MosaicError.LIST_LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input paint.node:
+    hostile
+    rejects node < 0 with MosaicError.UNKNOWN_NODE
+    rejects node >= 2 + len(s.options) with MosaicError.UNKNOWN_NODE
+    ensures no_panic, terminates
+
+  -- ---- bounds (illustrative coefficients: brick W2 measures and replaces them) ---------------
+  -- Linear in the number of options.  A quadratic render fails these.
+  bound render:
+    output <= 2 + len(s.options)
+    steps <= 4096 * len(s.options) + 4096
+    heap <= 4096 * len(s.options) + 4096
+    depth <= 16
+  bound activate:
+    steps <= 64 * len(s.options) + 1024
+    heap <= 1024
+    depth <= 16
+  bound focus_order:
+    output <= len(s.options)
+    steps <= 64 * len(s.options) + 1024
+    heap <= 64 * len(s.options) + 1024
+    depth <= 16
+  bound paint:
+    steps <= 64 * len(s.options) + 4096
+    heap <= 1024
+    depth <= 16
+
+  -- ---- examples on the models alone (evaluated today, with no binding) -----------------------
+  example model_three_options_make_five_nodes:
+    m_count(story_selected_middle()) == 5 and m_node(story_selected_middle(), 5) == None and m_node(story_selected_middle(), 0 - 1) == None
+  example model_root_and_row:
+    m_node(story_selected_middle(), 0) == Some(Node(0, Tag_Column, Some(Part_segmented_root), Role_none, b"", b"", false, None)) and m_node(story_selected_middle(), 1) == Some(Node(1, Tag_Row, Some(Part_segmented), Role_none, b"", b"", false, None))
+  example model_selected_option:
+    m_node(story_selected_middle(), 3) == Some(Node(2, Tag_HostButton, Some(Part_segmented_option_selected), Role_button, <<Board>>, <<Board>>, false, Some(true)))
+  example model_unselected_option:
+    m_node(story_selected_middle(), 2) == Some(Node(2, Tag_HostButton, Some(Part_segmented_option), Role_button, <<List>>, <<List>>, false, Some(false)))
+  example model_vertical_uses_the_vertical_parts:
+    m_node(story_vertical(), 1) == Some(Node(1, Tag_Column, Some(Part_segmented_vertical), Role_none, b"", b"", false, None)) and m_node(story_vertical(), 3) == Some(Node(2, Tag_HostButton, Some(Part_segmented_vertical_option_selected), Role_button, <<Board>>, <<Board>>, false, Some(true)))
+  example model_disabled_marks_every_option:
+    m_node(story_disabled(), 2) == Some(Node(2, Tag_HostButton, Some(Part_segmented_option), Role_button, <<List>>, <<List>>, true, Some(false)))
+  example model_views:
+    m_view(story_no_selection()) == View_none and m_view(story_selected_last()) == View_selected(2) and m_view(hostile_stale_index()) == View_stale and m_view(hostile_negative_index()) == View_stale and m_view(hostile_no_options()) == View_stale
+  example model_stale_index_selects_nothing:
+    m_node(hostile_stale_index(), 4) == Some(Node(2, Tag_HostButton, Some(Part_segmented_option), Role_button, <<Sheet>>, <<Sheet>>, false, Some(false)))
+  example model_no_options_is_two_containers:
+    m_count(hostile_no_options()) == 2 and m_node(hostile_no_options(), 2) == None
+  example model_payload_is_the_option_index:
+    m_fires(story_selected_middle(), 4) == Some(Event_onSelect(2)) and m_fires(story_selected_middle(), 3) == Some(Event_onSelect(1))
+  example model_containers_and_disabled_fire_nothing:
+    m_fires(story_selected_middle(), 0) == None and m_fires(story_selected_middle(), 1) == None and m_fires(story_disabled(), 2) == None
+  example model_focus:
+    m_focus_count(story_selected_middle()) == 3 and m_focus_at(story_selected_middle(), 0) == Some(2) and m_focus_at(story_selected_middle(), 2) == Some(4) and m_focus_at(story_selected_middle(), 3) == None and m_focus_count(story_disabled()) == 0
+  example model_reducer_moves_the_selection:
+    m_next(story_selected_first(), Event_onSelect(2)) == story_selected_last() and m_view(m_next(hostile_stale_index(), Event_onSelect(0))) == View_selected(0)
+  example model_limit_is_inclusive:
+    len(hostile_options_at_the_limit().options) == max_list_items() and len(hostile_options_over_the_limit().options) == max_list_items() + 1 and m_count(hostile_options_at_the_limit()) == 1026
+
+  -- ---- examples on the subject (E1; each needs a binding) -------------------------------------
+  example render_two_options:
+    render(story_two_options()) == Ok([Node(0, Tag_Column, Some(Part_segmented_root), Role_none, b"", b"", false, None), Node(1, Tag_Row, Some(Part_segmented), Role_none, b"", b"", false, None), Node(2, Tag_HostButton, Some(Part_segmented_option_selected), Role_button, <<Day>>, <<Day>>, false, Some(true)), Node(2, Tag_HostButton, Some(Part_segmented_option), Role_button, <<Week>>, <<Week>>, false, Some(false))])
+  example render_no_options:
+    render(hostile_no_options()) == Ok([Node(0, Tag_Column, Some(Part_segmented_root), Role_none, b"", b"", false, None), Node(1, Tag_Row, Some(Part_segmented), Role_none, b"", b"", false, None)])
+  example render_vertical_one_option:
+    render(Slots([<<Only>>], 0, true, true)) == Ok([Node(0, Tag_Column, Some(Part_segmented_root), Role_none, b"", b"", false, None), Node(1, Tag_Column, Some(Part_segmented_vertical), Role_none, b"", b"", false, None), Node(2, Tag_HostButton, Some(Part_segmented_vertical_option_selected), Role_button, <<Only>>, <<Only>>, true, Some(true))])
+  example render_options_over_the_limit:
+    render(hostile_options_over_the_limit()) == Err(MosaicError.LIST_LIMIT_EXCEEDED)
+  example activate_fires_the_option_index:
+    activate(story_selected_middle(), 4) == Ok(Some(Event_onSelect(2)))
+  example activate_selected_option_still_fires:
+    activate(story_selected_middle(), 3) == Ok(Some(Event_onSelect(1)))
+  example activate_container_fires_nothing:
+    activate(story_selected_middle(), 1) == Ok(None)
+  example activate_disabled_fires_nothing:
+    activate(story_disabled(), 3) == Ok(None)
+  example activate_past_the_end:
+    activate(story_selected_middle(), 5) == Err(MosaicError.UNKNOWN_NODE)
+  example activate_negative_node:
+    activate(story_selected_middle(), 0 - 1) == Err(MosaicError.UNKNOWN_NODE)
+  example activate_node_of_a_longer_old_tree:
+    activate(story_two_options(), 4) == Err(MosaicError.UNKNOWN_NODE)
+  example focus_three:
+    focus_order(story_selected_middle()) == Ok([2, 3, 4])
+  example focus_disabled_is_empty:
+    focus_order(story_disabled()) == Ok(no_stops())
+
+  -- ---- claims: what is rendered (E3) -----------------------------------------------------------
+  claim render_matches_the_model:
+    forall s: Slots, k: Int. match render(s) with Ok(t) -> len(t) == m_count(s) and at(t, k) == m_node(s, k) | Err(e) -> (match e with MosaicError.LIST_LIMIT_EXCEEDED -> len(s.options) > max_list_items() | MosaicError.SLOT_LIMIT_EXCEEDED -> true | _ -> false)
+  claim render_is_pure:
+    forall s: Slots. render(s) == render(s)
+  claim hostile_text_is_data:
+    forall s: Slots, i: Int. (i >= 0 and i < len(s.options)) => (match render(s) with Ok(t) -> (match at(t, i + 2) with Some(n) -> Some(n.text) == at(s.options, i) | None -> false) | Err(e) -> true)
+  claim bound_tree_size_is_linear:
+    forall s: Slots. match render(s) with Ok(t) -> len(t) == 2 + len(s.options) and len(t) <= max_nodes() | Err(e) -> true
+
+  -- ---- claims: accessibility (E3) --------------------------------------------------------------
+  -- Role: one button per option.  Accessible name: the option's own label.  The selected state
+  -- is reported apart from the name.  Keyboard: every enabled option, in order.
+  claim a11y_option_name_is_its_label:
+    forall s: Slots, i: Int. (i >= 0 and i < len(s.options)) => (match render(s) with Ok(t) -> (match at(t, i + 2) with Some(n) -> n.role == Role_button and Some(n.name) == at(s.options, i) and n.selected == Some(i == s.selected_index) | None -> false) | Err(e) -> true)
+  claim a11y_at_most_one_option_is_selected:
+    forall s: Slots, a: Int, b: Int. match render(s) with Ok(t) -> (match at(t, a) with Some(x) -> (match at(t, b) with Some(y) -> (x.selected == Some(true) and y.selected == Some(true)) => a == b | None -> true) | None -> true) | Err(e) -> true
+  claim a11y_focus_order_matches_the_model:
+    forall s: Slots, j: Int. match focus_order(s) with Ok(f) -> len(f) == m_focus_count(s) and at(f, j) == m_focus_at(s, j) | Err(e) -> len(s.options) > max_list_items()
+
+  -- ---- claims: events (E3) ---------------------------------------------------------------------
+  claim event_fires_match_the_model:
+    forall s: Slots, k: Int. match activate(s, k) with Ok(e) -> e == m_fires(s, k) | Err(x) -> (match x with MosaicError.UNKNOWN_NODE -> k < 0 or k >= m_count(s) | MosaicError.LIST_LIMIT_EXCEEDED -> len(s.options) > max_list_items() | _ -> false)
+  claim event_payload_is_in_range:
+    forall s: Slots, k: Int. match activate(s, k) with Ok(e) -> (match e with Some(v) -> (match v with Event_onSelect(i) -> i >= 0 and i < len(s.options) | Event_v1_pad -> false) | None -> true) | Err(x) -> true
+  claim event_disabled_never_fires:
+    forall s: Slots, k: Int. s.disabled => (match activate(s, k) with Ok(e) -> e == None | Err(x) -> true)
+
+  -- ---- claims: states --------------------------------------------------------------------------
+  claim state_stale_index_selects_nothing:
+    forall s: Slots, k: Int. (s.selected_index < 0 or s.selected_index >= len(s.options)) => (match render(s) with Ok(t) -> (match at(t, k) with Some(n) -> n.selected != Some(true) | None -> true) | Err(e) -> true)
+  claim state_select_then_render_shows_it:
+    forall s: Slots, k: Int. match activate(s, k) with Ok(e) -> (match e with Some(v) -> (match render(m_next(s, v)) with Ok(t) -> (match at(t, k) with Some(n) -> n.selected == Some(true) | None -> false) | Err(x) -> false) | None -> true) | Err(x) -> true
+  claim state_vertical_changes_only_container_and_parts:
+    forall s: Slots, k: Int. match m_node(Slots(s.options, s.selected_index, true, s.disabled), k) with Some(v) -> (match m_node(Slots(s.options, s.selected_index, false, s.disabled), k) with Some(h) -> v.depth == h.depth and v.role == h.role and v.name == h.name and v.text == h.text and v.disabled == h.disabled and v.selected == h.selected | None -> false) | None -> m_node(Slots(s.options, s.selected_index, false, s.disabled), k) == None
+  -- Lemmas about the models only (VER04m 3.3): no subject is called.
+  claim state_select_is_idempotent:
+    forall s: Slots, i: Int. m_next(m_next(s, Event_onSelect(i)), Event_onSelect(i)) == m_next(s, Event_onSelect(i))
+  claim state_select_in_range_is_never_stale:
+    forall s: Slots, i: Int. (i >= 0 and i < len(s.options)) => m_view(m_next(s, Event_onSelect(i))) == View_selected(i)
+  -- E5: every binder is closed, so all 2 x 2 x 5 points are checked, for three fixed options.
+  claim state_every_axis_point_renders:
+    forall v: Bool, d: Bool, i: Int | i >= 0 - 1 and i <= 3. match render(Slots(three(), i, v, d)) with Ok(t) -> len(t) == 5 | Err(e) -> false
+
+  -- ---- claims: paint ---------------------------------------------------------------------------
+  claim paint_selected_option_is_visible:
+    forall th: Theme, v: Bool. paint(th, Slots(three(), 1, v, false), 3) != paint(th, Slots(three(), 1, v, false), 2)
+  claim paint_text_is_not_the_background:
+    forall th: Theme, v: Bool, k: Int | k >= 2 and k <= 4. match paint(th, Slots(three(), 1, v, false), k) with Ok(p) -> p.color != p.background | Err(e) -> false

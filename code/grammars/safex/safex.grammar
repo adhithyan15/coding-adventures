@@ -1,0 +1,87 @@
+# Parser grammar for SafeX v1 (SAFEX20 §4)
+# @version 1
+#
+# UPPERCASE names are tokens from safex.tokens; quoted words are keywords.
+# The parser is a packrat PEG: alternatives are tried in order, so a longer
+# form is listed before its prefix.
+#
+# Recursion happens only through `core`, `group`, the blocks and the branch
+# prefixes. safex-lang bounds that nesting on the token stream BEFORE parsing.
+
+# Snippets and modules are SAFEX23. A version line can only come first.
+file = { NEWLINE } [ version_line { NEWLINE } ] { declaration { NEWLINE } } ;
+version_line = "safex" NUMBER NEWLINE ;
+declaration = import | parameter_decl | snippet_decl | pattern_decl ;
+import = "use" ( import_names "from" TEXT | TEXT "as" name ) NEWLINE ;
+import_names = import_name { COMMA import_name } ;
+import_name = name [ "as" name ] ;
+snippet_decl = [ "private" ] "snippet" name [ formals ] COLON NEWLINE INDENT steps DEDENT ;
+formals = LPAREN name { COMMA name } RPAREN ;
+parameter_decl = "parameter" name NEWLINE ;
+pattern_decl = "pattern" name COLON NEWLINE INDENT pattern_body DEDENT ;
+name = NAME ;
+
+# The scope is optional here so that leaving it out is reported as
+# SFX-SCOPE-001, not as a syntax error.
+pattern_body = [ scope NEWLINE ] steps ;
+scope = "whole" "text" | "anywhere" "in" "the" "text" | "at" "the" "start" "of" "the" "text" | "each" "line" [ LPAREN "Unicode" "line" "breaks" RPAREN ] ;
+
+# Steps, one per line or separated by commas.
+steps = step_item { step_item } ;
+step_item = either_block | all_block | step ( COMMA | NEWLINE ) ;
+either_block = "either" COLON NEWLINE INDENT steps DEDENT or_block { or_block } ;
+or_block = "or" COLON NEWLINE INDENT steps DEDENT ;
+all_block = "all" "of" COLON NEWLINE INDENT steps DEDENT ;
+
+step = inline_either | suffixed ;
+
+# `either X or Y`. A branch here cannot use the set operator `or`.
+inline_either = "either" branch "or" branch { "or" branch } ;
+branch = { branch_prefix } branch_atom ;
+branch_prefix = "optional" | count "of" ;
+branch_atom = group | param_text | position | line_break | rest | plural | set_atom | use_step ;
+
+suffixed = core [ whole_word ] [ except_suffix ] [ separated_suffix ] ;
+whole_word = "as" "a" "whole" "word" [ COMMA "where" "word" "characters" "are" set ] ;
+except_suffix = COMMA "except" core ;
+separated_suffix = COMMA "repeated" COMMA "separated" "by" core ;
+
+core = capture | context | run_same | wrapped | optional | same_count | at_least_as_many | same_text | same_name | repeat | nested | text_up_to | group | param_text | position | line_break | rest | plural | set | use_step ;
+
+capture = "capture" name COLON capture_body [ COMMA "trimmed" ] ;
+capture_body = count_capture | inline_either | suffixed ;
+count_capture = "count" "of" core ;
+context = [ "not" ] ( "after" | "before" ) core ;
+run_same = "a" "run" "of" "the" "same" "character" COMMA "at" "least" NUMBER "long" ;
+wrapped = "optionally" "wrapped" "in" TEXT "and" TEXT COLON core ;
+optional = "optional" core ;
+same_count = "the" "same" "count" "of" core "as" ref ;
+at_least_as_many = "at" "least" "as" "many" core "as" ref ;
+same_text = "the" "same" "text" "as" ref ;
+same_name = "the" "same" ref ;
+# A qualified capture (`start.hour`) or a prefixed snippet (`ids.number`).
+ref = name { DOT name } ;
+# A snippet used as a step, with its compile-time arguments.
+use_step = ref [ LPAREN step { COMMA step } RPAREN ] ;
+param_text = "the" "text" "of" name ;
+repeat = count "of" core [ COMMA "separated" "by" core ] ;
+count = "exactly" NUMBER | "between" NUMBER "and" NUMBER | "at" "least" NUMBER | "at" "most" NUMBER | "any" "number" ;
+nested = "nested" TEXT "and" TEXT COMMA "at" "most" NUMBER "deep" COMMA "containing" core ;
+text_up_to = "text" "up" "to" [ "and" "including" ] stops ;
+stops = anchored_stop | one_of | TEXT ;
+anchored_stop = "a" "line" "starting" "with" TEXT ;
+group = LPAREN step { COMMA step } RPAREN ;
+position = "start" "of" "line" | "end" "of" "line" | "start" "of" "text" | "end" "of" "text" ;
+line_break = "line" "break" | "unicode" "line" "break" ;
+rest = "rest" "of" "line" | "rest" "of" "text" ;
+plural = "digits" | "letters" | "ascii" "letters" | "spaces" | "whitespace" "run" ;
+
+# Sets: `or` is union and `except` is difference, read left to right.
+set = set_atom { set_op set_atom } ;
+set_op = "or" | "except" ;
+set_atom = literal | one_of | range | named_set ;
+literal = TEXT [ "ignoring" "case" [ LPAREN "Unicode" RPAREN ] ] ;
+# The list takes every following comma-separated literal.
+one_of = "one" "of" TEXT { COMMA TEXT } ;
+range = "from" TEXT "to" TEXT ;
+named_set = "digit" | "ascii" "letter" | "uppercase" "ascii" "letter" | "lowercase" "ascii" "letter" | "letter" | "uppercase" "letter" | "lowercase" "letter" | "space" | "tab" | "whitespace" | "unicode" "whitespace" | "hex" "digit" | "any" "character" "except" "a" "line" "break" | "any" "character" ;
