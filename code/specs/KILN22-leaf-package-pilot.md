@@ -2,6 +2,9 @@
 
 Status: **draft r5 for owner review.** Specification only; no code lands with it.
 The trust rule (§7.2) and the judge rule (§5) are confirmed by the owner.
+Revision r6: slice 2 as built (§9.1). The macOS leg runs daily, not per
+change, because the repository now refuses a macOS runner on a pull request or
+a push (§14, Q11); the sabotage run is not yet in the marker.
 Revision r5: owner decisions P28-P30. Kiln's inputs and outputs are listed
 explicitly, with tombstones for removed files (§3.4, §3.6); the compiler gets
 exactly that list; slice 1d's host-side differences are written in (§3.2, §4).
@@ -257,7 +260,8 @@ reachability adds one.
   `pilot/revoke-<sha256>.json`, `_meta.md` and `<digits>-<name>.md`.
 - An action's `inputs` are exact paths. Each one inside the package must be a
   live `@file:` key. One outside it (the Warrant file, `tsconfig.base.json`) is
-  an exact path too.
+  an exact path too, and the only ones allowed are the judge's (§5.1) and the
+  package's own contract.
 - An action's `outputs` are exact paths. A file written and not listed fails the
   action; so does a listed file that was not written.
 - A fetch's `node_modules/**` is the one pattern allowed, in the `outputs` of
@@ -786,6 +790,51 @@ So records enter only through pull requests that leave the judge alone. After
 an engine change every action is unrecorded and runs until such a pull request
 records it.
 
+**A package's contract is read from both trees.** The contract is neither the
+package's nor the judge's: a pull request may change it, and it decides what
+the tests must show. So it is the one input outside both that a judged package
+may declare, under these terms:
+
+- The path is `code/specs/contracts/<pkg>/<pkg>.warrant`, where `<pkg>` is the
+  package directory's name, spelled exactly in the declaration
+  (`../../../specs/contracts/<pkg>/<pkg>.warrant`). No pattern, no directory,
+  no other file under `contracts/`. It is an input only, never an output, and
+  not of a `dep:` action.
+- It must be tracked at that path and open as a regular file through the reader
+  every other input uses, which refuses a link. A link standing for one of its
+  directories is tracked under the link's name, so the path is not (CWE-59).
+- The rule applies when base's declarations or head's name it. The gate reads
+  **base's copy and head's copy**, and the head's declared tests must stand for
+  the union: each `example` of either copy has a `warrant example <name>` test
+  in `unit`, and each `claim` a `warrant claim <name>` test in `property`.
+  Base's copy stops a change from weakening its own contract (dropping a block,
+  its test, or the declaration itself). Head's copy stops a contract change from
+  landing without tests that meet it. A contract that is new at head has no
+  base copy.
+- The contract is read as lines of text for block names; nothing in it runs.
+  The failures are `contract-unreadable` and `contract-untested`, in fixed
+  text that carries nothing from the file.
+
+**Removing a block takes two changes (D-KILN22-retired).** The union above is
+the required side only. The run-time name check (§10.4) accepts a test that the
+head's copy names, or whose declared name the head's marker lists in
+`retired_tests` (§8.2). Retiring a name requires nothing and excuses no block
+that either copy still states.
+
+1. One change removes the block and lists its test's declared name in
+   `retired_tests`. Base's copy still requires the test, which stays.
+2. A later change removes the test (with `removed_tests`) and the entry.
+   Neither copy asks for it.
+
+Between the two, the entry keeps the leftover test accepted, so other changes
+pass. A rename is the new block with its test, then the two steps for the old
+one. Step 1 without the entry is refused (`warrant-names`), and one change doing
+both steps is refused by base's copy (`contract-untested`). An entry whose test
+is already gone is allowed; the gate reports it as `INFO stale-entry`.
+
+A marker is under `code/kiln/`, a gate path, so both changes are engine changes
+in the sense above.
+
 ### 5.2 The engine digest
 
 Every action digest includes `engine`: the SHA-256 over the sorted
@@ -1024,8 +1073,9 @@ resolved. In native, a red Kiln result still fails the build.
 
 **Before 5b, 20 consecutive clean comparisons on each host, spanning at least
 7 days**, counted from runs on `main` (push and schedule), where nothing is
-skipped. Four schedules a day reach 20 in about five days; the seven-day floor
-is so that at least one runner image update is likely to fall inside. A
+skipped. Four schedules a day reach 20 in about five days on Linux and Windows;
+macOS runs once a day (§9.1), so it reaches 20 in about twenty. The seven-day
+floor is so that at least one runner image update is likely to fall inside. A
 separate job, `kiln-pilot-history`, runs only on a state-change pull request,
 executes no head code, holds `actions: read`, reads those runs' reports and
 fails if they are not all clean.
@@ -1042,6 +1092,11 @@ migrations never conflict:
  "required_actions":["install","dep:test-bootstrap","build","unit","sabotage"],
  "removed_actions":[]}
 ```
+
+A marker may also hold `retired_tests`, a list of at most 512 distinct declared
+test names, each at most 512 characters with no line break. It is optional, read
+from the tree under test, and only ever accepts a test (§5.1). Anything else in
+the field fails as an invalid marker, in fixed text.
 
 Rules, checked by `kiln pilot validate`, **built from base**, on every pull
 request:
@@ -1067,6 +1122,9 @@ And it reads **base's declarations** as well as head's:
    unless the head declaration lists the name in `removed_tests` with a reason,
    or the marker lists the action in `removed_actions`. Both lists are in the
    diff and in the job summary.
+9. Where base or head declares the package's contract, every block of base's
+   copy and of head's has a declared test (§5.1). `removed_tests` does not
+   excuse one.
 
 `code/BUILD-EXEMPTIONS` is **not** used. An `EXCLUDED` or `PENDING` line
 silences the check; a marker moves it to another gate.
@@ -1096,8 +1154,9 @@ must name the plugin's tests explicitly.
 
 `kiln-pilot` in `ci.yml`:
 
-- no `if:`, matrix `ubuntu-latest`, `macos-latest`, `windows-2025`, the labels
-  the build matrix uses (`ci.yml:585-587`);
+- no `if:`, matrix `ubuntu-latest` and `windows-2025` on every run, plus
+  `macos-latest` on the daily cross-OS run and on a dispatch that asks for it
+  (§9.1), the labels the build matrix uses (`ci.yml:585-587`);
 - in `ci-gate`'s `needs` (`ci.yml:7611`);
 - **not** added to the roll-up loop that accepts `success|skipped`
   (`ci.yml:7761`). It has its own case accepting only `success`.
@@ -1118,6 +1177,118 @@ is local, from the fixed seed.
 job, so it does not depend on change detection selecting lz77. It compares:
 overall result, test names with each pass or fail, line and branch coverage,
 and the digests of `dist/`.
+
+### 9.1 Slice 2 as built
+
+**The files.** `ci.yml` has the `kiln-pilot` job, which only calls the reusable
+workflow `.github/workflows/kiln-pilot.yml`. The gate script is Kiln itself:
+`kiln pilot validate` (§8.2) and `kiln pilot gate` (validate, run, compare,
+report).
+
+**The macOS leg.** `kiln-pilot` `needs: detect` for one value,
+`cross_os_full`, which adds `macos-latest` to the matrix. It still has no
+`if:`. If `detect` fails the job is skipped, and `skipped` fails "CI gate".
+The calling job's text is fixed: rule 6 of §8.2 compares it, comments and
+blank lines aside, with the forms the base validator knows. So changing it
+takes two pull requests, the validator first.
+
+**The judge is built from base (P13, P18).**
+
+1. The head is checked out in `head/` with two commits. The base commit is
+   `HEAD^1`, on every event: for a pull request's merge commit, the target
+   branch. On a push the job assumes a squash or merge commit, and fails
+   unless `github.event.before` is `HEAD^1`: a push of several commits would
+   otherwise let one of them build the judge. It fails closed, a new branch's
+   all-zero `before` included.
+2. The base commit is checked out again in `base/`, and Kiln is built there,
+   with `GOWORK=off`, no build cache and `-buildvcs=true`.
+3. The gate refuses to judge unless the commit stamped into its own binary and
+   the commit of `base/` both equal the head's first parent.
+4. The test tooling is read from `base/`, not from the head: the pack names the
+   repository paths that belong to the judge, and the gate serves those from
+   the base tree when it runs the actions. So that the tooling used is the one
+   at those paths, the validator also refuses a head path that is another
+   spelling of one (`judge-path-alias`: letter case, trailing dots or spaces,
+   a `~` beside a judge path, and any such spelling of a marked package's
+   contract path), a declared input or output outside both the
+   package and the judge (`input-outside-judge`; the package's own contract is
+   the one input let in, and §5.1 holds it to both trees), a directory dependency
+   outside the judge (`dependency-outside-judge`) and a base directory
+   dependency that head no longer takes from the same place
+   (`dependency-replaced`). The package is still head's, its tests included: a
+   test may import whatever the package itself holds, and Unicode spellings
+   a file system equates by other rules than case folding are not caught.
+
+So an edit at head to Kiln, to the plugin or to test-bootstrap does not take
+part in the verdict. The workflow file itself is still head content until the
+guard of §5.5 is on `main` (slice 6, P17); §5.4 says what that leaves open.
+
+**One-time bootstrap.** In the pull request that adds the gate, base has no
+gate to build. The workflow then builds from the head and passes
+`--bootstrap`; the job summary says so. The condition is read from the base
+tree alone (`base/code/programs/go/kiln/pilotgatecmd.go` is absent), a
+base-built gate refuses the flag, and the validator refuses a pull request
+that removes the gate's source or workflow. With an unmodified workflow it
+cannot happen again; until slice 6 the workflow is head content.
+
+**Order, and what head code can do.** The validator runs no head code. The
+declared actions then run head's tests through the runtime; §5.4's Linux tracer
+does not apply in this slice, so nothing observes or confines them. The `BUILD`
+lines run last. Kiln's verdicts are values in the gate's memory before the
+first of them, and the exit code follows from those. Head code runs as the same
+user with no sandbox, so that is all that holds: it can change files, the
+checkouts and the runner's command files among them. The command files and
+tokens are left out of the `BUILD` lines' environment, which prevents
+accidents and not a line that looks for them, and a hosted runner's
+passwordless `sudo` reaches the gate process itself.
+
+**The job summary** is replaced, not appended to, after the last `BUILD` line,
+so that nothing written there before can hide or forge the gate's text. A
+process that outlives the gate can still write to it afterwards: nothing kills
+a command's children on Windows yet, and `setsid` leaves the group on Unix.
+
+**The comparison.** For each package in `shadow` or `native` the gate runs the
+host's `BUILD` lines and compares: whether everything passed; each test name
+with pass or fail; line and branch coverage of every file Kiln measured; and
+the bytes of every file a compile action declares. The pack supplies the
+environment that makes the `BUILD`'s test runner also write its report to
+files, and reads them. Anything that differs or cannot be read is a finding.
+A finding fails the job only in a pull request that moves a state above
+`shadow` ("blocks 5a"). A red Kiln result always fails it.
+
+**Removing a marker is its own change** (§8.2 rule 3): only from `shadow`, and
+the pull request changes no file of that package.
+
+**Engine tests (§5.1).** When a pull request changes a gate path, each leg also
+runs, from the head, the tests of `kiln-plugin`, of the npm plugin by name, and
+Kiln's pilot tests. Gate paths are read from Kiln's `go.mod` in both trees,
+with the fixed directories of §5.1.
+
+**Known gap: reading what a `BUILD` line left, on Windows (CWE-367, CWE-59).**
+The gate looks at a report file, opens it and looks at the handle again. On
+Linux and macOS the open also refuses a link (`O_NOFOLLOW`) and does not block
+on a pipe (`O_NONBLOCK`). On Windows both flags are zero, so a process that
+outlived its `BUILD` line can swap the file for a link between the look and the
+open, and the gate reads the link's target if it is a regular file of a
+bounded size. It is read as a test report and nothing more; the race is not
+closed.
+
+**Out of scope for the staged pilot: a manifest above the package (CWE-427).**
+A `package.json` in a parent directory with `workspaces` that match the package
+makes it a workspace member: the package manager then takes that root's
+`overrides` and lockfile, and a member whose name matches a dependency is
+linked in its place. The pack reads only the manifests and lockfiles of the
+package and its siblings. That is enough for Kiln's own run, which installs in
+a fresh directory holding the declared inputs alone, and the repository has no
+such parent manifest today. It does not cover a `BUILD` line run in a checkout,
+and the pack must examine parents before an install ever runs in one. Also out
+of scope: the install check holds the direct `file:` dependencies of a
+manifest, not those of its siblings' manifests, which come from the base tree.
+
+**Required actions today.** The `sabotage` action of §3.5 is not wired yet: the
+preload is in test-bootstrap, but no rule of the plugin runs it. lz77's marker
+lists the actions that exist. Wiring it, and adding it to the marker, is owed
+from slice 1.
 
 ## 10. lz77 climbs the VER ladder (P5)
 
@@ -1197,7 +1368,8 @@ spec scans learn the `contracts/` path as separate work.
 
 **Acceptance.** Every `example` runs as a `unit` test named
 `warrant example <name>`, and every `claim` as a `property` test named
-`warrant claim <name>`. The file is an input of both actions, and the gate
+`warrant claim <name>`. The file is an input of both actions, read by the gate
+from base and head as §5.1 says, and the gate
 fails if its set of names differs from the set that ran. Negative controls: an
 example added without a test fails; an implementation change that breaks one
 example fails `unit`. If the TypeScript Warrant compiler cannot express the
@@ -1511,4 +1683,4 @@ numbers are kept.
 | Q9 | A change to the analyzer makes lz77's records stale, so that author must re-record lz77. A change to `test-bootstrap`, `pbt` or `fuzz` leaves lz77 unrecorded until a later pull request records it (§5.1) | Accept for one package; before scaling, key on published artifact digests (VER37 §8.3) |
 | Q10 | Which rungs can be declared live, and where is that policy? | None until VER01's policy data exists |
 | Q12 | P30 asks for explicit inputs and outputs. Two things are still not listed file by file: the fetched `node_modules` tree, and the engine sources of §5.2, which come from `go.mod` and directory patterns until those packages are on Kiln | Accept both for the pilot: the lockfile lists every fetched package with its hash; the engine digest only ever causes more runs. The owner has not confirmed this |
-| Q11 | Open PR #22552 moves per-change macOS jobs to the daily build. Does `kiln-pilot` follow? | Keep all three per change until the flip is done |
+| Q11 | **Answered by the repository (r6):** #22552 merged, and `test_macos_daily_only_ci.py` refuses a macOS runner on a pull request or a push. `kiln-pilot` follows (§9.1) | Closed |

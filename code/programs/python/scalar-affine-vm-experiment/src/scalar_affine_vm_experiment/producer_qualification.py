@@ -177,6 +177,13 @@ def run_local_command_check(plan_raw, payloads, *, execute):
 # returns the bytes actually read by its application-side controller. That
 # controller remains trusted; these comparisons are not execution attestation.
 OUTPUT_IDS = ("full", "checkpoint", "prefix", "resume", "infer")
+TRACE_CARDINALITIES = (
+    ("full", 400, 4, 10),
+    ("checkpoint", 0, 0, 0),
+    ("prefix", 137, 0, 0),
+    ("resume", 263, 4, 10),
+    ("infer", 0, 1, 2),
+)
 INSTRUMENT_PATH = "code/programs/python/scalar-affine-vm-experiment/tests/instrumented_cli.py"
 CONTROLLER_PATH = "code/programs/python/scalar-affine-vm-experiment/tests/test_producer_output_binding.py"
 OUTPUT_PLAN_KEYS = ("format", "mode", "source_revision", "source_files", "tool", "context", "inputs", "test_origins", "commands")
@@ -510,6 +517,16 @@ def _installed_commands(plan, context):
         _need(len(compact_bytes(row)) <= 8192, "installed command identity cap")
 
 
+def _check_trace_cardinalities(command_id, row):
+    """Require every command's complete step/compile/forward evidence tuple."""
+    expected = next((entry for entry in TRACE_CARDINALITIES if entry[0] == command_id), None)
+    _need(expected is not None, "unknown command trace identity")
+    for key, count in zip(("steps", "compilations", "forwards"), expected[1:], strict=True):
+        values = row[key]
+        _need(type(values) is list, command_id + " " + key + " trace type")
+        _need(len(values) == count, command_id + " " + key + " trace cardinality")
+
+
 def _installed_observation(observation, plan):
     """Consume event/origin bytes; external artifact references are hash-only."""
     _record(observation["installed"], INSTALLED_KEYS)
@@ -684,6 +701,8 @@ def run_local_producer_output_check(plan_raw, *, capture):
         for key in ("stdout", "stderr"):
             _need(type(row[key]) is str and len(row[key].encode()) <= 4096, "captured status cap")
     inventory = _check_output_semantics(files, prefix_raw, resumed, fresh_inference, context, plan["inputs"], commands)
+    for row in commands:
+        _check_trace_cardinalities(row["command_id"], row)
     return compact_bytes(
         {
             "format": "NN59-local-installed-output-admission-v1" if installed else "NN59-local-output-admission-v1",

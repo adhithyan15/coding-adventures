@@ -68,7 +68,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser } from "./unix-parser.js";
+import { Parser, flagValues, givenFlags, operands } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -886,19 +886,28 @@ function main(): void {
     process.exit(0);
   }
 
-  const flags = result.flags || {};
-  const args = result.args || {};
+  const flags = flagValues(result);
+  const args = operands(result);
 
   const file1 = args.file1 as string;
   const file2 = args.file2 as string;
 
-  // Determine format.
+  // Determine format. The two context-length flags have defaults, so their
+  // values are always set; only what was typed says which format is wanted.
+  const given = givenFlags(result);
   let format: "normal" | "unified" | "context" = "normal";
-  if (flags.unified !== undefined) format = "unified";
-  else if (flags.context_format !== undefined) format = "context";
+  if (given.has("unified_default") || given.has("unified")) format = "unified";
+  else if (given.has("context_default") || given.has("context_format")) {
+    format = "context";
+  }
+
+  // -u and -c mean three lines; -U NUM and -C NUM, which may be 0, say how many.
+  const contextLines = (
+    format === "context" ? flags.context_format : flags.unified
+  ) as number;
 
   const opts: DiffOptions = {
-    contextLines: (flags.unified as number) || (flags.context_format as number) || 3,
+    contextLines,
     format,
     ignoreCase: flags.ignore_case || false,
     ignoreSpaceChange: flags.ignore_space_change || false,

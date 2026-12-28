@@ -1,0 +1,1 @@
+{"version":1,"package":"python/medical-router-corpus","capabilities":[],"justification":"Pure bounded parsing of supplied bytes and an explicit closed catalog. No paths, SDKs, storage discovery, network, processes, clocks, environment or model access."}

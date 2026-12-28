@@ -1,0 +1,52 @@
+{
+  "scope": "Pinned official compiler observations; matcher parity is a separate crate test. No native compiler executable shipped. Not a complete archival artifact or executable authenticity proof.",
+  "files": [
+    {
+      "path": "EMISSION-SOURCE.md",
+      "bytes": 2530,
+      "sha256": "075d08b1a4bb904201ba1f715c385c4bd38c42ef2874794874a7b3277de80073"
+    },
+    {
+      "path": "HOST-RUNNER.md",
+      "bytes": 11136,
+      "sha256": "278c2e450773f8cef06cb63408b12a98d3f776b79f6d8f28d919c9159f742d21"
+    },
+    {
+      "path": "PROTOCOL.md",
+      "bytes": 2129,
+      "sha256": "e5ec998aea9ea986bb94161e4041b554eb5ad8098bf0df1d73949669bd4cc9d8"
+    },
+    {
+      "path": "acquisition.json",
+      "bytes": 1638,
+      "sha256": "e10ebd0e2b1f27599d91f9ccffacb2dae0df422b281aabbc37c689ea3cc41abd"
+    },
+    {
+      "path": "build-info.json",
+      "bytes": 2282,
+      "sha256": "39cc6d32df6d15ecdc6068a8cd3e94b5f2eeabe4cafb68aa9e418df34ba94e08"
+    }
+  ],
+  "fixtures": [
+    {
+      "path": "fixtures/p0b-emission.json",
+      "sha256": "d1793b046df3db041de628eddc643d5a13e37e163041a6113cfbab84dddbe24b"
+    },
+    {
+      "path": "fixtures/p0b-nul.json",
+      "sha256": "ee4a839d80ab11899ab63e88918c308b8a854970b23ef265df46441b9fa76bcd"
+    },
+    {
+      "path": "fixtures/p0b-oracle.json",
+      "sha256": "3e4c3572e80c8decf65523455de87fa3786a60c2df79f75947d44b3f5e157f55"
+    },
+    {
+      "path": "fixtures/p0b-raw.json",
+      "sha256": "6dbd29930d9760c89a53572cb09f4ed4f29920b92a4737e800cc8667f8974143"
+    },
+    {
+      "path": "fixtures/p0b-supplement-raw.json",
+      "sha256": "891f197a0d321956f5ef24dfeb6eb60daf2007f1fb61b92b93f548760c66eda0"
+    }
+  ]
+}
