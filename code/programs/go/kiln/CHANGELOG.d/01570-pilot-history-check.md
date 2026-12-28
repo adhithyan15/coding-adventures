@@ -10,4 +10,6 @@
   `kiln pilot validate`, as the calling job's is.
 - `validate` and `gate` accept a move to `retired` only when that job is wired,
   and refuse one that also edits `.github/` (`retire-with-workflow-change`).
+- The API is read with `gh`, not `net/http`: linking `net` made the binary,
+  which is also the sandbox helper, depend on the C library.
 - No package is retired by this change.

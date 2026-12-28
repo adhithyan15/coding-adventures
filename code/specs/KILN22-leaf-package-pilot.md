@@ -1780,6 +1780,10 @@ run's jobs and its `kiln-pilot-report-<runner>` artifacts. A `pull_request` or
 `workflow_dispatch` run is never evidence. A record file in the repository was
 rejected: any self-merged pull request could write it.
 
+The requests are made with the runner's `gh` program, not Go's HTTP client:
+the kiln binary is also the sandbox's helper, and linking `net` would make it
+depend on the C library.
+
 **The job.** The job id is `kiln-history` and its name is `kiln-pilot-history`.
 (The id differs from §8.1's name because the base validator of slice 5a reads
 any "CI gate" line holding both `kiln-pilot` and `.result` as a misuse of the

@@ -14,7 +14,7 @@ package main
 import (
 	"context"
 	"errors"
-	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -24,24 +24,20 @@ import (
 
 const (
 	historyToken = "KILN_HISTORY_TOKEN"
+	// ghProgram reads the API; the runner image has it.
+	ghProgram = "gh"
 	// historyDeadline bounds the whole check, under the job's own limit.
 	historyDeadline = 40 * time.Minute
 )
 
-// githubHistory assembles the real record.  The HTTP client follows only
-// HTTPS, and Go's client does not send the token on to another host, which is
-// where a report's download redirects.
+// githubHistory assembles the real record, read with the `gh` program rather
+// than Go's HTTP client.  That is deliberate: linking `net` makes this binary,
+// which is also the sandbox's helper, depend on the C library.
 func githubHistory(repository, token string) (pilotgate.History, error) {
-	client := &http.Client{
-		Timeout: time.Minute,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if req.URL.Scheme != "https" || len(via) > 3 {
-				return errors.New("a redirect that is not followed")
-			}
-			return nil
-		},
+	if token == "" {
+		return nil, errors.New("there is no token")
 	}
-	return pilothost.NewGitHubHistory(client, repository, token)
+	return pilothost.NewGitHubHistory(pilothost.NewGh(ghProgram, token, os.Getenv), repository)
 }
 
 // historyOnly exits 0 only when nothing is retiring or every package that is

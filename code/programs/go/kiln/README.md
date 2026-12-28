@@ -330,7 +330,7 @@ A move to `retired` needs 20 clean comparisons in a row on each of Linux,
 Windows and macOS, spanning at least 7 days, the newest at most 72 hours old
 (KILN22 section 8.1). `kiln pilot history --head DIR --base DIR --base-commit
 SHA --repository OWNER/NAME` decides it from the gate reports of past `push`
-and `schedule` runs of `ci.yml` on `main`, read through GitHub's API with the
+and `schedule` runs of `ci.yml` on `main`, read through GitHub's API by the `gh` program with the
 token in `KILN_HISTORY_TOKEN`. It runs as the `kiln-pilot-history` job (job id
 `kiln-history`, `actions: read`), which "CI gate" requires. Anything that
 cannot be read is "not proven".

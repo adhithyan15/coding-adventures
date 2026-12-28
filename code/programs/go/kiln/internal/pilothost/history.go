@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -32,7 +31,6 @@ import (
 )
 
 const (
-	githubAPI    = "https://api.github.com"
 	ciRunsPath   = ".github/workflows/ci.yml"
 	gateStep     = "Run the pilot gate"
 	reportName   = "kiln-pilot-report-"
@@ -53,50 +51,30 @@ var repositoryName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_
 // name, then the called one's.
 var pilotLegName = regexp.MustCompile(`^Kiln pilot \(([a-z0-9-]+)\) / gate \(([a-z0-9-]+)\)$`)
 
-// Doer sends one request.  *http.Client is one.
-type Doer interface {
-	Do(*http.Request) (*http.Response, error)
+// Fetcher gets one path of the API, at most limit bytes, or fails.
+type Fetcher interface {
+	Get(ctx context.Context, path string, limit int64) ([]byte, error)
 }
 
 // GitHubHistory reads one repository's runs.
 type GitHubHistory struct {
-	client            Doer
-	repository, token string
+	fetch      Fetcher
+	repository string
 }
 
-// NewGitHubHistory checks the repository's name before it becomes part of an
-// address.
-func NewGitHubHistory(client Doer, repository, token string) (*GitHubHistory, error) {
+// NewGitHubHistory checks the repository's name before it becomes part of a
+// path.
+func NewGitHubHistory(fetch Fetcher, repository string) (*GitHubHistory, error) {
 	if !repositoryName.MatchString(repository) || strings.Contains(repository, "..") {
 		return nil, errors.New("--repository is not owner/name")
 	}
-	if token == "" {
-		return nil, errors.New("there is no token")
-	}
-	return &GitHubHistory{client: client, repository: repository, token: token}, nil
+	return &GitHubHistory{fetch: fetch, repository: repository}, nil
 }
 
 func (g *GitHubHistory) get(ctx context.Context, path string, limit int64) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, githubAPI+"/repos/"+g.repository+path, nil)
+	data, err := g.fetch.Get(ctx, "repos/"+g.repository+path, limit)
 	if err != nil {
 		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+g.token)
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	req.Header.Set("User-Agent", "kiln-pilot-history")
-	res, err := g.client.Do(req)
-	if err != nil {
-		// The error of a redirected download holds a signed address.
-		return nil, errors.New("the request for " + path + " failed")
-	}
-	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode != http.StatusOK {
-		return nil, errors.New("the request for " + path + " was answered with status " + strconv.Itoa(res.StatusCode))
-	}
-	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
-	if err != nil {
-		return nil, errors.New("the answer for " + path + " was cut off")
 	}
 	if int64(len(data)) > limit {
 		return nil, errors.New("the answer for " + path + " is too large")

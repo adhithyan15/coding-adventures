@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -157,7 +158,27 @@ func TestTheRealHistoryRefusesABadRepository(t *testing.T) {
 	if _, err := githubHistory("not a repository", "t"); err == nil {
 		t.Fatal("accepted")
 	}
+	if _, err := githubHistory("o/r", ""); err == nil {
+		t.Fatal("accepted no token")
+	}
 	if h, err := githubHistory("o/r", "t"); err != nil || h == nil {
 		t.Fatal(err)
+	}
+}
+
+// Linking `net` (or anything else that brings in cgo) would make the kiln
+// binary depend on the C library.  It is also the sandbox's helper, and its
+// trace tests expect the static program.
+func TestKilnLinksNoCLibrary(t *testing.T) {
+	cmd := exec.Command("go", "list", "-deps", ".")
+	cmd.Env = append(os.Environ(), "GOWORK=off", "CGO_ENABLED=1")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dep := range strings.Fields(string(out)) {
+		if dep == "net" || dep == "runtime/cgo" || dep == "os/user" {
+			t.Error("kiln links " + dep)
+		}
 	}
 }

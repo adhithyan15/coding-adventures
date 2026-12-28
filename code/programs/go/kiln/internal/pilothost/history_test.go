@@ -6,45 +6,40 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net/http"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/pilotgate"
 )
 
-// answers is a Doer that maps a path to a status and body.
+// answers is a Fetcher that maps a path to a body.
 type answers struct {
-	t    *testing.T
-	by   map[string]string
-	code int
-	err  error
+	t   *testing.T
+	by  map[string]string
+	err error
 }
 
-func (a answers) Do(r *http.Request) (*http.Response, error) {
-	if r.URL.Host != "api.github.com" || r.URL.Scheme != "https" || r.Method != http.MethodGet ||
-		r.Header.Get("Authorization") != "Bearer tok" {
-		a.t.Fatal("unexpected request", r.Method, r.URL)
+func (a answers) Get(_ context.Context, path string, _ int64) ([]byte, error) {
+	rest, ok := strings.CutPrefix(path, "repos/o/r")
+	if !ok {
+		a.t.Fatal("unexpected path", path)
 	}
 	if a.err != nil {
 		return nil, a.err
 	}
-	path := strings.TrimPrefix(r.URL.Path, "/repos/o/r")
-	body, ok := a.by[path]
-	code := http.StatusOK
+	rest, _, _ = strings.Cut(rest, "?")
+	body, ok := a.by[rest]
 	if !ok {
-		code = http.StatusNotFound
+		return nil, errors.New("not found")
 	}
-	if a.code != 0 {
-		code = a.code
-	}
-	return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body))}, nil
+	return []byte(body), nil
 }
 
 func github(t *testing.T, a answers) *GitHubHistory {
 	t.Helper()
 	a.t = t
-	g, err := NewGitHubHistory(a, "o/r", "tok")
+	g, err := NewGitHubHistory(a, "o/r")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +68,7 @@ func TestRuns(t *testing.T) {
 			t.Error("accepted", body)
 		}
 	}
-	for _, a := range []answers{{code: 403}, {err: errors.New("down")}, {}} {
+	for _, a := range []answers{{err: errors.New("down")}, {}} {
 		if _, err := github(t, a).Runs(ctx, "push", 1); err == nil {
 			t.Error("a failed request passed")
 		}
@@ -165,11 +160,60 @@ func TestReports(t *testing.T) {
 
 func TestTheRepositoryName(t *testing.T) {
 	for _, bad := range []string{"", "o", "o/r/x", "../r", "o/..", "o/.", "o/r?x=1", "o/r#"} {
-		if _, err := NewGitHubHistory(nil, bad, "t"); err == nil {
+		if _, err := NewGitHubHistory(nil, bad); err == nil {
 			t.Error("accepted", bad)
 		}
 	}
-	if _, err := NewGitHubHistory(nil, "o/r", ""); err == nil {
-		t.Error("no token")
+}
+
+// Gh with the process replaced: what it is started with, and what of its
+// output is believed.
+func TestGh(t *testing.T) {
+	env := func(name string) string {
+		return map[string]string{"PATH": "/bin", "HOME": "/h", "GITHUB_SECRET": "x", "GH_HOST": "evil"}[name]
+	}
+	say := func(out, problem string, fail error) *Gh {
+		g := NewGh("gh", "tok", env)
+		g.start = func(_ context.Context, program string, args, got []string, stdout, stderr io.Writer) error {
+			if program != "gh" || strings.Join(args, " ") != "api --method GET repos/o/r/x" {
+				t.Fatal(program, args)
+			}
+			all := strings.Join(got, "\n")
+			if !strings.Contains(all, "GH_TOKEN=tok") || !strings.Contains(all, "PATH=/bin") ||
+				strings.Contains(all, "GITHUB_SECRET") || strings.Contains(all, "GH_HOST") {
+				t.Fatal(got)
+			}
+			_, _ = io.WriteString(stdout, out)
+			_, _ = io.WriteString(stderr, problem)
+			return fail
+		}
+		return g
+	}
+	ctx := context.Background()
+	if got, err := say("{}", "", nil).Get(ctx, "repos/o/r/x", 2); err != nil || string(got) != "{}" {
+		t.Fatal(string(got), err)
+	}
+	if _, err := say("abc", "", nil).Get(ctx, "repos/o/r/x", 2); err == nil {
+		t.Fatal("too large")
+	}
+	_, err := say("", "gh: API rate limit exceeded (HTTP 403)\nsecret", errors.New("exit 1")).Get(ctx, "repos/o/r/x", 2)
+	if err == nil || !strings.Contains(err.Error(), "rate limit") || strings.Contains(err.Error(), "secret") {
+		t.Fatal(err)
+	}
+	_, err = say("", `Get "https://blob/x?sig=abc": refused`, errors.New("exit 1")).Get(ctx, "repos/o/r/x", 2)
+	if err == nil || strings.Contains(err.Error(), "sig=") {
+		t.Fatal(err)
+	}
+}
+
+// The real process start, against a program that is not there and one that is.
+func TestGhStartsAProgram(t *testing.T) {
+	ctx := context.Background()
+	if _, err := NewGh("no-such-program-kiln", "t", os.Getenv).Get(ctx, "x", 10); err == nil {
+		t.Fatal("started nothing and passed")
+	}
+	// `go api --method ...` is refused by go: a nonzero exit.
+	if _, err := NewGh("go", "t", os.Getenv).Get(ctx, "x", 10); err == nil {
+		t.Fatal("a failed program passed")
 	}
 }
