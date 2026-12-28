@@ -98,3 +98,24 @@ port Counter
 The [interface checker rules](../../specs/VER37-contract-packages-shattering-test-kits-and-action-rebuilds.md#35-checker-rules-for-the-interface-profile)
 cover ordinal uniqueness, references to declared error codes, and allowed
 payload types.
+
+### Records and variants
+
+Write one indented `name: Type` row per record field. Separate at least
+two variant cases with `|`. A case can carry named, typed fields in
+parentheses.
+
+```text
+warrant inventory v2 profile interface
+
+variant Kind = file | directory
+
+record Entry
+  kind: Kind
+  metadata: Option<List<Bytes>>
+
+variant Lookup = found(entry: Entry, exact: Bool) | absent
+
+port Inventory
+  op read() -> Lookup
+```

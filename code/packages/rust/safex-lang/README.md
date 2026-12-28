@@ -148,6 +148,14 @@ Pass a `Lock` (`Modules::pinned`) to require the SHA-256 of every module; it is
 compared before the module is parsed. `check_snippet` lints one snippet alone.
 `explain_with` lists the modules read and whether they were pinned.
 
+A standalone `check_snippet` result is a lint, not permission to skip checks at a
+join. Compilation links first and checks the complete result. Separately valid
+fragments can compose into ambiguity, a forbidden capture placement or an
+expansion-budget refusal. `lower_ir` likewise returns inert public IR; it still
+requires the VM's checked constructor before execution. The finite
+`composition_joins` regressions check these boundaries and an owned refusing
+loader. They do not establish the proposed cross-frontend provenance composition.
+
 A loader must read at most `max_bytes + 1` bytes and must not block
 indefinitely; the core cannot time it out. See SAFEX23 §12 for what has and has
 not been shown.

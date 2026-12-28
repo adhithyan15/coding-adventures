@@ -7,11 +7,15 @@
 
 extern int64_t __twig_alloc_array(int64_t count, int64_t width);
 extern int64_t __twig_alloc_ref_array(int64_t count);
+extern int64_t __twig_load_field(int64_t base, int64_t index);
+extern void __twig_store_field(int64_t base, int64_t index, int64_t value);
 
 static int refuse_allocation;
 static int forbid_allocation;
 static int64_t requested_bytes;
 static uint16_t requested_kind;
+static int64_t field_status;
+static const int64_t field_handle = 37;
 
 int64_t __gc_register_kind(const int64_t *slots, int64_t count) {
     assert(!forbid_allocation && slots == NULL && count == 0);
@@ -46,6 +50,15 @@ int64_t __gc_load_byte(int64_t base, int64_t index) {
 int64_t __gc_store_byte(int64_t base, int64_t index, int64_t value) {
     (void)base; (void)index; (void)value;
     abort();
+}
+int64_t __gc_load_field(int64_t base, int64_t index, int64_t *value) {
+    assert(base == field_handle && index == 1);
+    if (field_status == 0) *value = -8;
+    return field_status;
+}
+int64_t __gc_store_field(int64_t base, int64_t index, int64_t value) {
+    assert(base == field_handle && index == 1 && value == -8);
+    return field_status;
 }
 
 static void check_size(int64_t count, int64_t width) {
@@ -103,6 +116,22 @@ int main(int argc, char **argv) {
     }
 
     const char *mode = argv[1];
+    if (strncmp(mode, "field-", 6) == 0) {
+        // Inject a status from the collector. Only the substitute above
+        // interprets the fixture's handle.
+        if (strstr(mode, "-null")) field_status = -2;
+        if (strstr(mode, "-type")) field_status = -8;
+        if (strstr(mode, "-bounds")) field_status = -1;
+        fputs("before", stdout);
+        if (strncmp(mode, "field-load-", 11) == 0) {
+            assert(__twig_load_field(field_handle, 1) == -8);
+        } else {
+            assert(strncmp(mode, "field-store-", 12) == 0);
+            __twig_store_field(field_handle, 1, -8);
+        }
+        return 0;
+    }
+
     const int refs = strstr(mode, "-ref") != NULL;
     fputs("before", stdout);
     forbid_allocation = 1;
