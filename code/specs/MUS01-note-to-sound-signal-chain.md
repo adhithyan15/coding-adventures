@@ -510,9 +510,14 @@ samples and metadata:
 For V1, a WAV writer may support:
 
 ```text
-write_wav(path, pcm_buffer)
+write_wav(byte_sink, pcm_buffer)
 to_wav_bytes(pcm_buffer) -> bytes
 ```
+
+The writer receives an injected byte sink (write only) and a reader an injected
+byte source (read only). The library never opens a path or supplies a
+filesystem default. A host adapter that only programs use grants access to one
+named file in one direction. The Python and Rust lanes follow this contract.
 
 Required WAV constraints:
 

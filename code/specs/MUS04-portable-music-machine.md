@@ -259,6 +259,9 @@ render_score_to_pcm(score, options) -> PCMBuffer
 play_score_text(text, options) -> PlaybackReport
 ```
 
+The playback device is injected by the caller: a library must not fall back to an
+ambient audio device (in the web lane, `options.audioContext` is required).
+
 Packages may omit `play_score_text` when their runtime cannot access audio
 devices. They should still provide parse and render behavior when possible.
 

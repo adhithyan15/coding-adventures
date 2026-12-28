@@ -239,8 +239,12 @@ This should:
 
 1. parse the text score
 2. render the score to a PCM buffer
-3. import the audio device sink lazily
-4. call `play_pcm_buffer(...)`
+3. require a playback sink from the caller (there is no default device)
+4. call it with the PCM buffer
+
+A program obtains the device-backed sink from the package's host adapter, which
+imports the audio device sink lazily. Score file loaders likewise take an
+injected read-only source, not a path (Python and Rust lanes).
 
 The lazy import matters because parser and renderer tests should not require a
 native audio backend.
