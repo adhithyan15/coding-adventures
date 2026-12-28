@@ -1,0 +1,243 @@
+"""Host application: run a frozen pair, retaining every attempt and raw row.
+
+Preparation/building live in a separate application. This runner cannot grant
+qualification or a quiet window to itself; it validates supplied bound receipts.
+Process snapshots and a coordination lease are evidence, not a host sandbox.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import resource
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+from audit_rows import audit_preflight, audit_timed
+
+ROOT = Path(__file__).resolve().parent
+PAIR = ROOT / "native-pair-v3"
+ORDER = ("control", "candidate", "candidate", "control")
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def save(path, value):
+    with path.open("x") as stream:
+        json.dump(value, stream, indent=2)
+        stream.write("\n")
+
+
+def load(path):
+    return json.loads(path.read_text())
+
+
+def inventory(path):
+    return {
+        str(p.relative_to(path)): sha(p) for p in sorted(path.rglob("*")) if p.is_file()
+    }
+
+
+def verify_pair():
+    prepared, built = load(PAIR / "prepared.json"), load(PAIR / "build-manifest.json")
+    assert built["prepared_sha256"] == sha(PAIR / "prepared.json")
+    assert built["qualification_gate_sha256"] == sha(
+        ROOT / "qualification-build-gate-v3.json"
+    )
+    assert prepared["fixture_sha256"] == sha(ROOT / "cases.json")
+    assert prepared["harness_sha256"] == sha(ROOT / "benchmark.rs")
+    assert {v["name"] for v in prepared["variants"]} == {"control", "candidate"}
+    assert {v["name"] for v in built["variants"]} == {"control", "candidate"}
+    for item in prepared["dependencies"]:
+        assert sha(Path(item["path"])) == item["sha256"]
+    for variant in prepared["variants"]:
+        assert inventory(PAIR / variant["name"] / "source") == variant["sources"]
+        assert (
+            sha(PAIR / variant["name"] / "benchmark.rs") == prepared["harness_sha256"]
+        )
+    for variant in built["variants"]:
+        for name, digest in variant["artifacts"].items():
+            assert sha(PAIR / variant["name"] / name) == digest
+    return prepared, built
+
+
+def processes():
+    return subprocess.check_output(
+        ["ps", "-eo", "pid,ppid,comm,time,pcpu,args"], text=True
+    )
+
+
+def quiet(lease_path):
+    lease = load(lease_path)
+    now = time.time_ns()
+    assert lease["created_unix_ns"] <= now < lease["expires_unix_ns"]
+    assert lease["expires_unix_ns"] - lease["created_unix_ns"] <= 600 * 10**9
+    assert lease["no_concurrent_work"] is True and lease["acknowledgments"]
+    assert lease["candidate"] == "613d82c02f833e6e75121d775e9d24a70f80cc81"
+    # This catches known tools, not arbitrary work on a shared host. A genuine
+    # quiet-window agreement is still required; do not infer it from this list.
+    snapshot = processes()
+    for line in snapshot.splitlines()[1:]:
+        fields = line.split(None, 5)
+        if len(fields) >= 3:
+            assert fields[2] not in {
+                "cargo",
+                "rustc",
+                "rustdoc",
+                "perf",
+                "valgrind",
+                "llvm-profdata",
+                "llvm-cov",
+            }, line
+    return snapshot
+
+
+def child(out, variant, mode, cpu, timeout):
+    before = processes()
+    (out / "processes-before.txt").write_text(before)
+    args = [
+        shutil.which("taskset"),
+        "-c",
+        str(cpu),
+        str(PAIR / variant / "benchmark"),
+        mode,
+    ]
+    assert args[0]
+    start_cpu = resource.getrusage(resource.RUSAGE_CHILDREN)
+    start_wall, start_epoch = time.perf_counter_ns(), time.time_ns()
+    failure = None
+    returncode = None
+    try:
+        with (
+            (out / "stdout.jsonl").open("xb") as stdout,
+            (out / "stderr.txt").open("xb") as stderr,
+        ):
+            result = subprocess.run(
+                args, stdout=stdout, stderr=stderr, timeout=timeout, check=False
+            )
+        returncode = result.returncode
+        if returncode:
+            failure = "nonzero child exit"
+    except subprocess.TimeoutExpired:
+        failure = "child timeout; partial output retained"
+    except OSError as error:
+        failure = f"child could not start: {error}"
+    finally:
+        end_wall, end_epoch = time.perf_counter_ns(), time.time_ns()
+        end_cpu = resource.getrusage(resource.RUSAGE_CHILDREN)
+        (out / "processes-after.txt").write_text(processes())
+        save(
+            out / "process.json",
+            {
+                "command": args,
+                "variant": variant,
+                "mode": mode,
+                "cpu": cpu,
+                "returncode": returncode,
+                "failure": failure,
+                "start_unix_ns": start_epoch,
+                "end_unix_ns": end_epoch,
+                "wall_ns": end_wall - start_wall,
+                "child_user_seconds": end_cpu.ru_utime - start_cpu.ru_utime,
+                "child_system_seconds": end_cpu.ru_stime - start_cpu.ru_stime,
+                "stdout_sha256": sha(out / "stdout.jsonl"),
+                "stderr_sha256": sha(out / "stderr.txt"),
+            },
+        )
+    if failure:
+        raise RuntimeError(failure)
+    raw = (out / "stdout.jsonl").read_bytes()
+    assert len(raw) <= 64 * 1024**2
+    rows = [json.loads(line) for line in raw.decode().splitlines()]
+    assert len(rows) <= 30_000
+    fixture = load(ROOT / "cases.json")
+    digest = sha(ROOT / "cases.json")
+    if mode == "preflight":
+        audit_preflight(rows, fixture, digest)
+    else:
+        audit_timed(rows, fixture, digest)
+    return {
+        "variant": variant,
+        "process_manifest_sha256": sha(out / "process.json"),
+        "stdout_sha256": sha(out / "stdout.jsonl"),
+        "rows": len(rows),
+    }
+
+
+def run(args):
+    assert args.cpu in os.sched_getaffinity(0)
+    assert 1 <= args.timeout <= 300
+    prepared, _built = verify_pair()
+    if args.mode == "timed":
+        assert args.quiet_lease and args.preflight
+        preflight = load(args.preflight / "complete.json")
+        assert preflight["mode"] == "preflight"
+        assert preflight["build_manifest_sha256"] == sha(PAIR / "build-manifest.json")
+        assert len(preflight["runs"]) == 2
+        assert {v["variant"] for v in preflight["runs"]} == {"control", "candidate"}
+        for i, item in enumerate(preflight["runs"]):
+            folder = args.preflight / f"{i:02d}-{item['variant']}"
+            assert sha(folder / "stdout.jsonl") == item["stdout_sha256"]
+            assert sha(folder / "process.json") == item["process_manifest_sha256"]
+            audit_preflight(
+                [
+                    json.loads(line)
+                    for line in (folder / "stdout.jsonl").read_text().splitlines()
+                ],
+                load(ROOT / "cases.json"),
+                sha(ROOT / "cases.json"),
+            )
+        quiet(args.quiet_lease)
+    assert shutil.disk_usage(args.output.parent).free > 1024**3 + 128 * 1024**2
+    args.output.mkdir(exist_ok=False)
+    save(
+        args.output / "attempt.json",
+        {
+            "mode": args.mode,
+            "cpu": args.cpu,
+            "affinity_allowed": sorted(os.sched_getaffinity(0)),
+            "build_manifest_sha256": sha(PAIR / "build-manifest.json"),
+            "runner_sha256": sha(Path(__file__)),
+            "audit_sha256": sha(ROOT / "audit_rows.py"),
+            "fixture_sha256": prepared["fixture_sha256"],
+            "quiet_lease": str(args.quiet_lease) if args.quiet_lease else None,
+            "quiet_lease_sha256": sha(args.quiet_lease) if args.quiet_lease else None,
+            "order": list(ORDER) if args.mode == "timed" else ["control", "candidate"],
+            "note": "Explicit B=control/A=candidate. Process CPU/wall do not correct per-cell noise. Partial attempts retained; no automatic retries.",
+        },
+    )
+    runs = []
+    order = ORDER if args.mode == "timed" else ORDER[:2]
+    for index, variant in enumerate(order):
+        if args.mode == "timed":
+            quiet(args.quiet_lease)
+        folder = args.output / f"{index:02d}-{variant}"
+        folder.mkdir()
+        runs.append(child(folder, variant, args.mode, args.cpu, args.timeout))
+        if args.mode == "timed":
+            quiet(args.quiet_lease)
+        verify_pair()
+    save(
+        args.output / "complete.json",
+        {
+            "mode": args.mode,
+            "runs": runs,
+            "build_manifest_sha256": sha(PAIR / "build-manifest.json"),
+            "note": "Output completeness audited; source qualification and performance interpretation require independent review.",
+        },
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("preflight", "timed"))
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--cpu", type=int, required=True)
+    parser.add_argument("--timeout", type=int, default=180)
+    parser.add_argument("--quiet-lease", type=Path)
+    parser.add_argument("--preflight", type=Path)
+    run(parser.parse_args())

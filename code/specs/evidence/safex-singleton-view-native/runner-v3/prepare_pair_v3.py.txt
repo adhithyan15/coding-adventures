@@ -1,0 +1,252 @@
+"""Extract or build a frozen native diagnostic pair; never execute a benchmark."""
+
+import argparse
+import hashlib
+import io
+import json
+import shutil
+import subprocess
+import tarfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+OUT = ROOT / "native-pair-v3"
+REPO = Path("/workspace/coding-adventures")
+OLD = ROOT.parent / "literal-entry-boundary-20261228/final-pair"
+RUSTC = Path(
+    "/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/bin/rustc"
+)
+COMMITS = {
+    "control": "d68851d1bb74c9f9f7caa51a53f5d623c2ee5bf3",
+    "candidate": "613d82c02f833e6e75121d775e9d24a70f80cc81",
+}
+PREFIX = "code/packages/rust/safex-vm/"
+FLAGS = [
+    "--edition=2021",
+    "-C",
+    "opt-level=3",
+    "-C",
+    "target-cpu=x86-64",
+    "-C",
+    "overflow-checks=yes",
+    "-C",
+    "debug-assertions=no",
+]
+REVIEWS = {
+    "source": (
+        "/workspace/safex-research/singleton-probe-depth-v3-review/source-review/source-review-edc37.json",
+        "be410dcf541d834c8de23a9605b0f4679c5b43747bbedbcc44cbae7885d39414",
+    ),
+    "source_delta": (
+        "/workspace/safex-research/singleton-probe-depth-v3-review/source-review/source-delta-613d82.json",
+        "5f3e4c6789dcbd902ad7184cbad71fd8c6a287da58e19458d826b4c463c707cc",
+    ),
+    "fixture": (
+        "/workspace/safex-research/literal-entry-boundary-review/singleton-fixture-review.json",
+        "b55a89691d9c4e0a605dedc3e59adc7c0f037a5ee8317873c3998db03f4c8016",
+    ),
+    "harness": (
+        "/workspace/safex-research/literal-entry-boundary-review/singleton-harness-review.json",
+        "1723e1b3699bdbb30dd74345a1d2338e88acc25344eb7ffb362ecc61705e2fea",
+    ),
+}
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def command(args, **kwargs):
+    return subprocess.check_output(args, **kwargs)
+
+
+def save(path, value):
+    with path.open("x") as stream:
+        json.dump(value, stream, indent=2)
+        stream.write("\n")
+
+
+def verify_freeze():
+    for name in ("fixture-freeze.json", "harness-freeze.json"):
+        for path, item in json.loads((ROOT / name).read_text())["members"].items():
+            assert sha(ROOT / path) == item["sha256"]
+    for path, digest in REVIEWS.values():
+        assert sha(Path(path)) == digest
+
+
+def inventory(path):
+    return {
+        str(p.relative_to(path)): sha(p) for p in sorted(path.rglob("*")) if p.is_file()
+    }
+
+
+def prepare():
+    verify_freeze()
+    previous = json.loads((OLD / "prepared.json").read_text())
+    for item in previous["dependencies"]:
+        assert sha(OLD / item["path"]) == item["sha256"]
+    assert (
+        sha(ROOT / "benchmark.rs")
+        == "68d970c876163abb30ed1f6a2a5685e4596de398a70bfc60c4f15911f32bdc67"
+    )
+    assert shutil.disk_usage(ROOT).free > 1024**3 + 16 * 1024**2
+    OUT.mkdir(exist_ok=False)
+    variants = []
+    for name, commit in COMMITS.items():
+        work = OUT / name
+        raw = command(["git", "archive", commit, PREFIX.rstrip("/")], cwd=REPO)
+        with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+            for member in archive.getmembers():
+                if member.isdir():
+                    continue
+                assert member.isfile() and member.name.startswith(PREFIX)
+                relative = Path(member.name[len(PREFIX) :])
+                assert not relative.is_absolute() and ".." not in relative.parts
+                target = work / "source" / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with target.open("xb") as stream:
+                    stream.write(archive.extractfile(member).read())
+        shutil.copyfile(ROOT / "benchmark.rs", work / "benchmark.rs")
+        variants.append(
+            {
+                "name": name,
+                "commit": commit,
+                "tree": command(["git", "rev-parse", commit + "^{tree}"], cwd=REPO)
+                .decode()
+                .strip(),
+                "package_tree": command(
+                    ["git", "rev-parse", commit + ":" + PREFIX.rstrip("/")], cwd=REPO
+                )
+                .decode()
+                .strip(),
+                "sources": inventory(work / "source"),
+            }
+        )
+    reviews = {
+        name: {"path": path, "sha256": digest}
+        for name, (path, digest) in REVIEWS.items()
+    }
+    save(
+        OUT / "prepared.json",
+        {
+            "variants": variants,
+            "reviews": reviews,
+            "compiler": {
+                "path": str(RUSTC),
+                "sha256": sha(RUSTC),
+                "version": command([str(RUSTC), "-Vv"]).decode(),
+            },
+            "dependencies": [
+                {"path": str(OLD / item["path"]), "sha256": item["sha256"]}
+                for item in previous["dependencies"]
+            ],
+            "harness_sha256": sha(ROOT / "benchmark.rs"),
+            "fixture_sha256": sha(ROOT / "cases.json"),
+            "source_script_sha256": sha(Path(__file__)),
+            "scope": "Preparation only, no compiler or benchmark execution apart from rustc-Vv. Source/harness/model reviews do not replace full affected qualification. Tool/loader attestation is partial. Public inspection omits operands/targets/tables/program-byte identity.",
+        },
+    )
+
+
+def build():
+    verify_freeze()
+    prepared = json.loads((OUT / "prepared.json").read_text())
+    assert not (OUT / "build-manifest.json").exists()
+    # Root writes this only after reading actual full affected qualification.
+    # This is an experiment workflow interlock, not a production certificate.
+    gate_path = ROOT / "qualification-build-gate-v3.json"
+    gate = json.loads(gate_path.read_text())
+    assert (
+        gate["candidate"] == COMMITS["candidate"]
+        and gate["all_required_checks_passed"] is True
+    )
+    assert gate["checked_receipts"]
+    for item in gate["checked_receipts"]:
+        assert sha(Path(item["path"])) == item["sha256"]
+    assert prepared["source_script_sha256"] == sha(Path(__file__))
+    assert prepared["compiler"]["sha256"] == sha(RUSTC)
+    for item in prepared["dependencies"]:
+        assert sha(Path(item["path"])) == item["sha256"]
+    regex = next(
+        Path(item["path"])
+        for item in prepared["dependencies"]
+        if Path(item["path"]).name.startswith("libregex-")
+        and item["path"].endswith(".rlib")
+    )
+    built = []
+    for variant in prepared["variants"]:
+        assert shutil.disk_usage(OUT).free > 1024**3 + 100 * 1024**2
+        work = OUT / variant["name"]
+        assert inventory(work / "source") == variant["sources"]
+        assert sha(work / "benchmark.rs") == prepared["harness_sha256"]
+        commands = [
+            [
+                str(RUSTC),
+                "source/src/lib.rs",
+                "--crate-name",
+                "safex_vm",
+                "--crate-type",
+                "rlib",
+                *FLAGS,
+                "-C",
+                "metadata=singleton_view_20261228",
+                "-o",
+                "libsafex_vm.rlib",
+            ],
+            [
+                str(RUSTC),
+                "benchmark.rs",
+                "--crate-name",
+                "singleton_probe",
+                *FLAGS,
+                "-o",
+                "benchmark",
+                "--extern",
+                "safex_vm=libsafex_vm.rlib",
+                "--extern",
+                f"regex={regex}",
+                "-L",
+                f"dependency={regex.parent}",
+            ],
+        ]
+        for index, args in enumerate(commands):
+            with (work / f"build-{index}.log").open("xb") as log:
+                subprocess.run(
+                    args, cwd=work, stdout=log, stderr=subprocess.STDOUT, check=True
+                )
+        built.append(
+            {
+                "name": variant["name"],
+                "commands": commands,
+                "artifacts": {
+                    name: sha(work / name)
+                    for name in [
+                        "libsafex_vm.rlib",
+                        "benchmark",
+                        "build-0.log",
+                        "build-1.log",
+                    ]
+                },
+            }
+        )
+    assert built[0]["commands"] == built[1]["commands"]
+    for item in prepared["dependencies"]:
+        assert sha(Path(item["path"])) == item["sha256"]
+    for variant in prepared["variants"]:
+        assert inventory(OUT / variant["name"] / "source") == variant["sources"]
+    save(
+        OUT / "build-manifest.json",
+        {
+            "prepared_sha256": sha(OUT / "prepared.json"),
+            "qualification_gate_sha256": sha(gate_path),
+            "variants": built,
+            "scope": "Built only. No benchmark executable run, no performance result, no release acceptance.",
+        },
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("stage", choices=("prepare", "build"))
+    selected = parser.parse_args().stage
+    {"prepare": prepare, "build": build}[selected]()

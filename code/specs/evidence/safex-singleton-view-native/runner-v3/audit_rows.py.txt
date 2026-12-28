@@ -1,0 +1,152 @@
+"""Pure frozen-output audit. No ambient services or cross-program Usage equality.
+
+Native assertions separately check API parity and execution. Public instruction
+records are deliberately not full program bytes or operands.
+"""
+
+from collections import defaultdict
+
+APIS = (
+    "find",
+    "is_match",
+    "find_usage",
+    "is_match_usage",
+    "find_reported",
+    "is_match_reported",
+)
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def integer(value, low=0, high=None):
+    return type(value) is int and low <= value and (high is None or value <= high)
+
+
+def envelope(rows, fixture, digest, mode):
+    require(len(rows) >= 2, "missing envelope")
+    header, complete = rows[0], rows[-1]
+    require(header.get("kind") == "header", "missing first header")
+    require(header.get("mode") == mode, "wrong mode")
+    require(header.get("fixture_sha256") == digest, "wrong frozen fixture")
+    require(header.get("patterns") == fixture["pattern_count"], "wrong pattern count")
+    require(
+        header.get("scope_text_cells") == fixture["scope_text_cells"],
+        "wrong cell count",
+    )
+    require(complete == {"kind": "complete", "mode": mode}, "missing completion")
+    require(
+        all(row.get("kind") not in ("header", "complete") for row in rows[1:-1]),
+        "duplicate envelope",
+    )
+    patterns = {p["id"]: p for p in fixture["patterns"]}
+    require(len(patterns) == fixture["pattern_count"], "invalid fixture identities")
+    return patterns, rows[1:-1]
+
+
+def audit_preflight(rows, fixture, digest):
+    patterns, body = envelope(rows, fixture, digest, "preflight")
+    expected = {
+        (p["id"], c["id"]): c["span"] for p in patterns.values() for c in p["cells"]
+    }
+    seen_patterns, seen_cells = set(), set()
+    for row in body:
+        name = row.get("case")
+        require(name in patterns, "unknown pattern")
+        if row.get("kind") == "inspection":
+            require(name not in seen_patterns, "duplicate inspection")
+            seen_patterns.add(name)
+            require(
+                row.get("ir_nodes") == patterns[name]["nodes"], "wrong original IR size"
+            )
+            require(integer(row.get("isa"), 1), "invalid ISA")
+            require(integer(row.get("instructions"), 1), "invalid instruction count")
+            records = row.get("opcodes")
+            require(
+                isinstance(records, list) and len(records) == row["instructions"],
+                "incomplete public listing",
+            )
+            pcs = []
+            for record in records:
+                require(
+                    set(record) == {"pc", "opcode", "weight", "thread_charge"},
+                    "unexpected instruction fields",
+                )
+                require(integer(record["pc"]), "invalid PC")
+                require(
+                    isinstance(record["opcode"], str) and bool(record["opcode"]),
+                    "invalid opcode",
+                )
+                require(
+                    integer(record["weight"]) and integer(record["thread_charge"]),
+                    "invalid logical charge",
+                )
+                pcs.append(record["pc"])
+            require(pcs[0] == 0 and pcs == sorted(set(pcs)), "invalid PC ordering")
+            require(
+                "backend: Reference" in row.get("selection", ""),
+                "wrong selected backend",
+            )
+        elif row.get("kind") == "cell":
+            key = name, row.get("text")
+            require(key in expected and key not in seen_cells, "unknown/duplicate cell")
+            seen_cells.add(key)
+            require(row.get("span") == expected[key], "wrong independent span")
+            for api in ("find", "is_match"):
+                require(
+                    row.get(api + "_usage", "").startswith("Usage {"),
+                    "missing same-program usage",
+                )
+                require(
+                    "backend: Some(Reference)" in row.get(api + "_execution", ""),
+                    "wrong executed backend",
+                )
+        else:
+            raise ValueError("unexpected preflight row")
+    require(seen_patterns == set(patterns), "missing inspection")
+    require(seen_cells == set(expected), "missing preflight cell")
+    return {"patterns": len(seen_patterns), "cells": len(seen_cells)}
+
+
+def sample_key(row):
+    """Each operation retains seven separate batch indices."""
+    return (
+        row.get("phase"),
+        row.get("case"),
+        row.get("text"),
+        row.get("backend"),
+        row.get("api"),
+    )
+
+
+def audit_timed(rows, fixture, digest):
+    patterns, body = envelope(rows, fixture, digest, "timed")
+    expected = set()
+    for pattern in patterns.values():
+        expected.add(("compile", pattern["id"], None, "safex", "compile"))
+        for cell in pattern["cells"]:
+            for api in APIS:
+                for backend in ("safex", "regex") if api in APIS[:2] else ("safex",):
+                    expected.add(("match", pattern["id"], cell["id"], backend, api))
+    measured = defaultdict(dict)
+    for row in body:
+        require(row.get("kind") == "sample", "unexpected timed row")
+        key = sample_key(row)
+        require(key in expected, "unknown measured operation")
+        require(
+            row["phase"] != "compile" or "text" not in row, "compile text forbidden"
+        )
+        index = row.get("sample")
+        require(integer(index, 0, 6), "invalid sample index")
+        require(index not in measured[key], "duplicate sample")
+        n, elapsed = row.get("iterations"), row.get("elapsed_ns")
+        require(integer(n, 1, 100_000), "invalid batch count")
+        require(integer(elapsed, 1), "invalid elapsed duration")
+        measured[key][index] = elapsed / n
+    require(set(measured) == expected, "missing measured operation")
+    require(
+        all(set(v) == set(range(7)) for v in measured.values()), "missing batch sample"
+    )
+    return {key: [samples[i] for i in range(7)] for key, samples in measured.items()}

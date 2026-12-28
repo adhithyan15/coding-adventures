@@ -5,52 +5,107 @@ import unittest
 
 from audit_rows import audit_preflight, audit_timed, sample_key
 
-
 FIXTURE = {
     "pattern_count": 1,
     "scope_text_cells": 2,
-    "patterns": [{"id": "utf8", "nodes": 3, "cells": [
-        {"id": "hit", "span": [4, 6]}, {"id": "miss", "span": None}
-    ]}],
+    "patterns": [
+        {
+            "id": "utf8",
+            "nodes": 3,
+            "cells": [{"id": "hit", "span": [4, 6]}, {"id": "miss", "span": None}],
+        }
+    ],
 }
 DIGEST = "a" * 64
 
 
 def envelope(mode, body):
     return [
-        {"kind": "header", "fixture_sha256": DIGEST, "patterns": 1,
-         "scope_text_cells": 2, "mode": mode, "scope": "synthetic test only"},
-        *body, {"kind": "complete", "mode": mode},
+        {
+            "kind": "header",
+            "fixture_sha256": DIGEST,
+            "patterns": 1,
+            "scope_text_cells": 2,
+            "mode": mode,
+            "scope": "synthetic test only",
+        },
+        *body,
+        {"kind": "complete", "mode": mode},
     ]
 
 
 def preflight_rows():
-    return envelope("preflight", [
-        {"kind": "inspection", "case": "utf8", "ir_nodes": 3, "isa": 1,
-         "instructions": 1, "selection": "ExecutionInfo { backend: Reference }",
-         "opcodes": [{"pc": 0, "opcode": "Match", "weight": 1, "thread_charge": 1}]},
-        *[{"kind": "cell", "case": "utf8", "text": c["id"], "span": c["span"],
-           "find_usage": "Usage { steps: 1 }", "is_match_usage": "Usage { steps: 1 }",
-           "find_execution": "ExecutionReport { backend: Some(Reference) }",
-           "is_match_execution": "ExecutionReport { backend: Some(Reference) }"}
-          for c in FIXTURE["patterns"][0]["cells"]],
-    ])
+    return envelope(
+        "preflight",
+        [
+            {
+                "kind": "inspection",
+                "case": "utf8",
+                "ir_nodes": 3,
+                "isa": 1,
+                "instructions": 1,
+                "selection": "ExecutionInfo { backend: Reference }",
+                "opcodes": [
+                    {"pc": 0, "opcode": "Match", "weight": 1, "thread_charge": 1}
+                ],
+            },
+            *[
+                {
+                    "kind": "cell",
+                    "case": "utf8",
+                    "text": c["id"],
+                    "span": c["span"],
+                    "find_usage": "Usage { steps: 1 }",
+                    "is_match_usage": "Usage { steps: 1 }",
+                    "find_execution": "ExecutionReport { backend: Some(Reference) }",
+                    "is_match_execution": "ExecutionReport { backend: Some(Reference) }",
+                }
+                for c in FIXTURE["patterns"][0]["cells"]
+            ],
+        ],
+    )
 
 
 def timed_rows():
     body = []
     for sample in range(7):
-        body.append({"kind": "sample", "phase": "compile", "case": "utf8",
-                     "backend": "safex", "api": "compile", "sample": sample,
-                     "iterations": 8, "elapsed_ns": 80})
+        body.append(
+            {
+                "kind": "sample",
+                "phase": "compile",
+                "case": "utf8",
+                "backend": "safex",
+                "api": "compile",
+                "sample": sample,
+                "iterations": 8,
+                "elapsed_ns": 80,
+            }
+        )
         for text in ("hit", "miss"):
-            for api in ("find", "is_match", "find_usage", "is_match_usage",
-                        "find_reported", "is_match_reported"):
-                for backend in (("safex", "regex") if api in ("find", "is_match")
-                                else ("safex",)):
-                    body.append({"kind": "sample", "phase": "match", "case": "utf8",
-                                 "text": text, "backend": backend, "api": api,
-                                 "sample": sample, "iterations": 8, "elapsed_ns": 80})
+            for api in (
+                "find",
+                "is_match",
+                "find_usage",
+                "is_match_usage",
+                "find_reported",
+                "is_match_reported",
+            ):
+                for backend in (
+                    ("safex", "regex") if api in ("find", "is_match") else ("safex",)
+                ):
+                    body.append(
+                        {
+                            "kind": "sample",
+                            "phase": "match",
+                            "case": "utf8",
+                            "text": text,
+                            "backend": backend,
+                            "api": api,
+                            "sample": sample,
+                            "iterations": 8,
+                            "elapsed_ns": 80,
+                        }
+                    )
     return envelope("timed", body)
 
 
@@ -63,8 +118,13 @@ class AuditTests(unittest.TestCase):
 
     def test_truncation_duplicate_and_wrong_envelope_are_refused(self):
         good = timed_rows()
-        corruptions = [good[:-1], good[:2] + good[3:], good[:2] + [good[1]] + good[2:],
-                       good + [good[-1]], [good[0], good[0], *good[1:]]]
+        corruptions = [
+            good[:-1],
+            good[:2] + good[3:],
+            good[:2] + [good[1]] + good[2:],
+            good + [good[-1]],
+            [good[0], good[0], *good[1:]],
+        ]
         wrong = copy.deepcopy(good)
         wrong[0]["fixture_sha256"] = "b" * 64
         corruptions.append(wrong)
@@ -88,10 +148,16 @@ class AuditTests(unittest.TestCase):
             audit_preflight(rows, FIXTURE, DIGEST)
 
     def test_unknown_backend_api_case_and_numeric_faults_are_refused(self):
-        for field, bad in (("backend", "gpu"), ("api", "find_usage"),
-                           ("case", "unknown"), ("sample", 7), ("iterations", True),
-                           ("iterations", 100001), ("elapsed_ns", 0),
-                           ("elapsed_ns", float("nan"))):
+        for field, bad in (
+            ("backend", "gpu"),
+            ("api", "find_usage"),
+            ("case", "unknown"),
+            ("sample", 7),
+            ("iterations", True),
+            ("iterations", 100001),
+            ("elapsed_ns", 0),
+            ("elapsed_ns", float("nan")),
+        ):
             rows = timed_rows()
             rows[1][field] = bad
             with self.assertRaises(ValueError):
