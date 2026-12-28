@@ -429,7 +429,8 @@ defmodule CodingAdventures.Ed25519 do
   # Creates a 64-byte deterministic signature.
   #
   # Steps:
-  #   1. Hash the seed to get scalar a and prefix (last 32 bytes of hash).
+  #   1. Hash the seed to get scalar a and prefix (last 32 bytes of hash),
+  #      and derive A = a * B.
   #   2. r = SHA-512(prefix || message) mod L  -- deterministic nonce
   #   3. R = r * B
   #   4. S = (r + SHA-512(R || A || message) * a) mod L
@@ -442,7 +443,8 @@ defmodule CodingAdventures.Ed25519 do
   """
   @spec sign(binary(), binary()) :: binary()
   def sign(message, secret_key) when byte_size(secret_key) == 64 do
-    <<seed::binary-size(32), public_key::binary-size(32)>> = secret_key
+    # The seed is the only part of the secret key we read.
+    <<seed::binary-size(32), _stored_public_key::binary-size(32)>> = secret_key
 
     # Re-derive the scalar and prefix from the seed
     hash = sha512(seed)
@@ -453,6 +455,15 @@ defmodule CodingAdventures.Ed25519 do
     clamped_last = (last_byte &&& 127) ||| 64
     clamped = <<clamped_first, mid::binary, clamped_last>>
     scalar_a = le_bytes_to_int(clamped)
+
+    # The seed is the ONLY source of truth. The public key A = a*B is derived
+    # from it here, and bytes 32..64 of the secret key are deliberately ignored.
+    # The nonce r depends only on the seed and the message, while the challenge
+    # k also hashes A. If A came from the caller, two calls with one seed and
+    # message but different stored halves would share R with different k, and
+    # so different S: then a = (S1 - S2) / (k1 - k2) mod L, which is the private
+    # scalar. Deriving A costs one more scalar multiplication and closes that.
+    public_key = point_encode(scalar_mult(scalar_a, @base_point))
 
     # r = SHA-512(prefix || message) mod L
     r_hash = sha512_to_int(prefix <> message)

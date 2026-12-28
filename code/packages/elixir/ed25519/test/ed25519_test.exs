@@ -331,6 +331,28 @@ defmodule CodingAdventures.Ed25519Test do
   end
 
   # ==========================================================================
+  # The stored public-key half is not trusted
+  # ==========================================================================
+  # If it fed the challenge hash, swapping it would keep R but change S, and
+  # the two signatures together would reveal the private scalar.
+
+  describe "secret key handling" do
+    test "sign ignores a substituted public-key half" do
+      {pub, sk} = Ed25519.generate_keypair(:binary.copy(<<1>>, 32))
+      {other_pub, _} = Ed25519.generate_keypair(:binary.copy(<<2>>, 32))
+      <<seed::binary-size(32), _::binary-size(32)>> = sk
+
+      message = "one message, one nonce"
+      genuine = Ed25519.sign(message, sk)
+      tampered = Ed25519.sign(message, seed <> other_pub)
+
+      assert tampered == genuine
+      assert Ed25519.verify(message, tampered, pub)
+      refute Ed25519.verify(message, tampered, other_pub)
+    end
+  end
+
+  # ==========================================================================
   # Hex Utility Tests
   # ==========================================================================
 
