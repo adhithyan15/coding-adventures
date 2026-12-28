@@ -391,3 +391,15 @@ def test_rejects_untyped_arguments_and_respects_linear_byte_cap():
     records = (*inputs.checkpoints[:3], oversized, *inputs.checkpoints[4:])
     with pytest.raises(ValueError, match="checkpoint"):
         _admit(replace(inputs, checkpoints=records), pins)
+
+
+def test_rejects_missing_scaler_fields_and_untyped_lock():
+    inputs = _owned_inputs()
+    pins = _independent_pins(inputs)
+    with pytest.raises(ValueError, match="lock"):
+        _admit(replace(inputs, lock=object()), pins)
+    # An uninitialized value bypasses the scaler constructor. Admission
+    # must reject it without relying on constructor invariants alone.
+    uninitialized = replace(inputs.scalers[0], scaler=object.__new__(FeatureScaler))
+    with pytest.raises(ValueError, match="scaler fields"):
+        _admit(replace(inputs, scalers=(uninitialized,)), pins)

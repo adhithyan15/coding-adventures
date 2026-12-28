@@ -69,9 +69,18 @@ horizon. Complete validation horizons are ranked by excess, then by shorter
 horizon. Missing inputs, failed seeds and nonpositive excess remain valid
 outcomes with no selected horizon.
 
-This path operates on admitted errors only. Trusted loading, step-256
-checkpoint replay, synthetic fixture recipes and model training are subsequent
-steps. The v1 held-out profile is outside the diagnostic input contract.
+This path operates on admitted errors only. The v1 held-out profile is
+outside the diagnostic input contract.
+
+`sensor_gap_comparison.replay_inputs.admit_replay_inputs` validates the
+separate, bounded replay records required upstream of the diagnostic. It
+matches an asserted train/validation prefix identity and the minimal
+step-256 checkpoint, scaler and inherited-lock identities against
+independently supplied trusted pins. It checks the fixed roster, canonical
+checkpoint data and the train-fitted scaler contract. The caller owns the
+trust decision for the prefix and pins. Source loading and projection,
+checkpoint restoration and prediction, synthetic recipes and training remain
+subsequent steps.
 
 ## Calling with explicit collaborators
 
