@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import math
+import struct
 from dataclasses import replace
 from itertools import count
 
 import pytest
+from neural_framework import DenseNetwork
+from sensor_gap_baseline import project_gap, transform
 from sensor_gap_task import SensorRow
 
 from sensor_gap_bench.workload import (
@@ -121,9 +127,6 @@ def test_independent_scalar_oracles_use_only_the_supplied_prepared_context():
 # checks the production fit and restore machinery without a deposit of UCI
 # observations or any need for network access during BUILD.
 _FIXTURE_TRAIN_SHA = "97e227b8526df1160291e0e88e98aef1a2eca32c0d97340029dea0850bd3b09e"
-_FIXTURE_CHECKPOINT_SHA = (
-    "7b8947eca2184a65e61fbba342789190b484a5889d8c538c6a58e7d2937d883b"
-)
 
 
 @pytest.fixture(scope="module")
@@ -144,10 +147,67 @@ def owned_prepared(owned_rows):
     return _prepare_rows(owned_rows, expected_training_sha256=_FIXTURE_TRAIN_SHA)
 
 
-def test_owned_fit_restore_and_paired_lanes_use_the_fixed_gap(owned_prepared):
+@pytest.fixture(scope="module")
+def owned_native_reference(owned_prepared):
+    # Compute the oracle by calling the native model directly. Serializing
+    # float weights can expose libm differences between Linux and Windows.
+    model = DenseNetwork.seeded([8, 4, 1], ["tanh", "linear"], 7)
+    features = owned_prepared.training_features
+    labels = owned_prepared.training_residuals
+    assert len(features) == len(labels) == 153
+    for update in range(256):
+        batch = [(32 * update + offset) % 153 for offset in range(32)]
+        trace = model.train_step(
+            [list(features[index]) for index in batch],
+            [[labels[index]] for index in batch],
+            0.01,
+        )
+        assert math.isfinite(trace.loss)
+
+    checkpoint = model.to_checkpoint()
+    assert checkpoint["step"] == 256
+    encoded = json.dumps(
+        checkpoint, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    restored = DenseNetwork.from_checkpoint(json.loads(encoded))
+    assert restored.step == 256
+
+    validation = project_gap(
+        owned_prepared.example,
+        series_id="uci374-indoor-v1",
+        gap_start_step=5328,
+        assignment=owned_prepared.assignment,
+        anchor=owned_prepared.anchor,
+    )
+    scaled = transform(validation, owned_prepared.scaler)
+    assert len(scaled.rows) == 36 and all(row is not None for row in scaled.rows)
+    inputs = [list(row) for row in scaled.rows]
+    predictions = model.predict(inputs)
+    assert len(predictions) == 36 and all(
+        len(row) == 1 and math.isfinite(row[0]) for row in predictions
+    )
+    assert restored.predict(inputs) == predictions
+    return (
+        hashlib.sha256(encoded).hexdigest(),
+        len(encoded),
+        {
+            "baseline_predictions": hashlib.sha256(
+                struct.pack("<36d", *((23.0,) * 36))
+            ).hexdigest(),
+            "candidate_predictions": hashlib.sha256(
+                struct.pack("<36d", *(23.0 + row[0] for row in predictions))
+            ).hexdigest(),
+        },
+    )
+
+
+def test_owned_fit_restore_and_paired_lanes_use_the_fixed_gap(
+    owned_prepared, owned_native_reference
+):
+    checkpoint_sha, checkpoint_size, expected_predictions = owned_native_reference
     result = _measure_prepared(
         owned_prepared,
-        expected_checkpoint_sha256=_FIXTURE_CHECKPOINT_SHA,
+        expected_checkpoint_sha256=checkpoint_sha,
         clock=count().__next__,
     )
     assert result["fit_ns"] == result["restore_ns"] == 1
@@ -166,10 +226,12 @@ def test_owned_fit_restore_and_paired_lanes_use_the_fixed_gap(owned_prepared):
         "training_updates": 256,
         "training_matrix_macs": 1_245_184,
     }
-    assert result["provenance"]["final_checkpoint_sha256"] == _FIXTURE_CHECKPOINT_SHA
+    assert result["provenance"]["final_checkpoint_sha256"] == checkpoint_sha
+    for lane, expected in expected_predictions.items():
+        assert result["provenance"]["checked_vector_sha256"][lane] == expected
     assert result["sizes"]["model_parameter_numeric_payload_bytes"] == 328
     assert result["sizes"]["scaler_numeric_payload_bytes"] == 128
-    assert result["sizes"]["final_checkpoint_encoded_bytes"] > 0
+    assert result["sizes"]["final_checkpoint_encoded_bytes"] == checkpoint_size
     assert (
         result["sizes"]["candidate_preprocessing_numeric_payload_bytes"] == 36 * 8 * 8
     )
@@ -208,13 +270,15 @@ def test_training_and_checkpoint_identity_guards(owned_rows, owned_prepared):
     ("column", "diagnostic"),
     [(3, "no T4 anchor"), (0, "incomplete anchor")],
 )
-def test_fixed_observed_anchor_must_be_complete(owned_prepared, column, diagnostic):
+def test_fixed_observed_anchor_must_be_complete(
+    owned_prepared, owned_native_reference, column, diagnostic
+):
     temperatures = list(owned_prepared.anchor.temperatures_c)
     temperatures[column] = None
     missing = replace(owned_prepared.anchor, temperatures_c=tuple(temperatures))
     with pytest.raises(ValueError, match=diagnostic):
         _measure_prepared(
             replace(owned_prepared, anchor=missing),
-            expected_checkpoint_sha256=_FIXTURE_CHECKPOINT_SHA,
+            expected_checkpoint_sha256=owned_native_reference[0],
             clock=count().__next__,
         )
