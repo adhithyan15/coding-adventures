@@ -61,16 +61,18 @@ use std::sync::Arc;
 
 use adj_lang::lower::LoweredProgram;
 use adj_lang::{compile_with_imports, ImportLimits};
-use adj_lang_cli::{esc, payload, query_echo, query_uses_recall, FsProvider};
+use adj_lang_cli::trace_json::{derivation_tree_json, exact_operand_json, jnum};
+use adj_lang_cli::{esc, payload, query_echo, query_uses_recall, sensitive_input, FsProvider};
 use cli_builder::types::ParserOutput;
 use cli_builder::{load_spec_from_str, Parser};
 use logic_core::{unify, LogicVar, Substitution, Term};
 use logic_engine::{
-    differential, enumerate_all, enumerate_governing_within, recheck_narrowings, verify_derived,
-    verify_proof, verify_quote, ComputationFailure, ComputationStatus, ContentHash, ContextOrder,
-    DerivedVerification, EvidenceGroup, GovernStatus, KnowledgeBase, LogicFailure, LogicStatus,
-    LrAggregateWarning, NarrowingCheck, Proof, QuoteMiss, QuoteStatus, SearchBudget, SnapshotStore,
-    StepVerification, TraceVerification, UnverifiedReason,
+    compute::Derived, differential, enumerate_all, enumerate_governing_within, recheck_narrowings,
+    verify_derived, verify_proof, verify_quote, ComputationFailure, ComputationStatus, ContentHash,
+    ContextOrder, DerivationOrigin, DerivedVerification, EvidenceGroup, GovernStatus,
+    KnowledgeBase, LogicFailure, LogicStatus, LrAggregateWarning, NarrowingCheck, Proof, ProofStep,
+    Provenance, QuoteMiss, QuoteStatus, SearchBudget, SnapshotStore, StepVerification,
+    TraceVerification, UnverifiedReason,
 };
 
 const SPEC: &str = r#"{
@@ -248,15 +250,22 @@ fn computation_json(status: &ComputationStatus) -> String {
                 ComputationFailure::ScopeUnavailable => "\"why\":\"scope_unavailable\"".to_string(),
                 ComputationFailure::EvaluationFailed(error) => format!(
                     "\"why\":\"evaluation_failed\",\"detail\":\"{}\"",
-                    esc(&format!("{error:?}"))
+                    payload(&format!("{error:?}"))
                 ),
                 ComputationFailure::ValueDiffers {
                     recorded,
                     recomputed,
-                } => format!(
-                    "\"why\":\"value_differs\",\"recorded\":{},\"recomputed\":{}",
-                    recorded, recomputed
-                ),
+                } => {
+                    if sensitive_input() {
+                        "\"why\":\"value_differs\"".to_string()
+                    } else {
+                        format!(
+                            "\"why\":\"value_differs\",\"recorded\":{},\"recomputed\":{}",
+                            jnum(*recorded),
+                            jnum(*recomputed)
+                        )
+                    }
+                }
                 ComputationFailure::ExactValueDiffers => {
                     "\"why\":\"exact_value_differs\"".to_string()
                 }
@@ -264,7 +273,7 @@ fn computation_json(status: &ComputationStatus) -> String {
                 ComputationFailure::TreeDiffers => "\"why\":\"tree_differs\"".to_string(),
                 ComputationFailure::ReferencedDerivedDiffers(name) => format!(
                     "\"why\":\"referenced_derived_differs\",\"derived\":\"{}\"",
-                    esc(name)
+                    payload(name)
                 ),
             };
             format!("{{\"status\":\"failed\",{detail}}}")
@@ -330,26 +339,171 @@ fn quote_json(status: &QuoteStatus) -> String {
     }
 }
 
-/// Render one step's verdict.
-///
-/// The goal goes out through [`payload`], not `esc`. A goal term can carry the
-/// caller's own free text — a chart phrase, a pasted question — and this
-/// artifact is designed to be replayed and shared. Redaction and the length cap
-/// therefore apply here for the same reason they apply to an abstention's
-/// echoed fields.
-fn step_json(s: &StepVerification) -> String {
+/// Keep expanded replay detail bounded while retaining proof and quote verdicts.
+const TRACE_DETAIL_BYTES: usize = 1024 * 1024;
+
+struct TraceDetailBudget(usize);
+
+impl TraceDetailBudget {
+    fn render(&mut self, detail: impl FnOnce() -> String) -> String {
+        if sensitive_input() {
+            return "null".to_string();
+        }
+        const OMITTED: &str = "{\"omitted\":\"report_budget\"}";
+        if self.0 == 0 {
+            return OMITTED.to_string();
+        }
+        let detail = detail();
+        if detail.len() > self.0 {
+            self.0 = 0;
+            return OMITTED.to_string();
+        }
+        self.0 -= detail.len();
+        detail
+    }
+}
+
+/// Preview the primary citation. The separate step verdict can also depend
+/// on evidence beyond the primary quote.
+fn citation_json(provenance: Option<&Provenance>) -> String {
+    let Some(p) = provenance else {
+        return "null".to_string();
+    };
+    let locator = p.locator.as_deref().map_or_else(
+        || "null".to_string(),
+        |locator| format!("\"{}\"", payload(locator)),
+    );
+    let snapshot = p.snapshot.as_ref().map_or_else(
+        || "null".to_string(),
+        |hash| format!("\"{}\"", hash.as_hex()),
+    );
+    let quote = p.quote.text().map_or_else(
+        || "null".to_string(),
+        |text| {
+            let offset = p
+                .quote
+                .byte_offset()
+                .map_or_else(|| "null".to_string(), |offset| offset.to_string());
+            format!(
+                "{{\"text\":\"{}\",\"byte_offset\":{offset},\"byte_len\":{}}}",
+                payload(text),
+                text.len()
+            )
+        },
+    );
     format!(
-        "{{\"index\":{},\"depth\":{},\"kind\":\"{}\",\"goal\":\"{}\",\"logic\":{},\"quote\":{}}}",
+        "{{\"source\":\"{}\",\"locator\":{locator},\"snapshot\":{snapshot},\"quote\":{quote}}}",
+        payload(&p.source)
+    )
+}
+
+fn step_json(
+    s: &StepVerification,
+    step: &ProofStep,
+    kb: &KnowledgeBase,
+    detail_budget: &mut TraceDetailBudget,
+) -> String {
+    use DerivationOrigin::*;
+    let (clause_id, provenance) = match &step.origin {
+        FromFact(id) => (Some(id.0), kb.find_fact_by_id(*id).map(|f| &f.provenance)),
+        FromRule(id) => (Some(id.0), kb.find_rule_by_id(*id).map(|r| &r.provenance)),
+        FromPrior { clause_id, .. } => (
+            Some(clause_id.0),
+            kb.prior_for(&step.goal)
+                .filter(|p| p.id == *clause_id)
+                .map(|p| &p.provenance),
+        ),
+        FromContribution { clause_id, .. } => (
+            Some(clause_id.0),
+            kb.contributions_for(&step.goal)
+                .into_iter()
+                .find(|c| c.id == *clause_id)
+                .map(|c| &c.provenance),
+        ),
+        FromJointContribution { clause_id, .. } => (
+            Some(clause_id.0),
+            kb.joint_contributions_for(&step.goal)
+                .into_iter()
+                .find(|c| c.id == *clause_id)
+                .map(|c| &c.provenance),
+        ),
+        FromPredicateContribution { clause_id, .. } => (
+            Some(clause_id.0),
+            kb.predicate_contributions_for(&step.goal)
+                .into_iter()
+                .find(|c| c.id == *clause_id)
+                .map(|c| &c.provenance),
+        ),
+        FromNegation { .. } => (None, None),
+    };
+    let mut details = String::new();
+    if let Some(id) = clause_id {
+        details.push_str(&format!(
+            ",\"clause_id\":{id},\"citation\":{}",
+            detail_budget.render(|| citation_json(provenance))
+        ));
+    }
+    if let FromPredicateContribution {
+        slot,
+        op,
+        observed,
+        observed_exact,
+        threshold,
+        threshold_exact,
+        observation_fact_id,
+        logit_delta,
+        ..
+    } = &step.origin
+    {
+        let predicate = detail_budget.render(|| {
+            let input = match observation_fact_id {
+                Some(id) => format!(
+                    "\"fact_id\":{},\"citation\":{}",
+                    id.0,
+                    citation_json(kb.fact(*id).map(|f| &f.provenance))
+                ),
+                None => match kb.derived_bindings().iter().rposition(|d| d.name == *slot) {
+                    Some(index) => format!("\"computation_index\":{index}"),
+                    None => "\"computation_index\":null".to_string(),
+                },
+            };
+            format!(
+                "{{\"slot\":\"{}\",\"op\":\"{}\",\"observed\":{}{},\"threshold\":{}{},\"logit_delta\":{},{input}}}",
+                payload(slot),
+                esc(op.symbol()),
+                jnum(*observed),
+                exact_operand_json("observed", observed_exact),
+                jnum(*threshold),
+                exact_operand_json("threshold", threshold_exact),
+                jnum(*logit_delta)
+            )
+        });
+        details.push_str(&format!(",\"predicate\":{predicate}"));
+    }
+    format!(
+        "{{\"index\":{},\"depth\":{},\"kind\":\"{}\",\"goal\":\"{}\",\"logic\":{},\"quote\":{}{details}}}",
         s.index,
         s.depth,
         esc(s.kind),
-        payload(&format!("{}", s.goal)),
+        payload(&s.goal.to_string()),
         logic_json(&s.logic),
         quote_json(&s.quote)
     )
 }
 
-fn derived_json(report: &DerivedVerification) -> String {
+fn derived_json(
+    report: &DerivedVerification,
+    derived: &Derived,
+    kb: &KnowledgeBase,
+    detail_budget: &mut TraceDetailBudget,
+) -> String {
+    let derivation = detail_budget.render(|| derivation_tree_json(&derived.tree, None));
+    let formula_citations = report
+        .formula_sources
+        .iter()
+        .map(|p| detail_budget.render(|| citation_json(Some(p))))
+        .collect::<Vec<_>>()
+        .join(",");
     let formulas = report
         .formula_quotes
         .iter()
@@ -361,16 +515,18 @@ fn derived_json(report: &DerivedVerification) -> String {
         .iter()
         .map(|input| {
             format!(
-                "{{\"fact_id\":{},\"quote\":{}}}",
+                "{{\"fact_id\":{},\"quote\":{},\"citation\":{}}}",
                 input.fact_id.0,
-                quote_json(&input.quote)
+                quote_json(&input.quote),
+                detail_budget
+                    .render(|| citation_json(kb.fact(input.fact_id).map(|f| &f.provenance)))
             )
         })
         .collect::<Vec<_>>()
         .join(",");
     format!(
-        "{{\"name\":\"{}\",\"query_answer\":{},\"passed\":{},\"fully_verified\":{},\"computation\":{},\"formula_quotes\":[{}],\"input_quotes\":[{}]}}",
-        esc(&report.name),
+        "{{\"name\":\"{}\",\"query_answer\":{},\"passed\":{},\"fully_verified\":{},\"computation\":{},\"formula_quotes\":[{}],\"formula_citations\":[{formula_citations}],\"input_quotes\":[{}],\"derivation\":{derivation}}}",
+        payload(&report.name),
         report.is_query_answer,
         report.passed(),
         report.fully_verified(),
@@ -714,6 +870,7 @@ fn main() -> ExitCode {
     // aggregation. Verifying only one would leave half the trail unexamined
     // while the report said "verified".
     let mut per_query: Vec<String> = Vec::new();
+    let mut detail_budget = TraceDetailBudget(TRACE_DETAIL_BYTES);
     let mut totals = Totals::default();
     let mut first_failure: Option<String> = None;
 
@@ -735,7 +892,18 @@ fn main() -> ExitCode {
                     ));
                 }
             }
-            let steps: Vec<String> = report.steps.iter().map(step_json).collect();
+            let steps: Vec<String> = report
+                .steps
+                .iter()
+                .map(|step| {
+                    step_json(
+                        step,
+                        &proof.steps[step.index],
+                        &lowered.kb,
+                        &mut detail_budget,
+                    )
+                })
+                .collect();
             proof_blobs.push(format!(
                 "{{\"passed\":{},\"fully_verified\":{},\"steps\":[{}]}}",
                 report.passed(),
@@ -853,7 +1021,7 @@ fn main() -> ExitCode {
             first_failure = Some(match &report.computation {
                 status if !matches!(status, ComputationStatus::ReChecked) => format!(
                     "{{\"pass\":\"computation\",\"name\":\"{}\",\"computation\":{}}}",
-                    esc(&report.name),
+                    payload(&report.name),
                     computation_json(&report.computation)
                 ),
                 _ if report
@@ -868,7 +1036,7 @@ fn main() -> ExitCode {
                         .expect("a failed formula quote is present");
                     format!(
                         "{{\"pass\":\"formula_quote\",\"name\":\"{}\",\"quote\":{}}}",
-                        esc(&report.name),
+                        payload(&report.name),
                         quote_json(quote)
                     )
                 }
@@ -880,14 +1048,19 @@ fn main() -> ExitCode {
                         .expect("a failed derived report has a localized failure");
                     format!(
                         "{{\"pass\":\"input_quote\",\"name\":\"{}\",\"fact_id\":{},\"quote\":{}}}",
-                        esc(&report.name),
+                        payload(&report.name),
                         input.fact_id.0,
                         quote_json(&input.quote)
                     )
                 }
             });
         }
-        computation_blobs.push(derived_json(&report));
+        computation_blobs.push(derived_json(
+            &report,
+            derived,
+            &lowered.kb,
+            &mut detail_budget,
+        ));
     }
 
     // NUM-6 audit-exactness re-check (ADJ-NUMERIC-SUBSTRATE §4.3, §6, §7). The SLD
@@ -930,19 +1103,19 @@ fn main() -> ExitCode {
                     if first_failure.is_none() {
                         first_failure = Some(format!(
                             "{{\"pass\":\"narrowing\",\"name\":\"{}\",\"depth\":{},\"why\":\"{}\",\"recorded\":\"{}\",\"recomputed\":\"{}\"}}",
-                            esc(&d.name),
+                            payload(&d.name),
                             depth,
                             esc(why),
-                            esc(recorded),
-                            esc(recomputed),
+                            payload(recorded),
+                            payload(recomputed),
                         ));
                     }
                     format!(
                         "{{\"depth\":{},\"status\":\"mismatch\",\"why\":\"{}\",\"recorded\":\"{}\",\"recomputed\":\"{}\"}}",
                         depth,
                         esc(why),
-                        esc(recorded),
-                        esc(recomputed),
+                        payload(recorded),
+                        payload(recomputed),
                     )
                 }
                 // A non-narrowing verdict never appears here — `recheck_narrowings`
@@ -953,7 +1126,7 @@ fn main() -> ExitCode {
         }
         narrowing_blobs.push(format!(
             "{{\"name\":\"{}\",\"checks\":[{}]}}",
-            esc(&d.name),
+            payload(&d.name),
             check_blobs.join(",")
         ));
     }
