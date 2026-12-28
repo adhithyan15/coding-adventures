@@ -11,7 +11,9 @@ defmodule CodingAdventures.BoardVm.Test.LoopbackServer do
   * `:silent` — read requests, never answer (a reply that never comes);
   * `:close` — close the connection on the first request;
   * `:flood` — answer with a run of nonzero bytes longer than any frame;
-  * `{:trickle, ms}` — send each reply one byte at a time, `ms` apart.
+  * `{:trickle, ms}` — send each reply one byte at a time, `ms` apart;
+  * `:deaf` — accept the connection and never read from it, so the host's
+    sends fill the window and block.
   """
 
   alias CodingAdventures.BoardVm.{Sim, StreamDecoder}
@@ -23,7 +25,13 @@ defmodule CodingAdventures.BoardVm.Test.LoopbackServer do
     pid =
       spawn_link(fn ->
         {:ok, listen} =
-          :gen_tcp.listen(0, [:binary, active: false, reuseaddr: true, ip: {127, 0, 0, 1}])
+          :gen_tcp.listen(0, [
+            :binary,
+            active: false,
+            reuseaddr: true,
+            ip: {127, 0, 0, 1},
+            recbuf: 4_096
+          ])
 
         {:ok, port} = :inet.port(listen)
         send(parent, {:listening, self(), port})
@@ -39,6 +47,12 @@ defmodule CodingAdventures.BoardVm.Test.LoopbackServer do
 
   defp accept_loop(listen, mode) do
     case :gen_tcp.accept(listen) do
+      {:ok, socket} when mode == :deaf ->
+        # Hold the socket open, unread, until the test process ends.
+        receive do
+          :never -> :gen_tcp.close(socket)
+        end
+
       {:ok, socket} ->
         serve(socket, mode, StreamDecoder.new(1024), Sim.new())
         accept_loop(listen, mode)

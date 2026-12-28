@@ -56,6 +56,9 @@ defmodule CodingAdventures.BoardVm.Sim.Machine do
             max_handles: 8,
             executed: 0,
             events: [],
+            event_count: 0,
+            max_events: 100_000,
+            events_dropped: 0,
             elapsed_ms: 0,
             read_level: nil,
             status: :ready,
@@ -71,7 +74,13 @@ defmodule CodingAdventures.BoardVm.Sim.Machine do
   @doc """
   A machine ready to run a parsed module (`%{code:, const_pool:, max_stack:}`).
 
-  Options: `:read_level` (fn pin, mode -> 0 | 1), `:max_handles` (default 8).
+  Options: `:read_level` (fn pin, mode -> 0 | 1), `:max_handles` (default 8),
+  `:max_events` (default 100,000).
+
+  The event log is a simulator's convenience, not part of the VM: a real
+  board keeps no history. It is capped so that a program which loops
+  forever around a write cannot grow memory without bound. Past the cap,
+  events are counted in `events_dropped` instead of recorded.
   """
   @spec new(map(), keyword()) :: t()
   def new(module, opts \\ []) do
@@ -80,7 +89,8 @@ defmodule CodingAdventures.BoardVm.Sim.Machine do
       pool: module.const_pool,
       max_stack: module.max_stack,
       read_level: Keyword.get(opts, :read_level, &default_read_level/2),
-      max_handles: Keyword.get(opts, :max_handles, 8)
+      max_handles: Keyword.get(opts, :max_handles, 8),
+      max_events: Keyword.get(opts, :max_events, 100_000)
     }
   end
 
@@ -271,7 +281,10 @@ defmodule CodingAdventures.BoardVm.Sim.Machine do
 
   # -- helpers -------------------------------------------------------------
 
-  defp record(m, event), do: %{m | events: [event | m.events]}
+  defp record(%{event_count: n, max_events: max} = m, _event) when n >= max,
+    do: %{m | events_dropped: m.events_dropped + 1}
+
+  defp record(m, event), do: %{m | events: [event | m.events], event_count: m.event_count + 1}
 
   defp jump(m, target) do
     if target >= 0 and target <= byte_size(m.code),

@@ -49,6 +49,8 @@ defmodule CodingAdventures.BoardVm.Sim do
             max_program_bytes: 4096,
             max_stack: 32,
             max_handles: 8,
+            max_instruction_budget: 1_000_000,
+            max_events: 100_000,
             capabilities: nil,
             read_level: nil,
             upload: nil,
@@ -64,7 +66,17 @@ defmodule CodingAdventures.BoardVm.Sim do
   Options: `:capabilities` (ids; default GPIO and time), `:max_stack`
   (default 32, the ESP32 bound), `:max_frame_payload` (256, the TCP
   server's), `:max_program_bytes`, `:max_handles`, `:board_id`,
-  `:read_level` (see `Sim.Machine`).
+  `:read_level` (see `Sim.Machine`), `:max_instruction_budget` and
+  `:max_events`.
+
+  The virtual board answers requests from a peer it does not trust, so it
+  bounds the work one frame can buy. A RUN's `instruction_budget` is clamped
+  to `max_instruction_budget` (default 1,000,000; a budget of 0 means
+  100,000). The event history keeps the newest `max_events` (default
+  100,000). Without these limits, one RUN of a program that loops forever
+  around a write, with a budget of `0xFFFFFFFF`, would occupy the process
+  for most of an hour and record a billion events. `time_budget_ms` is not
+  enforced: the virtual board has no clock, and its sleeps take no time.
   """
   @spec new(keyword()) :: t()
   def new(opts \\ []) do
@@ -264,15 +276,17 @@ defmodule CodingAdventures.BoardVm.Sim do
             do:
               Machine.new(sim.program.module,
                 read_level: sim.read_level,
-                max_handles: sim.max_handles
+                max_handles: sim.max_handles,
+                max_events: sim.max_events
               ),
             else: sim.machine
 
-        budget = if req.instruction_budget == 0, do: 100_000, else: req.instruction_budget
-        before = length(machine.events)
-        machine = Machine.run(machine, budget)
-        new_events = machine.events |> Enum.take(length(machine.events) - before)
-        sim = %{sim | events: new_events ++ sim.events}
+        requested = if req.instruction_budget == 0, do: 100_000, else: req.instruction_budget
+        before = machine.event_count
+        machine = Machine.run(machine, min(requested, sim.max_instruction_budget))
+        # The machine's log is newest first, so its head is this run's events.
+        new_events = Enum.take(machine.events, machine.event_count - before)
+        sim = %{sim | events: Enum.take(new_events ++ sim.events, sim.max_events)}
         background = Bitwise.band(req.flags, 0x04) != 0
         status = run_status(machine.status, background)
         keep = status == :running or Bitwise.band(req.flags, 0x02) != 0

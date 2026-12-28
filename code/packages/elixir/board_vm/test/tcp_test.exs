@@ -60,6 +60,27 @@ defmodule CodingAdventures.BoardVm.TcpTest do
     assert {:ok, %{request_id: 2}} = Frame.decode_wire(second)
   end
 
+  test "a peer that stops reading cannot block a send forever" do
+    {_server, port} = LoopbackServer.start(:deaf)
+    {:ok, link} = Tcp.connect(host: "127.0.0.1", port: port, send_timeout_ms: 100)
+    # The driver queues one send whole; once its queue is over the high
+    # watermark the *next* send waits for a window the peer never opens.
+    # Without a send timeout that wait is forever.
+    frame = :binary.copy(<<1>>, 1024 * 1024)
+    started = System.monotonic_time(:millisecond)
+    assert send_big_until_error(link, frame, 64) == {:error, {:send_failed, :timeout}}
+    assert System.monotonic_time(:millisecond) - started < 5_000
+  end
+
+  defp send_big_until_error(_link, _frame, 0), do: :never_blocked
+
+  defp send_big_until_error(link, frame, n) do
+    case Tcp.send_frame(link, frame) do
+      {:ok, link} -> send_big_until_error(link, frame, n - 1)
+      error -> error
+    end
+  end
+
   test "silence, a closed connection and a flood are errors" do
     {_server, port} = LoopbackServer.start(:silent)
     {:ok, link} = Tcp.connect(host: "127.0.0.1", port: port)

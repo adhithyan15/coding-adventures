@@ -14,11 +14,15 @@ defmodule CodingAdventures.BoardVm.Transport.Tcp do
   * `:host` — charlist, string or IP tuple (required);
   * `:port` — integer (required);
   * `:connect_timeout_ms` — default 5,000;
+  * `:send_timeout_ms` — how long one send may block on a peer that is not
+    reading, default 5,000; on timeout the socket is closed and the send
+    fails, which the board process treats as a broken link;
   * `:max_wire_bytes` — frame bound for the `StreamDecoder`, default 1024
     (the Rust TCP server's `MAX_WIRE_BYTES`).
 
   The deadline for a reply covers the whole frame, not each `recv`: a peer
   that trickles one byte per second cannot hold the board process forever.
+  Sends have a deadline too, for a peer that stops reading.
   """
 
   @behaviour CodingAdventures.BoardVm.Transport
@@ -32,7 +36,20 @@ defmodule CodingAdventures.BoardVm.Transport.Tcp do
     port = Map.fetch!(opts, :port)
     timeout = Map.get(opts, :connect_timeout_ms, 5_000)
 
-    case :gen_tcp.connect(host, port, [:binary, active: false, nodelay: true], timeout) do
+    # A send needs a deadline as much as a receive does: a peer that stops
+    # reading fills its window, and without `send_timeout` `:gen_tcp.send/2`
+    # would block the board process forever, out of its supervisor's reach.
+    # `send_timeout_close` closes the socket on that timeout, because a frame
+    # may have been half sent and the stream can no longer be trusted.
+    socket_opts = [
+      :binary,
+      active: false,
+      nodelay: true,
+      send_timeout: Map.get(opts, :send_timeout_ms, 5_000),
+      send_timeout_close: true
+    ]
+
+    case :gen_tcp.connect(host, port, socket_opts, timeout) do
       {:ok, socket} ->
         {:ok,
          %{

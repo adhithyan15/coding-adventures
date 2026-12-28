@@ -130,6 +130,45 @@ defmodule CodingAdventures.BoardVm.SimTest do
       send_req(sim, session, &Session.program_end(&1, id))
     end
 
+    # A program the validator accepts that loops forever around a write: the
+    # cheapest way for a peer to ask the board for unbounded work.
+    defp forever_writing do
+      {:ok, module} =
+        CodingAdventures.BoardVm.Asm.assemble(
+          [
+            {:push_u8, 2},
+            {:push_u8, 1},
+            {:call_u8, 0x01},
+            {:local_set, 0},
+            {:label, :top},
+            {:local_get, 0},
+            :push_true,
+            {:call_u8, 0x02},
+            {:jump, :top}
+          ],
+          max_stack: 2
+        )
+
+      module
+    end
+
+    test "a RUN cannot buy more work than the board allows" do
+      sim = Sim.new(max_instruction_budget: 10_000, max_events: 500)
+      s = Session.new()
+      {{:ok, _}, sim, s} = upload(sim, s, 1, forever_writing())
+
+      # The largest budget the wire can carry is clamped, and the history keeps
+      # only the newest events, however many runs ask.
+      {{:ok, frame}, sim, s} = send_req(sim, s, &Session.run(&1, 1, 0x02, 0xFFFF_FFFF, 1))
+      {:ok, report} = Payload.decode_run_report(frame.payload)
+      assert report.instructions_executed <= 10_000
+      assert length(Sim.events(sim)) == 500
+
+      {{:ok, _}, sim, _} = send_req(sim, s, &Session.run(&1, 1, 0x02, 0xFFFF_FFFF, 1))
+      assert length(Sim.events(sim)) == 500
+      assert sim.machine.events_dropped > 0
+    end
+
     test "HELLO with no common version, and a malformed HELLO" do
       sim = Sim.new()
       s = Session.new()
