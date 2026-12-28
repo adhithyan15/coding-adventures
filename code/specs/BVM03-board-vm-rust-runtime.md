@@ -89,9 +89,28 @@ The runtime stores:
 rx_frame_buffer: [u8; max_frame_payload]
 tx_frame_buffer: [u8; max_frame_payload]
 program_buffer: [u8; max_program_bytes]
-stack: [Value; max_stack_values]
+stack: [Slot; max_stack_values]              8 bytes a slot
+stack_bytes: [ByteBuffer; max_stack_values]  the buffer of each Bytes slot
+locals: [Slot; MAX_LOCALS]
+local_bytes: [ByteBuffer; MAX_LOCALS]
 handles: [HandleSlot; max_handles]
 ```
+
+A `Slot` is a `Value` without its `ByteBuffer`: the tag and a payload of at
+most four bytes, eight bytes in all. A `Bytes` value keeps its tag in the slot
+and its buffer in the matching side-table entry, at the same index. Storing
+`[Value; N]` directly made every slot as large as `Value`'s biggest variant
+(36 bytes), so every push, pop, `DUP` and `LOCAL_GET` moved 36 bytes, even for
+a `bool`; on the ESP32 that cost about a third of the interpreter's time per
+instruction (BVM21 profiling, 2026-12-28). The representation is internal:
+programs observe exactly the semantics of a `Value` stack, which
+`tests/slot_model.rs` checks against an independent `Vec<Value>` model.
+
+Side-table hygiene: a side-table entry is part of the VM's state only while
+its slot is `Bytes`. When a `Bytes` slot is popped (taken, dropped, or
+rejected as the wrong type) or a local holding bytes is overwritten, its
+entry is wiped, so a program's bytes do not stay in the VM's memory after the
+VM is done with them. A fresh run clears every local and its entry.
 
 `run_module` and `run_module_slice` validate the complete instruction stream,
 including branch targets landing on instruction boundaries, before execution.
@@ -332,18 +351,22 @@ pub struct Handle {
 
 Generation counters reject stale handles after slot reuse, but an eight-bit
 generation is not globally unique across unbounded reuses. Handle values are
-copyable on the VM operand stack, so a successful typed close must revoke every
-remaining active-stack alias of that exact `(index, generation)` before the
-slot can be reused. Revocation replaces each matching stack value with the
-reserved invalid generation `0`; newly allocated handles always begin at a
-nonzero generation. The close operation's own popped value is already absent
+copyable on the VM operand stack and into locals (`LOCAL_SET`), so a
+successful typed close must revoke every remaining active-stack alias and every
+local alias of that exact `(index, generation)` before the slot can be reused.
+Revocation replaces each matching value with the reserved invalid generation
+`0`; newly allocated handles always begin at a nonzero generation. (Locals were
+added after this rule was first written, and until 2026-12-28 only the stack
+was revoked: a handle kept in a local could match a new, unrelated handle
+after 255 reopens of its slot. `tests/slot_model.rs` holds the regression
+test.) The close operation's own popped value is already absent
 from the active stack. Unrelated values and handles must remain unchanged.
 
 A failed typed HAL close leaves the handle slot and all remaining aliases
 unchanged, preserving the runtime's ownership and retry behavior. Alias
-revocation is bounded by the configured operand-stack capacity and happens only
-after the HAL close succeeds. This protects copies retained inside the active
-VM stack; it does not enlarge the generation counter or promise global
+revocation is bounded by the configured operand-stack capacity plus
+`MAX_LOCALS` and happens only after the HAL close succeeds. This protects
+copies retained inside the active VM stack and the locals; it does not enlarge the generation counter or promise global
 uniqueness for values retained outside the runtime.
 
 The public runtime oracle must execute real bytecode through `Runtime::run_code`

@@ -447,17 +447,104 @@ impl Default for HandleSlot {
     }
 }
 
+/// One operand-stack or local slot, as the interpreter stores it.
+///
+/// ## Why not store [`Value`] directly?
+///
+/// A [`Value`] can hold a [`ByteBuffer`], so every `Value` is as big as its
+/// biggest variant: 36 bytes. Storing the stack as `[Value; N]` meant every
+/// push, pop, `DUP` and `LOCAL_GET` moved 36 bytes, even for a `bool`, and on
+/// the ESP32 some of those moves were calls to `memcpy`. Measured on an
+/// ESP32 at 240 MHz (BVM21 profiling, 2026-12-28), with the bench's `toggle`
+/// loop, CPU cycles from one GPIO write to the next:
+///
+/// | build                                         | cycles |
+/// |-----------------------------------------------|--------|
+/// | `[Value; N]`, size-optimised (as shipped)     | 5,654  |
+/// | `[Value; N]`, speed-optimised                 | 3,639  |
+/// | 8-byte values, speed-optimised                | 2,429  |
+/// | slots + inlined decoder, size-optimised       | 1,729  |
+/// | ...and `binary_u32` inlined                   | 1,638  |
+///
+/// (Speed-optimised builds of the slot version were slower, 2,150 to 3,292
+/// cycles, and so was placing the loop in the ESP32's IRAM: 1,990.)
+///
+/// MicroPython's interpreter, which was 3.4 to 3.9 times faster on the same
+/// loop, keeps every stack entry in one machine word. A `Slot` is the same
+/// idea within Board VM's typed values: eight bytes, tag plus payload, and a
+/// `ByteBuffer` lives in a side table at the same index.
+///
+/// ```text
+///   index      0        1        2         3
+///   stack    [U8 2]  [Bytes]  [Bool t]  [Handle 0/1]      8 bytes each
+///   bytes    [ -- ]  [a1 b2]  [ -- ]    [ -- ]           only read for Bytes
+/// ```
+///
+/// The side-table entry at a `Bytes` slot's index is that slot's buffer; at
+/// any other index it is not part of the VM's state and is never read. The
+/// stack operations keep the two tables in step (see `push`, `pop_slot`,
+/// `copy_to_top`, `swap`), so programs observe exactly the old semantics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Slot {
+    Unit,
+    Bool(bool),
+    U8(u8),
+    U16(u16),
+    U32(u32),
+    I16(i16),
+    Handle(Handle),
+    /// A byte buffer, whose bytes are in the side table at this slot's index.
+    Bytes,
+}
+
+impl Slot {
+    /// Split a [`Value`] into its slot and, for `Bytes`, its buffer.
+    #[inline(always)]
+    fn split(value: Value) -> (Slot, Option<ByteBuffer>) {
+        match value {
+            Value::Unit => (Slot::Unit, None),
+            Value::Bool(v) => (Slot::Bool(v), None),
+            Value::U8(v) => (Slot::U8(v), None),
+            Value::U16(v) => (Slot::U16(v), None),
+            Value::U32(v) => (Slot::U32(v), None),
+            Value::I16(v) => (Slot::I16(v), None),
+            Value::Handle(v) => (Slot::Handle(v), None),
+            Value::Bytes(v) => (Slot::Bytes, Some(v)),
+        }
+    }
+
+    /// Rebuild the [`Value`]; `bytes` is read only for a `Bytes` slot.
+    #[inline(always)]
+    fn join(self, bytes: &ByteBuffer) -> Value {
+        match self {
+            Slot::Unit => Value::Unit,
+            Slot::Bool(v) => Value::Bool(v),
+            Slot::U8(v) => Value::U8(v),
+            Slot::U16(v) => Value::U16(v),
+            Slot::U32(v) => Value::U32(v),
+            Slot::I16(v) => Value::I16(v),
+            Slot::Handle(v) => Value::Handle(v),
+            Slot::Bytes => Value::Bytes(*bytes),
+        }
+    }
+}
+
 pub struct Runtime<H, const MAX_STACK: usize, const MAX_HANDLES: usize>
 where
     H: BoardHal,
 {
     hal: H,
-    stack: [Value; MAX_STACK],
+    /// The operand stack, eight bytes a slot (see [`Slot`]).
+    stack: [Slot; MAX_STACK],
+    /// The buffers of the stack's `Bytes` slots, at the same indexes.
+    stack_bytes: [ByteBuffer; MAX_STACK],
     stack_len: usize,
     /// The run's local slots (`LOCAL_GET`/`LOCAL_SET`). They live beside the
     /// stack, not in `RunCursor`, so a paused background run keeps them while
     /// the cursor stays a small copyable value.
-    locals: [Value; MAX_LOCALS],
+    locals: [Slot; MAX_LOCALS],
+    /// The buffers of the locals' `Bytes` slots, at the same indexes.
+    local_bytes: [ByteBuffer; MAX_LOCALS],
     handles: [HandleSlot; MAX_HANDLES],
     cleanup_pending: bool,
     cleanup_generation_bumped: bool,
@@ -474,9 +561,11 @@ where
     pub const fn new(hal: H) -> Self {
         Self {
             hal,
-            stack: [Value::Unit; MAX_STACK],
+            stack: [Slot::Unit; MAX_STACK],
+            stack_bytes: [ByteBuffer::empty(); MAX_STACK],
             stack_len: 0,
-            locals: [Value::Unit; MAX_LOCALS],
+            locals: [Slot::Unit; MAX_LOCALS],
+            local_bytes: [ByteBuffer::empty(); MAX_LOCALS],
             handles: [HandleSlot::EMPTY; MAX_HANDLES],
             cleanup_pending: false,
             cleanup_generation_bumped: false,
@@ -498,7 +587,7 @@ where
     /// subsequent reset succeeds.
     pub fn reset_vm(&mut self) -> Result<(), RuntimeError> {
         self.stack_len = 0;
-        self.locals = [Value::Unit; MAX_LOCALS];
+        self.clear_locals();
         self.mark_cleanup_pending();
         let mut first_error = None;
         if let Some(token) = self.pending_dns_udp {
@@ -658,7 +747,7 @@ where
         // A cursor that has executed nothing is a fresh run: give it clean
         // locals so a value left by a previous program can never leak in.
         if cursor.ip == 0 && cursor.instructions_executed == 0 {
-            self.locals = [Value::Unit; MAX_LOCALS];
+            self.clear_locals();
         }
 
         while cursor.ip < code.len() {
@@ -688,12 +777,12 @@ where
                     ));
                 }
                 Op::Nop => {}
-                Op::PushFalse => self.push(Value::Bool(false), instruction_ip)?,
-                Op::PushTrue => self.push(Value::Bool(true), instruction_ip)?,
-                Op::PushU8(value) => self.push(Value::U8(value), instruction_ip)?,
-                Op::PushU16(value) => self.push(Value::U16(value), instruction_ip)?,
-                Op::PushU32(value) => self.push(Value::U32(value), instruction_ip)?,
-                Op::PushI16(value) => self.push(Value::I16(value), instruction_ip)?,
+                Op::PushFalse => self.push_slot(Slot::Bool(false), instruction_ip)?,
+                Op::PushTrue => self.push_slot(Slot::Bool(true), instruction_ip)?,
+                Op::PushU8(value) => self.push_slot(Slot::U8(value), instruction_ip)?,
+                Op::PushU16(value) => self.push_slot(Slot::U16(value), instruction_ip)?,
+                Op::PushU32(value) => self.push_slot(Slot::U32(value), instruction_ip)?,
+                Op::PushI16(value) => self.push_slot(Slot::I16(value), instruction_ip)?,
                 Op::PushBytes { offset, len } => {
                     let start = offset as usize;
                     let end = start.checked_add(len as usize).ok_or(RuntimeError {
@@ -712,24 +801,12 @@ where
                     })?;
                     self.push(Value::Bytes(buffer), instruction_ip)?;
                 }
-                Op::Dup => {
-                    let value = self.peek(instruction_ip)?;
-                    self.push(value, instruction_ip)?;
-                }
+                Op::Dup => self.copy_to_top(1, instruction_ip)?,
                 Op::Drop => {
                     self.pop(instruction_ip)?;
                 }
                 Op::Swap => self.swap(instruction_ip)?,
-                Op::Over => {
-                    if self.stack_len < 2 {
-                        return Err(RuntimeError {
-                            ip: instruction_ip,
-                            kind: RuntimeErrorKind::StackUnderflow,
-                        });
-                    }
-                    let value = self.stack[self.stack_len - 2];
-                    self.push(value, instruction_ip)?;
-                }
+                Op::Over => self.copy_to_top(2, instruction_ip)?,
                 Op::JumpS8(offset) => {
                     cursor.ip = jump_target(cursor.ip, offset, code.len(), instruction_ip)?;
                 }
@@ -745,14 +822,8 @@ where
                 }
                 Op::CallU8(capability_id) => self.call(capability_id as u16, instruction_ip)?,
                 Op::CallU16(capability_id) => self.call(capability_id, instruction_ip)?,
-                Op::LocalGet(index) => {
-                    let value = *self.local(index, instruction_ip)?;
-                    self.push(value, instruction_ip)?;
-                }
-                Op::LocalSet(index) => {
-                    let value = self.pop(instruction_ip)?;
-                    *self.local(index, instruction_ip)? = value;
-                }
+                Op::LocalGet(index) => self.local_get(index, instruction_ip)?,
+                Op::LocalSet(index) => self.local_set(index, instruction_ip)?,
                 Op::AddU32 => self.binary_u32(instruction_ip, u32::wrapping_add)?,
                 Op::SubU32 => self.binary_u32(instruction_ip, u32::wrapping_sub)?,
                 Op::MulU32 => self.binary_u32(instruction_ip, u32::wrapping_mul)?,
@@ -766,20 +837,20 @@ where
                 Op::EqU32 => {
                     let b = self.pop_u32(instruction_ip)?;
                     let a = self.pop_u32(instruction_ip)?;
-                    self.push(Value::Bool(a == b), instruction_ip)?;
+                    self.push_slot(Slot::Bool(a == b), instruction_ip)?;
                 }
                 Op::LtU32 => {
                     let b = self.pop_u32(instruction_ip)?;
                     let a = self.pop_u32(instruction_ip)?;
-                    self.push(Value::Bool(a < b), instruction_ip)?;
+                    self.push_slot(Slot::Bool(a < b), instruction_ip)?;
                 }
                 Op::NezU32 => {
                     let a = self.pop_u32(instruction_ip)?;
-                    self.push(Value::Bool(a != 0), instruction_ip)?;
+                    self.push_slot(Slot::Bool(a != 0), instruction_ip)?;
                 }
                 Op::BoolToU32 => {
                     let a = self.pop_bool(instruction_ip)?;
-                    self.push(Value::U32(a as u32), instruction_ip)?;
+                    self.push_slot(Slot::U32(a as u32), instruction_ip)?;
                 }
                 Op::ReturnTop => {
                     cursor.return_value = self.pop(instruction_ip)?;
@@ -836,7 +907,7 @@ where
                     kind: hal_error_kind(err),
                 })?;
                 let handle = self.alloc_handle(slot, HandleKind::Gpio, token);
-                self.push(Value::Handle(handle), ip)
+                self.push_slot(Slot::Handle(handle), ip)
             }
             CAP_GPIO_WRITE => {
                 let level = if self.pop_bool(ip)? {
@@ -860,7 +931,7 @@ where
                     ip,
                     kind: hal_error_kind(err),
                 })?;
-                self.push(Value::Bool(level == Level::High), ip)
+                self.push_slot(Slot::Bool(level == Level::High), ip)
             }
             CAP_GPIO_CLOSE => {
                 let handle = self.pop_handle(ip)?;
@@ -1464,34 +1535,103 @@ where
 
     /// Pop `b`, then `a`, and push `op(a, b)` as a `u32`. Operands are
     /// zero-extended `u8`/`u16`/`u32`; anything else is a `TypeMismatch`.
+    #[inline(always)]
     fn binary_u32(&mut self, ip: usize, op: impl Fn(u32, u32) -> u32) -> Result<(), RuntimeError> {
         let b = self.pop_u32(ip)?;
         let a = self.pop_u32(ip)?;
-        self.push(Value::U32(op(a, b)), ip)
+        self.push_slot(Slot::U32(op(a, b)), ip)
     }
 
-    /// A local slot. Validation already rejects out-of-range indexes; this
-    /// check keeps `run_code`, which executes unvalidated code, memory safe.
-    fn local(&mut self, index: u8, ip: usize) -> Result<&mut Value, RuntimeError> {
-        self.locals.get_mut(index as usize).ok_or(RuntimeError {
-            ip,
-            kind: RuntimeErrorKind::InvalidBytecode,
-        })
+    /// Forget every local, and wipe any bytes they held. A fresh run starts
+    /// here, so a value left by a previous program can never leak in.
+    fn clear_locals(&mut self) {
+        self.locals = [Slot::Unit; MAX_LOCALS];
+        self.local_bytes = [ByteBuffer::empty(); MAX_LOCALS];
     }
 
+    /// `LOCAL_GET`: push a copy of local `index`. Validation already rejects
+    /// out-of-range indexes; the check keeps `run_code`, which executes
+    /// unvalidated code, memory safe.
+    #[inline(always)]
+    fn local_get(&mut self, index: u8, ip: usize) -> Result<(), RuntimeError> {
+        let index = index as usize;
+        let Some(&slot) = self.locals.get(index) else {
+            return Err(RuntimeError {
+                ip,
+                kind: RuntimeErrorKind::InvalidBytecode,
+            });
+        };
+        if slot == Slot::Bytes {
+            let bytes = self.local_bytes[index];
+            return self.push(Value::Bytes(bytes), ip);
+        }
+        self.push_slot(slot, ip)
+    }
+
+    /// `LOCAL_SET`: pop into local `index`. The pop comes first, so an empty
+    /// stack reports `StackUnderflow` before a bad index, as it always has.
+    #[inline(always)]
+    fn local_set(&mut self, index: u8, ip: usize) -> Result<(), RuntimeError> {
+        let slot = self.pop_slot(ip)?;
+        let index = index as usize;
+        if index >= MAX_LOCALS {
+            self.discard_popped(slot);
+            return Err(RuntimeError {
+                ip,
+                kind: RuntimeErrorKind::InvalidBytecode,
+            });
+        }
+        if slot == Slot::Bytes {
+            self.local_bytes[index] = self.take_popped_bytes();
+        } else if self.locals[index] == Slot::Bytes {
+            // The local's old buffer is no longer part of the VM's state.
+            self.local_bytes[index] = ByteBuffer::empty();
+        }
+        self.locals[index] = slot;
+        Ok(())
+    }
+
+    /// Push a value. `Bytes` goes to the side table; everything else is one
+    /// eight-byte slot (see [`Slot`]).
     fn push(&mut self, value: Value, ip: usize) -> Result<(), RuntimeError> {
+        match Slot::split(value) {
+            (slot, None) => self.push_slot(slot, ip),
+            (slot, Some(bytes)) => {
+                if self.stack_len >= MAX_STACK {
+                    return Err(RuntimeError {
+                        ip,
+                        kind: RuntimeErrorKind::StackOverflow,
+                    });
+                }
+                self.stack_bytes[self.stack_len] = bytes;
+                self.stack[self.stack_len] = slot;
+                self.stack_len += 1;
+                Ok(())
+            }
+        }
+    }
+
+    /// Push a slot that is not `Bytes`: the interpreter's hot path, which
+    /// moves eight bytes and never touches the side table.
+    #[inline(always)]
+    fn push_slot(&mut self, slot: Slot, ip: usize) -> Result<(), RuntimeError> {
+        debug_assert!(slot != Slot::Bytes, "bytes go through push");
         if self.stack_len >= MAX_STACK {
             return Err(RuntimeError {
                 ip,
                 kind: RuntimeErrorKind::StackOverflow,
             });
         }
-        self.stack[self.stack_len] = value;
+        self.stack[self.stack_len] = slot;
         self.stack_len += 1;
         Ok(())
     }
 
-    fn pop(&mut self, ip: usize) -> Result<Value, RuntimeError> {
+    /// Pop the top slot. For a `Bytes` slot the buffer is still in the side
+    /// table at the new `stack_len`: the caller takes it with
+    /// [`Self::take_popped_bytes`] or wipes it with [`Self::discard_popped`].
+    #[inline(always)]
+    fn pop_slot(&mut self, ip: usize) -> Result<Slot, RuntimeError> {
         if self.stack_len == 0 {
             return Err(RuntimeError {
                 ip,
@@ -1499,19 +1639,67 @@ where
             });
         }
         self.stack_len -= 1;
-        let value = self.stack[self.stack_len];
-        self.stack[self.stack_len] = Value::Unit;
-        Ok(value)
+        let slot = self.stack[self.stack_len];
+        self.stack[self.stack_len] = Slot::Unit;
+        Ok(slot)
     }
 
-    fn peek(&self, ip: usize) -> Result<Value, RuntimeError> {
-        if self.stack_len == 0 {
+    /// The buffer of the `Bytes` slot just popped, wiping its side-table
+    /// entry so popped bytes do not linger in the VM's memory.
+    fn take_popped_bytes(&mut self) -> ByteBuffer {
+        core::mem::take(&mut self.stack_bytes[self.stack_len])
+    }
+
+    /// Drop a just-popped slot; a `Bytes` slot's buffer is wiped.
+    #[inline(always)]
+    fn discard_popped(&mut self, slot: Slot) {
+        if slot == Slot::Bytes {
+            self.take_popped_bytes();
+        }
+    }
+
+    /// A popped slot of the wrong type: wipe it, report `TypeMismatch`.
+    #[cold]
+    fn mismatch(&mut self, slot: Slot, ip: usize) -> RuntimeError {
+        self.discard_popped(slot);
+        RuntimeError {
+            ip,
+            kind: RuntimeErrorKind::TypeMismatch,
+        }
+    }
+
+    fn pop(&mut self, ip: usize) -> Result<Value, RuntimeError> {
+        let slot = self.pop_slot(ip)?;
+        if slot == Slot::Bytes {
+            return Ok(Value::Bytes(self.take_popped_bytes()));
+        }
+        Ok(slot.join(&ByteBuffer::empty()))
+    }
+
+    /// `DUP` (`depth` 1) and `OVER` (`depth` 2): push a copy of the slot
+    /// `depth` places from the top, and of its bytes if it has any.
+    #[inline(always)]
+    fn copy_to_top(&mut self, depth: usize, ip: usize) -> Result<(), RuntimeError> {
+        if self.stack_len < depth {
             return Err(RuntimeError {
                 ip,
                 kind: RuntimeErrorKind::StackUnderflow,
             });
         }
-        Ok(self.stack[self.stack_len - 1])
+        if self.stack_len >= MAX_STACK {
+            return Err(RuntimeError {
+                ip,
+                kind: RuntimeErrorKind::StackOverflow,
+            });
+        }
+        let from = self.stack_len - depth;
+        let slot = self.stack[from];
+        if slot == Slot::Bytes {
+            self.stack_bytes[self.stack_len] = self.stack_bytes[from];
+        }
+        self.stack[self.stack_len] = slot;
+        self.stack_len += 1;
+        Ok(())
     }
 
     fn swap(&mut self, ip: usize) -> Result<(), RuntimeError> {
@@ -1521,83 +1709,70 @@ where
                 kind: RuntimeErrorKind::StackUnderflow,
             });
         }
-        self.stack.swap(self.stack_len - 1, self.stack_len - 2);
+        let (a, b) = (self.stack_len - 1, self.stack_len - 2);
+        if self.stack[a] == Slot::Bytes || self.stack[b] == Slot::Bytes {
+            self.stack_bytes.swap(a, b);
+        }
+        self.stack.swap(a, b);
         Ok(())
     }
 
+    #[inline(always)]
     fn pop_bool(&mut self, ip: usize) -> Result<bool, RuntimeError> {
-        match self.pop(ip)? {
-            Value::Bool(value) => Ok(value),
-            _ => Err(RuntimeError {
-                ip,
-                kind: RuntimeErrorKind::TypeMismatch,
-            }),
+        match self.pop_slot(ip)? {
+            Slot::Bool(value) => Ok(value),
+            other => Err(self.mismatch(other, ip)),
         }
     }
 
+    #[inline(always)]
     fn pop_u16(&mut self, ip: usize) -> Result<u16, RuntimeError> {
-        match self.pop(ip)? {
-            Value::U8(value) => Ok(value as u16),
-            Value::U16(value) => Ok(value),
-            _ => Err(RuntimeError {
-                ip,
-                kind: RuntimeErrorKind::TypeMismatch,
-            }),
+        match self.pop_slot(ip)? {
+            Slot::U8(value) => Ok(value as u16),
+            Slot::U16(value) => Ok(value),
+            other => Err(self.mismatch(other, ip)),
         }
     }
 
     fn pop_u8(&mut self, ip: usize) -> Result<u8, RuntimeError> {
-        match self.pop(ip)? {
-            Value::U8(value) => Ok(value),
-            _ => Err(RuntimeError {
-                ip,
-                kind: RuntimeErrorKind::TypeMismatch,
-            }),
+        match self.pop_slot(ip)? {
+            Slot::U8(value) => Ok(value),
+            other => Err(self.mismatch(other, ip)),
         }
     }
 
+    #[inline(always)]
     fn pop_u32(&mut self, ip: usize) -> Result<u32, RuntimeError> {
-        match self.pop(ip)? {
-            Value::U8(value) => Ok(value as u32),
-            Value::U16(value) => Ok(value as u32),
-            Value::U32(value) => Ok(value),
-            _ => Err(RuntimeError {
-                ip,
-                kind: RuntimeErrorKind::TypeMismatch,
-            }),
+        match self.pop_slot(ip)? {
+            Slot::U8(value) => Ok(value as u32),
+            Slot::U16(value) => Ok(value as u32),
+            Slot::U32(value) => Ok(value),
+            other => Err(self.mismatch(other, ip)),
         }
     }
 
     fn pop_bytes(&mut self, ip: usize) -> Result<ByteBuffer, RuntimeError> {
-        match self.pop(ip)? {
-            Value::Bytes(value) => Ok(value),
-            _ => Err(RuntimeError {
-                ip,
-                kind: RuntimeErrorKind::TypeMismatch,
-            }),
+        match self.pop_slot(ip)? {
+            Slot::Bytes => Ok(self.take_popped_bytes()),
+            other => Err(self.mismatch(other, ip)),
         }
     }
 
     fn pop_gpio_mode(&mut self, ip: usize) -> Result<GpioMode, RuntimeError> {
-        match self.pop(ip)? {
-            Value::U8(0) => Ok(GpioMode::Input),
-            Value::U8(1) => Ok(GpioMode::Output),
-            Value::U8(2) => Ok(GpioMode::InputPullup),
-            Value::U8(3) => Ok(GpioMode::InputPulldown),
-            _ => Err(RuntimeError {
-                ip,
-                kind: RuntimeErrorKind::TypeMismatch,
-            }),
+        match self.pop_slot(ip)? {
+            Slot::U8(0) => Ok(GpioMode::Input),
+            Slot::U8(1) => Ok(GpioMode::Output),
+            Slot::U8(2) => Ok(GpioMode::InputPullup),
+            Slot::U8(3) => Ok(GpioMode::InputPulldown),
+            other => Err(self.mismatch(other, ip)),
         }
     }
 
+    #[inline(always)]
     fn pop_handle(&mut self, ip: usize) -> Result<Handle, RuntimeError> {
-        match self.pop(ip)? {
-            Value::Handle(handle) => Ok(handle),
-            _ => Err(RuntimeError {
-                ip,
-                kind: RuntimeErrorKind::TypeMismatch,
-            }),
+        match self.pop_slot(ip)? {
+            Slot::Handle(handle) => Ok(handle),
+            other => Err(self.mismatch(other, ip)),
         }
     }
 
@@ -1680,12 +1855,20 @@ where
         slot.token = 0;
         // `Handle` is `Copy`, so Dup/Over may leave aliases on the active
         // stack. Tombstone the exact generation before this slot can be reused.
-        for value in &mut self.stack[..self.stack_len] {
-            if *value == Value::Handle(handle) {
-                *value = Value::Handle(Handle {
-                    index: handle.index,
-                    generation: 0,
-                });
+        // Locals hold copies too (`LOCAL_SET`), so they are tombstoned as
+        // well: an 8-bit generation can wrap after 255 reopens of one slot,
+        // and a stale copy kept in a local must not then match the new
+        // handle.
+        let tombstone = Slot::Handle(Handle {
+            index: handle.index,
+            generation: 0,
+        });
+        for slot in self.stack[..self.stack_len]
+            .iter_mut()
+            .chain(self.locals.iter_mut())
+        {
+            if *slot == Slot::Handle(handle) {
+                *slot = tombstone;
             }
         }
         Ok(())
@@ -2582,6 +2765,49 @@ mod tests {
     // --- Locals and u32 operations -------------------------------------
     // Expected values come from Rust's own wrapping arithmetic on literals,
     // independent of the interpreter's dispatch.
+
+    /// Popped, overwritten and mistyped byte buffers are wiped from the side
+    /// tables, so a program's bytes do not linger in the VM's memory after
+    /// the VM is done with them (see [`Slot`]). Programs cannot read a stale
+    /// side-table entry either way; this checks the memory itself.
+    #[test]
+    fn byte_buffers_leave_no_residue_in_the_side_tables() {
+        let pool = *b"KEY!";
+        let mut code = vec![];
+        for op in [
+            Op::PushBytes { offset: 0, len: 4 }, // popped by DROP
+            Op::Drop,
+            Op::PushBytes { offset: 0, len: 4 }, // local 2 holds bytes...
+            Op::LocalSet(2),
+            Op::PushU8(1), // ...then a u8 replaces them
+            Op::LocalSet(2),
+            Op::PushBytes { offset: 0, len: 4 }, // popped as the wrong type
+            Op::CallU16(CAP_TIME_SLEEP_MS),
+        ] {
+            let mut buffer = [0u8; 8];
+            let len = board_vm_ir::encode_op(op, &mut buffer).unwrap();
+            code.extend_from_slice(&buffer[..len]);
+        }
+        let module = Module {
+            flags: 0,
+            max_stack: 8,
+            code: &code,
+            const_pool: &pool,
+        };
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let admitted = runtime.hal().capabilities();
+        let error = runtime
+            .run_admitted_module_slice(&module, admitted, &mut RunCursor::new(), 100)
+            .unwrap_err();
+        assert_eq!(error.kind, RuntimeErrorKind::TypeMismatch);
+        assert_eq!(runtime.locals[2], Slot::U8(1));
+        for (index, bytes) in runtime.stack_bytes.iter().enumerate() {
+            assert_eq!(*bytes, ByteBuffer::empty(), "stack side table {index}");
+        }
+        for (index, bytes) in runtime.local_bytes.iter().enumerate() {
+            assert_eq!(*bytes, ByteBuffer::empty(), "local side table {index}");
+        }
+    }
 
     fn run_u32(code: &[u8]) -> Result<RunReport, RuntimeError> {
         let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
@@ -4564,7 +4790,7 @@ mod tests {
                         _ => Value::U8(0x55),
                     }
                 });
-                runtime.stack = before;
+                runtime.stack = before.map(|value| Slot::split(value).0);
 
                 runtime.close_handle(handle, 0).unwrap();
 
@@ -4578,13 +4804,15 @@ mod tests {
                         before[position]
                     };
                     assert_eq!(
-                        runtime.stack[position], expected,
+                        runtime.stack[position],
+                        Slot::split(expected).0,
                         "generation {generation}, alias mask {alias_mask:#06b}, position {position}"
                     );
                 }
                 for position in ACTIVE..STACK {
                     assert_eq!(
-                        runtime.stack[position], before[position],
+                        runtime.stack[position],
+                        Slot::split(before[position]).0,
                         "inactive stack slot {position} changed for generation {generation}"
                     );
                 }
