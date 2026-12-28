@@ -1,0 +1,100 @@
+{
+  "package": "rust/html-lexer",
+  "method": {
+    "reference_crate": "html5ever 0.35.0 tokenizer. The comparison is out of tree until the dependency-allowlist rules are reworked (SafeX PR #22667, then the relaxation for test-only reference dependencies); BR11's venture-parity-refs crate does not exist yet",
+    "build": "release, default target CPU, rustc 1.100.1, x86_64 Linux",
+    "instructions": "callgrind 3.22.0, Ir(2 documents) - Ir(1 document), including building one tokenizer per document",
+    "wall": "median of 41 runs on a shared, loaded machine (load average about 7); information only",
+    "equal_work": "same bytes, data state, no tree builder on either side; ours queues every token until the end, the html5ever sink counts and drops them",
+    "fixtures": "pages copied from the repository (elixir brotli and b-tree cover reports, todo-app playwright report) and a seeded 300 KB article page"
+  },
+  "workloads": [
+    {
+      "id": "tokenize/article-302k",
+      "reference": "html5ever 0.35.0",
+      "ratio": {"wall": 2.4, "instructions": 2.1},
+      "instructions_per_byte": {"before": 7524, "ours": 158, "reference": 75},
+      "megabytes_per_second": {"before": 0.85, "ours": 70, "reference": 167},
+      "status": "justified",
+      "issue": 23697,
+      "costs": [
+        {
+          "name": "HTML machine built and compiled once per document (9.96M instructions)",
+          "kind": "implementation",
+          "method": "profile",
+          "instructions_fraction": 0.21
+        }
+      ]
+    },
+    {
+      "id": "tokenize/cover-brotli-159k",
+      "reference": "html5ever 0.35.0",
+      "ratio": {"wall": 2.3, "instructions": 1.9},
+      "instructions_per_byte": {"before": 9313, "ours": 422, "reference": 218},
+      "megabytes_per_second": {"before": 0.64, "ours": 25, "reference": 56},
+      "status": "justified",
+      "issue": 23697,
+      "costs": [
+        {
+          "name": "HTML machine built and compiled once per document (9.96M instructions)",
+          "kind": "implementation",
+          "method": "profile",
+          "instructions_fraction": 0.15
+        }
+      ]
+    },
+    {
+      "id": "tokenize/cover-btree-132k",
+      "reference": "html5ever 0.35.0",
+      "ratio": {"wall": 1.6, "instructions": 2.0},
+      "instructions_per_byte": {"before": 9373, "ours": 438, "reference": 218},
+      "megabytes_per_second": {"before": 0.64, "ours": 23, "reference": 38},
+      "status": "justified",
+      "issue": 23697,
+      "costs": [
+        {
+          "name": "HTML machine built and compiled once per document (9.96M instructions)",
+          "kind": "implementation",
+          "method": "profile",
+          "instructions_fraction": 0.17
+        }
+      ]
+    },
+    {
+      "id": "tokenize/playwright-report-538k",
+      "reference": "html5ever 0.35.0",
+      "ratio": {"wall": 1.9, "instructions": 2.4},
+      "instructions_per_byte": {"before": 8409, "ours": 131, "reference": 55},
+      "megabytes_per_second": {"before": 0.79, "ours": 83, "reference": 155},
+      "status": "justified",
+      "issue": 23697,
+      "costs": [
+        {
+          "name": "HTML machine built and compiled once per document (9.96M instructions)",
+          "kind": "implementation",
+          "method": "profile",
+          "instructions_fraction": 0.14
+        }
+      ]
+    },
+    {
+      "id": "tokenize/small-9900b",
+      "reference": "html5ever 0.35.0",
+      "ratio": {"wall": 13.0},
+      "megabytes_per_second": {"before": 0.44, "ours": 6.1, "reference": 79},
+      "status": "bug",
+      "issue": 23697,
+      "costs": []
+    },
+    {
+      "id": "tokenize/small-1200b",
+      "reference": "html5ever 0.35.0",
+      "ratio": {"wall": 522},
+      "megabytes_per_second": {"before": 0.6, "ours": 0.89, "reference": 465},
+      "status": "bug",
+      "issue": 23697,
+      "costs": []
+    }
+  ],
+  "status_note": "Large pages are 1.5x to 3x, so they need a justification. The measured costs below are implementation costs, not validation: BR11 section 4.1's checker rule (validation costs explain the gap) is not met, and removing the setup cost still leaves about 1.65x to 2x. The tree builders' one-character-per-push feed is not part of these figures (no tree builder is run); it means parsing through them does not get the tokenizer's bulk copies, and is tracked in the same issue."
+}
