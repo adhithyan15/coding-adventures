@@ -102,3 +102,31 @@ fn cwe_407_repeated_shell_tags_cost_linear_time() {
         assert_growth(&page(1000), &page(2000), 250);
     }
 }
+
+/// Nodes and strings read to project the facts of `source`.
+fn projected_units(source: &str) -> usize {
+    let document = parse_html(source).expect("hostile markup still parses");
+    work::take();
+    crate::BrowserDocument::from_document(&document);
+    work::take()
+}
+
+/// One element's handlers are joined to every record that shares its id. The
+/// list is reduced or costed once, not read again for each of them.
+#[test]
+fn cwe_407_records_sharing_a_long_handler_list_cost_linear_time() {
+    let page = |count: usize| {
+        let handlers: String = (0..count).map(|index| format!(" onx{index}=f")).collect();
+        format!("<form><div id=x{handlers}></div><input id=x{handlers}>")
+            + &"<input id=x name=a><div id=x contenteditable>e</div>\
+                <div id=x role=scrollbar tabindex=0>s</div>\
+                <iframe name=x allowfullscreen></iframe>"
+                .repeat(count)
+    };
+    let (small, large) = (projected_units(&page(200)), projected_units(&page(400)));
+    assert!(small > 0, "the counter is not wired to the projection");
+    assert!(
+        large.saturating_mul(100) <= small.saturating_mul(250),
+        "{small} units grew to {large}"
+    );
+}

@@ -965,7 +965,9 @@ impl BrowserControlModel {
             .cloned()
             .map(|mut state| {
                 if state.kind == LiveValueKind::Output {
-                    state.dependencies = self.output_dependencies(&state.key);
+                    // From the state in hand: finding it again by key for
+                    // every output would be quadratic.
+                    state.dependencies = self.resolve_dependencies(&state);
                     if state
                         .dependencies
                         .iter()
@@ -1019,6 +1021,11 @@ impl BrowserControlModel {
         let Some(output) = self.live_values.iter().find(|state| state.key == key) else {
             return Vec::new();
         };
+        self.resolve_dependencies(output)
+    }
+
+    /// The current values of the controls `output` computes from.
+    fn resolve_dependencies(&self, output: &LiveValueState) -> Vec<OutputDependencyValue> {
         output
             .dependencies
             .iter()

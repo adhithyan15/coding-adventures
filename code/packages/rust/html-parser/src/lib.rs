@@ -52,6 +52,7 @@ use dom_core::{Attribute, Document, DocumentType, Element, Node};
 use open_stack::OpenElementStack;
 use projection::{DatalistIndex, IdTextIndex, LabelIndex, ProjectionBudget};
 use shell_index::ShellIndex;
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -19399,12 +19400,12 @@ fn browser_input_planning_descriptors(
 
 fn browser_input_planning_descriptor_from_text_entry(
     text_entry: &BrowserFormTextEntry,
-    interactive_by_id: &HashMap<&str, &BrowserInteractiveElement>,
+    interactive_by_id: &HashMap<&str, Cow<'_, BrowserInteractiveElement>>,
 ) -> BrowserInputPlanningDescriptor {
     let matching_interactive = text_entry
         .id
         .as_deref()
-        .and_then(|id| interactive_by_id.get(id).copied());
+        .and_then(|id| interactive_by_id.get(id).map(|found| &**found));
     let input_handlers = matching_interactive
         .map(|element| browser_event_handlers_by_kind(&element.event_handlers, browser_input_event))
         .unwrap_or_default();
@@ -19578,13 +19579,13 @@ fn browser_text_entry_input_kind(text_entry: &BrowserFormTextEntry) -> &'static 
 
 fn browser_drag_drop_descriptors(document: &BrowserDocument) -> Vec<BrowserDragDropDescriptor> {
     let mut descriptors = Vec::new();
-    let events = browser_element_events(&document.event_handler_descriptors);
+    let events = browser_joined_events(&document.event_handler_descriptors);
     let mut listed = HashSet::new();
 
     for element in &document.interactive_elements {
         let event_descriptor = events
             .get(&browser_join_key(&element.element, &element.id))
-            .copied();
+            .map(|found| &**found);
         if browser_interactive_has_drag_drop_state(element, event_descriptor) {
             listed.insert(browser_join_key(&element.element, &element.id));
             descriptors.push(browser_drag_drop_descriptor_from_interactive(
@@ -19599,7 +19600,7 @@ fn browser_drag_drop_descriptors(document: &BrowserDocument) -> Vec<BrowserDragD
         if listed.contains(&key) {
             continue;
         }
-        let event_descriptor = events.get(&key).copied();
+        let event_descriptor = events.get(&key).map(|found| &**found);
         if browser_global_has_drag_drop_state(global, event_descriptor) {
             listed.insert(key);
             descriptors.push(browser_drag_drop_descriptor_from_global(
@@ -19659,14 +19660,86 @@ fn browser_element_events(
     browser_events_by_key(events.iter().filter(|event| event.source == "element"))
 }
 
-/// The first interactive element with each id.
+/// Whether a record joined to another may read this handler name. Every name
+/// these predicates accept is from a fixed set, and an element writes each
+/// attribute once, so a list reduced to them has a bounded length.
+fn browser_joined_event(handler: &str) -> bool {
+    [
+        browser_drag_event,
+        browser_drop_event,
+        browser_scroll_interaction_event,
+        browser_scroll_event,
+        browser_wheel_event,
+        browser_touch_event,
+        browser_input_event,
+        browser_clipboard_event,
+        browser_copy_event,
+        browser_cut_event,
+        browser_paste_event,
+        browser_selection_event,
+        browser_select_event,
+        browser_selection_change_event,
+        browser_selection_input_event,
+        browser_composition_event,
+        browser_composition_start_event,
+        browser_composition_update_event,
+        browser_composition_end_event,
+        browser_beforeinput_event,
+        browser_text_input_event,
+    ]
+    .iter()
+    .any(|predicate| predicate(handler))
+}
+
+/// A list longer than this is reduced before it is joined.
+const JOINED_HANDLERS_AS_WRITTEN: usize = 32;
+
+/// [`browser_element_events`] for the joins that read only some handler names.
+/// Many records may share one match, and each filters its list, so a long list
+/// is reduced once, here, rather than read again for every record.
+fn browser_joined_events(
+    events: &[BrowserEventHandlerDescriptor],
+) -> HashMap<BrowserJoinKey<'_>, Cow<'_, BrowserEventHandlerDescriptor>> {
+    browser_element_events(events)
+        .into_iter()
+        .map(|(key, event)| {
+            let joined = if event.event_handlers.len() <= JOINED_HANDLERS_AS_WRITTEN {
+                Cow::Borrowed(event)
+            } else {
+                Cow::Owned(BrowserEventHandlerDescriptor {
+                    event_handlers: browser_event_handlers_by_kind(
+                        &event.event_handlers,
+                        browser_joined_event,
+                    ),
+                    ..event.clone()
+                })
+            };
+            (key, joined)
+        })
+        .collect()
+}
+
+/// The first interactive element with each id, its handlers reduced as in
+/// [`browser_joined_events`].
 fn browser_interactive_by_id(
     elements: &[BrowserInteractiveElement],
-) -> HashMap<&str, &BrowserInteractiveElement> {
+) -> HashMap<&str, Cow<'_, BrowserInteractiveElement>> {
     let mut by_id = HashMap::new();
     for element in elements {
         if let Some(id) = element.id.as_deref() {
-            by_id.entry(id).or_insert(element);
+            by_id.entry(id).or_insert_with(|| {
+                if element.event_handlers.len() <= JOINED_HANDLERS_AS_WRITTEN {
+                    Cow::Borrowed(element)
+                } else {
+                    Cow::Owned(BrowserInteractiveElement {
+                        event_handlers: browser_event_handlers_by_kind(
+                            &element.event_handlers,
+                            browser_joined_event,
+                        ),
+                        ..element.clone()
+                    })
+                }
+            });
         }
     }
     by_id
@@ -19926,7 +19999,7 @@ fn browser_clipboard_interaction_descriptors(
             let matching_interactive = text_entry
                 .id
                 .as_deref()
-                .and_then(|id| by_id.get(id).copied());
+                .and_then(|id| by_id.get(id).map(|found| &**found));
             if browser_text_entry_has_clipboard_state(text_entry, matching_interactive) {
                 listed.insert((
                     browser_text_entry_element(text_entry),
@@ -20194,7 +20267,7 @@ fn browser_selection_interaction_descriptors(
             let matching_interactive = text_entry
                 .id
                 .as_deref()
-                .and_then(|id| by_id.get(id).copied());
+                .and_then(|id| by_id.get(id).map(|found| &**found));
             if browser_text_entry_has_selection_state(text_entry, matching_interactive) {
                 listed.insert((
                     browser_text_entry_element(text_entry),
@@ -20525,7 +20598,7 @@ fn browser_composition_interaction_descriptors(
             let matching_interactive = text_entry
                 .id
                 .as_deref()
-                .and_then(|id| by_id.get(id).copied());
+                .and_then(|id| by_id.get(id).map(|found| &**found));
             if browser_text_entry_has_composition_state(text_entry, matching_interactive) {
                 listed.insert((
                     browser_text_entry_element(text_entry),
@@ -21065,17 +21138,17 @@ fn browser_scroll_interaction_descriptors(
 ) -> Vec<BrowserScrollInteractionDescriptor> {
     let mut descriptors = Vec::new();
     let by_id = browser_interactive_by_id(&document.interactive_elements);
-    let events = browser_element_events(&document.event_handler_descriptors);
+    let events = browser_joined_events(&document.event_handler_descriptors);
     let mut listed = HashSet::new();
 
     for range in &document.aria_ranges {
         if range.role != "scrollbar" {
             continue;
         }
-        let matching_interactive = range.id.as_deref().and_then(|id| by_id.get(id).copied());
+        let matching_interactive = range.id.as_deref().and_then(|id| by_id.get(id).map(|found| &**found));
         let event_descriptor = events
             .get(&browser_join_key(&range.element, &range.id))
-            .copied();
+            .map(|found| &**found);
         listed.insert(browser_join_key(&range.element, &range.id));
         descriptors.push(browser_scroll_descriptor_from_aria_range(
             range,
@@ -21578,6 +21651,8 @@ fn browser_fullscreen_interaction_descriptors(
     // An embedded policy takes the first handler of any source.
     let events = browser_events_by_key(document.event_handler_descriptors.iter());
     let mut listed = HashSet::new();
+    // What each matched element costs to repeat, added up once.
+    let mut costs = HashMap::new();
 
     for policy in &document.embedded_policy_descriptors {
         if !policy.allowfullscreen && !browser_allow_fullscreen_policy(policy.allow.as_deref()) {
@@ -21587,13 +21662,15 @@ fn browser_fullscreen_interaction_descriptors(
         let key = browser_join_key(&policy.element, &policy.browsing_context_name);
         // Every frame with this name repeats what the matched element says.
         let matching_event_descriptor = events.get(&key).copied().filter(|event| {
-            budget.copy(projection::strings_cost(
-                event
-                    .event_handlers
-                    .iter()
-                    .chain(&event.classes)
-                    .chain(&event.role),
-            ))
+            budget.copy(*costs.entry(key).or_insert_with(|| {
+                projection::strings_cost(
+                    event
+                        .event_handlers
+                        .iter()
+                        .chain(&event.classes)
+                        .chain(&event.role),
+                )
+            }))
         });
         listed.insert(key);
         descriptors.push(browser_fullscreen_descriptor_from_embedded_policy(
@@ -21756,14 +21833,20 @@ fn browser_context_menu_interaction_descriptors(
     let mut descriptors = Vec::new();
     let events = browser_element_events(&document.event_handler_descriptors);
     let mut listed = HashSet::new();
+    // What each matched element costs to repeat, added up once.
+    let mut costs = HashMap::new();
 
     for element in &document.interactive_elements {
         // Every element with this id repeats the matched handlers. Refused,
         // it lists only its own.
-        let event_descriptor = events
-            .get(&browser_join_key(&element.element, &element.id))
-            .copied()
-            .filter(|event| budget.copy(projection::strings_cost(&event.event_handlers)));
+        let key = browser_join_key(&element.element, &element.id);
+        let event_descriptor = events.get(&key).copied().filter(|event| {
+            budget.copy(
+                *costs
+                    .entry(key)
+                    .or_insert_with(|| projection::strings_cost(&event.event_handlers)),
+            )
+        });
         if browser_interactive_has_context_menu_state(element, event_descriptor) {
             listed.insert(browser_join_key(&element.element, &element.id));
             descriptors.push(browser_context_menu_descriptor_from_interactive(
@@ -22479,12 +22562,18 @@ fn browser_aria_collection_block_reasons(
     if descriptor.aria_activedescendant.is_some() && !descriptor.active_descendant_matches_item {
         reasons.push("unresolved-active-descendant".to_string());
     }
-    if collection.aria_owns.iter().any(|owned_id| {
-        !collection
-            .items
-            .iter()
-            .any(|item| item.id.as_deref() == Some(owned_id.as_str()))
-    }) {
+    // `aria-owns` may repeat an id any number of times over any number of
+    // items, so the items' ids are indexed once.
+    let item_ids: HashSet<&str> = collection
+        .items
+        .iter()
+        .filter_map(|item| item.id.as_deref())
+        .collect();
+    if collection
+        .aria_owns
+        .iter()
+        .any(|owned_id| !item_ids.contains(owned_id.as_str()))
+    {
         reasons.push("unresolved-owned-items".to_string());
     }
     reasons
@@ -24734,6 +24823,7 @@ fn browser_event_handlers_by_kind(
     event_handlers: &[String],
     predicate: fn(&str) -> bool,
 ) -> Vec<String> {
+    projection::work(event_handlers.len());
     event_handlers
         .iter()
         .filter(|handler| predicate(handler.as_str()))

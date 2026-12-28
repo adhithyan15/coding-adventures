@@ -516,7 +516,7 @@ fn an_input_plan_repeats_why_its_element_is_hidden() {
     element.hidden = true;
     element.inert = true;
     element.aria_hidden = true;
-    let by_id = HashMap::from([("a", &element)]);
+    let by_id = HashMap::from([("a", std::borrow::Cow::Borrowed(&element))]);
     let plan = browser_input_planning_descriptor_from_text_entry(entry, &by_id);
     for reason in ["hidden", "inert", "aria-hidden"] {
         assert!(plan.input_block_reasons.contains(&reason.to_string()));
