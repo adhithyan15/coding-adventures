@@ -3,7 +3,7 @@
 A fake GitHub Actions runner for deploy workflows. It reads a workflow's text,
 runs its job graph on a virtual clock with faults injected through fakes, and
 checks what was published. Nothing real is executed. The model, its limits and
-the invariants I1-I9 are specified in
+the invariants I1-I10 are specified in
 [CI-S18](../../../specs/CI-S18-github-runner-simulator.md).
 
 ## Where it fits
@@ -21,7 +21,7 @@ from coding_adventures_github_actions_simulator import (
 
 workflow = load_workflow(text)          # the caller reads the file
 trace = simulate(workflow, fault("rerun-old-after-new"))
-violations(trace)["I3"]                 # ['old published c1 over a newer commit']
+violations(trace)["I3"]                 # [] once a re-run check guards publish
 verdicts(trace)                         # held / violated / unresolved per invariant
 ```
 
@@ -36,6 +36,15 @@ simulator.submit(RunRequest("r", workflow))
 trace = simulator.run()
 ```
 
+## The publisher
+
+The publish step is modelled on `code/scripts/deploy_gh_pages.py` and on the
+scaffold generator's inline git (`publisher.py`): shallow clone, copy, commit,
+atomic push, and up to five attempts. `recognise.py` decides which `run:`
+steps are those publishers and which are the stale re-run check; anything that
+only looks like one is reported as unresolved. The repository test compares the
+fake with the real script and the real shell, fault by fault.
+
 ## Proofs
 
 ```python
@@ -47,8 +56,13 @@ prove(workflow, "I1", solver)   # proved | counterexample | unresolved
 `cdcl.CdclSolver(Solver)` from `coding-adventures-sat-solver`. A proof says what
 it covers in `Proof.note`: for I1, I5 and I7 one first-attempt run in which any
 step may fail, lose its runner, hit the job time limit or be cancelled; for I4
-the permissions of every job. Concurrency, remote and artifact faults are
-covered by simulation only.
+the permissions of every job. `sat.RERUN` (`"I5r"`) covers a second attempt:
+nothing is published unless main's tip was this commit when the step checked.
+Concurrency and artifact faults are covered by simulation only.
+
+`publish_sat.prove_publisher(name, solver)` proves properties of the retry loop
+itself over every server behaviour in five pushes; the names are
+`publish_sat.PROPERTIES`.
 
 An answer of `unresolved` means the workflow uses something the model does not
 cover. It is never a pass.

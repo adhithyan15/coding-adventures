@@ -152,7 +152,7 @@ def test_non_text_is_refused():
             "name: ${{ github.sha }}\n          path: " + DIST,
             "expression in input",
         ),
-        ("destination_dir: app", "force_orphan: true", "publish input"),
+        ("--destination-dir app", "--destination-dir ../app", "not recognised"),
         ("    branches: [main]\n", "    branches: ['!x']\n", "negated"),
         ("    branches: [main]\n", "    tags: [v1]\n", "on.push.tags"),
         ("  push:\n", "  schedule: []\n  push:\n", "trigger"),

@@ -7,7 +7,8 @@ GitHub's expression language is large.  We understand exactly this much::
     unary := '!' unary | cmp
     cmp   := atom (('==' | '!=') atom)?
     atom  := status '(' ')' | 'github.ref' | 'github.run_attempt'
-           | 'string' | number | true | false | '(' or ')'
+           | 'github.event_name' | 'string' | number | true | false
+           | '(' or ')'
 
 Anything else raises :class:`Unresolved`.  ``eval`` is never involved
 (CWE-95), and both the length and the nesting depth are bounded (CWE-400,
@@ -20,7 +21,7 @@ walk the same structure::
     ("call", "always")          ("ref",)        ("str", "refs/heads/main")
     ("bool", True)              ("not", x)      ("and", a, b)
     ("or", a, b)                ("eq", a, b)    ("ne", a, b)
-    ("attempt",)                ("num", 1)
+    ("attempt",)                ("num", 1)          ("event",)
 """
 
 from __future__ import annotations
@@ -128,6 +129,8 @@ class _Parser:
                 return ("ref",)
             if lowered == "github.run_attempt":
                 return ("attempt",)
+            if lowered == "github.event_name":
+                return ("event",)
             if lowered in STATUS_FUNCTIONS:
                 self.expect("(")
                 self.expect(")")
@@ -147,6 +150,13 @@ def parse(text: str) -> Node:
     return node
 
 
+def _number(value: object) -> object:
+    """A string of digits as an integer; anything else unchanged."""
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{1,6}", value):
+        return int(value)
+    return value
+
+
 def has_status_function(node: Node) -> bool:
     """Whether GitHub would leave this condition alone.
 
@@ -162,7 +172,11 @@ def has_status_function(node: Node) -> bool:
 
 
 def evaluate(
-    node: Node, ref: str, status: Callable[[str], bool], attempt: int = 1
+    node: Node,
+    ref: str,
+    status: Callable[[str], bool],
+    attempt: int = 1,
+    event: str = "push",
 ) -> bool:
     """Evaluate a parsed condition.
 
@@ -179,6 +193,8 @@ def evaluate(
             return ref
         if kind == "attempt":
             return attempt
+        if kind == "event":
+            return event
         if kind == "num":
             return item[1]
         if kind in ("str", "bool"):
@@ -190,6 +206,10 @@ def evaluate(
         if kind == "or":
             return bool(value(item[1])) or bool(value(item[2]))
         left, right = value(item[1]), value(item[2])
+        # `github.run_attempt != '1'`: GitHub compares a number and a numeric
+        # string as numbers.  Only that one coercion is modelled.
+        if item[1] == ("attempt",) or item[2] == ("attempt",):
+            left, right = _number(left), _number(right)
         if type(left) is not type(right) or isinstance(left, bool):
             # GitHub coerces mixed types to numbers; that is not modelled.
             raise Unresolved("comparison of mixed or boolean types")

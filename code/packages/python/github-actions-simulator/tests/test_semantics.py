@@ -221,8 +221,8 @@ def test_publishing_without_write_access_is_a_403():
             "          path: site\n",
             "failure",
         ),
-        ("publish_dir: site", "publish_dir: nowhere", "failure"),
-        ("github_token: ${{ secrets.GITHUB_TOKEN }}", "keep_files: true", "failure"),
+        ("--publish-dir site", "--publish-dir nowhere", "failure"),
+        ("sparse-checkout: code/scripts", "sparse-checkout: docs", "failure"),
     ],
 )
 def test_artifact_and_publish_mistakes_fail_the_run(old, new, conclusion):
@@ -232,27 +232,34 @@ def test_artifact_and_publish_mistakes_fail_the_run(old, new, conclusion):
 
 
 def test_publishing_straight_from_dist():
-    text = GOOD.replace("publish_dir: site", "publish_dir: " + DIST)
+    text = GOOD.replace("--publish-dir site", "--publish-dir " + DIST)
     assert play(text).runs["r"].conclusion == "failure"  # dist is in another job
 
 
 def test_part_of_a_site_published_then_a_failure_breaks_all_or_nothing():
     second = """      - name: Second
-        uses: peaceiris/actions-gh-pages@v4
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: site
-          destination_dir: other
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          python3 code/scripts/deploy_gh_pages.py
+          --publish-dir site --destination-dir other
 """
     trace = play(GOOD + second, [fail("Second")])
     assert violations(trace)["I2"]
 
 
-def test_a_lost_reply_after_the_push_is_red_but_complete():
-    simulator = make(pushes=[PushFault("network_after")])
+@pytest.mark.parametrize(
+    ("kinds", "conclusion"),
+    [
+        (("network_after",), "success"),  # the fetch finds our commit at the tip
+        (("network_after", "writer_after_push"), "failure"),  # it cannot tell
+    ],
+)
+def test_a_lost_reply_after_the_push_leaves_the_site_complete(kinds, conclusion):
+    simulator = make(pushes=[PushFault(kind, push=1) for kind in kinds])
     simulator.submit(RunRequest("r", load_workflow(GOOD)))
     trace = simulator.run()
-    assert trace.runs["r"].conclusion == "failure"
+    assert trace.runs["r"].conclusion == conclusion
     assert len(trace.publications) == 1 and not violations(trace)["I2"]
 
 

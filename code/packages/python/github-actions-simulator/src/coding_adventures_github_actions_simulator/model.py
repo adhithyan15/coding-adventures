@@ -24,6 +24,13 @@ import yaml
 
 from .errors import Unresolved, WorkflowError
 from .expressions import Node, parse
+from .recognise import (
+    PublishSpec,
+    inline_publisher,
+    is_rerun_check,
+    looks_like_publisher,
+    script_publisher,
+)
 
 MAX_TEXT = 200_000
 MAX_JOBS = 64
@@ -63,19 +70,12 @@ _STEP_KEYS = {
     "timeout-minutes",
     "shell",
     "working-directory",
-}
-_PUBLISH_INPUTS = {
-    "github_token",
-    "publish_dir",
-    "destination_dir",
-    "keep_files",
-    "publish_branch",
+    "env",
 }
 _ACTIONS = {
     "actions/checkout": "checkout",
     "actions/upload-artifact": "upload",
     "actions/download-artifact": "download",
-    "peaceiris/actions-gh-pages": "publish",
     "dtolnay/rust-toolchain": "setup",
     "ruby/setup-ruby": "setup",
 }
@@ -85,24 +85,32 @@ _ACTIONS = {
 # deploy checker requires: `|| true` or an `echo` that merely names the check
 # must not count.
 _APP = r"code/programs/typescript/(?P<app>[a-z0-9][a-z0-9-]*)"
-_BUILD_LINE = re.compile(rf"\(cd {_APP} && npm run build\)")
+# The three spellings of "build this app" the deploy workflows use.  Each is the
+# whole script: `|| true` or a second command makes it unrecognised.
+_BUILD = re.compile(
+    rf"\(cd {_APP} && npm run build\)"
+    rf"|cd (?P<bare>code/programs/typescript/[a-z0-9][a-z0-9-]*) && npm run build"
+    rf"|cd (?P<lines>code/programs/typescript/[a-z0-9][a-z0-9-]*)\nnpm run build"
+)
 _CHECK_APP = re.compile(rf"cd {_APP}")
 _CHECK_LINE = (
     "node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist"
 )
-# An install step: installs, and builds of shared *packages*, never of the app.
+# An install step only installs, so it may mention neither a build nor the check
+# except as the name of the package that provides the check.
 _INSTALL_LINE = re.compile(
-    r"\(cd code/(?:(?:packages|programs)/typescript/[a-z0-9][a-z0-9-]*"
-    r" && npm ci(?: --omit=dev)? --ignore-scripts"
-    r"|packages/typescript/[a-z0-9][a-z0-9-]* && npm run build)\)"
+    r"cd (?:code/(?:packages|programs)/typescript/|\.\./)[a-z0-9][a-z0-9-]*"
+    r" && npm (?:ci|install)(?: --omit=dev)?(?: --ignore-scripts)?"
 )
 
 
 def built_app(script: str) -> str:
     """The app this script builds, or ``""`` if it is not exactly that."""
-    lines = script.splitlines()
-    match = _BUILD_LINE.fullmatch(lines[0]) if len(lines) == 1 else None
-    return match["app"] if match else ""
+    match = _BUILD.fullmatch("\n".join(script.splitlines()))
+    if not match:
+        return ""
+    path = match["bare"] or match["lines"]
+    return match["app"] or path.rsplit("/", 1)[1]
 
 
 def checked_app(script: str) -> str:
@@ -200,6 +208,9 @@ class Step:
     name: str
     id: str
     kind: str  # checkout | setup | upload | download | publish | run | unknown
+    env: tuple[tuple[str, str], ...]
+    publisher: PublishSpec | None  # set exactly when kind is "publish"
+    rerun_check: bool  # fails unless main's tip is this run's commit
     run: str
     inputs: tuple[tuple[str, str], ...]
     condition: Condition | None
@@ -213,7 +224,24 @@ class Step:
     # A `run:` step can do several things at once, so these are flags.
     @property
     def installs(self) -> bool:
-        return "npm ci" in self.run
+        return "npm ci" in self.run or "npm install" in self.run
+
+    @property
+    def checks_out_publisher(self) -> bool:
+        """A checkout that puts ``code/scripts`` in the workspace."""
+        sparse = self.input("sparse-checkout")
+        return self.kind == "checkout" and (
+            not sparse or "code/scripts" in sparse.split()
+        )
+
+    @property
+    def is_publisher_checkout(self) -> bool:
+        """Nothing but the publisher, and no stored token."""
+        return (
+            self.kind == "checkout"
+            and self.input("sparse-checkout").split() == ["code/scripts"]
+            and self.input("persist-credentials") == "false"
+        )
 
     @property
     def builds(self) -> bool:
@@ -235,7 +263,9 @@ class Step:
     @property
     def is_guard(self) -> bool:
         """A step that only refuses; it runs nothing from the repository."""
-        return self.kind == "run" and (self.always_fails or self.fails_on_rerun)
+        return self.kind == "run" and (
+            self.always_fails or self.fails_on_rerun or self.rerun_check
+        )
 
     @property
     def checks_dist(self) -> bool:
@@ -245,6 +275,7 @@ class Step:
     def labels(self) -> frozenset[str]:
         """Every name a fault can be aimed at."""
         flags = {
+            "rerun-check": self.rerun_check,
             "install": self.installs,
             "build": self.builds,
             "check-dist": self.checks_dist,
@@ -272,9 +303,20 @@ class Job:
     concurrency: Concurrency | None = None
 
     @property
-    def runs_repository_code(self) -> bool:
+    def runs_other_code(self) -> bool:
+        """Anything beyond what a publishing job needs.
+
+        Such a job may check out ``code/scripts`` alone (without keeping the
+        token), download artifacts, refuse (guards and the re-run check) and
+        publish.  Any other checkout, script or action is code that could use
+        a write token.
+        """
         return any(
-            step.kind == "checkout" or (step.kind == "run" and not step.is_guard)
+            not (
+                step.is_publisher_checkout
+                or step.is_guard
+                or step.kind in ("download", "publish")
+            )
             for step in self.steps
         )
 
@@ -396,7 +438,23 @@ def _step(
     run = str(mapping.get("run") or "")
     if bool(uses) == bool(run):
         raise WorkflowError(f"{what}: a step needs exactly one of `uses` and `run`")
+    env = _mapping(mapping.get("env") or {}, f"{what} `env`")
+    env_pairs = tuple((str(k), str(v)) for k, v in env.items())
     kind = "run"
+    custom_shell = bool(run) and (inherited or "shell" in mapping)
+    publisher = None
+    rerun_check = False
+    if run and not custom_shell and "working-directory" not in mapping:
+        publisher = script_publisher(run, dict(env_pairs)) or inline_publisher(
+            run, dict(env_pairs)
+        )
+        rerun_check = is_rerun_check(run, dict(env_pairs))
+    if publisher:
+        kind = "publish"
+    elif looks_like_publisher(run):
+        notes.append(f"{what}: a publish in a shape that is not recognised")
+    if not (publisher or rerun_check) and any("${{" in v for _, v in env_pairs):
+        notes.append(f"{what}: expressions in `env` are not modelled")
     if uses:
         action = uses.split("@")[0].lower()
         kind = _ACTIONS.get(action, "unknown")
@@ -411,14 +469,11 @@ def _step(
     )
     for key, value in pairs:
         token = value.replace(" ", "") == "${{secrets.GITHUB_TOKEN}}"
-        if "${{" in value and not (key == "github_token" and token):
+        if "${{" in value and not (key == "token" and token):
             notes.append(f"{what}: expression in input `{key}` is not modelled")
-        if kind == "publish" and key not in _PUBLISH_INPUTS:
-            notes.append(f"{what}: publish input `{key}` is not modelled")
-    recognised = only_exits_non_zero(run) or exits_on_rerun(run)
+    recognised = only_exits_non_zero(run) or exits_on_rerun(run) or rerun_check
     if "run_attempt" in run.lower() and not recognised:
         notes.append(f"{what}: what a script does with run_attempt")
-    custom_shell = bool(run) and (inherited or "shell" in mapping)
     if custom_shell:
         notes.append(f"{what}: what a script does under a custom shell or defaults")
     if unrecognised_build_or_check(run):
@@ -430,6 +485,9 @@ def _step(
         name=str(mapping.get("name") or uses or f"step {index}"),
         id=str(mapping.get("id") or ""),
         kind=kind,
+        env=env_pairs,
+        publisher=publisher,
+        rerun_check=rerun_check,
         run=run,
         inputs=pairs,
         condition=_condition(mapping, what, notes),
@@ -480,7 +538,7 @@ def _unchecked_output(steps: tuple[Step, ...]) -> list[str]:
             if checked and dist and _may_touch(target, dist):
                 problems.append("a download after the check can change its `dist`")
         if step.kind == "publish":
-            directory = step.input("publish_dir", "public")
+            directory = step.publisher.publish_dir
             if directory != dist and directory not in downloaded:
                 problems.append("it publishes neither its app's `dist` nor a download")
     return problems

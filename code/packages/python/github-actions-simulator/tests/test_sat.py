@@ -10,6 +10,7 @@ from coding_adventures_test_bootstrap.pbt import (
     gen_tuple,
 )
 from conftest import BAD, DIST, GOOD
+from corpus import CHECKOUT, publisher
 
 from coding_adventures_github_actions_simulator import load_workflow
 from coding_adventures_github_actions_simulator.sat import (
@@ -87,7 +88,7 @@ def variant(old, new):
         ("retention-days: 1", "retention-days: x"),
         ("retention-days: 1", "retention-days: 0"),
         ("          name: site\n          path: site\n", "          path: site\n"),
-        ("github_token: ${{ secrets.GITHUB_TOKEN }}", "keep_files: true"),
+        ("GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}", "OTHER: x"),
         ("    branches: [main]\n", "    branches: [dev]\n"),
         (
             "    needs: build\n",
@@ -167,22 +168,17 @@ CHECK = (
     '"cd code/programs/typescript/app\\n'
     'node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist"'
 )
-TOKEN = "${{ secrets.GITHUB_TOKEN }}"
 STEPS = (
     [f"run: {BUILD}"],
     [f"run: {CHECK}"],
     ["run: work"],
     ["uses: actions/upload-artifact@v7", f"with: {{name: site, path: {DIST}}}"],
     ["uses: actions/download-artifact@v8", "with: {name: site, path: site}"],
-    [
-        "uses: peaceiris/actions-gh-pages@v4",
-        "with: {github_token: '${{ secrets.GITHUB_TOKEN }}', publish_dir: site}",
-    ],
-    [
-        "uses: peaceiris/actions-gh-pages@v4",
-        f"with: {{github_token: '{TOKEN}', publish_dir: {DIST}}}",
-    ],
+    publisher("site"),
+    publisher(DIST),
+    CHECKOUT,
 )
+CHECKOUT_STEP = len(STEPS) - 1
 CONDITIONS = (
     "",
     "",
@@ -214,6 +210,8 @@ def graph_text(jobs, dispatch):
         if write:
             lines.append("    permissions: {contents: write}")
         lines.append("    steps:")
+        if any("deploy_gh_pages" in " ".join(STEPS[kind]) for kind, _, _ in steps):
+            steps = [(CHECKOUT_STEP, 0, False), *steps]
         for kind, when, tolerated in steps:
             body = list(STEPS[kind])
             if CONDITIONS[when]:
@@ -244,7 +242,6 @@ def test_solver_and_enumeration_agree_on_random_graphs():
 
     result = for_all(prop, gen_list(JOB, 1, 2), gen_bool(), count=250, seed=2026)
     assert result.passed, result
-    # The comparison is only worth something if both answers occurred.
     # The comparison is only worth something if both answers occurred.  A
     # publish from a branch needs a longer pipeline than these graphs usually
     # have, so that case is required of the single-job test below.
@@ -253,7 +250,7 @@ def test_solver_and_enumeration_agree_on_random_graphs():
     }
     # "proved" for I1 and I7 needs a publish that can happen, which the
     # single-job test below is also left to reach.
-    rare = {("I7", "counterexample"), ("I7", "proved"), ("I1", "proved")}
+    rare = {(name, s) for name in ("I1", "I7") for s in ("proved", "counterexample")}
     assert seen >= wanted - rare, sorted(seen)
 
 
@@ -283,6 +280,8 @@ def test_single_job_pipelines_agree_too():
         seed=7,
     )
     assert result.passed, result
-    assert {("I7", "counterexample"), ("I7", "proved"), ("I1", "proved")} <= seen, (
-        sorted(seen)
-    )
+    assert {
+        (name, status)
+        for name in ("I1", "I7")
+        for status in ("proved", "counterexample")
+    } <= seen, sorted(seen)

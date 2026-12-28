@@ -13,6 +13,7 @@ from coding_adventures_test_bootstrap.pbt import for_all, gen_int, gen_list
 from corpus import (
     BUILD,
     CHECK,
+    CHECKOUT,
     DOWNLOAD,
     PUBLISH,
     UPLOAD,
@@ -21,6 +22,7 @@ from corpus import (
     disagreements,
     job,
     pipeline,
+    publisher,
 )
 
 from coding_adventures_github_actions_simulator import (
@@ -39,6 +41,8 @@ from coding_adventures_github_actions_simulator.sat import PROVABLE, encode, pro
 from coding_adventures_github_actions_simulator.simulator import path_matches
 
 SOLVER = BruteForceSolver()
+# A check step that never runs: I1 then asks for checked output, and none is.
+NEVER_CHECKS = [CHECK[0], "if: false"]
 
 
 def test_a_job_that_only_a_rerun_runs_still_counts_for_the_token():
@@ -66,7 +70,9 @@ def test_solver_and_enumeration_agree_on_job_conditions(name):
 def test_a_promise_about_an_impossible_publish_is_not_proved(invariant):
     text = pipeline(
         job("build", [BUILD, CHECK, UPLOAD]),
-        job("publish", [DOWNLOAD, PUBLISH], needs=["build"], condition="false"),
+        job(
+            "publish", [DOWNLOAD, CHECKOUT, PUBLISH], needs=["build"], condition="false"
+        ),
     )
     proof = prove(load_workflow(text), invariant, SOLVER)
     assert (proof.status, proof.note) == ("unresolved", "vacuous: publish unreachable")
@@ -76,7 +82,12 @@ def test_a_lost_runner_is_not_forgiven_by_continue_on_error():
     """Only a lost runner can fail this build, and then the publish runs."""
     text = pipeline(
         job("build", [BUILD, UPLOAD, [WORK, "continue-on-error: true"]]),
-        job("publish", [DOWNLOAD, PUBLISH], needs=["build"], condition="failure()"),
+        job(
+            "publish",
+            [DOWNLOAD, CHECKOUT, PUBLISH, NEVER_CHECKS],
+            needs=["build"],
+            condition="failure()",
+        ),
     )
     workflow = load_workflow(text)
     proof = prove(workflow, "I1", SOLVER)
@@ -87,9 +98,9 @@ def test_a_lost_runner_is_not_forgiven_by_continue_on_error():
 
 def test_a_job_timeout_can_leave_unchecked_output_to_a_cancelled_step():
     """`cancelled()` is true after a time-out, so this publishes what it has."""
-    here = PUBLISH[1].replace("site}", "code/programs/typescript/app/dist}")
-    last = [PUBLISH[0], here, "if: cancelled()"]
-    text = pipeline(job("build", [BUILD, WORK, last]))
+    here = publisher("code/programs/typescript/app/dist")
+    last = [*here, "if: cancelled()"]
+    text = pipeline(job("build", [CHECKOUT, BUILD, WORK, last, NEVER_CHECKS]))
     workflow = load_workflow(text)
     encoded = prove(workflow, "I1", SOLVER, with_cancel=False)
     assert encoded.status == "counterexample"

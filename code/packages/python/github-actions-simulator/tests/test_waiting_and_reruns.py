@@ -182,7 +182,7 @@ def test_a_guard_job_does_not_make_the_graph_parallel():
 # ── expressions and guards ──────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("text", ["github.run_attempt == '1'", "true == true"])
+@pytest.mark.parametrize("text", ["github.run_attempt == 'one'", "true == true"])
 def test_coercion_is_not_modelled(text):
     workflow = load_workflow(
         GOOD.replace("needs: build", f"needs: build\n    if: {text}")
@@ -209,8 +209,8 @@ def test_other_uses_of_run_attempt_are_unresolved(script):
 def test_guards_are_understood_and_run_no_repository_code():
     workflow = load_workflow(GUARDED)
     assert workflow.unresolved == ()
-    assert not workflow.job("refuse-rerun").runs_repository_code
-    assert not workflow.job("publish").runs_repository_code
+    assert not workflow.job("refuse-rerun").runs_other_code
+    assert not workflow.job("publish").runs_other_code
 
 
 def test_queue_max_with_cancel_in_progress_is_invalid():
@@ -247,7 +247,9 @@ def test_an_unguarded_rerun_that_publishes_breaks_i5():
     simulator = make(rules)
     simulator.submit(RunRequest("r", load_workflow(GOOD)))
     simulator.rerun_failed("r", at=60)
-    assert violations(simulator.run())["I5"] == ["r: a re-run published"]
+    assert violations(simulator.run())["I5"] == [
+        "r: a re-run published without proving main's tip"
+    ]
 
 
 def test_an_unguarded_green_rerun_without_publishing_breaks_i5():
@@ -336,7 +338,7 @@ def test_even_a_short_wait_behind_another_app_is_reported_with_its_length():
     other = load_workflow(GOOD.replace("name: Good", "name: Other"))
     simulator.submit(RunRequest("y", other, at=0.5))
     found = violations(simulator.run())["I8"]
-    assert found == ["y waited behind Good for 6.5 minutes"]
+    assert found == ["y waited behind Good for 7.5 minutes"]
 
 
 # ── job-level concurrency ───────────────────────────────────────────────
@@ -345,7 +347,8 @@ def test_even_a_short_wait_behind_another_app_is_reported_with_its_length():
 def three(queue):
     simulator = make()
     for n, name in enumerate("abc"):
-        simulator.submit(RunRequest(name, app(name, queue=queue), at=n * 0.01))
+        flow = app(name, queue=queue)
+        simulator.submit(RunRequest(name, flow, sha=name, seq=n, at=n * 0.01))
     return simulator.run()
 
 
@@ -366,7 +369,7 @@ def test_a_full_job_queue_rejects_the_job():
     simulator = make(groups=ConcurrencyController(queue_limit=1))
     for n, name in enumerate("abc"):
         flow = app(name, queue="      queue: max\n")
-        simulator.submit(RunRequest(name, flow, at=n * 0.01))
+        simulator.submit(RunRequest(name, flow, sha=name, seq=n, at=n * 0.01))
     trace = simulator.run()
     assert [e.run_id for e in trace.of_kind("rejected")] == ["c"]
     assert trace.runs["c"].conclusion == "cancelled"

@@ -11,6 +11,15 @@ from conftest import BAD, GOOD
 from coding_adventures_github_actions_simulator import (
     CATALOGUE,
     INVARIANTS,
+    ArtifactStore,
+    ConcurrencyController,
+    GhPagesRemote,
+    Rule,
+    RunRequest,
+    ScriptedExecutor,
+    Simulator,
+    StepResult,
+    VirtualClock,
     every_step_fails,
     fault,
     load_workflow,
@@ -19,13 +28,14 @@ from coding_adventures_github_actions_simulator import (
     violations,
 )
 
-NOT_GREEN = [f for f in CATALOGUE if f.story == "single" and f.name != "no-fault"]
+SINGLE = [f for f in CATALOGUE if f.story == "single"]
 
 
-@pytest.mark.parametrize("item", NOT_GREEN, ids=lambda f: f"{f.cwe}-{f.name}")
-def test_every_injected_failure_is_red_and_publishes_nothing_bad(item):
+@pytest.mark.parametrize("item", SINGLE, ids=lambda f: f"{f.cwe}-{f.name}")
+def test_a_single_run_fault_is_red_unless_recovered_and_never_harmful(item):
     trace = simulate(load_workflow(GOOD), item)
-    assert trace.runs["old"].conclusion != "success"
+    assert (trace.runs["old"].conclusion == "success") is item.recovers
+    assert len(trace.publications) == item.publications
     broken = violations(trace)
     assert not any(broken[name] for name in INVARIANTS), broken
 
@@ -46,7 +56,7 @@ def test_no_single_step_fault_breaks_the_good_workflow(item):
 
 # Negative controls: the invariant checks must be able to fire.
 CONTROLS = {
-    "I1": "no-fault",
+    "I1": "build-fails",
     "I2": "build-fails",
     "I3": "older-run-finishes-last",
     "I4": "no-fault",
@@ -58,7 +68,34 @@ CONTROLS = {
 }
 
 
-@pytest.mark.parametrize("invariant", INVARIANTS)
+class ForcePushRemote(GhPagesRemote):
+    """A branch that accepts any push, which is what loses updates."""
+
+    def push(self, commit):
+        self.head, self.exists = commit, True
+        return True
+
+
+@pytest.mark.parametrize("remote", [GhPagesRemote, ForcePushRemote])
+def test_only_a_forced_push_can_lose_an_update(remote):
+    workflow = replace(load_workflow(GOOD), concurrency=None)
+    other = load_workflow(
+        GOOD.replace("--destination-dir app", "--destination-dir other")
+    )
+    simulator = Simulator(
+        ScriptedExecutor((Rule(StepResult(minutes=5), label="publish"),)),
+        VirtualClock(),
+        ArtifactStore(),
+        remote(),
+        ConcurrencyController(),
+    )
+    simulator.submit(RunRequest("x", workflow))
+    simulator.submit(RunRequest("y", replace(other, concurrency=None)))
+    lost = violations(simulator.run())["I10"]
+    assert bool(lost) is (remote is ForcePushRemote)
+
+
+@pytest.mark.parametrize("invariant", [i for i in INVARIANTS if i != "I10"])
 def test_the_bad_workflow_violates_every_invariant(invariant):
     workflow = load_workflow(BAD)
     if invariant == "I8":

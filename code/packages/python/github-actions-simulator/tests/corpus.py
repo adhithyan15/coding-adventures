@@ -28,9 +28,22 @@ WORK = "run: work"
 _DIST = f"{_APP}/dist"
 UPLOAD = ["uses: actions/upload-artifact@v7", f"with: {{name: site, path: {_DIST}}}"]
 DOWNLOAD = ["uses: actions/download-artifact@v8", "with: {name: site, path: site}"]
-_TOKEN = "github_token: '${{ secrets.GITHUB_TOKEN }}'"
-_ACTION = "uses: peaceiris/actions-gh-pages@v4"
-PUBLISH = [_ACTION, f"with: {{{_TOKEN}, publish_dir: site}}"]
+CHECKOUT = [
+    "uses: actions/checkout@v7",
+    "with: {persist-credentials: false, sparse-checkout: code/scripts}",
+]
+
+
+def publisher(directory):
+    """The publish step, from ``directory``."""
+    return [
+        "env: {GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}'}",
+        "run: python3 code/scripts/deploy_gh_pages.py"
+        f" --publish-dir {directory} --destination-dir app",
+    ]
+
+
+PUBLISH = publisher("site")
 
 
 def job(name, steps, needs=(), condition="", write=None):
@@ -39,7 +52,7 @@ def job(name, steps, needs=(), condition="", write=None):
         lines.append(f"    needs: [{', '.join(needs)}]")
     if condition:
         lines.append(f'    if: "{condition}"')
-    publishes = any("gh-pages" in str(step) for step in steps)
+    publishes = any("deploy_gh_pages" in str(step) for step in steps)
     if publishes if write is None else write:
         lines.append("    permissions: {contents: write}")
     lines.append("    steps:")
@@ -56,7 +69,7 @@ def pipeline(*jobs):
 
 
 def _publisher(condition, needs=("build",)):
-    return job("publish", [DOWNLOAD, PUBLISH], needs, condition)
+    return job("publish", [DOWNLOAD, CHECKOUT, PUBLISH], needs, condition)
 
 
 # The upload happens even when the check failed, so only the *conditions* of
@@ -77,10 +90,10 @@ def _three(middle):
 
 
 def _one_job(*middle, condition=""):
-    publish = [PUBLISH[0], PUBLISH[1].replace("site}", f"{_APP}/dist}}")]
+    publish = publisher(f"{_APP}/dist")
     if condition:
         publish = [*publish, f'if: "{condition}"']
-    return pipeline(job("build", [BUILD, *middle, publish]))
+    return pipeline(job("build", [CHECKOUT, BUILD, *middle, publish]))
 
 
 WORKFLOWS = {

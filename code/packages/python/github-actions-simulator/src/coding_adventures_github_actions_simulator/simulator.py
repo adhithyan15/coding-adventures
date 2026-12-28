@@ -36,12 +36,14 @@ from .fakes import (
     ConcurrencyController,
     Content,
     GhPagesRemote,
+    MainBranch,
     RunnerPool,
     ScriptedExecutor,
     StepCall,
     VirtualClock,
 )
 from .model import DEFAULT_TIMEOUT, Concurrency, Job, Step, Workflow
+from .publisher import INLINE, SCRIPT, Outcome, publish
 
 MAIN = "refs/heads/main"
 
@@ -80,6 +82,8 @@ class Publication:
     run_id: str
     attempt: int
     time: float
+    job: str = ""
+    step: int = -1
 
 
 @dataclass(frozen=True)
@@ -101,6 +105,7 @@ class Trace:
     publications: list[Publication] = field(default_factory=list)
     events: list[Event] = field(default_factory=list)
     unresolved: list[str] = field(default_factory=list)
+    site: dict[str, str] = field(default_factory=dict)  # gh-pages afterwards
 
     def of_kind(self, kind: str) -> list[Event]:
         return [event for event in self.events if event.kind == kind]
@@ -173,6 +178,7 @@ class Simulator:
         concurrency: ConcurrencyController,
         runners: RunnerPool | None = None,
         rerun_skipped: bool = False,
+        main: MainBranch | None = None,
     ) -> None:
         self.executor = executor
         self.clock = clock
@@ -180,6 +186,7 @@ class Simulator:
         self.remote = remote
         self.concurrency = concurrency
         self.runners = runners or RunnerPool()
+        self.main = main or MainBranch()
         # Undocumented: does "re-run failed jobs" re-evaluate a skipped job
         # that depends on nothing that failed?
         self.rerun_skipped = rerun_skipped
@@ -217,6 +224,10 @@ class Simulator:
     def submit(self, request: RunRequest) -> None:
         self._at(max(request.at, self.clock.now), lambda: self._arrive(request))
 
+    def push_main(self, sha: str, seq: int, at: float) -> None:
+        """A commit lands on ``main`` that starts no run of these workflows."""
+        self._at(max(at, self.clock.now), lambda: self.main.advance(sha, seq))
+
     def rerun_failed(self, run_id: str, at: float) -> None:
         """ "Re-run failed jobs": same run, commit, ref and artifacts."""
         self._at(max(at, self.clock.now), lambda: self._rerun(run_id, False))
@@ -231,6 +242,7 @@ class Simulator:
             moment, _, action = heapq.heappop(self._queue)
             self.clock.advance_to(moment)
             action()
+        self.trace.site = self.remote.site
         return self.trace
 
     # ── runs ────────────────────────────────────────────────────────────
@@ -240,6 +252,8 @@ class Simulator:
             self._unresolved(note)
         if request.run_id in self.trace.runs:
             raise ValueError(f"run id {request.run_id!r} was already used")
+        if request.ref == MAIN:  # the event tells us where main is
+            self.main.advance(request.sha, request.seq)
         if not triggers(request.workflow, request):
             return
         run = Run(request, submitted=self.clock.now)
@@ -436,7 +450,13 @@ class Simulator:
             self._unresolved(condition.problem)
             return False
         try:
-            return evaluate(condition.node, run.request.ref, status, run.attempt)
+            return evaluate(
+                condition.node,
+                run.request.ref,
+                status,
+                run.attempt,
+                run.request.event,
+            )
         except Unresolved as problem:
             self._unresolved(str(problem))
             return False
@@ -557,15 +577,34 @@ class Simulator:
                 step.labels,
             )
         )
-        # peaceiris clones the branch first and pushes at the end.
-        base = self.remote.clone() if step.kind == "publish" else 0
         # An `always()` step after a job timeout gets GitHub's 5-minute grace.
         remaining = 5.0 if state.timed_out else max(deadline - self.clock.now, 0.0)
         limit = min(remaining, step.timeout or remaining)
         minutes = float("inf") if answer.status == HANG else answer.minutes
         if answer.status == JOB_TIMEOUT:
             minutes, limit = float("inf"), remaining
+        # The publisher clones first; its own running time passes after that.
+        publishing, refused = None, ""
+        if step.kind == "publish":
+            publishing, refused = self._start_publish(run, job, step, state)
         signal = yield min(minutes, limit)
+        published: Outcome | None = None
+        spent = minutes
+        # Each push, and each wait between pushes, is time in which other runs
+        # act and in which this step can still be cancelled or time out.
+        undisturbed = answer.status == SUCCESS and minutes <= limit
+        while publishing and undisturbed and signal != "cancel":
+            try:
+                wait = next(publishing) / 60.0
+            except StopIteration as stop:
+                published = stop.value
+                break
+            if spent + wait > limit:
+                signal = yield max(limit - spent, 0.0)
+                minutes = float("inf")
+                break
+            signal = yield wait
+            spent += wait
         outcome, why = SUCCESS, ""
         if signal == "cancel":
             outcome, why = "cancelled", "the run was cancelled"
@@ -590,8 +629,16 @@ class Simulator:
         else:
             if answer.wants_write:
                 self._log("wrote", run, job.id, step.index)
-            why = self._effect(run, step, state, answer.empty_output, base, job)
+            if step.kind == "publish":
+                why = refused
+                if published is not None and published.status == "failed":
+                    why = published.why
+            else:
+                why = self._effect(run, job, step, state, answer.empty_output)
             outcome = FAILURE if why else SUCCESS
+        if publishing:
+            status = published.status if published else "interrupted"
+            self._log("publish_end", run, job.id, step.index, status)
         if outcome != SUCCESS:
             if step.builds and state.dist is None:
                 state.dist = self._content(request, built=False, partial=True)
@@ -611,12 +658,24 @@ class Simulator:
 
     @staticmethod
     def _content(request: RunRequest, built: bool, partial: bool) -> Content:
+        # A fixed name, which a deploy replaces, and a hashed one, which it
+        # only adds.  An unfinished build is missing the second.
+        files = [("index.html", request.sha)]
+        if not partial:
+            files.append((f"assets/app-{request.sha}.js", request.sha))
         return Content(
-            request.sha, request.seq, request.ref, request.run_id, built, False, partial
+            request.sha,
+            request.seq,
+            request.ref,
+            request.run_id,
+            built,
+            False,
+            partial,
+            tuple(files),
         )
 
     def _effect(
-        self, run: Run, step: Step, state: _JobState, empty: bool, base: int, job: Job
+        self, run: Run, job: Job, step: Step, state: _JobState, empty: bool
     ) -> str:
         """What a successful step does.  Returns why it failed, or ``""``."""
         request = run.request
@@ -628,6 +687,10 @@ class Simulator:
             if state.dist is None:
                 return "there is no built output to check"
             state.dist = replace(state.dist, checked=True)
+        if step.checks_out_publisher:
+            state.has_publisher = True
+        if step.rerun_check:
+            return self._rerun_check(run, job, step, state)
         if step.kind == "upload":
             return self._upload(run, step, state)
         if step.kind == "download":
@@ -639,9 +702,17 @@ class Simulator:
             if content is not None:
                 state.directories[step.input("path", ".")] = content
             return why
-        if step.kind == "publish":
-            return self._publish(run, step, state, base, job)
         return ""
+
+    def _rerun_check(self, run: Run, job: Job, step: Step, state: _JobState) -> str:
+        """``git ls-remote`` main, and fail unless it is this run's commit."""
+        if "REMOTE_URL" not in dict(step.env) and not state.has_publisher:
+            return "there is no checkout, so no `origin` to ask"
+        stale = self.main.sha != run.request.sha
+        self._log(
+            "rerun_check", run, job.id, step.index, "stale" if stale else "current"
+        )
+        return "main has moved on; refusing a stale re-run" if stale else ""
 
     def _upload(self, run: Run, step: Step, state: _JobState) -> str:
         if state.dist is None:
@@ -670,35 +741,43 @@ class Simulator:
             )
         return why
 
-    def _publish(
-        self, run: Run, step: Step, state: _JobState, base: int, job: Job
-    ) -> str:
-        if not step.input("github_token"):
-            self._unresolved("publishing without `github_token`")
-            return "no token"
-        if not run.request.workflow.can_write(job):
-            return "403: the job token is read-only"
-        directory = step.input("publish_dir", "public")
-        content = state.directories.get(directory)
-        if content is None and directory.rstrip("/").endswith("dist"):
+    def _start_publish(self, run: Run, job: Job, step: Step, state: _JobState):
+        """Return the publisher coroutine, cloned, or why it cannot start."""
+        spec = step.publisher
+        if spec.variant == "script" and not state.has_publisher:
+            return None, "the publisher script is not checked out"
+        content = state.directories.get(spec.publish_dir)
+        if content is None and spec.publish_dir.rstrip("/").endswith("dist"):
             content = state.dist
         if content is None:
-            return "publish_dir does not exist"
-        destination = step.input("destination_dir", ".")
-        moved, why = self.remote.push(
-            base, {destination: content}, run.request.run_id, run.attempt
-        )
-        if moved:
+            return None, "publish_dir does not exist"
+
+        def landed(_commit: int) -> None:
             self.trace.publications.append(
                 Publication(
                     content,
-                    destination,
+                    spec.destination,
                     run.request.run_id,
                     run.attempt,
                     self.clock.now,
+                    job.id,
+                    step.index,
                 )
             )
-        return why
+
+        publishing = publish(
+            self.remote,
+            spec.destination,
+            content.files,
+            run.request.run_id,
+            run.attempt,
+            INLINE if spec.variant == "inline" else SCRIPT,
+            run.request.workflow.can_write(job),
+            landed,
+        )
+        self._log("publish_start", run, job.id, step.index, spec.destination)
+        next(publishing)  # the clone
+        return publishing, ""
 
 
 @dataclass
@@ -708,4 +787,5 @@ class _JobState:
     failed: bool = False
     timed_out: bool = False
     dist: Content | None = None
+    has_publisher: bool = False  # code/scripts is in the workspace
     directories: dict[str, Content] = field(default_factory=dict)

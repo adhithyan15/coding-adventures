@@ -16,10 +16,15 @@ A literal is a non-zero integer; ``-x`` means "not x".
 
 The free variables are, per step, "fails if it runs", "the runner is lost
 during it", "the job's time runs out during it" and (when jobs form a chain)
-"the run is cancelled during it", plus "the ref is main".  Timeout and runner
+"the run is cancelled during it", plus "the ref is main", "the run was
+dispatched by hand" and "main's tip is still this run's commit" (what the
+re-run check asks).  Timeout and runner
 loss are per step, not per job, because *where* they strike decides what was
 already published and what an ``always()`` step still does.  Everything else
 follows from them, mirroring :mod:`.simulator` rule for rule.
+
+:data:`RERUN` is the one question about a second attempt: with every job run
+again, can anything be published although main has moved on?
 
 Two questions are asked besides the promise itself.  Is there any run at all?
 And, for I1 and I7, can anything be published?  A promise about publishing is
@@ -54,8 +59,9 @@ from .invariants import violations
 from .model import Condition, Job, Step, Workflow
 from .simulator import MAIN, RunRequest, Simulator, Trace
 
-PROVABLE = ("I1", "I4", "I5", "I7")
-EXHAUSTIVE_LIMIT = 100_000  # runs the exhaustive oracle is willing to act out
+PROVABLE = ("I1", "I4", "I5", "I7")  # about one first attempt
+RERUN = "I5r"  # no second attempt publishes a commit that is not main's tip
+EXHAUSTIVE_LIMIT = 200_000  # runs the exhaustive oracle is willing to act out
 # Upload, download and publish steps are compared pairwise for races, so their
 # number is capped.  Real workflows have a handful.
 MAX_SHARING_STEPS = 128
@@ -67,6 +73,7 @@ _EVENTS = (
     ("fail", FAILURE),
 )
 _OTHER_REF = "refs/heads/feature"
+_ATTEMPT_2 = "rerun-all"
 
 
 @dataclass(frozen=True)
@@ -234,7 +241,7 @@ class Encoder:
     """One run as a circuit.  The small methods are the rules of GitHub's
     status functions; the mutation tests override them one at a time."""
 
-    def __init__(self, workflow: Workflow, with_cancel: bool) -> None:
+    def __init__(self, workflow: Workflow, with_cancel: bool, attempt: int = 1) -> None:
         if workflow.unresolved:
             raise Unresolved("; ".join(workflow.unresolved))
         on = workflow.triggers
@@ -253,8 +260,32 @@ class Encoder:
         self.stopped: list[int] = []  # jobs that end "cancelled"
         self.published: list[tuple[int, int]] = []  # (happened, output was good)
         self.ran: dict[str, int] = {}
+        self.attempt = attempt
+        self.globals: dict[str, int] = {}  # free inputs made when first needed
+        self.has_publisher = c.false  # in the job being encoded
+        self.has_check = any(
+            step.checks_dist for job in workflow.jobs for step in job.steps
+        )
         for job in workflow.jobs:
             self.job(job)
+
+    def free(self, name: str) -> int:
+        if name not in self.globals:
+            self.globals[name] = self.c.input(name)
+        return self.globals[name]
+
+    def dispatched(self) -> int:
+        """The event is ``workflow_dispatch`` rather than a push."""
+        on = self.workflow.triggers
+        if not on.push:
+            return self.c.true
+        if not on.dispatch:
+            return self.c.false
+        first = "dispatched" not in self.globals
+        value = self.free("dispatched")
+        if first and on.branches == ("main",):  # a push is then always main
+            self.c.clauses.append((value, self.ref_main))
+        return value
 
     # ── conditions ──────────────────────────────────────────────────────
 
@@ -298,7 +329,7 @@ class Encoder:
             return c.true if node[1] else c.false
         if kind == "str":
             return c.true if node[1] else c.false
-        if kind in ("ref", "attempt"):
+        if kind in ("ref", "attempt", "event"):
             return c.true
         if kind == "num":
             return c.true if node[1] else c.false
@@ -308,9 +339,24 @@ class Encoder:
             return c.all(self.term(node[1], status), self.term(node[2], status))
         if kind == "or":
             return c.any(self.term(node[1], status), self.term(node[2], status))
-        # A proof covers one first attempt.
-        left = ("num", 1) if node[1] == ("attempt",) else node[1]
-        right = ("num", 1) if node[2] == ("attempt",) else node[2]
+        # A proof covers one attempt, so its number is a constant.
+        number = ("num", self.attempt)
+        left = number if node[1] == ("attempt",) else node[1]
+        right = number if node[2] == ("attempt",) else node[2]
+        if ("attempt",) in node[1:]:
+            left, right = (
+                ("num", int(x[1])) if x[0] == "str" and x[1].isdigit() else x
+                for x in (left, right)
+            )
+        if right == ("event",):
+            left, right = right, left
+        if left == ("event",) and right[0] == "str":
+            named = right[1].lower()
+            dispatched = self.dispatched()
+            same = {"push": -dispatched, "workflow_dispatch": dispatched}.get(
+                named, c.false
+            )
+            return same if kind == "eq" else -same
         if left[0] == "num" and right[0] == "num":
             same = c.true if left[1] == right[1] else c.false
             return same if kind == "eq" else -same
@@ -339,6 +385,7 @@ class Encoder:
         nothing = _Site(c.false, c.false, c.false)
         dist = nothing
         directories: dict[str, _Site] = {}
+        self.has_publisher = c.false
         for step in job.steps:
             stopped = c.any(interrupted, timed_out)
 
@@ -368,6 +415,14 @@ class Encoder:
                 dist = dist.choose(
                     c, c.all(attempt, dist.present), _Site(c.true, dist.built, c.true)
                 )
+            if step.checks_out_publisher:
+                self.has_publisher = c.any(self.has_publisher, attempt)
+            if step.rerun_check:
+                lost_origin = (
+                    c.false if "REMOTE_URL" in dict(step.env) else -self.has_publisher
+                )
+                moved = c.any(lost_origin, -self.free("tip-is-mine"))
+                error = c.any(error, c.all(attempt, moved))
             error = c.any(error, self.effect(job, step, attempt, dist, directories))
             failure = c.all(undisturbed, c.any(fails, error))
             unfinished = c.any(cancel_now, timeout_now, lost_now, failure)
@@ -432,17 +487,22 @@ class Encoder:
             directories[path] = directories.get(path, nothing).choose(c, got, source)
             return c.all(attempt, -source.present)
         if step.kind == "publish":
-            if not step.input("github_token"):
-                raise Unresolved("publishing without `github_token`")
+            spec = step.publisher
+            if spec.variant == "script":
+                missing = c.all(attempt, -self.has_publisher)
+                attempt = c.all(attempt, self.has_publisher)
+            else:
+                missing = c.false
             if not self.workflow.can_write(job):
-                return attempt
-            path = step.input("publish_dir", "public")
+                return c.any(missing, attempt)
+            path = spec.publish_dir
             site = directories.get(path, nothing)
             if path.rstrip("/").endswith("dist"):
                 site = dist.choose(c, site.present, site)
             done = c.all(attempt, site.present)
-            self.published.append((done, c.all(site.built, site.checked)))
-            return c.all(attempt, -site.present)
+            checked = site.checked if self.has_check else c.true
+            self.published.append((done, c.all(site.built, checked)))
+            return c.any(missing, c.all(attempt, -site.present))
         return c.false
 
     # ── the negated promises ────────────────────────────────────────────
@@ -457,7 +517,7 @@ class Encoder:
                 *[
                     c.true
                     for job in workflow.jobs
-                    if job.runs_repository_code and workflow.holds_any_write(job)
+                    if job.runs_other_code and workflow.holds_any_write(job)
                 ]
             )
         if invariant == "I5":
@@ -467,6 +527,9 @@ class Encoder:
             return c.all(
                 c.any(*self.faults), -self.cancelled, -red, -c.any(*self.stopped)
             )
+        if invariant == RERUN:
+            published = c.any(*[done for done, _ in self.published])
+            return c.all(published, -self.free("tip-is-mine"))
         if invariant == "I7":
             return c.all(c.any(*[done for done, _ in self.published]), -self.ref_main)
         raise ValueError(f"{invariant} is not provable; it depends on time")
@@ -481,8 +544,8 @@ def _build(
     """The encoder, "the promise breaks" and "something gets published"."""
     # I4 is about who *holds* the token, so every job counts, including one
     # that only a re-run would run.  The others are about one first attempt.
-    subject = workflow if invariant == "I4" else _first_attempt(workflow)
-    built = encoder(subject, with_cancel)
+    subject = workflow if invariant in ("I4", RERUN) else _first_attempt(workflow)
+    built = encoder(subject, with_cancel, 2 if invariant == RERUN else 1)
     bad = built.broken(invariant)
     circuit = built.c
     reach = circuit.any(*[done for done, _ in built.published])
@@ -521,18 +584,28 @@ def replay(workflow: Workflow, assignment: Mapping[str, bool]) -> Trace:
     main = assignment.get("ref-main", True)
     on = workflow.triggers
     event = "push" if on.push else "workflow_dispatch"
-    if not main and on.dispatch:
+    if on.dispatch and (not main or assignment.get("dispatched")):
         event = "workflow_dispatch"
+    again = assignment.get(_ATTEMPT_2, False)
+    if again:
+        # Attempt 1 loses every publish; the assignment then drives attempt 2.
+        first = Rule(StepResult(status=FAILURE), label="publish", attempt=1)
+        rules = [first, *[replace(rule, attempt=2) for rule in rules]]
     simulator = Simulator(
         ScriptedExecutor(tuple(rules)),
         VirtualClock(),
-        ArtifactStore(),
+        ArtifactStore(rerun_replaces=True),
         GhPagesRemote(),
         ConcurrencyController(),
     )
     simulator.submit(
         RunRequest("replay", workflow, event=event, ref=MAIN if main else _OTHER_REF)
     )
+    if again:
+        later = 24 * 60.0
+        if not assignment.get("tip-is-mine", False):
+            simulator.push_main("c2", 2, at=later - 1)
+        simulator.rerun_all("replay", at=later)
     return simulator.run()
 
 
@@ -572,7 +645,7 @@ def prove(
     if isinstance(answer, Unknown):
         return Proof("unresolved", note=f"unknown: {answer.reason}")
     if isinstance(answer, Unsat):
-        if invariant in ("I1", "I7"):
+        if invariant in ("I1", "I7", RERUN):
             published = solver.solve(reachable)
             if isinstance(published, Unsat):
                 return Proof("unresolved", note="vacuous: publish unreachable")
@@ -588,9 +661,14 @@ def prove(
     model = answer.model
     _require_model(cnf, model)
     assignment = {name: model.get(var, False) for name, var in cnf.inputs}
+    if invariant == RERUN:
+        assignment[_ATTEMPT_2] = True
     confirm(workflow, invariant, assignment)
+    negative = ("ref-main", "tip-is-mine")  # worth naming when false
     chosen = tuple(
-        name for name, value in assignment.items() if value is (name != "ref-main")
+        name
+        for name, value in assignment.items()
+        if name != _ATTEMPT_2 and value is (name not in negative)
     )
     return Proof("counterexample", chosen)
 
@@ -602,10 +680,12 @@ def _coverage(built: Encoder, invariant: str) -> str:
             "static: the permissions and steps of every job, including jobs "
             "that only a re-run would run; no faults are involved"
         )
-    covered = (
-        "one run on its first attempt; any step may fail, lose its runner or "
-        "hit the job time limit"
+    first = (
+        "a run re-run in full after main may have moved"
+        if invariant == RERUN
+        else "one run on its first attempt"
     )
+    covered = f"{first}; any step may fail, lose its runner or hit the job time limit"
     if built.with_cancel:
         covered += ", or the run be cancelled during it"
     if built.ref_main != built.c.true:
@@ -635,7 +715,7 @@ def confirm(
 ) -> Trace:
     """Replay a claimed counterexample; it must really break ``invariant``."""
     trace = replay(workflow, assignment)
-    if not violations(trace)[invariant]:
+    if not violations(trace)["I5" if invariant == RERUN else invariant]:
         raise SolverDisagreement(f"the simulator does not reproduce {invariant}")
     return trace
 
@@ -657,11 +737,11 @@ def outcomes(workflow: Workflow, with_cancel: bool = True) -> Iterator[Trace]:
     names = [name for name, _ in encode(workflow, "I5", with_cancel).inputs]
     choices: dict[str, list[str]] = {}
     for name in names:
-        if name != "ref-main":
+        if " " in name:
             event, key = name.split(" ", 1)
             choices.setdefault(key, [""]).append(f"{event} {key}")
-    if "ref-main" in names:
-        choices["ref"] = ["", "ref-main"]
+        else:  # a property of the whole run, true or false
+            choices[name] = ["", name]
     if prod(len(options) for options in choices.values()) > EXHAUSTIVE_LIMIT:
         raise ValueError(f"{len(names)} inputs is too many to enumerate")
     for picked in product(*choices.values()):

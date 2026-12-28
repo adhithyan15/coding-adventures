@@ -135,6 +135,20 @@ class Content:
     built: bool  # the build step succeeded
     checked: bool  # check-dist succeeded on this very output
     partial: bool  # the build did not finish, so files may be missing
+    files: tuple[tuple[str, str], ...] = ()  # (name, blob) pairs it consists of
+
+
+@dataclass
+class MainBranch:
+    """Where ``main`` points.  The re-run check asks this (``git ls-remote``)."""
+
+    sha: str = ""
+    seq: int = 0
+
+    def advance(self, sha: str, seq: int) -> None:
+        """A commit landed.  An older position never moves the branch back."""
+        if seq >= self.seq:
+            self.sha, self.seq = sha, seq
 
 
 @dataclass
@@ -169,7 +183,8 @@ class ArtifactStore:
         key = (run_id, name)
         if self.rerun_replaces and self.attempts.get(key, attempt) < attempt:
             overwrite = True
-        if not overwrite and (key in self.stored or name in self.taken):
+        taken = name in self.taken or "*" in self.taken
+        if not overwrite and (key in self.stored or taken):
             return "an artifact with this name already exists"
         self.stored[key] = (content, now + retention_days * 24 * 60)
         self.attempts[key] = attempt
@@ -178,7 +193,8 @@ class ArtifactStore:
     def download(
         self, run_id: str, name: str, now: float
     ) -> tuple[Content | None, str]:
-        if name in self.lost or (run_id, name) not in self.stored:
+        gone = name in self.lost or "*" in self.lost
+        if gone or (run_id, name) not in self.stored:
             return None, "artifact not found"
         content, expires = self.stored[(run_id, name)]
         if now >= expires:
@@ -186,66 +202,89 @@ class ArtifactStore:
         return content, ""
 
 
+PUSH_FAULTS = (
+    "clone_failure",  # the clone does not happen
+    "forbidden",  # 403: the ref is not updated
+    "network_before",  # the push fails, the ref is not updated
+    "network_after",  # the ref is updated, the reply is lost
+    "competing_writer",  # someone writes another directory before our push
+    "competing_same",  # someone writes *our* directory before our push
+    "writer_after_push",  # someone writes another directory after our push
+    "fetch_failure",  # the fetch after a failed push fails too
+)
+
+
 @dataclass(frozen=True)
 class PushFault:
-    """What goes wrong with one push.  ``run_id=None`` hits every push.
+    """What goes wrong on the server.  ``None`` in a selector means "any".
 
-    kind: ``forbidden`` (403), ``network_before`` (ref not updated),
-    ``network_after`` (ref updated, reply lost) or ``competing_writer``
-    (someone else moves the branch between our clone and our push).
+    ``push`` is the number of the push inside one publish step, from 1.  The
+    clone happens before any push, so ``clone_failure`` ignores it.
     """
 
     kind: str
     run_id: str | None = None
     attempt: int | None = None
+    push: int | None = None
 
     def __post_init__(self) -> None:
-        kinds = ("forbidden", "network_before", "network_after", "competing_writer")
-        if self.kind not in kinds:
+        if self.kind not in PUSH_FAULTS:
             raise ValueError(f"unknown push fault {self.kind!r}")
 
 
 @dataclass
 class GhPagesRemote:
-    """A ``gh-pages`` branch whose only update is an atomic compare-and-swap.
+    """A ``gh-pages`` branch: commits, and a ref that only moves forward.
 
-    A push names the head it was built on.  If the branch has moved, the whole
-    push is rejected; there is no state where half of it landed.  The pinned
-    ``peaceiris/actions-gh-pages`` pushes once, with no retry or rebase, so a
-    rejection fails the step.
+    A tree is a flat ``{path: blob}`` mapping.  A commit names its parent, and
+    a push succeeds only if that parent is still the head: the compare-and-swap
+    git calls a fast-forward.  There is no state where half a push landed.
     """
 
     faults: tuple[PushFault, ...] = ()
+    exists: bool = True
     head: int = 0
-    site: dict[str, Content] = field(default_factory=dict)
+    trees: list[dict[str, str]] = field(default_factory=lambda: [{}])
+    parents: list[int | None] = field(default_factory=lambda: [None])
 
-    def clone(self) -> int:
-        return self.head
+    def tree(self, commit: int | None) -> dict[str, str]:
+        return {} if commit is None else dict(self.trees[commit])
 
-    def fault_for(self, run_id: str, attempt: int) -> str:
-        for fault in self.faults:
-            if fault.run_id in (None, run_id) and fault.attempt in (None, attempt):
-                return fault.kind
-        return ""
+    @property
+    def site(self) -> dict[str, str]:
+        """What GitHub Pages serves now."""
+        return self.tree(self.head if self.exists else None)
 
-    def push(
-        self, base: int, updates: Mapping[str, Content], run_id: str, attempt: int = 1
-    ) -> tuple[bool, str]:
-        """Return (did the ref move, error)."""
-        fault = self.fault_for(run_id, attempt)
-        if fault == "forbidden":
-            return False, "403: the token may not push"
-        if fault == "network_before":
-            return False, "network failure before the ref was updated"
-        if fault == "competing_writer":
-            self.head += 1
-        if base != self.head:
-            return False, "rejected: non-fast-forward"
-        self.site.update(updates)
-        self.head += 1
-        if fault == "network_after":
-            return True, "network failure after the ref was updated"
-        return True, ""
+    def commit(self, parent: int | None, tree: Mapping[str, str]) -> int:
+        """A commit in a clone: not on the branch until it is pushed."""
+        self.trees.append(dict(tree))
+        self.parents.append(parent)
+        return len(self.trees) - 1
+
+    def push(self, commit: int) -> bool:
+        """Move the branch to ``commit`` if that is a fast-forward."""
+        expected = self.head if self.exists else None
+        if self.parents[commit] != expected:
+            return False
+        self.head, self.exists = commit, True
+        return True
+
+    def write(self, files: Mapping[str, str]) -> int:
+        """Some other writer adds ``files`` on top of the current head."""
+        base = self.head if self.exists else None
+        commit = self.commit(base, {**self.tree(base), **files})
+        self.push(commit)
+        return commit
+
+    def faults_for(self, run_id: str, attempt: int, push: int) -> frozenset[str]:
+        """The faults that strike push number ``push`` (0: the clone)."""
+        return frozenset(
+            fault.kind
+            for fault in self.faults
+            if fault.run_id in (None, run_id)
+            and fault.attempt in (None, attempt)
+            and (push == 0 or fault.push in (None, push))
+        )
 
 
 @dataclass

@@ -1,25 +1,47 @@
 """Run the real deploy workflows against a fake GitHub Actions runner.
 
 The sibling test reads a deploy workflow's *shape*.  This one runs its
-*behaviour*: every fault in the catalogue, on every split workflow and on the
-workflow the app generator writes, then checks invariants I1-I9 (spec CI-S18).
+*behaviour*: every fault in the catalogue, then invariants I1-I10 (spec
+CI-S18), plus SAT proofs.
+
+Three groups of workflows, and every workflow that runs
+``deploy_gh_pages.py`` is in exactly one (a test checks that):
+
+* ``MODELLED``: the whole file is loaded and run, as is the workflow the app
+  generator writes (``template``);
+* ``DEPLOY_JOB_ONLY``: the build uses shapes the model does not understand, so
+  the real ``deploy`` job is run behind a stand-in build;
+* ``NOT_MODELLED``: nothing here says anything about it.
 
 Known gaps are ``expectedFailure``.  ``unittest`` fails the run on an
 unexpected success, so fixing a workflow forces the marker to be removed.
 Because any exception satisfies ``expectedFailure``, ``GapWitnessTests`` also
 pins the exact violation behind every marker.
 
-Nothing is executed: no process, network or git.
+Workflow steps are never executed.  ``PublisherConformanceTests`` does run
+the two publishers for real, with ``git`` on a throwaway repository on disk,
+to prove that the fake behaves as they do.  No network is used.
 """
 
 from __future__ import annotations
 
+import inspect
+import json
+import os
+import random
 import re
+import runpy
+import shutil
+import subprocess
 import sys
+import tempfile
+import textwrap
 import unittest
 from dataclasses import replace
-from itertools import product
+from itertools import pairwise, product
 from pathlib import Path
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(
@@ -31,6 +53,7 @@ from coding_adventures_github_actions_simulator import (
     ArtifactStore,
     ConcurrencyController,
     GhPagesRemote,
+    PushFault,
     Rule,
     RunnerPool,
     RunRequest,
@@ -46,22 +69,56 @@ from coding_adventures_github_actions_simulator import (
 )
 from coding_adventures_github_actions_simulator.cdcl import CdclSolver
 from coding_adventures_github_actions_simulator.model import Concurrency
-from coding_adventures_github_actions_simulator.sat import PROVABLE, encode, prove
+from coding_adventures_github_actions_simulator.publish_sat import (
+    PROPERTIES,
+    prove_publisher,
+)
+from coding_adventures_github_actions_simulator.publisher import (
+    INLINE,
+    SCRIPT,
+    publish,
+)
+from coding_adventures_github_actions_simulator.sat import (
+    PROVABLE,
+    RERUN,
+    encode,
+    prove,
+)
 from coding_adventures_sat_solver import Solver
 
-SPLIT = ("code39", "crypto", "ml-learning", "nib-web", "arithmetic", "eniac",
-         "logic-gates", "transistors", "electronics-visualizers")
+WORKFLOW_DIR = ROOT / ".github/workflows"
 GENERATOR = "code/programs/typescript/web-app-scaffold-generator/src/index.ts"
+PUBLISHER = ROOT / "code/scripts/deploy_gh_pages.py"
 SHARED_GROUP = "gh-pages-deployment"
+
+MODELLED = (
+    "arithmetic", "arm1-web", "busicom", "code39", "commonmark", "crypto",
+    "electronics-visualizers", "engram-docs", "eniac", "lattice-docs",
+    "logic-gates", "ml-learning", "nib-web", "transistors",
+)
+DEPLOY_JOB_ONLY = (
+    "engram", "journal", "macsyma", "mosaic-docs", "task-app",
+    "unix-history", "visicalc",
+)
+# `detect` outputs, a release, and `needs.*.outputs` conditions.
+NOT_MODELLED = ("human-languages-books.yml",)
+# These have no `check-dist` step on main, so I1 asks them only for a build.
+WITHOUT_CHECK = {
+    "arithmetic", "arm1-web", "busicom", "commonmark", "engram-docs", "eniac",
+    "lattice-docs", "logic-gates", "transistors", "electronics-visualizers",
+}
 
 BLOCKS = "one shared group: one app's deploy delays every other app's"
 SILENT = "a queued run can stay pending until GitHub's 35-day limit"
 REORDER = "`queue: max` does not guarantee order: an older commit can publish last"
+OVERTAKE = ("only the deploy job is queued: a slow older build publishes after "
+            "a newer one has")
 
-# The job-split change closed I3 (re-run), I6 and I7 everywhere.  What is left
-# comes from the one shared concurrency group.
 SHARED_GAPS = {"I3_reorder": REORDER, "I8": BLOCKS, "I9": SILENT}
-GAPS = {name: SHARED_GAPS for name in (*SPLIT, "template")}
+GAPS = {name: SHARED_GAPS for name in MODELLED}
+# The generated workflow queues only its deploy job.  A hung build holds
+# nobody up, but nothing keeps two pushes of one app in order either.
+GAPS["template"] = {"I3_race": OVERTAKE, "I3_reorder": OVERTAKE, "I9": SILENT}
 
 # check -> (invariant, fault that exposes it)
 CHECKS = {
@@ -72,46 +129,136 @@ CHECKS = {
     "I7": ("I7", "dispatch-from-branch"),
     "I8": ("I8", "another-app-is-slow"),
     "I9": ("I9", "group-held-forever"),
+    "I10": ("I10", "older-run-finishes-last"),
 }
+# What no single-run fault may break.
+ALWAYS = ("I1", "I2", "I4", "I5", "I7", "I10")
 
 
-def generated_workflow() -> str:
+def generated_workflow(slug: str = "sample") -> str:
     """The workflow the scaffold generator would write for a sample app.
 
     The generator is TypeScript, and running it would start a process, so its
-    template literal is read from source and the placeholders are filled in.
+    template literals are read from source and the placeholders are filled in.
     An unknown placeholder is an error rather than a silent pass.
     """
     source = (ROOT / GENERATOR).read_text(encoding="utf-8")
     body = source.split("function visualizationWorkflow(", 1)[1]
     template = body.split("return `", 1)[1].split("\n`;\n", 1)[0] + "\n"
+    script = source.split("const PAGES_PUBLISH_SCRIPT = `", 1)[1]
+    script = script.split("`;\n", 1)[0]
     dependency = "code/packages/typescript/lexer"
     values = {
         '${pathLines === "" ? "" : `${pathLines}\\n`}':
             f'      - "{dependency}/**"\n',
-        "${installLines}": f"          (cd {dependency} && npm ci --ignore-scripts)",
+        "${installLines}":
+            f"          cd {dependency} && npm install --ignore-scripts",
         "${titleFromKebab(name)}": "Sample Visualizer",
-        "${name}": "sample-visualizer",
-        "${pagesSlug}": "sample",
+        "${name}": f"{slug}-visualizer",
+        "${pagesSlug}": slug,
     }
     for placeholder, value in values.items():
         template = template.replace(placeholder, value)
-    template = template.replace("\\${{", "${{")
-    if "${" in template.replace("${{", ""):
-        raise AssertionError("the generator template has a new placeholder")
+
+    def unescape(text: str) -> str:
+        return text.replace("\\\\", "\\").replace("\\${", "${")
+
+    template = unescape(template)
+    block = '${indent(PAGES_PUBLISH_SCRIPT, "          ")}'
+    if block not in template:
+        raise AssertionError("the generator no longer inlines its publisher")
+    template = template.replace(
+        block, textwrap.indent(unescape(script), " " * 10))
+    leftover = re.findall(r"\$\{(?!\{|RUN_SHA\}|tip\})[^}\n]*\}", template)
+    if re.search(r"\$\{(?:pages|name|install|path)", template):
+        raise AssertionError(f"new generator placeholder: {leftover}")
     return template
 
 
+def workflow_text(name: str) -> str:
+    return (WORKFLOW_DIR / f"deploy-{name}.yml").read_text("utf-8")
+
+
 def texts() -> dict[str, str]:
-    found = {
-        name: (ROOT / f".github/workflows/deploy-{name}.yml").read_text("utf-8")
-        for name in SPLIT
-    }
+    found = {name: workflow_text(name) for name in MODELLED}
     found["template"] = generated_workflow()
     return found
 
 
+def on_a_push_to_main(group):
+    """A workflow group with the one expression form we have filled in.
+
+    ``deploy-mosaic-docs`` names its group after the ref and cancels only for
+    pull requests; the stand-in has no pull requests, so both are constants.
+    Any other expression is left alone, and the model then reports it.
+    """
+    if not isinstance(group, dict):
+        return group
+    pull_request = "${{ github.event_name == 'pull_request' }}"
+    return {
+        **group,
+        "group": group["group"].replace("${{ github.ref }}", "refs/heads/main"),
+        "cancel-in-progress": (
+            False if group.get("cancel-in-progress") == pull_request
+            else group.get("cancel-in-progress", False)),
+    }
+
+
+def deploy_job_only(text: str) -> str:
+    """The workflow's real ``deploy`` job behind a stand-in build.
+
+    The job is copied verbatim, job-level ``concurrency`` included, and so is
+    the workflow's own group if it has one: where a group sits decides whether
+    builds are kept in order.  Only ``needs`` is pointed at the stand-in,
+    which builds one app and uploads it under the name the job downloads.
+    Triggers are reduced to a push to main and a manual dispatch.
+    """
+    document = yaml.safe_load(text)
+    deploy = dict(document["jobs"]["deploy"])
+    whole = on_a_push_to_main(document.get("concurrency"))
+    download = next(
+        step["with"]["name"] for step in deploy["steps"]
+        if "download-artifact" in step.get("uses", ""))
+    app = "code/programs/typescript/stand-in"
+    build = {
+        "runs-on": "ubuntu-latest",
+        "timeout-minutes": 30,
+        "steps": [
+            {"run": f"(cd {app} && npm run build)"},
+            {"uses": "actions/upload-artifact@v7",
+             "with": {"name": download, "path": f"{app}/dist",
+                      "if-no-files-found": "error", "retention-days": 7}},
+        ],
+    }
+    return yaml.safe_dump({
+        "name": document["name"],
+        "on": {"push": {"branches": ["main"]}, "workflow_dispatch": None},
+        "permissions": {"contents": "read"},
+        **({"concurrency": whole} if whole else {}),
+        "jobs": {"build": build, "deploy": {**deploy, "needs": "build"}},
+    }, sort_keys=False, width=10_000)
+
+
 WORKFLOWS = {name: load_workflow(text) for name, text in texts().items()}
+REDUCED = {
+    name: load_workflow(deploy_job_only(workflow_text(name)))
+    for name in DEPLOY_JOB_ONLY
+}
+EVERY = {**WORKFLOWS, **REDUCED}
+
+
+def publisher_of(workflow):
+    return next(
+        step.publisher for job in workflow.jobs for step in job.steps
+        if step.publisher)
+
+
+def runner(groups=None, rules=(), starved=(), remote=None) -> Simulator:
+    return Simulator(
+        ScriptedExecutor(tuple(rules)), VirtualClock(), ArtifactStore(),
+        remote or GhPagesRemote(), groups or ConcurrencyController(),
+        RunnerPool(frozenset(starved)),
+    )
 
 
 def broken(name: str, check: str) -> list[str]:
@@ -126,17 +273,47 @@ def broken(name: str, check: str) -> list[str]:
 WITNESS = {
     "I3_race": "over a newer commit",
     "I3_reorder": "over a newer commit",
-    "I3_rerun": "over a newer commit",
-    "I6": "has no timeout-minutes",
-    "I7": "from refs/heads/feature",
     "I8": "waited behind",
     "I9": "never concluded",
 }
 
 
 def proof_of(name: str, invariant: str):
-    """Every step may fail or cancel the run; the SAT solver covers them all."""
-    return prove(WORKFLOWS[name], invariant, CdclSolver(Solver))
+    return prove(EVERY[name], invariant, CdclSolver(Solver))
+
+
+class CoverageOfTheRepositoryTests(unittest.TestCase):
+    def test_every_publishing_workflow_is_accounted_for(self) -> None:
+        found = set()
+        for path in WORKFLOW_DIR.glob("*.yml"):
+            lines = path.read_text("utf-8").splitlines()
+            if any("deploy_gh_pages.py" in line for line in lines
+                   if not line.lstrip().startswith("#")):
+                found.add(path.name)
+        listed = {f"deploy-{n}.yml" for n in (*MODELLED, *DEPLOY_JOB_ONLY)}
+        self.assertEqual(found, listed | set(NOT_MODELLED))
+
+    def test_every_loaded_workflow_is_wholly_understood(self) -> None:
+        for name, workflow in EVERY.items():
+            with self.subTest(workflow=name):
+                self.assertEqual(workflow.unresolved, ())
+                self.assertEqual(
+                    [step.kind for job in workflow.jobs for step in job.steps]
+                    .count("publish"), 1)
+
+    def test_the_publisher_variants(self) -> None:
+        for name, workflow in EVERY.items():
+            with self.subTest(workflow=name):
+                self.assertEqual(
+                    publisher_of(workflow).variant,
+                    "inline" if name == "template" else "script")
+
+    def test_the_output_check_is_where_it_was(self) -> None:
+        without = {
+            name for name, workflow in WORKFLOWS.items()
+            if not any(s.checks_dist for j in workflow.jobs for s in j.steps)
+        }
+        self.assertEqual(without, WITHOUT_CHECK)
 
 
 class ScenarioBase:
@@ -146,36 +323,55 @@ class ScenarioBase:
 
     @property
     def workflow(self):
-        return WORKFLOWS[self.workflow_name]
-
-    def test_the_whole_workflow_is_modelled(self) -> None:
-        self.assertEqual(self.workflow.unresolved, ())
+        return EVERY[self.workflow_name]
 
     def test_a_healthy_push_publishes(self) -> None:
         trace = simulate(self.workflow, fault("no-fault"))
         self.assertEqual(trace.runs["old"].conclusion, "success")
         self.assertEqual(len(trace.publications), 1)
+        destination = publisher_of(self.workflow).destination
+        self.assertEqual(trace.site[f"{destination}/index.html"], "c1")
 
-    def test_every_injected_failure_is_red(self) -> None:
+    def test_single_run_faults(self) -> None:
+        """Red unless the publisher recovers; never a broken promise."""
         for item in CATALOGUE:
-            if item.story != "single" or item.name == "no-fault":
+            if item.story != "single":
                 continue
+            if item.name == "check-dist-fails" and (
+                    self.workflow_name in WITHOUT_CHECK
+                    or self.workflow_name in DEPLOY_JOB_ONLY):
+                continue  # there is no such step to fail
+            if (item.name.startswith(("npm-",))
+                    and self.workflow_name in DEPLOY_JOB_ONLY):
+                continue  # the stand-in build installs nothing
             with self.subTest(fault=item.name, cwe=item.cwe):
                 trace = simulate(self.workflow, item)
-                self.assertNotEqual(trace.runs["old"].conclusion, "success")
+                green = trace.runs["old"].conclusion == "success"
+                self.assertEqual(green, item.recovers)
+                self.assertEqual(len(trace.publications), item.publications)
                 found = violations(trace)
-                for name in ("I1", "I2", "I4", "I5", "I7"):
+                for name in ALWAYS:
                     self.assertEqual(found[name], [], name)
-                # Only a lost reply may leave something published behind.
-                expected = 1 if item.name == "network-after-push" else 0
-                self.assertEqual(len(trace.publications), expected)
 
     def test_every_step_failing_in_every_way_is_safe(self) -> None:
         for item in every_step_fails(self.workflow):
             with self.subTest(fault=item.name):
                 found = violations(simulate(self.workflow, item))
-                for name in ("I1", "I2", "I4", "I5", "I7"):
+                for name in ALWAYS:
                     self.assertEqual(found[name], [], name)
+
+    def test_a_timeout_publishes_nothing(self) -> None:
+        for name in ("build-hangs", "publish-hangs"):
+            trace = simulate(self.workflow, fault(name))
+            self.assertEqual(trace.publications, [], name)
+            self.assertNotEqual(trace.runs["old"].conclusion, "success")
+            self.assertEqual(violations(trace)["I6"], [])
+
+    def test_a_branch_dispatch_publishes_nothing(self) -> None:
+        trace = simulate(self.workflow, fault("dispatch-from-branch"))
+        self.assertEqual(trace.publications, [])
+        self.assertIn(
+            "deploy", [e.job for e in trace.of_kind("job_skipped")])
 
     def test_platform_failures_are_never_green(self) -> None:
         names = ["platform-fails-run-without-jobs"]
@@ -186,37 +382,44 @@ class ScenarioBase:
                 for run in simulate(self.workflow, fault(name)).runs.values():
                     self.assertNotEqual(run.conclusion, "success")
 
-    def test_every_rerun_is_red_and_publishes_nothing(self) -> None:
-        """Both kinds, after a failed build and after a failed publish.
-
-        The two undocumented questions are tried both ways: is the skipped
-        `refuse-rerun` job re-evaluated, and may an artifact name be reused?
-        """
+    def reruns(self, *stories):
         for item in CATALOGUE:
-            if item.story not in ("rerun-failed", "rerun-all"):
+            if item.story not in stories:
                 continue
             for skipped, replaces in product((False, True), repeat=2):
                 with self.subTest(fault=item.name, rerun_skipped=skipped,
                                   rerun_replaces=replaces):
-                    trace = simulate(self.workflow, item, rerun_skipped=skipped,
-                                     rerun_replaces=replaces)
-                    run = trace.runs["old"]
-                    self.assertEqual((run.attempt, run.conclusion), (2, "failure"))
-                    self.assertEqual(trace.publications, [])
-                    self.assertEqual(violations(trace)["I5"], [])
+                    yield item, simulate(
+                        self.workflow, item, rerun_skipped=skipped,
+                        rerun_replaces=replaces)
 
-    def test_a_rerun_of_a_green_run_is_refused(self) -> None:
+    def test_a_stale_rerun_is_red_and_publishes_nothing(self) -> None:
+        for _, trace in self.reruns("stale-rerun-failed", "stale-rerun-all"):
+            run = trace.runs["old"]
+            self.assertEqual((run.attempt, run.conclusion), (2, "failure"))
+            self.assertEqual(trace.publications, [])
+            self.assertEqual(violations(trace)["I5"], [])
+
+    def test_a_rerun_at_mains_tip_recovers(self) -> None:
+        for item, trace in self.reruns("rerun-failed", "rerun-all"):
+            run = trace.runs["old"]
+            self.assertEqual(violations(trace)["I5"], [])
+            if item.name == "rerun-cannot-reach-main":
+                self.assertEqual(run.conclusion, "failure")
+                self.assertEqual(trace.publications, [])
+            elif run.conclusion == "success":
+                self.assertEqual([p.attempt for p in trace.publications], [2])
+            else:  # the artifact name an earlier attempt used may be refused
+                self.assertEqual(item.story, "rerun-all")
+                self.assertEqual(trace.publications, [])
+
+    def test_a_rerun_after_the_artifact_expired_is_red(self) -> None:
         trace = simulate(self.workflow, fault("rerun-after-expiry"))
         self.assertEqual(trace.publications, [])
-        simulator = runner()
-        simulator.submit(RunRequest("done", self.workflow))
-        simulator.rerun_all("done", at=60)
-        trace = simulator.run()
-        self.assertEqual(trace.runs["done"].conclusion, "failure")
-        self.assertEqual([p.attempt for p in trace.publications], [1])
+        self.assertEqual(trace.runs["old"].conclusion, "failure")
 
     def test_a_starved_runner_leaves_the_run_pending(self) -> None:
-        for name in ("runner-never-assigned", "publish-runner-never-assigned"):
+        for name in ("runner-never-assigned", "deploy-runner-never-assigned"):
             with self.subTest(fault=name):
                 found = violations(simulate(self.workflow, fault(name)))
                 self.assertIn("35-day limit", found["I9"][0])
@@ -225,7 +428,7 @@ class ScenarioBase:
 def scenario_class(name: str) -> type:
     """A TestCase for one workflow, with its own expected failures."""
     members: dict[str, object] = {"workflow_name": name}
-    for check in CHECKS:
+    for check in CHECKS if name in WORKFLOWS else ():
 
         def test(self, check=check) -> None:
             self.assertEqual(broken(self.workflow_name, check), [], check)
@@ -235,21 +438,43 @@ def scenario_class(name: str) -> type:
             test.__doc__ = f"KNOWN GAP: {reason}"
             test = unittest.expectedFailure(test)
         members[f"test_{check}"] = test
-    for invariant in PROVABLE:
+    for invariant in (*PROVABLE, RERUN):
 
         def proof_test(self, invariant=invariant) -> None:
             proof = proof_of(self.workflow_name, invariant)
-            self.assertEqual(proof.status, "proved", f"{invariant}: {proof.faults}")
+            self.assertEqual(proof.status, "proved",
+                             f"{invariant}: {proof.faults} {proof.note}")
 
         members[f"test_proof_{invariant}"] = proof_test
     title = "".join(part.title() for part in name.split("-"))
     return type(f"{title}ScenarioTests", (ScenarioBase, unittest.TestCase), members)
 
 
-for _name in WORKFLOWS:
+for _name in EVERY:
     _class = scenario_class(_name)
     globals()[_class.__name__] = _class
 del _class
+
+
+# These queue only the ``deploy`` job, so nothing keeps two pushes in order.
+JOB_QUEUED_ONLY = {"macsyma", "unix-history", "visicalc"}
+
+
+class ReducedOrderingTests(unittest.TestCase):
+    """I3 for the workflows whose build is replaced by a stand-in."""
+
+    def test_only_a_workflow_group_stops_a_slow_old_build_winning(self) -> None:
+        for name, workflow in REDUCED.items():
+            with self.subTest(workflow=name):
+                found = violations(
+                    simulate(workflow, fault("older-run-finishes-last")))
+                self.assertEqual(workflow.concurrency is None,
+                                 name in JOB_QUEUED_ONLY)
+                if name in JOB_QUEUED_ONLY:
+                    # KNOWN GAP on main, asserted so that a fix is noticed.
+                    self.assertIn("over a newer commit", found["I3"][0])
+                else:
+                    self.assertEqual(found["I3"], [])
 
 
 class GapWitnessTests(unittest.TestCase):
@@ -264,16 +489,18 @@ class GapWitnessTests(unittest.TestCase):
                     self.assertIn(WITNESS[check], found[0])
 
 
-def without(text: str, pattern: str) -> str:
-    changed, count = re.subn(pattern, "", text)
+def without(text: str, pattern: str, replacement: str = "") -> str:
+    changed, count = re.subn(pattern, replacement, text)
     if not count:
         raise AssertionError(f"nothing to remove: {pattern}")
     return changed
 
 
 MAIN_ONLY = r"\n    if: github\.ref == 'refs/heads/main'"
-RERUN_STEP = r"\n      - run: \|\n          if \[ \"\$\{\{ github\.run_attempt.*"
+RERUN_STEP = (r"\n      - name: Refuse a stale re-run\n(?:.*\n)*?"
+              r"(?=      - name: Download site)")
 TIMEOUTS = r"\n    timeout-minutes: \d+"
+SPARSE = r"\n          sparse-checkout: code/scripts"
 
 
 class ProofCoverageTests(unittest.TestCase):
@@ -282,7 +509,7 @@ class ProofCoverageTests(unittest.TestCase):
             with self.subTest(workflow=name):
                 inputs = encode(workflow, "I1").inputs
                 self.assertTrue(any(n.startswith("cancel ") for n, _ in inputs))
-                for invariant in PROVABLE:
+                for invariant in (*PROVABLE, RERUN):
                     note = proof_of(name, invariant).note
                     if invariant == "I4":
                         self.assertTrue(note.startswith("static"), note)
@@ -298,16 +525,20 @@ class GuardControlTests(unittest.TestCase):
             with self.subTest(workflow=name):
                 changed = load_workflow(without(text, MAIN_ONLY))
                 proof = prove(changed, "I7", CdclSolver(Solver))
-                self.assertEqual(
-                    (proof.status, proof.faults), ("counterexample", ("ref-main",)))
+                self.assertEqual(proof.status, "counterexample")
+                self.assertIn("ref-main", proof.faults)
 
-    def test_without_the_step_guard_a_rerun_publishes(self) -> None:
+    def test_without_the_rerun_check_a_stale_rerun_publishes(self) -> None:
         for name, text in texts().items():
             with self.subTest(workflow=name):
-                changed = load_workflow(without(text, RERUN_STEP))
-                found = violations(simulate(changed, fault("rerun-old-after-new")))
-                self.assertIn("old: a re-run published", found["I5"])
-                self.assertIn("over a newer commit", found["I3"][0])
+                changed = load_workflow(without(text, RERUN_STEP, "\n"))
+                self.assertEqual(changed.unresolved, ())
+                proof = prove(changed, RERUN, CdclSolver(Solver))
+                self.assertEqual(proof.status, "counterexample")
+                self.assertIn("tip-is-mine", proof.faults)
+                found = violations(
+                    simulate(changed, fault("stale-rerun-failed")))
+                self.assertIn("without proving main's tip", found["I5"][0])
 
     def test_without_timeouts_i6_is_reported(self) -> None:
         for name, text in texts().items():
@@ -316,32 +547,122 @@ class GuardControlTests(unittest.TestCase):
                 found = violations(simulate(changed, fault("no-fault")))
                 self.assertIn("has no timeout-minutes", found["I6"][0])
 
+    def test_without_the_publisher_checkout_nothing_publishes(self) -> None:
+        text = workflow_text("nib-web")
+        changed = load_workflow(
+            without(text, SPARSE, "\n          sparse-checkout: docs"))
+        trace = simulate(changed, fault("no-fault"))
+        self.assertEqual(trace.publications, [])
+        self.assertEqual(trace.runs["old"].conclusion, "failure")
 
-def runner(groups=None, rules=(), starved=()) -> Simulator:
-    return Simulator(
-        ScriptedExecutor(tuple(rules)), VirtualClock(), ArtifactStore(),
-        GhPagesRemote(), groups or ConcurrencyController(),
-        RunnerPool(frozenset(starved)),
-    )
+    def test_anything_more_in_the_deploy_job_breaks_i4(self) -> None:
+        text = workflow_text("nib-web")
+        additions = {
+            "a script": "      - run: npm ci\n",
+            "an action": "      - uses: actions/setup-node@v7\n",
+            "a full checkout": "      - uses: actions/checkout@v7\n",
+        }
+        for label, step in additions.items():
+            with self.subTest(added=label):
+                changed = load_workflow(without(
+                    text, r"(?=      - name: Download site)", step))
+                found = violations(simulate(changed, fault("no-fault")))
+                self.assertIn("other code with write access", found["I4"][0])
+                proof = prove(changed, "I4", CdclSolver(Solver))
+                self.assertEqual(proof.status, "counterexample")
+
+    def test_an_altered_inline_publisher_is_not_understood(self) -> None:
+        text = without(generated_workflow(), r"push --quiet origin",
+                       "push --force --quiet origin")
+        workflow = load_workflow(text)
+        self.assertNotEqual(workflow.unresolved, ())
+        self.assertNotIn(
+            "publish", [s.kind for j in workflow.jobs for s in j.steps])
 
 
-class SharedGroupTests(unittest.TestCase):
-    """What the one `gh-pages-deployment` group does across real workflows."""
+# ── many deploys at once ────────────────────────────────────────────────
 
-    def play(self, groups, rules=()):
-        return runner(groups, rules)
+SERVER_FAULTS = (
+    "competing_writer", "competing_same", "forbidden", "network_before",
+    "network_after", "writer_after_push", "fetch_failure",
+)
 
-    def test_the_split_workflows_share_one_group(self) -> None:
-        for name in SPLIT:
-            setting = WORKFLOWS[name].concurrency
-            self.assertEqual((setting.group, setting.queue_max,
-                              setting.cancel_in_progress),
-                             (SHARED_GROUP, True, False), name)
+
+def intervals(trace):
+    """(start, end) of every publish step that started."""
+    open_at, found = {}, []
+    for event in trace.events:
+        key = (event.run_id, event.attempt, event.job, event.step)
+        if event.kind == "publish_start":
+            open_at[key] = event.time
+        elif event.kind == "publish_end":
+            found.append((open_at[key], event.time))
+    return sorted(found)
+
+
+def overlap(trace) -> bool:
+    spans = intervals(trace)
+    return any(b_start < a_end for (_, a_end), (b_start, _) in
+               pairwise(spans))
+
+
+def random_crowd(seed: int, grouped: bool):
+    """Several different apps, random timing, random server faults."""
+    pick = random.Random(seed)
+    names = pick.sample(sorted(EVERY), 4)
+    faults = tuple(
+        PushFault(pick.choice(SERVER_FAULTS), run_id=name,
+                  push=pick.randint(1, 4))
+        for name in names for _ in range(pick.randint(0, 2)))
+    simulator = runner(remote=GhPagesRemote(faults=faults))
+    for seq, name in enumerate(names):
+        workflow = EVERY[name]
+        if not grouped:
+            workflow = replace(workflow, concurrency=None, jobs=tuple(
+                replace(job, concurrency=None) for job in workflow.jobs))
+        simulator.submit(RunRequest(
+            name, workflow, sha=name, seq=seq, at=pick.uniform(0, 3)))
+    return names, simulator.run()
+
+
+class ManyDeploysTests(unittest.TestCase):
+    def test_every_deploy_uses_the_shared_group(self) -> None:
+        for name, workflow in EVERY.items():
+            settings = [workflow.concurrency] + [
+                job.concurrency for job in workflow.jobs
+                if any(s.publisher for s in job.steps)]
+            shared = [c for c in settings if c and c.group == SHARED_GROUP]
+            self.assertEqual(
+                [(c.queue_max, c.cancel_in_progress) for c in shared],
+                [(True, False)], name)
+
+    def test_the_shared_group_serialises_every_publish(self) -> None:
+        for seed in range(150):
+            with self.subTest(seed=seed):
+                _, trace = random_crowd(seed, grouped=True)
+                self.assertFalse(overlap(trace))
+
+    def test_without_the_group_publishes_overlap(self) -> None:
+        self.assertTrue(any(
+            overlap(random_crowd(seed, grouped=False)[1])
+            for seed in range(150)))
+
+    def test_no_update_is_lost_with_or_without_the_group(self) -> None:
+        """A green deploy's files are on the branch; faults may turn it red."""
+        for seed, grouped in product(range(150), (True, False)):
+            with self.subTest(seed=seed, grouped=grouped):
+                names, trace = random_crowd(seed, grouped)
+                self.assertEqual(violations(trace)["I10"], [])
+                for name in names:
+                    if trace.runs[name].conclusion != "success":
+                        continue
+                    destination = publisher_of(EVERY[name]).destination
+                    self.assertEqual(
+                        trace.site.get(f"{destination}/index.html"), name)
 
     def test_one_hung_app_delays_another_until_its_timeout(self) -> None:
-        simulator = self.play(
-            ConcurrencyController(),
-            [Rule(StepResult(status="hang"), label="build", run_id="stuck")])
+        simulator = runner(rules=[
+            Rule(StepResult(status="hang"), label="build", run_id="stuck")])
         simulator.submit(RunRequest("stuck", WORKFLOWS["code39"]))
         simulator.submit(RunRequest("victim", WORKFLOWS["crypto"], at=1))
         trace = simulator.run()
@@ -355,7 +676,7 @@ class SharedGroupTests(unittest.TestCase):
         groups = ConcurrencyController()
         simulator = runner(groups, starved={"head/build"})
         simulator.submit(RunRequest("head", WORKFLOWS["code39"]))
-        others = [name for name in WORKFLOWS if name != "code39"]
+        others = [n for n in WORKFLOWS if n not in ("code39", "template")]
         for number, name in enumerate(others):
             simulator.submit(RunRequest(name, WORKFLOWS[name], at=number + 1))
         trace = simulator.run(until=33 * 60)
@@ -366,7 +687,7 @@ class SharedGroupTests(unittest.TestCase):
         """Runs stay pending behind a holder; a later one fails with no jobs."""
         groups = ConcurrencyController(refuse=frozenset({"transistors"}))
         groups.running[SHARED_GROUP] = "a-run-that-never-ends"
-        simulator = self.play(groups)
+        simulator = runner(groups)
         for number, run_id in enumerate(("eniac-1", "eniac-2", "eniac-3")):
             simulator.submit(RunRequest(run_id, WORKFLOWS["code39"], at=number))
         simulator.submit(RunRequest("transistors", WORKFLOWS["crypto"], at=9))
@@ -378,28 +699,19 @@ class SharedGroupTests(unittest.TestCase):
         self.assertEqual(len(found["I9"]), 3)
         self.assertEqual(trace.publications, [])
 
-    def test_per_app_groups_trade_blocking_for_push_races(self) -> None:
-        text = texts()
-        apps = {
-            name: load_workflow(text[name].replace(SHARED_GROUP, f"pages-{name}"))
-            for name in ("code39", "crypto")
-        }
-        # Both publish at the same moment; the remote moves under one of them.
-        simulator = self.play(ConcurrencyController())
-        simulator.submit(RunRequest("first", apps["code39"]))
-        simulator.submit(RunRequest("second", apps["crypto"]))
+    def test_two_generated_apps_take_turns(self) -> None:
+        apps = [load_workflow(generated_workflow(s)) for s in ("one", "two")]
+        simulator = runner()
+        for seq, workflow in enumerate(apps):
+            simulator.submit(
+                RunRequest(f"r{seq}", workflow, sha=f"c{seq}", seq=seq))
         trace = simulator.run()
-        self.assertEqual(violations(trace)["I8"], [])
-        self.assertEqual(
-            sorted(run.conclusion for run in trace.runs.values()),
-            ["failure", "success"])
-        self.assertTrue(any("non-fast-forward" in e.detail
-                            for e in trace.of_kind("fault")))
+        self.assertFalse(overlap(trace))
+        self.assertEqual(violations(trace)["I10"], [])
+        self.assertEqual(len(trace.publications), 2)
 
 
 # ── three designs for the concurrency group ─────────────────────────────
-
-DESIGN_APPS = ("code39", "crypto", "nib-web")
 
 
 def shaped(name: str, design: str):
@@ -414,13 +726,14 @@ def shaped(name: str, design: str):
         workflow, concurrency=Concurrency(f"deploy-{name}", False, False))
     if design == "C":
         return workflow
-    publish = Concurrency("gh-pages-publish", False, design == "B-queued")
+    group = Concurrency("gh-pages-publish", False, design == "B-queued")
     return replace(workflow, jobs=tuple(
-        replace(job, concurrency=publish) if job.id == "publish" else job
+        replace(job, concurrency=group) if job.id == "deploy" else job
         for job in workflow.jobs))
 
 
 def compare(design, submits, starved=(), newest_first=False):
+    """(invariants broken, publishes that failed, the trace)."""
     simulator = runner(
         ConcurrencyController(newest_first=newest_first), starved=starved)
     for seq, (run_id, name, at) in enumerate(submits):
@@ -428,17 +741,17 @@ def compare(design, submits, starved=(), newest_first=False):
             run_id, shaped(name, design), sha=run_id, seq=seq, at=at))
     trace = simulator.run()
     found = violations(trace)
-    races = sum("non-fast-forward" in e.detail for e in trace.of_kind("fault"))
-    broke = {name for name in ("I3", "I5", "I8", "I9") if found[name]}
-    return broke, races, trace
+    lost = sum(e.detail == "failed" for e in trace.of_kind("publish_end"))
+    broke = {n for n in ("I3", "I5", "I8", "I9", "I10") if found[n]}
+    return broke, lost, trace
 
 
 TOGETHER = [("x", "code39", 0), ("y", "crypto", 0), ("z", "nib-web", 0)]
 REORDERED = [("a", "code39", 0), ("b", "code39", 0.1), ("c", "code39", 0.2)]
 STARVED_BUILD = [("x", "code39", 0), ("y", "crypto", 2), ("x2", "code39", 4)]
-STARVED_PUBLISH = [("x", "code39", 0), ("y", "crypto", 10), ("z", "nib-web", 20)]
+STARVED_DEPLOY = [("x", "code39", 0), ("y", "crypto", 10), ("z", "nib-web", 20)]
 
-# story -> design -> (invariants broken, publishes lost to the push race)
+# story -> design -> (invariants broken, publishes that failed)
 TABLE = {
     "same-app reordering": (
         {"submits": REORDERED, "newest_first": True},
@@ -447,17 +760,17 @@ TABLE = {
     "two apps at once": (
         {"submits": TOGETHER[:2]},
         {"A": ({"I8"}, 0), "B": ({"I8"}, 0), "B-queued": ({"I8"}, 0),
-         "C": (set(), 1)}),
+         "C": (set(), 0)}),
     "three apps at once": (
         {"submits": TOGETHER},
         {"A": ({"I8"}, 0), "B": ({"I8"}, 0), "B-queued": ({"I8"}, 0),
-         "C": (set(), 2)}),
+         "C": (set(), 0)}),
     "starved build": (
         {"submits": STARVED_BUILD, "starved": {"x/build"}},
         {"A": ({"I8", "I9"}, 0), "B": ({"I9"}, 0), "B-queued": ({"I9"}, 0),
          "C": ({"I9"}, 0)}),
-    "starved publish": (
-        {"submits": STARVED_PUBLISH, "starved": {"x/publish"}},
+    "starved deploy": (
+        {"submits": STARVED_DEPLOY, "starved": {"x/deploy"}},
         {"A": ({"I8", "I9"}, 0), "B": ({"I8", "I9"}, 0),
          "B-queued": ({"I8", "I9"}, 0), "C": ({"I9"}, 0)}),
 }
@@ -468,42 +781,314 @@ class DesignComparisonTests(unittest.TestCase):
         for story, (setup, rows) in TABLE.items():
             for design, expected in rows.items():
                 with self.subTest(story=story, design=design):
-                    broke, races, _ = compare(design, **setup)
-                    self.assertEqual((broke, races), expected)
-
-    def test_the_unqueued_publish_group_cancels_a_third_app(self) -> None:
-        trace = compare("B", TOGETHER)[2]
-        self.assertEqual(trace.runs["y"].conclusion, "cancelled")
-        self.assertTrue(any("cancelled by" in m for m in violations(trace)["I8"]))
-        self.assertEqual(len(compare("B-queued", TOGETHER)[2].publications), 3)
+                    broke, lost, _ = compare(design, **setup)
+                    self.assertEqual((broke, lost), expected)
 
     def test_one_commit_that_triggers_every_deploy(self) -> None:
         """A shared package is in many `paths` filters, so this is ordinary."""
-        everyone = [(name, name, 0) for name in (*SPLIT,)]
+        apps = [n for n in MODELLED]
+        everyone = [(name, name, 0) for name in apps]
         published = {
             design: len(compare(design, everyone)[2].publications)
             for design in ("A", "B", "B-queued", "C")
         }
-        self.assertEqual(published, {"A": 9, "B": 3, "B-queued": 9, "C": 2})
+        self.assertEqual(published["A"], len(apps))
+        self.assertEqual(published["B-queued"], len(apps))
+        # Without the shared queue, fourteen pushes at once outrun the five
+        # attempts: replay saves most of them, not all.  They fail red.
+        self.assertEqual(published["C"], 10)
+        self.assertLess(published["B"], len(apps))
 
-    def test_the_push_race_loser_recovers_by_dispatch(self) -> None:
-        simulator = runner()
-        simulator.submit(RunRequest("x", shaped("code39", "C"), sha="x"))
-        simulator.submit(RunRequest("y", shaped("crypto", "C"), sha="y"))
-        simulator.submit(RunRequest(
-            "again", shaped("crypto", "C"), event="workflow_dispatch",
-            sha="y", at=60))
-        trace = simulator.run()
-        self.assertEqual(trace.runs["y"].conclusion, "failure")
-        self.assertEqual(trace.runs["again"].conclusion, "success")
+
+# ── the fake publisher is the real one ──────────────────────────────────
+
+FILES = (("index.html", "c1"), ("assets/app-c1.js", "c1"))
+SEED = {"other/index.html": "sibling", "site/old.js": "old"}
+# name -> {push number: faults}.  Push 0 is the clone.
+STORIES = {
+    "healthy": {},
+    "clone fails": {0: ["clone_failure"]},
+    "forbidden": {n: ["forbidden"] for n in range(1, 6)},
+    "one blip": {1: ["network_before"]},
+    "reply lost": {1: ["network_after"]},
+    "reply lost, fetch fails": {1: ["network_after", "fetch_failure"]},
+    "reply lost, then a writer": {1: ["network_after", "writer_after_push"]},
+    "writer elsewhere": {1: ["competing_writer"]},
+    "writer elsewhere, twice": {1: ["competing_writer"],
+                                2: ["competing_writer"]},
+    "writer elsewhere, always": {n: ["competing_writer"] for n in range(1, 6)},
+    "writer in our directory": {1: ["competing_same"]},
+    "writer in ours after elsewhere": {1: ["competing_writer"],
+                                       2: ["competing_same"]},
+    "blip and fetch fails": {1: ["network_before", "fetch_failure"]},
+    "writer and fetch fails": {1: ["competing_same", "fetch_failure"]},
+}
+
+
+def random_stories(count: int, seed: int = 2026) -> dict:
+    pick = random.Random(seed)
+    stories = {}
+    for number in range(count):
+        stories[f"random {number}"] = {
+            push: pick.sample(SERVER_FAULTS, pick.choice((0, 1, 1, 2)))
+            for push in range(1, pick.randint(2, 6))
+        }
+    return stories
+
+
+def by_model(story: dict, policy, exists: bool = True):
+    """(status, pushes, waits, branch afterwards) from the fake."""
+    faults = tuple(
+        PushFault(kind, push=push or None)
+        for push, kinds in story.items() for kind in kinds)
+    remote = GhPagesRemote(faults=faults, exists=exists)
+    if exists:
+        remote.write(SEED)
+    attempt = publish(remote, "site", FILES, "r", policy=policy)
+    waits = []
+    while True:
+        try:
+            wait = next(attempt)
+        except StopIteration as stop:
+            return stop.value.status, stop.value.pushes, waits, remote.site
+        if wait is not None:
+            waits.append(wait)
+
+
+# Runs inside the throwaway repository only: add files on top of gh-pages.
+def write_branch(git, bare, path):
+    head = subprocess.run(
+        [git, "-C", bare, "rev-parse", "--verify", "-q", "refs/heads/gh-pages"],
+        capture_output=True, text=True, check=False).stdout.strip()
+    stream = [
+        "commit refs/heads/gh-pages",
+        "committer w <w@example.invalid> 1 +0000",
+        "data 1", "w",
+    ]
+    if head:
+        stream.append("from " + head)
+    for name, text in path.items():
+        stream += [f"M 100644 inline {name}", f"data {len(text.encode())}", text]
+    subprocess.run([git, "-C", bare, "fast-import", "--quiet", "--date-format=raw"],
+                   input="\n".join(stream) + "\n", text=True, check=True)
+
+
+def rival(git, bare, kind, push, destination="site", run="r"):
+    name = {
+        "competing_writer": f"elsewhere/{run}-{push}",
+        "competing_same": f"{destination}/rival-{run}-{push}",
+        "writer_after_push": f"elsewhere/{run}-after-{push}",
+    }[kind]
+    write_branch(git, bare, {name: "rival"})
+# The shim below runs the same source as these two functions.
+WRITER = f"{inspect.getsource(write_branch)}\n\n{inspect.getsource(rival)}"
+GIT = shutil.which("git")
+
+SHIM = '''#!{python}
+import json, os, subprocess, sys
+{writer}
+GIT, BARE = {git!r}, os.environ["SHIM_BARE"]
+story = json.loads(os.environ["SHIM_STORY"])
+state = os.environ["SHIM_STATE"]
+args = sys.argv[1:]
+words, skip = [], False
+for arg in args:
+    if skip:
+        skip = False
+    elif arg in ("-c", "-C"):
+        skip = True
+    else:
+        words.append(arg)
+verb = words[0]
+count = int(open(state).read() or 0)
+if verb == "clone" and "clone_failure" in story.get("0", []):
+    sys.exit(128)
+if verb == "fetch" and "fetch_failure" in story.get(str(count), []):
+    sys.exit(128)
+if verb != "push":
+    os.execv(GIT, [GIT, *args])
+count += 1
+open(state, "w").write(str(count))
+faults = story.get(str(count), [])
+for kind in ("competing_writer", "competing_same"):
+    if kind in faults:
+        rival(GIT, BARE, kind, count)
+if "forbidden" in faults or "network_before" in faults:
+    code = 1
+else:
+    code = subprocess.run([GIT, *args], check=False).returncode
+    if code == 0 and "network_after" in faults:
+        code = 1
+if code and "writer_after_push" in faults:
+    rival(GIT, BARE, "writer_after_push", count)
+sys.exit(code)
+'''
+
+
+def branch(bare: Path, environment: dict) -> dict[str, str]:
+    def git(*args: str) -> str:
+        return subprocess.run(
+            [GIT, "-C", str(bare), *args], env=environment, capture_output=True,
+            text=True, check=False).stdout
+
+    names = git("ls-tree", "-r", "--name-only", "gh-pages").split()
+    return {name: git("show", f"gh-pages:{name}") for name in names}
+
+
+@unittest.skipUnless(
+    os.name == "posix" and GIT and shutil.which("bash"), "needs git and bash")
+class PublisherConformanceTests(unittest.TestCase):
+    """Fault by fault, the fake and the real publisher agree on everything:
+    the verdict, the number of pushes, the waits and the branch afterwards."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.environment = {
+            "PATH": os.environ.get("PATH", os.defpath),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+        }
+        self.cases = 0
+
+    def server(self, exists: bool) -> tuple[Path, Path]:
+        """A fresh directory holding ``server.git`` and the built ``site``."""
+        self.cases += 1
+        case = self.root / f"case-{self.cases}"
+        bare = case / "server.git"
+        subprocess.run(
+            [GIT, "init", "--quiet", "--bare", "-b", "gh-pages", str(bare)],
+            env=self.environment, check=True)
+        if exists:
+            write_branch(GIT, str(bare), SEED)
+        for name, text in FILES:
+            path = case / "site" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        return case, bare
+
+    def by_script(self, story: dict, exists: bool = True):
+        script = runpy.run_path(str(PUBLISHER))
+        case, bare = self.server(exists)
+        pushes, waits = [0], []
+
+        def git(arguments, cwd, environment):
+            verb = arguments[0]
+            now = story.get(pushes[0], [])
+            refused = subprocess.CompletedProcess(arguments, 1, "", "fault")
+            if verb == "clone" and "clone_failure" in story.get(0, []):
+                return refused
+            if verb == "fetch" and "fetch_failure" in now:
+                return refused
+            if verb != "push":
+                return script["run_git"](arguments, cwd, environment)
+            pushes[0] += 1
+            now = story.get(pushes[0], [])
+            for kind in ("competing_writer", "competing_same"):
+                if kind in now:
+                    rival(GIT, str(bare), kind, pushes[0])
+            if "forbidden" in now or "network_before" in now:
+                result = refused
+            else:
+                result = script["run_git"](arguments, cwd, environment)
+                if result.returncode == 0 and "network_after" in now:
+                    result = refused
+            if result.returncode and "writer_after_push" in now:
+                rival(GIT, str(bare), "writer_after_push", pushes[0])
+            return result
+
+        work = case / "work"
+        work.mkdir()
+        try:
+            changed = script["deploy"](
+                publish_dir=case / "site", destination="site",
+                remote=bare.as_uri(), revision="a" * 40,
+                author=script["Author"]("t", "t@example.invalid"),
+                environment=self.environment, token=None, work_root=work,
+                git=git, sleep=waits.append, log=lambda _: None)
+            status = "published" if changed else "up-to-date"
+        except script["DeployError"]:
+            status = "failed"
+        return status, pushes[0], waits, branch(bare, self.environment)
+
+    def by_inline(self, story: dict, exists: bool = True):
+        case, bare = self.server(exists)
+        tools = case / "tools"
+        tools.mkdir()
+        (tools / "git").write_text(SHIM.format(
+            python=sys.executable, writer=WRITER, git=GIT))
+        (tools / "sleep").write_text(
+            '#!/bin/sh\necho "$1" >> "$SHIM_WAITS"\n')
+        for tool in tools.iterdir():
+            tool.chmod(0o755)
+        state, waits = case / "state", case / "waits"
+        state.write_text("0")
+        waits.write_text("")
+        step = next(
+            step for step in yaml.safe_load(generated_workflow("site"))
+            ["jobs"]["deploy"]["steps"]
+            if step.get("name", "").startswith("Deploy to GitHub Pages"))
+        environment = {
+            **self.environment,
+            "PATH": f"{tools}{os.pathsep}{self.environment['PATH']}",
+            "GH_TOKEN": "not-a-token",
+            "DESTINATION_DIR": "site",
+            "GITHUB_SERVER_URL": case.as_uri(),
+            "GITHUB_REPOSITORY": "server",
+            "GITHUB_ACTOR": "t",
+            "GITHUB_SHA": "a" * 40,
+            "SHIM_BARE": str(bare),
+            "SHIM_STATE": str(state),
+            "SHIM_WAITS": str(waits),
+            "SHIM_STORY": json.dumps(story),
+        }
+        result = subprocess.run(
+            ["bash", "-e", "-c", step["run"]], cwd=case, env=environment,
+            capture_output=True, text=True, check=False, timeout=60)
+        status = "failed" if result.returncode else "published"
+        if "Nothing new to publish" in result.stdout:
+            status = "up-to-date"
+        return (status, int(state.read_text()),
+                [float(w) for w in waits.read_text().split()],
+                branch(bare, environment))
+
+    def agree(self, real, policy, stories, exists: bool = True) -> None:
+        for name, story in stories.items():
+            with self.subTest(story=name, faults=story):
+                self.assertEqual(
+                    real(story, exists), by_model(story, policy, exists))
+
+    def test_the_script(self) -> None:
+        self.agree(self.by_script, SCRIPT, {**STORIES, **random_stories(40)})
+
+    def test_the_generators_inline_git(self) -> None:
+        self.agree(self.by_inline, INLINE, {**STORIES, **random_stories(12)})
+
+    def test_without_a_gh_pages_branch(self) -> None:
+        self.agree(self.by_script, SCRIPT, {"healthy": {}}, exists=False)
+        self.agree(self.by_inline, INLINE, {"healthy": {}}, exists=False)
+
+    def test_the_backoffs(self) -> None:
+        always = STORIES["forbidden"]
+        self.assertEqual(by_model(always, SCRIPT)[2], [2.0, 4.0, 8.0, 16.0])
+        self.assertEqual(by_model(always, INLINE)[2], [1.0, 2.0, 3.0, 4.0])
+
+
+class PublisherProofTests(unittest.TestCase):
+    def test_the_retry_loop_properties_are_proved(self) -> None:
+        for name in PROPERTIES:
+            with self.subTest(property=name):
+                proof = prove_publisher(name, CdclSolver(Solver))
+                self.assertEqual(proof.status, "proved", proof.faults)
 
 
 class TemplateReaderTests(unittest.TestCase):
     def test_the_template_is_the_split_shape(self) -> None:
         workflow = WORKFLOWS["template"]
-        self.assertEqual([job.id for job in workflow.jobs],
-                         ["refuse-rerun", "build", "publish"])
-        self.assertEqual(workflow.concurrency.group, SHARED_GROUP)
+        self.assertEqual([job.id for job in workflow.jobs], ["build", "deploy"])
+        self.assertIsNone(workflow.concurrency)
+        self.assertEqual(workflow.job("deploy").concurrency.group, SHARED_GROUP)
 
 
 if __name__ == "__main__":

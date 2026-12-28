@@ -51,11 +51,15 @@ jobs:
         with:
           name: site
           path: site
-      - uses: peaceiris/actions-gh-pages@v4
+      - uses: actions/checkout@v7
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: site
-          destination_dir: app
+          persist-credentials: false
+          sparse-checkout: code/scripts
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          python3 code/scripts/deploy_gh_pages.py
+          --publish-dir site --destination-dir app
 """
 
 # Everything wrong at once, so that each invariant has something to catch.
@@ -82,9 +86,9 @@ jobs:
         with:
           name: site
           path: code/programs/typescript/app/dist
-      - uses: peaceiris/actions-gh-pages@v4
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: code/programs/typescript/app/dist
-          destination_dir: app
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          python3 code/scripts/deploy_gh_pages.py
+          --publish-dir code/programs/typescript/app/dist --destination-dir app
 """
