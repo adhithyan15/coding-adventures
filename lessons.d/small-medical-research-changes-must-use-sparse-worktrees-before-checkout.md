@@ -24,4 +24,3 @@ the primary worktree to make room. Verify failed partial checkout identities
 before removing only regenerable outputs, and record active-run integrity
 separately. A recovered worktree is not proof that training remained healthy.
 
-TODO: what went wrong, what the fix was, and what to do differently. Replace this line.
