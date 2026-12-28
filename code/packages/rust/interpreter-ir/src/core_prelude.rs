@@ -67,19 +67,40 @@ pub const INPUT_I64: &str = "__prelude_input_i64";
 /// `input_str`: one line, as a string.
 pub const INPUT_STR: &str = "__prelude_input_str";
 
+/// Builds one shipped function.
+type Definition = fn() -> IIRFunction;
+
+/// The one table of what this file ships: each name beside the builder of its
+/// body. [`function`] looks names up here and [`ALL`] is read off it, so a
+/// function cannot be answered without also being listed. A new prelude
+/// function is one new row.
+const SHIPPED: [(&str, Definition); 8] = [
+    (PUTCHAR, putchar),
+    (WRITE_I64, write_i64),
+    (PRINT_I64, print_i64),
+    (PRINT_STR, print_str),
+    (NEXT_BYTE, next_byte),
+    (INPUT_MORE, input_more),
+    (INPUT_I64, input_i64),
+    (INPUT_STR, input_str),
+];
+
 /// Every function this file ships: exactly the names [`function`] answers.
 /// A table that must cover the whole prelude checks itself against this list,
 /// so a new function cannot be left out of it unnoticed.
-pub const ALL: [&str; 8] = [
-    PUTCHAR,
-    WRITE_I64,
-    PRINT_I64,
-    PRINT_STR,
-    NEXT_BYTE,
-    INPUT_MORE,
-    INPUT_I64,
-    INPUT_STR,
-];
+pub const ALL: [&str; SHIPPED.len()] = shipped_names();
+
+/// The first column of [`SHIPPED`]. It runs at compile time, where iterators
+/// are not available, hence the `while` loop.
+const fn shipped_names() -> [&'static str; SHIPPED.len()] {
+    let mut names = [""; SHIPPED.len()];
+    let mut i = 0;
+    while i < SHIPPED.len() {
+        names[i] = SHIPPED[i].0;
+        i += 1;
+    }
+    names
+}
 
 /// The rich I/O forms (LANG83 A3's `rich` tier). A frontend may write them;
 /// the lowering layer turns each into a prelude call before an engine sees the
@@ -106,17 +127,10 @@ pub const PEEK: &str = "__prelude_peek";
 /// assert!(function("__prelude_nope").is_none());
 /// ```
 pub fn function(name: &str) -> Option<IIRFunction> {
-    match name {
-        PUTCHAR => Some(putchar()),
-        WRITE_I64 => Some(write_i64()),
-        PRINT_I64 => Some(print_i64()),
-        PRINT_STR => Some(print_str()),
-        NEXT_BYTE => Some(next_byte()),
-        INPUT_MORE => Some(input_more()),
-        INPUT_I64 => Some(input_i64()),
-        INPUT_STR => Some(input_str()),
-        _ => None,
-    }
+    SHIPPED
+        .iter()
+        .find(|(shipped, _)| *shipped == name)
+        .map(|(_, build)| build())
 }
 
 /// The prelude functions that `name` calls directly. A linker follows these so
@@ -452,4 +466,30 @@ fn input_str() -> IIRFunction {
     a.label("done");
     a.ret("acc", "str");
     a.finish(INPUT_STR, &[], "str")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    /// A row of [`SHIPPED`] pairs a name with a builder by hand, so check that
+    /// each name builds the function of that name.
+    #[test]
+    fn every_listed_name_builds_the_function_of_that_name() {
+        for name in ALL {
+            assert_eq!(function(name).map(|f| f.name), Some(name.to_string()));
+        }
+    }
+
+    #[test]
+    fn no_name_is_listed_twice() {
+        let distinct: BTreeSet<&str> = ALL.into_iter().collect();
+        assert_eq!(distinct.len(), ALL.len());
+    }
+
+    #[test]
+    fn an_unlisted_name_is_not_answered() {
+        assert!(function("__prelude_nope").is_none());
+    }
 }
