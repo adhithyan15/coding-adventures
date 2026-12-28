@@ -13191,6 +13191,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "safex-pomsky"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "grammar-tools",
+ "lexer",
+ "parser",
+ "regex",
+ "safex-vm",
+ "serde_json",
+]
+
+[[package]]
 name = "safex-regex"
 version = "0.1.0"
 dependencies = [
