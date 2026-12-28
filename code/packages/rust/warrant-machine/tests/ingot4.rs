@@ -27,6 +27,7 @@ use hw_proof::labels::label_warrant;
 use hw_proof::Rung;
 use ingot4_isa::concrete::{fetch_addresses_scalar, step_cases, step_outcomes, Case};
 use ingot4_isa::{Defect, Isa};
+use std::sync::OnceLock;
 use warrant_bitblast::{lower_flat, AigBackend, BlastLimits, LowerLimits};
 use warrant_machine::discharge::discharge_document;
 use warrant_machine::load::with_document;
@@ -421,18 +422,34 @@ fn with_warrant_step<R>(doc: &str, f: impl FnOnce(&mut dyn FnMut(&Case) -> Vec<b
     .unwrap_or_else(|d| panic!("{d}"))
 }
 
-/// The first case on which the Warrant machine of `doc` and the Rust model (with `defect`)
-/// differ.
-fn first_difference(doc: &str, cases: &[Case], defect: Option<Defect>) -> Option<Case> {
+/// The next state the committed document gives for every case of [`corpus`], evaluated once
+/// and shared by the tests that read it (the evaluator is the slow side of the comparison).
+fn committed_outputs() -> &'static [Vec<bool>] {
+    static OUTPUTS: OnceLock<Vec<Vec<bool>>> = OnceLock::new();
+    OUTPUTS.get_or_init(|| with_warrant_step(DOC, |step| corpus().iter().map(step).collect()))
+}
+
+/// The first case on which `next` (a case's index and value to a next state) and the Rust model
+/// (with `defect`) differ.
+fn first_difference(
+    cases: &[Case],
+    defect: Option<Defect>,
+    mut next: impl FnMut(usize, &Case) -> Vec<bool>,
+) -> Option<Case> {
     let isa = Isa::new(12).expect("W = 12");
     let want = step_cases(&isa, cases, defect).expect("the Rust model");
-    with_warrant_step(doc, |step| {
-        cases
-            .iter()
-            .zip(&want)
-            .find(|(c, (next, _))| step(c) != bits(next))
-            .map(|(c, _)| *c)
-    })
+    cases
+        .iter()
+        .zip(&want)
+        .enumerate()
+        .find(|(i, (c, (state, _)))| next(*i, c) != bits(state))
+        .map(|(_, (c, _))| *c)
+}
+
+/// [`first_difference`] for the committed document.
+fn committed_difference(cases: &[Case], defect: Option<Defect>) -> Option<Case> {
+    let outputs = committed_outputs();
+    first_difference(cases, defect, |i, _| outputs[i].clone())
 }
 
 #[test]
@@ -443,18 +460,19 @@ fn the_warrant_isa_machine_is_lock_step_with_the_rust_model() {
         assert!(cases.iter().any(|c| c.byte0 == byte0 && !c.state.halted));
         assert!(cases.iter().any(|c| c.byte0 == byte0 && c.state.halted));
     }
-    assert_eq!(first_difference(DOC, &cases, None), None);
+    assert_eq!(committed_difference(&cases, None), None);
 }
 
 #[test]
 fn a_halted_warrant_machine_holds_every_field() {
-    let cases: Vec<Case> = corpus().into_iter().filter(|c| c.state.halted).collect();
-    assert!(!cases.is_empty());
-    with_warrant_step(DOC, |step| {
-        for c in &cases {
-            assert_eq!(step(c), bits(&c.state), "{c:?}");
+    let mut halted = 0;
+    for (c, next) in corpus().iter().zip(committed_outputs()) {
+        if c.state.halted {
+            assert_eq!(next, &bits(&c.state), "{c:?}");
+            halted += 1;
         }
-    });
+    }
+    assert!(halted > 0);
 }
 
 /// The comparison above can fail: a model with one rule broken is told apart.
@@ -469,7 +487,7 @@ fn the_lock_step_run_notices_a_broken_rule() {
         Defect::BblPopsNextWriteSlot,
     ] {
         assert!(
-            first_difference(DOC, &cases, Some(defect)).is_some(),
+            committed_difference(&cases, Some(defect)).is_some(),
             "{defect:?} was not noticed"
         );
     }
@@ -514,7 +532,7 @@ fn a_single_wrong_footprint_is_caught_by_the_lock_step_run() {
         let doc = edited(edits);
         let claim = discharge_document(doc.as_bytes(), "step", &DischargeLimits::default());
         assert_eq!(claim.is_ok(), refinement_passes, "{name}: {claim:?}");
-        let found = first_difference(&doc, &cases, None);
+        let found = with_warrant_step(&doc, |step| first_difference(&cases, None, |_, c| step(c)));
         assert!(found.is_some(), "{name} was not noticed");
     }
 }
