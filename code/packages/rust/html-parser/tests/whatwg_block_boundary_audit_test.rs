@@ -1,7 +1,7 @@
 mod common;
 
-use common::{actual_dom_dump_for_tree_case, parse_tree_construction_cases};
 use common::is_expected_failure;
+use common::{actual_dom_dump_for_tree_case, parse_tree_construction_cases};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 

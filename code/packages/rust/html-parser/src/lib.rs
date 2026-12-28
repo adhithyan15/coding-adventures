@@ -872,12 +872,14 @@ pub fn parse_html_fragment_for_element_with_options(
     context_element: &Element,
     options: HtmlParseOptions,
 ) -> Result<Vec<Node>, ParseError> {
-    Ok(parse_html_fragment_for_element_with_diagnostics_and_options(
-        source,
-        context_element,
-        options,
-    )?
-    .nodes)
+    Ok(
+        parse_html_fragment_for_element_with_diagnostics_and_options(
+            source,
+            context_element,
+            options,
+        )?
+        .nodes,
+    )
 }
 
 /// Parse a complete HTML string into a DOM document plus diagnostics with explicit parser options.
@@ -4801,8 +4803,7 @@ impl HtmlParser {
         let quirks_mode = options.fragment_document_mode == HtmlDocumentMode::Quirks;
         let form_element_pointer_set =
             options.fragment_has_form_ancestor || matches!(context_element, "form");
-        let (document, open_elements) =
-            fragment_context_shell(context_element, context_attributes);
+        let (document, open_elements) = fragment_context_shell(context_element, context_attributes);
 
         Self {
             document,
@@ -4882,10 +4883,16 @@ impl HtmlParser {
         if self.has_unmarked_table_or_template_after_last_fragment_marker() {
             return false;
         }
-        let Some(context_element) = self.open_elements.resolve(&self.document).iter().rev().find_map(|path| {
-            let element = path.element?;
-            has_fragment_context_marker(element).then_some(element)
-        }) else {
+        let Some(context_element) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rev()
+            .find_map(|path| {
+                let element = path.element?;
+                has_fragment_context_marker(element).then_some(element)
+            })
+        else {
             return false;
         };
         if context_element.namespace.is_some() {
@@ -4897,10 +4904,7 @@ impl HtmlParser {
         if name == "table"
             && matches!(
                 context,
-                "table" | "colgroup" | "tbody"
-                    | "thead"
-                    | "tfoot"
-                    | "tr"
+                "table" | "colgroup" | "tbody" | "thead" | "tfoot" | "tr"
             )
             && self.current_element_is_marked_fragment_context(context)
         {
@@ -4934,25 +4938,21 @@ impl HtmlParser {
             ),
             "td" | "th" => matches!(
                 name,
-                "caption"
-                    | "col"
-                    | "colgroup"
-                    | "tbody"
-                    | "thead"
-                    | "tfoot"
-                    | "tr"
-                    | "td"
-                    | "th"
+                "caption" | "col" | "colgroup" | "tbody" | "thead" | "tfoot" | "tr" | "td" | "th"
             ),
             _ => false,
         }
     }
 
     fn open_fragment_context_name(&self) -> Option<&str> {
-        self.open_elements.resolve(&self.document).iter().rev().find_map(|path| {
-            let element = path.element?;
-            fragment_marker_value(element)
-        })
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .rev()
+            .find_map(|path| {
+                let element = path.element?;
+                fragment_marker_value(element)
+            })
     }
 
     fn current_element_is_marked_foreign_fragment_context(&self) -> bool {
@@ -4965,25 +4965,35 @@ impl HtmlParser {
     }
 
     fn open_marked_fragment_shell_element_matches(&self, name: &str) -> bool {
-        self.open_elements.resolve(&self.document).iter().rev().find_map(|path| {
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .rev()
+            .find_map(|path| {
                 let element = path.element?;
                 (element.namespace.is_none() && element.name == name)
                     .then_some(has_fragment_context_marker(element))
-            }).unwrap_or(false)
+            })
+            .unwrap_or(false)
     }
 
     fn has_unmarked_table_or_template_after_last_fragment_marker(&self) -> bool {
-        let Some(marker_index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
-            path.element.is_some_and(has_fragment_context_marker)
-        }) else {
+        let Some(marker_index) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| path.element.is_some_and(has_fragment_context_marker))
+        else {
             return false;
         };
-        self.open_elements.resolve(&self.document)[marker_index + 1..].iter().any(|path| {
-            path.element.is_some_and(|element| {
-                matches!(element.name.as_str(), "table" | "template")
-                    && !has_fragment_context_marker(element)
+        self.open_elements.resolve(&self.document)[marker_index + 1..]
+            .iter()
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    matches!(element.name.as_str(), "table" | "template")
+                        && !has_fragment_context_marker(element)
+                })
             })
-        })
     }
 
     fn finish_document(&mut self) -> Document {
@@ -5095,17 +5105,14 @@ impl HtmlParser {
                         let eof_open_element_limit = self
                             .first_authored_open_template_index()
                             .unwrap_or(self.open_elements.len());
-                        let has_disallowed_eof_state = self
-                            .has_disallowed_authored_open_element_for_eof_before(
+                        let has_disallowed_eof_state =
+                            self.has_disallowed_authored_open_element_for_eof_before(
                                 eof_open_element_limit,
-                            )
-                            || self.has_pending_formatting_at_seeded_table_context();
+                            ) || self.has_pending_formatting_at_seeded_table_context();
                         if matches!(self.document_tail_mode, DocumentTailMode::InBody)
                             && (self.is_fragment
-                                || self.open_element_prefix_has_name(
-                                    eof_open_element_limit,
-                                    "body",
-                                )
+                                || self
+                                    .open_element_prefix_has_name(eof_open_element_limit, "body")
                                 || self.document_body_is_in_scope()
                                 || self.open_element_prefix_current_is(
                                     eof_open_element_limit,
@@ -5137,7 +5144,9 @@ impl HtmlParser {
                             self.needs_table_cell_fostered_nobr_adoption_repair,
                         );
                         if self.needs_insanely_badly_nested_table_sequence_repair {
-                            repair_insanely_badly_nested_table_sequence(&mut self.document.children);
+                            repair_insanely_badly_nested_table_sequence(
+                                &mut self.document.children,
+                            );
                         }
                         self.open_elements.clear();
                     }
@@ -5748,9 +5757,7 @@ impl HtmlParser {
             self.diagnostics.push(
                 ParserDiagnostic::new(
                     "unexpected-start-tag-in-template-column-group",
-                    format!(
-                        "start tag `<{name}>` was ignored at a template column-group boundary"
-                    ),
+                    format!("start tag `<{name}>` was ignored at a template column-group boundary"),
                 )
                 .at_emission(self.current_token_emission_position),
             );
@@ -5907,8 +5914,7 @@ impl HtmlParser {
             && !self.current_element_is("frameset")
             && (self.explicit_body_start_seen
                 || self.document_has_non_frameset_compatible_body_content())
-            && (self.has_open_element("body")
-                || self.body_has_non_ascii_whitespace_text())
+            && (self.has_open_element("body") || self.body_has_non_ascii_whitespace_text())
         {
             if !self.has_open_element("body") && self.document_has_body_element() {
                 self.reopen_document_body();
@@ -5949,8 +5955,10 @@ impl HtmlParser {
         {
             if let Some(select_index) = self.open_html_element_in_scope_index("select") {
                 self.generate_implied_end_tags_above(select_index);
-                let has_open_select_group =
-                    self.open_elements.resolve(&self.document)[select_index + 1..].iter().any(|path| {
+                let has_open_select_group = self.open_elements.resolve(&self.document)
+                    [select_index + 1..]
+                    .iter()
+                    .any(|path| {
                         path.name()
                             .is_some_and(|name| matches!(name, "option" | "optgroup"))
                     });
@@ -6963,8 +6971,7 @@ impl HtmlParser {
                     let Node::Element(body) = child else {
                         return None;
                     };
-                    (body.name == "body" && !body.children.is_empty())
-                        .then_some(&mut body.children)
+                    (body.name == "body" && !body.children.is_empty()).then_some(&mut body.children)
                 })
             });
             if let Some(body_children) = body_children {
@@ -6998,9 +7005,13 @@ impl HtmlParser {
     }
 
     fn insert_node_under_last_open_element(&mut self, element_name: &str, node: Node) -> bool {
-        let Some(path) = self.open_elements.resolve(&self.document).iter().rfind(|path| {
-                path.name().is_some_and(|name| name == element_name)
-            }).map(|open| open.path).cloned()
+        let Some(path) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rfind(|path| path.name().is_some_and(|name| name == element_name))
+            .map(|open| open.path)
+            .cloned()
         else {
             return false;
         };
@@ -7023,9 +7034,12 @@ impl HtmlParser {
         element_name: &str,
         attributes: &[Attribute],
     ) -> bool {
-        let Some(path) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
-                path.name().is_some_and(|name| name == element_name)
-            }).map(|index| self.open_elements[index].clone())
+        let Some(path) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| path.name().is_some_and(|name| name == element_name))
+            .map(|index| self.open_elements[index].clone())
         else {
             return false;
         };
@@ -7202,7 +7216,12 @@ impl HtmlParser {
 
     fn truncate_open_elements(&mut self, new_len: usize) {
         while let Some((marker_path, _)) = self.table_marker_suspended_formatting.last() {
-            let marker_is_closed = self.open_elements.resolve(&self.document).iter().position(|path| path.path == marker_path).is_none_or(|index| index >= new_len);
+            let marker_is_closed = self
+                .open_elements
+                .resolve(&self.document)
+                .iter()
+                .position(|path| path.path == marker_path)
+                .is_none_or(|index| index >= new_len);
             if !marker_is_closed {
                 break;
             }
@@ -7414,16 +7433,25 @@ impl HtmlParser {
         if self.pending_formatting_reconstruction.is_empty() {
             return None;
         }
-        let table_path = self.open_elements.resolve(&self.document).iter().rfind(|path| path.name().is_some_and(|name| name == "table")).map(|open| open.path).cloned()?;
+        let table_path = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rfind(|path| path.name().is_some_and(|name| name == "table"))
+            .map(|open| open.path)
+            .cloned()?;
         let mut path = if element_ref_at_path(&self.document, &table_path)
             .is_some_and(has_fragment_context_marker)
         {
             let (pending_name, pending_attributes) =
                 self.pending_formatting_reconstruction.first()?;
-            let marker_path = self.open_elements.resolve(&self.document).iter().rev().find(|path| {
-                path.element
-                    .is_some_and(has_fragment_context_marker)
-            }).map(|open| open.path)?;
+            let marker_path = self
+                .open_elements
+                .resolve(&self.document)
+                .iter()
+                .rev()
+                .find(|path| path.element.is_some_and(has_fragment_context_marker))
+                .map(|open| open.path)?;
             let marker = element_ref_at_path(&self.document, marker_path)?;
             let child_index = marker.children.iter().rposition(|node| {
                 matches!(
@@ -7464,9 +7492,13 @@ impl HtmlParser {
     }
 
     fn current_parent_is_fostered_before_open_table(&self) -> bool {
-        let Some(table_path) = self.open_elements.resolve(&self.document).iter().rfind(|path| {
-            path.name().is_some_and(|name| name == "table")
-        }).map(|open| open.path) else {
+        let Some(table_path) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rfind(|path| path.name().is_some_and(|name| name == "table"))
+            .map(|open| open.path)
+        else {
             return false;
         };
         !self.current_parent_path().starts_with(table_path)
@@ -7502,27 +7534,37 @@ impl HtmlParser {
         if !matches!(pending_name.as_str(), "a" | "nobr") {
             return;
         }
-        let Some(table_path) = self.open_elements.resolve(&self.document).iter().rfind(|path| path.name().is_some_and(|name| name == "table")).map(|open| open.path).cloned()
+        let Some(table_path) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rfind(|path| path.name().is_some_and(|name| name == "table"))
+            .map(|open| open.path)
+            .cloned()
         else {
             return;
         };
-        if element_ref_at_path(&self.document, &table_path)
-            .is_some_and(has_fragment_context_marker)
+        if element_ref_at_path(&self.document, &table_path).is_some_and(has_fragment_context_marker)
             && self
                 .open_elements
                 .last()
                 .and_then(|path| element_ref_at_path(&self.document, path))
                 .is_some_and(has_fragment_context_marker)
         {
-            let Some(marker_path) = self.open_elements.resolve(&self.document).iter().rev().find_map(|path| {
-                path.element
-                    .is_some_and(has_fragment_context_marker)
-                    .then_some(path.path.clone())
-            }) else {
+            let Some(marker_path) = self
+                .open_elements
+                .resolve(&self.document)
+                .iter()
+                .rev()
+                .find_map(|path| {
+                    path.element
+                        .is_some_and(has_fragment_context_marker)
+                        .then_some(path.path.clone())
+                })
+            else {
                 return;
             };
-            let Some(children) =
-                children_at_path_mut(&mut self.document.children, &marker_path)
+            let Some(children) = children_at_path_mut(&mut self.document.children, &marker_path)
             else {
                 return;
             };
@@ -7573,14 +7615,24 @@ impl HtmlParser {
     }
 
     fn insert_node_before_open_table(&mut self, node: Node) -> Option<Vec<usize>> {
-        let last_template = self.open_elements.resolve(&self.document).iter().enumerate().rfind(|(_, path)| {
+        let last_template = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .enumerate()
+            .rfind(|(_, path)| {
                 path.element.is_some_and(|element| {
                     element.namespace.is_none() && element.name == "template"
                 })
-            }).map(|(index, path)| (index, path.path.clone()));
-        let last_table = self.open_elements.resolve(&self.document).iter().enumerate().rfind(|(_, path)| {
-                path.name().is_some_and(|name| name == "table")
-            }).map(|(index, path)| (index, path.path.clone()));
+            })
+            .map(|(index, path)| (index, path.path.clone()));
+        let last_table = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .enumerate()
+            .rfind(|(_, path)| path.name().is_some_and(|name| name == "table"))
+            .map(|(index, path)| (index, path.path.clone()));
 
         let foster_into_template = last_template.as_ref().is_some_and(|(template_index, _)| {
             last_table
@@ -7605,13 +7657,17 @@ impl HtmlParser {
         }
 
         let table_path = last_table.map(|(_, path)| path)?;
-        if element_ref_at_path(&self.document, &table_path)
-            .is_some_and(has_fragment_context_marker)
+        if element_ref_at_path(&self.document, &table_path).is_some_and(has_fragment_context_marker)
         {
-            let insertion_parent_path = self.open_elements.resolve(&self.document).iter().rev().find(|path| {
-                    path.element
-                        .is_some_and(has_fragment_context_marker)
-                }).map(|open| open.path).cloned().unwrap_or_else(|| table_path.clone());
+            let insertion_parent_path = self
+                .open_elements
+                .resolve(&self.document)
+                .iter()
+                .rev()
+                .find(|path| path.element.is_some_and(has_fragment_context_marker))
+                .map(|open| open.path)
+                .cloned()
+                .unwrap_or_else(|| table_path.clone());
             let children =
                 children_at_path_mut(&mut self.document.children, &insertion_parent_path)?;
             if let Node::Text(text) = node {
@@ -7660,7 +7716,13 @@ impl HtmlParser {
         &mut self,
         node: Node,
     ) -> Option<Vec<usize>> {
-        let table_path = self.open_elements.resolve(&self.document).iter().rfind(|path| path.name().is_some_and(|name| name == "table")).map(|open| open.path).cloned()?;
+        let table_path = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rfind(|path| path.name().is_some_and(|name| name == "table"))
+            .map(|open| open.path)
+            .cloned()?;
         let (&table_index, parent_path) = table_path.split_last()?;
         let previous_index = table_index.checked_sub(1)?;
         let siblings = children_at_path_mut(&mut self.document.children, parent_path)?;
@@ -7762,7 +7824,12 @@ impl HtmlParser {
         let Some((&b_index, b_parent_path)) = b_path.split_last() else {
             return false;
         };
-        let Some(b_stack_index) = self.open_elements.resolve(&self.document).iter().rposition(|path| path.path == b_path) else {
+        let Some(b_stack_index) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| path.path == b_path)
+        else {
             return false;
         };
 
@@ -7803,9 +7870,12 @@ impl HtmlParser {
         if !starts_table_context(incoming_name) {
             return;
         }
-        let Some(table_stack_index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
-            path.name().is_some_and(|name| name == "table")
-        }) else {
+        let Some(table_stack_index) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| path.name().is_some_and(|name| name == "table"))
+        else {
             return;
         };
         let Some(table_path) = self.open_elements.get(table_stack_index).cloned() else {
@@ -7851,9 +7921,12 @@ impl HtmlParser {
         if !starts_table_context(incoming_name) {
             return;
         }
-        let Some(table_stack_index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
-            path.name().is_some_and(|name| name == "table")
-        }) else {
+        let Some(table_stack_index) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| path.name().is_some_and(|name| name == "table"))
+        else {
             return;
         };
         let Some(table_path) = self.open_elements.get(table_stack_index).cloned() else {
@@ -7879,13 +7952,12 @@ impl HtmlParser {
             };
             if (!table_is_fragment_context && path.starts_with(&table_path))
                 || (table_is_fragment_context
-                    && element_at_path(&self.document, path)
-                        .is_some_and(|name| {
-                            matches!(
-                                name,
-                                "table" | "colgroup" | "tbody" | "thead" | "tfoot" | "tr"
-                            )
-                        }))
+                    && element_at_path(&self.document, path).is_some_and(|name| {
+                        matches!(
+                            name,
+                            "table" | "colgroup" | "tbody" | "thead" | "tfoot" | "tr"
+                        )
+                    }))
             {
                 break;
             }
@@ -8040,9 +8112,7 @@ impl HtmlParser {
                 self.diagnostics.push(
                     ParserDiagnostic::new(
                         "unexpected-non-current-end-tag",
-                        format!(
-                            "end tag `</{name}>` was seen before its open element was current"
-                        ),
+                        format!("end tag `</{name}>` was seen before its open element was current"),
                     )
                     .at_emission(self.current_token_emission_position),
                 );
@@ -8073,19 +8143,18 @@ impl HtmlParser {
                 self.close_pointer_owned_form_end_tag();
                 return;
             }
-            let (code, message) = if has_open_template
-                && self.has_authored_open_html_element("form")
-            {
-                (
-                    "unexpected-form-end-tag-outside-scope",
-                    "end tag `</form>` targeted a form outside ordinary scope",
-                )
-            } else {
-                (
-                    "unexpected-end-tag",
-                    "end tag `</form>` did not match an open element",
-                )
-            };
+            let (code, message) =
+                if has_open_template && self.has_authored_open_html_element("form") {
+                    (
+                        "unexpected-form-end-tag-outside-scope",
+                        "end tag `</form>` targeted a form outside ordinary scope",
+                    )
+                } else {
+                    (
+                        "unexpected-end-tag",
+                        "end tag `</form>` did not match an open element",
+                    )
+                };
             self.diagnostics.push(
                 ParserDiagnostic::new(code, message)
                     .at_emission(self.current_token_emission_position),
@@ -8328,9 +8397,7 @@ impl HtmlParser {
                 let (code, message) = if self.has_authored_open_html_element(name) {
                     (
                         "unexpected-non-current-end-tag",
-                        format!(
-                            "end tag `</{name}>` was seen before its open element was current"
-                        ),
+                        format!("end tag `</{name}>` was seen before its open element was current"),
                     )
                 } else {
                     (
@@ -8408,8 +8475,7 @@ impl HtmlParser {
             && !self.current_element_is(name)
             && !is_table_context_element(name)
             && !(self.current_namespace().is_some() && self.has_open_element(name))
-            && !(self.current_namespace().is_none()
-                && self.has_authored_open_html_element(name))
+            && !(self.current_namespace().is_none() && self.has_authored_open_html_element(name))
         {
             self.diagnostics.push(
                 ParserDiagnostic::new(
@@ -8522,9 +8588,7 @@ impl HtmlParser {
         {
             self.append_node(Node::element(name.to_string(), Vec::new()));
             return;
-        } else if in_foreign_content
-            && !self.current_element_is(name)
-            && matches!(name, "br" | "p")
+        } else if in_foreign_content && !self.current_element_is(name) && matches!(name, "br" | "p")
         {
             self.pop_foreign_elements();
         } else if in_foreign_content && !self.current_element_is(name) {
@@ -8556,9 +8620,7 @@ impl HtmlParser {
             self.diagnostics.push(
                 ParserDiagnostic::new(
                     "unexpected-end-tag-in-template-column-group",
-                    format!(
-                        "end tag `</{name}>` was ignored at a template column-group boundary"
-                    ),
+                    format!("end tag `</{name}>` was ignored at a template column-group boundary"),
                 )
                 .at_emission(self.current_token_emission_position),
             );
@@ -8777,9 +8839,8 @@ impl HtmlParser {
                     .at_emission(self.current_token_emission_position),
                 );
             }
-            "p"
-                if self.has_authored_open_html_element("head")
-                    && !self.has_open_element("body") =>
+            "p" if self.has_authored_open_html_element("head")
+                && !self.has_open_element("body") =>
             {
                 self.diagnostics.push(
                     ParserDiagnostic::new(
@@ -8975,7 +9036,9 @@ impl HtmlParser {
                     self.diagnostics.push(
                         ParserDiagnostic::new(
                             "unexpected-heading-end-tag",
-                            format!("end tag `</{name}>` did not match the current heading element"),
+                            format!(
+                                "end tag `</{name}>` did not match the current heading element"
+                            ),
                         )
                         .at_emission(self.current_token_emission_position),
                     );
@@ -9040,40 +9103,48 @@ impl HtmlParser {
         let template_lower_bound = if name == "template" {
             0
         } else {
-            self.open_elements.resolve(&self.document).iter().rposition(|path| {
-                    path.name().is_some_and(|n| n == "template")
-                }).map_or(0, |index| index + 1)
+            self.open_elements
+                .resolve(&self.document)
+                .iter()
+                .rposition(|path| path.name().is_some_and(|n| n == "template"))
+                .map_or(0, |index| index + 1)
         };
-        let fragment_lower_bound = self.open_elements.resolve(&self.document).iter().rposition(|path| {
-                path.element
-                    .is_some_and(has_fragment_context_marker)
-            }).map_or(0, |index| index + 1);
+        let fragment_lower_bound = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| path.element.is_some_and(has_fragment_context_marker))
+            .map_or(0, |index| index + 1);
         let lower_bound = template_lower_bound.max(fragment_lower_bound);
-        if let Some(relative_index) = self.open_elements.resolve(&self.document)[lower_bound..].iter().rposition(|path| {
-            path.element.is_some_and(|element| {
-                element.name.eq_ignore_ascii_case(name)
-                    && (!is_table_context_element(name) || element.namespace.is_none())
+        if let Some(relative_index) = self.open_elements.resolve(&self.document)[lower_bound..]
+            .iter()
+            .rposition(|path| {
+                path.element.is_some_and(|element| {
+                    element.name.eq_ignore_ascii_case(name)
+                        && (!is_table_context_element(name) || element.namespace.is_none())
+                })
             })
-        }) {
+        {
             let index = lower_bound + relative_index;
-            let foreign_target_blocked_by_integration_point = element_ref_at_path(
-                &self.document,
-                &self.open_elements[index],
-            )
-            .is_some_and(|element| element.namespace.is_some())
-                && self.current_namespace().is_none()
-                && self.open_elements.resolve(&self.document).iter().skip(index + 1).any(|path| {
-                    path.element.is_some_and(|element| {
-                        element.namespace.is_some() && is_ordinary_scope_boundary(element)
-                    })
-                });
+            let foreign_target_blocked_by_integration_point =
+                element_ref_at_path(&self.document, &self.open_elements[index])
+                    .is_some_and(|element| element.namespace.is_some())
+                    && self.current_namespace().is_none()
+                    && self
+                        .open_elements
+                        .resolve(&self.document)
+                        .iter()
+                        .skip(index + 1)
+                        .any(|path| {
+                            path.element.is_some_and(|element| {
+                                element.namespace.is_some() && is_ordinary_scope_boundary(element)
+                            })
+                        });
             if foreign_target_blocked_by_integration_point {
                 self.diagnostics.push(
                     ParserDiagnostic::new(
                         "unexpected-non-current-end-tag",
-                        format!(
-                            "end tag `</{name}>` was seen before its open element was current"
-                        ),
+                        format!("end tag `</{name}>` was seen before its open element was current"),
                     )
                     .at_emission(self.current_token_emission_position),
                 );
@@ -9122,8 +9193,8 @@ impl HtmlParser {
                 }
                 return;
             }
-            let blocked_by_formatting_marker = is_formatting_element(name)
-                && self.has_active_formatting_marker_above(index);
+            let blocked_by_formatting_marker =
+                is_formatting_element(name) && self.has_active_formatting_marker_above(index);
             let stack_displaced_formatting = is_formatting_element(name)
                 && !blocked_by_formatting_marker
                 && self.current_element_is(name)
@@ -9228,9 +9299,7 @@ impl HtmlParser {
                 self.diagnostics.push(
                     ParserDiagnostic::new(
                         "unexpected-non-current-end-tag",
-                        format!(
-                            "end tag `</{name}>` was seen before its open element was current"
-                        ),
+                        format!("end tag `</{name}>` was seen before its open element was current"),
                     )
                     .at_emission(self.current_token_emission_position),
                 );
@@ -9327,32 +9396,32 @@ impl HtmlParser {
             || matches!(
                 name,
                 "button"
-                | "section"
-                | "article"
-                | "aside"
-                | "nav"
-                | "header"
-                | "footer"
-                | "main"
-                | "address"
-                | "blockquote"
-                | "center"
-                | "details"
-                | "dialog"
-                | "div"
-                | "fieldset"
-                | "summary"
-                | "dir"
-                | "dl"
-                | "menu"
-                | "ol"
-                | "ul"
-                | "figcaption"
-                | "figure"
-                | "hgroup"
-                | "listing"
-                | "pre"
-                | "search"
+                    | "section"
+                    | "article"
+                    | "aside"
+                    | "nav"
+                    | "header"
+                    | "footer"
+                    | "main"
+                    | "address"
+                    | "blockquote"
+                    | "center"
+                    | "details"
+                    | "dialog"
+                    | "div"
+                    | "fieldset"
+                    | "summary"
+                    | "dir"
+                    | "dl"
+                    | "menu"
+                    | "ol"
+                    | "ul"
+                    | "figcaption"
+                    | "figure"
+                    | "hgroup"
+                    | "listing"
+                    | "pre"
+                    | "search"
             );
         self.diagnostics.push(if should_position {
             diagnostic.at_emission(self.current_token_emission_position)
@@ -9379,9 +9448,12 @@ impl HtmlParser {
         {
             return false;
         }
-        let Some(table_stack_index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
-            path.name().is_some_and(|candidate| candidate == "table")
-        }) else {
+        let Some(table_stack_index) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| path.name().is_some_and(|candidate| candidate == "table"))
+        else {
             return false;
         };
         let Some(table_path) = self.open_elements.get(table_stack_index).cloned() else {
@@ -9485,29 +9557,34 @@ impl HtmlParser {
     }
 
     fn report_non_current_caption_recovery(&mut self, token: &str) {
-        let Some(table_index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
-            path.element.is_some_and(|element| {
-                element.namespace.is_none()
-                    && matches!(element.name.as_str(), "table" | "template")
-            })
-        }) else {
+        let Some(table_index) =
+            self.open_elements
+                .resolve(&self.document)
+                .iter()
+                .rposition(|path| {
+                    path.element.is_some_and(|element| {
+                        element.namespace.is_none()
+                            && matches!(element.name.as_str(), "table" | "template")
+                    })
+                })
+        else {
             return;
         };
         if element_at_path(&self.document, &self.open_elements[table_index]) != Some("table") {
             return;
         }
-        let Some(relative_caption_index) =
-            self.open_elements.resolve(&self.document)[table_index + 1..].iter().rposition(|path| {
-                    path.name().is_some_and(|name| name == "caption")
-                })
+        let Some(relative_caption_index) = self.open_elements.resolve(&self.document)
+            [table_index + 1..]
+            .iter()
+            .rposition(|path| path.name().is_some_and(|name| name == "caption"))
         else {
             return;
         };
         let caption_index = table_index + 1 + relative_caption_index;
-        let current_after_implied_end_tags_is_caption =
-            self.open_elements.resolve(&self.document)[caption_index + 1..].iter().all(|path| {
-                path.name().is_some_and(is_implied_end_tag_element)
-            });
+        let current_after_implied_end_tags_is_caption = self.open_elements.resolve(&self.document)
+            [caption_index + 1..]
+            .iter()
+            .all(|path| path.name().is_some_and(is_implied_end_tag_element));
         if !current_after_implied_end_tags_is_caption {
             self.diagnostics.push(
                 ParserDiagnostic::new(
@@ -9528,16 +9605,24 @@ impl HtmlParser {
     }
 
     fn close_open_table_context_element_if(&mut self, predicate: impl Fn(&str) -> bool) -> bool {
-        let lower_bound = self.open_elements.resolve(&self.document).iter().rposition(|path| {
+        let lower_bound = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| {
                 path.element.is_some_and(|element| {
                     element.namespace.is_none()
                         && matches!(element.name.as_str(), "table" | "template")
                 })
-            }).map_or(0, |index| index + 1);
-        let Some(relative_index) = self.open_elements.resolve(&self.document)[lower_bound..].iter().rposition(|path| {
-            path.element
-                .is_some_and(|element| element.namespace.is_none() && predicate(&element.name))
-        }) else {
+            })
+            .map_or(0, |index| index + 1);
+        let Some(relative_index) = self.open_elements.resolve(&self.document)[lower_bound..]
+            .iter()
+            .rposition(|path| {
+                path.element
+                    .is_some_and(|element| element.namespace.is_none() && predicate(&element.name))
+            })
+        else {
             return false;
         };
         self.truncate_open_elements(lower_bound + relative_index);
@@ -9710,11 +9795,9 @@ impl HtmlParser {
                 self.report_repeated_nobr_start_if_in_scope();
                 if let Some(index) = self.open_html_element_in_scope_index("nobr") {
                     if !self.current_element_is("nobr")
-                        && self.adopt_formatting_end_tag_across_block(
-                            index,
-                            false,
-                            |name| name == "div",
-                        )
+                        && self.adopt_formatting_end_tag_across_block(index, false, |name| {
+                            name == "div"
+                        })
                     {
                         self.close_open_element_silently("nobr");
                         return false;
@@ -9758,24 +9841,33 @@ impl HtmlParser {
         self.pending_formatting_reconstruction
             .iter()
             .any(|(name, _)| name == "a")
-            || self.open_elements.resolve(&self.document).iter().any(|path| {
-                if self
-                    .anchors_below_closed_formatting_markers
-                    .iter()
-                    .any(|inactive| inactive == path.path)
-                {
-                    return false;
-                }
-                path.element
-                    .is_some_and(|element| element.namespace.is_none() && element.name == "a")
-            })
+            || self
+                .open_elements
+                .resolve(&self.document)
+                .iter()
+                .any(|path| {
+                    if self
+                        .anchors_below_closed_formatting_markers
+                        .iter()
+                        .any(|inactive| inactive == path.path)
+                    {
+                        return false;
+                    }
+                    path.element
+                        .is_some_and(|element| element.namespace.is_none() && element.name == "a")
+                })
     }
 
     fn open_anchor_below_active_formatting_marker(&self) -> Option<Vec<usize>> {
-        let (index, path) = self.open_elements.resolve(&self.document).into_iter().enumerate().rfind(|(_, path)| {
-            path.element
-                .is_some_and(|element| element.namespace.is_none() && element.name == "a")
-        })?;
+        let (index, path) = self
+            .open_elements
+            .resolve(&self.document)
+            .into_iter()
+            .enumerate()
+            .rfind(|(_, path)| {
+                path.element
+                    .is_some_and(|element| element.namespace.is_none() && element.name == "a")
+            })?;
         self.has_active_formatting_marker_above(index)
             .then(|| path.path.clone())
     }
@@ -9812,10 +9904,16 @@ impl HtmlParser {
     }
 
     fn pop_head_descendants(&mut self) {
-        let Some(head_index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
-            path.element
-                .is_some_and(|element| element.namespace.is_none() && element.name == "head")
-        }) else {
+        let Some(head_index) =
+            self.open_elements
+                .resolve(&self.document)
+                .iter()
+                .rposition(|path| {
+                    path.element.is_some_and(|element| {
+                        element.namespace.is_none() && element.name == "head"
+                    })
+                })
+        else {
             return;
         };
         if self.open_elements.len() > head_index + 1 {
@@ -9856,13 +9954,18 @@ impl HtmlParser {
                 return;
             }
         }
-        let Some(index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
-            path.element.is_some_and(|element| {
-                element.namespace.is_none()
-                    && element.name == "menuitem"
-                    && !has_fragment_context_marker(element)
+        let Some(index) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| {
+                path.element.is_some_and(|element| {
+                    element.namespace.is_none()
+                        && element.name == "menuitem"
+                        && !has_fragment_context_marker(element)
+                })
             })
-        }) else {
+        else {
             self.diagnostics.push(
                 ParserDiagnostic::new(
                     "unexpected-menuitem-end-tag",
@@ -9881,7 +9984,12 @@ impl HtmlParser {
                 .at_emission(self.current_token_emission_position),
             );
         }
-        if self.open_elements.resolve(&self.document).iter().skip(index + 1).any(|path| path.name().is_some_and(|name| name == "p"))
+        if self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(index + 1)
+            .any(|path| path.name().is_some_and(|name| name == "p"))
         {
             return;
         }
@@ -9925,7 +10033,13 @@ impl HtmlParser {
     }
 
     fn open_list_item_in_scope_index(&self) -> Option<usize> {
-        for (index, path) in self.open_elements.resolve(&self.document).iter().enumerate().rev() {
+        for (index, path) in self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .enumerate()
+            .rev()
+        {
             let Some(element) = path.element else {
                 continue;
             };
@@ -9945,7 +10059,13 @@ impl HtmlParser {
     }
 
     fn open_list_item_in_button_scope_index(&self) -> Option<usize> {
-        for (index, path) in self.open_elements.resolve(&self.document).iter().enumerate().rev() {
+        for (index, path) in self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .enumerate()
+            .rev()
+        {
             let Some(element) = path.element else {
                 continue;
             };
@@ -10049,7 +10169,13 @@ impl HtmlParser {
     }
 
     fn open_html_heading_in_scope_index(&self) -> Option<usize> {
-        for (index, path) in self.open_elements.resolve(&self.document).iter().enumerate().rev() {
+        for (index, path) in self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .enumerate()
+            .rev()
+        {
             let Some(element) = path.element else {
                 continue;
             };
@@ -10067,15 +10193,25 @@ impl HtmlParser {
     }
 
     fn close_open_formatting_element_silently(&mut self, name: &str) -> bool {
-        let Some(index) = self.open_elements.resolve(&self.document).iter().rposition(|path| path.name().is_some_and(|n| n == name))
+        let Some(index) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| path.name().is_some_and(|n| n == name))
         else {
             return false;
         };
-        if self.open_elements.resolve(&self.document).iter().skip(index + 1).any(|path| {
-            path.element.is_some_and(|element| {
-                element.namespace.is_some() && is_ordinary_scope_boundary(element)
+        if self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(index + 1)
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    element.namespace.is_some() && is_ordinary_scope_boundary(element)
+                })
             })
-        }) {
+        {
             return false;
         }
         if self.has_table_context_above(index) {
@@ -10090,20 +10226,33 @@ impl HtmlParser {
     }
 
     fn formatting_above_open_element(&self, name: &str) -> Vec<(String, Vec<Attribute>)> {
-        let Some(index) = self.open_elements.resolve(&self.document).iter().rposition(|path| path.name().is_some_and(|n| n == name))
+        let Some(index) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| path.name().is_some_and(|n| n == name))
         else {
             return Vec::new();
         };
 
-        self.open_elements.resolve(&self.document).iter().skip(index + 1).filter_map(|path| {
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(index + 1)
+            .filter_map(|path| {
                 let element = path.element?;
                 is_formatting_element(&element.name)
                     .then(|| (element.name.clone(), element.attributes.clone()))
-            }).collect()
+            })
+            .collect()
     }
 
     fn adopt_open_formatting_element_silently(&mut self, name: &str) -> bool {
-        let Some(index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
+        let Some(index) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| {
                 path.element.is_some_and(|element| {
                     element.namespace.is_none()
                         && element.name == name
@@ -10113,11 +10262,17 @@ impl HtmlParser {
         else {
             return false;
         };
-        if self.open_elements.resolve(&self.document).iter().skip(index + 1).any(|path| {
-            path.element.is_some_and(|element| {
-                element.namespace.is_some() && is_ordinary_scope_boundary(element)
+        if self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(index + 1)
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    element.namespace.is_some() && is_ordinary_scope_boundary(element)
+                })
             })
-        }) {
+        {
             return false;
         }
 
@@ -10127,9 +10282,12 @@ impl HtmlParser {
     }
 
     fn adopt_b_end_tag_across_cite_div(&mut self) -> bool {
-        let Some(b_stack_index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
-            path.name().is_some_and(|name| name == "b")
-        }) else {
+        let Some(b_stack_index) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| path.name().is_some_and(|name| name == "b"))
+        else {
             return false;
         };
         let b_path = self.open_elements[b_stack_index].clone();
@@ -10192,11 +10350,15 @@ impl HtmlParser {
     }
 
     fn close_open_element_if(&mut self, predicate: impl Fn(&str) -> bool) -> bool {
-        let Some(index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
-            path.element.is_some_and(|element| {
-                element.namespace.is_none() && predicate(&element.name)
+        let Some(index) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| {
+                path.element
+                    .is_some_and(|element| element.namespace.is_none() && predicate(&element.name))
             })
-        }) else {
+        else {
             return false;
         };
         let should_capture_formatting = self
@@ -10208,9 +10370,9 @@ impl HtmlParser {
             self.capture_formatting_above(index);
         }
         let closing_path = self.open_elements[index].clone();
-        if element_ref_at_path(&self.document, &closing_path).is_some_and(|element| {
-            element.namespace.is_none() && element.name == "select"
-        }) {
+        if element_ref_at_path(&self.document, &closing_path)
+            .is_some_and(|element| element.namespace.is_none() && element.name == "select")
+        {
             self.populate_selectedcontent_for_select_path(&closing_path);
         }
         self.truncate_open_elements(index);
@@ -10218,11 +10380,15 @@ impl HtmlParser {
     }
 
     fn populate_selectedcontent_for_open_selects(&mut self) {
-        let select_paths = self.open_elements.resolve(&self.document).iter().filter(|path| {
-                path.element.is_some_and(|element| {
-                    element.namespace.is_none() && element.name == "select"
-                })
-            }).map(|open| open.path.clone())
+        let select_paths = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .filter(|path| {
+                path.element
+                    .is_some_and(|element| element.namespace.is_none() && element.name == "select")
+            })
+            .map(|open| open.path.clone())
             .collect::<Vec<_>>();
 
         for path in select_paths {
@@ -10240,7 +10406,13 @@ impl HtmlParser {
     }
 
     fn close_open_foreign_element_before_html_boundary(&mut self, name: &str) -> bool {
-        for (index, path) in self.open_elements.resolve(&self.document).iter().enumerate().rev() {
+        for (index, path) in self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .enumerate()
+            .rev()
+        {
             let Some(element) = path.element else {
                 continue;
             };
@@ -10259,21 +10431,30 @@ impl HtmlParser {
     }
 
     fn has_open_foreign_fragment_context(&self) -> bool {
-        self.open_elements.resolve(&self.document).iter().rev().any(|path| {
-            path.element.is_some_and(|element| {
-                has_fragment_context_marker(element) && element.namespace.is_some()
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .rev()
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    has_fragment_context_marker(element) && element.namespace.is_some()
+                })
             })
-        })
     }
 
     fn handle_html_template_end_tag(&mut self) {
-        if let Some(index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
-            path.element.is_some_and(|element| {
-                element.name == "template"
-                    && element.namespace.is_none()
-                    && !has_fragment_context_marker(element)
+        if let Some(index) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| {
+                path.element.is_some_and(|element| {
+                    element.name == "template"
+                        && element.namespace.is_none()
+                        && !has_fragment_context_marker(element)
+                })
             })
-        }) {
+        {
             while self.open_elements.len() > index + 1
                 && self.current_namespace().is_none()
                 && self
@@ -10293,10 +10474,8 @@ impl HtmlParser {
             }
             self.truncate_open_elements(index);
             self.template_insertion_modes.pop();
-            self.pending_formatting_reconstruction = self
-                .template_suspended_formatting
-                .pop()
-                .unwrap_or_default();
+            self.pending_formatting_reconstruction =
+                self.template_suspended_formatting.pop().unwrap_or_default();
         } else {
             self.diagnostics.push(
                 ParserDiagnostic::new(
@@ -10373,7 +10552,12 @@ impl HtmlParser {
     }
 
     fn capture_formatting_above(&mut self, element_index: usize) {
-        let formatting = self.open_elements.resolve(&self.document).iter().skip(element_index + 1).filter_map(|path| {
+        let formatting = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(element_index + 1)
+            .filter_map(|path| {
                 let element = path.element?;
                 is_formatting_element(&element.name)
                     .then(|| (element.name.clone(), element.attributes.clone()))
@@ -10387,7 +10571,12 @@ impl HtmlParser {
     }
 
     fn capture_active_formatting_above(&mut self, element_index: usize) {
-        let formatting = self.open_elements.resolve(&self.document).iter().skip(element_index + 1).filter_map(|path| {
+        let formatting = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(element_index + 1)
+            .filter_map(|path| {
                 let element = path.element?;
                 is_adoption_agency_element(&element.name)
                     .then(|| (element.name.clone(), element.attributes.clone()))
@@ -10405,14 +10594,21 @@ impl HtmlParser {
         formatting_index: usize,
         furthest_block_index: usize,
     ) -> Vec<(String, Vec<Attribute>)> {
-        self.open_elements.resolve(&self.document).iter().enumerate().take(furthest_block_index).skip(formatting_index + 1).filter_map(|(index, path)| {
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .enumerate()
+            .take(furthest_block_index)
+            .skip(formatting_index + 1)
+            .filter_map(|(index, path)| {
                 if furthest_block_index - index > 3 {
                     return None;
                 }
                 let element = path.element?;
                 is_adoption_agency_element(&element.name)
                     .then(|| (element.name.clone(), element.attributes.clone()))
-            }).collect()
+            })
+            .collect()
     }
 
     fn remove_pending_formatting_reconstruction(&mut self, name: &str) {
@@ -10424,7 +10620,11 @@ impl HtmlParser {
         &self,
         name: &str,
     ) -> Option<(String, Vec<Attribute>)> {
-        let index = self.open_elements.resolve(&self.document).iter().rposition(|path| path.name().is_some_and(|n| n == name))?;
+        let index = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| path.name().is_some_and(|n| n == name))?;
         if index + 1 >= self.open_elements.len() {
             return None;
         }
@@ -10467,14 +10667,26 @@ impl HtmlParser {
         };
         let formatting_name = formatting_element.name.clone();
         let formatting_attributes = formatting_element.attributes.clone();
-        let pending_formatting_reconstruction = self.open_elements.resolve(&self.document).iter().skip(formatting_index + 1).filter_map(|path| {
+        let pending_formatting_reconstruction = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(formatting_index + 1)
+            .filter_map(|path| {
                 let element = path.element?;
                 (is_formatting_element(&element.name) && element.name != formatting_name)
                     .then(|| (element.name.clone(), element.attributes.clone()))
             })
             .collect::<Vec<_>>();
 
-        let Some(paragraph_path) = self.open_elements.resolve(&self.document).iter().skip(formatting_index + 1).find(|path| path.name().is_some_and(|name| name == "p")).map(|open| open.path).cloned()
+        let Some(paragraph_path) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(formatting_index + 1)
+            .find(|path| path.name().is_some_and(|name| name == "p"))
+            .map(|open| open.path)
+            .cloned()
         else {
             return false;
         };
@@ -10540,7 +10752,14 @@ impl HtmlParser {
         let formatting_name = formatting_element.name.clone();
         let formatting_attributes = formatting_element.attributes.clone();
 
-        let Some(paragraph_path) = self.open_elements.resolve(&self.document).iter().skip(formatting_index + 1).find(|path| path.name().is_some_and(|name| name == "p")).map(|open| open.path).cloned()
+        let Some(paragraph_path) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(formatting_index + 1)
+            .find(|path| path.name().is_some_and(|name| name == "p"))
+            .map(|open| open.path)
+            .cloned()
         else {
             return false;
         };
@@ -10621,9 +10840,14 @@ impl HtmlParser {
         let formatting_name = formatting_element.name.clone();
         let formatting_attributes = formatting_element.attributes.clone();
 
-        let Some((first_div_index, first_div_path)) = self.open_elements.resolve(&self.document).iter().enumerate().skip(formatting_index + 1).find(|(_, path)| {
-                path.name().is_some_and(|name| name == "div")
-            }).map(|(index, path)| (index, path.path.clone()))
+        let Some((first_div_index, first_div_path)) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .enumerate()
+            .skip(formatting_index + 1)
+            .find(|(_, path)| path.name().is_some_and(|name| name == "div"))
+            .map(|(index, path)| (index, path.path.clone()))
         else {
             return false;
         };
@@ -10650,10 +10874,18 @@ impl HtmlParser {
             return false;
         }
 
-        let furthest_div_path = self.open_elements.resolve(&self.document).iter().skip(first_div_index + 1).rfind(|path| {
+        let furthest_div_path = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(first_div_index + 1)
+            .rfind(|path| {
                 path.path.starts_with(&first_div_path)
                     && path.name().is_some_and(|name| name == "div")
-            }).map(|open| open.path).cloned().unwrap_or_else(|| first_div_path.clone());
+            })
+            .map(|open| open.path)
+            .cloned()
+            .unwrap_or_else(|| first_div_path.clone());
 
         let Some(mut div) = remove_node_at_path(&mut self.document.children, &first_div_path)
         else {
@@ -10726,11 +10958,23 @@ impl HtmlParser {
         let pending_anchor_reconstruction = if formatting_name == "a" {
             None
         } else {
-            self.open_elements.resolve(&self.document).iter().skip(formatting_index + 1).rev().filter_map(|path| path.element).find(|element| element.name == "a").map(|element| (element.name.clone(), element.attributes.clone()))
+            self.open_elements
+                .resolve(&self.document)
+                .iter()
+                .skip(formatting_index + 1)
+                .rev()
+                .filter_map(|path| path.element)
+                .find(|element| element.name == "a")
+                .map(|element| (element.name.clone(), element.attributes.clone()))
         };
-        let Some((first_div_index, first_div_path)) = self.open_elements.resolve(&self.document).iter().enumerate().skip(formatting_index + 1).find(|(_, path)| {
-                path.name().is_some_and(is_target_block)
-            }).map(|(index, path)| (index, path.path.clone()))
+        let Some((first_div_index, first_div_path)) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .enumerate()
+            .skip(formatting_index + 1)
+            .find(|(_, path)| path.name().is_some_and(is_target_block))
+            .map(|(index, path)| (index, path.path.clone()))
         else {
             return false;
         };
@@ -10739,7 +10983,12 @@ impl HtmlParser {
         {
             return false;
         }
-        let pending_formatting_reconstruction = self.open_elements.resolve(&self.document).iter().skip(first_div_index + 1).filter_map(|path| {
+        let pending_formatting_reconstruction = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(first_div_index + 1)
+            .filter_map(|path| {
                 let element = path.element?;
                 (is_adoption_agency_element(&element.name) && element.name != formatting_name)
                     .then(|| (element.name.clone(), element.attributes.clone()))
@@ -10758,16 +11007,30 @@ impl HtmlParser {
             wrapper_elements.push((element.name.clone(), element.attributes.clone()));
         }
 
-        let furthest_div_path = self.open_elements.resolve(&self.document).iter().skip(formatting_index + 1).rfind(|path| {
+        let furthest_div_path = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(formatting_index + 1)
+            .rfind(|path| {
                 path.path.starts_with(&first_div_path)
                     && path.name().is_some_and(|name| {
                         matches!(name, "div" | "p") || is_non_div_adoption_special_block(name)
                     })
-            }).map(|open| open.path).cloned().unwrap_or_else(|| first_div_path.clone());
+            })
+            .map(|open| open.path)
+            .cloned()
+            .unwrap_or_else(|| first_div_path.clone());
 
         let boundary_child_index = if wrapper_elements.is_empty() {
-            self.open_elements.resolve(&self.document).iter().skip(formatting_index + 1).find_map(|path| {
-                    if path.path.len() == first_div_path.len() + 1 && path.path.starts_with(&first_div_path) {
+            self.open_elements
+                .resolve(&self.document)
+                .iter()
+                .skip(formatting_index + 1)
+                .find_map(|path| {
+                    if path.path.len() == first_div_path.len() + 1
+                        && path.path.starts_with(&first_div_path)
+                    {
                         let child_index = *path.path.last()?;
                         path.name()
                             .is_some_and(|name| name == "p" || is_paragraph_boundary_element(name))
@@ -10881,20 +11144,30 @@ impl HtmlParser {
         let clone_intervening_formatting_wrappers =
             formatting_name == "b" && element_has_em_with_foo_chain_depth(formatting_element, 2);
 
-        let Some(block_path) = self.open_elements.resolve(&self.document).iter().skip(formatting_index + 1).find(|path| {
+        let Some(block_path) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(formatting_index + 1)
+            .find(|path| {
                 path.path.starts_with(&formatting_path)
                     && path.name().is_some_and(|name| {
                         (is_paragraph_boundary_element(name) && !matches!(name, "div" | "p"))
                             || is_heading_element(name)
                             || matches!(name, "dd" | "dt" | "li")
                     })
-            }).map(|open| open.path).cloned()
+            })
+            .map(|open| open.path)
+            .cloned()
         else {
             return false;
         };
 
         let formatting_wrappers = if clone_intervening_formatting_wrappers {
-            self.open_elements.resolve(&self.document)[formatting_index + 1..].iter().take_while(|path| path.path.as_slice() != block_path.as_slice()).filter_map(|path| {
+            self.open_elements.resolve(&self.document)[formatting_index + 1..]
+                .iter()
+                .take_while(|path| path.path.as_slice() != block_path.as_slice())
+                .filter_map(|path| {
                     let element = path.element?;
                     is_formatting_element(&element.name)
                         .then(|| (element.name.clone(), element.attributes.clone()))
@@ -10971,11 +11244,18 @@ impl HtmlParser {
                 || matches!(name, "dd" | "dt" | "li")
         };
 
-        let Some((outer_index, outer_path)) = self.open_elements.resolve(&self.document).iter().enumerate().skip(formatting_index + 1).find(|(_, path)| {
+        let Some((outer_index, outer_path)) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .enumerate()
+            .skip(formatting_index + 1)
+            .find(|(_, path)| {
                 path.path.starts_with(&formatting_path)
                     && path.path.len() == formatting_path.len() + 1
                     && path.name().is_some_and(is_nested_boundary)
-            }).map(|(index, path)| (index, path.path.clone()))
+            })
+            .map(|(index, path)| (index, path.path.clone()))
         else {
             return false;
         };
@@ -10991,14 +11271,21 @@ impl HtmlParser {
             return false;
         }
 
-        let Some(inner_path) = self.open_elements.resolve(&self.document).iter().skip(outer_index + 1).rfind(|path| {
+        let Some(inner_path) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(outer_index + 1)
+            .rfind(|path| {
                 path.path.starts_with(&outer_path)
                     && path.path.len() > outer_path.len()
                     && (outer_path.len() + 1..=path.path.len()).all(|depth| {
                         element_at_path(&self.document, &path.path[..depth])
                             .is_some_and(is_nested_boundary)
                     })
-            }).map(|open| open.path).cloned()
+            })
+            .map(|open| open.path)
+            .cloned()
         else {
             return false;
         };
@@ -11040,10 +11327,7 @@ impl HtmlParser {
         true
     }
 
-    fn adopt_formatting_end_tag_across_list_container(
-        &mut self,
-        formatting_index: usize,
-    ) -> bool {
+    fn adopt_formatting_end_tag_across_list_container(&mut self, formatting_index: usize) -> bool {
         let Some(formatting_path) = self.open_elements.get(formatting_index).cloned() else {
             return false;
         };
@@ -11053,7 +11337,13 @@ impl HtmlParser {
         let formatting_name = formatting_element.name.clone();
         let formatting_attributes = formatting_element.attributes.clone();
 
-        let Some((container_index, container_path, container_name)) = self.open_elements.resolve(&self.document).iter().enumerate().skip(formatting_index + 1).find_map(|(index, path)| {
+        let Some((container_index, container_path, container_name)) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .enumerate()
+            .skip(formatting_index + 1)
+            .find_map(|(index, path)| {
                 let name = path.name()?;
                 (path.path.starts_with(&formatting_path)
                     && path.path.len() == formatting_path.len() + 1
@@ -11063,8 +11353,15 @@ impl HtmlParser {
         else {
             return false;
         };
-        let Some(item_path) = self.open_elements.resolve(&self.document).iter().skip(container_index + 1).rfind(|path| {
-                if !path.path.starts_with(&container_path) || path.path.len() <= container_path.len() {
+        let Some(item_path) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(container_index + 1)
+            .rfind(|path| {
+                if !path.path.starts_with(&container_path)
+                    || path.path.len() <= container_path.len()
+                {
                     return false;
                 }
                 let mut parent_name = container_name.as_str();
@@ -11084,14 +11381,15 @@ impl HtmlParser {
                     parent_name = name;
                 }
                 matches!(parent_name, "dd" | "dt" | "li")
-            }).map(|open| open.path).cloned()
+            })
+            .map(|open| open.path)
+            .cloned()
         else {
             return false;
         };
 
         let relative_item_path = &item_path[container_path.len()..];
-        let Some(mut container) =
-            remove_node_at_path(&mut self.document.children, &container_path)
+        let Some(mut container) = remove_node_at_path(&mut self.document.children, &container_path)
         else {
             return false;
         };
@@ -11163,42 +11461,55 @@ impl HtmlParser {
     }
 
     fn has_open_element(&self, name: &str) -> bool {
-        self.open_elements.resolve(&self.document).iter().any(|path| path.name().is_some_and(|n| n == name))
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| path.name().is_some_and(|n| n == name))
     }
 
     fn has_authored_open_element(&self, name: &str) -> bool {
-        self.open_elements.resolve(&self.document).iter().any(|path| {
-            path.element.is_some_and(|element| {
-                !has_fragment_context_marker(element) && element.name.eq_ignore_ascii_case(name)
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    !has_fragment_context_marker(element) && element.name.eq_ignore_ascii_case(name)
+                })
             })
-        })
     }
 
     fn open_html_select_is_in_table_context(&self) -> bool {
         let Some(select_index) = self.open_html_element_in_scope_index("select") else {
             return false;
         };
-        self.open_elements.resolve(&self.document)[..select_index].iter().any(|path| {
-            path.element.is_some_and(|element| {
-                element.namespace.is_none() && is_table_context_element(&element.name)
+        self.open_elements.resolve(&self.document)[..select_index]
+            .iter()
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    element.namespace.is_none() && is_table_context_element(&element.name)
+                })
             })
-        })
     }
 
     fn has_disallowed_open_element_for_body_end_tag(&self) -> bool {
-        self.open_elements.resolve(&self.document).iter().any(|path| {
-            path.element
-                .is_some_and(is_disallowed_open_element_for_body_end)
-        })
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| {
+                path.element
+                    .is_some_and(is_disallowed_open_element_for_body_end)
+            })
     }
 
     fn has_disallowed_authored_open_element_for_eof_before(&self, limit: usize) -> bool {
-        self.open_elements.resolve(&self.document)[..limit].iter().any(|path| {
-            path.element.is_some_and(|element| {
-                !has_fragment_context_marker(element)
-                    && is_disallowed_open_element_for_body_end(element)
+        self.open_elements.resolve(&self.document)[..limit]
+            .iter()
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    !has_fragment_context_marker(element)
+                        && is_disallowed_open_element_for_body_end(element)
+                })
             })
-        })
     }
 
     fn has_pending_formatting_at_seeded_table_context(&self) -> bool {
@@ -11218,30 +11529,39 @@ impl HtmlParser {
     }
 
     fn first_authored_open_template_index(&self) -> Option<usize> {
-        self.open_elements.resolve(&self.document).iter().position(|path| {
-            path.element.is_some_and(|element| {
-                element.name == "template"
-                    && element.namespace.is_none()
-                    && !has_fragment_context_marker(element)
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .position(|path| {
+                path.element.is_some_and(|element| {
+                    element.name == "template"
+                        && element.namespace.is_none()
+                        && !has_fragment_context_marker(element)
+                })
             })
-        })
     }
 
     fn has_open_html_element_after_last_authored_template(&self, name: &str) -> bool {
-        let Some(template_index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
-            path.element.is_some_and(|element| {
-                element.name == "template"
-                    && element.namespace.is_none()
-                    && !has_fragment_context_marker(element)
-            })
-        }) else {
+        let Some(template_index) =
+            self.open_elements
+                .resolve(&self.document)
+                .iter()
+                .rposition(|path| {
+                    path.element.is_some_and(|element| {
+                        element.name == "template"
+                            && element.namespace.is_none()
+                            && !has_fragment_context_marker(element)
+                    })
+                })
+        else {
             return self.has_open_html_element(name);
         };
-        self.open_elements.resolve(&self.document)[template_index + 1..].iter().any(|path| {
-            path.element.is_some_and(|element| {
-                element.namespace.is_none() && element.name == name
+        self.open_elements.resolve(&self.document)[template_index + 1..]
+            .iter()
+            .any(|path| {
+                path.element
+                    .is_some_and(|element| element.namespace.is_none() && element.name == name)
             })
-        })
     }
 
     fn has_open_html_template_element(&self) -> bool {
@@ -11249,11 +11569,13 @@ impl HtmlParser {
     }
 
     fn has_open_html_element(&self, name: &str) -> bool {
-        self.open_elements.resolve(&self.document).iter().any(|path| {
-            path.element.is_some_and(|element| {
-                element.namespace.is_none() && element.name == name
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| {
+                path.element
+                    .is_some_and(|element| element.namespace.is_none() && element.name == name)
             })
-        })
     }
 
     fn report_authored_template_shell_start(&mut self, name: &str) {
@@ -11269,13 +11591,17 @@ impl HtmlParser {
     }
 
     fn authored_open_template_count(&self) -> usize {
-        self.open_elements.resolve(&self.document).iter().filter(|path| {
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .filter(|path| {
                 path.element.is_some_and(|element| {
                     element.name == "template"
                         && element.namespace.is_none()
                         && !has_fragment_context_marker(element)
                 })
-            }).count()
+            })
+            .count()
     }
 
     fn eof_open_element_prefix_is_in_table(&self, limit: usize) -> bool {
@@ -11284,8 +11610,7 @@ impl HtmlParser {
             return false;
         };
         let Some(table_path) = open_elements.iter().rfind(|path| {
-            element_ref_at_path(&self.document, path)
-                .is_some_and(is_html_table_context_element)
+            element_ref_at_path(&self.document, path).is_some_and(is_html_table_context_element)
         }) else {
             return false;
         };
@@ -11298,15 +11623,15 @@ impl HtmlParser {
     }
 
     fn open_element_prefix_has_name(&self, limit: usize, name: &str) -> bool {
-        self.open_elements.resolve(&self.document)[..limit].iter().any(|path| path.name().is_some_and(|open| open == name))
+        self.open_elements.resolve(&self.document)[..limit]
+            .iter()
+            .any(|path| path.name().is_some_and(|open| open == name))
     }
 
     fn open_element_prefix_current_is(&self, limit: usize, name: &str) -> bool {
-        self.open_elements[..limit]
-            .last()
-            .is_some_and(|path| {
-                element_at_path(&self.document, path).is_some_and(|open| open == name)
-            })
+        self.open_elements[..limit].last().is_some_and(|path| {
+            element_at_path(&self.document, path).is_some_and(|open| open == name)
+        })
     }
 
     fn current_element_is_authored_text_mode_element(&self) -> bool {
@@ -11388,21 +11713,21 @@ impl HtmlParser {
         let Some(html) = element_at_path_mut(&mut self.document, &html_path) else {
             return;
         };
-        let body_index = html
-            .children
-            .iter()
-            .position(|node| matches!(node, Node::Element(element) if element.name == "body"))
-            .unwrap_or_else(|| {
-                if !html.children.iter().any(
-                    |node| matches!(node, Node::Element(element) if element.name == "head"),
-                ) {
+        let body_index =
+            html.children
+                .iter()
+                .position(|node| matches!(node, Node::Element(element) if element.name == "body"))
+                .unwrap_or_else(|| {
+                    if !html.children.iter().any(
+                        |node| matches!(node, Node::Element(element) if element.name == "head"),
+                    ) {
+                        html.children
+                            .push(Node::element("head".to_string(), Vec::new()));
+                    }
                     html.children
-                        .push(Node::element("head".to_string(), Vec::new()));
-                }
-                html.children
-                    .push(Node::element("body".to_string(), Vec::new()));
-                html.children.len() - 1
-            });
+                        .push(Node::element("body".to_string(), Vec::new()));
+                    html.children.len() - 1
+                });
         let mut body_path = html_path;
         body_path.push(body_index);
         self.open_elements.push(body_path);
@@ -11438,10 +11763,16 @@ impl HtmlParser {
         if !self.frameset_inserted {
             return false;
         }
-        if self.open_elements.resolve(&self.document).iter().any(|path| {
-            path.element
-                .is_some_and(|element| element.namespace.is_none() && element.name == "frameset")
-        }) {
+        if self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    element.namespace.is_none() && element.name == "frameset"
+                })
+            })
+        {
             return false;
         }
         self.document
@@ -11454,10 +11785,16 @@ impl HtmlParser {
         if !self.frameset_inserted {
             return false;
         }
-        if self.open_elements.resolve(&self.document).iter().any(|path| {
-            path.element
-                .is_some_and(|element| element.namespace.is_none() && element.name == "frameset")
-        }) {
+        if self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    element.namespace.is_none() && element.name == "frameset"
+                })
+            })
+        {
             return false;
         }
         self.document
@@ -11474,20 +11811,21 @@ impl HtmlParser {
     }
 
     fn has_table_context_above(&self, element_index: usize) -> bool {
-        self.open_elements.resolve(&self.document).iter().skip(element_index + 1).any(|path| {
-                path.element
-                    .is_some_and(is_html_table_context_element)
-            })
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(element_index + 1)
+            .any(|path| path.element.is_some_and(is_html_table_context_element))
     }
 
     fn open_element_is_fostered_before_open_table(&self, element_index: usize) -> bool {
         let Some(path) = self.open_elements.get(element_index) else {
             return false;
         };
-        let Some(table_path) = self.open_elements.resolve(&self.document)[..element_index].iter().rfind(|candidate| {
-                candidate.element
-                    .is_some_and(is_html_table_context_element)
-            }).map(|open| open.path)
+        let Some(table_path) = self.open_elements.resolve(&self.document)[..element_index]
+            .iter()
+            .rfind(|candidate| candidate.element.is_some_and(is_html_table_context_element))
+            .map(|open| open.path)
         else {
             return false;
         };
@@ -11495,33 +11833,44 @@ impl HtmlParser {
     }
 
     fn has_open_table_context(&self) -> bool {
-        self.open_elements.resolve(&self.document).iter().any(|path| {
-            path.element
-                .is_some_and(is_html_table_context_element)
-        })
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| path.element.is_some_and(is_html_table_context_element))
     }
 
     fn current_parent_has_table_ancestor(&self) -> bool {
         let current_parent_path = self.current_parent_path();
-        self.open_elements.resolve(&self.document).iter().any(|path| {
-            current_parent_path.starts_with(path.path)
-                && path.element
-                    .is_some_and(is_html_table_context_element)
-        })
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| {
+                current_parent_path.starts_with(path.path)
+                    && path.element.is_some_and(is_html_table_context_element)
+            })
     }
 
     fn current_parent_has_table_cell_ancestor(&self) -> bool {
         let current_parent_path = self.current_parent_path();
-        self.open_elements.resolve(&self.document).iter().any(|path| {
-            current_parent_path.starts_with(path.path)
-                && path.element.is_some_and(|element| {
-                    element.namespace.is_none() && matches!(element.name.as_str(), "td" | "th")
-                })
-        })
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| {
+                current_parent_path.starts_with(path.path)
+                    && path.element.is_some_and(|element| {
+                        element.namespace.is_none() && matches!(element.name.as_str(), "td" | "th")
+                    })
+            })
     }
 
     fn open_html_element_in_scope_index(&self, target_name: &str) -> Option<usize> {
-        for (index, path) in self.open_elements.resolve(&self.document).iter().enumerate().rev() {
+        for (index, path) in self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .enumerate()
+            .rev()
+        {
             let Some(element) = path.element else {
                 continue;
             };
@@ -11542,9 +11891,7 @@ impl HtmlParser {
         if self.open_html_element_in_scope_index("body").is_some() {
             return true;
         }
-        if self.is_fragment
-            || (!self.document_has_body_element() && !self.explicit_head_end_seen)
-        {
+        if self.is_fragment || (!self.document_has_body_element() && !self.explicit_head_end_seen) {
             return false;
         }
         for path in self.open_elements.resolve(&self.document).iter().rev() {
@@ -11562,7 +11909,13 @@ impl HtmlParser {
     }
 
     fn open_html_element_in_button_scope_index(&self, target_name: &str) -> Option<usize> {
-        for (index, path) in self.open_elements.resolve(&self.document).iter().enumerate().rev() {
+        for (index, path) in self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .enumerate()
+            .rev()
+        {
             let Some(element) = path.element else {
                 continue;
             };
@@ -11582,62 +11935,86 @@ impl HtmlParser {
     }
 
     fn has_authored_open_html_element(&self, target_name: &str) -> bool {
-        self.open_elements.resolve(&self.document).iter().any(|path| {
-            path.element.is_some_and(|element| {
-                element.namespace.is_none()
-                    && element.name == target_name
-                    && !has_fragment_context_marker(element)
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    element.namespace.is_none()
+                        && element.name == target_name
+                        && !has_fragment_context_marker(element)
+                })
             })
-        })
     }
 
     fn has_authored_open_html_heading(&self) -> bool {
-        self.open_elements.resolve(&self.document).iter().any(|path| {
-            path.element.is_some_and(|element| {
-                element.namespace.is_none()
-                    && is_heading_element(&element.name)
-                    && !has_fragment_context_marker(element)
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    element.namespace.is_none()
+                        && is_heading_element(&element.name)
+                        && !has_fragment_context_marker(element)
+                })
             })
-        })
     }
 
     fn current_parent_has_element_in_table_scope(&self, target_name: &str) -> bool {
         let current_parent_path = self.current_parent_path();
-        let Some(table_index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
-            current_parent_path.starts_with(path.path)
-                && path.element
-                    .is_some_and(is_html_table_context_element)
-        }) else {
+        let Some(table_index) =
+            self.open_elements
+                .resolve(&self.document)
+                .iter()
+                .rposition(|path| {
+                    current_parent_path.starts_with(path.path)
+                        && path.element.is_some_and(is_html_table_context_element)
+                })
+        else {
             return false;
         };
-        self.open_elements.resolve(&self.document).iter().skip(table_index + 1).any(|path| {
-            current_parent_path.starts_with(path.path)
-                && path.name().is_some_and(|name| name == target_name)
-        })
-    }
-
-    fn has_special_element_above(&self, element_index: usize) -> bool {
-        self.open_elements.resolve(&self.document).iter().skip(element_index + 1).any(|path| {
-                path.name().is_some_and(is_special_scope_boundary_element)
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(table_index + 1)
+            .any(|path| {
+                current_parent_path.starts_with(path.path)
+                    && path.name().is_some_and(|name| name == target_name)
             })
     }
 
+    fn has_special_element_above(&self, element_index: usize) -> bool {
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(element_index + 1)
+            .any(|path| path.name().is_some_and(is_special_scope_boundary_element))
+    }
+
     fn non_current_foreign_scope_boundary_matches(&self, name: &str) -> bool {
-        self.open_elements.resolve(&self.document).iter().enumerate().rfind(|(_, path)| {
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .enumerate()
+            .rfind(|(_, path)| {
                 path.element.is_some_and(|element| {
                     !has_fragment_context_marker(element)
                         && element.namespace.is_some()
                         && element.name.eq_ignore_ascii_case(name)
                 })
-            }).is_some_and(|(index, path)| {
+            })
+            .is_some_and(|(index, path)| {
                 index + 1 < self.open_elements.len()
-                    && path.element
-                        .is_some_and(is_ordinary_scope_boundary)
+                    && path.element.is_some_and(is_ordinary_scope_boundary)
             })
     }
 
     fn has_active_formatting_marker_above(&self, element_index: usize) -> bool {
-        self.open_elements.resolve(&self.document).iter().skip(element_index + 1).any(|path| {
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(element_index + 1)
+            .any(|path| {
                 path.element.is_some_and(|element| {
                     element.namespace.is_none()
                         && matches!(element.name.as_str(), "applet" | "marquee" | "object")
@@ -11646,7 +12023,11 @@ impl HtmlParser {
     }
 
     fn has_element_above(&self, element_index: usize, predicate: impl Fn(&str) -> bool) -> bool {
-        self.open_elements.resolve(&self.document).iter().skip(element_index + 1).any(|path| path.name().is_some_and(&predicate))
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(element_index + 1)
+            .any(|path| path.name().is_some_and(&predicate))
     }
 
     fn pop_current_if(&mut self, predicate: impl FnOnce(&str) -> bool) {
@@ -11736,10 +12117,9 @@ impl HtmlParser {
         let Some(element) = element_ref_at_path(&self.document, path) else {
             return false;
         };
-        element
-            .children
-            .iter()
-            .any(|child| !matches!(child, Node::Text(text) if text.data.chars().all(is_html_whitespace)))
+        element.children.iter().any(
+            |child| !matches!(child, Node::Text(text) if text.data.chars().all(is_html_whitespace)),
+        )
     }
 
     fn unwrap_current_empty_font_newline_before_bold(&mut self, incoming_name: &str) {
@@ -11823,9 +12203,10 @@ impl HtmlParser {
             })
         };
         self.document.children.iter().any(|node| match node {
-            Node::Text(text) => text.data.chars().any(|character| {
-                character.is_whitespace() && !is_html_whitespace(character)
-            }),
+            Node::Text(text) => text
+                .data
+                .chars()
+                .any(|character| character.is_whitespace() && !is_html_whitespace(character)),
             Node::Element(element) if element.name == "body" => {
                 has_non_ascii_whitespace(&element.children)
             }
@@ -11862,11 +12243,14 @@ impl HtmlParser {
         let Some(current_path) = self.open_elements.last() else {
             return false;
         };
-        self.open_elements.resolve(&self.document).iter().any(|path| {
-            path.path != current_path
-                && current_path.starts_with(path.path)
-                && path.name().is_some_and(is_formatting_element)
-        })
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| {
+                path.path != current_path
+                    && current_path.starts_with(path.path)
+                    && path.name().is_some_and(is_formatting_element)
+            })
     }
 
     fn current_element_is_table_structure(&self) -> bool {
@@ -11983,7 +12367,10 @@ impl HtmlParser {
         if !self.current_node_is_mathml_annotation_xml() {
             return false;
         }
-        let path = self.open_elements.last().expect("current node should exist");
+        let path = self
+            .open_elements
+            .last()
+            .expect("current node should exist");
         let element = element_ref_at_path(&self.document, path)
             .expect("current open-element path should resolve");
         element.attribute("encoding").is_some_and(|value| {
@@ -12008,33 +12395,39 @@ impl HtmlParser {
     }
 
     fn has_open_svg_html_integration_point(&self) -> bool {
-        self.open_elements.resolve(&self.document).iter().any(|path| {
-            path.element.is_some_and(|element| {
-                element.namespace.as_deref() == Some("svg")
-                    && matches!(
-                        element.name.as_str(),
-                        "desc" | "foreignObject" | "foreignobject" | "title"
-                    )
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    element.namespace.as_deref() == Some("svg")
+                        && matches!(
+                            element.name.as_str(),
+                            "desc" | "foreignObject" | "foreignobject" | "title"
+                        )
+                })
             })
-        })
     }
 
     fn has_open_foreign_integration_point(&self) -> bool {
         self.has_open_svg_html_integration_point()
-            || self.open_elements.resolve(&self.document).iter().any(|path| {
-                path.element.is_some_and(|element| {
-                    element.namespace.as_deref() == Some("math")
-                        && (matches!(
-                            element.name.as_str(),
-                            "mi" | "mo" | "mn" | "ms" | "mtext"
-                        )
-                            || (element.name == "annotation-xml"
+            || self
+                .open_elements
+                .resolve(&self.document)
+                .iter()
+                .any(|path| {
+                    path.element.is_some_and(|element| {
+                        element.namespace.as_deref() == Some("math")
+                            && (matches!(
+                                element.name.as_str(),
+                                "mi" | "mo" | "mn" | "ms" | "mtext"
+                            ) || (element.name == "annotation-xml"
                                 && element.attribute("encoding").is_some_and(|value| {
                                     value.eq_ignore_ascii_case("text/html")
                                         || value.eq_ignore_ascii_case("application/xhtml+xml")
                                 })))
+                    })
                 })
-            })
     }
 
     fn pop_foreign_elements(&mut self) {
@@ -12076,11 +12469,8 @@ fn drain_parser_tokens(
             Token::Comment(comment) if comment.starts_with("[CDATA[")
         ) && lexer.diagnostic_count("cdata-in-html-content")
             > parser.cdata_diagnostic_permissions.len();
-        let entered_cdata_section = parser.process_lexer_token(
-            positioned_token,
-            final_drain,
-            has_new_cdata_diagnostic,
-        );
+        let entered_cdata_section =
+            parser.process_lexer_token(positioned_token, final_drain, has_new_cdata_diagnostic);
 
         let next_context = if entered_cdata_section {
             Some(HtmlLexContext::cdata_section())
@@ -12217,8 +12607,7 @@ fn populate_select_selectedcontent(select: &mut Element) {
                 if element.attribute("selected").is_some() {
                     *selected = Some(element.children.clone());
                 }
-            } else if !(is_html_element
-                && matches!(element.name.as_str(), "datalist" | "template"))
+            } else if !(is_html_element && matches!(element.name.as_str(), "datalist" | "template"))
             {
                 if is_html_element && element.name == "optgroup" && inside_optgroup {
                     continue;
@@ -13483,7 +13872,9 @@ impl DocumentShellBuilder {
         html_element.children.extend(self.pre_head_html_children);
         html_element.children.push(Node::Element(head));
         html_element.children.extend(self.pre_body_html_children);
-        html_element.children.extend(body_or_frameset_nodes(body, scripting));
+        html_element
+            .children
+            .extend(body_or_frameset_nodes(body, scripting));
         html_element.children.extend(self.trailing_html_children);
         html
     }
@@ -13498,7 +13889,10 @@ fn coalesce_adjacent_text_nodes(nodes: &mut Vec<Node>) {
 
     let mut index = 1;
     while index < nodes.len() {
-        let merge = matches!((&nodes[index - 1], &nodes[index]), (Node::Text(_), Node::Text(_)));
+        let merge = matches!(
+            (&nodes[index - 1], &nodes[index]),
+            (Node::Text(_), Node::Text(_))
+        );
         if !merge {
             index += 1;
             continue;
@@ -13583,8 +13977,7 @@ fn frameset_nodes_from_compatible_wrapper(
 
 fn is_frameset_compatible_wrapper(element: &Element) -> bool {
     if has_fragment_context_marker(element) {
-        return element.namespace.is_some()
-            || matches!(element.name.as_str(), "html" | "body");
+        return element.namespace.is_some() || matches!(element.name.as_str(), "html" | "body");
     }
     element.name != "frameset" && element_start_preserves_frameset_ok(element)
 }
@@ -13677,10 +14070,7 @@ fn is_ignorable_before_frameset_node_with_scripting(
         )
 }
 
-fn element_text_preserves_frameset_ok(
-    element: &Element,
-    scripting: HtmlScriptingMode,
-) -> bool {
+fn element_text_preserves_frameset_ok(element: &Element, scripting: HtmlScriptingMode) -> bool {
     element.namespace.is_none()
         && (matches!(
             element.name.as_str(),
@@ -13912,8 +14302,7 @@ fn doctype_triggers_quirks(
             || legacy_quirks_prefixes
                 .iter()
                 .any(|prefix| public_identifier.starts_with(prefix))
-            || (is_html_4_frameset_or_transitional
-                && system_identifier.is_none_or(str::is_empty))
+            || (is_html_4_frameset_or_transitional && system_identifier.is_none_or(str::is_empty))
         {
             return true;
         }
@@ -18126,8 +18515,8 @@ fn collect_browser_content_nodes(
 fn attach_content_datalist_options(content: &mut [BrowserContentNode], body_root: &[Node]) {
     for node in content {
         if let Some(list_id) = node.list.as_deref() {
-            node.datalist_options = datalist_option_items_by_id(body_root, list_id)
-                .unwrap_or_default();
+            node.datalist_options =
+                datalist_option_items_by_id(body_root, list_id).unwrap_or_default();
         }
         attach_content_datalist_options(&mut node.children, body_root);
     }
@@ -18150,19 +18539,17 @@ fn browser_content_node_for_element(
     let disabled_fieldset_ancestor = context.disabled_fieldset_ancestor;
 
     let text = browser_content_text(element, role);
-    if role == "inline"
-        && text.is_none()
-        && children.is_empty()
-        && !browser_custom_element(element)
+    if role == "inline" && text.is_none() && children.is_empty() && !browser_custom_element(element)
     {
         return None;
     }
 
     let href = element.attribute("href").map(ToOwned::to_owned);
     let target = browser_anchor_target(element);
-    let effective_target = target
-        .clone()
-        .or_else(|| href.as_ref().and_then(|_| base_target.map(ToOwned::to_owned)));
+    let effective_target = target.clone().or_else(|| {
+        href.as_ref()
+            .and_then(|_| base_target.map(ToOwned::to_owned))
+    });
     let form_target = browser_control_form_target(element);
     let src = browser_content_src(element);
     let srcset = browser_content_srcset(element);
@@ -22615,10 +23002,8 @@ fn browser_content_text(element: &Element, role: &str) -> Option<String> {
     let text = match role {
         "control" if element.name == "input" => browser_input_display_value(element),
         "option" => browser_option_display_text(element),
-        "control" | "output" | "meter" | "progress" | "heading" | "label" | "legend"
-        | "link" | "table_caption" => {
-            visible_text_for_nodes(&element.children)
-        }
+        "control" | "output" | "meter" | "progress" | "heading" | "label" | "legend" | "link"
+        | "table_caption" => visible_text_for_nodes(&element.children),
         _ => String::new(),
     };
     if text.is_empty() {
@@ -29205,7 +29590,10 @@ mod tests {
 
         let scripted = scripted_parse_html(source).unwrap();
         let noscript = element(&body(&scripted).children[0]);
-        assert_eq!(noscript.children, vec![Node::text("<p>Enable JavaScript</p>")]);
+        assert_eq!(
+            noscript.children,
+            vec![Node::text("<p>Enable JavaScript</p>")]
+        );
     }
     use dom_core::Element;
 
@@ -29240,9 +29628,10 @@ mod tests {
             byte_offset: source.len(),
             char_offset: source.chars().count(),
             line: source.lines().count(),
-            column: source
-                .rsplit_once('\n')
-                .map_or_else(|| source.chars().count() + 1, |(_, line)| line.chars().count() + 1),
+            column: source.rsplit_once('\n').map_or_else(
+                || source.chars().count() + 1,
+                |(_, line)| line.chars().count() + 1,
+            ),
         }
     }
 
@@ -29261,9 +29650,7 @@ mod tests {
             .map(|(start, _)| start)
             .map(|start| start + name.len() + 2)
             .expect("source should contain the end tag");
-        let line_start = source[..delimiter]
-            .rfind('\n')
-            .map_or(0, |index| index + 1);
+        let line_start = source[..delimiter].rfind('\n').map_or(0, |index| index + 1);
         SourcePosition {
             byte_offset: delimiter,
             char_offset: source[..delimiter].chars().count(),
@@ -29276,11 +29663,7 @@ mod tests {
         end_tag_position_at(source, name, 0)
     }
 
-    fn fragment_context_end_tag(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn fragment_context_end_tag(source: &str, name: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-fragment-context-end-tag",
             format!("end tag `</{name}>` targeted a seeded fragment context element"),
@@ -29344,11 +29727,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, name, occurrence)))
     }
 
-    fn unmatched_landmark_end_tag(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unmatched_landmark_end_tag(source: &str, name: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-end-tag",
             format!("end tag `</{name}>` did not match an open element"),
@@ -29392,11 +29771,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, name, occurrence)))
     }
 
-    fn unmatched_figure_end_tag(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unmatched_figure_end_tag(source: &str, name: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-end-tag",
             format!("end tag `</{name}>` did not match an open element"),
@@ -29452,11 +29827,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, name, occurrence)))
     }
 
-    fn start_tag_position_at(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> SourcePosition {
+    fn start_tag_position_at(source: &str, name: &str, occurrence: usize) -> SourcePosition {
         let prefix = format!("<{name}");
         let start = source
             .match_indices(&prefix)
@@ -29715,11 +30086,7 @@ mod tests {
         .at_emission(Some(start_tag_position_at(source, name, occurrence)))
     }
 
-    fn unexpected_table_start_tag(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unexpected_table_start_tag(source: &str, name: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-table-start-tag",
             format!("start tag `<{name}>` outside a table was ignored"),
@@ -29743,10 +30110,7 @@ mod tests {
         .at_emission(Some(start_tag_position_at(source, "frameset", occurrence)))
     }
 
-    fn start_tag_in_template_column_group_recovery(
-        source: &str,
-        name: &str,
-    ) -> ParserDiagnostic {
+    fn start_tag_in_template_column_group_recovery(source: &str, name: &str) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-start-tag-in-template-column-group",
             format!("start tag `<{name}>` was ignored at a template column-group boundary"),
@@ -29882,10 +30246,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, "tr", occurrence)))
     }
 
-    fn end_tag_in_template_column_group_recovery(
-        source: &str,
-        name: &str,
-    ) -> ParserDiagnostic {
+    fn end_tag_in_template_column_group_recovery(source: &str, name: &str) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-end-tag-in-template-column-group",
             format!("end tag `</{name}>` was ignored at a template column-group boundary"),
@@ -30053,11 +30414,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, name, occurrence)))
     }
 
-    fn unmatched_ruby_end_tag(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unmatched_ruby_end_tag(source: &str, name: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-end-tag",
             format!("end tag `</{name}>` did not match an open element"),
@@ -30089,11 +30446,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, name, occurrence)))
     }
 
-    fn unmatched_media_end_tag(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unmatched_media_end_tag(source: &str, name: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-end-tag",
             format!("end tag `</{name}>` did not match an open element"),
@@ -30173,10 +30526,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, name, occurrence)))
     }
 
-    fn unmatched_selected_content_end_tag(
-        source: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unmatched_selected_content_end_tag(source: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-end-tag",
             "end tag `</selectedcontent>` did not match an open element",
@@ -30240,11 +30590,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, name, occurrence)))
     }
 
-    fn unmatched_rawtext_end_tag(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unmatched_rawtext_end_tag(source: &str, name: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-end-tag",
             format!("end tag `</{name}>` did not match an open element"),
@@ -30252,11 +30598,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, name, occurrence)))
     }
 
-    fn unmatched_rcdata_end_tag(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unmatched_rcdata_end_tag(source: &str, name: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-end-tag",
             format!("end tag `</{name}>` did not match an open element"),
@@ -30319,9 +30661,7 @@ mod tests {
     ) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-formatting-end-tag-in-table",
-            format!(
-                "end tag `</{name}>` could not close a formatting element across table scope"
-            ),
+            format!("end tag `</{name}>` could not close a formatting element across table scope"),
         )
         .at_emission(Some(end_tag_position_at(source, name, occurrence)))
     }
@@ -30350,11 +30690,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, "br", occurrence)))
     }
 
-    fn unexpected_void_end_tag(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unexpected_void_end_tag(source: &str, name: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-void-end-tag",
             format!("end tag `</{name}>` for a void element was ignored"),
@@ -30383,11 +30719,7 @@ mod tests {
             "unexpected-option-start-tag-in-select",
             "start tag `<option>` implied the end of an option in select scope",
         )
-        .at_emission(Some(start_tag_position_at(
-            source,
-            "option",
-            occurrence,
-        )))
+        .at_emission(Some(start_tag_position_at(source, "option", occurrence)))
     }
 
     fn unexpected_optgroup_start_tag(source: &str, occurrence: usize) -> ParserDiagnostic {
@@ -30395,11 +30727,7 @@ mod tests {
             "unexpected-optgroup-start-tag-in-select",
             "start tag `<optgroup>` implied the end of an option or optgroup in select scope",
         )
-        .at_emission(Some(start_tag_position_at(
-            source,
-            "optgroup",
-            occurrence,
-        )))
+        .at_emission(Some(start_tag_position_at(source, "optgroup", occurrence)))
     }
 
     fn unexpected_hr_start_tag_in_select(source: &str, occurrence: usize) -> ParserDiagnostic {
@@ -30430,11 +30758,7 @@ mod tests {
         .at_emission(Some(start_tag_position_at(source, name, occurrence)))
     }
 
-    fn nested_heading_start_tag(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn nested_heading_start_tag(source: &str, name: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "nested-heading-start-tag",
             format!("start tag `<{name}>` implied the end of the current heading"),
@@ -30447,11 +30771,7 @@ mod tests {
             "nested-button-start-tag",
             "start tag `<button>` implied the end of an open button in scope",
         )
-        .at_emission(Some(start_tag_position_at(
-            source,
-            "button",
-            occurrence,
-        )))
+        .at_emission(Some(start_tag_position_at(source, "button", occurrence)))
     }
 
     fn nested_nobr_start_tag(source: &str, occurrence: usize) -> ParserDiagnostic {
@@ -30469,9 +30789,7 @@ mod tests {
     ) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-ruby-annotation-start-tag",
-            format!(
-                "start tag `<{name}>` was inserted while a non-ruby element remained current"
-            ),
+            format!("start tag `<{name}>` was inserted while a non-ruby element remained current"),
         )
         .at_emission(Some(start_tag_position_at(source, name, occurrence)))
     }
@@ -30484,10 +30802,7 @@ mod tests {
         .at_emission(Some(start_tag_position_at(source, "form", occurrence)))
     }
 
-    fn unexpected_non_current_form_end_tag(
-        source: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unexpected_non_current_form_end_tag(source: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-non-current-form-end-tag",
             "end tag `</form>` removed a form while a non-form node remained current after implied-end-tag generation",
@@ -30495,10 +30810,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, "form", occurrence)))
     }
 
-    fn unexpected_form_end_tag_outside_scope(
-        source: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unexpected_form_end_tag_outside_scope(source: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-form-end-tag-outside-scope",
             "end tag `</form>` targeted a form outside ordinary scope",
@@ -30506,11 +30818,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, "form", occurrence)))
     }
 
-    fn unmatched_form_end_tag(
-        source: &str,
-        occurrence: usize,
-        message: &str,
-    ) -> ParserDiagnostic {
+    fn unmatched_form_end_tag(source: &str, occurrence: usize, message: &str) -> ParserDiagnostic {
         ParserDiagnostic::new("unexpected-end-tag", message)
             .at_emission(Some(end_tag_position_at(source, "form", occurrence)))
     }
@@ -30523,10 +30831,7 @@ mod tests {
         .at_emission(Some(start_tag_position_at(source, "a", occurrence)))
     }
 
-    fn formatting_element_not_in_table_scope(
-        source: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn formatting_element_not_in_table_scope(source: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "formatting-element-not-in-table-scope",
             "active anchor was outside table scope during adoption-agency recovery",
@@ -30561,11 +30866,7 @@ mod tests {
             "unexpected-menuitem-end-tag",
             "end tag `</menuitem>` did not match the current open element",
         )
-        .at_emission(Some(end_tag_position_at(
-            source,
-            "menuitem",
-            occurrence,
-        )))
+        .at_emission(Some(end_tag_position_at(source, "menuitem", occurrence)))
     }
 
     fn unexpected_template_end_tag(source: &str, occurrence: usize) -> ParserDiagnostic {
@@ -30573,11 +30874,7 @@ mod tests {
             "unexpected-template-end-tag",
             "end tag `</template>` was ignored because no HTML template element was open",
         )
-        .at_emission(Some(end_tag_position_at(
-            source,
-            "template",
-            occurrence,
-        )))
+        .at_emission(Some(end_tag_position_at(source, "template", occurrence)))
     }
 
     fn mismatched_template_end_tag(source: &str, occurrence: usize) -> ParserDiagnostic {
@@ -30592,15 +30889,10 @@ mod tests {
         )))
     }
 
-    fn unexpected_description_list_item_start_tag(
-        source: &str,
-        name: &str,
-    ) -> ParserDiagnostic {
+    fn unexpected_description_list_item_start_tag(source: &str, name: &str) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-description-list-item-start-tag",
-            format!(
-                "start tag `<{name}>` implied the end of a non-current description-list item"
-            ),
+            format!("start tag `<{name}>` implied the end of a non-current description-list item"),
         )
         .at_emission(Some(start_tag_position(source, name)))
     }
@@ -31865,7 +32157,10 @@ mod tests {
         )
         .unwrap();
         let render_tree = BrowserRenderTree::from_document(&document);
-        assert_eq!(by_id(&render_tree.children, "sum").unwrap().output_for, vec!["a", "b"]);
+        assert_eq!(
+            by_id(&render_tree.children, "sum").unwrap().output_for,
+            vec!["a", "b"]
+        );
         let meter = by_id(&render_tree.children, "score").unwrap();
         assert_eq!(meter.low.as_deref(), Some("2"));
         assert_eq!(meter.high.as_deref(), Some("4"));
@@ -35730,9 +36025,8 @@ mod tests {
         ];
 
         for public_identifier in public_identifiers {
-            let source = format!(
-                "<!DOCTYPE html PUBLIC \"{public_identifier}\"><p><table><tr><td>X"
-            );
+            let source =
+                format!("<!DOCTYPE html PUBLIC \"{public_identifier}\"><p><table><tr><td>X");
             let document = parse_html(&source).unwrap();
             let paragraph = element(&body(&document).children[0]);
             assert_eq!(paragraph.name, "p", "{public_identifier}");
@@ -35743,20 +36037,18 @@ mod tests {
             );
         }
 
-        let no_quirks = parse_html(
-            "<!DOCTYPE html PUBLIC \"-//W3C//DTD HTML 4.01//EN\"><p><table><tr><td>X",
-        )
-        .unwrap();
+        let no_quirks =
+            parse_html("<!DOCTYPE html PUBLIC \"-//W3C//DTD HTML 4.01//EN\"><p><table><tr><td>X")
+                .unwrap();
         assert_eq!(element(&body(&no_quirks).children[0]).name, "p");
         assert_eq!(element(&body(&no_quirks).children[1]).name, "table");
     }
 
     #[test]
     fn legacy_exact_doctype_public_identifier_enables_quirks_only_on_exact_match() {
-        let quirks = parse_html(
-            "<!DOCTYPE html PUBLIC \"-//W3O//DTD W3 HTML Strict 3.0//EN//\"><p><table>",
-        )
-        .unwrap();
+        let quirks =
+            parse_html("<!DOCTYPE html PUBLIC \"-//W3O//DTD W3 HTML Strict 3.0//EN//\"><p><table>")
+                .unwrap();
         assert_eq!(
             element(&element(&body(&quirks).children[0]).children[0]).name,
             "table"
@@ -36080,11 +36372,11 @@ mod tests {
         }
 
         let fragment =
-            parse_html_fragment_for_context_with_diagnostics("</button><span>X", "button")
-                .unwrap();
-        assert!(fragment.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-button-end-tag-outside-scope"
-        }));
+            parse_html_fragment_for_context_with_diagnostics("</button><span>X", "button").unwrap();
+        assert!(fragment
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-button-end-tag-outside-scope" }));
     }
 
     #[test]
@@ -36101,19 +36393,19 @@ mod tests {
             .parser_diagnostics
             .contains(&button_end_tag_outside_scope(unicode_crlf, 0)));
 
-        let incomplete = parse_html_with_diagnostics(
-            "<!doctype html><button><object></button",
-        )
-        .unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-button-end-tag-outside-scope"
-        }));
+        let incomplete =
+            parse_html_with_diagnostics("<!doctype html><button><object></button").unwrap();
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-button-end-tag-outside-scope" }));
 
         let fragment =
             parse_html_fragment_for_context_with_diagnostics("</button>", "button").unwrap();
-        assert!(fragment.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-button-end-tag-outside-scope"
-        }));
+        assert!(fragment
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-button-end-tag-outside-scope" }));
 
         let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
@@ -36479,7 +36771,11 @@ mod tests {
             );
             let outer = find_element_by_id(&output.document.children, "outer").unwrap();
             let boundary = find_element_by_id(&outer.children, "boundary").unwrap();
-            assert_eq!(boundary.children, vec![Node::text("X")], "source {source:?}");
+            assert_eq!(
+                boundary.children,
+                vec![Node::text("X")],
+                "source {source:?}"
+            );
             assert_eq!(outer.children.last(), Some(&Node::text("Y")));
         }
 
@@ -36550,21 +36846,19 @@ mod tests {
 
         let ordinary = parse_html_with_diagnostics("<!doctype html><button>X</button>Y").unwrap();
         assert!(ordinary.parser_diagnostics.is_empty());
-        assert_eq!(body(&ordinary.document).children.last(), Some(&Node::text("Y")));
+        assert_eq!(
+            body(&ordinary.document).children.last(),
+            Some(&Node::text("Y"))
+        );
 
         let fragment_source = "</button>X";
-        let fragment = parse_html_fragment_for_context_with_diagnostics(
-            fragment_source,
-            "svg foreignObject",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context_with_diagnostics(fragment_source, "svg foreignObject")
+                .unwrap();
         assert_eq!(fragment.nodes, vec![Node::text("X")]);
         assert_eq!(
             fragment.parser_diagnostics,
-            vec![generic_foreign_end_tag_mismatch(
-                fragment_source,
-                "button"
-            )]
+            vec![generic_foreign_end_tag_mismatch(fragment_source, "button")]
         );
     }
 
@@ -36782,8 +37076,7 @@ mod tests {
 
     #[test]
     fn positions_unmatched_sectioning_end_tags_at_token_emission() {
-        let ordinary_source =
-            "<!doctype html></article><!--é-->\r\n</article></aside></nav>";
+        let ordinary_source = "<!doctype html></article><!--é-->\r\n</article></aside></nav>";
         let ordinary = parse_html_with_diagnostics(ordinary_source).unwrap();
         assert_eq!(
             ordinary
@@ -36812,9 +37105,8 @@ mod tests {
         );
 
         for name in ["article", "aside", "nav"] {
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert!(foreign
                 .parser_diagnostics
@@ -36832,8 +37124,7 @@ mod tests {
                     .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
             }
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -36852,8 +37143,7 @@ mod tests {
 
     #[test]
     fn positions_unmatched_landmark_end_tags_at_token_emission() {
-        let ordinary_source =
-            "<!doctype html></header><!--é-->\r\n</header></footer></main>";
+        let ordinary_source = "<!doctype html></header><!--é-->\r\n</header></footer></main>";
         let ordinary = parse_html_with_diagnostics(ordinary_source).unwrap();
         assert_eq!(
             ordinary
@@ -36882,9 +37172,8 @@ mod tests {
         );
 
         for name in ["header", "footer", "main"] {
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert!(foreign
                 .parser_diagnostics
@@ -36902,8 +37191,7 @@ mod tests {
                     .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
             }
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -36952,9 +37240,8 @@ mod tests {
         );
 
         for name in ["address", "blockquote", "center"] {
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert!(foreign
                 .parser_diagnostics
@@ -36979,8 +37266,7 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -36999,8 +37285,7 @@ mod tests {
 
     #[test]
     fn positions_unmatched_disclosure_end_tags_at_token_emission() {
-        let ordinary_source =
-            "<!doctype html></details><!--é-->\r\n</details></dialog></summary>";
+        let ordinary_source = "<!doctype html></details><!--é-->\r\n</details></dialog></summary>";
         let ordinary = parse_html_with_diagnostics(ordinary_source).unwrap();
         assert_eq!(
             ordinary
@@ -37029,9 +37314,8 @@ mod tests {
         );
 
         for name in ["details", "dialog", "summary"] {
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert!(foreign
                 .parser_diagnostics
@@ -37056,8 +37340,7 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -37076,8 +37359,7 @@ mod tests {
 
     #[test]
     fn positions_unmatched_list_container_end_tags_at_token_emission() {
-        let ordinary_source =
-            "<!doctype html></dir><!--é-->\r\n</dir></dl></menu></ol></ul>";
+        let ordinary_source = "<!doctype html></dir><!--é-->\r\n</dir></dl></menu></ol></ul>";
         let ordinary = parse_html_with_diagnostics(ordinary_source).unwrap();
         assert_eq!(
             ordinary
@@ -37110,9 +37392,8 @@ mod tests {
         );
 
         for name in ["dir", "dl", "menu", "ol", "ul"] {
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert!(foreign
                 .parser_diagnostics
@@ -37137,8 +37418,7 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -37157,8 +37437,7 @@ mod tests {
 
     #[test]
     fn positions_unmatched_figure_end_tags_at_token_emission() {
-        let ordinary_source =
-            "<!doctype html></figure><!--é-->\r\n</figure></figcaption>";
+        let ordinary_source = "<!doctype html></figure><!--é-->\r\n</figure></figcaption>";
         let ordinary = parse_html_with_diagnostics(ordinary_source).unwrap();
         assert_eq!(
             ordinary
@@ -37186,9 +37465,8 @@ mod tests {
         );
 
         for name in ["figure", "figcaption"] {
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert!(foreign
                 .parser_diagnostics
@@ -37213,8 +37491,7 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -37233,8 +37510,7 @@ mod tests {
 
     #[test]
     fn positions_unmatched_preformatted_end_tags_at_token_emission() {
-        let ordinary_source =
-            "<!doctype html></pre><!--é-->\r\n</pre></listing>";
+        let ordinary_source = "<!doctype html></pre><!--é-->\r\n</pre></listing>";
         let ordinary = parse_html_with_diagnostics(ordinary_source).unwrap();
         assert_eq!(
             ordinary
@@ -37262,9 +37538,8 @@ mod tests {
         );
 
         for name in ["pre", "listing"] {
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert!(foreign
                 .parser_diagnostics
@@ -37289,8 +37564,7 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -37341,9 +37615,8 @@ mod tests {
         );
 
         for name in ["div", "fieldset", "hgroup", "search"] {
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert!(foreign
                 .parser_diagnostics
@@ -37368,8 +37641,7 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -37426,7 +37698,11 @@ mod tests {
             );
             let outer = find_element_by_id(&output.document.children, "outer").unwrap();
             let boundary = find_element_by_id(&outer.children, "boundary").unwrap();
-            assert_eq!(boundary.children, vec![Node::text("X")], "source {source:?}");
+            assert_eq!(
+                boundary.children,
+                vec![Node::text("X")],
+                "source {source:?}"
+            );
             assert_eq!(outer.children.get(1), Some(&Node::text("Y")));
             assert!(find_element_by_id(&outer.children, "next").is_some());
         }
@@ -37445,9 +37721,7 @@ mod tests {
             template_owned
                 .parser_diagnostics
                 .iter()
-                .filter(|diagnostic| {
-                    diagnostic.code == "unexpected-form-end-tag-outside-scope"
-                })
+                .filter(|diagnostic| { diagnostic.code == "unexpected-form-end-tag-outside-scope" })
                 .count(),
             1
         );
@@ -37502,9 +37776,7 @@ mod tests {
             foreign_select
                 .parser_diagnostics
                 .iter()
-                .filter(|diagnostic| {
-                    diagnostic.code == "unexpected-form-end-tag-outside-scope"
-                })
+                .filter(|diagnostic| { diagnostic.code == "unexpected-form-end-tag-outside-scope" })
                 .count(),
             1
         );
@@ -37517,20 +37789,19 @@ mod tests {
             "<!doctype html><form><table><tr><td></form>X</td></tr></table>",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-end-tag-in-foreign-content"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-end-tag-in-foreign-content" }));
         }
 
         let ordinary = parse_html_with_diagnostics("<!doctype html><form>X</form>Y").unwrap();
         assert!(ordinary.parser_diagnostics.is_empty());
 
         let fragment_source = "</form>X";
-        let fragment = parse_html_fragment_for_context_with_diagnostics(
-            fragment_source,
-            "svg foreignObject",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context_with_diagnostics(fragment_source, "svg foreignObject")
+                .unwrap();
         assert_eq!(fragment.nodes, vec![Node::text("X")]);
         assert_eq!(
             fragment.parser_diagnostics,
@@ -37846,7 +38117,11 @@ mod tests {
             );
             let outer = find_element_by_id(&output.document.children, "outer").unwrap();
             let boundary = find_element_by_id(&outer.children, "boundary").unwrap();
-            assert_eq!(boundary.children, vec![Node::text("X")], "source {source:?}");
+            assert_eq!(
+                boundary.children,
+                vec![Node::text("X")],
+                "source {source:?}"
+            );
             assert_eq!(outer.children.last(), Some(&Node::text("Y")));
         }
 
@@ -37926,8 +38201,7 @@ mod tests {
 
     #[test]
     fn positions_marker_foreign_end_tag_mismatches_at_token_emission() {
-        let repeated_source =
-            "<!doctype html><object></object><object><table></object>";
+        let repeated_source = "<!doctype html><object></object><object><table></object>";
         let repeated = parse_html_with_diagnostics(repeated_source).unwrap();
         assert_eq!(
             repeated
@@ -37937,11 +38211,7 @@ mod tests {
                     diagnostic.code == "unexpected-marker-element-end-tag-outside-scope"
                 })
                 .collect::<Vec<_>>(),
-            vec![&marker_end_tag_outside_scope(
-                repeated_source,
-                "object",
-                1,
-            )]
+            vec![&marker_end_tag_outside_scope(repeated_source, "object", 1,)]
         );
 
         for name in ["applet", "marquee", "object"] {
@@ -37960,28 +38230,40 @@ mod tests {
 
             let eof_source = format!("<!doctype html><{name}><svg><foreignObject></{name}");
             let eof_output = parse_html_with_diagnostics(&eof_source).unwrap();
-            assert!(eof_output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-end-tag-in-foreign-content"
-            }));
+            assert!(eof_output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-end-tag-in-foreign-content" }));
         }
 
         let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
             Token::StartTag {
-                name: "object".to_string(), attributes: Vec::new(), self_closing: false,
+                name: "object".to_string(),
+                attributes: Vec::new(),
+                self_closing: false,
             },
             Token::StartTag {
-                name: "svg".to_string(), attributes: Vec::new(), self_closing: false,
+                name: "svg".to_string(),
+                attributes: Vec::new(),
+                self_closing: false,
             },
             Token::StartTag {
-                name: "foreignObject".to_string(), attributes: Vec::new(), self_closing: false,
+                name: "foreignObject".to_string(),
+                attributes: Vec::new(),
+                self_closing: false,
             },
-            Token::EndTag { name: "object".to_string() },
+            Token::EndTag {
+                name: "object".to_string(),
+            },
             Token::Eof,
         ] {
             unpositioned.process_token(token);
         }
-        assert!(unpositioned.diagnostics().iter().all(|diagnostic| diagnostic.position.is_none()));
+        assert!(unpositioned
+            .diagnostics()
+            .iter()
+            .all(|diagnostic| diagnostic.position.is_none()));
     }
 
     #[test]
@@ -38013,7 +38295,11 @@ mod tests {
             );
             let outer = find_element_by_id(&output.document.children, "outer").unwrap();
             let boundary = find_element_by_id(&outer.children, "boundary").unwrap();
-            assert_eq!(boundary.children, vec![Node::text("X")], "source {source:?}");
+            assert_eq!(
+                boundary.children,
+                vec![Node::text("X")],
+                "source {source:?}"
+            );
             assert_eq!(outer.children.last(), Some(&Node::text("Y")));
         }
 
@@ -38086,14 +38372,15 @@ mod tests {
 
         let ordinary = parse_html_with_diagnostics("<!doctype html><span>X</span>Y").unwrap();
         assert!(ordinary.parser_diagnostics.is_empty());
-        assert_eq!(body(&ordinary.document).children.last(), Some(&Node::text("Y")));
+        assert_eq!(
+            body(&ordinary.document).children.last(),
+            Some(&Node::text("Y"))
+        );
 
         let fragment_source = "</x-box>X";
-        let fragment = parse_html_fragment_for_context_with_diagnostics(
-            fragment_source,
-            "svg foreignObject",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context_with_diagnostics(fragment_source, "svg foreignObject")
+                .unwrap();
         assert_eq!(fragment.nodes, vec![Node::text("X")]);
         assert_eq!(
             fragment.parser_diagnostics,
@@ -38147,8 +38434,7 @@ mod tests {
             );
         }
 
-        let ordinary_source =
-            "<!doctype html><x-probe id=outer><span></x-probe><b id=after>Y";
+        let ordinary_source = "<!doctype html><x-probe id=outer><span></x-probe><b id=after>Y";
         let ordinary = parse_html(ordinary_source).unwrap();
         let outer = find_element_by_id(&ordinary.children, "outer").unwrap();
         assert!(find_element_by_id(&outer.children, "after").is_none());
@@ -38207,11 +38493,8 @@ mod tests {
         }
 
         let fragment_source = "</path>";
-        let fragment = parse_html_fragment_for_context_with_diagnostics(
-            fragment_source,
-            "svg g",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context_with_diagnostics(fragment_source, "svg g").unwrap();
         assert_eq!(
             fragment
                 .parser_diagnostics
@@ -38221,11 +38504,8 @@ mod tests {
             vec!["unexpected-end-tag-in-foreign-content"]
         );
 
-        let nested_fragment = parse_html_fragment_for_context_with_diagnostics(
-            "<g></path>X",
-            "svg path",
-        )
-        .unwrap();
+        let nested_fragment =
+            parse_html_fragment_for_context_with_diagnostics("<g></path>X", "svg path").unwrap();
         assert_eq!(
             nested_fragment
                 .parser_diagnostics
@@ -38316,19 +38596,13 @@ mod tests {
 
         let blocked_integration_close =
             parse_html("<!doctype html><math><mtext><span>A</mtext>B").unwrap();
-        let span = find_first_element_in_nodes(
-            &body(&blocked_integration_close).children,
-            "span",
-        )
-        .unwrap();
+        let span = find_first_element_in_nodes(&body(&blocked_integration_close).children, "span")
+            .unwrap();
         assert_eq!(span.children, vec![Node::text("AB")]);
 
         let fragment_source = "<math><mtext><span>A</math>B";
-        let fragment = parse_html_fragment_for_context_with_diagnostics(
-            fragment_source,
-            "html body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context_with_diagnostics(fragment_source, "html body").unwrap();
         let span = find_first_element_in_nodes(&fragment.nodes, "span").unwrap();
         assert_eq!(span.children, vec![Node::text("AB")]);
         assert!(fragment.parser_diagnostics.iter().any(|diagnostic| {
@@ -38362,8 +38636,8 @@ mod tests {
         ] {
             unpositioned.process_token(token);
         }
-        let span = find_first_element_in_nodes(&body(&unpositioned.document).children, "span")
-            .unwrap();
+        let span =
+            find_first_element_in_nodes(&body(&unpositioned.document).children, "span").unwrap();
         assert_eq!(span.children, vec![Node::text("AB")]);
         assert!(unpositioned
             .diagnostics()
@@ -38405,16 +38679,15 @@ mod tests {
         );
         assert!(repeated_source.len() > repeated_source.chars().count());
 
-        let incomplete = parse_html_with_diagnostics(
-            "<!doctype html><figcaption><article></figcaption",
-        )
-        .unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-non-current-end-tag"
-        }));
+        let incomplete =
+            parse_html_with_diagnostics("<!doctype html><figcaption><article></figcaption")
+                .unwrap();
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-non-current-end-tag" }));
 
-        let mut unpositioned =
-            HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+        let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
             Token::StartTag {
                 name: "x-box".to_string(),
@@ -38446,8 +38719,7 @@ mod tests {
 
     #[test]
     fn positions_unmatched_custom_element_end_tags_at_token_emission() {
-        let ordinary_source =
-            "<!doctype html></x-box><!--é-->\r\n</x-box></product-card>";
+        let ordinary_source = "<!doctype html></x-box><!--é-->\r\n</x-box></product-card>";
         let ordinary = parse_html_with_diagnostics(ordinary_source).unwrap();
         assert_eq!(
             ordinary
@@ -38496,10 +38768,8 @@ mod tests {
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
         }
 
-        let matched = parse_html_with_diagnostics(
-            "<!doctype html><product-card>X</product-card>",
-        )
-        .unwrap();
+        let matched =
+            parse_html_with_diagnostics("<!doctype html><product-card>X</product-card>").unwrap();
         assert!(matched
             .parser_diagnostics
             .iter()
@@ -38695,11 +38965,8 @@ mod tests {
             );
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<nobr><div><nobr>A</nobr>B</div>C",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<nobr><div><nobr>A</nobr>B</div>C", "body").unwrap();
         assert_eq!(element(&fragment[0]).name, "nobr");
         assert!(element(&fragment[0]).children.is_empty());
         assert_eq!(element(&fragment[1]).name, "div");
@@ -38708,8 +38975,14 @@ mod tests {
         let ordinary = parse_html("<nobr>A<nobr>B").unwrap();
         let ordinary_body = body(&ordinary);
         assert_eq!(ordinary_body.children.len(), 2);
-        assert_eq!(element(&ordinary_body.children[0]).children, vec![Node::text("A")]);
-        assert_eq!(element(&ordinary_body.children[1]).children, vec![Node::text("B")]);
+        assert_eq!(
+            element(&ordinary_body.children[0]).children,
+            vec![Node::text("A")]
+        );
+        assert_eq!(
+            element(&ordinary_body.children[1]).children,
+            vec![Node::text("B")]
+        );
 
         let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
@@ -38995,8 +39268,7 @@ mod tests {
 
     #[test]
     fn formatting_end_across_special_blocks_closes_the_reconstructed_formatting() {
-        let source =
-            "<!doctype html><!--é-->\r\n<u class=carry>A<figure id=block>B</u>C";
+        let source = "<!doctype html><!--é-->\r\n<u class=carry>A<figure id=block>B</u>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
         let original = element(&document_body.children[0]);
@@ -39023,11 +39295,9 @@ mod tests {
             assert_eq!(block.children[1], Node::text("C"), "{tag}");
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<strong>A<figure id=block>B</strong>C",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<strong>A<figure id=block>B</strong>C", "body")
+                .unwrap();
         let block = find_element_by_id(&fragment, "block").unwrap();
         assert_eq!(element(&block.children[0]).name, "strong");
         assert_eq!(block.children[1], Node::text("C"));
@@ -39063,8 +39333,7 @@ mod tests {
 
     #[test]
     fn formatting_end_across_heading_closes_the_reconstructed_formatting() {
-        let source =
-            "<!doctype html><!--é-->\r\n<em class=carry>A<h1 id=block>B</em>C";
+        let source = "<!doctype html><!--é-->\r\n<em class=carry>A<h1 id=block>B</em>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
         let original = element(&document_body.children[0]);
@@ -39090,11 +39359,7 @@ mod tests {
         let block = find_element_by_id(&control.children, "block").unwrap();
         assert_eq!(block.children, vec![Node::text("BC")]);
 
-        let fragment = parse_html_fragment_for_context(
-            "<u>A<h2 id=block>B</u>C",
-            "body",
-        )
-        .unwrap();
+        let fragment = parse_html_fragment_for_context("<u>A<h2 id=block>B</u>C", "body").unwrap();
         let block = find_element_by_id(&fragment, "block").unwrap();
         assert_eq!(element(&block.children[0]).name, "u");
         assert_eq!(block.children[1], Node::text("C"));
@@ -39130,8 +39395,7 @@ mod tests {
 
     #[test]
     fn formatting_end_across_orphan_list_item_closes_reconstructed_formatting() {
-        let source =
-            "<!doctype html><!--é-->\r\n<em class=carry>A<li id=block>B</em>C";
+        let source = "<!doctype html><!--é-->\r\n<em class=carry>A<li id=block>B</em>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
         let original = element(&document_body.children[0]);
@@ -39157,8 +39421,7 @@ mod tests {
         let block = find_element_by_id(&control.children, "block").unwrap();
         assert_eq!(block.children, vec![Node::text("BC")]);
 
-        let fragment =
-            parse_html_fragment_for_context("<u>A<dt id=block>B</u>C", "body").unwrap();
+        let fragment = parse_html_fragment_for_context("<u>A<dt id=block>B</u>C", "body").unwrap();
         let block = find_element_by_id(&fragment, "block").unwrap();
         assert_eq!(element(&block.children[0]).name, "u");
         assert_eq!(block.children[1], Node::text("C"));
@@ -39194,8 +39457,7 @@ mod tests {
 
     #[test]
     fn formatting_end_across_list_container_reconstructs_inside_the_item() {
-        let source =
-            "<!doctype html><!--é-->\r\n<em class=carry>A<ol><li id=block>B</em>C";
+        let source = "<!doctype html><!--é-->\r\n<em class=carry>A<ol><li id=block>B</em>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
         let original = element(&document_body.children[0]);
@@ -39215,27 +39477,25 @@ mod tests {
         assert_eq!(block.children[1], Node::text("C"));
         assert!(source.len() > source.chars().count());
 
-        for (container, item) in [("ol", "li"), ("ul", "li"), ("dl", "dt"), ("dl", "dd")]
-        {
-            let source = format!(
-                "<!doctype html><strong>A<{container}><{item} id=block>B</strong>C"
-            );
+        for (container, item) in [("ol", "li"), ("ul", "li"), ("dl", "dt"), ("dl", "dd")] {
+            let source =
+                format!("<!doctype html><strong>A<{container}><{item} id=block>B</strong>C");
             let document = parse_html(&source).unwrap();
             let block = find_element_by_id(&document.children, "block").unwrap();
-            assert_eq!(element(&block.children[0]).name, "strong", "{container}/{item}");
+            assert_eq!(
+                element(&block.children[0]).name,
+                "strong",
+                "{container}/{item}"
+            );
             assert_eq!(block.children[1], Node::text("C"), "{container}/{item}");
         }
 
-        let control =
-            parse_html("<!doctype html><em>A</em><ol><li id=block>BC").unwrap();
+        let control = parse_html("<!doctype html><em>A</em><ol><li id=block>BC").unwrap();
         let block = find_element_by_id(&control.children, "block").unwrap();
         assert_eq!(block.children, vec![Node::text("BC")]);
 
-        let fragment = parse_html_fragment_for_context(
-            "<u>A<ul><li id=block>B</u>C",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<u>A<ul><li id=block>B</u>C", "body").unwrap();
         let block = find_element_by_id(&fragment, "block").unwrap();
         assert_eq!(element(&block.children[0]).name, "u");
         assert_eq!(block.children[1], Node::text("C"));
@@ -39279,7 +39539,10 @@ mod tests {
         let source = "<!doctype html><!--é-->\r\n<em class=carry>A<ul><li><ol><li id=block>B</em>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
-        assert_eq!(element(&document_body.children[0]).children, vec![Node::text("A")]);
+        assert_eq!(
+            element(&document_body.children[0]).children,
+            vec![Node::text("A")]
+        );
         let outer_list = element(&document_body.children[1]);
         assert_eq!(outer_list.name, "ul");
         assert!(element(&outer_list.children[0]).children.is_empty());
@@ -39307,18 +39570,12 @@ mod tests {
             assert_eq!(block.children[1], Node::text("C"));
         }
 
-        let control = parse_html(
-            "<!doctype html><em>A</em><ul><li><ol><li id=block>BC",
-        )
-        .unwrap();
+        let control = parse_html("<!doctype html><em>A</em><ul><li><ol><li id=block>BC").unwrap();
         let block = find_element_by_id(&control.children, "block").unwrap();
         assert_eq!(block.children, vec![Node::text("BC")]);
 
-        let fragment = parse_html_fragment_for_context(
-            "<u>A<dl><dd><ul><li id=block>B</u>C",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<u>A<dl><dd><ul><li id=block>B</u>C", "body").unwrap();
         let block = find_element_by_id(&fragment, "block").unwrap();
         assert_eq!(element(&block.children[0]).name, "u");
         assert_eq!(block.children[1], Node::text("C"));
@@ -39370,10 +39627,14 @@ mod tests {
 
     #[test]
     fn formatting_end_across_nested_special_blocks_reconstructs_at_each_level() {
-        let source = "<!doctype html><!--é-->\r\n<em class=carry>A<section><article id=block>B</em>C";
+        let source =
+            "<!doctype html><!--é-->\r\n<em class=carry>A<section><article id=block>B</em>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
-        assert_eq!(element(&document_body.children[0]).children, vec![Node::text("A")]);
+        assert_eq!(
+            element(&document_body.children[0]).children,
+            vec![Node::text("A")]
+        );
         let outer = element(&document_body.children[1]);
         assert_eq!(outer.name, "section");
         let empty_clone = element(&outer.children[0]);
@@ -39393,25 +39654,23 @@ mod tests {
             ("figure", "figcaption"),
             ("main", "h2"),
         ] {
-            let source = format!(
-                "<!doctype html><strong>A<{outer}><{inner} id=block>B</strong>C"
-            );
+            let source = format!("<!doctype html><strong>A<{outer}><{inner} id=block>B</strong>C");
             let document = parse_html(&source).unwrap();
             let block = find_element_by_id(&document.children, "block").unwrap();
-            assert_eq!(element(&block.children[0]).name, "strong", "{outer}/{inner}");
+            assert_eq!(
+                element(&block.children[0]).name,
+                "strong",
+                "{outer}/{inner}"
+            );
             assert_eq!(block.children[1], Node::text("C"), "{outer}/{inner}");
         }
 
-        let control =
-            parse_html("<!doctype html><em>A</em><section><article id=block>BC").unwrap();
+        let control = parse_html("<!doctype html><em>A</em><section><article id=block>BC").unwrap();
         let block = find_element_by_id(&control.children, "block").unwrap();
         assert_eq!(block.children, vec![Node::text("BC")]);
 
-        let fragment = parse_html_fragment_for_context(
-            "<u>A<nav><aside id=block>B</u>C",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<u>A<nav><aside id=block>B</u>C", "body").unwrap();
         let block = find_element_by_id(&fragment, "block").unwrap();
         assert_eq!(element(&block.children[0]).name, "u");
         assert_eq!(block.children[1], Node::text("C"));
@@ -39452,11 +39711,13 @@ mod tests {
 
     #[test]
     fn formatting_end_across_mixed_div_special_chain_reconstructs_at_each_level() {
-        let source =
-            "<!doctype html><!--é-->\r\n<em class=carry>A<div><section id=block>B</em>C";
+        let source = "<!doctype html><!--é-->\r\n<em class=carry>A<div><section id=block>B</em>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
-        assert_eq!(element(&document_body.children[0]).children, vec![Node::text("A")]);
+        assert_eq!(
+            element(&document_body.children[0]).children,
+            vec![Node::text("A")]
+        );
         let outer = element(&document_body.children[1]);
         assert_eq!(outer.name, "div");
         let empty_clone = element(&outer.children[0]);
@@ -39528,11 +39789,13 @@ mod tests {
 
     #[test]
     fn formatting_end_across_special_paragraph_chain_reconstructs_inside_paragraph() {
-        let source =
-            "<!doctype html><!--é-->\r\n<em class=carry>A<section><p id=block>B</em>C";
+        let source = "<!doctype html><!--é-->\r\n<em class=carry>A<section><p id=block>B</em>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
-        assert_eq!(element(&document_body.children[0]).children, vec![Node::text("A")]);
+        assert_eq!(
+            element(&document_body.children[0]).children,
+            vec![Node::text("A")]
+        );
         let section = element(&document_body.children[1]);
         let empty_clone = element(&section.children[0]);
         assert_eq!(empty_clone.name, "em");
@@ -39603,10 +39866,14 @@ mod tests {
 
     #[test]
     fn formatting_end_across_mixed_special_list_chain_reconstructs_at_each_level() {
-        let source = "<!doctype html><!--é-->\r\n<em class=carry>A<section><ul><li id=block>B</em>C";
+        let source =
+            "<!doctype html><!--é-->\r\n<em class=carry>A<section><ul><li id=block>B</em>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
-        assert_eq!(element(&document_body.children[0]).children, vec![Node::text("A")]);
+        assert_eq!(
+            element(&document_body.children[0]).children,
+            vec![Node::text("A")]
+        );
         let section = element(&document_body.children[1]);
         assert_eq!(section.name, "section");
         assert!(element(&section.children[0]).children.is_empty());
@@ -39631,16 +39898,12 @@ mod tests {
             assert_eq!(block.children[1], Node::text("C"));
         }
 
-        let control =
-            parse_html("<!doctype html><em>A</em><section><ul><li id=block>BC").unwrap();
+        let control = parse_html("<!doctype html><em>A</em><section><ul><li id=block>BC").unwrap();
         let block = find_element_by_id(&control.children, "block").unwrap();
         assert_eq!(block.children, vec![Node::text("BC")]);
 
-        let fragment = parse_html_fragment_for_context(
-            "<u>A<nav><ol><li id=block>B</u>C",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<u>A<nav><ol><li id=block>B</u>C", "body").unwrap();
         let block = find_element_by_id(&fragment, "block").unwrap();
         assert_eq!(element(&block.children[0]).name, "u");
         assert_eq!(block.children[1], Node::text("C"));
@@ -39691,7 +39954,10 @@ mod tests {
         let document_body = body(&output.document);
         let original_bold = element(&document_body.children[0]);
         assert_eq!(original_bold.name, "b");
-        assert_eq!(element(&original_bold.children[0]).children, vec![Node::text("A")]);
+        assert_eq!(
+            element(&original_bold.children[0]).children,
+            vec![Node::text("A")]
+        );
         let displaced_italic = element(&document_body.children[1]);
         assert_eq!(displaced_italic.name, "i");
         assert_eq!(displaced_italic.attribute("class"), Some("inner"));
@@ -39773,8 +40039,7 @@ mod tests {
 
     #[test]
     fn formatting_end_before_active_marker_is_ignored() {
-        let source =
-            "<!doctype html><!--é-->\r\n<em class=carry>A<object id=block>B</em>C";
+        let source = "<!doctype html><!--é-->\r\n<em class=carry>A<object id=block>B</em>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
         let formatting = element(&document_body.children[0]);
@@ -39785,23 +40050,18 @@ mod tests {
         assert!(source.len() > source.chars().count());
 
         for marker in ["applet", "marquee", "object"] {
-            let source =
-                format!("<!doctype html><strong>A<{marker} id=block>B</strong>C");
+            let source = format!("<!doctype html><strong>A<{marker} id=block>B</strong>C");
             let document = parse_html(&source).unwrap();
             let block = find_element_by_id(&document.children, "block").unwrap();
             assert_eq!(block.children, vec![Node::text("BC")], "{marker}");
         }
 
-        let control =
-            parse_html("<!doctype html><em>A</em><object id=block>BC").unwrap();
+        let control = parse_html("<!doctype html><em>A</em><object id=block>BC").unwrap();
         let block = find_element_by_id(&control.children, "block").unwrap();
         assert_eq!(block.children, vec![Node::text("BC")]);
 
-        let fragment = parse_html_fragment_for_context(
-            "<u>A<object id=block>B</u>C",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<u>A<object id=block>B</u>C", "body").unwrap();
         let block = find_element_by_id(&fragment, "block").unwrap();
         assert_eq!(block.children, vec![Node::text("BC")]);
 
@@ -39845,7 +40105,15 @@ mod tests {
         assert!(source.len() > source.chars().count());
 
         for tag in [
-            "section", "ul", "h1", "form", "address", "li", "listing", "plaintext", "hr",
+            "section",
+            "ul",
+            "h1",
+            "form",
+            "address",
+            "li",
+            "listing",
+            "plaintext",
+            "hr",
         ] {
             let source = format!("<!doctype html><div><i>A</div><{tag} id=after>B");
             let document = parse_html(&source).unwrap();
@@ -39869,18 +40137,17 @@ mod tests {
         assert_eq!(reconstructed.attribute("class"), Some("carry"));
         assert_eq!(reconstructed.children, vec![Node::text("B")]);
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><i>A</div><p id=after>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><i>A</div><p id=after>B", "body").unwrap();
         let after = find_element_by_id(&fragment, "after").unwrap();
         assert_eq!(element(&after.children[0]).name, "i");
         assert_eq!(element(&after.children[0]).children, vec![Node::text("B")]);
 
         let closed = parse_html("<!doctype html><div><b>A</b></div><p id=after>B").unwrap();
         assert_eq!(
-            find_element_by_id(&closed.children, "after").unwrap().children,
+            find_element_by_id(&closed.children, "after")
+                .unwrap()
+                .children,
             vec![Node::text("B")]
         );
 
@@ -39918,8 +40185,7 @@ mod tests {
 
     #[test]
     fn block_end_tags_preserve_active_formatting_for_following_content() {
-        let source =
-            "<!doctype html><!--é-->\r\n<h4><strong class=carry>A</h4><track>B</strong>C";
+        let source = "<!doctype html><!--é-->\r\n<h4><strong class=carry>A</h4><track>B</strong>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
         assert_eq!(element(&document_body.children[0]).name, "h4");
@@ -39935,7 +40201,10 @@ mod tests {
         let list_body = body(&list);
         assert_eq!(element(&list_body.children[0]).name, "ul");
         assert_eq!(element(&list_body.children[1]).name, "em");
-        assert_eq!(element(&list_body.children[1]).children, vec![Node::text("B")]);
+        assert_eq!(
+            element(&list_body.children[1]).children,
+            vec![Node::text("B")]
+        );
         assert_eq!(list_body.children[2], Node::text("C"));
 
         let form = parse_html("<!doctype html><ol><big>A</ol><form id=after>B</big>C").unwrap();
@@ -39944,11 +40213,9 @@ mod tests {
         assert_eq!(element(&form.children[0]).children, vec![Node::text("B")]);
         assert_eq!(form.children[1], Node::text("C"));
 
-        let fragment = parse_html_fragment_for_context(
-            "<h4><strong>A</h4><track>B</strong>C",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<h4><strong>A</h4><track>B</strong>C", "body")
+                .unwrap();
         assert_eq!(element(&fragment[2]).name, "strong");
         assert_eq!(element(&fragment[2]).children, vec![Node::text("B")]);
         assert_eq!(fragment[3], Node::text("C"));
@@ -39986,7 +40253,10 @@ mod tests {
         ]);
         let direct_body = body(&direct_document);
         assert_eq!(element(&direct_body.children[2]).name, "strong");
-        assert_eq!(element(&direct_body.children[2]).children, vec![Node::text("B")]);
+        assert_eq!(
+            element(&direct_body.children[2]).children,
+            vec![Node::text("B")]
+        );
         assert_eq!(direct_body.children[3], Node::text("C"));
         assert!(direct
             .diagnostics()
@@ -40011,11 +40281,8 @@ mod tests {
             assert!(source.len() > source.chars().count());
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><b>A</div><tr id=ignored>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><b>A</div><tr id=ignored>B", "body").unwrap();
         assert_eq!(element(&fragment[1]).name, "b");
         assert_eq!(element(&fragment[1]).children, vec![Node::text("B")]);
 
@@ -40055,10 +40322,11 @@ mod tests {
 
     #[test]
     fn ordinary_in_body_starts_reconstruct_pending_formatting_before_insertion() {
-        for tag in ["select", "ruby", "img", "input", "wbr", "xmp", "math", "svg"] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<div><i class=carry>A</div><{tag} id=after>B"
-            );
+        for tag in [
+            "select", "ruby", "img", "input", "wbr", "xmp", "math", "svg",
+        ] {
+            let source =
+                format!("<!doctype html><!--é-->\r\n<div><i class=carry>A</div><{tag} id=after>B");
             let document = parse_html(&source).unwrap();
             let body = body(&document);
             let reconstructed = element(&body.children[1]);
@@ -40068,11 +40336,8 @@ mod tests {
             assert!(source.len() > source.chars().count());
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><b>A</div><select id=after>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><b>A</div><select id=after>B", "body").unwrap();
         assert_eq!(element(&fragment[1]).name, "b");
         assert_eq!(element(&element(&fragment[1]).children[0]).name, "select");
     }
@@ -40160,9 +40425,8 @@ mod tests {
     #[test]
     fn body_void_starts_reconstruct_pending_formatting_before_insertion() {
         for tag in ["area", "embed", "keygen"] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<div><i class=carry>A</div><{tag} id=after>B"
-            );
+            let source =
+                format!("<!doctype html><!--é-->\r\n<div><i class=carry>A</div><{tag} id=after>B");
             let document = parse_html(&source).unwrap();
             let body = body(&document);
             let reconstructed = element(&body.children[1]);
@@ -40173,11 +40437,8 @@ mod tests {
             assert!(source.len() > source.chars().count());
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><b>A</div><area id=after>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><b>A</div><area id=after>B", "body").unwrap();
         let reconstructed = element(&fragment[1]);
         assert_eq!(reconstructed.name, "b");
         assert_eq!(element(&reconstructed.children[0]).name, "area");
@@ -40219,25 +40480,27 @@ mod tests {
 
     #[test]
     fn formatting_starts_reconstruct_pending_formatting_before_insertion() {
-        for tag in ["big", "em", "font", "s", "small", "strike", "strong", "tt", "u"] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<div><b class=carry>A</div><{tag} id=after>B"
-            );
+        for tag in [
+            "big", "em", "font", "s", "small", "strike", "strong", "tt", "u",
+        ] {
+            let source =
+                format!("<!doctype html><!--é-->\r\n<div><b class=carry>A</div><{tag} id=after>B");
             let document = parse_html(&source).unwrap();
             let body = body(&document);
             let reconstructed = element(&body.children[1]);
             assert_eq!(reconstructed.name, "b", "{tag}");
             assert_eq!(reconstructed.attribute("class"), Some("carry"), "{tag}");
             assert_eq!(element(&reconstructed.children[0]).name, tag, "{tag}");
-            assert_eq!(element(&reconstructed.children[0]).children, vec![Node::text("B")], "{tag}");
+            assert_eq!(
+                element(&reconstructed.children[0]).children,
+                vec![Node::text("B")],
+                "{tag}"
+            );
             assert!(source.len() > source.chars().count());
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><i>A</div><strong id=after>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><i>A</div><strong id=after>B", "body").unwrap();
         let reconstructed = element(&fragment[1]);
         assert_eq!(reconstructed.name, "i");
         assert_eq!(element(&reconstructed.children[0]).name, "strong");
@@ -40283,9 +40546,10 @@ mod tests {
             let resource = find_element_by_id(&output.document.children, "resource").unwrap();
             assert_eq!(resource.name, tag, "{tag}");
             assert_eq!(resource.namespace, None, "{tag}");
-            assert!(body(&output.document).children.iter().any(|node| {
-                matches!(node, Node::Element(element) if element.name == tag)
-            }));
+            assert!(body(&output.document)
+                .children
+                .iter()
+                .any(|node| { matches!(node, Node::Element(element) if element.name == tag) }));
             assert!(output
                 .parser_diagnostics
                 .iter()
@@ -40302,8 +40566,8 @@ mod tests {
         );
 
         for tag in ["param", "source", "track"] {
-            let document = parse_html(&format!("<!doctype html><{tag}><frameset></frameset>"))
-                .unwrap();
+            let document =
+                parse_html(&format!("<!doctype html><{tag}><frameset></frameset>")).unwrap();
             let html = html(&document);
             assert_eq!(element(&html.children[1]).name, "frameset", "{tag}");
         }
@@ -40322,9 +40586,10 @@ mod tests {
         ]);
         let resource = find_element_by_id(&direct_document.children, "resource").unwrap();
         assert_eq!(resource.name, "track");
-        assert!(body(&direct_document).children.iter().any(|node| {
-            matches!(node, Node::Element(element) if element.name == "track")
-        }));
+        assert!(body(&direct_document)
+            .children
+            .iter()
+            .any(|node| { matches!(node, Node::Element(element) if element.name == "track") }));
         assert!(direct
             .diagnostics()
             .iter()
@@ -40334,9 +40599,8 @@ mod tests {
     #[test]
     fn media_void_starts_preserve_pending_formatting_for_following_text() {
         for tag in ["param", "source", "track"] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<div><b class=carry>A</div><{tag} id=after>B"
-            );
+            let source =
+                format!("<!doctype html><!--é-->\r\n<div><b class=carry>A</div><{tag} id=after>B");
             let document = parse_html(&source).unwrap();
             let body = body(&document);
             assert_eq!(element(&body.children[1]).name, tag, "{tag}");
@@ -40347,11 +40611,8 @@ mod tests {
             assert!(source.len() > source.chars().count());
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><i>A</div><source id=after>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><i>A</div><source id=after>B", "body").unwrap();
         assert_eq!(element(&fragment[1]).name, "source");
         assert_eq!(element(&fragment[2]).name, "i");
         assert_eq!(element(&fragment[2]).children, vec![Node::text("B")]);
@@ -40383,7 +40644,10 @@ mod tests {
         let direct_body = body(&direct_document);
         assert_eq!(element(&direct_body.children[1]).name, "track");
         assert_eq!(element(&direct_body.children[2]).name, "b");
-        assert_eq!(element(&direct_body.children[2]).children, vec![Node::text("B")]);
+        assert_eq!(
+            element(&direct_body.children[2]).children,
+            vec![Node::text("B")]
+        );
         assert!(direct
             .diagnostics()
             .iter()
@@ -40399,14 +40663,14 @@ mod tests {
         assert_eq!(reconstructed.name, "b");
         assert_eq!(reconstructed.attribute("class"), Some("carry"));
         assert_eq!(element(&reconstructed.children[0]).name, "optgroup");
-        assert_eq!(element(&reconstructed.children[0]).children, vec![Node::text("B")]);
+        assert_eq!(
+            element(&reconstructed.children[0]).children,
+            vec![Node::text("B")]
+        );
         assert!(source.len() > source.chars().count());
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><i>A</div><optgroup id=after>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><i>A</div><optgroup id=after>B", "body").unwrap();
         let reconstructed = element(&fragment[1]);
         assert_eq!(reconstructed.name, "i");
         assert_eq!(element(&reconstructed.children[0]).name, "optgroup");
@@ -40498,24 +40762,24 @@ mod tests {
     #[test]
     fn any_other_start_reconstructs_pending_formatting_before_insertion() {
         for tag in ["mark", "canvas", "x-widget", "unknown"] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<div><b class=carry>A</div><{tag} id=after>B"
-            );
+            let source =
+                format!("<!doctype html><!--é-->\r\n<div><b class=carry>A</div><{tag} id=after>B");
             let document = parse_html(&source).unwrap();
             let document_body = body(&document);
             let reconstructed = element(&document_body.children[1]);
             assert_eq!(reconstructed.name, "b", "{tag}");
             assert_eq!(reconstructed.attribute("class"), Some("carry"), "{tag}");
             assert_eq!(element(&reconstructed.children[0]).name, tag, "{tag}");
-            assert_eq!(element(&reconstructed.children[0]).children, vec![Node::text("B")], "{tag}");
+            assert_eq!(
+                element(&reconstructed.children[0]).children,
+                vec![Node::text("B")],
+                "{tag}"
+            );
             assert!(source.len() > source.chars().count());
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><i>A</div><mark id=after>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><i>A</div><mark id=after>B", "body").unwrap();
         let reconstructed = element(&fragment[1]);
         assert_eq!(reconstructed.name, "i");
         assert_eq!(element(&reconstructed.children[0]).name, "mark");
@@ -40564,7 +40828,10 @@ mod tests {
             let reconstructed = element(&document_body.children[1]);
             assert_eq!(reconstructed.name, "b", "{tag}");
             assert_eq!(reconstructed.children, vec![Node::text("B")], "{tag}");
-            assert!(find_element_by_id(&document.children, "ignored").is_none(), "{tag}");
+            assert!(
+                find_element_by_id(&document.children, "ignored").is_none(),
+                "{tag}"
+            );
             assert!(source.len() > source.chars().count());
         }
 
@@ -40602,7 +40869,8 @@ mod tests {
 
     #[test]
     fn table_start_preserves_pending_formatting_for_following_text() {
-        let source = "<!doctype html><!--é-->\r\n<div><b class=carry>A</div><table id=after></table>B";
+        let source =
+            "<!doctype html><!--é-->\r\n<div><b class=carry>A</div><table id=after></table>B";
         let document = parse_html(source).unwrap();
         let document_body = body(&document);
         assert_eq!(element(&document_body.children[1]).name, "table");
@@ -40612,11 +40880,9 @@ mod tests {
         assert_eq!(reconstructed.children, vec![Node::text("B")]);
         assert!(source.len() > source.chars().count());
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><i>A</div><table id=after></table>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><i>A</div><table id=after></table>B", "body")
+                .unwrap();
         assert_eq!(element(&fragment[1]).name, "table");
         assert_eq!(element(&fragment[2]).name, "i");
         assert_eq!(element(&fragment[2]).children, vec![Node::text("B")]);
@@ -40660,9 +40926,8 @@ mod tests {
     #[test]
     fn ruby_annotation_starts_preserve_pending_formatting_for_their_text() {
         for tag in ["rb", "rtc", "rp", "rt"] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<div><b class=carry>A</div><{tag} id=after>B"
-            );
+            let source =
+                format!("<!doctype html><!--é-->\r\n<div><b class=carry>A</div><{tag} id=after>B");
             let document = parse_html(&source).unwrap();
             let annotation = find_element_by_id(&document.children, "after").unwrap();
             assert_eq!(annotation.name, tag, "{tag}");
@@ -40673,11 +40938,8 @@ mod tests {
             assert!(source.len() > source.chars().count());
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><i>A</div><rt id=after>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><i>A</div><rt id=after>B", "body").unwrap();
         assert_eq!(element(&fragment[1]).name, "rt");
         assert_eq!(element(&element(&fragment[1]).children[0]).name, "i");
 
@@ -40707,7 +40969,10 @@ mod tests {
         ]);
         let annotation = find_first_element_in_nodes(&direct_document.children, "rp").unwrap();
         assert_eq!(element(&annotation.children[0]).name, "b");
-        assert_eq!(element(&annotation.children[0]).children, vec![Node::text("B")]);
+        assert_eq!(
+            element(&annotation.children[0]).children,
+            vec![Node::text("B")]
+        );
         assert!(direct
             .diagnostics()
             .iter()
@@ -40742,11 +41007,9 @@ mod tests {
             assert_eq!(reconstructed.children, vec![Node::text("B")], "{tag}");
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><b>A</div><textarea>X</textarea>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><b>A</div><textarea>X</textarea>B", "body")
+                .unwrap();
         assert_eq!(element(&fragment[1]).name, "textarea");
         assert_eq!(element(&fragment[2]).name, "b");
 
@@ -40802,9 +41065,8 @@ mod tests {
     #[test]
     fn marker_starts_reconstruct_pending_formatting_before_the_new_element() {
         for tag in ["button", "object"] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<div><i class=carry>A</div><{tag} id=after>B"
-            );
+            let source =
+                format!("<!doctype html><!--é-->\r\n<div><i class=carry>A</div><{tag} id=after>B");
             let document = parse_html(&source).unwrap();
             let body = body(&document);
             let reconstructed = element(&body.children[1]);
@@ -40818,15 +41080,14 @@ mod tests {
 
         let template = parse_html("<!doctype html><div><i>A</div><template id=after>B").unwrap();
         assert_eq!(
-            find_element_by_id(&template.children, "after").unwrap().children,
+            find_element_by_id(&template.children, "after")
+                .unwrap()
+                .children,
             vec![Node::text("B")]
         );
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><b>A</div><button id=after>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><b>A</div><button id=after>B", "body").unwrap();
         let reconstructed = element(&fragment[1]);
         assert_eq!(reconstructed.name, "b");
         assert_eq!(element(&reconstructed.children[0]).name, "button");
@@ -41207,7 +41468,8 @@ mod tests {
 
     #[test]
     fn table_form_recovery_ignores_an_outer_form_pointer_inside_template_content() {
-        let source = "<!doctype html><form id=outer><template><table><form id=inner></table></template>";
+        let source =
+            "<!doctype html><form id=outer><template><table><form id=inner></table></template>";
         let output = parse_html_with_diagnostics(source).unwrap();
         let outer = find_element_by_id(&output.document.children, "outer").unwrap();
         let inner = find_element_by_id(&outer.children, "inner")
@@ -41248,17 +41510,17 @@ mod tests {
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
             assert!(
-                output.parser_diagnostics.iter().all(|diagnostic| {
-                    diagnostic.code != "unexpected-non-current-form-end-tag"
-                }),
+                output
+                    .parser_diagnostics
+                    .iter()
+                    .all(|diagnostic| { diagnostic.code != "unexpected-non-current-form-end-tag" }),
                 "source {source:?}: {:?}",
                 output.parser_diagnostics
             );
         }
 
         let fragment =
-            parse_html_fragment_for_context_with_diagnostics("<form><div></form>", "div")
-                .unwrap();
+            parse_html_fragment_for_context_with_diagnostics("<form><div></form>", "div").unwrap();
         assert_eq!(
             fragment
                 .parser_diagnostics
@@ -41279,9 +41541,10 @@ mod tests {
         assert!(unicode_source.len() > unicode_source.chars().count());
 
         let incomplete = parse_html_with_diagnostics("<!doctype html><form><div></form").unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-non-current-form-end-tag"
-        }));
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-non-current-form-end-tag" }));
 
         let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
@@ -41347,11 +41610,11 @@ mod tests {
         }));
         assert!(unicode_source.len() > unicode_source.chars().count());
 
-        let incomplete =
-            parse_html_with_diagnostics("<!doctype html><form><table></form").unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-form-end-tag-outside-scope"
-        }));
+        let incomplete = parse_html_with_diagnostics("<!doctype html><form><table></form").unwrap();
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-form-end-tag-outside-scope" }));
 
         let output = parse_html_with_diagnostics(
             "<!doctype html><form id=outer><table></form><form id=inner></table></form>",
@@ -41382,9 +41645,10 @@ mod tests {
 
         let fragment =
             parse_html_fragment_for_context_with_diagnostics("<table></form>", "form").unwrap();
-        assert!(fragment.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-form-end-tag-outside-scope"
-        }));
+        assert!(fragment
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-form-end-tag-outside-scope" }));
 
         let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
@@ -41454,9 +41718,7 @@ mod tests {
             table_cell
                 .parser_diagnostics
                 .iter()
-                .filter(|diagnostic| {
-                    diagnostic.code == "unexpected-form-end-tag-outside-scope"
-                })
+                .filter(|diagnostic| { diagnostic.code == "unexpected-form-end-tag-outside-scope" })
                 .count(),
             1
         );
@@ -41645,10 +41907,7 @@ mod tests {
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-li-end-tag"));
         let description_list = element(&body(&foreign_select.document).children[0]);
-        assert_eq!(
-            description_list.children.last(),
-            Some(&Node::text("X"))
-        );
+        assert_eq!(description_list.children.last(), Some(&Node::text("X")));
 
         let no_html_list_item = parse_html_with_diagnostics(
             "<!doctype html><svg><foreignObject id=boundary></li>X</foreignObject></svg>",
@@ -41789,9 +42048,10 @@ mod tests {
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
             assert!(
-                output.parser_diagnostics.iter().all(|diagnostic| {
-                    diagnostic.code != "unexpected-description-item-end-tag"
-                }),
+                output
+                    .parser_diagnostics
+                    .iter()
+                    .all(|diagnostic| { diagnostic.code != "unexpected-description-item-end-tag" }),
                 "source {source:?}: {:?}",
                 output.parser_diagnostics
             );
@@ -41886,11 +42146,7 @@ mod tests {
         let non_current = parse_html_with_diagnostics(non_current_source).unwrap();
         assert!(non_current.parser_diagnostics.iter().any(|diagnostic| {
             diagnostic
-                == &unexpected_non_current_description_item_end_tag(
-                    non_current_source,
-                    "dd",
-                    0,
-                )
+                == &unexpected_non_current_description_item_end_tag(non_current_source, "dd", 0)
         }));
 
         let cross_name_source = "<!doctype html><dl><dd id=item></dt>X</dd></dl>";
@@ -41909,8 +42165,7 @@ mod tests {
                 .parser_diagnostics
                 .iter()
                 .filter(|diagnostic| {
-                    *diagnostic
-                        == &unexpected_description_item_end_tag(fragment_source, "dt")
+                    *diagnostic == &unexpected_description_item_end_tag(fragment_source, "dt")
                 })
                 .count(),
             1
@@ -41947,8 +42202,7 @@ mod tests {
         );
         assert!(source.len() > source.chars().count());
 
-        let incomplete =
-            parse_html_with_diagnostics("<!doctype html><dl><dd><span></dd").unwrap();
+        let incomplete = parse_html_with_diagnostics("<!doctype html><dl><dd><span></dd").unwrap();
         assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
             diagnostic.code != "unexpected-non-current-description-item-end-tag"
         }));
@@ -41975,9 +42229,7 @@ mod tests {
         let diagnostic = unpositioned
             .diagnostics()
             .iter()
-            .find(|diagnostic| {
-                diagnostic.code == "unexpected-non-current-description-item-end-tag"
-            })
+            .find(|diagnostic| diagnostic.code == "unexpected-non-current-description-item-end-tag")
             .unwrap();
         assert_eq!(diagnostic.position, None);
     }
@@ -41999,23 +42251,22 @@ mod tests {
             );
             assert!(source.len() > source.chars().count());
 
-            let eof_source = format!(
-                "<!doctype html><dl><{item_name}><svg><foreignObject></{end_name}"
-            );
+            let eof_source =
+                format!("<!doctype html><dl><{item_name}><svg><foreignObject></{end_name}");
             let eof_output = parse_html_with_diagnostics(&eof_source).unwrap();
-            assert!(eof_output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-end-tag-in-foreign-content"
-            }));
+            assert!(eof_output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-end-tag-in-foreign-content" }));
             assert_eq!(
                 eof_output.parser_diagnostics.last(),
                 Some(&eof_with_unclosed_elements(&eof_source))
             );
         }
 
-        let nearer_foreign_match = parse_html_with_diagnostics(
-            "<!doctype html><dl><dd><svg><dd></dd>X</svg></dd></dl>",
-        )
-        .unwrap();
+        let nearer_foreign_match =
+            parse_html_with_diagnostics("<!doctype html><dl><dd><svg><dd></dd>X</svg></dd></dl>")
+                .unwrap();
         assert!(nearer_foreign_match
             .parser_diagnostics
             .iter()
@@ -42092,9 +42343,8 @@ mod tests {
     #[test]
     fn raw_text_starts_do_not_reconstruct_pending_anchors_at_body_scope() {
         for (container, raw_text) in [("p", "style"), ("div", "title")] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<{container}><a>A</{container}><{raw_text}>B"
-            );
+            let source =
+                format!("<!doctype html><!--é-->\r\n<{container}><a>A</{container}><{raw_text}>B");
             let document = parse_html(&source).unwrap();
             let document_body = body(&document);
             let raw_text_element = element(document_body.children.last().unwrap());
@@ -42103,11 +42353,7 @@ mod tests {
             assert!(source.len() > source.chars().count());
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<p><a>A</p><style>B",
-            "body",
-        )
-        .unwrap();
+        let fragment = parse_html_fragment_for_context("<p><a>A</p><style>B", "body").unwrap();
         let style = element(fragment.last().unwrap());
         assert_eq!(style.name, "style");
         assert_eq!(style.children, vec![Node::text("B")]);
@@ -42377,9 +42623,7 @@ mod tests {
             let output = parse_html_with_diagnostics(&source).unwrap();
             assert_eq!(
                 output.parser_diagnostics,
-                vec![unexpected_ruby_annotation_start_tag(
-                    &source, annotation, 0
-                )],
+                vec![unexpected_ruby_annotation_start_tag(&source, annotation, 0)],
                 "source {source:?}"
             );
 
@@ -42532,11 +42776,7 @@ mod tests {
             ("<!doctype html><h1><h2>", "h2", 0),
             ("<!doctype html><h1>one<h1>two", "h1", 1),
             ("<!doctype html><table><tr><td><h1><h2>", "h2", 0),
-            (
-                "<!doctype html><!--é-->\r\n<h1>one<h2>two",
-                "h2",
-                0,
-            ),
+            ("<!doctype html><!--é-->\r\n<h1>one<h2>two", "h2", 0),
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
             let diagnostics = output
@@ -42824,7 +43064,11 @@ mod tests {
             assert_eq!(division.namespace, None, "context {context}");
             let tail = element(&nodes[1]);
             assert_eq!(tail.name, "circle", "context {context}");
-            assert_eq!(tail.namespace.as_deref(), Some(namespace), "context {context}");
+            assert_eq!(
+                tail.namespace.as_deref(),
+                Some(namespace),
+                "context {context}"
+            );
         }
     }
 
@@ -42864,7 +43108,11 @@ mod tests {
             assert_eq!(heading.namespace, None, "context {context}");
             let tail = element(&nodes[1]);
             assert_eq!(tail.name, "circle", "context {context}");
-            assert_eq!(tail.namespace.as_deref(), Some(namespace), "context {context}");
+            assert_eq!(
+                tail.namespace.as_deref(),
+                Some(namespace),
+                "context {context}"
+            );
         }
     }
 
@@ -42879,7 +43127,11 @@ mod tests {
             assert_eq!(division.namespace, None, "context {context}");
             let tail = element(&nodes[1]);
             assert_eq!(tail.name, "circle", "context {context}");
-            assert_eq!(tail.namespace.as_deref(), Some(namespace), "context {context}");
+            assert_eq!(
+                tail.namespace.as_deref(),
+                Some(namespace),
+                "context {context}"
+            );
         }
     }
 
@@ -42934,34 +43186,14 @@ mod tests {
             ("body", "<desc></body>x", "svg body[svg desc[\"x\"]]"),
             ("html", "<desc></html>x", "svg html[svg desc[\"x\"]]"),
             ("form", "<desc></form>x", "svg form[svg desc[\"x\"]]"),
-            (
-                "button",
-                "<desc></button>x",
-                "svg button[svg desc[\"x\"]]",
-            ),
+            ("button", "<desc></button>x", "svg button[svg desc[\"x\"]]"),
             ("div", "<desc></div>x", "svg div[svg desc[\"x\"]]"),
             ("li", "<desc></li>x", "svg li[svg desc[\"x\"]]"),
             ("h1", "<desc></h1>x", "svg h1[svg desc[\"x\"]]"),
-            (
-                "table",
-                "<desc></table>x",
-                "svg table[svg desc[\"x\"]]",
-            ),
-            (
-                "select",
-                "<desc></select>x",
-                "svg select[svg desc[\"x\"]]",
-            ),
-            (
-                "object",
-                "<desc></object>x",
-                "svg object[svg desc[\"x\"]]",
-            ),
-            (
-                "applet",
-                "<desc></applet>x",
-                "svg applet[svg desc[\"x\"]]",
-            ),
+            ("table", "<desc></table>x", "svg table[svg desc[\"x\"]]"),
+            ("select", "<desc></select>x", "svg select[svg desc[\"x\"]]"),
+            ("object", "<desc></object>x", "svg object[svg desc[\"x\"]]"),
+            ("applet", "<desc></applet>x", "svg applet[svg desc[\"x\"]]"),
             (
                 "marquee",
                 "<desc></marquee>x",
@@ -42972,7 +43204,11 @@ mod tests {
                 "<desc><p>a<div>b",
                 "svg noframes[svg desc[p[\"a\"],div[\"b\"]]]",
             ),
-            ("frameset", "<desc><frame>x", "svg frameset[svg desc[\"x\"]]"),
+            (
+                "frameset",
+                "<desc><frame>x",
+                "svg frameset[svg desc[\"x\"]]",
+            ),
             (
                 "frameset",
                 "<desc><div>x",
@@ -42983,11 +43219,7 @@ mod tests {
                 "<desc><div>x",
                 "svg noframes[svg desc[div[\"x\"]]]",
             ),
-            (
-                "body",
-                "<desc><frameset>x",
-                "svg body[svg desc[\"x\"]]",
-            ),
+            ("body", "<desc><frameset>x", "svg body[svg desc[\"x\"]]"),
             (
                 "html",
                 "<desc><head><title>x</title>",
@@ -43003,28 +43235,12 @@ mod tests {
                 "<desc><option>x",
                 "svg option[svg desc[option[\"x\"]]]",
             ),
-            (
-                "table",
-                "<desc><tr><td>x",
-                "svg table[svg desc[\"x\"]]",
-            ),
-            (
-                "colgroup",
-                "<desc><col>x",
-                "svg colgroup[svg desc[\"x\"]]",
-            ),
-            (
-                "tbody",
-                "<desc><tr><td>x",
-                "svg tbody[svg desc[\"x\"]]",
-            ),
+            ("table", "<desc><tr><td>x", "svg table[svg desc[\"x\"]]"),
+            ("colgroup", "<desc><col>x", "svg colgroup[svg desc[\"x\"]]"),
+            ("tbody", "<desc><tr><td>x", "svg tbody[svg desc[\"x\"]]"),
             ("tr", "<desc><td>x", "svg tr[svg desc[\"x\"]]"),
             ("p", "<desc><p>x", "svg p[svg desc[p[\"x\"]]]"),
-            (
-                "form",
-                "<desc><form>x",
-                "svg form[svg desc[form[\"x\"]]]",
-            ),
+            ("form", "<desc><form>x", "svg form[svg desc[form[\"x\"]]]"),
             (
                 "button",
                 "<desc><button>x",
@@ -43042,23 +43258,11 @@ mod tests {
             ("i", "<desc></i>x", "svg i[svg desc[\"x\"]]"),
             ("i", "<desc><i>x", "svg i[svg desc[i[\"x\"]]]"),
             ("nobr", "<desc></nobr>x", "svg nobr[svg desc[\"x\"]]"),
-            (
-                "nobr",
-                "<desc><nobr>x",
-                "svg nobr[svg desc[nobr[\"x\"]]]",
-            ),
+            ("nobr", "<desc><nobr>x", "svg nobr[svg desc[nobr[\"x\"]]]"),
             ("font", "<desc></font>x", "svg font[svg desc[\"x\"]]"),
-            (
-                "font",
-                "<desc><font>x",
-                "svg font[svg desc[font[\"x\"]]]",
-            ),
+            ("font", "<desc><font>x", "svg font[svg desc[font[\"x\"]]]"),
             ("ruby", "<desc></ruby>x", "svg ruby[svg desc[\"x\"]]"),
-            (
-                "ruby",
-                "<desc><ruby>x",
-                "svg ruby[svg desc[ruby[\"x\"]]]",
-            ),
+            ("ruby", "<desc><ruby>x", "svg ruby[svg desc[ruby[\"x\"]]]"),
             ("rt", "<desc></rt>x", "svg rt[svg desc[\"x\"]]"),
             ("rt", "<desc><rt>x", "svg rt[svg desc[rt[\"x\"]]]"),
             ("rp", "<desc></rp>x", "svg rp[svg desc[\"x\"]]"),
@@ -43078,16 +43282,8 @@ mod tests {
                 "svg menuitem[svg desc[menuitem[\"x\"]]]",
             ),
             ("span", "<desc></span>x", "svg span[svg desc[\"x\"]]"),
-            (
-                "span",
-                "<desc><span>x",
-                "svg span[svg desc[span[\"x\"]]]",
-            ),
-            (
-                "canvas",
-                "<desc></canvas>x",
-                "svg canvas[svg desc[\"x\"]]",
-            ),
+            ("span", "<desc><span>x", "svg span[svg desc[span[\"x\"]]]"),
+            ("canvas", "<desc></canvas>x", "svg canvas[svg desc[\"x\"]]"),
             (
                 "canvas",
                 "<desc><canvas>x",
@@ -43141,21 +43337,9 @@ mod tests {
                 "<desc><colgroup>x",
                 "svg colgroup[svg desc[\"x\"]]",
             ),
-            (
-                "tbody",
-                "<desc><tbody>x",
-                "svg tbody[svg desc[\"x\"]]",
-            ),
-            (
-                "thead",
-                "<desc><thead>x",
-                "svg thead[svg desc[\"x\"]]",
-            ),
-            (
-                "tfoot",
-                "<desc><tfoot>x",
-                "svg tfoot[svg desc[\"x\"]]",
-            ),
+            ("tbody", "<desc><tbody>x", "svg tbody[svg desc[\"x\"]]"),
+            ("thead", "<desc><thead>x", "svg thead[svg desc[\"x\"]]"),
+            ("tfoot", "<desc><tfoot>x", "svg tfoot[svg desc[\"x\"]]"),
             ("tr", "<desc><tr>x", "svg tr[svg desc[\"x\"]]"),
             ("td", "<desc><td>x", "svg td[svg desc[\"x\"]]"),
             ("th", "<desc><th>x", "svg th[svg desc[\"x\"]]"),
@@ -43397,9 +43581,17 @@ mod tests {
                 .expect("the nested SVG should remain under the MathML integration point");
             assert_eq!(svg.namespace.as_deref(), Some("svg"), "name {name}");
             let foreign_target = element(&svg.children[0]);
-            assert_eq!(foreign_target.namespace.as_deref(), Some("svg"), "name {name}");
+            assert_eq!(
+                foreign_target.namespace.as_deref(),
+                Some("svg"),
+                "name {name}"
+            );
             assert_eq!(foreign_target.name, name, "name {name}");
-            assert_eq!(element(&foreign_target.children[0]).name, "desc", "name {name}");
+            assert_eq!(
+                element(&foreign_target.children[0]).name,
+                "desc",
+                "name {name}"
+            );
             assert_eq!(svg.children[1], Node::text("X"), "name {name}");
         }
     }
@@ -43413,23 +43605,22 @@ mod tests {
             children: Vec::new(),
         };
 
-        let br_nodes = parse_html_fragment_for_element(
-            "<mtext><span>A<svg><g><desc></br>X",
-            &context,
-        )
-        .unwrap();
+        let br_nodes =
+            parse_html_fragment_for_element("<mtext><span>A<svg><g><desc></br>X", &context)
+                .unwrap();
         let mtext = element(&br_nodes[0]);
         let span = element(&mtext.children[0]);
         let svg = element(&span.children[1]);
         let group = element(&svg.children[0]);
         let desc = element(&group.children[0]);
-        assert_eq!(desc.children, vec![Node::element("br", Vec::new()), Node::text("X")]);
+        assert_eq!(
+            desc.children,
+            vec![Node::element("br", Vec::new()), Node::text("X")]
+        );
 
-        let area_nodes = parse_html_fragment_for_element(
-            "<mtext><span>A<svg><area><desc></area>X",
-            &context,
-        )
-        .unwrap();
+        let area_nodes =
+            parse_html_fragment_for_element("<mtext><span>A<svg><area><desc></area>X", &context)
+                .unwrap();
         let mtext = element(&area_nodes[0]);
         let span = element(&mtext.children[0]);
         let svg = element(&span.children[1]);
@@ -43447,11 +43638,9 @@ mod tests {
             attributes: Vec::new(),
             children: Vec::new(),
         };
-        let nodes = parse_html_fragment_for_element(
-            "<mtext><form>a<svg><button></form><p>x",
-            &context,
-        )
-        .unwrap();
+        let nodes =
+            parse_html_fragment_for_element("<mtext><form>a<svg><button></form><p>x", &context)
+                .unwrap();
 
         let mtext = element(&nodes[0]);
         assert_eq!(mtext.namespace.as_deref(), Some("math"));
@@ -43533,8 +43722,7 @@ mod tests {
             }));
         }
 
-        let repeated_source =
-            "<!doctype html><!--é-->\r\n<table><td></td></tr><td>";
+        let repeated_source = "<!doctype html><!--é-->\r\n<table><td></td></tr><td>";
         let repeated = parse_html_with_diagnostics(repeated_source).unwrap();
         assert_eq!(
             repeated
@@ -43552,9 +43740,10 @@ mod tests {
         assert!(repeated_source.len() > repeated_source.chars().count());
 
         let incomplete = parse_html_with_diagnostics("<!doctype html><table><td").unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-cell-start-tag-in-table-body"
-        }));
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-cell-start-tag-in-table-body" }));
 
         let mut unpositioned = HtmlParser::new();
         for token in [
@@ -43574,9 +43763,7 @@ mod tests {
         let diagnostics = unpositioned
             .diagnostics()
             .iter()
-            .filter(|diagnostic| {
-                diagnostic.code == "unexpected-cell-start-tag-in-table-body"
-            })
+            .filter(|diagnostic| diagnostic.code == "unexpected-cell-start-tag-in-table-body")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].position, None);
@@ -43636,9 +43823,10 @@ mod tests {
             let output =
                 parse_html_fragment_for_context_with_diagnostics(fragment_source, context).unwrap();
             assert!(
-                output.parser_diagnostics.iter().all(|diagnostic| {
-                    diagnostic.code != "unexpected-table-start-tag-in-table"
-                }),
+                output
+                    .parser_diagnostics
+                    .iter()
+                    .all(|diagnostic| { diagnostic.code != "unexpected-table-start-tag-in-table" }),
                 "source {fragment_source:?} in {context:?}"
             );
             assert_eq!(
@@ -43662,11 +43850,11 @@ mod tests {
             ("<table>", "th"),
             ("<table>", "template"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-table-start-tag-in-table"
-            }));
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-table-start-tag-in-table" }));
         }
 
         for source in [
@@ -43679,15 +43867,15 @@ mod tests {
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
             assert!(
-                output.parser_diagnostics.iter().all(|diagnostic| {
-                    diagnostic.code != "unexpected-table-start-tag-in-table"
-                }),
+                output
+                    .parser_diagnostics
+                    .iter()
+                    .all(|diagnostic| { diagnostic.code != "unexpected-table-start-tag-in-table" }),
                 "source {source:?}"
             );
         }
 
-        let positioned_source =
-            "<!doctype html><!--é-->\r\n<table><tbody><table data-name='é'>";
+        let positioned_source = "<!doctype html><!--é-->\r\n<table><tbody><table data-name='é'>";
         let positioned = parse_html_with_diagnostics(positioned_source).unwrap();
         assert!(positioned_source.len() > positioned_source.chars().count());
         assert!(positioned.parser_diagnostics.iter().any(|diagnostic| {
@@ -43703,16 +43891,11 @@ mod tests {
         assert_eq!(element_text_content(replacement), "X");
 
         let image = parse_html_with_diagnostics("<!doctype html><table><img>").unwrap();
-        assert!(image
-            .parser_diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic
-                == &img_start_tag_in_table_recovery("<!doctype html><table><img>")));
+        assert!(image.parser_diagnostics.iter().any(|diagnostic| diagnostic
+            == &img_start_tag_in_table_recovery("<!doctype html><table><img>")));
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "html body",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "html body");
         for _ in 0..2 {
             unpositioned.process_token(Token::StartTag {
                 name: "table".to_string(),
@@ -43806,8 +43989,7 @@ mod tests {
         assert_eq!(table.children.len(), 1);
         assert_eq!(element(&table.children[0]).attribute("id"), Some("first"));
 
-        let reset_source =
-            "<!doctype html><table><form id=first></form><form id=second></table>";
+        let reset_source = "<!doctype html><table><form id=first></form><form id=second></table>";
         let reset = parse_html_with_diagnostics(reset_source).unwrap();
         let diagnostics = reset
             .parser_diagnostics
@@ -43828,12 +44010,12 @@ mod tests {
 
         for context in ["table", "tbody", "thead", "tfoot", "tr"] {
             let source = "<!--é-->\r\n<form data-name='é'>";
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(source.len() > source.chars().count());
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic == &form_start_tag_in_table_recovery(source, 0)
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic == &form_start_tag_in_table_recovery(source, 0) }));
         }
 
         for (source, context) in [
@@ -43844,11 +44026,11 @@ mod tests {
             ("<form>", "template"),
             ("<form>", "form"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-form-start-tag-in-table"
-            }));
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-form-start-tag-in-table" }));
         }
 
         for source in [
@@ -43862,26 +44044,21 @@ mod tests {
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
             assert!(
-                output.parser_diagnostics.iter().all(|diagnostic| {
-                    diagnostic.code != "unexpected-form-start-tag-in-table"
-                }),
+                output
+                    .parser_diagnostics
+                    .iter()
+                    .all(|diagnostic| { diagnostic.code != "unexpected-form-start-tag-in-table" }),
                 "source {source:?}"
             );
         }
 
         let generic = parse_html_with_diagnostics("<!doctype html><table><div>").unwrap();
         assert!(generic.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic
-                == &generic_start_tag_in_table_recovery(
-                    "<!doctype html><table><div>",
-                    "div",
-                )
+            diagnostic == &generic_start_tag_in_table_recovery("<!doctype html><table><div>", "div")
         }));
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "form".to_string(),
             attributes: Vec::new(),
@@ -44117,10 +44294,7 @@ mod tests {
             (
                 "<!doctype html><table><caption><i>Cap</table>",
                 "end tag `</table>`",
-                end_tag_position(
-                    "<!doctype html><table><caption><i>Cap</table>",
-                    "table",
-                ),
+                end_tag_position("<!doctype html><table><caption><i>Cap</table>", "table"),
             ),
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
@@ -44150,8 +44324,7 @@ mod tests {
             vec![Node::text("After")]
         );
 
-        let repeated_source =
-            "<!doctype html><table><caption><b>one<col><caption><i>two<col>";
+        let repeated_source = "<!doctype html><table><caption><b>one<col><caption><i>two<col>";
         let repeated = parse_html_with_diagnostics(repeated_source).unwrap();
         let repeated_diagnostics = repeated
             .parser_diagnostics
@@ -44172,8 +44345,7 @@ mod tests {
             ]
         );
 
-        let unicode_source =
-            "<!doctype html><!--é-->\r\n<table><caption><i>Cap</table>";
+        let unicode_source = "<!doctype html><!--é-->\r\n<table><caption><i>Cap</table>";
         let unicode = parse_html_with_diagnostics(unicode_source).unwrap();
         assert!(unicode_source.len() > unicode_source.chars().count());
         assert!(unicode.parser_diagnostics.iter().any(|diagnostic| {
@@ -44189,9 +44361,10 @@ mod tests {
             "<!doctype html><table><caption><i>Cap</table",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-token-in-caption"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-token-in-caption" }));
         }
 
         let mut unpositioned = HtmlParser::new();
@@ -44785,10 +44958,9 @@ mod tests {
             );
         }
 
-        let template = parse_html_with_diagnostics(
-            "<!doctype html><template><plaintext>a</template>b",
-        )
-        .unwrap();
+        let template =
+            parse_html_with_diagnostics("<!doctype html><template><plaintext>a</template>b")
+                .unwrap();
         assert!(template
             .parser_diagnostics
             .iter()
@@ -44939,8 +45111,7 @@ mod tests {
         assert!(fragment
             .parser_diagnostics
             .iter()
-            .any(|diagnostic| diagnostic
-                == &unexpected_void_end_tag(fragment_source, "hr", 0)));
+            .any(|diagnostic| diagnostic == &unexpected_void_end_tag(fragment_source, "hr", 0)));
 
         let incomplete = parse_html_with_diagnostics("<!doctype html></img").unwrap();
         assert!(incomplete
@@ -44984,8 +45155,7 @@ mod tests {
 
     #[test]
     fn foreign_frameset_names_do_not_switch_document_insertion_modes() {
-        let source =
-            "<!doctype html><!--é-->\r\n<svg><frameset></frameset></svg><p id=tail>A";
+        let source = "<!doctype html><!--é-->\r\n<svg><frameset></frameset></svg><p id=tail>A";
         let output = parse_html_with_diagnostics(source).unwrap();
         let foreign = find_first_element_in_nodes(&output.document.children, "frameset").unwrap();
         assert_eq!(foreign.namespace.as_deref(), Some("svg"));
@@ -45015,10 +45185,8 @@ mod tests {
             .all(|diagnostic| diagnostic.code != "eof-in-frameset"));
         assert!(unclosed_source.len() > unclosed_source.chars().count());
 
-        let nested_integration = parse_html(
-            "<!doctype html><svg><foreignObject><svg><frameset>foreign",
-        )
-        .unwrap();
+        let nested_integration =
+            parse_html("<!doctype html><svg><foreignObject><svg><frameset>foreign").unwrap();
         let nested_body = body(&nested_integration);
         let nested_frameset =
             find_first_element_in_nodes(&nested_body.children, "frameset").unwrap();
@@ -45056,8 +45224,8 @@ mod tests {
             "fragment"
         );
 
-        let ordinary = parse_html("<!doctype html><frameset><frame></frameset><p id=ignored>x")
-            .unwrap();
+        let ordinary =
+            parse_html("<!doctype html><frameset><frame></frameset><p id=ignored>x").unwrap();
         assert!(find_element_by_id(&ordinary.children, "ignored").is_none());
 
         let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
@@ -45126,8 +45294,7 @@ mod tests {
         let inner = find_element_by_id(&integration.children, "inner").unwrap();
         assert_eq!(inner.namespace.as_deref(), Some("math"));
 
-        let fragment =
-            parse_html_fragment_for_context("<math id=inner>D", "svg svg").unwrap();
+        let fragment = parse_html_fragment_for_context("<math id=inner>D", "svg svg").unwrap();
         let inner = find_element_by_id(&fragment, "inner").unwrap();
         assert_eq!(inner.namespace.as_deref(), Some("svg"));
         assert_eq!(element_text_content(inner), "D");
@@ -45211,7 +45378,10 @@ mod tests {
             "<!doctype html><!--é-->\r\n<aside id=target><math>A</aside><fieldset id=after>B</math>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let target = find_element_by_id(&output.document.children, "target").unwrap();
-        assert_eq!(element(&target.children[0]).namespace.as_deref(), Some("math"));
+        assert_eq!(
+            element(&target.children[0]).namespace.as_deref(),
+            Some("math")
+        );
         assert_eq!(element_text_content(target), "A");
         let after = find_element_by_id(&output.document.children, "after").unwrap();
         assert_eq!(element_text_content(after), "BC");
@@ -45236,8 +45406,14 @@ mod tests {
             "body",
         )
         .unwrap();
-        assert_eq!(element_text_content(find_element_by_id(&fragment, "target").unwrap()), "A");
-        assert_eq!(element_text_content(find_element_by_id(&fragment, "after").unwrap()), "B");
+        assert_eq!(
+            element_text_content(find_element_by_id(&fragment, "target").unwrap()),
+            "A"
+        );
+        assert_eq!(
+            element_text_content(find_element_by_id(&fragment, "after").unwrap()),
+            "B"
+        );
 
         let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         let direct_document = direct.parse_tokens([
@@ -45384,10 +45560,8 @@ mod tests {
             "fragment"
         );
 
-        let ordinary = parse_html(
-            "<!doctype html><template><tr id=row><td>ordinary</template>",
-        )
-        .unwrap();
+        let ordinary =
+            parse_html("<!doctype html><template><tr id=row><td>ordinary</template>").unwrap();
         assert!(find_element_by_id(&ordinary.children, "row").is_some());
 
         let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
@@ -45440,12 +45614,21 @@ mod tests {
     fn foreign_template_names_do_not_block_document_shell_attribute_recovery() {
         let source = "<!doctype html><!--é-->\r\n<svg><template><foreignObject><html lang=from-foreign><body class=from-foreign><p>inside</foreignObject></template></svg>";
         let output = parse_html_with_diagnostics(source).unwrap();
-        assert_eq!(html(&output.document).attribute("lang"), Some("from-foreign"));
-        assert_eq!(body(&output.document).attribute("class"), Some("from-foreign"));
+        assert_eq!(
+            html(&output.document).attribute("lang"),
+            Some("from-foreign")
+        );
+        assert_eq!(
+            body(&output.document).attribute("class"),
+            Some("from-foreign")
+        );
         let integration =
             find_first_element_in_nodes(&output.document.children, "foreignObject").unwrap();
         assert_eq!(element(&integration.children[0]).name, "p");
-        assert_eq!(element_text_content(element(&integration.children[0])), "inside");
+        assert_eq!(
+            element_text_content(element(&integration.children[0])),
+            "inside"
+        );
         assert!(source.len() > source.chars().count());
 
         let ordinary = parse_html(
@@ -45462,7 +45645,10 @@ mod tests {
         .unwrap();
         let integration = find_first_element_in_nodes(&fragment, "foreignObject").unwrap();
         assert_eq!(element(&integration.children[0]).name, "p");
-        assert_eq!(element_text_content(element(&integration.children[0])), "fragment");
+        assert_eq!(
+            element_text_content(element(&integration.children[0])),
+            "fragment"
+        );
 
         let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         let direct_document = direct.parse_tokens([
@@ -45692,9 +45878,7 @@ mod tests {
 
         for (root, start, end) in boundaries {
             for descendant_name in ["b", "span"] {
-                let source = format!(
-                    "<{root}><{start}><{descendant_name}>A</{end}>B</{root}>C"
-                );
+                let source = format!("<{root}><{start}><{descendant_name}>A</{end}>B</{root}>C");
                 let fragment = parse_html_fragment_for_context(&source, "div").unwrap();
                 let boundary = find_first_element_in_nodes(&fragment, end).unwrap();
                 let descendant = element(&boundary.children[0]);
@@ -45705,7 +45889,10 @@ mod tests {
             let control = format!("<{root}><{start}>A</{end}>B</{root}>C");
             let fragment = parse_html_fragment_for_context(&control, "div").unwrap();
             let foreign_root = element(&fragment[0]);
-            assert_eq!(element_text_content(element(&foreign_root.children[0])), "A");
+            assert_eq!(
+                element_text_content(element(&foreign_root.children[0])),
+                "A"
+            );
             assert_eq!(foreign_root.children[1], Node::text("B"));
             assert_eq!(fragment[1], Node::text("C"));
         }
@@ -45873,9 +46060,7 @@ mod tests {
             Token::Eof,
         ]);
         assert_eq!(
-            element_text_content(
-                find_element_by_id(&direct_document.children, "target").unwrap()
-            ),
+            element_text_content(find_element_by_id(&direct_document.children, "target").unwrap()),
             "old"
         );
         assert!(direct
@@ -45886,7 +46071,8 @@ mod tests {
 
     #[test]
     fn select_in_table_recovery_respects_html_stack_order_and_namespace() {
-        let source = "<!doctype html><!--é-->\r\n<select id=select><table id=table><tr><td>A</table><p>B";
+        let source =
+            "<!doctype html><!--é-->\r\n<select id=select><table id=table><tr><td>A</table><p>B";
         let document = parse_html(source).unwrap();
         let select = find_element_by_id(&document.children, "select").unwrap();
         let table = find_element_by_id(&document.children, "table").unwrap();
@@ -45969,8 +46155,7 @@ mod tests {
     fn foreign_selects_do_not_force_html_input_or_select_start_recovery() {
         let source = "<!doctype html><!--é-->\r\n<svg><select><foreignObject><input id=input><p id=tail>A</foreignObject><circle id=circle></select></svg>";
         let document = parse_html(source).unwrap();
-        let integration =
-            find_first_element_in_nodes(&document.children, "foreignObject").unwrap();
+        let integration = find_first_element_in_nodes(&document.children, "foreignObject").unwrap();
         assert!(find_element_by_id(&integration.children, "input").is_some());
         assert!(find_element_by_id(&integration.children, "tail").is_some());
         assert!(find_element_by_id(&integration.children, "circle").is_some());
@@ -45980,8 +46165,7 @@ mod tests {
             "<!doctype html><svg><select><foreignObject><select id=nested><option>B</select><p id=tail>C</foreignObject></select></svg>",
         )
         .unwrap();
-        let integration =
-            find_first_element_in_nodes(&nested.children, "foreignObject").unwrap();
+        let integration = find_first_element_in_nodes(&nested.children, "foreignObject").unwrap();
         let nested_select = find_element_by_id(&integration.children, "nested").unwrap();
         assert_eq!(nested_select.namespace, None);
         assert_eq!(element_text_content(nested_select), "B");
@@ -46004,10 +46188,9 @@ mod tests {
         assert!(find_element_by_id(&integration.children, "input").is_some());
         assert!(find_element_by_id(&integration.children, "tail").is_some());
 
-        let ordinary = parse_html(
-            "<!doctype html><select id=select><div></div><input id=input><p id=tail>F",
-        )
-        .unwrap();
+        let ordinary =
+            parse_html("<!doctype html><select id=select><div></div><input id=input><p id=tail>F")
+                .unwrap();
         let select = find_element_by_id(&ordinary.children, "select").unwrap();
         assert!(find_element_by_id(&select.children, "input").is_none());
         assert!(find_element_by_id(&ordinary.children, "input").is_some());
@@ -46110,9 +46293,7 @@ mod tests {
     #[test]
     fn positions_after_frameset_start_tag_diagnostics_at_token_emission() {
         for target in ["frameset", "frame", "main"] {
-            let source = format!(
-                "<!doctype html><frameset></frameset><!--é-->\r\n<{target}>"
-            );
+            let source = format!("<!doctype html><frameset></frameset><!--é-->\r\n<{target}>");
             let output = parse_html_with_diagnostics(&source).unwrap();
             let diagnostics = output
                 .parser_diagnostics
@@ -46169,37 +46350,39 @@ mod tests {
             assert_eq!(diagnostics[0].position, None);
         }
 
-        let in_frameset = parse_html_with_diagnostics(
-            "<!doctype html><frameset><!--é-->\r\n<main>",
-        )
-        .unwrap();
+        let in_frameset =
+            parse_html_with_diagnostics("<!doctype html><frameset><!--é-->\r\n<main>").unwrap();
         assert!(in_frameset.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == "unexpected-start-tag-in-frameset"
-                && diagnostic.position.is_some()
+            diagnostic.code == "unexpected-start-tag-in-frameset" && diagnostic.position.is_some()
         }));
-        assert!(in_frameset.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-start-tag-after-frameset"
-        }));
+        assert!(in_frameset
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-start-tag-after-frameset" }));
 
-        let after_after_frameset = parse_html_with_diagnostics(
-            "<!doctype html><frameset></frameset></html><frame>",
-        )
-        .unwrap();
-        assert!(after_after_frameset.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == "unexpected-token-after-after-frameset"
-                && diagnostic.position.is_some()
-        }));
-        assert!(after_after_frameset.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-start-tag-after-frameset"
-        }));
+        let after_after_frameset =
+            parse_html_with_diagnostics("<!doctype html><frameset></frameset></html><frame>")
+                .unwrap();
+        assert!(after_after_frameset
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| {
+                diagnostic.code == "unexpected-token-after-after-frameset"
+                    && diagnostic.position.is_some()
+            }));
+        assert!(after_after_frameset
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-start-tag-after-frameset" }));
 
         let allowed = parse_html_with_diagnostics(
             "<!doctype html><frameset></frameset><html><noframes>x</noframes>",
         )
         .unwrap();
-        assert!(allowed.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-start-tag-after-frameset"
-        }));
+        assert!(allowed
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-start-tag-after-frameset" }));
     }
 
     #[test]
@@ -46264,9 +46447,10 @@ mod tests {
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
             assert!(
-                output.parser_diagnostics.iter().all(|diagnostic| {
-                    diagnostic.code != "unexpected-start-tag-in-frameset"
-                }),
+                output
+                    .parser_diagnostics
+                    .iter()
+                    .all(|diagnostic| { diagnostic.code != "unexpected-start-tag-in-frameset" }),
                 "source {source:?}"
             );
         }
@@ -46601,8 +46785,7 @@ mod tests {
 
     #[test]
     fn non_ascii_whitespace_disables_frameset_replacement() {
-        let source =
-            "<!doctype html><!--é-->\r\n\u{a0}<frameset><!--x-->\r\n\u{2003}<frameset>";
+        let source = "<!doctype html><!--é-->\r\n\u{a0}<frameset><!--x-->\r\n\u{2003}<frameset>";
         let output = parse_html_with_diagnostics(source).unwrap();
         let body = body(&output.document);
         assert_eq!(
@@ -46723,7 +46906,11 @@ mod tests {
             let source = format!("<!doctype html>{markup}<frameset><frame></frameset>");
             let document = parse_html(&source).unwrap();
             let document_html = html(&document);
-            assert_eq!(element(&document_html.children[1]).name, "frameset", "{markup}");
+            assert_eq!(
+                element(&document_html.children[1]).name,
+                "frameset",
+                "{markup}"
+            );
         }
 
         for markup in [
@@ -46767,7 +46954,11 @@ mod tests {
         ] {
             let source = format!("<!doctype html>{markup}<frameset><frame></frameset>");
             let document = scripted_parse_html(&source).unwrap();
-            assert_eq!(element(&html(&document).children[1]).name, "frameset", "{markup}");
+            assert_eq!(
+                element(&html(&document).children[1]).name,
+                "frameset",
+                "{markup}"
+            );
         }
 
         let disabled = parse_html_with_options(
@@ -46790,7 +46981,11 @@ mod tests {
         ] {
             let source = format!("<!doctype html>{markup}<frameset><frame></frameset>");
             let document = scripted_parse_html(&source).unwrap();
-            assert_eq!(element(&html(&document).children[1]).name, "body", "{markup}");
+            assert_eq!(
+                element(&html(&document).children[1]).name,
+                "body",
+                "{markup}"
+            );
         }
     }
 
@@ -46849,9 +47044,10 @@ mod tests {
             "<!doctype html><frameset><noframes>text</noframes>",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-char-in-frameset"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-char-in-frameset" }));
         }
 
         let source = "<!doctype html><frameset></frameset>x";
@@ -46891,11 +47087,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            element_text_content(find_first_element_in_nodes(
-                &noframes.document.children,
-                "noframes",
-            )
-            .unwrap()),
+            element_text_content(
+                find_first_element_in_nodes(&noframes.document.children, "noframes",).unwrap()
+            ),
             "\u{a0}\u{2003}"
         );
 
@@ -46933,8 +47127,7 @@ mod tests {
 
     #[test]
     fn positions_after_frameset_character_diagnostics_at_text_emission() {
-        let source =
-            "<!doctype html><frameset></frameset><!--é-->\r\n aβ <noframes>x</noframes>γ ";
+        let source = "<!doctype html><frameset></frameset><!--é-->\r\n aβ <noframes>x</noframes>γ ";
         let output = parse_html_with_diagnostics(source).unwrap();
         let diagnostics = output
             .parser_diagnostics
@@ -46984,26 +47177,29 @@ mod tests {
             .unwrap();
         assert_eq!(unpositioned.position, None);
 
-        let after_after_frameset = parse_html_with_diagnostics(
-            "<!doctype html><frameset></frameset></html>text",
-        )
-        .unwrap();
-        assert!(after_after_frameset.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == "unexpected-token-after-after-frameset"
-                && diagnostic.position.is_some()
-        }));
-        assert!(after_after_frameset.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-char-after-frameset"
-        }));
+        let after_after_frameset =
+            parse_html_with_diagnostics("<!doctype html><frameset></frameset></html>text").unwrap();
+        assert!(after_after_frameset
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| {
+                diagnostic.code == "unexpected-token-after-after-frameset"
+                    && diagnostic.position.is_some()
+            }));
+        assert!(after_after_frameset
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-char-after-frameset" }));
 
         for source in [
             "<!doctype html><frameset></frameset> \r\n\t<!--tail--><?pi?>",
             "<!doctype html><frameset></frameset><noframes>text</noframes>",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-char-after-frameset"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-char-after-frameset" }));
         }
     }
 
@@ -47035,11 +47231,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            element_text_content(find_first_element_in_nodes(
-                &noframes.document.children,
-                "noframes",
-            )
-            .unwrap()),
+            element_text_content(
+                find_first_element_in_nodes(&noframes.document.children, "noframes",).unwrap()
+            ),
             "\u{a0}\u{2003}"
         );
 
@@ -47160,9 +47354,9 @@ mod tests {
         let noframes = parse_html_with_diagnostics(noframes_source).unwrap();
         assert!(noframes.parser_diagnostics.iter().any(|diagnostic| {
             diagnostic.code == "eof-in-frameset"
-                && diagnostic.position.is_some_and(|position| {
-                    position.byte_offset == noframes_source.len()
-                })
+                && diagnostic
+                    .position
+                    .is_some_and(|position| position.byte_offset == noframes_source.len())
         }));
         assert!(noframes.parser_diagnostics.iter().any(|diagnostic| {
             diagnostic.code == "eof-in-text-mode"
@@ -47285,18 +47479,20 @@ mod tests {
         let foreign_document =
             parse_html_with_diagnostics("<!doctype html><svg><frameset></frameset></svg></main>")
                 .unwrap();
-        assert!(foreign_document.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-end-tag-after-frameset"
-        }));
+        assert!(foreign_document
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-end-tag-after-frameset" }));
 
         let fragment = parse_html_fragment_for_context_with_diagnostics(
             "<frameset></frameset></frameset>",
             "html",
         )
         .unwrap();
-        assert!(fragment.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-end-tag-after-frameset"
-        }));
+        assert!(fragment
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-end-tag-after-frameset" }));
     }
 
     #[test]
@@ -47500,10 +47696,7 @@ mod tests {
 
     #[test]
     fn self_closed_foreign_roots_fostered_from_a_table_do_not_capture_following_text() {
-        let output = parse_html_with_diagnostics(
-            "<!doctype html><table><svg/>X<math/>Y",
-        )
-        .unwrap();
+        let output = parse_html_with_diagnostics("<!doctype html><table><svg/>X<math/>Y").unwrap();
 
         let body = body(&output.document);
         assert_eq!(body.children.len(), 5);
@@ -47587,9 +47780,8 @@ mod tests {
         }
 
         for marker in ["", " \r\n\t"] {
-            let source = format!(
-                "<!doctype html><noscript><!--</noscript>{marker}<noscript>--></noscript>"
-            );
+            let source =
+                format!("<!doctype html><noscript><!--</noscript>{marker}<noscript>--></noscript>");
             let document = scripted_parse_html(&source).unwrap();
             assert_eq!(
                 head(&document)
@@ -47606,7 +47798,8 @@ mod tests {
         }
 
         let incomplete =
-            scripted_parse_html("<!doctype html><noscript><!--</noscript>\u{00A0}<noscript>tail").unwrap();
+            scripted_parse_html("<!doctype html><noscript><!--</noscript>\u{00A0}<noscript>tail")
+                .unwrap();
         assert!(body(&incomplete)
             .children
             .iter()
@@ -47743,8 +47936,7 @@ mod tests {
         assert_eq!(fragment_anchor.name, "a");
         assert_eq!(element(&fragment_anchor.children[1]).name, "p");
 
-        let foreign =
-            parse_html("<!doctype html><svg><foreignObject><a>\u{00A0}<p>x").unwrap();
+        let foreign = parse_html("<!doctype html><svg><foreignObject><a>\u{00A0}<p>x").unwrap();
         let svg = element(&body(&foreign).children[0]);
         let foreign_object = element(&svg.children[0]);
         let foreign_anchor = element(&foreign_object.children[0]);
@@ -47824,12 +48016,17 @@ mod tests {
         assert_eq!(element(&body(&nested).children[1]).name, "span");
 
         for end_tag in ["body", "html", "head", "div"] {
-            let source = format!(
-                "<!doctype html><noscript></{end_tag}></noscript><span>z"
-            );
+            let source = format!("<!doctype html><noscript></{end_tag}></noscript><span>z");
             let document = parse_html_with_options(&source, options).unwrap();
-            assert!(element(&head(&document).children[0]).children.is_empty(), "{end_tag}");
-            assert_eq!(element(&body(&document).children[0]).name, "span", "{end_tag}");
+            assert!(
+                element(&head(&document).children[0]).children.is_empty(),
+                "{end_tag}"
+            );
+            assert_eq!(
+                element(&body(&document).children[0]).name,
+                "span",
+                "{end_tag}"
+            );
         }
 
         for (markup, expected) in [
@@ -47842,8 +48039,16 @@ mod tests {
             let document = parse_html_with_options(&source, options).unwrap();
             let document_head = head(&document);
             assert_eq!(document_head.children.len(), 2, "{markup}");
-            assert_eq!(element(&document_head.children[0]).name, "noscript", "{markup}");
-            assert_eq!(element(&document_head.children[1]).name, expected, "{markup}");
+            assert_eq!(
+                element(&document_head.children[0]).name,
+                "noscript",
+                "{markup}"
+            );
+            assert_eq!(
+                element(&document_head.children[1]).name,
+                expected,
+                "{markup}"
+            );
         }
 
         let noembed = parse_html_with_options(
@@ -47974,11 +48179,9 @@ mod tests {
             "math mtext",
             "math annotation-xml",
         ] {
-            let output = parse_html_fragment_for_context_with_diagnostics(
-                "x<![CDATA[y]]>",
-                context,
-            )
-            .unwrap();
+            let output =
+                parse_html_fragment_for_context_with_diagnostics("x<![CDATA[y]]>", context)
+                    .unwrap();
             assert!(
                 output
                     .lexer_diagnostics
@@ -47989,10 +48192,8 @@ mod tests {
             assert_eq!(output.nodes, vec![Node::text("xy")], "{context}");
         }
 
-        let html = parse_html_with_diagnostics(
-            "<!doctype html><div id=host><![CDATA[A<B]]>",
-        )
-        .unwrap();
+        let html =
+            parse_html_with_diagnostics("<!doctype html><div id=host><![CDATA[A<B]]>").unwrap();
         assert!(html
             .lexer_diagnostics
             .iter()
@@ -48041,10 +48242,8 @@ mod tests {
             }
         }
 
-        let foreign_eof = parse_html_with_diagnostics(
-            "<!doctype html><svg><g id=host><![CDATA[foreign",
-        )
-        .unwrap();
+        let foreign_eof =
+            parse_html_with_diagnostics("<!doctype html><svg><g id=host><![CDATA[foreign").unwrap();
         assert!(foreign_eof
             .lexer_diagnostics
             .iter()
@@ -48094,9 +48293,7 @@ mod tests {
         }
 
         for payload in ["x--!>y", "x<!--y>z", "x?>y"] {
-            let source = format!(
-                "<!doctype html><svg><g id=host><![CDATA[{payload}]]></g></svg>"
-            );
+            let source = format!("<!doctype html><svg><g id=host><![CDATA[{payload}]]></g></svg>");
             let output = parse_html_with_diagnostics(&source).unwrap();
             assert!(output.lexer_diagnostics.is_empty(), "{payload}");
             let host = find_element_by_id(&output.document.children, "host").unwrap();
@@ -49209,8 +49406,7 @@ mod tests {
 
         for fragment in [
             parse_html_fragment_with_diagnostics("<!doctype potato>").unwrap(),
-            parse_html_fragment_for_context_with_diagnostics("<!doctype potato>", "html")
-                .unwrap(),
+            parse_html_fragment_for_context_with_diagnostics("<!doctype potato>", "html").unwrap(),
         ] {
             assert!(fragment
                 .parser_diagnostics
@@ -49349,11 +49545,7 @@ mod tests {
             output.parser_diagnostics,
             vec![
                 unexpected_html_start_tag(source, 1),
-                unexpected_head_start_tag(
-                    source,
-                    1,
-                    "duplicate head start tag was ignored"
-                )
+                unexpected_head_start_tag(source, 1, "duplicate head start tag was ignored")
             ]
         );
     }
@@ -49439,10 +49631,7 @@ mod tests {
                 )
         }));
 
-        for source in [
-            "<!doctype html><head>",
-            "<!doctype html><head><head",
-        ] {
+        for source in ["<!doctype html><head>", "<!doctype html><head><head"] {
             let output = parse_html_with_diagnostics(source).unwrap();
             assert!(
                 output
@@ -49507,10 +49696,7 @@ mod tests {
             ]
         );
 
-        for (source, occurrences) in [
-            ("<html><html>", vec![0, 1]),
-            ("<table><html>", vec![0]),
-        ] {
+        for (source, occurrences) in [("<html><html>", vec![0, 1]), ("<table><html>", vec![0])] {
             let output = parse_html_fragment_with_diagnostics(source).unwrap();
             let positions = output
                 .parser_diagnostics
@@ -49631,17 +49817,14 @@ mod tests {
         let diagnostic = unpositioned
             .diagnostics()
             .iter()
-            .find(|diagnostic| {
-                diagnostic.code == "unexpected-head-content-start-tag-after-head"
-            })
+            .find(|diagnostic| diagnostic.code == "unexpected-head-content-start-tag-after-head")
             .unwrap();
         assert_eq!(diagnostic.position, None);
     }
 
     #[test]
     fn reports_and_recovers_duplicate_body_start_tags() {
-        let source =
-            "<!doctype html><body class=first><body data-app=venture class=ignored><p>x";
+        let source = "<!doctype html><body class=first><body data-app=venture class=ignored><p>x";
         let output = parse_html_with_diagnostics(source).unwrap();
 
         assert_eq!(body(&output.document).attribute("class"), Some("first"));
@@ -49699,9 +49882,10 @@ mod tests {
 
         let foreign_source = "<!doctype html><body><svg><body>";
         let foreign = parse_html_with_diagnostics(foreign_source).unwrap();
-        assert!(foreign.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic == &unexpected_body_start_tag(foreign_source, 1)
-        }));
+        assert!(foreign
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic == &unexpected_body_start_tag(foreign_source, 1) }));
 
         let mut unpositioned = HtmlParser::new();
         for _ in 0..2 {
@@ -49752,16 +49936,13 @@ mod tests {
 
     #[test]
     fn positions_shell_end_tags_with_disallowed_open_elements_at_token_emission() {
-        let repeated_source =
-            "<!doctype html><object></body></object><menuitem></body>";
+        let repeated_source = "<!doctype html><object></body></object><menuitem></body>";
         let repeated = parse_html_with_diagnostics(repeated_source).unwrap();
         assert_eq!(
             repeated
                 .parser_diagnostics
                 .iter()
-                .filter(|diagnostic| {
-                    diagnostic.code == "shell-end-tag-with-unclosed-elements"
-                })
+                .filter(|diagnostic| { diagnostic.code == "shell-end-tag-with-unclosed-elements" })
                 .cloned()
                 .collect::<Vec<_>>(),
             vec![shell_end_tag_with_unclosed_elements(
@@ -49777,21 +49958,17 @@ mod tests {
             unicode
                 .parser_diagnostics
                 .iter()
-                .find(|diagnostic| {
-                    diagnostic.code == "shell-end-tag-with-unclosed-elements"
-                })
+                .find(|diagnostic| { diagnostic.code == "shell-end-tag-with-unclosed-elements" })
                 .unwrap(),
             &shell_end_tag_with_unclosed_elements(unicode_source, "body", 0)
         );
         assert!(unicode_source.len() > unicode_source.chars().count());
 
-        let incomplete = parse_html_with_diagnostics(
-            "<!doctype html><menuitem></body",
-        )
-        .unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "shell-end-tag-with-unclosed-elements"
-        }));
+        let incomplete = parse_html_with_diagnostics("<!doctype html><menuitem></body").unwrap();
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "shell-end-tag-with-unclosed-elements" }));
 
         let fragment_source = "<menuitem></body>";
         let fragment = parse_html_fragment_with_diagnostics(fragment_source).unwrap();
@@ -49799,20 +49976,16 @@ mod tests {
             fragment
                 .parser_diagnostics
                 .iter()
-                .find(|diagnostic| {
-                    diagnostic.code == "shell-end-tag-with-unclosed-elements"
-                })
+                .find(|diagnostic| { diagnostic.code == "shell-end-tag-with-unclosed-elements" })
                 .unwrap(),
             &shell_end_tag_with_unclosed_elements(fragment_source, "body", 0)
         );
-        let body_context = parse_html_fragment_for_context_with_diagnostics(
-            fragment_source,
-            "body",
-        )
-        .unwrap();
-        assert!(body_context.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "shell-end-tag-with-unclosed-elements"
-        }));
+        let body_context =
+            parse_html_fragment_for_context_with_diagnostics(fragment_source, "body").unwrap();
+        assert!(body_context
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "shell-end-tag-with-unclosed-elements" }));
 
         let mut unpositioned = HtmlParser::new();
         for token in [
@@ -49841,9 +50014,7 @@ mod tests {
             unpositioned
                 .diagnostics()
                 .iter()
-                .find(|diagnostic| {
-                    diagnostic.code == "shell-end-tag-with-unclosed-elements"
-                })
+                .find(|diagnostic| { diagnostic.code == "shell-end-tag-with-unclosed-elements" })
                 .unwrap()
                 .position,
             None
@@ -49855,21 +50026,15 @@ mod tests {
         for end_tag in ["body", "html"] {
             for (source, boundary_id) in [
                 (
-                    format!(
-                        "<!doctype html><object id=boundary></{end_tag}>X</object>Y"
-                    ),
+                    format!("<!doctype html><object id=boundary></{end_tag}>X</object>Y"),
                     "boundary",
                 ),
                 (
-                    format!(
-                        "<!doctype html><marquee id=boundary></{end_tag}>X</marquee>Y"
-                    ),
+                    format!("<!doctype html><marquee id=boundary></{end_tag}>X</marquee>Y"),
                     "boundary",
                 ),
                 (
-                    format!(
-                        "<!doctype html><select id=boundary></{end_tag}>X</select>Y"
-                    ),
+                    format!("<!doctype html><select id=boundary></{end_tag}>X</select>Y"),
                     "boundary",
                 ),
                 (
@@ -49906,7 +50071,10 @@ mod tests {
                 let boundary = find_element_by_id(&output.document.children, boundary_id)
                     .expect("the ordinary scope boundary should remain open");
                 assert_eq!(element_text(boundary), "X", "source {source:?}");
-                assert_eq!(body(&output.document).children.last(), Some(&Node::text("Y")));
+                assert_eq!(
+                    body(&output.document).children.last(),
+                    Some(&Node::text("Y"))
+                );
             }
         }
 
@@ -49915,12 +50083,14 @@ mod tests {
             "<!doctype html><div></html>",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic.code == "shell-end-tag-with-unclosed-elements"
-            }));
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-shell-end-tag-outside-scope"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic.code == "shell-end-tag-with-unclosed-elements" }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-shell-end-tag-outside-scope" }));
         }
 
         for source in [
@@ -49931,17 +50101,19 @@ mod tests {
             "<!doctype html><svg><html><g></html>X",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-shell-end-tag-outside-scope"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-shell-end-tag-outside-scope" }));
         }
 
         for context in ["body", "html", "svg path"] {
             let output =
                 parse_html_fragment_for_context_with_diagnostics("</body>X", context).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-shell-end-tag-outside-scope"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-shell-end-tag-outside-scope" }));
         }
     }
 
@@ -49987,7 +50159,10 @@ mod tests {
                 let boundary = find_element_by_id(&output.document.children, "boundary")
                     .expect("the integration boundary should remain open");
                 assert_eq!(boundary.children, vec![Node::text("X")]);
-                assert_eq!(body(&output.document).children.last(), Some(&Node::text("Y")));
+                assert_eq!(
+                    body(&output.document).children.last(),
+                    Some(&Node::text("Y"))
+                );
             }
         }
 
@@ -49998,9 +50173,10 @@ mod tests {
             "<!doctype html><svg><html><g></html>X",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-shell-end-tag-outside-scope"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-shell-end-tag-outside-scope" }));
         }
 
         for context in ["svg foreignObject", "math mtext"] {
@@ -50021,8 +50197,7 @@ mod tests {
     #[test]
     fn positions_shell_end_tags_outside_scope_at_token_emission() {
         for end_tag in ["body", "html"] {
-            let source =
-                format!("<!doctype html><!--é-->\r\n<svg><foreignObject></{end_tag}>");
+            let source = format!("<!doctype html><!--é-->\r\n<svg><foreignObject></{end_tag}>");
             let output = parse_html_with_diagnostics(&source).unwrap();
             assert_eq!(
                 output
@@ -50046,16 +50221,13 @@ mod tests {
 
             let eof_source = format!("<!doctype html><svg><foreignObject></{end_tag}");
             let eof_output = parse_html_with_diagnostics(&eof_source).unwrap();
-            assert!(eof_output
-                .parser_diagnostics
-                .iter()
-                .all(|diagnostic| {
-                    !matches!(
-                        diagnostic.code.as_str(),
-                        "unexpected-end-tag-in-foreign-content"
-                            | "unexpected-shell-end-tag-outside-scope"
-                    )
-                }));
+            assert!(eof_output.parser_diagnostics.iter().all(|diagnostic| {
+                !matches!(
+                    diagnostic.code.as_str(),
+                    "unexpected-end-tag-in-foreign-content"
+                        | "unexpected-shell-end-tag-outside-scope"
+                )
+            }));
 
             let mut unpositioned =
                 HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
@@ -50190,8 +50362,7 @@ mod tests {
             );
         }
 
-        let matching =
-            parse_html_with_diagnostics("<!doctype html><h3><li>abc</h3>foo").unwrap();
+        let matching = parse_html_with_diagnostics("<!doctype html><h3><li>abc</h3>foo").unwrap();
         assert!(matching.parser_diagnostics.is_empty());
     }
 
@@ -50311,7 +50482,11 @@ mod tests {
             );
             let outer = find_element_by_id(&output.document.children, "outer").unwrap();
             let boundary = find_element_by_id(&outer.children, "boundary").unwrap();
-            assert_eq!(boundary.children, vec![Node::text("X")], "source {source:?}");
+            assert_eq!(
+                boundary.children,
+                vec![Node::text("X")],
+                "source {source:?}"
+            );
         }
 
         let foreign_select = parse_html_with_diagnostics(
@@ -50342,8 +50517,7 @@ mod tests {
             parse_html_with_diagnostics("<!doctype html><h1><svg><g></g>X</svg></h1>").unwrap();
         assert!(matching_foreign.parser_diagnostics.is_empty());
 
-        let ordinary =
-            parse_html_with_diagnostics("<!doctype html><h1><span>X</h1>Y").unwrap();
+        let ordinary = parse_html_with_diagnostics("<!doctype html><h1><span>X</h1>Y").unwrap();
         assert_eq!(
             ordinary.parser_diagnostics,
             vec![heading_end_tag_mismatch(
@@ -50373,9 +50547,7 @@ mod tests {
             ("marquee", "h3"),
             ("applet", "h4"),
         ] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<h1><{boundary}></{end_tag}>"
-            );
+            let source = format!("<!doctype html><!--é-->\r\n<h1><{boundary}></{end_tag}>");
             let output = parse_html_with_diagnostics(&source).unwrap();
             let diagnostics = output
                 .parser_diagnostics
@@ -50416,15 +50588,12 @@ mod tests {
 
         let eof_source = "<!doctype html><h1><math><mi></h1";
         let eof_output = parse_html_with_diagnostics(eof_source).unwrap();
-        assert!(eof_output
-            .parser_diagnostics
-            .iter()
-            .all(|diagnostic| {
-                !matches!(
-                    diagnostic.code.as_str(),
-                    "unexpected-end-tag-in-foreign-content" | "unexpected-heading-end-tag"
-                )
-            }));
+        assert!(eof_output.parser_diagnostics.iter().all(|diagnostic| {
+            !matches!(
+                diagnostic.code.as_str(),
+                "unexpected-end-tag-in-foreign-content" | "unexpected-heading-end-tag"
+            )
+        }));
         assert_eq!(
             eof_output.parser_diagnostics.last(),
             Some(&eof_with_unclosed_elements(eof_source))
@@ -50629,16 +50798,12 @@ mod tests {
             ("article", "marquee"),
             ("nav", "select"),
         ] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<{name}><{boundary}></{name}>"
-            );
+            let source = format!("<!doctype html><!--é-->\r\n<{name}><{boundary}></{name}>");
             let output = parse_html_with_diagnostics(&source).unwrap();
             let diagnostics = output
                 .parser_diagnostics
                 .iter()
-                .filter(|diagnostic| {
-                    diagnostic.code == "unexpected-block-end-tag-outside-scope"
-                })
+                .filter(|diagnostic| diagnostic.code == "unexpected-block-end-tag-outside-scope")
                 .cloned()
                 .collect::<Vec<_>>();
             assert_eq!(
@@ -50652,9 +50817,10 @@ mod tests {
 
         let eof_source = "<!doctype html><div><object></div";
         let eof_output = parse_html_with_diagnostics(eof_source).unwrap();
-        assert!(eof_output.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-block-end-tag-outside-scope"
-        }));
+        assert!(eof_output
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-block-end-tag-outside-scope" }));
     }
 
     #[test]
@@ -50688,9 +50854,8 @@ mod tests {
             "summary",
             "ul",
         ] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<{name}><svg><foreignObject></{name}>"
-            );
+            let source =
+                format!("<!doctype html><!--é-->\r\n<{name}><svg><foreignObject></{name}>");
             let output = parse_html_with_diagnostics(&source).unwrap();
             assert_eq!(
                 output.parser_diagnostics[0],
@@ -50707,16 +50872,12 @@ mod tests {
 
         let eof_source = "<!doctype html><div><svg><foreignObject></div";
         let eof_output = parse_html_with_diagnostics(eof_source).unwrap();
-        assert!(eof_output
-            .parser_diagnostics
-            .iter()
-            .all(|diagnostic| {
-                !matches!(
-                    diagnostic.code.as_str(),
-                    "unexpected-end-tag-in-foreign-content"
-                        | "unexpected-block-end-tag-outside-scope"
-                )
-            }));
+        assert!(eof_output.parser_diagnostics.iter().all(|diagnostic| {
+            !matches!(
+                diagnostic.code.as_str(),
+                "unexpected-end-tag-in-foreign-content" | "unexpected-block-end-tag-outside-scope"
+            )
+        }));
 
         let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
@@ -50841,9 +51002,10 @@ mod tests {
         }
 
         let incomplete = parse_html_with_diagnostics("<!doctype html><dt><div><dd").unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-description-list-item-start-tag"
-        }));
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-description-list-item-start-tag" }));
 
         let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
@@ -50869,9 +51031,7 @@ mod tests {
         let diagnostic = unpositioned
             .diagnostics()
             .iter()
-            .find(|diagnostic| {
-                diagnostic.code == "unexpected-description-list-item-start-tag"
-            })
+            .find(|diagnostic| diagnostic.code == "unexpected-description-list-item-start-tag")
             .unwrap();
         assert_eq!(diagnostic.position, None);
     }
@@ -50897,7 +51057,10 @@ mod tests {
         assert!(source.len() > source.chars().count());
         let outer = find_element_by_id(&output.document.children, "outer").unwrap();
         assert_eq!(element(&outer.children[0]).name, "math");
-        assert_eq!(body(&output.document).children.last(), Some(&Node::text("X")));
+        assert_eq!(
+            body(&output.document).children.last(),
+            Some(&Node::text("X"))
+        );
 
         for (source, expected_companion_count) in [
             (
@@ -50969,14 +51132,16 @@ mod tests {
 
         let matching_foreign =
             parse_html_fragment_for_context_with_diagnostics("</p>X", "math p").unwrap();
-        assert!(matching_foreign.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-p-end-tag-in-foreign-content"
-        }));
+        assert!(matching_foreign
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-p-end-tag-in-foreign-content" }));
         let nearer_foreign =
             parse_html_fragment_for_context_with_diagnostics("<mrow></p>X", "math p").unwrap();
-        assert!(nearer_foreign.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-p-end-tag-in-foreign-content"
-        }));
+        assert!(nearer_foreign
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-p-end-tag-in-foreign-content" }));
 
         let fragment_source = "<p><math><mrow></p>X";
         let fragment =
@@ -50987,22 +51152,31 @@ mod tests {
 
         let eof_source = "<!doctype html><p><math><mrow></p";
         let eof_output = parse_html_with_diagnostics(eof_source).unwrap();
-        assert!(eof_output.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-p-end-tag-in-foreign-content"
-        }));
+        assert!(eof_output
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-p-end-tag-in-foreign-content" }));
 
         let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
             Token::StartTag {
-                name: "p".to_string(), attributes: Vec::new(), self_closing: false,
+                name: "p".to_string(),
+                attributes: Vec::new(),
+                self_closing: false,
             },
             Token::StartTag {
-                name: "math".to_string(), attributes: Vec::new(), self_closing: false,
+                name: "math".to_string(),
+                attributes: Vec::new(),
+                self_closing: false,
             },
             Token::StartTag {
-                name: "mrow".to_string(), attributes: Vec::new(), self_closing: false,
+                name: "mrow".to_string(),
+                attributes: Vec::new(),
+                self_closing: false,
             },
-            Token::EndTag { name: "p".to_string() },
+            Token::EndTag {
+                name: "p".to_string(),
+            },
             Token::Eof,
         ] {
             unpositioned.process_token(token);
@@ -51014,8 +51188,7 @@ mod tests {
             .unwrap();
         assert_eq!(recovery.position, None);
 
-        let adjacent_source =
-            "<!doctype html><table><caption><math><mrow></table></caption>";
+        let adjacent_source = "<!doctype html><table><caption><math><mrow></table></caption>";
         let adjacent = parse_html_with_diagnostics(adjacent_source).unwrap();
         assert!(adjacent.parser_diagnostics.iter().any(|diagnostic| {
             diagnostic == &table_foreign_end_tag_recovery(adjacent_source, "table")
@@ -51042,15 +51215,17 @@ mod tests {
         assert!(source.len() > source.chars().count());
 
         let incomplete = parse_html_with_diagnostics("<!doctype html><font><table></font").unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-formatting-end-tag-in-table"
-        }));
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-formatting-end-tag-in-table" }));
 
         let matching =
             parse_html_with_diagnostics("<!doctype html><font><table></table></font>").unwrap();
-        assert!(matching.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-formatting-end-tag-in-table"
-        }));
+        assert!(matching
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-formatting-end-tag-in-table" }));
 
         let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
@@ -51117,15 +51292,12 @@ mod tests {
 
     #[test]
     fn positions_non_current_formatting_end_tags_at_token_emission() {
-        let source =
-            "<!doctype html><!--é-->\r\n<b>ok</b><b>1<i>2<p>3</b>4";
+        let source = "<!doctype html><!--é-->\r\n<b>ok</b><b>1<i>2<p>3</b>4";
         let output = parse_html_with_diagnostics(source).unwrap();
         let diagnostics = output
             .parser_diagnostics
             .iter()
-            .filter(|diagnostic| {
-                diagnostic.code == "unexpected-non-current-formatting-end-tag"
-            })
+            .filter(|diagnostic| diagnostic.code == "unexpected-non-current-formatting-end-tag")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(
@@ -51134,14 +51306,13 @@ mod tests {
         );
         assert!(source.len() > source.chars().count());
 
-        let incomplete =
-            parse_html_with_diagnostics("<!doctype html><b><i><p></b").unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-non-current-formatting-end-tag"
-        }));
+        let incomplete = parse_html_with_diagnostics("<!doctype html><b><i><p></b").unwrap();
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-non-current-formatting-end-tag" }));
 
-        let mut unpositioned =
-            HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+        let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
             Token::StartTag {
                 name: "b".to_string(),
@@ -51165,9 +51336,10 @@ mod tests {
         ] {
             unpositioned.process_token(token);
         }
-        assert!(unpositioned.diagnostics().iter().any(|diagnostic| {
-            diagnostic.code == "unexpected-non-current-formatting-end-tag"
-        }));
+        assert!(unpositioned
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| { diagnostic.code == "unexpected-non-current-formatting-end-tag" }));
         assert!(unpositioned
             .diagnostics()
             .iter()
@@ -51188,11 +51360,13 @@ mod tests {
                 .count(),
             2
         );
-        assert!(output.parser_diagnostics.iter().filter(|diagnostic| {
-            diagnostic.code == "unexpected-non-current-formatting-end-tag"
-        }).all(|diagnostic| {
-            diagnostic == &unexpected_non_current_formatting_end_tag(source, "a", 0)
-        }));
+        assert!(output
+            .parser_diagnostics
+            .iter()
+            .filter(|diagnostic| { diagnostic.code == "unexpected-non-current-formatting-end-tag" })
+            .all(|diagnostic| {
+                diagnostic == &unexpected_non_current_formatting_end_tag(source, "a", 0)
+            }));
 
         let document_body = body(&output.document);
         assert_eq!(document_body.children.len(), 2);
@@ -51230,12 +51404,13 @@ mod tests {
                 .count(),
             2
         );
-        assert!(fragment.parser_diagnostics.iter().filter(|diagnostic| {
-            diagnostic.code == "unexpected-non-current-formatting-end-tag"
-        }).all(|diagnostic| {
-            diagnostic
-                == &unexpected_non_current_formatting_end_tag(fragment_source, "a", 0)
-        }));
+        assert!(fragment
+            .parser_diagnostics
+            .iter()
+            .filter(|diagnostic| { diagnostic.code == "unexpected-non-current-formatting-end-tag" })
+            .all(|diagnostic| {
+                diagnostic == &unexpected_non_current_formatting_end_tag(fragment_source, "a", 0)
+            }));
 
         for (source, expected_count) in [
             ("<!doctype html><b>1<i>2<p>3</b>4", 1),
@@ -51263,9 +51438,7 @@ mod tests {
     #[test]
     fn keeps_marker_blocked_formatting_end_tags_on_generic_recovery() {
         for marker in ["applet", "marquee", "object"] {
-            let source = format!(
-                "<!doctype html><p><b><div><{marker}></p></b></div>X"
-            );
+            let source = format!("<!doctype html><p><b><div><{marker}></p></b></div>X");
             let output = parse_html_with_diagnostics(&source).unwrap();
             assert!(output.parser_diagnostics.iter().all(|diagnostic| {
                 diagnostic.code != "unexpected-non-current-formatting-end-tag"
@@ -51280,26 +51453,25 @@ mod tests {
             "div",
         )
         .unwrap();
-        assert!(fragment.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-non-current-formatting-end-tag"
-        }));
+        assert!(fragment
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-non-current-formatting-end-tag" }));
         assert!(fragment.parser_diagnostics.iter().any(|diagnostic| {
             diagnostic
-                == &unexpected_non_current_end_tag(
-                    "<p><b><div><marquee></p></b></div>X",
-                    "b",
-                    0,
-                )
+                == &unexpected_non_current_end_tag("<p><b><div><marquee></p></b></div>X", "b", 0)
         }));
 
         let fostered =
             parse_html_with_diagnostics("<!doctype html><table><b><marquee></b>").unwrap();
-        assert!(fostered.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-non-current-formatting-end-tag"
-        }));
-        assert!(fostered.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == "unexpected-non-current-end-tag"
-        }));
+        assert!(fostered
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-non-current-formatting-end-tag" }));
+        assert!(fostered
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic.code == "unexpected-non-current-end-tag" }));
 
         for source in [
             "<!doctype html><marquee><b><div></b>",
@@ -51319,14 +51491,15 @@ mod tests {
             );
         }
 
-        let unmatched =
-            parse_html_with_diagnostics("<!doctype html><marquee><div></b>").unwrap();
-        assert!(unmatched.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-non-current-formatting-end-tag"
-        }));
-        assert!(unmatched.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == "unexpected-end-tag"
-        }));
+        let unmatched = parse_html_with_diagnostics("<!doctype html><marquee><div></b>").unwrap();
+        assert!(unmatched
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-non-current-formatting-end-tag" }));
+        assert!(unmatched
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic.code == "unexpected-end-tag" }));
     }
 
     #[test]
@@ -51656,15 +51829,13 @@ mod tests {
 
     #[test]
     fn adoption_agency_end_tags_do_not_cross_foreign_integration_scope() {
-        for name in ["a", "b", "big", "code", "em", "font", "i", "s", "strong", "u"] {
+        for name in [
+            "a", "b", "big", "code", "em", "font", "i", "s", "strong", "u",
+        ] {
             let inner = if name == "i" { "b" } else { "i" };
-            for boundary in [
-                "<svg><g><foreignObject>",
-                "<math><mrow><mtext>",
-            ] {
-                let source = format!(
-                    "<{name} id=outer>A{boundary}<{inner} id=inner>B</{name}>C<span>D"
-                );
+            for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
+                let source =
+                    format!("<{name} id=outer>A{boundary}<{inner} id=inner>B</{name}>C<span>D");
                 let fragment =
                     parse_html_fragment_for_context_with_diagnostics(&source, "div").unwrap();
 
@@ -51678,11 +51849,7 @@ mod tests {
                 );
                 let outer = find_element_by_id(&fragment.nodes, "outer").unwrap();
                 let inner = find_element_by_id(&outer.children, "inner").unwrap();
-                assert_eq!(
-                    element_text_content(inner),
-                    "BCD",
-                    "source {source:?}"
-                );
+                assert_eq!(element_text_content(inner), "BCD", "source {source:?}");
                 assert_eq!(
                     element(&inner.children[1]).name,
                     "span",
@@ -51699,10 +51866,7 @@ mod tests {
 
     #[test]
     fn select_end_tags_do_not_cross_foreign_integration_scope() {
-        for boundary in [
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
+        for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
             for inner in ["b", "p", "form"] {
                 let source =
                     format!("<select id=outer>A{boundary}<{inner} id=inner>B</select>C<span>D");
@@ -51710,22 +51874,23 @@ mod tests {
                 let outer = find_element_by_id(&fragment, "outer").unwrap();
                 let inner = find_element_by_id(&outer.children, "inner").unwrap();
                 assert_eq!(element_text_content(inner), "BCD", "source {source:?}");
-                assert_eq!(element(&inner.children[1]).name, "span", "source {source:?}");
+                assert_eq!(
+                    element(&inner.children[1]).name,
+                    "span",
+                    "source {source:?}"
+                );
             }
         }
 
-        let same_scope = parse_html_fragment_for_context("<select><option>A</select>B", "div")
-            .unwrap();
+        let same_scope =
+            parse_html_fragment_for_context("<select><option>A</select>B", "div").unwrap();
         assert_eq!(element(&same_scope[0]).name, "select");
         assert_eq!(same_scope[1], Node::text("B"));
     }
 
     #[test]
     fn select_start_recovery_does_not_cross_foreign_integration_scope() {
-        for boundary in [
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
+        for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
             for incoming in ["select", "input"] {
                 let source = format!(
                     "<select id=outer>A{boundary}<b id=inner>B<{incoming} id=target>C<span>D"
@@ -51738,24 +51903,18 @@ mod tests {
             }
         }
 
-        let same_scope = parse_html_fragment_for_context(
-            "<select id=outer><option>A<select id=inner>B",
-            "div",
-        )
-        .unwrap();
+        let same_scope =
+            parse_html_fragment_for_context("<select id=outer><option>A<select id=inner>B", "div")
+                .unwrap();
         assert!(find_element_by_id(&same_scope, "outer").is_some());
         assert!(find_element_by_id(&same_scope, "inner").is_none());
     }
 
     #[test]
     fn table_starts_do_not_close_selects_across_foreign_integration_scope() {
-        for boundary in [
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
-            let source = format!(
-                "<table><tr><td><select id=outer>A{boundary}<table id=inner>B<span>C"
-            );
+        for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
+            let source =
+                format!("<table><tr><td><select id=outer>A{boundary}<table id=inner>B<span>C");
             let fragment = parse_html_fragment_for_context(&source, "div").unwrap();
             let outer = find_element_by_id(&fragment, "outer").unwrap();
             assert!(
@@ -51777,10 +51936,7 @@ mod tests {
 
     #[test]
     fn hr_start_recovery_does_not_cross_foreign_integration_scope() {
-        for boundary in [
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
+        for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
             let source = format!("<select id=outer>A{boundary}<b id=inner>B<hr id=target>C");
             let fragment = parse_html_fragment_for_context(&source, "div").unwrap();
             let outer = find_element_by_id(&fragment, "outer").unwrap();
@@ -51789,24 +51945,18 @@ mod tests {
             assert_eq!(element_text_content(inner), "BC", "source {source:?}");
         }
 
-        let same_scope = parse_html_fragment_for_context(
-            "<select id=outer><option>A<hr id=target>B",
-            "div",
-        )
-        .unwrap();
+        let same_scope =
+            parse_html_fragment_for_context("<select id=outer><option>A<hr id=target>B", "div")
+                .unwrap();
         let outer = find_element_by_id(&same_scope, "outer").unwrap();
         assert!(find_element_by_id(&outer.children, "target").is_some());
     }
 
     #[test]
     fn repeated_button_starts_do_not_cross_foreign_integration_scope() {
-        for boundary in [
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
-            let source = format!(
-                "<button id=outer>A{boundary}<b id=inner>B<button id=target>C<span>D"
-            );
+        for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
+            let source =
+                format!("<button id=outer>A{boundary}<b id=inner>B<button id=target>C<span>D");
             let fragment = parse_html_fragment_for_context(&source, "div").unwrap();
             let outer = find_element_by_id(&fragment, "outer").unwrap();
             let inner = find_element_by_id(&outer.children, "inner").unwrap();
@@ -51814,22 +51964,22 @@ mod tests {
             assert_eq!(element_text_content(inner), "BCD", "source {source:?}");
         }
 
-        let same_scope = parse_html_fragment_for_context(
-            "<button id=outer>A<b>B<button id=inner>C",
-            "div",
-        )
-        .unwrap();
-        assert_eq!(element_text_content(find_element_by_id(&same_scope, "outer").unwrap()), "AB");
-        assert_eq!(element_text_content(find_element_by_id(&same_scope, "inner").unwrap()), "C");
+        let same_scope =
+            parse_html_fragment_for_context("<button id=outer>A<b>B<button id=inner>C", "div")
+                .unwrap();
+        assert_eq!(
+            element_text_content(find_element_by_id(&same_scope, "outer").unwrap()),
+            "AB"
+        );
+        assert_eq!(
+            element_text_content(find_element_by_id(&same_scope, "inner").unwrap()),
+            "C"
+        );
     }
 
     #[test]
     fn buttons_do_not_suppress_in_scope_implied_start_recovery() {
-        for boundary in [
-            "",
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
+        for boundary in ["", "<svg><g><foreignObject>", "<math><mrow><mtext>"] {
             for content in [
                 "<p id=inner>A<div id=target>B",
                 "<ul><li id=inner>A<li id=target>B",
@@ -51851,32 +52001,28 @@ mod tests {
 
     #[test]
     fn table_end_tags_preserve_formatting_across_foreign_integration_content() {
-        for boundary in [
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
+        for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
             let source = format!("<table>{boundary}<b>B</table>C<span>D");
             let fragment = parse_html_fragment_for_context(&source, "div").unwrap();
             let formatting = element(&fragment[2]);
             assert_eq!(formatting.name, "b", "source {source:?}");
             assert_eq!(element_text_content(formatting), "CD", "source {source:?}");
-            assert_eq!(element(&formatting.children[1]).name, "span", "source {source:?}");
+            assert_eq!(
+                element(&formatting.children[1]).name,
+                "span",
+                "source {source:?}"
+            );
         }
 
-        let same_scope =
-            parse_html_fragment_for_context("<table><b>A</table>B", "div").unwrap();
+        let same_scope = parse_html_fragment_for_context("<table><b>A</table>B", "div").unwrap();
         assert_eq!(element(&same_scope[2]).name, "b");
         assert_eq!(element_text_content(element(&same_scope[2])), "B");
     }
 
     #[test]
     fn fostered_li_starts_do_not_cross_foreign_integration_scope() {
-        for boundary in [
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
-            let source =
-                format!("<ul><li id=outer>A{boundary}<table><li id=inner>B<span>C");
+        for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
+            let source = format!("<ul><li id=outer>A{boundary}<table><li id=inner>B<span>C");
             let fragment = parse_html_fragment_for_context(&source, "div").unwrap();
             let outer = find_element_by_id(&fragment, "outer").unwrap();
             assert!(
@@ -51885,11 +52031,9 @@ mod tests {
             );
         }
 
-        let same_scope = parse_html_fragment_for_context(
-            "<ul><li id=outer>A<table><li id=inner>B",
-            "div",
-        )
-        .unwrap();
+        let same_scope =
+            parse_html_fragment_for_context("<ul><li id=outer>A<table><li id=inner>B", "div")
+                .unwrap();
         let outer = find_element_by_id(&same_scope, "outer").unwrap();
         assert!(find_element_by_id(&outer.children, "inner").is_some());
         assert!(find_element_by_id(&same_scope, "inner").is_some());
@@ -51907,7 +52051,11 @@ mod tests {
                 let foreign = find_element_by_id(&fragment, "foreign").unwrap();
                 let target = find_element_by_id(&foreign.children, "target").unwrap();
                 assert_eq!(element_text_content(target), "XY", "source {source:?}");
-                assert_eq!(element(&target.children[1]).name, "span", "source {source:?}");
+                assert_eq!(
+                    element(&target.children[1]).name,
+                    "span",
+                    "source {source:?}"
+                );
             }
         }
 
@@ -51924,35 +52072,34 @@ mod tests {
 
     #[test]
     fn menuitem_end_tags_do_not_cross_foreign_integration_scope_from_html_content() {
-        for boundary in [
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
-            let source =
-                format!("<menuitem id=outer>A{boundary}<b id=inner>B</menuitem>C<span>D");
+        for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
+            let source = format!("<menuitem id=outer>A{boundary}<b id=inner>B</menuitem>C<span>D");
             let fragment = parse_html_fragment_for_context(&source, "div").unwrap();
             let outer = find_element_by_id(&fragment, "outer").unwrap();
             let inner = find_element_by_id(&outer.children, "inner").unwrap();
             assert_eq!(element_text_content(inner), "BCD", "source {source:?}");
-            assert_eq!(element(&inner.children[1]).name, "span", "source {source:?}");
+            assert_eq!(
+                element(&inner.children[1]).name,
+                "span",
+                "source {source:?}"
+            );
         }
 
         let same_scope =
             parse_html_fragment_for_context("<menuitem id=outer>A</menuitem>B", "div").unwrap();
-        assert_eq!(element_text_content(find_element_by_id(&same_scope, "outer").unwrap()), "A");
+        assert_eq!(
+            element_text_content(find_element_by_id(&same_scope, "outer").unwrap()),
+            "A"
+        );
         assert_eq!(same_scope[1], Node::text("B"));
     }
 
     #[test]
     fn paragraph_implying_starts_do_not_cross_foreign_integration_scope() {
-        for boundary in [
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
+        for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
             for incoming in ["p", "div", "li", "dd", "h1"] {
-                let source = format!(
-                    "<p id=outer>A{boundary}<b id=inner>B<{incoming} id=target>C<span>D"
-                );
+                let source =
+                    format!("<p id=outer>A{boundary}<b id=inner>B<{incoming} id=target>C<span>D");
                 let fragment = parse_html_fragment_for_context(&source, "div").unwrap();
                 let outer = find_element_by_id(&fragment, "outer").unwrap();
                 let inner = find_element_by_id(&outer.children, "inner").unwrap();
@@ -51961,21 +52108,22 @@ mod tests {
             }
         }
 
-        let same_scope = parse_html_fragment_for_context("<p id=outer>A<div id=inner>B", "div")
-            .unwrap();
-        assert_eq!(element_text_content(find_element_by_id(&same_scope, "outer").unwrap()), "A");
-        assert_eq!(element_text_content(find_element_by_id(&same_scope, "inner").unwrap()), "B");
+        let same_scope =
+            parse_html_fragment_for_context("<p id=outer>A<div id=inner>B", "div").unwrap();
+        assert_eq!(
+            element_text_content(find_element_by_id(&same_scope, "outer").unwrap()),
+            "A"
+        );
+        assert_eq!(
+            element_text_content(find_element_by_id(&same_scope, "inner").unwrap()),
+            "B"
+        );
     }
 
     #[test]
     fn description_item_starts_do_not_cross_foreign_integration_scope() {
-        for boundary in [
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
-            for (outer_name, incoming) in
-                [("dt", "dt"), ("dt", "dd"), ("dd", "dt"), ("dd", "dd")]
-            {
+        for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
+            for (outer_name, incoming) in [("dt", "dt"), ("dt", "dd"), ("dd", "dt"), ("dd", "dd")] {
                 let source = format!(
                     "<{outer_name} id=outer>A{boundary}<b id=inner>B<{incoming} id=target>C<span>D"
                 );
@@ -51987,10 +52135,16 @@ mod tests {
             }
         }
 
-        let same_scope = parse_html_fragment_for_context("<dt id=outer>A<dd id=inner>B", "div")
-            .unwrap();
-        assert_eq!(element_text_content(find_element_by_id(&same_scope, "outer").unwrap()), "A");
-        assert_eq!(element_text_content(find_element_by_id(&same_scope, "inner").unwrap()), "B");
+        let same_scope =
+            parse_html_fragment_for_context("<dt id=outer>A<dd id=inner>B", "div").unwrap();
+        assert_eq!(
+            element_text_content(find_element_by_id(&same_scope, "outer").unwrap()),
+            "A"
+        );
+        assert_eq!(
+            element_text_content(find_element_by_id(&same_scope, "inner").unwrap()),
+            "B"
+        );
     }
 
     #[test]
@@ -52147,14 +52301,15 @@ mod tests {
         let source = "<!doctype html></a><!--é-->\r\n</a></b></big></code></em></font></i></nobr></s></small></span></strike></strong></tt></u>";
         let output = parse_html_with_diagnostics(source).unwrap();
         let names = [
-            "a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "span",
-            "strike", "strong", "tt", "u",
+            "a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "span", "strike",
+            "strong", "tt", "u",
         ];
-        let expected = std::iter::once(unmatched_formatting_end_tag(source, "a", 0))
-            .chain(names.into_iter().map(|name| {
-                unmatched_formatting_end_tag(source, name, usize::from(name == "a"))
-            }))
-            .collect::<Vec<_>>();
+        let expected =
+            std::iter::once(unmatched_formatting_end_tag(source, "a", 0))
+                .chain(names.into_iter().map(|name| {
+                    unmatched_formatting_end_tag(source, name, usize::from(name == "a"))
+                }))
+                .collect::<Vec<_>>();
         assert!(source.len() > source.chars().count());
         assert_eq!(
             output
@@ -52192,9 +52347,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             if name == "span" {
                 assert_eq!(
@@ -52211,8 +52365,7 @@ mod tests {
                     .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
             }
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -52231,14 +52384,15 @@ mod tests {
 
     #[test]
     fn positions_unmatched_ruby_end_tags_at_token_emission() {
-        let source =
-            "<!doctype html></ruby><!--é-->\r\n</ruby></rb></rt></rtc></rp>";
+        let source = "<!doctype html></ruby><!--é-->\r\n</ruby></rb></rt></rtc></rp>";
         let output = parse_html_with_diagnostics(source).unwrap();
         let names = ["ruby", "rb", "rt", "rtc", "rp"];
         let expected = std::iter::once(unmatched_ruby_end_tag(source, "ruby", 0))
-            .chain(names.into_iter().map(|name| {
-                unmatched_ruby_end_tag(source, name, usize::from(name == "ruby"))
-            }))
+            .chain(
+                names
+                    .into_iter()
+                    .map(|name| unmatched_ruby_end_tag(source, name, usize::from(name == "ruby"))),
+            )
             .collect::<Vec<_>>();
         assert!(source.len() > source.chars().count());
         assert_eq!(
@@ -52280,9 +52434,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -52292,8 +52445,7 @@ mod tests {
                 ]
             );
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -52382,9 +52534,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -52394,8 +52545,7 @@ mod tests {
                 ]
             );
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -52442,8 +52592,8 @@ mod tests {
         let source = "<!doctype html></abbr><!--é-->\r\n</abbr></bdi></bdo></cite></data></del></dfn></ins></kbd></mark></q></samp></time></var>";
         let output = parse_html_with_diagnostics(source).unwrap();
         let names = [
-            "abbr", "bdi", "bdo", "cite", "data", "del", "dfn", "ins", "kbd", "mark",
-            "q", "samp", "time", "var",
+            "abbr", "bdi", "bdo", "cite", "data", "del", "dfn", "ins", "kbd", "mark", "q", "samp",
+            "time", "var",
         ];
         let expected = std::iter::once(unmatched_text_semantic_end_tag(source, "abbr", 0))
             .chain(names.into_iter().map(|name| {
@@ -52486,9 +52636,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -52498,8 +52647,7 @@ mod tests {
                 ]
             );
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -52586,9 +52734,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -52598,8 +52745,7 @@ mod tests {
                 ]
             );
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -52643,8 +52789,7 @@ mod tests {
 
     #[test]
     fn positions_unmatched_formatting_marker_end_tags_at_token_emission() {
-        let source =
-            "<!doctype html></applet><!--é-->\r\n</marquee></object></applet>";
+        let source = "<!doctype html></applet><!--é-->\r\n</marquee></object></applet>";
         let output = parse_html_with_diagnostics(source).unwrap();
         let names = ["applet", "marquee", "object"];
         assert!(source.len() > source.chars().count());
@@ -52688,9 +52833,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -52700,8 +52844,7 @@ mod tests {
                 ]
             );
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -52781,8 +52924,7 @@ mod tests {
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-        let foreign_source =
-            "<!doctype html><svg><foreignObject></canvas>X</foreignObject></svg>";
+        let foreign_source = "<!doctype html><svg><foreignObject></canvas>X</foreignObject></svg>";
         let foreign = parse_html_with_diagnostics(foreign_source).unwrap();
         assert_eq!(
             foreign.parser_diagnostics,
@@ -52871,8 +53013,7 @@ mod tests {
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-        let foreign_source =
-            "<!doctype html><svg><foreignObject></map>X</foreignObject></svg>";
+        let foreign_source = "<!doctype html><svg><foreignObject></map>X</foreignObject></svg>";
         let foreign = parse_html_with_diagnostics(foreign_source).unwrap();
         assert_eq!(
             foreign.parser_diagnostics,
@@ -52961,8 +53102,7 @@ mod tests {
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-        let foreign_source =
-            "<!doctype html><svg><foreignObject></picture>X</foreignObject></svg>";
+        let foreign_source = "<!doctype html><svg><foreignObject></picture>X</foreignObject></svg>";
         let foreign = parse_html_with_diagnostics(foreign_source).unwrap();
         assert_eq!(
             foreign.parser_diagnostics,
@@ -53054,9 +53194,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -53147,9 +53286,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -53255,9 +53393,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -53334,11 +53471,10 @@ mod tests {
         let fragment_source = "</selectedcontent>tail";
         for context in [None, Some("select"), Some("option")] {
             let fragment = match context {
-                Some(context) => parse_html_fragment_for_context_with_diagnostics(
-                    fragment_source,
-                    context,
-                )
-                .unwrap(),
+                Some(context) => {
+                    parse_html_fragment_for_context_with_diagnostics(fragment_source, context)
+                        .unwrap()
+                }
                 None => parse_html_fragment_with_diagnostics(fragment_source).unwrap(),
             };
             assert_eq!(fragment.nodes, vec![Node::text("tail")]);
@@ -53355,7 +53491,8 @@ mod tests {
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-        let foreign_source = "<!doctype html><svg><foreignObject></selectedcontent>tail</foreignObject></svg>";
+        let foreign_source =
+            "<!doctype html><svg><foreignObject></selectedcontent>tail</foreignObject></svg>";
         let foreign = parse_html_with_diagnostics(foreign_source).unwrap();
         assert_eq!(
             foreign.parser_diagnostics,
@@ -53531,8 +53668,7 @@ mod tests {
             "<!doctype html><select><svg><selectedcontent id=foreign>kept</selectedcontent></svg><option>new</option></select>",
         )
         .unwrap();
-        let foreign_selectedcontent =
-            find_element_by_id(&foreign.children, "foreign").unwrap();
+        let foreign_selectedcontent = find_element_by_id(&foreign.children, "foreign").unwrap();
         assert_eq!(foreign_selectedcontent.namespace.as_deref(), Some("svg"));
         assert_eq!(element_text_content(foreign_selectedcontent), "kept");
 
@@ -53817,11 +53953,15 @@ mod tests {
         let outer = find_element_by_id(&output.document.children, "outer").unwrap();
         let wrapper = element(&outer.children[0]);
         assert_eq!(wrapper.name, "div");
-        assert_eq!(element(&wrapper.children[0]).attribute("id"), Some("nested"));
+        assert_eq!(
+            element(&wrapper.children[0]).attribute("id"),
+            Some("nested")
+        );
         assert!(source.len() > source.chars().count());
-        assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-optgroup-start-tag-in-select"
-        }));
+        assert!(output
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-optgroup-start-tag-in-select" }));
 
         let fragment = parse_html_fragment_for_context(
             "<select><selectedcontent>old</selectedcontent><optgroup><div><optgroup><option selected>excluded</option></optgroup></div><option>fallback</option></optgroup></select>",
@@ -53898,9 +54038,10 @@ mod tests {
             ),
             "fallback"
         );
-        assert!(direct.diagnostics().iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-optgroup-start-tag-in-select"
-        }));
+        assert!(direct
+            .diagnostics()
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-optgroup-start-tag-in-select" }));
         assert!(direct
             .diagnostics()
             .iter()
@@ -54509,12 +54650,10 @@ mod tests {
             "body",
         )
         .unwrap();
-        assert!(
-            find_first_element_in_nodes(&fragment, "selectedcontent")
-                .unwrap()
-                .children
-                .is_empty()
-        );
+        assert!(find_first_element_in_nodes(&fragment, "selectedcontent")
+            .unwrap()
+            .children
+            .is_empty());
 
         let integration = parse_html(
             "<!doctype html><svg><foreignObject><select><button><selectedcontent>old</selectedcontent></button></select></foreignObject></svg>",
@@ -54591,11 +54730,10 @@ mod tests {
         let fragment_source = "</colgroup>tail";
         for context in [None, Some("table")] {
             let fragment = match context {
-                Some(context) => parse_html_fragment_for_context_with_diagnostics(
-                    fragment_source,
-                    context,
-                )
-                .unwrap(),
+                Some(context) => {
+                    parse_html_fragment_for_context_with_diagnostics(fragment_source, context)
+                        .unwrap()
+                }
                 None => parse_html_fragment_with_diagnostics(fragment_source).unwrap(),
             };
             assert_eq!(fragment.nodes, vec![Node::text("tail")]);
@@ -54615,16 +54753,16 @@ mod tests {
         assert!(seeded
             .parser_diagnostics
             .iter()
-            .any(|diagnostic| diagnostic == &fragment_context_end_tag(fragment_source, "colgroup", 0)));
+            .any(|diagnostic| diagnostic
+                == &fragment_context_end_tag(fragment_source, "colgroup", 0)));
         assert!(seeded
             .parser_diagnostics
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-        let matched = parse_html_with_diagnostics(
-            "<!doctype html><table><colgroup></colgroup></table>",
-        )
-        .unwrap();
+        let matched =
+            parse_html_with_diagnostics("<!doctype html><table><colgroup></colgroup></table>")
+                .unwrap();
         assert!(matched
             .parser_diagnostics
             .iter()
@@ -54660,8 +54798,7 @@ mod tests {
         ];
         let source = "<!doctype html></caption></table></tbody></td></tfoot></th></thead></tr><!--é-->\r\n</caption><p>tail</p>";
         let output = parse_html_with_diagnostics(source).unwrap();
-        let clean =
-            parse_html_with_diagnostics("<!doctype html><!--é-->\r\n<p>tail</p>").unwrap();
+        let clean = parse_html_with_diagnostics("<!doctype html><!--é-->\r\n<p>tail</p>").unwrap();
         assert!(source.len() > source.chars().count());
         assert_eq!(output.document, clean.document);
         assert_eq!(
@@ -54709,10 +54846,7 @@ mod tests {
                 "tbody",
                 ["caption", "td", "tfoot", "th", "thead", "tr"].as_slice(),
             ),
-            (
-                "tr",
-                ["caption", "td", "tfoot", "th", "thead"].as_slice(),
-            ),
+            ("tr", ["caption", "td", "tfoot", "th", "thead"].as_slice()),
         ] {
             let fragment_source = context_names
                 .iter()
@@ -54749,14 +54883,26 @@ mod tests {
         );
 
         for (name, matched_source) in [
-            ("caption", "<!doctype html><table><caption>X</caption></table>"),
+            (
+                "caption",
+                "<!doctype html><table><caption>X</caption></table>",
+            ),
             ("table", "<!doctype html><table></table>"),
             ("tbody", "<!doctype html><table><tbody></tbody></table>"),
-            ("td", "<!doctype html><table><tbody><tr><td></td></tr></tbody></table>"),
+            (
+                "td",
+                "<!doctype html><table><tbody><tr><td></td></tr></tbody></table>",
+            ),
             ("tfoot", "<!doctype html><table><tfoot></tfoot></table>"),
-            ("th", "<!doctype html><table><tbody><tr><th></th></tr></tbody></table>"),
+            (
+                "th",
+                "<!doctype html><table><tbody><tr><th></th></tr></tbody></table>",
+            ),
             ("thead", "<!doctype html><table><thead></thead></table>"),
-            ("tr", "<!doctype html><table><tbody><tr></tr></tbody></table>"),
+            (
+                "tr",
+                "<!doctype html><table><tbody><tr></tr></tbody></table>",
+            ),
         ] {
             let matched = parse_html_with_diagnostics(matched_source).unwrap();
             assert!(matched
@@ -54764,9 +54910,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert!(foreign.parser_diagnostics.iter().all(|diagnostic| {
                 diagnostic.code != "unexpected-end-tag"
@@ -54795,11 +54940,9 @@ mod tests {
     #[test]
     fn positions_unmatched_state_boundary_end_tags_at_token_emission() {
         let names = ["frameset", "select"];
-        let source =
-            "<!doctype html></frameset></select><!--é-->\r\n</frameset><p>tail</p>";
+        let source = "<!doctype html></frameset></select><!--é-->\r\n</frameset><p>tail</p>";
         let output = parse_html_with_diagnostics(source).unwrap();
-        let clean =
-            parse_html_with_diagnostics("<!doctype html><!--é-->\r\n<p>tail</p>").unwrap();
+        let clean = parse_html_with_diagnostics("<!doctype html><!--é-->\r\n<p>tail</p>").unwrap();
         assert!(source.len() > source.chars().count());
         assert_eq!(output.document, clean.document);
         assert_eq!(
@@ -54840,17 +54983,14 @@ mod tests {
 
         let frameset_source = "</select>";
         let frameset =
-            parse_html_fragment_for_context_with_diagnostics(frameset_source, "frameset")
-                .unwrap();
+            parse_html_fragment_for_context_with_diagnostics(frameset_source, "frameset").unwrap();
         assert_eq!(
             frameset.parser_diagnostics,
-            vec![
-                ParserDiagnostic::new(
-                    "unexpected-end-tag-in-frameset",
-                    "end tag `</select>` in a frameset was ignored",
-                )
-                .at_emission(Some(end_tag_position_at(frameset_source, "select", 0)))
-            ]
+            vec![ParserDiagnostic::new(
+                "unexpected-end-tag-in-frameset",
+                "end tag `</select>` in a frameset was ignored",
+            )
+            .at_emission(Some(end_tag_position_at(frameset_source, "select", 0)))]
         );
 
         for (name, matched_source) in [
@@ -54866,9 +55006,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert!(foreign.parser_diagnostics.iter().all(|diagnostic| {
                 diagnostic.code != "unexpected-end-tag"
@@ -54897,8 +55036,7 @@ mod tests {
     #[test]
     fn positions_unmatched_tokenizer_mode_end_tags_at_token_emission() {
         let names = ["noscript", "plaintext"];
-        let source =
-            "<!doctype html></noscript></plaintext><!--é-->\r\n</noscript><p>tail</p>";
+        let source = "<!doctype html></noscript></plaintext><!--é-->\r\n</noscript><p>tail</p>";
         let output = scripted_parse_html_with_diagnostics(source).unwrap();
         let clean =
             scripted_parse_html_with_diagnostics("<!doctype html><!--é-->\r\n<p>tail</p>").unwrap();
@@ -54953,9 +55091,8 @@ mod tests {
         );
 
         for name in names {
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = scripted_parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -55040,7 +55177,8 @@ mod tests {
         assert!(seeded_plaintext.parser_diagnostics.is_empty());
 
         let matched_noscript =
-            scripted_parse_html_with_diagnostics("<!doctype html><noscript>fallback</noscript>").unwrap();
+            scripted_parse_html_with_diagnostics("<!doctype html><noscript>fallback</noscript>")
+                .unwrap();
         assert!(matched_noscript
             .parser_diagnostics
             .iter()
@@ -55095,9 +55233,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -55150,10 +55287,7 @@ mod tests {
             .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
         for (context, seeded_source) in [
-            (
-                HtmlInitialTokenizerContext::RawtextEndTagOpen,
-                "style>tail",
-            ),
+            (HtmlInitialTokenizerContext::RawtextEndTagOpen, "style>tail"),
             (
                 HtmlInitialTokenizerContext::RawtextEndTagWhitespace,
                 ">tail",
@@ -55212,9 +55346,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -55269,10 +55402,7 @@ mod tests {
 
         for (context, seeded_source) in [
             (HtmlInitialTokenizerContext::RcdataEndTagOpen, "title>tail"),
-            (
-                HtmlInitialTokenizerContext::RcdataEndTagWhitespace,
-                ">tail",
-            ),
+            (HtmlInitialTokenizerContext::RcdataEndTagWhitespace, ">tail"),
         ] {
             let seeded = parse_html_with_diagnostics_and_options(
                 seeded_source,
@@ -55429,17 +55559,15 @@ mod tests {
     #[test]
     fn positions_formatting_start_tags_fostered_from_tables_at_token_emission() {
         for name in [
-            "a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "span",
-            "strike", "strong", "tt", "u",
+            "a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "span", "strike",
+            "strong", "tt", "u",
         ] {
             let source = format!("<!doctype html><table><{name} data-name=x>");
             let output = parse_html_with_diagnostics(&source).unwrap();
             let diagnostics = output
                 .parser_diagnostics
                 .iter()
-                .filter(|diagnostic| {
-                    diagnostic.code == "unexpected-formatting-start-tag-in-table"
-                })
+                .filter(|diagnostic| diagnostic.code == "unexpected-formatting-start-tag-in-table")
                 .collect::<Vec<_>>();
             assert_eq!(
                 diagnostics,
@@ -55464,8 +55592,7 @@ mod tests {
 
         for context in ["table", "tbody", "thead", "tfoot", "tr"] {
             let source = "<!--é-->\r\n<strong data-name='é'>X";
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(source.len() > source.chars().count());
             assert!(output.parser_diagnostics.iter().any(|diagnostic| {
                 diagnostic == &formatting_start_tag_in_table_recovery(source, "strong")
@@ -55483,8 +55610,7 @@ mod tests {
             ("<nobr>", "template"),
             ("<a>", "html body"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(output.parser_diagnostics.iter().all(|diagnostic| {
                 diagnostic.code != "unexpected-formatting-start-tag-in-table"
             }));
@@ -55559,17 +55685,11 @@ mod tests {
 
         let adjacent = parse_html_with_diagnostics("<!doctype html><table><div>").unwrap();
         assert!(adjacent.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic
-                == &generic_start_tag_in_table_recovery(
-                    "<!doctype html><table><div>",
-                    "div",
-                )
+            diagnostic == &generic_start_tag_in_table_recovery("<!doctype html><table><div>", "div")
         }));
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "b".to_string(),
             attributes: Vec::new(),
@@ -55591,7 +55711,10 @@ mod tests {
     #[test]
     fn reconstructs_pending_formatting_chains_before_fostered_starts() {
         fn assert_bold_italic(nodes: &[Node]) {
-            assert!(nodes.len() >= 4, "unexpected reconstruction tree: {nodes:#?}");
+            assert!(
+                nodes.len() >= 4,
+                "unexpected reconstruction tree: {nodes:#?}"
+            );
             let paragraph = element(&nodes[0]);
             assert_eq!(paragraph.name, "p");
             assert_eq!(element(&paragraph.children[0]).name, "b");
@@ -55624,10 +55747,7 @@ mod tests {
         }));
         assert!(unicode_source.len() > unicode_source.chars().count());
 
-        let anchor = parse_html(
-            "<!doctype html><p><a><table><b><tr><td>A</table><a>B",
-        )
-        .unwrap();
+        let anchor = parse_html("<!doctype html><p><a><table><b><tr><td>A</table><a>B").unwrap();
         let nodes = &body(&anchor).children;
         assert_eq!(element(&element(&nodes[0]).children[0]).name, "a");
         let fostered_anchor = element(&nodes[1]);
@@ -55640,11 +55760,8 @@ mod tests {
         assert_eq!(continued_anchor.name, "a");
         assert_eq!(continued_anchor.children, vec![Node::text("B")]);
 
-        let fragment = parse_html_fragment_for_context(
-            "<p><b><table><i><tr><td>A</table>B",
-            "div",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<p><b><table><i><tr><td>A</table>B", "div").unwrap();
         let fragment_bold = element(&element(&fragment[0]).children[0]);
         assert_eq!(fragment_bold.name, "b");
         assert_eq!(element(&fragment_bold.children[0]).name, "i");
@@ -55715,14 +55832,17 @@ mod tests {
             "<!doctype html><template><A><table><a></template>",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.windows(3).any(|diagnostics| {
-                diagnostics
-                    == [
-                        formatting_start_tag_in_table_recovery(source, "a"),
-                        nested_anchor_start_tag(source, 0),
-                        formatting_element_not_in_table_scope(source, 0),
-                    ]
-            }), "source {source:?}");
+            assert!(
+                output.parser_diagnostics.windows(3).any(|diagnostics| {
+                    diagnostics
+                        == [
+                            formatting_start_tag_in_table_recovery(source, "a"),
+                            nested_anchor_start_tag(source, 0),
+                            formatting_element_not_in_table_scope(source, 0),
+                        ]
+                }),
+                "source {source:?}"
+            );
         }
 
         let document = parse_html("<a><table><a></table><p><a><div><a>").unwrap();
@@ -55740,10 +55860,9 @@ mod tests {
             )
         }));
 
-        let cell = parse_html_with_diagnostics(
-            "<!doctype html><table><tr><td><a>one<a>two</table>",
-        )
-        .unwrap();
+        let cell =
+            parse_html_with_diagnostics("<!doctype html><table><tr><td><a>one<a>two</table>")
+                .unwrap();
         assert!(cell
             .parser_diagnostics
             .iter()
@@ -55758,9 +55877,10 @@ mod tests {
     fn positions_formatting_element_table_scope_diagnostics_at_token_emission() {
         let source = "<!doctype html><A><!--é-->\r\n<table><a>";
         let output = parse_html_with_diagnostics(source).unwrap();
-        assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic == &formatting_element_not_in_table_scope(source, 0)
-        }));
+        assert!(output
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic == &formatting_element_not_in_table_scope(source, 0) }));
         assert!(source.len() > source.chars().count());
 
         let incomplete = parse_html_with_diagnostics("<!doctype html><A><table><a").unwrap();
@@ -55833,8 +55953,7 @@ mod tests {
             parse_html_fragment_for_context("<div><a><b><div><div></a>X", "div").unwrap();
         assert_repaired_outer_div(element(&fragment[0]), false);
 
-        let table =
-            parse_html("<!doctype html><table><tr><td><div><a><b><div><div></a>X").unwrap();
+        let table = parse_html("<!doctype html><table><tr><td><div><a><b><div><div></a>X").unwrap();
         let cell = find_first_element_in_nodes(&table.children, "td").unwrap();
         assert_repaired_outer_div(element(&cell.children[0]), false);
 
@@ -55907,8 +56026,7 @@ mod tests {
         assert!(fragment
             .parser_diagnostics
             .iter()
-            .any(|diagnostic| diagnostic
-                == &unexpected_table_start_tag(fragment_source, "tr", 0)));
+            .any(|diagnostic| diagnostic == &unexpected_table_start_tag(fragment_source, "tr", 0)));
 
         for excluded in [
             "<!doctype html><table><tr>",
@@ -55984,10 +56102,8 @@ mod tests {
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-table-start-tag-in-fragment"));
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "table".to_string(),
             attributes: Vec::new(),
@@ -56088,10 +56204,8 @@ mod tests {
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-character-in-colgroup"));
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "colgroup",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "colgroup");
         unpositioned.process_token(Token::Text("x".to_string()));
         let diagnostic = unpositioned
             .diagnostics()
@@ -56112,9 +56226,10 @@ mod tests {
         ] {
             let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(
-                output.parser_diagnostics.iter().any(|diagnostic| {
-                    diagnostic == &fragment_context_end_tag(source, name, 0)
-                }),
+                output
+                    .parser_diagnostics
+                    .iter()
+                    .any(|diagnostic| { diagnostic == &fragment_context_end_tag(source, name, 0) }),
                 "source {source:?} in context {context:?}"
             );
         }
@@ -56138,10 +56253,8 @@ mod tests {
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-fragment-context-end-tag"));
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::EndTag {
             name: "table".to_string(),
         });
@@ -56164,19 +56277,13 @@ mod tests {
         for (source, occurrence) in [
             ("<!doctype html><div></template></div>", 0),
             ("<!doctype html><template></template></template>", 1),
-            (
-                "<!doctype html><svg></template><circle></circle></svg>",
-                0,
-            ),
+            ("<!doctype html><svg></template><circle></circle></svg>", 0),
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
             assert!(
-                output
-                    .parser_diagnostics
-                    .iter()
-                    .any(|diagnostic| {
-                        diagnostic == &unexpected_template_end_tag(source, occurrence)
-                    }),
+                output.parser_diagnostics.iter().any(|diagnostic| {
+                    diagnostic == &unexpected_template_end_tag(source, occurrence)
+                }),
                 "source {source:?}: {:?}",
                 output.parser_diagnostics
             );
@@ -56186,10 +56293,8 @@ mod tests {
             "<!doctype html><div id=before></template><span id=after></span></div>",
         )
         .unwrap();
-        let control = parse_html(
-            "<!doctype html><div id=before><span id=after></span></div>",
-        )
-        .unwrap();
+        let control =
+            parse_html("<!doctype html><div id=before><span id=after></span></div>").unwrap();
         assert_eq!(ignored.document, control);
     }
 
@@ -56305,7 +56410,8 @@ mod tests {
 
     #[test]
     fn positions_mismatched_template_end_tags_at_token_emission() {
-        let source = "<!doctype html><!--é-->\r\n<template><div><template><span></template><b></template>";
+        let source =
+            "<!doctype html><!--é-->\r\n<template><div><template><span></template><b></template>";
         let output = parse_html_with_diagnostics(source).unwrap();
         assert_eq!(
             output.parser_diagnostics,
@@ -56377,9 +56483,7 @@ mod tests {
             let output = parse_html_with_diagnostics(&source).unwrap();
             assert_eq!(
                 output.parser_diagnostics,
-                vec![start_tag_in_template_column_group_recovery(
-                    &source, name,
-                )],
+                vec![start_tag_in_template_column_group_recovery(&source, name,)],
                 "source {source:?}"
             );
 
@@ -56406,8 +56510,7 @@ mod tests {
 
     #[test]
     fn positions_start_tags_rejected_at_template_column_group_at_token_emission() {
-        let unicode_source =
-            "<!doctype html><!--é-->\r\n<template><col><colgroup data-name='é'>";
+        let unicode_source = "<!doctype html><!--é-->\r\n<template><col><colgroup data-name='é'>";
         for (source, name) in [
             ("<!doctype html><template><col><div data-name=x>", "div"),
             (unicode_source, "colgroup"),
@@ -56453,9 +56556,7 @@ mod tests {
         let diagnostics = unpositioned
             .diagnostics()
             .iter()
-            .filter(|diagnostic| {
-                diagnostic.code == "unexpected-start-tag-in-template-column-group"
-            })
+            .filter(|diagnostic| diagnostic.code == "unexpected-start-tag-in-template-column-group")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].position, None);
@@ -56464,8 +56565,7 @@ mod tests {
     #[test]
     fn positions_non_whitespace_text_rejected_at_a_template_column_group_boundary() {
         let source = "<!doctype html><template><col> \tHello\n</template>";
-        let unicode_source =
-            "<!doctype html><!--é-->\r\n<template><col> aβ </template>";
+        let unicode_source = "<!doctype html><!--é-->\r\n<template><col> aβ </template>";
         for source in [source, unicode_source] {
             let output = parse_html_with_diagnostics(source).unwrap();
             let diagnostics = output
@@ -56535,9 +56635,7 @@ mod tests {
         let diagnostics = unpositioned
             .diagnostics()
             .iter()
-            .filter(|diagnostic| {
-                diagnostic.code == "unexpected-character-in-template-column-group"
-            })
+            .filter(|diagnostic| diagnostic.code == "unexpected-character-in-template-column-group")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].position, None);
@@ -56545,13 +56643,10 @@ mod tests {
 
     #[test]
     fn template_column_group_recovery_ignores_an_outer_table_scope() {
-        let source =
-            "<!doctype html><!--é-->\r\n<table><template><col><div>A</template>B";
+        let source = "<!doctype html><!--é-->\r\n<table><template><col><div>A</template>B";
         let output = parse_html_with_diagnostics(source).unwrap();
-        let control = parse_html(
-            "<!doctype html><!--é-->\r\n<table><template><col></template>B",
-        )
-        .unwrap();
+        let control =
+            parse_html("<!doctype html><!--é-->\r\n<table><template><col></template>B").unwrap();
         assert_eq!(output.document, control);
         assert_eq!(
             output
@@ -56573,11 +56668,8 @@ mod tests {
         assert!(source.len() > source.chars().count());
 
         let fragment_source = "<table><template><col><div>A</template>B";
-        let fragment = parse_html_fragment_for_context_with_diagnostics(
-            fragment_source,
-            "html body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context_with_diagnostics(fragment_source, "html body").unwrap();
         let template = find_first_element_in_nodes(&fragment.nodes, "template").unwrap();
         assert_eq!(
             template.children,
@@ -56597,10 +56689,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![
                 &start_tag_in_template_column_group_recovery(fragment_source, "div"),
-                &character_in_template_column_group_recovery(
-                    fragment_source,
-                    "</template>"
-                ),
+                &character_in_template_column_group_recovery(fragment_source, "</template>"),
             ]
         );
 
@@ -56635,8 +56724,8 @@ mod tests {
         ] {
             unpositioned.process_token(token);
         }
-        let template = find_first_element_in_nodes(&unpositioned.document.children, "template")
-            .unwrap();
+        let template =
+            find_first_element_in_nodes(&unpositioned.document.children, "template").unwrap();
         assert_eq!(
             template.children,
             vec![Node::element("col".to_string(), Vec::new())]
@@ -56663,8 +56752,7 @@ mod tests {
 
     #[test]
     fn reports_end_tags_rejected_at_a_template_column_group_boundary() {
-        let unicode_source =
-            "<!doctype html><!--é-->\r\n<template><col></span></template>";
+        let unicode_source = "<!doctype html><!--é-->\r\n<template><col></span></template>";
         for (source, name) in [
             (
                 "<!doctype html><template><col></colgroup></template>",
@@ -56738,9 +56826,7 @@ mod tests {
         let diagnostics = unpositioned
             .diagnostics()
             .iter()
-            .filter(|diagnostic| {
-                diagnostic.code == "unexpected-end-tag-in-template-column-group"
-            })
+            .filter(|diagnostic| diagnostic.code == "unexpected-end-tag-in-template-column-group")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].position, None);
@@ -56804,8 +56890,7 @@ mod tests {
 
     #[test]
     fn positions_start_tags_rejected_after_template_owned_rows_or_cells() {
-        let repeated_source =
-            "<!doctype html><template><tbody></tbody><tr></tr><tbody></template>";
+        let repeated_source = "<!doctype html><template><tbody></tbody><tr></tr><tbody></template>";
         let unicode_source =
             "<!doctype html><!--é-->\r\n<template><th></th><colgroup data-name='é'>";
         for (source, name, occurrence) in [
@@ -56870,9 +56955,7 @@ mod tests {
         let diagnostics = unpositioned
             .diagnostics()
             .iter()
-            .filter(|diagnostic| {
-                diagnostic.code == "unexpected-start-tag-in-template-table-mode"
-            })
+            .filter(|diagnostic| diagnostic.code == "unexpected-start-tag-in-template-table-mode")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].position, None);
@@ -56923,8 +57006,7 @@ mod tests {
 
     #[test]
     fn positions_table_end_tags_rejected_after_template_owned_rows_or_cells() {
-        let repeated_source =
-            "<!doctype html><template><tr></tr></table></table></template>";
+        let repeated_source = "<!doctype html><template><tr></tr></table></table></template>";
         let repeated = parse_html_with_diagnostics(repeated_source).unwrap();
         assert_eq!(
             repeated
@@ -57028,8 +57110,7 @@ mod tests {
         }
 
         let fragment =
-            parse_html_fragment_for_context_with_diagnostics("<td></td></tr>", "template")
-                .unwrap();
+            parse_html_fragment_for_context_with_diagnostics("<td></td></tr>", "template").unwrap();
         assert!(fragment.parser_diagnostics.iter().all(|diagnostic| {
             diagnostic.code != "unexpected-row-end-tag-in-template-table-mode"
         }));
@@ -57037,8 +57118,7 @@ mod tests {
 
     #[test]
     fn positions_row_end_tags_rejected_after_template_owned_cells() {
-        let repeated_source =
-            "<!doctype html><template><td></td></tr></tr></template>";
+        let repeated_source = "<!doctype html><template><td></td></tr></tr></template>";
         let repeated = parse_html_with_diagnostics(repeated_source).unwrap();
         assert_eq!(
             repeated
@@ -57055,8 +57135,7 @@ mod tests {
             ]
         );
 
-        let unicode_source =
-            "<!doctype html>\r\n<p>雪</p>\r\n<template><th></th></tr></template>";
+        let unicode_source = "<!doctype html>\r\n<p>雪</p>\r\n<template><th></th></tr></template>";
         let unicode = parse_html_with_diagnostics(unicode_source).unwrap();
         assert_eq!(
             unicode
@@ -57103,9 +57182,7 @@ mod tests {
         let diagnostics = unpositioned
             .diagnostics()
             .iter()
-            .filter(|diagnostic| {
-                diagnostic.code == "unexpected-row-end-tag-in-template-table-mode"
-            })
+            .filter(|diagnostic| diagnostic.code == "unexpected-row-end-tag-in-template-table-mode")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].position, None);
@@ -57173,8 +57250,7 @@ mod tests {
 
     #[test]
     fn positions_caption_end_tags_rejected_after_template_owned_cells() {
-        let repeated_source =
-            "<!doctype html><template><td></td></caption></caption></template>";
+        let repeated_source = "<!doctype html><template><td></td></caption></caption></template>";
         let repeated = parse_html_with_diagnostics(repeated_source).unwrap();
         assert_eq!(
             repeated
@@ -57203,17 +57279,15 @@ mod tests {
                 })
                 .cloned()
                 .collect::<Vec<_>>(),
-            vec![caption_end_tag_in_template_row_recovery(
-                unicode_source,
-                0,
-            )]
+            vec![caption_end_tag_in_template_row_recovery(unicode_source, 0,)]
         );
 
         let incomplete =
             parse_html_with_diagnostics("<!doctype html><template><td></td></caption").unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-caption-end-tag-in-template-row"
-        }));
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-caption-end-tag-in-template-row" }));
 
         let mut unpositioned = HtmlParser::new();
         for token in [
@@ -57239,9 +57313,7 @@ mod tests {
         let diagnostics = unpositioned
             .diagnostics()
             .iter()
-            .filter(|diagnostic| {
-                diagnostic.code == "unexpected-caption-end-tag-in-template-row"
-            })
+            .filter(|diagnostic| diagnostic.code == "unexpected-caption-end-tag-in-template-row")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].position, None);
@@ -57302,8 +57374,7 @@ mod tests {
             diagnostic.code != "unexpected-cell-start-tag-in-template-table-body"
         }));
 
-        let repeated_source =
-            "<!doctype html><!--é-->\r\n<template><tr></tr><td></td></tr><td>";
+        let repeated_source = "<!doctype html><!--é-->\r\n<template><tr></tr><td></td></tr><td>";
         let repeated = parse_html_with_diagnostics(repeated_source).unwrap();
         assert_eq!(
             repeated
@@ -57372,15 +57443,11 @@ mod tests {
             parse_html("<!doctype html><template><div></div></template>").unwrap()
         );
 
-        let restored_source =
-            "<!doctype html><template><div></div><tr><span>x</span></template>";
+        let restored_source = "<!doctype html><template><div></div><tr><span>x</span></template>";
         let restored_template_current = parse_html_with_diagnostics(restored_source).unwrap();
         assert_eq!(
             restored_template_current.parser_diagnostics,
-            vec![row_start_tag_in_template_body_recovery(
-                restored_source,
-                0
-            )]
+            vec![row_start_tag_in_template_body_recovery(restored_source, 0)]
         );
         assert_eq!(
             restored_template_current.document,
@@ -57411,8 +57478,7 @@ mod tests {
 
     #[test]
     fn positions_row_start_tags_ignored_in_authored_template_body_content() {
-        let repeated_source =
-            "<!doctype html><template><div><tr><tr></div></template>";
+        let repeated_source = "<!doctype html><template><div><tr><tr></div></template>";
         let repeated = parse_html_with_diagnostics(repeated_source).unwrap();
         assert_eq!(
             repeated
@@ -57429,8 +57495,7 @@ mod tests {
             ]
         );
 
-        let unicode_source =
-            "<!doctype html><!--é-->\r\n<template><div></div><tr data-name='é'>";
+        let unicode_source = "<!doctype html><!--é-->\r\n<template><div></div><tr data-name='é'>";
         let unicode = parse_html_with_diagnostics(unicode_source).unwrap();
         assert_eq!(
             unicode
@@ -57441,19 +57506,16 @@ mod tests {
                 })
                 .cloned()
                 .collect::<Vec<_>>(),
-            vec![row_start_tag_in_template_body_recovery(
-                unicode_source,
-                0
-            )]
+            vec![row_start_tag_in_template_body_recovery(unicode_source, 0)]
         );
         assert!(unicode_source.len() > unicode_source.chars().count());
 
         let incomplete =
-            parse_html_with_diagnostics("<!doctype html><template><div><tr data-name=x")
-                .unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-row-start-tag-in-template-body"
-        }));
+            parse_html_with_diagnostics("<!doctype html><template><div><tr data-name=x").unwrap();
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-row-start-tag-in-template-body" }));
 
         let fragment =
             parse_html_fragment_for_context_with_diagnostics("<div><tr></div>", "template")
@@ -57494,12 +57556,12 @@ mod tests {
         let diagnostics = unpositioned
             .diagnostics()
             .iter()
-            .filter(|diagnostic| {
-                diagnostic.code == "unexpected-row-start-tag-in-template-body"
-            })
+            .filter(|diagnostic| diagnostic.code == "unexpected-row-start-tag-in-template-body")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 2);
-        assert!(diagnostics.iter().all(|diagnostic| diagnostic.position.is_none()));
+        assert!(diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.position.is_none()));
     }
 
     #[test]
@@ -57524,9 +57586,7 @@ mod tests {
                 let output = parse_html_with_diagnostics(&source).unwrap();
                 assert_eq!(
                     output.parser_diagnostics,
-                    vec![table_start_tag_in_template_body_recovery(
-                        &source, name, 0,
-                    )],
+                    vec![table_start_tag_in_template_body_recovery(&source, name, 0,)],
                     "source {source:?}"
                 );
                 assert_eq!(
@@ -57638,12 +57698,12 @@ mod tests {
         let diagnostics = unpositioned
             .diagnostics()
             .iter()
-            .filter(|diagnostic| {
-                diagnostic.code == "unexpected-table-start-tag-in-template-body"
-            })
+            .filter(|diagnostic| diagnostic.code == "unexpected-table-start-tag-in-template-body")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 2);
-        assert!(diagnostics.iter().all(|diagnostic| diagnostic.position.is_none()));
+        assert!(diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.position.is_none()));
     }
 
     #[test]
@@ -57716,13 +57776,13 @@ mod tests {
             )]
         );
 
-        let incomplete = parse_html_with_diagnostics(
-            "<!doctype html><template><div><frameset data-name=x",
-        )
-        .unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-shell-start-tag-in-template"
-        }));
+        let incomplete =
+            parse_html_with_diagnostics("<!doctype html><template><div><frameset data-name=x")
+                .unwrap();
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-shell-start-tag-in-template" }));
 
         let mut unpositioned = HtmlParser::new();
         for name in ["template", "div", "html", "body", "frameset"] {
@@ -57738,7 +57798,9 @@ mod tests {
             .filter(|diagnostic| diagnostic.code == "unexpected-shell-start-tag-in-template")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 3);
-        assert!(diagnostics.iter().all(|diagnostic| diagnostic.position.is_none()));
+        assert!(diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.position.is_none()));
     }
 
     #[test]
@@ -57832,17 +57894,19 @@ mod tests {
             "<!doctype html><body></head><span>x</span></body>",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-shell-end-tag-in-template"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-shell-end-tag-in-template" }));
         }
 
         let fragment =
             parse_html_fragment_for_context_with_diagnostics("</head><span>x</span>", "template")
                 .unwrap();
-        assert!(fragment.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-shell-end-tag-in-template"
-        }));
+        assert!(fragment
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-shell-end-tag-in-template" }));
     }
 
     #[test]
@@ -57854,9 +57918,7 @@ mod tests {
             repeated
                 .parser_diagnostics
                 .iter()
-                .filter(|diagnostic| {
-                    diagnostic.code == "unexpected-shell-end-tag-in-template"
-                })
+                .filter(|diagnostic| { diagnostic.code == "unexpected-shell-end-tag-in-template" })
                 .cloned()
                 .collect::<Vec<_>>(),
             vec![
@@ -57872,9 +57934,7 @@ mod tests {
             unicode
                 .parser_diagnostics
                 .iter()
-                .filter(|diagnostic| {
-                    diagnostic.code == "unexpected-shell-end-tag-in-template"
-                })
+                .filter(|diagnostic| { diagnostic.code == "unexpected-shell-end-tag-in-template" })
                 .cloned()
                 .collect::<Vec<_>>(),
             vec![shell_end_tag_in_template_recovery(
@@ -57886,9 +57946,10 @@ mod tests {
 
         let incomplete =
             parse_html_with_diagnostics("<!doctype html><template><div></head").unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-shell-end-tag-in-template"
-        }));
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-shell-end-tag-in-template" }));
 
         let mut unpositioned = HtmlParser::new();
         unpositioned.process_token(Token::StartTag {
@@ -57912,7 +57973,9 @@ mod tests {
             .filter(|diagnostic| diagnostic.code == "unexpected-shell-end-tag-in-template")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 2);
-        assert!(diagnostics.iter().all(|diagnostic| diagnostic.position.is_none()));
+        assert!(diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.position.is_none()));
     }
 
     #[test]
@@ -58007,10 +58070,8 @@ mod tests {
 
     #[test]
     fn outer_tables_do_not_supply_template_body_table_scope() {
-        let document = parse_html(
-            "<!doctype html><table><template><div>X</div><tr><td>C</template>",
-        )
-        .unwrap();
+        let document =
+            parse_html("<!doctype html><table><template><div>X</div><tr><td>C</template>").unwrap();
         let template = find_first_element_in_nodes(&document.children, "template").unwrap();
         assert_eq!(template.children.len(), 2);
         assert_eq!(element(&template.children[0]).name, "div");
@@ -58039,8 +58100,7 @@ mod tests {
 
     #[test]
     fn keeps_template_rows_inside_an_outer_caption_scope() {
-        let source =
-            "<!doctype html><!--é-->\r\n<table><caption><template><tr><td>雪</template>尾";
+        let source = "<!doctype html><!--é-->\r\n<table><caption><template><tr><td>雪</template>尾";
         let output = parse_html(source).unwrap();
         let table = find_first_element_in_nodes(&output.children, "table")
             .expect("source should contain a table");
@@ -58064,7 +58124,10 @@ mod tests {
         let template = find_first_element_in_nodes(&fragment, "template")
             .expect("fragment should contain a template");
         assert_eq!(element(&template.children[0]).name, "tr");
-        assert_eq!(element(&element(&template.children[0]).children[0]).name, "td");
+        assert_eq!(
+            element(&element(&template.children[0]).children[0]).name,
+            "td"
+        );
 
         let ordinary_table = parse_html("<!doctype html><table><tr><td>A</table>").unwrap();
         let table = find_first_element_in_nodes(&ordinary_table.children, "table").unwrap();
@@ -58119,11 +58182,9 @@ mod tests {
 
     #[test]
     fn leaves_template_fragment_shell_and_ordinary_stray_end_diagnostics_distinct() {
-        let fragment = parse_html_fragment_for_context_with_diagnostics(
-            "</template><p>x",
-            "template",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context_with_diagnostics("</template><p>x", "template")
+                .unwrap();
         assert_eq!(
             fragment.parser_diagnostics,
             vec![fragment_context_end_tag("</template><p>x", "template", 0)]
@@ -58158,8 +58219,7 @@ mod tests {
 
     #[test]
     fn positions_menuitem_end_tag_diagnostics_at_token_emission() {
-        let source =
-            "<!doctype html><!--é-->\r\n<menuitem><span></menuitem></menuitem>";
+        let source = "<!doctype html><!--é-->\r\n<menuitem><span></menuitem></menuitem>";
         let output = parse_html_with_diagnostics(source).unwrap();
         assert_eq!(
             output.parser_diagnostics,
@@ -58184,8 +58244,7 @@ mod tests {
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-menuitem-end-tag"));
 
-        let matching =
-            parse_html_with_diagnostics("<!doctype html><menuitem></menuitem>").unwrap();
+        let matching = parse_html_with_diagnostics("<!doctype html><menuitem></menuitem>").unwrap();
         assert!(matching
             .parser_diagnostics
             .iter()
@@ -58230,14 +58289,16 @@ mod tests {
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
             let occurrence = usize::from(name == "select");
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic == &start_tag_in_select_recovery(source, name, occurrence)
-            }), "source {source:?}");
+            assert!(
+                output.parser_diagnostics.iter().any(|diagnostic| {
+                    diagnostic == &start_tag_in_select_recovery(source, name, occurrence)
+                }),
+                "source {source:?}"
+            );
         }
 
         let fragment =
-            parse_html_fragment_for_context_with_diagnostics("<input><option>", "select")
-                .unwrap();
+            parse_html_fragment_for_context_with_diagnostics("<input><option>", "select").unwrap();
         assert_eq!(
             fragment.parser_diagnostics,
             vec![start_tag_in_select_recovery("<input><option>", "input", 0)]
@@ -58301,10 +58362,8 @@ mod tests {
             );
         }
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "select",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "select");
         unpositioned.process_token(Token::StartTag {
             name: "input".to_string(),
             attributes: Vec::new(),
@@ -58324,10 +58383,7 @@ mod tests {
         for (source, diagnostic) in [
             (
                 "<!doctype html><select><option><option>",
-                unexpected_option_start_tag(
-                    "<!doctype html><select><option><option>",
-                    1,
-                ),
+                unexpected_option_start_tag("<!doctype html><select><option><option>", 1),
             ),
             (
                 "<!doctype html><select><optgroup><option><optgroup>",
@@ -58338,10 +58394,7 @@ mod tests {
             ),
             (
                 "<!doctype html><select><optgroup><optgroup>",
-                unexpected_optgroup_start_tag(
-                    "<!doctype html><select><optgroup><optgroup>",
-                    1,
-                ),
+                unexpected_optgroup_start_tag("<!doctype html><select><optgroup><optgroup>", 1),
             ),
             (
                 "<!doctype html><!--é-->\r\n<select><option>A<option>B</select>",
@@ -58429,8 +58482,7 @@ mod tests {
         assert!(output.parser_diagnostics.iter().all(|diagnostic| {
             !matches!(
                 diagnostic.code.as_str(),
-                "unexpected-option-start-tag-in-select"
-                    | "unexpected-optgroup-start-tag-in-select"
+                "unexpected-option-start-tag-in-select" | "unexpected-optgroup-start-tag-in-select"
             )
         }));
         let integration =
@@ -58446,9 +58498,10 @@ mod tests {
             "body",
         )
         .unwrap();
-        assert!(fragment.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-option-start-tag-in-select"
-        }));
+        assert!(fragment
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-option-start-tag-in-select" }));
 
         let ordinary =
             parse_html_with_diagnostics("<!doctype html><select><option>A<option>B").unwrap();
@@ -58501,8 +58554,7 @@ mod tests {
         assert!(direct.diagnostics().iter().all(|diagnostic| {
             !matches!(
                 diagnostic.code.as_str(),
-                "unexpected-option-start-tag-in-select"
-                    | "unexpected-optgroup-start-tag-in-select"
+                "unexpected-option-start-tag-in-select" | "unexpected-optgroup-start-tag-in-select"
             )
         }));
         assert!(direct
@@ -58527,7 +58579,9 @@ mod tests {
             let wrapper = find_first_element_in_nodes(&output.document.children, "span")
                 .or_else(|| find_first_element_in_nodes(&output.document.children, "div"))
                 .unwrap();
-            assert!(matches!(wrapper.children.last(), Some(Node::Text(text)) if text.data == "two"));
+            assert!(
+                matches!(wrapper.children.last(), Some(Node::Text(text)) if text.data == "two")
+            );
             assert!(wrapper
                 .children
                 .iter()
@@ -58643,15 +58697,13 @@ mod tests {
         let fragment_source = "<template><tr><td>x</td></tr>y";
         let fragment =
             parse_html_fragment_for_context_with_diagnostics(fragment_source, "div").unwrap();
-        assert!(fragment
-            .parser_diagnostics
-            .contains(
-                &ParserDiagnostic::new(
-                    "unexpected-character-in-template-table-mode",
-                    "non-whitespace character data forced recovery from template table mode",
-                )
-                .at_emission(Some(eof_position(fragment_source))),
-            ));
+        assert!(fragment.parser_diagnostics.contains(
+            &ParserDiagnostic::new(
+                "unexpected-character-in-template-table-mode",
+                "non-whitespace character data forced recovery from template table mode",
+            )
+            .at_emission(Some(eof_position(fragment_source))),
+        ));
 
         for source in [
             "<!doctype html><template>text</template>",
@@ -58721,8 +58773,7 @@ mod tests {
             );
         }
 
-        let repeated_source =
-            "<!doctype html><!--é-->\r\n<table>a<!--split-->β</table>";
+        let repeated_source = "<!doctype html><!--é-->\r\n<table>a<!--split-->β</table>";
         let repeated = parse_html_with_diagnostics(repeated_source).unwrap();
         assert_eq!(
             repeated
@@ -58772,10 +58823,9 @@ mod tests {
         assert_eq!(colgroup_element.children[0], Node::text(" \n\t"));
         assert_eq!(element(&colgroup_element.children[1]).name, "col");
 
-        let formatted = parse_html_with_diagnostics(
-            "<!doctype html><table><b>\u{a0}\u{2003}</b></table>",
-        )
-        .unwrap();
+        let formatted =
+            parse_html_with_diagnostics("<!doctype html><table><b>\u{a0}\u{2003}</b></table>")
+                .unwrap();
         let body = find_first_element_in_nodes(&formatted.document.children, "body").unwrap();
         let bold = element(&body.children[0]);
         assert_eq!(bold.name, "b");
@@ -58872,15 +58922,15 @@ mod tests {
                 }),
                 "source {source:?}"
             );
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "non-void-html-element-self-closing"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "non-void-html-element-self-closing" }));
         }
 
         for context in ["table", "tbody", "thead", "tfoot", "tr"] {
             let source = "<!--é-->\r\n<input type=hidden data-name='é'>";
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(source.len() > source.chars().count());
             assert!(output.parser_diagnostics.iter().any(|diagnostic| {
                 diagnostic == &hidden_input_start_tag_in_table_recovery(source)
@@ -58898,8 +58948,7 @@ mod tests {
             ("<input type=hidden>", "template"),
             ("<input type=hidden>", "html body"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(output.parser_diagnostics.iter().all(|diagnostic| {
                 diagnostic.code != "unexpected-hidden-input-start-tag-in-table"
             }));
@@ -58958,10 +59007,8 @@ mod tests {
         assert_eq!(element(&table.children[1]).name, "tbody");
         assert_eq!(element_text_content(table), "X");
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "input".to_string(),
             attributes: vec![LexerAttribute {
@@ -58991,9 +59038,10 @@ mod tests {
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
             assert!(
-                output.parser_diagnostics.iter().any(|diagnostic| {
-                    diagnostic == &input_start_tag_in_table_recovery(source)
-                }),
+                output
+                    .parser_diagnostics
+                    .iter()
+                    .any(|diagnostic| { diagnostic == &input_start_tag_in_table_recovery(source) }),
                 "source {source:?}"
             );
 
@@ -59047,9 +59095,10 @@ mod tests {
             "<!doctype html><table><input type=text />",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic == &input_start_tag_in_table_recovery(source)
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic == &input_start_tag_in_table_recovery(source) }));
             assert!(output.parser_diagnostics.iter().all(|diagnostic| {
                 diagnostic.code != "unexpected-hidden-input-start-tag-in-table"
                     && diagnostic.code != "non-void-html-element-self-closing"
@@ -59058,12 +59107,12 @@ mod tests {
 
         for context in ["table", "tbody", "thead", "tfoot", "tr"] {
             let source = "<!--é-->\r\n<input type=text data-name='é'>";
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(source.len() > source.chars().count());
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic == &input_start_tag_in_table_recovery(source)
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic == &input_start_tag_in_table_recovery(source) }));
             let input = find_first_element_in_nodes(&output.nodes, "input").unwrap();
             assert_eq!(input.attribute("type"), Some("text"));
             assert_eq!(input.attribute("data-name"), Some("é"));
@@ -59077,11 +59126,11 @@ mod tests {
             ("<input type=text>", "template"),
             ("<input type=text>", "html body"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-input-start-tag-in-table"
-            }));
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-input-start-tag-in-table" }));
         }
 
         for source in [
@@ -59095,9 +59144,10 @@ mod tests {
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
             assert!(
-                output.parser_diagnostics.iter().all(|diagnostic| {
-                    diagnostic.code != "unexpected-input-start-tag-in-table"
-                }),
+                output
+                    .parser_diagnostics
+                    .iter()
+                    .all(|diagnostic| { diagnostic.code != "unexpected-input-start-tag-in-table" }),
                 "source {source:?}"
             );
         }
@@ -59109,9 +59159,10 @@ mod tests {
             "<!doctype html><table><input type=hidden type=text>",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-input-start-tag-in-table"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-input-start-tag-in-table" }));
             assert!(output.parser_diagnostics.iter().any(|diagnostic| {
                 diagnostic == &hidden_input_start_tag_in_table_recovery(source)
             }));
@@ -59128,10 +59179,8 @@ mod tests {
         assert_eq!(table.name, "table");
         assert_eq!(element_text_content(table), "X");
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "input".to_string(),
             attributes: vec![LexerAttribute {
@@ -59209,12 +59258,12 @@ mod tests {
 
         for context in ["table", "tbody", "thead", "tfoot", "tr"] {
             let source = "<!--é-->\r\n<select data-name='é'><option>A</select>";
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(source.len() > source.chars().count());
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic == &select_start_tag_in_table_recovery(source)
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic == &select_start_tag_in_table_recovery(source) }));
             let select = find_first_element_in_nodes(&output.nodes, "select").unwrap();
             assert_eq!(select.attribute("data-name"), Some("é"));
             assert_eq!(element_text_content(select), "A");
@@ -59228,8 +59277,7 @@ mod tests {
             ("<select>", "template"),
             ("<select>", "html body"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(output
                 .parser_diagnostics
                 .iter()
@@ -59289,17 +59337,11 @@ mod tests {
 
         let adjacent = parse_html_with_diagnostics("<!doctype html><table><div>").unwrap();
         assert!(adjacent.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic
-                == &generic_start_tag_in_table_recovery(
-                    "<!doctype html><table><div>",
-                    "div",
-                )
+            diagnostic == &generic_start_tag_in_table_recovery("<!doctype html><table><div>", "div")
         }));
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "select".to_string(),
             attributes: Vec::new(),
@@ -59423,8 +59465,7 @@ mod tests {
 
         for context in ["table", "tbody", "thead", "tfoot", "tr"] {
             let source = "<!--é-->\r\n<section data-name='é'>X";
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(source.len() > source.chars().count());
             assert!(output.parser_diagnostics.iter().any(|diagnostic| {
                 diagnostic == &generic_start_tag_in_table_recovery(source, "section")
@@ -59442,8 +59483,7 @@ mod tests {
             ("<main>", "template"),
             ("<nav>", "html body"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(output
                 .parser_diagnostics
                 .iter()
@@ -59482,10 +59522,7 @@ mod tests {
             )]
         );
 
-        for source in [
-            "<!doctype html><table><br/>",
-            "<!doctype html><table><p/>",
-        ] {
+        for source in ["<!doctype html><table><br/>", "<!doctype html><table><p/>"] {
             let output = parse_html_with_diagnostics(source).unwrap();
             let name = if source.contains("<br") { "br" } else { "p" };
             assert!(output.parser_diagnostics.iter().any(|diagnostic| {
@@ -59493,7 +59530,8 @@ mod tests {
             }));
         }
 
-        let state_source = "<!doctype html><main><table><p id=paragraph>X<tbody><tr><td>Y</table></main>";
+        let state_source =
+            "<!doctype html><main><table><p id=paragraph>X<tbody><tr><td>Y</table></main>";
         let state = parse_html_with_diagnostics(state_source).unwrap();
         let main = find_first_element_in_nodes(&state.document.children, "main").unwrap();
         let paragraph = element(&main.children[0]);
@@ -59513,8 +59551,7 @@ mod tests {
         assert!(line_break.children.is_empty());
         assert_eq!(element(&main.children[1]).name, "table");
 
-        let plaintext_source =
-            "<!doctype html><main><table><plaintext id=plain><b>&amp;</b>";
+        let plaintext_source = "<!doctype html><main><table><plaintext id=plain><b>&amp;</b>";
         let plaintext = parse_html_with_diagnostics(plaintext_source).unwrap();
         assert!(plaintext.parser_diagnostics.iter().any(|diagnostic| {
             diagnostic == &generic_start_tag_in_table_recovery(plaintext_source, "plaintext")
@@ -59526,18 +59563,17 @@ mod tests {
 
         let li_source = "<!doctype html><table><li>";
         let li = parse_html_with_diagnostics(li_source).unwrap();
-        assert!(li.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic == &li_start_tag_in_table_recovery(li_source, 0)
-        }));
+        assert!(li
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic == &li_start_tag_in_table_recovery(li_source, 0) }));
         assert!(li
             .parser_diagnostics
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-start-tag-in-table"));
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "div".to_string(),
             attributes: Vec::new(),
@@ -59612,8 +59648,7 @@ mod tests {
 
         for context in ["table", "tbody", "thead", "tfoot", "tr"] {
             let source = "<!--é-->\r\n<li data-name='é'>X";
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(source.len() > source.chars().count());
             assert_eq!(
                 output
@@ -59641,10 +59676,8 @@ mod tests {
             );
         }
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "li".to_string(),
             attributes: Vec::new(),
@@ -59663,9 +59696,10 @@ mod tests {
     fn reports_img_start_tags_fostered_from_table_structure() {
         let source = "<!doctype html><table><img src=x></table>";
         let output = parse_html_with_diagnostics(source).unwrap();
-        assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic == &img_start_tag_in_table_recovery(source)
-        }));
+        assert!(output
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic == &img_start_tag_in_table_recovery(source) }));
         let children = &body(&output.document).children;
         assert_eq!(element(&children[0]).name, "img");
         assert_eq!(element(&children[1]).name, "table");
@@ -59723,12 +59757,12 @@ mod tests {
 
         for context in ["table", "tbody", "thead", "tfoot", "tr"] {
             let source = "<!--é-->\r\n<img data-name='é'>";
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(source.len() > source.chars().count());
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic == &img_start_tag_in_table_recovery(source)
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic == &img_start_tag_in_table_recovery(source) }));
             let image = find_first_element_in_nodes(&output.nodes, "img").unwrap();
             assert_eq!(image.attribute("data-name"), Some("é"));
             assert!(image.children.is_empty());
@@ -59742,8 +59776,7 @@ mod tests {
             ("<img>", "template"),
             ("<img>", "html body"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(output
                 .parser_diagnostics
                 .iter()
@@ -59769,14 +59802,17 @@ mod tests {
             );
         }
 
-        let ordinary_source = "<!doctype html><main><table><img id=ordinary src=x /><tbody><tr><td>X</table></main>";
+        let ordinary_source =
+            "<!doctype html><main><table><img id=ordinary src=x /><tbody><tr><td>X</table></main>";
         let ordinary = parse_html_with_diagnostics(ordinary_source).unwrap();
-        assert!(ordinary.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic == &img_start_tag_in_table_recovery(ordinary_source)
-        }));
-        assert!(ordinary.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "non-void-html-element-self-closing"
-        }));
+        assert!(ordinary
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic == &img_start_tag_in_table_recovery(ordinary_source) }));
+        assert!(ordinary
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "non-void-html-element-self-closing" }));
         let main = find_first_element_in_nodes(&ordinary.document.children, "main").unwrap();
         let image = element(&main.children[0]);
         assert_eq!(image.name, "img");
@@ -59806,17 +59842,11 @@ mod tests {
 
         let adjacent = parse_html_with_diagnostics("<!doctype html><table><div>").unwrap();
         assert!(adjacent.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic
-                == &generic_start_tag_in_table_recovery(
-                    "<!doctype html><table><div>",
-                    "div",
-                )
+            diagnostic == &generic_start_tag_in_table_recovery("<!doctype html><table><div>", "div")
         }));
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "img".to_string(),
             attributes: Vec::new(),
@@ -59835,10 +59865,9 @@ mod tests {
 
     #[test]
     fn reports_generic_end_tags_processed_in_table_foster_state() {
-        let output = parse_html_with_diagnostics(
-            "<!doctype html><table><div>x<div></div>x</span>x</table>",
-        )
-        .unwrap();
+        let output =
+            parse_html_with_diagnostics("<!doctype html><table><div>x<div></div>x</span>x</table>")
+                .unwrap();
         assert_eq!(
             output
                 .parser_diagnostics
@@ -59848,16 +59877,18 @@ mod tests {
             2
         );
         assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic == &end_tag_in_table_recovery(
-                "<!doctype html><table><div>x<div></div>x</span>x</table>",
-                "div",
-            )
+            diagnostic
+                == &end_tag_in_table_recovery(
+                    "<!doctype html><table><div>x<div></div>x</span>x</table>",
+                    "div",
+                )
         }));
         assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic == &end_tag_in_table_recovery(
-                "<!doctype html><table><div>x<div></div>x</span>x</table>",
-                "span",
-            )
+            diagnostic
+                == &end_tag_in_table_recovery(
+                    "<!doctype html><table><div>x<div></div>x</span>x</table>",
+                    "span",
+                )
         }));
 
         let center_source =
@@ -59936,10 +59967,8 @@ mod tests {
             );
         }
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::EndTag {
             name: "span".to_string(),
         });
@@ -60056,8 +60085,7 @@ mod tests {
             );
         }
 
-        let foreign =
-            parse_html_fragment_for_context_with_diagnostics("<g>", "svg table").unwrap();
+        let foreign = parse_html_fragment_for_context_with_diagnostics("<g>", "svg table").unwrap();
         assert!(foreign
             .parser_diagnostics
             .iter()
@@ -60069,11 +60097,9 @@ mod tests {
             .unwrap();
         assert_eq!(diagnostic.position, Some(eof_position("<g>")));
 
-        let closed_fragment = parse_html_fragment_for_context_with_diagnostics(
-            "<tr><td>x</td></tr>",
-            "table",
-        )
-        .unwrap();
+        let closed_fragment =
+            parse_html_fragment_for_context_with_diagnostics("<tr><td>x</td></tr>", "table")
+                .unwrap();
         assert!(closed_fragment
             .parser_diagnostics
             .iter()
@@ -60109,8 +60135,7 @@ mod tests {
             ("<thead><a>", "tbody"),
             ("</table><a>", "tbody"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             let diagnostics = output
                 .parser_diagnostics
                 .iter()
@@ -60137,8 +60162,7 @@ mod tests {
             ("<td><table><tbody><a><tr>", "tbody"),
             ("<td><table><a><tr></tr><tr>", "tr"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert_eq!(
                 output
                     .parser_diagnostics
@@ -60178,8 +60202,7 @@ mod tests {
             ("<a><template>", "table"),
             ("<g>", "svg table"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(
                 output
                     .parser_diagnostics
@@ -60189,10 +60212,8 @@ mod tests {
             );
         }
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "a".to_string(),
             attributes: Vec::new(),
@@ -60338,8 +60359,8 @@ mod tests {
                 .all(|diagnostic| diagnostic.code != "eof-in-template"));
         }
 
-        let fragment = parse_html_fragment_for_context_with_diagnostics("<div>", "template")
-            .unwrap();
+        let fragment =
+            parse_html_fragment_for_context_with_diagnostics("<div>", "template").unwrap();
         assert!(fragment
             .parser_diagnostics
             .iter()
@@ -60392,9 +60413,10 @@ mod tests {
             "<!doctype html><head><title>X</title><meta></head><body></body>",
         )
         .unwrap();
-        assert!(head.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-head-content-start-tag-in-table"
-        }));
+        assert!(head
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-head-content-start-tag-in-table" }));
     }
 
     #[test]
@@ -60411,9 +60433,8 @@ mod tests {
             ),
             ("noscript", "<noscript id=marker>X</noscript>", "ABXCDE"),
         ] {
-            let source = format!(
-                "<!doctype html><main>A<table>B{markup}C<tr><td>D</table>E</main>"
-            );
+            let source =
+                format!("<!doctype html><main>A<table>B{markup}C<tr><td>D</table>E</main>");
             let document = parse_html(&source).unwrap();
             let main = find_first_element_in_nodes(&document.children, "main").unwrap();
             assert_eq!(main.children.len(), 5, "element {name:?}");
@@ -60422,7 +60443,11 @@ mod tests {
             assert_eq!(main.children[2], Node::text("C"), "element {name:?}");
             assert_eq!(element(&main.children[3]).name, "table", "element {name:?}");
             assert_eq!(main.children[4], Node::text("E"), "element {name:?}");
-            assert_eq!(element_text_content(main), expected_text, "element {name:?}");
+            assert_eq!(
+                element_text_content(main),
+                expected_text,
+                "element {name:?}"
+            );
         }
     }
 
@@ -60454,12 +60479,12 @@ mod tests {
 
         for context in ["table", "tbody", "thead", "tfoot", "tr"] {
             let source = "<!--é-->\r\n<meta data-name='é'>";
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(source.len() > source.chars().count());
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic == &meta_start_tag_in_table_recovery(source)
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic == &meta_start_tag_in_table_recovery(source) }));
         }
 
         for (source, context) in [
@@ -60470,8 +60495,7 @@ mod tests {
             ("<meta>", "template"),
             ("<meta>", "html body"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(output.parser_diagnostics.iter().all(|diagnostic| {
                 diagnostic.code != "unexpected-head-content-start-tag-in-table"
             }));
@@ -60516,10 +60540,8 @@ mod tests {
             &img_start_tag_in_table_recovery("<!doctype html><table><img>")
         );
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "meta".to_string(),
             attributes: Vec::new(),
@@ -60564,12 +60586,12 @@ mod tests {
 
         for context in ["table", "tbody", "thead", "tfoot", "tr"] {
             let source = "<!--é-->\r\n<title data-name='é'>A &amp; B</title>";
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(source.len() > source.chars().count());
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic == &title_start_tag_in_table_recovery(source)
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic == &title_start_tag_in_table_recovery(source) }));
             let title = find_first_element_in_nodes(&output.nodes, "title").unwrap();
             assert_eq!(title.children, vec![Node::text("A & B")]);
             assert_eq!(title.attribute("data-name"), Some("é"));
@@ -60583,8 +60605,7 @@ mod tests {
             ("<title>A</title>", "template"),
             ("<title>A</title>", "html body"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(output.parser_diagnostics.iter().all(|diagnostic| {
                 diagnostic.code != "unexpected-head-content-start-tag-in-table"
             }));
@@ -60625,15 +60646,18 @@ mod tests {
         assert!(malformed_close.parser_diagnostics.iter().any(|diagnostic| {
             diagnostic == &title_start_tag_in_table_recovery(malformed_close_source)
         }));
-        let title = find_first_element_in_nodes(&malformed_close.document.children, "title")
-            .unwrap();
+        let title =
+            find_first_element_in_nodes(&malformed_close.document.children, "title").unwrap();
         assert_eq!(title.children, vec![Node::text("A")]);
 
         let incomplete_close_source = "<!doctype html><table><title>A &amp; B</title";
         let incomplete_close = parse_html_with_diagnostics(incomplete_close_source).unwrap();
-        assert!(incomplete_close.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic == &title_start_tag_in_table_recovery(incomplete_close_source)
-        }));
+        assert!(incomplete_close
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| {
+                diagnostic == &title_start_tag_in_table_recovery(incomplete_close_source)
+            }));
         let eof_diagnostic = incomplete_close
             .parser_diagnostics
             .iter()
@@ -60643,14 +60667,12 @@ mod tests {
             eof_diagnostic.position,
             Some(eof_position(incomplete_close_source))
         );
-        let title = find_first_element_in_nodes(&incomplete_close.document.children, "title")
-            .unwrap();
+        let title =
+            find_first_element_in_nodes(&incomplete_close.document.children, "title").unwrap();
         assert_eq!(title.children, vec![Node::text("A & B</title")]);
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "title".to_string(),
             attributes: Vec::new(),
@@ -60742,8 +60764,7 @@ mod tests {
             ("<math>", "template"),
             ("<svg>", "html body"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(output
                 .parser_diagnostics
                 .iter()
@@ -60803,10 +60824,8 @@ mod tests {
             &table_start_tag_in_table_recovery(adjacent_source)
         );
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "svg".to_string(),
             attributes: Vec::new(),
@@ -60826,9 +60845,8 @@ mod tests {
     #[test]
     fn adjusts_xmlns_attributes_on_foreign_elements() {
         for (name, namespace) in [("svg", "svg"), ("math", "math")] {
-            let source = format!(
-                "<!doctype html><{name} id=foreign xmlns=default xmlns:xlink=prefixed>"
-            );
+            let source =
+                format!("<!doctype html><{name} id=foreign xmlns=default xmlns:xlink=prefixed>");
             let output = parse_html_with_diagnostics(&source).unwrap();
             let element = find_element_by_id(&output.document.children, "foreign").unwrap();
 
@@ -60841,8 +60859,8 @@ mod tests {
 
     #[test]
     fn preserves_fostered_order_in_table_family_fragments() {
-        let table = parse_html_fragment_for_context("<!--x-->A<script>B</script>C", "table")
-            .unwrap();
+        let table =
+            parse_html_fragment_for_context("<!--x-->A<script>B</script>C", "table").unwrap();
         assert!(matches!(&table[0], Node::Comment(comment) if comment.data == "x"));
         assert!(matches!(&table[1], Node::Text(text) if text.data == "A"));
         assert_eq!(element(&table[2]).name, "script");
@@ -60872,16 +60890,16 @@ mod tests {
             let output =
                 parse_html_fragment_for_context_with_diagnostics("<table>A", context).unwrap();
             assert_eq!(output.nodes, vec![Node::text("A")], "context {context:?}");
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic.code == "unexpected-table-start-tag-in-fragment"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic.code == "unexpected-table-start-tag-in-fragment" }));
         }
     }
 
     #[test]
     fn caption_fragments_allow_direct_table_starts() {
-        let fragment =
-            parse_html_fragment_for_context("<table>A<table>B", "caption").unwrap();
+        let fragment = parse_html_fragment_for_context("<table>A<table>B", "caption").unwrap();
         assert_eq!(fragment.len(), 4);
         assert!(matches!(&fragment[0], Node::Text(text) if text.data == "A"));
         assert_eq!(element(&fragment[1]).name, "table");
@@ -60957,8 +60975,7 @@ mod tests {
     #[test]
     fn template_start_resets_seeded_table_fragment_insertion_mode() {
         for context in ["colgroup", "tr"] {
-            let fragment =
-                parse_html_fragment_for_context("<template><tr><td>A", context).unwrap();
+            let fragment = parse_html_fragment_for_context("<template><tr><td>A", context).unwrap();
             assert_eq!(fragment.len(), 1, "context {context:?}: {fragment:?}");
             let template = element(&fragment[0]);
             assert_eq!(template.name, "template", "context {context:?}");
@@ -61019,8 +61036,7 @@ mod tests {
         }));
         assert!(body_source.len() > body_source.chars().count());
 
-        let head_source =
-            "<!doctype html><svg><foreignObject><svg><head data-nested=yes>A";
+        let head_source = "<!doctype html><svg><foreignObject><svg><head data-nested=yes>A";
         let head_output = parse_html_with_diagnostics(head_source).unwrap();
         assert_eq!(head(&head_output.document).attribute("data-nested"), None);
         let integration =
@@ -61032,10 +61048,8 @@ mod tests {
             diagnostic == &html_foreign_start_tag_recovery(head_source, "head")
         }));
 
-        let ordinary = parse_html(
-            "<!doctype html><svg><foreignObject><svg><p id=content>A",
-        )
-        .unwrap();
+        let ordinary =
+            parse_html("<!doctype html><svg><foreignObject><svg><p id=content>A").unwrap();
         let paragraph = find_element_by_id(&ordinary.children, "content").unwrap();
         assert_eq!(paragraph.namespace, None);
         assert_eq!(paragraph.children, vec![Node::text("A")]);
@@ -61273,11 +61287,11 @@ mod tests {
             ("svg foreignObject", "<svg><g><p>"),
             ("math mtext", "<math><mrow><p>"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic == &html_foreign_start_tag_recovery(source, "p")
-            }));
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic == &html_foreign_start_tag_recovery(source, "p") }));
         }
 
         for context in ["svg svg", "math math"] {
@@ -61304,10 +61318,8 @@ mod tests {
         }
 
         for (context, name) in [("svg svg", "br"), ("math math", "p")] {
-            let mut unpositioned = HtmlParser::with_fragment_context_options(
-                HtmlParseOptions::default(),
-                context,
-            );
+            let mut unpositioned =
+                HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), context);
             unpositioned.process_token(Token::StartTag {
                 name: name.to_string(),
                 attributes: Vec::new(),
@@ -61437,9 +61449,12 @@ mod tests {
         let nearer_source =
             "<!doctype html><table><caption><svg><tbody><g></tbody></caption></table>";
         let nearer_foreign_name = parse_html_with_diagnostics(nearer_source).unwrap();
-        assert!(nearer_foreign_name.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic == &table_foreign_end_tag_recovery(nearer_source, "tbody")
-        }));
+        assert!(nearer_foreign_name
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| {
+                diagnostic == &table_foreign_end_tag_recovery(nearer_source, "tbody")
+            }));
 
         for source in [
             "<!doctype html><svg><tbody></tbody></svg>",
@@ -61454,8 +61469,7 @@ mod tests {
 
         let fragment_source = "<table><caption><svg><g></table>";
         let fragment =
-            parse_html_fragment_for_context_with_diagnostics(fragment_source, "html body")
-                .unwrap();
+            parse_html_fragment_for_context_with_diagnostics(fragment_source, "html body").unwrap();
         assert!(fragment.parser_diagnostics.iter().any(|diagnostic| {
             diagnostic == &table_foreign_end_tag_recovery(fragment_source, "table")
         }));
@@ -61469,18 +61483,28 @@ mod tests {
         let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
             Token::StartTag {
-                name: "table".to_string(), attributes: Vec::new(), self_closing: false,
+                name: "table".to_string(),
+                attributes: Vec::new(),
+                self_closing: false,
             },
             Token::StartTag {
-                name: "caption".to_string(), attributes: Vec::new(), self_closing: false,
+                name: "caption".to_string(),
+                attributes: Vec::new(),
+                self_closing: false,
             },
             Token::StartTag {
-                name: "svg".to_string(), attributes: Vec::new(), self_closing: false,
+                name: "svg".to_string(),
+                attributes: Vec::new(),
+                self_closing: false,
             },
             Token::StartTag {
-                name: "g".to_string(), attributes: Vec::new(), self_closing: false,
+                name: "g".to_string(),
+                attributes: Vec::new(),
+                self_closing: false,
             },
-            Token::EndTag { name: "table".to_string() },
+            Token::EndTag {
+                name: "table".to_string(),
+            },
             Token::Eof,
         ] {
             unpositioned.process_token(token);
@@ -61517,8 +61541,7 @@ mod tests {
             }
             expected.push(eof_with_unclosed_elements(source));
             assert_eq!(
-                output.parser_diagnostics,
-                expected,
+                output.parser_diagnostics, expected,
                 "context {context:?}, source {source:?}"
             );
         }
@@ -61644,11 +61667,7 @@ mod tests {
                 .iter()
                 .filter(|diagnostic| diagnostic.code == "eof-in-text-mode")
                 .collect::<Vec<_>>();
-            assert_eq!(
-                diagnostics.len(),
-                1,
-                "source {source:?}"
-            );
+            assert_eq!(diagnostics.len(), 1, "source {source:?}");
             assert_eq!(
                 diagnostics[0].position,
                 Some(SourcePosition {
@@ -61767,10 +61786,7 @@ mod tests {
     fn text_fragment_context_eof_does_not_diagnose_the_seeded_element() {
         for context in ["script", "style", "textarea", "title"] {
             let output = parse_html_fragment_for_context_with_diagnostics("", context).unwrap();
-            assert!(
-                output.parser_diagnostics.is_empty(),
-                "context {context:?}"
-            );
+            assert!(output.parser_diagnostics.is_empty(), "context {context:?}");
         }
     }
 
@@ -61842,9 +61858,10 @@ mod tests {
 
         let reprocessed_html_end =
             parse_html_with_diagnostics("<!doctype html><menuitem></html><p>x").unwrap();
-        assert!(reprocessed_html_end.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == "unexpected-token-after-html"
-        }));
+        assert!(reprocessed_html_end
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic.code == "unexpected-token-after-html" }));
     }
 
     #[test]
@@ -61956,11 +61973,9 @@ mod tests {
 
     #[test]
     fn keeps_seeded_html_fragments_in_after_body_after_an_html_end_tag() {
-        let output = parse_html_fragment_for_context_with_diagnostics(
-            "<body>X</body></html>Y",
-            "html",
-        )
-        .unwrap();
+        let output =
+            parse_html_fragment_for_context_with_diagnostics("<body>X</body></html>Y", "html")
+                .unwrap();
 
         assert_eq!(output.nodes.len(), 2);
         assert_eq!(element(&output.nodes[0]).name, "head");
@@ -61985,22 +62000,26 @@ mod tests {
 
         let document =
             parse_html_with_diagnostics("<!doctype html><body>X</body></html>Y").unwrap();
-        assert!(document.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == "unexpected-token-after-html"
-        }));
-        assert!(document.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-fragment-context-end-tag"
-        }));
+        assert!(document
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic.code == "unexpected-token-after-html" }));
+        assert!(document
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-fragment-context-end-tag" }));
     }
 
     #[test]
     fn routes_tail_comments_and_processing_instructions_after_in_body_reentry() {
-        let after_body = parse_html_with_diagnostics(
-            "<!doctype html><body>A</body><!--tail--><?tail data?>",
-        )
-        .unwrap();
+        let after_body =
+            parse_html_with_diagnostics("<!doctype html><body>A</body><!--tail--><?tail data?>")
+                .unwrap();
         assert_eq!(body(&after_body.document).children, vec![Node::text("A")]);
-        assert!(matches!(html(&after_body.document).children[2], Node::Comment(_)));
+        assert!(matches!(
+            html(&after_body.document).children[2],
+            Node::Comment(_)
+        ));
         assert!(matches!(
             html(&after_body.document).children[3],
             Node::ProcessingInstruction(_)
@@ -62023,22 +62042,21 @@ mod tests {
                 column: 34,
             }))]
         );
-        assert_eq!(body(&reentered_after_body.document).children[0], Node::text("A"));
+        assert_eq!(
+            body(&reentered_after_body.document).children[0],
+            Node::text("A")
+        );
         let reentered_div = element(&body(&reentered_after_body.document).children[1]);
         assert_eq!(reentered_div.children[0], Node::text("B"));
-        assert!(matches!(
-            reentered_div.children[1],
-            Node::Comment(_)
-        ));
+        assert!(matches!(reentered_div.children[1], Node::Comment(_)));
         assert!(matches!(
             reentered_div.children[2],
             Node::ProcessingInstruction(_)
         ));
 
-        let returned_after_body = parse_html_with_diagnostics(
-            "<!doctype html><body>A</body><div>B</body><!--tail-->",
-        )
-        .unwrap();
+        let returned_after_body =
+            parse_html_with_diagnostics("<!doctype html><body>A</body><div>B</body><!--tail-->")
+                .unwrap();
         assert!(matches!(
             html(&returned_after_body.document).children[2],
             Node::Comment(_)
@@ -62066,7 +62084,10 @@ mod tests {
                 .count(),
             1
         );
-        assert_eq!(body(&reentered_after_html.document).children[0], Node::text("AB"));
+        assert_eq!(
+            body(&reentered_after_html.document).children[0],
+            Node::text("AB")
+        );
         assert!(matches!(
             body(&reentered_after_html.document).children[1],
             Node::Comment(_)
@@ -62079,10 +62100,9 @@ mod tests {
 
     #[test]
     fn restores_tail_mode_after_repeated_shell_end_tags() {
-        let repeated_body = parse_html_with_diagnostics(
-            "<!doctype html><body>A</body></html></body><!--tail-->",
-        )
-        .unwrap();
+        let repeated_body =
+            parse_html_with_diagnostics("<!doctype html><body>A</body></html></body><!--tail-->")
+                .unwrap();
         assert_eq!(
             repeated_body
                 .parser_diagnostics
@@ -62096,10 +62116,9 @@ mod tests {
             Node::Comment(_)
         ));
 
-        let repeated_html = parse_html_with_diagnostics(
-            "<!doctype html><body>A</body></html></html><!--tail-->",
-        )
-        .unwrap();
+        let repeated_html =
+            parse_html_with_diagnostics("<!doctype html><body>A</body></html></html><!--tail-->")
+                .unwrap();
         assert_eq!(
             repeated_html
                 .parser_diagnostics
@@ -62108,11 +62127,13 @@ mod tests {
                 .count(),
             1
         );
-        assert!(matches!(repeated_html.document.children[2], Node::Comment(_)));
+        assert!(matches!(
+            repeated_html.document.children[2],
+            Node::Comment(_)
+        ));
 
         let repeated_after_body =
-            parse_html_with_diagnostics("<!doctype html><body>A</body></body><!--tail-->")
-                .unwrap();
+            parse_html_with_diagnostics("<!doctype html><body>A</body></body><!--tail-->").unwrap();
         assert_eq!(
             repeated_after_body
                 .parser_diagnostics
@@ -62330,9 +62351,10 @@ mod tests {
             "<!doctype html><frameset></frameset></html> \n<!--tail--><?pi?><noframes>x</noframes>",
         )
         .unwrap();
-        assert!(allowed.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-token-after-after-frameset"
-        }));
+        assert!(allowed
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-token-after-after-frameset" }));
 
         for source in [
             "<!doctype html><frameset></frameset><frame>",
@@ -62341,8 +62363,7 @@ mod tests {
             let output = parse_html_with_diagnostics(source).unwrap();
             assert_eq!(output.parser_diagnostics.len(), 1, "source {source:?}");
             assert_ne!(
-                output.parser_diagnostics[0].code,
-                "unexpected-token-after-after-frameset",
+                output.parser_diagnostics[0].code, "unexpected-token-after-after-frameset",
                 "direct after-frameset recovery should retain its own diagnostic"
             );
         }
@@ -62352,9 +62373,10 @@ mod tests {
             "html",
         )
         .unwrap();
-        assert!(fragment.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-token-after-after-frameset"
-        }));
+        assert!(fragment
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-token-after-after-frameset" }));
     }
 
     #[test]
@@ -62808,11 +62830,9 @@ mod tests {
     #[test]
     fn head_fragments_retain_content_parsed_after_non_ascii_whitespace() {
         for marker in ["\u{a0}", " "] {
-            let title = parse_html_fragment_for_context(
-                &format!("{marker}<title id=x>T</title>Z"),
-                "head",
-            )
-            .unwrap();
+            let title =
+                parse_html_fragment_for_context(&format!("{marker}<title id=x>T</title>Z"), "head")
+                    .unwrap();
             assert_eq!(title.len(), 3, "marker {marker:?}");
             assert_eq!(title[0], Node::text(marker));
             assert_eq!(element(&title[1]).name, "title");
@@ -62830,7 +62850,6 @@ mod tests {
             assert_eq!(element(&meta[1]).name, "meta");
             assert_eq!(element(&meta[1]).attribute("id"), Some("x"));
             assert_eq!(meta[2], Node::text("Z"));
-
         }
     }
 
@@ -62844,8 +62863,7 @@ mod tests {
         let shell = parse_html_fragment_for_context("<html><body>X", "head").unwrap();
         assert_eq!(shell, vec![Node::text("X")]);
 
-        let frameset =
-            parse_html_fragment_for_context("<frameset><frame name=x>", "head").unwrap();
+        let frameset = parse_html_fragment_for_context("<frameset><frame name=x>", "head").unwrap();
         assert!(frameset.is_empty());
     }
 
@@ -62909,11 +62927,9 @@ mod tests {
         assert_eq!(reentered_body.children[1], Node::comment("b"));
         assert_eq!(reentered_body.children[2], Node::text("X"));
 
-        let frameset = parse_html_fragment_for_context(
-            "</html><frameset><frame name=x><!--b-->",
-            "html",
-        )
-        .unwrap();
+        let frameset =
+            parse_html_fragment_for_context("</html><frameset><frame name=x><!--b-->", "html")
+                .unwrap();
         assert_eq!(element(&frameset[0]).name, "head");
         assert_eq!(element(&frameset[1]).name, "frameset");
         assert_eq!(element(&frameset[1]).children[1], Node::comment("b"));
@@ -62940,5 +62956,4 @@ mod tests {
         assert_eq!(blank.download.as_deref(), Some("new.html"));
         assert_eq!(blank.rel_tokens, vec!["noreferrer"]);
     }
-
 }

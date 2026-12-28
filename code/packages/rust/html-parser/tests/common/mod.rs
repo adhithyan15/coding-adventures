@@ -20,10 +20,13 @@ pub fn expected_failures() -> BTreeMap<&'static str, &'static str> {
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(|line| {
-            let (source, reason) = line
-                .split_once(" — ")
-                .unwrap_or_else(|| panic!("expected-failure line needs `<source> — <reason>`: {line:?}"));
-            assert!(!reason.trim().is_empty(), "expected failure {source} has no reason");
+            let (source, reason) = line.split_once(" — ").unwrap_or_else(|| {
+                panic!("expected-failure line needs `<source> — <reason>`: {line:?}")
+            });
+            assert!(
+                !reason.trim().is_empty(),
+                "expected failure {source} has no reason"
+            );
             (source.trim(), reason.trim())
         })
         .collect()
