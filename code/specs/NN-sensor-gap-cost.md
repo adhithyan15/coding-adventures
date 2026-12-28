@@ -86,3 +86,25 @@ scaler, model weights and checkpoint payload sizes independently of the
 direct-child RSS. Include startup/import time, fit time, first predictions,
 local host/build observations and scope. Report unknown provenance
 explicitly. Preserve ordinary comparison command bytes.
+
+## Portable process protocol qualification
+
+The installed measurement entrypoints still require the actual Linux host.
+They bind native readiness and resource sampling only after that check.
+Within the fixed-child adapter, bind pipe readiness and bounded direct-child
+status reads explicitly. The orchestration consumes only those bindings and
+the child's two unbuffered streams. It retains the fixed argv, empty
+environment, operation limits, and direct-child reap on every exit path.
+
+The worker exchange uses an explicit peak sampler and a deferred optional
+workload. It emits and flushes ready before invoking the workload, emits one
+bounded result after analysis, and fails on any short write. The actual
+worker supplies Linux resource sampling after importing the native backend.
+Keep output and reported provenance byte-compatible.
+
+Portable tests use owned streams and callbacks to verify timeout, backpressure,
+closure, reaping, ready ordering, and terminal errors. Retain Linux-native
+integration tests, and verify the installed measurement refusal on other
+hosts separately. Both package fronts keep the existing branch-coverage
+threshold. Scripted tests establish protocol behavior without measuring
+another host's memory or timing.
