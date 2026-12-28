@@ -368,3 +368,435 @@ fn label_texts_are_charged_when_they_are_read() {
     assert!(refused(&budget.diagnostics()));
     assert_eq!(index.texts("absent").1, 0);
 }
+
+// ---- The property behind all of the above -------------------------------
+//
+// Whatever a page nests or refers to, no projection may hold more string bytes
+// than a small multiple of the page. Rather than list the record types, the
+// check reads every string out of each output's `Debug` form, so a field added
+// tomorrow is counted without anyone remembering to.
+
+/// Counts the bytes inside the quoted strings of what is written to it.
+#[derive(Default)]
+struct StringBytes {
+    quoted: bool,
+    escaped: bool,
+    total: usize,
+}
+
+impl std::fmt::Write for StringBytes {
+    fn write_str(&mut self, text: &str) -> std::fmt::Result {
+        for byte in text.bytes() {
+            if self.escaped {
+                self.escaped = false;
+                self.total += 1;
+            } else if byte == b'"' {
+                self.quoted = !self.quoted;
+            } else if self.quoted {
+                self.escaped = byte == b'\\';
+                self.total += usize::from(!self.escaped);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn string_bytes(value: &impl std::fmt::Debug) -> usize {
+    use std::fmt::Write;
+    let mut bytes = StringBytes::default();
+    write!(bytes, "{value:?}").expect("counting does not fail");
+    bytes.total
+}
+
+/// [`string_bytes`] of a tree. `Debug` recurses, and a tree this deep needs
+/// more stack than a test thread has, so each node is read with its children
+/// already taken from it.
+fn tree_bytes<T: std::fmt::Debug>(
+    mut nodes: Vec<T>,
+    children: impl Fn(&mut T) -> &mut Vec<T>,
+) -> usize {
+    let mut total = 0;
+    while let Some(mut node) = nodes.pop() {
+        nodes.append(children(&mut node));
+        total += string_bytes(&node);
+    }
+    total
+}
+
+/// The most string bytes any one projection of `source` holds.
+///
+/// Both copy budgets are zero. They are constants, so they cannot make anything
+/// grow with the page, but at their real sizes they would hide growth in any
+/// page small enough to test. The parser's budget is for the formatting
+/// elements it copies, which are not the projections' doing.
+fn projected_bytes(source: &str) -> usize {
+    let limits = HtmlParserLimits {
+        max_copy_bytes: 0,
+        ..HtmlParserLimits::default()
+    };
+    let options = HtmlParseOptions {
+        limits,
+        ..HtmlParseOptions::default()
+    };
+    let document = parse_html_with_options(source, options).expect("parses");
+    let facts = BrowserDocument::from_document_within(&document, 0);
+    let content = BrowserContentTree::from_document_within(&document, 0);
+    let render = BrowserRenderTree::from_content_tree(&content);
+    string_bytes(&facts)
+        .max(tree_bytes(content.children, |node| &mut node.children))
+        .max(tree_bytes(render.children, |node| &mut node.children))
+}
+
+/// What a projection may hold for each byte of the page.
+///
+/// One element's text or attribute is written into many records (a control has
+/// a dozen descriptors), which is a constant factor. This is above that factor
+/// and below the depth of the pages here, so a copy per level does not fit.
+const MULTIPLE: usize = 96;
+
+/// Levels of nesting, or number of referrers.
+const DEPTH: usize = 200;
+
+/// The page's one large string.
+const BIG: usize = 32 * 1024;
+
+/// Every element name worth nesting.
+const NAMES: &str = "a abbr acronym address applet area article aside audio b base basefont bdi \
+    bdo bgsound big blink blockquote body br button canvas caption center cite code col colgroup \
+    data datalist dd del details dfn dialog dir div dl dt em embed fieldset figcaption figure \
+    font footer form frame frameset h1 h2 h3 head header hgroup hr html i iframe image img input \
+    ins isindex kbd keygen label legend li link listing main map mark marquee math menu menuitem \
+    meta meter nav nobr noembed noframes noscript object ol optgroup option output p param picture \
+    plaintext pre progress q rb rp rt rtc ruby s samp script search section select slot small \
+    source spacer span strike strong style sub summary sup svg table tbody td template textarea \
+    tfoot th thead time title tr track tt u ul var video wbr xmp x-el";
+
+fn assert_bounded(name: &str, source: &str) {
+    let held = projected_bytes(source);
+    assert!(
+        held <= MULTIPLE * source.len(),
+        "{name}: {held} bytes from a page of {}",
+        source.len()
+    );
+}
+
+#[test]
+fn cwe_400_no_nesting_repeats_the_text_below_it_without_bound() {
+    let leaf = "w".repeat(BIG);
+    // Each name alone, then the pairs a collector searches from one to the
+    // other.
+    let alone = NAMES.split_whitespace().map(|name| format!("<{name}>"));
+    let pairs = [
+        "<details><summary>",
+        "<section><h1>x</h1>",
+        "<nav><h2>x</h2>",
+        "<table><caption>",
+        "<table><tr><td>",
+        "<fieldset><legend>",
+        "<select><option>o</option><object>",
+        "<select><optgroup label=g><option><object>",
+        "<datalist><option>",
+        "<label><button>",
+        "<ul><li>",
+        "<ol><li>",
+        "<dl><dt>",
+        "<figure><figcaption>",
+        "<div popover id=p>",
+        "<div role=listbox><div role=option>",
+        "<div role=menu><div role=menuitem>",
+        "<div itemscope><div itemprop=p>",
+        "<a href=x><div>",
+        "<ruby><rt>",
+        "<math><mi>",
+        "<svg><title>",
+        "<form><output>",
+    ];
+    for unit in alone.chain(pairs.map(String::from)) {
+        let open = unit.repeat(DEPTH);
+        assert_bounded(&unit, &format!("{open}{leaf}"));
+        // The same with the leaf where each search looks for it.
+        for inner in ["h1", "summary", "caption", "legend", "option"] {
+            if unit.starts_with("<section") || unit.starts_with("<details") {
+                assert_bounded(&unit, &format!("{open}<{inner}>{leaf}"));
+            }
+        }
+    }
+    // A nested search finds its target only at the bottom.
+    for (outer, inner) in [
+        ("<details>", "<summary>"),
+        ("<section>", "<h1>"),
+        ("<nav>", "<h1>"),
+        ("<table><tr><td>", "<table><caption>"),
+        ("<fieldset>", "<legend>"),
+        ("<select><option>o</option><object>", "<select><option>"),
+        ("<label>", "<input id=i><b>"),
+        ("<blockquote>", "<p>"),
+        ("<ul><li>", "<a href=x>"),
+        ("<datalist>", "<option>"),
+    ] {
+        let open = outer.repeat(DEPTH);
+        assert_bounded(outer, &format!("<form>{open}{inner}{leaf}"));
+    }
+}
+
+#[test]
+fn cwe_400_no_reference_repeats_an_attribute_without_bound() {
+    let big = "v".repeat(BIG);
+    let many = |unit: &str| unit.repeat(DEPTH);
+    let numbered = |unit: &str| -> String {
+        (0..DEPTH)
+            .map(|i| unit.replace('#', &i.to_string()))
+            .collect()
+    };
+    let pages = [
+        // Labels around, or naming, one control.
+        format!("{}<input id={big}>", many("<label>")),
+        format!("{}<input name={big}>", many("<label>")),
+        format!("{}<input type={big}>", many("<label>")),
+        format!(
+            "<form>{}<input id=a name={big}>",
+            many("<label for=a>l</label>")
+        ),
+        format!("<form>{}<input id={big}>", many("<label>l")),
+        // What a form, group or table says, repeated by what is in it.
+        format!("<form id={big}>{}", many("<input name=q>")),
+        format!("<form action={big}>{}", many("<button>b</button>")),
+        format!("<form on{big}>{}", many("<input name=q>")),
+        format!("<form data-{big}>{}", many("<input name=q>")),
+        format!("<form><select><optgroup label={big}>{}", many("<option>o")),
+        format!("<table id={big}>{}", many("<tr><td>c")),
+        format!("<table><caption>{big}</caption>{}", many("<tr><td>c")),
+        format!(
+            "<fieldset id={big}><legend>l</legend><form>{}",
+            many("<input>")
+        ),
+        format!(
+            "<form><fieldset id=s><legend>{big}</legend>{}",
+            many("<input>")
+        ),
+        // Things that list other things.
+        format!(
+            "<form><button id={big}>b</button>{}",
+            many("<input required>")
+        ),
+        format!(
+            "<form>{}<input id={big}>",
+            numbered("<input id=c# required>")
+        ),
+        format!(
+            "<div itemscope><a href={big} itemprop=\"{}\">x</a>",
+            numbered("p# ")
+        ),
+        format!("<img usemap=#m src={big}>{}", many("<map name=m></map>")),
+        format!("<p id=a>{big}</p>{}", many("<input aria-labelledby=a>")),
+        format!(
+            "<div id=p popover>x</div>{}",
+            many(&format!("<button popovertarget=p>{}</button>", "b"))
+        ),
+        format!(
+            "<datalist id=d><option value={big}></datalist><form>{}",
+            many("<p>x</p>")
+        ),
+        format!("<base target={big}>{}", many("<a href=x>a</a>")),
+        format!(
+            "<base href=https://e.test/{big}/>{}",
+            many("<a href=x>a</a>")
+        ),
+        format!(
+            "<link rel=modulepreload href={big}>{}",
+            many("<script type=module>import 'a'</script>")
+        ),
+    ];
+    for page in &pages {
+        assert_bounded(&page[..page.len().min(60)], page);
+    }
+}
+
+// ---- Each way a repeat once got through ---------------------------------
+
+/// The projections of `source` with no copy budget.
+fn unbudgeted(source: &str) -> (BrowserDocument, BrowserContentTree) {
+    let document = page(source);
+    (
+        BrowserDocument::from_document_within(&document, 0),
+        BrowserContentTree::from_document_within(&document, 0),
+    )
+}
+
+/// Every node of a content tree.
+fn content_nodes(tree: &BrowserContentTree) -> Vec<&BrowserContentNode> {
+    let mut nodes: Vec<&BrowserContentNode> = tree.children.iter().collect();
+    let mut next = 0;
+    while next < nodes.len() {
+        let node = nodes[next];
+        nodes.extend(&node.children);
+        next += 1;
+    }
+    nodes
+}
+
+#[test]
+fn a_summary_belongs_only_to_the_details_it_is_a_child_of() {
+    let long = "w".repeat(4000);
+    let source = "<details>".repeat(100) + "<summary>" + &long;
+    let (facts, _) = unbudgeted(&source);
+    assert_eq!(facts.disclosures.len(), 100);
+    let held: usize = facts
+        .disclosures
+        .iter()
+        .filter_map(|disclosure| disclosure.summary_text.as_deref())
+        .map(str::len)
+        .sum();
+    assert_eq!(held, long.len(), "one disclosure has the summary");
+}
+
+#[test]
+fn a_caption_belongs_only_to_the_table_it_is_a_child_of() {
+    let long = "w".repeat(4000);
+    let source = "<table><tr><td>".repeat(100) + "<table><caption>" + &long;
+    let (facts, _) = unbudgeted(&source);
+    let captions: Vec<&str> = facts
+        .tables
+        .iter()
+        .filter_map(|table| table.caption.as_deref())
+        .collect();
+    assert_eq!(captions, [long.as_str()]);
+    let cells: usize = facts
+        .table_cells
+        .iter()
+        .filter_map(|cell| cell.table_caption.as_deref())
+        .map(str::len)
+        .sum();
+    assert_eq!(cells, 0, "no other table's cells repeat it");
+}
+
+#[test]
+fn a_section_heading_deep_below_is_repeated_only_within_the_budget() {
+    let long = "w".repeat(4000);
+    let source = "<section>".repeat(100) + "<h1>" + &long;
+    let (facts, _) = unbudgeted(&source);
+    let held: usize = facts
+        .section_landmarks
+        .iter()
+        .filter_map(|landmark| landmark.heading_text.as_deref())
+        .map(str::len)
+        .sum();
+    // The allowance of eight copies, then a prefix each.
+    assert!(held <= 10 * long.len() + 100 * FREE_BYTES, "{held}");
+    assert!(refused(&facts.diagnostics));
+}
+
+#[test]
+fn a_legend_names_only_the_fieldset_it_is_a_child_of() {
+    let long = "w".repeat(4000);
+    let source = "<fieldset>".repeat(100) + "<legend>" + &long;
+    let (_, content) = unbudgeted(&source);
+    let named: usize = content_nodes(&content)
+        .iter()
+        .filter(|node| node.name.as_deref() == Some("fieldset"))
+        .filter_map(|node| node.accessible_name.as_deref())
+        .map(str::len)
+        .sum();
+    assert_eq!(named, long.len(), "one fieldset is named");
+}
+
+#[test]
+fn a_select_inside_another_keeps_its_own_options() {
+    let levels = 100;
+    let source = "<form>".to_string() + &"<select><option>o</option><object>".repeat(levels);
+    let (facts, content) = unbudgeted(&source);
+    let controls = &facts.forms[0].controls;
+    let options: usize = controls.iter().map(|c| c.option_items.len()).sum();
+    let names: usize = controls.iter().map(|c| c.options.len()).sum();
+    assert_eq!((options, names), (levels, levels));
+    let listed: usize = content_nodes(&content)
+        .iter()
+        .map(|node| node.options.len())
+        .sum();
+    assert_eq!(listed, levels);
+    // The selected value is looked for in the select's own options only.
+    let source = "<form><select><object><select><option selected>inner</select></object>\
+                  <option>outer</select>";
+    let (facts, _) = unbudgeted(source);
+    assert_eq!(facts.forms[0].controls[0].selected_options, ["outer"]);
+}
+
+#[test]
+fn labels_do_not_each_repeat_their_controls_attributes() {
+    let long = "v".repeat(4000);
+    let source = "<form>".to_string()
+        + &"<label>l".repeat(100)
+        + &format!("<input id={long} name={long} type={long}>");
+    let (facts, _) = unbudgeted(&source);
+    let labels = &facts.forms[0].labels;
+    assert_eq!(labels.len(), 100);
+    let held = |field: fn(&BrowserFormLabel) -> &Option<String>| -> usize {
+        let fields = labels.iter().filter_map(|label| field(label).as_ref());
+        fields.map(String::len).sum()
+    };
+    let cut = 100 * FREE_BYTES;
+    assert_eq!(held(|label| &label.control_id), cut, "a prefix each");
+    assert_eq!(held(|label| &label.control_name), cut);
+    assert_eq!(held(|label| &label.control_type), cut);
+    assert!(refused(&facts.diagnostics));
+    // With a budget, an ordinary long name is copied whole.
+    let facts = self::facts(&format!("<form><label>l<input name={long}>"));
+    assert_eq!(
+        facts.forms[0].labels[0].control_name.as_deref(),
+        Some(long.as_str())
+    );
+}
+
+#[test]
+fn a_groups_label_and_a_properties_value_are_not_free_to_repeat() {
+    let long = "v".repeat(4000);
+    let (facts, _) = unbudgeted(&format!(
+        "<form><select><optgroup label={long}>{}",
+        "<option>o".repeat(100)
+    ));
+    let held: usize = facts.forms[0].controls[0]
+        .option_items
+        .iter()
+        .filter_map(|option| option.group_label.as_deref())
+        .map(str::len)
+        .sum();
+    assert_eq!(held, 100 * FREE_BYTES);
+
+    let names: String = (0..100).map(|i| format!("p{i} ")).collect();
+    let (facts, _) = unbudgeted(&format!(
+        "<div itemscope><a href={long} itemprop=\"{names}\">x</a></div>"
+    ));
+    let properties = &facts.structured_items[0].properties;
+    assert_eq!(properties[0].value_url.as_deref(), Some(long.as_str()));
+    let repeated: usize = properties[1..]
+        .iter()
+        .filter_map(|property| property.value_url.as_deref())
+        .map(str::len)
+        .sum();
+    assert_eq!(repeated, 99 * FREE_BYTES);
+}
+
+#[test]
+fn every_control_listing_every_submitter_is_charged() {
+    let source = "<form>".to_string()
+        + &"<button id=submitter formnovalidate>b</button>".repeat(100)
+        + &"<input required>".repeat(100);
+    let (facts, _) = unbudgeted(&source);
+    let descriptors = &facts.form_validation_descriptors;
+    assert!(descriptors.iter().all(|d| d.submitter_ids.is_empty()));
+    // What kind of candidate a control is does not depend on the budget.
+    assert!(descriptors
+        .iter()
+        .any(|d| d.validation_kind == "submitter-novalidate-candidate"));
+    assert!(refused(&facts.diagnostics));
+}
+
+#[test]
+fn a_reference_is_cut_between_characters() {
+    let budget = ProjectionBudget::new(0);
+    let long = format!("a{}", "é".repeat(400));
+    let cut = budget.string(&long);
+    assert!(cut.len() <= FREE_BYTES && cut.len() > FREE_BYTES - 2);
+    assert!(long.starts_with(&cut));
+    assert_eq!(budget.string("short"), "short");
+}
