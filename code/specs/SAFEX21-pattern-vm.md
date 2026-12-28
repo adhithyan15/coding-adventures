@@ -737,6 +737,17 @@ length, which the program validator checks against the limit. The child of a
 window is never lowered as a keyword trie, and unbounded repetition of
 anything that can consume is refused (`SFX-LIM-003`).
 
+**Window membership during lowering.** Validation visits every node and
+records whether the pattern contains any `Context`. Sizing and emission may
+use an implicit all-false membership map when this fact is false for the
+same immutable pattern. Only a `Context` can start marking descendants,
+so without one the reverse walk would never set a bit. If any window is
+present, both passes retain their usual membership computation, including
+for choices nested inside a window and choices outside it. This changes
+neither admission prices nor the order of validation and budget checks.
+The run and ambiguity programs, branch sites, diagnostics and runtime
+accounting must agree with explicit membership maps.
+
 **The ambiguity check and windows.** The check takes every `Look` to pass.
 Removing a test can only add readings, so a pattern it accepts is unambiguous.
 The reverse does not hold: a witness it finds may be one a window forbids. Each
