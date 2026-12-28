@@ -1,0 +1,111 @@
+{
+  "source_revision": "a4cc5494f4b639a8a4d292cb3ea18513649877d4",
+  "small_original_records_retained": [
+    {
+      "original": "code/specs/data/medical-shorthand/CHANGELOG.d/00200-COMPLETE-THE-SOURCE-MILLION-CPU-EXPERIMENT-233-875-PARAMETER-814007c8.md",
+      "retained": "code/specs/data/medical-shorthand/CHANGELOG.d/00300-COMPLETE-THE-SOURCE-MILLION-CPU-EXPERIMENT-233-875-PARAMETER-814007c8.md",
+      "byte_identical": true
+    },
+    {
+      "original": "code/specs/data/medical-shorthand/CHANGELOG.d/00210-COMPLETE-THE-FULL-MILLION-PLUS-100-000-TARGET-CPU-RUN-ALL-UN-6ee66cea.md",
+      "retained": "code/specs/data/medical-shorthand/CHANGELOG.d/00310-COMPLETE-THE-FULL-MILLION-PLUS-100-000-TARGET-CPU-RUN-ALL-UN-6ee66cea.md",
+      "byte_identical": true
+    },
+    {
+      "original": "code/specs/data/medical-shorthand/CHANGELOG.d/00220-ADD-A-DEVELOPMENT-DRIVEN-V2-METADATA-LAYOUT-REPAIR-CURRICULU-123de207.md",
+      "retained": "code/specs/data/medical-shorthand/CHANGELOG.d/00320-ADD-A-DEVELOPMENT-DRIVEN-V2-METADATA-LAYOUT-REPAIR-CURRICULU-123de207.md",
+      "byte_identical": true
+    },
+    {
+      "original": "code/specs/data/medical-shorthand/CHANGELOG.d/00230-VERIFY-HISTORICAL-RUNTIME-STORAGE-a283a470.md",
+      "retained": "code/specs/data/medical-shorthand/CHANGELOG.d/00330-VERIFY-HISTORICAL-RUNTIME-STORAGE-a283a470.md",
+      "byte_identical": true
+    },
+    {
+      "original": "code/specs/data/medical-shorthand/CHANGELOG.d/00240-RELEASE-REPORT-V0-1-WITHOUT-DRAFT-LABEL-c2581748.md",
+      "retained": "code/specs/data/medical-shorthand/CHANGELOG.d/00340-RELEASE-REPORT-V0-1-WITHOUT-DRAFT-LABEL-c2581748.md",
+      "byte_identical": true
+    },
+    {
+      "original": "code/specs/data/medical-shorthand/evidence/local-numerical-boundary-v1/INVENTORY.json",
+      "retained": "code/specs/data/medical-shorthand/evidence/local-numerical-boundary-v1/INVENTORY.json",
+      "byte_identical": true
+    },
+    {
+      "original": "code/specs/data/medical-shorthand/evidence/local-numerical-boundary-v1/README.md",
+      "retained": "code/specs/data/medical-shorthand/evidence/local-numerical-boundary-v1/README.md",
+      "byte_identical": true
+    },
+    {
+      "original": "code/specs/data/medical-shorthand/evidence/local-numerical-boundary-v1/local-numerical-boundary-dependency-policy.log",
+      "retained": "code/specs/data/medical-shorthand/evidence/local-numerical-boundary-v1/local-numerical-boundary-dependency-policy.log",
+      "byte_identical": true
+    },
+    {
+      "original": "code/specs/data/medical-shorthand/evidence/local-numerical-boundary-v1/local-numerical-boundary-doc-shard-check.log",
+      "retained": "code/specs/data/medical-shorthand/evidence/local-numerical-boundary-v1/local-numerical-boundary-doc-shard-check.log",
+      "byte_identical": true
+    },
+    {
+      "original": "code/specs/data/medical-shorthand/evidence/local-numerical-boundary-v1/local-numerical-boundary-no-numeric-runtime.json",
+      "retained": "code/specs/data/medical-shorthand/evidence/local-numerical-boundary-v1/local-numerical-boundary-no-numeric-runtime.json",
+      "byte_identical": true
+    },
+    {
+      "original": "code/specs/data/medical-shorthand/evidence/local-numerical-boundary-v1/local-numerical-boundary-stdlib-native-tests.log",
+      "retained": "code/specs/data/medical-shorthand/evidence/local-numerical-boundary-v1/local-numerical-boundary-stdlib-native-tests.log",
+      "byte_identical": true
+    },
+    {
+      "original": "code/specs/data/medical-shorthand/evidence/local-numerical-boundary-v1/report.json",
+      "retained": "code/specs/data/medical-shorthand/evidence/local-numerical-boundary-v1/report.json",
+      "byte_identical": true
+    },
+    {
+      "original": "code/specs/data/medical-shorthand/evidence/showcase-v2-archive-replay.json",
+      "retained": "code/specs/data/medical-shorthand/evidence/showcase-v2-archive-replay.json",
+      "byte_identical": true
+    },
+    {
+      "original": "CHANGELOG.d/01684-ADD-MEDICAL-METADATA-LAYOUT-REPAIR-2e16922c.md",
+      "retained": "CHANGELOG.d/01711-ADD-MEDICAL-METADATA-LAYOUT-REPAIR-2e16922c.md",
+      "byte_identical": true
+    },
+    {
+      "original": "CHANGELOG.d/01685-COMPLETE-CPU-LAYOUT-REPAIR-5b886187.md",
+      "retained": "CHANGELOG.d/01721-COMPLETE-CPU-LAYOUT-REPAIR-5b886187.md",
+      "byte_identical": true
+    },
+    {
+      "original": "CHANGELOG.d/01686-KEEP-MEDICAL-NUMERICAL-QUALIFICATION-LOCAL-39fb610e.md",
+      "retained": "CHANGELOG.d/01731-KEEP-MEDICAL-NUMERICAL-QUALIFICATION-LOCAL-39fb610e.md",
+      "byte_identical": true
+    },
+    {
+      "original": "CHANGELOG.d/01687-PUBLISH-MEDICAL-V2-END-TO-END-SHOWCASE-6a822b9c.md",
+      "retained": "CHANGELOG.d/01741-PUBLISH-MEDICAL-V2-END-TO-END-SHOWCASE-6a822b9c.md",
+      "byte_identical": true
+    },
+    {
+      "original": "CHANGELOG.d/01688-PUBLISH-FIRST-LOCAL-CPU-RESEARCH-REPORT-fdce250c.md",
+      "retained": "CHANGELOG.d/01751-PUBLISH-FIRST-LOCAL-CPU-RESEARCH-REPORT-fdce250c.md",
+      "byte_identical": true
+    },
+    {
+      "original": "CHANGELOG.d/01689-REPAIR-MEDICAL-EVIDENCE-STORAGE-AND-WEB-AUDIT-8ad593d4.md",
+      "retained": "CHANGELOG.d/01761-REPAIR-MEDICAL-EVIDENCE-STORAGE-AND-WEB-AUDIT-8ad593d4.md",
+      "byte_identical": true
+    },
+    {
+      "original": "CHANGELOG.d/01690-RELEASE-MEDICAL-REPORT-V0-1-WITHOUT-DRAFT-LABEL-1532b9ec.md",
+      "retained": "CHANGELOG.d/01771-RELEASE-MEDICAL-REPORT-V0-1-WITHOUT-DRAFT-LABEL-1532b9ec.md",
+      "byte_identical": true
+    },
+    {
+      "original": "CHANGELOG.d/01691-COMPLETE-FULL-MILLION-MYCIN-CPU-EXPERIMENT-2e16922c.md",
+      "retained": "CHANGELOG.d/01781-COMPLETE-FULL-MILLION-MYCIN-CPU-EXPERIMENT-2e16922c.md",
+      "byte_identical": true
+    }
+  ],
+  "historical_changelog_renames_preserve_body_bytes": true
+}
