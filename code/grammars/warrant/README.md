@@ -151,3 +151,39 @@ port Inventory
   op read(limit: Int 1 _, kind: Traversable) -> Result<Option<Int -1 64>, InventoryError> async
     errors LIMIT
 ```
+
+### Port and operation promises
+
+Indent a port promise to match its operations. Indent an operation promise
+one level farther, below the operation signature. Operation promises can
+appear before or after its optional `errors` row. Omit a promise to leave
+its dimension unspecified.
+
+```text
+warrant file_index v2 profile interface
+
+error IndexError
+  MISSING = 1
+  LIMIT = 2
+
+port FileIndex
+  promise concurrency: linearizable
+  op find() -> Result<List<Bytes>, IndexError> async
+    errors MISSING, LIMIT
+    promise order: ordered_by byte_order
+    promise result: fresh
+  op store(data: Bytes) -> Result<Unit, IndexError> async
+    promise input data: copied_at_call
+    errors LIMIT
+    promise partial: all_or_nothing
+
+port FileIndexFactory
+  op create() -> FileIndex
+    promise result: fresh
+```
+
+The [promise table](../../specs/VER37-contract-packages-shattering-test-kits-and-action-rebuilds.md#53-the-shattering-table)
+defines the permitted dimensions and values. The grammar reads an identifier
+after `ordered_by` and between `input` and the colon. `deterministic` and
+`display` are bare forms. For float tolerance, this grammar reads
+`tolerance: exact`. The numeric bounds for `within` need their own syntax.
