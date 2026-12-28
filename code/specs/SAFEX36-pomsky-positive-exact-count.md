@@ -1,0 +1,174 @@
+# SAFEX36: Pomsky positive exact-count ASCII literals
+
+## 0. Scope and status
+
+Specification and interface/test plan only. Implementation, generated grammar,
+new reference captures, coverage and performance qualification are pending.
+This is a NEW opt-in extension of [SAFEX27](SAFEX27-pomsky-frontend.md), pinned to
+Pomsky v0.12.0 commit `7ae27085cf6e2e1ec016c7d5dd9cab10ee99cfe3`.
+Existing entry points, profile IDs, defaults, accepted inputs and refusals stay
+unchanged. No new dependency, host capability or execution backend is proposed.
+
+The new profile admits an entire source consisting of one quoted, nonempty,
+decoded printable ASCII literal followed by one exact-count suffix `{N}`.
+`N` is canonical ASCII decimal 1 through 256. Permitted existing trivia may
+surround tokens. The decoded body is limited to U+0020 through U+007E. Existing
+single-quoted/raw and double-quoted/cooked literal rules remain authoritative;
+an escape which decodes outside that repertoire is refused by this profile.
+
+Zero, signs, leading zeroes, Unicode digits, ranges/commas, greedy/lazy labels,
+stacked suffixes, comments, sequences, groups, classes, choices, captures and
+nested repeats are outside this initial profile. These are subset refusals,
+not claims that upstream rejects all of them. An empty body is refused even
+with a positive count. CR/LF, NUL and Unicode need separate emission evidence.
+The count repeats the WHOLE decoded literal: `'ab'{2}` denotes `abab`, not
+`abb`. No general PEG, capture or nullable-repeat compatibility is claimed.
+
+## 1. Pinned source and reference obligations
+
+The pinned upstream `pomsky-syntax/src/parse/parser_impl.rs` (repetition parsing,
+lines 328–438) attaches repetition to an atom and makes `{N}` a fixed bound;
+its general brace-number ceiling is 65,535. `parse/parser.rs` lines 177–188
+performs bounded numeric conversion. `lexer/tokenize.rs` lines 133–140 rejects
+multi-digit leading zeroes and recognizes ASCII digits. These are source
+anchors, not fresh executable observations. Stable URLs use the commit above.
+
+The existing retained official compiler binary may be used only after its
+actual bytes and acquisition identity are rebound in a PRIVATE inventory.
+Collect NEW bounded captures from unchanged source with explicit Rust flavor,
+structured output, compile status and diagnostics. Existing literal/choice
+observations do not qualify repetition. The repetition-specific upstream
+optimizer/emitter must be inspected or its output captured before assuming
+how grouping or literal emission behaves. Existing per-literal CR behavior
+must not be generalized across repeated copies; this initial repertoire avoids
+that issue rather than changing literal normalization.
+
+Use the existing separately pinned Rust-regex host matcher and reviewed scope
+wrappers for WholeText, AtStart and Search. Preserve compiler rejection, host
+refusal, timeout, protocol failure and no-match as distinct outcomes. Retain
+actual selected byte spans and root capture projection; named captures remain
+unsupported. Upstream regex output never enters shipping translation or serves
+as a fallback. No CLI execution or capture collection belongs to the spec-only
+phase.
+
+## 2. Proposed explicit interface
+
+Add separate `parse_exact_literal`, `translate_exact_literal` and
+`compile_exact_literal` entry points, with profile ID
+`pomsky-v0.12.0-exact-ascii`. Names are new; existing public structs must not gain
+required fields that break callers' struct literals. Introduce an independent
+`ExactLiteralLimits`/`ExactLiteralOptions` wrapper using the existing source,
+VM and scope contracts, plus explicit count/preparse/AST/storage/traversal
+limits. A typed, read-only exact-literal syntax value retains body/count/full
+source spans. The translation remains an inert Pattern, never an executable
+certificate. `compile_exact_literal` always invokes normal CheckedPattern
+construction. Existing scope defaults remain unchanged; the new wrapper uses
+WholeText unless the caller selects AtStart or Search.
+
+## 3. Grammar and staged admission
+
+Use canonical grammar-tools tokens/grammar, the shared exact-range bounded
+lexical coordinator and GrammarLexer/GrammarParser. Recognition is equivalent
+to `source = literal count_suffix` with `count_suffix = LBRACE COUNT RBRACE`,
+and the shared parser's mandatory terminal EOF check. No handwritten parallel
+recognizer, regex parsing/transpilation, unchecked CST assumption or generated
+output shortcut is allowed. Grammar projection/generation occurs only in the
+implementation phase after this plan and reference protocol are reviewed.
+
+Admission stages remain independent and ordered:
+
+1. Existing source-byte, piece (including trivia/EOF), descriptor and coordinate
+   work limits apply before copying. Caller budgets are attenuated by hard
+   ceilings; they do not grant broader source or host authority.
+2. An independently priced pre-CST token traversal admits token ranges and
+   punctuation nesting before GrammarParser. Each visit is charged before its
+   work. Count tokens have an independent digit bound at most three; quoted
+   digit/brace contents are not punctuation/count tokens. Decimal accumulation
+   is checked and bounded. A very long digit token is refused before integer,
+   AST or diagnostic allocation; errors use bounded static text and exact
+   admitted spans. Parser recursion/depth retains its independent hard limit.
+3. CST-to-AST conversion validates each expected rule, ordinal, kind and exact
+   source range. Admit AST nodes, child-slot/storage bytes, decoded literal
+   bytes and conversion work BEFORE allocation/copy. The admitted AST has one
+   literal plus one exact-repeat node. Count must be positive and at most the
+   caller's `max_count`, attenuated by hard 256; caller zero refuses all counts.
+4. Independently check decoded body length times N, with checked arithmetic,
+   against a configurable expanded-match-byte ceiling (proposed default/hard
+   64 KiB for this slice). This ledger does not replace written/decoded source
+   limits. Independently bound translation visits/edges/bytes and IR nodes;
+   caller limits can refuse even this two-node candidate. The unit charges below apply before each visit/copy; no unpriced counting pass.
+
+Proposed independent new wrapper defaults/hard ceilings are: count 256/256,
+count digits 3/3, pre-CST work 65,536/131,072, CST conversion visits 256/1,024,
+semantic AST nodes 2/2, logical AST bytes 128 KiB/128 KiB, expanded match bytes
+64 KiB/64 KiB and lowering traversal work 256 KiB/256 KiB. Caller zero refuses
+work requiring that resource; no limit resets at a stage boundary. Existing
+source and VM limits remain independent. Logical AST storage charges decoded
+bytes plus 64 bytes per semantic node and 8 per child edge. Pre-CST charges one
+per token/trivia/EOF visit plus one per count digit examined. CST conversion
+charges one before each CST node/edge visit; its semantic decoding ledger also
+charges each source escape/decoded byte using existing literal accounting.
+Lowering performs two explicit admitted walks, each charging one per semantic
+node, child edge and literal byte examined/copied. No multiplication by N is
+hidden in these frontend ledgers; core expansion is separately charged by the
+normal VM compiler. Exact boundary tests must derive these prices from this
+contract rather than guessed emitted instruction counts.
+
+Node/storage/traversal failure may not create partial public syntax/IR or a
+negative match. No vectors/strings proportional to N are allocated in the
+frontend. Allocation failure handling and logical budgets are distinct claims.
+
+## 4. Target-independent IR and composition boundary
+
+Emit one Literal child and `Repeat { child, min: N, max: Some(N), lazy: false }`,
+with original body and repetition source spans. Keep Repeat even for N=1;
+do not String.repeat, flatten to adjacent source fragments, duplicate child
+IDs in a Seq, reset a ledger per copy, or cache a prechecked fragment.
+
+Core original-tree/depth, policy, repeat, compile-work/program-byte, ambiguity,
+capture and runtime budget checks remain mandatory. In particular a caller's
+lower VM max_repeat or compile budget still yields its ordinary typed core
+refusal; frontend admission does not certify core acceptance. No target width,
+SIMD hint, native executor or default selection change is introduced.
+
+No textual SafeX snippet composition or new loader is introduced. A consumer
+of inert IR must recompile the complete joined Pattern. Preserve the existing
+linked-snippet regressions: independent lint does not authorize an ambiguous
+join, shared expansion admission is not reset, hidden captures keep placement
+checks, and loader refusal has no fallback. Future capture or broader-repeat
+features must not normalize away those checks. This profile itself rejects
+capture syntax.
+
+## 5. Test-first and reference plan
+
+After independent spec/reference-plan review, freeze a small finite matrix
+before implementation. Cover body lengths 1, 2 and 4, printable space, quote
+and backslash; counts 1, 2, 3, 8, 16 and 256; empty, short, exact, overlong,
+prefix/suffix, early and late misses under all three scopes. Multi-character
+bodies expose incorrect binding/grouping. An independent model compares bytes
+N times without using frontend AST, lowering or emitted regex.
+
+Refusal tests cover 0, 257, leading zeroes, signs/Unicode digits, oversized
+count tokens, missing braces, trailing tokens, stacked/ranged/lazy syntax,
+empty/control/Unicode/NUL bodies and excluded expression categories. Large
+65,535/65,536 tokens are shipping parse/admission tests only; do not expand
+large upstream patterns merely to mirror its parser ceiling. Test independent
+source/piece/descriptor/preparse/depth/AST/storage/count/product/translation/
+IR/core limits at exact and one-under boundaries, including VM max_repeat
+below admitted N. Preserve original literal/class/choice suites.
+
+Owned private faults should expose omitted count/product/work/storage checks,
+malformed CST ordinals/ranges, repetition applied to the last scalar, incorrect
+bounds, premature simplification and constructor bypass. No globals, imported
+state monkey patching or public fault activation. Compare ordinary, Boolean,
+Usage and reported operations against same-IR checked Reference execution,
+including finite typed resource/error-prefix cases. Official engines do not
+promise SafeX fuel or allocation equivalence.
+
+Release evidence needs source-bound tests/coverage, actual upstream capture
+identities, grammar projections, typed diagnostics, scoped capability and
+repository policies, independent review, and explicit gaps. This specification
+establishes no compatibility percentage, coverage outcome, performance gain or
+release readiness. Rosie repetition and fixed-width subtree repetition remain
+separate future proposals because cooked token boundaries and PEG commitment
+require their own semantic contracts.
