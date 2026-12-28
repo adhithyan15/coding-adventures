@@ -161,3 +161,27 @@ def test_registry_lists_every_authored_train_family() -> None:
     assert all(
         family_centerlines(family_id, 0) for family_id in AUTHORED_GEOMETRY_FAMILY_IDS
     )
+
+
+def test_backward_slant_pairs_and_matches_opposite_shear_oracle() -> None:
+    from image_codec_png import decode_png
+    from procedural_digits_v1.shards import iter_style_shard, regenerate_shard_record
+
+    upright = tuple(iter_style_shard("geometry-family-00", "upright"))
+    backward = tuple(iter_style_shard("geometry-family-00", "backward-slant"))
+    assert len(backward) == 100
+    assert all(r.style_id == "backward-slant" for r in backward)
+    assert all(regenerate_shard_record(r.item_id) == r for r in backward)
+    assert all(len(r.png_bytes) <= 4096 for r in backward)
+    source = decode_png(upright[0].png_bytes)
+    actual = decode_png(backward[0].png_bytes)
+    for y, shift in ((3, -2), (11, 0), (19, 2)):
+        for x in range(24):
+            sx = x - shift
+            expected = (
+                bytes(source.data[(y * 24 + sx) * 4 : (y * 24 + sx) * 4 + 4])
+                if 0 <= sx < 24
+                else b"\\xff\\xff\\xff\\xff"
+            )
+            got = bytes(actual.data[(y * 24 + x) * 4 : (y * 24 + x) * 4 + 4])
+            assert got == expected
