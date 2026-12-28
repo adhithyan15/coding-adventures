@@ -1,0 +1,33 @@
+[package]
+name = "board-vm-esp32-bench-firmware"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# The Board VM side of the ESP32 benchmark firmware, built as a static library
+# and linked into the Arduino sketch. Exactly one feature is enabled per build:
+#
+#   live      - protocol endpoint + VM; the host uploads modules over USB-UART
+#   embedded  - VM + one module compiled in (BVM_BENCH_EMBEDDED_MODULE); no
+#               protocol code is linked
+[lib]
+crate-type = ["staticlib"]
+path = "src/lib.rs"
+
+[features]
+live = ["dep:board-vm-device", "dep:board-vm-esp32"]
+embedded = []
+
+[dependencies]
+board-vm-device = { path = "../../../../packages/rust/board-vm-device", optional = true }
+board-vm-esp32 = { path = "../../../../packages/rust/board-vm-esp32", optional = true }
+board-vm-ir = { path = "../../../../packages/rust/board-vm-ir" }
+board-vm-runtime = { path = "../../../../packages/rust/board-vm-runtime" }
+
+[profile.release]
+opt-level = "s"
+panic = "abort"
+lto = true
+codegen-units = 1
+
+[workspace]
