@@ -148,3 +148,13 @@ def test_families_03_and_04_have_complete_distinct_original_designs() -> None:
     assert len({geometry_fingerprint(family_id) for family_id in all_train_ids}) == 5
     assert designs[("geometry-family-03", 0)][0][0] == (5, 4)
     assert designs[("geometry-family-04", 0)][0][0] == (12, 2)
+
+
+def test_registry_lists_every_authored_train_family() -> None:
+    from procedural_digits_v1.geometry import family_centerlines
+    from procedural_digits_v1.registry import AUTHORED_GEOMETRY_FAMILY_IDS
+
+    assert AUTHORED_GEOMETRY_FAMILY_IDS == tuple(
+        f"geometry-family-{index:02}" for index in range(5)
+    )
+    assert all(family_centerlines(family_id, 0) for family_id in AUTHORED_GEOMETRY_FAMILY_IDS)
