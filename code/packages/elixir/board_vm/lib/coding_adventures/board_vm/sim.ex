@@ -163,12 +163,13 @@ defmodule CodingAdventures.BoardVm.Sim do
 
     inputs = Keyword.get(opts, :inputs, %{})
 
-    unless is_map(inputs) or (is_list(inputs) and not List.improper?(inputs)),
-      do:
-        raise(
-          ArgumentError,
-          "inputs must be a map of pin => level, got #{inspect(inputs, limit: 5)}"
-        )
+    unless (is_map(inputs) and not is_struct(inputs)) or
+             (is_list(inputs) and not List.improper?(inputs)),
+           do:
+             raise(
+               ArgumentError,
+               "inputs must be a map of pin => level, got #{inspect(inputs, limit: 5)}"
+             )
 
     Enum.each(inputs, fn
       {pin, high} ->

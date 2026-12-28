@@ -471,14 +471,20 @@ checked like `Board`'s: `:board` is required, and an unknown key is
 
 When a board process exits abnormally, OTP logs its last message.
 `Board.format_status/1` replaces a module in that message, and in the
-`:sys` debug log, with `{:module_bytes, size}`. Two copies are out of the
-board process's reach: requests still queued in its mailbox (a SASL crash
-report lists them), and the request inside a caller's own exit reason when
-its call times out or the board dies while it waits. Do not rely on logs
-being free of program bytes. A
-board `ERROR`'s message text is chosen by the peer and can appear in an
-exit reason; it is at most 255 bytes. Nothing is registered
-globally; names are caller-supplied.
+`:sys` debug log, with `{:module_bytes, size}`. Three copies are out of
+the callback's reach:
+
+* `sys`'s own raw debug structure, which `:sys.get_status/1` and
+  `:sys.log(board, :get)` also return (both need access to the node);
+* requests still queued in the mailbox, which a SASL crash report lists;
+* the request inside a caller's own exit reason, when its call times out
+  or the board dies while it waits.
+
+Do not rely on logs being free of program bytes. A board `ERROR`'s
+message text is chosen by the peer and can appear in an exit reason; it
+is at most 255 bytes.
+
+Nothing is registered globally; names are caller-supplied.
 
 ## 5. DSL (`Dsl`)
 

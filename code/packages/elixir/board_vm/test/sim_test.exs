@@ -386,6 +386,7 @@ defmodule CodingAdventures.BoardVm.SimTest do
       assert_raise ArgumentError, ~r/pairs/, fn -> BoardVm.simulate(m, inputs: [{1, 2, 3}]) end
       improper = [{1, true} | :x]
       assert_raise ArgumentError, ~r/map of pin/, fn -> BoardVm.simulate(m, inputs: improper) end
+      assert_raise ArgumentError, ~r/map of pin/, fn -> BoardVm.simulate(m, inputs: %URI{}) end
     end
 
     test "unknown simulate options raise instead of being ignored" do

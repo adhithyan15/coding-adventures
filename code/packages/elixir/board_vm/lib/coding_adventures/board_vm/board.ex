@@ -378,7 +378,10 @@ defmodule CodingAdventures.BoardVm.Board do
   end
 
   @doc false
-  def valid_name?(name) when is_atom(name) and not is_nil(name), do: true
+  # nil and false mean "no name" to start_link, and :undefined is what
+  # whereis returns for an unregistered name: none of them is a name.
+  def valid_name?(name) when name in [nil, false, true, :undefined], do: false
+  def valid_name?(name) when is_atom(name), do: true
   def valid_name?({:global, _}), do: true
 
   def valid_name?({:via, module, _}) when is_atom(module),
@@ -482,7 +485,9 @@ defmodule CodingAdventures.BoardVm.Board do
   # bytes.
   #
   # The :sys debug log (after :sys.log/2) records the same calls, so its
-  # entries are redacted too. Two copies are out of this process's reach:
+  # entries are redacted too. Some copies are out of this callback's reach:
+  # :sys.get_status/1 and :sys.log(board, :get) return sys's own raw debug
+  # structure next to the formatted one (both need access to the node),
   # requests still queued in its mailbox (SASL crash reports list them),
   # and the request inside a caller's own exit reason when its call times
   # out or the board dies while it waits.

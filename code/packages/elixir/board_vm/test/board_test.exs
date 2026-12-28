@@ -328,6 +328,24 @@ defmodule CodingAdventures.BoardVm.BoardTest do
 
       assert Board.start(transport: {Fake, link: nil}) == {:error, {:bad_option, :link, nil}}
 
+      for bad <- [
+            {:global},
+            {:via},
+            {:via, 1},
+            {:global, :a, :b},
+            {:via, Registry, :noreg},
+            {:via, NoSuchMod, :x},
+            {:via, "s", 1},
+            false,
+            :undefined
+          ] do
+        assert Board.start(transport: {Fake, link: bad}) == {:error, {:bad_option, :link, bad}},
+               inspect(bad)
+      end
+
+      assert Board.start(transport: {Fake, link: link()}, name: false) ==
+               {:error, {:bad_option, :name, false}}
+
       via = {:via, NoSuchRegistry, :x}
 
       assert Board.start(transport: {Fake, link: link()}, name: via) ==
