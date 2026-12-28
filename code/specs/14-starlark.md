@@ -1105,6 +1105,82 @@ capability_check(
 Every package gets a `capability_check` target automatically via the `py_library` rule. You cannot forget it. If you try to publish without declaring capabilities, the build fails. That is the payoff of moving from shell-script BUILD files to a structured configuration language.
 
 
+## Go pipeline semantics (issue #24128)
+
+The Go build tool runs BUILD files through
+`code/packages/go/starlark-interpreter`, which chains the stack's layers:
+
+```text
+source -> starlark-lexer -> starlark-parser -> starlark-ast-to-bytecode-compiler
+       -> starlark-vm (on virtual-machine) -> values
+```
+
+The pipeline returned wrong values without an error: a list comprehension
+evaluated to `[]`, `append` changed nothing, functions could not read module
+globals, and bad arguments were dropped. Each defect is fixed in the layer that
+owns it.
+
+**Rule: no silent values.** A construct or builtin is implemented as described
+here and in the Starlark specification
+(<https://github.com/bazelbuild/starlark/blob/master/spec.md>), or it is an
+error. An opcode without a handler, an unknown builtin and a grammar rule the
+compiler does not know all fail. The interpreter returns every failure as an
+`*EvalError` with a kind: `syntax`, `runtime`, `limit` or `internal`.
+
+**Layer responsibilities.**
+
+| Layer | Owns |
+|---|---|
+| `lexer` | A newline inside brackets is not a line start. A bracket inside a string does not change bracket depth. |
+| `starlark-lexer` | CRLF, string prefixes and escapes. Malformed literals are errors. |
+| `starlark-parser` | A string is never a keyword: `"not" + x` is a concatenation. |
+| compiler | Every grammar rule, scopes (global, local, closure, comprehension), static checks. |
+| `starlark-vm` | Values with identity (`list` and `dict` are references), freezing, builtins, methods, execution limits. |
+| interpreter | `load()`, predeclared globals, source, token and module limits, conversion to Go values. |
+
+**Supported.** All grammar rules; list and dict comprehensions (their own
+scope, nested `for` and `if`); lexical closures; late-bound module globals;
+`*args` and `**kwargs`; tuple unpacking; augmented assignment; the slicing forms
+the grammar accepts; `%` formatting and `str.format`; insertion-ordered dicts;
+the list, dict and string methods; and the builtins `abs all any bool dict
+enumerate fail float getattr hasattr hash int len list max min print range repr
+reversed sorted str tuple type zip`.
+
+**Freezing.** Every value reachable from a module's globals is frozen when the
+module finishes, and injected globals such as `_ctx` are frozen from the start.
+Mutating a frozen value, or a list or dict while it is being iterated, is an
+error.
+
+**load().** Top level only. A missing symbol, a symbol starting with `_` and a
+load cycle are errors. A module does not re-export what it loaded. Loaded values
+are shared and frozen. The build tool only resolves repository-relative labels
+that stay inside the repository.
+
+**Resource limits** (CWE-674, CWE-834). Source size, token count, syntax and
+value nesting depth, call depth, execution steps (loop turns, calls, jumps and
+element visits), total allocation and number of loaded modules are bounded.
+Exceeding one is a `limit` error. Recursion is an error.
+
+**Deviations from the specification.**
+
+- `int` is 64-bit. Overflow is an error, not a big integer.
+- `range` returns a list.
+- `if` and `for` are allowed at top level, and globals may be reassigned.
+- Undefined names are reported when executed, not before execution.
+- `select`, `struct`, `bytes`, `set`, `dir`, `map`, `filter` and `glob`, byte
+  string literals, and `str.codepoints`/`str.elem_ords` are unsupported and
+  raise an error. BUILD files choose per OS with `_ctx` and `cmd_*`
+  ([15](15-os-aware-build-rules.md)), so `select` is not needed.
+- The shared grammar rejects a slice with an explicit start (`s[1:]`) and a
+  bare `*` parameter. Both are syntax errors.
+- A triple-quoted string containing its own quote character, a `"..."` string
+  running over a line break, and unknown escapes are syntax errors. `int()`
+  does not accept `_` separators.
+- A successful interpreter result carries no VM traces.
+
+The shared `starlark.grammar` and `starlark.tokens` files are unchanged, so the
+other language ports are unaffected.
+
 ## Standalone opcode-provider compatibility
 
 [STP01](STP01-starlark-opcode-provider.md) freezes the retained inert opcode
