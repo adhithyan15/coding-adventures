@@ -589,6 +589,15 @@ impl<'a> Vm<'a> {
     /// And only for a program whose threads carry no history
     /// ([`Program::memo_admissible`]): otherwise there is no memo at all.
     pub(crate) fn remember_dead_states(&mut self, rule: Rule, limits: &Limits) {
+        // With no memo to clear, Off has no state change to make. Avoid walking
+        // the program to prove the eligibility of a memo we will not create.
+        // An existing memo still takes the old eligibility/reset path below.
+        let idle_off = rule == Rule::Off && self.memo.is_none();
+        #[cfg(test)]
+        let idle_off = idle_off && !self.force_disabled_memo_probe;
+        if idle_off {
+            return;
+        }
         #[cfg(test)]
         {
             self.memo_eligibility_probes += 1;
