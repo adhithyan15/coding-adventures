@@ -115,6 +115,51 @@ R0a syntax evidence grants neither general Rosie compatibility nor permission
 to lower PEG constructs to regex semantics. Official executable reference
 conformance and operation/result contracts remain required before matching.
 
+### 2.2 R0b: bounded literal/raw-group CPU translation
+
+The next development slice translates exactly the R0a syntax profile, with no
+grammar or data widening. A literal becomes an exact-case public IR literal;
+each raw group becomes an ordered sequence node, including one-child groups.
+The original quote/brace byte spans remain on their corresponding nodes. No
+cooked sequence, token boundary, choice, repetition or foreign frontend source
+is admitted through this path. A public candidate IR description is not an
+executable certificate: compilation always calls `CheckedPattern::compile`.
+
+`Scope` is explicit: `AtStart` (the default, matching the upstream prefix entry),
+`WholeText` (complete input), or `Search` (first occurrence). These constrain
+execution before matching, not by filtering an unconstrained returned match.
+Only Boolean and selected half-open UTF-8 byte spans are offered as R0b
+operations. Input text may contain Unicode or NUL even though pattern literal
+data is printable ASCII. There is no normalization, case folding, extraction,
+iteration qualification, external runner or implicit compatibility fallback.
+
+Caller options independently supply source limits, VM limits, scope, maximum
+IR nodes (4,096 default; 65,536 hard) and lowering work (16,384 default;
+262,144 hard). A bounded sizing walk charges each AST node and child edge,
+checks the node cap, then admits the entire emission walk before allocating
+IR storage. A nonempty N-node tree costs `4N - 2` such work units across both
+walks. Literal values move into IR without an extra byte-copy/normalization
+pass. Parent child-id vectors are bounded by the already sized tree. Checked
+core compilation separately enforces all of its own limits and operation
+permissions. Frontend/core refusals remain typed errors with source locations;
+none is converted into no-match. Generic checked-core access grants no extra
+Rosie semantic qualification.
+
+Development evidence compares admitted source against independently authored
+literal values and a finite string model in all three scopes, plus separately
+constructed checked VM IR. Include source trivia and nested group spans,
+UTF-8/NUL input, exact and one-under node/work/core limits, and private owned
+controls for scope/order/spans, omitted limits, malformed child ids and storage
+refusal. Production calls expose no control switch or host authority. The
+canonical grammar and R0a companion ledger stay unchanged; CPU cases use a
+separate schema/provenance. Cross-frontend snippets are not registered here.
+
+R0b remains an experimental development profile until its separately pinned
+official reference cases are recorded. Synthetic model/VM agreement is not
+official Rosie executable conformance, broad compatibility or a performance
+claim. Section 4's reference evidence remains a release obligation for any
+claimed qualified matching semantics.
+
 ## 3. Boundary, policies, and refusal
 
 A proposed `safex-rosie` exposes parse, translate, compile, and explain. It emits
