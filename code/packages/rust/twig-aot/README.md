@@ -218,3 +218,13 @@ return early for the separately tracked precise-GC frame-walk gap (VM-031).
 FLOW-MATIC EOF support (VM-039a): `input_more()` uses a non-consuming stdio
 peek alongside `input_i64`. The native/LLVM input stream proof includes empty
 input and repeated EOF reads; this does not change existing integer parsing.
+
+## GC frame diagnostics
+
+On Linux x86-64, `cargo run -p twig-aot --example gc_frame_diagnostic -- NEW_DIR`
+emits ten fixed diagnostic objects/executables for #23858. It refuses an existing
+output directory and does not execute the images. Retain their whole contents
+before launching them. The fixtures separate live-byte and freed-object results
+and vary nonallocating integer stack reuse. They preserve the existing regression
+assertion; an observed retention difference does not identify a particular root
+region. See [LANG46b](../../../specs/LANG46b-gc-frame-reclamation-diagnostics.md).
