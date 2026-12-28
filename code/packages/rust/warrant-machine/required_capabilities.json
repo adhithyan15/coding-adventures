@@ -6,38 +6,56 @@
     {
       "category": "fs",
       "action": "read",
-      "target": "*",
-      "justification": "The binary (src/host.rs) reads the .warrant document named on the command line and the .receipt beside it: regular files only, never a symlink, at most 4 MiB."
+      "target": "**/*.warrant",
+      "justification": "The binary (src/host.rs) reads the .warrant document named on the command line: a regular file only, not a symlink, at most 4 MiB."
     },
     {
       "category": "fs",
-      "action": "write",
-      "target": "*",
-      "justification": "gen replaces exactly <stem>.receipt beside the document, through a temporary file and a rename, and never through a symlink."
+      "action": "read",
+      "target": "**/*.receipt",
+      "justification": "check reads <stem>.receipt beside the document, and gen reads it to refuse to overwrite a file that is not a receipt."
     },
     {
       "category": "fs",
       "action": "list",
-      "target": "*",
-      "justification": "symlink_metadata on the document and receipt paths, to refuse a symlink; its tests list a temporary directory."
+      "target": "**/*.warrant",
+      "justification": "symlink_metadata on the document path, to refuse a symlink; no directory is listed outside the tests."
     },
     {
       "category": "fs",
-      "action": "delete",
-      "target": "*",
-      "justification": "Removes the temporary file when a gen cannot rename it into place; its tests remove their temporary directories."
+      "action": "list",
+      "target": "**/*.receipt",
+      "justification": "symlink_metadata on the receipt path, to refuse a symlink."
     },
     {
       "category": "fs",
       "action": "create",
-      "target": "*",
-      "justification": "gen creates a new temporary file beside the receipt (create_new); its tests create temporary directories."
+      "target": "**/.*.receipt.tmp",
+      "justification": "gen creates the temporary file .<stem>.receipt.tmp beside the receipt (create_new). Its tests also create temporary directories."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "**/.*.receipt.tmp",
+      "justification": "gen writes the receipt text to that temporary file."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "**/*.receipt",
+      "justification": "gen renames the temporary file over <stem>.receipt."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "**/.*.receipt.tmp",
+      "justification": "gen removes its own temporary file when it cannot rename it into place. Its tests remove their temporary directories."
     },
     {
       "category": "env",
       "action": "read",
-      "target": "*",
-      "justification": "The binary reads its command-line arguments."
+      "target": "args",
+      "justification": "The binary reads its command-line arguments; its tests read the temporary directory."
     },
     {
       "category": "stdout",
@@ -48,8 +66,8 @@
     {
       "category": "proc",
       "action": "exec",
-      "target": "*",
-      "justification": "Reported by the analyzer for std::process::ExitCode and std::process::id; the program spawns no process."
+      "target": "own-exit-status",
+      "justification": "std::process::ExitCode, to exit 0, 1 or 2. The analyzer files every std::process use here; no process is spawned."
     }
   ],
   "justification": "The library is pure computation and reaches files only through the DocumentStore trait the binary implements."
