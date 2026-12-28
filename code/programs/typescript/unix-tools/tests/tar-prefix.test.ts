@@ -96,7 +96,8 @@ describe("the real CLI and long names", () => {
     put(name);
     const result = tar("-tf", "in.tar");
     expect(result.status).toBe(2);
-    expect(result.stdout).toBe("first\n");
+    // pax gives every entry an extension header, "first" included.
+    expect(result.stdout).toBe(type === "x" ? "" : "first\n");
     expect(result.stderr).toContain(`unsupported extension header "${type}"`);
     expect(result.stderr).not.toContain("bbbbbbbbbb");
   }, 40_000);
@@ -165,6 +166,17 @@ describe("the joined name is what is checked", () => {
     expect(entries.filter((e) => e.typeflag === "0")[0].problem).toMatch(/not ustar/);
   });
 
+  // A long joined name can take the path past what the system will look up.
+  it.skipIf(process.platform !== "linux")("writes nothing where it cannot look first", () => {
+    let deep = `${dir}/out`;
+    while (deep.length + 201 < 4000) deep += `/${"d".repeat(200)}`;
+    deep += `/${"d".repeat(4000 - deep.length - 1)}`;
+    fs.mkdirSync(deep, { recursive: true });
+    const data = made("p".repeat(150), "x");
+    expect(() => extractArchive(data, deep, OPTIONS)).toThrow(/ENAMETOOLONG/);
+    expect(fs.readdirSync(deep)).toEqual([]);
+  });
+
   it("fills all of both fields", () => {
     const prefix = `${"p".repeat(100)}/${"q".repeat(54)}`;
     const name = "n".repeat(100);
@@ -179,10 +191,9 @@ describe("the joined name is what is checked", () => {
     expect(extracted()).toEqual({ [TWO]: "TWO\n" });
   });
 
-  it("lists a pax entry whose extension header holds only times", () => {
+  it("hides a pax entry's name even when its header holds only times", () => {
     const entries = listArchive(archive("short-posix"));
-    expect(entries.filter((e) => e.problem === undefined).map((e) => e.name)).toEqual(["first", "inc/f"]);
-    expect(entries.filter((e) => e.problem !== undefined).length).toBe(2);
+    expect(entries.map((e) => e.problem !== undefined)).toEqual([true, true, true, true]);
   });
 
   it("createArchive refuses a long name rather than cut it", () => {
@@ -207,16 +218,19 @@ describe("extension headers that replace what follows", () => {
       .map((e) => e.name);
   const after = [entry("0", "next"), entry("0", "later")];
 
+  // No record is read, so what a header says it replaces does not matter.
+  // GNU takes blanks before a keyword that a stricter pattern would miss.
   it.each<[string, string, string, string[]]>([
     ["x with a path", "x", "11 path=zz\n", ["later"]],
-    ["Solaris X with a path", "X", "11 path=zz\n", ["later"]],
-    ["x with a sparse name", "x", "24 GNU.sparse.name=zz\n", ["later"]],
-    ["x with a size, which moves every header after it", "x", "10 size=9\n", []],
-    ["x with a comment", "x", "14 comment=hi\n", ["next", "later"]],
-    ["g with a comment, as git archive writes", "g", "14 comment=hi\n", ["next", "later"]],
-    ["g with a path", "g", "11 path=zz\n", []],
+    ["x with two blanks before its keyword", "x", "12  path=zz\n", ["later"]],
+    ["x with a length that is wrong", "x", "99 path=zz\n", ["later"]],
+    ["x with no length at all", "x", "path=zz\n", ["later"]],
+    ["x that names no path", "x", "14 comment=hi\n", ["later"]],
+    ["Solaris X", "X", "11 path=zz\n", ["later"]],
     ["GNU L", "L", "zz\0", ["later"]],
-    ["GNU K, which replaces only a link's target", "K", "zz\0", ["next", "later"]],
+    ["GNU K", "K", "zz\0", ["later"]],
+    ["g with a comment, as git archive writes", "g", "14 comment=hi\n", []],
+    ["g with a path", "g", "11 path=zz\n", []],
   ])("%s", (_case, type, body, names) => {
     expect(listed(entry(type, "ext", body), ...after)).toEqual(names);
   });

@@ -8,5 +8,6 @@
   safety check applies to the joined name.
 - A non-empty prefix field under any other magic rejects the archive.
 - `-t` printed the shortened names of GNU long-name and pax archives as if
-  they were real. It now reports those headers, leaves the names out and exits
-  2. `-x` already refused them.
+  they were real. It now reports those headers, exits 2, and lists neither the
+  entry after one nor, after a `g` header, anything later. `-x` already refused
+  them.

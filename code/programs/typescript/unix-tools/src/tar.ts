@@ -544,30 +544,19 @@ export function createArchive(
 //
 // GNU and pax archives give a long name in an extra entry *before* the file,
 // whose own name field then holds a shortened one. This tool reads none of
-// them (#23044). Extraction refuses them by their type; listing has to know
-// which later names they replace, so as not to print the shortened ones.
+// them (#23044). Extraction refuses them by their type. Listing must not print
+// a shortened name as if it were real, and does not try to tell from a
+// header's contents what it replaces: programs differ in what they accept
+// (GNU takes extra blanks inside a pax record), and a name wrongly shown is
+// worse than one withheld.
 //
-//     type   what it is            later names that cannot be trusted
-//     ----   --------------------  --------------------------------------
-//     L      GNU long name         the next entry's
-//     K      GNU long link target  none (link targets are not listed)
-//     x, X   pax, for one entry    the next entry's, if it holds a path;
-//                                  all of them, if it holds a size, which
-//                                  moves where every later header is
-//     g      pax, for the rest     all of them, if it holds either
+//     type      what it is                      names not listed
+//     --------  ------------------------------  -----------------
+//     L, K      GNU long name, long link name   the next entry's
+//     x, X      pax, for one entry              the next entry's
+//     g         pax, for the rest               all later ones
 
 const EXTENSION_TYPES = new Set(["L", "K", "x", "X", "g"]);
-
-/** How far an extension header's replacement reaches. */
-function replaces(typeflag: string, body: Buffer): "none" | "next" | "rest" {
-  if (typeflag === "L") return "next";
-  if (typeflag === "K") return "none";
-  // A record is "LENGTH key=value\n". Matching too much only withholds more.
-  const keys = [...body.toString("latin1").matchAll(/(?:^|\n)\d+ (path|size|GNU\.sparse\.[a-z]+)=/g)]
-    .map((match) => match[1]);
-  if (keys.length === 0) return "none";
-  return typeflag === "g" || keys.includes("size") ? "rest" : "next";
-}
 
 // ---------------------------------------------------------------------------
 // Business Logic: List archive contents.
@@ -607,16 +596,13 @@ export function listArchive(archiveData: Buffer): TarHeader[] {
     offset += BLOCK_SIZE;
 
     if (EXTENSION_TYPES.has(header.typeflag)) {
-      const reach = replaces(header.typeflag, archiveData.subarray(offset, offset + header.size));
       header.problem = `unsupported extension header ${JSON.stringify(header.typeflag)}`;
-      if (reach === "next") {
-        replaced = true;
-        header.problem += "; the entry it names is not listed";
-      }
-      if (reach === "rest") {
-        header.problem += "; nothing after it can be listed";
+      if (header.typeflag === "g") {
+        header.problem += "; nothing after it is listed";
         break;
       }
+      header.problem += "; the entry after it is not listed";
+      replaced = true;
     } else if (replaced) {
       header.problem = "not listing an entry whose name is in an unsupported header";
       replaced = false;
