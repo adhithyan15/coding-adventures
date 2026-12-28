@@ -15,7 +15,7 @@ def test_three_train_families_read_back_ten_complete_digit_designs() -> None:
         "geometry-family-01",
         "geometry-family-02",
     )
-    assert len(AUTHORED_GEOMETRY_FAMILY_IDS) == 13
+    assert len(AUTHORED_GEOMETRY_FAMILY_IDS) == 14
     for family_id in AUTHORED_GEOMETRY_FAMILY_IDS:
         assert len({family_centerlines(family_id, digit) for digit in range(10)}) == 10
         assert len(geometry_fingerprint(family_id)) == 64
@@ -37,14 +37,14 @@ def test_authored_families_are_distinct_under_independent_geometry_oracle() -> N
     fingerprints = {
         geometry_fingerprint(family_id) for family_id in AUTHORED_GEOMETRY_FAMILY_IDS
     }
-    assert len(fingerprints) == 13
+    assert len(fingerprints) == 14
     assert geometry_fingerprint("geometry-family-00") == (
         "0f444b48dc2b154e0abe3d251da90f8976bbe211e9abb373e2405fb3c166879e"
     )
 
 
 def test_geometry_lookup_rejects_unknown_family_and_label() -> None:
-    for family_id, digit in (("geometry-family-13", 0), ("geometry-family-00", 10)):
+    for family_id, digit in (("geometry-family-99", 0), ("geometry-family-00", 10)):
         try:
             family_centerlines(family_id, digit)
         except ValueError as error:
@@ -155,7 +155,7 @@ def test_registry_lists_every_authored_train_family() -> None:
     from procedural_digits_v1.registry import AUTHORED_GEOMETRY_FAMILY_IDS
 
     assert AUTHORED_GEOMETRY_FAMILY_IDS == tuple(
-        f"geometry-family-{index:02}" for index in range(13)
+        f"geometry-family-{index:02}" for index in range(14)
     )
     assert all(
         family_centerlines(family_id, 0) for family_id in AUTHORED_GEOMETRY_FAMILY_IDS
@@ -190,7 +190,7 @@ def test_family_05_is_registered_and_has_ten_original_designs() -> None:
     from procedural_digits_v1.geometry import family_centerlines, geometry_fingerprint
 
     assert AUTHORED_GEOMETRY_FAMILY_IDS == tuple(
-        f"geometry-family-{index:02}" for index in range(13)
+        f"geometry-family-{index:02}" for index in range(14)
     )
     designs = [family_centerlines("geometry-family-05", digit) for digit in range(10)]
     signatures = {_independent_signature(design) for design in designs}
@@ -198,7 +198,7 @@ def test_family_05_is_registered_and_has_ten_original_designs() -> None:
     all_fingerprints = {
         geometry_fingerprint(family_id) for family_id in AUTHORED_GEOMETRY_FAMILY_IDS
     }
-    assert len(all_fingerprints) == 13
+    assert len(all_fingerprints) == 14
     assert designs[0][0][0] == (3, 12)
 
 
@@ -316,7 +316,7 @@ def test_family_07_binds_ten_original_train_designs() -> None:
     designs = tuple(family_centerlines(family, label) for label in range(10))
     assert len(set(designs)) == 10
     assert (
-        len({geometry_fingerprint(name) for name in AUTHORED_GEOMETRY_FAMILY_IDS}) == 13
+        len({geometry_fingerprint(name) for name in AUTHORED_GEOMETRY_FAMILY_IDS}) == 14
     )
     assert designs[0][0][0] == designs[0][0][-1] == (7, 11)
     assert len(designs[7]) == 1
@@ -336,7 +336,7 @@ def test_family_08_is_registered_and_has_ten_original_designs() -> None:
 
     family = "geometry-family-08"
     assert family in AUTHORED_GEOMETRY_FAMILY_IDS
-    assert len(AUTHORED_GEOMETRY_FAMILY_IDS) == 13
+    assert len(AUTHORED_GEOMETRY_FAMILY_IDS) == 14
     assert family_split(family) == "train"
     designs = tuple(family_centerlines(family, label) for label in range(10))
     assert len({_independent_signature(design) for design in designs}) == 10
@@ -352,22 +352,22 @@ def test_family_08_is_registered_and_has_ten_original_designs() -> None:
 
 def test_family_08_registry_count_and_all_prior_fingerprints() -> None:
     assert AUTHORED_GEOMETRY_FAMILY_IDS == tuple(
-        f"geometry-family-{index:02}" for index in range(13)
+        f"geometry-family-{index:02}" for index in range(14)
     )
     assert (
         len({geometry_fingerprint(family) for family in AUTHORED_GEOMETRY_FAMILY_IDS})
-        == 13
+        == 14
     )
     assert family_split("geometry-family-10") == "train"
 
 
-def test_all_thirteen_train_families_have_independent_original_designs() -> None:
+def test_all_fourteen_train_families_have_independent_original_designs() -> None:
     signatures = {
         (family_id, label): _independent_signature(family_centerlines(family_id, label))
         for family_id in AUTHORED_GEOMETRY_FAMILY_IDS
         for label in range(10)
     }
-    assert len(set(signatures.values())) == 130
+    assert len(set(signatures.values())) == 140
 
 
 def test_family_09_is_registered_with_ten_original_train_geometries() -> None:
@@ -386,11 +386,11 @@ def test_family_09_is_registered_with_ten_original_train_geometries() -> None:
     assert designs[0][0][0] == (6, 4)
     assert family_split("geometry-family-10") == "train"
     try:
-        family_centerlines("geometry-family-13", 0)
+        family_centerlines("geometry-family-99", 0)
     except ValueError as error:
         assert str(error) == "unknown-geometry-coordinate"
     else:
-        raise AssertionError("accepted reserved family 13 geometry")
+        raise AssertionError("accepted an unregistered geometry family")
 
 
 def test_family_10_is_registered_with_ten_original_train_geometries() -> None:
@@ -409,11 +409,11 @@ def test_family_10_is_registered_with_ten_original_train_geometries() -> None:
     assert designs[7][1] == ((7, 12), (12, 13), (17, 11))
     assert family_split("geometry-family-11") == "train"
     try:
-        family_centerlines("geometry-family-13", 0)
+        family_centerlines("geometry-family-99", 0)
     except ValueError as error:
         assert str(error) == "unknown-geometry-coordinate"
     else:
-        raise AssertionError("accepted reserved family 13 geometry")
+        raise AssertionError("accepted an unregistered geometry family")
 
 
 def test_family_11_is_registered_with_ten_original_train_geometries() -> None:
@@ -432,11 +432,11 @@ def test_family_11_is_registered_with_ten_original_train_geometries() -> None:
     assert len(designs[8]) == 2
     assert family_split("geometry-family-13") == "train"
     try:
-        family_centerlines("geometry-family-13", 0)
+        family_centerlines("geometry-family-99", 0)
     except ValueError as error:
         assert str(error) == "unknown-geometry-coordinate"
     else:
-        raise AssertionError("accepted reserved family 13 geometry")
+        raise AssertionError("accepted an unregistered geometry family")
 
 
 def test_family_12_is_registered_with_ten_original_train_geometries() -> None:
@@ -455,3 +455,21 @@ def test_family_12_is_registered_with_ten_original_train_geometries() -> None:
     assert flag[-1] == stem[0] == (13, 4)
     assert foot == ((7, 19), (11, 19), (16, 18))
     assert len(designs[8]) == 2
+
+
+def test_family_13_is_registered_with_ten_original_train_geometries() -> None:
+    family = "geometry-family-13"
+    assert family in AUTHORED_GEOMETRY_FAMILY_IDS
+    assert family_split(family) == "train"
+    designs = tuple(family_centerlines(family, label) for label in range(10))
+    assert len({_independent_signature(design) for design in designs}) == 10
+    assert all(
+        len(stroke) >= 2 and all(0 <= x < 24 and 0 <= y < 24 for x, y in stroke)
+        for design in designs
+        for stroke in design
+    )
+    assert designs[0][0][0] == designs[0][0][-1] == (8, 5)
+    top, bottom = designs[3]
+    assert top[-1] == bottom[0] == (11, 10)
+    (figure_eight,) = designs[8]
+    assert figure_eight.count((12, 11)) == 3
