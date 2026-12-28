@@ -26,6 +26,8 @@
 //	GET /api/stories    → JSON list of all discovered components + stories
 //	GET /api/backends   → JSON list of backends with availability
 //	GET /preview/...    → compiled HTML or Paint PNG preview (see preview.go)
+//	GET /api/kernel     → JSON list of kernel primitives and their stories
+//	GET /kernel/...     → one kernel story (see kernel_page.go)
 //	GET /events         → SSE stream for hot-reload notifications
 
 package main
@@ -33,6 +35,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"sync"
@@ -49,6 +52,12 @@ type Server struct {
 	components         []Component
 	sseClients         map[chan string]struct{}
 	mu                 sync.Mutex
+	// kernelFS holds the kernel dumps that --check reads. kernelBook and
+	// kernelErr are what loadKernel made of them for serving; both are set
+	// before the server starts and not changed after (kernel.go).
+	kernelFS   fs.FS
+	kernelBook kernelBook
+	kernelErr  error
 }
 
 // newServer constructs a Server, performs an initial component discovery, and
@@ -87,6 +96,10 @@ func newServer(root string, compilerPath string, packageSearchPaths ...string) *
 	// Native-backend degradation ("what got dropped") panel — see
 	// degradations.go and spec UI19-mosaicbook.md §13.
 	s.mux.HandleFunc("GET /api/degradations/", s.handleAPIDegradations)
+
+	// The Kernel section: what each kernel primitive means (kernel_page.go).
+	s.mux.HandleFunc("GET /api/kernel", s.handleAPIKernel)
+	s.mux.HandleFunc("GET /kernel/{primitive}/{story}", s.handleKernelStory)
 
 	// SSE hot-reload stream.
 	s.mux.HandleFunc("GET /events", s.handleSSE)

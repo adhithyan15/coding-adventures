@@ -30,6 +30,42 @@ Two authoring forms are discovered:
 - **Legacy single-file** — one `Button.mosaic` containing interface, layout and
   style together.  Still supported; nothing in this repo uses it.
 
+## The Kernel section
+
+A **kernel primitive** such as `HostButton` has no `.mil` package, so there is
+nothing to compile. The sidebar's **Kernel** group shows what each one *means*
+instead, taken from the recording kit (UI97 brick 3):
+
+- the **outline**: the semantic tree, node by node;
+- the **reader transcript**: what a screen reader would say;
+- the checker's **findings** (`mosaic-a11y-check`, version 0). "None" means
+  version 0 found nothing, not that the primitive is accessible.
+
+Kernel / Button has four stories: enabled, disabled, long name and hostile
+name. No platform draws anything here.
+
+The data is committed under `kernel/`, written by the Rust tool
+[`mosaic-kit-dump`](../../../packages/rust/mosaic-kit-dump/README.md) and
+embedded in the binary, so it does not depend on `--root`:
+
+```bash
+cd code/packages/rust
+cargo run --locked -p mosaic-kit-dump -- ../../programs/go/mosaicbook-server/kernel
+```
+
+`kernel/roster.kroster` lists every primitive on the Rust roster
+(`mosaic_semantics::Primitive::ALL`); `kernel/<Primitive>.kdump` holds its
+stories. The crate's drift test fails when the committed files are stale.
+
+`--check` fails when a primitive on the roster has no entry, when a file does
+not parse, and when a file is there that nothing on the roster names.
+
+The reader trusts nothing in these files: sizes and counts are capped, a bad
+file is a typed error that quotes none of it, the only names opened are built
+from the roster, and pages are rendered by `html/template` under a CSP that
+allows no script. Invisible and direction-changing characters are shown as
+`\u{hex}`.
+
 ## What is MosaicBook?
 
 [Storybook](https://storybook.js.org/) is a popular tool for developing UI
@@ -81,6 +117,8 @@ browser emitters and Paint, verify Paint emitted a PNG, and exit:
   --check-workers 4 \
   --check-timeout 10m
 ```
+
+Check mode first loads the Kernel section (see below), which needs no compiler.
 
 Check mode rejects an empty catalogue, a renderable component without a
 `.stories.json` file, an invalid story file or fixture, and any unexpected
@@ -160,6 +198,25 @@ Returns all discovered components and their stories.
 
 `source_path` is the legacy `.mosaic` file's path. It is empty for a
 three-file component, which has no single source file.
+
+### `GET /api/kernel`
+
+The Kernel section's list. `error` is present, one problem a line, when a dump
+could not be loaded.
+
+```json
+{
+  "primitives": [
+    { "id": "HostButton", "title": "Button",
+      "stories": [{ "id": "enabled", "title": "Enabled" }] }
+  ]
+}
+```
+
+### `GET /kernel/{primitive}/{story}`
+
+One kernel story as an HTML page. An unknown one is a 404 that does not repeat
+the request.
 
 ### `GET /api/backends`
 
@@ -287,6 +344,9 @@ stories.go    — component discovery (three-file + legacy .mosaic),
 compiler.go   — mosaic-compile subprocess invocation (single-component mode)
 preview.go    — /preview/* handler, backend-specific HTML wrapping
 degradations.go — /api/degradations/* handler (mosaic-compile pkg mode)
+kernel.go     — bounded reader for the kernel dumps
+kernel_page.go — /api/kernel and /kernel/* handlers
+kernel/       — committed dumps from mosaic-kit-dump, embedded
 security.go   — requireLocalOrigin middleware, wrapping the whole mux
 watcher.go    — 1-second polling file watcher
 static.go     — embed.FS declaration for static/index.html
@@ -297,6 +357,15 @@ static/
 The binary is self-contained: `static/index.html` is embedded at compile time
 via `go:embed`, so no separate asset directory is needed alongside the
 executable.
+
+## Narrow screens
+
+Below 640 CSS pixels the sidebar and the preview stack instead of sitting side
+by side, and the backend tabs wrap. The kernel pages are one column of wrapping
+text. A Go test pins those rules; widths were measured by hand in Chrome at
+320, 768 and 1280 pixels, light and dark. That is not the whole PF02
+acceptance: zoom, touch and keyboard passes and the component previews at 320
+pixels have not been checked.
 
 ## Running tests
 

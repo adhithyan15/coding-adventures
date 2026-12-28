@@ -98,6 +98,15 @@ body {
   color: #fff;
 }
 
+/* A kernel story is a link like any other; its group is headed "Kernel". */
+.section-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  padding: 4px 8px;
+  margin-top: 12px;
+}
+
 /* Empty state shown while loading or when no stories exist */
 #story-list-empty {
   font-size: 12px;
@@ -289,6 +298,24 @@ body {
   margin-top: 4px;
   line-height: 1.4;
 }
+
+/* ── Narrow screens (PF02) ──────────────────────────────────────────
+ * A 280px sidebar leaves nothing beside it on a phone, so the two panes
+ * stack: the list on top, scrolling on its own, the preview below. The
+ * backend tabs wrap instead of running off the side. */
+@media (max-width: 640px) {
+  body { flex-direction: column; height: 100dvh; }
+  #sidebar {
+    width: 100%;
+    max-height: 40%;
+    border-right: none;
+    border-bottom: 1px solid #333;
+  }
+  #main { min-height: 0; min-width: 0; }
+  #toolbar { flex-wrap: wrap; padding: 6px 8px; }
+  #backend-tabs { flex-wrap: wrap; }
+  #status { margin-left: 0; white-space: normal; overflow-wrap: anywhere; }
+}
 </style>
 </head>
 <body>
@@ -296,9 +323,11 @@ body {
 <!-- ── Left sidebar: component + story tree ───────────────────────────── -->
 <nav id="sidebar">
   <h1>MosaicBook</h1>
+  <div id="kernel-list"></div>
   <div id="story-list">
     <div id="story-list-empty">Loading stories&hellip;</div>
   </div>
+
 </nav>
 
 <!-- ── Main content: toolbar + preview iframe ─────────────────────────── -->
@@ -353,6 +382,8 @@ body {
 let currentComponent = null;
 let currentStory = null;
 let currentBackend = 'html';
+// "Primitive/story" while a Kernel story is selected, else null.
+let currentKernel = null;
 
 // Backends with no render daemon (UI19-mosaicbook.md §13) — selecting one
 // shows the degradation "what got dropped" panel instead of the iframe.
@@ -439,7 +470,7 @@ async function loadStories() {
   });
 
   // Auto-select the first story if nothing was previously selected.
-  if (!currentComponent || !currentStory) {
+  if ((!currentComponent || !currentStory) && !currentKernel) {
     const first = list.querySelector('.story-item');
     if (first) first.click();
   }
@@ -454,6 +485,8 @@ async function loadStories() {
  * @param {HTMLElement} el — The clicked .story-item element
  */
 function selectStory(comp, story, el) {
+  currentKernel = null;
+  document.getElementById('backend-tabs').style.display = '';
   currentComponent = comp;
   currentStory = story;
 
@@ -472,6 +505,8 @@ function selectStory(comp, story, el) {
  * server compiles the component on demand for either path.
  */
 function loadPreview() {
+  // A kernel story is selected: backends and component previews do not apply.
+  if (currentKernel) return;
   if (!currentComponent || !currentStory) return;
 
   const frame = document.getElementById('preview-frame');
@@ -497,6 +532,62 @@ function loadPreview() {
 
   document.getElementById('status').textContent =
     `${currentBackend}  ›  ${currentComponent.title}  ›  ${currentStory.name}`;
+}
+
+// ── Kernel section ───────────────────────────────────────────────────────
+//
+// Kernel primitives have no package to compile. Each story is a page the
+// server renders from a committed dump of the recording kit (UI97 brick 3).
+
+/** loadKernel fetches /api/kernel and builds the Kernel group. */
+async function loadKernel() {
+  let data;
+  try {
+    const res = await fetch('/api/kernel');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    data = await res.json();
+  } catch (err) {
+    console.error('Failed to load the Kernel section:', err);
+    return;
+  }
+
+  const list = document.getElementById('kernel-list');
+  list.textContent = '';
+  list.appendChild(textEl('div', 'section-title', 'Kernel'));
+  if (data.error) list.appendChild(textEl('div', 'stories-error', data.error));
+
+  (data.primitives || []).forEach(primitive => {
+    const group = textEl('div', 'component-group');
+    group.appendChild(textEl('div', 'component-title', primitive.title));
+    (primitive.stories || []).forEach(story => {
+      const item = textEl('a', 'story-item', story.title);
+      item.href = '#';
+      item.addEventListener('click', e => {
+        e.preventDefault();
+        selectKernelStory(primitive, story, item);
+      });
+      group.appendChild(item);
+    });
+    list.appendChild(group);
+  });
+}
+
+function selectKernelStory(primitive, story, el) {
+  currentKernel = `${primitive.id}/${story.id}`;
+  currentComponent = null;
+  currentStory = null;
+
+  document.querySelectorAll('.story-item').forEach(i => i.classList.remove('active'));
+  el.classList.add('active');
+
+  document.getElementById('backend-tabs').style.display = 'none';
+  document.getElementById('no-selection').style.display = 'none';
+  document.getElementById('drop-panel').style.display = 'none';
+  const frame = document.getElementById('preview-frame');
+  frame.style.display = '';
+  frame.src = `/kernel/${encodeURIComponent(primitive.id)}/${encodeURIComponent(story.id)}`;
+  document.getElementById('status').textContent =
+    `Kernel  ›  ${primitive.title}  ›  ${story.title}`;
 }
 
 // ── Native-backend drop panel ────────────────────────────────────────────
@@ -666,6 +757,7 @@ document.addEventListener('keydown', e => {
 // ── Boot ──────────────────────────────────────────────────────────────────
 
 loadStories();
+loadKernel();
 connectSSE();
 </script>
 </body>

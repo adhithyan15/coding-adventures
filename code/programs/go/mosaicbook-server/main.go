@@ -1,7 +1,8 @@
 // Package main is the entry point for mosaicbook-server, a local development
 // server that acts as a "Storybook" for Mosaic components. It discovers
 // Mosaic files in a project tree, compiles them on-demand to browser-native
-// backends or Paint PNG snapshots, and serves an interactive preview UI.
+// backends or Paint PNG snapshots, and serves an interactive preview UI. Its
+// Kernel section shows kernel primitives from committed dump files.
 //
 // Usage:
 //
@@ -66,17 +67,19 @@ func main() {
 	if *check {
 		ctx, cancel := context.WithTimeout(context.Background(), *checkTimeout)
 		defer cancel()
-		srv := &Server{root: absRoot, compilerPath: *compiler, packageSearchPaths: extraSearchPaths}
+		srv := &Server{root: absRoot, compilerPath: *compiler, packageSearchPaths: extraSearchPaths, kernelFS: embeddedKernel()}
 		summary, err := srv.checkStories(ctx, *checkWorkers, *checkDegradations)
 		if err != nil {
 			log.Fatal(err)
 		}
 		fmt.Printf(
-			"MosaicBook story check passed: %d components, %d stories, %d compilations, %d recorded degradations\n",
+			"MosaicBook story check passed: %d components, %d stories, %d compilations, %d recorded degradations, %d kernel primitives, %d kernel stories\n",
 			summary.Components,
 			summary.Stories,
 			summary.Compilations,
 			summary.RecordedDegradations,
+			summary.KernelPrimitives,
+			summary.KernelStories,
 		)
 		return
 	}
@@ -84,6 +87,7 @@ func main() {
 	// Build the central server value.  newServer registers all HTTP routes on
 	// its internal mux and initialises the SSE client map.
 	srv := newServer(absRoot, *compiler, extraSearchPaths...)
+	srv.loadKernel(embeddedKernel())
 
 	addr := listenAddress(*port)
 	log.Printf("MosaicBook server running at http://localhost:%d", *port)

@@ -14,7 +14,26 @@
 
 package main
 
-import "embed"
+import (
+	"embed"
+	"io/fs"
+	"log"
+)
 
 //go:embed static
 var staticFS embed.FS
+
+// The kernel dumps, written by mosaic-kit-dump (kernel.go).
+//
+//go:embed kernel
+var kernelFiles embed.FS
+
+// embeddedKernel is the kernel directory as its own root, so a name can only
+// be a file inside it.
+func embeddedKernel() fs.FS {
+	sub, err := fs.Sub(kernelFiles, "kernel")
+	if err != nil {
+		log.Fatal(err) // unreachable: "kernel" is a constant, valid path
+	}
+	return sub
+}

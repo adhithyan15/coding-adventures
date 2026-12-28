@@ -19,6 +19,8 @@ type storyCheckSummary struct {
 	Stories              int
 	Compilations         int
 	RecordedDegradations int
+	KernelPrimitives     int
+	KernelStories        int
 }
 
 type storyCheckTask struct {
@@ -80,7 +82,15 @@ func (d recordedDegradation) label() string {
 // files, then compiles every explicit story through every preview backend.
 // Known isolation gaps may be recorded against tracking issues; stale records
 // fail so a fixed emitter cannot leave its exception behind indefinitely.
+//
+// The Kernel section is checked first: every primitive on the roster needs an
+// entry that parses, and no other file may sit beside them (kernel.go). It
+// costs no compiler process, so it fails fast.
 func (s *Server) checkStories(ctx context.Context, workers int, degradationsPath string) (storyCheckSummary, error) {
+	kernel, err := loadKernelBook(s.kernelFS)
+	if err != nil {
+		return storyCheckSummary{}, fmt.Errorf("invalid MosaicBook Kernel section:\n%w", err)
+	}
 	components, err := s.discoverValidatedComponents()
 	if err != nil {
 		return storyCheckSummary{}, fmt.Errorf("discover components: %w", err)
@@ -89,7 +99,9 @@ func (s *Server) checkStories(ctx context.Context, workers int, degradationsPath
 	if err != nil {
 		return storyCheckSummary{}, err
 	}
-	return checkDiscoveredStories(ctx, components, storyCheckBackends, workers, degradations, s.compileStoryForCheck)
+	summary, err := checkDiscoveredStories(ctx, components, storyCheckBackends, workers, degradations, s.compileStoryForCheck)
+	summary.KernelPrimitives, summary.KernelStories = len(kernel.Primitives), kernel.storyCount()
+	return summary, err
 }
 
 func checkDiscoveredStories(
