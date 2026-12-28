@@ -1,0 +1,1640 @@
+{
+ "code/packages/starlark/library-rules/elixir_library.star elixir_library(name = \"n\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "deps.get"
+     ],
+     "program": "mix",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "test",
+      "--cover"
+     ],
+     "program": "mix",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "elixir_library",
+   "srcs": []
+  }
+ ],
+ "code/packages/starlark/library-rules/elixir_library.star elixir_library(name = \"n\", srcs = [\"a\"], deps = [\"go/b\", \"go/c\"])": [
+  {
+   "commands": [
+    {
+     "args": [
+      "deps.get"
+     ],
+     "program": "mix",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "test",
+      "--cover"
+     ],
+     "program": "mix",
+     "type": "cmd"
+    }
+   ],
+   "deps": [
+    "go/b",
+    "go/c"
+   ],
+   "name": "n",
+   "rule": "elixir_library",
+   "srcs": [
+    "a"
+   ]
+  }
+ ],
+ "code/packages/starlark/library-rules/go_library.star go_library(name = \"n\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "build",
+      "./..."
+     ],
+     "program": "go",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "test",
+      "./...",
+      "-v",
+      "-cover"
+     ],
+     "program": "go",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "vet",
+      "./..."
+     ],
+     "program": "go",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "go_library",
+   "srcs": []
+  }
+ ],
+ "code/packages/starlark/library-rules/go_library.star go_library(name = \"n\", srcs = [\"a\"], deps = [\"go/b\", \"go/c\"])": [
+  {
+   "commands": [
+    {
+     "args": [
+      "build",
+      "./..."
+     ],
+     "program": "go",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "test",
+      "./...",
+      "-v",
+      "-cover"
+     ],
+     "program": "go",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "vet",
+      "./..."
+     ],
+     "program": "go",
+     "type": "cmd"
+    }
+   ],
+   "deps": [
+    "go/b",
+    "go/c"
+   ],
+   "name": "n",
+   "rule": "go_library",
+   "srcs": [
+    "a"
+   ]
+  }
+ ],
+ "code/packages/starlark/library-rules/java_library.star java_library(name = \"n\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "build"
+     ],
+     "program": "gradle",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "test"
+     ],
+     "program": "gradle",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "java_library",
+   "srcs": []
+  }
+ ],
+ "code/packages/starlark/library-rules/java_library.star java_library(name = \"n\", srcs = [\"a\"], deps = [\"go/b\", \"go/c\"])": [
+  {
+   "commands": [
+    {
+     "args": [
+      "build"
+     ],
+     "program": "gradle",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "test"
+     ],
+     "program": "gradle",
+     "type": "cmd"
+    }
+   ],
+   "deps": [
+    "go/b",
+    "go/c"
+   ],
+   "name": "n",
+   "rule": "java_library",
+   "srcs": [
+    "a"
+   ]
+  }
+ ],
+ "code/packages/starlark/library-rules/kotlin_library.star kotlin_library(name = \"n\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "build"
+     ],
+     "program": "gradle",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "test"
+     ],
+     "program": "gradle",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "kotlin_library",
+   "srcs": []
+  }
+ ],
+ "code/packages/starlark/library-rules/kotlin_library.star kotlin_library(name = \"n\", srcs = [\"a\"], deps = [\"go/b\", \"go/c\"])": [
+  {
+   "commands": [
+    {
+     "args": [
+      "build"
+     ],
+     "program": "gradle",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "test"
+     ],
+     "program": "gradle",
+     "type": "cmd"
+    }
+   ],
+   "deps": [
+    "go/b",
+    "go/c"
+   ],
+   "name": "n",
+   "rule": "kotlin_library",
+   "srcs": [
+    "a"
+   ]
+  }
+ ],
+ "code/packages/starlark/library-rules/python_library.star py_library(name = \"n\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "pip",
+      "install",
+      "--system",
+      "-e",
+      ".[dev]"
+     ],
+     "program": "uv",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "-m",
+      "pytest",
+      "--cov",
+      "--cov-report=term-missing"
+     ],
+     "program": "python",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "py_library",
+   "srcs": [],
+   "test_runner": "pytest"
+  }
+ ],
+ "code/packages/starlark/library-rules/python_library.star py_library(name = \"n\", srcs = [\"a\"], deps = [\"go/b\", \"go/c\"])": [
+  {
+   "commands": [
+    {
+     "args": [
+      "pip",
+      "install",
+      "--system",
+      "-e",
+      ".[dev]"
+     ],
+     "program": "uv",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "-m",
+      "pytest",
+      "--cov",
+      "--cov-report=term-missing"
+     ],
+     "program": "python",
+     "type": "cmd"
+    }
+   ],
+   "deps": [
+    "go/b",
+    "go/c"
+   ],
+   "name": "n",
+   "rule": "py_library",
+   "srcs": [
+    "a"
+   ],
+   "test_runner": "pytest"
+  }
+ ],
+ "code/packages/starlark/library-rules/python_library.star py_library(name = \"n\", test_runner = \"minitest\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "pip",
+      "install",
+      "--system",
+      "-e",
+      ".[dev]"
+     ],
+     "program": "uv",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "-m",
+      "unittest",
+      "discover",
+      "tests/"
+     ],
+     "program": "python",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "py_library",
+   "srcs": [],
+   "test_runner": "minitest"
+  }
+ ],
+ "code/packages/starlark/library-rules/python_library.star py_library(name = \"n\", test_runner = \"node\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "pip",
+      "install",
+      "--system",
+      "-e",
+      ".[dev]"
+     ],
+     "program": "uv",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "-m",
+      "unittest",
+      "discover",
+      "tests/"
+     ],
+     "program": "python",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "py_library",
+   "srcs": [],
+   "test_runner": "node"
+  }
+ ],
+ "code/packages/starlark/library-rules/python_library.star py_library(name = \"n\", test_runner = \"pytest\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "pip",
+      "install",
+      "--system",
+      "-e",
+      ".[dev]"
+     ],
+     "program": "uv",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "-m",
+      "pytest",
+      "--cov",
+      "--cov-report=term-missing"
+     ],
+     "program": "python",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "py_library",
+   "srcs": [],
+   "test_runner": "pytest"
+  }
+ ],
+ "code/packages/starlark/library-rules/python_library.star py_library(name = \"n\", test_runner = \"rspec\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "pip",
+      "install",
+      "--system",
+      "-e",
+      ".[dev]"
+     ],
+     "program": "uv",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "-m",
+      "unittest",
+      "discover",
+      "tests/"
+     ],
+     "program": "python",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "py_library",
+   "srcs": [],
+   "test_runner": "rspec"
+  }
+ ],
+ "code/packages/starlark/library-rules/python_library.star py_library(name = \"n\", test_runner = \"unittest\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "pip",
+      "install",
+      "--system",
+      "-e",
+      ".[dev]"
+     ],
+     "program": "uv",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "-m",
+      "unittest",
+      "discover",
+      "tests/"
+     ],
+     "program": "python",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "py_library",
+   "srcs": [],
+   "test_runner": "unittest"
+  }
+ ],
+ "code/packages/starlark/library-rules/python_library.star py_library(name = \"n\", test_runner = \"vitest\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "pip",
+      "install",
+      "--system",
+      "-e",
+      ".[dev]"
+     ],
+     "program": "uv",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "-m",
+      "unittest",
+      "discover",
+      "tests/"
+     ],
+     "program": "python",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "py_library",
+   "srcs": [],
+   "test_runner": "vitest"
+  }
+ ],
+ "code/packages/starlark/library-rules/ruby_library.star ruby_library(name = \"n\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "install",
+      "--quiet"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "exec",
+      "rake",
+      "test"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "ruby_library",
+   "srcs": [],
+   "test_runner": "minitest"
+  }
+ ],
+ "code/packages/starlark/library-rules/ruby_library.star ruby_library(name = \"n\", srcs = [\"a\"], deps = [\"go/b\", \"go/c\"])": [
+  {
+   "commands": [
+    {
+     "args": [
+      "install",
+      "--quiet"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "exec",
+      "rake",
+      "test"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    }
+   ],
+   "deps": [
+    "go/b",
+    "go/c"
+   ],
+   "name": "n",
+   "rule": "ruby_library",
+   "srcs": [
+    "a"
+   ],
+   "test_runner": "minitest"
+  }
+ ],
+ "code/packages/starlark/library-rules/ruby_library.star ruby_library(name = \"n\", test_runner = \"minitest\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "install",
+      "--quiet"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "exec",
+      "rake",
+      "test"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "ruby_library",
+   "srcs": [],
+   "test_runner": "minitest"
+  }
+ ],
+ "code/packages/starlark/library-rules/ruby_library.star ruby_library(name = \"n\", test_runner = \"node\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "install",
+      "--quiet"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "exec",
+      "rake",
+      "test"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "ruby_library",
+   "srcs": [],
+   "test_runner": "node"
+  }
+ ],
+ "code/packages/starlark/library-rules/ruby_library.star ruby_library(name = \"n\", test_runner = \"pytest\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "install",
+      "--quiet"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "exec",
+      "rake",
+      "test"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "ruby_library",
+   "srcs": [],
+   "test_runner": "pytest"
+  }
+ ],
+ "code/packages/starlark/library-rules/ruby_library.star ruby_library(name = \"n\", test_runner = \"rspec\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "install",
+      "--quiet"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "exec",
+      "rake",
+      "test"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "ruby_library",
+   "srcs": [],
+   "test_runner": "rspec"
+  }
+ ],
+ "code/packages/starlark/library-rules/ruby_library.star ruby_library(name = \"n\", test_runner = \"unittest\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "install",
+      "--quiet"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "exec",
+      "rake",
+      "test"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "ruby_library",
+   "srcs": [],
+   "test_runner": "unittest"
+  }
+ ],
+ "code/packages/starlark/library-rules/ruby_library.star ruby_library(name = \"n\", test_runner = \"vitest\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "install",
+      "--quiet"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "exec",
+      "rake",
+      "test"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "ruby_library",
+   "srcs": [],
+   "test_runner": "vitest"
+  }
+ ],
+ "code/packages/starlark/library-rules/rust_library.star rust_library(name = \"n\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "build"
+     ],
+     "program": "cargo",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "test"
+     ],
+     "program": "cargo",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "rust_library",
+   "srcs": []
+  }
+ ],
+ "code/packages/starlark/library-rules/rust_library.star rust_library(name = \"n\", srcs = [\"a\"], deps = [\"go/b\", \"go/c\"])": [
+  {
+   "commands": [
+    {
+     "args": [
+      "build"
+     ],
+     "program": "cargo",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "test"
+     ],
+     "program": "cargo",
+     "type": "cmd"
+    }
+   ],
+   "deps": [
+    "go/b",
+    "go/c"
+   ],
+   "name": "n",
+   "rule": "rust_library",
+   "srcs": [
+    "a"
+   ]
+  }
+ ],
+ "code/packages/starlark/library-rules/typescript_library.star ts_library(name = \"n\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "ci",
+      "--quiet"
+     ],
+     "program": "npm",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "exec",
+      "--offline",
+      "--",
+      "vitest",
+      "run",
+      "--coverage"
+     ],
+     "program": "npm",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "ts_library",
+   "srcs": [],
+   "test_runner": "vitest"
+  }
+ ],
+ "code/packages/starlark/library-rules/typescript_library.star ts_library(name = \"n\", srcs = [\"a\"], deps = [\"go/b\", \"go/c\"])": [
+  {
+   "commands": [
+    {
+     "args": [
+      "ci",
+      "--quiet"
+     ],
+     "program": "npm",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "exec",
+      "--offline",
+      "--",
+      "vitest",
+      "run",
+      "--coverage"
+     ],
+     "program": "npm",
+     "type": "cmd"
+    }
+   ],
+   "deps": [
+    "go/b",
+    "go/c"
+   ],
+   "name": "n",
+   "rule": "ts_library",
+   "srcs": [
+    "a"
+   ],
+   "test_runner": "vitest"
+  }
+ ],
+ "code/packages/starlark/library-rules/typescript_library.star ts_library(name = \"n\", test_runner = \"minitest\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "ci",
+      "--quiet"
+     ],
+     "program": "npm",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "exec",
+      "--offline",
+      "--",
+      "vitest",
+      "run",
+      "--coverage"
+     ],
+     "program": "npm",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "ts_library",
+   "srcs": [],
+   "test_runner": "minitest"
+  }
+ ],
+ "code/packages/starlark/library-rules/typescript_library.star ts_library(name = \"n\", test_runner = \"node\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "ci",
+      "--quiet"
+     ],
+     "program": "npm",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "run",
+      "build",
+      "--silent"
+     ],
+     "program": "npm",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "run",
+      "test:coverage",
+      "--silent"
+     ],
+     "program": "npm",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "ts_library",
+   "srcs": [],
+   "test_runner": "node"
+  }
+ ],
+ "code/packages/starlark/library-rules/typescript_library.star ts_library(name = \"n\", test_runner = \"pytest\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "ci",
+      "--quiet"
+     ],
+     "program": "npm",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "exec",
+      "--offline",
+      "--",
+      "vitest",
+      "run",
+      "--coverage"
+     ],
+     "program": "npm",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "ts_library",
+   "srcs": [],
+   "test_runner": "pytest"
+  }
+ ],
+ "code/packages/starlark/library-rules/typescript_library.star ts_library(name = \"n\", test_runner = \"rspec\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "ci",
+      "--quiet"
+     ],
+     "program": "npm",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "exec",
+      "--offline",
+      "--",
+      "vitest",
+      "run",
+      "--coverage"
+     ],
+     "program": "npm",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "ts_library",
+   "srcs": [],
+   "test_runner": "rspec"
+  }
+ ],
+ "code/packages/starlark/library-rules/typescript_library.star ts_library(name = \"n\", test_runner = \"unittest\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "ci",
+      "--quiet"
+     ],
+     "program": "npm",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "exec",
+      "--offline",
+      "--",
+      "vitest",
+      "run",
+      "--coverage"
+     ],
+     "program": "npm",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "ts_library",
+   "srcs": [],
+   "test_runner": "unittest"
+  }
+ ],
+ "code/packages/starlark/library-rules/typescript_library.star ts_library(name = \"n\", test_runner = \"vitest\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "ci",
+      "--quiet"
+     ],
+     "program": "npm",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "exec",
+      "--offline",
+      "--",
+      "vitest",
+      "run",
+      "--coverage"
+     ],
+     "program": "npm",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "ts_library",
+   "srcs": [],
+   "test_runner": "vitest"
+  }
+ ],
+ "code/packages/starlark/program-rules/elixir_binary.star elixir_binary(name = \"n\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "deps.get"
+     ],
+     "program": "mix",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "test",
+      "--cover"
+     ],
+     "program": "mix",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "entry_point": "lib/main.ex",
+   "name": "n",
+   "rule": "elixir_binary",
+   "srcs": []
+  }
+ ],
+ "code/packages/starlark/program-rules/elixir_binary.star elixir_binary(name = \"n\", entry_point = \"x/y\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "deps.get"
+     ],
+     "program": "mix",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "test",
+      "--cover"
+     ],
+     "program": "mix",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "entry_point": "x/y",
+   "name": "n",
+   "rule": "elixir_binary",
+   "srcs": []
+  }
+ ],
+ "code/packages/starlark/program-rules/elixir_binary.star elixir_binary(name = \"n\", srcs = [\"a\"], deps = [\"go/b\", \"go/c\"])": [
+  {
+   "commands": [
+    {
+     "args": [
+      "deps.get"
+     ],
+     "program": "mix",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "test",
+      "--cover"
+     ],
+     "program": "mix",
+     "type": "cmd"
+    }
+   ],
+   "deps": [
+    "go/b",
+    "go/c"
+   ],
+   "entry_point": "lib/main.ex",
+   "name": "n",
+   "rule": "elixir_binary",
+   "srcs": [
+    "a"
+   ]
+  }
+ ],
+ "code/packages/starlark/program-rules/go_binary.star go_binary(name = \"n\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "build",
+      "./..."
+     ],
+     "program": "go",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "test",
+      "./...",
+      "-v",
+      "-cover"
+     ],
+     "program": "go",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "vet",
+      "./..."
+     ],
+     "program": "go",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "go_binary",
+   "srcs": []
+  }
+ ],
+ "code/packages/starlark/program-rules/go_binary.star go_binary(name = \"n\", srcs = [\"a\"], deps = [\"go/b\", \"go/c\"])": [
+  {
+   "commands": [
+    {
+     "args": [
+      "build",
+      "./..."
+     ],
+     "program": "go",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "test",
+      "./...",
+      "-v",
+      "-cover"
+     ],
+     "program": "go",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "vet",
+      "./..."
+     ],
+     "program": "go",
+     "type": "cmd"
+    }
+   ],
+   "deps": [
+    "go/b",
+    "go/c"
+   ],
+   "name": "n",
+   "rule": "go_binary",
+   "srcs": [
+    "a"
+   ]
+  }
+ ],
+ "code/packages/starlark/program-rules/java_binary.star java_binary(name = \"n\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "build"
+     ],
+     "program": "gradle",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "test"
+     ],
+     "program": "gradle",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "java_binary",
+   "srcs": []
+  }
+ ],
+ "code/packages/starlark/program-rules/java_binary.star java_binary(name = \"n\", srcs = [\"a\"], deps = [\"go/b\", \"go/c\"])": [
+  {
+   "commands": [
+    {
+     "args": [
+      "build"
+     ],
+     "program": "gradle",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "test"
+     ],
+     "program": "gradle",
+     "type": "cmd"
+    }
+   ],
+   "deps": [
+    "go/b",
+    "go/c"
+   ],
+   "name": "n",
+   "rule": "java_binary",
+   "srcs": [
+    "a"
+   ]
+  }
+ ],
+ "code/packages/starlark/program-rules/kotlin_binary.star kotlin_binary(name = \"n\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "build"
+     ],
+     "program": "gradle",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "test"
+     ],
+     "program": "gradle",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "kotlin_binary",
+   "srcs": []
+  }
+ ],
+ "code/packages/starlark/program-rules/kotlin_binary.star kotlin_binary(name = \"n\", srcs = [\"a\"], deps = [\"go/b\", \"go/c\"])": [
+  {
+   "commands": [
+    {
+     "args": [
+      "build"
+     ],
+     "program": "gradle",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "test"
+     ],
+     "program": "gradle",
+     "type": "cmd"
+    }
+   ],
+   "deps": [
+    "go/b",
+    "go/c"
+   ],
+   "name": "n",
+   "rule": "kotlin_binary",
+   "srcs": [
+    "a"
+   ]
+  }
+ ],
+ "code/packages/starlark/program-rules/python_binary.star py_binary(name = \"n\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "pip",
+      "install",
+      "--system",
+      "-e",
+      ".[dev]"
+     ],
+     "program": "uv",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "-m",
+      "pytest",
+      "--cov",
+      "--cov-report=term-missing"
+     ],
+     "program": "python",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "entry_point": "main.py",
+   "name": "n",
+   "rule": "py_binary",
+   "srcs": []
+  }
+ ],
+ "code/packages/starlark/program-rules/python_binary.star py_binary(name = \"n\", entry_point = \"x/y\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "pip",
+      "install",
+      "--system",
+      "-e",
+      ".[dev]"
+     ],
+     "program": "uv",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "-m",
+      "pytest",
+      "--cov",
+      "--cov-report=term-missing"
+     ],
+     "program": "python",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "entry_point": "x/y",
+   "name": "n",
+   "rule": "py_binary",
+   "srcs": []
+  }
+ ],
+ "code/packages/starlark/program-rules/python_binary.star py_binary(name = \"n\", srcs = [\"a\"], deps = [\"go/b\", \"go/c\"])": [
+  {
+   "commands": [
+    {
+     "args": [
+      "pip",
+      "install",
+      "--system",
+      "-e",
+      ".[dev]"
+     ],
+     "program": "uv",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "-m",
+      "pytest",
+      "--cov",
+      "--cov-report=term-missing"
+     ],
+     "program": "python",
+     "type": "cmd"
+    }
+   ],
+   "deps": [
+    "go/b",
+    "go/c"
+   ],
+   "entry_point": "main.py",
+   "name": "n",
+   "rule": "py_binary",
+   "srcs": [
+    "a"
+   ]
+  }
+ ],
+ "code/packages/starlark/program-rules/ruby_binary.star ruby_binary(name = \"n\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "install",
+      "--quiet"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "exec",
+      "rake",
+      "test"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "entry_point": "main.rb",
+   "name": "n",
+   "rule": "ruby_binary",
+   "srcs": []
+  }
+ ],
+ "code/packages/starlark/program-rules/ruby_binary.star ruby_binary(name = \"n\", entry_point = \"x/y\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "install",
+      "--quiet"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "exec",
+      "rake",
+      "test"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "entry_point": "x/y",
+   "name": "n",
+   "rule": "ruby_binary",
+   "srcs": []
+  }
+ ],
+ "code/packages/starlark/program-rules/ruby_binary.star ruby_binary(name = \"n\", srcs = [\"a\"], deps = [\"go/b\", \"go/c\"])": [
+  {
+   "commands": [
+    {
+     "args": [
+      "install",
+      "--quiet"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "exec",
+      "rake",
+      "test"
+     ],
+     "program": "bundle",
+     "type": "cmd"
+    }
+   ],
+   "deps": [
+    "go/b",
+    "go/c"
+   ],
+   "entry_point": "main.rb",
+   "name": "n",
+   "rule": "ruby_binary",
+   "srcs": [
+    "a"
+   ]
+  }
+ ],
+ "code/packages/starlark/program-rules/rust_binary.star rust_binary(name = \"n\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "build"
+     ],
+     "program": "cargo",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "test"
+     ],
+     "program": "cargo",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "name": "n",
+   "rule": "rust_binary",
+   "srcs": []
+  }
+ ],
+ "code/packages/starlark/program-rules/rust_binary.star rust_binary(name = \"n\", srcs = [\"a\"], deps = [\"go/b\", \"go/c\"])": [
+  {
+   "commands": [
+    {
+     "args": [
+      "build"
+     ],
+     "program": "cargo",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "test"
+     ],
+     "program": "cargo",
+     "type": "cmd"
+    }
+   ],
+   "deps": [
+    "go/b",
+    "go/c"
+   ],
+   "name": "n",
+   "rule": "rust_binary",
+   "srcs": [
+    "a"
+   ]
+  }
+ ],
+ "code/packages/starlark/program-rules/typescript_binary.star ts_binary(name = \"n\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "install",
+      "--silent"
+     ],
+     "program": "npm",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "vitest",
+      "run",
+      "--coverage"
+     ],
+     "program": "npx",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "entry_point": "src/index.ts",
+   "name": "n",
+   "rule": "ts_binary",
+   "srcs": []
+  }
+ ],
+ "code/packages/starlark/program-rules/typescript_binary.star ts_binary(name = \"n\", entry_point = \"x/y\")": [
+  {
+   "commands": [
+    {
+     "args": [
+      "install",
+      "--silent"
+     ],
+     "program": "npm",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "vitest",
+      "run",
+      "--coverage"
+     ],
+     "program": "npx",
+     "type": "cmd"
+    }
+   ],
+   "deps": [],
+   "entry_point": "x/y",
+   "name": "n",
+   "rule": "ts_binary",
+   "srcs": []
+  }
+ ],
+ "code/packages/starlark/program-rules/typescript_binary.star ts_binary(name = \"n\", srcs = [\"a\"], deps = [\"go/b\", \"go/c\"])": [
+  {
+   "commands": [
+    {
+     "args": [
+      "install",
+      "--silent"
+     ],
+     "program": "npm",
+     "type": "cmd"
+    },
+    {
+     "args": [
+      "vitest",
+      "run",
+      "--coverage"
+     ],
+     "program": "npx",
+     "type": "cmd"
+    }
+   ],
+   "deps": [
+    "go/b",
+    "go/c"
+   ],
+   "entry_point": "src/index.ts",
+   "name": "n",
+   "rule": "ts_binary",
+   "srcs": [
+    "a"
+   ]
+  }
+ ]
+}
