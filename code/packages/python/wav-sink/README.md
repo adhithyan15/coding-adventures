@@ -48,6 +48,11 @@ assert read_wav(store).samples == pcm.samples
 
 ## Real files: `wav_sink.host`
 
+Symbolic links are refused. Where Python has `dir_fd` (Linux, macOS, the BSDs)
+every component is opened relative to its parent with `O_NOFOLLOW`, so a swap
+after the check is refused too. **On Windows that gap remains:** the path is
+checked and then opened by name.
+
 Only programs should import this module. Each call grants access to exactly one
 file and in one direction, after the path checks (extension, `..`, symlinks,
 junctions, reserved names, optional `base_dir` containment).

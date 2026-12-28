@@ -73,7 +73,13 @@ class HostScoreFileSystem:
 
     def open_read(self, path: Path) -> int:
         """Open ``path`` read-only, following no symbolic link (CWE-367)."""
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        # O_NONBLOCK: a FIFO swapped in after the check must not hang the open.
+        flags = (
+            os.O_RDONLY
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+            | getattr(os, "O_BINARY", 0)
+        )
         return open_without_symlinks(path, flags)
 
     def fstat(self, fd: int) -> os.stat_result:
@@ -160,22 +166,32 @@ class HostScoreFileSource:
         if type(limit) is not int or limit <= 0:
             raise ValueError(f"limit must be a positive int, got {_safe_repr(limit)}")
         validate_score_path(self._path, self._fs)
-        with os.fdopen(self._fs.open_read(self._path), "rb") as fh:
-            st = self._fs.fstat(fh.fileno())
+        # ``fstat`` comes before ``fdopen``: the latter raises on a directory
+        # without closing the descriptor it was given.
+        fd = self._fs.open_read(self._path)
+        try:
+            st = self._fs.fstat(fd)
             if not stat.S_ISREG(st.st_mode):
                 raise ValueError("score path is not a regular file")
             if st.st_size >= limit:
                 raise ValueError(
                     f"score file size {st.st_size} exceeds limit of {limit - 1} bytes"
                 )
+            if hasattr(os, "O_NONBLOCK"):
+                os.set_blocking(fd, True)
             chunks: list[bytes] = []
             total = 0
-            while total < limit:
-                chunk = fh.read(min(65_536, limit - total))
-                if not chunk:
-                    break
-                chunks.append(chunk)
-                total += len(chunk)
+            with os.fdopen(fd, "rb") as fh:
+                fd = -1
+                while total < limit:
+                    chunk = fh.read(min(65_536, limit - total))
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    total += len(chunk)
+        finally:
+            if fd >= 0:
+                os.close(fd)
         return b"".join(chunks)
 
 

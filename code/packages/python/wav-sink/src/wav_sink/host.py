@@ -53,6 +53,17 @@ _WINDOWS_RESERVED_DEVICES: frozenset[str] = frozenset(
 # directory swapped in after validation) without changing ``os`` at runtime.
 
 
+def _restore_blocking(fd: int) -> None:
+    """Undo ``O_NONBLOCK`` once ``fstat`` has shown ``fd`` to be a regular file.
+
+    The flag is there for the open alone: opening a FIFO without it waits for
+    the other end, so a FIFO swapped in after the path check would hang the
+    program.  Windows has neither FIFOs nor the flag.
+    """
+    if hasattr(os, "O_NONBLOCK"):
+        os.set_blocking(fd, True)
+
+
 def open_without_symlinks(path: Path, flags: int, mode: int = 0o777) -> int:
     """Open ``path`` without following a symbolic link in *any* component.
 
@@ -286,6 +297,7 @@ class HostWavFileSink:
             | os.O_CREAT
             | os.O_TRUNC
             | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_NONBLOCK", 0)
             | getattr(os, "O_BINARY", 0)
         )
         fd = self._fs.open(self._path, flags, 0o644)
@@ -293,6 +305,7 @@ class HostWavFileSink:
             st = self._fs.fstat(fd)
             if not stat.S_ISREG(st.st_mode):
                 raise ValueError(f"WAV target '{self._path}' is not a regular file")
+            _restore_blocking(fd)
             with self._fs.fdopen(fd, "wb") as f:
                 fd = -1
                 f.write(data)
@@ -335,7 +348,12 @@ class HostWavFileSource:
         validate_wav_path(
             self._path, base_dir=self._base_dir, must_exist=True, fs=self._fs
         )
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        flags = (
+            os.O_RDONLY
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+            | getattr(os, "O_BINARY", 0)
+        )
         fd = self._fs.open(self._path, flags)
         try:
             st = self._fs.fstat(fd)
@@ -346,6 +364,7 @@ class HostWavFileSource:
                     f"WAV file size ({st.st_size} bytes) exceeds "
                     f"the {limit - 1}-byte limit"
                 )
+            _restore_blocking(fd)
             with self._fs.fdopen(fd, "rb") as f:
                 fd = -1
                 return f.read(limit)

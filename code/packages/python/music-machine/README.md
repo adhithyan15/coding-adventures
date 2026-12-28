@@ -248,6 +248,10 @@ score = parse_score_file(score_file_source("songs/birthday.txt"))
 play_score(score, play_pcm_buffer=host_play_pcm_buffer)
 ```
 
+Symbolic links are refused. Where Python has `dir_fd` the open follows no link
+in any component, even one swapped in after the check. **On Windows that gap
+remains.**
+
 ## How It Fits
 
 `music-machine` does not define instrument timbres itself. It parses a score,

@@ -10,6 +10,7 @@ import ast
 import os
 import tempfile
 from pathlib import Path
+from typing import BinaryIO
 
 from _harness import raises
 from pcm_audio import PCMBuffer, PCMFormat
@@ -150,6 +151,66 @@ def test_cwe367_a_parent_swapped_for_a_link_is_not_followed() -> None:
         (root / "leaf.wav").symlink_to(outside / "secret.wav")
         with raises(OSError):
             read_wav(wav_file_source(root / "leaf.wav", fs=blind))
+
+
+class _SwapsInAFifo(HostWavFileSystem):
+    """Replaces the target with a FIFO between the path check and the open."""
+
+    def __init__(self, *, with_reader: bool = False) -> None:
+        super().__init__()
+        self._with_reader = with_reader
+        self.readers: list[int] = []
+
+    def open(self, path: Path, flags: int, mode: int = 0o777) -> int:
+        path.unlink(missing_ok=True)
+        os.mkfifo(path)
+        if self._with_reader:
+            self.readers.append(os.open(path, os.O_RDONLY | os.O_NONBLOCK))
+        return super().open(path, flags, mode)
+
+
+def test_cwe367_a_fifo_swapped_in_after_the_check_never_hangs() -> None:
+    if not hasattr(os, "mkfifo"):
+        return  # no FIFOs on this platform
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        target = Path(tmp_dir).resolve() / "a.wav"
+        # Nobody reading: the non-blocking open itself fails.
+        with raises(OSError):
+            write_wav(wav_file_sink(target, fs=_SwapsInAFifo()), _pcm())
+        target.unlink()
+        # Somebody reading: the open succeeds and fstat refuses the FIFO.
+        listening = _SwapsInAFifo(with_reader=True)
+        try:
+            with raises(ValueError, match="not a regular file"):
+                write_wav(wav_file_sink(target, fs=listening), _pcm())
+        finally:
+            for reader in listening.readers:
+                os.close(reader)
+        target.unlink()
+        target.write_bytes(to_wav_bytes(_pcm()))
+        with raises(ValueError, match="not a regular file"):
+            read_wav(wav_file_source(target, fs=_SwapsInAFifo()))
+
+
+class _RecordsBlocking(HostWavFileSystem):
+    def __init__(self) -> None:
+        super().__init__()
+        self.blocking: list[bool] = []
+
+    def fdopen(self, fd: int, mode: str) -> BinaryIO:
+        self.blocking.append(os.get_blocking(fd))
+        return super().fdopen(fd, mode)
+
+
+def test_regular_files_are_back_in_blocking_mode_before_any_io() -> None:
+    if not hasattr(os, "O_NONBLOCK"):
+        return
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        target = Path(tmp_dir).resolve() / "a.wav"
+        fs = _RecordsBlocking()
+        write_wav(wav_file_sink(target, fs=fs), _pcm())
+        read_wav(wav_file_source(target, fs=fs))
+        assert fs.blocking == [True, True]
 
 
 def test_the_library_module_has_no_host_imports() -> None:

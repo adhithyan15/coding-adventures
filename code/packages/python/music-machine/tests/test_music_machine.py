@@ -587,6 +587,39 @@ def test_cwe367_a_parent_swapped_for_a_link_is_not_followed() -> None:
             source.read_bytes(100)
 
 
+class _SwapsAtOpen(HostScoreFileSystem):
+    """Swaps the score for something else between the path check and the open."""
+
+    def __init__(self, replace_with: str) -> None:
+        super().__init__()
+        self._replace_with = replace_with
+        self.opened: list[int] = []
+
+    def open_read(self, path: Path) -> int:
+        path.unlink()
+        if self._replace_with == "fifo":
+            os.mkfifo(path)
+        else:
+            path.mkdir()
+        self.opened.append(super().open_read(path))
+        return self.opened[-1]
+
+
+def test_cwe367_a_fifo_or_directory_swapped_in_is_refused_and_closed() -> None:
+    if not hasattr(os, "mkfifo"):
+        return  # no FIFOs, and Windows cannot open a directory at all
+    for kind in ("fifo", "directory"):
+        with TemporaryDirectory() as tmp_dir:
+            target = Path(tmp_dir).resolve() / "s.txt"
+            target.write_text("A4/q", encoding="utf-8")
+            fs = _SwapsAtOpen(kind)
+            with raises(ValueError, match="not a regular file"):
+                score_file_source(target, fs=fs).read_bytes(100)
+            # CWE-775: the descriptor was closed, not leaked.
+            with raises(OSError):
+                os.fstat(fs.opened[0])
+
+
 def test_the_library_module_has_no_host_imports() -> None:
     """Negative control for the boundary: only ``host.py`` may reach the OS."""
     package = Path(__file__).resolve().parents[1] / "src" / "music_machine"
