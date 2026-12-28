@@ -14,6 +14,8 @@ npx vitest run tests/sort-output.test.ts
 npx vitest run tests/sort-check.test.ts
 # Archives are untrusted input: extraction must stay in its output directory.
 npx vitest run tests/tar.test.ts tests/tar-security.test.ts
+# Long names are read whole or not at all (#24043).
+npx vitest run tests/tar-prefix.test.ts
 # Every tool, in-process, with a fake host.
 npx vitest run tests/tool-run.test.ts
 # No option is accepted and then ignored (#23990).

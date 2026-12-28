@@ -175,6 +175,11 @@ export interface TarHeader {
   typeflag: string;
   /** Link target name (for symbolic links). */
   linkname: string;
+  /**
+   * Why `name` cannot be taken for the entry's name. Such an entry is neither
+   * listed nor extracted (#24043).
+   */
+  problem?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -330,6 +335,19 @@ export function createHeaderBlock(header: TarHeader): Buffer {
  *
  * Returns null if the block is all zeros (end-of-archive marker).
  *
+ * === Long names ===
+ *
+ * The name field is 100 bytes. POSIX ustar splits a longer path at a "/" into
+ * two fields:
+ *
+ *     prefix (offset 345, 155 bytes)   "very/long/directory"
+ *     name   (offset 0,   100 bytes)   "file.txt"
+ *     the path                         "very/long/directory/file.txt"
+ *
+ * Reading `name` alone gives a different, shorter path. The bytes at 345 mean
+ * that only under the magic "ustar\0": GNU's "ustar  \0" keeps times there,
+ * so anything there under another magic marks the header as not understood.
+ *
  * @param buf  A 512-byte buffer containing the header.
  * @returns    The parsed header, or null for end-of-archive.
  */
@@ -344,8 +362,21 @@ export function parseHeaderBlock(buf: Buffer): TarHeader | null {
   }
   if (allZeros) return null;
 
+  // Each field is decoded by itself: a character cut in two by a dishonest
+  // split comes out as U+FFFD, and is refused.
+  let name = readString(buf, 0, 100);
+  let problem: string | undefined;
+  const prefix = readString(buf, 345, 155);
+  if (prefix !== "") {
+    const posix = buf.toString("latin1", 257, 263) === `${USTAR_MAGIC}\0`;
+    if (!posix) problem = `refusing a name prefix in a header that is not ustar: ${JSON.stringify(name)}`;
+    else if (name === "") problem = `refusing a name prefix and no name: ${JSON.stringify(prefix)}`;
+    else name = `${prefix}/${name}`;
+  }
+
   return {
-    name: readString(buf, 0, 100),
+    name,
+    ...(problem === undefined ? {} : { problem }),
     mode: readOctal(buf, 100, 8),
     uid: readOctal(buf, 108, 8),
     gid: readOctal(buf, 116, 8),
@@ -508,6 +539,37 @@ export function createArchive(
 }
 
 // ---------------------------------------------------------------------------
+// Extension headers.
+// ---------------------------------------------------------------------------
+//
+// GNU and pax archives give a long name in an extra entry *before* the file,
+// whose own name field then holds a shortened one. This tool reads none of
+// them (#23044). Extraction refuses them by their type; listing has to know
+// which later names they replace, so as not to print the shortened ones.
+//
+//     type   what it is            later names that cannot be trusted
+//     ----   --------------------  --------------------------------------
+//     L      GNU long name         the next entry's
+//     K      GNU long link target  none (link targets are not listed)
+//     x, X   pax, for one entry    the next entry's, if it holds a path;
+//                                  all of them, if it holds a size, which
+//                                  moves where every later header is
+//     g      pax, for the rest     all of them, if it holds either
+
+const EXTENSION_TYPES = new Set(["L", "K", "x", "X", "g"]);
+
+/** How far an extension header's replacement reaches. */
+function replaces(typeflag: string, body: Buffer): "none" | "next" | "rest" {
+  if (typeflag === "L") return "next";
+  if (typeflag === "K") return "none";
+  // A record is "LENGTH key=value\n". Matching too much only withholds more.
+  const keys = [...body.toString("latin1").matchAll(/(?:^|\n)\d+ (path|size|GNU\.sparse\.[a-z]+)=/g)]
+    .map((match) => match[1]);
+  if (keys.length === 0) return "none";
+  return typeflag === "g" || keys.includes("size") ? "rest" : "next";
+}
+
+// ---------------------------------------------------------------------------
 // Business Logic: List archive contents.
 // ---------------------------------------------------------------------------
 
@@ -517,7 +579,8 @@ export function createArchive(
  * Reads through the archive headers without extracting any files.
  *
  * @param archiveData  The raw archive buffer.
- * @returns            Array of TarHeader objects for each entry.
+ * @returns            Array of TarHeader objects for each entry. One whose
+ *                     `problem` is set must not be taken at its name.
  *
  * @example
  * ```ts
@@ -531,6 +594,8 @@ export function createArchive(
 export function listArchive(archiveData: Buffer): TarHeader[] {
   const entries: TarHeader[] = [];
   let offset = 0;
+  /** An extension header replaces the name of the next entry. */
+  let replaced = false;
 
   while (offset + BLOCK_SIZE <= archiveData.length) {
     const headerBuf = archiveData.subarray(offset, offset + BLOCK_SIZE);
@@ -540,6 +605,22 @@ export function listArchive(archiveData: Buffer): TarHeader[] {
 
     entries.push(header);
     offset += BLOCK_SIZE;
+
+    if (EXTENSION_TYPES.has(header.typeflag)) {
+      const reach = replaces(header.typeflag, archiveData.subarray(offset, offset + header.size));
+      header.problem = `unsupported extension header ${JSON.stringify(header.typeflag)}`;
+      if (reach === "next") {
+        replaced = true;
+        header.problem += "; the entry it names is not listed";
+      }
+      if (reach === "rest") {
+        header.problem += "; nothing after it can be listed";
+        break;
+      }
+    } else if (replaced) {
+      header.problem = "not listing an entry whose name is in an unsupported header";
+      replaced = false;
+    }
 
     // Skip over data blocks.
     if (header.size > 0) {
@@ -723,6 +804,8 @@ export function extractArchive(
     // Checked before stripping and filtering, so that no entry of another
     // type is silently skipped.
     assertAllowedType(header.typeflag, header.name);
+    // A name that cannot be read whole refuses the archive too.
+    if (header.problem !== undefined) throw new Error(header.problem);
 
     // Apply strip-components.
     let name = header.name;
@@ -910,6 +993,11 @@ export function run(host: ToolHost): void {
         const entries = listArchive(data);
         for (const entry of entries) {
           // Not listed: the text would be piped on as some other name.
+          if (entry.problem !== undefined) {
+            host.stderr.write(`tar: ${entry.problem}\n`);
+            host.exitCode = 2;
+            continue;
+          }
           if (isLossy(entry.name)) {
             host.stderr.write(`tar: ${lossyNameMessage(entry.name)}\n`);
             host.exitCode = 2;

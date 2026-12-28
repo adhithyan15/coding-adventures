@@ -106,7 +106,17 @@ npx tsx src/tar.ts -xf archive.tar -C outdir   # extract
 it. The result is a valid tar archive, but `unix-tools` will not extract one
 that contains links; GNU or BSD tar will (see #23044). `-c` also fails, rather
 than truncate or alter anything, on a name or link target that is longer than
-100 bytes or is not ASCII. Long names and UTF-8 are tracked in #23044.
+100 bytes or is not ASCII (it does not split a name into ustar's `prefix`
+field). Long names and UTF-8 are tracked in #23044.
+
+`-t` and `-x` read a ustar `prefix` and `name` as one path, and apply every
+check below to the joined name. A header with something in the prefix field
+but not the ustar magic is refused; GNU's incremental (`-g`) archives are such.
+
+GNU long names (`L`, `K`) and pax headers (`x`, `g`) are not read. `-x` rejects
+the whole archive. `-t` reports each one, exits 2, and leaves out any name they
+replace (all later names, for a pax `size`, or a `path` in a `g` header),
+rather than print the shortened one.
 
 `-C DIR` is read as the kernel reads it: with `l -> deep/sub`, `-C l/..` is
 `deep`, not the directory that holds `l` (#24031). `-x` creates `DIR` if it is
