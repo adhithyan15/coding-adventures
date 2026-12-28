@@ -21,8 +21,10 @@ conservative region's words. Classify candidate words using the collector's
 actual raw and low-three-bit-stripped rules and inclusive payload-end bound.
 Record each matching source address and whether it belongs to an exact slot or
 a particular conservative region. Distinguish the below-anchor collector span
-from caller-frame spans and the explicit register spill. Preserve overlapping
-regions rather than deduplicating away their provenance.
+and the explicit register spill from the remaining indexed conservative spans.
+Do not attribute those remaining spans to a caller or fallback without a separate
+frame-chain and stack-map analysis. Preserve overlapping regions rather than
+deduplicating away their provenance.
 
 The observer must not call code inside the stopped process, allocate managed
 objects there, change roots or registers other than the instruction pointer
