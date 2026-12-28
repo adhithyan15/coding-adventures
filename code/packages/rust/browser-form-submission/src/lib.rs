@@ -323,6 +323,14 @@ where
     let binding = controls
         .binding(activated_key)
         .ok_or_else(|| FormPlanningError::UnknownControl(activated_key.to_string()))?;
+    // A disabled button's activation behaviour does nothing: it neither
+    // submits nor resets, and no events fire.
+    if is_disabled(controls, activated_key) {
+        return Ok(FormDispatchOutcome {
+            activation: FormActivation::None,
+            events: Vec::new(),
+        });
+    }
     let (form_index, form) = associated_form(document, binding)
         .ok_or_else(|| FormPlanningError::MissingForm(activated_key.to_string()))?;
     match binding.control_type.as_str() {
@@ -373,9 +381,7 @@ where
     let submitter = controls.bindings().iter().find(|binding| {
         associated_with(binding, form.id.as_deref(), form_index)
             && matches!(binding.control_type.as_str(), "submit" | "image")
-            && controls
-                .control(&binding.key)
-                .is_some_and(|control| !control.disabled)
+            && !is_disabled(controls, &binding.key)
     });
     dispatch_submission(
         document,
@@ -561,10 +567,13 @@ fn request_submitter<'a>(
     {
         return Err(FormPlanningError::InvalidSubmitter(key.to_string()));
     }
-    if controls.control(key).is_none_or(|control| control.disabled) {
-        return Err(FormPlanningError::DisabledSubmitter(key.to_string()));
-    }
     Ok(binding)
+}
+
+/// Whether the live control cannot act: disabled itself or through a
+/// fieldset, or a key with no control behind it.
+fn is_disabled(controls: &BrowserControlModel, key: &str) -> bool {
+    controls.control(key).is_none_or(|control| control.disabled)
 }
 
 fn dispatch_submission<F>(
@@ -579,6 +588,11 @@ fn dispatch_submission<F>(
 where
     F: FnMut(&mut FormLifecycleEvent),
 {
+    // Every route to a submission passes here, so this is where a disabled
+    // control is refused as the submitter, before anything else happens.
+    if let Some(binding) = submitter.filter(|binding| is_disabled(controls, &binding.key)) {
+        return Err(FormPlanningError::DisabledSubmitter(binding.key.clone()));
+    }
     // The document and the control model are projected apart, so either may
     // be the one that lost a value.
     if controls.values_unavailable()
