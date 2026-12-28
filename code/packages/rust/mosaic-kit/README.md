@@ -42,16 +42,20 @@ fn render<K: Kit>(kit: &K, label: &str) -> Option<K::Node> {
 
 ### Host text
 
-`name_from_host` removes soft hyphen, ZWSP, LRM, RLM, MVS and tag characters,
-turns each run of white space (newlines and tabs included) into one space,
-trims, and applies the semantic tree's name rule. It never invents a name. It
-keeps ZWNJ and ZWJ. It refuses input over 64 KiB before allocating.
+`name_from_host` runs the text through
+[`mosaic-text-ingest`](../mosaic-text-ingest/README.md) in its label shape and
+then applies the semantic tree's name rule. Soft hyphen, LRM, RLM, MVS and tag
+characters are removed; a zero-width space becomes a space (it separates
+words); each run of white space (newlines and tabs included) becomes one space,
+and the ends are trimmed. It never invents a name. It keeps ZWNJ and ZWJ. It
+refuses input over 64 KiB before allocating.
 
 It also refuses (`Forbidden`) when a removed character is directly followed by
-a combining mark, variation selector or joiner, since removing it would attach
-that to a new neighbour. `Forbidden { at }` is a byte offset into the cleaned
-string, not the input. `TooLong` carries one of two limits: 64 KiB for the
-input, or the 1024-byte name limit for what is left after cleaning.
+a combining mark, variation selector or joiner, or stood between two characters
+that are neither ASCII nor white space, since removing it could attach or
+combine them. `Forbidden { at }` is a byte offset into the cleaned string, not
+the input. `TooLong` carries one of two limits: 64 KiB for the input, or the
+1024-byte name limit for what is left after cleaning (0 means no memory).
 
 `name_slot!` is a convention: `NameSlot::declare` itself is public.
 
@@ -71,7 +75,7 @@ Each negative control was run: the check was removed and the named test failed.
 |---|---|---|---|
 | 20, 451 deceptive names | host text | `host_name.rs`: `nothing_else_is_removed`, `output_always_passes_the_name_rule` | strip the override too |
 | 20 lost or invented text | cleaning | `nothing_is_added_and_nothing_else_is_lost`, `a_name_is_never_invented`, `each_promised_character_is_removed` | do not strip soft hyphen; fall back to a placeholder |
-| 176, 180 cleaning changes a word | a mark moving after a removal | `a_removal_that_would_reattach_is_refused`, `nothing_is_reattached` | remove the check |
+| 176, 180 cleaning changes a word | a mark moving, or neighbours joining, after a removal | `a_removal_that_would_reattach_is_refused`, `a_removal_that_would_fuse_is_refused`, `a_zero_width_space_becomes_a_space`, `nothing_is_reattached` | remove the check |
 | 400, 770 huge input | host text, event names | `both_caps_are_typed_errors`; `event::tests` | remove either cap |
 | 117, 150 forged log lines | event names | `event::tests::event_names_are_spelled_or_refused` | allow any byte |
 | 248, 129 panics | the helper | `fuzz_the_helper_is_total` | none of its own: no indexing |

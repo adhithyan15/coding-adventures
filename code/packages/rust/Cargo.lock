@@ -11002,6 +11002,7 @@ version = "0.1.0"
 dependencies = [
  "coding_adventures_test_bootstrap",
  "mosaic-semantics",
+ "mosaic-text-ingest",
 ]
 
 [[package]]
