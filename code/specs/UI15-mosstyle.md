@@ -656,6 +656,7 @@ impl ButtonStyle {
 | `UnknownState` | Unrecognised state name | `Unknown state 'hovered' at line 21 — did you mean 'hover'?` |
 | `TransitionPropertyNotDeclared` | Transition references undeclared property | `Transition on 'color' at line 25, but 'color' is not declared in the base style for part 'root'` |
 | `PlatformValue` | A value is platform markup (starts with `{`), §8 rule 8 | `Property 'background' in part 'badge' has the value '{ThemeResource SystemAccentColor}', which is platform markup; mosstyle values must be platform-neutral` |
+| `MalformedPartMap` | The part map handed to `validate` is not JSON, or lacks a `parts` array, or has a part without a string `name`. Validation stops instead of treating every part as unknown or every check as vacuous (#22282). `unmatched_parts` reports every style part as unmatched for a malformed map. Passing no part map (`None`) still skips part validation on purpose. | ``MalformedPartMap: the part map is not a valid moslayout part map (missing field `parts` at line 1 column 2); refusing to validate against it`` |
 
 ---
 

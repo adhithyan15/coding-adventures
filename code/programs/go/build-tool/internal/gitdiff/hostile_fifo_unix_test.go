@@ -25,7 +25,7 @@ func TestBlockingConfigIncludeTimesOut(t *testing.T) {
 	fileDiffTimeout = time.Second
 	defer func() { fileDiffTimeout = saved }()
 	start := time.Now()
-	change := AnalyzeCIWorkflowChanges(h.dir, "base")
+	change := AnalyzeCIWorkflowChanges(hostGit(t, h.dir), h.dir, "base")
 	if len(change.Toolchains) != len(ciWorkflowToolchainMarkers) {
 		t.Fatalf("blocked ci.yml patch = %+v, want every toolchain", change)
 	}

@@ -387,6 +387,9 @@ impl V {
                 out.extend_from_slice(y);
                 V::Bytes(out)
             }
+//@if seqbuild
+            (V::List(x), V::List(y)) => V::List(x.iter().chain(y).cloned().collect()),
+//@endif
             _ => panic!("concat of byte strings expected"),
         }
     }
@@ -437,6 +440,80 @@ impl V {
         let len = Self::seq_len(xs);
         let start = Self::seq_clamp(s.int(), len);
         Self::subseq(xs, start, Self::seq_clamp(n.int(), len - start))
+    }
+//@endif
+//@if seqbuild
+    /// The borrowed forms of `unwrap_or`, `.0` and `.f`: the meter admits a
+    /// copy before it is made.
+    pub fn unwrap_or_ref<'v>(o: &'v V, d: &'v V) -> &'v V {
+        match o {
+            V::Opt(Some(v)) => v,
+            V::Opt(None) => d,
+            _ => panic!("Option operand expected"),
+        }
+    }
+    pub fn proj_ref(&self, i: usize) -> &V {
+        &self.tup()[i]
+    }
+    pub fn field_ref(&self, f: &str) -> &V {
+        match self {
+            V::Con(ty, _, _, vs) => &vs[field_pos(ty, f)],
+            _ => panic!("record expected"),
+        }
+    }
+//@endif
+//@if seqbuild
+    /// The owned-data cost of a value (VER04k section 2.7, "Data size"), as the
+    /// ground evaluator's `dsize`.  An error value keeps only its case here, so
+    /// the generated `err_ty_len` supplies its type name's length.
+    fn seq_dsize(v: &V) -> u128 {
+        let items = |xs: &[V]| {
+            xs.iter()
+                .fold(0u128, |n, x| n.saturating_add(32 + Self::seq_dsize(x)))
+        };
+        match v {
+            V::Bytes(b) => b.len() as u128,
+            V::List(xs) | V::Tup(xs) => items(xs),
+            V::Con(ty, _, ctor, fields) => {
+                (ty.len() as u128 + ctor.len() as u128).saturating_add(items(fields))
+            }
+            V::Err(case) | V::Name(case) => u128::from(err_ty_len(case)) + case.len() as u128,
+            V::Ok(x) | V::Opt(Some(x)) => 32 + Self::seq_dsize(x),
+            V::Bool(_) | V::Int(_) | V::Fixed(..) | V::Opt(None) => 0,
+        }
+    }
+    /// Refuse a sequence of `len` elements owning `data` bytes BEFORE it is
+    /// allocated (VER04k 2.7: at most 65,536 elements and 64 MiB).  This is a
+    /// second, per-call line of defence: the cumulative charge is `Meter`'s,
+    /// which every generated call site pays first.  A refusal is a panic, so
+    /// the case that asked for it fails.
+    fn seq_admit(len: i128, data: u128) -> usize {
+        assert!(len <= 65_536, "sequence is longer than 65536 elements");
+        assert!(data <= 64 * 1024 * 1024, "sequence exceeds the data budget");
+        len.max(0) as usize
+    }
+    /// `replicate(x, n)`: `max(0, n)` copies of `x`.
+    pub fn seq_replicate(x: &V, n: &V) -> V {
+        let each = Self::seq_dsize(x).saturating_add(32);
+        let data = (n.int().max(0) as u128).saturating_mul(each);
+        let l = Self::seq_admit(n.int(), data);
+        V::List(std::iter::repeat_with(|| x.clone()).take(l).collect())
+    }
+    /// `to_bytes(xs)`: the byte string of a `List<U8>`.
+    pub fn seq_to_bytes(xs: &V) -> V {
+        let V::List(items) = xs else {
+            panic!("to_bytes: List<U8> operand expected");
+        };
+        Self::seq_admit(items.len() as i128, items.len() as u128);
+        V::Bytes(
+            items
+                .iter()
+                .map(|x| match x {
+                    V::Fixed(F::U8, v) => u8::try_from(*v).expect("to_bytes: U8 element expected"),
+                    _ => panic!("to_bytes: U8 element expected"),
+                })
+                .collect(),
+        )
     }
 //@endif
 //@if fixedn
@@ -578,6 +655,345 @@ impl V {
         V::Fixed(t, t.canon(p))
     }
 }
+//@if seqbuild
+/// The budgets of one evaluation (VER04k section 2.7), the ground evaluator's.
+const METER_WORK: u64 = 1_000_000;
+const METER_DEPTH: u32 = 64;
+const METER_ELEMENTS: i128 = 65_536;
+const METER_DATA: u128 = 64 * 1024 * 1024;
+const METER_READ_COPY: u64 = 64 * 1024 * 1024;
+/// The ground evaluator's host charge for one deep-copied value node.
+const METER_COPY_NODE: u64 = 96;
+/// Containers a copied value may nest (the TFV limit).
+const METER_VALUE_DEPTH: u32 = 64;
+
+/// Which budget an evaluation ran out of.  The ground evaluator reports each of
+/// these as W0703.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Exhausted {
+    Work,
+    Depth,
+    SequenceTooLong,
+    Data,
+    ReadCopy,
+    ValueDepth,
+}
+
+/// The typed refusal: the panic payload of an instance that exhausted its meter
+/// (`model-budget-exhausted`).  Never a truncated value and never a rejection.
+#[derive(Debug)]
+pub struct ModelBudgetExhausted(pub Exhausted);
+
+fn meter_refuse(kind: Exhausted) -> ! {
+    // Not `eprintln!`, which panics when stderr is closed.
+    let _ = std::io::Write::write_fmt(
+        &mut std::io::stderr(),
+        format_args!("model-budget-exhausted: {kind:?}\n"),
+    );
+    std::panic::panic_any(ModelBudgetExhausted(kind))
+}
+
+/// One evaluation's meter: an example, one claim instance (its admission
+/// included), one table row.  It is a plain value made where the evaluation
+/// starts and passed by reference to every expression and model it runs.
+///
+/// Each method mirrors one step of the ground evaluator, in its order, so the
+/// two refuse the same expressions for the same reason.
+#[derive(Default)]
+pub struct Meter {
+    work: Cell<u64>,
+    depth: Cell<u32>,
+    data: Cell<u128>,
+    read_copy: Cell<u64>,
+}
+
+impl Meter {
+    pub fn new() -> Meter {
+        Meter::default()
+    }
+    /// One evaluation under a fresh meter.
+    pub fn run<T>(f: impl FnOnce(&Meter) -> T) -> T {
+        f(&Meter::new())
+    }
+    /// Work units and owned-data bytes charged so far, to compare with the
+    /// ground evaluator's `work_used` and `data_used`.
+    #[allow(dead_code)]
+    pub fn used(&self) -> (u64, u128) {
+        (self.work.get(), self.data.get())
+    }
+    pub fn work(&self, units: u64) {
+        let total = self.work.get().saturating_add(units);
+        self.work.set(total);
+        if total > METER_WORK {
+            meter_refuse(Exhausted::Work);
+        }
+    }
+    fn data(&self, bytes: u128) {
+        let total = self.data.get().saturating_add(bytes);
+        self.data.set(total);
+        if total > METER_DATA {
+            meter_refuse(Exhausted::Data);
+        }
+    }
+    /// Every expression node: one work unit and one level of depth.
+    pub fn node(&self, f: impl FnOnce() -> V) -> V {
+        self.work(1);
+        if self.depth.get() >= METER_DEPTH {
+            meter_refuse(Exhausted::Depth);
+        }
+        self.depth.set(self.depth.get() + 1);
+        let v = f();
+        self.depth.set(self.depth.get() - 1);
+        v
+    }
+    /// A node that built `v` owns its data (`dsize`).
+    pub fn build(&self, v: V) -> V {
+        self.data(V::seq_dsize(&v));
+        v
+    }
+    /// The length check a list literal makes before its elements run.
+    pub fn list_len(&self, n: usize) {
+        if n as i128 > METER_ELEMENTS {
+            meter_refuse(Exhausted::Work);
+        }
+    }
+    /// A list, tuple or constructor: its data, its work, and (not for a list)
+    /// the leaf cap.
+    pub fn composite(&self, v: V) -> V {
+        self.data(V::seq_dsize(&v));
+        let (units, capped) = match &v {
+            V::List(xs) => (xs.len(), false),
+            V::Tup(xs) | V::Con(_, _, _, xs) => (1 + xs.len(), true),
+            _ => panic!("composite value expected"),
+        };
+        self.work(units as u64);
+        if capped && Self::leaves(&v) > METER_ELEMENTS as u64 {
+            meter_refuse(Exhausted::Work);
+        }
+        v
+    }
+    fn leaves(v: &V) -> u64 {
+        match v {
+            V::Bytes(b) => (b.len() as u64).max(1),
+            V::List(xs) | V::Tup(xs) | V::Con(_, _, _, xs) => xs
+                .iter()
+                .fold(1, |n: u64, x| n.saturating_add(Self::leaves(x))),
+            V::Ok(x) | V::Opt(Some(x)) => 1 + Self::leaves(x),
+            V::Bool(_) | V::Int(_) | V::Fixed(..) | V::Opt(None) | V::Err(_) | V::Name(_) => 1,
+        }
+    }
+
+    // Reading a value deep-copies it.  The data budget does not count that, so
+    // the ground evaluator bounds it separately, and so does this.
+
+    /// The copy footprint of `v`, stopping as soon as it passes `room`.
+    fn footprint(v: &V, depth: u32, room: u64) -> u64 {
+        let inner = depth
+            + match v {
+                V::Con(ty, ..) if !is_record(ty) => 2,
+                V::Con(..)
+                | V::List(_)
+                | V::Tup(_)
+                | V::Opt(_)
+                | V::Ok(_)
+                | V::Err(_)
+                | V::Name(_) => 1,
+                V::Bool(_) | V::Int(_) | V::Fixed(..) | V::Bytes(_) => 0,
+            };
+        if inner > METER_VALUE_DEPTH {
+            meter_refuse(Exhausted::ValueDepth);
+        }
+        let add = |total: u64, amount: u64| match total.checked_add(amount) {
+            Some(n) if n <= room => n,
+            _ => meter_refuse(Exhausted::ReadCopy),
+        };
+        let mut total = add(0, METER_COPY_NODE);
+        match v {
+            V::Bytes(b) => total = add(total, b.len() as u64),
+            V::Err(case) | V::Name(case) => {
+                total = add(total, err_ty_len(case) + case.len() as u64);
+            }
+            V::Ok(x) | V::Opt(Some(x)) => {
+                total = add(total, Self::footprint(x, inner, room - total));
+            }
+            V::List(xs) | V::Tup(xs) => {
+                for x in xs {
+                    total = add(total, Self::footprint(x, inner, room - total));
+                }
+            }
+            V::Con(ty, _, ctor, xs) => {
+                total = add(total, (ty.len() + ctor.len()) as u64);
+                for x in xs {
+                    total = add(total, Self::footprint(x, inner, room - total));
+                }
+            }
+            V::Bool(_) | V::Int(_) | V::Fixed(..) | V::Opt(None) => {}
+        }
+        total
+    }
+    fn reserve_copy(&self, charge: u64) {
+        match self.read_copy.get().checked_add(charge) {
+            Some(n) if n <= METER_READ_COPY => self.read_copy.set(n),
+            _ => meter_refuse(Exhausted::ReadCopy),
+        }
+    }
+    fn room(&self, pending: u64) -> u64 {
+        METER_READ_COPY
+            .saturating_sub(self.read_copy.get())
+            .saturating_sub(pending)
+    }
+    /// A read of one value: a binder, a projection, `unwrap_or`.
+    pub fn copy(&self, v: &V) -> V {
+        self.reserve_copy(Self::footprint(v, 0, self.room(0)));
+        v.clone()
+    }
+    /// The bindings a `match` arm copies into its scope.
+    pub fn copy_env(&self, values: &[&V]) {
+        let mut total = 0u64;
+        for v in values {
+            total += Self::footprint(v, 0, self.room(total));
+        }
+        self.reserve_copy(total);
+    }
+    /// The copy of a sequence built from `items`.
+    fn copy_items<'v>(&self, items: impl Iterator<Item = &'v V>) {
+        let mut total = METER_COPY_NODE;
+        for x in items {
+            total += Self::footprint(x, 1, self.room(total));
+        }
+        self.reserve_copy(total);
+    }
+    /// `base.f` / `base.0`: the field is borrowed until its copy is admitted.
+    pub fn project<'v>(&self, get: impl FnOnce() -> &'v V) -> V {
+        self.work(2);
+        self.copy(get())
+    }
+    /// `fixed<n>(b)` copies `b` when its length is `n`, and only then.
+    pub fn fixed(&self, b: &V, n: usize) {
+        if matches!(b, V::Bytes(x) if x.len() == n) {
+            self.reserve_copy(Self::footprint(b, 0, self.room(0)));
+        }
+    }
+
+    /// `replicate(x, n)`: cap, data, work, copies, all before allocating.
+    pub fn replicate(&self, x: &V, n: &V) {
+        let l = n.int();
+        if l > METER_ELEMENTS {
+            meter_refuse(Exhausted::SequenceTooLong);
+        }
+        let l = l.max(0) as u64;
+        self.data(u128::from(l).saturating_mul(V::seq_dsize(x).saturating_add(32)));
+        self.work(l);
+        if l != 0 {
+            let one = Self::footprint(x, 0, self.room(0));
+            self.reserve_copy(one.saturating_mul(l));
+        }
+    }
+    /// `to_bytes(xs)`: one byte of data and one unit of work per element.
+    pub fn to_bytes(&self, xs: &V) {
+        let V::List(items) = xs else {
+            panic!("to_bytes: List<U8> operand expected");
+        };
+        if items.len() as i128 > METER_ELEMENTS {
+            meter_refuse(Exhausted::SequenceTooLong);
+        }
+        self.data(items.len() as u128);
+        self.work(items.len() as u64);
+    }
+    /// The `l` elements from `start` that `take`, `drop` and `slice` copy.
+    fn split(&self, xs: &V, start: usize, l: usize) {
+        if l as i128 > METER_ELEMENTS {
+            meter_refuse(Exhausted::SequenceTooLong);
+        }
+        match xs {
+            V::Bytes(_) => {
+                self.data(l as u128);
+                self.work(l as u64);
+                self.reserve_copy(METER_COPY_NODE + l as u64);
+            }
+            V::List(v) => {
+                let part = &v[start..start + l];
+                self.data(part.iter().fold(0u128, |n, x| {
+                    n.saturating_add(32 + V::seq_dsize(x))
+                }));
+                self.work(l as u64);
+                self.copy_items(part.iter());
+            }
+            _ => panic!("sequence operand expected"),
+        }
+    }
+    pub fn take(&self, xs: &V, n: &V) {
+        let len = V::seq_len(xs);
+        self.split(xs, 0, V::seq_clamp(n.int(), len));
+    }
+    pub fn drop_(&self, xs: &V, n: &V) {
+        let len = V::seq_len(xs);
+        let start = V::seq_clamp(n.int(), len);
+        self.split(xs, start, len - start);
+    }
+    pub fn slice(&self, xs: &V, s: &V, n: &V) {
+        let len = V::seq_len(xs);
+        let start = V::seq_clamp(s.int(), len);
+        self.split(xs, start, V::seq_clamp(n.int(), len - start));
+    }
+    /// `concat(a, b)`: cap, data, work and copies of both operands.
+    pub fn concat(&self, a: &V, b: &V) {
+        let total = V::seq_len(a).saturating_add(V::seq_len(b));
+        if total as i128 > METER_ELEMENTS {
+            meter_refuse(Exhausted::Work);
+        }
+        match (a, b) {
+            (V::Bytes(_), V::Bytes(_)) => {
+                self.data(total as u128);
+                self.work(total as u64);
+                self.reserve_copy(METER_COPY_NODE + total as u64);
+            }
+            (V::List(x), V::List(y)) => {
+                self.data(V::seq_dsize(a).saturating_add(V::seq_dsize(b)));
+                self.work(total as u64);
+                self.copy_items(x.iter().chain(y));
+            }
+            _ => panic!("concat expects 2 Bytes or 2 Lists"),
+        }
+    }
+    /// Shifts, rotates and popcount cost one unit per byte of width.
+    pub fn shift_work(&self, a: &V) {
+        if let V::Fixed(f, _) = a {
+            self.work(u64::from(f.bits() / 8).saturating_sub(1));
+        }
+    }
+    /// `pat_match` under the meter: one unit per pattern tried, and a copy for
+    /// each value a binder or an `Err` pattern takes.
+    pub fn pat_match(&self, p: &Pat, v: &V, out: &mut Vec<V>) -> bool {
+        self.work(1);
+        match (p, v) {
+            (Pat::Wild, _) => true,
+            (Pat::Bind, v) => {
+                out.push(self.copy(v));
+                true
+            }
+            (Pat::Bool(b), V::Bool(x)) => b == x,
+            (Pat::Tup(ps), V::Tup(vs)) => {
+                ps.len() == vs.len() && ps.iter().zip(vs).all(|(p, v)| self.pat_match(p, v, out))
+            }
+            (Pat::Con(i, ps), V::Con(_, j, _, vs)) => {
+                i == j
+                    && ps.len() == vs.len()
+                    && ps.iter().zip(vs).all(|(p, v)| self.pat_match(p, v, out))
+            }
+            (Pat::None, V::Opt(None)) => true,
+            (Pat::Some(p), V::Opt(Some(b))) => self.pat_match(p, b, out),
+            (Pat::Ok(p), V::Ok(b)) => self.pat_match(p, b, out),
+            (Pat::Err(p), V::Err(n)) => {
+                let e = self.copy(&V::Name(n.clone()));
+                self.pat_match(p, &e, out)
+            }
+            (Pat::Case(c), V::Name(n)) => c == n,
+            _ => false,
+        }
+    }
+}
+//@endif
 
 //@endif
 //@if post
@@ -3604,15 +4020,95 @@ fn counterexample_message(what: &str, env: &[V]) -> String {
 type Admit = fn(&[V]) -> bool;
 type Holds = fn(&[V], Fault) -> bool;
 
-/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
-pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+//@if d202_exh
+/// The result of the one evaluation used by a D202b ordinary exhaustive case.
+/// Only an actual `V::Bool(false)` is a semantic refutation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaseEvaluation {
+    Satisfied,
+    Refuted,
+    Skipped,
+    Unavailable,
+}
+
+impl CaseEvaluation {
+    fn positive(self) -> bool {
+        matches!(self, Self::Satisfied | Self::Skipped)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MemberDetection {
+    Detected,
+    NoDetection,
+    Inconclusive,
+}
+
+#[derive(Default)]
+struct FirstFailureOrigin(std::sync::OnceLock<MemberDetection>);
+
+impl FirstFailureOrigin {
+    fn observe(&self, evaluation: CaseEvaluation) -> bool {
+        match evaluation {
+            CaseEvaluation::Satisfied | CaseEvaluation::Skipped => true,
+            CaseEvaluation::Refuted => {
+                let _ = self.0.set(MemberDetection::Detected);
+                false
+            }
+            CaseEvaluation::Unavailable => {
+                let _ = self.0.set(MemberDetection::Inconclusive);
+                false
+            }
+        }
+    }
+
+    fn record_crash(&self, detection: MemberDetection) {
+        let _ = self.0.set(detection);
+    }
+
+    fn after_failure(&self) -> MemberDetection {
+        self.0.get().copied().unwrap_or(MemberDetection::Inconclusive)
+    }
+}
+
+fn is_detected_member(result: &MemberDetection) -> bool {
+    matches!(result, MemberDetection::Detected)
+}
+
+fn legacy_member_detection(verdict: &Verdict) -> MemberDetection {
+    if is_detected(verdict) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+fn legacy_member_detection_fuzz(result: &(Verdict, Stats)) -> MemberDetection {
+    if is_detected_fuzz(result) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+/// D202b's bounded first slice: retain the public exhaustive verdict and stats
+/// while privately attributing only an observed Bool(false) from an admitted
+/// case to a negative-control member.
+fn exhaustive_core<Evaluate>(
+    tys: &[Ty],
+    admit: Admit,
+    mut evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: FnMut(&[V], Fault) -> CaseEvaluation,
+{
     let mut stats = Stats::default();
-    // Check the budget BEFORE materialising any domain: a hostile width would
-    // otherwise allocate gigabytes first and be refused afterwards.
     if !within_budget(tys) {
         return (
             Verdict::fail("corpus-malformed", "exhaustive domain exceeds the budget"),
             stats,
+            MemberDetection::Inconclusive,
         );
     }
     let domains: Vec<Vec<V>> = tys.iter().map(|t| domain(*t)).collect();
@@ -3621,14 +4117,28 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
         let env: Vec<V> = idx.iter().zip(&domains).map(|(i, d)| d[*i].clone()).collect();
         if admit(&env) {
             stats.cases += 1;
-            if !holds(&env, fault) {
-                return (
-                    Verdict::fail(
-                        "property-counterexample",
-                        counterexample_message("exhaustive suite falsified the claim", &env),
-                    ),
-                    stats,
-                );
+            match evaluate(&env, fault) {
+                CaseEvaluation::Satisfied | CaseEvaluation::Skipped => {}
+                CaseEvaluation::Refuted => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Detected,
+                    );
+                }
+                CaseEvaluation::Unavailable => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Inconclusive,
+                    );
+                }
             }
         } else {
             stats.discarded += 1;
@@ -3640,9 +4150,10 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
                     return (
                         Verdict::fail("property-exhausted", "refinement admitted no case"),
                         stats,
+                        MemberDetection::Inconclusive,
                     );
                 }
-                return (Verdict::Pass, stats);
+                return (Verdict::Pass, stats, MemberDetection::NoDetection);
             }
             pos -= 1;
             idx[pos] += 1;
@@ -3654,6 +4165,37 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
     }
 }
 
+//@endif
+//@if d202_example
+impl V {
+    /// `Some(false)` is Detected, `Some(true)` is NoDetection, and `None`
+    /// is Inconclusive. The public example still uses `truthy()` directly.
+    fn __warrant_d202_example_classify(value: V) -> ::std::option::Option<bool> {
+        match value {
+            V::Bool(false) => ::std::option::Option::Some(false),
+            V::Bool(true) => ::std::option::Option::Some(true),
+            _ => ::std::option::Option::None,
+        }
+    }
+}
+//@endif
+/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
+pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+//@@EXHAUSTIVE_BODY@@
+}
+
+//@if d202_exh
+/// The public boolean runner shares the typed campaign loop but discards its
+/// private origin classification, preserving the established API and rows.
+fn exhaustive_bool_case(holds: Holds, env: &[V], fault: Fault) -> CaseEvaluation {
+    if holds(env, fault) {
+        CaseEvaluation::Satisfied
+    } else {
+        CaseEvaluation::Refuted
+    }
+}
+
+//@endif
 // ----- relation-biased generation (shared by property and fuzz) -----------
 
 trait Src {
@@ -4283,6 +4825,7 @@ fn acceptance_probe(seed: u64, tys: &[Ty], admit: Admit) -> Result<(), String> {
 }
 
 //@endif
+//@ifnot d202_exh
 /// L2 property suite over relation-biased generators.
 pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
     let seed = SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64();
@@ -4364,6 +4907,123 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
     (verdict, stats)
 }
 
+//@endif
+//@if d202_exh
+// D202b ordinary-profile negative controls use this same property campaign
+// with a typed result from each predicate invocation. The public runner above
+// remains the compatibility path for every other profile.
+fn property_core<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
+    let seed = SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64();
+    let options = PbtOptions {
+        num_tests: PROPERTY_CASES as usize,
+        max_retries: 100,
+        max_shrink_steps: 1000,
+        is_ci: std::env::var("CI").is_ok(),
+    };
+    let cases = Cell::new(0u64);
+    let discarded = Cell::new(0u64);
+    let equal = Cell::new(0u64);
+    let origin = FirstFailureOrigin::default();
+//@if refine
+    let rescue = tys.iter().all(|t| exact_support(*t)) && within_budget(tys);
+    let pool: std::cell::RefCell<Option<Vec<Vec<V>>>> = std::cell::RefCell::new(None);
+    let probed = Cell::new(false);
+//@endif
+    let gen = |rng: &mut SplitMix64| -> Result<Vec<V>, String> {
+//@if refine
+        if !rescue && !probed.replace(true) {
+            acceptance_probe(seed, tys, admit)?;
+        }
+//@endif
+        for _ in 0..100 {
+            let mode = rng.bounded(8) as u8;
+            let env = build(tys, &mut RngSrc(rng), mode);
+            if admit(&env) {
+                cases.set(cases.get() + 1);
+                if env.len() >= 2 && env[0] == env[1] {
+                    equal.set(equal.get() + 1);
+                }
+                return Ok(env);
+            }
+            discarded.set(discarded.get() + 1);
+        }
+//@if refine
+        if rescue {
+            let mut slot = pool.borrow_mut();
+            let set = slot.get_or_insert_with(|| {
+                let set = admissible_set(tys, admit);
+                eprintln!(
+                    "# property {tag}: rescued by enumeration, {} distinct admissible case(s)",
+                    set.len()
+                );
+                set
+            });
+            if !set.is_empty() {
+                let env = set[rng.bounded(set.len() as u64) as usize].clone();
+                cases.set(cases.get() + 1);
+                if env.len() >= 2 && env[0] == env[1] {
+                    equal.set(equal.get() + 1);
+                }
+                return Ok(env);
+            }
+        }
+//@endif
+        Err(FID_EXHAUSTED.to_string())
+    };
+    let verdict = check_property(
+        seed,
+        &options,
+        gen,
+        |env: &Vec<V>| origin.observe(evaluate(env, fault)),
+//@if plain
+        shrink_vals,
+//@endif
+//@if comp
+        |c: Vec<V>, p: &dyn Fn(&Vec<V>) -> bool| shrink_comp(tys, c, p),
+//@endif
+    );
+    let stats = Stats {
+        cases: cases.get(),
+        discarded: discarded.get(),
+        equal: equal.get(),
+        ..Stats::default()
+    };
+    let detection = match &verdict {
+        Verdict::Pass => MemberDetection::NoDetection,
+        Verdict::Fail { .. } => origin.after_failure(),
+    };
+    (verdict, stats, detection)
+}
+pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = property_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault);
+    (verdict, stats)
+}
+
+fn property_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
+    property_core(tag, tys, admit, evaluate, fault)
+}
+
+//@endif
 fn cover(cov: &mut CoverageBitmap, env: &[V]) {
     for (i, v) in env.iter().enumerate() {
         match v {
@@ -4417,6 +5077,7 @@ fn cover(cov: &mut CoverageBitmap, env: &[V]) {
     }
 }
 
+//@ifnot d202_exh
 /// Coverage-guided fuzz campaign; the claim body is the oracle.
 pub fn fuzz_claim(
     tag: &str,
@@ -4477,6 +5138,123 @@ pub fn fuzz_claim(
     (Verdict::Pass, stats)
 }
 
+//@endif
+//@if d202_exh
+// D202b ordinary-profile fuzz controls preserve the existing campaign and
+// minimizer calls while retaining only the first original crash's typed
+// source. Probe callbacks remain observable to the public counters, but cannot
+// replace the campaign's first failure origin.
+fn fuzz_claim_core<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
+    let opts = FuzzOptions {
+        max_iterations: iterations as usize,
+        seed: SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64(),
+        max_input_len: 256,
+        base_energy: 10,
+    };
+    let corpus: Vec<Vec<u8>> = (0..8u8)
+        .map(|m| {
+            let mut s = vec![m, 4];
+            s.extend((0..40u8).map(|i| i.wrapping_mul(37).wrapping_add(m)));
+            s
+        })
+        .collect();
+    let admitted = Cell::new(0u64);
+    let first_origin = FirstFailureOrigin::default();
+    let report = fuzz::fuzz_target(&corpus, &opts, |input, cov| {
+        let env = decode(input, tys);
+        cover(cov, &env);
+        if !admit(&env) {
+            cov.record_edge(4000);
+            return FuzzOutcome::Pass;
+        }
+        admitted.set(admitted.get() + 1);
+        let result = catch_unwind(AssertUnwindSafe(|| evaluate(&env, fault)));
+        match result {
+            Ok(CaseEvaluation::Satisfied | CaseEvaluation::Skipped) => FuzzOutcome::Pass,
+            Ok(CaseEvaluation::Refuted) => {
+                first_origin.record_crash(MemberDetection::Detected);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Ok(CaseEvaluation::Unavailable) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Err(_) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "panic".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+        }
+    });
+    let stats = Stats {
+        iterations: report.iterations as u64,
+        admitted: admitted.get(),
+        ..Stats::default()
+    };
+    if let Some(c) = report.crashes.first() {
+        return (
+            Verdict::fail(FID_FUZZ_CRASH, format!("fuzz campaign found {} ({} hits)", c.kind, c.hits)),
+            stats,
+            first_origin.after_failure(),
+        );
+    }
+    if stats.admitted == 0 {
+        return (
+            Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"),
+            stats,
+            MemberDetection::Inconclusive,
+        );
+    }
+    (Verdict::Pass, stats, MemberDetection::NoDetection)
+}
+
+pub fn fuzz_claim(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    holds: Holds,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats) {
+    let (verdict, stats, _) = fuzz_claim_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault, iterations);
+    (verdict, stats)
+}
+
+fn fuzz_claim_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
+    fuzz_claim_core(tag, tys, admit, evaluate, fault, iterations)
+}
+
+//@endif
 // ----- manifest recording ---------------------------------------------------
 
 #[derive(Clone, Debug)]
@@ -4691,6 +5469,12 @@ fn is_detected(v: &Verdict) -> bool {
         }
         Verdict::Pass => false,
     }
+}
+
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
 }
 
 fn seed_of(tag: &str) -> u64 {

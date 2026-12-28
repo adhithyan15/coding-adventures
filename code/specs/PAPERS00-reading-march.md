@@ -65,6 +65,24 @@ worked under, then the same idea with those constraints removed. The
 Turing showcase is a correct but impossibly slow universal machine
 beside the idea freed from the tape.
 
+## A queryable record of each paper
+
+The Turing pass starts from the existing claim records and CAS snapshot.
+The Adj dictionary gives each paper and claim a stable identifier and
+records the wording of each claim as a surface form. Its rulebook lets a
+reader enumerate `paper_claim(paper_section(Paper, Section), Claim)`
+and retrieve the evidence for every answer. The JSON claim records remain
+the editorial source for the wording, section number and evidence.
+
+A single-span claim is a fact with a pinned quote. When a claim uses
+several spans, the rule carries the first pin and requires a separate
+pinned fact for each remaining span. The pins use exact UTF-8 byte offsets
+in the existing snapshot. Quote text must identify a unique span in that
+snapshot. `adj-verify` must replay a query over the whole first corpus and
+confirm 26 answers and all 38 pins. Verification covers the exact text
+and proof steps. The editorial review establishes what those excerpts
+support and which conclusions are historical interpretation.
+
 ## Execution order
 
 1. This spec PR (spec plus learning-track scaffolding).

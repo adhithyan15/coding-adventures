@@ -109,14 +109,30 @@ func (g *Git) Describe(path string) (Info, error) {
 func readLinkInfo(dir, path string) (Info, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return Info{}, err
+		return Info{}, wrapPath(dir, err)
 	}
 	defer root.Close()
-	t, err := root.Readlink(filepath.FromSlash(path))
+	t, err := linkTarget(root, path)
 	if err != nil {
 		return Info{}, err
 	}
-	return Info{Link: true, Target: filepath.ToSlash(t)}, nil
+	return Info{Link: true, Target: t}, nil
+}
+
+// linkReader is the part of *os.Root that reading a link needs.
+type linkReader interface {
+	Readlink(name string) (string, error)
+}
+
+// linkTarget reads the target text of the link at the repo-relative path,
+// "/"-separated.  Every Readlink of this package goes through here, so its
+// error is quoted in one place.
+func linkTarget(root linkReader, path string) (string, error) {
+	t, err := root.Readlink(filepath.FromSlash(path))
+	if err != nil {
+		return "", wrapPath(path, err)
+	}
+	return filepath.ToSlash(t), nil
 }
 
 // Untracked lists untracked, non-ignored files (`git status --porcelain=v1
@@ -156,20 +172,20 @@ func (f *Folder) Describe(path string) (Info, error) {
 	}
 	root, err := os.OpenRoot(f.dir)
 	if err != nil {
-		return Info{}, err
+		return Info{}, wrapPath(f.dir, err)
 	}
 	defer root.Close()
 	name := filepath.FromSlash(path)
 	fi, err := root.Lstat(name)
 	if err != nil {
-		return Info{}, err
+		return Info{}, wrapPath(path, err)
 	}
 	if fi.Mode()&fs.ModeSymlink != 0 {
-		t, err := root.Readlink(name)
+		t, err := linkTarget(root, path)
 		if err != nil {
 			return Info{}, err
 		}
-		return Info{Link: true, Target: filepath.ToSlash(t)}, nil
+		return Info{Link: true, Target: t}, nil
 	}
 	if !fi.Mode().IsRegular() {
 		return Info{}, errNotRegularFile(path)

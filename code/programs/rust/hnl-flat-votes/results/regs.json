@@ -1,0 +1,29 @@
+{
+  "schema": "hnl-flat-votes 1",
+  "name": "regs",
+  "role": "an Ingot-4 netlist the committed proofs cite",
+  "hnlf_sha256": "2048549e84c29486a6f26ae72804e04c9bc0e043682e4e037fb8249f07a8219b",
+  "hier_verilog_sha256": "5475107bc41155a8a96b7e76b2c6e735b48e369d1a625372620b1cc6251bbda6",
+  "flat_verilog_sha256": "ca0db726bf341ae06ce6307b15d7e00d2d32794ad1ef8981b51e7c90c5a1a433",
+  "script_sha256": "5c3bb62550839f4d75ccc113b8b685089ec1e29f6e9a93eb0a20b95ecebb849c",
+  "mutants": "crossed_net swapped_binding dropped_cell crossed_flop_d flop_kind",
+  "equiv_cells": "68",
+  "structural_check": "276 cells, 64 flops, 0 constants, 988 pins bound",
+  "mut_crossed_net_verilog_sha256": "85c2f791c1abe8dcdbfe3ec114db05c927a7965128e2c3ced0ee7a2390240cf4",
+  "mut_crossed_net_script_sha256": "bddaa28802f4e63f563d19727bed7242f9fa1cd0d6f7bb06fca2e7dba9c5e841",
+  "mut_swapped_binding_verilog_sha256": "794d3409397cab9461bee32105721bb083a73d474af8e5b23c9eafccbdcaa38c",
+  "mut_swapped_binding_script_sha256": "b44a9be5ad23d9e7df448f3ef1964e8ffc5d34d2ca38be701f842247e9a648d6",
+  "mut_dropped_cell_verilog_sha256": "d3a8700fdfbd823710e1f640dde82ef07945430ec78c52e297526a596404db09",
+  "mut_dropped_cell_script_sha256": "9fbe1d6e60c6e784e62ac76992e8062ec709c60ccd00b587d992c9f07c2633c8",
+  "mut_crossed_flop_d_verilog_sha256": "9f04b2610f2ffa77367476f15f713bafd383748f3b1f0fecbafda0bd493ec5d5",
+  "mut_crossed_flop_d_script_sha256": "9471a4c6b97976a2168c695271cd6a96402eec4f376c1a6e6a420966003c48e4",
+  "mut_flop_kind_verilog_sha256": "018be6a5de325d221d6c71c058b91291d1b2da80ae03474584fa3c44858475fb",
+  "mut_flop_kind_script_sha256": "b66bbf6becc8891108ffad7ab28acfe6d6425064b8ccabe2460c3808164be699",
+  "tools": {
+    "yosys": "Yosys 0.33 (git sha1 2584903a060)"
+  },
+  "votes": {
+    "yosys_equiv": {"outcome": "pass", "detail": "all 68 matched pairs (output bits and 64 flip-flop states) reported equivalent by induction from a free initial state"},
+    "yosys_mutants": {"outcome": "pass", "detail": "5 of 5 mutants rejected by the same script: crossed_net swapped_binding dropped_cell crossed_flop_d flop_kind"}
+  }
+}

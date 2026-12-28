@@ -18,10 +18,12 @@
 %     ? band_use(microwave, $Application)      % cooking
 %
 % This is a native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
-% relation `band_use(band, application)` carrying the table's citation, so the
-% lookup above is the ordinary SLD binding query — the engine returns the use
-% WITH its source, on the CPU, with zero model calls, and abstains on anything
-% that is not one of the seven EM bands (it never invents a use).
+% relation `band_use(band, application)` carrying the provenance that row
+% states in its own `{ … }` block, and the envelope's for whatever the row does
+% not state, so the lookup above is the ordinary SLD binding query — the engine
+% returns the use WITH its source, on the CPU, with zero model calls, and
+% abstains on anything that is not one of the seven EM bands (it never invents
+% a use).
 %
 % Each of the seven bands and the representative everyday use / association NASA
 % states for it, as a little truth table:
@@ -159,7 +161,7 @@ table band_use {
     % (An earlier wording called this "unusual in this cascade". IT IS
     % NOT, and the claim was made without looking. Surveying the
     % converted files: eleven others already have all-distinct spans, and
-    % `biology/plant-tropisms.adj`, `physics/energy-forms.adj` and
+    % `biology/plant-tropisms.adj` and
     % `science/scientific-method-step.adj` also have zero cross-naming.
     % The contrast with `eye-parts` is real; the rarity was not. Note too
     % that `earth-science/water-cycle.adj` is NOT a
