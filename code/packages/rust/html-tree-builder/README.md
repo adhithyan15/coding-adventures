@@ -40,7 +40,7 @@ from `html-parser`.
 
 ## Resource limits
 
-Untrusted pages must not be able to exhaust memory or time. Three limits sit
+Untrusted pages must not be able to exhaust memory or time. Four limits sit
 on top of the specification's rules, each reported as a diagnostic when hit
 and far beyond anything in the corpus:
 
@@ -58,6 +58,11 @@ and far beyond anything in the corpus:
   the Noah's Ark clause, and every text insertion reconstructs the whole list,
   so without it `<b id=1><b id=2>…` amplifies input quadratically.
   `tree-builder-formatting-limit`.
+- **8 MiB of copies** (`TreeBuilderLimits::max_copy_bytes`). Reconstruction
+  and the adoption agency copy a formatting element's attributes, and each
+  block that closes it earns another copy. Past the budget nothing is
+  reopened and a copy the tree surgery needs is made bare.
+  `tree-builder-copy-limit`.
 
 Membership in the stack and the formatting list is a hash lookup, and
 positions are searched from the end, where the builder's targets are.
@@ -95,5 +100,5 @@ HTML_TREE_BUILDER_SHOW=tests1.dat:30,webkit02.dat:47 cargo test -p coding-advent
 
 `TreeBuilderOptions::limits` bounds one parse (BR03 §7): 64 MiB of decoded
 UTF-8 input, refused with `ParseError::InputTooLarge` before parsing, and 4,096
-stored diagnostics of each kind, the rest counted. Output depth is capped at
-512.
+stored diagnostics of each kind, the rest counted, and `max_copy_bytes`
+above. Output depth is capped at 512.

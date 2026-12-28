@@ -62,6 +62,9 @@ pub const DEFAULT_MAX_INPUT_BYTES: usize = 64 * 1024 * 1024;
 /// The default for [`TreeBuilderLimits::max_diagnostics`].
 pub const DEFAULT_MAX_DIAGNOSTICS: usize = 4096;
 
+/// The default for [`TreeBuilderLimits::max_copy_bytes`].
+pub const DEFAULT_MAX_COPY_BYTES: usize = 8 * 1024 * 1024;
+
 /// Bounds on what one parse may consume (BR03 §7). Tree depth is bounded by
 /// [`arena::MAX_TREE_DEPTH`], which is not an option.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +75,12 @@ pub struct TreeBuilderLimits {
     /// Most diagnostics stored, separately for the lexer's and the tree
     /// builder's. The rest are counted.
     pub max_diagnostics: usize,
+    /// Most bytes spent making further copies of formatting elements
+    /// (attributes included) for reconstruction and the adoption agency. Past
+    /// it formatting is no longer reopened, and a copy the tree surgery needs
+    /// is made without attributes. Without this a page pays `attributes +
+    /// blocks` bytes and the tree holds `attributes × blocks` (CWE-776).
+    pub max_copy_bytes: usize,
 }
 
 impl Default for TreeBuilderLimits {
@@ -79,6 +88,7 @@ impl Default for TreeBuilderLimits {
         Self {
             max_input_bytes: DEFAULT_MAX_INPUT_BYTES,
             max_diagnostics: DEFAULT_MAX_DIAGNOSTICS,
+            max_copy_bytes: DEFAULT_MAX_COPY_BYTES,
         }
     }
 }
@@ -164,6 +174,7 @@ pub fn parse_document(
     let mut lexer = limited_lexer(&HtmlLexContext::data(), options.limits)?;
     let mut builder = TreeBuilder::new(options.scripting);
     builder.set_max_diagnostics(options.limits.max_diagnostics);
+    builder.set_max_copy_bytes(options.limits.max_copy_bytes);
     feed(source, &mut lexer, &mut builder)?;
 
     let lexer_diagnostics = lexer.diagnostics().to_vec();
@@ -238,6 +249,7 @@ pub fn parse_fragment(
         context.attributes.clone(),
     );
     builder.set_max_diagnostics(options.limits.max_diagnostics);
+    builder.set_max_copy_bytes(options.limits.max_copy_bytes);
     feed(source, &mut lexer, &mut builder)?;
     let lexer_diagnostics = lexer.diagnostics().to_vec();
     let lexer_diagnostics_dropped = lexer.diagnostics_dropped();
