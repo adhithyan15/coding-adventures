@@ -1891,10 +1891,9 @@ and its negative controls below have been run against the real repository.
   **effective floors** (the higher of the plugin's and the marker's) in the
   action definition, so they are part of the digest. A record without them, or
   with other floors than the judge computes, is refused.
-- **Skipping** needs a matching record produced on `main`; a record from a
-  pull-request run never enables it. How that squares with §7.2, and whether it
-  covers every action, is open (KILN23 §9.1); until it is answered nothing is
-  skipped.
+- **Skipping,** for every action, needs a matching record produced on `main`:
+  one already merged there, never the judged pull request's own. That is §6 and
+  §7.2 rule 4 as written (KILN23 §9.1).
 
 **Conditions from the spike (§4.4),** checked again before any skip: output
 directories are created first; the classifier's tree includes the staged

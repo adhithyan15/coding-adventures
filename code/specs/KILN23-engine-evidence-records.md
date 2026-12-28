@@ -1,7 +1,7 @@
 # KILN23 — Engine-emitted evidence records (amends KILN22)
 
 **Status:** the decisions of §9 are **DECIDED (by the coordinator,
-2026-12-28)**. One point of D-8 needs a further answer (§9.1). Nothing here is
+2026-12-28)**. Nothing here is
 implemented. The spike E0 (§7) comes first and gates everything else.
 
 Issue #23740, item 2 (and item 1, §8). Amends
@@ -223,8 +223,9 @@ base does. A pull request that changes `evidence` rules changes gate paths, so
   a record made under the lower floor.
 - A run record means "the base gate ran this state traced and passed", floors
   included.
-- A skip needs a record produced on `main`; a record from a pull-request run
-  never enables one (D-8, and see §9.1).
+- **Every action**, not only `property` and `fuzz`, is skipped only when its
+  inputs digest matches a record produced on `main`: one already merged there,
+  never the judged pull request's own (D-8, §9.1).
 - The new engine package and the engine changes are in the engine digest, so
   they invalidate earlier records. `rule_version` is raised.
 - A skipped action produces no evidence and needs none: its record is the
@@ -252,7 +253,7 @@ base does. A pull request that changes `evidence` rules changes gate paths, so
 | a test imports `node:fs`, and no allowlist entry covers it | the D-7 scan fails |
 | an allowlist entry without a reason | the scan fails |
 | a run record without the effective floors, or with lower ones | refused; nothing skipped |
-| a record from a pull-request run matching the digest | nothing skipped |
+| a matching record that only the judged pull request adds, for any action | nothing skipped |
 | **known gap:** a predicate that only returns `true` | **passes** |
 | **known gap:** a test reaches the file system in a form the scan does not see and writes a well-formed record | **passes** (until D-1 c) |
 
@@ -267,7 +268,7 @@ lz77 change.
 | E0 | - | spike of §3.2; nothing merged but its result in this file |
 | E1 | yes | the D-7 scan, **reporting only**, run over lz77's tests and the engines' own tests (`pbt`, `fuzz`, `test-bootstrap`). Each exception becomes an explicit allowlist entry (file, construct, reason) held by the base-built scan. No pattern or directory entries |
 | E2 | yes | `pbt` and `fuzz`: `connectEvidence`, counting, the `run`/`check` target; `test-bootstrap`: the current-test seam |
-| E3 | yes | `typescript/kiln-evidence`; the guarded reader; the plugin adds the preload when the package takes it, and judges any record present. `distinct` is reported (D-6). Printed records are still required. Also rewords the `movedEvidence` comment (§8) |
+| E3 | yes | `typescript/kiln-evidence`; the guarded reader of §3.3, with its Windows owner SID check that fails closed; the plugin adds the preload when the package takes it, and judges any record present. `distinct` is reported (D-6). Printed records are still required. Also rewords the `movedEvidence` comment (§8) |
 | E4 | no | lz77 takes `kiln-evidence` (a `dep:` action) and the new target shape, and keeps its prints |
 | E5 | yes | the judge requires engine records and applies the floors to them only. Removing the dependency or action then fails by `evidence-missing` |
 | E6 | no | lz77 drops its prints |
@@ -278,11 +279,11 @@ A second package later adopts E4's shape directly.
 
 ### 7.1 Open follow-ups
 
-Recorded here; no GitHub issue has been filed for them yet.
+The first is filed as issue #24021; the others are recorded only here.
 
 | Follow-up | From | State |
 |---|---|---|
-| Process split **with** OS isolation: the engine in a parent that head cannot write to, under a separate user or sandbox. Isolation goes straight to this; the split without isolation is not to be built | D-1 | open |
+| Process split **with** OS isolation: the engine in a parent that head cannot write to, under a separate user or sandbox. Isolation goes straight to this; the split without isolation is not to be built | D-1 | open, #24021 |
 | Measure the V8 call-count cross-check (how often it would fire, what it costs, what it misses) | D-3 | open |
 | Set a floor for distinct fuzz inputs from the reported values | D-6 | open |
 
@@ -310,31 +311,25 @@ All **DECIDED (by the coordinator, 2026-12-28)**.
 
 | # | Question | Decided | Not taken | Terms of the decision |
 |---|---|---|---|---|
-| D-1 | How far to trust the record | **a**: in-process engine emission (§3), before slice 6 | b: engine in a parent process, same user. c: b plus OS isolation | Friction under CLAUDE.md rule 19, not a trust boundary against a hostile author (§4). When isolation is needed it goes straight to **c**, never b. c is an open follow-up (§7.1) |
+| D-1 | How far to trust the record | **a**: in-process engine emission (§3), before slice 6 | b: engine in a parent process, same user. c: b plus OS isolation | Friction under CLAUDE.md rule 19, not a trust boundary against a hostile author (§4). When isolation is needed it goes straight to **c**, never b. c is an open follow-up (§7.1, #24021) |
 | D-2 | The channel | **a**: a file under the action's `{tmp}` | b: TAP diagnostics with a nonce. c: a descriptor held by Kiln | The reader refuses a symlink, a non-regular file and a file not owned by the run's user, and enforces size bounds (§3.3) |
 | D-3 | Integrity | **a**: strict schema and size bounds | b: HMAC with a per-run key | c (V8 call-count cross-check) is a measured follow-up (§7.1) |
 | D-4 | Where the composition lives | **a**: new internal package `kiln-evidence` | b: `test-bootstrap` depends on the engines (breaks P24). c: engines read the environment (ambient authority) | It may not add any npm dependency (§3.2) |
 | D-5 | `accepted` and `codes` | **a**: the engine classifies, through `run`/`check`/`refusal` | b: the target returns a label. c: keep printing them | |
 | D-6 | Distinct fuzz inputs | **b**: report now, set a floor later | a: nothing. c: a floor now | |
 | D-7 | Host access in test files | **b**: a base-built scan refusing `node:` imports, `process`, `eval`, `Function` and dynamic `import` | a: nothing. c: Node's `--permission` | Friction only. First measure lz77's and the engines' own tests against it; each exception is an explicit allowlist entry with a reason (E1) |
-| D-8 | Slice 6 | **a**: `property` and `fuzz` may be skipped once E2-E5 and E8 are on `main` | b: never skip those two until D-1 c. c: slice 6 waits for D-1 c | A skip applies only when the inputs digest, which includes the effective floors (§5), matches a record produced on `main`. Records from pull-request runs never enable a skip |
+| D-8 | Slice 6 | **a**: `property` and `fuzz` may be skipped once E2-E5 and E8 are on `main` | b: never skip those two until D-1 c. c: slice 6 waits for D-1 c | For **every** action, a skip applies only when the inputs digest, which includes the effective floors (§5), matches a record produced on `main`, meaning one already merged there; never the judged pull request's own (§9.1) |
 | D-9 | A printed `kiln-evidence` line after the cutover | **a**: it fails | b: ignore it | |
 
-### 9.1 One point of D-8 still to be settled
+### 9.1 What "a record produced on `main`" means
 
-D-8's condition does not fit KILN22's records as specified, and this amendment
-does not resolve it silently. In KILN22 every record is **added by a pull
-request** and accepted because that pull request's gate ran the state (§7.2);
-push runs on `main` write none, and P4 makes the committed log the only record
-across runs.
+**DECIDED (by the coordinator, 2026-12-28).** It means a record **already merged
+to `main`**, never the judged pull request's own. That is KILN22's existing
+model: records are added by pull requests (§7.2), the skip decision reads the
+log as it is on base (§6, §7.2 rule 4), and P4 keeps the committed log as the
+only record across runs. No new record source, and nothing in P4 or §7.2
+changes.
 
-| Reading of "a record produced on `main`" | Consequence |
-|---|---|
-| X: a record already on base, that is, merged to `main`; never the judged pull request's own | KILN22 §6 and §7.2 rule 4 already do this. No new mechanism. The record was still first proven by a pull-request run |
-| Y: a record made by a gate run of `main` itself | needs a new record source (for example push-run artifacts, read as the history check reads reports), and changes P4 and §7.2 |
-
-**Recommendation: X**, if it is what was meant. **Until it is answered, the
-stricter Y holds**, and since the condition is worded for skipping in general,
-for every action: no such record exists, so slice 6 skips nothing. That fails
-closed and blocks nothing before slice 6. The answer should also say whether
-the condition covers every action or only `property` and `fuzz`.
+The condition applies to **every** action, not only `property` and `fuzz`. Such
+a record was first proven by the run of the pull request that added it; what
+never happens is that run's record enabling a skip before it is merged.
