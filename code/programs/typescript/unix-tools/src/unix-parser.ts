@@ -22,12 +22,17 @@
  * every tool does.
  */
 
+import { basename } from "node:path";
+
 import {
   Parser as CliBuilderParser,
+  ParseErrors,
   type HelpResult,
   type ParseResult,
   type VersionResult,
 } from "@coding-adventures/cli-builder";
+
+import { reportName } from "./checksum-names.js";
 
 export type { ParseResult };
 
@@ -39,10 +44,83 @@ export const UNIX_ARGV_LIMITS = Object.freeze({
   maxArgvBytes: 2097152,
 });
 
-/** CLI Builder's `Parser` with the limits above. */
+// ---------------------------------------------------------------------------
+// Names that Node could not decode (#24007).
+// ---------------------------------------------------------------------------
+//
+// A Unix file name is a string of *bytes*. Node hands a program its arguments
+// as text, decoded as UTF-8, and puts U+FFFD wherever the bytes are not:
+//
+//     typed:     rm $'caf\xe9'       the bytes  63 61 66 e9
+//     received:  "caf\uFFFD"
+//     reopened:  63 61 66 ef bf bd   some OTHER file, perhaps a real one
+//
+// The original bytes are gone, so the only safe answer is to refuse. A name
+// that really does hold U+FFFD is refused as well: nothing here can tell the
+// two apart, and that name is rare.
+//
+// The check lives in `parse()`, which every tool calls before it does
+// anything, so a refused command line opens, creates and changes nothing. It
+// is reported like any other usage error, with the tool's own exit status.
+//
+// Every operand and string option is taken to be a name unless it is listed
+// below as text, so a new tool or option is covered without being remembered.
+// Words that `env` and `xargs` hand on to another program count as names.
+//
+// A possible later enhancement is to recover the raw bytes and use them end to
+// end. Node offers no portable way to do that for arguments today.
+
+/** By tool: the ids, in its JSON spec, whose values are never file names. */
+export const TEXT_OPERANDS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  cut: Object.freeze(["delimiter", "output_delimiter"]),
+  comm: Object.freeze(["output_delimiter"]),
+  echo: Object.freeze(["strings"]),
+  grep: Object.freeze(["pattern", "regexp"]),
+  join: Object.freeze(["empty", "separator"]),
+  nl: Object.freeze(["number_separator", "section_delimiter"]),
+  paste: Object.freeze(["delimiters"]),
+  seq: Object.freeze(["separator", "format"]),
+  sort: Object.freeze(["field_separator"]),
+  tr: Object.freeze(["set1", "set2"]),
+  xargs: Object.freeze(["delimiter", "eof", "replace"]),
+  yes: Object.freeze(["string"]),
+});
+
+/** One message for each name among `result`'s values that holds U+FFFD. */
+function lossyNames(tool: string, result: ParseResult): string[] {
+  const text = new Set(TEXT_OPERANDS[tool] ?? []);
+  // `grep -e x FILE`: there is no pattern operand, so the first one is a file.
+  if (tool === "grep" && result.explicitFlags.some((id) => id === "regexp" || id === "file")) {
+    text.delete("pattern");
+  }
+  return Object.entries({ ...result.flags, ...result.arguments })
+    .filter(([id]) => !text.has(id))
+    .flatMap(([, value]) => [value].flat())
+    .filter((word): word is string => typeof word === "string" && word.includes("\uFFFD"))
+    .map((word) => {
+      const shown = reportName(word).replaceAll("\uFFFD", "\\u{FFFD}");
+      return `unsupported file name (not UTF-8): '${shown}'`;
+    });
+}
+
+/** CLI Builder's `Parser` with the limits above, refusing lossy names. */
 export class Parser extends CliBuilderParser {
+  private readonly tool: string;
+
   constructor(specFilePath: string, argv: string[]) {
     super(specFilePath, argv, { limits: UNIX_ARGV_LIMITS });
+    this.tool = basename(specFilePath, ".json");
+  }
+
+  override parse(): Parsed {
+    const result = super.parse();
+    // Help and version act on no file.
+    if (!("arguments" in result)) return result;
+    const refused = lossyNames(this.tool, result);
+    if (refused.length === 0) return result;
+    throw new ParseErrors(
+      refused.map((message) => ({ errorType: "invalid_value", message, context: [] })),
+    );
   }
 }
 

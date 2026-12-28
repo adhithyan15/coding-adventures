@@ -24,6 +24,8 @@ npx vitest run tests/checksum-lists.test.ts
 npx vitest run tests/checksum-check.test.ts
 # A tool runs because of its command line, never its environment (CWE-489).
 npx vitest run tests/entry.test.ts
+# A name Node could not decode is refused, never substituted (#24007).
+npx vitest run tests/argv-names.test.ts
 # The sources must type-check.
 npx tsc --noEmit
 npx tsx src/pwd.ts

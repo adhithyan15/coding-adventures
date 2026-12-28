@@ -244,6 +244,30 @@ one once made twelve tools ignore their file arguments (#23043).
 
 `npx tsc --noEmit` type-checks the sources.
 
+## File names that are not UTF-8
+
+Node decodes a command line as UTF-8 and puts U+FFFD where the bytes are not, so
+`rm $'caf\xe9'` would arrive naming a different file, `caf<U+FFFD>`. Every tool
+refuses such a name, on every platform, before it opens, creates or changes
+anything (#24007):
+
+```
+rm: unsupported file name (not UTF-8): 'caf\u{FFFD}'
+```
+
+The exit status is the tool's usual one for a usage error. A file whose name
+really contains U+FFFD is refused too, because the two cannot be told apart.
+
+The check is in `Parser.parse()` (`src/unix-parser.ts`). It covers every operand
+and string option except the text ones listed in `TEXT_OPERANDS`, such as what
+`echo` prints or `grep`'s pattern. So it covers `sort -o`, `tar -f`, `-C` and
+`--exclude`, `split`'s prefix and suffix, `-t DIR`, `--reference`,
+`touch -r`, `xargs -a`, and the words `env` and `xargs` hand to another program.
+
+It does not cover names that arrive as data, not as arguments, such as those
+`xargs` reads from standard input. Recovering the raw argument bytes, so that
+such files can be used and not only refused, is a possible future enhancement.
+
 ## Development
 
 ```bash
