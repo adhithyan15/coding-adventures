@@ -44,9 +44,9 @@ Bilinear and bicubic sampling blend multiple source pixels.  Blending in sRGB
 (the non-linear byte storage format) would under-weight dark colours because
 sRGB is gamma-compressed.  We instead:
 
-    1. Decode each source byte to linear light (via the sRGB transfer curve).
-    2. Perform all interpolation arithmetic in linear light.
-    3. Re-encode the result back to sRGB.
+    1. Decode RGB bytes to linear light and premultiply by normalized alpha.
+    2. Filter the premultiplied channels and alpha with the same weights.
+    3. Unpremultiply, bound the result, and encode straight RGBA bytes.
 
 ## Lossless transforms
 
@@ -114,6 +114,24 @@ def _encode(v: float) -> int:
     """
     c = 12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055
     return round(min(1.0, max(0.0, c)) * 255)
+
+
+def _encode_straight(
+    lr: float, lg: float, lb: float, alpha: float
+) -> tuple[int, int, int, int]:
+    """Convert filtered premultiplied linear channels to straight RGBA8."""
+    alpha_byte = round(min(1.0, max(0.0, alpha)) * 255)
+    if alpha_byte == 0:
+        return (0, 0, 0, 0)
+
+    # Divide by the raw coverage. A cubic kernel can overshoot one;
+    # using clipped alpha here would brighten a constant source color.
+    return (
+        _encode(min(1.0, max(0.0, lr / alpha))),
+        _encode(min(1.0, max(0.0, lg / alpha))),
+        _encode(min(1.0, max(0.0, lb / alpha))),
+        alpha_byte,
+    )
 
 
 # ── Enum types ────────────────────────────────────────────────────────────────
@@ -300,23 +318,24 @@ def _sample_bilinear(
         weight of (x0,   y0+1) = (1-fx)*fy      — bottom-left
         weight of (x0+1, y0+1) = fx    *fy      — bottom-right
 
-    Blending is performed in linear light to avoid gamma errors.
-    Alpha is blended linearly (it is already scene-linear by convention).
+    Blending uses premultiplied linear light. Alpha is filtered with
+    the same weights so transparent RGB cannot contribute to the result.
     """
     x0 = math.floor(u)
     y0 = math.floor(v)
     fx = u - x0
     fy = v - y0
 
-    def get_lin(px: int, py: int) -> tuple[float, float, float, float]:
+    def get_premultiplied(px: int, py: int) -> tuple[float, float, float, float]:
         r, g, b, a = _fetch(img, px, py, oob)
-        return _decode(r), _decode(g), _decode(b), a / 255.0
+        alpha = a / 255.0
+        return _decode(r) * alpha, _decode(g) * alpha, _decode(b) * alpha, alpha
 
     # Four corners
-    r00, g00, b00, a00 = get_lin(x0,     y0    )
-    r10, g10, b10, a10 = get_lin(x0 + 1, y0    )
-    r01, g01, b01, a01 = get_lin(x0,     y0 + 1)
-    r11, g11, b11, a11 = get_lin(x0 + 1, y0 + 1)
+    r00, g00, b00, a00 = get_premultiplied(x0, y0)
+    r10, g10, b10, a10 = get_premultiplied(x0 + 1, y0)
+    r01, g01, b01, a01 = get_premultiplied(x0, y0 + 1)
+    r11, g11, b11, a11 = get_premultiplied(x0 + 1, y0 + 1)
 
     # Bilinear combination: lerp along x, then along y
     w00 = (1 - fx) * (1 - fy)
@@ -329,7 +348,11 @@ def _sample_bilinear(
     lb = b00 * w00 + b10 * w10 + b01 * w01 + b11 * w11
     la = a00 * w00 + a10 * w10 + a01 * w01 + a11 * w11
 
-    return _encode(lr), _encode(lg), _encode(lb), round(min(1.0, max(0.0, la)) * 255)
+    # The weights sum to one analytically. Preserve the exact original
+    # color arithmetic when all four taps are opaque.
+    if a00 == a10 == a01 == a11 == 1.0:
+        la = 1.0
+    return _encode_straight(lr, lg, lb, la)
 
 
 def _sample_bicubic(
@@ -348,13 +371,13 @@ def _sample_bicubic(
     In practice: for each of the 4 rows we compute the horizontal blend,
     then do a vertical blend of those 4 row-blended values.
 
-    Bicubic overshoots slightly (the Catmull-Rom kernel has negative lobes),
-    so outputs must be clamped to [0, 1] in linear light before encoding.
+    The negative lobes can overshoot coverage and premultiplied color.
+    Bound the final straight channels and output alpha separately.
     """
     x0 = math.floor(u)
     y0 = math.floor(v)
 
-    # Accumulate per channel in linear light
+    # Accumulate premultiplied linear channels and their coverage
     acc_r = acc_g = acc_b = acc_a = 0.0
     total_w = 0.0
 
@@ -364,10 +387,11 @@ def _sample_bicubic(
             wx = _catmull_rom(u - (x0 + i))
             w = wx * wy
             r, g, b, a = _fetch(img, x0 + i, y0 + j, oob)
-            acc_r += _decode(r) * w
-            acc_g += _decode(g) * w
-            acc_b += _decode(b) * w
-            acc_a += (a / 255.0) * w
+            covered_weight = (a / 255.0) * w
+            acc_r += _decode(r) * covered_weight
+            acc_g += _decode(g) * covered_weight
+            acc_b += _decode(b) * covered_weight
+            acc_a += covered_weight
             total_w += w
 
     # Catmull-Rom weights sum to 1.0 analytically, but floating-point
@@ -378,12 +402,7 @@ def _sample_bicubic(
         acc_b /= total_w
         acc_a /= total_w
 
-    return (
-        _encode(max(0.0, min(1.0, acc_r))),
-        _encode(max(0.0, min(1.0, acc_g))),
-        _encode(max(0.0, min(1.0, acc_b))),
-        round(min(1.0, max(0.0, acc_a)) * 255),
-    )
+    return _encode_straight(acc_r, acc_g, acc_b, acc_a)
 
 
 def _sample(
