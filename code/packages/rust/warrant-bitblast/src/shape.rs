@@ -75,6 +75,8 @@ pub(crate) struct Aggregate {
     pub(crate) fields: Vec<(String, Ty)>,
     /// Leaf bits, at most [`MAX_LEAF_BITS`].
     pub(crate) bits: u32,
+    /// Number of leaves, at most `bits` (every leaf has at least one bit).
+    leaf_count: u32,
     /// `1 + max` of the field depths, at most [`MAX_DEPTH`].
     depth: u32,
 }
@@ -98,6 +100,15 @@ impl Ty {
             Ty::Bool => 1,
             Ty::Bits(n) => *n,
             Ty::Agg(a) => a.bits,
+        }
+    }
+
+    /// How many leaves a value of this type has, known without building their
+    /// paths: what an argument count is compared with before anything is named.
+    pub(crate) fn leaf_count(&self) -> u32 {
+        match self {
+            Ty::Agg(a) => a.leaf_count,
+            _ => 1,
         }
     }
 
@@ -137,10 +148,13 @@ impl Ty {
         if bits > MAX_LEAF_BITS {
             return Err(format!("more than {MAX_LEAF_BITS} leaf bits"));
         }
+        // no overflow: each leaf is at least one bit, and the bits fit
+        let leaf_count = fields.iter().map(|(_, t)| t.leaf_count()).sum();
         Ok(Ty::Agg(Rc::new(Aggregate {
             name: name.map(str::to_string),
             fields,
             bits,
+            leaf_count,
             depth,
         })))
     }
@@ -359,6 +373,7 @@ mod tests {
         ];
         assert_eq!(st.leaves().unwrap(), want);
         assert_eq!(st.width(), 13);
+        assert_eq!((st.leaf_count(), Ty::Bool.leaf_count()), (3, 1));
         assert_eq!(Ty::Bits(3).leaves().unwrap(), vec![(String::new(), 3)]);
     }
 

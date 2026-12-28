@@ -236,7 +236,8 @@ pub trait Backend {
     /// Called by the lowering after every node it lowers: a backend with a work
     /// budget (the AND-gate budget of the `bit-blaster` backend) returns its `W0813`
     /// here.  The default has no budget.  The work between two calls is one
-    /// operator on at most 16 bits, so the overshoot past a budget is bounded.
+    /// operator on at most 16 bits (an aggregate `==` or `if` is asked before every
+    /// leaf), so the overshoot past a budget is bounded.
     fn check_budget(&self) -> Result<(), BlastError> {
         Ok(())
     }

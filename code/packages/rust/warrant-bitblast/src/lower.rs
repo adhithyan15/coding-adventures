@@ -53,6 +53,12 @@
 //! which aborts the process and cannot be caught.  A breach of either is `W0813`
 //! with the detail `"lowering nodes"` or `"lowering depth"`.
 //!
+//! An aggregate `==` or `if` is one node but up to 1024 backend calls, so each of
+//! its leaves costs one further unit of the node budget, and the backend's budget is
+//! asked before each.  The lowering charges this itself: a backend may have no budget
+//! ([`Backend::check_budget`] defaults to `Ok`), and `Aig::mux` returns early on
+//! identical branches without counting anything.
+//!
 //! No memoization: it is *permitted* (8.4) but does not replace the budget, and not
 //! having it keeps the budget tests honest.
 //!
@@ -130,7 +136,8 @@ pub mod ceilings {
 /// budget to [`blast_model`], which creates the inputs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LowerLimits {
-    /// One unit per expression node visited, inlined bodies included.
+    /// One unit per expression node visited, inlined bodies included, and one per
+    /// leaf of an aggregate `==` or `if`.
     pub max_nodes: u64,
     /// Depth of the one counter across call boundaries.
     pub max_depth: u32,
@@ -251,11 +258,10 @@ pub fn lower<'a, B: Backend>(
     args: &[B::V],
     limits: LowerLimits,
 ) -> Result<B::V, BlastError> {
-    let out = lower_flat(b, file, checked, model, args, limits)?;
-    match <[B::V; 1]>::try_from(out) {
-        Ok([only]) => Ok(only),
-        Err(_) => Err(BlastError::bad_arguments(model, "the result has more than one leaf; use lower_flat")),
-    }
+    let out = lower_ports(b, file, checked, model, args, limits, ResultLeaves::One)?;
+    out.into_iter()
+        .next()
+        .ok_or_else(|| BlastError::bad_arguments(model, "the result has no leaf"))
 }
 
 /// Lower the model `model` of `file` on one value per input leaf, and return one
@@ -278,6 +284,28 @@ pub fn lower_flat<'a, B: Backend>(
     args: &[B::V],
     limits: LowerLimits,
 ) -> Result<Vec<B::V>, BlastError> {
+    lower_ports(b, file, checked, model, args, limits, ResultLeaves::Any)
+}
+
+/// How many result leaves the caller of [`lower_ports`] can take.
+#[derive(PartialEq, Eq)]
+enum ResultLeaves {
+    One,
+    Any,
+}
+
+/// The shared body of [`lower`] and [`lower_flat`].  Everything the SIGNATURE alone
+/// can refuse (the result's leaf count, the argument count) is refused before a leaf
+/// name is built or a node is lowered.
+fn lower_ports<'a, B: Backend>(
+    b: &mut B,
+    file: &WarrantFile<'a>,
+    checked: &CheckedWarrantModule,
+    model: &str,
+    args: &[B::V],
+    limits: LowerLimits,
+    result: ResultLeaves,
+) -> Result<Vec<B::V>, BlastError> {
     limits.validate()?;
     let models = model_table(file);
     let decl = *models
@@ -285,10 +313,15 @@ pub fn lower_flat<'a, B: Backend>(
         .ok_or_else(|| BlastError::unknown_model(model))?;
     let mut types = TypeTable::new(file, &checked.type_aliases);
     let sig = signature(&mut types, checked, decl)?;
-    let leaves = sig.input_leaves(model)?;
-    if args.len() != leaves.len() {
-        return Err(BlastError::bad_arguments(model, format!("expected {} arguments, got {}", leaves.len(), args.len())));
+    if result == ResultLeaves::One && sig.result.leaf_count() != 1 {
+        return Err(BlastError::bad_arguments(model, "the result has more than one leaf; use lower_flat"));
     }
+    // Count first: a short argument list must not cost a port name per leaf.
+    let want = sig.input_leaf_count();
+    if u64::try_from(args.len()).ok() != Some(want) {
+        return Err(BlastError::bad_arguments(model, format!("expected {want} arguments, got {}", args.len())));
+    }
+    let leaves = sig.input_leaves(model)?;
     for (value, leaf) in args.iter().zip(&leaves) {
         if b.width(value) != leaf.width {
             let got = b.width(value);
@@ -368,6 +401,13 @@ impl Signature {
             .fold(0u64, |sum, (_, ty)| sum.saturating_add(u64::from(ty.width())))
     }
 
+    /// Total input leaves over every parameter, known without naming one.
+    pub(crate) fn input_leaf_count(&self) -> u64 {
+        self.params
+            .iter()
+            .fold(0u64, |sum, (_, ty)| sum.saturating_add(u64::from(ty.leaf_count())))
+    }
+
     /// The input ports, in order.
     pub(crate) fn input_leaves(&self, model: &str) -> Result<Vec<LeafPort>, BlastError> {
         let mut out = Vec::new();
@@ -444,7 +484,8 @@ struct Lowerer<'x, 'a, B: Backend> {
     hardware: bool,
     checked: &'x CheckedWarrantModule,
     limits: LowerLimits,
-    /// Expression nodes visited so far, inlined bodies included.
+    /// Expression nodes visited (inlined bodies included) and aggregate leaves
+    /// compared or selected so far.
     nodes: u64,
     /// The one depth counter, across call boundaries.
     depth: u32,
@@ -467,12 +508,41 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
         BlastError::ill_typed(self.model(), what, span)
     }
 
-    /// Charge one node and one level of depth, before the node is lowered.
-    fn enter(&mut self, span: (usize, usize)) -> Result<(), BlastError> {
+    /// Charge one unit of the node budget.
+    fn charge_node(&mut self, span: (usize, usize)) -> Result<(), BlastError> {
         self.nodes = self.nodes.saturating_add(1);
         if self.nodes > self.limits.max_nodes {
             return Err(BlastError::budget(self.model(), BudgetKind::LoweringNodes, self.limits.max_nodes, span));
         }
+        Ok(())
+    }
+
+    /// Ask the backend whether its own (gate) budget is still intact, and name the
+    /// model and span in its refusal.
+    fn check_backend(&self, span: (usize, usize)) -> Result<(), BlastError> {
+        self.b.check_budget().map_err(|mut err| {
+            if err.model.is_empty() {
+                err.model = self.model().to_string();
+            }
+            if err.span == (0, 0) {
+                err.span = span;
+            }
+            err
+        })
+    }
+
+    /// Charge one leaf of an aggregate `==` or `if`, before its backend call.  One
+    /// such node does up to 1024 of them, so the node itself is not a fair price;
+    /// and the charge is made HERE so that it holds for a backend with no budget of
+    /// its own, or one that simplifies a call away without counting it.
+    fn charge_leaf(&mut self, span: (usize, usize)) -> Result<(), BlastError> {
+        self.charge_node(span)?;
+        self.check_backend(span)
+    }
+
+    /// Charge one node and one level of depth, before the node is lowered.
+    fn enter(&mut self, span: (usize, usize)) -> Result<(), BlastError> {
+        self.charge_node(span)?;
         if self.depth >= self.limits.max_depth {
             return Err(BlastError::budget(self.model(), BudgetKind::LoweringDepth, u64::from(self.limits.max_depth), span));
         }
@@ -492,15 +562,7 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
         let result = self.expr_inner(e, env, span);
         self.leave();
         let value = result?;
-        self.b.check_budget().map_err(|mut err| {
-            if err.model.is_empty() {
-                err.model = self.model().to_string();
-            }
-            if err.span == (0, 0) {
-                err.span = span;
-            }
-            err
-        })?;
+        self.check_backend(span)?;
         Ok(value)
     }
 
@@ -610,7 +672,8 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
     }
 
     /// `if c then t else f`, leaf by leaf.  The two trees have one shape (the caller
-    /// compared their types).
+    /// compared their types).  Each leaf of an aggregate is charged; a scalar `if`
+    /// is already paid for by its node.
     fn mux_leaves(
         &mut self,
         c: &B::V,
@@ -623,6 +686,9 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
             (Val::Agg(t), Val::Agg(f)) if t.len() == f.len() => {
                 let mut out = Vec::with_capacity(t.len());
                 for (t, f) in t.iter().zip(f.iter()) {
+                    if matches!(t, Val::Leaf(_)) {
+                        self.charge_leaf(span)?;
+                    }
                     out.push(self.mux_leaves(c, t, f, span)?);
                 }
                 Ok(Val::Agg(Rc::new(out)))
@@ -651,6 +717,7 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
         }
         let mut all: Option<B::V> = None;
         for (l, r) in ls.iter().zip(&rs) {
+            self.charge_leaf(span)?;
             let same = self.b.eq(l, r);
             all = Some(match all {
                 Some(acc) => self.b.and(&acc, &same),

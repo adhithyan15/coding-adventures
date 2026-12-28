@@ -75,7 +75,8 @@ pub struct BlastLimits {
     /// Total input bits over every parameter.  `None` is the default of the
     /// document's profile (VER04y 9).
     pub max_input_bits: Option<u32>,
-    /// Expression nodes visited, inlined bodies included.
+    /// Expression nodes visited, inlined bodies included, plus one per leaf of an
+    /// aggregate `==` or `if`.
     pub max_lower_nodes: u64,
     /// Lowering depth, one counter across call boundaries.
     pub max_depth: u32,
@@ -341,12 +342,12 @@ mod tests {
             inputs: vec![
                 Port {
                     offset: 0,
-                name: "a".into(),
+                    name: "a".into(),
                     bits: BitVec { bits: vec![a] },
                 },
                 Port {
                     offset: 0,
-                name: "b".into(),
+                    name: "b".into(),
                     bits: BitVec { bits: vec![b] },
                 },
             ],
