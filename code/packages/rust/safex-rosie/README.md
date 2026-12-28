@@ -127,5 +127,6 @@ scope/text cells, observed before this implementation with 7,341 native prefix
 queries and independently audited raw frames. Tests compare every cell with an
 independent PEG model and separately assembled checked IR. These are finite
 Boolean/selected-span tests; neither capture trees, general language coverage,
-performance nor SIMD execution is claimed. Final independent implementation
-qualification remains a separate warehouse/release obligation.
+performance nor SIMD execution is claimed. Current-main functional restack
+checks are summarized in [the R0d qualification record](evidence/r0d-restack/README.md).
+Independent release gating remains separate.
