@@ -948,3 +948,60 @@ fn each_item_that_names_a_link_is_charged_for_the_base_it_resolves_against() {
     assert!(held > 0, "the first references are still resolved");
     assert!(held <= 4 << 20, "{held} bytes of resolved URLs");
 }
+
+// ---- Spans are held to the standard's limits ------------------------------
+
+fn cells_of(source: &str) -> Vec<(usize, usize)> {
+    facts(source)
+        .table_cells
+        .iter()
+        .map(|cell| (cell.row_index, cell.column_index))
+        .collect()
+}
+
+#[test]
+fn a_column_span_is_held_to_a_thousand_however_long_the_number() {
+    // Too large to allocate for, one past `usize`, and far past it.
+    for huge in [
+        "200000000",
+        "18446744073709551616",
+        &"9".repeat(400),
+    ] {
+        let source = format!(
+            "<table><colgroup span={huge}></colgroup><colgroup><col span={huge}></colgroup>\
+             <col span={huge}><tr><td colspan={huge} rowspan={huge}>a<td colspan={huge}>b\
+             <tr><td>c</table>"
+        );
+        assert_eq!(cells_of(&source), [(1, 1), (1, 1001), (2, 1001)]);
+        let summary = facts(&source);
+        assert_eq!(summary.tables[0].column_count, 2000);
+        assert_eq!(summary.tables[0].column_hint_count, 3000);
+    }
+}
+
+#[test]
+fn a_span_is_read_as_the_standard_reads_a_number() {
+    for (written, columns) in [
+        ("\" +3px\"", 3),
+        ("1000", 1000),
+        ("1001", 1000),
+        ("0", 1),
+        ("-3", 1),
+        ("x", 1),
+        ("\"\"", 1),
+    ] {
+        let source = format!("<table><tr><td colspan={written}>a<td>b</table>");
+        assert_eq!(cells_of(&source), [(1, 1), (1, 1 + columns)], "{written}");
+    }
+}
+
+#[test]
+fn a_row_span_is_held_to_its_limit_and_zero_counts_as_one() {
+    let rows = "<tr><td>x".repeat(65_534);
+    let source = format!("<table><tr><td rowspan=99999999999999999999>a<td rowspan=0>b{rows}");
+    let cells = cells_of(&source);
+    // The first cell holds column one until row 65 535, which is free again.
+    assert_eq!(cells[2], (2, 2), "a zero row span ends with its row");
+    assert_eq!(cells[cells.len() - 2], (65_534, 2));
+    assert_eq!(cells[cells.len() - 1], (65_535, 1));
+}

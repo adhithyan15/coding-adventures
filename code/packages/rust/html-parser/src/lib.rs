@@ -33,6 +33,7 @@ mod scaling_tests;
 mod shell_index;
 #[cfg(test)]
 mod shell_index_tests;
+mod table_columns;
 
 pub use limits::{
     HtmlParserLimits, DEFAULT_MAX_COPY_BYTES, DEFAULT_MAX_DIAGNOSTICS, DEFAULT_MAX_INPUT_BYTES,
@@ -28965,9 +28966,10 @@ fn browser_table_cells(
     collect_browser_table_rows_with_sections(&table.children, None, &mut rows);
 
     let mut cells = Vec::new();
-    let mut occupied_until: Vec<usize> = Vec::new();
+    let mut occupancy = table_columns::ColumnOccupancy::default();
     for (row_index, (section_kind, row)) in rows.into_iter().enumerate() {
-        let mut column_index = 0;
+        occupancy.advance_to(row_index);
+        let mut column_index: usize = 0;
         for child in &row.children {
             let Node::Element(cell) = child else {
                 continue;
@@ -28976,24 +28978,13 @@ fn browser_table_cells(
                 continue;
             }
 
-            while occupied_until
-                .get(column_index)
-                .map(|occupied| *occupied > row_index)
-                .unwrap_or(false)
-            {
-                column_index += 1;
-            }
+            column_index = occupancy.first_free(column_index);
 
-            let rowspan = html_positive_integer_attribute(cell, "rowspan");
-            let colspan = html_positive_integer_attribute(cell, "colspan");
+            let rowspan = html_span_attribute(cell, "rowspan", MAX_ROW_SPAN);
+            let colspan = html_span_attribute(cell, "colspan", MAX_COLUMN_SPAN);
+            let column_end = column_index.saturating_add(colspan);
             if rowspan > 1 {
-                for occupied_column in column_index..column_index + colspan {
-                    if occupied_until.len() <= occupied_column {
-                        occupied_until.resize(occupied_column + 1, 0);
-                    }
-                    occupied_until[occupied_column] =
-                        occupied_until[occupied_column].max(row_index + rowspan);
-                }
+                occupancy.occupy(column_index, column_end, row_index.saturating_add(rowspan));
             }
 
             let repeats = id_texts.budget().copy(repeated);
@@ -29003,7 +28994,7 @@ fn browser_table_cells(
                 table_caption: table_caption.clone().filter(|_| repeats),
                 section_kind: section_kind.clone(),
                 row_index: row_index + 1,
-                column_index: column_index + 1,
+                column_index: column_index.saturating_add(1),
                 element: cell.name.clone(),
                 id: cell.attribute("id").map(ToOwned::to_owned),
                 text: id_texts.budget().visible_text(cell),
@@ -29016,7 +29007,7 @@ fn browser_table_cells(
                 colspan: cell.attribute("colspan").map(ToOwned::to_owned),
             });
 
-            column_index += colspan;
+            column_index = column_end;
         }
     }
 
@@ -29162,11 +29153,11 @@ fn browser_table_row_column_count(row: &Element) -> usize {
         .iter()
         .filter_map(|node| match node {
             Node::Element(element) if matches!(element.name.as_str(), "td" | "th") => {
-                Some(html_positive_integer_attribute(element, "colspan"))
+                Some(html_span_attribute(element, "colspan", MAX_COLUMN_SPAN))
             }
             _ => None,
         })
-        .sum()
+        .fold(0, usize::saturating_add)
 }
 
 fn browser_table_cell_count(table: &Element) -> usize {
@@ -29216,19 +29207,21 @@ fn collect_browser_table_column_hints(nodes: &[Node], count: &mut usize) {
                     .iter()
                     .filter_map(|child| match child {
                         Node::Element(child_element) if child_element.name == "col" => {
-                            Some(html_positive_integer_attribute(child_element, "span"))
+                            Some(html_span_attribute(child_element, "span", MAX_COLUMN_SPAN))
                         }
                         _ => None,
                     })
-                    .sum::<usize>();
-                if column_spans == 0 {
-                    *count += html_positive_integer_attribute(element, "span");
+                    .fold(0, usize::saturating_add);
+                let spans = if column_spans == 0 {
+                    html_span_attribute(element, "span", MAX_COLUMN_SPAN)
                 } else {
-                    *count += column_spans;
-                }
+                    column_spans
+                };
+                *count = count.saturating_add(spans);
             }
             "col" => {
-                *count += html_positive_integer_attribute(element, "span");
+                let spans = html_span_attribute(element, "span", MAX_COLUMN_SPAN);
+                *count = count.saturating_add(spans);
             }
             "table" => {}
             _ => collect_browser_table_column_hints(&element.children, count),
@@ -29236,12 +29229,37 @@ fn collect_browser_table_column_hints(nodes: &[Node], count: &mut usize) {
     }
 }
 
-fn html_positive_integer_attribute(element: &Element, name: &str) -> usize {
-    element
+/// The most columns one cell or `<col>` spans, as the HTML standard clamps
+/// `colspan` and `span`.
+const MAX_COLUMN_SPAN: usize = 1_000;
+
+/// The most rows one cell spans, as the HTML standard clamps `rowspan`.
+const MAX_ROW_SPAN: usize = 65_534;
+
+/// A span attribute, read by the standard's rules for a non-negative integer
+/// (leading white space, an optional `+`, then digits, the rest ignored) and
+/// held to `1..=max`. However long the number, it saturates, so it reaches the
+/// clamp rather than wrapping or being thrown away.
+///
+/// Zero and anything that is not a number count as one. For `rowspan` the
+/// standard gives zero a meaning, "the rest of the row group", which the table
+/// projection does not model: it has never tracked row groups.
+fn html_span_attribute(element: &Element, name: &str, max: usize) -> usize {
+    let value = element
         .attribute(name)
-        .and_then(|value| value.parse::<usize>().ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(1)
+        .unwrap_or_default()
+        .trim_start_matches(|c: char| c.is_ascii_whitespace());
+    let number = value
+        .strip_prefix('+')
+        .unwrap_or(value)
+        .bytes()
+        .take_while(u8::is_ascii_digit)
+        .fold(0usize, |number, digit| {
+            number
+                .saturating_mul(10)
+                .saturating_add(usize::from(digit - b'0'))
+        });
+    number.clamp(1, max)
 }
 
 fn heading_level(name: &str) -> Option<u8> {
