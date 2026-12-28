@@ -828,16 +828,13 @@ pub fn lower_iir_to_llvm(
     // line, returns an i64 handle to a `[i64 len][bytes]` heap block).
     let mut used_input_str = false;
     let mut used_alloc_bytes = false;
-    let mut used_gc_alloc = false;
-    // AOT00-T1y: set when any `alloc` takes the default/16-byte pair shape
-    // (movable `__twig_gc_alloc_pair`), distinct from `used_gc_alloc` (the
-    // conservative, kind-0 `__twig_gc_alloc` fallback for any other size).
+    let mut used_gc_alloc_cell = false;
+    // The default and 16-byte cell shapes retain their movable pair layout.
     let mut used_gc_alloc_pair = false;
-    // AOT00-T8 follow-up: `field_store` and `array_set` both need the
-    // generational write barrier (`@__twig_gc_write_barrier`) so a real minor
-    // collection can eventually be turned on for LLVM output — see
-    // `lower_field_store`/`lower_array_set`'s own docs for why the call is
-    // unconditional (no pointer/non-pointer discrimination needed).
+    let mut used_field_load = false;
+    let mut used_field_store = false;
+    // Array stores emit the barrier directly. The checked field store
+    // performs it inside the runtime.
     let mut used_write_barrier = false;
     // Twig GC completion round: `call_builtin "gc_live_bytes"` (a diagnostic,
     // mirroring aarch64/x86_64-backend's identically-named builtin) lowers to
@@ -937,23 +934,22 @@ pub fn lower_iir_to_llvm(
                 used_alloc_bytes = true;
             }
             if i.op == "alloc" {
-                // AOT00-T1y: the default/16-byte pair shape (every Twig
-                // record/union/cons/closure allocation site) is movable via
-                // `__twig_gc_alloc_pair`, mirroring `aarch64-backend`/
-                // `x86_64-backend`'s identical branch. Any other explicit
-                // size keeps the conservative, kind-0 `__twig_gc_alloc` path
-                // — its field layout is unknown here, so a precise ref-map
-                // would be unsound.
                 let explicit_size: Option<i64> = match i.srcs.first() {
                     Some(Operand::Int(n)) if *n > 0 => Some(*n),
                     _ => None,
                 };
                 match explicit_size {
                     None | Some(16) => used_gc_alloc_pair = true,
-                    Some(_) => used_gc_alloc = true,
+                    Some(_) => used_gc_alloc_cell = true,
                 }
             }
-            if i.op == "field_store" || i.op == "array_set" {
+            if i.op == "field_load" {
+                used_field_load = true;
+            }
+            if i.op == "field_store" {
+                used_field_store = true;
+            }
+            if i.op == "array_set" {
                 used_write_barrier = true;
             }
             if i.op == "print_str" {
@@ -1102,8 +1098,8 @@ define internal void @__iir_windows_stdout_binary() {\n\
         out.push_str("declare double @pow(double, double)\n");
     }
     if used_alloc_bytes || used_arrays || used_conversions || used_str_index || used_putchar || used_getchar
-        || used_input_more || used_input_i64 || used_input_str || used_str_concat || used_str_slice || used_str_eq || used_str_cmp || used_gc_alloc
-        || used_gc_alloc_pair || used_gc_live_bytes || used_write_barrier || used_gc_set_auto_minor
+        || used_input_more || used_input_i64 || used_input_str || used_str_concat || used_str_slice || used_str_eq || used_str_cmp || used_gc_alloc_cell
+        || used_gc_alloc_pair || used_field_load || used_field_store || used_gc_live_bytes || used_write_barrier || used_gc_set_auto_minor
         || used_gc_collect_minor_precise || used_gc_kind_of {
         out.push('\n');
         if used_alloc_bytes {
@@ -1113,10 +1109,8 @@ define internal void @__iir_windows_stdout_binary() {\n\
             out.push_str("declare i64 @__twig_alloc_array(i64, i64)\n");
             out.push_str("declare i64 @__twig_alloc_ref_array(i64)\n");
         }
-        if used_gc_alloc {
-            // E6d-6-LLVM: the GC allocator (twig_gc.c), shared with the native
-            // backend. `i64 __twig_gc_alloc(i64 n_bytes)` returns a heap pointer.
-            out.push_str("declare i64 @__twig_gc_alloc(i64)\n");
+        if used_gc_alloc_cell {
+            out.push_str("declare i64 @__twig_gc_alloc_cell(i64)\n");
         }
         if used_gc_alloc_pair {
             // AOT00-T1y: `gc-core-capi::__twig_gc_alloc_pair` (twig_compat.rs)
@@ -1126,15 +1120,13 @@ define internal void @__iir_windows_stdout_binary() {\n\
             // is fixed. `i64 __twig_gc_alloc_pair()` returns a heap pointer.
             out.push_str("declare i64 @__twig_gc_alloc_pair()\n");
         }
+        if used_field_load {
+            out.push_str("declare i64 @__twig_load_field(i64, i64)\n");
+        }
+        if used_field_store {
+            out.push_str("declare void @__twig_store_field(i64, i64, i64)\n");
+        }
         if used_write_barrier {
-            // AOT00-T8 follow-up: the generational write barrier. `void
-            // __twig_gc_write_barrier(i64 parent, i64 child)` records `parent`
-            // (the field_store/array_set target) in the remembered set when
-            // it's already OLD, so a later minor collection rescans it for
-            // young objects it may now reference — the pointers a young-only
-            // cycle would otherwise never see. See `lower_field_store` and
-            // `lower_array_set` for why every store calls it unconditionally,
-            // not just reference-typed ones.
             out.push_str("declare void @__twig_gc_write_barrier(i64, i64)\n");
         }
         if used_gc_live_bytes {
@@ -3599,7 +3591,7 @@ fn lower_alloc_bytes(
 /// `srcs[0]`, when present, is the compile-time payload size in bytes; default 16
 /// (a 2-word `LispyPair`), matching the native backend. **(AOT00-T1y)** The
 /// default/16-byte case is movable (`__twig_gc_alloc_pair`); any other explicit
-/// size falls back to the conservative `__twig_gc_alloc(size)`.
+/// size uses the conservative `__twig_gc_alloc_cell(size)`.
 fn lower_alloc(instr: &IIRInstr, state: &mut FnState, out: &mut String) -> Result<(), IIRLlvmError> {
     let dest = require_dest(instr, "alloc", state.fn_name)?.to_string();
     let explicit_size: Option<i64> = match instr.srcs.first() {
@@ -3611,30 +3603,14 @@ fn lower_alloc(instr: &IIRInstr, state: &mut FnState, out: &mut String) -> Resul
             out.push_str(&format!("  %{dest} = call i64 @__twig_gc_alloc_pair()\n"));
         }
         Some(size) => {
-            out.push_str(&format!("  %{dest} = call i64 @__twig_gc_alloc(i64 {size})\n"));
+            out.push_str(&format!("  %{dest} = call i64 @__twig_gc_alloc_cell(i64 {size})\n"));
         }
     }
     state.env.insert(dest.clone(), format!("%{dest}"));
     Ok(())
 }
 
-/// `field_store ptr, idx, value` (no dest) — `[ptr + idx*8] = value`. `idx` is a
-/// compile-time field index; values are raw 64-bit words.
-///
-/// **AOT00-T8 follow-up:** every store also calls the generational write
-/// barrier (`@__twig_gc_write_barrier(ptr, value)`), unconditionally — `ptr`
-/// is always a live GC object (the field_store target), but `value` may or may
-/// not be a heap reference (this op has no static type information to tell
-/// the two apart, unlike `vm-core`'s interpreter, which skips the call for a
-/// non-`HeapRef` `Value`). Per the barrier's own contract
-/// (`gc_core::FlatHeap::write_barrier`'s doc), that's fine: it never
-/// dereferences `value`, only inspects `ptr`'s generation, and recording an
-/// old parent that didn't actually store a young child is a harmless
-/// over-approximation — the alternative (only calling it for statically-known
-/// reference fields) would require plumbing field-type information this op
-/// doesn't carry, and a missed call on a genuine reference store is a real
-/// use-after-free once minor collection is enabled, so the unconditional call
-/// is the only sound choice here.
+/// Store a raw word through the checked cell runtime and its write barrier.
 fn lower_field_store(instr: &IIRInstr, state: &mut FnState, out: &mut String) -> Result<(), IIRLlvmError> {
     if instr.dest.is_some() {
         return Err(IIRLlvmError::InvalidOperand {
@@ -3645,25 +3621,16 @@ fn lower_field_store(instr: &IIRInstr, state: &mut FnState, out: &mut String) ->
     let ptr = resolve_operand(instr.srcs.first(), &state.env, "i64", state.fn_name)?;
     let idx = field_index(instr, 1, state.fn_name)?;
     let val = resolve_operand(instr.srcs.get(2), &state.env, "i64", state.fn_name)?;
-    let p = state.fresh("fsp");
-    out.push_str(&format!("  {p} = inttoptr i64 {ptr} to ptr\n"));
-    let ep = state.fresh("fsep");
-    out.push_str(&format!("  {ep} = getelementptr i64, ptr {p}, i64 {idx}\n"));
-    out.push_str(&format!("  store i64 {val}, ptr {ep}\n"));
-    out.push_str(&format!("  call void @__twig_gc_write_barrier(i64 {ptr}, i64 {val})\n"));
+    out.push_str(&format!("  call void @__twig_store_field(i64 {ptr}, i64 {idx}, i64 {val})\n"));
     Ok(())
 }
 
-/// `field_load ptr, idx -> dest` — `dest = [ptr + idx*8]` (a raw 64-bit word).
+/// Load a raw word through the checked cell runtime.
 fn lower_field_load(instr: &IIRInstr, state: &mut FnState, out: &mut String) -> Result<(), IIRLlvmError> {
     let dest = require_dest(instr, "field_load", state.fn_name)?.to_string();
     let ptr = resolve_operand(instr.srcs.first(), &state.env, "i64", state.fn_name)?;
     let idx = field_index(instr, 1, state.fn_name)?;
-    let p = state.fresh("flp");
-    out.push_str(&format!("  {p} = inttoptr i64 {ptr} to ptr\n"));
-    let ep = state.fresh("flep");
-    out.push_str(&format!("  {ep} = getelementptr i64, ptr {p}, i64 {idx}\n"));
-    out.push_str(&format!("  %{dest} = load i64, ptr {ep}\n"));
+    out.push_str(&format!("  %{dest} = call i64 @__twig_load_field(i64 {ptr}, i64 {idx})\n"));
     state.env.insert(dest.clone(), format!("%{dest}"));
     Ok(())
 }
@@ -4078,12 +4045,8 @@ fn lower_array_get(
 /// Lower `array_set handle, idx, val : T` (no dest) — bounds-checked element store.
 ///
 /// **AOT00-T8 follow-up:** every store also calls the generational write
-/// barrier (`@__twig_gc_write_barrier(i64 parent, i64 child)`), unconditionally
-/// — mirrors `lower_field_store`'s identical fix and its full soundness
-/// argument (the barrier never dereferences `child`, only inspects `parent`'s
-/// generation, so a non-reference element is a harmless over-approximation;
-/// this op has no static information distinguishing a reference element array
-/// from a scalar one worth special-casing).
+/// barrier (`@__twig_gc_write_barrier(i64 parent, i64 child)`). Array element
+/// words can contain references, and the barrier accepts scalar words too.
 ///
 /// **`parent` must be the array's true GC-payload base, NOT `handle`.**
 /// `lower_alloc_array` returns `handle = raw_payload + 8` as the IIR-level

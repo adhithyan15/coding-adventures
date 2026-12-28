@@ -47,6 +47,14 @@ int64_t __gc_store_byte(int64_t base, int64_t index, int64_t value) {
     (void)base; (void)index; (void)value;
     abort();
 }
+int64_t __gc_load_field(int64_t base, int64_t index, int64_t *value) {
+    (void)base; (void)index; (void)value;
+    abort();
+}
+int64_t __gc_store_field(int64_t base, int64_t index, int64_t value) {
+    (void)base; (void)index; (void)value;
+    abort();
+}
 
 static void check_size(int64_t count, int64_t width) {
     const __int128 exact = 8 + (__int128)count * width;

@@ -3219,18 +3219,10 @@ fn str_cmp_over_params_calls_twig_str_cmp() {
 }
 
 // ===========================================================================
-// 8. E6d-6-LLVM — structural heap ops (alloc / field_store / field_load /
-//    is_null) + special-char function-name quoting.
-//
-//    These give the LLVM column the same word-granular heap model the native
-//    backend uses, so Twig records (and, once the tagged-world int→any
-//    coercion lands, unions) run on LLVM. A heap object is a `__twig_gc_alloc`'d
-//    block; the handle + every field are raw 64-bit words, so a field lives at
-//    byte offset `idx*8` — one `getelementptr i64, ptr, i64 <idx>`.
+// 8. Structural heap operations and special-character function names.
 // ===========================================================================
 
-/// A one-function module that exercises all four heap ops, threading a param
-/// `v` into a freshly-allocated object and reading it back.
+/// A module that uses the shared runtime to access a native cell.
 fn heap_ops_module() -> IIRModule {
     let f = IIRFunction::new(
         "main",
@@ -3260,7 +3252,7 @@ fn heap_ops_module() -> IIRModule {
 /// AOT00-T1y: the default/no-operand `alloc` — every record/union/cons/
 /// closure constructor site — allocates under the MOVABLE `__twig_gc_alloc_pair`
 /// kind, matching `aarch64-backend`/`x86_64-backend`'s identical branch, not
-/// the conservative kind-0 `__twig_gc_alloc`.
+/// the conservative kind-0 `__twig_gc_alloc_cell`.
 #[test]
 fn alloc_default_size_calls_gc_alloc_pair_and_declares_extern() {
     let ll = lower(&heap_ops_module());
@@ -3268,8 +3260,8 @@ fn alloc_default_size_calls_gc_alloc_pair_and_declares_extern() {
     // The extern must be declared exactly once when a default-size `alloc` is used.
     assert_eq!(ll.matches("declare i64 @__twig_gc_alloc_pair()").count(), 1, "{ll}");
     // The conservative allocator must NOT be declared when nothing needs it.
-    assert!(!ll.contains("@__twig_gc_alloc("), "{ll}");
-    assert!(!ll.contains("declare i64 @__twig_gc_alloc(i64)"), "{ll}");
+    assert!(!ll.contains("@__twig_gc_alloc_cell("), "{ll}");
+    assert!(!ll.contains("declare i64 @__twig_gc_alloc_cell(i64)"), "{ll}");
 }
 
 /// AOT00-T1y: an explicit `16` operand is the same shape as the default and
@@ -3290,7 +3282,7 @@ fn alloc_explicit_16_calls_gc_alloc_pair() {
 }
 
 /// AOT00-T1y: any OTHER explicit size still falls back to the conservative,
-/// kind-0 `__twig_gc_alloc` — its layout isn't the known `{0,8}` pair shape,
+/// kind-0 `__twig_gc_alloc_cell` — its layout isn't the known `{0,8}` pair shape,
 /// so a precise ref-map would be unsound. Unchanged behavior from before
 /// this fix.
 #[test]
@@ -3305,8 +3297,8 @@ fn alloc_non_pair_size_still_calls_conservative_gc_alloc() {
         ],
     );
     let ll = lower(&module_with(f));
-    assert!(ll.contains("call i64 @__twig_gc_alloc(i64 24)"), "{ll}");
-    assert_eq!(ll.matches("declare i64 @__twig_gc_alloc(i64)").count(), 1, "{ll}");
+    assert!(ll.contains("call i64 @__twig_gc_alloc_cell(i64 24)"), "{ll}");
+    assert_eq!(ll.matches("declare i64 @__twig_gc_alloc_cell(i64)").count(), 1, "{ll}");
     // The pair allocator must NOT be declared when nothing needs it.
     assert!(!ll.contains("__twig_gc_alloc_pair"), "{ll}");
 }
@@ -3328,43 +3320,20 @@ fn alloc_mixed_sizes_declare_both_externs_once_each() {
     );
     let ll = lower(&module_with(f));
     assert!(ll.contains("call i64 @__twig_gc_alloc_pair()"), "{ll}");
-    assert!(ll.contains("call i64 @__twig_gc_alloc(i64 32)"), "{ll}");
+    assert!(ll.contains("call i64 @__twig_gc_alloc_cell(i64 32)"), "{ll}");
     assert_eq!(ll.matches("declare i64 @__twig_gc_alloc_pair()").count(), 1, "{ll}");
-    assert_eq!(ll.matches("declare i64 @__twig_gc_alloc(i64)").count(), 1, "{ll}");
+    assert_eq!(ll.matches("declare i64 @__twig_gc_alloc_cell(i64)").count(), 1, "{ll}");
 }
 
 #[test]
-fn field_store_writes_word_at_scaled_offset() {
+fn field_access_calls_the_checked_cell_runtime() {
     let ll = lower(&heap_ops_module());
-    // inttoptr the i64 handle, GEP by the field index (i64-scaled → *8), store the word.
-    assert!(ll.contains("inttoptr i64 %c to ptr"), "{ll}");
-    assert!(ll.contains("getelementptr i64, ptr"), "{ll}");
-    assert!(ll.contains("store i64 %v, ptr"), "{ll}");
-}
-
-/// AOT00-T8 follow-up: `field_store` also calls the generational write barrier,
-/// unconditionally — see `lower_field_store`'s own doc for why no reference/
-/// non-reference discrimination is attempted. Named parameters (`%c` the object
-/// handle, `%v` the stored word) prove it's `(parent, value)`, not swapped.
-#[test]
-fn field_store_calls_the_generational_write_barrier() {
-    let ll = lower(&heap_ops_module());
-    assert!(
-        ll.contains("declare void @__twig_gc_write_barrier(i64, i64)"),
-        "the barrier must be declared whenever any field_store is lowered: {ll}"
-    );
-    assert!(
-        ll.contains("call void @__twig_gc_write_barrier(i64 %c, i64 %v)"),
-        "the barrier call must name the object handle as parent and the stored word as child: {ll}"
-    );
-}
-
-#[test]
-fn field_load_reads_word_at_scaled_offset() {
-    let ll = lower(&heap_ops_module());
-    // field_load[1] → GEP index 1 then load an i64 into the dest.
-    assert!(ll.contains("getelementptr i64, ptr %flp") || ll.contains("getelementptr i64, ptr"), "{ll}");
-    assert!(ll.contains("%r = load i64, ptr"), "{ll}");
+    assert!(ll.contains("declare void @__twig_store_field(i64, i64, i64)"), "{ll}");
+    assert!(ll.contains("declare i64 @__twig_load_field(i64, i64)"), "{ll}");
+    assert!(ll.contains("call void @__twig_store_field(i64 %c, i64 0, i64 %v)"), "{ll}");
+    assert!(ll.contains("%r = call i64 @__twig_load_field(i64 %c, i64 1)"), "{ll}");
+    assert!(!ll.contains("inttoptr i64 %c to ptr"), "{ll}");
+    assert!(!ll.contains("@__twig_gc_write_barrier"), "{ll}");
 }
 
 #[test]
