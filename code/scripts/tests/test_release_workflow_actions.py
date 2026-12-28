@@ -131,6 +131,10 @@ class ReleaseWriteJobTests(unittest.TestCase):
         }
         self.assertEqual(self.problems(checkout(), download, run), [])
 
+    def test_asking_where_main_is_now_passes(self) -> None:
+        run = {"run": 'tip="$(git ls-remote origin refs/heads/main | cut -f1)"'}
+        self.assertEqual(self.problems(checkout(), run), [])
+
     def test_package_managers_and_builds_are_refused(self) -> None:
         for script in (
             "npm ci",
@@ -261,6 +265,10 @@ class ReleaseWriteJobTests(unittest.TestCase):
             "xargs sha256sum",
             "mapfile -C artifacts/x -t a",
             "git ls-remote --upload-pack=x origin refs/x",
+            "git ls-remote origin refs/heads/other",
+            "git ls-remote elsewhere refs/heads/main",
+            'git ls-remote "$REMOTE" refs/heads/main',
+            "git ls-remote origin refs/heads/main refs/heads/x",
             "gh api --method DELETE repos/$REPOSITORY/releases/1",
             "gh extension install a/b",
             "printf -v PATH artifacts",

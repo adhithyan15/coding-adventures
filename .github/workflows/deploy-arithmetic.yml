@@ -44,6 +44,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -81,12 +82,14 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           # "Re-run failed jobs" works this long; after that re-run all jobs.
+          # Either kind of re-run publishes only while main has not moved.
           retention-days: 7
 
   # The only job that can write to the repository. It runs no npm and no build
   # code: it takes the built files and pushes them to gh-pages.
   deploy:
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -98,6 +101,20 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: code/scripts
+
+      # A re-run keeps the original github.sha, so it would publish that older
+      # commit over whatever main has published since.
+      - name: Refuse a stale re-run
+        if: github.run_attempt != '1'
+        env:
+          RUN_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tip="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ "$tip" != "$RUN_SHA" ]; then
+            echo "::error::This re-run would publish an older commit than main; dispatch the workflow from main instead."
+            exit 1
+          fi
 
       - name: Download site
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8

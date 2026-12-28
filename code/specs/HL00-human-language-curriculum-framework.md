@@ -566,6 +566,11 @@ third-party action pushed Pages.) The release step only creates; it never overwr
 existing release. These safeguards do not replace the full-book build or its
 required pull-request gate.
 
+A re-run of the publishing job fails before doing anything once `main` has moved
+past the run's commit, so it cannot retry Pages for an older commit; the next
+push that builds the books publishes them. Publication also happens only from
+`refs/heads/main`, and every job in the workflow has a time limit.
+
 ## Roadmap Shape
 
 Each language track has a `roadmap.md`: a chapter skeleton (the word/phrase

@@ -63,6 +63,7 @@ jobs:
   detect:
     name: Detect human-language book changes
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       books: ${{ steps.changes.outputs.books }}
     steps:
@@ -614,6 +615,7 @@ jobs:
     needs: detect
     if: needs.detect.outputs.books == 'true'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -641,6 +643,7 @@ jobs:
     needs: detect
     if: needs.detect.outputs.books == 'true'
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -673,6 +676,7 @@ jobs:
     needs: detect
     if: ${{ needs.detect.outputs.books == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 240
     permissions:
       contents: read
     steps:
@@ -1259,6 +1263,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       needs.detect.outputs.books == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       actions: read
@@ -1309,6 +1314,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       needs.detect.outputs.books == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
     concurrency:
@@ -1323,6 +1329,20 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: code/scripts
+
+      # A re-run keeps the original github.sha, so it would publish that older
+      # commit over whatever main has published since.
+      - name: Refuse a stale re-run
+        if: github.run_attempt != '1'
+        env:
+          RUN_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tip="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ "$tip" != "$RUN_SHA" ]; then
+            echo "::error::This re-run would publish an older commit than main; dispatch the workflow from main instead."
+            exit 1
+          fi
 
       - name: Download the publication bundle
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -1339,7 +1359,9 @@ jobs:
 
       # The release goes first. If GitHub refuses release creation, Pages does
       # not move; if Pages later fails, a verified rerun skips the immutable
-      # release and retries only Pages.
+      # release and retries only Pages. That rerun is allowed only while main
+      # has not moved (see the re-run check above); after that, the next push that
+      # builds the books publishes them.
       - name: Build release notes
         if: needs.publication_preflight.outputs.release == 'true'
         env:
@@ -1412,6 +1434,7 @@ jobs:
     # context. Keep runner-backed verification for no-ops too; see #21402.
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Verify the required book work succeeded
         id: verify

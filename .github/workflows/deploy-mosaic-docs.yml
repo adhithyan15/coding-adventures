@@ -68,6 +68,7 @@ jobs:
   validate:
     name: Test the generator and build the component site
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -143,15 +144,17 @@ jobs:
           path: public-mosaic
           if-no-files-found: error
           # "Re-run failed jobs" works this long; after that re-run all jobs.
+          # Either kind of re-run publishes only while main has not moved.
           retention-days: 7
 
   # Deploy only from a push to main (or a manual dispatch), with the only
   # write permission in this workflow. Pull requests stop after validate.
   deploy:
     name: Publish the component site
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: validate
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     concurrency:
@@ -165,6 +168,20 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: code/scripts
+
+      # A re-run keeps the original github.sha, so it would publish that older
+      # commit over whatever main has published since.
+      - name: Refuse a stale re-run
+        if: github.run_attempt != '1'
+        env:
+          RUN_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tip="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ "$tip" != "$RUN_SHA" ]; then
+            echo "::error::This re-run would publish an older commit than main; dispatch the workflow from main instead."
+            exit 1
+          fi
 
       - name: Restore the validated site
         uses: actions/download-artifact@v8

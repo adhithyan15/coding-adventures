@@ -276,8 +276,14 @@ def argument_problem(command: str, args: list[Word]) -> str | None:
         return gh_problem(args)
     elif command == "git":
         head = ["ls-remote", "--exit-code", "--tags", "origin"]
-        if texts[:4] != head or len(texts) != 5 or not texts[4].startswith("refs/"):
-            return "git may only `ls-remote --exit-code --tags origin refs/...`"
+        tags = texts[:4] == head and len(texts) == 5 and texts[4].startswith("refs/")
+        # A re-run asks where main is now before it publishes. Read-only.
+        main = literal and texts == ["ls-remote", "origin", "refs/heads/main"]
+        if not (tags or main):
+            return (
+                "git may only `ls-remote --exit-code --tags origin refs/...` "
+                "or `ls-remote origin refs/heads/main`"
+            )
     elif command == "find":
         if not literal or FIND_ACTS & set(texts) or any(word.raw[:1] in "*?" for word in args):
             return "find takes literal arguments and no action that runs or writes"

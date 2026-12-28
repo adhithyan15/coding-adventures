@@ -23,7 +23,12 @@ reintroduce the exposure.
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import subprocess
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -201,6 +206,277 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
         self.assertEqual(len(steps), 1)
         # Under `env:` it does nothing, so it must not count.
         self.assertNotRegex(steps[0][1], WITH_DROPS_CREDENTIALS)
+
+
+# ---------------------------------------------------------------------------
+# Deploy guards: main only, no stale re-runs, time limits, one publishing lane
+# ---------------------------------------------------------------------------
+#
+# The checkout rules above are about who can read the token. These are about
+# what the token is used to publish:
+#
+#   * only from main (a dispatched branch must not replace the live site);
+#   * never an older commit: "Re-run jobs" keeps the original `github.sha`, so
+#     a re-run must first prove that main still points at it;
+#   * no job may sit until GitHub's six-hour default;
+#   * every gh-pages writer waits in the same queue, so none overwrites another.
+#
+# A "writer job" is any job with `contents: write` in a Pages workflow. That is
+# read from the permission, not from the command it runs, because the blog,
+# root and products sites publish through `npm run deploy`.
+
+MAIN_ONLY = "github.ref == 'refs/heads/main'"
+# The step every deploy job runs straight after its checkout, comments removed.
+STALE_RERUN_STEP = """\
+      - name: Refuse a stale re-run
+        if: github.run_attempt != '1'
+        env:
+          RUN_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tip="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ "$tip" != "$RUN_SHA" ]; then
+            echo "::error::This re-run would publish an older commit than main; dispatch the workflow from main instead."
+            exit 1
+          fi
+"""
+SHARED_LANE = (
+    "group: gh-pages-deployment",
+    "cancel-in-progress: false",
+    "queue: max",
+)
+
+
+def is_pages_workflow(name: str, text: str) -> bool:
+    return (
+        name.startswith("deploy-")
+        or publishes(text)
+        or "gh-pages-deployment" in code_of(text)
+    )
+
+
+def pages_workflows() -> dict[str, str]:
+    texts = {p.name: p.read_text(encoding="utf-8") for p in workflow_files()}
+    return {n: t for n, t in texts.items() if is_pages_workflow(n, t)}
+
+
+def jobs_of(text: str) -> dict[str, str]:
+    """Job name to job text, comments removed."""
+    return {
+        block.split(":", 1)[0].strip(): code_of(block) + "\n"
+        for block in job_blocks(code_of(text))
+        if re.match(r"  [A-Za-z0-9_-]+:", block)
+    }
+
+
+def mapping_at(block: str, key: str, indent: int) -> str:
+    """The value of ``key`` at ``indent``: its line and everything nested."""
+    pad = " " * indent
+    found = re.search(rf"(?m)^{pad}{key}:(.*\n(?:(?:{pad} .*)?\n)*)", block)
+    return found[1] if found else ""
+
+
+def writer_jobs(text: str) -> dict[str, str]:
+    workflow_wide = "contents: write" in mapping_at(text, "permissions", 0)
+    return {
+        name: job
+        for name, job in jobs_of(text).items()
+        if workflow_wide or "contents: write" in mapping_at(job, "permissions", 4)
+    }
+
+
+def not_main_only(text: str) -> list[str]:
+    """Writer jobs whose `if:` does not require main as a plain conjunct."""
+    bad = []
+    for name, job in writer_jobs(text).items():
+        condition = " ".join(mapping_at(job, "if", 4).split())
+        condition = condition.removeprefix(">-").strip()
+        # An `||` or a negation could widen or invert the main test.
+        conjuncts = [part.strip() for part in condition.split("&&")]
+        outside_parentheses = re.sub(r"\([^()]*\)", "", condition)
+        if MAIN_ONLY not in conjuncts or "||" in outside_parentheses:
+            bad.append(name)
+    return bad
+
+
+def missing_rerun_check(text: str) -> list[str]:
+    """Deploy jobs that do not check for a stale re-run right after checkout.
+
+    A deploy job is a writer job that uses an action: it brings in content to
+    publish. A job made only of `run:` steps (retiring a directory) publishes
+    no commit, so re-running it cannot put an older one back.
+    """
+    bad = []
+    for name, job in writer_jobs(text).items():
+        if "uses:" not in job:
+            continue
+        steps = mapping_at(job, "steps", 4)
+        found = [s for s in re.split(r"(?m)^(?=      - )", steps) if s.strip()]
+        if not (
+            len(found) > 1
+            and "uses: actions/checkout@" in found[0]
+            and found[1].rstrip() == STALE_RERUN_STEP.rstrip()
+        ):
+            bad.append(name)
+    return bad
+
+
+def missing_timeout(text: str) -> list[str]:
+    return [
+        name
+        for name, job in jobs_of(text).items()
+        if not re.search(r"(?m)^    timeout-minutes: [1-9][0-9]*$", job)
+    ]
+
+
+def outside_shared_lane(text: str) -> list[str]:
+    bad = []
+    for name, job in writer_jobs(text).items():
+        lane = mapping_at(job, "concurrency", 4) or mapping_at(text, "concurrency", 0)
+        lines = {line.strip() for line in lane.splitlines()}
+        if not lines.issuperset(SHARED_LANE):
+            bad.append(name)
+    return bad
+
+
+class DeployWorkflowGuardsTests(unittest.TestCase):
+    def check_all(self, problem, message: str) -> None:
+        for name, text in pages_workflows().items():
+            with self.subTest(workflow=name):
+                self.assertEqual(problem(text), [], message)
+
+    def test_guards_look_at_the_real_writers(self) -> None:
+        # Otherwise every check below could pass by matching nothing.
+        found = {n for n, t in pages_workflows().items() if writer_jobs(t)}
+        self.assertLessEqual(
+            {
+                "deploy-arithmetic.yml",
+                "deploy-blog.yml",
+                "deploy-mosaic-docs.yml",
+                "deploy-products.yml",
+                "deploy-root.yml",
+                "human-languages-books.yml",
+                "retire-language-ladder.yml",
+            },
+            found,
+        )
+        self.assertGreaterEqual(len(found), 26)
+
+    def test_every_writer_job_runs_only_on_main(self) -> None:
+        self.check_all(not_main_only, f"add `{MAIN_ONLY}` to the job's `if:`")
+
+    def test_every_deploy_job_refuses_a_stale_rerun_first(self) -> None:
+        self.check_all(missing_rerun_check, "copy the step in, straight after the checkout")
+
+    def test_every_job_has_a_time_limit(self) -> None:
+        self.check_all(missing_timeout, "add `timeout-minutes:`")
+
+    def test_every_writer_job_waits_in_the_shared_lane(self) -> None:
+        self.check_all(outside_shared_lane, f"use {SHARED_LANE}")
+
+
+@unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "needs bash")
+class StaleRerunStepRunsTests(unittest.TestCase):
+    """Run the step's script against a local repository."""
+
+    def test_passes_at_the_tip_and_fails_once_main_has_moved(self) -> None:
+        script = textwrap.dedent(STALE_RERUN_STEP.split("run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as root:
+            env = {
+                "PATH": os.environ["PATH"],
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_CONFIG_GLOBAL": os.devnull,
+            }
+            bare = os.path.join(root, "r.git")
+
+            def git(*args: str) -> str:
+                run = subprocess.run(
+                    ["git", "-c", "user.name=a", "-c", "user.email=a@x", *args],
+                    env=env, input="", text=True, capture_output=True, check=True,
+                )
+                return run.stdout.strip()
+
+            git("init", "--quiet", "--bare", bare)
+            tree = git("-C", bare, "mktree")
+            tip = git("-C", bare, "commit-tree", "-m", "m", tree)
+            git("-C", bare, "update-ref", "refs/heads/main", tip)
+
+            clone = os.path.join(root, "checkout")
+            git("clone", "--quiet", "--no-checkout", bare, clone)
+
+            def step(sha: str) -> subprocess.CompletedProcess:
+                return subprocess.run(
+                    ["bash", "-c", script],
+                    cwd=clone,
+                    env={**env, "RUN_SHA": sha},
+                    text=True, capture_output=True,
+                    check=False,
+                )
+
+            self.assertEqual(step(tip).returncode, 0)
+            stale = step("0" * 40)
+            self.assertEqual(stale.returncode, 1)
+            self.assertIn("would publish an older commit than main", stale.stdout)
+            # A server that cannot be asked is not a pass.
+            git("-C", clone, "remote", "set-url", "origin", os.path.join(root, "no"))
+            self.assertNotEqual(step(tip).returncode, 0)
+
+
+class DeployWorkflowGuardsNegativeControls(unittest.TestCase):
+    """Break an in-memory copy of a real workflow; each check must notice."""
+
+    def assert_caught(self, check, workflow: str, old: str, new: str, job: str):
+        text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
+        self.assertEqual(check(text), [])
+        self.assertIn(old, text)
+        self.assertIn(job, check(text.replace(old, new)))
+
+    def test_main_only(self) -> None:
+        line = f"    if: {MAIN_ONLY}\n"
+        both = f"github.event_name != 'pull_request' && {MAIN_ONLY}"
+        for workflow, old, new in (
+            ("deploy-arithmetic.yml", line, ""),
+            ("deploy-arithmetic.yml", line, "    if: github.ref != 'refs/heads/main'\n"),
+            ("deploy-arithmetic.yml", line, f"    if: {MAIN_ONLY} || always()\n"),
+            ("deploy-macsyma.yml", both, "github.event_name != 'pull_request'"),
+        ):
+            with self.subTest(workflow=workflow, new=new):
+                self.assert_caught(not_main_only, workflow, old, new, "deploy")
+
+    def test_rerun_check(self) -> None:
+        for old, new in (
+            ("      - name: Refuse a stale re-run\n", "      - run: true\n      - name: x\n"),
+            ("if: github.run_attempt != '1'", "if: github.run_attempt == '1'"),
+            ('[ "$tip" != "$RUN_SHA" ]', "false"),
+            ("            exit 1\n          fi\n", "          fi\n"),
+            ("RUN_SHA: ${{ github.sha }}", "RUN_SHA: ''"),
+            ("      - name: Refuse", "      - run: true\n      - name: Refuse"),
+        ):
+            with self.subTest(old=old):
+                self.assert_caught(
+                    missing_rerun_check, "deploy-arithmetic.yml", old, new, "deploy"
+                )
+
+    def test_time_limit(self) -> None:
+        self.assert_caught(
+            missing_timeout,
+            "deploy-arithmetic.yml",
+            "    timeout-minutes: 30\n",
+            "",
+            "build",
+        )
+
+    def test_shared_lane(self) -> None:
+        for workflow in ("deploy-arithmetic.yml", "deploy-macsyma.yml"):
+            for old, new in (
+                ("group: gh-pages-deployment", "group: mine"),
+                ("queue: max", "queue: single"),
+                ("cancel-in-progress: false", "cancel-in-progress: true"),
+            ):
+                with self.subTest(workflow=workflow, new=new):
+                    self.assert_caught(
+                        outside_shared_lane, workflow, old, new, "deploy"
+                    )
 
 
 if __name__ == "__main__":
