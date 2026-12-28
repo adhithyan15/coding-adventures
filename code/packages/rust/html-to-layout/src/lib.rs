@@ -1481,6 +1481,16 @@ fn apply_declaration_winners(
             }
         }
     }
+    // A shadow with no colour of its own takes `currentColor`: the element's
+    // computed `color`, wherever `color` sits in the declarations. So, like
+    // `font-size`, the winning `color` is settled before anything reads it.
+    if let Some((_, raw_value)) = winners.get("color") {
+        if let Some(color) = resolve_css_value(raw_value, &style.custom_properties, 0)
+            .and_then(|value| parse_color(&value))
+        {
+            style.color = color;
+        }
+    }
     let mut resolved_winners = winners.into_iter().collect::<Vec<_>>();
     // Apply in ascending cascade priority, not by name: where a shorthand and a
     // longhand set the same value, the one that wins the cascade must be last.
@@ -1493,11 +1503,8 @@ fn apply_declaration_winners(
             continue;
         };
         match property.as_str() {
-            "color" => {
-                if let Some(color) = parse_color(&value) {
-                    style.color = color;
-                }
-            }
+            // Both were settled above, before the loop.
+            "color" | "font-size" => {}
             "background-color" => style.background = parse_color(&value),
             "background" => {
                 style.background = parse_color(&value);
@@ -1540,7 +1547,6 @@ fn apply_declaration_winners(
                     style.font.family = family.trim_matches(['\'', '"']).to_string();
                 }
             }
-            "font-size" => {}
             "font-weight" => {
                 if value.first().is_some_and(|value| value == "bold") {
                     style.font = font_bold(style.font.clone());

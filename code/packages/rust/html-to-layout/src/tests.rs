@@ -2660,3 +2660,42 @@ fn an_inert_subtree_is_out_of_the_focus_order() {
     let areas = areas(&layout).unwrap();
     assert!(!areas.contains("focusOrder") && !areas.contains("accessOrder"));
 }
+
+/// A shadow with no colour is `currentColor`: the element's own computed
+/// `color`, whether `color` is declared before the shadow or after it.
+#[test]
+fn a_colourless_shadow_takes_the_computed_color_in_either_order() {
+    fn colors(style: &HtmlComputedStyle) -> Vec<(u8, u8, u8)> {
+        style
+            .text_shadow
+            .iter()
+            .chain(&style.box_shadow)
+            .chain(&style.effects.filters)
+            .map(|effect| match effect {
+                EffectFilter::DropShadow { color, .. } => (color.r, color.g, color.b),
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    }
+    let red = vec![(255, 0, 0)];
+    for shadow in [
+        "text-shadow: 1px 1px",
+        "box-shadow: 1px 1px",
+        "filter: drop-shadow(1px 1px)",
+    ] {
+        for css in [
+            format!("{shadow}; color: red"),
+            format!("color: red; {shadow}"),
+            format!("--c: red; {shadow}; color: var(--c)"),
+        ] {
+            assert_eq!(colors(&computed(&css)), red, "{css}");
+        }
+        // A `color` that cannot be read leaves the inherited one.
+        for css in [
+            format!("{shadow}; color: nonsense"),
+            format!("{shadow}; color: var(--missing)"),
+        ] {
+            assert_eq!(colors(&computed(&css)), [(0, 0, 0)], "{css}");
+        }
+    }
+}
