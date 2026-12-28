@@ -43,3 +43,6 @@ collisions, and sorted enumeration adds key comparison work. No speed or
 cache benefit is claimed without matched measurements. See the
 [contract](../../../specs/DS-HASH-MAP-GO-OPEN-ADDRESSING.md) and
 [verification receipt](../../../specs/DS-HASH-MAP-GO-OPEN-ADDRESSING-VERIFICATION.md).
+
+The shared [ownership and nil matrix](../../../specs/DS-HASH-MAP-GO-OWNERSHIP-NIL.md)
+records compatibility differences across all four Go map packages.

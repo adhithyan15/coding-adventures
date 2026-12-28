@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add focused nil/zero and byte-key/value ownership compatibility checks.
+
 - Added a sorted snapshot cursor with detached key bytes and stable exhaustion.
 
 - Added a separate-chaining byte-key hash map backed by bucket slices and

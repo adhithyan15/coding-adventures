@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a deterministic external ownership-parity consumer for four Go maps.
+
 - Add a race-enabled external consumer for the opt-in concurrent HashMap.
 
 - Add an external association-list history and replayable fuzz consumer for

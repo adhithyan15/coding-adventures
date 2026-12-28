@@ -39,3 +39,6 @@ The package's [state profile](../../../specs/DS-HASH-MAP-GO-STATE-MODEL.md)
 and [verification receipt](../../../specs/DS-HASH-MAP-GO-STATE-MODEL-VERIFICATION.md)
 give the exact bounded model, fuzz and external-consumer evidence. The package
 is importable by Go module path, but that does not imply registry publication.
+
+The shared [ownership and nil matrix](../../../specs/DS-HASH-MAP-GO-OWNERSHIP-NIL.md)
+records compatibility differences across all four Go map packages.

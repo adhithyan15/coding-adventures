@@ -25,3 +25,6 @@ Set/Clear panic like the adapter. A zero-value map initializes on Set or
 Clear. Run `./BUILD` for vet, race tests, build, and a 3,000-execution
 replayable fuzz lane. The verification receipt describes the bounded serial
 model, concurrent history checks, and external consumer.
+
+The shared [ownership and nil matrix](../../../specs/DS-HASH-MAP-GO-OWNERSHIP-NIL.md)
+records compatibility differences across all four Go map packages.

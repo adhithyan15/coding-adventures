@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add focused nil/zero and byte-key/value ownership compatibility checks.
+
 - Added a sorted snapshot cursor with detached key bytes and stable exhaustion.
 
 - Documented byte-key identity, key ownership, shallow generic-value copying,

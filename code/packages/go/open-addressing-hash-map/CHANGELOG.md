@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add focused nil/zero and byte-key/value ownership compatibility checks.
+
 - Added a sorted snapshot cursor with detached key bytes and stable exhaustion.
 
 - Added a distinct Go 1.26 byte-key open-addressing hash map using DT17
