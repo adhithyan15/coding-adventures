@@ -343,15 +343,14 @@ fn images_of_programs_without_ports_are_unchanged() {
         "D1 B0 A0 B1 D2 B2 A2 B3 D3 B4 A4 B5 D4 B6 A6 B7 D5 B8 A8 B9 D6 BA AA BB A1 F1 83 BC AC F1 85 BD AD F1 87 BE AE F1 89 BF AF F1 8B 40 00",
     ),
     ];
-    let dir = std::env::temp_dir();
-    for (i, (program, want)) in GOLDEN.iter().enumerate() {
-        let src = dir.join(format!("nib_golden_{}_{i}.nib", std::process::id()));
-        let out = src.with_extension("bin");
-        std::fs::write(&src, program).expect("write source");
+    for (program, want) in GOLDEN {
+        // The tempdir guard lives for the whole iteration, so the files are
+        // removed on panic too, and no predictable path in the shared temp
+        // directory is ever written.
+        let (dir, src) = write_source(program);
+        let out = dir.path().join("program.bin");
         compile_file_to_intel4004_bin(&src, &out, Language::Nib).expect(program);
         let image = std::fs::read(&out).expect("read image");
-        let _ = std::fs::remove_file(&src);
-        let _ = std::fs::remove_file(&out);
         let got: Vec<String> = image.iter().map(|b| format!("{b:02X}")).collect();
         assert_eq!(got.join(" "), *want, "{program}");
     }
