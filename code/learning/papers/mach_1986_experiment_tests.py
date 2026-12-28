@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import tempfile
 from pathlib import Path
+from unittest import mock
 
+import mach_experiment_io
 from coding_adventures_test_bootstrap import PASS, Suite, raises, run_main
 from mach_1986_experiment import (
     EAGER,
@@ -17,7 +20,12 @@ from mach_1986_experiment import (
     simulate_policy,
     write_report,
 )
-from mach_1986_experiment_adj import render_from
+from mach_1986_experiment_adj import (
+    OUTPUT_NAMES,
+    read_experiment_report,
+    render_from,
+    write_adj_outputs,
+)
 
 MESSAGE_BYTES = 16_384
 EXPECTED_PAGE_SIZES = (1_024, 4_096, 16_384)
@@ -201,6 +209,95 @@ def _report_and_snapshot_are_byte_stable(_ctx):
     return PASS
 
 
+def _public_generators_confine_and_atomically_replace_fixed_outputs(_ctx):
+    expected_report = render_report()
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        output_dir = root / "experiment"
+        output_dir.mkdir()
+        unrelated = output_dir / "keep-this-file"
+        unrelated.write_bytes(b"leave this file alone")
+
+        report_path, snapshot_path, digest = write_report(output_dir)
+        assert digest == hashlib.sha256(expected_report).hexdigest()
+        assert report_path.read_bytes() == snapshot_path.read_bytes() == expected_report
+        assert read_experiment_report(output_dir) == expected_report
+        adj_paths = write_adj_outputs(expected_report, output_dir)
+        expected_adj = render_from(expected_report)
+        assert tuple(path.name for path in adj_paths) == OUTPUT_NAMES
+        assert (
+            tuple(path.read_text(encoding="utf-8") for path in adj_paths)
+            == expected_adj
+        )
+        assert unrelated.read_bytes() == b"leave this file alone"
+
+        alias = root / "experiment-alias"
+        alias.symlink_to(output_dir, target_is_directory=True)
+        with raises(ValueError):
+            write_report(alias)
+        with raises(ValueError):
+            write_adj_outputs(expected_report, alias)
+        alias.unlink()
+
+        outside = root / "outside-target"
+        outside.write_bytes(b"protected sentinel")
+        report_path.unlink()
+        report_path.symlink_to(outside)
+        with raises(ValueError):
+            write_report(output_dir)
+        assert outside.read_bytes() == b"protected sentinel"
+        report_path.unlink()
+        report_path.write_bytes(expected_report)
+
+        snapshot_path.unlink()
+        snapshot_path.symlink_to(outside)
+        with raises(ValueError):
+            read_experiment_report(output_dir)
+        with raises(ValueError):
+            write_report(output_dir)
+        assert outside.read_bytes() == b"protected sentinel"
+        snapshot_path.unlink()
+        snapshot_path.write_bytes(expected_report)
+
+        snapshots = output_dir / "snapshots"
+        shutil.rmtree(snapshots)
+        snapshots.symlink_to(root, target_is_directory=True)
+        with raises(ValueError):
+            read_experiment_report(output_dir)
+        with raises(ValueError):
+            write_report(output_dir)
+        snapshots.unlink()
+        snapshots.mkdir()
+        snapshot_path.parent.mkdir(parents=True)
+        snapshot_path.write_bytes(expected_report)
+
+        query_path = output_dir / OUTPUT_NAMES[-1]
+        query_path.unlink()
+        query_path.symlink_to(outside)
+        with raises(ValueError):
+            write_adj_outputs(expected_report, output_dir)
+        assert outside.read_bytes() == b"protected sentinel"
+        assert unrelated.read_bytes() == b"leave this file alone"
+
+    with tempfile.TemporaryDirectory() as temporary:
+        output_dir = Path(temporary) / "experiment"
+        output_dir.mkdir()
+        report_path, _, _ = write_report(output_dir)
+        before = report_path.read_bytes()
+        with (
+            mock.patch.object(
+                mach_experiment_io.os,
+                "replace",
+                side_effect=OSError("injected failure before atomic replacement"),
+            ),
+            raises(OSError),
+        ):
+            write_report(output_dir)
+        assert report_path.read_bytes() == before
+        assert not list(output_dir.rglob("*.tmp-*"))
+    return PASS
+
+
 def _citation_and_adj_inputs_use_synthetic_bytes_only(_ctx):
     citation_path = REPORT_DIR.parents[1] / "citations" / "1986-mach.json"
     citation = json.loads(citation_path.read_text(encoding="utf-8"))
@@ -288,6 +385,10 @@ if __name__ == "__main__":
     )
     suite.add(
         "mach/report-snapshot-reproducibility", _report_and_snapshot_are_byte_stable
+    )
+    suite.add(
+        "mach/fixed-output-io-safety",
+        _public_generators_confine_and_atomically_replace_fixed_outputs,
     )
     suite.add(
         "mach/citation-rights-and-adj-scope",

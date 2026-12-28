@@ -8,11 +8,10 @@ from pathlib import Path
 from typing import Any
 
 from mach_1986_experiment import build_report
+from mach_experiment_io import anchor_directory, atomic_write_beneath, read_beneath
 
 ROOT = Path(__file__).resolve().parents[2]
 REPORT_DIR = ROOT / "specs/data/papers/experiments/mach-1986"
-REPORT_PATH = REPORT_DIR / "report.json"
-SNAPSHOT_DIR = REPORT_DIR / "snapshots/sha256"
 OUTPUT_NAMES = (
     "mach-1986.dictionary.adj",
     "mach-1986.rulebook.adj",
@@ -164,32 +163,28 @@ def render_from(report: bytes) -> tuple[str, str, str]:
 
 
 def render() -> tuple[str, str, str]:
-    report = REPORT_PATH.read_bytes()
-    digest = hashlib.sha256(report).hexdigest()
-    if (SNAPSHOT_DIR / digest).read_bytes() != report:
-        raise ValueError("Mach report and byte-addressed snapshot differ")
+    report = read_experiment_report()
     return render_from(report)
 
 
-def _safe_path(path: Path, *, directory: bool) -> None:
-    try:
-        relative = path.relative_to(ROOT)
-    except ValueError as error:
-        raise ValueError(f"Mach generated path escapes code root: {path}") from error
-    cursor = ROOT
-    if cursor.is_symlink():
-        raise ValueError(f"Mach generated root is a symlink: {cursor}")
-    for index, part in enumerate(relative.parts):
-        cursor = cursor / part
-        if cursor.is_symlink():
-            raise ValueError(f"Mach generated path contains a symlink: {cursor}")
-        leaf = index == len(relative.parts) - 1
-        if cursor.exists() and (not leaf or directory) and not cursor.is_dir():
-            raise ValueError(
-                f"Mach generated path ancestor is not a directory: {cursor}"
-            )
-        if cursor.exists() and leaf and not directory and not cursor.is_file():
-            raise ValueError(f"Mach generated output is not a regular file: {cursor}")
+def read_experiment_report(report_dir: Path = REPORT_DIR) -> bytes:
+    root, relative_dir = anchor_directory(ROOT, report_dir)
+    report = read_beneath(root, relative_dir / "report.json")
+    digest = hashlib.sha256(report).hexdigest()
+    if read_beneath(root, relative_dir / "snapshots/sha256" / digest) != report:
+        raise ValueError("Mach report and byte-addressed snapshot differ")
+    return report
+
+
+def write_adj_outputs(report: bytes, output_dir: Path) -> tuple[Path, ...]:
+    """Atomically write only the three fixed Adj leaves under ``output_dir``."""
+    outputs = render_from(report)
+    output_dir = Path(output_dir)
+    root, relative_dir = anchor_directory(ROOT, output_dir)
+    paths = tuple(output_dir / name for name in OUTPUT_NAMES)
+    for path, output in zip(paths, outputs):
+        atomic_write_beneath(root, relative_dir / path.name, output.encode("utf-8"))
+    return paths
 
 
 def main() -> int:
@@ -201,22 +196,17 @@ def main() -> int:
     )
     args = parser.parse_args()
     try:
-        _safe_path(REPORT_DIR, directory=True)
-        _safe_path(REPORT_PATH, directory=False)
-        _safe_path(SNAPSHOT_DIR, directory=True)
-        for name in OUTPUT_NAMES:
-            _safe_path(REPORT_DIR / name, directory=False)
-        outputs = render()
+        report = read_experiment_report()
+        outputs = render_from(report)
         paths = tuple(REPORT_DIR / name for name in OUTPUT_NAMES)
         if args.check:
             for path, output in zip(paths, outputs):
-                if path.read_text(encoding="utf-8") != output:
+                if read_beneath(ROOT, path.relative_to(ROOT)).decode("utf-8") != output:
                     parser.exit(
                         1, f"{path.name} is stale; regenerate Mach Adj inputs.\n"
                     )
             return 0
-        for path, output in zip(paths, outputs):
-            path.write_text(output, encoding="utf-8")
+        write_adj_outputs(report, REPORT_DIR)
         return 0
     except (OSError, ValueError) as error:
         parser.exit(1, f"Cannot process Mach Adj inputs: {error}\n")

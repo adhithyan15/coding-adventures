@@ -8,6 +8,12 @@ import json
 from pathlib import Path
 from typing import Any
 
+from mach_experiment_io import (
+    anchor_directory,
+    atomic_write_beneath,
+    read_beneath,
+)
+
 ROOT = Path(__file__).resolve().parents[2]
 REPORT_DIR = ROOT / "specs/data/papers/experiments/mach-1986"
 MESSAGE_BYTES = 16_384
@@ -220,14 +226,16 @@ def render_report() -> bytes:
 
 
 def write_report(output_dir: Path = REPORT_DIR) -> tuple[Path, Path, str]:
-    output_dir.mkdir(parents=True, exist_ok=True)
+    output_dir = Path(output_dir)
+    root, output_relative = anchor_directory(ROOT, output_dir)
     report = render_report()
     digest = hashlib.sha256(report).hexdigest()
     report_path = output_dir / "report.json"
     snapshot_path = output_dir / "snapshots" / "sha256" / digest
-    snapshot_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_bytes(report)
-    snapshot_path.write_bytes(report)
+    atomic_write_beneath(root, output_relative / "report.json", report)
+    atomic_write_beneath(
+        root, output_relative / "snapshots" / "sha256" / digest, report
+    )
     return report_path, snapshot_path, digest
 
 
@@ -245,14 +253,17 @@ def main() -> int:
     snapshot_path = REPORT_DIR / "snapshots" / "sha256" / digest
     if args.check:
         try:
-            if report_path.read_bytes() != expected:
+            if read_beneath(ROOT, report_path.relative_to(ROOT)) != expected:
                 parser.exit(1, "Mach report is stale; regenerate it.\n")
-            if snapshot_path.read_bytes() != expected:
+            if read_beneath(ROOT, snapshot_path.relative_to(ROOT)) != expected:
                 parser.exit(1, "Mach snapshot is stale; regenerate it.\n")
         except OSError as error:
             parser.exit(1, f"Cannot check Mach experiment: {error}\n")
         return 0
-    write_report()
+    try:
+        write_report()
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"Cannot write Mach experiment: {error}\n")
     return 0
 
 
