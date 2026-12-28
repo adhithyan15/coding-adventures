@@ -113,11 +113,11 @@ Judging the paraphrases still requires reading the passages.
 
 ```bash
 set -o pipefail
-curl -fsSL https://www.multicians.org/fjcc1.html | python3 -c '
+curl -fsSL --max-time 30 --proto "=https" --proto-redir "=https" https://www.multicians.org/fjcc1.html | python3 -c '
 import hashlib, json, sys
 from pathlib import Path
 record = json.loads(Path("code/specs/data/papers/citations/1965-01-multics.json").read_text(encoding="utf-8"))
-body = sys.stdin.buffer.read()
+body = sys.stdin.buffer.read(record["bytes"] + 1)
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 if len(body) != record["bytes"] or digest(body) != record["sha256"]:

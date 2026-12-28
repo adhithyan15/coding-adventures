@@ -6,3 +6,4 @@ go test -run=^$ -fuzz=FuzzConcurrentGraphModelHistories -fuzztime=10000x -parall
 go test -run=^$ -fuzz=FuzzEdgeIdentityModel -fuzztime=30000x -parallel=1 .
 go test -run=^$ -fuzz=FuzzShortestPathDistanceOverflow -fuzztime=120000x -parallel=1 .
 go test -run=^$ -fuzz=FuzzCheckedEdgeMutationClasses -fuzztime=120000x -parallel=1 .
+go test -run=^$ -fuzz=FuzzBridgesDeletionOracle -fuzztime=30000x -parallel=1 .

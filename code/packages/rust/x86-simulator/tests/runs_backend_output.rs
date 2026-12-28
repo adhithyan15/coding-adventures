@@ -104,3 +104,36 @@ fn arrays_use_checked_simulated_allocations() {
         assert!(matches!(run_array(op, 1_000_000_000), Err(Trap::MemoryFault(_))));
     }
 }
+
+#[test]
+fn cells_round_trip_words_with_both_allocation_layouts() {
+    let var = |name: &str| CIROperand::Var(name.into());
+    for (size, slot) in [(vec![], 1), (vec![CIROperand::Int(24)], 2)] {
+        let cir = vec![
+            CIRInstr {
+                op: "alloc".into(),
+                dest: Some("cell".into()),
+                srcs: size,
+                ty: "ref<Cell>".into(),
+                deopt_to: None,
+            },
+            konst("value", 206),
+            CIRInstr {
+                op: "field_store".into(),
+                dest: None,
+                srcs: vec![var("cell"), CIROperand::Int(slot), var("value")],
+                ty: "void".into(),
+                deopt_to: None,
+            },
+            CIRInstr {
+                op: "field_load".into(),
+                dest: Some("value_back".into()),
+                srcs: vec![var("cell"), CIROperand::Int(slot)],
+                ty: "u64".into(),
+                deopt_to: None,
+            },
+            ret("value_back"),
+        ];
+        assert_eq!(run(cir), 206);
+    }
+}

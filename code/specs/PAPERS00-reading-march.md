@@ -60,10 +60,10 @@ makes unbounded fallback inexpressible.
 
 ## Constraint showcases
 
-Simulators do double duty: they show the constraints the authors
-worked under, then the same idea with those constraints removed. The
-Turing showcase is a correct but impossibly slow universal machine
-beside the idea freed from the tape.
+Simulators show the constraints the authors worked under and give readers
+a way to measure the effects of an implementation choice. The Turing
+showcase uses a bounded tape interpreter to compare transition dispatch
+at the same tape execution.
 
 ## A queryable record of each paper
 
@@ -79,9 +79,17 @@ several spans, the rule carries the first pin and requires a separate
 pinned fact for each remaining span. The pins use exact UTF-8 byte offsets
 in the existing snapshot. Quote text must identify a unique span in that
 snapshot. `adj-verify` must replay a query over the whole first corpus and
-confirm 26 answers and all 38 pins. Verification covers the exact text
+confirm 26 answers and all 39 pins. Verification covers the exact text
 and proof steps. The editorial review establishes what those excerpts
 support and which conclusions are historical interpretation.
+
+Retain the explanation and verification trace when reviewing an answer.
+Present the inputs, ordered rule and fact steps, cited evidence, and any
+computations that led to the result. Record which steps replayed, failed,
+or were left unchecked. Reviewers use the trace to locate assumptions
+or evidence that can produce a wrong answer. Exercise at least one
+localized failure when evaluating a new trace or verification change.
+[Trace follow-up](https://github.com/adhithyan15/coding-adventures/issues/23861)
 
 ### A reading without redistribution clearance
 
