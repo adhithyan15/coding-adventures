@@ -56,12 +56,15 @@ that share a font handle type. Failures are a `Barcode1DError`:
 
 | Variant | Meaning |
 | --- | --- |
-| `Invalid` | bad runs, symbols or render configuration |
+| `Invalid` | bad runs, symbols or render configuration, including a font size over 8192 |
 | `MissingLabelShaper` | text enabled but `None` was passed |
 | `ModuleCountOverflow` | run, symbol or quiet-zone widths exceed `u32` |
-| `LabelTooLong` | label over 4096 characters; never shaped |
+| `LabelTooLong` | label over 4096 characters, whether or not text is drawn |
+| `NonFiniteScene` | scene width or height would be infinite |
 | `Text` | the resolver or shaper refused or failed |
-| `InvalidTextMeasurement` | non-finite geometry or over 16384 glyphs |
+| `InvalidTextMeasurement` | non-finite geometry, negative line height, or over 16384 glyphs |
 
 `tests/dependency_scan.rs` fails if a new crate enters the normal dependency
 closure.
+
+`total_modules(runs)` returns `Option<u32>`: `None` if the widths do not fit.

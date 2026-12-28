@@ -665,6 +665,13 @@ fn validate_render_config(config: &Barcode1DRenderConfig) -> Result<(), String> 
     assert_positive_number(config.module_width, "module_width")?;
     assert_positive_number(config.bar_height, "bar_height")?;
     assert_positive_number(config.text_font_size, "text_font_size")?;
+    // The size crosses into the injected shaper as an `f32`, where a huge
+    // `f64` would arrive as infinity (CWE-1284).
+    if config.text_font_size > f64::from(MAX_RENDER_DIMENSION) {
+        return Err(format!(
+            "text_font_size must be at most {MAX_RENDER_DIMENSION}"
+        ));
+    }
 
     if config.quiet_zone_modules == 0 {
         return Err("quiet_zone_modules must be greater than zero".to_string());
@@ -691,8 +698,10 @@ fn validate_runs(runs: &[Barcode1DRun]) -> Result<(), String> {
     Ok(())
 }
 
-pub fn total_modules(runs: &[Barcode1DRun]) -> u32 {
-    runs.iter().map(|run| run.modules).sum()
+/// The combined width of `runs` in modules, or `None` if it exceeds `u32`.
+pub fn total_modules(runs: &[Barcode1DRun]) -> Option<u32> {
+    runs.iter()
+        .try_fold(0u32, |sum, run| sum.checked_add(run.modules))
 }
 
 pub fn compute_barcode_1d_layout(
@@ -725,9 +734,7 @@ fn layout_modules(
             .into());
     }
 
-    let content_modules = runs
-        .iter()
-        .try_fold(0, |sum, run| add_modules(sum, run.modules))?;
+    let content_modules = total_modules(runs).ok_or(Barcode1DError::ModuleCountOverflow)?;
     let total_modules = add_modules(
         add_modules(quiet_zone_modules, content_modules)?,
         quiet_zone_modules,
@@ -1054,7 +1061,10 @@ pub enum Barcode1DError {
     /// The run, symbol or quiet-zone widths do not fit in a `u32` count of
     /// modules.
     ModuleCountOverflow,
-    /// The label is longer than the bound, so it was never shaped.
+    /// The configured sizes multiply or add up to an infinite scene.
+    NonFiniteScene,
+    /// The label is longer than the bound, so it was neither shaped nor copied
+    /// into the scene.
     LabelTooLong,
     /// The injected text backend refused or failed.
     Text(LabelTextError),
@@ -1071,6 +1081,7 @@ impl std::fmt::Display for Barcode1DError {
                 f.write_str("include_human_readable_text requires a label shaper to be provided")
             }
             Self::ModuleCountOverflow => f.write_str("module count overflows"),
+            Self::NonFiniteScene => f.write_str("scene dimensions are not finite"),
             Self::LabelTooLong => write!(
                 f,
                 "human_readable_text must be at most {MAX_LABEL_SCALARS} characters"
@@ -1109,12 +1120,6 @@ fn build_human_readable_text_instructions(
     if text.is_empty() {
         return Ok((Vec::new(), 0.0));
     }
-    // The label often comes straight from user input, and shaping cost grows
-    // with length (CWE-400). `nth` stops as soon as the bound is crossed.
-    if text.chars().nth(MAX_LABEL_SCALARS).is_some() {
-        return Err(Barcode1DError::LabelTooLong);
-    }
-
     let label = label_shaper
         .ok_or(Barcode1DError::MissingLabelShaper)?
         .shape_label(text, config.text_font_size)
@@ -1195,11 +1200,30 @@ pub fn layout_barcode_1d(
 ) -> Result<PaintScene, Barcode1DError> {
     validate_render_config(&options.render_config)?;
 
+    // The label often comes straight from user input. It is shaped (cost grows
+    // with length, CWE-400) and also copied into the scene metadata whether or
+    // not text is drawn, so it is bounded here, up front. `nth` stops as soon
+    // as the bound is crossed.
+    if options
+        .human_readable_text
+        .as_deref()
+        .is_some_and(|text| text.chars().nth(MAX_LABEL_SCALARS).is_some())
+    {
+        return Err(Barcode1DError::LabelTooLong);
+    }
+
     let layout = layout_modules(
         runs,
         options.render_config.quiet_zone_modules,
         options.symbols.as_deref(),
     )?;
+
+    // Checked before any geometry is built from it. Every rectangle lies inside
+    // this width, so a finite width means finite rectangles.
+    let scene_width = layout.total_modules as f64 * options.render_config.module_width;
+    if !scene_width.is_finite() {
+        return Err(Barcode1DError::NonFiniteScene);
+    }
 
     let mut instructions = Vec::new();
     let mut module_cursor = layout.left_quiet_zone_modules;
@@ -1232,7 +1256,6 @@ pub fn layout_barcode_1d(
         module_cursor += run.modules;
     }
 
-    let scene_width = layout.total_modules as f64 * options.render_config.module_width;
     let text_height = if options.render_config.include_human_readable_text {
         let text = options.human_readable_text.as_deref().ok_or_else(|| {
             "include_human_readable_text requires human_readable_text to be provided".to_string()
@@ -1264,6 +1287,9 @@ pub fn layout_barcode_1d(
         0.0
     };
     let scene_height = options.render_config.bar_height + text_height;
+    if !scene_height.is_finite() {
+        return Err(Barcode1DError::NonFiniteScene);
+    }
 
     let mut metadata = options.metadata.clone();
     metadata.insert(
@@ -1504,6 +1530,8 @@ mod tests {
         y_offset: f32,
         /// Glyphs per input character (0 means 1).
         fan_out: usize,
+        /// The last font size it was asked for.
+        size: Cell<f32>,
     }
 
     impl TextShaper for FakeShaper {
@@ -1513,9 +1541,10 @@ mod tests {
             &self,
             text: &str,
             _: &(),
-            _: f32,
+            size: f32,
             _: &ShapeOptions,
         ) -> Result<ShapedText, ShapingError> {
+            self.size.set(size);
             if self.fail {
                 return Err(ShapingError::ShapingFailed("refused".to_string()));
             }
@@ -1744,5 +1773,87 @@ mod tests {
             compute_barcode_1d_layout(&wide_runs, 10, None).unwrap_err(),
             "module count overflows"
         );
+    }
+
+    /// A label shaper that answers with a chosen line height and no glyphs.
+    struct TallLabel(f64);
+
+    impl LabelShaper for TallLabel {
+        fn shape_label(&self, _: &str, _: f64) -> Result<ShapedLabel, LabelTextError> {
+            Ok(ShapedLabel {
+                ascent: 0.0,
+                line_height: self.0,
+                text: ShapedText { runs: Vec::new() },
+            })
+        }
+    }
+
+    #[test]
+    fn font_size_is_capped_before_it_reaches_the_shaper() {
+        let resolver = FakeResolver::default();
+        let shaper = FakeShaper::default();
+        let labels = FontStackLabelShaper::new(&resolver, &FakeMetrics, &shaper);
+        let layout = |size| {
+            let mut options = text_options("a");
+            options.render_config.text_font_size = size;
+            layout_barcode_1d(&demo_runs(), &options, Some(&labels))
+        };
+
+        let cap = f64::from(MAX_RENDER_DIMENSION);
+        assert!(layout(cap).is_ok());
+        assert_eq!(shaper.size.get(), 8192.0);
+        // 1e39 is finite as an `f64` and infinite as an `f32`.
+        for size in [cap + 1.0, 1e39, 1e300, f64::INFINITY, f64::NAN] {
+            let error = layout(size).unwrap_err();
+            assert!(error.to_string().contains("text_font_size"), "{size}");
+        }
+        assert_eq!(resolver.calls.get(), 1);
+    }
+
+    #[test]
+    fn infinite_scene_dimensions_are_refused() {
+        let mut wide = PaintBarcode1DOptions::default();
+        wide.render_config.module_width = 1e308;
+        assert_eq!(
+            layout_barcode_1d(&demo_runs(), &wide, None).unwrap_err(),
+            Barcode1DError::NonFiniteScene
+        );
+        // With text on, the width is still what gets reported.
+        wide.render_config.include_human_readable_text = true;
+        wide.human_readable_text = Some("a".to_string());
+        assert_eq!(
+            layout_barcode_1d(&demo_runs(), &wide, Some(&TallLabel(1.0))).unwrap_err(),
+            Barcode1DError::NonFiniteScene
+        );
+
+        // Each height is finite; their sum is not.
+        let mut tall = text_options("a");
+        tall.render_config.bar_height = 1e308;
+        let error = layout_barcode_1d(&demo_runs(), &tall, Some(&TallLabel(1e308))).unwrap_err();
+        assert_eq!(error, Barcode1DError::NonFiniteScene);
+        assert!(error.to_string().contains("not finite"));
+    }
+
+    #[test]
+    fn over_long_label_is_not_copied_into_metadata_either() {
+        let mut options = PaintBarcode1DOptions {
+            human_readable_text: Some("a".repeat(MAX_LABEL_SCALARS)),
+            ..PaintBarcode1DOptions::default()
+        };
+        assert!(layout_barcode_1d(&demo_runs(), &options, None).is_ok());
+        // Padding counts: the untrimmed string is what would be copied.
+        options.human_readable_text = Some(format!("a{}", " ".repeat(MAX_LABEL_SCALARS)));
+        assert_eq!(
+            layout_barcode_1d(&demo_runs(), &options, None).unwrap_err(),
+            Barcode1DError::LabelTooLong
+        );
+    }
+
+    #[test]
+    fn total_modules_reports_overflow() {
+        let mut runs = demo_runs();
+        assert_eq!(total_modules(&runs), Some(3));
+        runs[0].modules = u32::MAX;
+        assert_eq!(total_modules(&runs), None);
     }
 }

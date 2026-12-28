@@ -9,4 +9,10 @@
   answer is checked for glyph count and finite geometry.
 - Module counts that overflow `u32` are now `ModuleCountOverflow` instead of a
   debug panic or a wrapped value.
+- `human_readable_text` over 4096 characters is refused whether or not text is
+  drawn, since it is also copied into the scene metadata.
+- `text_font_size` over 8192 is refused. Infinite scene dimensions are
+  `NonFiniteScene`.
+- `total_modules` returns `Option<u32>`.
+- The dependency scan reads a strict TOML subset and refuses anything else.
 

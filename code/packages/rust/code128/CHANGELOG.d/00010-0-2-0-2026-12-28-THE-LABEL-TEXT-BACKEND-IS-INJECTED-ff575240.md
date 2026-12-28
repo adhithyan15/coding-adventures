@@ -4,3 +4,4 @@
 
 - **Breaking:** `layout_code128` takes a trailing `label_shaper: Option<&dyn LabelShaper>`.
   Pass `None` for bars only. No native text backend is built in (UI97 brick 24).
+- A human-readable label over 4096 characters is refused, even for bars only.
