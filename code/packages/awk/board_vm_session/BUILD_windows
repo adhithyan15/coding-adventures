@@ -1,0 +1,1 @@
+echo The AWK client needs sh and mkfifo, so it is not tested on Windows.
