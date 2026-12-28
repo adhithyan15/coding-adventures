@@ -109,6 +109,33 @@ This slice fixes the checkpoint record contract only. Artifact-wide field
 schema, specimen selection, provenance, source and wheel bindings, example
 projection, and replay remain separate work.
 
+## In-process export binding
+
+The installed `sensor-gap-bench` application may bind one already assembled
+`ArtifactExportState` to the pure exporter through
+`sensor_gap_bench.artifact_export.export_to_sink(state, *, authorize, sink)`.
+The module has no default authorizer or sink and performs no file, network,
+clock, environment, or standard-stream access.
+
+`authorize` is a required injected callable with the narrow signature
+`(ArtifactExportMetadata, ArtifactDevelopmentExample) -> bool`. It receives the
+exact metadata and owned label-free example carried by `state`; the binding
+does not infer either value from a command line, comparison report, or ambient
+source. Only the literal boolean `True` allows emission. A denial or invalid
+authorizer result raises before the sink is called.
+
+The binding delegates selection, state validation, canonical encoding, and
+digest calculation to `sensor_gap_comparison.export_artifact`. A
+`benchmark-only` result is returned unchanged and does not call the authorizer
+or sink. For an `exported` result, the binding requires the existing validated
+artifact object, calls `authorize` once, then calls the required injected
+`sink(document_json, sha256)` once with the existing immutable canonical
+bytes and digest. It returns the same `ArtifactExportResult`. It does not
+re-encode, re-hash, retry, or claim that an authorizer or sink is a production
+provenance authority. A sink failure propagates without a retry. This is an
+application-edge composition seam; an approved production authorizer and
+scoped storage capability remain separate work.
+
 ## Whole envelope v1
 
 The whole-envelope API is
