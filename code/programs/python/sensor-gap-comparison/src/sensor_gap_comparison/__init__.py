@@ -7,6 +7,11 @@ from typing import Literal
 
 from neural_framework import DenseNetwork
 
+from sensor_gap_comparison.artifact import (
+    MAX_ARTIFACT_BYTES,
+    encode_artifact,
+    read_artifact,
+)
 from sensor_gap_comparison.uci import run_uci374_comparison_v1
 
 
@@ -285,6 +290,7 @@ def run_panel(
 
 
 __all__ = [
+    "MAX_ARTIFACT_BYTES",
     "CandidateAttempt",
     "CandidatePlan",
     "CheckpointSlot",
@@ -301,6 +307,8 @@ __all__ = [
     "UciPairedContrast",
     "UciScoreRecord",
     "create_native_candidate",
+    "encode_artifact",
+    "read_artifact",
     "run_panel",
     "run_uci374_comparison_v1",
     "score_errors",
