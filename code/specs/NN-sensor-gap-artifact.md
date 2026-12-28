@@ -136,7 +136,7 @@ The canonical JSON root has exactly these fields:
 | `scaler` | Exact object `{means, scales}`; each is an eight-number array. Means are finite. Scales are finite positive normal binary64 values. |
 | `residual` | Exact object `{formula, anchor, unit}` with values `T4 - preceding_T4`, `preceding_T4`, and `degC`. |
 | `specimen` | Exact object `{family, arm, seed, widths, activations}` with `tanh4`, arm `real`, `synthetic`, or `mixed`, JSON integer seed `7`, widths `[8, 4, 1]`, and activations `[tanh, linear]`. |
-| `comparison` | Exact object `{specimen_mae_c, family_mean_mae_c, strongest_simple_baseline}`. The first two are finite numbers. The baseline is exact `{family, mae_c}`, with family `carry-forward`, `neighbor-change`, or `linear`, and finite `mae_c`. These three values remain separately named. |
+| `comparison` | Exact object `{specimen_mae_c, family_mean_mae_c, strongest_simple_baseline}`. The first two are nonnegative finite numbers. The baseline is exact `{family, mae_c}`, with family `carry-forward`, `neighbor-change`, or `linear`, and nonnegative finite `mae_c`. These three values remain separately named. |
 | `evaluation` | Exact object `{identity, split}` with identity `owned-synthetic-development-v1` and split `development`. |
 | `development_example` | One owned, label-free projection input described below. Its series ID must start with `owned-synthetic-`; this explicit development input is supplied separately and never copied from `UciComparisonReport.example`. |
 | `checkpoints` | The validated step-0/128/256 checkpoint triplet defined above. |
@@ -170,20 +170,29 @@ positive binary64 value.
 
 The development example object has exactly `series_id`, `gap_start_step`,
 `gap_steps`, `masked_channels`, `anchor`, and `features`. `gap_start_step` is
-a nonnegative JSON integer, `gap_steps` is integer `3`, masked channels equal
-the root mask, and `features` has exactly three entries. `anchor` is exact
-`{series_id, step, temperatures_c, humidities_percent}`; both IDs match,
-`step` is a nonnegative JSON integer less than `gap_start_step`, and the two
+a JSON integer at least `36`; `gap_steps` is integer `3` and the exclusive
+stop `gap_start_step + 3` is at most `10000`. Masked channels equal the root
+mask, and `features` has exactly three entries. `series_id` uses the task ID
+grammar `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` and starts with
+`owned-synthetic-`. `anchor` is exact
+`{series_id, step, temperatures_c, humidities_percent}`; both IDs match and
+`step` is a JSON integer in `[gap_start_step - 36, gap_start_step)`. A future
+projection adapter assigns this owned example to the validation group with
+`first_step=0` and `stop_step=gap_start_step + 3`; this represents development
+work and does not select or read the held-out test role. The two anchor
 channel arrays each have nine finite-number-or-null entries in T1-through-T9
-and RH1-through-RH9 order. Anchor T4 at temperature index 3 is finite.
+and RH1-through-RH9 order. Anchor T4 at temperature index 3 is finite and in
+`[-50, 60]` degrees Celsius.
 
 Each feature entry is exact `{neighbors, preceding_t4_c, elapsed_steps}`.
 `neighbors` is a 14-entry finite-number-or-null array ordered T1, T2, T3, T5,
 T7, T8, T9, RH1, RH2, RH3, RH5, RH7, RH8, RH9. `preceding_t4_c` is finite;
 `elapsed_steps` is a positive JSON integer. Each feature's preceding T4 equals
 anchor temperature index 3, and its elapsed distance is
-`gap_start_step - anchor.step + feature_index`. No T4 gap label or serialized
-target is allowed. These inputs retain the observed neighbors, preceding T4,
+`gap_start_step - anchor.step + feature_index`. Temperature neighbors and
+`preceding_t4_c` are in `[-50, 60]` degrees Celsius; humidity neighbors are in
+`[0, 100]` percent. No T4 gap label or serialized target is allowed. These
+inputs retain the observed neighbors, preceding T4,
 elapsed distance, and anchor channels required to reconstruct the masked
 development `MaskedExample` and its anchor for a later projection/replay
 slice, without embedding a public or held-out example.
