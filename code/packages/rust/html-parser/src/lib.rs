@@ -25,6 +25,8 @@ mod limits;
 mod open_stack;
 mod projection;
 #[cfg(test)]
+mod projection_side_tests;
+#[cfg(test)]
 mod projection_tests;
 #[cfg(test)]
 mod scaling_tests;

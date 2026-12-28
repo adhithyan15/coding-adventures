@@ -338,3 +338,71 @@ fn table_shapes() {
     assert!(!parsed.table_cells.is_empty());
     assert!(!parsed.tables.is_empty());
 }
+
+/// Where an activation goes when the earlier answers do not apply: a
+/// disclosure that is not a dialog, a popover target that does not exist, and
+/// buttons that only belong to, or post like, a form.
+#[test]
+fn activation_falls_through_to_later_targets() {
+    let parsed = document(
+        "<details id=d></details><button commandfor=d>a</button>\
+         <button popovertarget=nowhere>b</button>\
+         <button type=button form=f aria-pressed=true>c</button>\
+         <button formaction=/x aria-pressed=true>d</button>",
+    );
+    let targets: Vec<&str> = parsed
+        .activation_descriptors
+        .iter()
+        .map(|d| d.target_kind.as_str())
+        .collect();
+    assert_eq!(targets, ["disclosure", "popover-target", "form", "form"]);
+}
+
+/// Two checked options make a collection multi-select, a range that is not
+/// disabled gives no such reason, and two ids with the same text are listed
+/// once.
+#[test]
+fn collections_ranges_and_repeated_reference_text() {
+    let parsed = document(
+        "<ul role=listbox><li role=option aria-checked=true>a</li>\
+             <li role=option aria-checked=true>b</li></ul>\
+         <div role=slider aria-valuenow=1 onscroll=x()>s</div>\
+         <p id=a>same</p><p id=b>same</p><div aria-details='a b'>x</div>",
+    );
+    assert_eq!(
+        parsed.aria_collection_descriptors[0].selection_mode,
+        "multiple"
+    );
+    assert!(parsed
+        .scroll_interaction_descriptors
+        .iter()
+        .all(|d| !has(&d.scroll_block_reasons, "aria-disabled")));
+    assert_eq!(parsed.aria_relation_descriptors[0].details_text, ["same"]);
+}
+
+/// Empty names and descriptions make no descriptor, a slot is an outlet, and a
+/// `data-` value that only starts like JSON is still listed.
+#[test]
+fn empty_names_slots_and_half_json() {
+    let parsed = document(
+        "<div aria-label=''>a</div><div aria-description=''>b</div>\
+         <slot></slot><div data-a='{x'>c</div>",
+    );
+    assert!(parsed.aria_name_descriptors.is_empty());
+    assert!(parsed.aria_description_descriptors.is_empty());
+    assert!(parsed
+        .component_hydration_descriptors
+        .iter()
+        .any(|d| d.hydration_kind == "slot-outlet"));
+    assert_eq!(parsed.data_attribute_descriptors.len(), 1);
+}
+
+/// A label inside a label, and a label with no text at all.
+#[test]
+fn nested_and_empty_form_labels() {
+    let parsed = document(
+        "<form><label>outer <label>inner <input></label></label>\
+         <label><input></label></form>",
+    );
+    assert_eq!(parsed.forms[0].controls.len(), 2);
+}

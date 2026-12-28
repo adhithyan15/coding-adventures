@@ -8110,3 +8110,468 @@ tr
 |   href="/x"
 |   role="button"
 |   "Y"
+
+#source recovery-paths.dat:399
+#data
+
+#errors
+#document-fragment
+noscript
+#script-off
+#document
+
+#source recovery-paths.dat:400
+#data
+A < B
+#errors
+invalid-first-character-of-tag-name
+unexpected-character-in-table
+unexpected-character-in-table
+#document-fragment
+tr
+#script-on
+#document
+| "A < B"
+
+#source recovery-paths.dat:401
+#data
+</hr>
+#errors
+unexpected-end-tag-in-foreign-content
+#document-fragment
+svg svg
+#script-on
+#document
+
+#source recovery-paths.dat:402
+#data
+<body>
+#errors
+#document-fragment
+template
+#script-on
+#document
+
+#source recovery-paths.dat:403
+#data
+</h1>
+#errors
+unexpected-end-tag-in-foreign-content
+#document-fragment
+math math
+#script-on
+#document
+
+#source recovery-paths.dat:404
+#data
+<select size=0>
+#errors
+missing-doctype
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|   <body>
+|     <select>
+|       size="0"
+
+#source recovery-paths.dat:405
+#data
+<meta></br></mo>
+#errors
+missing-doctype
+unexpected-br-end-tag
+unexpected-end-tag
+#script-off
+#document
+| <html>
+|   <head>
+|     <meta>
+|   <body>
+|     <br>
+
+#source recovery-paths.dat:406
+#data
+<desc></br>x
+#errors
+unexpected-br-end-tag
+eof-with-unclosed-elements
+#document-fragment
+svg svg
+#script-on
+#document
+| <svg desc>
+|   <br>
+|   "x"
+
+#source recovery-paths.dat:407
+#data
+<desc></map>x
+#errors
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+eof-with-unclosed-elements
+#document-fragment
+svg svg
+#script-on
+#document
+| <svg desc>
+|   "x"
+
+#source recovery-paths.dat:408
+#data
+<desc></body>x
+#errors
+unexpected-end-tag-in-foreign-content
+unexpected-shell-end-tag-outside-scope
+eof-with-unclosed-elements
+#document-fragment
+svg svg
+#script-on
+#document
+| <svg desc>
+|   "x"
+
+#source recovery-paths.dat:409
+#data
+<desc></form>x
+#errors
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+eof-with-unclosed-elements
+#document-fragment
+svg svg
+#script-on
+#document
+| <svg desc>
+|   "x"
+
+#source recovery-paths.dat:410
+#data
+<desc></button>x
+#errors
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+eof-with-unclosed-elements
+#document-fragment
+svg svg
+#script-on
+#document
+| <svg desc>
+|   "x"
+
+#source recovery-paths.dat:411
+#data
+<desc><map></font>
+#errors
+unexpected-non-current-end-tag
+eof-with-unclosed-elements
+#document-fragment
+svg svg
+#script-on
+#document
+| <svg desc>
+|   <map>
+
+#source recovery-paths.dat:412
+#data
+<table><i a=1><nobr>x
+#errors
+unexpected-html-start-tag-in-foreign-content
+unexpected-formatting-start-tag-in-table
+eof-in-table
+#document-fragment
+svg svg
+#script-on
+#document
+| <i>
+|   a="1"
+|   <nobr>
+|     "x"
+| <table>
+
+#source recovery-paths.dat:413
+#data
+ <dl><dd><span></dd>Y
+#errors
+unexpected-null-character
+missing-doctype
+unexpected-null-character-in-tree-construction
+unexpected-non-current-description-item-end-tag
+eof-with-unclosed-elements
+#script-off
+#document
+| <html>
+|   <head>
+|   <body>
+|     <dl>
+|       <dd>
+|         <span>
+|       <span>
+|         "Y"
+
+#source recovery-paths.dat:414
+#data
+<b><math><mi></b</em>
+#errors
+end-tag-with-trailing-solidus
+end-tag-with-attributes
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+eof-with-unclosed-elements
+#document-fragment
+caption
+#script-on
+#document
+| <b>
+|   <math math>
+|     <math mi>
+
+#source recovery-paths.dat:415
+#data
+<math><math>y</html>z
+#errors
+unexpected-end-tag-in-foreign-content
+eof-with-unclosed-elements
+#document-fragment
+caption
+#script-on
+#document
+| <math math>
+|   <math math>
+|     "yz"
+
+#source recovery-paths.dat:416
+#data
+<button id=outer><svg></button>
+#errors
+unexpected-end-tag-in-foreign-content
+#document-fragment
+select
+#script-on
+#document
+| <button>
+|   id="outer"
+|   <svg svg>
+
+#source recovery-paths.dat:417
+#data
+</select><!doctype html><!doctype html><select size="{size}">
+#errors
+unexpected-end-tag
+unexpected-doctype
+unexpected-doctype
+eof-with-unclosed-elements
+#document-fragment
+div
+#script-on
+#document
+| <select>
+|   size="{size}"
+
+#source recovery-paths.dat:418
+#data
+<!doctype html><p id=outer><template id=boundary></p>X</template>
+#errors
+unexpected-end-tag
+#script-on
+#document
+| <!DOCTYPE html>
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       id="outer"
+|       <template>
+|         id="boundary"
+|         content
+|           "X"
+
+#source recovery-paths.dat:419
+#data
+<template><p><template><math onfullscreenchange=x()></template>
+#errors
+mismatched-template-end-tag
+eof-in-template
+#document-fragment
+select
+#script-on
+#document
+| <template>
+|   content
+|     <p>
+|       <template>
+|         content
+|           <math math>
+|             onfullscreenchange="x()"
+
+#source recovery-paths.dat:420
+#data
+<!doctype html><template><caption>x<template></caption></dd>X
+#errors
+unexpected-end-tag
+unexpected-description-item-end-tag
+eof-in-template
+eof-in-template
+#script-on
+#document
+| <!DOCTYPE html>
+| <html>
+|   <head>
+|     <template>
+|       content
+|         <caption>
+|           "x"
+|           <template>
+|             content
+|               "X"
+|   <body>
+
+#source recovery-paths.dat:421
+#data
+<!doctype html><mo required onfullscreenerror=x()><math><mrow></p>X
+#errors
+unexpected-doctype
+unexpected-end-tag-in-foreign-content
+unexpected-p-end-tag
+eof-with-unclosed-elements
+#document-fragment
+math math
+#script-off
+#document
+| <math mo>
+|   onfullscreenerror="x()"
+|   required=""
+|   <math math>
+|     <math mrow>
+|   <p>
+|   "X"
+
+#source recovery-paths.dat:422
+#data
+<desc></video><audio controls><source src=theme.ogg type=audio/ogg></audio>
+#errors
+unexpected-end-tag-in-foreign-content
+unexpected-end-tag
+eof-with-unclosed-elements
+#document-fragment
+svg svg
+#script-on
+#document
+| <svg desc>
+|   <audio>
+|     controls=""
+|     <source>
+|       src="theme.ogg"
+|       type="audio/ogg"
+
+#source recovery-paths.dat:423
+#data
+<head></head>
+<style></style><!-- --><script></script><p><i></b></i></p>|     <math math>
+#errors
+missing-doctype
+unexpected-head-content-start-tag-after-head
+unexpected-end-tag
+eof-with-unclosed-elements
+#script-on
+#document
+| <html>
+|   <head>
+|     <style>
+|     <script>
+|   "
+"
+|   <!--   -->
+|   <body>
+|     <p>
+|       <i>
+|     "|     "
+|     <math math>
+|       math=""
+
+#source recovery-paths.dat:424
+#data
+<!doctype html><body><b><nobr><table><tr></b><td><nobr>cell</nobr></td></tr></table></nobr><i></i></b>
+#errors
+unexpected-doctype
+unexpected-body-start-tag
+unexpected-formatting-end-tag-in-table
+#document-fragment
+caption
+#script-on
+#document
+| <b>
+|   <nobr>
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             <nobr>
+|               "cell"
+|             <i>
+
+#source recovery-paths.dat:425
+#data
+<!DOCTYPE html><b><nobr>1<table><ol disabled role=option inert><nobr></b><i><nobr></nobr><nobr></i>3<nobr autofocus role=navigation>
+#errors
+unexpected-doctype
+unexpected-start-tag-in-table
+unexpected-non-current-formatting-end-tag
+unexpected-non-current-end-tag
+unexpected-non-current-formatting-end-tag
+unexpected-non-current-end-tag
+eof-with-unclosed-elements
+#document-fragment
+caption
+#script-on
+#document
+| <b>
+|   <nobr>
+|     "1"
+|     <ol>
+|       disabled=""
+|       inert=""
+|       role="option"
+|     <table>
+| <nobr>
+| <i>
+|   <nobr>
+|   <nobr>
+| "3"
+| <nobr>
+|   autofocus=""
+|   role="navigation"
+
+#source recovery-paths.dat:426
+#data
+<ruby><rb>漢<rt>kan<rb>字<rt>ji<rp>(fallback<rtc><rt>group<a aria-multiselectable=true><rtc><rt>group2<tfoot integrity=x onscroll=x()></ruby>
+#errors
+unexpected-ruby-annotation-start-tag
+unexpected-table-start-tag-in-fragment
+unexpected-end-tag
+eof-in-table
+#document-fragment
+tr
+#script-on
+#document
+| <ruby>
+|   <rb>
+|     "漢"
+|   <rt>
+|     "kan"
+|   <rb>
+|     "字"
+|   <rt>
+|     "ji"
+|   <rp>
+|     "(fallback"
+|   <rtc>
+|     <rt>
+|       "group"
+|       <a>
+|         aria-multiselectable="true"
+|         <rtc>
+|           <rt>
+|             "group2"
