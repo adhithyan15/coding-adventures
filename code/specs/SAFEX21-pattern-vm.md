@@ -576,6 +576,19 @@ compile-time check keeps each structure within its constant, and on 64-bit
 targets a test compares the two; a structure that grows past its constant must
 raise it, as a deliberate change.
 
+**Look scratch.** A validated program with an empty look table uses
+default scratch with zero generation, no reserved elements and no charge
+for window storage. This applies even when the program has captures.
+A nonempty table still requires initialized scratch for the longest
+window, even if the first alternative can match without testing a window.
+Reserve the instruction marks, closure stack and waiting list in that
+order. A failed reservation retains the caller's existing error mapping.
+
+This choice is local to scratch construction. It preserves workspace
+admission, the earlier VM reservations, the order of meter events and
+refusals, and the lifetime of the per-call state. It never decides whether
+to run the search.
+
 **Keyword tries under `leftmost-first`.** There the order of the branches is
 the result (`ab|a` on `ab` is `ab`; `a|ab` is `a`), and a trie tries a shorter
 word first and moves the literal branches ahead of the others. So under
