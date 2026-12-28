@@ -712,3 +712,60 @@ fn singleton_views_price_emitted_repeats_and_unemitted_arms_conservatively() {
         }
     }
 }
+
+#[test]
+fn singleton_probe_prices_stop_at_opaque_terminals() {
+    use crate::DiagnosticId;
+    for depth in [0, 4, 32] {
+        for (kind, base_work, base_price) in
+            [(0, 9, 45), (1, 8, 44), (2, 8, 44), (3, 8, 44), (4, 10, 50)]
+        {
+            let mut ir = Ir::new();
+            let mut content = ir.literal("a");
+            // These original nodes must still be admitted and emitted, but
+            // a view must never inspect them below an opaque terminal.
+            for _ in 0..depth {
+                content = ir.repeat(content, 1, Some(1));
+            }
+            let opaque = match kind {
+                0 => ir.repeat(content, 1, Some(1)),
+                1 => ir.choice(&[content]),
+                2 => ir.capture("picked", content),
+                3 => ir.context(false, false, content),
+                _ => {
+                    let x = ir.literal("x");
+                    ir.seq(&[content, x])
+                }
+            };
+            let left = ir.seq(&[opaque]);
+            let z = ir.literal("z");
+            let right = ir.seq(&[z]);
+            let root = ir.choice(&[left, right]);
+            let mut pattern = ir.finish(root, Extent::AtStart);
+            pattern.policies.match_policy = MatchPolicy::LeftmostFirst;
+            pattern.policies.ambiguity = AmbiguityPolicy::Report;
+            // Both root probes visit exactly two nodes, including the opaque
+            // endpoint: R=E=4. No trie has two words, so Told=Tnew=0.
+            // Each deeper Repeat adds one original node and two work units;
+            // it adds 4 to A, but adds nothing to R or E.
+            let price = base_price + 6 * depth;
+            let limits = |steps| Limits {
+                max_compile_steps: steps,
+                ..Limits::default()
+            };
+            CheckedPattern::compile_sharing(&pattern, limits(base_work + 2 * depth), Sharing::Off)
+                .unwrap();
+            let shared = CheckedPattern::compile(&pattern, limits(price)).unwrap();
+            let error = CheckedPattern::compile(&pattern, limits(price - 1)).unwrap_err();
+            assert_eq!(error.id, DiagnosticId::CompileLimit);
+            assert!(error.path.is_empty());
+            assert_eq!(error.span, None);
+            let plain =
+                CheckedPattern::compile_sharing(&pattern, limits(price), Sharing::Off).unwrap();
+            assert_eq!(shared.program().insts, plain.program().insts);
+            for text in ["", "a", "ax", "z", "az"] {
+                assert_eq!(results(&shared, text), results(&plain, text));
+            }
+        }
+    }
+}
