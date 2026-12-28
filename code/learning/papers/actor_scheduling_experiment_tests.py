@@ -175,6 +175,16 @@ def numeric_prefix_cannot_impersonate_a_pinned_rank(_ctx):
     return PASS
 
 
+def mutated_scripted_turn_count_is_rejected(_ctx):
+    report = render_report().encode("utf-8")
+    valid = b'"scripted_turns": {\n        "A": 8,'
+    assert valid in report
+    mutated = report.replace(valid, b'"scripted_turns": {\n        "A": 80,', 1)
+    with raises(ValueError):
+        render_from(mutated)
+    return PASS
+
+
 if __name__ == "__main__":
     suite = Suite()
     suite.add("actor/pinned-h8-comparison", pinned_h8_comparison)
@@ -183,4 +193,5 @@ if __name__ == "__main__":
     suite.add("actor/fifo-stop-next-round-creation", fifo_stop_and_next_round_creation)
     suite.add("actor/deterministic-report", deterministic_bytes)
     suite.add("actor/adj-rank-anchor-rejects-numeric-prefix", numeric_prefix_cannot_impersonate_a_pinned_rank)
+    suite.add("actor/adj-scripted-turns-reject-mutation", mutated_scripted_turn_count_is_rejected)
     raise SystemExit(run_main(suite))

@@ -25,6 +25,7 @@ def case_bytes(
     workload: str,
     policy: str,
     expected_b_rank: int | None,
+    expected_scripted_turns: dict[str, int],
 ) -> bytes:
     matches = [
         case
@@ -43,6 +44,16 @@ def case_bytes(
         raise ValueError(
             f"{workload}/{policy}: expected B rank {expected_b_rank}, found {actual_rank}"
         )
+    scripted_turns = case.get("scripted_turns")
+    if (
+        not isinstance(scripted_turns, dict)
+        or any(type(turns) is not int for turns in scripted_turns.values())
+        or scripted_turns != expected_scripted_turns
+    ):
+        raise ValueError(
+            f"{workload}/{policy}: expected scripted turns "
+            f"{expected_scripted_turns}, found {scripted_turns}"
+        )
     canonical = json.dumps(case, indent=2, sort_keys=True)
     encoded = "\n".join("    " + line for line in canonical.splitlines()).encode("utf-8")
     if report.find(encoded) < 0:
@@ -50,6 +61,13 @@ def case_bytes(
     if report.find(encoded) < 0:
         raise ValueError(f"{workload}/{policy}: case is not canonical in report bytes")
     return encoded
+
+
+def scripted_turns(case: bytes) -> dict[str, int]:
+    value = json.loads(case.decode("utf-8")).get("scripted_turns")
+    if not isinstance(value, dict) or any(type(turns) is not int for turns in value.values()):
+        raise ValueError("pinned case has invalid scripted-turn fields")
+    return value
 
 
 def pin(report: bytes, case: bytes) -> str:
@@ -66,14 +84,16 @@ def render_from(report: bytes) -> tuple[str, str, str]:
     if not isinstance(document, dict) or document.get("format") != "actor-scheduling-experiment/v1":
         raise ValueError("unexpected experiment report format")
 
-    baseline = case_bytes(report, document, "ab-n2-h8", "restart-first", 9)
-    candidate = case_bytes(report, document, "ab-n2-h8", "snapshot-round", 2)
-    reverse_baseline = case_bytes(report, document, "ba-n2-h8", "restart-first", 1)
-    reverse_candidate = case_bytes(report, document, "ba-n2-h8", "snapshot-round", 1)
-    tail_baseline = case_bytes(report, document, "tail-only-n128-h8", "restart-first", 9)
-    tail_candidate = case_bytes(report, document, "tail-only-n128-h8", "snapshot-round", 2)
-    all_ready_baseline = case_bytes(report, document, "all-ready-n128", "restart-first", None)
-    all_ready_candidate = case_bytes(report, document, "all-ready-n128", "snapshot-round", None)
+    h8_turns = {"A": 8, "B": 1}
+    no_scripted_turns: dict[str, int] = {}
+    baseline = case_bytes(report, document, "ab-n2-h8", "restart-first", 9, h8_turns)
+    candidate = case_bytes(report, document, "ab-n2-h8", "snapshot-round", 2, h8_turns)
+    reverse_baseline = case_bytes(report, document, "ba-n2-h8", "restart-first", 1, h8_turns)
+    reverse_candidate = case_bytes(report, document, "ba-n2-h8", "snapshot-round", 1, h8_turns)
+    tail_baseline = case_bytes(report, document, "tail-only-n128-h8", "restart-first", 9, h8_turns)
+    tail_candidate = case_bytes(report, document, "tail-only-n128-h8", "snapshot-round", 2, h8_turns)
+    all_ready_baseline = case_bytes(report, document, "all-ready-n128", "restart-first", None, no_scripted_turns)
+    all_ready_candidate = case_bytes(report, document, "all-ready-n128", "snapshot-round", None, no_scripted_turns)
     turns_input = pin(report, baseline)
     baseline_workload = pin(report, baseline)
     candidate_workload = pin(report, candidate)
@@ -83,6 +103,7 @@ def render_from(report: bytes) -> tuple[str, str, str]:
     reverse_candidate_rank = pin(report, reverse_candidate)
     reverse_workload_baseline = pin(report, reverse_baseline)
     reverse_workload_candidate = pin(report, reverse_candidate)
+    baseline_turns = scripted_turns(baseline)
 
     dictionary = "\n".join(
         [
@@ -156,10 +177,10 @@ def render_from(report: bytes) -> tuple[str, str, str]:
             "relate workload_policy(h8_a_before_b, snapshot_round)",
             f'    source "Actor experiment report sha256:{digest}" trust empirical',
             f"    {candidate_workload}",
-            "observe actor_a_turns(8)",
+            f"observe actor_a_turns({baseline_turns['A']})",
             f'    source "Actor experiment report sha256:{digest}" trust empirical',
             f"    {turns_input}",
-            "observe actor_b_turns(1)",
+            f"observe actor_b_turns({baseline_turns['B']})",
             f'    source "Actor experiment report sha256:{digest}" trust empirical',
             f"    {turns_input}",
             "observe restart_rank(9)",
