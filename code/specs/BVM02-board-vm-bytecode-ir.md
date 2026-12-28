@@ -156,6 +156,44 @@ The current MVP implements the listed scalar values, `handle`, and bounded
 | `0x41` | `CALL_U16` | `capability_id: u16_le` | capability-defined |
 | `0x50` | `RETURN_TOP` | none | return top stack value to host, then halt |
 
+### Locals and unsigned integer operations
+
+These instructions let a module keep loop state in named slots and compute
+with bounded unsigned integers. Without them a counted loop has to juggle every
+live value with `DUP`, `SWAP` and `OVER`, which makes programs large, hard to
+read, and hard to lower into the plain variables a native compiler optimizes
+well.
+
+| Opcode | Mnemonic | Operands | Stack Effect |
+|---:|---|---|---|
+| `0x24` | `LOCAL_GET` | `index: u8` | `-> a` (copy of local `index`) |
+| `0x25` | `LOCAL_SET` | `index: u8` | `a ->` (store into local `index`) |
+| `0x60` | `ADD_U32` | none | `a b -> u32` (`a + b`, wrapping) |
+| `0x61` | `SUB_U32` | none | `a b -> u32` (`a - b`, wrapping) |
+| `0x62` | `MUL_U32` | none | `a b -> u32` (`a * b`, wrapping) |
+| `0x63` | `AND_U32` | none | `a b -> u32` |
+| `0x64` | `OR_U32` | none | `a b -> u32` |
+| `0x65` | `XOR_U32` | none | `a b -> u32` |
+| `0x66` | `SHL_U32` | none | `a b -> u32` (`a << (b & 31)`) |
+| `0x67` | `SHR_U32` | none | `a b -> u32` (logical `a >> (b & 31)`) |
+| `0x68` | `EQ_U32` | none | `a b -> bool` (`a == b`) |
+| `0x69` | `LT_U32` | none | `a b -> bool` (unsigned `a < b`) |
+| `0x6A` | `NEZ_U32` | none | `a -> bool` (`a != 0`) |
+| `0x6B` | `BOOL_TO_U32` | none | `bool -> u32` (`false` is 0, `true` is 1) |
+
+Integer operands accept `u8`, `u16` and `u32` values, zero-extended to 32 bits.
+Any other operand type is a `TypeMismatch` fault. The result of every integer
+operation is a `u32`, so a value that a capability expects as `u16` (a delay,
+for example) must come from a `PUSH_U16` or a local holding one.
+
+A run owns `MAX_LOCALS = 8` local slots. Every slot is reset to `unit` when a
+run starts from instruction 0; a background run keeps its locals across slices.
+`LOCAL_GET` of a slot that was never set pushes `unit`, and the typed operation
+that consumes it faults. The validator rejects an `index` of 8 or more as
+`LocalOutOfRange(ip)` before execution. A board whose firmware predates these
+opcodes rejects modules that use them as an unknown opcode, so the extension
+fails closed on older devices.
+
 Opcodes `0x80..0xFF` are reserved for future compact aliases and board-vendor
 extensions. Portable bytecode must not require vendor opcodes.
 
@@ -347,6 +385,7 @@ Before execution, the runtime validates:
 - Every opcode is known.
 - Every immediate operand is fully present.
 - Every jump target lands on an instruction boundary.
+- Every `LOCAL_GET` and `LOCAL_SET` index is below `MAX_LOCALS`.
 - Reserved flag bits are zero.
 - Declared `max_stack` is within the board descriptor.
 - Static stack analysis proves no unconditional underflow.
@@ -495,7 +534,7 @@ pub fn validate(module: &Module, caps: &CapabilitySet) -> Result<(), ValidateErr
 
 - `CALL_COMPACT_0..63` opcodes that encode common capability ids in one byte.
 - Event wait instructions for pin interrupts and sensor thresholds.
-- Small local variables for loops without stack juggling.
 - Constant pool entries for strings and byte arrays.
-- Signed arithmetic and fixed-point helpers.
+- Signed arithmetic and fixed-point helpers (unsigned `u32` operations and
+  locals are defined above).
 - Program sections for debug symbols and source maps.
