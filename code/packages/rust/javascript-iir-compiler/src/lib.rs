@@ -233,19 +233,23 @@ const MAX_OUTPUT_BYTES: usize = 1_000_000;
 ///
 /// The subset has no loops and no user calls, so a program's work is
 /// bounded by its size. The dear part is printing: since PR7c-js each
-/// number goes through the module's own `__js_write_number`, which runs
-/// about 110 VM instructions for `1.5` and about 165 for `1e20` (the
-/// longest layouts, `-1.7976931348623157e+308` and the 21-digit integrals,
-/// stay under 256). One printed number needs at least one AST node, so
-/// `MAX_AST_NODES × 256` steps cover the largest program the parser
-/// accepts. Before PR7c-js a print was one `call_builtin` and the budget
-/// was 100,000. That stayed fine for a builtin, but with the helper it
-/// refused `console.log(1e20, 1e20, 1e20)` repeated 200 times, a 5.8 KB
-/// program well inside the source and node limits, with a message that
-/// blamed an infinite loop.
+/// number goes through the module's own `__js_write_number`, and since
+/// LANG108 each character it writes is a call of the core prelude's
+/// `__prelude_putchar`, about 5 VM instructions instead of one builtin call.
+/// One printed number needs at least one AST node, so the budget is a
+/// generous number of steps per node. The dearest programs the parser's
+/// limits admit have been measured at between 1.5 and 3.3 million steps
+/// (the upper figure from review) of
+/// the 4,194,304 allowed, and the test
+/// `the_step_budget_covers_every_program_the_limits_accept` runs several of
+/// them. Before PR7c-js a print was one `call_builtin` and the budget was
+/// 100,000. That stayed fine for a builtin, but with the helper it refused
+/// `console.log(1e20, 1e20, 1e20)` repeated 200 times, a 5.8 KB program well
+/// inside the source and node limits, with a message that blamed an
+/// infinite loop.
 ///
-/// At most one `putchar` per step and at most ~25 bytes per number keep
-/// the output under [`MAX_OUTPUT_BYTES`] anyway.
+/// At most one byte is written per step and at most ~25 bytes per number, so
+/// the output stays under [`MAX_OUTPUT_BYTES`] anyway.
 const MAX_VM_STEPS: u64 = MAX_AST_NODES as u64 * 256;
 
 /// Names the native runner's global object is defined to hold.
@@ -2473,6 +2477,9 @@ mod tests {
             "console.log(-1.7976931348623157e+308, -5e-324, 123456789012345680000);\n",
             "console.log(1e20);\n",
             "console.log(-0.000001234567890123456);\n",
+            // Three long integrals a line: the dearest shape measured here
+            // (about 2.5 million steps).
+            "console.log(1e20,1e20,1e20);\n",
         ] {
             // Largest repetition count the compiler still accepts.
             assert!(compile_source(line, "budget").is_ok(), "{line:?}");

@@ -543,6 +543,33 @@ fn a_spinning_module_stops_after_its_own_length_plus_one() {
     assert_eq!(step_budget(&empty), 1);
     assert!(run_module(empty).is_err());
     // A hand-built `main` longer than the instruction budget is capped.
-    let long = hand_built(vec![IIRInstr::new("label", None, vec![var("x")], "void"); MAX_IIR_INSTRUCTIONS + 5]);
-    assert_eq!(step_budget(&long), MAX_IIR_INSTRUCTIONS as u64 + 1);
+    let form = IIRInstr::new("call_builtin", None, vec![var("putchar"), var("x")], "void");
+    let long = hand_built(vec![form; MAX_IIR_INSTRUCTIONS + 5]);
+    assert_eq!(step_budget(&long), MAX_VM_STEPS);
+}
+
+/// The budget covers the dearest program the limits admit: as many
+/// nineteen-digit `puts` arguments as fit. It needs more than a million
+/// steps, which the cap used to be.
+#[test]
+fn the_step_budget_covers_the_largest_printing_program() {
+    let program = |n: usize| format!("puts({})", vec!["9223372036854775807"; n].join(","));
+    let accepted = |n: usize| compile_source(&program(n), "t").is_ok();
+    let (mut fits, mut over) = (1usize, 2usize);
+    while accepted(over) {
+        fits = over;
+        over *= 2;
+    }
+    while over - fits > 1 {
+        let middle = fits + (over - fits) / 2;
+        if accepted(middle) {
+            fits = middle;
+        } else {
+            over = middle;
+        }
+    }
+    let module = compile_source(&program(fits), "t").unwrap();
+    assert!(step_budget(&module) > MAX_IIR_INSTRUCTIONS as u64, "{fits} arguments");
+    let output = run_module(module).unwrap_or_else(|e| panic!("{fits} arguments: {e}"));
+    assert_eq!(output.stdout.lines().count(), fits);
 }

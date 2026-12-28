@@ -7,7 +7,16 @@
 //!
 //! Pattern mirrors `flow-matic-iir-compiler/tests/backend_compat.rs`.
 
-use cobol_iir_compiler::compile_source;
+use cobol_iir_compiler::CompileError;
+
+/// Compile, then lower the I/O builtins to core operations as `lang_aot` does
+/// before any back end sees a module (LANG108).
+fn compile_source(source: &str, name: &str) -> Result<interpreter_ir::IIRModule, CompileError> {
+    cobol_iir_compiler::compile_source(source, name).map(|mut module| {
+        iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+        module
+    })
+}
 
 /// Card code lines into the fixed 80-column format.
 fn program(lines: &[&str]) -> String {

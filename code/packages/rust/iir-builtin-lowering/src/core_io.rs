@@ -50,6 +50,9 @@ pub enum CoreIoError {
     /// The module already defines, imports, exports, calls, loads or stores a
     /// name in the `__prelude_` namespace.
     ReservedName { name: String },
+    /// An already-lowered module `call`s a shipped prelude function that it
+    /// does not hold, so there is no code behind the name.
+    MissingPrelude { function: String, name: String },
     /// A rich form has the wrong number of operands.
     Arity { function: String, form: &'static str, expected: usize, found: usize },
     /// An output form has a `dest`.
@@ -63,6 +66,9 @@ impl fmt::Display for CoreIoError {
         match self {
             CoreIoError::ReservedName { name } => {
                 write!(f, "the name {name:?} is reserved for the core prelude")
+            }
+            CoreIoError::MissingPrelude { function, name } => {
+                write!(f, "in {function:?}: the core prelude function {name:?} is not in the module")
             }
             CoreIoError::Arity { function, form, expected, found } => {
                 write!(f, "in {function:?}: {form} takes {expected} operand(s), found {found}")
@@ -111,7 +117,23 @@ fn rich_form(instr: &IIRInstr) -> Option<(&'static Form, &[Operand])> {
 }
 
 /// Refuse a module that already uses the reserved namespace.
-fn check_reserved(module: &IIRModule) -> Result<(), CoreIoError> {
+///
+/// `lowered` says the module is this pass's own output (see [`is_lowered`]).
+/// Such a module holds the shipped `__prelude_*` functions, and its own code
+/// `call`s them; that, and nothing else, is then allowed. The callee must be
+/// in the module: the pass links every function it calls (CL04), so a `call`
+/// of an absent one is not this pass's output. Its imports,
+/// exports and every other use of a reserved name are still refused:
+///
+/// | use of a `__prelude_` name by the module's own code | fresh | lowered |
+/// |-----------------------------------------------------|-------|---------|
+/// | defines a function                                  | no    | shipped only |
+/// | `call` of a shipped prelude function, present       | no    | yes     |
+/// | `call` of a shipped prelude function, absent        | no    | no      |
+/// | `call` of another reserved name, `call_builtin`     | no    | no      |
+/// | `global_load` / `global_store`                      | no    | no      |
+/// | import or export                                    | no    | no      |
+fn check_reserved(module: &IIRModule, lowered: bool) -> Result<(), CoreIoError> {
     let reserved = |name: &str| -> Result<(), CoreIoError> {
         if name.starts_with(prelude::PRELUDE_PREFIX) {
             Err(CoreIoError::ReservedName { name: name.into() })
@@ -127,10 +149,26 @@ fn check_reserved(module: &IIRModule) -> Result<(), CoreIoError> {
         reserved(&export.function_name)?;
         reserved(export.alias.as_deref().unwrap_or_default())?;
     }
+    // Built once: every `call` asks it, and a module's calls and functions are
+    // both unbounded input.
+    let held: BTreeSet<&str> = module.functions.iter().map(|f| f.name.as_str()).collect();
     for func in &module.functions {
+        // The shipped bodies use prelude globals and call each other.
+        // `is_lowered` has already compared them byte for byte, so only the
+        // presence of their callees is left to check.
+        if lowered && func.name.starts_with(prelude::PRELUDE_PREFIX) {
+            for instr in &func.instructions {
+                require_present(&held, func, instr)?;
+            }
+            continue;
+        }
         reserved(&func.name)?;
         for instr in &func.instructions {
+            if lowered {
+                require_present(&held, func, instr)?;
+            }
             let named = match (instr.op.as_str(), instr.srcs.first()) {
+                ("call", Some(Operand::Var(n))) if lowered && is_shipped(n) => None,
                 ("call" | "call_builtin", Some(Operand::Var(n))) => Some(n),
                 ("global_load" | "global_store", Some(Operand::Str(n) | Operand::Var(n))) => Some(n),
                 _ => None,
@@ -141,6 +179,29 @@ fn check_reserved(module: &IIRModule) -> Result<(), CoreIoError> {
         }
     }
     Ok(())
+}
+
+/// Is `name` one of the shipped prelude functions? Asked per `call`, so it
+/// compares names instead of building the function.
+fn is_shipped(name: &str) -> bool {
+    prelude::ALL.contains(&name)
+}
+
+/// If `instr` is a `call` of a shipped prelude function, the module must hold
+/// that function. `held` is the set of the module's function names.
+fn require_present(
+    held: &BTreeSet<&str>,
+    caller: &IIRFunction,
+    instr: &IIRInstr,
+) -> Result<(), CoreIoError> {
+    match (instr.op.as_str(), instr.srcs.first()) {
+        ("call", Some(Operand::Var(name)))
+            if is_shipped(name) && !held.contains(name.as_str()) =>
+        {
+            Err(CoreIoError::MissingPrelude { function: caller.name.clone(), name: name.clone() })
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Has this pass already run on `module`? Yes when no rich form is left, at
@@ -194,11 +255,13 @@ fn same_code(a: &IIRFunction, b: &IIRFunction) -> bool {
 pub fn lower_core_io(module: &mut IIRModule) -> Result<(), CoreIoError> {
     // Running the pass at a second boundary must change nothing, so a module
     // that is already lowered is returned before the reserved-name check (its
-    // `__prelude_*` names are the pass's own).
+    // `__prelude_*` names are the pass's own). The module's own code is still
+    // checked, so one shipped function pasted into a hand-built module does
+    // not open the namespace to it.
     if is_lowered(module) {
-        return Ok(());
+        return check_reserved(module, true);
     }
-    check_reserved(module)?;
+    check_reserved(module, false)?;
 
     let peeks = module
         .functions

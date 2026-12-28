@@ -1,0 +1,3 @@
+## Unreleased — 2026-12-26 — LANG108: a JVM program that prints keeps 64-bit integers
+
+Fixed silent wrong output. The I/O forms are lowered to core prelude calls before JVM scalar concretization, so nothing kept a printing module at i64: ALGOL `a := 100000; print(a * a)` printed `1410065408`. A module that holds or calls one of the number-carrying prelude functions (`__prelude_write_i64`, `_print_i64`, `_input_i64`, `_input_more`) is now wide, the same four cases as the builtins they replaced. `__prelude_putchar(i64)` takes a byte and is not evidence, so text-only programs (COBOL `DISPLAY`) still narrow to `int`. The Wasm, CIL, BEAM and LLVM passes were not affected. New `lang_matrix` row and unit tests.

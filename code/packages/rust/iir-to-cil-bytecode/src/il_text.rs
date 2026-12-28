@@ -194,9 +194,7 @@ fn cil_string_literal(ctx: &str, s: &str) -> Result<String, IIRClrError> {
 // | edge          | how                                                         |
 // |---------------|-------------------------------------------------------------|
 // | a literal     | `ldstr bytearray (b0 00 b1 00 …)`: the UTF-16LE of one char per byte |
-// | `print_str`   | `__iir_write_bytes(string)`: each char becomes one byte      |
-// | `putchar`     | the masked byte as a one-char string, through the same method |
-// | `input_str`   | the launcher sets `Console.InputEncoding` to Latin-1          |
+// | output        | the core prelude's `host_write_byte`, one byte at a time     |
 //
 // `Console.Write(string)` / `Write(char)` encode with the console's encoding
 // (UTF-8 on CI), so the char U+00FF came out as the two bytes `C3 BF`.
@@ -246,8 +244,8 @@ const STDOUT_FIELD: &str = "__iir_stdout";
 /// ```
 ///
 /// `Console.Out` and the raw stream share the process's stdout, and each
-/// flushes before the other writes, so `print_str`, `putchar`, `write_i64`
-/// and `print_i64` stay one ordered stream; the trap sequence's
+/// flushes before the other writes, so `host_write_byte` and `io_out`
+/// stay one ordered stream; the trap sequence's
 /// `Console.Out.Flush()` finds the raw stream already flushed. As in the
 /// float helpers, the stack is empty at every label and branch (CoreCLR
 /// rejects IL whose stack shape differs between the edges into a label).
@@ -428,15 +426,6 @@ fn host_write_il(asm: &str) -> Result<String, IIRClrError> {
 ",
         failed = host_failure_il("WriteFailed"),
     ))
-}
-
-/// `true` if any instruction is `call_builtin <name>`.
-fn module_uses_builtin(module: &IIRModule, name: &str) -> bool {
-    module
-        .functions
-        .iter()
-        .flat_map(|f| &f.instructions)
-        .any(|i| i.op == "call_builtin" && matches!(i.srcs.first(), Some(Operand::Var(n)) if n == name))
 }
 
 /// The CIL local type for an IIR register, from the producing instruction's
@@ -1191,9 +1180,7 @@ pub fn emit_il(module: &IIRModule, config: &IIRClrConfig) -> Result<String, IIRC
     }
 
     // LANG83 PR5b: the byte writer's cached stdout stream, when used.
-    let writes_bytes = module_uses_op(module, "print_str")
-        || module_uses_op(module, "host_write_byte")
-        || module_uses_builtin(module, "putchar");
+    let writes_bytes = module_uses_op(module, "host_write_byte");
     if writes_bytes {
         let _ = writeln!(il, "  .field private static class [System.Runtime]System.IO.Stream {STDOUT_FIELD}");
     }
@@ -1211,7 +1198,7 @@ pub fn emit_il(module: &IIRModule, config: &IIRClrConfig) -> Result<String, IIRC
         emit_method(&mut il, module, f, asm, &globals)?;
     }
 
-    // LANG83 PR5b: the byte writer behind `print_str` and `putchar`.
+    // LANG83 PR5b: the byte writer behind `host_write_byte`.
     if writes_bytes {
         if let Some(f) = module.functions.iter().find(|f| f.name == WRITE_BYTES_METHOD) {
             return Err(IIRClrError::InvalidOperand {
@@ -1301,20 +1288,6 @@ pub fn emit_il(module: &IIRModule, config: &IIRClrConfig) -> Result<String, IIRC
         "callvirt instance void [System.Runtime]System.IO.TextWriter::Write(string)";
     let write_int =
         "callvirt instance void [System.Runtime]System.IO.TextWriter::Write(int32)";
-    // LANG83 PR5b: `input_str` reads one char per input byte. `ReadLine`
-    // decodes with `Console.InputEncoding` (UTF-8 on CI), which would turn the
-    // input byte 0xFF into U+FFFD; Latin-1 maps each byte to the char of the
-    // same value. Set before the entry runs, so `Console.In` is created with it.
-    if module_uses_builtin(module, "input_str") {
-        let _ = writeln!(
-            il,
-            "    call class [System.Runtime]System.Text.Encoding [System.Runtime]System.Text.Encoding::get_Latin1()"
-        );
-        let _ = writeln!(
-            il,
-            "    call void [System.Console]System.Console::set_InputEncoding(class [System.Runtime]System.Text.Encoding)"
-        );
-    }
     let _ = writeln!(il, "    {err}");
     let _ = writeln!(il, "    ldstr \"<<EXIT>>\"");
     let _ = writeln!(il, "    {write_str}");
@@ -1444,15 +1417,7 @@ fn emit_method(
         .unwrap_or(0);
     let _ = writeln!(il, "    .maxstack {}", 8usize.max(max_call_args + 2));
 
-    // TryParse writes through a managed address. Scratch locals keep this safe
-    // even when the IIR destination is an argument rather than a local slot.
-    let input_i32_slot = regs.local_tys.len();
-    let input_i64_slot = input_i32_slot + 1;
-    let mut local_tys = regs.local_tys.clone();
-    if f.instructions.iter().any(|i| i.op == "call_builtin"
-        && matches!(i.srcs.first(), Some(Operand::Var(name)) if name == "input_i64")) {
-        local_tys.extend(["int32", "int64"]);
-    }
+    let local_tys = regs.local_tys.clone();
     if !local_tys.is_empty() {
         let locals: Vec<String> = local_tys.iter().enumerate()
             .map(|(i, ty)| format!("{ty} V_{i}")).collect();
@@ -1929,20 +1894,6 @@ fn emit_method(
                 );
                 let _ = writeln!(il, "    call int32 [System.Runtime]System.Math::Sign(int32)");
                 store_var_from(il, &regs, dest, "int32")?;
-            }
-            // print_str <src>  ->  __iir_write_bytes(string) (LANG83 PR5b: one
-            // byte per char; Console.Write(string) encoded with the console's
-            // encoding, so U+00E9 came out as C3 A9)
-            "print_str" => {
-                if instr.dest.is_some() {
-                    return Err(IIRClrError::InvalidOperand {
-                        function: f.name.clone(),
-                        detail: "print_str is a side-effecting op and must not have a dest".into(),
-                    });
-                }
-                let src = var_src(f, instr, 0, "print_str")?;
-                load_var(il, &regs, src)?;
-                let _ = writeln!(il, "    call void {asm}Program::{WRITE_BYTES_METHOD}(string)");
             }
             // const <dest> = Int(n)  →  ldc.i4 n / ldc.i8 n; st<dest>
             //
@@ -2781,66 +2732,16 @@ fn emit_method(
             // | `pair?`     | `ld x; isinst object[]; ldnull; ceq; ldc.i4.0; ceq` |
             // | `not`       | `ld x; ldc.i4.1; xor` |
             // | `equal?`    | `ld a; unbox.any int32; ld b; unbox.any int32; ceq` |
-            // | `print_i64` | `ld val; call void Console::WriteLine(int32)`  (no dest) |
+            //
+            // No I/O builtin is served: the rich forms are lowered onto the host
+            // byte ops before this backend runs (LANG108).
             "call_builtin" => {
                 let builtin = var_src(f, instr, 0, "call_builtin")?;
-                // `print_i64` is the I/O primitive Dartmouth BASIC's `PRINT` lowers to.
-                // Unlike the predicate builtins it has **no dest** (it's a side effect),
-                // so handle it before the dest lookup. The value is loaded and handed to
-                // `System.Console.WriteLine(int32)` — the CLR analogue of the wasm
-                // `env.__print_i64` host import / JVM `env.BasicRuntime.println(J)V`.
-                // CLR-int64: `Console.WriteLine` is overloaded on both integer
-                // widths, so pick the overload that matches the value's own
-                // slot — an `int64` value prints in full instead of being
-                // narrowed to fit an `int32` overload. (BASIC's `PRINT` of a
-                // value beyond 2³¹ is the case this buys.)
-                if builtin == "print_i64" {
-                    let val = var_src(f, instr, 1, "print_i64")?;
-                    let val_ty = regs.home(val)?.ty;
-                    let overload = if val_ty == "int64" { "int64" } else { "int32" };
-                    load_var_as(il, &regs, val, overload)?;
-                    let _ = writeln!(
-                        il,
-                        "    call void [System.Console]System.Console::WriteLine({overload})"
-                    );
-                    continue;
-                }
-                // `putchar` — Brainfuck's `.`. Also a dest-less side effect, so handle
-                // it before the dest lookup. Write the cell's low byte as a *character*
-                // (not its decimal value): mask to 8 bits, widen to the 16-bit `char`,
-                // and call `Console.Write(char)` — so `.` of 65 emits `A`, not `65`.
-                // The CLR analogue of LLVM's libc `putchar` / wasm's `env.putchar`.
-                // `write_i64` (LANG83 PR1b) — decimal, NO newline:
-                // `Console.Write(int64)`, the same `Console.Out` writer as
-                // `print_i64`/`putchar`/`print_str`, so the stream stays ordered.
-                if builtin == "write_i64" {
-                    let val = var_src(f, instr, 1, "write_i64")?;
-                    load_var_as(il, &regs, val, "int64")?;
-                    let _ = writeln!(
-                        il,
-                        "    call void [System.Console]System.Console::Write(int64)"
-                    );
-                    continue;
-                }
-                if builtin == "putchar" {
-                    let val = var_src(f, instr, 1, "putchar")?;
-                    // The mask, `conv.u2` and `Write(char)` are all `int32`-shaped,
-                    // so an i64 cell value narrows first — its low byte, the only
-                    // part a character can carry, is unchanged.
-                    load_var_as(il, &regs, val, "int32")?;
-                    // LANG83 PR5b: the byte as a one-char string, written by
-                    // `__iir_write_bytes`. `Console.Write(char)` encoded the
-                    // char with the console's encoding, so 0xFF came out as
-                    // the two bytes C3 BF.
-                    let _ = writeln!(il, "    ldc.i4 0xFF");
-                    let _ = writeln!(il, "    and");
-                    let _ = writeln!(il, "    conv.u2");
-                    let _ = writeln!(
-                        il,
-                        "    call string [System.Runtime]System.Char::ToString(char)"
-                    );
-                    let _ = writeln!(il, "    call void {asm}Program::{WRITE_BYTES_METHOD}(string)");
-                    continue;
+                if !matches!(builtin, "pair?" | "not" | "equal?") {
+                    return Err(IIRClrError::UnsupportedOp {
+                        function: f.name.clone(),
+                        op: format!("call_builtin {builtin:?}"),
+                    });
                 }
                 let dest = instr.dest.as_deref().ok_or_else(|| IIRClrError::InvalidOperand {
                     function: f.name.clone(),
@@ -2876,64 +2777,7 @@ fn emit_method(
                         let _ = writeln!(il, "    ceq");
                         store_var_from(il, &regs, dest, "int32")?;
                     }
-                    // `getchar` — Brainfuck's `,`. Read one character from stdin.
-                    // `Console.Read()` returns the next char as an `int32`, or `-1` at
-                    // EOF; the result is stored raw (a later `store_byte` truncates it
-                    // to the 8-bit cell — EOF lands as `0xFF`, the conventional BF
-                    // behaviour). The CLR analogue of libc `getchar` / wasm `env.getchar`.
-                    "getchar" => {
-                        let _ = writeln!(
-                            il,
-                            "    call int32 [System.Console]System.Console::Read()"
-                        );
-                        store_var_from(il, &regs, dest, "int32")?;
-                    }
-                    // Peek the same TextReader that Console.ReadLine consumes.
-                    // EOF is -1; exceptions propagate rather than becoming EOF.
-                    "input_more" => {
-                        let _ = writeln!(il, "    call class [System.Runtime]System.IO.TextReader [System.Console]System.Console::get_In()");
-                        let _ = writeln!(il, "    callvirt instance int32 [System.Runtime]System.IO.TextReader::Peek()");
-                        let _ = writeln!(il, "    ldc.i4.m1\n    cgt");
-                        store_var_from(il, &regs, dest, "int32")?;
-                    }
-                    // Match the destination width and the permissive numeric
-                    // input contract: TryParse writes zero for null or invalid
-                    // input. Its success boolean is intentionally discarded.
-                    "input_i64" => {
-                        let wide = regs.home(dest)?.ty == "int64";
-                        let (width, prim, slot) = if wide {
-                            ("Int64", "int64", input_i64_slot)
-                        } else {
-                            ("Int32", "int32", input_i32_slot)
-                        };
-                        let _ = writeln!(il, "    call string [System.Console]System.Console::ReadLine()");
-                        let _ = writeln!(il, "    ldloca {slot}");
-                        let _ = writeln!(il, "    call bool [System.Runtime]System.{width}::TryParse(string, {prim}&)");
-                        let _ = writeln!(il, "    pop\n    ldloc {slot}");
-                        store_var_from(il, &regs, dest, prim)?;
-                    }
-                    // `input_str` — BASIC's string `INPUT A$` (E4-dyn). Reads one
-                    // whole line from stdin *as the string value itself* — no
-                    // `Int32.Parse`, unlike `input_i64`. `Console.ReadLine()`
-                    // already returns a `System.String`, which is exactly the CLR
-                    // representation of a `str` local (`cil_local_type("str")`), so
-                    // the result stores straight into the `str`-typed dest. Like
-                    // numeric input, this retains the host string representation:
-                    // at EOF ReadLine yields null. Numeric input instead maps
-                    // EOF to zero through TryParse.
-                    "input_str" => {
-                        let _ = writeln!(
-                            il,
-                            "    call string [System.Console]System.Console::ReadLine()"
-                        );
-                        store_var(il, &regs, dest)?;
-                    }
-                    other => {
-                        return Err(IIRClrError::UnsupportedOp {
-                            function: f.name.clone(),
-                            op: format!("call_builtin {other:?}"),
-                        })
-                    }
+                    _ => unreachable!("checked above"),
                 }
             }
             // ── Binary integer arithmetic ─────────────────────────────────────
@@ -3443,13 +3287,6 @@ mod tests {
             vec![],
             "void",
             vec![
-                IIRInstr::new("const", Some("n".into()), vec![Operand::Int(3)], "i64"),
-                IIRInstr::new(
-                    "call_builtin",
-                    None,
-                    vec![Operand::Var("write_i64".into()), Operand::Var("n".into())],
-                    "void",
-                ),
                 IIRInstr::new("call", None, vec![Operand::Var("helper".into())], "void"),
                 IIRInstr::new("ret_void", None, vec![], "void"),
             ],
@@ -3923,47 +3760,29 @@ mod tests {
         }
     }
 
-    #[test]
-    fn print_i64_emits_console_writeline_and_discards_result() {
-        // A printing program: `print_i64(7); ret 0` — BASIC's `PRINT 7` shape.
-        let instrs = vec![
-            IIRInstr::new("const", Some("v".into()), vec![Operand::Int(7)], "i32"),
-            IIRInstr::new(
-                "call_builtin",
-                None,
-                vec![Operand::Var("print_i64".into()), Operand::Var("v".into())],
-                "void",
-            ),
-            IIRInstr::new("const", Some("z".into()), vec![Operand::Int(0)], "i32"),
-            IIRInstr::new("ret", None, vec![Operand::Var("z".into())], "i32"),
-        ];
-        let mut m = IIRModule::new("Main", "test");
-        m.functions.push(IIRFunction::new("main", vec![], "i32", instrs));
-        m.entry_point = Some("main".into());
-        let il = emit_il(&m, &IIRClrConfig::new("Main")).unwrap();
-        // The value is written via Console.WriteLine(int32) inside the entry method…
-        assert!(
-            il.contains("call void [System.Console]System.Console::WriteLine(int32)"),
-            "print_i64 must call Console.WriteLine(int32); got:\n{il}"
-        );
-        // …and the launcher must DISCARD (pop) the entry's result, not re-print it:
-        // for a printing program there is exactly one WriteLine and a `pop`.
-        assert_eq!(
-            il.matches("System.Console::WriteLine(int32)").count(),
-            1,
-            "a printing program prints exactly once (no double-print); got:\n{il}"
-        );
-        let launcher = il.split(".entrypoint").nth(1).expect("a launcher");
-        // The launcher no longer discards anything. A printing program used to
-        // have its result `pop`ped to avoid a double-print on stdout; the result
-        // now goes to stderr instead, so both channels carry their own thing and
-        // no program shape is lost.
-        assert!(!launcher.contains("pop"),
-            "launcher must not discard the entry result any more; got:\n{il}");
-        assert!(launcher.contains("<<EXIT>>"),
-            "launcher must emit the result to stderr; got:\n{il}");
+#[test]
+    fn an_unlowered_io_builtin_is_a_typed_refusal() {
+        // LANG108: no I/O builtin, and no `print_str` op, is this back end's.
+        for name in ["print_i64", "write_i64", "putchar", "getchar", "input_i64", "input_more", "input_str", "print_str"] {
+            let io = if name == "print_str" {
+                IIRInstr::new("print_str", None, vec![Operand::Var("v".into())], "void")
+            } else {
+                IIRInstr::new("call_builtin", None,
+                    vec![Operand::Var(name.into()), Operand::Var("v".into())], "void")
+            };
+            let mut m = IIRModule::new("Main", "test");
+            m.functions.push(IIRFunction::new("main", vec![], "i32", vec![
+                IIRInstr::new("const", Some("v".into()), vec![Operand::Int(7)], "i32"),
+                io,
+                IIRInstr::new("ret", None, vec![Operand::Var("v".into())], "i32"),
+            ]));
+            m.entry_point = Some("main".into());
+            match emit_il(&m, &IIRClrConfig::new("Main")) {
+                Err(IIRClrError::UnsupportedOp { op, .. }) => assert!(op.contains(name), "{name}: {op}"),
+                other => panic!("{name}: {other:?}"),
+            }
+        }
     }
-
     #[test]
     fn string_literal_print_emits_ldstr_console_write_and_discards_result() {
         // Dartmouth BASIC `PRINT "HELLO"` lowers to this shape: the literal is a
@@ -3983,6 +3802,7 @@ mod tests {
         let mut m = IIRModule::new("Main", "test");
         m.functions.push(IIRFunction::new("main", vec![], "i32", instrs));
         m.entry_point = Some("main".into());
+        iir_builtin_lowering::lower_core_io(&mut m).expect("core I/O lowering");
         let il = emit_il(&m, &IIRClrConfig::new("Main")).unwrap();
         assert!(il.contains("string V_"), "str_const must allocate a string local; got:\n{il}");
         assert!(il.contains("ldstr \"HELLO\""), "str_const must emit ldstr; got:\n{il}");
@@ -4687,19 +4507,16 @@ mod tests {
         let mut m = IIRModule::new("Main", "test");
         m.functions.push(IIRFunction::new("main", vec![], "i32", instrs));
         m.entry_point = Some("main".into());
+        iir_builtin_lowering::lower_core_io(&mut m).expect("core I/O lowering");
         let il = emit_il(&m, &IIRClrConfig::new("Main")).unwrap();
 
         assert!(il.contains("unsigned int8[] V_"), "the tape is an unsigned int8[] local; got:\n{il}");
         assert!(il.contains("newarr [System.Runtime]System.Byte"), "alloc_bytes → newarr Byte; got:\n{il}");
         assert!(il.contains("ldelem.u1"), "load_byte → ldelem.u1 (unsigned); got:\n{il}");
         assert!(il.contains("stelem.i1"), "store_byte → stelem.i1; got:\n{il}");
-        // LANG83 PR5b: the masked byte as a one-char string through the byte
-        // writer (so `.` of 65 is the byte `A`, and 255 is the byte FF, not
-        // Console.Write(char)'s UTF-8 C3 BF).
-        assert!(
-            il.contains("call string [System.Runtime]System.Char::ToString(char)\n    call void MainProgram::__iir_write_bytes(string)"),
-            "putchar writes one byte; got:\n{il}"
-        );
+        // `putchar` is a core prelude call ending in `host_write_byte`
+        // (LANG108), whose helper writes one byte through the byte writer.
+        assert!(il.contains("__iir_host_write_byte"), "putchar writes through the host byte op; got:\n{il}");
         assert!(!il.contains("System.Console::Write(char)"), "{il}");
         // A putchar program "prints" → the launcher discards the entry result.
         let launcher = il.split(".entrypoint").nth(1).expect("a launcher");
@@ -4712,48 +4529,6 @@ mod tests {
         assert!(
             !launcher.contains("WriteLine"),
             "a printing (putchar) program must not re-print the exit value; got:\n{il}"
-        );
-    }
-
-    /// `getchar` reads a character via `Console::Read()`.
-    #[test]
-    fn getchar_reads_via_console_read() {
-        let instrs = vec![
-            IIRInstr::new("call_builtin", Some("c".into()), vec![Operand::Var("getchar".into())], "i32"),
-            IIRInstr::new("ret", None, vec![Operand::Var("c".into())], "i32"),
-        ];
-        let mut m = IIRModule::new("Main", "test");
-        m.functions.push(IIRFunction::new("main", vec![], "i32", instrs));
-        m.entry_point = Some("main".into());
-        let il = emit_il(&m, &IIRClrConfig::new("Main")).unwrap();
-        assert!(
-            il.contains("call int32 [System.Console]System.Console::Read()"),
-            "getchar → Console.Read(); got:\n{il}"
-        );
-    }
-
-    /// E4-dyn: BASIC string `INPUT A$` lowers to `call_builtin "input_str"`,
-    /// which reads a whole line as the string value via `Console.ReadLine()` —
-    /// and, unlike numeric `input_i64`, does *not* parse it (`Int32.Parse` must
-    /// not appear). The `str` result stores into a `System.String` local.
-    #[test]
-    fn input_str_reads_line_via_console_readline() {
-        let instrs = vec![
-            IIRInstr::new("call_builtin", Some("s".into()), vec![Operand::Var("input_str".into())], "str"),
-            IIRInstr::new("const", Some("z".into()), vec![Operand::Int(0)], "i32"),
-            IIRInstr::new("ret", None, vec![Operand::Var("z".into())], "i32"),
-        ];
-        let mut m = IIRModule::new("Main", "test");
-        m.functions.push(IIRFunction::new("main", vec![], "i32", instrs));
-        m.entry_point = Some("main".into());
-        let il = emit_il(&m, &IIRClrConfig::new("Main")).unwrap();
-        assert!(
-            il.contains("call string [System.Console]System.Console::ReadLine()"),
-            "input_str → Console.ReadLine(); got:\n{il}"
-        );
-        assert!(
-            !il.contains("Int32::Parse"),
-            "input_str is a raw string read — it must NOT parse the line; got:\n{il}"
         );
     }
 

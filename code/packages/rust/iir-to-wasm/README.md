@@ -73,8 +73,8 @@ host that runs one must provide it (this crate's string tests share one in
   (a widened Brainfuck cell) via `i64.eqz` (v0.13.0).
 - **Byte-tape memory (v0.13.0 — Brainfuck)**: `alloc_bytes` (tape base in linear
   memory), `load_byte` (`i32.load8_u` + `i64.extend_i32_u`), `store_byte`
-  (`i32.wrap_i64` + `i32.store8`), plus the `env.putchar`/`env.getchar` host
-  imports for `.`/`,`. Byte width lives only at the tape boundary; registers in
+  (`i32.wrap_i64` + `i32.store8`), and
+  `host_write_byte`/`host_read_byte` for `.`/`,` (LANG108; see below). Byte width lives only at the tape boundary; registers in
   between are uniform `i64`. This is the wasm sibling of the LLVM byte-tape
   lowering, so **Brainfuck runs on wasm** (LANG-MATRIX LM-W Brainfuck).
 - **Bounds-checked arrays (v0.16.0 — LANG-FULL E5)**: the *static* array model in
@@ -93,8 +93,8 @@ host that runs one must provide it (this crate's string tests share one in
 - **String literal foothold (v0.23.0 — LANG-FULL E4 / BA4)**: `str_const` writes
   the literal's bytes (any bytes, from a `Str` or a raw-byte `Operand::Bytes`,
   since LANG83 PR5b) into a linear-memory data segment and stores the
-  byte pointer in an `i32` local; `print_str` calls the host import
-  `env.__print_str(ptr,len)`. `str_len` over a direct literal materialises that
+  byte pointer in an `i32` local; text goes out through the
+  core prelude (LANG108; see below). `str_len` over a direct literal materialises that
   literal's byte count as an integer constant, `str_eq` over two direct literals
   materialises byte equality as `1`/`0`, `str_cmp` materialises `-1`/`0`/`1`
   from byte ordering, and literal `str_concat` creates another
@@ -112,15 +112,14 @@ host that runs one must provide it (this crate's string tests share one in
   chosen by control flow, so it cannot fold to one literal. Such a variable is
   promoted to carry an i32 **handle** = the byte offset of a length-prefixed
   block `[i32 len (little-endian)][bytes]` in linear memory. `str_const` of a
-  promoted var stores its block offset; `print_str` reads the length back with
-  `i32.load` at the handle and passes `handle + 4` + that length to
-  `env.__print_str(ptr, len)`. This is the wasm sibling of the LLVM `inttoptr` +
+  promoted var stores its block offset; a reader loads the length back with
+  `i32.load` at the handle and takes the bytes from `handle + 4`. This is the wasm sibling of the LLVM `inttoptr` +
   `load` + `getelementptr … i64 8` runtime path (E4d-2), and lets
   `10 INPUT N … 30 LET A$="LO" … 50 LET A$="HI" … 60 PRINT A$` print the branch's
   string at run time. Single-assignment (and straight-line-reassigned) strings
   keep the folded literal fast path unchanged. **Over runtime (non-folded)
   operands** (E4d-3b): `str_len` reads the header length with `i32.load`;
-  `print_str` reads it to pass `(handle + 4, len)`; `str_concat` bump-allocates a
+  `str_concat` bump-allocates a
   fresh `[i32 len][bytes]` block and `memory.copy`s both runs into it; `str_eq`
   calls the self-contained in-module `$__str_eq(i32,i32)->i32` helper (a length
   check + byte-compare loop); and **`str_cmp` (v0.39.0)** calls the sibling
@@ -140,16 +139,16 @@ host that runs one must provide it (this crate's string tests share one in
 - **One representation per string variable (v0.47.0)**: the compile-time literal
   table is keyed by *destination variable*, last-writer-wins — exact only while
   every write to a variable folds. A variable that ever holds a **runtime**
-  string (a `call` result, a parameter, `input_str`, a `global_load`, an
+  string (a `call` result, a parameter, an input line, a `global_load`, an
   `array_get`, or anything derived from one) therefore gets **no** literal entry
   at all, not even from a `str_const` that writes it earlier: it carries a
   `[i32 len][bytes]` handle everywhere and every reader takes the runtime path.
   Before this, ALGOL's `string s; … s := pick(1)` left the declaration's empty
-  initialiser in the table, so `str_eq`/`str_len`/`print_str` silently answered
+  initialiser in the table, so `str_eq`/`str_len`/printing silently answered
   from the dead `""` and the non-foldable `str_concat` never even ran.
 - **Growable linear memory (v0.45.0 — Twig GC completion, Part 3 stage 1)**:
   every bump-allocation site (`alloc_array`, runtime `str_concat`, runtime
-  `str_slice`, `call_builtin "input_str"`) calls a shared, in-module
+  `str_slice`) calls a shared, in-module
   `$__ensure_capacity(needed_end: i64)` helper before writing, which emits a
   real `memory.grow` when the requested offset would exceed the module's
   current page count. The declared memory's `max` comes from
@@ -273,11 +272,15 @@ source local, and assign the destination only after the last read. COBOL's
 temporary), and is now a direct regression alongside the destination-aliases-
 source unit test.
 
-FLOW-MATIC WASM EOF (VM-039b): modules using `input_more` import
-`env.__input_more() -> i64`. Hosts must return 1 when input remains and 0
-at EOF without consuming the next field. The peek and `env.__input_i64`
-reader must share the same input stream; repeated peeks must be stable.
-The matrix exercises the four native/LLVM input programs on WASM as well.
+## Input and output (LANG108)
+
+This backend has no I/O builtins. `print_str`, `write_i64`, `print_i64`,
+`putchar`, `getchar`, `input_i64`, `input_more` and `input_str` are lowered by
+`iir_builtin_lowering::lower_core_io` onto core prelude functions before the
+module arrives, and one that was not lowered is refused (`UnsupportedOp`). The
+only host imports for text are `env.__host_read_byte() -> i32` and
+`env.__host_write_byte(i32)`. (The `io_out` port op still imports
+`env.__print_i64`.)
 
 ## LANG83 operation support
 
@@ -285,8 +288,7 @@ The matrix exercises the four native/LLVM input programs on WASM as well.
 `Lowered` or `Refused(reason)`, for every operation in the
 [LANG83](../../../specs/LANG83-iir-standard-operation-registry.md) standard registry
 (`interpreter_ir::op_registry::STANDARD_OPS`). "Lowered" means `lower_iir_to_wasm` emits WebAssembly for the op. `lang-aot` refuses a
-module that uses a refused op at compile time, with a typed error. Since LANG83 PR1b this backend also lowers `write_i64` (`env.__write_i64`),
-`i64_div_floor`/`i64_mod_floor` (explicit zero / `MIN / -1` checks, then a
+module that uses a refused op at compile time, with a typed error. Since LANG83 PR1b this backend also lowers `i64_div_floor`/`i64_mod_floor` (explicit zero / `MIN / -1` checks, then a
 floor fix-up) and `trap` (`env.__trap(kind_id)` then `unreachable`). LANG83 PR4 adds
 `i64_add_ovf`/`i64_sub_ovf`/`i64_mul_ovf`/`i64_neg_ovf`. WASM has no overflow flag
 and no wide multiply, so overflow is computed from the operands: a sign test for

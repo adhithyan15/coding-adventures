@@ -147,6 +147,7 @@ jobs:
               'code/programs/typescript/language-ladder/CHANGELOG.d/*.md'
               'code/programs/python/scalar-affine-vm-experiment/CHANGELOG.d/*.md'
               'code/packages/rust/lang-aot/CHANGELOG.d/*.md'
+              'code/packages/rust/clr-simulator/CHANGELOG.d/*.md'
               'code/packages/rust/cobol-iir-compiler/CHANGELOG.d/*.md'
               'code/packages/rust/dartmouth-basic-iir-compiler/CHANGELOG.d/*.md'
               'code/packages/rust/brainfuck-iir-compiler/CHANGELOG.d/*.md'
@@ -388,6 +389,7 @@ jobs:
             code/packages/typescript/script-ductus/CHANGELOG.md \
             code/programs/typescript/language-ladder/CHANGELOG.md \
             code/packages/rust/lang-aot/CHANGELOG.md \
+            code/packages/rust/clr-simulator/CHANGELOG.md \
             code/packages/rust/cobol-iir-compiler/CHANGELOG.md \
             code/packages/rust/dartmouth-basic-iir-compiler/CHANGELOG.md \
             code/packages/rust/brainfuck-iir-compiler/CHANGELOG.md \

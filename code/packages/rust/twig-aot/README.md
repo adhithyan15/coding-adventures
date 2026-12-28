@@ -48,8 +48,9 @@ writes to a temp file and hands to the system linker at compile time. It has
 two translation units:
 
 - `runtime/twig_runtime.c` — portable I/O + heap helpers (`__twig_print_i64`,
-  `__twig_print_string`, `__twig_putchar`, `__twig_alloc_bytes`, …), plus the
-  LANG83 helpers `__twig_write_i64` (no newline) and `__twig_trap(kind_id)`,
+  which only the `io_out` port op uses, `__twig_host_read_byte` /
+  `__twig_host_write_byte`, `__twig_alloc_bytes`, …), plus the LANG83 helper
+  `__twig_trap(kind_id)`,
   which flushes stdout, prints `trap: <kind>` on stderr and aborts, and
   `__twig_f64_digits(bits)` / `__twig_f64_exp10(bits)` (LANG83 PR7b: the
   shortest round-trip significand of a double and the exponent of its
@@ -122,7 +123,7 @@ string.
   block, and in a stack-mapped frame an unnamed slot is invisible to the
   collector. `root_heap_word_copies` therefore first gives every GC allocation —
   the `alloc_bytes` / `alloc_array` ops and `call_builtin` of `alloc_bytes`,
-  `str_concat`, `str_slice`, `input_str` and `dyn_pair_new` — a root type, and
+  `str_concat`, `str_slice` and `dyn_pair_new` — a root type, and
   then roots its copies (#18766). Only `ty` changes; the code bytes do not.
 
 - **Globals** — a top-level `define` that a function reads lives in the
@@ -141,10 +142,10 @@ string.
   `__twig_alloc_ref_array_bytes`, whose heap kind traces every element. Scalar
   arrays keep the untraced `__twig_alloc_bytes` blob.
 
-LANG-FULL E4 / BA4 literal string output reuses this runtime path: native AOT
-preparation lowers `str_const` + `print_str` to `alloc_bytes`, `store_byte`, and
-`call_builtin "print_string"`, so source-level BASIC `PRINT "HELLO"` runs through
-the same object/link/runtime pipeline as byte-tape programs. Direct-literal
+Input and output (LANG108): preparation first runs `lower_core_io`, so
+`print_str` and the other rich forms become calls of core prelude functions over
+the host byte ops. A literal string is still built with `alloc_bytes` and
+`store_byte`, and the prelude writes it byte by byte. Direct-literal
 `str_len`, `str_index`, `str_eq`, `str_cmp`, literal `str_concat`, and literal `str_slice`
 metadata over direct literals fold before machine-code lowering, so Twig
 `(string-length "HELLO")`, `(string-ref "ABC" 1)`,
@@ -203,7 +204,3 @@ activates the MSVC developer environment and runs
 Without that flag, local hosts retain optional-toolchain skips. Of eight tests,
 five link and execute programs, one inspects the PE object, and two explicitly
 return early for the separately tracked precise-GC frame-walk gap (VM-031).
-
-FLOW-MATIC EOF support (VM-039a): `input_more()` uses a non-consuming stdio
-peek alongside `input_i64`. The native/LLVM input stream proof includes empty
-input and repeated EOF reads; this does not change existing integer parsing.

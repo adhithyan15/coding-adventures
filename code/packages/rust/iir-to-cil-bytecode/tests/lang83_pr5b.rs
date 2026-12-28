@@ -3,9 +3,7 @@
 //! | edge        | before PR5b                                  | PR5b                                             |
 //! |-------------|----------------------------------------------|--------------------------------------------------|
 //! | a literal   | printable ASCII only (`ldstr "…"`)            | any bytes; non-ASCII as `ldstr bytearray (b 00 …)` |
-//! | `print_str` | `Console.Write(string)` (console encoding)    | `__iir_write_bytes(string)`: one byte per char    |
-//! | `putchar`   | `Console.Write(char)` (`0xFF` → `C3 BF`)       | the byte as a one-char string, same writer        |
-//! | `input_str` | `ReadLine` in the console's input encoding    | the launcher sets `Console.InputEncoding` Latin-1 |
+//! | output      | `Console.Write` (console encoding)            | the core prelude's `host_write_byte`, then `__iir_write_bytes` |
 //!
 //! There is no CoreCLR on the development hosts, so these tests pin the IL,
 //! and run a stack-depth model over the synthetic writer: CoreCLR rejects IL
@@ -25,6 +23,7 @@ fn il_of(body: Vec<IIRInstr>) -> Result<String, String> {
     let mut m = IIRModule::new("Main", "test");
     m.functions.push(IIRFunction::new("main", vec![], "i64", body));
     m.entry_point = Some("main".into());
+    iir_builtin_lowering::lower_core_io(&mut m).map_err(|e| e.to_string())?;
     emit_il(&m, &IIRClrConfig::default()).map_err(|e| e.to_string())
 }
 
@@ -127,14 +126,16 @@ fn assert_stack_shape(code: &[String]) -> usize {
 }
 
 #[test]
-fn print_str_and_putchar_go_through_one_byte_writer_with_a_sound_stack() {
+fn printed_bytes_go_through_one_byte_writer_with_a_sound_stack() {
     let mut body = printing(Operand::Bytes(vec![0xA9]));
     body.insert(2, IIRInstr::new("const", Some("c".into()), vec![Operand::Int(0xFF)], "i64"));
     body.insert(3, IIRInstr::new("call_builtin", None, vec![v("putchar"), v("c")], "void"));
     let il = il_of(body).unwrap();
-    let entry = method_lines(&il, "MccarthyEntry");
-    let writes = entry.iter().filter(|l| l.starts_with("call void ") && l.ends_with("Program::__iir_write_bytes(string)")).count();
-    assert_eq!(writes, 2, "print_str and putchar both write bytes: {entry:#?}");
+    // `print_str` and `putchar` are core prelude calls (LANG108); the one
+    // method that writes is the host byte helper.
+    let helper = method_lines(&il, "__iir_host_write_byte");
+    let writes = helper.iter().filter(|l| l.starts_with("call void ") && l.ends_with("Program::__iir_write_bytes(string)")).count();
+    assert_eq!(writes, 1, "{helper:#?}");
     assert!(!il.contains("System.Console::Write(char)") && !il.contains("System.Console::Write(string)"), "{il}");
     assert_eq!(il.matches(".field private static class [System.Runtime]System.IO.Stream __iir_stdout").count(), 1);
     let writer = method_lines(&il, "__iir_write_bytes");
@@ -143,29 +144,13 @@ fn print_str_and_putchar_go_through_one_byte_writer_with_a_sound_stack() {
     assert!(deepest <= 8, "within .maxstack 8 (deepest {deepest})");
     // The writer flushes Console.Out before writing, so the stream stays ordered.
     assert!(code[1].ends_with("TextWriter::Flush()"), "{code:#?}");
-    // A module with no string output carries no writer, field or input setup.
+    // A module with no output carries no writer or field.
     let il = il_of(vec![
         IIRInstr::new("const", Some("z".into()), vec![Operand::Int(0)], "i64"),
         IIRInstr::new("ret", None, vec![v("z")], "i64"),
     ])
     .unwrap();
     assert!(!il.contains("__iir_write_bytes") && !il.contains("__iir_stdout"), "{il}");
-    assert!(!il.contains("set_InputEncoding"), "{il}");
-}
-
-#[test]
-fn input_str_reads_latin1() {
-    let il = il_of(vec![
-        IIRInstr::new("call_builtin", Some("s".into()), vec![v("input_str")], "str"),
-        IIRInstr::new("print_str", None, vec![v("s")], "void"),
-        IIRInstr::new("const", Some("z".into()), vec![Operand::Int(0)], "i64"),
-        IIRInstr::new("ret", None, vec![v("z")], "i64"),
-    ])
-    .unwrap();
-    let launcher = il.split(".entrypoint").nth(1).expect("a launcher");
-    let set = launcher.find("System.Console::set_InputEncoding").expect("Latin-1 input");
-    assert!(launcher[..set].contains("System.Text.Encoding::get_Latin1()"), "{launcher}");
-    assert!(set < launcher.find("MccarthyEntry()").unwrap(), "set before the entry runs");
 }
 
 #[test]
@@ -177,6 +162,7 @@ fn a_function_may_not_be_named_iir_write_bytes() {
         IIRInstr::new("ret", None, vec![v("z")], "i64"),
     ]));
     m.entry_point = Some("main".into());
+    iir_builtin_lowering::lower_core_io(&mut m).expect("core I/O lowering");
     let err = emit_il(&m, &IIRClrConfig::default()).unwrap_err().to_string();
     assert!(err.contains("__iir_write_bytes"), "{err}");
 }

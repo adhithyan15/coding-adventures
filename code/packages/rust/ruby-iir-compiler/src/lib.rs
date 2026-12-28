@@ -307,9 +307,19 @@ pub fn run_source_at(source: &str, release: Option<&str>) -> Result<RunOutput, R
     run_module(module)
 }
 
-/// The most steps [`run_module`] ever grants: the largest `main` the
-/// instruction budget admits, plus one (see [`step_budget`]).
-const MAX_VM_STEPS: u64 = MAX_IIR_INSTRUCTIONS as u64 + 1;
+/// The most steps [`run_module`] ever grants (see [`step_budget`]):
+///
+/// ```text
+///   MAX_IIR_INSTRUCTIONS × (1 + MAX_STEPS_PER_OUTPUT_FORM)
+///     = 1,000,000 × 1,025 = 1,025,000,000
+/// ```
+///
+/// Every instruction of the largest admitted `main` runs once, and at worst
+/// every one of them is an output form with its own allowance. A lower cap
+/// (it was `MAX_IIR_INSTRUCTIONS + 1`) would take the allowance back again:
+/// about 3,270 nineteen-digit `puts` arguments fit in 64 KiB and need some
+/// 1.17 million steps.
+const MAX_VM_STEPS: u64 = MAX_IIR_INSTRUCTIONS as u64 * (1 + MAX_STEPS_PER_OUTPUT_FORM);
 
 /// The most steps one output form (`print_i64`, `putchar`) takes once it is a
 /// core prelude call: the digit loop of any `i64` is under 400.
@@ -324,11 +334,13 @@ fn output_forms(main: &interpreter_ir::IIRFunction) -> u64 {
 /// module itself (#18475), as Python's runner derives its own.
 ///
 /// Every module this compiler writes is one straight-line `main`: no
-/// jumps, no calls, no helper functions. Each instruction executes at most
-/// once, so
+/// jumps, no calls of its own, no helper functions. Each instruction
+/// executes at most once. Each output form is lowered to a call of a core
+/// prelude function, which gets a fixed allowance, so
 ///
 /// ```text
-///   steps ≤ len(main) + 1      (the +1 is the budget check after `ret`)
+///   steps ≤ len(main) + 1 + forms × MAX_STEPS_PER_OUTPUT_FORM
+///           (the +1 is the budget check after `ret`)
 /// ```
 ///
 /// and that is the whole budget. Until #18475 it was a flat

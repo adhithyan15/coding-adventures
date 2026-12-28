@@ -2,76 +2,20 @@
 //! `write_i64` — and the PR4 overflow-checked ops `i64_add_ovf`,
 //! `i64_sub_ovf`, `i64_mul_ovf`, `i64_neg_ovf` (end of file).
 //!
-//! Lower → encode → run on the in-process `wasm-runtime` with a host that
-//! implements the two new imports:
+//! Lower → encode → run on the in-process `wasm-runtime`. `write_i64` and
+//! `putchar` are lowered onto the core prelude first (LANG108), so the host
+//! implements `env.__host_write_byte(i32)` and `env.__trap(i32)`; the latter
+//! records the kind id and returns — the module's own `unreachable` must still
+//! stop it.
 //!
-//! | Import | Host behaviour here |
-//! |--------|---------------------|
-//! | `env.__write_i64(i64)` | append the decimal text to the one output buffer |
-//! | `env.putchar(i32)` | append the byte to the same buffer (ordering proof) |
-//! | `env.__trap(i32)` | record the kind id, return — the module's own `unreachable` must still stop it |
-//!
-//! The last row is deliberate: a host that *returns* from `__trap` must not be
+//! That last part is deliberate: a host that *returns* from `__trap` must not be
 //! able to resume the program, so these tests prove the emitted `unreachable`.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+mod common;
 
+use common::lowered;
 use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
 use iir_to_wasm::{encode_module, lower_iir_to_wasm, validate_for_wasm, IIRWasmConfig};
-use wasm_execution::{GlobalStorage, HostFunction, HostInterface, LinearMemory, Table, TrapError, WasmValue};
-use wasm_types::{FuncType, GlobalType, ValueType};
-
-#[derive(Default)]
-struct State {
-    out: Vec<u8>,
-    trap_kind: Option<i32>,
-}
-
-struct Host(Rc<RefCell<State>>);
-
-struct Import {
-    ty: FuncType,
-    state: Rc<RefCell<State>>,
-    name: &'static str,
-}
-
-impl HostFunction for Import {
-    fn func_type(&self) -> &FuncType {
-        &self.ty
-    }
-    fn call(&self, args: &[WasmValue], _memory: Option<&mut LinearMemory>) -> Result<Vec<WasmValue>, TrapError> {
-        let mut st = self.state.borrow_mut();
-        match (self.name, args.first()) {
-            ("__write_i64", Some(WasmValue::I64(n))) => st.out.extend_from_slice(n.to_string().as_bytes()),
-            ("putchar", Some(WasmValue::I32(c))) => st.out.push(*c as u8),
-            ("__trap", Some(WasmValue::I32(k))) => st.trap_kind = Some(*k),
-            _ => return Err(TrapError::new("unexpected host call")),
-        }
-        Ok(vec![])
-    }
-}
-
-impl HostInterface for Host {
-    fn resolve_function(&self, module: &str, name: &str) -> Option<Box<dyn HostFunction>> {
-        let (name, param) = match (module, name) {
-            ("env", "__write_i64") => ("__write_i64", ValueType::I64),
-            ("env", "putchar") => ("putchar", ValueType::I32),
-            ("env", "__trap") => ("__trap", ValueType::I32),
-            _ => return None,
-        };
-        Some(Box::new(Import { ty: FuncType { params: vec![param], results: vec![] }, state: Rc::clone(&self.0), name }))
-    }
-    fn resolve_global(&self, _: &str, _: &str) -> Option<(GlobalType, Rc<RefCell<GlobalStorage>>)> {
-        None
-    }
-    fn resolve_memory(&self, _: &str, _: &str) -> Option<LinearMemory> {
-        None
-    }
-    fn resolve_table(&self, _: &str, _: &str) -> Option<Table> {
-        None
-    }
-}
 
 fn v(n: &str) -> Operand {
     Operand::Var(n.into())
@@ -92,13 +36,12 @@ fn module(body: Vec<IIRInstr>) -> IIRModule {
 
 /// Run `main`; returns (stdout, trap kind id if `__trap` was called, completed?).
 fn run(m: &IIRModule) -> (String, Option<i32>, bool) {
-    let wasm = lower_iir_to_wasm(m, &IIRWasmConfig::default()).expect("lowering failed");
+    let wasm = lower_iir_to_wasm(&lowered(m), &IIRWasmConfig::default()).expect("lowering failed");
     let bytes = encode_module(&wasm).expect("encoding failed");
-    let state = Rc::new(RefCell::new(State::default()));
-    let rt = wasm_runtime::WasmRuntime::with_host(Box::new(Host(Rc::clone(&state))));
+    let (rt, trap, out) = common::runtime_with_output();
     let completed = rt.load_and_run(&bytes, "main", &[]).is_ok();
-    let st = state.borrow();
-    (String::from_utf8_lossy(&st.out).into_owned(), st.trap_kind, completed)
+    let out = out.borrow();
+    (String::from_utf8_lossy(&out).into_owned(), trap.get(), completed)
 }
 
 /// `write_i64(op(a, b)); putchar(' ')` for every pair, then return 0.
@@ -163,10 +106,10 @@ fn trap_with_an_unregistered_kind_is_rejected_by_the_validator() {
 
 #[test]
 fn imports_are_appended_after_the_older_ones() {
-    // A module using only the new ops imports exactly the two new functions.
-    let wasm = lower_iir_to_wasm(&floor_program("i64_div_floor", &[(1, 1)]), &IIRWasmConfig::default()).unwrap();
+    // The output is the prelude's host byte op; nothing else is imported.
+    let wasm = lower_iir_to_wasm(&lowered(&floor_program("i64_div_floor", &[(1, 1)])), &IIRWasmConfig::default()).unwrap();
     let names: Vec<&str> = wasm.imports.iter().map(|i| i.name.as_str()).collect();
-    assert_eq!(names, ["putchar", "__write_i64", "__trap"]);
+    assert_eq!(names, ["__trap", "__host_write_byte"]);
 }
 
 // ── LANG83 PR4: overflow-checked arithmetic ─────────────────────────────────
@@ -238,9 +181,9 @@ fn checked_ops_trap_overflow_one_past_the_range_on_wasm() {
 
 #[test]
 fn checked_ops_import_only_the_trap_host_function() {
-    let wasm = lower_iir_to_wasm(&checked_program("i64_mul_ovf", &[(1, 1)]), &IIRWasmConfig::default()).unwrap();
+    let wasm = lower_iir_to_wasm(&lowered(&checked_program("i64_mul_ovf", &[(1, 1)])), &IIRWasmConfig::default()).unwrap();
     let names: Vec<&str> = wasm.imports.iter().map(|i| i.name.as_str()).collect();
-    assert_eq!(names, ["putchar", "__write_i64", "__trap"]);
+    assert_eq!(names, ["__trap", "__host_write_byte"]);
     // A dest that aliases an operand reads both operands before the store.
     let m = module(vec![
         IIRInstr::new("const", Some("x".into()), vec![Operand::Int(20)], "i64"),

@@ -237,3 +237,99 @@ fn lowering_twice_is_lowering_once() {
     fake.instructions.truncate(1);
     assert!(matches!(lower_core_io(&mut forged), Err(CoreIoError::ReservedName { .. })));
 }
+
+/// A module that already holds a shipped prelude function takes the "already
+/// lowered" path. That path accepts the pass's own calls and nothing else in
+/// the reserved namespace.
+#[test]
+fn a_lowered_looking_module_still_cannot_use_reserved_names() {
+    use interpreter_ir::{IIRExport, IIRImport};
+    let shipped = interpreter_ir::core_prelude::function("__prelude_next_byte").unwrap();
+    let hand_built = |body: Vec<IIRInstr>| {
+        let mut m = module(body);
+        m.add_or_replace(shipped.clone());
+        m
+    };
+    // The pass's own shape is accepted, and left as it is.
+    let mut own = hand_built(vec![IIRInstr::new(
+        "call", Some("c".into()), vec![var("__prelude_next_byte")], "i64",
+    )]);
+    let names: Vec<String> = own.functions.iter().map(|f| f.name.clone()).collect();
+    lower_core_io(&mut own).unwrap();
+    assert_eq!(own.function_names(), names);
+
+    let store = IIRInstr::new("global_store", None, vec![Operand::Str("__prelude_peek".into()), var("x")], "void");
+    let load = IIRInstr::new("global_load", Some("p".into()), vec![Operand::Str("__prelude_peek".into())], "i64");
+    let call = IIRInstr::new("call", None, vec![var("__prelude_no_such")], "void");
+    let via_builtin = builtin("__prelude_next_byte", Some("c"), vec![], "i64");
+    for instr in [store, load, call, via_builtin] {
+        let mut m = hand_built(vec![instr.clone()]);
+        assert!(
+            matches!(lower_core_io(&mut m), Err(CoreIoError::ReservedName { .. })),
+            "{instr:?}"
+        );
+    }
+    let mut exported = hand_built(vec![]);
+    exported.exports.push(IIRExport::new("__prelude_next_byte"));
+    assert!(matches!(lower_core_io(&mut exported), Err(CoreIoError::ReservedName { .. })));
+    let mut imported = hand_built(vec![]);
+    imported.imports.push(IIRImport::new("other", "__prelude_peek_helper", "i64"));
+    assert!(matches!(lower_core_io(&mut imported), Err(CoreIoError::ReservedName { .. })));
+}
+
+/// The already-lowered path accepts a `call` of a prelude function only when
+/// the function is in the module. Here one shipped function makes the module
+/// look lowered, and the call (or a shipped body's own call) has no target.
+#[test]
+fn a_call_of_an_absent_prelude_function_is_a_typed_error() {
+    use interpreter_ir::core_prelude::function;
+    // The module's own code calls an absent function.
+    let mut own = module(vec![IIRInstr::new(
+        "call", None, vec![var("__prelude_write_i64"), var("x")], "void",
+    )]);
+    own.add_or_replace(function("__prelude_next_byte").unwrap());
+    // A shipped body calls one: `print_i64` without `write_i64`.
+    let mut shipped = module(vec![]);
+    shipped.add_or_replace(function("__prelude_print_i64").unwrap());
+
+    for (mut m, caller) in [(own, "main"), (shipped, "__prelude_print_i64")] {
+        let count = m.functions.len();
+        assert_eq!(
+            lower_core_io(&mut m),
+            Err(CoreIoError::MissingPrelude {
+                function: caller.into(),
+                name: "__prelude_write_i64".into(),
+            })
+        );
+        assert_eq!(m.functions.len(), count, "a refused module is left alone");
+    }
+}
+
+/// The already-lowered path asks "is this callee in the module?" for every
+/// `call`. Both counts are unbounded input, so the answer comes from a set
+/// built once (#24003).
+///
+/// This is a large-module regression check: it shows that such a module is
+/// accepted and left alone. It is **not** a proof of linearity. It asserts no
+/// time or lookup count, and at this size the old per-call scan passes it too,
+/// only slower. To see the difference, run it in release with 200,000
+/// functions and calls (build them with `functions.push`): the old scan took
+/// minutes where the set takes well under a second.
+#[test]
+fn a_lowered_module_with_many_functions_and_calls_is_checked() {
+    use interpreter_ir::core_prelude::{function, PRINT_I64, WRITE_I64};
+    const FUNCTIONS: usize = 4_000;
+    let call = || IIRInstr::new("call", None, vec![var(PRINT_I64), var("x")], "void");
+
+    let mut m = module((0..20_000).map(|_| call()).collect());
+    for i in 0..FUNCTIONS {
+        let body = vec![IIRInstr::new("ret_void", None, vec![], "void")];
+        m.add_or_replace(IIRFunction::new(format!("f{i}"), vec![], "void", body));
+    }
+    m.add_or_replace(function(PRINT_I64).unwrap());
+    m.add_or_replace(function(WRITE_I64).unwrap());
+
+    let before = m.functions.len();
+    assert_eq!(lower_core_io(&mut m), Ok(()));
+    assert_eq!(m.functions.len(), before, "an already-lowered module is left as it was");
+}

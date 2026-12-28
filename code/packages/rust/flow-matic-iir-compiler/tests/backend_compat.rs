@@ -7,7 +7,16 @@
 //!
 //! Pattern mirrors `dartmouth-basic-iir-compiler/tests/backend_compat.rs`.
 
-use flow_matic_iir_compiler::compile_source;
+use flow_matic_iir_compiler::CompileError;
+
+/// Compile, then lower the I/O builtins to core operations as `lang_aot` does
+/// before any back end sees a module (LANG108).
+fn compile_source(source: &str, name: &str) -> Result<interpreter_ir::IIRModule, CompileError> {
+    flow_matic_iir_compiler::compile_source(source, name).map(|mut module| {
+        iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+        module
+    })
+}
 
 fn assert_accepted_by_every_backend(m: &interpreter_ir::IIRModule, label: &str) {
     for (name, errs) in [

@@ -103,8 +103,8 @@ fn end_to_end_twig_arithmetic_on_linux() {
 /// Compiles to an executable, runs it, and asserts stdout is exactly
 /// `"Hi\n"`.  Proves the entire chain — frontend IIR → CIR specialiser
 /// → x86_64 backend → ELF packager → `cc` linker → runtime archive —
-/// wires `__twig_putchar` correctly through the System V AMD64 ABI
-/// (`int` arg passed in `EDI`/`RDI`).
+/// wires `__twig_host_write_byte` correctly through the System V AMD64 ABI
+/// (byte passed in `RDI`).
 #[test]
 fn end_to_end_call_builtin_putchar_writes_hi() {
     let module = build_putchar_hi_module();
@@ -172,7 +172,7 @@ fn build_putchar_hi_module() -> interpreter_ir::module::IIRModule {
 /// LANG76 — end-to-end heap byte I/O on Linux x86-64.
 ///
 /// Mirrors the Windows test: alloc 4 bytes, write `'H','i','\n'` at
-/// offsets 0/1/2, call `print_string(buf, 3)`, return 0.  Asserts
+/// offsets 0/1/2, read them back into `host_write_byte`, return 0.  Asserts
 /// stdout = `"Hi\n"`.
 #[test]
 fn end_to_end_lang76_heap_byte_io_writes_hi() {
@@ -225,11 +225,13 @@ fn build_heap_byte_io_module() -> interpreter_ir::module::IIRModule {
                  Operand::Var(v)], "void"));
     }
 
-    ins.push(con("len3", 3));
-    ins.push(IIRInstr::new("call_builtin", None,
-        vec![Operand::Var("print_string".into()),
-             Operand::Var("buf".into()),
-             Operand::Var("len3".into())], "void"));
+    // Read each byte back and write it to the host stream.
+    for slot in ["o0", "o1", "o2"] {
+        let b = format!("b_{slot}");
+        ins.push(IIRInstr::new("load_byte", Some(b.clone()),
+            vec![Operand::Var("buf".into()), Operand::Var(slot.into())], "i64"));
+        ins.push(IIRInstr::new("host_write_byte", None, vec![Operand::Var(b)], "void"));
+    }
 
     ins.push(con("r", 0));
     ins.push(IIRInstr::new("ret", None,

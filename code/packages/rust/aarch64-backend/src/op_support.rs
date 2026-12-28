@@ -27,16 +27,18 @@
 //!
 //! See `code/specs/LANG83-iir-standard-operation-registry.md`.
 
-use interpreter_ir::op_registry::{support_from_table, OpSupport, SYMBOLS_ARE_INTERNED_CONSTANTS};
+use interpreter_ir::op_registry::{
+    support_from_table, OpSupport, SYMBOLS_ARE_INTERNED_CONSTANTS, RICH_IO_IS_LOWERED_FIRST,
+};
 use OpSupport::{Lowered, Refused};
 
 /// This backend's answer for every LANG83 standard operation.
 pub const OP_SUPPORT: &[(&str, OpSupport)] = &[
-    // ── Output ──────────────────────────────────────────────────────────────
-    ("print_i64", Lowered),
-    ("putchar", Lowered),
-    ("print_str", Lowered),
-    ("write_i64", Lowered),
+    // ── Output: rich forms, lowered before any back end (LANG108) ──────────────────────────────────────────────────────────────
+    ("print_i64", Refused(RICH_IO_IS_LOWERED_FIRST)),
+    ("putchar", Refused(RICH_IO_IS_LOWERED_FIRST)),
+    ("print_str", Refused(RICH_IO_IS_LOWERED_FIRST)),
+    ("write_i64", Refused(RICH_IO_IS_LOWERED_FIRST)),
     // ── Strings (LANG-FULL E4) ──────────────────────────────────────────────
     ("str_const", Lowered),
     ("str_len", Lowered),
@@ -133,7 +135,10 @@ mod tests {
 
     #[test]
     fn pr1b_ops_are_lowered() {
-        for spec in STANDARD_OPS.iter().filter(|s| s.is_pr1b()) {
+        for spec in STANDARD_OPS
+            .iter()
+            // The rich output forms never reach a back end (LANG108).
+            .filter(|s| s.is_pr1b() && !interpreter_ir::core_prelude::RICH_IO_FORMS.contains(&s.name)) {
             assert_eq!(op_support(spec.name), Lowered, "{}", spec.name);
         }
         assert!(!op_support("not_a_standard_op").is_lowered());

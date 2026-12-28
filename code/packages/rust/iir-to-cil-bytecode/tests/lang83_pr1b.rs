@@ -1,5 +1,5 @@
 //! LANG83 PR1b on the CLR textual (`emit_il`) path: `i64_div_floor`,
-//! `i64_mod_floor`, `trap`, `write_i64`.
+//! `i64_mod_floor`, `trap`.
 //!
 //! No `dotnet`/`ilasm` on the development hosts, so these pin the emitted IL
 //! line by line (CI's CLR column assembles and runs it on real CoreCLR). Every
@@ -113,19 +113,27 @@ fn trap_flushes_console_out_then_throws_the_kind() {
 }
 
 #[test]
-fn write_i64_calls_console_write_int64() {
-    let il = il_of(&module(
-        vec![
-            IIRInstr::new("const", Some("n".into()), vec![Operand::Int(-5)], "i64"),
-            IIRInstr::new("call_builtin", None, vec![v("write_i64"), v("n")], "void"),
-            IIRInstr::new("ret", None, vec![v("n")], "i64"),
-        ],
-        vec![],
-    ));
-    assert!(il.contains("call void [System.Console]System.Console::Write(int64)"), "{il}");
-    assert!(!il.contains("WriteLine(int64)"), "no newline");
+fn an_unlowered_write_i64_is_a_typed_refusal() {
+    // LANG108: `write_i64` is lowered onto the core prelude before this back
+    // end runs; one that arrives is refused.
+    let body = vec![
+        IIRInstr::new("const", Some("n".into()), vec![Operand::Int(-5)], "i64"),
+        IIRInstr::new("call_builtin", None, vec![v("write_i64"), v("n")], "void"),
+        IIRInstr::new("ret", None, vec![v("n")], "i64"),
+    ];
+    let module = IIRModule {
+        name: "io".into(),
+        functions: vec![IIRFunction::new("main", vec![], "i64", body)],
+        entry_point: Some("main".into()),
+        language: "test".into(),
+        exports: vec![],
+        imports: vec![],
+        release: None,
+        str_max_bytes: None,
+    };
+    let err = emit_il(&module, &IIRClrConfig::new("Main")).unwrap_err();
+    assert!(err.to_string().contains("write_i64"), "{err}");
 }
-
 #[test]
 fn unregistered_trap_kind_is_refused() {
     let m = module(vec![IIRInstr::new("trap", None, vec![Operand::Str("Nope".into())], "void")], vec![]);

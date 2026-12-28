@@ -31,7 +31,10 @@ const ALGOL_STRING_ARRAY: &str = "begin string array words[1:2]; integer result;
 const ALGOL_CAPTURED_ARRAY: &str = "begin integer array values[4:5]; integer result; procedure seed; begin values[4] := 40; values[5] := 2 end; seed; result := values[4] + values[5] end";
 
 fn compile_case(source: &str, module_name: &str) -> interpreter_ir::IIRModule {
-    compile_source(source, module_name).expect("ALGOL source should compile")
+    let mut module = compile_source(source, module_name).expect("ALGOL source should compile");
+    // As `lang_aot` does before any back end sees a module (LANG108).
+    iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+    module
 }
 
 #[test]

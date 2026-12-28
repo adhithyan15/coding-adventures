@@ -78,6 +78,13 @@ fn make_module_fn(
     }
 }
 
+/// Lower the module's I/O builtins to core operations, as `lang_aot` does
+/// before any backend sees a module (LANG108).
+fn lowered(mut module: IIRModule) -> IIRModule {
+    iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+    module
+}
+
 /// Default lowering config for tests.
 fn cfg() -> IIRBeamConfig {
     IIRBeamConfig::new("testmod")
@@ -2547,7 +2554,7 @@ fn test_70_real_erl_str_slice() {
         return;
     }
 
-    let m = make_module_fn("main", vec![], "str", vec![
+    let m = lowered(make_module_fn("main", vec![], "str", vec![
         IIRInstr::new("str_const", Some("w".into()), vec![Operand::Str("ABCD".into())], "str"),
         IIRInstr::new("const", Some("start".into()), vec![Operand::Int(0)], "i64"),
         IIRInstr::new("const", Some("end".into()), vec![Operand::Int(2)], "i64"),
@@ -2555,7 +2562,7 @@ fn test_70_real_erl_str_slice() {
             vec![Operand::Var("w".into()), Operand::Var("start".into()), Operand::Var("end".into())], "str"),
         IIRInstr::new("print_str", None, vec![Operand::Var("v".into())], "void"),
         IIRInstr::new("ret_void", None, vec![], "void"),
-    ]);
+    ]));
 
     let errs = validate_for_beam(&m);
     assert!(errs.is_empty(), "str_slice module must pass validation: {errs:?}");
@@ -2592,7 +2599,7 @@ fn test_71_real_erl_str_slice_survives_live_across_call() {
         return;
     }
 
-    let m = make_module_fn("main", vec![], "str", vec![
+    let m = lowered(make_module_fn("main", vec![], "str", vec![
         IIRInstr::new("str_const", Some("w".into()), vec![Operand::Str("HELLO".into())], "str"),
         IIRInstr::new("const", Some("start".into()), vec![Operand::Int(1)], "i64"),
         IIRInstr::new("const", Some("end".into()), vec![Operand::Int(4)], "i64"),
@@ -2605,7 +2612,7 @@ fn test_71_real_erl_str_slice_survives_live_across_call() {
             vec![Operand::Var("w2".into()), Operand::Var("start".into()), Operand::Var("end".into())], "str"),
         IIRInstr::new("print_str", None, vec![Operand::Var("v".into())], "void"),
         IIRInstr::new("ret_void", None, vec![], "void"),
-    ]);
+    ]));
 
     let errs = validate_for_beam(&m);
     assert!(errs.is_empty(), "str_slice-after-call module must pass validation: {errs:?}");
@@ -2645,12 +2652,12 @@ fn test_72_real_erl_large_positive_const_stays_positive() {
         return;
     }
 
-    let m = make_module_fn("main", vec![], "i64", vec![
+    let m = lowered(make_module_fn("main", vec![], "i64", vec![
         // 2 * 10^12: minimal unsigned bytes are `E8 D4 A5 10 00` (top bit
         // of the leading byte set) — exactly the corrupted case.
         IIRInstr::new("const", Some("n".into()), vec![Operand::Int(2_000_000_000_000)], "i64"),
         IIRInstr::new("ret", None, vec![Operand::Var("n".into())], "i64"),
-    ]);
+    ]));
 
     let errs = validate_for_beam(&m);
     assert!(errs.is_empty(), "large-const module must pass validation: {errs:?}");
@@ -2692,7 +2699,7 @@ fn test_73_real_erl_str_slice_traps_end_past_length() {
         return;
     }
 
-    let m = make_module_fn("main", vec![], "str", vec![
+    let m = lowered(make_module_fn("main", vec![], "str", vec![
         IIRInstr::new("str_const", Some("w".into()), vec![Operand::Str("ABCDE".into())], "str"),
         IIRInstr::new("const", Some("start".into()), vec![Operand::Int(1)], "i64"),
         // end=8 is past "ABCDE"'s length (5) even though start=1 is in range —
@@ -2702,7 +2709,7 @@ fn test_73_real_erl_str_slice_traps_end_past_length() {
             vec![Operand::Var("w".into()), Operand::Var("start".into()), Operand::Var("end".into())], "str"),
         IIRInstr::new("print_str", None, vec![Operand::Var("v".into())], "void"),
         IIRInstr::new("ret_void", None, vec![], "void"),
-    ]);
+    ]));
 
     let errs = validate_for_beam(&m);
     assert!(errs.is_empty(), "str_slice module must pass validation: {errs:?}");
@@ -2739,7 +2746,7 @@ fn test_74_real_erl_str_slice_end_equal_to_length_is_in_bounds() {
         return;
     }
 
-    let m = make_module_fn("main", vec![], "str", vec![
+    let m = lowered(make_module_fn("main", vec![], "str", vec![
         IIRInstr::new("str_const", Some("w".into()), vec![Operand::Str("ABCDE".into())], "str"),
         IIRInstr::new("const", Some("start".into()), vec![Operand::Int(0)], "i64"),
         // end=5 is exactly length("ABCDE") — the whole string, not past it.
@@ -2748,7 +2755,7 @@ fn test_74_real_erl_str_slice_end_equal_to_length_is_in_bounds() {
             vec![Operand::Var("w".into()), Operand::Var("start".into()), Operand::Var("end".into())], "str"),
         IIRInstr::new("print_str", None, vec![Operand::Var("v".into())], "void"),
         IIRInstr::new("ret_void", None, vec![], "void"),
-    ]);
+    ]));
 
     let errs = validate_for_beam(&m);
     assert!(errs.is_empty(), "str_slice module must pass validation: {errs:?}");
@@ -2943,54 +2950,6 @@ fn test_78_real_erl_str_index_last_valid_index_is_in_bounds() {
         "erl exited non-zero; stderr: {}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(String::from_utf8_lossy(&output.stdout), (b'O' as i64).to_string(),
         "str_index(\"HELLO\", 4) (the last valid index) must not trap");
-}
-
-#[test]
-fn integer_output_builtin_accepts_no_destination() {
-    let m = make_module_single(vec![
-        IIRInstr::new("const", Some("n".into()), vec![Operand::Int(200)], "u8"),
-        IIRInstr::new("call_builtin", None,
-            vec![Operand::Var("print_i64".into()), Operand::Var("n".into())], "void"),
-        IIRInstr::new("ret_void", None, vec![], "void"),
-    ]);
-    assert!(validate_for_beam(&m).is_empty());
-    let beam = lower_iir_to_beam(&m, &cfg()).unwrap();
-    // LANG83 ordered output: print_i64 goes through the `io` server
-    // (`io:format/2`), like putchar/print_str, not through erlang:display/1.
-    assert!(has_opcode(&beam, OP_CALL_EXT));
-    assert!(!has_opcode(&beam, OP_GC_BIF1), "print_i64 must no longer use erlang:display");
-    let mut missing = m;
-    missing.functions[0].instructions[1].srcs.pop();
-    assert!(lower_iir_to_beam(&missing, &cfg()).is_err());
-}
-
-/// BEAM09 extends byte output with byte input. Runtime tests in lang-aot
-/// exercise all byte values, repeated EOF and tape liveness across these calls.
-#[test]
-fn call_builtin_getchar_and_putchar_accepted() {
-    let getchar = make_module_single(vec![
-        IIRInstr::new("call_builtin", Some("v".into()),
-            vec![Operand::Var("getchar".into())], "i64"),
-        IIRInstr::new("ret", None, vec![Operand::Var("v".into())], "i64"),
-    ]);
-    assert!(validate_for_beam(&getchar).is_empty());
-    assert!(lower_iir_to_beam(&getchar, &cfg()).is_ok());
-
-    let putchar = make_module_single(vec![
-        IIRInstr::new("const", Some("ch".into()), vec![Operand::Int(65)], "i64"),
-        IIRInstr::new(
-            "call_builtin",
-            None,
-            vec![Operand::Var("putchar".into()), Operand::Var("ch".into())],
-            "void",
-        ),
-        IIRInstr::new("ret_void", None, vec![], "void"),
-    ]);
-    assert!(
-        validate_for_beam(&putchar).is_empty(),
-        "putchar must remain accepted: {:?}", validate_for_beam(&putchar)
-    );
-    assert!(lower_iir_to_beam(&putchar, &cfg()).is_ok());
 }
 
 // ===========================================================================
@@ -4306,7 +4265,7 @@ fn test_99_real_erl_mov_ref_lispy_pair_lowers_correctly() {
 /// actual execution on real Erlang.
 #[test]
 fn test_100_str_array_ops_use_ets_not_atomics() {
-    let m = make_module_fn("main", vec![], "void", vec![
+    let m = lowered(make_module_fn("main", vec![], "void", vec![
         IIRInstr::new("const", Some("n".into()), vec![Operand::Int(2)], "i64"),
         IIRInstr::new("alloc_array", Some("p".into()), vec![Operand::Var("n".into())], "array<str>"),
         IIRInstr::new("const", Some("i0".into()), vec![Operand::Int(0)], "i64"),
@@ -4317,7 +4276,7 @@ fn test_100_str_array_ops_use_ets_not_atomics() {
             vec![Operand::Var("p".into()), Operand::Var("i0".into())], "str"),
         IIRInstr::new("print_str", None, vec![Operand::Var("r".into())], "void"),
         IIRInstr::new("ret_void", None, vec![], "void"),
-    ]);
+    ]));
     let errs = validate_for_beam(&m);
     assert!(errs.is_empty(), "str array module must pass validation: {errs:?}");
 
@@ -4370,7 +4329,7 @@ fn test_101_real_erl_string_array_set_get_roundtrip() {
         return;
     }
 
-    let m = make_module_fn("main", vec![], "void", vec![
+    let m = lowered(make_module_fn("main", vec![], "void", vec![
         IIRInstr::new("const", Some("n".into()), vec![Operand::Int(2)], "i64"),
         IIRInstr::new("alloc_array", Some("p".into()), vec![Operand::Var("n".into())], "array<str>"),
         IIRInstr::new("const", Some("i0".into()), vec![Operand::Int(0)], "i64"),
@@ -4389,7 +4348,7 @@ fn test_101_real_erl_string_array_set_get_roundtrip() {
             vec![Operand::Var("a0".into()), Operand::Var("a1".into())], "str"),
         IIRInstr::new("print_str", None, vec![Operand::Var("s".into())], "void"),
         IIRInstr::new("ret_void", None, vec![], "void"),
-    ]);
+    ]));
 
     let errs = validate_for_beam(&m);
     assert!(errs.is_empty(), "string array roundtrip module must pass validation: {errs:?}");
@@ -4437,7 +4396,7 @@ fn test_102_real_erl_string_array_overwrite() {
         return;
     }
 
-    let m = make_module_fn("main", vec![], "void", vec![
+    let m = lowered(make_module_fn("main", vec![], "void", vec![
         IIRInstr::new("const", Some("n".into()), vec![Operand::Int(1)], "i64"),
         IIRInstr::new("alloc_array", Some("p".into()), vec![Operand::Var("n".into())], "array<str>"),
         IIRInstr::new("const", Some("i0".into()), vec![Operand::Int(0)], "i64"),
@@ -4451,7 +4410,7 @@ fn test_102_real_erl_string_array_overwrite() {
             vec![Operand::Var("p".into()), Operand::Var("i0".into())], "str"),
         IIRInstr::new("print_str", None, vec![Operand::Var("r".into())], "void"),
         IIRInstr::new("ret_void", None, vec![], "void"),
-    ]);
+    ]));
 
     let errs = validate_for_beam(&m);
     assert!(errs.is_empty(), "string array overwrite module must pass validation: {errs:?}");
@@ -4517,118 +4476,6 @@ fn run_erl_with_stdin(tmp: &std::path::Path, eval: &str, stdin_bytes: &[u8]) -> 
     child.wait_with_output().expect("wait for erl")
 }
 
-/// `call_builtin "input_more"`/`"input_i64"`/`"input_str"` must pass BEAM
-/// validation — including `input_str`'s `"str"` type_hint, which Check 4
-/// would otherwise reject (mirrors BEAM06's `array_set`/`array_get`
-/// "str"-type_hint allowance).
-#[test]
-fn test_103_call_builtin_input_ops_validate() {
-    for (builtin, type_hint) in [("input_more", "i64"), ("input_i64", "i64"), ("input_str", "str")] {
-        let m = make_module_fn("main", vec![], "void", vec![
-            IIRInstr::new("call_builtin", Some("r".into()),
-                vec![Operand::Var(builtin.into())], type_hint),
-            IIRInstr::new("ret_void", None, vec![], "void"),
-        ]);
-        let errs = validate_for_beam(&m);
-        assert!(errs.is_empty(), "call_builtin {builtin:?} must pass validation: {errs:?}");
-    }
-}
-
-/// Instruction-shape proof: `input_i64` must `call_ext` both `io:get_line/1`
-/// and `string:to_integer/1`, and must NOT call `string:trim/3` (that's
-/// `input_str`'s job) — mirrors `test_100`'s "check the actual call_ext
-/// operands" style.
-#[test]
-fn test_104_input_i64_uses_get_line_and_to_integer() {
-    let m = make_module_fn("main", vec![], "i64", vec![
-        IIRInstr::new("call_builtin", Some("r".into()),
-            vec![Operand::Var("input_i64".into())], "i64"),
-        IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
-    ]);
-    assert!(validate_for_beam(&m).is_empty());
-    let beam = lower_iir_to_beam(&m, &cfg()).unwrap();
-    let import_idx = |module: &str, func: &str, arity: u32| -> Option<usize> {
-        beam.imports.iter().position(|imp| {
-            let m = beam.atoms.get(imp.module_atom_index as usize - 1).map(String::as_str);
-            let f = beam.atoms.get(imp.function_atom_index as usize - 1).map(String::as_str);
-            m == Some(module) && f == Some(func) && imp.arity == arity
-        })
-    };
-    let called: std::collections::HashSet<u64> = beam.instructions.iter()
-        .filter(|i| i.opcode == OP_CALL_EXT)
-        .map(|i| i.operands[1].value)
-        .collect();
-    let is_called = |module: &str, func: &str, arity: u32| -> bool {
-        import_idx(module, func, arity).is_some_and(|idx| called.contains(&(idx as u64)))
-    };
-    assert!(is_called("io", "get_line", 1), "input_i64 must call_ext io:get_line/1");
-    assert!(is_called("string", "to_integer", 1), "input_i64 must call_ext string:to_integer/1");
-    assert!(!is_called("string", "trim", 3), "input_i64 must NOT call_ext string:trim/3");
-}
-
-/// Instruction-shape proof: `input_str` must `call_ext` both
-/// `io:get_line/1` and `string:trim/3`, and must NOT call
-/// `string:to_integer/1` (that's `input_i64`'s job).
-#[test]
-fn test_105_input_str_uses_get_line_and_trim() {
-    let m = make_module_fn("main", vec![], "void", vec![
-        IIRInstr::new("call_builtin", Some("r".into()),
-            vec![Operand::Var("input_str".into())], "str"),
-        IIRInstr::new("print_str", None, vec![Operand::Var("r".into())], "void"),
-        IIRInstr::new("ret_void", None, vec![], "void"),
-    ]);
-    assert!(validate_for_beam(&m).is_empty());
-    let beam = lower_iir_to_beam(&m, &cfg()).unwrap();
-    let import_idx = |module: &str, func: &str, arity: u32| -> Option<usize> {
-        beam.imports.iter().position(|imp| {
-            let m = beam.atoms.get(imp.module_atom_index as usize - 1).map(String::as_str);
-            let f = beam.atoms.get(imp.function_atom_index as usize - 1).map(String::as_str);
-            m == Some(module) && f == Some(func) && imp.arity == arity
-        })
-    };
-    let called: std::collections::HashSet<u64> = beam.instructions.iter()
-        .filter(|i| i.opcode == OP_CALL_EXT)
-        .map(|i| i.operands[1].value)
-        .collect();
-    let is_called = |module: &str, func: &str, arity: u32| -> bool {
-        import_idx(module, func, arity).is_some_and(|idx| called.contains(&(idx as u64)))
-    };
-    assert!(is_called("io", "get_line", 1), "input_str must call_ext io:get_line/1");
-    assert!(is_called("string", "trim", 3), "input_str must call_ext string:trim/3");
-    assert!(!is_called("string", "to_integer", 1), "input_str must NOT call_ext string:to_integer/1");
-}
-
-/// Instruction-shape proof: `input_more` must `call_ext` `io:get_line/1`
-/// (its cache-miss lookahead read) but must NOT call `string:to_integer/1`
-/// or `string:trim/3` — those are only reached by the *consuming* reads.
-#[test]
-fn test_106_input_more_uses_get_line_only() {
-    let m = make_module_fn("main", vec![], "i64", vec![
-        IIRInstr::new("call_builtin", Some("r".into()),
-            vec![Operand::Var("input_more".into())], "i64"),
-        IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
-    ]);
-    assert!(validate_for_beam(&m).is_empty());
-    let beam = lower_iir_to_beam(&m, &cfg()).unwrap();
-    let import_idx = |module: &str, func: &str, arity: u32| -> Option<usize> {
-        beam.imports.iter().position(|imp| {
-            let m = beam.atoms.get(imp.module_atom_index as usize - 1).map(String::as_str);
-            let f = beam.atoms.get(imp.function_atom_index as usize - 1).map(String::as_str);
-            m == Some(module) && f == Some(func) && imp.arity == arity
-        })
-    };
-    let called: std::collections::HashSet<u64> = beam.instructions.iter()
-        .filter(|i| i.opcode == OP_CALL_EXT)
-        .map(|i| i.operands[1].value)
-        .collect();
-    let is_called = |module: &str, func: &str, arity: u32| -> bool {
-        import_idx(module, func, arity).is_some_and(|idx| called.contains(&(idx as u64)))
-    };
-    assert!(is_called("io", "get_line", 1), "input_more must call_ext io:get_line/1");
-    assert!(!is_called("string", "to_integer", 1), "input_more must NOT call_ext string:to_integer/1");
-    assert!(!is_called("string", "trim", 3), "input_more must NOT call_ext string:trim/3");
-}
-
 /// End-to-end: the exact shape of the promoted `10 INPUT A\n20 INPUT B\n30
 /// PRINT A + B` corpus row — two `input_i64` reads consuming "10\n32\n",
 /// summed and returned. Proves the real `erl` stdin pipe (`run_beam`'s fix)
@@ -4640,12 +4487,12 @@ fn test_107_real_erl_input_i64_two_lines_sum() {
     use iir_to_beam::encode_beam;
     if !erl_available() { return; }
 
-    let m = make_module_fn("main", vec![], "i64", vec![
+    let m = lowered(make_module_fn("main", vec![], "i64", vec![
         IIRInstr::new("call_builtin", Some("a".into()), vec![Operand::Var("input_i64".into())], "i64"),
         IIRInstr::new("call_builtin", Some("b".into()), vec![Operand::Var("input_i64".into())], "i64"),
         IIRInstr::new("add", Some("r".into()), vec![Operand::Var("a".into()), Operand::Var("b".into())], "i64"),
         IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
-    ]);
+    ]));
     assert!(validate_for_beam(&m).is_empty());
 
     let beam_cfg = IIRBeamConfig::new("iir_input_i64_sum_test");
@@ -4675,13 +4522,13 @@ fn test_108_real_erl_input_str_two_lines_concat() {
     use iir_to_beam::encode_beam;
     if !erl_available() { return; }
 
-    let m = make_module_fn("main", vec![], "void", vec![
+    let m = lowered(make_module_fn("main", vec![], "void", vec![
         IIRInstr::new("call_builtin", Some("a".into()), vec![Operand::Var("input_str".into())], "str"),
         IIRInstr::new("call_builtin", Some("b".into()), vec![Operand::Var("input_str".into())], "str"),
         IIRInstr::new("str_concat", Some("s".into()), vec![Operand::Var("a".into()), Operand::Var("b".into())], "str"),
         IIRInstr::new("print_str", None, vec![Operand::Var("s".into())], "void"),
         IIRInstr::new("ret_void", None, vec![], "void"),
-    ]);
+    ]));
     assert!(validate_for_beam(&m).is_empty());
 
     let beam_cfg = IIRBeamConfig::new("iir_input_str_concat_test");
@@ -4706,14 +4553,14 @@ fn test_108_real_erl_input_str_two_lines_concat() {
 ///
 /// Silently skipped when `erl` is not on PATH.
 #[test]
-fn test_109_real_erl_input_i64_eof_returns_zero() {
+fn test_109_real_erl_input_i64_eof_traps() {
     use iir_to_beam::encode_beam;
     if !erl_available() { return; }
 
-    let m = make_module_fn("main", vec![], "i64", vec![
+    let m = lowered(make_module_fn("main", vec![], "i64", vec![
         IIRInstr::new("call_builtin", Some("a".into()), vec![Operand::Var("input_i64".into())], "i64"),
         IIRInstr::new("ret", None, vec![Operand::Var("a".into())], "i64"),
-    ]);
+    ]));
     assert!(validate_for_beam(&m).is_empty());
 
     let beam_cfg = IIRBeamConfig::new("iir_input_i64_eof_test");
@@ -4726,10 +4573,11 @@ fn test_109_real_erl_input_i64_eof_returns_zero() {
     let output = run_erl_with_stdin(&tmp,
         "io:format(\"~w~n\",[iir_input_i64_eof_test:main()]),halt(0).",
         b"");
-    assert!(output.status.success(), "erl exited non-zero; stderr: {}",
-        String::from_utf8_lossy(&output.stderr));
-    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "0",
-        "input_i64 on exhausted stdin (EOF) must return 0");
+    // LANG108: the shared prelude parses strictly, so a missing or malformed
+    // line traps on every engine instead of reading as zero.
+    assert!(!output.status.success(), "a bad INPUT line must trap");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Trap.ConvRange"),
+        "stderr: {}", String::from_utf8_lossy(&output.stderr));
 }
 
 /// End-to-end parse failure: `input_i64` on a non-numeric line
@@ -4738,14 +4586,14 @@ fn test_109_real_erl_input_i64_eof_returns_zero() {
 ///
 /// Silently skipped when `erl` is not on PATH.
 #[test]
-fn test_110_real_erl_input_i64_parse_failure_returns_zero() {
+fn test_110_real_erl_input_i64_parse_failure_traps() {
     use iir_to_beam::encode_beam;
     if !erl_available() { return; }
 
-    let m = make_module_fn("main", vec![], "i64", vec![
+    let m = lowered(make_module_fn("main", vec![], "i64", vec![
         IIRInstr::new("call_builtin", Some("a".into()), vec![Operand::Var("input_i64".into())], "i64"),
         IIRInstr::new("ret", None, vec![Operand::Var("a".into())], "i64"),
-    ]);
+    ]));
     assert!(validate_for_beam(&m).is_empty());
 
     let beam_cfg = IIRBeamConfig::new("iir_input_i64_parsefail_test");
@@ -4758,10 +4606,11 @@ fn test_110_real_erl_input_i64_parse_failure_returns_zero() {
     let output = run_erl_with_stdin(&tmp,
         "io:format(\"~w~n\",[iir_input_i64_parsefail_test:main()]),halt(0).",
         b"abc\n");
-    assert!(output.status.success(), "erl exited non-zero; stderr: {}",
-        String::from_utf8_lossy(&output.stderr));
-    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "0",
-        "input_i64 on a non-numeric line must return 0");
+    // LANG108: the shared prelude parses strictly, so a missing or malformed
+    // line traps on every engine instead of reading as zero.
+    assert!(!output.status.success(), "a bad INPUT line must trap");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Trap.ConvRange"),
+        "stderr: {}", String::from_utf8_lossy(&output.stderr));
 }
 
 /// End-to-end FlowMatic `READ-ITEM` shape: `input_more` (peek) followed by
@@ -4780,7 +4629,7 @@ fn test_111_real_erl_input_more_peek_then_consume_two_records() {
     use iir_to_beam::encode_beam;
     if !erl_available() { return; }
 
-    let m = make_module_fn("main", vec![], "i64", vec![
+    let m = lowered(make_module_fn("main", vec![], "i64", vec![
         IIRInstr::new("call_builtin", Some("more1".into()), vec![Operand::Var("input_more".into())], "i64"),
         IIRInstr::new("call_builtin", Some("f1".into()), vec![Operand::Var("input_i64".into())], "i64"),
         IIRInstr::new("call_builtin", Some("more2".into()), vec![Operand::Var("input_more".into())], "i64"),
@@ -4799,7 +4648,7 @@ fn test_111_real_erl_input_more_peek_then_consume_two_records() {
         IIRInstr::new("add", Some("s3".into()), vec![Operand::Var("s2".into()), Operand::Var("t4".into())], "i64"),
         IIRInstr::new("add", Some("r".into()), vec![Operand::Var("s3".into()), Operand::Var("more3".into())], "i64"),
         IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
-    ]);
+    ]));
     assert!(validate_for_beam(&m).is_empty());
 
     let beam_cfg = IIRBeamConfig::new("iir_input_more_two_records_test");
@@ -4834,7 +4683,7 @@ fn test_112_real_erl_input_more_double_peek_no_double_consume() {
     use iir_to_beam::encode_beam;
     if !erl_available() { return; }
 
-    let m = make_module_fn("main", vec![], "i64", vec![
+    let m = lowered(make_module_fn("main", vec![], "i64", vec![
         IIRInstr::new("call_builtin", Some("m1".into()), vec![Operand::Var("input_more".into())], "i64"),
         IIRInstr::new("call_builtin", Some("m2".into()), vec![Operand::Var("input_more".into())], "i64"),
         IIRInstr::new("call_builtin", Some("f".into()), vec![Operand::Var("input_i64".into())], "i64"),
@@ -4849,7 +4698,7 @@ fn test_112_real_erl_input_more_double_peek_no_double_consume() {
         IIRInstr::new("add", Some("s2".into()), vec![Operand::Var("s1".into()), Operand::Var("t3".into())], "i64"),
         IIRInstr::new("add", Some("r".into()), vec![Operand::Var("s2".into()), Operand::Var("m3".into())], "i64"),
         IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
-    ]);
+    ]));
     assert!(validate_for_beam(&m).is_empty());
 
     let beam_cfg = IIRBeamConfig::new("iir_input_more_double_peek_test");
@@ -4878,11 +4727,11 @@ fn test_113_real_erl_input_str_eof_returns_empty_string() {
     use iir_to_beam::encode_beam;
     if !erl_available() { return; }
 
-    let m = make_module_fn("main", vec![], "void", vec![
+    let m = lowered(make_module_fn("main", vec![], "void", vec![
         IIRInstr::new("call_builtin", Some("a".into()), vec![Operand::Var("input_str".into())], "str"),
         IIRInstr::new("print_str", None, vec![Operand::Var("a".into())], "void"),
         IIRInstr::new("ret_void", None, vec![], "void"),
-    ]);
+    ]));
     assert!(validate_for_beam(&m).is_empty());
 
     let beam_cfg = IIRBeamConfig::new("iir_input_str_eof_test");
@@ -4940,17 +4789,18 @@ fn test_115_real_erl_global_store_survives_live_across_call() {
     use iir_to_beam::encode_beam;
     if !erl_available() { return; }
 
-    let m = make_module_fn("main", vec![], "void", vec![
+    let m = lowered(make_module_fn("main", vec![], "void", vec![
         IIRInstr::new("str_const", Some("w".into()), vec![Operand::Str("OK".into())], "str"),
         IIRInstr::new("const", Some("n".into()), vec![Operand::Int(42)], "i64"),
         IIRInstr::new("global_store", None,
             vec![Operand::Str("k".into()), Operand::Var("n".into())], "void"),
         IIRInstr::new("print_str", None, vec![Operand::Var("w".into())], "void"),
         IIRInstr::new("global_load", Some("back".into()), vec![Operand::Str("k".into())], "i64"),
-        IIRInstr::new("io_out", None, vec![Operand::Var("back".into())], "void"),
+        IIRInstr::new("call_builtin", None,
+            vec![Operand::Var("print_i64".into()), Operand::Var("back".into())], "void"),
         IIRInstr::new("ret_void", None, vec![], "void"),
-    ]);
-    assert!(validate_for_beam(&m).is_empty());
+    ]));
+    assert_eq!(validate_for_beam(&m), Vec::<String>::new());
 
     let beam_cfg = IIRBeamConfig::new("iir_global_store_live_across_test");
     let beam_mod = lower_iir_to_beam(&m, &beam_cfg).unwrap();
@@ -4985,76 +4835,6 @@ fn narrow_operations_mask_but_i64_remains_unbounded() {
             assert_eq!(count_opcode(&beam, OP_GC_BIF2),
                 usize::from(!unary) + usize::from(matches!(ty, "u4" | "u8")), "{op} {ty}");
         }
-    }
-}
-
-#[test]
-fn putchar_gc_scans_only_initialized_character_root() {
-    use ir_to_beam::encoder::BEAMOperand;
-    let module = make_module_single(vec![
-        IIRInstr::new("const", Some("keep".into()), vec![Operand::Int(42)], "i64"),
-        IIRInstr::new("const", Some("ch".into()), vec![Operand::Int(65)], "i64"),
-        IIRInstr::new("call_builtin", None, vec![Operand::Var("putchar".into()), Operand::Var("ch".into())], "void"),
-        IIRInstr::new("const", Some("future".into()), vec![Operand::Int(1)], "i64"),
-        IIRInstr::new("ret", None, vec![Operand::Var("keep".into())], "i64"),
-    ]);
-    let beam = lower_iir_to_beam(&module, &cfg()).unwrap();
-    let i = beam.instructions.iter().position(|i| i.opcode == 16).unwrap();
-    assert_eq!(beam.instructions[i].operands, vec![BEAMOperand::u(2), BEAMOperand::u(1)]);
-    assert_eq!(beam.instructions[i-1].opcode, 64);
-    assert_eq!(beam.instructions[i-1].operands, vec![BEAMOperand::x(1), BEAMOperand::x(0)]);
-    assert_eq!(beam.instructions[i-2].operands, vec![BEAMOperand::x(0), BEAMOperand::y(0)]);
-    assert_eq!(beam.instructions[i+1].opcode, 69);
-    assert_eq!(beam.instructions[i+1].operands, vec![BEAMOperand::x(0), BEAMOperand::a(0), BEAMOperand::x(0)]);
-    assert_eq!(beam.instructions[i+3].operands, vec![BEAMOperand::y(0), BEAMOperand::x(0)]);
-}
-
-/// LANG83 ordered output: `print_i64` lowers to `io:format("~w~n", [X])` — the
-/// same `io` server `putchar`/`print_str` write through — so output stays in
-/// program order. Pins the exact sequence, the import, and that a value live
-/// across the call is saved to a Y slot and every GC root is initialized.
-#[test]
-fn print_i64_uses_io_format_through_the_io_server() {
-    use iir_to_beam::encode_beam;
-    use ir_to_beam::encoder::BEAMOperand;
-    let module = make_module_single(vec![
-        IIRInstr::new("const", Some("keep".into()), vec![Operand::Int(42)], "i64"),
-        IIRInstr::new("const", Some("n".into()), vec![Operand::Int(-7)], "i64"),
-        IIRInstr::new("call_builtin", None, vec![Operand::Var("print_i64".into()), Operand::Var("n".into())], "void"),
-        IIRInstr::new("const", Some("future".into()), vec![Operand::Int(1)], "i64"),
-        IIRInstr::new("ret", None, vec![Operand::Var("keep".into())], "i64"),
-    ]);
-    let beam = lower_iir_to_beam(&module, &cfg()).unwrap();
-    assert_valid_gc_roots(&beam, 0);
-    let call = beam.instructions.iter().position(|i| i.opcode == OP_CALL_EXT).unwrap();
-    let import = &beam.imports[beam.instructions[call].operands[1].value as usize];
-    let atom = |i: u32| beam.atoms[(i - 1) as usize].as_str();
-    assert_eq!((atom(import.module_atom_index), atom(import.function_atom_index), import.arity), ("io", "format", 2));
-    assert_eq!(beam.instructions[call].operands[0], BEAMOperand::u(2));
-    // test_heap reserves [X] + the four-cell "~w~n" with only x0 live.
-    let heap = beam.instructions[..call].iter().rposition(|i| i.opcode == 16).unwrap();
-    assert_eq!(beam.instructions[heap].operands, vec![BEAMOperand::u(10), BEAMOperand::u(1)]);
-    let chars: Vec<u64> = beam.instructions[heap..call].iter()
-        .filter(|i| i.opcode == 69 && i.operands[1] == BEAMOperand::x(0))
-        .map(|i| i.operands[0].value).collect();
-    assert_eq!(chars, vec![b'n' as u64, b'~' as u64, b'w' as u64, b'~' as u64]);
-    // `keep` is live across the call, so it is saved before and restored after.
-    assert!(beam.instructions[..heap].iter().any(|i| i.opcode == 64
-        && matches!(i.operands[1].tag, ir_to_beam::encoder::BEAMTag::Y)));
-    assert!(beam.instructions[call..].iter().any(|i| i.opcode == 64
-        && matches!(i.operands[0].tag, ir_to_beam::encoder::BEAMTag::Y)));
-    if erl_available() {
-        let name = "iir_print_i64_io_format";
-        let beam = lower_iir_to_beam(&module, &IIRBeamConfig::new(name)).unwrap();
-        let tmp = std::env::temp_dir().join(format!("iir_print_i64_{}", std::process::id()));
-        std::fs::create_dir_all(&tmp).expect("create temp dir");
-        std::fs::write(tmp.join(format!("{name}.beam")), encode_beam(&beam)).expect("write .beam");
-        let output = std::process::Command::new("erl")
-            .arg("-noshell").arg("-pa").arg(tmp.to_str().expect("tmp path is UTF-8"))
-            .arg("-eval").arg(format!("io:format(\"~w\",[{name}:main()]),halt(0)."))
-            .output().expect("spawn erl");
-        assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
-        assert_eq!(String::from_utf8_lossy(&output.stdout), "-7\n42");
     }
 }
 
@@ -5127,9 +4907,9 @@ fn gc_roots_survive_byte_calls_and_future_locals() {
     let module = make_module_fn("main", vec![("n", "i64")], "i64", vec![
         IIRInstr::new("alloc_bytes", Some("tape".into()), vec![v("n")], "i64"),
         IIRInstr::new("const", Some("idx".into()), vec![Operand::Int(0)], "i64"),
-        IIRInstr::new("call_builtin", Some("byte".into()), vec![v("getchar")], "i64"),
+        IIRInstr::new("host_read_byte", Some("byte".into()), vec![], "i64"),
         IIRInstr::new("store_byte", None, vec![v("tape"), v("idx"), v("byte")], "void"),
-        IIRInstr::new("call_builtin", None, vec![v("putchar"), v("byte")], "void"),
+        IIRInstr::new("host_write_byte", None, vec![v("byte")], "void"),
         IIRInstr::new("load_byte", Some("byte".into()), vec![v("tape"), v("idx")], "i64"),
         IIRInstr::new("add", Some("sum".into()), vec![v("byte"), v("n")], "i64"),
         IIRInstr::new("const", Some("future".into()), vec![Operand::Int(99)], "i64"),
@@ -5413,7 +5193,7 @@ fn beam10_array_len_is_listed_as_a_call_emitting_op() {
         .find("EVERY op that emits a `call_ext` must be listed here")
         .expect("the call-emitting op list must still carry its warning comment");
     let list_end = src[list_start..]
-        .find("\n            ) &&")
+        .find("\n            ) {")
         .map(|i| list_start + i)
         .expect("the call-emitting op list must still end with a match close");
     let list = &src[list_start..list_end];
@@ -6074,5 +5854,29 @@ fn test_conv_range_real_erl_narrowing_out_of_range_raises_typed_trap() {
         assert!(output.status.success(), "{name}: {}", String::from_utf8_lossy(&output.stderr));
         let stdout = String::from_utf8_lossy(&output.stdout);
         assert_eq!(stdout.trim(), want, "{name}");
+    }
+}
+
+/// LANG108: the backend no longer implements any I/O builtin, so one that was
+/// not lowered first is a typed refusal, never silently dropped.
+#[test]
+fn an_unlowered_io_builtin_is_a_typed_refusal() {
+    for (builtin, dest) in [("print_i64", None), ("input_i64", Some("r"))] {
+        let m = make_module_single(vec![
+            IIRInstr::new("const", Some("n".into()), vec![Operand::Int(1)], "i64"),
+            IIRInstr::new(
+                "call_builtin",
+                dest.map(Into::into),
+                vec![Operand::Var(builtin.into()), Operand::Var("n".into())],
+                "i64",
+            ),
+            IIRInstr::new("ret_void", None, vec![], "void"),
+        ]);
+        let errors = validate_for_beam(&m);
+        assert!(
+            errors.iter().any(|e| e.starts_with("UnsupportedOp") && e.contains(builtin)),
+            "{builtin}: {errors:?}"
+        );
+        assert!(lower_iir_to_beam(&m, &cfg()).is_err(), "{builtin} must not lower");
     }
 }

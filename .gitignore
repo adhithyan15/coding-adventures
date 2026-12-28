@@ -175,6 +175,7 @@ build_output.txt
 /code/programs/typescript/language-ladder/CHANGELOG.md
 /code/programs/python/scalar-affine-vm-experiment/CHANGELOG.md
 /code/packages/rust/lang-aot/CHANGELOG.md
+/code/packages/rust/clr-simulator/CHANGELOG.md
 /code/packages/rust/cobol-iir-compiler/CHANGELOG.md
 /code/packages/rust/dartmouth-basic-iir-compiler/CHANGELOG.md
 /code/packages/rust/brainfuck-iir-compiler/CHANGELOG.md

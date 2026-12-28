@@ -28,7 +28,16 @@
 //!   no immutable variables, no message passing) — same posture
 //!   Brainfuck took (task #16).
 
-use dartmouth_basic_iir_compiler::compile_source;
+use dartmouth_basic_iir_compiler::CompileError;
+
+/// Compile, then lower the I/O builtins to core operations as `lang_aot` does
+/// before any back end sees a module (LANG108).
+fn compile_source(source: &str, name: &str) -> Result<interpreter_ir::IIRModule, CompileError> {
+    dartmouth_basic_iir_compiler::compile_source(source, name).map(|mut module| {
+        iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
+        module
+    })
+}
 
 /// Pure arithmetic, no PRINT — passes through wasm/jvm/clr.
 const BASIC_ARITH: &str = "10 LET A = 30\n\
@@ -193,9 +202,9 @@ fn print_lowers_to_wasm_bytes() {
     // G2 (PR #4738+) flipped this from "blocked" to "works" — BASIC's PRINT
     // reaches real wasm bytecode. BA2 (`dartmouth-basic-iir-compiler` 0.9.0)
     // changed the output model: PRINT now renders digits one at a time via the
-    // universal `putchar` builtin (so several items can share a line) instead
-    // of the old line-buffered `print_i64`, so the host import `iir-to-wasm`
-    // injects is now `env.putchar` rather than `env.__print_i64`.
+    // universal `putchar` builtin (so several items can share a line), which
+    // `lower_core_io` turns into host byte writes, so the import
+    // `iir-to-wasm` injects is `env.__host_write_byte` (LANG108).
     //
     // We test the full path: BASIC source → IIR → validator (must
     // accept) → lower (must succeed) → encode (must produce a
@@ -214,6 +223,6 @@ fn print_lowers_to_wasm_bytes() {
         "expected wasm magic prefix; got {:?}", &bytes[..bytes.len().min(8)]);
     // The host output import must exist — BA2 prints through `putchar`.
     let has_print = wm.imports.iter().any(|i|
-        i.module_name == "env" && i.name == "putchar");
-    assert!(has_print, "expected env.putchar host import (BA2 print model)");
+        i.module_name == "env" && i.name == "__host_write_byte");
+    assert!(has_print, "expected the host byte-write import");
 }

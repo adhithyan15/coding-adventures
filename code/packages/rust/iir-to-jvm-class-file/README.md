@@ -138,7 +138,6 @@ assert_eq!(class_file.this_class_name, "MyClass");
 | `alloc_bytes`    | no bytecode — the tape is the static `env/BFRuntime.__tape : [B` (LM-J) |
 | `load_byte`      | `getstatic __tape; <idx>; baload; sipush 0xFF; iand` (+`l2i`/`i2l` for i64) — LM-J |
 | `store_byte`     | `getstatic __tape; <idx>; <val>; bastore` (+`l2i` for i64) — LM-J |
-| `call_builtin putchar`/`getchar` | `invokestatic env/BFRuntime.putchar(I)V` / `getchar()I` — Brainfuck `.`/`,` |
 | `alloc_array`    | `<count>; [l2i]; newarray T_<elem>; astore dest` — native `int[]`/`long[]`/`double[]` (E5); a `str` element → `anewarray java/lang/String` (`String[]`, E4d-BA-arr) |
 | `array_get`      | `aload handle; <idx>; [l2i]; <T>aload; store dest` — native bounds check (E5); a `str` element uses `aaload` (E4d-BA-arr) |
 | `array_set`      | `aload handle; <idx>; [l2i]; <val>; <T>astore` — native bounds check (E5); a `str` element uses `aastore` (E4d-BA-arr) |
@@ -149,12 +148,11 @@ assert_eq!(class_file.this_class_name, "MyClass");
 | `str_index`      | `0 ≤ idx < length()` checked with `lcmp` on the full `long` index, `Trap.Bounds` otherwise (LANG83 PR5a); then `aload s; <idx>; [l2i]; invokevirtual java/lang/String.charAt(I)C; [i2l]; store dest` (E4). `str_slice` checks `0 ≤ a ≤ b ≤ length()` the same way before narrowing either offset for `substring` |
 | `str_eq`         | `aload a; aload b; invokevirtual java/lang/String.equals(Object)Z; [i2l]; store dest` — literal equality foothold (E4) |
 | `str_cmp`        | `aload a; aload b; invokevirtual java/lang/String.compareTo(String)I; invokestatic java/lang/Integer.signum(I)I; [i2l]; store dest` — literal ordering foothold (E4) |
-| `print_str`      | `aload s; invokestatic __iir_print_str(String)` — the class's own writer: `getBytes("ISO-8859-1")`, `System.out.write([BII)V` (LANG83 PR5b) |
 
 The byte-tape ops (`alloc_bytes`/`load_byte`/`store_byte`) are how Brainfuck runs on
 the JVM (LANG-MATRIX LM-J): the tape is a host-provided static `byte[]`, `baload`/`bastore`
-index it (masking the sign-extended load back to an unsigned cell), and `.`/`,` call the
-`env.BFRuntime` host class — the JVM sibling of the LLVM libc / wasm `env.putchar` I/O.
+index it (masking the sign-extended load back to an unsigned cell), and `.`/`,` are
+`host_write_byte`/`host_read_byte` (LANG108).
 
 The E4 string rows are intentionally a narrow literal-output slice: Dartmouth BASIC
 `PRINT "HELLO"` now runs on real `java`, and Twig `(string-length "HELLO")`
@@ -183,7 +181,7 @@ the odd one out because of the 32-bit-simulator concretization.)*
 
 **Narrow mask on the `long` model** (LANG-FULL O2, v0.14.0): a *printing* program (Oct's
 `out`, BASIC's `PRINT`) is **not** concretized — it keeps the `i64`/`long` model so its value
-can reach `print_i64`. Oct's only integer type is `u8`, so a printing Oct program emits a
+can reach the core prelude's printer. Oct's only integer type is `u8`, so a printing Oct program emits a
 narrow-hinted op (`200u8 + 100u8`, `~0u8`) over **`long`** operands. There the int op + int
 mask would be unverifiable, so `narrow_op_over_long` keeps the op on the long model
 (`ladd`/`lxor`/…) and the mask becomes `i2l; land` (the masks are positive, so widening
@@ -303,13 +301,15 @@ start of the branch instruction's opcode byte — exactly what this formula prod
 | `codegen` | `IIRJvmCodeGenerator` — thin adapter (`name` / `validate` / `generate`) |
 | `lib`     | Re-exports; crate entry point                                   |
 
-### Portable input EOF on JVM
+## Input and output (LANG108)
 
-`input_more` calls `env.BasicRuntime.inputMore()J`: return 1 when a byte
-remains and 0 at EOF, without consuming it. The host must share its stream
-with `readLong()J` and `readLine()Ljava/lang/String;`; I/O errors must fail
-rather than report EOF. The LANG matrix supplies this host and executes four
-FLOW-MATIC input/EOF cases, including a zero-filled partial record.
+This backend has no I/O builtins and needs no I/O host class. `print_str`,
+`write_i64`, `print_i64`, `putchar`, `getchar`, `input_i64`, `input_more` and
+`input_str` are lowered by `iir_builtin_lowering::lower_core_io` onto core
+prelude functions before the module arrives, and one that was not lowered is
+refused (`UnsupportedOp`). Text moves through the class's own
+`__iir_host_read_byte` / `__iir_host_write_byte` (`System.in` / `System.out`).
+`env/BFRuntime` is still needed for the Brainfuck tape.
 
 ## LANG83 operation support
 
@@ -317,8 +317,7 @@ FLOW-MATIC input/EOF cases, including a zero-filled partial record.
 `Lowered` or `Refused(reason)`, for every operation in the
 [LANG83](../../../specs/LANG83-iir-standard-operation-registry.md) standard registry
 (`interpreter_ir::op_registry::STANDARD_OPS`). "Lowered" means `lower_iir_to_jvm` emits JVM bytecode for the op. `lang-aot` refuses a
-module that uses a refused op at compile time, with a typed error. Since LANG83 PR1b this backend also lowers `write_i64`
-(`System.out.print(J)V`), `i64_div_floor`/`i64_mod_floor` (explicit zero and
+module that uses a refused op at compile time, with a typed error. Since LANG83 PR1b this backend also lowers `i64_div_floor`/`i64_mod_floor` (explicit zero and
 `MIN / -1` checks, then `Math.floorDiv`/`floorMod`) and `trap`
 (`System.out.flush()` then `throw new RuntimeException(kind)`). LANG83 PR4 adds
 `i64_add_ovf`/`i64_sub_ovf`/`i64_mul_ovf`/`i64_neg_ovf`: the overflow condition is

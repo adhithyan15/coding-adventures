@@ -3055,6 +3055,19 @@ fn main() { out(1, VALUE); }\n",
         release: None,
         case: None,
     },
+    // ALGOL 60 — a printed product above 2^31 from operands that are not.
+    // Nothing in the source says "64 bits": the only evidence is the i64
+    // signature of the prelude function `print` lowers to. The JVM path used
+    // to narrow the whole module to `int` and print 1410065408.
+    Prog {
+        lang: Language::Algol60,
+        ext: "alg",
+        src: "begin integer a; a := 100000; print(a * a) end",
+        expect: Expect::Stdout("10000000000"),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit],
+        release: None,
+        case: None,
+    },
     // ALGOL 60 — boolean output branches on the typed value and prints one of
     // two shared string literals, avoiding an untyped bool-to-integer coercion.
     Prog {
@@ -16507,7 +16520,7 @@ fn build_filter_inventory_matches_intended_test_set() {
         );
         required.insert((*name).to_owned());
     }
-    assert_eq!(required.len(), 78, "reviewed CI selection intent changed");
+    assert_eq!(required.len(), 77, "reviewed CI selection intent changed");
 
     let build = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/BUILD"))
         .expect("read lang-aot BUILD");
@@ -16551,7 +16564,7 @@ fn build_filter_inventory_matches_intended_test_set() {
         .cloned()
         .chain(std::iter::once(guard.to_owned()))
         .collect();
-    assert_eq!(actual_set.len(), 79, "required tests plus this guard");
+    assert_eq!(actual_set.len(), 78, "required tests plus this guard");
     assert_eq!(
         actual_set,
         expected_set.iter().map(String::as_str).collect(),
@@ -16559,7 +16572,7 @@ fn build_filter_inventory_matches_intended_test_set() {
     );
     assert_eq!(
         groups[0].0.len(),
-        74,
+        73,
         "safe exact group plus inventory guard"
     );
     assert!(!groups[0].1, "ordinary tests should retain captured output");
@@ -30175,44 +30188,6 @@ fn t7_differential_random_basic_loops_agree() {
     assert!(cross_checks >= 2 * N, "expected >= {} cross-checks, got {cross_checks}", 2 * N);
 }
 
-/// Repeated peeks must preserve the next field. BUILD includes this through
-/// its portable_text_stdout_ filter, using the production C input runtime.
-#[test]
-fn portable_text_stdout_input_more_peek() {
-    if !clang_ok() {
-        eprintln!("input_more peek SKIP: clang absent");
-        return;
-    }
-    let dir = tempfile::tempdir().expect("peek temp directory");
-    let source = dir.path().join("peek.c");
-    std::fs::write(&source, r#"
-#include <stdint.h>
-#include <stdio.h>
-extern int64_t __twig_input_more(void);
-extern int64_t __twig_input_i64(void);
-int main(void) {
-    int64_t a = __twig_input_more(), b = __twig_input_more();
-    int64_t v = __twig_input_i64();
-    int64_t c = __twig_input_more(), d = __twig_input_more();
-    printf("%lld %lld %lld %lld %lld", (long long)a, (long long)b,
-           (long long)v, (long long)c, (long long)d);
-    return 0;
-}
-"#).expect("write peek probe");
-    let runtime = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../twig-aot/runtime");
-    let exe = dir.path().join(if cfg!(windows) { "peek.exe" } else { "peek" });
-    let build = Command::new("clang").arg(&source)
-        .arg(runtime.join("twig_runtime.c")).arg(runtime.join("dynval_runtime.c"))
-        .args(common::gc_link_args()).args(llvm_system_link_args(std::env::consts::OS))
-        .arg("-o").arg(&exe).output().expect("spawn detected clang");
-    assert!(build.status.success(), "peek link: {}", String::from_utf8_lossy(&build.stderr));
-    for (input, expected) in [(b"-7".as_slice(), "1 1 -7 0 0"), (b"".as_slice(), "0 0 0 0 0")] {
-        let out = output_with_stdin(Command::new(&exe), input).expect("run peek probe");
-        assert!(out.status.success(), "peek process failed");
-        assert_eq!(String::from_utf8_lossy(&out.stdout), expected);
-    }
-}
-
 /// Execute the actual Java host, including mixed reads, stable EOF and hard I/O errors.
 #[test]
 fn portable_text_stdout_jvm_input_more_peek() {
@@ -30315,9 +30290,10 @@ fn portable_text_stdout_clr_input_more_peek() {
     };
     for ty in ["i32", "i64"] {
         let mut instrs = Vec::new();
-        // Each numeric read is preceded by two peeks. The final two reads are
-        // at EOF, proving stability after consuming the final unterminated line.
-        for i in 0..7 {
+        // Each numeric read is preceded by two peeks. The last line has no
+        // newline; the two peeks after it prove that EOF is stable. Only valid
+        // numbers are read: the shared prelude traps on a bad line (LANG108).
+        for i in 0..3 {
             for j in 0..2 {
                 let dest = format!("peek_{i}_{j}");
                 instrs.push(IIRInstr::new("call_builtin", Some(dest.clone()),
@@ -30340,20 +30316,28 @@ fn portable_text_stdout_clr_input_more_peek() {
             instrs.push(IIRInstr::new("call_builtin", None,
                 vec![Operand::Var("print_i64".into()), Operand::Var(dest)], ty));
         }
+        for j in 0..2 {
+            let dest = format!("eof_{j}");
+            instrs.push(IIRInstr::new("call_builtin", Some(dest.clone()),
+                vec![Operand::Var("input_more".into())], ty));
+            instrs.push(IIRInstr::new("call_builtin", None,
+                vec![Operand::Var("print_i64".into()), Operand::Var(dest)], ty));
+        }
         instrs.push(IIRInstr::new("const", Some("zero".into()), vec![Operand::Int(0)], "i32"));
         instrs.push(IIRInstr::new("ret", None, vec![Operand::Var("zero".into())], "i32"));
         let mut module = IIRModule::new("Main", "test");
         module.functions.push(IIRFunction::new("main", vec![], "i32", instrs));
         module.entry_point = Some("main".into());
+        lang_aot::prepare_module(&mut module).expect("lower I/O builtins");
         let il = iir_to_cil_bytecode::emit_il(&module, &iir_to_cil_bytecode::IIRClrConfig::new("Main")).unwrap();
         let expected = if ty == "i64" {
-            "1\n1\n5\n5\n1\n1\n4294967296\n1\n1\n0\n1\n1\n0\n1\n1\n-3\n0\n0\n0\n0\n0\n0"
+            "1\n1\n5\n5\n1\n1\n4294967296\n1\n1\n-3\n0\n0"
         } else {
-            "1\n1\n5\n5\n1\n1\n0\n1\n1\n0\n1\n1\n0\n1\n1\n-3\n0\n0\n0\n0\n0\n0"
+            "1\n1\n5\n5\n1\n1\n0\n1\n1\n-3\n0\n0"
         };
         let p = Prog { lang: Language::FlowMatic, ext: "iir", src: "CLR direct IIR peek/width proof",
             expect: Expect::Stdout(expected), backends: &[Clr], release: None, case: None };
-        let result = run_clr_il(&p, &il, b"hello\n5\n4294967296\n\nbad\n-3", &ilasm);
+        let result = run_clr_il(&p, &il, b"hello\n5\n4294967296\n-3", &ilasm);
         assert_cell(Clr, &p, result);
     }
 }
@@ -30536,6 +30520,7 @@ fn portable_text_stdout_beam_putchar_preserves_loop_state() {
             vec![Operand::Var("more".into()), Operand::Var("loop".into())], "void"),
         IIRInstr::new("ret", None, vec![Operand::Var("answer".into())], "i64"),
     ]));
+    lang_aot::prepare_module(&mut module).expect("lower I/O builtins");
     let beam = iir_to_beam::lower_iir_to_beam(&module,
         &iir_to_beam::IIRBeamConfig::new("putchar_loop")).unwrap();
     let dir = tempfile::tempdir().unwrap();

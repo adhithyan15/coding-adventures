@@ -16,6 +16,9 @@ wasm-leb128         = { path = "../wasm-leb128" }
 codegen-core        = { path = "../codegen-core" }
 
 [dev-dependencies]
+# LANG108: the I/O builtins reach this back end only as core prelude calls, so
+# the tests lower them first, as `lang-aot` does.
+iir-builtin-lowering = { path = "../iir-builtin-lowering" }
 # Executes the lowered wasm to prove the width-wrap end-to-end (E2).
 wasm-runtime = { path = "../wasm-runtime" }
 # LANG83 PR1b: the `env.__write_i64` / `env.__trap` test host implements

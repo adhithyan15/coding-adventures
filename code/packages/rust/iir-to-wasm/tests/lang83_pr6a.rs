@@ -12,94 +12,12 @@
 //! table now runs through the compilers' helpers in `lang-aot`'s
 //! `op_conformance`, on this column among others.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+mod common;
 
+use common::lowered;
 use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
 use iir_to_wasm::{encode_module, lower_iir_to_wasm, IIRWasmConfig};
-use wasm_execution::{GlobalStorage, HostFunction, HostInterface, LinearMemory, Table, TrapError, WasmValue};
-use wasm_types::{FuncType, GlobalType, ValueType};
-
-struct Putchar(Rc<RefCell<Vec<u8>>>, FuncType);
-
-impl HostFunction for Putchar {
-    fn func_type(&self) -> &FuncType {
-        &self.1
-    }
-    fn call(&self, args: &[WasmValue], _memory: Option<&mut LinearMemory>) -> Result<Vec<WasmValue>, TrapError> {
-        match args.first() {
-            Some(WasmValue::I32(c)) => self.0.borrow_mut().push(*c as u8),
-            _ => return Err(TrapError::new("putchar: expected an i32")),
-        }
-        Ok(vec![])
-    }
-}
-
-/// A host with `env.putchar`, `env.__write_i64` and `env.__print_str`, all
-/// writing into one buffer.
-struct Host(Rc<RefCell<Vec<u8>>>);
-
-struct WriteI64(Rc<RefCell<Vec<u8>>>, FuncType);
-
-impl HostFunction for WriteI64 {
-    fn func_type(&self) -> &FuncType {
-        &self.1
-    }
-    fn call(&self, args: &[WasmValue], _memory: Option<&mut LinearMemory>) -> Result<Vec<WasmValue>, TrapError> {
-        match args.first() {
-            Some(WasmValue::I64(n)) => self.0.borrow_mut().extend_from_slice(n.to_string().as_bytes()),
-            _ => return Err(TrapError::new("__write_i64: expected an i64")),
-        }
-        Ok(vec![])
-    }
-}
-
-struct PrintStr(Rc<RefCell<Vec<u8>>>, FuncType);
-
-impl HostFunction for PrintStr {
-    fn func_type(&self) -> &FuncType {
-        &self.1
-    }
-    fn call(&self, args: &[WasmValue], memory: Option<&mut LinearMemory>) -> Result<Vec<WasmValue>, TrapError> {
-        let (Some(WasmValue::I32(p)), Some(WasmValue::I32(n)), Some(mem)) = (args.first(), args.get(1), memory) else {
-            return Err(TrapError::new("__print_str: bad call"));
-        };
-        for i in 0..*n as usize {
-            let b = mem.load_i32_8u(*p as usize + i)? as u8;
-            self.0.borrow_mut().push(b);
-        }
-        Ok(vec![])
-    }
-}
-
-impl HostInterface for Host {
-    fn resolve_function(&self, module: &str, name: &str) -> Option<Box<dyn HostFunction>> {
-        match (module, name) {
-            ("env", "putchar") => Some(Box::new(Putchar(
-                Rc::clone(&self.0),
-                FuncType { params: vec![ValueType::I32], results: vec![] },
-            ))),
-            ("env", "__write_i64") => Some(Box::new(WriteI64(
-                Rc::clone(&self.0),
-                FuncType { params: vec![ValueType::I64], results: vec![] },
-            ))),
-            ("env", "__print_str") => Some(Box::new(PrintStr(
-                Rc::clone(&self.0),
-                FuncType { params: vec![ValueType::I32, ValueType::I32], results: vec![] },
-            ))),
-            _ => None,
-        }
-    }
-    fn resolve_global(&self, _: &str, _: &str) -> Option<(GlobalType, Rc<RefCell<GlobalStorage>>)> {
-        None
-    }
-    fn resolve_memory(&self, _: &str, _: &str) -> Option<LinearMemory> {
-        None
-    }
-    fn resolve_table(&self, _: &str, _: &str) -> Option<Table> {
-        None
-    }
-}
+use wasm_execution::WasmValue;
 
 fn v(n: &str) -> Operand {
     Operand::Var(n.into())
@@ -122,12 +40,12 @@ fn run(m: &IIRModule) -> String {
     run_with_result(m).0
 }
 
-/// Run `main`; its stdout and its return values.
+/// Run `main`; its stdout and its return values. The output builtins are
+/// lowered onto the core prelude first (LANG108).
 fn run_with_result(m: &IIRModule) -> (String, Vec<i64>) {
-    let wasm = lower_iir_to_wasm(m, &IIRWasmConfig::default()).expect("lowering failed");
+    let wasm = lower_iir_to_wasm(&lowered(m), &IIRWasmConfig::default()).expect("lowering failed");
     let bytes = encode_module(&wasm).expect("encoding failed");
-    let out = Rc::new(RefCell::new(Vec::new()));
-    let rt = wasm_runtime::WasmRuntime::with_host(Box::new(Host(Rc::clone(&out))));
+    let (rt, _, out) = common::runtime_with_output();
     let result = rt.load_and_run(&bytes, "main", &[]).expect("no float op traps");
     let bytes = out.borrow().clone();
     (String::from_utf8(bytes).expect("ASCII output"), result)
@@ -247,7 +165,7 @@ fn pr6c_signbit_is_reinterpret_then_logical_shift() {
     // counted over every body; the digit core's own helpers are subtracted
     // out by lowering the same module without the op.
     let count = |cases: &[(&str, &[f64])]| {
-        let wasm = lower_iir_to_wasm(&ieee(cases), &IIRWasmConfig::default()).unwrap();
+        let wasm = lower_iir_to_wasm(&lowered(&ieee(cases)), &IIRWasmConfig::default()).unwrap();
         wasm.code.iter().map(|b| b.code.windows(4).filter(|w| *w == [0xBD, 0x42, 0x3F, 0x88]).count()).sum::<usize>()
     };
     assert_eq!(count(&[("f64_neg", &[1.0]), ("f64_neg", &[2.0])]) - count(&[("f64_neg", &[1.0])]), 1);
@@ -283,13 +201,13 @@ fn digit_queries() -> IIRModule {
 
 /// The three ops on the real in-process runtime, against host `python3`'s
 /// `repr` split at the digits. The module prints nothing, so it imports no
-/// `env.putchar`: the digit core writes nothing.
+/// `env.__host_write_byte`: the digit core writes nothing.
 #[test]
 fn pr7b_digit_queries_match_python_repr() {
     let wasm = lower_iir_to_wasm(&digit_queries(), &IIRWasmConfig::default()).expect("lowering failed");
-    assert!(wasm.imports.iter().all(|i| i.name != "putchar"), "no output, so no putchar import");
+    assert!(wasm.imports.iter().all(|i| i.name != "__host_write_byte"), "no output, so no output import");
     let bytes = encode_module(&wasm).expect("encoding failed");
-    let rt = wasm_runtime::WasmRuntime::with_host(Box::new(Host(Rc::new(RefCell::new(Vec::new())))));
+    let rt = common::runtime_with_output().0;
     let module = rt.load(&bytes).expect("load");
     let validated = rt.validate(&module).expect("validate");
     let mut instance = rt.instantiate(&validated).expect("instantiate");

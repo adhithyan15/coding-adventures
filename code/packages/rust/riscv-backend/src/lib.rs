@@ -24,7 +24,6 @@ use riscv_simulator::{
     HOST_ECALL_F64_DIV, HOST_ECALL_F64_FLOOR, HOST_ECALL_F64_MUL, HOST_ECALL_F64_SUB,
     HOST_ECALL_F64_TO_I64_TRUNC, HOST_ECALL_I64_TO_F64, HOST_ECALL_READ_BYTE,
     HOST_ECALL_SERVICE_REGISTER, HOST_ECALL_WRITE_BYTE,
-    HOST_ECALL_WRITE_I64,
 };
 use vm_core::value::Value;
 
@@ -84,8 +83,6 @@ pub struct RunResult {
     pub return_value_high: u32,
     pub halted: bool,
     pub steps: usize,
-    /// Signed integer values written through the simulator host ABI.
-    pub output: Vec<i64>,
     /// Bytes written through the simulator character-output service.
     pub byte_output: Vec<u8>,
     /// Guest status supplied to the host exit service, if one was used.
@@ -385,14 +382,6 @@ pub fn run_binary_with_input(
         return_value_high: simulator.regs.read(A1 as usize),
         halted: result.halted,
         steps: result.steps,
-        output: simulator
-            .host_events
-            .iter()
-            .filter_map(|event| match event {
-                HostEvent::WriteI64(value) => Some(*value),
-                HostEvent::WriteByte(_) | HostEvent::ReadByte(_) | HostEvent::Exit(_) => None,
-            })
-            .collect(),
         byte_output: simulator
             .host_events
             .iter()
@@ -971,8 +960,12 @@ impl Lowerer {
             return self.lower_direct_call(instr);
         }
 
+        // No builtin is served here (LANG108).  The I/O forms are lowered onto
+        // `host_read_byte` / `host_write_byte` before this back end runs, so
+        // any `call_builtin` that arrives is a typed refusal.
         if op == "call_builtin" {
-            return self.lower_host_builtin(instr);
+            let name = instr.srcs.first().and_then(CIROperand::as_var).unwrap_or("<unnamed>");
+            return Err(BackendError::UnsupportedOp(format!("call_builtin {name}")));
         }
 
         if op == "host_read_byte" {
@@ -1314,58 +1307,6 @@ impl Lowerer {
         // parameter that originally occupied those ABI registers.
         self.restore_live_values_after_call(&saved_values);
         result
-    }
-
-    fn lower_host_builtin(&mut self, instr: &CIRInstr) -> Result<(), BackendError> {
-        let Some(CIROperand::Var(name)) = instr.srcs.first() else {
-            return Err(BackendError::InvalidOperand(
-                "call_builtin srcs[0] must be Var(builtin_name)".to_owned(),
-            ));
-        };
-        let saved_values = self.save_live_values_across_call(instr);
-        match name.as_str() {
-            "print_i64" => {
-                if instr.dest.is_some() || instr.ty != "void" || instr.srcs.len() != 2 {
-                    return Err(BackendError::InvalidOperand(
-                        "call_builtin print_i64 requires one argument and returns void".to_owned(),
-                    ));
-                }
-                let value = self.wide_var_location(instr, 1, "call_builtin print_i64")?;
-                self.words.push(encode_addi(A0, value.low(), 0));
-                self.copy_or_extend_high(A1, value, true);
-                self.load_constant(HOST_ECALL_SERVICE_REGISTER as u32, HOST_ECALL_WRITE_I64);
-            }
-            "putchar" => {
-                if instr.dest.is_some() || instr.ty != "void" || instr.srcs.len() != 2 {
-                    return Err(BackendError::InvalidOperand(
-                        "call_builtin putchar requires one argument and returns void".to_owned(),
-                    ));
-                }
-                let value = self.var_src(instr, 1, "call_builtin putchar")?;
-                self.words.push(encode_addi(A0, value, 0));
-                self.load_constant(HOST_ECALL_SERVICE_REGISTER as u32, HOST_ECALL_WRITE_BYTE);
-            }
-            "getchar" => {
-                if instr.dest.is_none() || instr.ty != "i64" || instr.srcs.len() != 1 {
-                    return Err(BackendError::InvalidOperand(
-                        "call_builtin getchar takes no arguments and returns i64".to_owned(),
-                    ));
-                }
-                self.load_constant(HOST_ECALL_SERVICE_REGISTER as u32, HOST_ECALL_READ_BYTE);
-                self.words.push(encode_ecall());
-                let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, "call_builtin getchar")? else {
-                    unreachable!("getchar returns an i64 pair")
-                };
-                self.words.push(encode_addi(lo, A0, 0));
-                self.words.push(encode_addi(hi, A1, 0));
-                self.restore_live_values_after_call(&saved_values);
-                return Ok(());
-            }
-            _ => return Err(BackendError::UnsupportedOp(format!("call_builtin {name}"))),
-        }
-        self.words.push(encode_ecall());
-        self.restore_live_values_after_call(&saved_values);
-        Ok(())
     }
 
     /// `dest <- host_read_byte [eof]` (LANG83 A3).

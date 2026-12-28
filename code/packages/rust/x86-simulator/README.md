@@ -74,7 +74,7 @@ The harness lays the function bytes into a flat sandboxed address space, patches
 internal `call` relocations, resolves the **`_twig_globals` data symbol** (a
 zeroed 512-slot region between the code and heap — the `PcRel32` `lea` to it is
 patched the same way the real linker would), routes external calls
-(`__twig_alloc_bytes` via a bump heap, `putchar` / `print_i64` via captured I/O,
+(`__twig_alloc_bytes` via a bump heap, `__twig_host_read_byte` / `__twig_host_write_byte` (and `__twig_print_i64` for the `io_out` port op) via captured I/O,
 and `__twig_gc_write_barrier` as a no-op — the bump heap never collects, so there
 is no remembered set to notify) to host shims, sets up a stack with a return
 sentinel, and runs from the entry —

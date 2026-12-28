@@ -26,6 +26,7 @@ fn any_literal_byte_becomes_one_list_element() {
         IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
     ])];
     module.entry_point = Some("f".into());
+    iir_builtin_lowering::lower_core_io(&mut module).expect("core I/O lowering");
     let errors = validate_for_beam(&module);
     assert!(errors.is_empty(), "any literal validates: {errors:?}");
     let m = lower_iir_to_beam(&module, &IIRBeamConfig::new("pr5b")).expect("lowers");
@@ -36,5 +37,6 @@ fn any_literal_byte_becomes_one_list_element() {
         .map(|i| i.operands[0].value)
         .collect();
     // Built last byte first: "é" is C3 A9, then the raw 00 80 FF.
-    assert_eq!(elements, vec![0xA9, 0xC3, 0xFF, 0x80, 0x00]);
+    // `f` comes first; the lowered prelude follows it.
+    assert_eq!(elements[..5], [0xA9, 0xC3, 0xFF, 0x80, 0x00]);
 }

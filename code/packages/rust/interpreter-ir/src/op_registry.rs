@@ -225,6 +225,13 @@ pub const NO_TAGGED_WORD_RUNTIME: &str = "this backend holds dynamic values stru
 pub const SYMBOLS_ARE_INTERNED_CONSTANTS: &str = "symbols reach this backend as interned \
      `const name : symbol` immediates; a dyn_symbol call is not lowered (LANG83 PR7f)";
 
+/// Why every code-generation back end refuses the rich output forms
+/// (`print_i64`, `putchar`, `write_i64`, `print_str`): LANG108 §17 makes the
+/// back ends dumb. `lower_core_io` turns each form into a call of a core
+/// prelude function over `host_write_byte` before a back end sees the module.
+pub const RICH_IO_IS_LOWERED_FIRST: &str = "rich I/O is lowered to the core prelude before a \
+     back end runs; a back end implements only the host byte ops (LANG108)";
+
 /// The `introduced_by` tag of the four operations PR1b will lower.
 pub const LANG83_PR1B: &str = "LANG83 PR1b";
 

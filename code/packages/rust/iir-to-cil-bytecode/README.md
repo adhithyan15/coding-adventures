@@ -35,14 +35,7 @@ must be reachable, targets must be forward, and each value read must be assigned
 on every incoming path. Multiple exact typed returns are supported. Backward
 edges, malformed controls, skipped definitions at joins and falloff are refused.
 
-CLR13 accepts zero-argument `call_builtin input_i64` and `input_more`
-instructions with i64 destinations. CLR15 adds `input_str` with a string
-destination and permits that type only for moves, direct calls and returns.
-They lower to reserved MemberRef rows 6 through 8 for execution by
-`clr-simulator`; numeric reads preserve the full signed i64 domain, peeks return
-normalized i64 zero/one, and string reads preserve exact content bytes. These
-remain opt-in strict artifact features. The default encoded APIs still refuse
-every input builtin.
+Every `call_builtin` is refused on this path (LANG108).
 
 ## What is CIL?
 
@@ -163,7 +156,7 @@ the program artifact whenever any `alloc_closure` instruction appears.
 | Heap | `alloc` (`ref<LispyPair>` only), `field_load`, `field_store`, `is_null` |
 | Register | `load_reg`, `store_reg` |
 | Coercion | `type_assert` (becomes `nop`) |
-| Strings | `str_const`, `str_concat`, `str_slice`, `str_len`, `str_index`, `str_eq`, `str_cmp`, `print_str` on the textual `.il` path: one char per byte (LANG83 PR5b) — any literal (`ldstr bytearray` when not printable ASCII), and `print_str` / `putchar` through the synthetic `__iir_write_bytes` |
+| Strings | `str_const`, `str_concat`, `str_slice`, `str_len`, `str_index`, `str_eq`, `str_cmp` on the textual `.il` path: one char per byte (LANG83 PR5b) — any literal (`ldstr bytearray` when not printable ASCII), and `host_write_byte` through the synthetic `__iir_write_bytes` |
 
 As of 0.16.0 the **textual `.il`** emitter (`emit_il`, the `ilasm`/`dotnet` path) also
 covers the integer **arithmetic** (`add`/`sub`/`mul`/`div`/`mod` → `add`/`sub`/`mul`/`div`/`rem`)
@@ -178,14 +171,8 @@ As of **0.21.0** it also covers the **unary `not`** op (Nib `~`) → the CIL `no
 CoreCLR — the last `not`-shaped gap (the bytecode path had it since the E2 work; the
 textual `.il` path had no `not` arm at all, only the lispy `call_builtin "not"`).
 
-As of 0.17.0 it also emits the **`print_i64`** I/O primitive (Dartmouth BASIC's `PRINT`)
-as `call void [System.Console]System.Console::WriteLine(int32)`; for a program that
-prints, the `Run()` launcher discards the entry method's result (`pop`) instead of
-`Console.WriteLine`-ing it, so the program prints exactly once.
-
 As of 0.29.0 the textual `.il` path emits the **E4 literal string** foothold:
-`str_const` lowers to `ldstr` into a `string` local, `print_str` lowers to
-`Console.Write(string)`, and direct-literal `str_len` calls
+`str_const` lowers to `ldstr` into a `string` local, and direct-literal `str_len` calls
 `String::get_Length()` while direct-literal `str_index` calls
 `String::get_Chars(int32)`, direct-literal `str_eq` calls
 `String::Equals(string,string)`, direct-literal `str_cmp` calls
@@ -207,9 +194,7 @@ representation owns the shared UTF-8 byte semantics.
 As of 0.18.0 it emits the **Brainfuck byte-tape ops** (LANG-MATRIX LM-C Brainfuck — the
 last code-gen cell): `alloc_bytes` → `newarr [System.Runtime]System.Byte` into an
 `unsigned int8[]` local (the tape), `load_byte` → `ldelem.u1` (unsigned cell), `store_byte`
-→ `stelem.i1` (8-bit wrap-around), and `putchar`/`getchar` → `Console::Write(char)` /
-`Console::Read()`. `putchar` joins `print_i64` as a "this program prints" signal, so a
-Brainfuck program's launcher discards the entry result rather than re-printing it. CIL
+→ `stelem.i1` (8-bit wrap-around); `.`/`,` are the host byte ops (LANG108). CIL
 `brfalse`/`brtrue` test any integer width against zero, so the loop guard needs no
 special i64 handling (unlike the JVM's `lcmp` / wasm's `i64.eqz`).
 
@@ -294,24 +279,15 @@ iir-to-cil-bytecode   ← this crate
 CLR simulator / PE packager
 ```
 
-### Portable input EOF on real CoreCLR
+## Input and output (LANG108)
 
-The textual CIL emitter supports `input_more` using the same Console reader
-as numeric and string input. Peeks do not consume data; EOF returns zero.
-Numeric reads return zero at EOF or for malformed/out-of-range input, using
-Int32 or Int64 according to the destination. I/O exceptions propagate.
-Four FLOW-MATIC input/EOF cases execute through ilasm and dotnet in the LANG
-matrix. The encoded strict API separately supports integer reads and peeks.
-
-### Default encoded input refusal (VM-059)
-
-`IIRClrCodeGenerator::validate` and `lower_iir_to_cil` explicitly refuse
-`input_i64`, `input_str`, and `input_more` before returning an encoded artifact.
-The diagnostic directs callers to `emit_il` with real CoreCLR. A regression
-checks all three refusals through both public APIs and confirms that textual
-emission still accepts the same programs. The opt-in strict scalar API is
-separate: it can lower typed `input_i64`, `input_more` and `input_str` to the
-simulator's reserved host MemberRefs.
+This backend has no I/O builtins and needs no I/O host class. `print_str`,
+`write_i64`, `print_i64`, `putchar`, `getchar`, `input_i64`, `input_more` and
+`input_str` are lowered by `iir_builtin_lowering::lower_core_io` onto core
+prelude functions before the module arrives, and one that was not lowered is
+refused (`UnsupportedOp`). On the textual path the bytes move through
+`__iir_host_read_byte` / `__iir_host_write_byte`; the binary path has no byte
+streams and refuses the host byte ops, so it does no I/O.
 
 ## LANG83 operation support
 
@@ -319,8 +295,7 @@ simulator's reserved host MemberRefs.
 `Lowered` or `Refused(reason)`, for every operation in the
 [LANG83](../../../specs/LANG83-iir-standard-operation-registry.md) standard registry
 (`interpreter_ir::op_registry::STANDARD_OPS`). "Lowered" describes the textual `emit_il` path (real `ilasm` + CoreCLR); the binary simulator path is narrower. `lang-aot` refuses a
-module that uses a refused op at compile time, with a typed error. Since LANG83 PR1b the textual path also lowers `write_i64`
-(`Console.Write(int64)`), `i64_div_floor`/`i64_mod_floor` (explicit zero and
+module that uses a refused op at compile time, with a typed error. Since LANG83 PR1b the textual path also lowers `i64_div_floor`/`i64_mod_floor` (explicit zero and
 `MIN / -1` branches before `div`/`rem`, then a floor fix-up) and `trap`
 (`Console.Out.Flush()` then `throw new Exception(kind)`); the binary
 simulator path refuses them with a typed error. LANG83 PR4 adds `i64_add_ovf`/`i64_sub_ovf`/

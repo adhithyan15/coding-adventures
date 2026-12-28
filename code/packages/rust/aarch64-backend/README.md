@@ -51,9 +51,10 @@ let frontends emit `call_builtin "gc_alloc"` / `"gc_safepoint"` directly.
 Later passes will add: real register allocation, float operations,
 runtime-call lowering, deopt support for JIT.
 
-FLOW-MATIC EOF support (VM-039a): `input_more()` uses a non-consuming stdio
-peek alongside `input_i64`. The native/LLVM input stream proof includes empty
-input and repeated EOF reads; this does not change existing integer parsing.
+Input and output (LANG108): this backend has no I/O builtin. `print_i64`,
+`putchar`, `getchar`, `print_str`, `input_str` and the rest are rich forms that
+`lower_core_io` rewrites onto the `host_read_byte` / `host_write_byte` ops
+before code generation; an unlowered one is refused as `UnsupportedOp`.
 
 ## LANG83 operation support
 
@@ -61,8 +62,8 @@ input and repeated EOF reads; this does not change existing integer parsing.
 `Lowered` or `Refused(reason)`, for every operation in the
 [LANG83](../../../specs/LANG83-iir-standard-operation-registry.md) standard registry
 (`interpreter_ir::op_registry::STANDARD_OPS`). "Lowered" means the native AOT pipeline that ends in this backend (twig-aot's IIR rewriting, then `jit_core::specialise`, then this crate) compiles the op. This crate dispatches CIR ops by name prefix, which is why LANG83 requires new op names to be type-first. `lang-aot` refuses a
-module that uses a refused op at compile time, with a typed error. Since LANG83 PR1b this backend also lowers `write_i64`
-(`__twig_write_i64`), `i64_div_floor`/`i64_mod_floor` (explicit zero and
+module that uses a refused op at compile time, with a typed error. Since LANG83 PR1b this backend also lowers
+`i64_div_floor`/`i64_mod_floor` (explicit zero and
 `MIN / -1` checks before `SDIV`, which would otherwise silently return 0 or
 `MIN`) and `trap` (`bl __twig_trap` with the stable kind id, then `udf`).
 LANG83 PR4 adds the overflow-checked `i64_add_ovf`/`i64_sub_ovf`/`i64_neg_ovf`

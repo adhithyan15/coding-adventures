@@ -12,3 +12,8 @@ path = "src/lib.rs"
 interpreter-ir     = { path = "../interpreter-ir" }
 ir-to-cil-bytecode = { path = "../ir-to-cil-bytecode" }
 codegen-core       = { path = "../codegen-core" }
+
+[dev-dependencies]
+# LANG108: the I/O builtins reach this back end only as core prelude calls, so
+# the tests lower them first, as `lang-aot` does.
+iir-builtin-lowering = { path = "../iir-builtin-lowering" }

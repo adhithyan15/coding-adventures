@@ -151,12 +151,17 @@ assert_eq!(&bytes[0..4], b"FOR1");
 | `call_closure` | `get_list` + `erlang:'++'`/2 + `erlang:apply/3`, with the function atom rooted in Y between calls |
 | `str_len` | `gc_bif1 erlang:length/1` |
 | `str_index` | `idx+1` (`gc_bif2 erlang:+/2`), then `call_ext lists:nth/2` |
-| `call_builtin "putchar"` | `put_list` one char, `call_ext io:put_chars/1` |
-| `call_builtin "print_i64"` | `gc_bif1 erlang:display/1` |
 | `call_builtin "pair?"/"equal?"/"not"` | McCarthy predicates — `is_nonempty_list`/`is_eq_exact` 0/1 synthesis |
-| `call_builtin "input_i64"` (BASIC `INPUT X`) | `call_ext io:get_line/1`, then `call_ext string:to_integer/1` — `0` on EOF or parse failure (BEAM07) |
-| `call_builtin "input_str"` (BASIC `INPUT A$`) | `call_ext io:get_line/1`, then `call_ext string:trim/3` (strip one trailing `"\n"`) — `""` on EOF (BEAM07) |
-| `call_builtin "input_more"` (FlowMatic `READ-ITEM` EOF peek) | one-line lookahead cached in the process dictionary (`erlang:get/1`/`erlang:put/2` via `call_ext`); `0`/`1` (BEAM07) |
+
+## Input and output (LANG108)
+
+The only I/O this backend lowers is the `host_read_byte` / `host_write_byte`
+pair (and the `io_out` port op). The builtins `print_i64`, `write_i64`,
+`putchar`, `getchar`, `input_more`, `input_i64`, `input_str` and the
+`print_str` op are **not** lowered here: run
+`iir_builtin_lowering::lower_core_io` (which `lang_aot` does) first. An
+unlowered one is a typed `UnsupportedOp` refusal. Input parsing therefore
+follows the shared prelude: a missing or malformed `INPUT` number traps.
 
 ## Closure encoding (LANG35)
 
@@ -181,11 +186,11 @@ Both `erlang:'++'`/2 and `erlang:apply/3` are registered as BIF imports.
 `box`, `unbox`, `field_load`, `field_store`, `is_null`, `safepoint`, and any
 instruction with `type_hint` of `"any"`, `"polymorphic"`, or unsupported
 `"str"`/`"ref<…>"` shapes. `call_builtin` is supported ONLY for the exact
-name set in the table above (`putchar`/`print_i64`/`pair?`/`equal?`/`not`/
-`input_more`/`input_i64`/`input_str`) — any other builtin name is rejected.
+name set in the table above (`pair?`/`equal?`/`not`) — any other builtin name
+is rejected.
 The supported string subset is `str_const` (any literal bytes, `Str` or
 raw-byte `Operand::Bytes`, since LANG83 PR5b), `str_concat`, `str_slice`, `str_len`, `str_index`, `str_eq`,
-`str_cmp`, `print_str`, `array_set`/`array_get` (BEAM06 — a `str`-typed
+`str_cmp`, `array_set`/`array_get` (BEAM06 — a `str`-typed
 array element read/write), and ordinary call/return/move transport,
 represented as proper Erlang character lists. `str_slice`'s `[start, end)` bounds lower to
 `lists:sublist(List, start+1, end-start)` (BEAM's `lists:sublist/3` is
@@ -450,9 +455,8 @@ in `code/specs/BEAM-normal-x-prefix-gc-safety.md`.
 `iir_to_beam::op_support::op_support(name)` (and `OP_SUPPORT`) is this backend's answer,
 `Lowered` or `Refused(reason)`, for every operation in the
 [LANG83](../../../specs/LANG83-iir-standard-operation-registry.md) standard registry
-(`interpreter_ir::op_registry::STANDARD_OPS`). "Lowered" means `lower_iir_to_beam` emits BEAM code for the op. All output builtins (`print_i64`, `putchar`) and `print_str` write through the Erlang `io` server, so a program's output is one ordered stream. `lang-aot` refuses a
-module that uses a refused op at compile time, with a typed error. Since LANG83 PR1b this backend also lowers `write_i64`
-(`io:format("~w", [X])`), `i64_div_floor`/`i64_mod_floor` (explicit zero and
+(`interpreter_ir::op_registry::STANDARD_OPS`). "Lowered" means `lower_iir_to_beam` emits BEAM code for the op. `lang-aot` refuses a
+module that uses a refused op at compile time, with a typed error. Since LANG83 PR1b this backend also lowers `i64_div_floor`/`i64_mod_floor` (explicit zero and
 `MIN / -1` tests, then a branchy floor fix-up over truncating `div`/`rem`) and
 `trap` (`erlang:error('<kind>')`). LANG83 PR4 adds `i64_add_ovf`/`i64_sub_ovf`/`i64_mul_ovf`/
 `i64_neg_ovf`: Erlang integers are bignums, so the exact result is computed with one

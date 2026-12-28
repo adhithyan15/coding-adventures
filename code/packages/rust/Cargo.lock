@@ -7103,6 +7103,7 @@ name = "flow-matic-iir-compiler"
 version = "0.3.0"
 dependencies = [
  "coding-adventures-flow-matic-parser",
+ "iir-builtin-lowering",
  "iir-to-beam",
  "iir-to-cil-bytecode",
  "iir-to-jvm-class-file",
@@ -8679,6 +8680,7 @@ name = "iir-to-beam"
 version = "0.24.0"
 dependencies = [
  "codegen-core",
+ "iir-builtin-lowering",
  "interpreter-ir",
  "ir-to-beam",
 ]
@@ -8688,6 +8690,7 @@ name = "iir-to-cil-bytecode"
 version = "0.50.0"
 dependencies = [
  "codegen-core",
+ "iir-builtin-lowering",
  "interpreter-ir",
  "ir-to-cil-bytecode",
 ]
@@ -8697,6 +8700,7 @@ name = "iir-to-jvm-class-file"
 version = "0.37.0"
 dependencies = [
  "codegen-core",
+ "iir-builtin-lowering",
  "interpreter-ir",
  "jvm-class-file",
 ]
@@ -8705,6 +8709,7 @@ dependencies = [
 name = "iir-to-llvm"
 version = "0.63.0"
 dependencies = [
+ "iir-builtin-lowering",
  "interpreter-ir",
 ]
 
@@ -8713,6 +8718,7 @@ name = "iir-to-wasm"
 version = "0.53.0"
 dependencies = [
  "codegen-core",
+ "iir-builtin-lowering",
  "interpreter-ir",
  "wasm-execution",
  "wasm-leb128",
