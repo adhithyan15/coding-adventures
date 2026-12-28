@@ -3105,6 +3105,16 @@ fn apply_flex_shorthand(
         }
         _ => {}
     }
+    // CSS Flexbox 7.1.1: `flex: <basis>` alone means `1 1 <basis>`.
+    if let [only] = value {
+        let basis = parse_flex_basis(std::slice::from_ref(only), style, context);
+        if only.parse::<f64>().is_err() && basis != FlexBasis::Auto {
+            style.flex_item.grow = 1.0;
+            style.flex_item.shrink = 1.0;
+            style.flex_item.basis = basis;
+            return;
+        }
+    }
     let mut numbers = value
         .iter()
         .filter_map(|token| token.parse::<f64>().ok())
@@ -7166,5 +7176,18 @@ mod tests {
             out
         };
         assert_eq!(fonts, [(400, false), (400, false)]);
+    }
+
+    #[test]
+    fn a_lone_flex_basis_grows_and_shrinks() {
+        table!(|s: &HtmlComputedStyle| {
+                let item = &s.flex_item;
+                (item.grow, item.shrink, item.basis)
+            };
+            "flex: 30px" => (1.0, 1.0, FlexBasis::Points(30.0)),
+            "flex: 25%" => (1.0, 1.0, FlexBasis::Percent(0.25)),
+            "flex: content" => (1.0, 1.0, FlexBasis::Content),
+            "flex: wide" => (0.0, 1.0, FlexBasis::Auto),
+        );
     }
 }
