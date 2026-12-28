@@ -37,6 +37,13 @@ ok run program_id=1 status=halted instructions=8 ... returns= events=gpio_open:1
 ok quit
 ```
 
+Two requests exist for hosts that measure or that run long programs:
+`run <id> <budget> foreground` asks the device to finish before answering (a
+plain `run` is a background run, which a real device slices), and `clock`
+returns a monotonic microsecond count for languages without one. A board whose
+firmware prints text on the same serial line needs
+`--port <path> --console-prefix <text>` (BVM04h section 2.1).
+
 For a real board replace `--endpoint sim://` with `--port /dev/cu.usbmodem...`
 (add `--board <id>` for board-specific serial settings) or
 `--endpoint tcp://host:port`. `--timeout-ms` bounds each exchange.

@@ -10,6 +10,12 @@
       "justification": "The binary only: reads its command-line arguments (--endpoint, --port, --board, --baud, --timeout-ms). No environment variable is read by this crate."
     },
     {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "The monotonic clock behind the `clock` request (std::time::Instant), for hosts with no sub-second clock. Session::with_clock replaces it."
+    },
+    {
       "category": "stdin",
       "action": "read",
       "target": "*",
@@ -28,5 +34,5 @@
       "justification": "The analyzer's category for std::process::ExitCode: the binary only returns an exit status. This crate starts no process."
     }
   ],
-  "justification": "The application boundary for the Board VM session protocol. The library parses, assembles and drives injected transports and streams; main.rs alone names the real standard streams. Opening serial, TCP and Bluetooth devices is delegated to board-vm-cli and is covered by its declarations."
+  "justification": "The application boundary for the Board VM session protocol. The library parses, assembles and drives injected transports and streams; main.rs alone names the real standard streams. Opening serial, TCP and Bluetooth devices is delegated to board-vm-cli and board-vm-serial and is covered by their declarations."
 }

@@ -205,3 +205,27 @@ fn the_built_program_speaks_the_protocol_on_its_real_pipes() {
     assert_eq!(lines[1], "ok ping");
     assert!(lines[3].contains(" status=halted "));
 }
+
+#[test]
+fn the_console_prefix_is_checked_and_needs_a_serial_port() {
+    for args in [
+        &["--console-prefix", "#BVM"][..],
+        &["--endpoint", "sim://", "--console-prefix", "#BVM"],
+        &["--port", "/nowhere", "--console-prefix", ""],
+        &["--port", "/nowhere", "--console-prefix", "a\nb"],
+    ] {
+        let (status, lines, _) = session(args, "");
+        assert_eq!(status, 2, "{args:?}");
+        assert!(lines[0].starts_with("err session kind=usage "), "{lines:?}");
+    }
+    // A port that does not exist is a connect failure, not a usage one.
+    let (status, lines, _) = session(
+        &["--port", "/nonexistent-port", "--console-prefix", "#BVM"],
+        "",
+    );
+    assert_eq!(status, 1);
+    assert!(
+        lines[0].starts_with("err session kind=connect "),
+        "{lines:?}"
+    );
+}

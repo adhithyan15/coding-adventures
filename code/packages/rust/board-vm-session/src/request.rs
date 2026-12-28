@@ -11,8 +11,17 @@ use crate::{MAX_INSTRUCTION_BUDGET, MAX_MODULE_BYTES, MAX_PROGRAM_ID};
 pub enum Request {
     Hello,
     Caps,
-    Upload { program_id: u16, module: Vec<u8> },
-    Run { program_id: u16, budget: u32 },
+    Upload {
+        program_id: u16,
+        module: Vec<u8>,
+    },
+    Run {
+        program_id: u16,
+        budget: u32,
+        /// Run to the end before answering (BVM04h section 4).
+        foreground: bool,
+    },
+    Clock,
     Stop,
     Ping,
     Reset,
@@ -26,6 +35,7 @@ impl Request {
             Self::Caps => "caps",
             Self::Upload { .. } => "upload",
             Self::Run { .. } => "run",
+            Self::Clock => "clock",
             Self::Stop => "stop",
             Self::Ping => "ping",
             Self::Reset => "reset",
@@ -46,6 +56,7 @@ pub fn parse(line: &[u8]) -> Result<Request, Failure> {
         "caps" => bare(Request::Caps, arguments),
         "stop" => bare(Request::Stop, arguments),
         "ping" => bare(Request::Ping, arguments),
+        "clock" => bare(Request::Clock, arguments),
         "reset" => bare(Request::Reset, arguments),
         "quit" => bare(Request::Quit, arguments),
         "upload" => parse_upload(arguments),
@@ -116,16 +127,21 @@ fn parse_upload(arguments: &[&str]) -> Result<Request, Failure> {
 }
 
 fn parse_run(arguments: &[&str]) -> Result<Request, Failure> {
-    let [id, budget] = arguments else {
-        return Err(Failure::new(
-            "run",
-            "bad_arguments",
-            "usage: run <program_id> <instruction_budget>",
-        ));
+    let (id, budget, foreground) = match arguments {
+        [id, budget] => (id, budget, false),
+        [id, budget, "foreground"] => (id, budget, true),
+        _ => {
+            return Err(Failure::new(
+                "run",
+                "bad_arguments",
+                "usage: run <program_id> <instruction_budget> [foreground]",
+            ))
+        }
     };
     Ok(Request::Run {
         program_id: program_id("run", id)?,
         budget: bounded("run", "instruction_budget", budget, MAX_INSTRUCTION_BUDGET)?,
+        foreground,
     })
 }
 
@@ -164,6 +180,7 @@ mod tests {
             ("caps", Request::Caps),
             ("stop", Request::Stop),
             ("ping", Request::Ping),
+            ("clock", Request::Clock),
             ("reset", Request::Reset),
             ("quit", Request::Quit),
         ] {
@@ -191,9 +208,20 @@ mod tests {
             parse(b"run 65534 10000000"),
             Ok(Request::Run {
                 program_id: 65534,
-                budget: 10_000_000
+                budget: 10_000_000,
+                foreground: false
             })
         );
+        assert_eq!(
+            parse(b"run 2 3 foreground"),
+            Ok(Request::Run {
+                program_id: 2,
+                budget: 3,
+                foreground: true
+            })
+        );
+        assert_eq!(kind("run 1 1 background"), ("run", "bad_arguments"));
+        assert_eq!(kind("run 1 1 foreground x"), ("run", "bad_arguments"));
         for line in [
             "run 0 1",
             "run 65535 1",

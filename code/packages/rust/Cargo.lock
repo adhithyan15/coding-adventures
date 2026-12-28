@@ -1272,11 +1272,13 @@ dependencies = [
  "board-vm-asm",
  "board-vm-cli",
  "board-vm-client",
+ "board-vm-device",
  "board-vm-host",
  "board-vm-ir",
  "board-vm-loopback",
  "board-vm-protocol",
  "board-vm-runtime",
+ "board-vm-serial",
  "board-vm-stream",
 ]
 

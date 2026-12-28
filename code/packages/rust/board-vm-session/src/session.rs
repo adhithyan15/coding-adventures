@@ -1,12 +1,13 @@
 //! One session: requests in, exactly one response line per request out.
 
 use std::io::{self, BufRead, Write};
+use std::time::Instant;
 
 use board_vm_cli::{DEFAULT_HOST_NAME, DEFAULT_HOST_NONCE};
 use board_vm_client::{
     BoardVmClient, ClientError, HelloAckInfo, RawFrameTransport, RunReportInfo, RunValue,
 };
-use board_vm_protocol::RunStatus;
+use board_vm_protocol::{RunStatus, RUN_FLAG_RESET_VM_BEFORE_RUN};
 
 use crate::line::{read_line, Line};
 use crate::request::{parse, Request};
@@ -18,13 +19,31 @@ type Fields = Vec<(&'static str, String)>;
 
 pub struct Session<T: RawFrameTransport + EventSource> {
     client: BoardVmClient<Link<T>, 512, 768, 768>,
+    /// Microseconds on a clock that never goes back.
+    clock: Clock,
+}
+
+/// A monotonic microsecond counter.
+pub type Clock = Box<dyn FnMut() -> u64>;
+
+/// The host's monotonic clock, counted from now.
+fn since_now() -> Clock {
+    let start = Instant::now();
+    Box::new(move || u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX))
 }
 
 impl<T: RawFrameTransport + EventSource> Session<T> {
     pub fn new(connect: Connector<T>) -> Self {
         Self {
             client: BoardVmClient::new(Link::new(connect)),
+            clock: since_now(),
         }
+    }
+
+    /// Replace the clock behind the `clock` request.
+    pub fn with_clock(mut self, clock: Clock) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// Connect, say HELLO, and return the start-up line. An `Err` holds the
@@ -87,6 +106,11 @@ impl<T: RawFrameTransport + EventSource> Session<T> {
         let verb = request.verb();
         if request == Request::Quit {
             return (ok_line(verb, &[]), true);
+        }
+        // The clock is the host's: no board, no connection, no events.
+        if request == Request::Clock {
+            let now = (self.clock)().to_string();
+            return (ok_line(verb, &[("monotonic_us", now)]), false);
         }
         let outcome = self.perform(request);
         // Events belong to this request whether or not it succeeded.
@@ -156,9 +180,16 @@ impl<T: RawFrameTransport + EventSource> Session<T> {
                     ("crc32", format!("{:08x}", upload.program_crc32)),
                 ]
             }
-            Request::Run { program_id, budget } => {
-                run_fields(&self.client.run_background(program_id, budget)?)
-            }
+            Request::Run {
+                program_id,
+                budget,
+                foreground,
+            } => run_fields(&if foreground {
+                self.client
+                    .run(program_id, RUN_FLAG_RESET_VM_BEFORE_RUN, budget, 0)?
+            } else {
+                self.client.run_background(program_id, budget)?
+            }),
             Request::Stop => run_fields(&self.client.stop()?),
             Request::Ping => {
                 self.client.ping()?;
@@ -169,7 +200,7 @@ impl<T: RawFrameTransport + EventSource> Session<T> {
                 Vec::new()
             }
             // Answered in `respond` without touching the board.
-            Request::Quit => Vec::new(),
+            Request::Quit | Request::Clock => Vec::new(),
         })
     }
 
@@ -319,5 +350,6 @@ mod tests {
         );
         // `quit` never reaches the board.
         assert_eq!(session.exchange(Request::Quit).unwrap(), Vec::new());
+        assert_eq!(session.exchange(Request::Clock).unwrap(), Vec::new());
     }
 }

@@ -12,10 +12,12 @@ board-vm-ir = { path = "../board-vm-ir" }
 board-vm-loopback = { path = "../board-vm-loopback" }
 board-vm-protocol = { path = "../board-vm-protocol" }
 board-vm-runtime = { path = "../board-vm-runtime" }
+board-vm-serial = { path = "../board-vm-serial" }
+board-vm-stream = { path = "../board-vm-stream" }
 
 [dev-dependencies]
+board-vm-device = { path = "../board-vm-device" }
 board-vm-host = { path = "../board-vm-host" }
-board-vm-stream = { path = "../board-vm-stream" }
 
 [lib]
 path = "src/lib.rs"

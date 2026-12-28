@@ -3,6 +3,11 @@
 use std::io::{BufRead, Write};
 
 use board_vm_cli::{is_sim_endpoint, open_hardware_transport, ReplOptions};
+use board_vm_serial::{BoardSerialTransport, ClearBuffer, SerialConfig};
+use board_vm_stream::StreamTransport;
+use std::time::Duration;
+
+use crate::console::ConsoleFilter;
 
 use crate::response::Failure;
 use crate::session::Session;
@@ -13,11 +18,21 @@ use board_vm_client::RawFrameTransport;
 const DEFAULT_TIMEOUT_MS: u64 = 1_000;
 const DEFAULT_BAUD_RATE: u32 = 115_200;
 const MAX_TIMEOUT_MS: u64 = 600_000;
+/// Time for a board that resets when its port is opened to boot.
+const CONSOLE_SETTLE_MS: u64 = 2_000;
+const MAX_CONSOLE_PREFIX: usize = 32;
 
 pub const USAGE: &str = "usage: board-vm-session [--endpoint <ep> | --port <path>] \
-[--board <id>] [--baud <n>] [--timeout-ms <n>]";
+[--board <id>] [--baud <n>] [--timeout-ms <n>] [--console-prefix <text>]";
 
-fn options<I: Iterator<Item = String>>(mut args: I) -> Result<ReplOptions, String> {
+struct Options {
+    board: ReplOptions,
+    /// Text chunks to discard from the serial stream (BVM04h section 2.1).
+    console_prefix: Option<String>,
+}
+
+fn options<I: Iterator<Item = String>>(mut args: I) -> Result<Options, String> {
+    let mut console_prefix = None;
     let mut options = ReplOptions {
         port: None,
         endpoint: None,
@@ -48,13 +63,51 @@ fn options<I: Iterator<Item = String>>(mut args: I) -> Result<ReplOptions, Strin
                     .filter(|ms| (1..=MAX_TIMEOUT_MS).contains(ms))
                     .ok_or("--timeout-ms must be 1..600000")?;
             }
+            "--console-prefix" => {
+                let fits = (1..=MAX_CONSOLE_PREFIX).contains(&value.len())
+                    && value.bytes().all(|b| (0x20..0x7F).contains(&b));
+                if !fits {
+                    return Err("--console-prefix must be 1..32 printable characters".to_owned());
+                }
+                console_prefix = Some(value);
+            }
             _ => return Err(format!("unknown option {name}")),
         }
     }
     if options.port.is_some() && options.endpoint.is_some() {
         return Err("--endpoint cannot be combined with --port".to_owned());
     }
-    Ok(options)
+    if console_prefix.is_some() && options.port.is_none() {
+        return Err("--console-prefix needs --port".to_owned());
+    }
+    Ok(Options {
+        board: options,
+        console_prefix,
+    })
+}
+
+/// Open a serial port with the console filter between it and the frames.
+fn open_console_port(
+    path: &str,
+    baud_rate: u32,
+    timeout_ms: u64,
+    prefix: &str,
+) -> Result<(String, impl RawFrameTransport), String> {
+    let config = SerialConfig::new(path)
+        .baud_rate(baud_rate)
+        .timeout(Duration::from_millis(timeout_ms))
+        .dtr_on_open(true)
+        .clear_on_open(false)
+        .settle_on_open(Duration::from_millis(CONSOLE_SETTLE_MS));
+    let port = BoardSerialTransport::<_, 1024>::open(&config)
+        .map_err(|error| format!("{error:?}"))?
+        .into_inner()
+        .into_inner();
+    port.clear(ClearBuffer::Input)
+        .map_err(|error| format!("{error:?}"))?;
+    let transport: StreamTransport<_, 1024> =
+        StreamTransport::new(ConsoleFilter::new(port, prefix));
+    Ok((format!("serial {path} baud={baud_rate}"), transport))
 }
 
 /// Run a whole session and return the process exit status: 0 for a clean end,
@@ -76,12 +129,22 @@ where
             return 2;
         }
     };
+    let Options {
+        board: options,
+        console_prefix,
+    } = options;
     if options.endpoint.as_deref().is_some_and(is_sim_endpoint) {
         let connect = Box::new(|| {
             Ok((
                 "sim://loopback (simulated board, no hardware)".to_owned(),
                 SimBoard::default(),
             ))
+        });
+        start(connect, input, output, log)
+    } else if let (Some(prefix), Some(path)) = (console_prefix, options.port.clone()) {
+        let connect = Box::new(move || {
+            open_console_port(&path, options.baud_rate, options.timeout_ms, &prefix)
+                .map(|(label, transport)| (label, Hardware(transport)))
         });
         start(connect, input, output, log)
     } else {

@@ -19,6 +19,7 @@
 #![forbid(unsafe_code)]
 
 pub mod assembly;
+pub mod console;
 pub mod line;
 pub mod request;
 pub mod response;
