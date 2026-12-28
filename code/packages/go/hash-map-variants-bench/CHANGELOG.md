@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add six-way paired benchmem measurement and public-API parity preflight
+  for the three maps and their opt-in concurrent wrappers.
+
 - Add an external race consumer for synchronized chaining and OA wrappers.
 
 - Add a deterministic external ownership-parity consumer for four Go maps.
