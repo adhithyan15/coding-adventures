@@ -56,7 +56,7 @@ jobs:
         uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.99.1"
-      - uses: astral-sh/setup-uv@abc
+      - uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
       - uses: erlef/setup-beam@abc
@@ -221,7 +221,7 @@ class WorkflowTests(RepoCase):
                 steps:
                   - uses: ./.github/actions/rust-toolchain
                   - name: uv
-                    uses: astral-sh/setup-uv@abc
+                    uses: ./.github/actions/setup-uv
                     with:
                       enable-cache: true
             """)
@@ -249,18 +249,37 @@ class WorkflowTests(RepoCase):
                     (message,) = self.messages()
                     self.assertIn(wanted, message)
 
+    def test_every_spelling_of_the_local_uv_action_is_checked(self) -> None:
+        for spelling in (
+            '"./.github/actions/setup-uv"',
+            "'./.github/actions/setup-uv'",
+            "./.github/actions/setup-uv/",
+            '"./.github/actions/setup-uv/"  # ours',
+        ):
+            for body, wanted in (
+                ("", "without `version:`"),
+                ("\n  with:\n    version: latest", "'latest'"),
+                ('\n  with:\n    version: "0.13.6"', "differs from uv"),
+            ):
+                with self.subTest(uses=spelling, body=body):
+                    step = f"- uses: {spelling}{body}"
+                    self.write(".github/workflows/a.yml",
+                               f"jobs:\n x:\n  steps:\n{textwrap.indent(step, '   ')}\n")
+                    (message,) = self.messages()
+                    self.assertIn(wanted, message)
+
     def test_third_party_refs_parse_the_same_quoted_or_not(self) -> None:
         for spelling in (
-            "astral-sh/setup-uv@abc",
-            "'astral-sh/setup-uv@abc'",
-            '"astral-sh/setup-uv@abc" # note',
-            "Astral-SH/Setup-UV@abc",
+            "dart-lang/setup-dart@abc",
+            "'dart-lang/setup-dart@abc'",
+            '"dart-lang/setup-dart@abc" # note',
+            "Dart-Lang/Setup-Dart@abc",
         ):
             with self.subTest(uses=spelling):
-                self.write(".github/workflows/a.yml",
-                           f"jobs:\n x:\n  steps:\n   - uses: {spelling}\n")
+                step = f"- uses: {spelling}\n  with:\n    sdk: latest"
+                self.write_steps(step)
                 (message,) = self.messages()
-                self.assertIn("astral-sh/setup-uv without `version:`", message)
+                self.assertIn("'latest'", message)
 
     def write_steps(self, steps: str, head: str = "") -> None:
         self.write(".github/workflows/a.yml",
@@ -323,7 +342,7 @@ class WorkflowTests(RepoCase):
               y:
                 steps:
                   - &uv
-                    uses: astral-sh/setup-uv@abc
+                    uses: ./.github/actions/setup-uv
                     with:
                       version: "0.13.7"
                   - <<: *uv
@@ -361,7 +380,7 @@ class WorkflowTests(RepoCase):
                 steps:
                   - with:
                       version: "latest"
-                    uses: astral-sh/setup-uv@abc
+                    uses: ./.github/actions/setup-uv
             """)
         self.assertTrue(any("'latest'" in m for m in self.messages()))
 

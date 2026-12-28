@@ -1,8 +1,10 @@
 ### Set up Rust in CI with our own action, not a third-party one
 
-- All 55 uses of `dtolnay/rust-toolchain` now call the local composite action
+- The uses of `dtolnay/rust-toolchain` now call the local composite action
   `.github/actions/rust-toolchain`, which runs the runner's own `rustup`.
-  Every pinned version, component and target is unchanged.
+  Every pinned version, component and target is unchanged. `publish.yml` is the
+  exception: it already runs `rustup` inline, which keeps its jobs free of any
+  action loaded from the tagged tree.
 - The action accepts only an exact version or a dated nightly, and passes its
   inputs through `env:`.
 - `check_release_workflow_actions.py` now refuses the replaced actions in every

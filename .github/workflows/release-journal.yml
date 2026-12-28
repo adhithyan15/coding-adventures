@@ -96,6 +96,7 @@ jobs:
       version: ${{ steps.release.outputs.version }}
       tag: ${{ steps.release.outputs.tag }}
       commit: ${{ steps.release.outputs.commit }}
+      inputs_sha256: ${{ steps.inputs.outputs.sha256 }}
     steps:
       - name: Checkout the selected release commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -188,6 +189,29 @@ jobs:
             echo "tag=$RELEASE_TAG"
             echo "commit=$commit"
           } >> "$GITHUB_OUTPUT"
+
+      # A job output cannot be rewritten by a later job; an artifact can. The
+      # publish job checks what it downloads against this digest.
+      - name: Record a digest of the release-notes sources
+        id: inputs
+        shell: bash
+        working-directory: code/programs/mosaic/journal-app
+        run: |
+          set -euo pipefail
+          digest="$(find ./CHANGELOG.d ./mosaic-package.toml -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+          echo "sha256=$digest" >> "$GITHUB_OUTPUT"
+
+      # The publish job can write releases, so it checks out only code/scripts.
+      # What its release notes are written from travels as data, taken here
+      # before any build has run.
+      - name: Hand the release-notes sources to the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: journal-release-inputs
+          path: |
+            code/programs/mosaic/journal-app/CHANGELOG.d
+            code/programs/mosaic/journal-app/mosaic-package.toml
+          if-no-files-found: error
 
   build-web:
     name: Build and verify the web release
@@ -529,11 +553,33 @@ jobs:
         with:
           ref: ${{ needs.validate.outputs.commit }}
           persist-credentials: false
+          # Only our release helpers: nothing else from the tree is needed, or
+          # allowed, in the job that can write releases.
+          sparse-checkout: code/scripts
 
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.13.17"
+
+      - name: Download the release-notes sources
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: journal-release-inputs
+          path: release-inputs
+
+      - name: Check the release-notes sources are the validated ones
+        shell: bash
+        working-directory: release-inputs
+        env:
+          EXPECTED_SHA256: ${{ needs.validate.outputs.inputs_sha256 }}
+        run: |
+          set -euo pipefail
+          digest="$(find . -mindepth 1 -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+          if [[ "$digest" != "$EXPECTED_SHA256" ]]; then
+            echo "::error::The release-notes sources differ from the validated ones (got $digest, expected $EXPECTED_SHA256)."
+            exit 1
+          fi
 
       - name: Download every verified payload
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -551,14 +597,14 @@ jobs:
           RELEASE_COMMIT: ${{ needs.validate.outputs.commit }}
         run: |
           set -euo pipefail
-          python code/scripts/journal_release.py write-checksums \
+          python -I code/scripts/journal_release.py write-checksums \
             --version "$RELEASE_VERSION" --assets-dir release-assets
           (cd release-assets && sha256sum --check SHA256SUMS)
-          python code/scripts/journal_release.py write-notes \
+          python -I code/scripts/journal_release.py write-notes \
             --version "$RELEASE_VERSION" \
             --commit "$RELEASE_COMMIT" \
-            --changelog-dir code/programs/mosaic/journal-app/CHANGELOG.d \
-            --manifest code/programs/mosaic/journal-app/mosaic-package.toml \
+            --changelog-dir release-inputs/CHANGELOG.d \
+            --manifest release-inputs/mosaic-package.toml \
             --output release-notes.md
           cat release-notes.md
           cat release-assets/SHA256SUMS

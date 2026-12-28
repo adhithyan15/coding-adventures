@@ -79,6 +79,7 @@ on:
       - "code/sites/blog/README.md"
       - "code/sites/landing-page/README.md"
       - ".github/workflows/deploy-products.yml"
+      - ".github/actions/setup-chrome/**"
   push:
     branches: [main]
     paths:
@@ -142,6 +143,7 @@ on:
       - "code/sites/blog/README.md"
       - "code/sites/landing-page/README.md"
       - ".github/workflows/deploy-products.yml"
+      - ".github/actions/setup-chrome/**"
   # PF-019: the "Now building" feed is generated from history, so the site is
   # redeployed daily even when no products-site file changed.  A schedule only
   # ever runs on the default branch.
@@ -234,19 +236,14 @@ jobs:
           if grep -R "forme-asset:" code/sites/products/dist; then exit 1; fi
           if grep -R "<script" code/sites/products/dist; then exit 1; fi
 
-      # setup-chrome's install-dependencies runs its own apt index update,
-      # outside apt-install.sh, so a preinstalled vendor source that 403s
-      # (packages.microsoft.com, 2026-12-16) failed this job although Chrome's
-      # libraries come from the Ubuntu archive. Prune the unused sources first
-      # with the same allowlist the wrapper uses; prune-only stops before apt.
-      - name: Prune unused apt sources before Chrome dependencies
-        timeout-minutes: 2
-        shell: bash
-        run: APT_PRUNE_ONLY=1 bash code/scripts/ci/apt-install.sh
-
+      # Chrome for Testing, downloaded by our own code and checked against a
+      # SHA-256 in .github/actions/setup-chrome/checksums.json. On Linux its
+      # shared libraries come through apt-install.sh, which prunes vendor apt
+      # sources first (a packages.microsoft.com 403 once failed this job).
       - name: Install reviewed Chrome for Testing
         id: chrome
-        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+        timeout-minutes: 20  # apt can stall on a mirror; fail fast, not at 6h (#12163)
+        uses: ./.github/actions/setup-chrome
         with:
           chrome-version: 154.0.8037.92
           install-dependencies: true

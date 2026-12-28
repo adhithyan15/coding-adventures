@@ -1,0 +1,18 @@
+{
+  "status": "passed",
+  "scope": "post-selection evidence-audit and raw-confidence components only",
+  "tests": 15,
+  "line_and_branch_coverage": "100%",
+  "sources": {
+    "src/medical_reader_selection/__init__.py": "b31e7b0259d802f4b5deee132b8a11377035ae909811b750dcb7107618948877",
+    "src/medical_reader_selection/acceptance.py": "c282ba5644d2449acae8ba584406eba8e5e34d1673b7936ec7cdfb5513c16d7d",
+    "src/medical_reader_selection/confidence.py": "001c295d407fa90af161a6618fef13e9ae3148b3dd86dc909de9fa7f27b259f2",
+    "FINAL_AUDIT_POLICY.json": "e5dc09a2acea6386682a43dc87187d53247d84ac524dad20a180ae970e007824"
+  },
+  "confidence_fixture_sha256": "688751b44934ebd863196d656f6ceb43c7a5bec1188777b60f3ae17ed3b8148d",
+  "full_finisher_qualified": false,
+  "test_access_authorized": false,
+  "promotion_authorized": false,
+  "candidate_predictions_opened": false,
+  "active_frozen_runs_modified": false
+}

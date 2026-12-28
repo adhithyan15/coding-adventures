@@ -21,8 +21,16 @@
 #   attest       installs nothing, checks out nothing: re-hashes the gated
 #                artifact against gate.json and attests its provenance. The
 #                only job with id-token/attestations outside `release`.
-#   publish-*    environment `release` (the owner approves in the web UI),
-#                publish the gated bytes with OIDC trusted publishing.
+#   build-*      (Python, Ruby) contents: read ONLY. Build what will be
+#                uploaded and record its sha256 manifest.
+#   publish-*    environment `release` (the owner approves in the web UI).
+#                These hold the credential, so they build nothing, use only
+#                GitHub's own actions and install no packages. They do fetch
+#                two tools: a checksum-pinned npm (publish-npm) and the pinned
+#                Rust toolchain via rustup (publish-crates). Python and Ruby
+#                publish jobs check the artifact against the manifest first (see
+#                code/scripts/release_artifact_manifest.py for what that does
+#                and does not protect against).
 #
 # Triggers:
 #
@@ -313,11 +321,11 @@ jobs:
         with:
           python-version: '3.13.17'
 
-      - name: Set up Rust
-        uses: ./.github/actions/rust-toolchain
-        with:
-          toolchain: "1.100.0"
-          components: clippy,llvm-tools
+      - name: Set up Rust (the runner's rustup, the pinned toolchain)
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.0 --profile minimal --component clippy,llvm-tools
+          rustup default 1.100.0
 
       - name: Set up Node
         if: needs.parse-tag.outputs.language == 'typescript'
@@ -498,10 +506,11 @@ jobs:
         with:
           python-version: '3.13.17'
 
-      - name: Set up Rust
-        uses: ./.github/actions/rust-toolchain
-        with:
-          toolchain: "1.100.0"
+      - name: Set up Rust (the runner's rustup, the pinned toolchain)
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup default 1.100.0
 
       - name: Take the gate and the report checker from main
         run: |
@@ -677,17 +686,24 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    env:
+      # Overrides any rust-toolchain file in the tagged tree.
+      RUSTUP_TOOLCHAIN: "1.100.0"
     steps:
+      # cargo can only publish from source, so this is the one publish job that
+      # checks out package files: the Rust workspace, plus our scripts. It
+      # never builds them (--no-verify).
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
+          sparse-checkout: |
+            code/packages/rust
+            code/scripts
 
-      - name: Set up Rust
-        uses: ./.github/actions/rust-toolchain
-        with:
-          toolchain: "1.100.0"
+      - name: Set up Rust (the runner's rustup, the pinned toolchain)
+        run: rustup toolchain install 1.100.0 --profile minimal
 
       - name: Download the judged artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -695,26 +711,12 @@ jobs:
           name: judged-release
           path: ${{ runner.temp }}/judged
 
+      # Before any cargo command: only the one known configuration may exist
+      # (release_cargo_config.py says why this is an allowlist).
       - name: Refuse cargo configuration that could act while a token is held
         env:
           PKG_DIR: ${{ needs.parse-tag.outputs.pkg_dir }}
-        run: |
-          set -euo pipefail
-          # cargo reads .cargo/config{,.toml} in every directory from the
-          # package up to the root. A credential provider, proxy, CA, source
-          # replacement, alias or env table there could run code or redirect
-          # the token. The repository's real configs only set a Windows linker.
-          DIR="$PKG_DIR"
-          while :; do
-            for f in "$DIR/.cargo/config" "$DIR/.cargo/config.toml"; do
-              if [ -e "$f" ] && grep -Eiq 'credential|proxy|cainfo|^\s*\[(http|net|source|registr|alias|env)|^\s*(http|net|source|registr|alias|env)\.' "$f"; then
-                echo "::error::$f configures something cargo could use while holding the token; refusing."
-                exit 1
-              fi
-            done
-            [ "$DIR" = "." ] && break
-            DIR=$(dirname "$DIR")
-          done
+        run: python3 -I code/scripts/release_cargo_config.py --package-dir "$PKG_DIR"
 
       - name: Stop if this is the crate's first version (VER31 9.3)
         env:
@@ -722,6 +724,12 @@ jobs:
         run: |
           set -euo pipefail
           NAME=$(python3 -I -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["package"]["name"])' "$PKG_DIR/Cargo.toml")
+          # The name goes into a URL and into $GITHUB_ENV, where a newline
+          # would add variables to every later step.
+          if ! [[ "$NAME" =~ ^[A-Za-z][A-Za-z0-9_-]*$ ]]; then
+            echo "::error::unexpected crate name"
+            exit 1
+          fi
           CODE=$(curl -sS -o /dev/null -w '%{http_code}' -A 'coding-adventures-release-gate' "https://crates.io/api/v1/crates/${NAME}")
           if [ "$CODE" = "404" ]; then
             echo "::error::This crate is not on crates.io yet. crates.io has no pending publishers, so the first version is published by hand from the judged artifact (VER31 9.3): verify it with gh attestation verify, run cargo publish --no-verify with a publish-new token scoped to this crate (<= 1 day, env only), revoke it, then register this workflow and environment 'release' as the trusted publisher."
@@ -738,11 +746,15 @@ jobs:
           PKG_DIR: ${{ needs.parse-tag.outputs.pkg_dir }}
           VERSION: ${{ needs.parse-tag.outputs.version }}
           ARTIFACT_FILE: ${{ needs.judge.outputs.artifact_file }}
-          RUSTUP_TOOLCHAIN: "1.100.0"
         run: |
           set -euo pipefail
           WANT=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["artifact"]["sha256"])' "$RUNNER_TEMP/judged/gate.json")
-          (cd "$PKG_DIR" && cargo package -p "$CRATE" --no-verify)
+          # The control here is the cargo configuration allowlist above. `env -u`
+          # is only a second layer: it cleans cargo's own environment, but the
+          # parent shell's /proc/<pid>/environ still holds these variables. They
+          # come with the job's id-token permission, so no step can lack them.
+          (cd "$PKG_DIR" && env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN \
+            -u ACTIONS_RUNTIME_TOKEN cargo package -p "$CRATE" --no-verify)
           GOT=$(sha256sum "code/packages/rust/target/package/${CRATE}-${VERSION}.crate" | cut -d' ' -f1)
           if [ "$WANT" != "$GOT" ]; then
             echo "::error::cargo package is not reproducible here ($GOT vs judged $WANT); refusing to publish."
@@ -750,23 +762,21 @@ jobs:
           fi
           echo "CRATE_SHA=$WANT" >> "$GITHUB_ENV"
 
-      - name: Exchange the OIDC token for a crates.io token
-        id: auth
-        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
-
+      # One process exchanges the OIDC token, runs `cargo publish --no-verify`
+      # with the crates.io token in that child's environment only, and revokes
+      # the token. It is never a step output or a file.
       - name: Publish (verification already ran in the gate)
         env:
           PKG_DIR: ${{ needs.parse-tag.outputs.pkg_dir }}
-          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
           # Environment variables override every config file: only the plain
-          # token provider, the pinned toolchain and the system CA bundle.
-          RUSTUP_TOOLCHAIN: "1.100.0"
+          # token provider and the system CA bundle (the toolchain is pinned
+          # for the whole job).
           CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS: "cargo:token"
           CARGO_REGISTRY_CREDENTIAL_PROVIDER: "cargo:token"
           CARGO_HTTP_CAINFO: /etc/ssl/certs/ca-certificates.crt
         run: |
           set -euo pipefail
-          (cd "$PKG_DIR" && cargo publish -p "$CRATE" --no-verify)
+          python3 -I code/scripts/publish_crates.py --package-dir "$PKG_DIR" --crate "$CRATE"
 
       - name: Download the published crate and compare its digest
         env:
@@ -800,8 +810,17 @@ jobs:
           node-version: '22.23.5'
           registry-url: 'https://registry.npmjs.org'
 
-      - name: Install an npm with trusted publishing (>= 11.5.1)
-        run: npm install -g --ignore-scripts npm@11.21.2
+      # Trusted publishing needs npm >= 11.5.1; Node 22 bundles npm 10. The
+      # npm tarball carries all its dependencies, so one checksum covers every
+      # file that runs. Nothing is resolved from the registry and no install
+      # script runs.
+      - name: Fetch a checksum-pinned npm (11.21.2)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/npm.tgz" https://registry.npmjs.org/npm/-/npm-11.21.2.tgz
+          echo "ec73c0a64f807e53146af4ac78bd4f9ba0a762a3081e4e77c7e2a6ba1aa64c3a8f9233cc8312294cf713aac13dd4428dc3880504957d7e75e249d1a6d435eaf4  $RUNNER_TEMP/npm.tgz" | sha512sum -c -
+          mkdir "$RUNNER_TEMP/npm"
+          tar -xzf "$RUNNER_TEMP/npm.tgz" -C "$RUNNER_TEMP/npm"
 
       - name: Download the judged tarball
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -839,18 +858,23 @@ jobs:
             exit 1
           fi
           # No NODE_AUTH_TOKEN: npm exchanges the OIDC token itself.
-          npm publish "judged/$ARTIFACT_FILE" --provenance --access public --ignore-scripts
+          node "$RUNNER_TEMP/npm/package/bin/npm-cli.js" \
+            publish "./judged/$ARTIFACT_FILE" --provenance --access public --ignore-scripts
 
   # ── Python: Pure package (sdist + wheel, Linux only) ──────────
   # Gated (VER31): the gate job refuses Python until LV-007c gives these
   # packages reports and moves their build into the gate job.
-  publish-python-pure:
+  #
+  # `python -m build` runs the build backend and its dependencies, which is
+  # arbitrary code. So it runs here, with no token and no secret.
+  build-python-pure:
     needs: [parse-tag, verify-tag, judge]
     if: needs.parse-tag.outputs.language == 'python' && needs.parse-tag.outputs.has_native == 'false'
     runs-on: ubuntu-latest
-    environment: release
     permissions:
-      id-token: write  # OIDC for Trusted Publishers
+      contents: read
+    outputs:
+      manifest_sha256: ${{ steps.manifest.outputs.manifest_sha256 }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -859,7 +883,7 @@ jobs:
           ref: ${{ github.sha }}
 
       - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.13.17'
 
@@ -869,21 +893,74 @@ jobs:
       - name: Build sdist and wheel
         env:
           PKG_DIR: ${{ needs.parse-tag.outputs.pkg_dir }}
-        run: python -I -m build "$PKG_DIR"
+        run: python3 -I -m build --outdir "$RUNNER_TEMP/release/dist" "$PKG_DIR"
 
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+      - name: Record the sha256 manifest
+        id: manifest
+        run: python3 -I code/scripts/release_artifact_manifest.py write "$RUNNER_TEMP/release"
+
+      - name: Upload the distributions and their manifest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          packages-dir: "${{ needs.parse-tag.outputs.pkg_dir }}/dist/"
+          name: python-dist
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+
+  publish-python-pure:
+    needs: [parse-tag, verify-tag, judge, build-python-pure]
+    if: needs.parse-tag.outputs.language == 'python' && needs.parse-tag.outputs.has_native == 'false'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write  # OIDC for Trusted Publishers
+    steps:
+      - name: Checkout our publishing scripts only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          sparse-checkout: code/scripts
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13.17'
+
+      - name: Download what the build job produced
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: python-dist
+          path: ${{ runner.temp }}/release
+
+      - name: Verify the artifact before any credential is used
+        env:
+          MANIFEST_SHA256: ${{ needs.build-python-pure.outputs.manifest_sha256 }}
+          PACKAGE: ${{ needs.parse-tag.outputs.package }}
+          VERSION: ${{ needs.parse-tag.outputs.version }}
+          PKG_DIR: ${{ needs.parse-tag.outputs.pkg_dir }}
+        run: |
+          set -euo pipefail
+          python3 -I code/scripts/release_artifact_manifest.py verify "$RUNNER_TEMP/release" \
+            --manifest-sha256 "$MANIFEST_SHA256" --kind pypi \
+            --package "$PACKAGE" --version "$VERSION" --package-dir "$PKG_DIR" --max-wheels 1
+
+      - name: Publish to PyPI (our OIDC exchange and upload)
+        run: python3 -I code/scripts/publish_pypi.py --dist "$RUNNER_TEMP/release/dist"
 
   # ── Python: Native extension (maturin, OS x Python matrix) ───
   #
   # When a package contains Cargo.toml, it's a Rust/PyO3 native
   # extension. We build platform-specific wheels on all three
-  # major OSes and for multiple Python versions, then upload
-  # everything to PyPI in one shot. Gated like publish-python-pure.
+  # major OSes, then add the sdist and upload everything to PyPI in
+  # one shot. Gated like publish-python-pure.
+  #
+  # PyO3/maturin-action is third-party, so it appears only in these
+  # read-only build jobs. It stays because it builds the Linux wheels
+  # in a manylinux container; a plain `pip install maturin` on the
+  # runner would tag them for the runner's own glibc.
   # ────────────────────────────────────────────────────────────────
-  publish-python-native-build:
+  build-python-native-wheels:
     needs: [parse-tag, verify-tag, judge]
     if: needs.parse-tag.outputs.language == 'python' && needs.parse-tag.outputs.has_native == 'true'
     strategy:
@@ -903,6 +980,8 @@ jobs:
             target: x64
       fail-fast: false
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -913,23 +992,26 @@ jobs:
       - name: Build wheels with maturin
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
+          maturin-version: v1.16.0
           args: --release --out dist
           working-directory: ${{ needs.parse-tag.outputs.pkg_dir }}
 
       - name: Upload wheel artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wheels-${{ matrix.os }}-${{ matrix.target }}
           path: ${{ needs.parse-tag.outputs.pkg_dir }}/dist/*.whl
+          if-no-files-found: error
 
-  # Collect all platform wheels + build sdist, then publish
-  publish-python-native-upload:
-    needs: [parse-tag, verify-tag, judge, publish-python-native-build]
+  # Add the sdist to the platform wheels and record one manifest for all.
+  build-python-native-dist:
+    needs: [parse-tag, verify-tag, judge, build-python-native-wheels]
     if: needs.parse-tag.outputs.language == 'python' && needs.parse-tag.outputs.has_native == 'true'
     runs-on: ubuntu-latest
-    environment: release
     permissions:
-      id-token: write  # OIDC for Trusted Publishers
+      contents: read
+    outputs:
+      manifest_sha256: ${{ steps.manifest.outputs.manifest_sha256 }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -940,35 +1022,90 @@ jobs:
       - name: Build sdist (source distribution)
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
+          maturin-version: v1.16.0
           command: sdist
           args: --out dist
           working-directory: ${{ needs.parse-tag.outputs.pkg_dir }}
 
       - name: Download all wheel artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: wheels-*
-          path: dist/
+          path: ${{ runner.temp }}/release/dist
           merge-multiple: true
 
-      - name: Copy sdist to dist
+      - name: Add the sdist
         env:
           PKG_DIR: ${{ needs.parse-tag.outputs.pkg_dir }}
-        run: |
-          cp "$PKG_DIR/dist/"*.tar.gz dist/ 2>/dev/null || true
+        run: cp "$PKG_DIR"/dist/*.tar.gz "$RUNNER_TEMP/release/dist/"
 
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+      - name: Record the sha256 manifest
+        id: manifest
+        run: python3 -I code/scripts/release_artifact_manifest.py write "$RUNNER_TEMP/release"
+
+      - name: Upload the distributions and their manifest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          packages-dir: dist/
+          name: python-dist
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
 
-  # ── Ruby: Build and publish gem ───────────────────────────────
+  # Publishes exactly what build-python-native-dist recorded.
+  publish-python-native-upload:
+    needs: [parse-tag, verify-tag, judge, build-python-native-dist]
+    if: needs.parse-tag.outputs.language == 'python' && needs.parse-tag.outputs.has_native == 'true'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write  # OIDC for Trusted Publishers
+    steps:
+      - name: Checkout our publishing scripts only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          sparse-checkout: code/scripts
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13.17'
+
+      - name: Download what the build job produced
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: python-dist
+          path: ${{ runner.temp }}/release
+
+      - name: Verify the artifact before any credential is used
+        env:
+          MANIFEST_SHA256: ${{ needs.build-python-native-dist.outputs.manifest_sha256 }}
+          PACKAGE: ${{ needs.parse-tag.outputs.package }}
+          VERSION: ${{ needs.parse-tag.outputs.version }}
+          PKG_DIR: ${{ needs.parse-tag.outputs.pkg_dir }}
+        run: |
+          set -euo pipefail
+          python3 -I code/scripts/release_artifact_manifest.py verify "$RUNNER_TEMP/release" \
+            --manifest-sha256 "$MANIFEST_SHA256" --kind pypi \
+            --package "$PACKAGE" --version "$VERSION" --package-dir "$PKG_DIR" --min-wheels 4
+
+      - name: Publish to PyPI (our OIDC exchange and upload)
+        run: python3 -I code/scripts/publish_pypi.py --dist "$RUNNER_TEMP/release/dist"
+
+  # ── Ruby: Build the gem, then publish it ──────────────────────
   # Gated (VER31); LV-007c moves RubyGems to trusted publishing.
-  publish-ruby:
+  #
+  # `gem build` evaluates the gemspec, which is arbitrary Ruby, so it runs
+  # with no secret. ruby/setup-ruby is third-party and is used only here.
+  build-ruby:
     needs: [parse-tag, verify-tag, judge]
     if: needs.parse-tag.outputs.language == 'ruby'
     runs-on: ubuntu-latest
-    environment: release
+    permissions:
+      contents: read
+    outputs:
+      manifest_sha256: ${{ steps.manifest.outputs.manifest_sha256 }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -985,15 +1122,64 @@ jobs:
         env:
           PKG_DIR: ${{ needs.parse-tag.outputs.pkg_dir }}
         run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release/dist"
           cd "$PKG_DIR"
           gem build *.gemspec
+          cp *.gem "$RUNNER_TEMP/release/dist/"
+
+      - name: Record the sha256 manifest
+        id: manifest
+        run: python3 -I code/scripts/release_artifact_manifest.py write "$RUNNER_TEMP/release"
+
+      - name: Upload the distributions and their manifest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ruby-gem
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+
+  # The runner image's own Ruby pushes the finished gem; nothing is installed.
+  publish-ruby:
+    needs: [parse-tag, verify-tag, judge, build-ruby]
+    if: needs.parse-tag.outputs.language == 'ruby'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout our publishing scripts only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          sparse-checkout: code/scripts
+
+      - name: Download what the build job produced
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ruby-gem
+          path: ${{ runner.temp }}/release
+
+      - name: Verify the artifact before any credential is used
+        env:
+          MANIFEST_SHA256: ${{ needs.build-ruby.outputs.manifest_sha256 }}
+          PACKAGE: ${{ needs.parse-tag.outputs.package }}
+          VERSION: ${{ needs.parse-tag.outputs.version }}
+          PKG_DIR: ${{ needs.parse-tag.outputs.pkg_dir }}
+        run: |
+          set -euo pipefail
+          python3 -I code/scripts/release_artifact_manifest.py verify "$RUNNER_TEMP/release" \
+            --manifest-sha256 "$MANIFEST_SHA256" --kind gem \
+            --package "$PACKAGE" --version "$VERSION" --package-dir "$PKG_DIR"
 
       - name: Publish to RubyGems
         env:
-          PKG_DIR: ${{ needs.parse-tag.outputs.pkg_dir }}
           # gem push reads the key from the environment, so it is never
           # written to disk or spliced into the script text.
           GEM_HOST_API_KEY: ${{ secrets.RUBYGEMS_API_KEY }}
         run: |
-          cd "$PKG_DIR"
-          gem push *.gem
+          set -euo pipefail
+          # --host: without it, the gem's own metadata chooses where the key
+          # is sent.
+          gem push --host https://rubygems.org "$RUNNER_TEMP"/release/dist/*.gem

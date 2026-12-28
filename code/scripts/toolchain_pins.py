@@ -32,7 +32,7 @@ workflow input                        action                 canonical name
 ``ruby-version``                      ruby/setup-ruby        ``ruby``
 ``ghc-version`` / ``cabal-version``   haskell-actions/setup  ``ghc`` / ``cabal``
 ``sdk``                               dart-lang/setup-dart   ``dart``
-``version``                           astral-sh/setup-uv     ``uv``
+``version``                           local setup-uv         ``uv``
 ``toolchain``                         local rust-toolchain   ``rust``
 ``elixir-version`` / ``otp-version``  erlef/setup-beam       pins.json
 ``flutter-version``                   subosito/flutter-action pins.json
@@ -90,8 +90,9 @@ MISE_TOML = Path("mise.toml")
 PINS_JSON = Path("code/specs/data/toolchain-pins.json")
 WORKFLOWS = Path(".github/workflows")
 
-# Our own composite action, which replaced a third-party Rust setup action.
+# Our own composite actions, which replaced third-party Rust and uv setup actions.
 RUST_ACTION = "./.github/actions/rust-toolchain"
+UV_ACTION = "./.github/actions/setup-uv"
 
 # (workflow input key, action that owns it or None for "any") -> canonical name.
 # `None` covers inputs that also appear in a job's `strategy.matrix`, where the
@@ -108,14 +109,14 @@ INPUTS: dict[tuple[str, str | None], str] = {
     ("flutter-version", None): "flutter",
     ("dotnet-version", None): "dotnet",
     ("sdk", "dart-lang/setup-dart"): "dart",
-    ("version", "astral-sh/setup-uv"): "uv",
+    ("version", UV_ACTION): "uv",
     ("toolchain", RUST_ACTION): "rust",
 }
 
 # Actions that install a toolchain and float unless given an explicit version.
 REQUIRED_INPUT = {
     RUST_ACTION: "toolchain",
-    "astral-sh/setup-uv": "version",
+    UV_ACTION: "version",
 }
 
 # An exact version: dotted numbers (two or more parts), optionally a

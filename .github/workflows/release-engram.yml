@@ -1469,6 +1469,9 @@ jobs:
           ref: ${{ needs.validate.outputs.commit }}
           # This job can write releases; keep the token out of .git/config.
           persist-credentials: false
+          # Only our release helpers: nothing else from the tree is needed, or
+          # allowed, in the job that can write releases.
+          sparse-checkout: code/scripts
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -1491,7 +1494,7 @@ jobs:
           RELEASE_VERSION: ${{ needs.validate.outputs.version }}
         run: |
           set -euo pipefail
-          expected="$(python code/scripts/engram_release.py artifact-names --version "$RELEASE_VERSION" | sort)"
+          expected="$(python -I code/scripts/engram_release.py artifact-names --version "$RELEASE_VERSION" | sort)"
           actual="$(cd release-assets && ls -1 | sort)"
           if [[ "$expected" != "$actual" ]]; then
             echo "release payload mismatch" >&2
@@ -1591,6 +1594,6 @@ jobs:
 
             Built from ${{ needs.validate.outputs.commit }}.
         run: >-
-          python3 code/scripts/publish_github_release.py
+          python3 -I code/scripts/publish_github_release.py
           --fail-on-unmatched-files
           'release-assets/*'

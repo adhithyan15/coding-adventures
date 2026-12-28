@@ -361,11 +361,9 @@ jobs:
 
       - name: Install uv
         if: env.HOME_MODE == 'runner'
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          # No cache restore or save: a census records, it does not need the speed.
-          enable-cache: false
 
       - name: Set up Node.js
         if: env.HOME_MODE == 'runner'
