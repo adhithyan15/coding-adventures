@@ -10,3 +10,7 @@
   error.
 - `rev` with no file operand reads standard input. Empty input gives empty
   output.
+- `df` with a path that does not exist reports it on standard error and exits 1;
+  paths that do exist are still listed.
+- `df -T` adds a `Type` column. It is supported on Linux only and is a usage
+  error elsewhere, instead of being ignored.

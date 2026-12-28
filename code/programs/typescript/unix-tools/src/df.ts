@@ -44,7 +44,7 @@ import { fileURLToPath } from "node:url";
 
 import { Parser, operands } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
-import type { ToolHost } from "./tool-io.js";
+import { printable, type ToolHost } from "./tool-io.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -137,33 +137,49 @@ export function formatSize(kBlocks: number, si: boolean = false): string {
  * @param paths       - Optional paths to show info for.
  * @param humanReadable - Format sizes for humans.
  * @param si          - Use powers of 1000 instead of 1024.
- * @param showType    - Include file system type in output.
+ * @param showType    - Include file system type in output (`df -T`, which
+ *                      is how Linux spells it; `run` refuses it elsewhere).
+ * @param onFailure   - Told what the system's df complained about, when it
+ *                      failed. It may still have listed some file systems.
  * @returns Array of FsInfo objects.
  */
 export function getFilesystemInfo(
   paths?: string[],
   humanReadable: boolean = false,
   si: boolean = false,
-  showType: boolean = false
+  showType: boolean = false,
+  onFailure: (message: string) => void = () => {}
 ): FsInfo[] {
   // The system's df is started directly, with no shell, so a path is only ever
   // a path: quoting one into a command string let `$(...)` in a file name run.
   // -P: POSIX output format (single-line per filesystem).
   // -k: 1K-blocks.
   // --: everything after it is a path, even if it begins with a dash.
-  // `showType` changes nothing here yet.
+  // -T: add a Type column after the device name.
+  //
+  // Its standard error is collected, not inherited, so that it reaches the
+  // caller's terminal through `onFailure` like every other message here.
   let output: string;
   try {
-    output = execFileSync("df", ["-Pk", "--", ...(paths ?? [])], {
-      encoding: "utf-8",
-    });
+    output = execFileSync(
+      "df",
+      [showType ? "-PkT" : "-Pk", "--", ...(paths ?? [])],
+      { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }
+    );
   } catch (err: unknown) {
-    // No df at all is worth saying. When df itself fails it has already
-    // written why to standard error.
-    if ((err as { code?: string }).code === "ENOENT") {
+    const failed = err as Error & {
+      code?: string;
+      stdout?: string;
+      stderr?: string;
+    };
+    // No df at all is worth saying.
+    if (failed.code === "ENOENT") {
       throw new Error("df: command not found");
     }
-    return [];
+    // One missing path among several makes df exit 1 after listing the
+    // others, so keep what it printed and report what it could not do.
+    onFailure(failed.stderr?.trim() || failed.message);
+    output = failed.stdout ?? "";
   }
 
   const lines = output.trim().split("\n");
@@ -174,6 +190,9 @@ export function getFilesystemInfo(
   // Skip header line (line 0).
   for (let i = 1; i < lines.length; i++) {
     const parts = lines[i].split(/\s+/);
+    // With -T the second field is the type; take it out, and the rest of the
+    // row has the same shape either way.
+    const fsType = showType ? parts.splice(1, 1)[0] : undefined;
     if (parts.length < 6) continue;
 
     // The mount point may contain spaces, so rejoin everything after
@@ -194,6 +213,7 @@ export function getFilesystemInfo(
         : String(availBlocks),
       usePercent,
       mountedOn,
+      ...(fsType === undefined ? {} : { fsType }),
     };
 
     results.push(info);
@@ -209,8 +229,9 @@ export function getFilesystemInfo(
 /**
  * Format an array of FsInfo objects as a table string.
  *
- * Each column is right-aligned (except Filesystem and Mounted on,
- * which are left-aligned). Column widths are computed from the data.
+ * Each column is right-aligned (except Filesystem, Type and Mounted on,
+ * which are left-aligned). Column widths are computed from the data. The
+ * Type column appears when the rows carry a type.
  *
  * @param infos       - Array of file system info objects.
  * @param humanReadable - Whether sizes are human-readable.
@@ -222,50 +243,50 @@ export function formatDfTable(
 ): string {
   if (infos.length === 0) return "";
 
-  // Headers.
+  // Headers. `Type` sits second, as in GNU df, and only with -T.
+  const showType = infos.some((info) => info.fsType !== undefined);
+  const withType = (first: string, type: string, rest: string[]): string[] =>
+    showType ? [first, type, ...rest] : [first, ...rest];
+
   const sizeHeader = humanReadable ? "Size" : "1K-blocks";
-  const headers = ["Filesystem", sizeHeader, "Used", humanReadable ? "Avail" : "Available", "Use%", "Mounted on"];
-
-  // Compute column widths.
-  const widths = headers.map((h) => h.length);
-
-  for (const info of infos) {
-    widths[0] = Math.max(widths[0], info.filesystem.length);
-    widths[1] = Math.max(widths[1], info.size.length);
-    widths[2] = Math.max(widths[2], info.used.length);
-    widths[3] = Math.max(widths[3], info.available.length);
-    widths[4] = Math.max(widths[4], info.usePercent.length);
-    widths[5] = Math.max(widths[5], info.mountedOn.length);
-  }
-
-  const formatRow = (row: string[]): string => {
-    return [
-      row[0].padEnd(widths[0]),
-      row[1].padStart(widths[1]),
-      row[2].padStart(widths[2]),
-      row[3].padStart(widths[3]),
-      row[4].padStart(widths[4]),
-      row[5],
-    ].join(" ");
-  };
-
-  const lines: string[] = [];
-  lines.push(formatRow(headers));
-
-  for (const info of infos) {
-    lines.push(
-      formatRow([
-        info.filesystem,
+  const rows = [
+    withType("Filesystem", "Type", [
+      sizeHeader,
+      "Used",
+      humanReadable ? "Avail" : "Available",
+      "Use%",
+      "Mounted on",
+    ]),
+    ...infos.map((info) =>
+      withType(info.filesystem, info.fsType ?? "", [
         info.size,
         info.used,
         info.available,
         info.usePercent,
         info.mountedOn,
       ])
-    );
-  }
+    ),
+  ];
 
-  return lines.join("\n") + "\n";
+  // Compute column widths.
+  const widths = rows[0].map((_, column) =>
+    Math.max(...rows.map((row) => row[column].length))
+  );
+
+  // The names on the left are padded after, the numbers before; the last
+  // column (the mount point) is left as it is.
+  const textColumns = showType ? 2 : 1;
+  const formatRow = (row: string[]): string =>
+    row
+      .map((cell, column) => {
+        if (column === row.length - 1) return cell;
+        return column < textColumns
+          ? cell.padEnd(widths[column])
+          : cell.padStart(widths[column]);
+      })
+      .join(" ");
+
+  return rows.map(formatRow).join("\n") + "\n";
 }
 
 // ---------------------------------------------------------------------------
@@ -306,6 +327,14 @@ export function run(host: ToolHost): void {
   const si = !!flags["si"];
   const showType = !!flags["print_type"];
 
+  // -T is how GNU and BusyBox df print the type. Elsewhere it means something
+  // else or nothing (macOS takes it as a filter with an argument), so it is
+  // refused: an ignored option would look like an answer.
+  if (showType && host.platform !== "linux") {
+    host.stderr.write(`df: option -T is not supported on ${host.platform}\n`);
+    host.exit(1);
+  }
+
   let files = args["files"] as string[] | string | undefined;
   if (typeof files === "string") {
     files = [files];
@@ -317,7 +346,14 @@ export function run(host: ToolHost): void {
       files as string[] | undefined,
       humanReadable,
       si,
-      showType
+      showType,
+      (message) => {
+        // A file name is part of the message and may hold control characters.
+        for (const line of message.split("\n")) {
+          host.stderr.write(`${printable(line)}\n`);
+        }
+        host.exitCode = 1;
+      }
     );
   } catch (err: unknown) {
     host.stderr.write(`df: ${(err as Error).message}\n`);

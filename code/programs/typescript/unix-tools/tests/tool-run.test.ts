@@ -65,6 +65,8 @@ interface Options {
   /** Standard input cannot be read at all. */
   noStdin?: boolean;
   tty?: boolean;
+  /** What the host says it runs on. */
+  platform?: string;
 }
 
 /** Stands for the process ending: thrown by the fake `exit`. */
@@ -94,7 +96,7 @@ function fake(tool: string, args: string[], options: Options = {}) {
   };
   const host: ToolHost = {
     argv: ["node", tool, ...args],
-    platform: process.platform,
+    platform: options.platform ?? process.platform,
     env: options.env ?? {},
     cwd: () => tmp,
     stdout: {
@@ -312,7 +314,10 @@ const CASES: Case[] = [
   ["du", ["-s", "-0", "-h", "@/dir"], { out: /\0$/ }],
   ["du", [], { code: 0 }],
   ["df", [], { out: /Filesystem/ }],
-  ["df", ["-h", "-T", "/"], { out: /Filesystem/ }],
+  ["df", ["-h", "/"], { out: /Filesystem/ }],
+  ["df", ["@/missing"], { code: 1, out: "", err: /df: .*missing/ }],
+  // The paths that do exist are still reported.
+  ["df", ["/", "@/missing"], { code: 1, out: /Filesystem/, err: /missing/ }],
   ["realpath", ["@/dir/link"], { out: /dir\/f\.txt\n$/ }],
   ["realpath", ["-z", "--relative-to=@/dir", "@/dir/sub"], { out: "sub\0" }],
   ["realpath", ["--relative-base=@/dir", "@/dir/sub", "/"], { out: "sub\n/\n" }],
@@ -392,6 +397,25 @@ describe("what each tool does", () => {
       if (want instanceof RegExp) expect(result[stream]).toMatch(want);
       else if (want !== undefined) expect(result[stream]).toBe(real(want));
     }
+  });
+});
+
+describe("df -T", () => {
+  // The type column comes from the system's df, which spells it -T on Linux.
+  it.runIf(process.platform === "linux")("adds a Type column", async () => {
+    const plain = await invoke("df", ["/"]);
+    const typed = await invoke("df", ["-T", "/"]);
+    expect(typed.code, typed.err).toBe(0);
+    const [header, row] = typed.out.split("\n").map((line) => line.split(/\s+/));
+    expect(header.slice(0, 3)).toEqual(["Filesystem", "Type", "1K-blocks"]);
+    expect(row[1]).toMatch(/^[a-z][\w.]*$/i);
+    expect(row[2]).toMatch(/^\d+$/);
+    expect(plain.out).not.toContain("Type");
+  });
+
+  it("is refused, not ignored, where the type cannot be had", async () => {
+    const result = await invoke("df", ["-T", "/"], { platform: "darwin" });
+    expect(result).toMatchObject({ code: 1, out: "", err: expect.stringContaining("not supported") });
   });
 });
 

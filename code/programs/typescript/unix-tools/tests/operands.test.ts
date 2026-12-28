@@ -81,6 +81,12 @@ describe("positional operands take effect", { timeout: 60_000 }, () => {
     expect(run("rev", [], {}, "ab\n")).toMatchObject({ code: 0, out: "ba\n" });
   });
 
+  it("df of a missing path says so and fails", () => {
+    const result = run("df", ["no-such-file"]);
+    expect(result).toMatchObject({ code: 1, out: "" });
+    expect(result.err).toContain("no-such-file");
+  });
+
   it("cmp FILE1 FILE2 compares the two named files", () => {
     file("a", "same\nleft\n");
     file("b", "same\nright\n");
