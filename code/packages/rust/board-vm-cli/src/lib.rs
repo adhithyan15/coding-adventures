@@ -1757,6 +1757,24 @@ fn open_bootloader_reboot_transport(
     ))
 }
 
+/// Open the serial, TCP or Bluetooth transport that `options` names, for
+/// another front end (`board-vm-session`) that drives the same
+/// `BoardVmClient` without the REPL.
+///
+/// `sim://` is refused: this crate's simulator prints pin activity to
+/// standard output, and a front end that needs the simulator supplies its own
+/// so that it controls what is written there. Nothing on this path prints.
+pub fn open_hardware_transport(
+    options: &ReplOptions,
+) -> Result<(String, impl RawFrameTransport), CliError> {
+    if options.endpoint.as_deref().is_some_and(is_sim_endpoint) {
+        return Err(CliError::DeviceSelection(
+            "sim:// is not a hardware endpoint".to_owned(),
+        ));
+    }
+    open_repl_transport(options)
+}
+
 fn open_repl_transport(options: &ReplOptions) -> Result<(String, SessionTransport), CliError> {
     if let Some(endpoint) = options.endpoint.as_deref() {
         ensure_endpoint_not_mixed_with_port(options.port.as_deref())?;

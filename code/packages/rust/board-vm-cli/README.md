@@ -95,6 +95,12 @@ of parsing generated Rust constants. The output is intentionally board-agnostic
 so Uno R4, ESP32, Pico, and future firmware backends can consume the same
 ejected artifact format while owning their own HAL and startup behavior.
 
+## Driving a board from a program
+
+`board-vm` prints for people. A program that wants to drive a board over pipes
+should use [`board-vm-session`](../board-vm-session/README.md), which shares
+this crate's transports through `open_hardware_transport`.
+
 ## Try it without hardware
 
 `board-vm sim` (shorthand for `board-vm repl --endpoint sim://`) runs the REPL
