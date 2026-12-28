@@ -123,6 +123,29 @@ class RepoTests(unittest.TestCase):
         root, files = self.make({"py/BUILD": "npm ci\n"})
         self.assertEqual(nl.check_repo(root, files), [])
 
+    def test_a_marked_package_needs_a_lock_without_any_build(self):
+        # KILN22 section 8.3: a retired package has no BUILD to run `npm ci`,
+        # so its marker is what keeps the lock required.
+        marker = "code/kiln/owners/typescript/demo.json"
+        package = "code/packages/typescript/demo/package.json"
+        for text in ('{"state":"retired"}', '{"state":"native"}', "not json"):
+            root, files = self.make({marker: text, package: "{}"})
+            problems = nl.check_repo(root, files)
+            self.assertEqual(len(problems), 1, text)
+            self.assertIn("code/packages/typescript/demo/package-lock.json", problems[0])
+            self.assertIn("ownership marker", problems[0])
+
+    def test_unmarked_and_locked_packages_are_not_flagged(self):
+        package = "code/packages/typescript/demo/package.json"
+        root, files = self.make({package: "{}"})
+        self.assertEqual(nl.check_repo(root, files), [])
+        root, files = self.make({
+            "code/kiln/owners/typescript/demo.json": "{}",
+            package: "{}",
+            "code/packages/typescript/demo/package-lock.json": '{"packages": {"": {}}}',
+        })
+        self.assertEqual(nl.check_repo(root, files), [])
+
     def test_clean_repo(self):
         root, files = self.make({
             "p/BUILD": "npm ci --silent\n",

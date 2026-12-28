@@ -25,6 +25,12 @@ all of them without running npm:
    all, such as a Python package whose BUILD installs TypeScript siblings, are
    skipped: nothing is installed there.)
 
+   **Packages Kiln builds** need a lock too.  A package moving to Kiln
+   (KILN22 section 8) has an ownership marker,
+   ``code/kiln/owners/<language>/<name>.json``, and Kiln installs it with
+   ``npm ci``.  Once it is *retired* it has no BUILD file left to say so, so
+   the marker alone puts its directory in the set, whatever state it states.
+
 3. **Locks that are in sync and well-sourced.**  For every tracked lock that
    sits beside a ``package.json``:
 
@@ -74,6 +80,9 @@ EXACT_VERSION = re.compile(r"@\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?(?:\+[0-9A-Za-z.]+
 NPM_COMMAND = re.compile(
     r"\bnpm(?:\.cmd)?\s+(?P<verb>install|i|ci)\b(?P<args>[^&|;()\n]*)"
 )
+
+# One package's Kiln ownership marker; the groups are its language and name.
+KILN_MARKER = re.compile(r"code/kiln/owners/([a-z0-9_-]+)/([a-z0-9_.-]+)\.json")
 
 _QUOTED = re.compile(r'"[^"]*"|\'[^\']*\'')
 _SEPARATORS = re.compile(r"(&&|\|\||;|\(|\))")
@@ -249,6 +258,18 @@ def tracked_files(root: Path) -> list[str]:
     return [f for f in out.decode("utf-8").split("\0") if f]
 
 
+def marked_packages(files: list[str]) -> set[str]:
+    """The package directories that have a Kiln ownership marker.
+
+    The marker's content is not read here: every state (shadow, native,
+    retired) keeps the lock requirement, and `kiln pilot validate` is what
+    judges the marker itself.  So a damaged marker cannot drop a package from
+    this check.
+    """
+    matches = (KILN_MARKER.fullmatch(path) for path in files)
+    return {f"code/packages/{m[1]}/{m[2]}" for m in matches if m}
+
+
 def check_repo(root: Path, files: list[str]) -> list[str]:
     tracked = set(files)
     problems: list[str] = []
@@ -261,13 +282,16 @@ def check_repo(root: Path, files: list[str]) -> list[str]:
             problems.extend(found)
             ci_dirs.update(dirs)
 
-    for directory in sorted(ci_dirs):
+    marked = marked_packages(files)
+    for directory in sorted(ci_dirs | marked):
         prefix = "" if directory == "." else directory + "/"
         if prefix + "package.json" in tracked and prefix + "package-lock.json" not in tracked:
-            problems.append(
-                f"{prefix}package-lock.json: missing, but a BUILD runs `npm ci` "
-                f"in {directory}"
+            why = (
+                f"a BUILD runs `npm ci` in {directory}"
+                if directory in ci_dirs
+                else f"Kiln installs {directory} (it has an ownership marker)"
             )
+            problems.append(f"{prefix}package-lock.json: missing, but {why}")
 
     for path in files:
         if posixpath.basename(path) != "package-lock.json":
