@@ -176,6 +176,12 @@ defmodule CodingAdventures.BoardVm.BoardTest do
       assert Board.load_and_run(board, Workloads.pulse(), odd) ==
                {:error, {:bad_option, :opts, odd}}
 
+      for nonce <- [-1, 0x1_0000_0000, "x"] do
+        assert Board.ping(board, nonce: nonce) == {:error, {:bad_option, :nonce, nonce}}
+      end
+
+      assert Board.upload(board, 1, :not_binary) == {:error, {:bad_option, :module, :not_binary}}
+
       for id <- [-1, 0x1_0000, "x"] do
         assert Board.run(board, id) == {:error, {:bad_option, :program_id, id}}
 

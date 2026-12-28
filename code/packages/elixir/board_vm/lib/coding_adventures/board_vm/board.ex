@@ -108,7 +108,11 @@ defmodule CodingAdventures.BoardVm.Board do
   def info(board), do: GenServer.call(board, :info)
 
   @doc "`PING`. Pass `nonce: n` for the strict four-byte form."
-  def ping(board, opts \\ []), do: call(board, {:ping, Keyword.get(opts, :nonce)}, opts)
+  def ping(board, opts \\ []) do
+    with :ok <- check_keyword(opts),
+         :ok <- check_nonce(Keyword.get(opts, :nonce)),
+         do: call(board, {:ping, Keyword.get(opts, :nonce)}, opts)
+  end
 
   @doc """
   Upload a module as `program_id`, in chunks sized to the board's
@@ -116,6 +120,8 @@ defmodule CodingAdventures.BoardVm.Board do
   """
   def upload(board, program_id, module, opts \\ []) do
     with :ok <- check_program_id(program_id),
+         :ok <- check_module(module),
+         :ok <- check_keyword(opts),
          do: call(board, {:upload, program_id, module}, opts)
   end
 
@@ -164,15 +170,24 @@ defmodule CodingAdventures.BoardVm.Board do
     time_budget_ms: 0..0xFFFF_FFFF
   ]
 
+  defp check_nonce(nil), do: :ok
+  defp check_nonce(n) when is_integer(n) and n in 0..0xFFFF_FFFF, do: :ok
+  defp check_nonce(n), do: {:error, {:bad_option, :nonce, n}}
+
+  defp check_module(module) when is_binary(module), do: :ok
+  defp check_module(module), do: {:error, {:bad_option, :module, module}}
+
+  defp check_keyword(opts) do
+    if Keyword.keyword?(opts), do: :ok, else: {:error, {:bad_option, :opts, opts}}
+  end
+
   defp check_program_id(id) when is_integer(id) and id in 0..0xFFFF, do: :ok
   defp check_program_id(id), do: {:error, {:bad_option, :program_id, id}}
 
   # Options must be a keyword list: Keyword.get would also find a key in a
   # longer tuple such as {:flags, 1, :x}, which the checks below never see.
   defp check_run_opts(opts) do
-    if Keyword.keyword?(opts),
-      do: check_run_values(opts),
-      else: {:error, {:bad_option, :opts, opts}}
+    with :ok <- check_keyword(opts), do: check_run_values(opts)
   end
 
   defp check_run_values(opts) do
