@@ -1,0 +1,38 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "elixir/board_vm",
+  "capabilities": [
+    {
+      "category": "net",
+      "action": "connect",
+      "target": "*:*",
+      "justification": "Transport.Tcp is the boundary adapter a consumer chooses and configures: it connects only to the host and port the consumer passes in its options. The library core (bytecode, protocol, Board, DSL) takes the transport as an injected module and never opens a socket itself."
+    },
+    {
+      "category": "net",
+      "action": "listen",
+      "target": "127.0.0.1:*",
+      "justification": "The test suite hosts a virtual board on an ephemeral loopback port to drive Transport.Tcp end to end."
+    },
+    {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "Transport.Tcp reads the monotonic clock to enforce one deadline per reply frame, so a peer that trickles bytes cannot hold a Board process forever."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "../../../fixtures/board-vm/protocol/v1/*.tsv",
+      "justification": "Tests read the shared BVM09 protocol conformance corpus."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "test/fixtures/bvm20/*",
+      "justification": "Tests read the Rust-assembled BVM20 golden modules and VM traces."
+    }
+  ],
+  "justification": "A Board VM SDK whose core is pure computation over binaries. Host authority is confined to the TCP transport adapter, which the consumer injects into a Board at the application boundary, and to test fixtures and a loopback test server. No process, environment or native-code access; no serial device is opened."
+}

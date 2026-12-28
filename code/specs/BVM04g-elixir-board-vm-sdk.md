@@ -290,6 +290,16 @@ Bench.toggle()  #=> <<"BVM1", ...>>, built at compile time
 lowers its block **at compile time** and defines `name/0` returning the module
 binary, plus `__programs__/0`. The block is never evaluated as Elixir.
 
+Lowering runs while the module *body* is evaluated, not when the `program`
+macro expands. The macro emits a call to `Dsl.Lowering.compile!/6` followed by
+a `def`. Module attributes such as `@led 2` have values only at that point:
+`Module.get_attribute/2` inside a macro returns `nil` for them. A failure still
+raises `CompileError` while the module compiles.
+
+`Dsl.compile_ast(quoted, target, opts)` runs the same lowering at run time on a
+quoted block. `attrs:` supplies the `@attr` values. This is how generated
+programs, such as the BVM20 edit variants, are built.
+
 ### Language
 
 | Form | Lowering |
@@ -301,12 +311,14 @@ binary, plus `__programs__/0`. The block is never evaluated as Elixir.
 | `true`, `false` | `PUSH_TRUE`, `PUSH_FALSE` |
 | `@attr` | the module attribute's compile-time value, lowered as a literal |
 | `a + b`, `a - b`, `a * b` | `ADD_U32`, `SUB_U32`, `MUL_U32` |
-| `a &&& b`, `a ||| b`, `a ^^^ b`, `a <<< b`, `a >>> b` | `AND/OR/XOR/SHL/SHR_U32` |
+| `a &&& b`, `a ||| b`, `a <<< b`, `a >>> b` | `AND/OR/SHL/SHR_U32` |
+| `bxor(a, b)`, and `band/bor/bsl/bsr(a, b)` | `XOR_U32` (and `AND/OR/SHL/SHR_U32`); `a ^^^ b` is also accepted, but Elixir 1.18 deprecates the operator, so the workloads use `bxor/2` |
 | `a == b`, `a < b` | `EQ_U32`, `LT_U32` |
 | `a > b` | `a, b, SWAP, LT_U32` (left-to-right evaluation is preserved) |
 | `a != 0` | `a, NEZ_U32`; `a != b` is `a, b, SUB_U32, NEZ_U32` |
 | `a <= b`, `a >= b` | `>`/`<` followed by the boolean `not` below |
 | `not c` | `c, BOOL_TO_U32, PUSH_U8 0, EQ_U32` |
+| `a and b`, `a or b` | `a, BOOL_TO_U32, b, BOOL_TO_U32, AND_U32` (or `OR_U32`), `NEZ_U32`; both sides are evaluated, with no short-circuit |
 | `to_u32(c)` | `c, BOOL_TO_U32` |
 | `gpio_open(pin, mode)` … | capability call; arguments left to right, `CALL_U8 id` |
 | `loop n do … end`, `loop x = n do … end` | counted do-while: `n`, `LOCAL_SET k`, body, `LOCAL_GET k, PUSH_U8 1, SUB_U32, LOCAL_SET k, LOCAL_GET k, NEZ_U32, JUMP_IF_TRUE top`; `n` must be a constant ≥ 1; `x` (read-only) counts down from `n` to 1 |
@@ -351,8 +363,8 @@ workload declares 4 although it needs 3, so the DSL version declares
 ## 6. BVM20 workloads
 
 `CodingAdventures.BoardVm.Workloads` writes `mix`, `toggle`, `pulse` and the
-iteration-latency `edit(k)` (= `toggle` with count `10 + 2k`, built at run time
-with `Asm`) in the DSL. All are **byte-identical** to the modules `bvm-bench
+iteration-latency `edit(k)` (= `toggle` with count `10 + 2k`, lowered at run
+time by `Dsl.compile_ast/3` from a quoted block) in the DSL. All are **byte-identical** to the modules `bvm-bench
 emit` writes. They are also run on `Sim`, and their effect traces and return
 values must equal both the Rust VM traces (`*.vmtrace`, including the executed
 instruction count) and an independent Elixir model of `oracle.py`.
@@ -363,12 +375,12 @@ instruction count) and an independent Elixir model of `oracle.py`.
 | --- | --- |
 | Unit | every opcode, payload, error category and session rule |
 | Golden | BVM20 module bytes and Rust VM traces; `frames.tsv`, `response-exchanges.tsv`, `ping-session.tsv` |
-| Property (`test_bootstrap` PBT) | COBS, ULEB128, frame, payload and value round trips; `Bvm1` round trip; assembler branch arithmetic; random DSL arithmetic agrees with direct evaluation modulo 2³² on `Sim` |
-| Fuzz (`test_bootstrap` fuzz) | `Frame.decode_wire`, every payload decoder, `Bvm1.parse` + `Validator`, `StreamDecoder` and the `Sim` endpoint never raise and always return a tagged result |
+| Property (`test_bootstrap` PBT) | instruction-sequence, `Bvm1`, COBS, ULEB128, frame and value round trips; one flipped bit in a raw frame is always rejected; a module the validator accepts never faults on bytecode or capabilities in `Sim.Machine`, checked with a generator built so most cases are accepted; random DSL arithmetic agrees with direct evaluation modulo 2³² on `Sim`. Assembler branch arithmetic is covered by unit tests (forward, backward, out of range) rather than a property |
+| Fuzz (`test_bootstrap` fuzz) | `Frame.decode_wire`, every payload decoder, `Bvm1.parse` + `Validator` (+ execution of what validates), `StreamDecoder` and the `Sim` endpoint never raise and always return a tagged result. Negative controls (a planted crash, a false property) confirm that both engines fail closed |
 | Fault injection, from above | compile errors for typos, missing capabilities, type errors, too many locals, long branches; refused uploads of invalid modules |
 | Fault injection, from below | fake link drops, bit flips, resets, garbage, duplicates, wrong ids and oversized frames; the board process crashes and the supervisor restarts it into a working session |
-| Interop | an Erlang module compiled at test time drives a board through the public API |
-| Coverage | `mix test --cover` threshold 95% |
+| Interop | an Erlang module (`test/support/*.erl`, compiled by Mix through `erlc_paths` in the test environment) assembles a program and drives a board through the public API |
+| Coverage | `mix test --cover` threshold 95% over the library; test helpers are excluded |
 
 No test replaces a module, function or global at runtime (CI-S16): the
 transport, nonce source and simulated input levels are all injected.

@@ -128,16 +128,16 @@ class RepositoryAuditTests(unittest.TestCase):
             {
                 "canonical_fallbacks": 159,
                 "declarative_starlark": 9,
-                "native": 297,
-                "package_roots": 288,
+                "native": 298,
+                "package_roots": 289,
                 "program_roots": 10,
-                "total_roots": 298,
+                "total_roots": 299,
                 "unsupported": 1,
-                "windows_overrides": 139,
+                "windows_overrides": 140,
             },
         )
         roots = self.report["roots"]
-        self.assertEqual(len(roots), 298)
+        self.assertEqual(len(roots), 299)
         self.assertEqual(
             [row["root"] for row in roots],
             sorted(row["root"] for row in roots),
@@ -279,8 +279,8 @@ class RepositoryAuditTests(unittest.TestCase):
 
     def test_markdown_is_a_rendering_of_the_same_report(self) -> None:
         markdown = audit.render_markdown(self.report)
-        self.assertIn("| Total Elixir roots | 298 |", markdown)
-        self.assertIn("| Native Windows fronts | 297 |", markdown)
+        self.assertIn("| Total Elixir roots | 299 |", markdown)
+        self.assertIn("| Native Windows fronts | 298 |", markdown)
         self.assertIn("`ELIXIR_WINDOWS_METAL_UNAVAILABLE`", markdown)
 
     def test_cli_renders_both_formats_and_fails_closed(self) -> None:
