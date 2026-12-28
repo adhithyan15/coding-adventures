@@ -1,7 +1,8 @@
 # KILN23 — Engine-emitted evidence records (amends KILN22)
 
-**Status:** proposal. The decisions of §9 are **open** until the owner makes
-them; the text follows the recommendation of each. Nothing here is implemented.
+**Status:** the decisions of §9 are **DECIDED (by the coordinator,
+2026-12-28)**. One point of D-8 needs a further answer (§9.1). Nothing here is
+implemented. The spike E0 (§7) comes first and gates everything else.
 
 Issue #23740, item 2 (and item 1, §8). Amends
 [KILN22](KILN22-leaf-package-pilot.md) §5, §10.6 and §11 (slices 4b and 6).
@@ -75,7 +76,12 @@ connectEvidence(sink: (e: PropertyEvidence | FuzzEvidence) => void): void
 // may be called once; a second call throws
 ```
 
-A new package, `typescript/kiln-evidence`, composes them (D-4). Its preload
+A new internal package, `typescript/kiln-evidence`, composes them (D-4). It may
+not add any npm dependency: it depends only on `pbt`, `fuzz` and
+`test-bootstrap` by `file:` link, with nothing from the registry at run time.
+Building it needs the compiler, so it carries only the build-time
+`devDependencies` that the other `dep:` packages carry, at the same locked
+versions. Its preload
 entry is added to the test argv **by the base-built plugin**, only for
 `property` and `fuzz`:
 
@@ -96,9 +102,16 @@ nothing, and the judge fails for a missing record.
 Without the preload (lz77's `BUILD`, until 5b removes it) no sink is connected,
 the engines behave as before, and nothing is written.
 
-**Unverified, so the first slice starts with a spike:** that the `file:` links
-resolve the preload and the tests to one instance in a staged tree on all three
-systems, and that the runner seam gives the right name under node 22.23.5.
+**Unverified, so the spike E0 comes first and gates every other step:**
+
+| E0 must show | If it fails |
+|---|---|
+| in a staged tree, on all three systems, the `file:` links give the preload and the tests one instance of each engine | the preload design is withdrawn. Proposed instead: `kiln-evidence` re-exports the engines and tests import them from it, so there is one resolution path. That is spiked and §3.2 amended before E2 |
+| under node 22.23.5 the runner seam gives the full name of the running test | proposed instead: `test-bootstrap` wraps every test body, as `never-pass` does, and the wrapper supplies the name. Spiked the same way |
+
+If a fallback fails too, no later step starts: the floors stay advisory, §5's
+precondition is not met, and slice 6 does not skip `property` or `fuzz`. The
+spike's result, either way, is written into this section before E1.
 
 ### 3.3 Format
 
@@ -119,6 +132,16 @@ recover.
 `kp.TestRunResult` gains `Evidence map[string][]byte`, read by the core after
 the process group is killed, as `Ranges` is.
 
+**The reader refuses** (D-2), before the judge sees any bytes, an evidence
+directory or file that is a symbolic link, a file that is not a regular file, a
+file or directory not owned by the user running Kiln, and anything over the
+size bounds of §3.4. It opens without following links and checks the type,
+owner and size on the open file, so nothing can be swapped between check and
+read. The bounds are applied while reading, not from the stated size alone.
+"Owner" is the user id on Linux and macOS and the owner SID on Windows. A host
+that cannot establish it fails. The owner check does not stop head code, which
+runs as that same user.
+
 ### 3.4 Judging, fail closed
 
 The floors, the marker raises and the Warrant code set are applied exactly as
@@ -127,6 +150,7 @@ in slice 4b, now to these records. Each row is a failure:
 | Condition | Code |
 |---|---|
 | the directory is absent or unreadable, or holds anything but regular `<digits>.jsonl` files | `evidence-record` |
+| the directory or a file is a symbolic link, or is not owned by the user running Kiln | `evidence-record` |
 | a file over 1 MiB, more than 64 files, more than 4,096 records, or a code set over 512 | `evidence-record` |
 | a line that is not exactly the schema: unknown or repeated key, wrong type, no final newline, a code outside `[A-Z0-9_]{1,64}` | `evidence-record` |
 | a record for a test that is not declared, did not pass, or may not record; an engine that does not match the action | `evidence-record` |
@@ -145,11 +169,11 @@ carries no more than slice 4b's does.
 
 Head owns the test bodies, the generators, the corpus, the oracle and `src/`.
 
-| Head does | In-process emission (recommended now) | Separate process (D-1 b, c) |
+| Head does | In-process emission (D-1 a) | Separate process (D-1 b, c) |
 |---|---|---|
 | lowers `CASES`, or prints a number | **caught** | caught |
 | uses its own or a copied engine | **caught** | caught |
-| writes the record file with `node:fs` | passes | caught only with OS isolation |
+| writes the record file with `node:fs` | the D-7 scan refuses the plain form; a disguised one passes | caught only with OS isolation |
 | reads the sink through `node:inspector`, or subverts the runtime | passes | caught only with OS isolation |
 | a predicate that returns `true`, a constant generator, a target that never calls lz77 | passes | passes |
 | a `run` that throws whichever codes are wanted | passes | passes |
@@ -167,11 +191,11 @@ It does **not** guarantee that the calls exercised lz77 or asserted anything.
 What limits that stays as it is: per-action 95% coverage of `src/`, the range
 judge, and review of the diff. `never-pass` runs `unit` only.
 
-**This is still not a trust boundary against a hostile author**, and neither
-KILN22 nor any report may say it is. What changes is the kind of edit needed: a
-false number today is one `console.log` that looks like ordinary test code;
-afterwards it is deliberate host access in a test file, which a static rule can
-also refuse (D-7).
+**This is friction under CLAUDE.md rule 19 (defence in depth). It is NOT a
+trust boundary against a hostile author**, and neither KILN22 nor any report may
+say it is. What changes is the kind of edit needed: a false number today is one
+`console.log` that looks like ordinary test code; afterwards it is deliberate
+host access in a test file, which the D-7 scan also refuses in its plain forms.
 
 Two negative controls pin these limits (§6), so the claim cannot drift.
 
@@ -187,14 +211,20 @@ base does. A pull request that changes `evidence` rules changes gate paths, so
 
 **Slice 6.**
 
-- Precondition added: steps E1-E4 of §7 are on `main`, and `fuzz` declares the
-  Warrant contract (owed by slice 4b, D3's two-pull-request plan).
-- A run record means "the base gate ran this state traced and passed",
-  floors included. The **effective floors** (the higher of the plugin's and the
-  marker's) must be written into the action definition in `pilot/run-*.json`,
-  so that raising a floor changes the digest. As specified today, a marker
-  raise need not change it, and the action could be skipped on a record made
-  under the lower floor.
+- Precondition added: steps E2-E5 and E8 of §7 are on `main` (E8 is `fuzz`
+  declaring the Warrant contract, owed by slice 4b, D3's two-pull-request
+  plan).
+- **Requirement.** Every `pilot/run-*.json` of `property` and `fuzz` states the
+  **effective floors** (for each of cases, iterations and accepted, the higher
+  of the plugin's and the marker's) in the action definition, so they are part
+  of the digest, and a raised floor matches no earlier record. A record without
+  them, or whose floors are not the ones the judge computes, is refused. Today
+  a marker raise need not change the digest, and the action could be skipped on
+  a record made under the lower floor.
+- A run record means "the base gate ran this state traced and passed", floors
+  included.
+- A skip needs a record produced on `main`; a record from a pull-request run
+  never enables one (D-8, and see §9.1).
 - The new engine package and the engine changes are in the engine digest, so
   they invalidate earlier records. `rule_version` is raised.
 - A skipped action produces no evidence and needs none: its record is the
@@ -218,26 +248,43 @@ base does. A pull request that changes `evidence` rules changes gate paths, so
 | `iterations` 19,999; a contract code never thrown; a code not in the contract | the matching failure |
 | marker raises a floor | the record's digest changes |
 | **known gap:** a predicate that only returns `true` | **passes** |
-| **known gap:** a test writes a well-formed record itself | **passes** (until D-1 c); if D-7 is taken, the static rule fails it |
+| a link or another user's file in place of an evidence file or directory (fake host) | `evidence-record` |
+| a test imports `node:fs`, and no allowlist entry covers it | the D-7 scan fails |
+| an allowlist entry without a reason | the scan fails |
+| a run record without the effective floors, or with lower ones | refused; nothing skipped |
+| a record from a pull-request run matching the digest | nothing skipped |
+| **known gap:** a predicate that only returns `true` | **passes** |
+| **known gap:** a test reaches the file system in a form the scan does not see and writes a well-formed record | **passes** (until D-1 c) |
 
 ## 7. Migration
 
-Each step is one pull request and leaves `main` green. A gate-path step carries
-no records and no lz77 change.
+E0 is first and gates everything else. Each later step is one pull request
+(E8 is two) and leaves `main` green. A gate-path step carries no records and no
+lz77 change.
 
 | Step | Gate path | Change |
 |---|---|---|
-| E0 | - | spike of §3.2; nothing merged |
-| E1 | yes | `pbt` and `fuzz`: `connectEvidence`, counting, the `run`/`check` target; `test-bootstrap`: the current-test seam |
-| E2 | yes | `typescript/kiln-evidence`; the plugin adds the preload when the package takes it, reads the files and judges any record present. Printed records are still required. Also rewords the `movedEvidence` comment (§8) |
-| E3 | no | lz77 takes `kiln-evidence` (a `dep:` action) and the new target shape, and keeps its prints |
-| E4 | yes | the judge requires engine records and applies the floors to them only. Removing the dependency or action then fails by `evidence-missing` |
-| E5 | no | lz77 drops its prints |
-| E6 | yes | D-9 and D-7, as decided |
-| E7 | two | the `fuzz` contract input (owed to slice 6) |
-| later | yes | process split and isolation, if D-1 asks for them |
+| E0 | - | spike of §3.2; nothing merged but its result in this file |
+| E1 | yes | the D-7 scan, **reporting only**, run over lz77's tests and the engines' own tests (`pbt`, `fuzz`, `test-bootstrap`). Each exception becomes an explicit allowlist entry (file, construct, reason) held by the base-built scan. No pattern or directory entries |
+| E2 | yes | `pbt` and `fuzz`: `connectEvidence`, counting, the `run`/`check` target; `test-bootstrap`: the current-test seam |
+| E3 | yes | `typescript/kiln-evidence`; the guarded reader; the plugin adds the preload when the package takes it, and judges any record present. `distinct` is reported (D-6). Printed records are still required. Also rewords the `movedEvidence` comment (§8) |
+| E4 | no | lz77 takes `kiln-evidence` (a `dep:` action) and the new target shape, and keeps its prints |
+| E5 | yes | the judge requires engine records and applies the floors to them only. Removing the dependency or action then fails by `evidence-missing` |
+| E6 | no | lz77 drops its prints |
+| E7 | yes | a printed line fails (D-9); the D-7 scan **enforces** |
+| E8 | two | the `fuzz` contract input (owed to slice 6) |
 
-A second package later adopts E3's shape directly.
+A second package later adopts E4's shape directly.
+
+### 7.1 Open follow-ups
+
+Recorded here; no GitHub issue has been filed for them yet.
+
+| Follow-up | From | State |
+|---|---|---|
+| Process split **with** OS isolation: the engine in a parent that head cannot write to, under a separate user or sandbox. Isolation goes straight to this; the split without isolation is not to be built | D-1 | open |
+| Measure the V8 call-count cross-check (how often it would fire, what it costs, what it misses) | D-3 | open |
+| Set a floor for distinct fuzz inputs from the reported values | D-6 | open |
 
 ## 8. Item 1: the per-name ratchet (lands earlier, already built)
 
@@ -252,62 +299,42 @@ this amendment's record, `validate` reports `evidence-removed` when, at head:
 
 Counts must still not fall. It reads declarations, so engine records do not
 change it. Left over, from its review: the `movedEvidence` comment should say
-that a change of case is a rename, which the check does not see (E2); a base
+that a change of case is a rename, which the check does not see (E3); a base
 `fuzz` action holding both `s > fuzz target x` and `s > x` is refused on every
 change (fails closed; left); and a move **and** rename is still unseen. Engine
 records do not close that last one.
 
-## 9. Decisions (owner's call)
+## 9. Decisions
 
-**D-1. How far to trust the record.**
-a) In-process engine emission (§3). b) Engine in a parent process that drives a
-head harness and counts round trips; same user. c) b plus OS isolation
-(separate user or sandbox, so head cannot write the parent's records or judge).
-**Recommend a**, with §4's wording, before slice 6. b alone costs a protocol
-and a new test shape and still leaves the file and the judge writable, so it
-buys little. Take c, not b, when a hostile author must be excluded; it is
-Linux-first and also answers §5.4.
+All **DECIDED (by the coordinator, 2026-12-28)**.
 
-**D-2. The channel.** a) A file per process under the action's `{tmp}`. b) TAP
-diagnostics with a per-run nonce. c) A descriptor or socket held by Kiln.
-**Recommend a:** simple, portable, traceable, and like coverage. b puts records
-in the stream head prints to. c does not survive `node --test`'s child
-processes without more machinery.
+| # | Question | Decided | Not taken | Terms of the decision |
+|---|---|---|---|---|
+| D-1 | How far to trust the record | **a**: in-process engine emission (§3), before slice 6 | b: engine in a parent process, same user. c: b plus OS isolation | Friction under CLAUDE.md rule 19, not a trust boundary against a hostile author (§4). When isolation is needed it goes straight to **c**, never b. c is an open follow-up (§7.1) |
+| D-2 | The channel | **a**: a file under the action's `{tmp}` | b: TAP diagnostics with a nonce. c: a descriptor held by Kiln | The reader refuses a symlink, a non-regular file and a file not owned by the run's user, and enforces size bounds (§3.3) |
+| D-3 | Integrity | **a**: strict schema and size bounds | b: HMAC with a per-run key | c (V8 call-count cross-check) is a measured follow-up (§7.1) |
+| D-4 | Where the composition lives | **a**: new internal package `kiln-evidence` | b: `test-bootstrap` depends on the engines (breaks P24). c: engines read the environment (ambient authority) | It may not add any npm dependency (§3.2) |
+| D-5 | `accepted` and `codes` | **a**: the engine classifies, through `run`/`check`/`refusal` | b: the target returns a label. c: keep printing them | |
+| D-6 | Distinct fuzz inputs | **b**: report now, set a floor later | a: nothing. c: a floor now | |
+| D-7 | Host access in test files | **b**: a base-built scan refusing `node:` imports, `process`, `eval`, `Function` and dynamic `import` | a: nothing. c: Node's `--permission` | Friction only. First measure lz77's and the engines' own tests against it; each exception is an explicit allowlist entry with a reason (E1) |
+| D-8 | Slice 6 | **a**: `property` and `fuzz` may be skipped once E2-E5 and E8 are on `main` | b: never skip those two until D-1 c. c: slice 6 waits for D-1 c | A skip applies only when the inputs digest, which includes the effective floors (§5), matches a record produced on `main`. Records from pull-request runs never enable a skip |
+| D-9 | A printed `kiln-evidence` line after the cutover | **a**: it fails | b: ignore it | |
 
-**D-3. Integrity.** a) Strict schema and bounds only. b) HMAC with a per-run
-key. c) a, plus a cross-check against V8's call counts of named `src/`
-functions.
-**Recommend a.** b is theatre in one process. c is worth a measurement later;
-it is per action, and the raw directory is also writable (§5.4).
+### 9.1 One point of D-8 still to be settled
 
-**D-4. Where the composition lives.** a) New `typescript/kiln-evidence`.
-b) `test-bootstrap` depends on `pbt` and `fuzz`. c) Engines read an
-environment variable and write files themselves.
-**Recommend a.** b breaks P24. c is ambient authority (rules 16-18).
+D-8's condition does not fit KILN22's records as specified, and this amendment
+does not resolve it silently. In KILN22 every record is **added by a pull
+request** and accepted because that pull request's gate ran the state (§7.2);
+push runs on `main` write none, and P4 makes the committed log the only record
+across runs.
 
-**D-5. `accepted` and `codes`.** a) The `run`/`check`/`refusal` target, so the
-engine classifies. b) The target returns a label the engine tallies. c) Leave
-these two printed by the test.
-**Recommend a.** c leaves two of the four floors as they are now.
+| Reading of "a record produced on `main`" | Consequence |
+|---|---|
+| X: a record already on base, that is, merged to `main`; never the judged pull request's own | KILN22 §6 and §7.2 rule 4 already do this. No new mechanism. The record was still first proven by a pull-request run |
+| Y: a record made by a gate run of `main` itself | needs a new record source (for example push-run artifacts, read as the history check reads reports), and changes P4 and §7.2 |
 
-**D-6. A floor on distinct fuzz inputs** (a campaign of one repeated input
-passes today). a) None. b) Report `distinct`; set a floor later from measured
-values. c) A floor now, say 1,000.
-**Recommend b.**
-
-**D-7. Host access in test files.** a) Nothing. b) A base-built scan refuses
-`node:` imports, `process`, `eval`, `Function` and dynamic `import` in
-evidence tests. c) Run tests under Node's `--permission`.
-**Recommend b**, as friction with negative controls, not as a boundary; check
-lz77's tests pass it first. Node documents c as experimental and not a defence
-against malicious code.
-
-**D-8. Slice 6.** a) May skip `property` and `fuzz` once E1-E4 and E7 are on
-`main`. b) Skips everything else, never these two, until D-1 c. c) Waits
-entirely for D-1 c.
-**Recommend a.** A skip reuses a verdict of equal inputs; it does not widen §4's
-gap. b is the choice if a forged verdict should not outlive the pull request's
-own run.
-
-**D-9. A printed `kiln-evidence` line after E5.** a) Fail. b) Ignore.
-**Recommend a:** no leftover path looks like evidence.
+**Recommendation: X**, if it is what was meant. **Until it is answered, the
+stricter Y holds**, and since the condition is worded for skipping in general,
+for every action: no such record exists, so slice 6 skips nothing. That fails
+closed and blocks nothing before slice 6. The answer should also say whether
+the condition covers every action or only `property` and `fuzz`.

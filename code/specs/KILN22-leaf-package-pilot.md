@@ -1719,8 +1719,9 @@ a test that prints a false number, or a target that does no real work per call
 trust boundary, until base-built `pbt` and `fuzz` engines emit the records.**
 That is the tracked follow-up "engine-emitted evidence records": a tool-first
 change, due before the gate is relied on and before slice 6.
-Its design, and the decisions it leaves to the owner, are proposed in
-[KILN23](KILN23-engine-evidence-records.md).
+Its design and the decisions taken on it are in
+[KILN23](KILN23-engine-evidence-records.md). It is friction, not a trust
+boundary against a hostile author.
 
 ### Slice 5: the flip, in two pull requests
 
@@ -1881,9 +1882,19 @@ job with no step data.
 **Precondition (P17, P20):** the guard of §5.5 is merged, "CI gate" reads it,
 and its negative controls below have been run against the real repository.
 
-**Proposed precondition ([KILN23](KILN23-engine-evidence-records.md) §5, not
-yet decided):** engine-emitted evidence records are required, `fuzz` declares
-the Warrant contract, and a run record holds the effective floors.
+**Evidence records ([KILN23](KILN23-engine-evidence-records.md) §5, decided
+2026-12-28).**
+
+- **Precondition:** engine-emitted evidence records are required by the base
+  judge, and `fuzz` declares the Warrant contract (KILN23 §7, E2-E5 and E8).
+- **Requirement:** every run record of `property` and `fuzz` states the
+  **effective floors** (the higher of the plugin's and the marker's) in the
+  action definition, so they are part of the digest. A record without them, or
+  with other floors than the judge computes, is refused.
+- **Skipping** needs a matching record produced on `main`; a record from a
+  pull-request run never enables it. How that squares with §7.2, and whether it
+  covers every action, is open (KILN23 §9.1); until it is answered nothing is
+  skipped.
 
 **Conditions from the spike (§4.4),** checked again before any skip: output
 directories are created first; the classifier's tree includes the staged
