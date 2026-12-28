@@ -29,6 +29,16 @@ The list only shrinks in practice: an entry (or a workflow inside an entry)
 that is no longer used fails the check, so removing an action removes its
 permission to come back.
 
+Release write jobs build nothing
+================================
+
+In a release workflow (``release`` in its file name or ``name:``, or a job
+that creates, edits or uploads to a release), a job that may write repository
+contents holds a token that can replace what users download. What such a job
+may use and run is an allowlist, in ``release_write_jobs.py``; anything it
+cannot classify fails. Build in a ``contents: read`` job and hand the files
+over as artifacts.
+
 A workflow counts as publishing when any of these hold (all case-insensitive):
 
 * its file name or ``name:`` contains ``release``, ``deploy`` or ``publish``;
@@ -55,6 +65,15 @@ from pathlib import Path
 
 import yaml
 
+# The portfolio runner starts this script with ``python3 -I``, which leaves the
+# script's own directory off the import path, so the sibling module below would
+# not be found. Add it here, after ``yaml``, so a file in this directory cannot
+# stand in for that package. See lessons.d/standalone-isolated-python-entries-
+# must-stage-their-trusted-sibling-dependencies.md.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from release_write_jobs import job_problems
+
 ROOT = Path(__file__).resolve().parents[2]
 ALLOWLIST = ROOT / "code/scripts/config/release-third-party-actions.json"
 
@@ -69,7 +88,12 @@ EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
 #: ``secrets`` used in an expression, with the name when it is a plain ``.NAME``.
 SECRET = re.compile(r"\bsecrets\b(?:\s*\.\s*([A-Za-z0-9_-]+))?", re.IGNORECASE)
 LOCAL_WORKFLOW = "./.github/workflows/"
-
+MAKES_RELEASE = re.compile(
+    r"\bgh\b[^\n;|&]*?\brelease\s+(?:create|edit|upload|delete|delete-asset)\b"
+    r"|\bgh\b[^\n;|&]*?\bapi\b[^\n;|&]*?/releases\b"
+    r"|\bgh\b[^\n;|&]*?(?:--repo|-R)[\s=]+\S+\s+release\b"
+    r"|publish_github_release"
+)
 
 class PolicyError(Exception):
     """A publishing workflow or the allowlist breaks the rule."""
@@ -120,6 +144,49 @@ def is_publishing(name: str, workflow: dict) -> bool:
     if "permissions" not in workflow and any("permissions" not in job for job in jobs):
         return True
     return reads_other_secret(workflow)
+
+
+def may_write_contents(workflow: dict, job: dict) -> bool:
+    """With no permissions block the repository default applies: assume write."""
+    permissions = job.get("permissions", workflow.get("permissions"))
+    if permissions is None:
+        return True
+    if isinstance(permissions, str):
+        return permissions.lower() == "write-all"
+    return any(
+        str(scope).lower() == "contents" and str(level).lower() == "write"
+        for scope, level in permissions.items()
+    )
+
+
+def is_release(name: str, workflow: dict) -> bool:
+    if "release" in f"{name}\n{workflow.get('name', '')}".lower():
+        return True
+    return any(
+        MAKES_RELEASE.search(str(step.get("run", "")).replace("\\\n", " "))
+        for job in (workflow.get("jobs") or {}).values()
+        for step in job.get("steps") or []
+    )
+
+
+def release_write_jobs(
+    workflows: Mapping[str, dict],
+) -> Iterator[tuple[str, str, dict]]:
+    """Every job of a release workflow that may write repository contents."""
+    for name, workflow in sorted(workflows.items()):
+        if not is_release(name, workflow):
+            continue
+        for job_name, job in (workflow.get("jobs") or {}).items():
+            if may_write_contents(workflow, job):
+                yield name, job_name, job
+
+
+def release_write_problems(workflows: Mapping[str, dict]) -> list[str]:
+    return [
+        f"{name}: release write job {job_name!r} {problem}"
+        for name, job_name, job in release_write_jobs(workflows)
+        for problem in job_problems(workflows[name], job)
+    ]
 
 
 def uses_of(workflow: dict) -> Iterator[str]:
@@ -235,6 +302,7 @@ def check(workflows: Mapping[str, dict], document: object) -> int:
             if name not in allowed_images.get(match[1], set()):
                 problems.append(f"{name}: image not allowed: {match[1]}")
     problems += stale(allowed, used) + stale(allowed_images, used_images)
+    problems += release_write_problems(workflows)
     if problems:
         raise PolicyError("\n".join(problems))
     return len(found)
