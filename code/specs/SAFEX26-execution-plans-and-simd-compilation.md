@@ -2,8 +2,9 @@
 
 ## 0. Status, scope, and authority
 
-The reference-only selection interface in §2.1 and bounded VM instruction
-inspection in §7.1 are implemented as initial M1 slices. The execution-plan
+The reference-only selection interface in §2.1, checked literal-plan preparation
+in §2.2 and bounded VM instruction inspection in §7.1 are implemented as initial
+M1 slices. The execution-plan
 optimizer, bulk executors and native compiler remain proposed; no new general
 safety or performance claim is live.
 It extends [SAFEX21](SAFEX21-pattern-vm.md), preserving its checked-construction
