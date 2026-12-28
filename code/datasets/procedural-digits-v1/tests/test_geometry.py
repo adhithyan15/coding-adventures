@@ -268,3 +268,23 @@ def test_wide_style_preserves_ink_and_increases_glyph_width() -> None:
                 )
                 output_offset = (y * 24 + x) * 4
                 assert bytes(out.data[output_offset : output_offset + 4]) == expected
+
+
+def test_wide_clamp_preserves_distinct_upright_placements() -> None:
+    from image_codec_png import decode_png
+
+    from procedural_digits_v1.shards import regenerate_shard_record
+
+    prefix = "procedural-digits-v1/geometry-family-01"
+    left_upright, right_upright = (
+        regenerate_shard_record(f"{prefix}/upright/digit-0/variant-{variant}")
+        for variant in (3, 4)
+    )
+    left_wide, right_wide = (
+        regenerate_shard_record(f"{prefix}/wide/digit-0/variant-{variant}")
+        for variant in (3, 4)
+    )
+    assert decode_png(left_upright.png_bytes).data != decode_png(
+        right_upright.png_bytes
+    ).data
+    assert decode_png(left_wide.png_bytes).data != decode_png(right_wide.png_bytes).data
