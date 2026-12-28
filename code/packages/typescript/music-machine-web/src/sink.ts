@@ -15,9 +15,31 @@ import { renderPortableScoreToPcm, renderScoreToPcm } from "./render.js";
 import { parseScore } from "./score_parser.js";
 import { PortableScore, TextScore } from "./types.js";
 
+/**
+ * Playback options with the audio device made explicit.
+ *
+ * The caller's program creates the `AudioContext` (for example
+ * `new AudioContext()` in a click handler) and hands it in. This library never
+ * looks one up on `globalThis`.
+ */
+export type MusicPlaybackOptions = WebAudioSinkOptions & {
+  readonly audioContext: AudioContextLike;
+};
+
+/**
+ * Refuse to play without an injected context (CWE-20 / least authority).
+ *
+ * `web-audio-sink` would otherwise fall back to the ambient browser device, so
+ * the check happens here, before any rendering, for untyped callers too.
+ */
+function requireAudioContext(options: MusicPlaybackOptions): void {
+  if (!options || typeof options.audioContext !== "object" || !options.audioContext) {
+    throw new TypeError("options.audioContext is required");
+  }
+}
+
 export {
   createAudioBufferFromPcm,
-  playPcmBuffer,
   type AudioContextLike,
   type PlaybackReport,
   type WebAudioSinkOptions,
@@ -28,9 +50,10 @@ export {
  */
 export async function playScore(
   score: TextScore,
-  options: WebAudioSinkOptions = {},
+  options: MusicPlaybackOptions,
   maxSampleCount?: number,
 ): Promise<PlaybackReport> {
+  requireAudioContext(options);
   const rendered = renderScoreToPcm(score, maxSampleCount);
   return playPcmBuffer(
     {
@@ -50,9 +73,10 @@ export async function playScore(
  */
 export async function playScoreText(
   text: string,
-  options: WebAudioSinkOptions = {},
+  options: MusicPlaybackOptions,
   maxSampleCount?: number,
 ): Promise<PlaybackReport> {
+  requireAudioContext(options);
   const score = parseScore(text);
   return playScore(score, options, maxSampleCount);
 }
@@ -62,9 +86,10 @@ export async function playScoreText(
  */
 export async function playPortableScore(
   score: PortableScore,
-  options: WebAudioSinkOptions = {},
+  options: MusicPlaybackOptions,
   maxSampleCount?: number,
 ): Promise<PlaybackReport> {
+  requireAudioContext(options);
   const rendered = renderPortableScoreToPcm(score, maxSampleCount);
   return playPcmBuffer(
     {
@@ -84,9 +109,10 @@ export async function playPortableScore(
  */
 export async function playPortableScoreText(
   text: string,
-  options: WebAudioSinkOptions = {},
+  options: MusicPlaybackOptions,
   maxSampleCount?: number,
 ): Promise<PlaybackReport> {
+  requireAudioContext(options);
   const score = parsePortableScore(text);
   return playPortableScore(score, options, maxSampleCount);
 }

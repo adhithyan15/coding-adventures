@@ -20,6 +20,7 @@ import {
   playPortableScoreText,
   playScore,
   playScoreText,
+  type MusicPlaybackOptions,
   PortableScore,
   PortableScoreBuilder,
   renderPortableScoreToPcm,
@@ -324,6 +325,23 @@ test("Web Audio Sink: playScore and playPortableScore interact correctly with Au
     audioContext: new MockAudioContext(),
   });
   assert.equal(pReportText.backendName, "web-audio");
+});
+
+test("CWE-20: playback has no default audio device", async () => {
+  const score = parseScore(HAPPY_BIRTHDAY_TEXT);
+  const portable = parsePortableScore(MINI_ORCHESTRA_TEXT);
+  // Untyped callers can omit what the type requires; each entry point refuses.
+  const missing = [undefined, null, {}, { audioContext: null }, { audioContext: 1 }];
+  for (const bad of missing) {
+    const options = bad as unknown as MusicPlaybackOptions;
+    await assert.rejects(playScore(score, options), /audioContext is required/);
+    await assert.rejects(playScoreText("C4/q\n", options), /audioContext is required/);
+    await assert.rejects(playPortableScore(portable, options), /audioContext is required/);
+    await assert.rejects(
+      playPortableScoreText(MINI_ORCHESTRA_TEXT, options),
+      /audioContext is required/,
+    );
+  }
 });
 
 test("TempoMap: binary search query accuracy", () => {
