@@ -1104,8 +1104,15 @@ the open uses `O_NONBLOCK`, so a FIFO cannot stall verification, and
 `O_NOFOLLOW`, because symlinks are refused throughout a package. A FIFO, socket
 or device anywhere in the tree is refused, as is a directory at a path the
 layout defines as a file. `SIGNATURE` is 64 raw bytes, and at most 65 are read.
-Other files have no size cap, and a regular file on an unresponsive mount can
-still stall the read.
+`PUBKEY_ID` may be at most 256 bytes: twice the 128-byte longest key id the host
+control protocol carries, which leaves room for surrounding whitespace. Other
+files have no size cap; room for a whole file is reserved before it is read, so
+a size that cannot be allocated fails at once. A regular file on an unresponsive
+mount can still stall the read.
+
+On Windows the leaf symlink check looks at the path before the file is opened,
+so a file swapped for a symlink between the two is followed. The type check is
+still made on the opened handle.
 
 **Three key types:**
 

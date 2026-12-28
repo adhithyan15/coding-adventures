@@ -22,6 +22,11 @@ const FILE_PATHS: &[&str] = &[
     SIGNATURE_FILE,
     KEY_ID_FILE,
 ];
+/// The most `PUBKEY_ID` may hold. The longest key id the host control protocol
+/// can carry to a host is 128 bytes (`MAX_PACKAGE_KEY_ID_BYTES` in
+/// `chief-of-staff-host-control-protocol`). The file may also have whitespace
+/// around the id, such as a final newline, so it gets twice that.
+const MAX_KEY_ID_FILE_BYTES: u64 = 256;
 /// An Ed25519 signature is exactly this many raw bytes.
 const SIGNATURE_LENGTH: u64 = 64;
 const DENO_FLAGS: &[&str] = &[
@@ -198,7 +203,12 @@ pub fn verify_agent_package(
     if !metadata.is_dir() || metadata.file_type().is_symlink() {
         return Err(PackageVerificationError::InvalidPackageRoot);
     }
-    let key_id_bytes = read_package_file(&package_path.join(KEY_ID_FILE), u64::MAX)?;
+    // One byte more than the cap is enough to know the file is too long.
+    let key_id_bytes =
+        read_package_file(&package_path.join(KEY_ID_FILE), MAX_KEY_ID_FILE_BYTES + 1)?;
+    if key_id_bytes.len() as u64 > MAX_KEY_ID_FILE_BYTES {
+        return Err(PackageVerificationError::InvalidKeyId);
+    }
     // A key id that is not UTF-8 is reported as the I/O error it has always
     // been (`fs::read_to_string` answers `InvalidData`).
     let key_id = String::from_utf8(key_id_bytes)
@@ -251,6 +261,10 @@ pub fn sign_agent_package(
     secret_key: &[u8; 64],
 ) -> Result<[u8; 32], PackageVerificationError> {
     validate_key_id(key_id)?;
+    // Never write a `PUBKEY_ID` that verification would turn away.
+    if key_id.len() as u64 > MAX_KEY_ID_FILE_BYTES {
+        return Err(PackageVerificationError::InvalidKeyId);
+    }
     let metadata = fs::symlink_metadata(package_path).map_err(PackageVerificationError::Io)?;
     if !metadata.is_dir() || metadata.file_type().is_symlink() {
         return Err(PackageVerificationError::InvalidPackageRoot);
@@ -477,10 +491,27 @@ fn read_package_file(path: &Path, limit: u64) -> Result<Vec<u8>, PackageVerifica
     if !metadata.is_file() {
         return Err(PackageVerificationError::NotRegularFile(path.to_path_buf()));
     }
-    let mut bytes = Vec::new();
+    // `Take` hides the file's size from `read_to_end`, which would then grow
+    // the buffer a step at a time: an absurdly large (perhaps sparse) file
+    // would use gigabytes before failing. Asking for the whole size first
+    // makes an allocation that cannot be met fail before any byte is read.
+    let mut bytes = reserve_buffer(metadata.len().min(limit))?;
     file.take(limit)
         .read_to_end(&mut bytes)
         .map_err(PackageVerificationError::Io)?;
+    Ok(bytes)
+}
+
+/// An empty buffer with room for `length` bytes, or an `Io` error of kind
+/// `OutOfMemory`. Unlike `Vec::with_capacity`, this cannot abort the process.
+fn reserve_buffer(length: u64) -> Result<Vec<u8>, PackageVerificationError> {
+    let out_of_memory =
+        || PackageVerificationError::Io(std::io::Error::from(std::io::ErrorKind::OutOfMemory));
+    let length = usize::try_from(length).map_err(|_| out_of_memory())?;
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(length)
+        .map_err(|_| out_of_memory())?;
     Ok(bytes)
 }
 
@@ -912,7 +943,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn reading_a_device_is_refused_by_the_opened_handle() {
-        let result = within_deadline(|| read_package_file(Path::new("/dev/zero"), u64::MAX));
+        // A small limit: if the type check were lost, this would return sixteen
+        // zeros and fail, rather than read until memory ran out.
+        let result = within_deadline(|| read_package_file(Path::new("/dev/zero"), 16));
         assert!(matches!(
             result,
             Err(PackageVerificationError::NotRegularFile(_))
@@ -986,5 +1019,73 @@ mod tests {
             Err(PackageVerificationError::InvalidSignatureLength)
         ));
         fs::remove_dir_all(path).unwrap();
+    }
+
+    /// `prod-1` followed by enough newlines to fill `length` bytes.
+    fn padded_key_id(length: u64) -> Vec<u8> {
+        let mut bytes = b"prod-1".to_vec();
+        bytes.resize(usize::try_from(length).unwrap(), b'\n');
+        bytes
+    }
+
+    #[test]
+    fn key_id_file_is_capped() {
+        let (path, keyring) = signed_fixture("key-id-cap");
+        fs::write(path.join(KEY_ID_FILE), padded_key_id(MAX_KEY_ID_FILE_BYTES)).unwrap();
+        verify_agent_package(&path, &keyring).unwrap();
+        // One byte more, though it would trim to the very same key id.
+        fs::write(
+            path.join(KEY_ID_FILE),
+            padded_key_id(MAX_KEY_ID_FILE_BYTES + 1),
+        )
+        .unwrap();
+        assert!(matches!(
+            verify_agent_package(&path, &keyring),
+            Err(PackageVerificationError::InvalidKeyId)
+        ));
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    /// Signing must not produce a package that verification refuses.
+    #[test]
+    fn signing_refuses_a_key_id_too_long_to_read_back() {
+        let path = package_dir("long-key-id");
+        let (_, secret_key) = generate_keypair(&[53; 32]);
+        let key_id = "k".repeat(usize::try_from(MAX_KEY_ID_FILE_BYTES).unwrap() + 1);
+        assert!(matches!(
+            sign_agent_package(&path, &key_id, &secret_key),
+            Err(PackageVerificationError::InvalidKeyId)
+        ));
+    }
+
+    /// A terabyte of hole takes no disk. It must be turned away by the cap,
+    /// long before anything tries to hold it. Unix only: elsewhere `set_len`
+    /// may really allocate the space.
+    #[cfg(unix)]
+    #[test]
+    fn huge_sparse_key_id_file_is_refused_promptly() {
+        let (path, keyring) = signed_fixture("sparse-key-id");
+        fs::OpenOptions::new()
+            .write(true)
+            .open(path.join(KEY_ID_FILE))
+            .unwrap()
+            .set_len(1 << 40)
+            .unwrap();
+        assert!(matches!(
+            verify_within_deadline(&path, &keyring),
+            Err(PackageVerificationError::InvalidKeyId)
+        ));
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    /// No allocator can give `u64::MAX` bytes, so this fails the same way on
+    /// every machine.
+    #[test]
+    fn a_buffer_that_cannot_be_reserved_is_an_io_error() {
+        assert!(matches!(
+            reserve_buffer(u64::MAX),
+            Err(PackageVerificationError::Io(error))
+                if error.kind() == std::io::ErrorKind::OutOfMemory
+        ));
     }
 }
