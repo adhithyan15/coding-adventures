@@ -23,8 +23,10 @@ defmodule CodingAdventures.BoardVm.Transport.Serial.Port do
   @callback clear_input(handle()) :: :ok | {:error, term()}
 
   @doc """
-  One write. `{:ok, n}` says how many bytes were taken, which may be fewer
-  than offered; `{:ok, 0}` says none could be written within `timeout_ms`.
+  One write, returning within about `timeout_ms` whatever the far end does.
+  `{:ok, n}` says how many bytes were taken, which may be fewer than offered,
+  or 0 when there is no room; the transport offers the rest again until its
+  own deadline.
   """
   @callback write(handle(), binary(), timeout_ms :: pos_integer()) ::
               {:ok, non_neg_integer()} | {:error, term()}

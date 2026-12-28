@@ -140,7 +140,8 @@ prefix 1..32 printable ASCII characters. With a prefix, a chunk over 65,536
 bytes, or more than 16 console chunks with no frame between them, ends the
 link. A reply frame is at most `max_wire_bytes` (default 1,024). One frame
 must be written within `write_timeout_ms` (default 5,000). A bad or unknown
-option is a typed error and nothing is opened.
+option is a typed error and nothing is opened. No port call waits longer than
+its timeout: a board that stops reading gives `{:send_failed, :short_write}`.
 
 **Failures** (`{:open_failed, _}`, `{:send_failed, _}`, `:timeout`, `:closed`
 when the cable is pulled, and the rest listed in the module docs) follow the

@@ -111,6 +111,7 @@ dependencies = [
  "board-vm-runtime",
  "board-vm-serial",
  "erl-nif-bridge",
+ "libc",
  "serialport",
 ]
 

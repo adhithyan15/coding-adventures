@@ -16,6 +16,16 @@
   schedulers. A port resource dropped without close releases the port. The
   NIF now has 18 functions.
 
+### Fixed before release (security review)
+
+- **A write could block for ever.** `serialport` leaves a Unix descriptor
+  blocking, so the write timeout covered only the wait for room, not the
+  `write(2)`. A board that stopped reading held a dirty I/O thread and the
+  board process. The NIF now keeps the descriptor non-blocking, and the
+  transport offers unsent bytes again until `write_timeout_ms`.
+- A port used by two processes at once answers `{:error, :busy}` to read,
+  write and clear instead of parking a dirty thread on its lock.
+
 ### Tests
 
 - A scripted port with a virtual board injects open, clear, write, short

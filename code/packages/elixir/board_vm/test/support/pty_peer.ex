@@ -26,10 +26,21 @@ defmodule CodingAdventures.BoardVm.Test.PtyPeer do
           os.write(far, data)
   """
 
+  # A far end that has stopped reading: what is written only piles up.
+  @deaf """
+  import os, pty, tty
+  far, near = pty.openpty()
+  tty.setraw(near)
+  os.write(1, os.ttyname(near).encode() + b"\\n")
+  while os.read(0, 4096):
+      pass
+  """
+
   @doc "Start a pair. Returns `{peer, path}`; the peer ends with its owner."
-  def start do
+  def start(mode \\ :relay) do
     python = System.find_executable("python3") || raise "these tests need python3"
-    peer = Port.open({:spawn_executable, python}, [:binary, args: ["-c", @script]])
+    script = if mode == :deaf, do: @deaf, else: @script
+    peer = Port.open({:spawn_executable, python}, [:binary, args: ["-c", script]])
     {peer, read_path(peer, <<>>)}
   end
 

@@ -38,8 +38,8 @@ defmodule CodingAdventures.BoardVm.Transport.Serial do
   ## Errors
 
   `{:open_failed, reason}`, `{:configure_failed, reason}` (the port is closed
-  again), `{:send_failed, reason}` (`:short_write` when the port stops taking
-  bytes), `:timeout`, `:closed` (the device has gone), `{:recv_failed,
+  again), `{:send_failed, reason}` (`:short_write` when the frame is not all
+  taken within `:write_timeout_ms`, as when the board stops reading), `:timeout`, `:closed` (the device has gone), `{:recv_failed,
   reason}`, `:frame_too_large`, `:console_chunk_too_large` and
   `:too_many_console_chunks`. A `Board` treats every one as a lost link: it
   tells the caller and exits, and its supervisor opens the port afresh.
@@ -186,9 +186,9 @@ defmodule CodingAdventures.BoardVm.Transport.Serial do
     end
   end
 
-  # A port may take part of a frame; offer it the rest. A port that takes
-  # nothing, or a frame still unsent at the deadline, is a failed send: half a
-  # frame is on the wire and the link cannot be trusted.
+  # A port may take part of a frame, or for a moment nothing; offer it the
+  # rest until the deadline. A frame still unsent then is a failed send: half
+  # a frame is on the wire and the link cannot be trusted.
   defp write_all(_state, <<>>, _deadline), do: :ok
 
   defp write_all(state, bytes, deadline) do
@@ -201,7 +201,12 @@ defmodule CodingAdventures.BoardVm.Transport.Serial do
         {:ok, n} when n > 0 and n <= byte_size(bytes) ->
           write_all(state, binary_part(bytes, n, byte_size(bytes) - n), deadline)
 
-        {:ok, _none} ->
+        {:ok, 0} ->
+          # Full. Pause, so a port that answers at once is not spun on.
+          Process.sleep(1)
+          write_all(state, bytes, deadline)
+
+        {:ok, _nonsense} ->
           {:error, :short_write}
 
         {:error, reason} ->

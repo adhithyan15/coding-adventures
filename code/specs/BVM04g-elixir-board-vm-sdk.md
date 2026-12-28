@@ -352,7 +352,12 @@ the NIF to the listed fields.
   (`open`, `clear_input`, `write`, `read`, `close`); the default,
   `NativePort`, is the NIF over `board-vm-serial`, on dirty I/O schedulers. A
   port resource dropped without `close` releases the port. Reads wait in
-  slices of at most 100 ms under one deadline per reply.
+  slices of at most 100 ms under one deadline per reply. A write never blocks
+  past its timeout: on Unix the NIF keeps the descriptor non-blocking
+  (`serialport` would leave it blocking, and a blocking `write(2)` to a board
+  that stopped reading never returns), and unsent bytes are offered again
+  until `write_timeout_ms`. A port in use by another process answers
+  `:busy` to read, write and clear.
 * **Console filtering** (`Transport.Serial.ConsoleFilter`, a pure module).
   Some firmware prints `0x00`-terminated text on the protocol's wire. With a
   `console_prefix`, a chunk that *contains* it is discarded before the

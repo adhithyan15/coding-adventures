@@ -201,10 +201,22 @@ defmodule CodingAdventures.BoardVm.SerialTest do
 
     test "write stops short and takes nothing more" do
       port = port()
-      assert {:ok, board} = start_board(port)
-      Port.fault(port, :write, [{:ok, 1}, {:ok, 0}])
+      assert {:ok, board} = start_board(port, write_timeout_ms: 50)
+      Port.fault(port, :write, [{:ok, 1} | List.duplicate({:ok, 0}, 1_000)])
+      started = System.monotonic_time(:millisecond)
       assert_link_fails(board, &Board.ping/1, {:send_failed, :short_write})
+      assert System.monotonic_time(:millisecond) - started < 2_000
+      Agent.update(port, &%{&1 | faults: %{}})
       assert_recovers(port)
+    end
+
+    test "a port that is briefly full is offered the bytes again" do
+      port = port(faults: [write: [{:ok, 0}, {:ok, 1}, {:ok, 0}, {:ok, 0}]])
+      assert {:ok, board} = start_board(port)
+      assert Board.ping(board) == :ok
+      assert [a, a, b, b, b | _] = for({:write, bytes} <- Port.log(port), do: bytes)
+      assert byte_size(b) == byte_size(a) - 1
+      GenServer.stop(board)
     end
 
     test "a port that claims more than it was offered is not believed" do

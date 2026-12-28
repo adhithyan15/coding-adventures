@@ -4,11 +4,11 @@
 //! five NIFs are the exception: they open a serial port by path and move
 //! bytes through it, for `CodingAdventures.BoardVm.Transport.Serial`.
 //!
-//! They are deliberately thin. The port is opened the way the repository's
-//! Rust host opens one (`board-vm-serial`: 8N1, no flow control, DTR
-//! asserted); clearing the input, settling after the board's reset, deadlines,
-//! framing and console filtering are all Elixir's business, where they can be
-//! tested against a fake port.
+//! They are deliberately thin. The port is opened with the settings of the
+//! repository's Rust host (`board-vm-serial`'s `SerialConfig`: 8N1, no flow
+//! control, DTR asserted); clearing the input, settling after the board's
+//! reset, deadlines, framing and console filtering are all Elixir's
+//! business, where they can be tested against a fake port.
 //!
 //! | NIF | answers |
 //! |---|---|
@@ -18,21 +18,31 @@
 //! | `serial_read(port, max, timeout_ms)` | `{:ok, bytes}` (empty on timeout) |
 //! | `serial_close(port)` | `:ok`, also when already closed |
 //!
-//! All five run on **dirty I/O schedulers**: each one blocks in a system call
-//! (or waits for a lock held by one that does). Timeouts are bounded, so no
-//! call holds a scheduler thread for longer than the caller asked.
+//! All five run on **dirty I/O schedulers**, and none waits longer than the
+//! timeout it was given:
+//!
+//! * A **read** polls for at most the timeout, then takes what is there.
+//! * A **write** polls for at most the timeout, then writes what fits. On
+//!   Unix this needs the descriptor to be non-blocking: `serialport` clears
+//!   `O_NONBLOCK` after opening, and a blocking `write(2)` of a large buffer
+//!   waits until *all* of it is taken, for ever if the board has stopped
+//!   reading. `open_port` sets the flag again, so a full queue gives a short
+//!   count instead. On Windows the driver enforces the timeout itself
+//!   (`serialport` sets `COMMTIMEOUTS.WriteTotalTimeoutConstant`).
+//! * A port already in use by another process answers `:busy` to read, write
+//!   and clear at once, rather than parking a scheduler thread on its lock.
+//!   `serial_close` does wait for the call in progress, which that call's own
+//!   timeout bounds.
 //!
 //! A port is a BEAM resource. `serial_close` releases it at once; a resource
 //! nobody holds any more is dropped by the garbage collector, which releases
 //! it too.
 
 use std::io::{ErrorKind, Read, Write};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
 
-use board_vm_serial::{
-    BoardSerialTransport, ClearBuffer, SerialConfig, SerialPort, SerialTransportError,
-};
+use board_vm_serial::{ClearBuffer, SerialConfig, SerialPort};
 use erl_nif_bridge::{unwrap_resource, wrap_resource, ErlNifEnv, ERL_NIF_TERM};
 
 use crate::terms::*;
@@ -54,6 +64,16 @@ const MAX_READ: i64 = 65_536;
 pub struct SerialResource(Mutex<Option<Box<dyn SerialPort>>>);
 
 impl SerialResource {
+    /// The port for one I/O call, or `None` when another call holds it: a
+    /// handle shared between processes must not queue dirty threads.
+    fn try_lock(&self) -> Option<MutexGuard<'_, Option<Box<dyn SerialPort>>>> {
+        match self.0.try_lock() {
+            Ok(guard) => Some(guard),
+            Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+            Err(TryLockError::WouldBlock) => None,
+        }
+    }
+
     /// A poisoned lock only means a panic happened while it was held; an
     /// `Option<port>` has no half-updated state, and it must stay closable.
     fn lock(&self) -> MutexGuard<'_, Option<Box<dyn SerialPort>>> {
@@ -121,21 +141,49 @@ pub unsafe fn serial_open(
     }
 
     let config = SerialConfig::new(path).baud_rate(baud).dtr_on_open(true);
-    Ok(
-        match BoardSerialTransport::<Box<dyn SerialPort>, 1024>::open(&config) {
-            Ok(transport) => {
-                let port = transport.into_inner().into_inner();
-                ok(
-                    env,
-                    wrap_resource(env, rtype, SerialResource(Mutex::new(Some(port)))),
-                )
-            }
-            Err(SerialTransportError::Open(err) | SerialTransportError::Configure(err)) => {
-                open_error(env, err)
-            }
-            Err(SerialTransportError::Stream(_)) => error(env, make_atom(env, "stream")),
-        },
-    )
+    Ok(match open_port(&config) {
+        Ok(port) => ok(
+            env,
+            wrap_resource(env, rtype, SerialResource(Mutex::new(Some(port)))),
+        ),
+        Err(err) => open_error(env, err),
+    })
+}
+
+fn builder(config: &SerialConfig) -> serialport::SerialPortBuilder {
+    let builder = serialport::new(&config.path, config.baud_rate)
+        .timeout(config.timeout)
+        .data_bits(config.data_bits)
+        .flow_control(config.flow_control)
+        .parity(config.parity)
+        .stop_bits(config.stop_bits);
+    match config.dtr_on_open {
+        Some(dtr) => builder.dtr_on_open(dtr),
+        None => builder,
+    }
+}
+
+/// Open, then make the descriptor non-blocking again (see the module docs).
+/// This needs the concrete `TTYPort`, which `board-vm-serial` boxes away, so
+/// the port is built here from its `SerialConfig`.
+#[cfg(unix)]
+fn open_port(config: &SerialConfig) -> serialport::Result<Box<dyn SerialPort>> {
+    use std::os::unix::io::AsRawFd;
+
+    let port = builder(config).open_native()?;
+    let fd = port.as_raw_fd();
+    // SAFETY: `fd` is the open descriptor `port` owns; F_GETFL and F_SETFL
+    // read and write its status flags and nothing else.
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(Box::new(port))
+}
+
+#[cfg(not(unix))]
+fn open_port(config: &SerialConfig) -> serialport::Result<Box<dyn SerialPort>> {
+    builder(config).open()
 }
 
 unsafe fn serial_arg<'a>(
@@ -158,7 +206,9 @@ pub unsafe fn serial_clear_input(
     rtype: *mut erl_nif_bridge::ErlNifResourceType,
 ) -> TermResult<ERL_NIF_TERM> {
     let resource = serial_arg(env, argv[0], rtype)?;
-    let guard = resource.lock();
+    let Some(guard) = resource.try_lock() else {
+        return Ok(error(env, make_atom(env, "busy")));
+    };
     Ok(match guard.as_ref() {
         None => error(env, make_atom(env, "closed")),
         Some(port) => match port.clear(ClearBuffer::Input) {
@@ -176,7 +226,9 @@ pub unsafe fn serial_write(
     let resource = serial_arg(env, argv[0], rtype)?;
     let bytes = get_binary(env, argv[1], MAX_WRITE)?;
     let timeout = get_int_in(env, argv[2], 1, MAX_TIMEOUT_MS)? as u64;
-    let mut guard = resource.lock();
+    let Some(mut guard) = resource.try_lock() else {
+        return Ok(error(env, make_atom(env, "busy")));
+    };
     Ok(match guard.as_mut() {
         None => error(env, make_atom(env, "closed")),
         Some(port) => {
@@ -208,7 +260,9 @@ pub unsafe fn serial_read(
     let resource = serial_arg(env, argv[0], rtype)?;
     let max = get_int_in(env, argv[1], 1, MAX_READ)? as usize;
     let timeout = get_int_in(env, argv[2], 0, MAX_TIMEOUT_MS)? as u64;
-    let mut guard = resource.lock();
+    let Some(mut guard) = resource.try_lock() else {
+        return Ok(error(env, make_atom(env, "busy")));
+    };
     Ok(match guard.as_mut() {
         None => error(env, make_atom(env, "closed")),
         Some(port) => {

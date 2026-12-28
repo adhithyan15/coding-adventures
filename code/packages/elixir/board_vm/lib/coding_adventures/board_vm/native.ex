@@ -102,7 +102,12 @@ defmodule CodingAdventures.BoardVm.Native do
   @doc "Discard bytes received and not yet read."
   def serial_clear_input(_port), do: :erlang.nif_error(:not_loaded)
 
-  @doc "One write of at most 70,000 bytes: `{:ok, written}`, possibly short."
+  @doc """
+  One write of at most 70,000 bytes, waiting no longer than the timeout:
+  `{:ok, written}`, possibly short or 0. `{:error, :busy}`, as from
+  `serial_read/3` and `serial_clear_input/1`, when another process is using
+  the port.
+  """
   def serial_write(_port, _bytes, _timeout_ms), do: :erlang.nif_error(:not_loaded)
 
   @doc "Up to `max` bytes: `{:ok, <<>>}` when the wait runs out."

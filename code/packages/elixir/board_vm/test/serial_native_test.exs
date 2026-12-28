@@ -115,6 +115,63 @@ defmodule CodingAdventures.BoardVm.SerialNativeTest do
     end
   end
 
+  # The write timeout against a board that stops reading. A blocking write(2)
+  # would sit in the NIF for ever, so the send runs in its own process and a
+  # watchdog unplugs the pty (which frees a stuck write) and fails the test.
+  test "a write to a peer that stops reading gives up at the deadline" do
+    {peer, path} = PtyPeer.start(:deaf)
+    opts = [path: path, backend: {PtyBackend, PtyPeer.baud()}, settle_ms: 0]
+    test = self()
+
+    {_, monitor} =
+      spawn_monitor(fn ->
+        {:ok, state} = Serial.connect(opts ++ [write_timeout_ms: 200])
+        started = System.monotonic_time(:millisecond)
+        result = Serial.send_frame(state, :binary.copy(<<1>>, 66_000))
+        took = System.monotonic_time(:millisecond) - started
+        :ok = Serial.close(state)
+        send(test, {:sent, result, took})
+      end)
+
+    receive do
+      {:sent, result, took} ->
+        assert result == {:error, {:send_failed, :short_write}}
+        assert took >= 200 and took < 2_000, "took #{took} ms"
+    after
+      3_000 ->
+        PtyPeer.stop(peer)
+        flunk("the write was still blocked after 3 s")
+    end
+
+    assert_receive {:DOWN, ^monitor, _, _, :normal}
+    assert {:ok, again} = open(path)
+    assert NativePort.close(again) == :ok
+    PtyPeer.stop(peer)
+  end
+
+  test "a port shared between processes answers :busy rather than queueing" do
+    {peer, path} = PtyPeer.start()
+    {:ok, port} = open(path)
+    test = self()
+
+    spawn_link(fn ->
+      send(test, :reading)
+      send(test, {:read, NativePort.read(port, 16, 1_500)})
+    end)
+
+    assert_receive :reading
+    Process.sleep(200)
+    started = System.monotonic_time(:millisecond)
+    assert NativePort.read(port, 16, 1_000) == {:error, :busy}
+    assert NativePort.write(port, "x", 1_000) == {:error, :busy}
+    assert NativePort.clear_input(port) == {:error, :busy}
+    assert System.monotonic_time(:millisecond) - started < 500
+
+    PtyPeer.send_bytes(peer, "done")
+    assert_receive {:read, {:ok, _}}, 3_000
+    assert NativePort.close(port) == :ok
+  end
+
   test "a device that goes away is an error, not a hang or a spin" do
     {peer, path} = PtyPeer.start()
     assert {:ok, port} = open(path)

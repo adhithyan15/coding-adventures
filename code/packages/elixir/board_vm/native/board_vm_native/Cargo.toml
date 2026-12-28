@@ -4,7 +4,7 @@
 # Rust Board VM crates — the one implementation of BVM1 bytecode, the BVM01
 # protocol and the VM — through the repository's zero-dependency
 # erl-nif-bridge (no Rustler, no OTP headers). The direct dependencies are
-# in-repo path dependencies, except `serialport`, which board-vm-serial and
+# in-repo path dependencies, except `libc` (Unix) and `serialport`, which board-vm-serial and
 # board-vm-esp-rom already bring in with its platform crates (libc, nix,
 # mach2, ...). Only the serial_* NIFs call it. Cargo.lock pins them all, and
 # BUILD builds with --locked.
@@ -35,6 +35,11 @@ board-vm-serial = { path = "../../../../rust/board-vm-serial" }
 # The one crates.io dependency named directly, only for its error kinds; the
 # port itself is opened through board-vm-serial.
 serialport = { version = "4", default-features = false }
+
+# fcntl, to keep a serial descriptor non-blocking (Unix). Already in the tree
+# through serialport.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 # A panic must unwind so catch_unwind can turn it into {:error, :native_panic};
 # "abort" would take the whole BEAM down with it.
