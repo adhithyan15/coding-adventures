@@ -15,6 +15,8 @@ All notable changes to this package will be documented in this file.
   with an edge stack; articulation vertices may occur in multiple blocks.
 - Add deterministic Stoer–Wagner `edge_connectivity(const Graph&)` for global
   unit-edge cuts, ignoring loops and weights and returning zero when disconnected.
+- Add deterministic node-split max-flow `vertex_connectivity(const Graph&)` for
+  global unit-vertex separators, with explicit complete/disconnected semantics.
 - Add `minimum_spanning_forest`, returning a deterministic minimum forest's
   edges, connected components, and finite total weight. It supports disconnected
   graphs and isolates, ignores loops, accepts negative finite weights, and

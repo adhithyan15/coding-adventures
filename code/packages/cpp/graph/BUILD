@@ -8,9 +8,13 @@ sh tools/run_eulerian_trail.sh
 sh tools/run_two_edge_connected_components.sh
 sh tools/run_biconnected_components.sh
 sh tools/run_edge_connectivity.sh
+sh tools/run_vertex_connectivity.sh
 sh tools/public_edge_connectivity_consumer.sh
+sh tools/public_vertex_connectivity_consumer.sh
 sh tools/fuzz_edge_connectivity_gcc.sh
+sh tools/fuzz_vertex_connectivity_gcc.sh
 sh tools/negative_edge_connectivity_controls.sh
+sh tools/negative_vertex_connectivity_controls.sh
 sh tools/public_biconnected_consumer.sh
 sh tools/fuzz_biconnected_gcc.sh
 sh tools/negative_biconnected_controls.sh

@@ -21,7 +21,8 @@ graph algorithms.
   `minimum_spanning_forest` for disconnected graphs and isolated nodes, plus
   `bridges`, `articulation_points`, `is_bipartite`,
   `two_edge_connected_components`, `biconnected_components`, and
-  `edge_connectivity` for deterministic connectivity queries, plus
+  `edge_connectivity` and `vertex_connectivity` for deterministic connectivity
+  queries, plus
   `eulerian_trail` for an edge-once route.
 
 Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
@@ -39,6 +40,7 @@ Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 #include "two_edge_connected_components.hpp"
 #include "biconnected_components.hpp"
 #include "edge_connectivity.hpp"
+#include "vertex_connectivity.hpp"
 namespace g = ca::graph;
 
 g::Graph gr(g::Repr::AdjacencyList);
@@ -55,6 +57,7 @@ bool bipartite = g::is_bipartite(gr);
 auto edge_components = g::two_edge_connected_components(gr);
 auto blocks = g::biconnected_components(gr);
 std::size_t min_cut = g::edge_connectivity(gr);
+std::size_t vertex_cut = g::vertex_connectivity(gr);
 auto trail = g::eulerian_trail(gr); // optional<vector<string>>
 
 for (const std::string& node : g::bfs_range(gr, "London")) {
@@ -126,6 +129,15 @@ a nontrivial vertex cut. It uses deterministic Stoer–Wagner phases with ties
 resolved by sorted node IDs. Empty/singleton and disconnected graphs return
 zero; loops and weights are ignored, and parallel edges are not representable.
 The capacity matrix takes O(V²) storage and the algorithm takes O(V³) time.
+
+`vertex_connectivity(gr)` returns the global minimum number of vertices whose
+removal separates a pair of surviving vertices. It returns zero for graphs with
+at most one node or for disconnected graphs; a complete graph returns `V-1`, so
+K2 has connectivity one. Loops and weights are ignored, and parallel edges are
+not representable. For each nonadjacent endpoint pair it builds a vertex-split
+network and runs deterministic Edmonds–Karp max-flow with unit capacities on
+internal vertex arcs. The worst-case time is O(V³(V+E)²) across endpoint pairs;
+network and adjacency storage is O(V²+E).
 
 `eulerian_trail(gr)` returns a deterministic node sequence that consumes every
 undirected edge exactly once, or `std::nullopt` if no trail exists. An edge-free

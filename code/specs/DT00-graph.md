@@ -897,6 +897,10 @@ The Graph class is the root of the DT hierarchy. All specializations build on it
 - edge_connectivity: return the global minimum unit-edge cut size over
   nontrivial vertex partitions; return zero for empty/singleton or disconnected
   graphs; ignore weights and loops and state that parallel edges are unsupported.
+- vertex_connectivity: return zero for empty/singleton or disconnected graphs;
+  otherwise return the minimum number of non-endpoint vertices whose removal
+  separates a surviving pair. Complete graphs return V-1 (including K2=1).
+  Ignore weights and loops and state that parallel edges are unsupported.
 - has_cycle: triangle → True; path → False; single node → False.
 - shortest_path: unweighted (BFS) and weighted (Dijkstra), including no-path case.
 - minimum_spanning_tree: verify result has exactly V-1 edges, all nodes covered,
