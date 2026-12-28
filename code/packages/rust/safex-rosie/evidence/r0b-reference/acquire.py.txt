@@ -1,0 +1,141 @@
+"""Bounded exact-revision source acquisition; no build or upstream code execution."""
+import concurrent.futures
+import hashlib
+import json
+from pathlib import Path, PurePosixPath
+import tarfile
+import time
+import urllib.request
+
+ROOT = Path(__file__).resolve().parent
+UPSTREAM = '24dd25e12e650595bb9d37e2d4d12eb45408487a'
+JOBS = [
+    ('rosie', UPSTREAM, 'gitlab'),
+    ('lua', '8efe51f1861621d7916ec999bf3fcc0ba760356e', 'gitlab'),
+    ('lua-cjson', '4f43aea5ba8cc1bb7205beeb0ea4f54847b73613', 'gitlab'),
+    ('lua-modules', '38d2f3ec018695283867eb01a8057534f797b278', 'gitlab'),
+    ('lua-readline', '77ce084db0d1186cb9f0944f6fca95213f99c856', 'gitlab'),
+    ('argparse', '412e6aca393e365f92c0315dfe50181b193f1ace', 'github'),
+]
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def download(job):
+    name, commit, host = job
+    if host == 'gitlab':
+        url = f'https://gitlab.com/rosie-pattern-language/{name}/-/archive/{commit}/{name}-{commit}.tar.gz'
+    else:
+        url = f'https://codeload.github.com/mpeterv/argparse/tar.gz/{commit}'
+    request = urllib.request.Request(url, headers={'User-Agent': 'SafeX-finite-conformance-source-acquisition'})
+    archive = ROOT / f'{name}-{commit}.tar.gz'
+    if archive.is_file():
+        data = archive.read_bytes()
+        if len(data) > 25 * 1024 * 1024:
+            raise RuntimeError('cached archive byte limit')
+        return dict(name=name, commit=commit, url=url, final_url=None,
+                    archive=archive.name, bytes=len(data), sha256=sha(data),
+                    cache_note='Downloaded by initial bounded acquisition; redirect URL was not retained before extraction refusal.')
+    start = time.monotonic()
+    out = bytearray()
+    with urllib.request.urlopen(request, timeout=20) as response:
+        if response.status != 200:
+            raise RuntimeError(f'{name}: HTTP {response.status}')
+        while True:
+            if time.monotonic() - start > 60:
+                raise RuntimeError(f'{name}: download deadline')
+            chunk = response.read(65536)
+            if not chunk:
+                break
+            out.extend(chunk)
+            if len(out) > 25 * 1024 * 1024:
+                raise RuntimeError(f'{name}: archive byte limit')
+        final_url = response.url
+    archive = ROOT / f'{name}-{commit}.tar.gz'
+    archive.write_bytes(out)
+    return dict(name=name, commit=commit, url=url, final_url=final_url,
+                archive=archive.name, bytes=len(out), sha256=sha(out))
+
+
+def unpack(record):
+    dest = ROOT / 'source-complete' if record['name'] == 'rosie' else ROOT / 'source-complete' / 'submodules' / record['name']
+    if dest.exists() and any(dest.iterdir()):
+        raise RuntimeError(f'{dest}: nonempty extraction destination')
+    files, links, seen = [], [], set()
+    with tarfile.open(ROOT / record['archive'], 'r:gz') as archive:
+        members = archive.getmembers()
+        if len(members) > 12000 or sum(m.size for m in members) > 128 * 1024 * 1024:
+            raise RuntimeError('archive member/expanded-byte limit')
+        prefixes = {PurePosixPath(m.name).parts[0] for m in members}
+        if len(prefixes) != 1:
+            raise RuntimeError('archive root mismatch')
+        # Validate the complete member list before making a partial tree.
+        # The pinned archive has a 21 MB upstream test log; this inspected cap
+        # remains finite, independent of the total expanded-size allowance.
+        for member in members:
+            path = PurePosixPath(member.name)
+            if path.is_absolute() or '..' in path.parts:
+                raise RuntimeError('unsafe archive path')
+            if member.size > 32 * 1024 * 1024:
+                raise RuntimeError('archive per-member byte limit')
+            if not (member.isdir() or member.isfile() or member.issym()):
+                raise RuntimeError('unsupported archive member type')
+        dest.mkdir(parents=True, exist_ok=True)
+        for member in members:
+            path = PurePosixPath(member.name)
+            parts = path.parts[1:]
+            if not parts:
+                continue
+            relative = '/'.join(parts)
+            if relative in seen:
+                raise RuntimeError('duplicate archive member')
+            seen.add(relative)
+            target = dest.joinpath(*parts)
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+            elif member.isfile():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                data = archive.extractfile(member).read()
+                if len(data) != member.size:
+                    raise RuntimeError('archive member length mismatch')
+                target.write_bytes(data)
+                target.chmod(0o755 if member.mode & 0o111 else 0o644)
+                files.append(dict(path=relative, bytes=len(data), sha256=sha(data)))
+            elif member.issym():
+                link = PurePosixPath(member.linkname)
+                # Links are created last, after every ordinary write. Resolve
+                # against the validated destination, never an ambient path.
+                if link.is_absolute():
+                    raise RuntimeError('absolute archive symlink')
+                resolved = (target.parent / member.linkname).resolve()
+                if not resolved.is_relative_to(dest.resolve()):
+                    raise RuntimeError('escaping archive symlink')
+                links.append((target, member.linkname, relative))
+            else:
+                raise RuntimeError('unsupported archive member type')
+    for target, link, relative in links:
+        if not (target.parent / link).is_file():
+            raise RuntimeError('non-file symlink target')
+        target.symlink_to(link)
+        files.append(dict(path=relative, symlink=link))
+    record['files'] = files
+    record['destination'] = str(dest)
+
+
+def main():
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        records = list(pool.map(download, JOBS))
+    # Main archive first, followed by exact submodules; never run git fetch.
+    for record in records:
+        unpack(record)
+        print(record['name'], record['bytes'], record['sha256'], flush=True)
+    result = dict(schema_version=1, upstream_commit=UPSTREAM, files=records,
+                  runner_sha256=sha(Path(__file__).read_bytes()),
+                  caveat='HTTPS exact-revision archives and local hashes; no signed release or independent authenticity verification. No upstream code executed by acquisition.')
+    (ROOT / 'acquisition.json').write_text(json.dumps(result, indent=2) + '\n')
+
+
+if __name__ == '__main__':
+    main()
