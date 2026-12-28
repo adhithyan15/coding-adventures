@@ -1640,6 +1640,10 @@ fn code_start(binary: &[u8]) -> Option<usize> {
 // Bytecode compiler
 // ---------------------------------------------------------------------------
 
+/// The size of the register file of one compiled function: a register
+/// number is one byte of bytecode.
+const MAX_REGISTERS: usize = 256;
+
 fn lookup_or_alloc_var(
     name: &str,
     reg_map: &mut HashMap<String, u8>,
@@ -1648,7 +1652,7 @@ fn lookup_or_alloc_var(
     if let Some(&idx) = reg_map.get(name) {
         return Some(idx);
     }
-    if *next_reg >= 256 {
+    if usize::from(*next_reg) >= MAX_REGISTERS {
         return None;
     }
     let idx = *next_reg as u8;
@@ -1666,7 +1670,7 @@ fn resolve_operand(
     match op {
         CIROperand::Var(name) => lookup_or_alloc_var(name, reg_map, next_reg),
         CIROperand::Int(n) => {
-            if *next_reg >= 256 {
+            if usize::from(*next_reg) >= MAX_REGISTERS {
                 return None;
             }
             let idx = *next_reg as u8;
@@ -1677,7 +1681,7 @@ fn resolve_operand(
             Some(idx)
         }
         CIROperand::Bool(b) => {
-            if *next_reg >= 256 {
+            if usize::from(*next_reg) >= MAX_REGISTERS {
                 return None;
             }
             let idx = *next_reg as u8;
@@ -2001,6 +2005,20 @@ fn compile_to_bytecode(
         code.push(reg);
     }
 
+    // Every name needs one of the 256 registers, so a function with more is
+    // refused. It has to be refused *here*: [`register_kinds`] is a fixed
+    // point that takes one round per link of a `mov` chain written backwards,
+    // which on untrusted IIR is quadratic unless the number of names (and so
+    // of rounds) is bounded first.
+    let names: HashSet<&str> = params
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .chain(ir.iter().filter_map(|i| i.dest.as_deref()))
+        .collect();
+    if names.len() > MAX_REGISTERS {
+        return None;
+    }
+
     // What each register holds (#18470 review), so that whatever observes a
     // value's kind sees the one the interpreter would ([`register_kinds`]).
     let kinds = register_kinds(ir, params, builtin_snapshot, callees);
@@ -2108,7 +2126,7 @@ fn compile_to_bytecode(
                 lookup_or_alloc_var(v, reg_map, next_reg)
             }
             CIROperand::Float(x) => {
-                if *next_reg >= 256 {
+                if usize::from(*next_reg) >= MAX_REGISTERS {
                     return None;
                 }
                 let r = *next_reg as u8;
@@ -2730,6 +2748,62 @@ mod tests {
 
     fn jit_no_builtins() -> GenericCirJit {
         GenericCirJit::new()
+    }
+
+    /// Counts the questions [`register_kinds`] asks: one per `call` per round
+    /// of its fixed point.
+    struct CountingCallees(usize);
+
+    impl Callees for CountingCallees {
+        fn return_kinds(&mut self, _callee: &str, _args: &[u8]) -> u8 {
+            self.0 += 1;
+            KIND_INT
+        }
+
+        fn may_touch_memory(&mut self, _callee: &str) -> bool {
+            false
+        }
+    }
+
+    /// `v0 = v1; v1 = v2; …; vn = call f; ret v0`: one round settles one name.
+    fn backwards_chain(n: usize) -> Vec<CIRInstr> {
+        let var = |i: usize| CIROperand::Var(format!("v{i}"));
+        let mut ir: Vec<CIRInstr> = (0..n)
+            .map(|i| CIRInstr::new("mov", Some(format!("v{i}")), vec![var(i + 1)], "i64"))
+            .collect();
+        let f = vec![CIROperand::Var("f".into())];
+        ir.push(CIRInstr::new("call", Some(format!("v{n}")), f, "i64"));
+        ir.push(CIRInstr::new("ret_i64", None::<&str>, vec![var(0)], "i64"));
+        ir
+    }
+
+    /// Too many names to have registers for: refused before the quadratic
+    /// fixed point over their kinds is entered at all.
+    #[test]
+    fn a_backwards_chain_of_too_many_names_is_refused_before_it_is_solved() {
+        let compile = |n: usize| {
+            let mut callees = CountingCallees(0);
+            let bin = compile_to_bytecode(
+                &backwards_chain(n),
+                &HashMap::new(),
+                false,
+                &[],
+                Some(&mut callees),
+            );
+            (bin.is_some(), callees.0)
+        };
+        assert_eq!(compile(50_000), (false, 0));
+        // 257 names is one too many; 256 compile, at a round per name.
+        assert_eq!(compile(MAX_REGISTERS), (false, 0));
+        let (compiled, rounds) = compile(MAX_REGISTERS - 1);
+        assert!(compiled);
+        assert!(rounds > MAX_REGISTERS - 1, "{rounds}");
+
+        // Negative control: the fixed point itself has no bound of its own.
+        let ir = backwards_chain(2_000);
+        let mut callees = CountingCallees(0);
+        register_kinds(&ir, &[], &HashMap::new(), &mut callees);
+        assert!(callees.0 > 2_000, "{}", callees.0);
     }
 
     #[test]

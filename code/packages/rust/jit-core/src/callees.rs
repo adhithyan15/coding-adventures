@@ -98,6 +98,10 @@ pub trait Callees {
 ///
 /// * The module that runs is the module analysed. A call result that breaks
 ///   this is refused at run time, never converted.
+/// * No host JIT handler (`VMCore::register_jit_handler`) stands in for a
+///   module function with different result kinds. vm-core's `perform_call`
+///   gives such a handler priority over the function analysed here. A result
+///   of another kind fails closed with `VMError::CompiledKindMismatch`.
 /// * The VM has no opcode extensions, which may redefine any op (`JITCore`
 ///   compiles no `call` on a VM that has one).
 /// * Each global holds, on entry to compiled code, a kind this module could
@@ -162,6 +166,11 @@ impl<'m> ModuleCallees<'m> {
 
     /// One abstract run of `function`, using the summaries so far.
     fn evaluate(&mut self, function: &'m IIRFunction, args: &[u8]) -> u8 {
+        // Charged first: the look for `store_reg` below reads the whole
+        // function too, and with no budget left nothing is read at all.
+        if !self.spend(function.instructions.len()) {
+            return ANY;
+        }
         // `store_reg` writes a register by number, so any name may hold
         // anything, a returned one included.
         if writes_by_index(function) {
@@ -250,8 +259,9 @@ impl<'m> ModuleCallees<'m> {
                     .iter()
                     .map(|(name, _)| (name.as_str(), ANY))
                     .collect();
-                // A call result is `ANY`, the top: the sweep cannot change
-                // it, so it asks nothing about any callee.
+                // A call result starts at `ANY`, the top. The sweep still
+                // asks `local.summary` about each call, which spends budget,
+                // but the answer is discarded: nothing can add to `ANY`.
                 for instr in &function.instructions {
                     if let (true, Some(dest)) = (instr.op == "call", instr.dest.as_deref()) {
                         regs.insert(dest, ANY);
@@ -595,6 +605,23 @@ mod tests {
             ],
         ));
         assert_eq!(ModuleCallees::new(&module).return_kinds("f", &[]), ANY);
+    }
+
+    /// Reading a function is paid for before it is read, `store_reg` or not.
+    #[test]
+    fn evaluating_a_function_charges_the_budget_before_reading_it() {
+        let mut module = IIRModule::new("m", "test");
+        let mut body = vec![instr("const", "a", vec![Operand::Int(1)], "i64"); 99];
+        let store = vec![Operand::Int(0), var("a")];
+        body.push(IIRInstr::new("store_reg", None, store, "any"));
+        module.add_or_replace(function("f", &[], body));
+        let f = module.get_function("f").unwrap();
+        let mut callees = ModuleCallees::with_budget(&module, 1000);
+        assert_eq!(callees.evaluate(f, &[]), ANY);
+        assert_eq!(callees.budget, 900);
+        let mut broke = ModuleCallees::with_budget(&module, 0);
+        assert_eq!(broke.evaluate(f, &[]), ANY);
+        assert_eq!(broke.budget, 0);
     }
 
     /// `x0 = x1; x1 = x2; …; xn = 1`: one sweep settles one register.
