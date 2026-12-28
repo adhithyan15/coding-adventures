@@ -295,10 +295,12 @@ impl Limits {
 
     /// Bind `name` to a copy of `value` in `scope`.
     ///
-    /// This is the only way the transformer writes to a scope.  It pays for the
-    /// value (and for the frame, if writing will copy it) and reserves the
-    /// bytes before allocating anything.
+    /// This is the only way the transformer writes to a scope.  It refuses a
+    /// value longer than [`MAX_VALUE_BYTES`] (so no lookup can ever copy more
+    /// than that), pays for the value (and for the frame, if writing will copy
+    /// it) and reserves the bytes, all before allocating anything.
     fn bind(&self, scope: &mut ScopeChain, name: &str, value: &str) -> Result<(), LatticeError> {
+        check_value_len(value.len())?;
         let bytes = name.len().saturating_add(value.len());
         self.charge(scope.pending_copy_len().saturating_add(copy_cost(bytes)))?;
         let lease = self
@@ -610,6 +612,10 @@ impl LatticeTransformer {
     }
 
     /// Evaluate an expression, charging the values it looks up.
+    ///
+    /// Every evaluation the transformer makes goes through here.  Do not
+    /// call `ExpressionEvaluator::new` from the transformer: it charges
+    /// nothing.
     fn evaluate(
         &self,
         node: &GrammarASTNode,
@@ -1837,13 +1843,14 @@ impl LatticeTransformer {
             }
         }
 
-        // Evaluate branches
-        let evaluator = ExpressionEvaluator::new(scope);
+        // Evaluate branches.  Each condition tried is walked, so it is paid
+        // for, and `self.evaluate` pays for every value it looks up.
         for (condition, block) in branches {
             let should_expand = match condition {
                 None => true, // @else — always matches
                 Some(expr) => {
-                    let val = evaluator.evaluate_node(&expr)?;
+                    self.charge(node_weight(&expr))?;
+                    let val = self.evaluate(&expr, scope)?;
                     val.is_truthy()
                 }
             };

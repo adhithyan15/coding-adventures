@@ -393,14 +393,46 @@ fn repeated_global_writes_from_a_function_are_charged_per_entry() {
     assert_limit(src, WORK);
 }
 
-/// A value the evaluator looks up is a copy too.
+/// One `@if` whose condition looks `$name` up `terms` times.
+fn long_condition(name: &str, terms: usize) -> String {
+    format!("@if {name}{} {{ k: v; }}", format!(" and {name}").repeat(terms - 1))
+}
+
+/// A value the evaluator looks up is a copy too.  There is no loop here and
+/// the condition is small, so only the charge per lookup can spend the budget:
+/// 3000 lookups of 60 KB are about 2.8 million units.  The control is the same
+/// stylesheet with a tiny value, which shows that everything else is far under.
 #[test]
 fn evaluator_lookups_of_large_values_are_charged() {
-    let src = format!(
-        "$a: {};\nx {{ @for $i from 1 through 100000 {{ @if $a == b {{ k: v; }} }} }}",
-        "a".repeat(60_000)
-    );
-    assert_limit(src, WORK);
+    let src = |len: usize| {
+        format!("$a: {};\nx {{ {} }}", "a".repeat(len), long_condition("$a", 3000))
+    };
+    transform_lattice(&src(1)).expect("the condition alone is cheap");
+    assert_limit(src(60_000), WORK);
+}
+
+/// A parameter bound to 250 copies of a large variable was 15 MB, and each of
+/// the 20000 lookups in the `@if` copied all of it, uncharged: 24 seconds for
+/// 200 KB of source.  A parameter is now held to the value limit, and the
+/// lookups of one that fits are charged.
+#[test]
+fn long_condition_over_a_large_argument_is_refused() {
+    let big = "a".repeat(60_000);
+    let condition = long_condition("$p", 20_000);
+    for (copies, expected) in [(250, VALUE), (1, WORK)] {
+        let args = "$a ".repeat(copies);
+        assert_limit(
+            format!("$a: {big};\n@mixin m($p) {{ {condition} }}\nx {{ @include m({args}); }}"),
+            expected,
+        );
+    }
+}
+
+/// `@else if` conditions go the same way as `@if`.
+#[test]
+fn else_if_lookups_are_charged() {
+    let condition = long_condition("$a", 3000).replacen("@if", "@if 0 { } @else if", 1);
+    assert_limit(format!("$a: {};\nx {{ {condition} }}", "a".repeat(60_000)), WORK);
 }
 
 /// Sharing frames must not change what a name means.

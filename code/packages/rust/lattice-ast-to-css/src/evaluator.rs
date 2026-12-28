@@ -87,6 +87,9 @@ pub struct ExpressionEvaluator<'a> {
 
 impl<'a> ExpressionEvaluator<'a> {
     /// Create a new evaluator using the given scope for variable lookups.
+    ///
+    /// This evaluator has no work budget, so it is for expressions the caller
+    /// trusts.  The transformer never uses it on stylesheet input.
     pub fn new(scope: &'a ScopeChain) -> Self {
         ExpressionEvaluator { scope, limits: None }
     }
