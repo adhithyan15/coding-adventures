@@ -13,22 +13,17 @@ stress case; the matrix deep-chain case uses 1,000 vertices because the matrix
 itself is quadratic in storage. Nil graph behavior follows existing package
 conventions and panics on dereference; no new error result was introduced.
 
-Initial base: live `origin/main` pin `722641dd00bcf31ad596f5a8224349cfde34e46b`,
-rechecked before implementation. The initial scheduled pin was stale. Before
-publication, live main was rechecked at `ff3ef3f6f45ea1a7a82081e0f252c8e8a6dfefed`.
-The intervening commits had no changed-path overlap; merge-tree was clean. The
-candidate was rebased to that main and is `5315756b`. Post-restack `go vet`,
-`go build`, and race+coverage passed again (95.4% package statements;
-`ArticulationPoints` 100%). A second five-second fuzz run passed 76,650
-executions. Work was
-performed in an isolated shallow sparse clone under `/dev/shm`; Go caches and
-temporary state were also directed there. An initial full-history clone was
-cancelled at 118 MiB checkout footprint before the shallow sparse clone was
-created. The measured `/dev/shm` free space remained above 4.4 GiB, above the
-250 MiB floor. No source checkout or Git ref/object was written in the shared
-workspace after the initial required live-main fetch; that fetch is an
-operational deviation recorded for attribution. No changes were made to the
-independent Go Bridges work.
+The current staged restack candidate merges PR #23930's hosted head
+`1814dba398d978bb09f9507854fc1b53a7a77a67` (first parent) with current main
+`6b6203e1d578881d50059bdc34cea3c3a6e306ea` (second parent). Main contains the
+merged Go Bridges work from #23926; the staged tree preserves both graph
+algorithms, their tests, docs, and verification receipts. The merge is not yet
+committed or pushed. Exact-source `bash BUILD` passed on Go 1.26.1, including
+vet, build, race+coverage (95.6% package statements), and all six bounded fuzz
+commands; `ArticulationPoints` remains fully covered. Task-owned Go caches and
+temporary directories were under `/dev/shm`. An initial attempt used `/tmp`
+while the overlay had no free space and the fuzz worker received SIGBUS; the
+successful exact rerun routed `TMPDIR` and `GOTMPDIR` to `/dev/shm`.
 
 ## Evidence
 
@@ -69,9 +64,8 @@ this environment, and no solver result or general proof is claimed.
 
 ## Attribution and status
 
-Independent Luna source review passed before commit. The reviewed source was
-unchanged by the disjoint current-main restack. PR #23930 is open at head
-`f43594757637ccf99d39e32d58a50ff5e3614985`; squash auto-merge is enabled, and
-the CI and Human Languages Books workflows are queued. There is no hosted CI
-pass, merge, or package-publication claim. The separate Go Bridges PR #23926
-was not used as a base or modified.
+Independent Luna source review passed before the current restack. PR #23930
+remains open at remote head
+`1814dba398d978bb09f9507854fc1b53a7a77a67`; the staged candidate has not been
+pushed, so the prior hosted CI state applies only to that old head. No hosted
+CI pass for the staged candidate, merge, or package-publication is claimed.

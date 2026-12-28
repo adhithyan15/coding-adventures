@@ -101,6 +101,42 @@ These are VM instructions and logical charges, not machine-code disassembly,
 hardware instruction counts, an execution trace or evidence of SIMD execution.
 Native artifact inspection and runtime kernel-entry evidence remain future work.
 
+## Checked literal-plan preparation
+
+`prepare_bulk_plan` recognizes a nonempty ASCII literal under `WholeText`,
+without captures or other instructions. It prepares owned literal data and
+immutable metadata from the validated VM program. Different frontend trees
+that lower to the same reference shape receive the same eligibility. The plan
+has no CPU vector width or GPU instructions and does not enable execution.
+
+Admission also requires the reviewed VM ISA 1 header: no auxiliary class,
+switch, scan or look tables, and no history/obligation flags. Dead constructs
+can leave header state even when their instructions disappear; those patterns
+remain valid reference computations and are refused by this initial profile.
+
+```rust
+use safex_vm::{CheckedPattern, Extent, Ir, Limits, PlanLimits};
+let mut ir = Ir::new();
+let root = ir.literal("hello");
+let mut pattern = CheckedPattern::compile(
+    &ir.finish(root, Extent::WholeText), Limits::default()
+).unwrap();
+let info = pattern.prepare_bulk_plan(PlanLimits::default()).unwrap();
+assert_eq!(info.literal_bytes(), 5);
+assert_eq!(pattern.bulk_plan_info(), Some(info));
+assert!(pattern.is_match("hello").unwrap());
+```
+
+Use `prepare_bulk_plan_with` to inject a `PlanBuilder` and `PlanStorage`.
+The builder receives counts and VM version, and storage receives a byte count;
+neither receives source/input/capture payloads. The core checks proposals and
+buffer length/capacity before filling private storage. Every refusal preserves
+the previous plan and selection. No provider is retained or used while matching.
+Default preparation caps inspection and retained literal capacity at 65,536
+each. Host provider work, allocations and panics remain outside match budgets;
+the capacity bound excludes allocator metadata and arbitrary provider peak memory.
+Preparation adds no matching speedup or native execution claim.
+
 ## `text up to`
 
 `ir.scan_up_to(&["-->"], include)` consumes up to the first position where a
