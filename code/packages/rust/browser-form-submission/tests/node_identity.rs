@@ -118,3 +118,21 @@ fn aria_states_do_not_change_behaviour() {
         Ok(FormActivation::Invalid(_))
     ));
 }
+
+/// A custom element's `aria-disabled` is reported to assistive technology
+/// without barring the element from submission or validation.
+#[test]
+fn a_custom_element_marked_aria_disabled_is_only_reported_so() {
+    let (mut model, _) = load("<form><x-a id=a name=n aria-disabled=true></x-a></form>");
+    let element = model.form_associated_custom_elements()[0].key.clone();
+    model
+        .attach_form_associated_custom_element(&element)
+        .unwrap();
+    assert!(!model.form_associated_custom_elements()[0].disabled);
+    assert!(
+        model
+            .custom_element_accessibility_state(&element)
+            .unwrap()
+            .disabled
+    );
+}

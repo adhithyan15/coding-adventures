@@ -5313,7 +5313,12 @@ mod tests {
         assert!(positioned.height > 0.0);
         assert_eq!(
             positioned_text(&positioned),
-            vec!["Mosaic lives", "The browser pipeline is", " connected", ".",]
+            vec![
+                "Mosaic lives",
+                "The browser pipeline is",
+                " connected",
+                ".",
+            ]
         );
         let link = find_positioned_by_html_role(&positioned, "link").unwrap();
         let leading_text = find_positioned_text(&positioned, "The browser pipeline is").unwrap();
@@ -5560,5 +5565,25 @@ mod tests {
             panic!("skipped metadata should be a map");
         };
         assert!(!skipped_html.contains_key("focusOrder"));
+    }
+
+    #[test]
+    fn aria_states_take_nothing_out_of_the_focus_order() {
+        for state in ["aria-disabled=true", "aria-hidden=true"] {
+            let tree = coding_adventures_html_parser::parse_browser_render_tree(&format!(
+                "<button accesskey=k {state}>go</button>"
+            ))
+            .unwrap();
+            let mut nodes: Vec<&BrowserRenderNode> = tree.children.iter().collect();
+            let button = loop {
+                let node = nodes.pop().expect("a button");
+                if node.role == "control" {
+                    break node;
+                }
+                nodes.extend(&node.children);
+            };
+            assert_eq!(sequential_focus_order(button), Some(0), "{state}");
+            assert!(access_key_eligible(button), "{state}");
+        }
     }
 }
