@@ -729,15 +729,13 @@ impl CheckedPattern {
             _meters.scalar_peeks += 1;
             let mut chars = text[end..].chars();
             let width = chars.next()?.len_utf8();
-            return match self.peek_mode {
+            match self.peek_mode {
                 PeekMode::Deferred | PeekMode::Eager => Some(width),
                 // Both bad modes remain within UTF-8 bounds. They must give
                 // wrong finite witnesses, rather than hang or rely on panic.
-                PeekMode::SkipNextScalar => {
-                    Some(width + chars.next().map_or(0, char::len_utf8))
-                }
+                PeekMode::SkipNextScalar => Some(width + chars.next().map_or(0, char::len_utf8)),
                 PeekMode::StopEarly => None,
-            };
+            }
         }
         #[cfg(not(test))]
         text[end..].chars().next().map(char::len_utf8)
