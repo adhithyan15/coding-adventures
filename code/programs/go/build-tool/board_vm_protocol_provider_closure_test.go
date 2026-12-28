@@ -170,6 +170,7 @@ func TestWarrantGrammarProviderTreeHashFlowsThroughProtocolHashDeps(t *testing.T
 	if !reflect.DeepEqual(warrantGrammarTreePaths, []string{
 		"code/grammars/warrant",
 		"code/specs/fixtures/warrant-syntax-v1",
+		"code/specs/fixtures/warrant-syntax-v2",
 		"code/specs/fixtures/warrant-profile-algorithm-v1",
 		"code/specs/fixtures/warrant-vectors-synthetic-v1",
 	}) {
@@ -189,6 +190,7 @@ func TestWarrantGrammarProviderTreeHashFlowsThroughProtocolHashDeps(t *testing.T
 	for _, input := range []string{
 		"code/grammars/warrant/warrant.grammar",
 		"code/specs/fixtures/warrant-syntax-v1/nested/addition.tfv",
+		"code/specs/fixtures/warrant-syntax-v2/cases.json",
 	} {
 		if !isWarrantGrammarInput(input) {
 			t.Errorf("provider predicate rejected tree member %q", input)
@@ -213,33 +215,43 @@ func TestWarrantGrammarProviderTreeHashFlowsThroughProtocolHashDeps(t *testing.T
 	if err != nil {
 		t.Fatalf("hash provider before tree edit: %v", err)
 	}
-	grammarPath := filepath.Join(tempRepo, filepath.FromSlash("code/grammars/warrant/warrant.grammar"))
-	original, err := os.ReadFile(grammarPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	changed := append(append([]byte(nil), original...), []byte("\n// provider hash regression marker\n")...)
-	if err := os.WriteFile(grammarPath, changed, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	providerAfter, err := hashPackageWithRepositoryInputs(providerPackage, tempRepo, hasher.HashPackage)
-	if err != nil {
-		t.Fatalf("hash provider after tree edit: %v", err)
-	}
-	if providerBefore == providerAfter {
-		t.Fatal("nested Warrant grammar edit did not change the actual provider package hash")
-	}
-
 	depsBefore, err := hasher.HashDeps(protocolPackage.Name, graph, packageHashesForGraph(graph, providerPackage.Name, providerBefore))
 	if err != nil {
 		t.Fatalf("protocol HashDeps with original provider: %v", err)
 	}
-	depsAfter, err := hasher.HashDeps(protocolPackage.Name, graph, packageHashesForGraph(graph, providerPackage.Name, providerAfter))
-	if err != nil {
-		t.Fatalf("protocol HashDeps with updated provider: %v", err)
-	}
-	if depsBefore == depsAfter {
-		t.Fatal("actual provider source-tree hash change did not change protocol HashDeps")
+	for _, input := range []string{
+		"code/grammars/warrant/warrant.grammar",
+		"code/specs/fixtures/warrant-syntax-v2/cases.json",
+	} {
+		t.Run(input, func(t *testing.T) {
+			inputPath := filepath.Join(tempRepo, filepath.FromSlash(input))
+			original, err := os.ReadFile(inputPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.WriteFile(inputPath, original, 0o644); err != nil {
+					t.Error(err)
+				}
+			})
+			if err := os.WriteFile(inputPath, append(original, '\n'), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			providerAfter, err := hashPackageWithRepositoryInputs(providerPackage, tempRepo, hasher.HashPackage)
+			if err != nil {
+				t.Fatalf("hash provider after tree edit: %v", err)
+			}
+			if providerBefore == providerAfter {
+				t.Fatal("fixture edit did not change the actual provider package hash")
+			}
+			depsAfter, err := hasher.HashDeps(protocolPackage.Name, graph, packageHashesForGraph(graph, providerPackage.Name, providerAfter))
+			if err != nil {
+				t.Fatalf("protocol HashDeps with updated provider: %v", err)
+			}
+			if depsBefore == depsAfter {
+				t.Fatal("provider source-tree edit did not change protocol HashDeps")
+			}
+		})
 	}
 }
 

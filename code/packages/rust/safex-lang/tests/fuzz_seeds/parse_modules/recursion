@@ -1,0 +1,6 @@
+safex 1
+snippet s (x):
+    s ((x, x))
+pattern p:
+    whole text
+    s ("a")

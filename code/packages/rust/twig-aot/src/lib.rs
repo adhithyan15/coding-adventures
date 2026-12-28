@@ -434,6 +434,16 @@ pub enum AotError {
     Packager(String),
     /// Filesystem error while writing the output binary.
     Io(std::io::Error),
+    /// An in-process call was asked to start at an offset that is not an
+    /// instruction of the code: past its end, or not 4-byte aligned.
+    BadEntryOffset {
+        /// Function name whose offset was looked up.
+        function: String,
+        /// The offending byte offset.
+        offset: usize,
+        /// Length of the code buffer in bytes.
+        code_len: usize,
+    },
     /// The system linker (`ld`) returned a non-zero exit code or could
     /// not be located on `PATH`.
     Linker {
@@ -484,6 +494,11 @@ impl std::fmt::Display for AotError {
             AotError::BackendRefused { function } =>
                 write!(f, "backend refused function '{function}' (untyped or unsupported op)"),
             AotError::NoEntryPoint          => write!(f, "module has no entry point"),
+            AotError::BadEntryOffset { function, offset, code_len } => write!(
+                f,
+                "cannot call '{function}': offset {offset} is not a 4-byte-aligned \
+                 instruction inside {code_len} bytes of code"
+            ),
             AotError::Packager(s)           => write!(f, "packager: {s}"),
             AotError::Io(e)                 => write!(f, "io: {e}"),
             AotError::Linker { status, stderr } =>
@@ -718,20 +733,22 @@ pub fn pre_lower_aot_builtins_on_module(module: &mut IIRModule) {
 ///
 /// ## How it works
 ///
-/// macOS does not allow `mmap` of file-backed pages with `PROT_EXEC` from
-/// user code — that path requires the `com.apple.security.cs.allow-jit`
-/// entitlement and fails with `EPERM` otherwise.  The simpler approach:
-///
-/// 1. Allocate an anonymous `PROT_READ | PROT_WRITE` page via `mmap`.
-/// 2. `memcpy` the ARM64 bytes into the mapping.
-/// 3. Call `mprotect` to change protection to `PROT_READ | PROT_EXEC`.
-///    This is permitted on macOS without any special entitlement.
-/// 4. Cast the byte at `fn_name`'s offset to `extern "C" fn(i64) -> i64`
+/// 1. Check that `fn_name` has a 4-byte-aligned offset inside `code`
+///    (every A64 instruction is 4 bytes).
+/// 2. Install the bytes with [`jit_loader_macos::CodePage`].
+/// 3. Cast the byte at `fn_name`'s offset to `extern "C" fn(i64) -> i64`
 ///    and call it.
-/// 5. `munmap` the region.
+/// 4. Drop the page, which unmaps it.
 ///
-/// The two-step write-then-protect pattern is the standard JIT technique
-/// on hardened macOS without `MAP_JIT`.
+/// ## Why the installer matters
+///
+/// AArch64 has separate instruction and data caches that the hardware does
+/// not keep in step.  Freshly copied code sits on the data side, so the CPU
+/// can fetch stale instructions unless the instruction cache is invalidated
+/// **after the write and before the call**.  `CodePage` does that with
+/// `sys_icache_invalidate`, and follows Apple's W^X rules (`MAP_JIT` and
+/// `pthread_jit_write_protect_np`).  This function used to carry its own
+/// `mmap`/`mprotect` copy without the flush (#22843); keep one installer.
 ///
 /// ## Calling convention
 ///
@@ -748,85 +765,38 @@ pub fn call_arm64_function_in_process(
     fn_name: &str,
     arg: i64,
 ) -> Result<i64, AotError> {
-    extern "C" {
-        fn mmap(
-            addr: *mut std::ffi::c_void,
-            len: usize,
-            prot: i32,
-            flags: i32,
-            fd: i32,
-            offset: i64,
-        ) -> *mut std::ffi::c_void;
-        fn munmap(addr: *mut std::ffi::c_void, len: usize) -> i32;
-        fn mprotect(addr: *mut std::ffi::c_void, len: usize, prot: i32) -> i32;
-    }
-    const PROT_READ:  i32 = 0x01;
-    const PROT_WRITE: i32 = 0x02;
-    const PROT_EXEC:  i32 = 0x04;
-    const MAP_PRIVATE: i32 = 0x0002;
-    const MAP_ANON:    i32 = 0x1000; // macOS anonymous mapping flag
-
     let fn_offset = offsets.get(fn_name).copied().ok_or_else(|| AotError::BackendRefused {
         function: fn_name.to_string(),
     })?;
 
-    // Round length up to a multiple of the page size (4096 on ARM64).
-    let len = (code.len() + 4095) & !4095;
-
-    // Step 1: allocate a writable anonymous mapping.
-    let ptr = unsafe {
-        mmap(
-            std::ptr::null_mut(),
-            len,
-            PROT_READ | PROT_WRITE,
-            MAP_PRIVATE | MAP_ANON,
-            -1,
-            0,
-        )
-    };
-    // mmap returns MAP_FAILED = (void*)-1 = usize::MAX on failure.
-    if ptr as usize == usize::MAX {
-        return Err(AotError::Linker {
-            status: None,
-            stderr: "mmap(PROT_WRITE) failed for in-process ARM64 execution".into(),
+    // An offset past the end or between instructions means a compiler bug
+    // or a mismatched (code, offsets) pair.  It is refused before anything
+    // is mapped.
+    if fn_offset >= code.len() || fn_offset % 4 != 0 {
+        return Err(AotError::BadEntryOffset {
+            function: fn_name.to_string(),
+            offset: fn_offset,
+            code_len: code.len(),
         });
     }
 
-    // Step 2: copy code bytes into the mapping.
-    unsafe {
-        std::ptr::copy_nonoverlapping(code.as_ptr(), ptr as *mut u8, code.len());
-    }
+    // Write, make executable, flush the instruction cache.  The planned
+    // `CodeMemory` contract (#22850) is expected to replace this direct
+    // dependency on the macOS loader.
+    let page = jit_loader_macos::CodePage::new(code).map_err(|e| AotError::Linker {
+        status: None,
+        stderr: format!("installing code for in-process ARM64 execution: {e}"),
+    })?;
 
-    // Step 3: make the mapping executable (read + exec, no write).
-    // This is permitted on macOS without MAP_JIT or any entitlement.
-    let rc = unsafe { mprotect(ptr, len, PROT_READ | PROT_EXEC) };
-    if rc != 0 {
-        unsafe { munmap(ptr, len) };
-        return Err(AotError::Linker {
-            status: None,
-            stderr: "mprotect(PROT_EXEC) failed for in-process ARM64 execution".into(),
-        });
-    }
-
-    // Step 4: validate fn_offset is within the code buffer before pointer
-    // arithmetic, then jump to it and call the function.
-    // AAPCS64: argument in x0, result in x0.
-    if fn_offset >= code.len() {
-        // Offset out of range — compiler bug or mismatched (code, offsets) pair.
-        // munmap before returning to avoid leaking the executable mapping.
-        unsafe { munmap(ptr, len) };
-        return Err(AotError::BackendRefused {
-            function: format!(
-                "{fn_name}: offset {fn_offset} >= code length {}",
-                code.len()
-            ),
-        });
-    }
-    let fn_ptr = (ptr as *const u8).wrapping_add(fn_offset);
+    // SAFETY: `fn_offset < code.len()`, and the page holds all of `code`.
+    // The page is page-aligned, so the pointer is instruction-aligned.
+    let fn_ptr = unsafe { page.entry().add(fn_offset) };
+    // SAFETY: the twig AOT backend emits AAPCS64 functions taking and
+    // returning one 64-bit word; `page` stays mapped until after the call.
     let f: extern "C" fn(i64) -> i64 = unsafe { std::mem::transmute(fn_ptr) };
     let result = f(arg);
 
-    unsafe { munmap(ptr, len) };
+    drop(page);
     Ok(result)
 }
 
@@ -1781,7 +1751,7 @@ fn is_machine_scalar(ty: &str) -> bool {
 ///
 /// | builtin        | runtime entry                         | allocates with                         |
 /// |----------------|---------------------------------------|----------------------------------------|
-/// | `alloc_bytes`  | `__twig_alloc_bytes`                  | `__gc_alloc_kind(n, blob_kind)`        |
+/// | `alloc_bytes`  | `__twig_alloc_byte_buffer`             | `__gc_alloc_kind(n, byte_buffer_kind)`        |
 /// | `str_concat`   | `__twig_str_concat`                   | `__twig_alloc_bytes(total + 8)`        |
 /// | `str_slice`    | `__twig_str_slice`                    | `__twig_alloc_bytes(n + 8)`            |
 /// | `input_str`    | `__twig_input_str`                    | `__twig_alloc_bytes(8 + len)`          |
@@ -1799,8 +1769,8 @@ const GC_ALLOCATING_BUILTINS: &[&str] =
     &["alloc_bytes", "str_concat", "str_slice", "input_str", "dyn_pair_new"];
 
 /// Does `instr` produce a fresh GC block? The `alloc_bytes` / `alloc_array` /
-/// `alloc_ref_array` ops (lowered to `__twig_alloc_bytes` or, for an array of
-/// references, `__twig_alloc_ref_array_bytes`) and the [`GC_ALLOCATING_BUILTINS`].
+/// `alloc_ref_array` ops (the latter two lower to `__twig_alloc_array` and
+/// `__twig_alloc_ref_array`) and the [`GC_ALLOCATING_BUILTINS`].
 fn allocates_gc_block(instr: &jit_core::cir::CIRInstr) -> bool {
     match instr.op.as_str() {
         "alloc_bytes" | "alloc_array" | "alloc_ref_array" => true,
@@ -1835,7 +1805,7 @@ fn produces_heap_word(instr: &jit_core::cir::CIRInstr) -> bool {
 ///
 /// A string buffer is built by `alloc_bytes`, which the string lowering types
 /// `i64` (a pointer is "an integer" to the byte-store ops around it). But the
-/// buffer is a gc-core block (`__gc_alloc_kind(n, blob_kind)`), and `i64` tells
+/// buffer is a gc-core block, and `i64` tells
 /// the backend "never a reference": the buffer's slot, and every `mov` alias of it
 /// (the string variable itself), were left out of the stack map. The conservative
 /// scan does not cover for that — in a frame that has a stack map the walker
@@ -2758,23 +2728,12 @@ fn array_elem_is_gc_reference(elem: &str) -> bool {
 /// Choose the allocator of every `alloc_array` while its element type is still
 /// known.
 ///
-/// The native backends lower `alloc_array` to `__twig_alloc_bytes`, a **no-reference
-/// blob** kind: the collector never looks inside it. That is right for `i64` / `f64`
-/// elements and wrong for reference elements. In a BASIC `DIM A$(n)` each element is
-/// a string handle; a string reachable only through the array was invisible to every
-/// collection and freed while the array still held its handle. Each later `A$(i)`
-/// read is then a use-after-free.
+/// Scalar arrays use a no-reference GC kind. Arrays whose elements are handles
+/// use a kind that traces every word after the 8-byte length header.
 ///
-/// The element type is in the IIR `type_hint` (`array<str>`), but `aot_specialise`
-/// erases `array<T>` to `any` before a backend sees it. So this rewrites, at the IIR
-/// level, an `alloc_array` of reference elements to the op `alloc_ref_array`, which
-/// both native backends lower to `__twig_alloc_ref_array_bytes`. That allocator's
-/// kind traces every word past the 8-byte length header (`__gc_register_ref_array_kind(
-/// NULL, 0, 8)`), so the strings are marked, and compaction moves them and rewrites
-/// the elements. Tracing is sound for these arrays because every element word is a
-/// handle or the zero the allocator fills with. A scalar array keeps the blob kind,
-/// where an element that looked like an address would otherwise be rewritten by
-/// compaction (see `__twig_alloc_ref_array_bytes` in `twig_runtime.c`).
+/// Select the reference-array opcode from the IIR type hint before specialization
+/// erases `array<T>`. The runtime will allocate and initialize the same layout for
+/// both opcodes, with separate tracing rules for their element slots.
 fn select_ref_array_allocator(func: &mut IIRFunction) {
     for instr in &mut func.instructions {
         if instr.op != "alloc_array" {
@@ -3344,7 +3303,7 @@ fn strip_dead_aot_string_allocs(func: &mut IIRFunction) {
     let live_alias_dests: HashSet<String> = func.instructions
         .iter()
         .filter(|instr| {
-            if instr.op == "store_byte" || instr.op == "field_store" {
+            if instr.op == "store_byte" {
                 return false;
             }
             // Exclude the alias-defining mov itself from the liveness scan.
@@ -3368,7 +3327,7 @@ fn strip_dead_aot_string_allocs(func: &mut IIRFunction) {
         let direct: HashSet<String> = func.instructions
             .iter()
             .filter(|instr| {
-                if instr.op == "store_byte" || instr.op == "field_store" {
+                if instr.op == "store_byte" {
                     return false;
                 }
                 // The alias-mov doesn't constitute a "read" of the buffer data.
@@ -3412,7 +3371,7 @@ fn strip_dead_aot_string_allocs(func: &mut IIRFunction) {
     // Remove instructions that belong to dead string blocks:
     //  - Any instruction whose dest starts with `{prefix}_` (const for len/tlen/off/byte,
     //    alloc_bytes for buf).
-    //  - Any `store_byte` or `field_store` instruction whose first src is a dead buf.
+    //  - Any `store_byte` instruction whose first src is a dead buf.
     //  - Any alias-mov `mov alias = dead_buf` (safe because alias dest is not live).
     let keep: Vec<bool> = func
         .instructions
@@ -3425,7 +3384,7 @@ fn strip_dead_aot_string_allocs(func: &mut IIRFunction) {
                 }
             }
         }
-        if instr.op == "store_byte" || instr.op == "field_store" {
+        if instr.op == "store_byte" {
             if let Some(Operand::Var(ptr)) = instr.srcs.first() {
                 if dead_bufs.contains(ptr) {
                     return false;
@@ -3453,7 +3412,7 @@ fn strip_dead_aot_string_allocs(func: &mut IIRFunction) {
 /// Buffer layout (LANG-STR-RT): every heap string begins with an 8-byte
 /// little-endian length followed by the raw UTF-8 bytes:
 ///
-///   offset 0  : int64_t length    (written by `field_store buf, 0, len`)
+///   offset 0  : int64_t length    (initialized via checked byte stores)
 ///   offset 8  : char bytes[0..n)  (written by N × `store_byte buf, 8+i, byte`)
 ///
 /// This header lets the runtime helpers (`__twig_str_eq`, etc.) and the
@@ -3473,7 +3432,7 @@ fn push_aot_string_literal(
     let buf_var  = format!("{base}_buf");
 
     let n = literal.len() as i64;
-    // length constant (used by str_len static fold and field_store header)
+    // Length constant used by the static print path.
     lowered.push(IIRInstr::new(
         "const",
         Some(len_var.clone()),
@@ -3502,28 +3461,17 @@ fn push_aot_string_literal(
         vec![Operand::Var(tlen_var)],
         "str",
     ));
-    // write the 8-byte length header at field index 0 (byte offset 0)
-    lowered.push(IIRInstr::new(
-        "field_store",
-        None,
-        vec![
-            Operand::Var(buf_var.clone()),
-            Operand::Int(0),
-            Operand::Var(len_var.clone()),
-        ],
-        "void",
-    ));
-    // write string bytes at offset 8 + idx
-    // One `store_byte` per byte, whatever its value (LANG83 PR5b): NUL,
-    // newline, 0x80–0xFF and every other byte is stored exactly, so the block
-    // holds the literal's bytes and nothing decodes them.
-    for (idx, &byte) in literal.iter().enumerate() {
+    // The allocation is zeroed. Write the nonzero length bytes in little
+    // endian and preserve every payload byte, including embedded NUL.
+    let header = n.to_le_bytes().into_iter().enumerate().filter(|&(_, byte)| byte != 0);
+    let body = literal.iter().copied().enumerate().map(|(index, byte)| (8 + index, byte));
+    for (idx, byte) in header.chain(body) {
         let off_var  = format!("{base}_off{idx}");
         let byte_var = format!("{base}_byte{idx}");
         lowered.push(IIRInstr::new(
             "const",
             Some(off_var.clone()),
-            vec![Operand::Int(8 + idx as i64)],
+            vec![Operand::Int(idx as i64)],
             "i64",
         ));
         lowered.push(IIRInstr::new(
@@ -3552,7 +3500,7 @@ fn push_aot_string_literal(
 /// one basic block**.  For these, the compile-time last-writer-wins literal
 /// tracking (`strings`) cannot resolve a single value, so we must NOT register
 /// them there; `print_str`/`str_len` then fall into their existing **runtime**
-/// paths (`field_load` the length header from the buffer at run time) instead of
+/// paths (read the length via the string runtime) instead of
 /// the static-length fast path — which would use the wrong branch's length
 /// whenever the two literals differ in length.
 ///
@@ -4035,12 +3983,10 @@ fn lower_string_literals_for_aot(func: &mut IIRFunction, ceiling: u32) {
                     &instr.type_hint,
                 ));
             } else {
-                // Runtime fallback: read the 8-byte length from offset 0 of the
-                // LANG-STR-RT buffer (field index 0 → byte offset 0).
                 lowered.push(IIRInstr::new(
-                    "field_load",
+                    "call_builtin",
                     Some(dest),
-                    vec![Operand::Var(src.clone()), Operand::Int(0)],
+                    vec![Operand::Var("str_len".into()), Operand::Var(src.clone())],
                     &instr.type_hint,
                 ));
             }
@@ -4214,12 +4160,11 @@ fn lower_string_literals_for_aot(func: &mut IIRFunction, ceiling: u32) {
                     "void",
                 ));
             } else {
-                // Runtime string: read the length header (field index 0).
                 let len_var = format!("__aot_ps{ps_idx}_len");
                 lowered.push(IIRInstr::new(
-                    "field_load",
+                    "call_builtin",
                     Some(len_var.clone()),
-                    vec![Operand::Var(src.clone()), Operand::Int(0)],
+                    vec![Operand::Var("str_len".into()), Operand::Var(src.clone())],
                     "i64",
                 ));
                 lowered.push(IIRInstr::new(
@@ -4811,6 +4756,52 @@ fn compile_one_with_globals(
 // `__dyn_*` C functions directly.
 #[cfg(test)]
 mod dynval_runtime_golden;
+
+/// #22843: the only test that executes
+/// [`call_arm64_function_in_process`].  It exists on Apple Silicon alone,
+/// where the macOS CI leg runs it with the other `--lib` tests.
+#[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
+mod in_process_tests {
+    use super::*;
+
+    #[test]
+    fn runs_fib_and_refuses_bad_offsets() {
+        let mut module = twig_ir_compiler::compile_source(
+            "(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))) (fib 10)",
+            "fib",
+        )
+        .expect("twig source compiles");
+        // Type the parameter.  Untyped `fib` boxes integers through runtime
+        // calls, and in-process code is not linked against the runtime.
+        pre_lower_aot_builtins_on_module(&mut module);
+        for func in &mut module.functions {
+            for (_, ty) in &mut func.params {
+                *ty = "i64".to_string();
+            }
+        }
+        let (code, offsets) =
+            compile_typed_module_to_arm64_bytes(&module).expect("arm64 code");
+        // An unpatched `bl` (displacement 0) would branch to itself and hang.
+        // Check what gets executed here: everything before the GC set-up.
+        let executed = &code[..offsets[GC_INIT_STACKMAPS]];
+        assert!(
+            executed.as_chunks::<4>().0.iter().all(|w| *w != 0x9400_0000_u32.to_le_bytes()),
+            "fib must not need the runtime"
+        );
+
+        let result = call_arm64_function_in_process(&code, &offsets, "fib", 10);
+        assert_eq!(result.expect("call fib"), 55);
+
+        for bad in [code.len(), offsets["fib"] + 2] {
+            let mut wrong = offsets.clone();
+            wrong.insert("fib".to_string(), bad);
+            assert!(matches!(
+                call_arm64_function_in_process(&code, &wrong, "fib", 10),
+                Err(AotError::BadEntryOffset { offset, .. }) if offset == bad
+            ));
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -5723,8 +5714,8 @@ mod tests {
         );
         assert_eq!(
             f.instructions.iter().filter(|i| i.op == "store_byte").count(),
-            5,
-            "HELLO should lower to five byte stores"
+            6,
+            "HELLO should store its five bytes and its one nonzero header byte"
         );
         assert!(
             f.instructions.iter().any(|i| {
@@ -5735,8 +5726,7 @@ mod tests {
         );
     }
 
-    /// The bytes every `store_byte` of `f` writes, in order (each `store_byte`
-    /// reads a `const` byte register).
+    /// The literal payload bytes written by `f`, excluding length headers.
     fn stored_bytes(f: &IIRFunction) -> Vec<i64> {
         let consts: HashMap<&str, i64> = f
             .instructions
@@ -5750,6 +5740,10 @@ mod tests {
         f.instructions
             .iter()
             .filter(|i| i.op == "store_byte")
+            .filter(|i| match i.srcs.get(1) {
+                Some(Operand::Var(offset)) => consts[offset.as_str()] >= 8,
+                other => panic!("store_byte offset {other:?}"),
+            })
             .map(|i| match i.srcs.get(2) {
                 Some(Operand::Var(v)) => consts[v.as_str()],
                 other => panic!("store_byte value {other:?}"),
@@ -5931,7 +5925,9 @@ mod tests {
 
         let mut f = concat_two_literals_then_one_more();
         lower_string_literals_for_aot(&mut f, 16);
-        let calls: Vec<&IIRInstr> = f.instructions.iter().filter(|i| i.op == "call_builtin").collect();
+        let calls: Vec<&IIRInstr> = f.instructions.iter().filter(|i| {
+            i.op == "call_builtin" && i.srcs.first() == Some(&Operand::Var("str_concat".into()))
+        }).collect();
         assert_eq!(calls.len(), 1, "only the 17-byte concat reaches the runtime: {:?}", f.instructions);
         let call = calls[0];
         assert_eq!(call.dest.as_deref(), Some("c"));
@@ -6742,10 +6738,8 @@ mod tests {
     // ---- LANG-STR-RT: runtime string ABI (length-prefixed buffers) ----
 
     #[test]
-    fn string_param_len_lowers_to_field_load() {
-        // `str_len` on a variable not in the `strings` map (simulates a function
-        // parameter) must fall back to `field_load s, 0 → dest` which reads the
-        // 8-byte length header from the LANG-STR-RT buffer at runtime.
+    fn string_param_len_lowers_to_runtime_call() {
+        // A parameter's length must come from the native string runtime.
         let mut f = IIRFunction::new(
             "strlen",
             vec![("s".into(), "str".into())],
@@ -6763,15 +6757,14 @@ mod tests {
             "str_len on a parameter should be removed by lowering: {:?}",
             f.instructions
         );
-        let field_load = f.instructions.iter().find(|i| i.dest.as_deref() == Some("n"));
+        let length = f.instructions.iter().find(|i| i.dest.as_deref() == Some("n"));
         assert!(
             matches!(
-                field_load,
-                Some(i) if i.op == "field_load"
-                    && matches!(i.srcs.first(), Some(Operand::Var(v)) if v == "s")
-                    && matches!(i.srcs.get(1), Some(Operand::Int(0)))
+                length,
+                Some(i) if i.op == "call_builtin"
+                    && i.srcs == [Operand::Var("str_len".into()), Operand::Var("s".into())]
             ),
-            "runtime str_len should lower to field_load s, 0: {:?}",
+            "runtime str_len should call the native length builtin: {:?}",
             f.instructions
         );
     }
@@ -6895,8 +6888,7 @@ mod tests {
         assert!(f.instructions.iter().any(|i| i.op == "call_builtin"
             && i.dest.as_deref() == Some("s")
             && i.srcs.first() == Some(&Operand::Var("str_slice".into()))));
-        assert!(f.instructions.iter().any(|i| i.op == "field_load"
-            && i.dest.as_deref() == Some("n")), "length must read the runtime header");
+        assert!(reads_length_at_runtime(&f, "s"), "length must read the runtime header");
     }
 
     #[test]
@@ -6975,9 +6967,8 @@ mod tests {
 
     #[test]
     fn string_literal_buffer_has_length_header() {
-        // After lowering `str_const "HI"`, the emitted instructions must include a
-        // `field_store buf, 0, len_var` to write the 8-byte LANG-STR-RT header,
-        // allocate 10 bytes (8 + 2), and write the 2 bytes at offsets 8 and 9.
+        // "HI" needs 10 bytes, with the length in byte 0 and the payload in
+        // bytes 8 and 9. The remaining length bytes are already zero.
         let mut f = IIRFunction::new(
             "main",
             vec![],
@@ -7007,14 +6998,6 @@ mod tests {
             panic!("alloc_bytes arg should be a Var, got {:?}", alloc_src);
         }
 
-        // Must have a field_store for the length header.
-        assert!(
-            f.instructions.iter().any(|i| i.op == "field_store"),
-            "buf must have a field_store for the length header: {:?}",
-            f.instructions
-        );
-
-        // Byte stores should be at offsets 8 and 9, not 0 and 1.
         let store_offsets: Vec<i64> = f.instructions.iter()
             .filter(|i| i.op == "store_byte")
             .filter_map(|i| {
@@ -7025,14 +7008,14 @@ mod tests {
                 } else { None }
             })
             .collect();
-        assert_eq!(store_offsets, vec![8, 9], "byte stores must be at offset 8..9: {:?}", f.instructions);
+        assert_eq!(store_offsets, vec![0, 8, 9], "length and payload byte offsets: {:?}", f.instructions);
     }
 
     // ── E4-dyn (E4d-4): runtime (branch-selected) strings ────────────────────
 
     /// A string variable assigned by `str_const` in two different basic blocks
     /// is chosen by control flow, so `print_str` on it must read the length from
-    /// the buffer header at run time (`field_load` index 0) rather than folding a
+    /// the buffer header through the string runtime rather than folding a
     /// single branch's static length. The two branches here differ in length
     /// ("LONGER" = 6 vs "HI" = 2), so a static-length fold would be observably
     /// wrong. This is the native sibling of iir-to-llvm's E4d-2 and iir-to-wasm's
@@ -7072,17 +7055,7 @@ mod tests {
             "each branch's string must still allocate its own buffer: {:?}",
             f.instructions
         );
-        // The runtime length read: `field_load` the header (index 0) from `A`.
-        assert!(
-            f.instructions.iter().any(|i| {
-                i.op == "field_load"
-                    && matches!(i.srcs.first(), Some(Operand::Var(v)) if v == "A")
-                    && matches!(i.srcs.get(1), Some(Operand::Int(0)))
-            }),
-            "print_str of a branch-selected string must read the length header at \
-             run time (field_load A[0]), not fold a static length: {:?}",
-            f.instructions
-        );
+        assert!(reads_length_at_runtime(&f, "A"), "print_str must read the selected string's length");
         // And it still calls the print runtime.
         assert!(
             f.instructions.iter().any(|i| {
@@ -7098,9 +7071,8 @@ mod tests {
     /// to a `const`.
     fn reads_length_at_runtime(f: &IIRFunction, var: &str) -> bool {
         f.instructions.iter().any(|i| {
-            i.op == "field_load"
-                && matches!(i.srcs.first(), Some(Operand::Var(v)) if v == var)
-                && matches!(i.srcs.get(1), Some(Operand::Int(0)))
+            i.op == "call_builtin"
+                && matches!(i.srcs.as_slice(), [Operand::Var(name), Operand::Var(arg)] if name == "str_len" && arg == var)
         })
     }
 
@@ -7248,7 +7220,8 @@ mod tests {
             .instructions
             .iter()
             .filter(|i| {
-                i.op == "field_load" && matches!(i.srcs.first(), Some(Operand::Var(v)) if v == "s")
+                i.op == "call_builtin"
+                    && matches!(i.srcs.as_slice(), [Operand::Var(name), Operand::Var(arg)] if name == "str_len" && arg == "s")
             })
             .count();
         assert_eq!(loads, 2, "print_str and str_len both read s's header: {:?}", f.instructions);
