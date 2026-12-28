@@ -336,10 +336,41 @@ names' bytes and decodes once. Plain `realpathSync` decodes each link target
 and walks on, so a link inside a look-alike could lead it to a path with no
 U+FFFD left to see.
 
-It does not cover names that arrive as data, not as arguments, such as those
-`xargs` reads from standard input or `-a FILE`, `tar` finds in a directory or an
-archive, or the environment values `env` passes on. Recovering the raw argument bytes, so that
-such files can be used and not only refused, is a possible future enhancement.
+## Names read as data
+
+A name can also come from standard input, a directory or an archive, and is
+decoded the same lossy way there. One that comes out holding U+FFFD is refused,
+with the same escaped message, and nothing is done to it or to its look-alike
+(#24028). A name that really holds U+FFFD is refused too.
+
+| Where the name comes from | What happens | Exit |
+|---------------------------|--------------|------|
+| `xargs` standard input, `-a FILE` | every item is read first; nothing is run | 1 |
+| `tar -c`: directory entry or link target | the run stops; no archive is written | 2 |
+| `tar -x`: member name | the whole archive is rejected, selected or not | 2 |
+| `tar -t`: member name | reported and not listed; the rest are | 2 |
+| `du`, `ls`: directory entry | reported and left out, so `du` totals omit it | 1 |
+| `diff`, `diff -r`: directory entry | reported; the rest are compared | 2 |
+| `cp -R`, `mv` across devices | that source stops there; `mv` keeps the source | 1 |
+| `chmod -R`, `chown -R` | reported and skipped | 1 |
+
+`tar -x` and `-t` read header names as UTF-8, so a UTF-8 name is written and
+listed exactly. (`-c` still stores ASCII names only, #23044.) `rm -r` is not in
+the table: Node (checked on 22) removes a tree
+by its names' bytes.
+
+`env`, `xargs` and `df` look a program up on `PATH`, whose entries are names.
+If `PATH` holds U+FFFD, a program named without a `/` is not run (status 126;
+`df` exits 1).
+
+**Other environment values are not checked**, because no tool opens them.
+They are not passed on unchanged either: Node decodes the environment before a
+tool runs, so a program started by `env`, `xargs` or `df` gets the bytes of
+U+FFFD (`EF BF BD`) where a value was not UTF-8. A program that uses such a
+value as a path sees the look-alike; these tools cannot prevent that.
+
+Recovering the original bytes, so that such files can be used and not only
+refused, is a possible future enhancement.
 
 ## Development
 

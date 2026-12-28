@@ -76,6 +76,11 @@
  *     127   a command was not found; no more are tried
  *     1     anything else, such as an unmatched quote
  *
+ * === Names that are not UTF-8 ===
+ *
+ * Input is decoded as UTF-8. An item that comes out holding U+FFFD would name
+ * a different file from the one listed, so nothing at all is run.
+ *
  * === Replacement ===
  *
  * The -I flag enables replacement mode. Each input item replaces
@@ -88,7 +93,6 @@
  * @module xargs
  */
 
-import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
@@ -97,7 +101,15 @@ import { execFileSync } from "node:child_process";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, flagValues, givenFlags, operands } from "./unix-parser.js";
+import {
+  Parser,
+  flagValues,
+  givenFlags,
+  isLossy,
+  lossyLookup,
+  lossyNameMessage,
+  operands,
+} from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import type { ToolHost } from "./tool-io.js";
 
@@ -144,6 +156,8 @@ export interface XargsOptions {
    * this. Left off, output is captured and returned, up to 1 MiB a command.
    */
   inheritOutput?: boolean;
+  /** The `PATH` on which a command named without a "/" will be looked up. */
+  searchPath?: string;
   /** Where diagnostics go; standard error unless a caller says otherwise. */
   warn: (message: string) => void;
 }
@@ -379,9 +393,14 @@ export function buildCommands(
  */
 export function executeCommand(
   command: readonly string[],
-  opts: Pick<XargsOptions, "verbose" | "inheritOutput" | "warn">
+  opts: Pick<XargsOptions, "verbose" | "inheritOutput" | "searchPath" | "warn">
 ): { stdout: string; exitCode: number; stop: boolean } {
   const warn = opts.warn;
+  const refusal = lossyLookup(command[0], opts.searchPath);
+  if (refusal !== null) {
+    warn(`xargs: ${refusal}\n`);
+    return { stdout: "", exitCode: 126, stop: true };
+  }
   if (opts.verbose) {
     warn(command.join(" ") + "\n");
   }
@@ -475,6 +494,15 @@ export function runXargs(
   } catch (err: unknown) {
     const warn = opts.warn;
     warn(`xargs: ${(err as Error).message}\n`);
+    return { output: "", exitCode: 1 };
+  }
+
+  // An item holding U+FFFD is not what the input held: decoding replaced
+  // bytes, and it now names some other file. Every item is read before any
+  // command is run, so one such item stops the whole run (#24028).
+  const lossy = items.filter(isLossy);
+  if (lossy.length > 0) {
+    for (const item of lossy) opts.warn(`xargs: ${lossyNameMessage(item)}\n`);
     return { output: "", exitCode: 1 };
   }
 
@@ -582,13 +610,14 @@ export function run(host: ToolHost): void {
     verbose: flags.verbose || false,
     noRunIfEmpty: flags.no_run_if_empty || false,
     inheritOutput: true,
+    searchPath: host.env.PATH,
     warn: (message) => void host.stderr.write(message),
   };
 
   // Read from stdin or arg-file.
   let input: string;
   if (flags.arg_file) {
-    input = fs.readFileSync(flags.arg_file as string, "utf-8");
+    input = host.readFile(flags.arg_file as string).toString("utf-8");
   } else {
     input = host.readDevStdin().toString("utf-8");
   }

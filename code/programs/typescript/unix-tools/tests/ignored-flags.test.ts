@@ -35,6 +35,7 @@ function invoke(
   const host = {
     argv: ["node", "tool", ...args],
     platform,
+    env: {},
     stdout: { write: (chunk: string) => ((out += chunk), true) },
     stderr: { write: (chunk: string) => (err += chunk) },
     readStdin: () => Buffer.from(stdin),

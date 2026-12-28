@@ -72,6 +72,8 @@ import { fileURLToPath } from "node:url";
 import {
   Parser,
   flagValues,
+  isLossy,
+  lossyNameMessage,
   operands,
   workingDirectory,
 } from "./unix-parser.js";
@@ -214,7 +216,11 @@ function readOctal(buf: Buffer, offset: number, length: number): number {
 }
 
 /**
- * Read a null-terminated ASCII string from a buffer.
+ * Read a null-terminated string from a buffer, decoded as UTF-8.
+ *
+ * Never as "ascii": Node does that by dropping the high bit, so byte E9 would
+ * read as "i" and an entry would be written under another name (#24028).
+ * Bytes that are not UTF-8 come out as U+FFFD, which the caller refuses.
  *
  * @param buf     The buffer to read from.
  * @param offset  Starting position.
@@ -224,8 +230,7 @@ function readOctal(buf: Buffer, offset: number, length: number): number {
 function readString(buf: Buffer, offset: number, length: number): string {
   const raw = buf.subarray(offset, offset + length);
   const nullIdx = raw.indexOf(0);
-  if (nullIdx === -1) return raw.toString("ascii");
-  return raw.subarray(0, nullIdx).toString("ascii");
+  return raw.subarray(0, nullIdx === -1 ? raw.length : nullIdx).toString("utf-8");
 }
 
 // ---------------------------------------------------------------------------
@@ -416,7 +421,7 @@ export function createArchive(
     const stat = fs.lstatSync(fullPath);
 
     if (stat.isSymbolicLink()) {
-      const linkname = fs.readlinkSync(fullPath);
+      const linkname = faithfulName(fs.readlinkSync(fullPath));
       assertFitsHeader(archiveName, "a file name");
       assertFitsHeader(linkname, "a link target");
 
@@ -451,6 +456,10 @@ export function createArchive(
 
       // Recurse into directory contents.
       const contents = fs.readdirSync(fullPath).sort();
+      // Before any of them is looked at: a name that did not decode would be
+      // read as its look-alike. The archive is not yet written (#24028).
+      const lossy = contents.find(isLossy);
+      if (lossy !== undefined) faithfulName(joinPath(filePath, lossy));
       for (const child of contents) {
         addFile(joinPath(filePath, child), dirName + child);
       }
@@ -707,6 +716,10 @@ export function extractArchive(
       offset += dataBlocks * BLOCK_SIZE;
     }
 
+    // A name that did not decode would be written as some other name. Like
+    // the type, it is checked for every entry, selected or not (#24028).
+    faithfulName(header.name);
+
     // Checked before stripping and filtering, so that no entry of another
     // type is silently skipped.
     assertAllowedType(header.typeflag, header.name);
@@ -896,6 +909,12 @@ export function run(host: ToolHost): void {
           : host.readDevStdin();
         const entries = listArchive(data);
         for (const entry of entries) {
+          // Not listed: the text would be piped on as some other name.
+          if (isLossy(entry.name)) {
+            host.stderr.write(`tar: ${lossyNameMessage(entry.name)}\n`);
+            host.exitCode = 2;
+            continue;
+          }
           if (verbose) {
             const modeStr = (entry.mode & 0o7777).toString(8).padStart(4, "0");
             const sizeStr = entry.size.toString().padStart(7, " ");

@@ -68,7 +68,14 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, flagValues, givenFlags, operands } from "./unix-parser.js";
+import {
+  Parser,
+  flagValues,
+  givenFlags,
+  isLossy,
+  operands,
+  refuseName,
+} from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import { joinPath } from "./physical-path.js";
 import type { ToolHost } from "./tool-io.js";
@@ -115,6 +122,11 @@ export interface DiffOptions {
   brief: boolean;
   /** Recursively compare directories (-r). */
   recursive: boolean;
+  /**
+   * Told of each entry whose name did not decode, which is then left out
+   * (#24028). Without it, such an entry is an error.
+   */
+  refuse?: (message: string) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -827,6 +839,12 @@ export function diffDirectories(
     const inA = entriesA.has(entry);
     const inB = entriesB.has(entry);
 
+    // Reading it would read its look-alike (#24028).
+    if (isLossy(entry)) {
+      refuseName(opts.refuse, inA ? pathA : pathB);
+      continue;
+    }
+
     if (inA && !inB) {
       output.push(`Only in ${dirA}: ${entry}`);
       continue;
@@ -921,17 +939,21 @@ export function run(host: ToolHost): void {
     recursive: flags.recursive || false,
   };
 
+  // An entry left out means the trees were not fully compared: trouble.
+  let refused = false;
+  opts.refuse = (message) => {
+    host.stderr.write(`diff: ${message}\n`);
+    refused = true;
+  };
+
   try {
     const statA = fs.statSync(file1);
     const statB = fs.statSync(file2);
 
     if (statA.isDirectory() && statB.isDirectory()) {
       const output = diffDirectories(file1, file2, opts);
-      if (output) {
-        host.stdout.write(output + "\n");
-        host.exit(1);
-      }
-      host.exit(0);
+      if (output) host.stdout.write(output + "\n");
+      host.exit(refused ? 2 : output ? 1 : 0);
     }
 
     const contentA = fs.readFileSync(file1, "utf-8");

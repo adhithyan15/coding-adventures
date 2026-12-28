@@ -23,6 +23,7 @@
 
 import * as fs from "node:fs";
 import type { Dir, File, Info, Kind, Pinned, SafeFs } from "./safe-fs.js";
+import { isLossy, lossyNameMessage } from "./unix-parser.js";
 
 /** Linux `O_PATH`; the same value on x86, arm and arm64. Node omits it. */
 const O_PATH = 0o10000000;
@@ -59,7 +60,7 @@ const infoOfFd = (fd: number): Info => toInfo(fs.fstatSync(fd, { bigint: true })
  * carrying it is refused.
  */
 function faithful(name: string): string {
-  if (name.includes("\uFFFD")) throw new Error(`unsupported file name (not UTF-8): ${JSON.stringify(name)}`);
+  if (isLossy(name)) throw new Error(lossyNameMessage(name));
   return name;
 }
 

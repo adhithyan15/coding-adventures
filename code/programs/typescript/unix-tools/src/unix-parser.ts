@@ -99,6 +99,33 @@ export function shownLossy(name: string): string {
   return reportName(name).replaceAll("\uFFFD", "\\u{FFFD}");
 }
 
+/** The one wording for a refused name, wherever it came from. */
+export function lossyNameMessage(name: string): string {
+  return `unsupported file name (not UTF-8): '${shownLossy(name)}'`;
+}
+
+// Names also arrive as data: from standard input, a directory, an archive.
+// Those are checked where they are read (#24028). One more list of names is
+// `PATH`: a program named without a "/" is looked for in each of its
+// directories, so a lossy entry would have the look-alike's program run.
+// Other environment values are passed on unchecked: no tool opens them.
+
+/** Why `program` may not be looked up on `searchPath`, or null if it may. */
+export function lossyLookup(program: string, searchPath: string | undefined): string | null {
+  if (program.includes("/") || searchPath === undefined || !isLossy(searchPath)) return null;
+  return `PATH holds a name that is not UTF-8: '${shownLossy(searchPath)}'`;
+}
+
+/**
+ * Deal with one refused name met part way through a walk: tell `refuse`, or,
+ * with nobody to tell, throw. It is never passed over in silence.
+ */
+export function refuseName(refuse: ((message: string) => void) | undefined, name: string): void {
+  const message = lossyNameMessage(name);
+  if (refuse === undefined) throw new Error(message);
+  refuse(message);
+}
+
 // The working directory is decoded the same way. A relative path handed to the
 // kernel is still resolved in the right directory, but a path *built* from
 // `cwd()` (which `path.resolve`, `path.relative` and `fs.realpathSync` all do
@@ -125,7 +152,7 @@ function lossyNames(tool: string, result: ParseResult): string[] {
     .filter(([id]) => !text.has(id))
     .flatMap(([, value]) => [value].flat())
     .filter((word): word is string => typeof word === "string" && isLossy(word))
-    .map((word) => `unsupported file name (not UTF-8): '${shownLossy(word)}'`);
+    .map(lossyNameMessage);
 }
 
 /** CLI Builder's `Parser` with the limits above, refusing lossy names. */

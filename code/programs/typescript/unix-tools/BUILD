@@ -26,6 +26,8 @@ npx vitest run tests/checksum-check.test.ts
 npx vitest run tests/entry.test.ts
 # A name Node could not decode is refused, never substituted (#24007).
 npx vitest run tests/argv-names.test.ts
+# Nor is one read as data: stdin, directories, archives, PATH (#24028).
+npx vitest run tests/data-names.test.ts
 # `..` after a symbolic link means what the kernel says it means (#24031).
 npx vitest run tests/physical-dotdot.test.ts
 # `ln -f` renames over the destination, never removes it first (#24034).

@@ -41,7 +41,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, operands } from "./unix-parser.js";
+import { Parser, isLossy, operands, refuseName } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import { joinPath } from "./physical-path.js";
 import type { ToolHost } from "./tool-io.js";
@@ -80,6 +80,11 @@ export interface DuOptions {
   exclude: string[];
   /** End lines with NUL instead of newline. */
   nullTerminated: boolean;
+  /**
+   * Told of each entry whose name did not decode, which is then left out
+   * (#24028). Without it, such an entry is an error.
+   */
+  refuse?: (message: string) => void;
 }
 
 /**
@@ -228,15 +233,22 @@ export function diskUsage(
   // It's a directory. Walk its contents.
   let totalSize = 0;
 
+  let children: string[] = [];
   try {
-    const children = fs.readdirSync(dirPath);
-    for (const child of children) {
-      // Joined as text: `path.join` would rewrite `l/..` (#24031).
-      const childPath = joinPath(dirPath, child);
-      totalSize += diskUsage(childPath, opts, entries, depth + 1);
-    }
+    children = fs.readdirSync(dirPath);
   } catch {
     // Permission denied or other error -- skip silently.
+  }
+
+  for (const child of children) {
+    // Joined as text: `path.join` would rewrite `l/..` (#24031).
+    const childPath = joinPath(dirPath, child);
+    // Measuring it would measure its look-alike (#24028).
+    if (isLossy(child)) {
+      refuseName(opts.refuse, childPath);
+      continue;
+    }
+    totalSize += diskUsage(childPath, opts, entries, depth + 1);
   }
 
   // Add the directory's own size (metadata).
@@ -296,6 +308,10 @@ export function run(host: ToolHost): void {
     dereference: !!flags["dereference"],
     exclude: ((flags["exclude"] as string[]) ?? []),
     nullTerminated: !!flags["null"],
+    refuse: (message) => {
+      host.stderr.write(`du: ${message}\n`);
+      host.exitCode = 1;
+    },
   };
 
   // If summarize is set, it's like max_depth=0.

@@ -18,7 +18,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { isLossy, shownLossy } from "./unix-parser.js";
+import { isLossy, lossyNameMessage } from "./unix-parser.js";
 
 /**
  * `name` seen from the directory `dir`, joined as text and otherwise left
@@ -36,7 +36,7 @@ export function joinPath(dir: string, name: string): string {
 /** `name`, unless decoding it lost bytes and it now names something else. */
 export function faithfulName(name: string): string {
   if (isLossy(name)) {
-    throw new Error(`unsupported file name (not UTF-8): '${shownLossy(name)}'`);
+    throw new Error(lossyNameMessage(name));
   }
   return name;
 }

@@ -62,7 +62,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, flagValues, operands } from "./unix-parser.js";
+import { Parser, flagValues, isLossy, operands, refuseName } from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import { joinPath } from "./physical-path.js";
 import type { ToolHost } from "./tool-io.js";
@@ -105,6 +105,11 @@ export interface ListOptions {
   classify: boolean;
   /** One entry per line (-1). */
   onePerLine: boolean;
+  /**
+   * Told of each entry whose name did not decode, which is then left out
+   * (#24028). Without it, such an entry is an error.
+   */
+  refuse?: (message: string) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -199,6 +204,11 @@ export function listDirectory(
   const entries: DirEntry[] = [];
 
   for (const name of names) {
+    // Its details would be those of its look-alike (#24028).
+    if (isLossy(name)) {
+      refuseName(opts.refuse, joinPath(dirPath, name));
+      continue;
+    }
     const fullPath =
       name === "." || name === ".."
         ? dirPath
@@ -477,6 +487,10 @@ export function run(host: ToolHost): void {
     unsorted: flags.unsorted || false,
     classify: flags.classify || false,
     onePerLine: flags.one_per_line || false,
+    refuse: (message) => {
+      host.stderr.write(`ls: ${message}\n`);
+      host.exitCode = 1;
+    },
   };
 
   try {

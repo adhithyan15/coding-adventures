@@ -119,13 +119,20 @@ describe("CWE-22: hostile entry names are refused before anything is written", (
     ["drive-relative", "C:x"],
     ["drive letter after a dot segment", "./C:x"],
     ["parent segment with trailing dot and space", ".. ./x"],
-    // Byte 0x80 decodes to NUL when a header is read as 7-bit ASCII.
-    ["NUL from a high byte", "a\x80b"],
-    // Byte 0xAE decodes to "." the same way.
-    ["parent segment from high bytes", "\xae\xae/escape"],
     ["empty name", ""],
     ["the output directory itself, as a file", "."],
   ];
+
+  // Read as 7-bit ASCII, byte 0x80 became NUL and 0xAE became ".". Headers
+  // are now read as UTF-8, where neither byte is valid on its own (#24028).
+  it.each([
+    ["a byte that ASCII read as NUL", "a\x80b"],
+    ["bytes that ASCII read as a parent segment", "\xae\xae/escape"],
+  ])("refuses %s", (_label, name) => {
+    const data = archive({ name: "ok.txt", body: "ok" }, { name, body: "bad" });
+    expect(() => extract(data)).toThrow(/not UTF-8/);
+    expect(fs.readdirSync(out)).toEqual([]);
+  });
 
   for (const [label, name] of hostile) {
     it(`refuses ${label}`, () => {

@@ -60,7 +60,13 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, flagValues, givenFlags, operands } from "./unix-parser.js";
+import {
+  Parser,
+  flagValues,
+  givenFlags,
+  lossyLookup,
+  operands,
+} from "./unix-parser.js";
 import { runAsTool } from "./node-io.js";
 import { printable, type ToolHost } from "./tool-io.js";
 
@@ -429,6 +435,13 @@ export function run(host: ToolHost, systemDf: SystemDf = execSystemDf): void {
   let files = args["files"] as string[] | string | undefined;
   if (typeof files === "string") {
     files = [files];
+  }
+
+  // df is found on PATH, whose entries are names (#24028).
+  const refusal = lossyLookup("df", host.env.PATH);
+  if (refusal !== null) {
+    host.stderr.write(`df: ${refusal}\n`);
+    host.exit(1);
   }
 
   let infos: FsInfo[];
