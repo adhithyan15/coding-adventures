@@ -296,7 +296,9 @@ storage with owned refusal controls. A bounded sizing walk separately charges
 nodes, edges, literal/class data and width checks, proves common widths and
 admits the complete lowering work before final IR arena/link/range allocation.
 The IR node limit governs that final arena; earlier syntax buffers are bounded
-by their own stage budgets. Integer overflow is a typed analysis refusal.
+by their own stage budgets. For N nonempty AST nodes, L decoded literal bytes
+and C class items, these three walks cost `6N-3+L+3C` logical work units. The
+legacy two-walk cost remains unchanged. Integer overflow is a typed analysis refusal.
 There is no resource-meter or safety-policy bypass, new VM executor, host
 process/FFI service or dependency exception.
 
