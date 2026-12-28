@@ -622,10 +622,10 @@ A crate `code/packages/rust/ingot8-isa`, on `BvDomain` (`hw-proof::domain`), mir
 
 | Module | Content (as in `ingot4-isa`) |
 |---|---|
-| `step` | `Isa::step<D: BvDomain>`: **one definition of what an instruction does**, written once, read in two domains |
-| `state` | `State<V>`: `regs[7]`, `flags[4]`, `stack[8]` (14-bit words), `depth` (3), `halted`, `fault`; generic over the value type |
+| `step` | `Isa::step<D: BvDomain>`: **one definition of what an instruction does**, written once, read in two domains (**as built in I8-04a: a scalar `match`; the `BvDomain` form is I8-04b**, `ISA-ingot8-step-model.md` section 11) |
+| `state` | `State<V>`: `regs[7]`, `flags[4]`, `stack[8]` (14-bit words), `depth` (3), `halted`, `fault`; generic over the value type (**as built in I8-04a: a plain scalar `State`, not generic**; `ISA-ingot8-step-model.md` section 11) |
 | `opcodes` | the opcode table: length, mnemonic, class, bus-cycle count, defined-or-not, register and condition fields, for all 256 first bytes. **The data is `code/specs/data/ingot8/isa-table.tsv` (slice I8-03, committed and compared against both oracles (exhaustive over the probe states) by `ingot8-isa-table-check`); this module is built from that file (for example `include_str!`), never hand-copied. It becomes the `isa-table` brick, and it is NOT independent of the decoder it feeds**; see "What anchors the table" below |
-| `concrete` | scalar and bit-sliced evaluation (64 cases per call) for lock-step and exhaustive checks |
+| `concrete` | scalar and bit-sliced evaluation (64 cases per call) for lock-step and exhaustive checks (**as built in I8-04a: a scalar `Machine` and a 64-case loop, not bit-sliced**; section 11 of the contract) |
 | `symbolic` | the same `step` as an AIG, for the miter, with an AND-count report |
 | `oracle` | the model as a `cpu_lockstep::Oracle` |
 | `defect` | deliberately broken rules, "the test of the test" (VER18 12.4.2 records 29 for Ingot-4) |
