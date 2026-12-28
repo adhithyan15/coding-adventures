@@ -776,6 +776,10 @@ The Graph class is the root of the DT hierarchy. All specializations build on it
 - edge_connectivity: return the global minimum unit-edge cut size over
   nontrivial vertex partitions; return zero for empty/singleton or disconnected
   graphs; ignore weights and loops and state that parallel edges are unsupported.
+- biconnected_components: return sorted vertex sets of vertex-biconnected edge
+  blocks. Articulation vertices may appear in multiple blocks; bridges are
+  two-vertex blocks; vertices with no non-loop edges are singleton blocks.
+  Ignore loops for block formation; parallel edges are unsupported.
 - vertex_connectivity: return zero for empty/singleton or disconnected graphs;
   otherwise return the minimum number of non-endpoint vertices whose removal
   separates a surviving pair. Complete graphs return V-1 (including K2=1).
