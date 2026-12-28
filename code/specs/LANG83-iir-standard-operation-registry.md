@@ -681,10 +681,11 @@ other, from globals, from cells and from ports.
 | `load_byte` | `buf, i` | `0..=255` | Byte `i`, zero-extended. | `Trap.Null`, `Trap.Type`, `Trap.Bounds` unless `0 <= i < len` |
 | `store_byte` | `buf, i, v` | none | Store the low 8 bits of integer `v`. | the same |
 
-The native x86-64 and AArch64 implementations use the allocation metadata
-of a live byte buffer for the bound. Both lower reads and writes to the same
-checked native runtime ABI. See [LANG76](LANG76-byte-memory-ops-and-heap.md)
-for the native and simulator contract.
+The x86-64, AArch64, and LLVM native implementations use the allocation
+metadata of a live byte buffer for the bound. They lower allocation, reads,
+and writes to the same checked native runtime ABI. See
+[LANG76](LANG76-byte-memory-ops-and-heap.md) for the native and simulator
+contract.
 
 **Flat memory.** One memory of 65,536 bytes per run, all zero at the start.
 
