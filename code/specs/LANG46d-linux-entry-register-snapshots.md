@@ -1,0 +1,66 @@
+# LANG46d: Linux x86-64 entry-owned GC register snapshots
+
+## Problem and bounded scope
+
+LANG46c located literal-buffer candidates in not-yet-written collector-frame
+scratch. Removing that span without first preserving incoming live registers
+could miss values a compiled prologue saves there. This change first addresses
+Linux x86-64 full nonmoving precise collection through both
+`__gc_collect_precise` and `__twig_gc_collect_precise`. It preserves the existing
+13-byte regression assertion. It does not qualify other platforms or entry
+families.
+
+## Entry contract
+
+The Linux x86-64 naked anchor trampoline builds its existing saved-RBP/return-PC
+record, then reserves an initialized 48-byte snapshot before calling any compiled
+body. The six words are incoming RBX, incoming RBP, R12, R13, R14 and R15, in that
+order. Incoming RBP comes from the saved word at the anchor, not the trampoline's
+new RBP. System V x86-64 has no callee-saved SIMD registers; this scope makes no
+claim about Win64 XMM or AArch64 integer/FP capture.
+
+The trampoline passes `(anchor, snapshot_address, 6)` in RDI, RSI and RDX. It
+keeps System V call alignment, restores its allocation and incoming RBP, and
+preserves every nonvolatile register. DWARF CFI continues to describe the saved
+frame record and CFA throughout the allocation and return. Other Linux precise
+entry bodies may ignore the extra argument registers and retain their existing
+conservative scan; their changed stack layout is not an unchanged-image claim.
+Non-Linux trampoline implementations remain unchanged.
+
+## Full collection roots
+
+The two named full-collection entries use the trusted entry snapshot explicitly.
+The walker starts at the anchor with the mutator lower bound equal to the
+anchor, and the six initialized snapshot words are a separate conservative
+region. Registered globals and the existing mapped/unmapped caller-frame
+classification remain roots. Compiled collector-body scratch is excluded only
+because the incoming nonvolatile register values were captured before any
+compiled prologue. Internal safepoint dispatch and other collection families
+retain their prior conservative bodies in this bounded slice.
+
+Missing/invalid stack bounds or an invalid snapshot contract must refuse the
+cycle without freeing anything. This is not permission to skip a live mutator
+frame or silently discard an unsupported register class.
+
+## Regression and validation obligations
+
+Before the fix, a real native regression exercises the production trampoline
+with a three-argument probe. A naked caller sets known nonvolatile values and
+clears RSI/RDX. The probe checks the count and expected snapshot address before
+any dereference; the old trampoline's missing snapshot therefore causes an
+ordinary assertion failure, not an invalid-memory read. The same tests must
+pass after the fix and check both all six captured values and preservation of
+the caller's registers. A production capture omission must make them fail.
+
+Add root-input controls for the real full-entry constructor, including the
+initialized snapshot and no collector scratch span, while preserving caller
+frames and globals. Run affected package tests, strict Clippy, actual linked
+image/disassembly/unwind checks, and exact source/native-image restoration after
+a production mutant. A separately specified consumer check may relink an
+already retained whole fixture object against the newly built runtime; that
+does not reuse its old Cargo target or transfer frontend/build qualification.
+
+All source admission, independent line and branch coverage, property/Warrant,
+hostile/fuzz, applicable Miri, other-platform, review, CI and release obligations
+remain separate and unfinished until actually satisfied. This is a bounded
+repair candidate, not a package qualification or a waiver of those gates.
