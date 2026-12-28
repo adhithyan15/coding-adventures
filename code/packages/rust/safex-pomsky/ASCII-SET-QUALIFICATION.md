@@ -1,9 +1,11 @@
 # P0c positive ASCII set CPU qualification
 
-This finite CPU profile is qualified locally on an independent child of the
-qualified P0b warehouse head. P0a/P0b parents must merge before this child can
-open a PR. Public P0a parse grammar stays unchanged; P0c is a deliberately
-bounded positive ASCII-set extension, not general Pomsky compatibility.
+This finite CPU profile has been requalified on the verified merged P0b parent,
+preserving the reviewed P0c source, tests, grammar and reference bytes. The
+[merged-parent qualification](P0C-RESTACK-QUALIFICATION.md) records that later
+integration separately from the original warehouse evidence below. Public P0a
+parse grammar stays unchanged; P0c is a deliberately bounded positive ASCII-set
+extension, not general Pomsky compatibility.
 
 ## Independent reference observations
 
