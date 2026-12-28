@@ -89,7 +89,14 @@ Release requires canonical-pair validation, generated projection identity,
 source-hash/fixture checks, quote/escape/comment/newline/Unicode and EOF cases,
 limits at/under boundaries and owned fault-injection controls for decoding,
 spans and dropped trailing input. A shared-lexer token hook is never used to
-mutate another component's state. Syntax-only evidence establishes neither
+mutate another component's state. Owned provider-boundary faults must also test invalid ordinals/ranges, an
+unexpected post-recognition token and refused literal storage. They are private
+test choices, not public grammar mutation or a global allocator replacement.
+Typed shared-lexer failures must map to bounded diagnostics without echoing
+source. These controls test the consumer's handling of broken/refusing stages;
+they do not prove the shared provider or allocator cannot fail.
+
+Syntax-only evidence establishes neither
 upstream differential matching nor full P0 support. Those remain separate
 required evidence before direct IR compilation is exposed.
 
