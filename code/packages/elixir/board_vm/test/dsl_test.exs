@@ -491,6 +491,7 @@ defmodule CodingAdventures.BoardVm.DslTest do
              ]
 
       assert_raise ArgumentError, ~r/not a BVM1 module/, fn -> BoardVm.simulate("nope") end
+      assert_raise ArgumentError, ~r/expected a binary/, fn -> BoardVm.simulate(:nope) end
     end
   end
 end

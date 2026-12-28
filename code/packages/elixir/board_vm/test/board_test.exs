@@ -146,6 +146,33 @@ defmodule CodingAdventures.BoardVm.BoardTest do
     end
   end
 
+  describe "bad run options" do
+    test "are refused in the caller, and the board keeps working" do
+      link = link()
+      board = board(link)
+      before = length(Link.requests(link))
+
+      for {opts, bad} <- [
+            {[reset_vm: nil], {:reset_vm, nil}},
+            {[background: "yes"], {:background, "yes"}},
+            {[flags: 256], {:flags, 256}},
+            {[instruction_budget: -1], {:instruction_budget, -1}},
+            {[time_budget_ms: 1.5], {:time_budget_ms, 1.5}},
+            {[program_id: 0x1_0000], {:program_id, 0x1_0000}}
+          ] do
+        {key, value} = bad
+
+        assert Board.load_and_run(board, Workloads.pulse(), opts) ==
+                 {:error, {:bad_option, key, value}}
+
+        assert Board.run(board, 1, opts) == {:error, {:bad_option, key, value}}
+      end
+
+      assert length(Link.requests(link)) == before
+      assert Board.ping(board) == :ok
+    end
+  end
+
   describe "refusals from above" do
     test "a program the board cannot run is refused before any byte is sent" do
       link = link()

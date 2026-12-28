@@ -72,8 +72,11 @@ defmodule CodingAdventures.BoardVm.Sim do
   The virtual board answers requests from a peer it does not trust, so it
   bounds the work one frame can buy. A RUN's `instruction_budget` is clamped
   to `max_instruction_budget` (default 1,000,000; a budget of 0 means
-  100,000). The event history keeps the newest `max_events` (default
-  100,000). Without these limits, one RUN of a program that loops forever
+  100,000). The event history holds at most `max_events` (default
+  100,000): each run's events are added at the newest end and the oldest
+  are discarded. One machine also stops recording once it has logged
+  `max_events` (counting the rest in `events_dropped`), so a background or
+  handle-keeping program that saturates its log adds nothing more. Without these limits, one RUN of a program that loops forever
   around a write, with a budget of `0xFFFFFFFF`, would occupy the process
   for most of an hour and record a billion events. `time_budget_ms` is not
   enforced: the virtual board has no clock, and its sleeps take no time.

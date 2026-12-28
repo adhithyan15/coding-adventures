@@ -343,7 +343,7 @@ answered, and crash when the link's state is ambiguous.
 mix deps.get && mix test --cover
 ```
 
-The suite has 343 tests and 7 doctests, and covers 98% of the library's lines:
+The suite has 344 tests and 7 doctests, and covers 98% of the library's lines:
 
 - **Shared corpus.** All of BVM09: 150 frame and payload vectors, 10 reply
   admission rows, and 13 PING-session rows. The nine endpoint rows run

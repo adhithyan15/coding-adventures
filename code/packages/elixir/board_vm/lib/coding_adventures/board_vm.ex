@@ -51,7 +51,12 @@ defmodule CodingAdventures.BoardVm do
   Raises `ArgumentError` if `module` is not a BVM1 module.
   """
   @spec simulate(binary(), keyword()) :: map()
-  def simulate(module, opts \\ []) do
+  def simulate(module, opts \\ [])
+
+  def simulate(module, _opts) when not is_binary(module),
+    do: raise(ArgumentError, "not a BVM1 module: expected a binary, got #{inspect(module)}")
+
+  def simulate(module, opts) do
     case Machine.execute(module, opts) do
       {:ok, m} ->
         trace = Machine.events(m)

@@ -51,7 +51,7 @@
   `board-vm-asm` assembles at `0bf2f51b9c4`. Running them reproduces the Rust
   VM traces and instruction counts, and matches a plain-Elixir oracle.
 - **Tests:**
-  - 343 tests and 7 doctests, with 98% line coverage of the library;
+  - 344 tests and 7 doctests, with 98% line coverage of the library;
   - a test that runs the README's leading examples;
   - `test_bootstrap` property tests and fuzz campaigns, whose engines were
     checked with negative controls;
