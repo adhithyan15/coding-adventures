@@ -10,7 +10,7 @@
 //! |---|---|---|
 //! | [`HtmlParserLimits::max_input_bytes`] | 64 MiB | [`crate::ParseError::InputTooLarge`], before anything is read |
 //! | [`HtmlParserLimits::max_tree_depth`] | 512 | the document ends there: see `depth.rs` |
-//! | [`HtmlParserLimits::max_diagnostics`] | 4,096 | further diagnostics are counted, not stored |
+//! | [`HtmlParserLimits::max_diagnostics`] | 4,096 | further diagnostics are counted, not stored, except `tree-depth-limit` |
 //! | [`HtmlParserLimits::max_copy_bytes`] | 8 MiB | the parser stops copying elements, with one diagnostic |
 //!
 //! The browser projections repeat what elements refer to (labels, referenced
@@ -59,6 +59,8 @@ pub struct HtmlParserLimits {
     /// lift it past what the walks over the result are safe for.
     pub max_tree_depth: usize,
     /// Most diagnostics stored, separately for the lexer's and the parser's.
+    /// The parser's `tree-depth-limit` is stored on top of these, so a cut
+    /// document is always reported.
     pub max_diagnostics: usize,
     /// Most bytes one parse spends copying what the page wrote once: formatting
     /// elements (their names, attributes and nodes) for reconstruction, the

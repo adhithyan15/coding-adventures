@@ -4,6 +4,18 @@
 //! a page of NUL bytes cost about 370 bytes of heap per input byte (issue
 //! #23707). So the list keeps the first `max` and counts the rest, as the
 //! tokenizer's own list does.
+//!
+//! One diagnostic may not be lost that way: the one saying the document was
+//! ended early. A page can fill the list with cheap mistakes and only then
+//! reach the depth limit, and a caller who saw only a count would take the cut
+//! document for the whole one. So that report is stored past the ceiling. It is
+//! raised at most once per parser, which keeps the list at `max + 1` entries or
+//! fewer:
+//!
+//! ```text
+//!   max 3:   e1 e2 e3 | e4 e5 (counted)  |  halt (stored anyway)
+//!   stored:  e1 e2 e3 halt        dropped: 2
+//! ```
 
 use std::ops::Deref;
 
@@ -34,6 +46,14 @@ impl Diagnostics {
         }
     }
 
+    /// Store `diagnostic` even when the list is full. Only for a report the
+    /// caller cannot do without and that is raised at most once, as
+    /// `HtmlParser::halt_at_depth_limit` does: anything repeatable would undo
+    /// the ceiling.
+    pub(crate) fn push_past_ceiling(&mut self, diagnostic: ParserDiagnostic) {
+        self.stored.push(diagnostic);
+    }
+
     pub(crate) fn dropped(&self) -> usize {
         self.dropped
     }
@@ -49,7 +69,8 @@ impl Default for Diagnostics {
     }
 }
 
-// Read-only: the only way to add one is `push`, which enforces the ceiling.
+// Read-only: adding goes through `push`, which enforces the ceiling, or the
+// single exception above.
 impl Deref for Diagnostics {
     type Target = [ParserDiagnostic];
 

@@ -1122,3 +1122,33 @@ fn a_tree_that_is_too_deep_when_finished_is_cut_and_ends_the_document() {
         assert_eq!(codes, ["tree-depth-limit"], "{levels}");
     }
 }
+
+/// The same backstop with a diagnostic list that has no room at all: the cut is
+/// still reported, once, however often the parser is finished again.
+#[test]
+fn a_cut_of_a_finished_tree_is_reported_when_the_diagnostic_list_is_full() {
+    let mut parser = crate::HtmlParser::with_options(crate::HtmlParseOptions {
+        limits: crate::HtmlParserLimits {
+            max_tree_depth: 8,
+            max_diagnostics: 0,
+            ..crate::HtmlParserLimits::default()
+        },
+        ..crate::HtmlParseOptions::default()
+    });
+    for _ in 0..2 {
+        let deep = (1..20).fold(Node::element("div", Vec::new()), |child, _| {
+            let mut parent = Node::element("div", Vec::new());
+            parent.children_mut().expect("an element").push(child);
+            parent
+        });
+        parser.document.push_child(deep);
+        let document = parser.parse_tokens([]);
+        assert!(!crate::depth::cut(&mut document.children.clone(), 8));
+        let codes: Vec<&str> = parser
+            .diagnostics()
+            .iter()
+            .map(|diagnostic| diagnostic.code.as_str())
+            .collect();
+        assert_eq!(codes, ["tree-depth-limit"]);
+    }
+}

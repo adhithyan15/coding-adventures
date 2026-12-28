@@ -639,6 +639,8 @@ fn seeded_end_tag_lex_context(
 pub struct ParseOutput {
     pub document: Document,
     pub lexer_diagnostics: Vec<Diagnostic>,
+    /// Holds `tree-depth-limit`, once, whenever the document was ended at the
+    /// depth limit: that one is stored even past the diagnostic limit.
     pub parser_diagnostics: Vec<ParserDiagnostic>,
     /// Lexer diagnostics raised past [`HtmlParserLimits::max_diagnostics`].
     pub lexer_diagnostics_dropped: usize,
@@ -651,6 +653,7 @@ pub struct ParseOutput {
 pub struct FragmentOutput {
     pub nodes: Vec<Node>,
     pub lexer_diagnostics: Vec<Diagnostic>,
+    /// As [`ParseOutput::parser_diagnostics`].
     pub parser_diagnostics: Vec<ParserDiagnostic>,
     /// Lexer diagnostics raised past [`HtmlParserLimits::max_diagnostics`].
     pub lexer_diagnostics_dropped: usize,
@@ -5016,7 +5019,9 @@ impl HtmlParser {
         self.finish_document()
     }
 
-    /// The first [`HtmlParserLimits::max_diagnostics`] diagnostics.
+    /// The first [`HtmlParserLimits::max_diagnostics`] diagnostics, and the
+    /// `tree-depth-limit` one if the document was ended, however full the list
+    /// was by then.
     pub fn diagnostics(&self) -> &[ParserDiagnostic] {
         &self.diagnostics
     }
@@ -5359,8 +5364,13 @@ impl HtmlParser {
     /// + 1                       the element itself
     /// ```
     ///
-    /// The sum may overestimate by the levels that turn out not to be needed;
-    /// the document then ends a little short of the limit, never beyond it.
+    /// The sum may overestimate, so the document can end well short of the
+    /// limit, never beyond it. Up to 64 pending formatting elements are
+    /// counted whether or not the new element reopens them. And the open
+    /// elements can be many more than the levels of the tree: content moved
+    /// out in front of a table stays above the table on the stack but sits
+    /// beside it in the tree, so repeating `<table><div>` ends the document
+    /// with the tree about half as deep as the limit.
     fn would_pass_depth_limit(&self, implied: usize) -> bool {
         let shell = usize::from(!self.has_document_element())
             + usize::from(!self.document_has_body_element());
@@ -5391,7 +5401,9 @@ impl HtmlParser {
     fn halt_at_depth_limit(&mut self) {
         if !self.halted {
             self.halted = true;
-            self.diagnostics.push(
+            // Past the ceiling too: without it a full list would hide that the
+            // document was cut. The `halted` test above makes it at most one.
+            self.diagnostics.push_past_ceiling(
                 ParserDiagnostic::new(
                     "tree-depth-limit",
                     "the document was ended at the depth limit; the content after it was left out",

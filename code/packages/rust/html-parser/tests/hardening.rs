@@ -195,6 +195,34 @@ fn cwe_770_the_diagnostic_limit_is_the_callers_to_set() {
     assert!(parser.diagnostics_dropped() >= 7);
 }
 
+/// A full diagnostic list must not hide that the document was cut: the stray
+/// end tags fill it long before the depth limit is reached.
+#[test]
+fn cwe_770_a_full_diagnostic_list_still_reports_the_cut() {
+    let source = "</x>".repeat(5000) + &"<div>".repeat(600);
+    let whole = parse_html_with_diagnostics_and_options(&source, HtmlParseOptions::default())
+        .expect("parses");
+    let fragment =
+        parse_html_fragment_with_diagnostics_and_options(&source, HtmlParseOptions::default())
+            .expect("parses");
+    for (stored, dropped) in [
+        (whole.parser_diagnostics, whole.diagnostics_dropped),
+        (fragment.parser_diagnostics, fragment.diagnostics_dropped),
+    ] {
+        // The limit's worth of the others, and the one report on top.
+        assert_eq!(stored.len(), 4097);
+        assert!(dropped > 0);
+        let cuts = stored
+            .iter()
+            .filter(|diagnostic| diagnostic.code == "tree-depth-limit")
+            .count();
+        assert_eq!(cuts, 1);
+        let last = stored.last().expect("a diagnostic");
+        assert_eq!(last.code, "tree-depth-limit");
+        assert!(last.position.is_some());
+    }
+}
+
 #[test]
 fn cwe_20_an_over_long_source_is_refused_before_it_is_parsed() {
     let options = with_limits(HtmlParserLimits {
