@@ -491,6 +491,82 @@ mod tests {
         assert!(broken.2.cpu_block_calls() > 0);
     }
 
+    #[test]
+    fn seeded_varied_literals_inputs_and_limits_match_the_event_model() {
+        // Owned deterministic input generation; not ambient randomness or a
+        // cryptographic generator. Each case is reproducible from this seed.
+        fn next(state: &mut u64) -> u64 {
+            *state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            *state
+        }
+        let mut state = 0x5afe_2603_0000_0001;
+        for case in 0..2048 {
+            let length = (next(&mut state) % 257 + 1) as usize;
+            let literal: String = (0..length)
+                .map(|_| char::from((next(&mut state) & 127) as u8))
+                .collect();
+            let text = match case % 5 {
+                0 => literal.clone(),
+                1 => literal[..(next(&mut state) % (length as u64 + 1)) as usize].to_owned(),
+                2 => format!("{literal}z"),
+                3 => {
+                    let at = (next(&mut state) % length as u64) as usize;
+                    let scalar = if next(&mut state) & 1 == 0 {
+                        "é"
+                    } else {
+                        "🙂"
+                    };
+                    format!("{}{scalar}{}", &literal[..at], &literal[at + 1..])
+                }
+                _ => (0..next(&mut state) % (length as u64 + 17))
+                    .map(|_| char::from((next(&mut state) & 127) as u8))
+                    .collect(),
+            };
+            let (reference, bulk) = pair(&literal);
+            let full = reference.find_reported(&text).usage;
+            let workspace = full.workspace_bytes;
+            let work = [
+                0,
+                1,
+                full.steps.saturating_sub(1),
+                full.steps,
+                full.steps + 1,
+                u64::MAX,
+            ];
+            let decode = [
+                0,
+                full.decode_steps.saturating_sub(1),
+                full.decode_steps,
+                full.decode_steps + 1,
+                u64::MAX,
+            ];
+            let limits = Limits {
+                max_match_steps: work[(next(&mut state) % work.len() as u64) as usize],
+                max_decode_steps: decode[(next(&mut state) % decode.len() as u64) as usize],
+                max_live_threads: usize::from(next(&mut state) & 7 != 0),
+                max_vm_workspace_bytes: if next(&mut state) & 15 == 0 {
+                    workspace - 1
+                } else {
+                    Limits::default().max_vm_workspace_bytes
+                },
+                max_input_bytes: if next(&mut state) & 15 == 0 {
+                    text.len().saturating_sub(1)
+                } else {
+                    Limits::default().max_input_bytes
+                },
+                max_result_bytes: if next(&mut state) & 7 == 0 {
+                    0
+                } else {
+                    Limits::default().max_result_bytes
+                },
+                ..Limits::default()
+            };
+            check(&literal, &text, limits, &reference, &bulk, workspace);
+        }
+    }
+
     fn faulty(
         reference: &CheckedPattern,
         text: &str,
