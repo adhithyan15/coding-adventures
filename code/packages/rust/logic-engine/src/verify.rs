@@ -182,6 +182,13 @@ impl DerivedVerification {
 pub trait SnapshotStore {
     /// The bytes whose SHA-256 is `hash`, if this store has them.
     fn get(&self, hash: &ContentHash) -> Option<Vec<u8>>;
+
+    /// The same document as text, or `None` when it is absent or not UTF-8.
+    /// Override this to share one validated copy between many quote checks.
+    fn get_text(&self, hash: &ContentHash) -> Option<std::sync::Arc<str>> {
+        let bytes = self.get(hash)?;
+        String::from_utf8(bytes).ok().map(std::sync::Arc::from)
+    }
 }
 
 /// A store with nothing in it — the safe default.
@@ -367,6 +374,10 @@ pub enum LogicFailure {
     UnknownPredicateContribution(PredicateContributionClauseId),
     /// The evidence that licensed a contribution is no longer observable.
     EvidenceNotObservable,
+    /// The facts a contribution says it saw are not the ones that license it.
+    EvidenceDiffers,
+    /// A rule or negation in the proof of the evidence did not re-execute.
+    EvidenceProofFailed,
     /// The step's inline log-odds number does not reproduce from the clause.
     LogitDiffers { recorded: f64, recomputed: f64 },
     /// A predicate-gated step's slot has no observed numeric value now.
@@ -522,7 +533,9 @@ pub fn verify_quote(prov: &Provenance, snapshots: &dyn SnapshotStore) -> QuoteSt
     let Some(hash) = &prov.snapshot else {
         return QuoteStatus::Unverified(UnverifiedReason::NoSnapshotPinned);
     };
-    let Some(bytes) = snapshots.get(hash) else {
+    // A snapshot that is not valid UTF-8 cannot be sliced as text at all, so it
+    // reads as unavailable rather than being guessed at.
+    let Some(doc) = snapshots.get_text(hash) else {
         return QuoteStatus::Unverified(UnverifiedReason::SnapshotUnavailable);
     };
     let Some(byte_offset) = span.byte_offset() else {
@@ -531,12 +544,6 @@ pub fn verify_quote(prov: &Provenance, snapshots: &dyn SnapshotStore) -> QuoteSt
 
     let text = span.text();
     let byte_len = text.len();
-
-    // A snapshot that is not valid UTF-8 cannot be sliced as text at all. Treat
-    // it as unavailable rather than guessing at an encoding.
-    let Ok(doc) = std::str::from_utf8(&bytes) else {
-        return QuoteStatus::Unverified(UnverifiedReason::SnapshotUnavailable);
-    };
 
     let Some(end) = byte_offset.checked_add(byte_len) else {
         return QuoteStatus::QuoteMissing(QuoteMiss::RangeOutOfBounds {
@@ -572,11 +579,69 @@ pub fn verify_quote(prov: &Provenance, snapshots: &dyn SnapshotStore) -> QuoteSt
 }
 
 fn require_both_quotes(primary: QuoteStatus, input: QuoteStatus) -> QuoteStatus {
-    if matches!(input, QuoteStatus::Verified { .. }) {
-        primary
-    } else {
-        input
+    match (&primary, &input) {
+        // A span that is affirmatively absent outranks everything: it must not
+        // be hidden behind another span that merely could not be checked.
+        (QuoteStatus::QuoteMissing(_), _) => primary,
+        (_, QuoteStatus::Verified { .. } | QuoteStatus::NotApplicable) => primary,
+        _ => input,
     }
+}
+
+/// Re-check what a contribution's evidence rests on: the observed facts, and
+/// for derived evidence every rule and fact in its proof.
+///
+/// The evidence is looked up in `kb` again and the trail's fact ids must match
+/// it, so a trail cannot name one set of premises while the numbers come from
+/// another. Returns the combined quote status of everything underneath.
+fn verify_evidence(
+    terms: &[Term],
+    recorded_facts: &[FactId],
+    kb: &KnowledgeBase,
+    snapshots: &dyn SnapshotStore,
+) -> (Option<LogicFailure>, Vec<QuoteStatus>) {
+    let mut fact_ids: Vec<FactId> = Vec::new();
+    let mut quotes = Vec::new();
+    let mut failure = None;
+    // Only the worst quote matters, and there can be very many of them.
+    let mut observed_quote: Option<QuoteStatus> = None;
+    for term in terms {
+        let Some(observed) = kb.observed_evidence(term) else {
+            return (Some(LogicFailure::EvidenceNotObservable), quotes);
+        };
+        if let Some(proof) = &observed.proof {
+            let nested = verify_proof(proof, kb, snapshots);
+            if nested
+                .steps
+                .iter()
+                .any(|s| !matches!(s.logic, LogicStatus::ReChecked))
+            {
+                failure = Some(LogicFailure::EvidenceProofFailed);
+            }
+            quotes.extend(nested.steps.into_iter().map(|s| s.quote));
+        }
+        // A derived premise's facts were checked by its nested proof above.
+        if observed.proof.is_none() {
+            for fact in kb.facts_for(term) {
+                if fact.probability == crate::Probability::Certain && &fact.term == term {
+                    let quote = verify_quote(&fact.provenance, snapshots);
+                    observed_quote = Some(match observed_quote.take() {
+                        Some(worst) => require_both_quotes(worst, quote),
+                        None => quote,
+                    });
+                }
+            }
+        }
+        fact_ids.extend(observed.fact_ids);
+    }
+    let mut recorded = recorded_facts.to_vec();
+    recorded.sort();
+    fact_ids.sort();
+    if recorded != fact_ids {
+        failure = Some(LogicFailure::EvidenceDiffers);
+    }
+    quotes.extend(observed_quote);
+    (failure, quotes)
 }
 
 // ---------------------------------------------------------------------------
@@ -981,7 +1046,9 @@ pub fn verify_step(
             quote: QuoteStatus::Unverified(UnverifiedReason::NoProvenance),
         };
     }
-    let (kind, logic, prov) = match &step.origin {
+    // Quotes of the premises under a contribution; folded in below.
+    let mut evidence_quotes: Vec<QuoteStatus> = Vec::new();
+    let (kind, mut logic, prov) = match &step.origin {
         DerivationOrigin::FromFact(id) => match kb.find_fact_by_id(*id) {
             None => (
                 "FromFact",
@@ -1311,6 +1378,37 @@ pub fn verify_step(
         (_, Some(p)) => verify_quote(p, snapshots),
         (_, None) => QuoteStatus::Unverified(UnverifiedReason::NoProvenance),
     };
+    let evidence = match &step.origin {
+        DerivationOrigin::FromContribution {
+            clause_id,
+            evidence_fact_ids,
+            ..
+        } => kb
+            .contributions_for(&step.goal)
+            .into_iter()
+            .find(|c| c.id == *clause_id)
+            .map(|c| (vec![c.evidence_term.clone()], evidence_fact_ids)),
+        DerivationOrigin::FromJointContribution {
+            clause_id,
+            evidence_fact_ids,
+            ..
+        } => kb
+            .joint_contributions_for(&step.goal)
+            .into_iter()
+            .find(|c| c.id == *clause_id)
+            .map(|c| (c.evidence_set.clone(), evidence_fact_ids)),
+        _ => None,
+    };
+    if let Some((terms, recorded)) = evidence {
+        let (failure, quotes) = verify_evidence(&terms, recorded, kb, snapshots);
+        if matches!(logic, LogicStatus::ReChecked) {
+            if let Some(failure) = failure {
+                logic = LogicStatus::Failed(failure);
+            }
+        }
+        evidence_quotes = quotes;
+    }
+    let quote = evidence_quotes.into_iter().fold(quote, require_both_quotes);
     let quote = match &step.origin {
         DerivationOrigin::FromPredicateContribution {
             observation_fact_id: Some(fact_id),

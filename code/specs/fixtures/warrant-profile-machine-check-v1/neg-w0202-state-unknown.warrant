@@ -1,0 +1,16 @@
+-- expect: W0202
+-- row: VER04y 4.3 unknown name: `state Nope` (W0202 before W0815)
+-- phase: check
+-- message: UnboundType("Nope")
+warrant t v1 profile machine
+  record S(a: Bits<4>, c: Bool)
+  record I(x: Bits<4>)
+  model s_init(s: S) -> Bool = not s.c
+  model s_step(s: S, e: I) -> S = S(e.x, s.c)
+  model s_inv(s: S) -> Bool = true
+  model s_out(s: S) -> Bits<4> = s.a
+  machine M:
+    state Nope
+    inputs I
+    init s_init
+    step s_step

@@ -1,0 +1,1 @@
+- Attach trusted orchestrator receipt time to authenticated child events.

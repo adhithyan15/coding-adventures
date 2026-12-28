@@ -88,3 +88,9 @@ describe.each([[1, "a"]])("d %d", (n: number, s: string) => {
 vi.mock("node:fs");
 // @ts-expect-error fake timers are intentionally not provided: inject a clock interface instead
 vi.useFakeTimers();
+
+// Hook bodies may return a value, as node's own types allow (a consumer writes
+// `afterEach(() => Object.assign(limits, saved))`).
+import { afterEach, beforeEach } from "@coding-adventures/test-bootstrap";
+afterEach(() => Object.assign({}, {}));
+beforeEach(() => 1, { timeout: 1 });

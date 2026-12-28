@@ -16,45 +16,65 @@ package policyfix
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 
+	"github.com/adhithyan15/coding-adventures/code/packages/go/diagnostics"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/legacy"
 )
 
 // Lists returns the real policy's ephemeral and absent-ok lists as JSON array
 // text, ready to splice into a host-roots.json.  The file is read with the
 // production parser (strict ordering and shape rules included).  It panics on
-// any problem: a test fixture cannot continue without the real policy.
+// any problem: a test fixture cannot continue without the real policy.  The
+// panic value is an *Error (see diagnostics.go): its Problem says which step
+// failed, and the os or parser error that caused it is kept as its cause.
 func Lists() (ephemeral, absentOK string) {
 	_, here, _, ok := runtime.Caller(0)
 	if !ok {
-		panic("policyfix: cannot locate the source tree")
+		panic(diagnostics.Fail(ProblemNoSourceTree))
 	}
-	// here = <repo>/code/programs/go/kiln/internal/policyfix/policyfix.go
-	dir := filepath.Join(filepath.Dir(here), "..", "..", "..", "..", "..", "kiln", "legacy")
-	fail := func(err error) {
-		panic(fmt.Sprintf("policyfix: cannot load the real policy (it must run from a source tree, not inside a sandbox or from a copied test binary): %v", err))
-	}
-	tcData, err := os.ReadFile(filepath.Join(dir, "toolchains.json"))
+	dir := filepath.Join(append([]string{filepath.Dir(here)}, policyDirFromHere...)...)
+	return mustLoad(dir)
+}
+
+// mustLoad is load, panicking with its error.  It is split out so a test can
+// point it at a directory without the policy and see the panic.
+func mustLoad(dir string) (ephemeral, absentOK string) {
+	e, a, err := load(dir)
 	if err != nil {
-		fail(err)
+		panic(err)
+	}
+	return e, a
+}
+
+// load reads the policy in dir.  Each failure is a Problem naming the step,
+// wrapping the cause, with the file's path as a field and never in the text.
+func load(dir string) (ephemeral, absentOK string, err error) {
+	tcPath := filepath.Join(dir, toolchainsFile)
+	tcData, err := os.ReadFile(tcPath)
+	if err != nil {
+		return "", "", diagnostics.Wrap(ProblemToolchainsUnreadable, err, pathField(tcPath))
 	}
 	tc, err := legacy.ParseToolchains(tcData)
 	if err != nil {
-		fail(err)
+		return "", "", diagnostics.Wrap(ProblemToolchainsInvalid, err, pathField(tcPath))
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "host-roots.json"))
+	hrPath := filepath.Join(dir, hostRootsFile)
+	data, err := os.ReadFile(hrPath)
 	if err != nil {
-		fail(err)
+		return "", "", diagnostics.Wrap(ProblemHostRootsUnreadable, err, pathField(hrPath))
 	}
 	hr, err := legacy.ParseHostRoots(data, tc)
 	if err != nil {
-		fail(err)
+		return "", "", diagnostics.Wrap(ProblemHostRootsInvalid, err, pathField(hrPath))
 	}
 	e, _ := json.Marshal(hr.Ephemeral)
 	a, _ := json.Marshal(hr.AbsentOK)
-	return string(e), string(a)
+	return string(e), string(a), nil
+}
+
+func pathField(path string) diagnostics.Field {
+	return diagnostics.Field{Key: keyPath, Value: path}
 }

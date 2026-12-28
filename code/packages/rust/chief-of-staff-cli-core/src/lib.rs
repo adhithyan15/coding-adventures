@@ -11,7 +11,7 @@ use chief_of_staff_host_control_protocol::{
 };
 use chief_of_staff_pipeline_bindings::{HostPipelineBinding, PipelineId};
 use chief_of_staff_service_registry::{
-    DesiredState, HostName, HostRegistration, PackagePath, RegistryError, RestartPolicy,
+    DesiredState, HostName, HostRegistration, PackagePath, RegistryError, RestartPolicy, Revision,
 };
 use chief_of_staff_vault_runtime::{AllowedAgents, SecretPolicy, VaultDeliveryMode};
 use chief_of_staff_vault_secret_store::{
@@ -32,7 +32,7 @@ const CLI_SPEC: &str = r#"{
     {
       "id": "agents",
       "name": "agents",
-      "description": "List registered host agents."
+      "description": "List registered host agents, including corrupt records."
     },
     {
       "id": "install_daemon",
@@ -58,7 +58,8 @@ const CLI_SPEC: &str = r#"{
       ],
       "flags": [
         {"id": "restart", "long": "restart", "description": "Durable restart policy.", "type": "enum", "enum_values": ["always", "on_failure", "never"], "default": "never", "value_name": "POLICY"},
-        {"id": "state", "long": "state", "description": "Initial desired state.", "type": "enum", "enum_values": ["running", "stopped"], "default": "stopped", "value_name": "STATE"}
+        {"id": "state", "long": "state", "description": "Initial desired state.", "type": "enum", "enum_values": ["running", "stopped"], "default": "stopped", "value_name": "STATE"},
+        {"id": "replace_corrupt", "long": "replace-corrupt", "description": "Overwrite the corrupt record with this revision, as shown by agents.", "type": "string", "value_name": "REVISION"}
       ]
     },
     {
@@ -88,6 +89,9 @@ const CLI_SPEC: &str = r#"{
       "description": "Remove stopped, inactive host intent.",
       "arguments": [
         {"id": "host", "name": "HOST", "description": "Registered host name.", "type": "string", "required": true}
+      ],
+      "flags": [
+        {"id": "corrupt_revision", "long": "corrupt-revision", "description": "Remove the corrupt record with this revision, as shown by agents.", "type": "string", "value_name": "REVISION"}
       ]
     },
     {
@@ -276,6 +280,22 @@ pub enum CliCommand {
     Wire(HostPipelineBinding),
     /// Authorize and remove one host's current pipeline binding.
     Unwire(HostName),
+    /// Remove the corrupt record at one named revision.
+    DeregisterCorrupt {
+        /// Host whose record is corrupt.
+        host_name: HostName,
+        /// Revision shown by `agents`.
+        revision: Revision,
+    },
+    /// Overwrite the corrupt record at one named revision.
+    ReplaceCorrupt {
+        /// Validated immutable host registration.
+        registration: HostRegistration,
+        /// Conservative initial lifecycle intent.
+        desired_state: DesiredState,
+        /// Revision shown by `agents`.
+        revision: Revision,
+    },
 }
 
 /// Host-control calls required by the CLI dispatcher.
@@ -309,6 +329,21 @@ pub trait AuthenticatedDaemonClient {
 
     /// Remove stopped, inactive host intent.
     fn deregister_host(&mut self, host_name: &HostName) -> Result<JsonValue, DaemonClientError>;
+
+    /// Remove the corrupt record at `revision`.
+    fn deregister_corrupt_host(
+        &mut self,
+        host_name: &HostName,
+        revision: &Revision,
+    ) -> Result<JsonValue, DaemonClientError>;
+
+    /// Overwrite the corrupt record at `revision`.
+    fn replace_corrupt_host(
+        &mut self,
+        registration: &HostRegistration,
+        desired_state: DesiredState,
+        revision: &Revision,
+    ) -> Result<JsonValue, DaemonClientError>;
 
     /// Authorize and persist one exact host pipeline binding.
     fn wire_host_pipeline(
@@ -354,6 +389,23 @@ impl AuthenticatedDaemonClient for DaemonClient {
 
     fn deregister_host(&mut self, host_name: &HostName) -> Result<JsonValue, DaemonClientError> {
         DaemonClient::deregister_host(self, host_name)
+    }
+
+    fn deregister_corrupt_host(
+        &mut self,
+        host_name: &HostName,
+        revision: &Revision,
+    ) -> Result<JsonValue, DaemonClientError> {
+        DaemonClient::deregister_corrupt_host(self, host_name, revision)
+    }
+
+    fn replace_corrupt_host(
+        &mut self,
+        registration: &HostRegistration,
+        desired_state: DesiredState,
+        revision: &Revision,
+    ) -> Result<JsonValue, DaemonClientError> {
+        DaemonClient::replace_corrupt_host(self, registration, desired_state, revision)
     }
 
     fn wire_host_pipeline(
@@ -411,6 +463,15 @@ pub fn execute(
         CliCommand::Deregister(host_name) => client.deregister_host(&host_name),
         CliCommand::Wire(binding) => client.wire_host_pipeline(&binding),
         CliCommand::Unwire(host_name) => client.unwire_host_pipeline(&host_name),
+        CliCommand::DeregisterCorrupt {
+            host_name,
+            revision,
+        } => client.deregister_corrupt_host(&host_name, &revision),
+        CliCommand::ReplaceCorrupt {
+            registration,
+            desired_state,
+            revision,
+        } => client.replace_corrupt_host(&registration, desired_state, &revision),
     }
     .map_err(CliError::Daemon)
 }
@@ -433,7 +494,16 @@ fn parse_command(result: &ParseResult) -> Result<CliCommand, CliError> {
         Some("start") => Ok(CliCommand::Start(host_name(result)?)),
         Some("stop") => Ok(CliCommand::Stop(host_name(result)?)),
         Some("reconcile") => Ok(CliCommand::Reconcile),
-        Some("deregister") => Ok(CliCommand::Deregister(host_name(result)?)),
+        Some("deregister") => {
+            let host_name = host_name(result)?;
+            Ok(match revision_flag(result, "corrupt_revision")? {
+                Some(revision) => CliCommand::DeregisterCorrupt {
+                    host_name,
+                    revision,
+                },
+                None => CliCommand::Deregister(host_name),
+            })
+        }
         Some("wire") => parse_wire(result),
         Some("unwire") => Ok(CliCommand::Unwire(host_name(result)?)),
         _ => Err(CliError::InvalidInput {
@@ -675,10 +745,29 @@ fn parse_register(result: &ParseResult) -> Result<CliCommand, CliError> {
         "stopped" => DesiredState::Stopped,
         _ => return Err(invalid_spec_value("state")),
     };
-    Ok(CliCommand::Register {
-        registration: HostRegistration::new(host_name, package_path, package_hash, restart_policy),
-        desired_state,
+    let registration = HostRegistration::new(host_name, package_path, package_hash, restart_policy);
+    Ok(match revision_flag(result, "replace_corrupt")? {
+        Some(revision) => CliCommand::ReplaceCorrupt {
+            registration,
+            desired_state,
+            revision,
+        },
+        None => CliCommand::Register {
+            registration,
+            desired_state,
+        },
     })
+}
+
+/// An optional record revision. It is an opaque token; only its shape is
+/// checked here.
+fn revision_flag(result: &ParseResult, id: &'static str) -> Result<Option<Revision>, CliError> {
+    optional_string_flag(result, id)?
+        .map(|value| {
+            Revision::new(value)
+                .map_err(|_| invalid_value(id, "must be a revision shown by agents"))
+        })
+        .transpose()
 }
 
 fn host_name(result: &ParseResult) -> Result<HostName, CliError> {
@@ -1135,6 +1224,26 @@ mod tests {
 
         fn health_check(&mut self, host_name: &HostName) -> Result<JsonValue, DaemonClientError> {
             self.record(format!("doctor:{host_name}"))
+        }
+
+        fn deregister_corrupt_host(
+            &mut self,
+            host_name: &HostName,
+            revision: &Revision,
+        ) -> Result<JsonValue, DaemonClientError> {
+            self.record(format!("deregister-corrupt:{host_name}:{revision}"))
+        }
+
+        fn replace_corrupt_host(
+            &mut self,
+            registration: &HostRegistration,
+            desired_state: DesiredState,
+            revision: &Revision,
+        ) -> Result<JsonValue, DaemonClientError> {
+            self.record(format!(
+                "replace-corrupt:{}:{desired_state:?}:{revision}",
+                registration.host_name()
+            ))
         }
 
         fn deregister_host(
@@ -1604,5 +1713,62 @@ mod tests {
             ok.policy_at(5).allowed_destinations,
             ok.allowed_destinations
         );
+    }
+
+    #[test]
+    fn corrupt_record_repairs_need_an_explicit_revision_flag() {
+        let hash = "0".repeat(64);
+        let mut client = RecordingClient {
+            calls: Vec::new(),
+            fail_next: false,
+        };
+        for invocation in [
+            argv(&[
+                "chief",
+                "deregister",
+                "alpha-host",
+                "--corrupt-revision",
+                "rev-7",
+            ]),
+            argv(&[
+                "chief",
+                "register",
+                "alpha-host",
+                "pkg/alpha",
+                &hash,
+                "--replace-corrupt",
+                "rev-9",
+            ]),
+        ] {
+            let CliAction::Command(command) = parse_argv(&invocation).unwrap() else {
+                panic!("expected command");
+            };
+            execute(&mut client, command).unwrap();
+        }
+        assert_eq!(
+            client.calls,
+            [
+                "deregister-corrupt:alpha-host:rev-7",
+                "replace-corrupt:alpha-host:Stopped:rev-9",
+            ]
+        );
+        // Without the flag nothing changes meaning.
+        assert!(matches!(
+            command(&["chief", "deregister", "alpha-host"]),
+            CliCommand::Deregister(_)
+        ));
+        assert!(matches!(
+            parse_argv(&argv(&[
+                "chief",
+                "deregister",
+                "alpha-host",
+                "--corrupt-revision",
+                "two\nlines",
+            ])),
+            Err(CliError::InvalidInput {
+                field: "corrupt_revision",
+                ..
+            })
+        ));
     }
 }
