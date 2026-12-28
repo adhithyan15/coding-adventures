@@ -200,3 +200,18 @@ cases, and seeded index fuzzing against safe slice indexing. Run
 arithmetic and the simulator's index predicate. The expected result is
 `unsat`, meaning that no accepted index wraps or leaves a valid allocation.
 The solver assumes the allocation and kind were already validated.
+
+## Linux x86-64 full compacting entry snapshots
+
+On Linux x86-64, the direct full compacting GC and Twig exports and the full
+moving safepoint branch consume the six-word integer callee-saved snapshot
+captured by their naked trampoline before the compiled Rust collector body
+begins. The root set combines precise slots for mapped caller frames,
+conservative regions for unmapped caller frames, registered globals, and that
+initialized snapshot region. This excludes collector-frame scratch while
+preserving incoming live words and the existing moving, pinning, and
+pointer-rewrite behavior.
+
+Minor collection, incremental collection, allocation pacing, and non-Linux
+entry paths are unchanged. SysV x86-64 has no callee-saved floating-point
+registers; this does not make claims about FP registers or other platforms.

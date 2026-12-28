@@ -610,8 +610,8 @@ pub unsafe extern "C" fn __gc_safepoint() -> i64 {
 
 /// The body of [`__gc_safepoint`]: runs below the frame record its trampoline built
 /// at `fp`, which is the precise walk's anchor (see section 2b). Linux x86-64
-/// additionally receives the pre-prologue snapshot; only its ordinary full
-/// branch consumes it. Minor and compacting branches retain their own bodies.
+/// additionally receives the pre-prologue snapshot; its ordinary full and
+/// full compacting branches consume it. Minor branches retain their own bodies.
 #[inline(never)]
 pub(crate) unsafe extern "C" fn safepoint_from(
     fp: usize,
@@ -628,7 +628,14 @@ pub(crate) unsafe extern "C" fn safepoint_from(
             collect_minor_precise_from(fp)
         }
     } else if with_heap(|h| h.should_compact()) {
-        collect_compacting_from(fp)
+        #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+        {
+            collect_compacting_from_entry_snapshot(fp, snapshot, count)
+        }
+        #[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
+        {
+            collect_compacting_from(fp)
+        }
     } else {
         #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
         {
@@ -1119,11 +1126,41 @@ pub(crate) unsafe extern "C" fn collect_incremental_finish_from(fp: usize) -> i6
 #[no_mangle]
 #[unsafe(naked)]
 pub unsafe extern "C" fn __gc_collect_compacting() -> i64 {
-    anchor_trampoline!(__gc_collect_compacting, collect_compacting_from)
+    anchor_trampoline!(__gc_collect_compacting, collect_compacting_entry_from)
+}
+
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+pub(crate) use collect_compacting_from_entry_snapshot as collect_compacting_entry_from;
+
+#[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
+pub(crate) use collect_compacting_from as collect_compacting_entry_from;
+
+/// Linux full compacting root inputs exclude collector scratch only after the
+/// naked entry has preserved all six incoming SysV callee-saved integer words.
+/// The shared constructor validates the complete snapshot/frame contract before
+/// reading it and supplies both caller regions/slots and registered globals.
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+#[inline(never)]
+pub(crate) unsafe extern "C" fn collect_compacting_from_entry_snapshot(
+    anchor: usize,
+    snapshot: *const usize,
+    count: usize,
+) -> i64 {
+    let base = stack_base();
+    let mut slots = Vec::new();
+    let mut regions = Vec::new();
+    if !build_entry_precise_roots(anchor, base, snapshot, count, &mut slots, &mut regions) {
+        return 0;
+    }
+    // The shared constructor already adds registered global slots once.
+    // Snapshot/caller conservative roots pin their objects; exact slots retain
+    // the moving collector's existing pointer-rewrite behavior.
+    with_heap(|heap| heap.collect_compacting(&slots, &regions).freed as i64)
 }
 
 /// The body of [`__gc_collect_compacting`]: runs below the frame record its trampoline built
 /// at `fp`, which is the precise walk's anchor (see section 2b).
+#[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
 #[inline(never)]
 pub(crate) unsafe extern "C" fn collect_compacting_from(fp: usize) -> i64 {
     // Spill callee-saved registers into a stack buffer (in this frame), then SP.

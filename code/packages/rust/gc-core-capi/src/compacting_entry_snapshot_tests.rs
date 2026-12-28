@@ -223,6 +223,7 @@ fn compacting_inputs_pin_snapshot_and_caller_move_global_and_reclaim_cold_word()
     stack.0[2] = snapshot_live;
     stack.0[8] = base;
     stack.0[12] = caller_live;
+    core::hint::black_box(&stack.0);
     let mut global_slot = [global_live as i64];
     assert_eq!(
         unsafe { crate::global_roots::register(global_slot.as_mut_ptr(), 1) },
