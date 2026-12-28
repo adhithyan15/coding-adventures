@@ -48,6 +48,12 @@ type Dict struct {
 
 func newDict() *Dict { return &Dict{index: map[string]int{}} }
 
+// newDict is a dict a program asked for: even an empty one is charged.
+func (th *thread) newDict() *Dict {
+	th.alloc(1, sizeEntry)
+	return newDict()
+}
+
 // StarlarkFunction is a def or lambda: its bytecode, the frame it closed over
 // and the globals of the module that defines it (so that a loaded function
 // reads its own module's names, not its caller's).

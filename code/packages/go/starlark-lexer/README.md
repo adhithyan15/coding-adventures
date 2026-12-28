@@ -74,3 +74,5 @@ String tokens arrive already decoded. An unknown escape, a single-quoted string
 broken over lines, or a triple-quoted string containing its own quote character
 is a lexing failure. `b"..."` becomes a `BYTES` token, which the grammar
 rejects. CRLF line endings are read as LF.
+
+`TokenizeStarlarkChecked` returns bad input as a `*lexer.LexError` instead of panicking.

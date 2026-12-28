@@ -114,6 +114,7 @@ func formatFloat(f float64) string {
 //	%s str   %r repr   %d %i integer   %x %X %o integer in that base
 //	%f %e %g float     %% a percent sign     %(name)s from a dict
 func (th *thread) percent(format string, arg Value) string {
+	th.step(len(format) / 64)
 	args, isTuple := arg.(Tuple)
 	if !isTuple {
 		args = Tuple{arg}
@@ -194,8 +195,11 @@ func (th *thread) percent(format string, arg Value) string {
 // format implements str.format: {} {0} {name} !s !r {{ }}.  Format
 // specifications after ":" are not part of Starlark and are refused.
 func (th *thread) format(format string, args []Value, kwargs []kwarg) string {
+	// The format string is read however little it writes, so pay for it.
+	th.step(len(format) / 64)
 	w := &writer{th: th}
 	auto, manual := 0, false
+	var named map[string]Value // the keyword arguments, built once
 	for i := 0; i < len(format); i++ {
 		c := format[i]
 		if c != '{' && c != '}' {
@@ -221,6 +225,7 @@ func (th *thread) format(format string, args []Value, kwargs []kwarg) string {
 		if converted && conversion != "r" && conversion != "s" {
 			fail("unsupported format conversion !%s", conversion)
 		}
+		th.step(1)
 		if strings.ContainsAny(field, ":.[{") {
 			fail("unsupported format field {%s}", field)
 		}
@@ -244,15 +249,19 @@ func (th *thread) format(format string, args []Value, kwargs []kwarg) string {
 			}
 			value = args[index]
 		} else {
-			found := false
-			for _, kw := range kwargs {
-				if kw.name == field {
-					value, found = kw.value, true
+			if named == nil {
+				th.alloc(len(kwargs), sizeEntry)
+				th.step(len(kwargs))
+				named = make(map[string]Value, len(kwargs))
+				for _, kw := range kwargs {
+					named[kw.name] = kw.value
 				}
 			}
-			if !found {
+			found, ok := named[field]
+			if !ok {
 				fail("format string refers to missing argument %q", field)
 			}
+			value = found
 		}
 		if conversion == "r" {
 			w.add(th.repr(value))

@@ -137,6 +137,7 @@ func init() {
 	add("int", sig(0, "x", "base"), builtinInt)
 	add("float", sig(0, "x"), builtinFloat)
 	add("list", sig(0, "x"), func(th *thread, v []Value, given []bool) Value {
+		th.alloc(1, sizeEntry)
 		if !given[0] {
 			return &List{}
 		}
@@ -149,7 +150,7 @@ func init() {
 		return Tuple(th.elements(v[0]))
 	})
 	raw("dict", func(th *thread, args []Value, kwargs []kwarg) Value {
-		d := newDict()
+		d := th.newDict()
 		th.updateFrom("dict", d, args, kwargs)
 		return d
 	})
@@ -255,11 +256,14 @@ func init() {
 		return slices.ContainsFunc(th.elements(v[0]), truth)
 	})
 	add("hasattr", sig(2, "x", "name"), func(th *thread, v []Value, _ []bool) Value {
-		_, ok := th.method(v[0], wantString("hasattr()", v[1]))
+		name := wantString("hasattr()", v[1])
+		th.step(len(name) / 64)
+		_, ok := th.method(v[0], name)
 		return ok
 	})
 	add("getattr", sig(2, "x", "name", "default"), func(th *thread, v []Value, given []bool) Value {
 		name := wantString("getattr()", v[1])
+		th.step(len(name) / 64)
 		if m, ok := th.method(v[0], name); ok {
 			return m
 		}
@@ -319,6 +323,7 @@ func builtinInt(th *thread, v []Value, given []bool) Value {
 	case float64:
 		return floatToInt(x)
 	case string:
+		th.step(len(x) / 64)
 		text, sign := x, ""
 		if text != "" && (text[0] == '+' || text[0] == '-') {
 			sign, text = text[:1], text[1:]
@@ -359,6 +364,7 @@ func builtinFloat(th *thread, v []Value, given []bool) Value {
 		}
 		return 0.0
 	case string:
+		th.step(len(x) / 64)
 		f, err := strconv.ParseFloat(x, 64)
 		if err != nil || strings.ContainsAny(x, "_xX") {
 			fail("invalid float literal %q", x)

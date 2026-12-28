@@ -44,6 +44,7 @@ func makeFunction(m *machine, instr vm.Instruction, code vm.CodeObject) {
 			f.defaults[i], values = values[0], values[1:]
 		}
 	}
+	m.alloc(1, sizeEntry) // the closure itself
 	m.alloc(len(f.params), sizeElem)
 	m.push(f)
 	m.v.AdvancePC()
@@ -83,6 +84,9 @@ func callFunctionKW(m *machine, instr vm.Instruction, _ vm.CodeObject) {
 			if !ok {
 				fail("** needs a dict, not %s", typeName(values[i]))
 			}
+			// Charged before the walk: a builtin may refuse the first name.
+			m.step(len(d.keys))
+			m.alloc(len(d.keys), sizeEntry)
 			for j, k := range d.keys {
 				name, ok := k.(string)
 				if !ok {
@@ -189,7 +193,7 @@ func (m *machine) bind(f *StarlarkFunction, args []Value, kwargs []kwarg) *frame
 		case "*":
 			rest, starSeen = i, true
 		case "**":
-			extra = newDict()
+			extra = m.newDict()
 			set(i, extra)
 		default:
 			if !starSeen && next < len(args) {

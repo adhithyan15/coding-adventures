@@ -243,7 +243,7 @@ func (th *thread) binary(op string, x, y Value) Value {
 		}
 	case *Dict:
 		if b, ok := y.(*Dict); ok && op == "|" {
-			d := newDict()
+			d := th.newDict()
 			th.dictUpdate(d, a)
 			th.dictUpdate(d, b)
 			return d

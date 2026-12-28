@@ -31,10 +31,13 @@ func (it *StarlarkIterator) release() {
 }
 
 // StarlarkResult is what running a program produced. Variables holds plain Go
-// values (see Module.Variables). Traces is always empty: recording a snapshot
-// per instruction would make memory grow without bound.
+// values (see Module.Variables).
 type StarlarkResult struct {
 	Variables map[string]interface{}
 	Output    []string
-	Traces    []vm.VMTrace
+	// Deprecated: Traces is always empty. A snapshot per instruction made
+	// memory grow with the number of steps, which the limits cannot allow for
+	// a file the host does not trust. The field remains so that code naming
+	// it still compiles.
+	Traces []vm.VMTrace
 }

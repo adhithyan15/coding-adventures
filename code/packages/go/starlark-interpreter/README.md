@@ -92,3 +92,5 @@ cannot be loaded.
 - `starlark-ast-to-bytecode-compiler` -- compiles Starlark source to bytecode
 - `starlark-vm` -- executes bytecode with the opcode handlers and builtins
 - `virtual-machine` -- the generic stack-based VM engine
+
+`load()` labels must be clean paths, so that one file has one cache key.

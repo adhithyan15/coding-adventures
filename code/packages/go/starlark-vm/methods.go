@@ -107,6 +107,7 @@ func buildListMethods() map[string]method[*List] {
 				fail("remove: %s not found in list", th.repr(v[0]))
 			}
 			l.mutate()
+			th.step(len(l.elems) - i) // everything after i moves down
 			l.elems = slices.Delete(l.elems, i, i+1)
 			return nil
 		}},
@@ -235,9 +236,8 @@ func text(s signature, body func(th *thread, s string, v []Value, given []bool) 
 	}}
 }
 
-// stringList wraps Go strings as a list.
-func stringList(th *thread, parts []string) *List {
-	th.alloc(len(parts), 2*sizeElem)
+// stringList wraps Go strings as a list. The caller has paid for it.
+func stringList(parts []string) *List {
 	out := make([]Value, len(parts))
 	for i, p := range parts {
 		out[i] = p
@@ -328,6 +328,21 @@ func split(name string, fromRight bool) method[string] {
 		if ok && sep == "" {
 			fail("%s: empty separator", name)
 		}
+		// Count first and pay, so that a refused call has not already made
+		// the parts.
+		count := 0
+		switch {
+		case !ok:
+			count = countFields(s)
+		default:
+			count = strings.Count(s, sep) + 1
+		}
+		// From the left, a limit bounds how many are made; from the right
+		// every one is made before the leftmost are joined again.
+		if limit >= 0 && !fromRight {
+			count = min(count, addInt(limit, 1))
+		}
+		th.alloc(count, 2*sizeElem)
 		var parts []string
 		switch {
 		case !ok:
@@ -342,8 +357,21 @@ func split(name string, fromRight bool) method[string] {
 				parts = append([]string{strings.Join(parts[:extra+1], sep)}, parts[extra+1:]...)
 			}
 		}
-		return stringList(th, parts)
+		return stringList(parts)
 	})
+}
+
+// countFields is len(strings.Fields(s)) without building them.
+func countFields(s string) (n int) {
+	inField := false
+	for _, r := range s {
+		space := unicode.IsSpace(r)
+		if !space && !inField {
+			n++
+		}
+		inField = !space
+	}
+	return n
 }
 
 // splitSpace splits on runs of white space, at most limit times.
@@ -461,7 +489,12 @@ func buildStringMethods() map[string]method[string] {
 		"rpartition": partition("rpartition", true),
 		"splitlines": text(sig(0, "keepends"), func(th *thread, s string, v []Value, _ []bool) Value {
 			keep := truth(v[0])
-			var lines []string
+			count := strings.Count(s, "\n")
+			if s != "" && !strings.HasSuffix(s, "\n") {
+				count++
+			}
+			th.alloc(count, 2*sizeElem)
+			lines := make([]string, 0, count)
 			for s != "" {
 				end := strings.IndexByte(s, '\n') + 1
 				if end == 0 {
@@ -473,7 +506,7 @@ func buildStringMethods() map[string]method[string] {
 				}
 				lines, s = append(lines, line), s[end:]
 			}
-			return stringList(th, lines)
+			return stringList(lines)
 		}),
 		"removeprefix": text(sig(1, "prefix"), func(th *thread, s string, v []Value, _ []bool) Value {
 			return strings.TrimPrefix(s, wantString("removeprefix", v[0]))

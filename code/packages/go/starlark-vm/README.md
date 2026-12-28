@@ -76,3 +76,8 @@ All 59 opcodes from the Starlark compiler are handled:
 | Modules | LOAD_MODULE, IMPORT_FROM |
 | Output | PRINT_VALUE |
 | Halt | HALT |
+
+## Charging for work
+
+A successful call costs steps or allocation in proportion to what it reads;
+`charge_property_test.go` walks every builtin and method to check it.

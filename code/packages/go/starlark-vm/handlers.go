@@ -225,6 +225,7 @@ func loadClosure(m *machine, instr vm.Instruction, _ vm.CodeObject) {
 // ── Collections ────────────────────────────────────────────────────────
 
 func buildList(m *machine, instr vm.Instruction, _ vm.CodeObject) {
+	m.alloc(1, sizeEntry) // the list itself: an empty one is not free
 	m.push(&List{elems: m.popN(intOperand(instr))})
 }
 
@@ -238,7 +239,7 @@ func buildDict(m *machine, instr vm.Instruction, _ vm.CodeObject) {
 		fail("stack underflow")
 	}
 	items := m.popN(2 * n)
-	d := newDict()
+	d := m.newDict()
 	for i := 0; i < len(items); i += 2 {
 		if _, dup := m.dictGet(d, items[i]); dup {
 			fail("duplicate key %s in dict literal", m.repr(items[i]))

@@ -1127,13 +1127,20 @@ error. An opcode without a handler, an unknown builtin and a grammar rule the
 compiler does not know all fail. The interpreter returns every failure as an
 `*EvalError` with a kind: `syntax`, `runtime`, `limit` or `internal`.
 
+`syntax` is reserved for what the lexer, parser and compiler report as bad
+source (`*lexer.LexError`, `*parser.GrammarParseError`, the compiler's
+`*SyntaxError`). Every other failure, a recovered panic included, is
+`internal`. A host may treat a syntax error leniently (the build tool falls
+back to reading the file as shell), and must stop on anything else.
+
 **Layer responsibilities.**
 
 | Layer | Owns |
 |---|---|
-| `lexer` | A newline inside brackets is not a line start. A bracket inside a string does not change bracket depth. |
+| `lexer` | A newline inside brackets is not a line start. Only a bracket in the source text changes bracket depth, never a string whose value is one. |
 | `starlark-lexer` | CRLF, string prefixes and escapes. Malformed literals are errors. |
-| `starlark-parser` | A string is never a keyword: `"not" + x` is a concatenation. |
+| `parser` | `Options.NonLiteralTokens`: token types that never match a grammar literal. Empty by default. |
+| `starlark-parser` | Lists `STRING` there, so a string is never a keyword: `"not" + x` is a concatenation. |
 | compiler | Every grammar rule, scopes (global, local, closure, comprehension), static checks. |
 | `starlark-vm` | Values with identity (`list` and `dict` are references), freezing, builtins, methods, execution limits. |
 | interpreter | `load()`, predeclared globals, source, token and module limits, conversion to Go values. |
@@ -1153,13 +1160,21 @@ error.
 
 **load().** Top level only. A missing symbol, a symbol starting with `_` and a
 load cycle are errors. A module does not re-export what it loaded. Loaded values
-are shared and frozen. The build tool only resolves repository-relative labels
-that stay inside the repository.
+are shared and frozen. A label must be a clean path (no `./`, `..` segments that
+collapse, doubled, trailing or backward slashes), so that one file has one cache
+key. The build tool opens a label through `os.Root`, so that neither the text
+nor a symlink can leave the repository; it reads only regular files, and at most
+the source size limit.
 
 **Resource limits** (CWE-674, CWE-834). Source size, token count, syntax and
 value nesting depth, call depth, execution steps (loop turns, calls, jumps and
 element visits), total allocation and number of loaded modules are bounded.
 Exceeding one is a `limit` error. Recursion is an error.
+
+Work that grows with the size of a value is charged in steps or in allocation,
+before it is done: a successful builtin, method or operator call costs in
+proportion to what it reads, and empty lists, dicts and closures are not free.
+A table test walks every builtin and method to check this.
 
 **Deviations from the specification.**
 
